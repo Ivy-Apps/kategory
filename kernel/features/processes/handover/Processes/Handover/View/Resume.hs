@@ -18,7 +18,6 @@ module Processes.Handover.View.Resume (
     ContextCall (..),
     contextCalls,
     contextObserved,
-    itemLoad,
     keptOf,
     loadedItems,
     packet,
@@ -31,8 +30,7 @@ module Processes.Handover.View.Resume (
 ) where
 
 import App.Command (
-    Command (HandOver, InitResume, Resume, ShowArtifact, Sql),
-    pathWord,
+    Command (HandOver, InitResume, Resume, ShowLine),
  )
 import App.Render (fuelBlock)
 import App.Show (
@@ -74,7 +72,7 @@ import Engine.Run.Stored.Child (
     Stop (..),
     StopCause (..),
  )
-import Engine.Run.Stored.Event (Session (..), Start (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
 import Engine.Run.Stored.Span (Harness (..), SpanStart (..), TokenWord (..))
 import Facts.Gaps.Data.Stored.Gap (
@@ -83,6 +81,7 @@ import Facts.Gaps.Data.Stored.Gap (
     Tracked (..),
     isOpen,
  )
+import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
@@ -95,6 +94,7 @@ import Facts.Notes.Data.Stored.Stopgap (
     stopgapKeyText,
  )
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
@@ -112,21 +112,25 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
+import Processes.Handover.View.Load (
+    ItemRef (..),
+    Note (..),
+    Span (..),
+    fileLoad,
+    itemLoad,
+    itemSeq,
+ )
 import Processes.Handover.View.Packet (
     Cost (..),
     Digest (..),
     Freshness (..),
     Item (..),
-    ItemRef (..),
-    Note (..),
-    Span (..),
     big,
     bigCutoff,
     coreBudget,
     coreTokens,
     costTokens,
     digestLabel,
-    itemSeq,
     overBudget,
     tokensText,
  )
@@ -202,6 +206,7 @@ import Shared.Stored.StepArtifact (
     baseText,
     epicNameText,
     nonBlankText,
+    pathWord,
     repoText,
     runFlowName,
     shortSha,
@@ -256,8 +261,7 @@ contextCalls steps = \case
             [ [HandoverCall | HandOver {} <- [c]]
                 <> [ResumeCall | InitResume {} <- [c]]
                 <> [ResumeCall | Resume {} <- [c]]
-                <> [LoadCall | ShowArtifact _ <- [c]]
-                <> [LoadCall | Sql _ <- [c]]
+                <> [LoadCall | ShowLine _ <- [c]]
             | c <- stateCalls steps command
             ]
     CalledTool _ -> []
@@ -313,10 +317,9 @@ contextObserved steps session state logged called tokens = handedOverAt <> resum
 
 {- | The indexed items a tool's call loaded, matched against the command the
 packet prints for each ('itemLoad'), both parsed as a shell runs them: a
-@state sql@ of the very query or a @state artifact show@ of the very seq. A
-read of a file item's path loads it too, its bytes stored or not. A core
-item is in the packet already and a URL has no cost: neither is a load. A
-query written any other way, or a path through @..@ or a symlink, misses.
+@state show@ of the very line. A read of a file item's path loads it too, its
+bytes stored or not. A core item is in the packet already and a URL has no
+cost: neither is a load. A path through @..@ or a symlink misses.
 -}
 loadedItems :: Steps -> RunId -> [Item] -> Called -> [Item]
 loadedItems steps run items called =
@@ -330,14 +333,10 @@ loadedItems steps run items called =
     isLoaded ref = case called of
         CalledRead path -> path `elem` [file.ref.path | FileItem _ file <- [ref]]
         CalledShell command ->
-            let (queries, shown) = loads (itemLoad run ref)
-                (calledQueries, calledShown) = loads command
-             in any (`elem` calledQueries) queries || any (`elem` calledShown) shown
+            any (`elem` shown command) (shown (itemLoad run ref))
         CalledTool _ -> False
-    -- The queries and the artifacts a command's @state@ calls load.
-    loads command =
-        let parsed = stateCalls steps command
-         in ([q | Sql q <- parsed], [ref | ShowArtifact ref <- parsed])
+    -- The lines a command's @state@ calls show.
+    shown command = [ref | ShowLine ref <- stateCalls steps command]
 
 -- | The @state@ calls of a shell command that parse, in order.
 stateCalls :: Steps -> Text -> [Command]
@@ -714,33 +713,6 @@ itemName = \case
     UrlItem _ kind _ -> urlKindText kind
     SpanItem s -> "span " <> roleText s.role <> " " <> tshow s.spanId.spanSeq
 
-{- | The command that loads an item: a file whose bytes the run never stored
-is read at its path, a URL fetched.
--}
-itemLoad :: RunId -> ItemRef -> Text
-itemLoad runId = \case
-    NoteItem n _ ->
-        sqlLoad
-            ("select text from notes where run_id = " <> run <> " and id = " <> tshow n)
-    FileItem n file -> fileLoad runId n file
-    UrlItem _ _ uri -> uriText uri
-    SpanItem s ->
-        sqlLoad
-            ( "select brief, handback from spans where run_id = "
-                <> run
-                <> " and id = "
-                <> tshow s.spanId.spanSeq
-            )
-  where
-    run = sqlText (runIdText runId)
-
--- | The command that loads a file: its stored bytes, else its path.
-fileLoad :: RunId -> Natural -> FileArtifact -> Text
-fileLoad runId n file
-    | snapshotted file.kind file.ref.size =
-        "state artifact show " <> numberedText runId n
-    | otherwise = "read " <> pathWord (absPathText file.ref.path)
-
 costText :: Cost -> Text
 costText = \case
     Sized tokens -> tokensText tokens
@@ -909,13 +881,13 @@ sinceHandover input = foldMap (since . fst) (lastHandover input)
             (\what -> here input line.seq <> " " <> what)
             ( [eventType line.event | Took {} <- [line.event]]
                 <> [ "overridden to " <> stateNameText to <> ": " <> why
-                   | Overridden to why <- [line.event]
+                   | OfEngine (Overridden to why) <- [line.event]
                    ]
                 <> [ "asked "
                         <> kindName asking.question.kind
                         <> ": "
                         <> oneLineText asking.question.text
-                   | Asked asking _ <- [line.event]
+                   | OfQuestion (Asked asking _) <- [line.event]
                    , asking.question.qid `elem` [p.asking.question.qid | p <- input.state.pending]
                    ]
             )
@@ -1079,10 +1051,10 @@ decisions noteOn state logged =
                    ]
             )
     decidedBy line =
-        [qid | RuledOn qid _ <- [line.event]]
-            <> [qid | Answered qid _ _ _ <- [line.event]]
+        [qid | OfQuestion (RuledOn qid _) <- [line.event]]
+            <> [qid | OfQuestion (Answered qid _ _ _) <- [line.event]]
             <> [ about.question
-               | Instructed Instruction {about = Just about} _ <- [line.event]
+               | OfNote (Instructed Instruction {about = Just about} _) <- [line.event]
                ]
 
 {- | Each subagent the run spawned that has not ended: its span, role and
@@ -1105,7 +1077,8 @@ openWorkers input =
         | (spanId, started) <- spansOf (kept input)
         , spanId `notElem` ended
         ]
-    ended = [spanId | line <- kept input, SpanEnded spanId _ _ _ <- [line.event]]
+    ended =
+        [spanId | line <- kept input, OfEngine (SpanEnded spanId _ _ _) <- [line.event]]
     firstLine =
         fromMaybe "" . find (not . Text.null . Text.strip) . Text.lines
 
@@ -1236,7 +1209,9 @@ sessions input =
             , maybe "-" (Text.pack . absPathText) ((.transcript) =<< started)
             ]
         | (SessionId sid, lines') <- sessionsOf input
-        , let started = lastMaybe [s | line <- toList lines', SessionStarted s <- [line.event]]
+        , let started =
+                lastMaybe
+                    [s | line <- toList lines', OfEngine (SessionStarted s) <- [line.event]]
         ]
 
 -- | CI and mergeable state are live GitHub reads: the run's own PR's commands.

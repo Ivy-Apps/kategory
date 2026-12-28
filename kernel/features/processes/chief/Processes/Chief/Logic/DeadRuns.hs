@@ -25,7 +25,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (SessionStarted), Start (..))
 import Facts.Questions.Data.Stored.Question (Question (qid))
 import Processes.Chief.Logic.ChiefArchive (
     Kept,
@@ -56,7 +56,7 @@ import Processes.Chief.Logic.Waiting (
     unmoved,
     usersRoots,
  )
-import Run.Event (Envelope (..), Event (SessionStarted))
+import Run.Event (Envelope (..), Event (OfEngine))
 import Run.State (RunState (..))
 import Run.State qualified as State
 import Shared.Show (onOneLine, spanText)
@@ -123,7 +123,7 @@ leadSessions logged =
     [ session
     | line <- sinceBound logged
     , -- The bind is itself such a start.
-    SessionStarted _ <- [line.event]
+    OfEngine (SessionStarted _) <- [line.event]
     , Just session <- [line.session]
     ]
 

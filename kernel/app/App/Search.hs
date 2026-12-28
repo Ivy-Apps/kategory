@@ -33,7 +33,11 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
-import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    EngineEvent (..),
+    Start (..),
+ )
 import Engine.Store.Effects.Log (Reader)
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Query (Bounds (..))
@@ -42,8 +46,8 @@ import Engine.Store.Table (Value (..))
 import Engine.Store.Tsv (terminalLines)
 import Engine.Store.Upcast (Upcasts)
 import Run.Caller (OwnRun (..), ownRun)
+import Run.Codec (Decoded (..), decodeRow)
 import Run.Event hiding (eventType)
-import Run.EventCodec (Decoded (..), decodeRow)
 import Run.Fold (runStart, trace, traceLenient, unvoided)
 import Run.Lifecycle (Standing (..), StatusCase (..), statusName)
 import Run.Role (graphOf)
@@ -185,7 +189,7 @@ launchTitles begun logs =
     Map.fromList
         [ (own, nonBlankText launch.title)
         | -- The oldest first, as a map keeps a key's last value.
-        Envelope {event = Launched launch} <-
+        Envelope {event = OfEngine (Launched launch)} <-
             sortOn (.ts) (foldMap (fst . unvoided) logs)
         , OwnRun own <-
             [ownRun launch.session (Map.findWithDefault [] launch.session begun)]

@@ -6,6 +6,7 @@ import Data.Either (isRight)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Engine.Run.Stored.Event (Start (..))
+import Facts.Questions.Api (QuestionEvent (Forwarded))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Design))
 import Hedgehog (Gen, cover, evalMaybe, forAll, (===))
@@ -16,7 +17,7 @@ import Processes.Chief.Logic.Lineage (Member (..))
 import Processes.Chief.Logic.Waiting (Typed, typedQuestion)
 import Processes.Chief.Testlib.LineageGen (engineerFrom, holding)
 import Processes.Chief.Workflows.RelayedAnswer (Relay (..), resolve)
-import Run.Event (Event (Forwarded))
+import Run.Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (start)
 import Shared.Stored.Id (RunId)
@@ -80,7 +81,7 @@ rootOf scene =
     engineerFrom
         start {repo = scene.place}
         scene.name
-        [asksWhich qid Design Itself, Forwarded qid TheUser]
+        [asksWhich qid Design Itself, OfQuestion (Forwarded qid TheUser)]
   where
     qid = QId (runId scene.name) scene.number
 

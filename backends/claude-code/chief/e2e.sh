@@ -183,7 +183,7 @@ jq -se --arg session "$first" --arg goal "$goal" \
 
 # And: from its worktree the agent reads both of chief's artifacts.
 read_there() {
-  (cd "$worktree" && STATE_SESSION=$first state artifact show "$1")
+  (cd "$worktree" && STATE_SESSION=$first state show "$1")
 }
 shown=$(read_there "$brief")
 [ "$shown" = "fix the parser, as the note says" ] || fail "the agent read the brief as: $shown"

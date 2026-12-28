@@ -185,6 +185,7 @@ import Engine.Run.Stored.Child (
  )
 import Engine.Run.Stored.Concern (concernItems)
 import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (
     AgentGone (..),
@@ -200,6 +201,7 @@ import Facts.Planning.Data.Stored.Step.Plan (
     Sing (Adopt, Confirm, PlanS, Present),
     correctionText,
  )
+import Facts.Questions.Api (QuestionEvent (Asked, Forwarded))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (
     Asker (Itself, Subagent),
@@ -220,6 +222,7 @@ import Facts.Questions.Data.Stored.Question (
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Api qualified as Event (ReviewEvent (..))
 import Facts.Review.Data.Stored.BodyKind (Reader (PlanLead))
 import Facts.Review.Data.Stored.Cause qualified as Cause (
     CauseId,
@@ -300,7 +303,7 @@ import Run.Commands (
     slotName,
     voidCommand,
  )
-import Run.Event (Envelope (..), Event (Asked, Forwarded))
+import Run.Event (Envelope (..), Event (OfQuestion))
 import Run.Event qualified as Event
 import Run.Fold (
     Budget (..),
@@ -350,6 +353,7 @@ import Run.Table (
     families,
     row,
  )
+import Run.Title (titleCommand)
 import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
 import Shared.Show (clippedLine, firstLine)
 import Shared.Stored.FilePath (Path)
@@ -1756,12 +1760,13 @@ windowPassed now logged state slot = all ((<= now) . addUTCTime resumeWindow) ha
     handBacks =
         [ line.ts
         | line <- toList logged
-        , Event.SpanEnded span' _ _ _ <- [line.event]
+        , Event.OfEngine (Event.SpanEnded span' _ _ _) <- [line.event]
         , Just span' == Reviewer.lastSent state.reviewers slot
         ]
             <> [ line.ts
                | line <- toList logged
-               , Event.ReviewerMoved moved (ReviewerMove.ReviewerHandedBack _ _) <- [line.event]
+               , Event.OfReview (Event.ReviewerMoved moved (ReviewerMove.ReviewerHandedBack _ _)) <-
+                    [line.event]
                , moved == slot
                ]
 
@@ -2835,14 +2840,14 @@ ownAsk state qid how kind text labels =
     question = Question qid kind text
     sent delivery =
         ( question
-        , Asked (Asking question (askedAt state) Itself) labels : forward
+        , OfQuestion (Asked (Asking question (askedAt state) Itself) labels) : forward
         , line
         )
       where
         (forward, line) = case delivery of
             AnswerSelf -> ([], "ANSWER yourself")
             Up above ->
-                ( [Forwarded question.qid above]
+                ( [OfQuestion (Forwarded question.qid above)]
                 , upTo
                     above
                     ("ASK user: " <> askUserAsText question.qid)
@@ -3309,6 +3314,10 @@ explained tools start advice =
         <> listed "options:" (runOptions advice.action)
         <> listed "outcomes:" advice.leads
         <> callerAnswers
+        <> [ "title the run: " <> titleCommand
+           | Done _ <- [advice.action]
+           , TheUser <- [Ask.deliver start.principal]
+           ]
   where
     -- No parent log records the caller's answer, so the resumed run records it itself.
     callerAnswers =

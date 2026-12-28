@@ -12,6 +12,7 @@ hooks:
 == state next
 DONE https://github.com/o/r/pull/1
   at the end: the flow is done
+  title the run: state record title "<words>"
   fuel: low
 
 == state resume
@@ -47,7 +48,7 @@ Your Fuel rows at Low:
 | Full review of a fix to | data model, auth |
 
 useful [0.5]: load on demand
-  plan.md  ~2  state artifact show 00010203:7
+  plan.md  ~2  state show 00010203:7
 
 archive [0.0]: 0 items and 30 events, ~1.8k tok
   state dump 00010203

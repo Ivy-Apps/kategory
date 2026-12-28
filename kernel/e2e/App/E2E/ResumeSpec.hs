@@ -48,8 +48,8 @@ spec = stateSpec $ \bin hookBin -> do
             removeFile (repo.work </> "b.md")
             handedOver <- called bin repo contextHandover
             removeFile (repo.work </> "notes.md")
-            newer <- called bin repo ["artifact", "show", run <> ":5"]
-            original <- called bin repo ["artifact", "show", run <> ":4"]
+            newer <- called bin repo ["show", run <> ":5"]
+            original <- called bin repo ["show", run <> ":4"]
             ( any ("skipped " `Text.isPrefixOf`) handedOver
                 , any
                     (Text.isSuffixOf "b.md: gone or unreadable, its last snapshot kept")
@@ -69,12 +69,12 @@ spec = stateSpec $ \bin hookBin -> do
             removeFile notes
             _ <- called bin repo contextHandover
             resumed <- called bin repo ["resume"]
-            shown <- called bin repo ["artifact", "show", Text.unpack run <> ":3"]
-            ( filter (Text.isInfixOf "state artifact show") resumed
+            shown <- called bin repo ["show", Text.unpack run <> ":3"]
+            ( filter (Text.isInfixOf "state show") resumed
                 , filter (Text.isPrefixOf "  1. ") resumed
                 , shown
                 )
-                `shouldBe` ( ["  notes.md  ~1  state artifact show " <> run <> ":3"]
+                `shouldBe` ( ["  notes.md  ~1  state show " <> run <> ":3"]
                            , ["  1. go on"]
                            , ["v1"]
                            )

@@ -20,9 +20,9 @@ core is over its soft budget of ~10k tok. Demote what you do not need now:
   dump.bin  ~262k  state retier 7 --tier useful
 
 useful [0.5]: load on demand
-  note "traps"         ~5    state sql "select text from notes where run_id = '00010203' and id = 4"
-  research-ci.md  BIG  ~12k  state artifact show 00010203:8
-  span researcher 13   ~9    state sql "select brief, handback from spans where run_id = '00010203' and id = 13"
+  note "traps"         ~5    state show 00010203:4
+  research-ci.md  BIG  ~12k  state show 00010203:8
+  span researcher 13   ~9    state show 00010203:13
 
 archive [0.0]: 3 items and 14 events, ~1.0k tok
   state dump 00010203

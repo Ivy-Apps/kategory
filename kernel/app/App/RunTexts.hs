@@ -23,11 +23,12 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (unqualify)
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (parentRun, principalShape)
 import Engine.Store.Upcast (Upcasts (..), typeOf, upcastFrom)
+import Facts.Notes.Api (NoteEvent (..))
+import Run.Codec (decoderOf)
 import Run.Event
-import Run.EventCodec (decoderOf)
 import Run.Fold qualified as Fold
 import Shared.Stored.Artifact (absPathText, uriText)
 import Shared.Stored.Artifact qualified as Artifact
@@ -61,7 +62,7 @@ data TopicNote = TopicNote {topic :: Text, text :: Text}
 runTexts :: [Envelope] -> RunTexts
 runTexts logged =
     RunTexts
-        { origin = originOf <$> listToMaybe [start | Started start <- events]
+        { origin = originOf <$> listToMaybe [start | OfEngine (Started start) <- events]
         , goal = verbatimText . snd <$> newestGoal
         , instructions =
             [ verbatimText said
@@ -69,7 +70,7 @@ runTexts logged =
             , Just n /= (fst <$> newestGoal)
             ]
         , answers = answerTexts events
-        , notes = [TopicNote topic text | Noted topic text _ _ <- events]
+        , notes = [TopicNote topic text | OfNote (Noted topic text _ _) <- events]
         , links = nubOrd (foldMap linksIn events)
         , files =
             nubOrd
@@ -91,12 +92,12 @@ runTexts logged =
 -- | The URLs a line names: the PR it reviews or goes on with, what a step wrote, a registered one.
 linksIn :: Event -> [Text]
 linksIn = \case
-    Started start ->
+    OfEngine (Started start) ->
         map
             urlText
             (toList (reviewedPr start.flow) <> heldIn (principalShape start.principal))
     Took _ outcome -> foldMap (pure . urlText) (Fold.outcomeUrl outcome)
-    ArtifactLogged (Artifact.Url _ uri) _ _ _ _ -> [uriText uri]
+    OfNote (ArtifactLogged (Artifact.Url _ uri) _ _ _ _) -> [uriText uri]
     _ -> []
   where
     heldIn = \case
@@ -122,7 +123,7 @@ data SortedTypes = SortedTypes
     }
     deriving stock (Eq, Show)
 
--- | Sorts by the rules a row is decoded by ('Run.EventCodec.decodeRow'), with no payload at hand.
+-- | Sorts by the rules a row is decoded by ('Run.Codec.decodeRow'), with no payload at hand.
 sortTypes :: Upcasts -> Set RawType -> SortedTypes
 sortTypes upcasts raw = SortedTypes {unknown, texts = Set.filter holdsText readable}
   where

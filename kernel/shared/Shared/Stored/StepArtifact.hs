@@ -72,6 +72,8 @@ module Shared.Stored.StepArtifact (
     shellPathRule,
     slugChar,
     shellWord,
+    quotedWord,
+    pathWord,
     taskIdText,
     topicText,
     judgementText,
@@ -519,13 +521,23 @@ shellWord :: Text -> Text
 shellWord text
     | not (Text.null text), Text.all slugChar text = text
     | Text.elem '\n' text = "$'" <> Text.concatMap escaped text <> "'"
-    | otherwise = "'" <> Text.replace "'" "'\\''" text <> "'"
+    | otherwise = quotedWord text
   where
     escaped = \case
         '\\' -> "\\\\"
         '\'' -> "\\'"
         '\n' -> "\\n"
         c -> Text.singleton c
+
+-- | Text as one word of a POSIX shell line: single-quoted, each quote in it escaped.
+quotedWord :: Text -> Text
+quotedWord text = "'" <> Text.replace "'" "'\\''" text <> "'"
+
+-- | A path as a shell line reads it back: bare when it can be, else single-quoted.
+pathWord :: FilePath -> Text
+pathWord path = case shellPath path of
+    Just _ -> Text.pack path
+    Nothing -> quotedWord (Text.pack path)
 
 {- | What the task's engineer does to its PR. A round on a PR that already
 exists leaves it open: its run skips @ready@, and the task settles kept.

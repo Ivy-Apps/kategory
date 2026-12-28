@@ -16,6 +16,7 @@ hooks:
 == state next
 DONE /notes/notes.md
   at the end: the flow is done
+  title the run: state record title "<words>"
   fuel: balanced
 
 == state resume
@@ -45,8 +46,8 @@ Your Fuel rows at Balanced:
 | Refine | always |
 
 useful [0.5]: load on demand
-  note "ci"  ~14  state sql "select text from notes where run_id = '00010203' and id = 9"
-  report.md  ~2   state artifact show 00010203:10
+  note "ci"  ~14  state show 00010203:9
+  report.md  ~2   state show 00010203:10
 
 archive [0.0]: 0 items and 10 events, ~711 tok
   state dump 00010203

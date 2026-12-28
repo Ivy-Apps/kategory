@@ -6,14 +6,15 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Engine.Graph.Flow (scopePath)
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Upcast (shipped, versionOf)
+import Facts.Notes.Api (NoteEvent (..))
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Run.Codec (eventRow)
 import Run.Event
-import Run.EventCodec (eventRow)
 import Run.Testlib.EventGen (
     drafted,
     genEvent,
@@ -56,14 +57,15 @@ spec = describe "App.RunTexts" $ do
 
         it "leaves out a voided line's text" $ do
             let texts =
-                    runTexts . toLines $ started :| [noted "kept", noted "wrong", Voided 2 "a slip"]
+                    runTexts . toLines $
+                        started :| [noted "kept", noted "wrong", OfEngine (Voided 2 "a slip")]
             map (.text) texts.notes `shouldBe` ["kept"]
 
         it "goes back to the earlier goal when the newest is voided" $ do
             let texts =
                     runTexts . toLines $
                         started
-                            :| [goalTold "first", goalTold "second", Voided 2 "a slip"]
+                            :| [goalTold "first", goalTold "second", OfEngine (Voided 2 "a slip")]
             (texts.goal, texts.instructions) `shouldBe` (Just "first", [])
 
         it "gives the PR of a draft inside a scope" $
@@ -72,7 +74,7 @@ spec = describe "App.RunTexts" $ do
 
         it "gives the PR a review reviews, and the PR a round goes on with" $
             map
-                (\begun -> (runTexts [line 0 (Started begun)]).links)
+                (\begun -> (runTexts [line 0 (OfEngine (Started begun))]).links)
                 [ following (Reviews PrReview (ReviewsPr draft.url))
                 , start {principal = ByUser (RoundOn draft.url)}
                 ]
@@ -114,13 +116,17 @@ spec = describe "App.RunTexts" $ do
     genLogged =
         Gen.frequency
             [ (5, genEvent)
-            , (1, Voided <$> Gen.integral (Range.linear 0 29) <*> pure "a slip")
+            ,
+                ( 1
+                , OfEngine <$> (Voided <$> Gen.integral (Range.linear 0 29) <*> pure "a slip")
+                )
             , (1, told <$> Gen.enumBounded <*> Gen.text (Range.linear 1 9) Gen.alphaNum)
             , (1, (`drafted` draft) <$> genScopePath)
             , (1, pure (ticketWritten ticketUrl))
             ]
     everyText =
-        Started start {principal = ByRole (Parent parent Direct) OwnPr ChildConfirms}
+        OfEngine
+            (Started start {principal = ByRole (Parent parent Direct) OwnPr ChildConfirms})
             :| [ goalTold "the first goal"
                , ruleTold "a rule"
                , goalTold "the goal"
@@ -132,10 +138,10 @@ spec = describe "App.RunTexts" $ do
                , registered (Artifact.Url Artifact.Doc (uri "https://example.com/doc"))
                , drafted mempty draft
                , ticketWritten ticketUrl
-               , WorktreeMoved (absolutePath "/elsewhere") (Just moved)
-               , Restarted
+               , OfEngine (WorktreeMoved (absolutePath "/elsewhere") (Just moved))
+               , OfEngine Restarted
                ]
-    registered artifact = ArtifactLogged artifact Nothing Nothing mempty Useful
+    registered artifact = OfNote (ArtifactLogged artifact Nothing Nothing mempty Useful)
     file =
         Artifact.FileArtifact
             Artifact.Report

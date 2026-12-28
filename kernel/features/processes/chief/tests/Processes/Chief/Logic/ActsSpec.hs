@@ -2,6 +2,7 @@
 module Processes.Chief.Logic.ActsSpec (spec) where
 
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Facts.Questions.Api (QuestionEvent (Answered, Forwarded))
 import Facts.Questions.Data.Stored.Asking (Asker (ChildRun))
 import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
@@ -20,7 +21,7 @@ import Processes.Chief.Testlib.InboxGen (r1)
 import Processes.Chief.Testlib.LineageGen (engineer, rootOf)
 import Run.Event (
     Envelope (..),
-    Event (Answered, Chief, Forwarded),
+    Event (Chief, OfQuestion),
     Source (Cli, Hook),
  )
 import Run.Event qualified as Event (SessionId (..))
@@ -150,8 +151,8 @@ spec = describe "Processes.Chief.Logic.Acts" $ do
     answeredBy decider =
         rootOf . engineer "a" $
             [ asksWhich qid Pick (ChildRun (runId "kid"))
-            , Forwarded qid TheUser
-            , Answered qid (Chose "A") TheUser decider
+            , OfQuestion (Forwarded qid TheUser)
+            , OfQuestion (Answered qid (Chose "A") TheUser decider)
             ]
 
 -- | Chief logged this deed so long after 'start'.

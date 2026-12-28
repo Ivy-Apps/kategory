@@ -6,13 +6,9 @@ index; "Processes.Handover.View.Resume" prints it.
 -}
 module Processes.Handover.View.Packet (
     Item (..),
-    ItemRef (..),
-    Note (..),
-    Span (..),
     Cost (..),
     Digest (..),
     Freshness (..),
-    itemSeq,
     cost,
     textCost,
     fileCost,
@@ -31,14 +27,19 @@ module Processes.Handover.View.Packet (
 import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
 import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole)
-import Engine.Run.Stored.Span (SpanEnding (..), SpanStart (..))
+import Engine.Run.Stored.Span (SpanStart (..), closingText)
+import Facts.Notes.Api (NoteEvent (..))
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
+import Processes.Handover.View.Load (
+    ItemRef (..),
+    Note (..),
+    Span (..),
+    itemSeq,
+ )
 import Run.Event (Envelope (..), Event (..), artifactsOf, lastEnd, spansOf)
 import Shared.List (lastMaybe)
 import Shared.Show (utf8Bytes)
@@ -48,11 +49,8 @@ import Shared.Stored.Artifact (
     FileArtifact (..),
     FileRef (..),
     Size (..),
-    Uri,
-    UrlKind,
     newest,
  )
-import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Words (tshow)
@@ -67,25 +65,6 @@ data Item = Item
     }
     deriving stock (Eq, Show)
 
-{- | An item, by the line that names it, with what the packet prints of it.
-A file is one item per path: its newest snapshot, so a re-snapshot never
-adds a second.
--}
-data ItemRef
-    = NoteItem Natural Note
-    | FileItem Natural FileArtifact
-    | UrlItem Natural UrlKind Uri
-    | SpanItem Span
-    deriving stock (Eq, Show)
-
-data Note = Note {topic :: Text, text :: Text}
-    deriving stock (Eq, Show)
-
--- | A subagent's span: its role, the seq of the last line that ended it, and its brief and hand-back bytes.
-data Span = Span
-    {spanId :: SpanId, role :: AgentRole, ended :: Maybe Natural, bytes :: Natural}
-    deriving stock (Eq, Show)
-
 -- | What an item costs to load: a URL has no bytes the run kept.
 data Cost = Sized Tokens | Unsized
     deriving stock (Eq, Show)
@@ -97,14 +76,6 @@ data Digest = Digest {seq :: Natural, file :: FileArtifact, freshness :: Freshne
 -- | 'Stale': the source's path has a snapshot newer than the one the digest derives from.
 data Freshness = Fresh | Stale
     deriving stock (Eq, Show)
-
--- | The line an item is named by: a span's start.
-itemSeq :: ItemRef -> Natural
-itemSeq = \case
-    NoteItem n _ -> n
-    FileItem n _ -> n
-    UrlItem n _ _ -> n
-    SpanItem s -> s.spanId.spanSeq
 
 {- | Every item of the run's kept lines (voided ones out), by tier, then by
 seq. A note's and an artifact's tier is the fold's ('Run.Fold.tiers'
@@ -121,7 +92,7 @@ index tiers kept =
     notes =
         [ Item (NoteItem line.seq (Note topic text)) tier (Sized (textCost text)) []
         | line <- kept
-        , Noted topic text _ _ <- [line.event]
+        , OfNote (Noted topic text _ _) <- [line.event]
         , Just tier <- [tiered line.seq]
         ]
     digested = digestsOf tiers kept
@@ -189,7 +160,7 @@ digestsOf tiers kept =
         Map.fromList
             [ (file.ref.path, (from, source))
             | line <- kept
-            , ArtifactLogged (File file) (Just from) _ labels _ <- [line.event]
+            , OfNote (ArtifactLogged (File file) (Just from) _ labels _) <- [line.event]
             , Set.member digestLabel labels
             , Just source <- [Map.lookup from pathAt]
             , source /= file.ref.path
@@ -202,15 +173,11 @@ spansIn kept =
         { spanId
         , role = started.role
         , ended = fst <$> end
-        , bytes = utf8Bytes started.brief + maybe 0 (utf8Bytes . handedBack . snd) end
+        , bytes = utf8Bytes started.brief + maybe 0 utf8Bytes (closingText . snd =<< end)
         }
     | (spanId, started) <- spansOf kept
     , let end = lastEnd kept spanId
     ]
-  where
-    handedBack = \case
-        WithHandback _ text -> text
-        NoHandback message -> fromMaybe "" message
 
 {- | The core notes and files to demote to bring core, these kernel facts'
 tokens and every core item, under 'coreBudget': largest first, until the

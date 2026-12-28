@@ -7,6 +7,8 @@ import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (EngineEvent (..))
+import Facts.Gaps.Data.Stored.Event (GapEvent (..))
 import Facts.Gaps.Data.Stored.Gap
 import Facts.Gaps.Testlib.GapGen (bareGap, gapText, genGap, genGapLine)
 import Hedgehog (Gen, cover, forAll, (===))
@@ -159,7 +161,7 @@ spec = describe "Facts.Gaps.Data.Stored.Gap" $ do
             cover 20 "won't fix" (not (isFixed closure))
             cover 20 "then proposed" (isPropose move)
             cover 20 "then closed" (not (isPropose move))
-            replayed [GapMoved 1 (Close closure), GapMoved 1 move]
+            replayed [OfGap (GapMoved 1 (Close closure)), OfGap (GapMoved 1 move)]
                 === Left (GapClosed (EventRef run 1) Harness closure)
 
         it "gives a gap the status its last accepted event set" . hedgehog $ do
@@ -169,15 +171,16 @@ spec = describe "Facts.Gaps.Data.Stored.Gap" $ do
             cover 20 "closed last" (isJust closing)
             cover 3 "still open" (null proposals && isNothing closing)
             let events =
-                    map (GapMoved 1 . Propose) proposals
-                        <> [GapMoved 1 (Close c) | Just c <- [closing]]
+                    map (OfGap . GapMoved 1 . Propose) proposals
+                        <> [OfGap (GapMoved 1 (Close c)) | Just c <- [closing]]
                 expected = case closing of
                     Just c -> Closed c
                     Nothing -> maybe Open FixProposed (lastOf proposals)
             (statusOf <$> replayed events) === Right (Just expected)
 
         it "logs the PR proposed again no more: a retry appends no line" $
-            retried (GapMoved 1 (Propose pr1)) `shouldBe` Right (Right AlreadyLogged)
+            retried (OfGap (GapMoved 1 (Propose pr1)))
+                `shouldBe` Right (Right AlreadyLogged)
 
         it "refuses a move on a seq that is no gap unknown_gap" . hedgehog $ do
             -- Seq 1 is the gap: every other seq is the started line or no line.
@@ -185,7 +188,8 @@ spec = describe "Facts.Gaps.Data.Stored.Gap" $ do
             move <- forAll genMove
             cover 5 "the started line" (n == 0)
             cover 50 "no line at all" (n > 1)
-            replayed [GapMoved n move] === Left (UnknownGap n (Moves move) [EventRef run 1])
+            replayed [OfGap (GapMoved n move)]
+                === Left (UnknownGap n (Moves move) [EventRef run 1])
 
         it
             "gives a gap the source its last source event names, else the one it was logged with"
@@ -198,25 +202,28 @@ spec = describe "Facts.Gaps.Data.Stored.Gap" $ do
                 cover 30 "resourced" (not (null sources))
                 cover 20 "resourced after it closed" (isJust closing && not (null sources))
                 let events =
-                        [GapMoved 1 (Close c) | Just c <- [closing]] <> map (GapSourced 1) sources
+                        [OfGap (GapMoved 1 (Close c)) | Just c <- [closing]]
+                            <> map (OfGap . GapSourced 1) sources
                 ( fmap (\tracked -> tracked.gap.source) . lookup 1 . (.gaps)
-                        <$> replay g (logOf (started :| Gapped logged : events))
+                        <$> replay g (logOf (started :| OfGap (Gapped logged) : events))
                     )
                     === Right (Just (maybe logged.source NonEmpty.last (NonEmpty.nonEmpty sources)))
 
         it "refuses a source on a seq that is no gap unknown_gap" $
-            replayed [GapSourced 2 Code]
+            replayed [OfGap (GapSourced 2 Code)]
                 `shouldBe` Left (UnknownGap 2 (Sources Code) [EventRef run 1])
 
         it "takes a move on a run that stopped" $
             statusOf
                 <$> replayed
-                    [Stopped (Stop (Gave Blocked) "no access"), GapMoved 1 (Close (Fixed pr1))]
+                    [ OfEngine (Stopped (Stop (Gave Blocked) "no access"))
+                    , OfGap (GapMoved 1 (Close (Fixed pr1)))
+                    ]
                 `shouldBe` Right (Just (Closed (Fixed pr1)))
 
         it "links an open gap to the root it names, in any run" . hedgehog $ do
             root <- forAll genEventRef
-            (statusOf <$> replayed [GapSame 1 root]) === Right (Just (Linked root))
+            (statusOf <$> replayed [OfGap (GapSame 1 root)]) === Right (Just (Linked root))
 
         it "replays a linked gap's own move, which its root's run allowed when logged"
             . hedgehog
@@ -224,44 +231,45 @@ spec = describe "Facts.Gaps.Data.Stored.Gap" $ do
                 move <- forAll genMove
                 cover 20 "proposed" (isPropose move)
                 cover 20 "closed" (not (isPropose move))
-                (statusOf <$> replayed [GapSame 1 root1, GapMoved 1 move])
-                    === (statusOf <$> replayed [GapMoved 1 move])
+                (statusOf <$> replayed [OfGap (GapSame 1 root1), OfGap (GapMoved 1 move)])
+                    === (statusOf <$> replayed [OfGap (GapMoved 1 move)])
 
         it
             "replays a linked gap's link to another root, which its root's run allowed when logged"
-            $ (statusOf <$> replayed [GapSame 1 root1, GapSame 1 root2])
+            $ (statusOf <$> replayed [OfGap (GapSame 1 root1), OfGap (GapSame 1 root2)])
                 `shouldBe` Right (Just (Linked root2))
 
         it "logs the link made already no more: a retry appends no line" $
-            retried (GapSame 1 root1) `shouldBe` Right (Right AlreadyLogged)
+            retried (OfGap (GapSame 1 root1)) `shouldBe` Right (Right AlreadyLogged)
 
         it "refuses a link on a gap with a fix proposed gap_pending, naming its PR" $
-            replayed [GapMoved 1 (Propose pr1), GapSame 1 root1]
+            replayed [OfGap (GapMoved 1 (Propose pr1)), OfGap (GapSame 1 root1)]
                 `shouldBe` Left (GapPending (EventRef run 1) pr1)
 
         it "refuses a link on a closed gap gap_closed" . hedgehog $ do
             closure <- forAll genClosure
-            replayed [GapMoved 1 (Close closure), GapSame 1 root1]
+            replayed [OfGap (GapMoved 1 (Close closure)), OfGap (GapSame 1 root1)]
                 === Left (GapClosed (EventRef run 1) Harness closure)
 
         it "refuses a link on a seq that is no gap unknown_gap" $
-            replayed [GapSame 2 root1]
+            replayed [OfGap (GapSame 2 root1)]
                 `shouldBe` Left (UnknownGap 2 (SameAs root1) [EventRef run 1])
 
         it "names a linked gap among the open gaps no more" $
-            replayed [GapSame 1 root1, GapSourced 2 Code]
+            replayed [OfGap (GapSame 1 root1), OfGap (GapSourced 2 Code)]
                 `shouldBe` Left (UnknownGap 2 (Sources Code) [])
 
         it "takes a linked gap's source, its link kept" $
             fmap (\tracked -> (tracked.gap.source, tracked.status))
                 . lookup 1
                 . (.gaps)
-                <$> replayed [GapSame 1 root1, GapSourced 1 Code]
+                <$> replayed [OfGap (GapSame 1 root1), OfGap (GapSourced 1 Code)]
                 `shouldBe` Right (Just (Code, Linked root1))
 
         it "takes a link on a run that stopped" $
             statusOf
-                <$> replayed [Stopped (Stop (Gave Blocked) "no access"), GapSame 1 root1]
+                <$> replayed
+                    [OfEngine (Stopped (Stop (Gave Blocked) "no access")), OfGap (GapSame 1 root1)]
                 `shouldBe` Right (Just (Linked root1))
   where
     statusOf = fmap (.status) . lookup 1 . (.gaps)
@@ -269,7 +277,7 @@ spec = describe "Facts.Gaps.Data.Stored.Gap" $ do
     fixer = AgentRole "fixer"
     gap = bareGap "the hook drops a line"
     -- A run with a gap at seq 1, then these events.
-    replayed events = replay g (logOf (started :| Gapped gap : events))
+    replayed events = replay g (logOf (started :| OfGap (Gapped gap) : events))
     -- This event appended to a run that logged it already.
     retried event = (\state -> append g state (line 3 event)) <$> replayed [event]
     moves = [Propose pr1, Close (Fixed pr2), Close wontFix]

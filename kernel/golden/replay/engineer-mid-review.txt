@@ -51,7 +51,7 @@ Your Fuel rows at Balanced:
 | Full review of a fix to | data model, auth |
 
 useful [0.5]: load on demand
-  plan.md  ~2  state artifact show 00010203:10
+  plan.md  ~2  state show 00010203:10
 
 archive [0.0]: 0 items and 31 events, ~1.9k tok
   state dump 00010203

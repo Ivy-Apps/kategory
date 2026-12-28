@@ -55,9 +55,16 @@ import Engine.Graph.Graph (OpenGraph)
 import Engine.Plan.Work (ChildRun (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopCause (..))
-import Engine.Run.Stored.Event (Session (..), Start (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..), principalShape)
+import Facts.Feedback.Api (FeedbackEvent (..))
+import Facts.Gaps.Api (GapEvent (..))
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Decider (Decider (..))
+import Facts.Requirements.Api (RequirementEvent (..))
+import Facts.Review.Api (ReviewEvent (..))
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (fixer)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (Epic, epicPr)
@@ -314,7 +321,7 @@ history lineage = refolded (NonEmpty.reverse lineage.logged)
                 ]
                     <> maybe [] (earlier line now) (nonEmpty older)
     earlier line now = case line.event of
-        Voided _ _ -> refolded
+        OfEngine (Voided _ _) -> refolded
         _ -> back now
     graph = flowGraph lineage.state.start.flow
 
@@ -335,7 +342,7 @@ leadBegan lineage =
   where
     begins = \case
         HandedOver _ -> True
-        SessionStarted session -> session.trigger /= ByHarness Trigger.Compact
+        OfEngine (SessionStarted session) -> session.trigger /= ByHarness Trigger.Compact
         _ -> False
 
 -- | The log from the bind of the session that leads the run on: empty when none did.
@@ -655,7 +662,7 @@ movedSince :: Natural -> NonEmpty Envelope -> Bool
 movedSince seq' = any (\line -> line.seq > seq' && moves line)
   where
     moves line = case line.event of
-        SpanStarted _ -> True
+        OfEngine (SpanStarted _) -> True
         event -> line.source == Cli && showsOf event == Moves
 
 -- | What an event shows of the agent that leads its run.
@@ -676,93 +683,95 @@ data Shows
 showsOf :: Event -> Shows
 showsOf = \case
     Observed _ -> Observes
-    SessionStarted session -> case session.trigger of
+    OfEngine (SessionStarted session) -> case session.trigger of
         ByInit _ -> Elsewhere
         ByHarness _ -> Observes
-    Refused _ -> Elsewhere
-    FedBack _ _ -> Moves
+    OfEngine (Refused _) -> Elsewhere
+    OfFeedback (FedBack _ _) -> Moves
     SelfResumed _ -> Elsewhere
+    HandedOut _ -> Elsewhere
+    OfEngine (Titled _) -> Elsewhere
     Chief event -> case event of
         -- A watch prints while its chief is at rest.
         ItemsShown _ -> Observes
         Acted _ -> Elsewhere
-    Gapped _ -> Moves
-    GapMoved _ _ -> Elsewhere
-    GapSourced _ _ -> Elsewhere
-    GapSame _ _ -> Elsewhere
-    UserNeededDone _ _ -> Elsewhere
-    Voided _ _ -> Elsewhere
-    Answered _ _ _ decider -> case decider of
+    OfGap (Gapped _) -> Moves
+    OfGap (GapMoved _ _) -> Elsewhere
+    OfGap (GapSourced _ _) -> Elsewhere
+    OfGap (GapSame _ _) -> Elsewhere
+    OfQuestion (UserNeededDone _ _) -> Elsewhere
+    OfEngine (Voided _ _) -> Elsewhere
+    OfQuestion (Answered _ _ _ decider) -> case decider of
         InAgentSession -> Moves
         UserSaid _ -> Elsewhere
         ByProof _ -> Elsewhere
-    Noted {} -> Moves
-    ArtifactLogged {} -> Moves
-    Retiered _ _ -> Moves
-    Restarted -> Elsewhere
-    SpanStarted _ -> Moves
-    SpanEnded {} -> Elsewhere
-    SpanBound {} -> Elsewhere
-    AgentEnded _ -> Elsewhere
-    Stopped stop -> case stop.reason of
+    OfNote Noted {} -> Moves
+    OfNote ArtifactLogged {} -> Moves
+    OfNote (Retiered _ _) -> Moves
+    OfEngine Restarted -> Elsewhere
+    OfEngine (SpanStarted _) -> Moves
+    OfEngine SpanEnded {} -> Elsewhere
+    OfEngine SpanBound {} -> Elsewhere
+    OfEngine (AgentEnded _) -> Elsewhere
+    OfEngine (Stopped stop) -> case stop.reason of
         ClosedByChief -> Elsewhere
         Gave _ -> Moves
-    Reopened _ -> Elsewhere
-    Started _ -> Elsewhere
-    Extended _ -> Moves
+    OfEngine (Reopened _) -> Elsewhere
+    OfEngine (Started _) -> Elsewhere
+    OfEngine (Extended _) -> Moves
     Took _ _ -> Moves
-    Overridden _ _ -> Moves
-    Asked _ _ -> Moves
-    RetaggedSecurity _ -> Moves
-    RuledOn _ _ -> Moves
-    Forwarded _ _ -> Moves
-    QuestionParked _ _ -> Moves
-    Spawning _ -> Moves
-    Spawned _ -> Moves
-    Resumed _ _ -> Moves
-    Gone _ _ -> Moves
-    HandedBack {} -> Moves
-    TaskMoved _ _ -> Moves
-    Held _ _ -> Moves
-    ActedOn _ _ -> Moves
-    TaskAdded _ _ -> Moves
-    TaskChanged _ _ -> Moves
-    TaskDropped _ -> Moves
-    WorkerHandedBack _ _ -> Moves
-    WorktreeMoved _ _ -> Elsewhere
+    OfEngine (Overridden _ _) -> Moves
+    OfQuestion (Asked _ _) -> Moves
+    OfQuestion (RetaggedSecurity _) -> Moves
+    OfQuestion (RuledOn _ _) -> Moves
+    OfQuestion (Forwarded _ _) -> Moves
+    OfQuestion (QuestionParked _ _) -> Moves
+    OfWorkgraph (Spawning _) -> Moves
+    OfWorkgraph (Spawned _) -> Moves
+    OfWorkgraph (Resumed _ _) -> Moves
+    OfWorkgraph (Gone _ _) -> Moves
+    OfWorkgraph HandedBack {} -> Moves
+    OfWorkgraph (TaskMoved _ _) -> Moves
+    OfWorkgraph (Held _ _) -> Moves
+    OfWorkgraph (ActedOn _ _) -> Moves
+    OfWorkgraph (TaskAdded _ _) -> Moves
+    OfWorkgraph (TaskChanged _ _) -> Moves
+    OfWorkgraph (TaskDropped _) -> Moves
+    OfEngine (WorkerHandedBack _ _) -> Moves
+    OfEngine (WorktreeMoved _ _) -> Elsewhere
     HandedOver _ -> Moves
-    EpicMoved _ _ -> Moves
-    TaskHead _ _ -> Moves
-    TaskBaseChanged {} -> Moves
-    Instructed _ _ -> Elsewhere
-    Launched _ -> Moves
-    UserNeeded _ -> Moves
-    StopgapSet {} -> Moves
-    StopgapUnset _ _ -> Moves
-    SliceAdded _ -> Moves
-    SliceChanged _ -> Moves
-    SliceDropped _ -> Moves
-    SliceMoved _ _ -> Moves
-    RequirementAdded _ _ -> Moves
-    RequirementChanged _ _ -> Moves
-    RequirementDropped _ -> Moves
-    ReviewerPlanted _ -> Moves
-    ReviewerDropped _ -> Moves
-    ReviewerMoved _ _ -> Moves
-    ReviewGathered _ _ -> Moves
-    CausesListed _ -> Moves
-    CauseOwned _ _ -> Moves
-    ShardPlanned _ -> Moves
-    ShardDropped _ -> Moves
-    FileDeferred _ _ -> Moves
-    FileReviewed {} -> Moves
-    FindingRaised {} -> Moves
-    FindingTriaged _ _ -> Moves
-    FindingVerified _ _ -> Moves
-    VerifierPlanted _ _ -> Moves
-    VerifiersPastCap _ -> Moves
-    ConcernDropped _ _ -> Moves
-    RequirementJudged {} -> Moves
+    OfWorkgraph (EpicMoved _ _) -> Moves
+    OfWorkgraph (TaskHead _ _) -> Moves
+    OfWorkgraph TaskBaseChanged {} -> Moves
+    OfNote (Instructed _ _) -> Elsewhere
+    OfEngine (Launched _) -> Moves
+    OfQuestion (UserNeeded _) -> Moves
+    OfNote StopgapSet {} -> Moves
+    OfNote (StopgapUnset _ _) -> Moves
+    OfWorkgraph (SliceAdded _) -> Moves
+    OfWorkgraph (SliceChanged _) -> Moves
+    OfWorkgraph (SliceDropped _) -> Moves
+    OfWorkgraph (SliceMoved _ _) -> Moves
+    OfRequirement (RequirementAdded _ _) -> Moves
+    OfRequirement (RequirementChanged _ _) -> Moves
+    OfRequirement (RequirementDropped _) -> Moves
+    OfReview (ReviewerPlanted _) -> Moves
+    OfReview (ReviewerDropped _) -> Moves
+    OfReview (ReviewerMoved _ _) -> Moves
+    OfReview (ReviewGathered _ _) -> Moves
+    OfReview (CausesListed _) -> Moves
+    OfReview (CauseOwned _ _) -> Moves
+    OfReview (ShardPlanned _) -> Moves
+    OfReview (ShardDropped _) -> Moves
+    OfReview (FileDeferred _ _) -> Moves
+    OfReview FileReviewed {} -> Moves
+    OfReview FindingRaised {} -> Moves
+    OfReview (FindingTriaged _ _) -> Moves
+    OfReview (FindingVerified _ _) -> Moves
+    OfReview (VerifierPlanted _ _) -> Moves
+    OfReview (VerifiersPastCap _) -> Moves
+    OfReview (ConcernDropped _ _) -> Moves
+    OfReview RequirementJudged {} -> Moves
 
 -- | The run's open children, in any standing, as an over run may still have a worker, then theirs.
 openIn :: Lineage -> [AtWork]
@@ -788,7 +797,7 @@ lostSpans :: NonEmpty Envelope -> [ChildId]
 lostSpans logged =
     [ SpanChild (SpanId line.seq)
     | line <- toList logged
-    , SpanStarted _ <- [line.event]
+    , OfEngine (SpanStarted _) <- [line.event]
     , Just session <- [line.session]
     , any (endsAfter session line.seq) ends
         || any (takesOver session line.seq) (latestClaim logged)

@@ -48,6 +48,7 @@ import Engine.Graph.Step (
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Event (
+    EngineEvent (..),
     Note (..),
     RefusalCode (..),
     Session (..),
@@ -57,9 +58,12 @@ import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf, genSaid, genStop)
 import Engine.Testlib.SpanGen (genSpanEnding, genTold)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..), Sing (SimplifyPR))
+import Facts.Feedback.Api (FeedbackEvent (..))
+import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Data.Stored.Gap (Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
+import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (..),
@@ -67,6 +71,7 @@ import Facts.Notes.Data.Stored.Instruction (
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), Sing (PlanS))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Decider (Decider (..))
@@ -90,6 +95,7 @@ import Facts.Questions.Testlib.QuestionGen (
     genReading,
     genReply,
  )
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Cause qualified as Cause (
     Listing (..),
     causeIdText,
@@ -138,6 +144,7 @@ import Facts.Review.Testlib.FindingGen (
  )
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.SourceGen (genSource, genSourceOf)
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceEnding (..),
@@ -367,12 +374,14 @@ spec = describe "Run.Fold" $ do
         let reviewed = fmap (.review) . replayRun g
             fid = Review.findingId "1.blockers.1"
             raisedAt location =
-                FindingRaised
-                    (Log.At (Log.ThisRound Log.WholeDiff Nothing))
-                    (Review.findingAt "1.blockers.1" location Review.Major)
+                OfReview
+                    ( FindingRaised
+                        (Log.At (Log.ThisRound Log.WholeDiff Nothing))
+                        (Review.findingAt "1.blockers.1" location Review.Major)
+                    )
             raised = raisedAt (Review.InFile (Review.path "src/Main.hs"))
         it "refuses a decision on a finding the review never raised" $
-            reviewed [FindingTriaged fid (Review.Kept Review.Minor Review.Other)]
+            reviewed [OfReview (FindingTriaged fid (Review.Kept Review.Minor Review.Other))]
                 `shouldBe` Left (ReviewRefused (Log.UnknownFinding fid))
         it "refuses another finding under a raised finding's id" $
             reviewed
@@ -380,29 +389,35 @@ spec = describe "Run.Fold" $ do
                 `shouldBe` Left (ReviewRefused (Log.FindingTaken fid))
         it "takes the same finding raised again as a no-op that keeps its decision" $
             reviewed
-                [raised, FindingTriaged fid (Review.Kept Review.Minor Review.Other), raised]
-                `shouldBe` reviewed [raised, FindingTriaged fid (Review.Kept Review.Minor Review.Other)]
+                [ raised
+                , OfReview (FindingTriaged fid (Review.Kept Review.Minor Review.Other))
+                , raised
+                ]
+                `shouldBe` reviewed
+                    [raised, OfReview (FindingTriaged fid (Review.Kept Review.Minor Review.Other))]
         it "refuses a verdict on a finding the review never raised" . hedgehog $ do
             verification <- forAll genVerification
-            reviewed [FindingVerified fid verification]
+            reviewed [OfReview (FindingVerified fid verification)]
                 === Left (ReviewRefused (Log.UnknownFinding fid))
         it "keeps the latest verdict on each raised finding" . hedgehog $ do
             verdicts <- forAll (Gen.nonEmpty (Range.linear 1 5) genVerification)
             ( Map.lookup fid . (.verifications)
-                    <$> reviewed (raised : map (FindingVerified fid) (toList verdicts))
+                    <$> reviewed (raised : map (OfReview . FindingVerified fid) (toList verdicts))
                 )
                 === Right (Just (NonEmpty.last verdicts))
         let api = shardId "api"
             plannedFor file =
-                ShardPlanned
-                    ( Log.Shard
-                        api
-                        (titled "the API")
-                        (titled "its handlers change together")
-                        (Review.path file :| [])
-                        []
-                        []
-                        Log.Whole
+                OfReview
+                    ( ShardPlanned
+                        ( Log.Shard
+                            api
+                            (titled "the API")
+                            (titled "its handlers change together")
+                            (Review.path file :| [])
+                            []
+                            []
+                            Log.Whole
+                        )
                     )
         it "refuses another shard under a planned shard's id" $
             reviewed [plannedFor "src/Api.hs", plannedFor "src/Ui.hs"]
@@ -410,12 +425,14 @@ spec = describe "Run.Fold" $ do
         it "takes the same shard planned again as a no-op" $
             reviewed [plannedFor "src/Api.hs", plannedFor "src/Api.hs"]
                 `shouldBe` reviewed [plannedFor "src/Api.hs"]
-        let readIn shard = FileReviewed (GroupId 1) shard (Review.path "src/Api.hs")
+        let readIn shard = OfReview (FileReviewed (GroupId 1) shard (Review.path "src/Api.hs"))
             raisedIn = raisedInAs "1.blockers.1"
             raisedInAs fid' shard =
-                FindingRaised
-                    (Log.At (Log.ThisRound shard Nothing))
-                    (Review.findingAt fid' (Review.InFile (Review.path "src/Api.hs")) Review.Major)
+                OfReview
+                    ( FindingRaised
+                        (Log.At (Log.ThisRound shard Nothing))
+                        (Review.findingAt fid' (Review.InFile (Review.path "src/Api.hs")) Review.Major)
+                    )
         it "refuses a file read in a shard the lead never planned" $
             reviewed [readIn (Log.Planned api)]
                 `shouldBe` Left (ReviewRefused (Log.UnknownShard api))
@@ -444,12 +461,14 @@ spec = describe "Run.Fold" $ do
                 -- Raised in the round past the earlier one's.
                 raisedIn' = raisedInAs "2.blockers.1"
                 earlier =
-                    FindingRaised
-                        (Log.At (Log.PostedIn (Review.round' 1)))
-                        ( Review.findingAt
-                            "1.tests.1"
-                            (Review.InFile (Review.path "src/Api.hs"))
-                            Review.Minor
+                    OfReview
+                        ( FindingRaised
+                            (Log.At (Log.PostedIn (Review.round' 1)))
+                            ( Review.findingAt
+                                "1.tests.1"
+                                (Review.InFile (Review.path "src/Api.hs"))
+                                Review.Minor
+                            )
                         )
             Map.keys . (.found)
                 <$> reviewed [earlier, plannedFor "src/Api.hs", raisedIn' (Log.Planned api)]
@@ -469,20 +488,23 @@ spec = describe "Run.Fold" $ do
                 missing = filter (`notElem` (kinds <> optional)) every
             cover 5 "every required kind" (null missing)
             cover 5 "no optional kind" (all (`notElem` kinds) optional)
-            log' <- evalEither (reviewed (map (uncurry ReviewGathered) gathered))
+            log' <-
+                evalEither
+                    (reviewed (map (OfReview . uncurry ReviewGathered) gathered))
             Log.gatherComplete log'
                 === maybe (Right ()) (Left . Log.GatherIncomplete) (nonEmpty missing)
         it "a_round_gathering_the_same_source_again_logs_it_once" . hedgehog $ do
             origin <- forAll Gen.enumBounded
             source <- forAll genSource
-            let once = [ReviewGathered origin source]
+            let once = [OfReview (ReviewGathered origin source)]
             reviewed (once <> once) === reviewed once
         it "a_round_never_gathers_a_kind_twice" . hedgehog $ do
             kind <- forAll Gen.enumBounded
             let ofKind = (,) <$> Gen.enumBounded <*> genSourceOf kind
             earlier <- forAll ofKind
             later <- forAll (Gen.filter (/= earlier) ofKind)
-            reviewed (map (uncurry ReviewGathered) [earlier, later])
+            reviewed
+                (map (OfReview . uncurry ReviewGathered) [earlier, later])
                 === Left (ReviewRefused (Log.GatheredTwice kind))
 
     describe "a triage's judgement (picksFrom)" $ do
@@ -534,18 +556,20 @@ spec = describe "Run.Fold" $ do
             gathered events = (.review.sources) <$> replayed events
             -- The sources a review's shell reads itself.
             mechanical =
-                ReviewGathered
-                    Log.Gathered
-                    ( Log.DiffIndex
-                        Log.Diff
-                            { base = Nothing
-                            , headSha = Nothing
-                            , lastPosted = Nothing
-                            , files = []
-                            , lines = Nothing
-                            }
+                OfReview
+                    ( ReviewGathered
+                        Log.Gathered
+                        ( Log.DiffIndex
+                            Log.Diff
+                                { base = Nothing
+                                , headSha = Nothing
+                                , lastPosted = Nothing
+                                , files = []
+                                , lines = Nothing
+                                }
+                        )
                     )
-                    : [ ReviewGathered Log.Gathered (Log.Body kind "")
+                    : [ OfReview (ReviewGathered Log.Gathered (Log.Body kind ""))
                       | kind <-
                             [Log.PrBody, Log.LinkedIssue, Log.RepoRules, Log.SimilarPrs, Log.EarlierThreads]
                       ]
@@ -560,7 +584,7 @@ spec = describe "Run.Fold" $ do
                 , spanEnded n (WithHandback told text)
                 ]
             -- A parent's log, its start seq 0: each loop's researcher spawned, then handed back.
-            parentOf flow events = toList (logOf (Started (startOf flow (ByUser OwnPr)) :| events))
+            parentOf flow events = toList (logOf (OfEngine (Started (startOf flow (ByUser OwnPr))) :| events))
             inGather = handedBackBy (tookIn (scopePath Block.gatherName) ResearchSpawned) researcher
             inDerisk = handedBackBy (tookIn (scopePath Block.deriskName) DeriskResearchSpawned)
             inDeriskAs told = handedBackAs told (tookIn (scopePath Block.deriskName) DeriskResearchSpawned)
@@ -576,7 +600,7 @@ spec = describe "Run.Fold" $ do
             -- Each source a review under this parent inherits, by kind.
             inheritedFrom parent =
                 [ (kind, text)
-                | ReviewGathered Log.Inherited (Log.Body kind text) <-
+                | OfReview (ReviewGathered Log.Inherited (Log.Body kind text)) <-
                     Fold.gatherWrite mempty parent []
                 ]
             -- The risk an engineer child inherits, none read as empty.
@@ -616,17 +640,19 @@ spec = describe "Run.Fold" $ do
             -- As the shell logs it: the skeptic joins the researchers' family.
             skepticRun =
                 [ skepticSpawn
-                , SpanStarted
-                    ( SpanStart
-                        skeptic
-                        researcher
-                        (Harness "claude-code")
-                        "Read it."
-                        Nothing
-                        Nothing
-                        Nothing
-                        NoRepo
-                        Event.Fresh
+                , OfEngine
+                    ( SpanStarted
+                        ( SpanStart
+                            skeptic
+                            researcher
+                            (Harness "claude-code")
+                            "Read it."
+                            Nothing
+                            Nothing
+                            Nothing
+                            NoRepo
+                            Event.Fresh
+                        )
                     )
                 , spanEnded 11 (WithHandback (Told ReadyWord) "READY\nC1. a lock is taken twice")
                 ]
@@ -640,19 +666,23 @@ spec = describe "Run.Fold" $ do
             regroup = tookIn mempty TriageRegroup
             -- One reviewer planted by the plan, sent and handed back.
             reviewedRound =
-                [ ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| [])))
+                [ OfReview (ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| []))))
                 , plan
                 , prNotes
                 , owned
-                , ReviewerMoved (Slot (GroupId 1) WholeDiff) ReviewerSent
-                , ReviewerMoved
-                    (Slot (GroupId 1) WholeDiff)
-                    (ReviewerHandedBack (Told ReadyWord) Nothing)
+                , OfReview (ReviewerMoved (Slot (GroupId 1) WholeDiff) ReviewerSent)
+                , OfReview
+                    ( ReviewerMoved
+                        (Slot (GroupId 1) WholeDiff)
+                        (ReviewerHandedBack (Told ReadyWord) Nothing)
+                    )
                 ]
             -- How many times the writes log the risk.
             prRisks events =
                 length
-                    [() | ReviewGathered _ (Log.Body Log.Risk _) <- gatheredOn prGraph events]
+                    [ ()
+                    | OfReview (ReviewGathered _ (Log.Body Log.Risk _)) <- gatheredOn prGraph events
+                    ]
         it "pr-review: the lead plans while the skeptic works, then awaits it" $
             atName <$> prReplayed (ownWrite <> take 2 skepticRun <> [plan])
                 `shouldBe` Right (Just (StateName "risk/researchers"))
@@ -709,7 +739,7 @@ spec = describe "Run.Fold" $ do
                     ( Fold.gatherWrite
                         mempty
                         (parentOf Engineer [])
-                        (mechanical <> [ReviewGathered Log.Gathered adrIndex])
+                        (mechanical <> [OfReview (ReviewGathered Log.Gathered adrIndex)])
                     )
                 `shouldBe` Right (Just (Log.Gathered, adrIndex))
         it
@@ -776,18 +806,18 @@ spec = describe "Run.Fold" $ do
                 `shouldBe` Right ([], 1)
         it "logs no causes for a risk no skeptic handed back" $
             [ listed
-            | CausesListed listed <-
+            | OfReview (CausesListed listed) <-
                 gatheredOn reviewGraph (ownWrite <> riskBy researcher 12 "READY\nC1. a fact")
             ]
                 <> [ listed
-                   | CausesListed listed <-
+                   | OfReview (CausesListed listed) <-
                         Fold.gatherWrite mempty (derisked [(Told ReadyWord, "C1. a fact")]) mechanical
                    ]
                 `shouldBe` []
         it "replays a log older than causes, its skeptic's lines listing none" $
             listedBy
                 ( filter
-                    (\case CausesListed _ -> False; _ -> True)
+                    (\case OfReview (CausesListed _) -> False; _ -> True)
                     ( Fold.gatherWrite
                         mempty
                         (parentOf Engineer (inDerisk skeptic 2 "READY\nC1. empty input crashes"))
@@ -860,7 +890,7 @@ spec = describe "Run.Fold" $ do
         it "a_loop's_notes_never_replace_a_kind_already_gathered" . hedgehog $ do
             origin <- forAll Gen.enumBounded
             text <- forAll genText
-            let earlier = ReviewGathered origin (Log.Body Log.Risk text)
+            let earlier = OfReview (ReviewGathered origin (Log.Body Log.Risk text))
             fmap
                 (Map.lookup (Log.BodyOf Log.Risk))
                 (gathered (earlier : ownWrite <> riskResearched 13))
@@ -870,35 +900,43 @@ spec = describe "Run.Fold" $ do
         let tenXLog events = logOf (byUser TenX :| events)
             tenXRun = replay tenXGraph . tenXLog
             toEngineers =
-                [ Overridden (StateName "breakdown") "the plan is agreed"
+                [ OfEngine (Overridden (StateName "breakdown") "the plan is agreed")
                 , brokenInto (plainTask "t1" [])
                 ]
             child = childOf "c1" "t1"
-            childFinished = HandedBack (runId "c1") Nothing (Finished (oneLine "PR #1") Routine)
+            childFinished =
+                OfWorkgraph
+                    (HandedBack (runId "c1") Nothing (Finished (oneLine "PR #1") Routine))
             rePlan =
-                [ Overridden (StateName "breakdown") "re-plan"
+                [ OfEngine (Overridden (StateName "breakdown") "re-plan")
                 , brokenInto (plainTask "t2" [])
                 ]
         it "refuses a child's spawn off the fan-out's await, at its merge" $
             tenXRun
-                (toEngineers <> [Overridden (StateName "merge") "to the merge", Spawned child])
+                ( toEngineers
+                    <> [ OfEngine (Overridden (StateName "merge") "to the merge")
+                       , OfWorkgraph (Spawned child)
+                       ]
+                )
                 `shouldSatisfy` refusedNoEdge
         it "logs a child's spawn and hand-back at the fan-out, staying there" $
             atName
                 <$> tenXRun
                     ( toEngineers
-                        <> [Spawned child, HandedBack (runId "c1") Nothing (AsksUp (QId (runId "c1") 1))]
+                        <> [ OfWorkgraph (Spawned child)
+                           , OfWorkgraph (HandedBack (runId "c1") Nothing (AsksUp (QId (runId "c1") 1)))
+                           ]
                     )
                 `shouldBe` Right (Just (StateName "engineers"))
         it "waits at the engineers' await while a task is unsettled" $
-            atName <$> tenXRun (toEngineers <> [Spawned child])
+            atName <$> tenXRun (toEngineers <> [OfWorkgraph (Spawned child)])
                 `shouldBe` Right (Just (StateName "engineers"))
         it "waits at the engineers' await while a task's PR is in CI" $
             atName
                 <$> tenXRun
                     ( toEngineers
-                        <> [ Spawned child
-                           , TaskMoved (refTo "t1") (InCi (Url "pr"))
+                        <> [ OfWorkgraph (Spawned child)
+                           , OfWorkgraph (TaskMoved (refTo "t1") (InCi (Url "pr")))
                            , childFinished
                            ]
                     )
@@ -907,13 +945,13 @@ spec = describe "Run.Fold" $ do
             atName
                 <$> tenXRun
                     ( toEngineers
-                        <> [ Spawned child
+                        <> [ OfWorkgraph (Spawned child)
                            , childFinished
                            ]
                     )
                 `shouldBe` Right (Just (StateName "merge"))
         it "refuses a task the breakdown lacks" $
-            tenXRun (toEngineers <> [Held (refTo "t9") (Url "u")])
+            tenXRun (toEngineers <> [OfWorkgraph (Held (refTo "t9") (Url "u"))])
                 `shouldBe` Left
                     (FanRefused (Task.WorkRefused (Work.ChildGraph (Work.Unknown (TaskId "t9")))))
         it "takes a stop at the merge once every task is parked" $ do
@@ -921,17 +959,19 @@ spec = describe "Run.Fold" $ do
             (.stopped)
                 <$> tenXRun
                     ( toEngineers
-                        <> [TaskMoved (refTo "t1") (Parked "out of scope" Nothing), Stopped allParked]
+                        <> [ OfWorkgraph (TaskMoved (refTo "t1") (Parked "out of scope" Nothing))
+                           , OfEngine (Stopped allParked)
+                           ]
                     )
                 `shouldBe` Right (Just allParked)
         it "refuses a new breakdown while a child is at work" $
-            tenXRun (toEngineers <> [Spawned child] <> rePlan)
+            tenXRun (toEngineers <> [OfWorkgraph (Spawned child)] <> rePlan)
                 `shouldBe` Left (FanRefused (Task.WorkRefused (Work.Busy (TaskId "t1" :| []))))
         it "starts a fresh fan-out at a new breakdown once every child handed back" $
             fmap (.id) . Work.nodesOf Task.kind . currentFan
                 <$> tenXRun
                     ( toEngineers
-                        <> [ Spawned child
+                        <> [ OfWorkgraph (Spawned child)
                            , childFinished
                            ]
                         <> rePlan
@@ -939,23 +979,23 @@ spec = describe "Run.Fold" $ do
                 `shouldBe` Right [TaskId "t2"]
         it "adds a task mid-run, one the merge then awaits" $ do
             let fix = plainTask "fix" []
-                withFix = toEngineers <> [TaskAdded 1 fix]
+                withFix = toEngineers <> [OfWorkgraph (TaskAdded 1 fix)]
             fmap (.id) . Work.nodesOf Task.kind . currentFan <$> tenXRun withFix
                 `shouldBe` Right [TaskId "t1", TaskId "fix"]
             tenXRun
                 ( withFix
-                    <> [ TaskMoved (refTo "t1") (Merged (Url "pr"))
-                       , TaskMoved (refTo "fix") (InReview (Url "fix-pr"))
+                    <> [ OfWorkgraph (TaskMoved (refTo "t1") (Merged (Url "pr")))
+                       , OfWorkgraph (TaskMoved (refTo "fix") (InReview (Url "fix-pr")))
                        , stepTook (MergeDone engineers (Url "pr"))
                        ]
                 )
                 `shouldBe` Left (FanRefused (Task.Unmerged (TaskId "fix" :| [])))
         it "refuses an added task under an id the fan-out has" $
-            tenXRun (toEngineers <> [TaskAdded 1 (plainTask "t1" [])])
+            tenXRun (toEngineers <> [OfWorkgraph (TaskAdded 1 (plainTask "t1" []))])
                 `shouldBe` Left (FanRefused (Task.Taken (TaskId "t1") 2))
         it "frees every agent at a restart, so its child waits on the run" $
             fmap (.child.run) . Work.waiting Task.kind . currentFan
-                <$> tenXRun (toEngineers <> [Spawned child, Restarted])
+                <$> tenXRun (toEngineers <> [OfWorkgraph (Spawned child), OfEngine Restarted])
                 `shouldBe` Right [runId "c1"]
         it
             "takes a child's hand-back, a merge, a held wake, a spawn and an added task while the run re-plans"
@@ -965,14 +1005,14 @@ spec = describe "Run.Fold" $ do
                 (\state -> (atName state, map facts (Map.elems state.fans)))
                     <$> tenXRun
                         ( toEngineers
-                            <> [ Spawned child
-                               , Overridden (StateName "plan") "re-plan"
+                            <> [ OfWorkgraph (Spawned child)
+                               , OfEngine (Overridden (StateName "plan") "re-plan")
                                , childFinished
-                               , TaskMoved (refTo "t1") (Merged (Url "pr"))
-                               , Held (refTo "t1") (Url "pull/2")
-                               , TaskAdded 1 fix
-                               , Spawning (refTo "fix")
-                               , Spawned (childOf "c2" "fix")
+                               , OfWorkgraph (TaskMoved (refTo "t1") (Merged (Url "pr")))
+                               , OfWorkgraph (Held (refTo "t1") (Url "pull/2"))
+                               , OfWorkgraph (TaskAdded 1 fix)
+                               , OfWorkgraph (Spawning (refTo "fix"))
+                               , OfWorkgraph (Spawned (childOf "c2" "fix"))
                                ]
                         )
                     `shouldBe` Right
@@ -1015,8 +1055,8 @@ spec = describe "Run.Fold" $ do
             "refuses a child's hand-back at its fan-out's breakdown: only the await takes it"
             $ tenXRun
                 ( toEngineers
-                    <> [ Spawned child
-                       , Overridden (StateName "breakdown") "re-plan"
+                    <> [ OfWorkgraph (Spawned child)
+                       , OfEngine (Overridden (StateName "breakdown") "re-plan")
                        , childFinished
                        ]
                 )
@@ -1026,14 +1066,14 @@ spec = describe "Run.Fold" $ do
             $ map
                 (fmap (\state -> (atName state, Work.statuses (currentFan state))) . tenXRun)
                 [ toEngineers
-                    <> [ Spawned child
-                       , HandedBack (runId "c1") Nothing (Awaits Ci (oneLine "PR #1"))
-                       , TaskMoved (refTo "t1") (Parked "later" Nothing)
-                       , Resumed (runId "c1") (Just (refTo "t1"))
+                    <> [ OfWorkgraph (Spawned child)
+                       , OfWorkgraph (HandedBack (runId "c1") Nothing (Awaits Ci (oneLine "PR #1")))
+                       , OfWorkgraph (TaskMoved (refTo "t1") (Parked "later" Nothing))
+                       , OfWorkgraph (Resumed (runId "c1") (Just (refTo "t1")))
                        ]
                 , toEngineers
-                    <> [ TaskMoved (refTo "t1") (Parked "later" Nothing)
-                       , Spawning (refTo "t1")
+                    <> [ OfWorkgraph (TaskMoved (refTo "t1") (Parked "later" Nothing))
+                       , OfWorkgraph (Spawning (refTo "t1"))
                        ]
                 ]
                 `shouldBe` replicate 2 (Right (Just (StateName "engineers"), Map.empty))
@@ -1044,7 +1084,7 @@ spec = describe "Run.Fold" $ do
                     spent = toEngineers <> retrySpent (QId (runId "r") 1) again
                 map
                     (void . tenXRun . (spent <>) . pure)
-                    [RuledOn again retry, Forwarded again TheUser]
+                    [OfQuestion (RuledOn again retry), OfQuestion (Forwarded again TheUser)]
                     `shouldBe` [ Left (NotAllowed (MayNotRule again Role.Orchestrator Ask.Stuck))
                                , Right ()
                                ]
@@ -1053,9 +1093,9 @@ spec = describe "Run.Fold" $ do
             $ atName
                 <$> tenXRun
                     ( toEngineers
-                        <> [ TaskMoved (refTo "t1") (Parked "later" Nothing)
-                           , Spawning (refTo "t1")
-                           , Spawned child
+                        <> [ OfWorkgraph (TaskMoved (refTo "t1") (Parked "later" Nothing))
+                           , OfWorkgraph (Spawning (refTo "t1"))
+                           , OfWorkgraph (Spawned child)
                            ]
                     )
                 `shouldBe` Right (Just (StateName "engineers"))
@@ -1068,10 +1108,10 @@ spec = describe "Run.Fold" $ do
               )
                 <$> tenXRun
                     ( toEngineers
-                        <> [ Spawned child
+                        <> [ OfWorkgraph (Spawned child)
                            , childFinished
-                           , TaskMoved (refTo "t1") (Merged (Url "pr"))
-                           , Held (refTo "t1") (Url "pull/2")
+                           , OfWorkgraph (TaskMoved (refTo "t1") (Merged (Url "pr")))
+                           , OfWorkgraph (Held (refTo "t1") (Url "pull/2"))
                            ]
                         <> rePlan
                     )
@@ -1092,16 +1132,16 @@ spec = describe "Run.Fold" $ do
         let toImplement =
                 fuelSet Balanced
                     : take 16 happyPath
-                        <> [ SliceAdded (sliceOf "s1" [])
-                           , SliceAdded (sliceOf "s2" [])
+                        <> [ OfWorkgraph (SliceAdded (sliceOf "s1" []))
+                           , OfWorkgraph (SliceAdded (sliceOf "s2" []))
                            , stepTook SliceDone
                            ]
                         <> foldMap handedBack [s1, s2]
             handedBack slice =
-                [ SliceMoved slice (WorkerSent 1)
-                , SliceMoved slice (WorkerEnded 1 BriefDone Set.empty)
+                [ OfWorkgraph (SliceMoved slice (WorkerSent 1))
+                , OfWorkgraph (SliceMoved slice (WorkerEnded 1 BriefDone Set.empty))
                 ]
-            merged slice = SliceMoved slice (SliceMerged mergeSha Nothing)
+            merged slice = OfWorkgraph (SliceMoved slice (SliceMerged mergeSha Nothing))
             implementDone = stepTook (ImplementDone (Commit sha everyArea))
             at = fmap atName . replayRun g
             s1 = sliceId "s1"
@@ -1110,7 +1150,7 @@ spec = describe "Run.Fold" $ do
             at (toImplement <> [merged s1, merged s2])
                 `shouldBe` Right (Just (StateName "skip_refactor"))
         it "leaves the await at the drop that settles the last live slice" $
-            at (toImplement <> [merged s1, SliceDropped s2])
+            at (toImplement <> [merged s1, OfWorkgraph (SliceDropped s2)])
                 `shouldBe` Right (Just (StateName "skip_refactor"))
         it
             "goes from the slices' join to the refactor's choice at every Fuel"
@@ -1148,14 +1188,17 @@ spec = describe "Run.Fold" $ do
             s2 = sliceId "s2"
             g1 = Slot (GroupId 1) WholeDiff
             g2 = Slot (GroupId 2) WholeDiff
-            sliced = [SliceAdded (sliceOf "s1" []), SliceAdded (sliceOf "s2" [])]
+            sliced =
+                [ OfWorkgraph (SliceAdded (sliceOf "s1" []))
+                , OfWorkgraph (SliceAdded (sliceOf "s2" []))
+                ]
             planted =
-                [ ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| [])))
-                , ReviewerPlanted (wholeDiff (Grouped 2 (requirementId 2 :| [])))
+                [ OfReview (ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| []))))
+                , OfReview (ReviewerPlanted (wholeDiff (Grouped 2 (requirementId 2 :| []))))
                 ]
             reviewed reviewer =
-                [ ReviewerMoved reviewer ReviewerSent
-                , ReviewerMoved reviewer (ReviewerHandedBack (Told ReadyWord) Nothing)
+                [ OfReview (ReviewerMoved reviewer ReviewerSent)
+                , OfReview (ReviewerMoved reviewer (ReviewerHandedBack (Told ReadyWord) Nothing))
                 ]
             reviewerSpan origin =
                 agentBegan origin (AgentRole "reviewer") "Review it.\nReviewer: G2\n"
@@ -1173,12 +1216,18 @@ spec = describe "Run.Fold" $ do
             continuationEnds n word =
                 spanEnded n (WithHandback (Told word) "READY reviewed")
         it "stays at the implementers' await while a slice is unsettled" $
-            after implementers (sliced <> [SliceMoved s1 (SliceMerged mergeSha Nothing)])
+            after
+                implementers
+                (sliced <> [OfWorkgraph (SliceMoved s1 (SliceMerged mergeSha Nothing))])
                 `shouldBe` Right (Just (StateName "implementers"))
         it "leaves the implementers' await once every slice settles" $
             after
                 implementers
-                (sliced <> [SliceMoved s1 (SliceMerged mergeSha Nothing), SliceDropped s2])
+                ( sliced
+                    <> [ OfWorkgraph (SliceMoved s1 (SliceMerged mergeSha Nothing))
+                       , OfWorkgraph (SliceDropped s2)
+                       ]
+                )
                 `shouldBe` Right (Just (StateName "refactor"))
         it "stays at the review agents' await while a reviewer is unsettled" $
             after reviewAgents (planted <> reviewed g1)
@@ -1192,10 +1241,12 @@ spec = describe "Run.Fold" $ do
                     concat
                         ( replicate
                             times
-                            [ ReviewerMoved g2 ReviewerSent
-                            , ReviewerMoved
-                                g2
-                                (ReviewerHandedBack (Rejected (titled "no ## Coverage")) Nothing)
+                            [ OfReview (ReviewerMoved g2 ReviewerSent)
+                            , OfReview
+                                ( ReviewerMoved
+                                    g2
+                                    (ReviewerHandedBack (Rejected (titled "no ## Coverage")) Nothing)
+                                )
                             ]
                         )
                in map (after reviewAgents . ((planted <> reviewed g1) <>) . rejected) [3, 4]
@@ -1206,11 +1257,11 @@ spec = describe "Run.Fold" $ do
                     concat
                         ( replicate
                             4
-                            [ ReviewerMoved g2 ReviewerSent
-                            , ReviewerMoved g2 (ReviewerHandedBack (Told FailedWord) Nothing)
+                            [ OfReview (ReviewerMoved g2 ReviewerSent)
+                            , OfReview (ReviewerMoved g2 (ReviewerHandedBack (Told FailedWord) Nothing))
                             ]
                         )
-                  fifth = ReviewerMoved g2 ReviewerSent
+                  fifth = OfReview (ReviewerMoved g2 ReviewerSent)
                   replayed events = replayRun (awaiting reviewAgents) (planted <> events)
                in ( isLeft . (`reviewerRefused` fifth) <$> replayed failed
                   , atName <$> replayed (failed <> [fifth])
@@ -1244,11 +1295,11 @@ spec = describe "Run.Fold" $ do
                     agentSpawned implementer "fix it"
                 endedStopped =
                     [ briefed
-                    , Stopped (Stop (Gave Blocked) "why")
+                    , OfEngine (Stopped (Stop (Gave Blocked) "why"))
                     , spanEnded 1 (WithHandback (Told ReadyWord) "READY fixed")
                     ]
              in ( after "others" endedStopped
-                , after "others" (endedStopped <> [Reopened "fixed"])
+                , after "others" (endedStopped <> [OfEngine (Reopened "fixed")])
                 )
                     `shouldBe` (Right (Just (StateName "others")), Right (Just (StateName "refactor")))
         it "leaves another group's await whatever slices and reviewers are open" $
@@ -1264,7 +1315,7 @@ spec = describe "Run.Fold" $ do
                 <$> replayRun
                     (awaiting implementers)
                     ( sliced
-                        <> [ SliceMoved s1 (WorkerSent 1)
+                        <> [ OfWorkgraph (SliceMoved s1 (WorkerSent 1))
                            , agentSpawned implementer "Slice: s1\nBrief: v1\n"
                            ]
                     )
@@ -1274,12 +1325,12 @@ spec = describe "Run.Fold" $ do
                 `shouldBe` Right Reviewer.Done
         it "halts a resumed reviewer the kernel stopped, so a successor may follow" $
             doneAfter
-                (upToResume <> [ReviewerMoved g2 ReviewerStopped])
+                (upToResume <> [OfReview (ReviewerMoved g2 ReviewerStopped)])
                 `shouldBe` Right Reviewer.Planned
         it "moves nothing by a stopped resumed reviewer's late hand-back" $
             doneAfter
                 ( upToResume
-                    <> [ReviewerMoved g2 ReviewerStopped, continuationEnds 7 ReadyWord]
+                    <> [OfReview (ReviewerMoved g2 ReviewerStopped), continuationEnds 7 ReadyWord]
                 )
                 `shouldBe` Right Reviewer.Planned
         it
@@ -1288,7 +1339,7 @@ spec = describe "Run.Fold" $ do
             -- The successor is span 9; the late hand-back ends span 7.
             doneAfter
                 ( upToResume
-                    <> [ ReviewerMoved g2 ReviewerStopped
+                    <> [ OfReview (ReviewerMoved g2 ReviewerStopped)
                        , reviewerSpan Event.Fresh
                        , continuationEnds 7 ReadyWord
                        ]
@@ -1299,7 +1350,7 @@ spec = describe "Run.Fold" $ do
             $ ( (\state -> Map.lookup g2 state.review.rejected)
                     <$> stateAfter
                         ( upToResume
-                            <> [ ReviewerMoved g2 ReviewerStopped
+                            <> [ OfReview (ReviewerMoved g2 ReviewerStopped)
                                , spanEnded 7 (WithHandback (Rejected (titled "no Coverage")) "READY")
                                ]
                         )
@@ -1309,7 +1360,7 @@ spec = describe "Run.Fold" $ do
             "keeps the sent span whose resume the kernel stopped, though its continuation never started"
             $ ( (.stoppedSpans)
                     <$> stateAfter
-                        (upToAwait <> [ReviewerMoved g2 ReviewerStopped])
+                        (upToAwait <> [OfReview (ReviewerMoved g2 ReviewerStopped)])
               )
                 `shouldBe` Right (Set.singleton (SpanId 5))
         it
@@ -1318,7 +1369,7 @@ spec = describe "Run.Fold" $ do
             -- The stop is event 7, the continuation span 8.
             doneAfter
                 ( upToAwait
-                    <> [ ReviewerMoved g2 ReviewerStopped
+                    <> [ OfReview (ReviewerMoved g2 ReviewerStopped)
                        , reviewerSpan (Event.Continues (SpanId 5))
                        , continuationEnds 8 ReadyWord
                        ]
@@ -1361,14 +1412,14 @@ spec = describe "Run.Fold" $ do
         it "refuses the end of a line that starts no span" $
             open [fuelSet Balanced, ended 1] `shouldBe` Left (SpanNotOpen (SpanId 1))
         it "forgets every span at a restart, so its end is refused" $
-            open [started' fixer, Restarted, ended 1]
+            open [started' fixer, OfEngine Restarted, ended 1]
                 `shouldBe` Left (SpanNotOpen (SpanId 1))
         it "forgets a span whose start is voided, so its lead may hand back" $
-            open [started' fixer, started' fixer, Voided 1 "lost at a crash"]
+            open [started' fixer, started' fixer, OfEngine (Voided 1 "lost at a crash")]
                 `shouldBe` Right [(fixer, 2)]
         it "ends by role the oldest span open since the restart, never one before it" $
             (\state -> returnOf state fixer Nothing Nothing (NoHandback Nothing))
-                <$> afterLog [started' fixer, Restarted, started' fixer]
+                <$> afterLog [started' fixer, OfEngine Restarted, started' fixer]
                 `shouldBe` Right (Just (spanEnded 3 (NoHandback Nothing)))
         it "ends no span by role for a hand-back naming its agent" $
             ( \state -> returnOf state fixer (Just (AgentId "a1")) Nothing (NoHandback Nothing)
@@ -1475,7 +1526,7 @@ spec = describe "Run.Fold" $ do
             open [started' fixer, closed 1, ended 1, ended 1]
                 `shouldBe` Left (SpanNotOpen (SpanId 1))
         it "forgets a closing message at a restart, so no hand-back replaces it" $
-            open [started' fixer, closed 1, Restarted, ended 1]
+            open [started' fixer, closed 1, OfEngine Restarted, ended 1]
                 `shouldBe` Left (SpanNotOpen (SpanId 1))
         it
             "ends a span with no hand-back again for a real hand-back alone, never for no hand-back"
@@ -1562,10 +1613,10 @@ spec = describe "Run.Fold" $ do
                 (.agentEnded)
                     <$> replayFlow Engineer g events
         it "holds the agent that ended with no hand-back" $
-            endedAfter [fuelSet Balanced, AgentEnded (AgentId "e1")]
+            endedAfter [fuelSet Balanced, OfEngine (AgentEnded (AgentId "e1"))]
                 `shouldBe` Right (Just (AgentId "e1"))
         it "forgets it once a step moves the run again, as a fresh agent resumed it" $
-            endedAfter [AgentEnded (AgentId "e1"), fuelSet Balanced]
+            endedAfter [OfEngine (AgentEnded (AgentId "e1")), fuelSet Balanced]
                 `shouldBe` Right Nothing
         it
             "holds none on a log that never ended an agent, as one written before agents ended"
@@ -1587,8 +1638,9 @@ spec = describe "Run.Fold" $ do
             t1 = TaskId "t1"
             firstDone =
                 [ brokenInto (plainTask "t1" [])
-                , Spawned (childOf "c1" "t1")
-                , HandedBack (runId "c1") Nothing (Finished (oneLine "PR #1") Routine)
+                , OfWorkgraph (Spawned (childOf "c1" "t1"))
+                , OfWorkgraph
+                    (HandedBack (runId "c1") Nothing (Finished (oneLine "PR #1") Routine))
                 ]
             bothDone = firstDone
         it "passes the second, empty fan-out by itself" $
@@ -1600,7 +1652,7 @@ spec = describe "Run.Fold" $ do
             (.at)
                 <$> twoFansRun
                     ( bothDone
-                        <> [ TaskMoved (refTo "t1") (Merged (Url "pr"))
+                        <> [ OfWorkgraph (TaskMoved (refTo "t1") (Merged (Url "pr")))
                            , stepTook (MergeDone engineers (Url "pr"))
                            ]
                     )
@@ -1609,7 +1661,7 @@ spec = describe "Run.Fold" $ do
             "takes a task's held wake off every fan-out's state, in the fan-out holding the task"
             $ fmap (.notes.held) . Map.elems . (.fans)
                 <$> twoFansRun
-                    (bothDone <> [Held (refTo "t1") (Url "pr2")])
+                    (bothDone <> [OfWorkgraph (Held (refTo "t1") (Url "pr2"))])
                 `shouldBe` Right [[(t1, Url "pr2")]]
 
     describe "a flow with a scoped copy" $ do
@@ -1681,9 +1733,10 @@ spec = describe "Run.Fold" $ do
             inA = tookIn (scopePath "a")
             settled =
                 [ inA (BreakdownDone engineers (listedOf (plainTask "t1" [] :| [])))
-                , Spawned (childOf "c1" "t1")
-                , HandedBack (runId "c1") Nothing (Finished (oneLine "PR #1") Routine)
-                , TaskMoved (refTo "t1") (Merged (Url "pr"))
+                , OfWorkgraph (Spawned (childOf "c1" "t1"))
+                , OfWorkgraph
+                    (HandedBack (runId "c1") Nothing (Finished (oneLine "PR #1") Routine))
+                , OfWorkgraph (TaskMoved (refTo "t1") (Merged (Url "pr")))
                 , inA (MergeNextRound engineers)
                 , stepTook (PlanDone "plan.md")
                 ]
@@ -1763,8 +1816,8 @@ spec = describe "Run.Fold" $ do
             forAll
                 ( Gen.element
                     [ []
-                    , [Refused (Note (RefusalCode "no_edge") "no edge" "state next")]
-                    , [Stopped (Stop (Gave Blocked) "why")]
+                    , [OfEngine (Refused (Note (RefusalCode "no_edge") "no edge" "state next"))]
+                    , [OfEngine (Stopped (Stop (Gave Blocked) "why"))]
                     ]
                 )
         let walked = take cut events <> settled
@@ -1772,8 +1825,10 @@ spec = describe "Run.Fold" $ do
         loggedOnly <-
             forAll
                 ( Gen.choice
-                    [ FedBack <$> Gen.enumBounded <*> genNonBlank
+                    [ (\a b -> OfFeedback (FedBack a b)) <$> Gen.enumBounded <*> genNonBlank
                     , Observed <$> genObservation
+                    , HandedOut <$> Gen.enumBounded
+                    , OfEngine . Titled <$> genOneLine
                     ]
                 )
         case append flow state (line (fromIntegral (length walked) + 1) loggedOnly) of
@@ -1852,10 +1907,11 @@ spec = describe "Run.Fold" $ do
                 toReview
                     <> reviewRounds [["A"]]
                     <> fixedAndReReviewed
-                    <> [ SliceAdded (Slice fixA [] (titled "fix A") (Fixes (Row (Label "A") :| [])))
+                    <> [ OfWorkgraph
+                            (SliceAdded (Slice fixA [] (titled "fix A") (Fixes (Row (Label "A") :| []))))
                        , stepTook (PickLoop pickedA)
                        , askStuck
-                       , SliceDropped fixA
+                       , OfWorkgraph (SliceDropped fixA)
                        ]
         it
             "exits by pick.final at fix once Stuck was asked at the fixers' await in this round"
@@ -1981,8 +2037,8 @@ spec = describe "Run.Fold" $ do
             (flow, written, live) <- forAll genShellLog
             let events = map (.event) (NonEmpty.toList written)
             cover 30 "a pick" (or [isPick took | Took _ took <- events])
-            cover 10 "a question" (or [True | Asked _ _ <- events])
-            cover 20 "a void" (or [True | Voided _ _ <- events])
+            cover 10 "a question" (or [True | OfQuestion (Asked _ _) <- events])
+            cover 20 "a void" (or [True | OfEngine (Voided _ _) <- events])
             replay flow written === Right live
 
         it "replaying_a_prefix_then_appending_the_rest_is_replaying_the_whole"
@@ -2020,7 +2076,8 @@ spec = describe "Run.Fold" $ do
 
         it "the_answer_that_came_down_is_the_answer_the_run_holds" . hedgehog $ do
             (state, logged) <- forAll genAskLog
-            let answers = [(qid, reply) | Answered qid reply _ _ <- NonEmpty.toList logged]
+            let answers =
+                    [(qid, reply) | OfQuestion (Answered qid reply _ _) <- NonEmpty.toList logged]
             cover 5 "an answer" (not (null answers))
             map (heldAnswer state . fst) answers === map (Just . snd) answers
 
@@ -2037,7 +2094,7 @@ spec = describe "Run.Fold" $ do
                 let qid = open.asking.question.qid
                     asksIt = (== qid) . (.asking.question.qid)
                     others = filter (not . asksIt)
-                    parkedLog = logged <> pure (QuestionParked qid why)
+                    parkedLog = logged <> pure (OfQuestion (QuestionParked qid why))
                 cover 10 "a forwarded question parked" (open.waits == ForAnswer)
                 parkedState <- evalEither (replay g (logOf parkedLog))
                 map (.waits) (filter asksIt parkedState.pending) === [ForLater why]
@@ -2059,7 +2116,7 @@ spec = describe "Run.Fold" $ do
                     ]
             qid <- if null inTriage then discard else forAll (Gen.element inTriage)
             why <- forAll genOneLine
-            case replay g (logOf (logged <> pure (QuestionParked qid why))) of
+            case replay g (logOf (logged <> pure (OfQuestion (QuestionParked qid why)))) of
                 Left (NotForwarded refused) -> refused === qid
                 parkedInTriage -> annotateShow parkedInTriage >> failure
 
@@ -2076,7 +2133,7 @@ spec = describe "Run.Fold" $ do
             events <- forAll (genAccepted >>= retiering)
             let logged = logOf (started :| events)
                 lastSeq = fromIntegral (length events)
-                retiered = [item | Retiered item _ <- events]
+                retiered = [item | OfNote (Retiered item _) <- events]
             -- The last line, logged in error just now, is the void a run makes most.
             target <-
                 forAll
@@ -2100,20 +2157,28 @@ spec = describe "Run.Fold" $ do
                     (Left refusal, []) -> annotateShow refusal >> failure
                 _ -> pure (Left StartGone)
             let voided =
-                    appendTo g state logged (line (lastSeq + 1) (Voided target "logged in error"))
+                    appendTo
+                        g
+                        state
+                        logged
+                        (line (lastSeq + 1) (OfEngine (Voided target "logged in error")))
             cover 5 "the log without it replays" (isRight without)
             cover 5 "the log without it does not" (not (isRight without))
             cover 5 "it voids a retiered item" (target `elem` retiered)
             (unseenIn <$> voided)
                 === bimap (VoidBreaks target) (Appended . unseen) without
         it "refuses a seq no line the run replays has: none, a voided one, a void" $ do
-            let logged = line 0 started :| [line 1 (fuelSet Max), line 2 (Voided 1 "set by mistake")]
+            let logged =
+                    line 0 started
+                        :| [line 1 (fuelSet Max), line 2 (OfEngine (Voided 1 "set by mistake"))]
             state <- either (fail . show) pure (replay g logged)
-            [appendTo g state logged (line 3 (Voided n "why")) | n <- [9, 1, 2]]
+            [appendTo g state logged (line 3 (OfEngine (Voided n "why"))) | n <- [9, 1, 2]]
                 `shouldBe` map (Left . NotVoidable) [9, 1, 2]
         it "keeps a voided hook line's id, so the hook fired again logs nothing" $ do
             let hooked = hookLine "ab12" 1 (stepTook ResearchSpawned)
-                logged = line 0 started :| [hooked, line 2 (Voided 1 "fired at the wrong run")]
+                logged =
+                    line 0 started
+                        :| [hooked, line 2 (OfEngine (Voided 1 "fired at the wrong run"))]
             state <- either (fail . show) pure (replay g logged)
             (Right state.at, append g state hooked {seq = 3})
                 `shouldBe` ((.at) <$> replay g (line 0 started :| []), Right AlreadyLogged)
@@ -2121,8 +2186,8 @@ spec = describe "Run.Fold" $ do
             let logged =
                     logOf
                         ( started
-                            :| map (Launched . launchIn . SessionId) ["s1", "s2", "s3"]
-                            <> [Voided 2 "that session never started"]
+                            :| map (OfEngine . Launched . launchIn . SessionId) ["s1", "s2", "s3"]
+                            <> [OfEngine (Voided 2 "that session never started")]
                         )
 
             (.at) <$> replay g logged `shouldBe` (.at) <$> replayRun g []
@@ -2137,7 +2202,8 @@ spec = describe "Run.Fold" $ do
             act <- forAll genAct
             items <- (:| []) <$> forAll genItemKey
             refused <- forAll Gen.bool
-            let logged = before <> [Refused (Note (RefusalCode "barred") "no" "do") | refused]
+            let logged =
+                    before <> [OfEngine (Refused (Note (RefusalCode "barred") "no" "do")) | refused]
                 inbox =
                     [ Chief
                         (Chief.ItemsShown ((\key -> Chief.Shown key [] Nothing Nothing) <$> items))
@@ -2153,9 +2219,10 @@ spec = describe "Run.Fold" $ do
         (before, rest) <- liveCut
         stopping <- forAll genStop
         live <- evalEither (replayRun g before)
-        frozen <- evalEither (replayRun g (before <> [Stopped stopping]))
+        frozen <- evalEither (replayRun g (before <> [OfEngine (Stopped stopping)]))
         reopened <-
-            evalEither . replayRun g $ before <> [Stopped stopping, Reopened "fixed"]
+            evalEither . replayRun g $
+                before <> [OfEngine (Stopped stopping), OfEngine (Reopened "fixed")]
         (unseen frozen) {stopped = Nothing} === unseen live
         unseen reopened === unseen live
         -- The spliced lines shift every later seq, which rounds record: compare where it ends.
@@ -2173,7 +2240,7 @@ spec = describe "Run.Fold" $ do
 
     it "while_stopped_no_event_the_run_takes_moves_it" . hedgehog $ do
         (before, _) <- liveCut
-        let walked = before <> [Stopped (Stop (Gave Blocked) "why")]
+        let walked = before <> [OfEngine (Stopped (Stop (Gave Blocked) "why"))]
         state <- evalEither (replayRun g walked)
         event <- forAll genEvent
         case append g state (line (fromIntegral (length walked) + 1) event) of
@@ -2202,7 +2269,9 @@ spec = describe "Run.Fold" $ do
             `shouldBe` Right (Low, At gatherPlace)
 
     it "refuses a Fuel anywhere but a Fuel step, as any event with no edge there" $
-        [ replayRun flow [fuelSet Max, Overridden (placeName place) "moved", fuelSet Low]
+        [ replayRun
+            flow
+            [fuelSet Max, OfEngine (Overridden (placeName place) "moved"), fuelSet Low]
         | flow <- [g, tenXGraph]
         , place <- Set.toList (places flow)
         , placeName place /= stepName Fuel
@@ -2217,28 +2286,30 @@ spec = describe "Run.Fold" $ do
                 )
 
     it "takes no event after a stop" $
-        engineerAt Balanced [Stopped stop, stepTook ResearchSpawned]
+        engineerAt Balanced [OfEngine (Stopped stop), stepTook ResearchSpawned]
             `shouldBe` Left (Barred run (AfterStop stop))
 
     it "logs a refusal after a stop" $
         (.refused)
-            <$> engineerAt Balanced [Stopped stop, Refused note]
+            <$> engineerAt Balanced [OfEngine (Stopped stop), OfEngine (Refused note)]
             `shouldBe` Right (Just note)
 
     it "goes on where it stopped after a reopen" $
         (.at)
             <$> engineerAt
                 Balanced
-                [Stopped stop, Reopened "fixed", stepTook ResearchSpawned]
+                [OfEngine (Stopped stop), OfEngine (Reopened "fixed"), stepTook ResearchSpawned]
             `shouldBe` (.at)
                 <$> engineerAt Balanced [stepTook ResearchSpawned]
 
     it "refuses a reopen of a run that did not stop" $
-        engineerAt Balanced [Reopened "why"]
+        engineerAt Balanced [OfEngine (Reopened "why")]
             `shouldBe` Left (Barred run NotStopped)
 
     it "refuses a second stop, naming the first" $
-        engineerAt Balanced [Stopped stop, Stopped (Stop (Gave Failed) "again")]
+        engineerAt
+            Balanced
+            [OfEngine (Stopped stop), OfEngine (Stopped (Stop (Gave Failed) "again"))]
             `shouldBe` Left (Barred run (AfterStop stop))
 
     it "takes an answer coming down after a stop, the run still stopped" $
@@ -2246,8 +2317,8 @@ spec = describe "Run.Fold" $ do
             <$> engineerAt
                 Balanced
                 [ asksAt (StateName "implement") "a question" asked Design Itself
-                , Forwarded asked TheUser
-                , Stopped stop
+                , OfQuestion (Forwarded asked TheUser)
+                , OfEngine (Stopped stop)
                 , answeredHere asked (Chose "yes") TheUser
                 ]
             `shouldBe` Right ([], Just stop)
@@ -2255,19 +2326,24 @@ spec = describe "Run.Fold" $ do
     it "takes no stop, override or reopen after the run finished" $
         map
             afterFinish
-            [Stopped stop, Overridden (StateName "gather") "back", Reopened "why"]
+            [ OfEngine (Stopped stop)
+            , OfEngine (Overridden (StateName "gather") "back")
+            , OfEngine (Reopened "why")
+            ]
             `shouldBe` replicate 3 (Left (Barred run AfterFinish))
 
     it "logs a note after the run finished, still at out" $
-        (.at) <$> afterFinish (Noted "outcome" "shipped" mempty Useful)
+        (.at) <$> afterFinish (OfNote (Noted "outcome" "shipped" mempty Useful))
             `shouldBe` Right Out
 
     it "logs a session's start and its restart after the run finished, still at out" $
         map
             (fmap (.at) . afterFinish)
-            [ SessionStarted
-                (Session (Harness "claude-code") Nothing Nothing (ByInit Nothing) Nothing)
-            , Restarted
+            [ OfEngine
+                ( SessionStarted
+                    (Session (Harness "claude-code") Nothing Nothing (ByInit Nothing) Nothing)
+                )
+            , OfEngine Restarted
             ]
             `shouldBe` replicate 2 (Right Out)
 
@@ -2282,14 +2358,14 @@ spec = describe "Run.Fold" $ do
         (\state -> (state.stopped, state.workers))
             <$> engineerAt
                 Balanced
-                [Stopped stop, spanOf "fixer", spanEnded 3 (NoHandback Nothing)]
+                [OfEngine (Stopped stop), spanOf "fixer", spanEnded 3 (NoHandback Nothing)]
             `shouldBe` Right (Just stop, [])
 
     it "warns of a refusal until the next event" $
         (.refused)
             <$> engineerAt
                 Balanced
-                [Refused note, Took mempty (pickOf "gather" "research")]
+                [OfEngine (Refused note), Took mempty (pickOf "gather" "research")]
             `shouldBe` Right Nothing
 
     it "refuses a line of another run" $
@@ -2300,11 +2376,11 @@ spec = describe "Run.Fold" $ do
 
     it "overrides to a named state" $
         atName
-            <$> engineerAt Balanced [Overridden (StateName "fix") "why"]
+            <$> engineerAt Balanced [OfEngine (Overridden (StateName "fix") "why")]
             `shouldBe` Right (Just (StateName "fix"))
 
     it "refuses an override to a state the flow does not have" $
-        engineerAt Balanced [Overridden (StateName "nowhere") "why"]
+        engineerAt Balanced [OfEngine (Overridden (StateName "nowhere") "why")]
             `shouldBe` Left (NoSingleState (StateName "nowhere"))
 
     questions
@@ -2321,7 +2397,9 @@ spec = describe "Run.Fold" $ do
         cut <- forAll (Gen.int (Range.linear 0 (max 0 (length events - 1))))
         pure (splitAt cut events)
     spliced before stopping rest =
-        started :| before <> [Stopped stopping, Reopened "fixed"] <> rest
+        started :| before
+            <> [OfEngine (Stopped stopping), OfEngine (Reopened "fixed")]
+            <> rest
     {- A note or an artifact and its retier, spliced into a generated run at
     any two points in order: 'genAccepted' holds no seq reference, so every
     other line replays unchanged. A log with none stays possible. -}
@@ -2332,13 +2410,15 @@ spec = describe "Run.Fold" $ do
         j <- Gen.int (Range.linear i (length events))
         item <-
             Gen.element
-                [ Noted "traps" "cold cache" mempty Core
-                , ArtifactLogged
-                    (Registry.Url Registry.Doc (uri "https://example.com/d"))
-                    Nothing
-                    Nothing
-                    mempty
-                    Useful
+                [ OfNote (Noted "traps" "cold cache" mempty Core)
+                , OfNote
+                    ( ArtifactLogged
+                        (Registry.Url Registry.Doc (uri "https://example.com/d"))
+                        Nothing
+                        Nothing
+                        mempty
+                        Useful
+                    )
                 ]
         tier <- Gen.enumBounded
         let (before, rest) = splitAt i events
@@ -2348,7 +2428,7 @@ spec = describe "Run.Fold" $ do
             before
                 <> [item]
                 <> between
-                <> [Retiered (fromIntegral i + 1) tier]
+                <> [OfNote (Retiered (fromIntegral i + 1) tier)]
                 <> after
     -- The event, logged once the run walked its happy path to out.
     afterFinish event =
@@ -2369,7 +2449,7 @@ replayFlow flow on = replay on . logOf . (byUser flow :|)
 
 -- | The user's start of a run of the flow, on its own PR.
 byUser :: LedFlow -> Event
-byUser flow = Started (startOf flow (ByUser OwnPr))
+byUser flow = OfEngine (Started (startOf flow (ByUser OwnPr)))
 
 {- | A review's events as its shell logs them, after its Fuel: the risk loop's
 notes after the risk its hand-backs make.
@@ -2390,7 +2470,7 @@ agentSpawned = agentBegan Event.Fresh
 
 -- | This span ended so, its tokens and head unreported.
 spanEnded :: Natural -> SpanEnding -> Event
-spanEnded n ending = SpanEnded (SpanId n) ending unreported Nothing
+spanEnded n ending = OfEngine (SpanEnded (SpanId n) ending unreported Nothing)
 
 -- | A breakdown into this one task, for the engineers.
 brokenInto :: Task -> Event
@@ -2401,11 +2481,14 @@ then the retry's child stopped and asked the same.
 -}
 retrySpent :: QId -> QId -> [Event]
 retrySpent asked again =
-    stoppedAsking "c1" asked <> [RuledOn asked retry] <> stoppedAsking "c2" again
+    stoppedAsking "c1" asked
+        <> [OfQuestion (RuledOn asked retry)]
+        <> stoppedAsking "c2" again
   where
     stoppedAsking child qid =
-        [ Spawned (childOf child "t1")
-        , HandedBack (runId child) Nothing (Ended (Stop Blocked "no access"))
+        [ OfWorkgraph (Spawned (childOf child "t1"))
+        , OfWorkgraph
+            (HandedBack (runId child) Nothing (Ended (Stop Blocked "no access")))
         , asksAt
             (StateName "engineers")
             "retry?"
@@ -2514,8 +2597,9 @@ genCandidate = do
     took name
         | Set.member name childSpawns =
             pure
-                [ Spawned reviewChild
-                , HandedBack reviewChild.run Nothing (Finished (oneLine "READY") Routine)
+                [ OfWorkgraph (Spawned reviewChild)
+                , OfWorkgraph
+                    (HandedBack reviewChild.run Nothing (Finished (oneLine "READY") Routine))
                 ]
         | otherwise =
             let (scope, bare) = unqualify (stateNameText name.step)
@@ -2536,7 +2620,7 @@ and a child run's init as its fork's spawn.
 pathOf :: Event -> [EventName]
 pathOf = \case
     Took scope took | not (handsBack took) -> [tookEvent scope took]
-    Spawned _ -> Set.toList childSpawns
+    OfWorkgraph (Spawned _) -> Set.toList childSpawns
     _ -> []
 
 -- | The engineer's forks of child runs, by their spawn: its review's.
@@ -2672,7 +2756,7 @@ gatherBudgets = describe "the gather's choice" $ do
                     Gen.element [AgentRole "implementer", AgentRole "fixer", AgentRole "refactorer"]
             let opened = spawns n <> map spanStart others
                 -- Each span by the seq of its start: 0 is the run's start, 1 its Fuel.
-                spans = [(at, start.role) | (at, SpanStarted start) <- zip [2 ..] opened]
+                spans = [(at, start.role) | (at, OfEngine (SpanStarted start)) <- zip [2 ..] opened]
             after <-
                 forAll . merged $
                     [[spanEnded at (NoHandback Nothing)] | (at, _) <- spans]
@@ -2683,7 +2767,7 @@ gatherBudgets = describe "the gather's choice" $ do
                         n
                             - length
                                 [ ()
-                                | SpanEnded ended _ _ _ <- prefix
+                                | OfEngine (SpanEnded ended _ _ _) <- prefix
                                 , (at, role) <- spans
                                 , SpanId at == ended
                                 , role == researcher
@@ -2703,7 +2787,7 @@ gatherBudgets = describe "the gather's choice" $ do
     it
         "grants another 10 researchers and 60 questions after extend, keeping the open ones"
         $ do
-            let extended = spent <> [Extended "the user goes on"] <> asks 61 60 <> spawns 10
+            let extended = spent <> [OfEngine (Extended "the user goes on")] <> asks 61 60 <> spawns 10
             gathering Balanced (extended <> interviewed [askAt 121 Fact])
                 `shouldSatisfy` outOf "Interview questions" 60
             gathering Balanced (extended <> spawns 1)
@@ -2759,7 +2843,10 @@ gatherBudgets = describe "the gather's choice" $ do
             let at = fuelSet Balanced : take 9 happyPath
             fmap
                 (\state -> (state.at, state.gaps))
-                (replayRun g (at <> [Gapped (bareGap "one"), Gapped (bareGap "two")]))
+                ( replayRun
+                    g
+                    (at <> [OfGap (Gapped (bareGap "one")), OfGap (Gapped (bareGap "two"))])
+                )
                 `shouldBe` fmap
                     ( \state ->
                         ( state.at
@@ -2769,7 +2856,7 @@ gatherBudgets = describe "the gather's choice" $ do
                     (replayRun g at)
 
     it "refuses extend outside the gather" $
-        gathering Balanced (take 16 happyPath <> [Extended "why"])
+        gathering Balanced (take 16 happyPath <> [OfEngine (Extended "why")])
             `shouldBe` Left NothingToExtend
   where
     -- Each spawn starts its span next, as the spawn hook logs it: its entry in the ledger.
@@ -2790,12 +2877,13 @@ gatherBudgets = describe "the gather's choice" $ do
     returned open n = \case
         [] -> []
         event : rest -> case event of
-            SpanStarted start
+            OfEngine (SpanStarted start)
                 | start.role == researcher -> event : returned (open <> [n]) (n + 1) rest
-            SpanEnded (SpanId 0) ending usage head'
+            OfEngine (SpanEnded (SpanId 0) ending usage head')
                 | oldest : others <- open ->
-                    SpanEnded (SpanId oldest) ending usage head' : returned others (n + 1) rest
-            SpanEnded (SpanId ended) _ _ _ -> event : returned (filter (/= ended) open) (n + 1) rest
+                    OfEngine (SpanEnded (SpanId oldest) ending usage head')
+                        : returned others (n + 1) rest
+            OfEngine (SpanEnded (SpanId ended) _ _ _) -> event : returned (filter (/= ended) open) (n + 1) rest
             _ -> event : returned open (n + 1) rest
     researcher = AgentRole "researcher"
     pickInterview = Took mempty (pickOf "gather" "interview")
@@ -2942,7 +3030,7 @@ architectRun = describe "the architect's run" $ do
                         (oneLine "none")
                         Nothing
                         Routine
-            let ruled = void (architect (briefed <> [RuledOn qid ruling]))
+            let ruled = void (architect (briefed <> [OfQuestion (RuledOn qid ruling)]))
                 forward = architect briefed >>= (`forwardRefused` qid)
             [ruled, forward]
                 `shouldBe` [Right (), Left (NotAllowed (ConfirmedRules qid Design))]
@@ -2954,7 +3042,10 @@ architectRun = describe "the architect's run" $ do
 
     it "refuses a second spawned engineer until the user extends" $ do
         ( outOf "Spawned engineers" 1 (architect (spawnedChild <> spawnPrompt))
-            , void (architect (spawnedChild <> [Extended "the user goes on"] <> spawnPrompt))
+            , void
+                ( architect
+                    (spawnedChild <> [OfEngine (Extended "the user goes on")] <> spawnPrompt)
+                )
             )
             `shouldBe` (True, Right ())
   where
@@ -2975,10 +3066,15 @@ taskIds = describe "a run's task ids" $ do
         let breakdowns = planned plans
         (held, again) <-
             forAll
-                (Gen.element [(n, task) | (n, events) <- breakdowns, TaskAdded _ task <- events])
+                ( Gen.element
+                    [ (n, task) | (n, events) <- breakdowns, OfWorkgraph (TaskAdded _ task) <- events
+                    ]
+                )
         tenXRun
             ( foldMap snd breakdowns
-                <> [Overridden (StateName "breakdown") "re-plan", TaskAdded 0 again]
+                <> [ OfEngine (Overridden (StateName "breakdown") "re-plan")
+                   , OfWorkgraph (TaskAdded 0 again)
+                   ]
             )
             === Left (FanRefused (Task.Taken again.id held))
   where
@@ -2992,8 +3088,9 @@ taskIds = describe "a run's task ids" $ do
     planned :: [Int] -> [(Natural, [Event])]
     planned sizes =
         [ ( fromIntegral (2 + sum (map (+ 2) (take k sizes)) + 1)
-          , Overridden (StateName "breakdown") "re-plan"
-                : [ TaskAdded 0 (plainTask ("b" <> Text.show k <> "t" <> Text.show i) [])
+          , OfEngine (Overridden (StateName "breakdown") "re-plan")
+                : [ OfWorkgraph
+                        (TaskAdded 0 (plainTask ("b" <> Text.show k <> "t" <> Text.show i) []))
                   | i <- [1 .. size]
                   ]
                     <> [stepTook (BreakdownDone engineers TasksAdded)]
@@ -3039,7 +3136,7 @@ proposeWalk = describe "the propose block" $ do
         "refuses a 21st question at Balanced until extended, which leaves Plan rounds alone"
         $ do
             let questioned n = concat (replicate n [stepTook ConfirmQuestions, stepTook PresentDone])
-                extended = questioned 20 <> [Extended "the user goes on"] <> questioned 20
+                extended = questioned 20 <> [OfEngine (Extended "the user goes on")] <> questioned 20
             ( outOf "Questions" 20 (afterTenAdjusts (questioned 21))
                 , atName <$> afterTenAdjusts extended
                 , outOf "Plan rounds" 10 (afterTenAdjusts (extended <> adjustedOnce))
@@ -3107,7 +3204,7 @@ proposeWalk = describe "the propose block" $ do
     -- The engineer's run past its plan's done, then these outcomes.
     planned principal fuel outcomes =
         replay g . logOf $
-            Started (startOf Engineer principal) :| fuelSet fuel
+            OfEngine (Started (startOf Engineer principal)) :| fuelSet fuel
                 : take 8 happyPath <> map (Took mempty) outcomes
     -- This new event right past its plan's done, checked as a skip.
     pastPlan principal fuel event =
@@ -3121,16 +3218,22 @@ tenXRounds = describe "the 10x's rounds" $ do
     it
         "keeps an engineer's child run in the ledger while it runs or asks up, until it hands back its end"
         $ do
-            let asking = HandedBack (runId "c1") Nothing (AsksUp (QId run 1))
+            let asking = OfWorkgraph (HandedBack (runId "c1") Nothing (AsksUp (QId run 1)))
                 ledgerAfter events =
                     ledger
                         tenXGraph
-                        (tenXAt (plainTask "t1" [] :| []) (Spawned (childOf "c1" "t1") : events))
+                        ( tenXAt
+                            (plainTask "t1" [] :| [])
+                            (OfWorkgraph (Spawned (childOf "c1" "t1")) : events)
+                        )
             map
                 ledgerAfter
                 [ []
                 , [asking]
-                , [HandedBack (runId "c1") Nothing (Finished (oneLine "READY") Routine)]
+                ,
+                    [ OfWorkgraph
+                        (HandedBack (runId "c1") Nothing (Finished (oneLine "READY") Routine))
+                    ]
                 ]
                 `shouldBe` [ [Open (RunChild (runId "c1")) (AgentRole "engineer")]
                            , [Open (RunChild (runId "c1")) (AgentRole "engineer")]
@@ -3184,7 +3287,7 @@ tenXRounds = describe "the 10x's rounds" $ do
             -- Past the interview's questions 1 to 60.
             let again = QId run 102
                 spentRetry = toRound1Engineers <> retrySpent (QId run 101) again
-                ruled = void (tenXRun (spentRetry <> [RuledOn again retry]))
+                ruled = void (tenXRun (spentRetry <> [OfQuestion (RuledOn again retry)]))
                 forward = tenXRun spentRetry >>= (`forwardRefused` again)
             [ruled, forward]
                 `shouldBe` [Right (), Left (NotAllowed (ConfirmedRules again Ask.Stuck))]
@@ -3197,7 +3300,8 @@ tenXRounds = describe "the 10x's rounds" $ do
 
     it "spawns the next round's task, added under a fresh id" $
         atName
-            <$> tenXRun (round1 <> agreedOn "t1r2" <> [Spawned (childOf "c2" "t1r2")])
+            <$> tenXRun
+                (round1 <> agreedOn "t1r2" <> [OfWorkgraph (Spawned (childOf "c2" "t1r2"))])
             `shouldBe` Right (Just (StateName "engineers"))
 
     it "refuses the next round's task under the id of the round before's" $
@@ -3205,26 +3309,33 @@ tenXRounds = describe "the 10x's rounds" $ do
             `shouldBe` Left (FanRefused (Task.Taken t1 106))
 
     it "refuses to keep an ordinary task's PR" $
-        tenXRun (toEngineers (plainTask "t1" []) <> [TaskMoved (refTo "t1") (Kept pr)])
+        tenXRun
+            ( toEngineers (plainTask "t1" [])
+                <> [OfWorkgraph (TaskMoved (refTo "t1") (Kept pr))]
+            )
             `shouldBe` Left (FanRefused (Task.NotARound t1))
 
     it "refuses to keep a PR other than the round's own" $
         tenXRun
-            (toEngineers onPr <> [TaskMoved (refTo "t1") (Kept (Url "https://pr/2"))])
+            ( toEngineers onPr
+                <> [OfWorkgraph (TaskMoved (refTo "t1") (Kept (Url "https://pr/2")))]
+            )
             `shouldBe` Left (FanRefused (Task.NotItsRound t1 pr))
 
     it "goes back to the fan-out for a task added at the merge, and spawns it" $ do
-        let added = settled (plainTask "t1" []) (Merged pr) <> [TaskAdded 1 (plainTask "fix" [])]
+        let added =
+                settled (plainTask "t1" []) (Merged pr)
+                    <> [OfWorkgraph (TaskAdded 1 (plainTask "fix" []))]
         atName <$> tenXRun added `shouldBe` Right (Just (StateName "engineers"))
-        atName <$> tenXRun (added <> [Spawned (childOf "c2" "fix")])
+        atName <$> tenXRun (added <> [OfWorkgraph (Spawned (childOf "c2" "fix"))])
             `shouldBe` Right (Just (StateName "engineers"))
 
     it "refuses a park of a merged task" $
         tenXRun
             ( toEngineers (plainTask "t1" [])
-                <> [ Spawned (childOf "c1" "t1")
-                   , TaskMoved (refTo "t1") (Merged pr)
-                   , TaskMoved (refTo "t1") (Parked "out of scope" Nothing)
+                <> [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+                   , OfWorkgraph (TaskMoved (refTo "t1") (Merged pr))
+                   , OfWorkgraph (TaskMoved (refTo "t1") (Parked "out of scope" Nothing))
                    ]
             )
             `shouldBe` Left (FanRefused (Task.TaskMerged t1 pr))
@@ -3234,7 +3345,7 @@ tenXRounds = describe "the 10x's rounds" $ do
     parent = Parent (runId "p1") (InFan (Tasked t1))
     engineerRun principal fuel =
         replay g . logOf $
-            Started (startOf Engineer principal) :| fuelSet fuel
+            OfEngine (Started (startOf Engineer principal)) :| fuelSet fuel
                 : take (length happyPath - 2) happyPath
                     <> [stepTook (ReadySkipped pr), stepTook GapsDone]
     tenXRun = replayFlow TenX tenXGraph . (fuelSet Balanced :)
@@ -3243,7 +3354,7 @@ tenXRounds = describe "the 10x's rounds" $ do
         spawnedIn "gather"
             <> [stepTook ResearchHandedBack]
             <> confirmed
-            <> [ TaskAdded 0 (roundTask task "https://pr/1")
+            <> [ OfWorkgraph (TaskAdded 0 (roundTask task "https://pr/1"))
                , stepTook (BreakdownDone engineers TasksAdded)
                ]
     planned = confirmed <> [brokenInto onPr]
@@ -3254,7 +3365,7 @@ tenXRounds = describe "the 10x's rounds" $ do
             <> [stepTook ConfirmConfirmed]
     onPr = roundTask "t1" "https://pr/1"
     toEngineers task =
-        [ Overridden (StateName "breakdown") "the plan is agreed"
+        [ OfEngine (Overridden (StateName "breakdown") "the plan is agreed")
         , brokenInto task
         ]
     settled task moved =
@@ -3262,9 +3373,10 @@ tenXRounds = describe "the 10x's rounds" $ do
             <> finishedAs moved
     -- t1's child ran and handed back, and the task moved so.
     finishedAs moved =
-        [ Spawned (childOf "c1" "t1")
-        , HandedBack (runId "c1") Nothing (Finished (oneLine "READY") Routine)
-        , TaskMoved (refTo "t1") moved
+        [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+        , OfWorkgraph
+            (HandedBack (runId "c1") Nothing (Finished (oneLine "READY") Routine))
+        , OfWorkgraph (TaskMoved (refTo "t1") moved)
         ]
     -- The first round spends Balanced's 10 researchers and 60 questions, then loops.
     round1 =
@@ -3291,9 +3403,9 @@ questions = describe "questions" $ do
                 , ask 1 Design
                 , ask 2 Pick
                 , ask 4 Design
-                , RuledOn (q 2) proposal
-                , Forwarded (q 1) TheUser
-                , Forwarded (q 4) TheUser
+                , OfQuestion (RuledOn (q 2) proposal)
+                , OfQuestion (Forwarded (q 1) TheUser)
+                , OfQuestion (Forwarded (q 4) TheUser)
                 , answeredHere (q 4) yes TheUser
                 ]
             `shouldBe` Right [(q 3, ForTriage), (q 1, ForAnswer)]
@@ -3301,8 +3413,8 @@ questions = describe "questions" $ do
     it "keeps a parked question open, parked and why, until an answer closes it" $ do
         let parkedQ =
                 [ ask 1 Design
-                , Forwarded (q 1) TheUser
-                , QuestionParked (q 1) (oneLine "after the release")
+                , OfQuestion (Forwarded (q 1) TheUser)
+                , OfQuestion (QuestionParked (q 1) (oneLine "after the release"))
                 ]
         map (\pending -> (pending.asking.question.qid, pending.waits)) . (.pending)
             <$> engineerAt Balanced parkedQ
@@ -3317,12 +3429,12 @@ questions = describe "questions" $ do
                 engineerAt
                     Balanced
                     [ ask 1 Design
-                    , Forwarded (q 1) TheUser
-                    , QuestionParked (q 1) (oneLine "later")
+                    , OfQuestion (Forwarded (q 1) TheUser)
+                    , OfQuestion (QuestionParked (q 1) (oneLine "later"))
                     , closing
                     ]
             )
-            [RuledOn (q 1) proposal, Forwarded (q 1) TheUser]
+            [OfQuestion (RuledOn (q 1) proposal), OfQuestion (Forwarded (q 1) TheUser)]
             `shouldBe` replicate 2 (Left (IsParked (q 1)))
 
     it "keeps an Other reply apart from a chosen one" $
@@ -3331,7 +3443,10 @@ questions = describe "questions" $ do
                 fmap (.given) . (.answers)
                     <$> engineerAt
                         Balanced
-                        [ask 1 Design, Forwarded (q 1) TheUser, answeredHere (q 1) reply TheUser]
+                        [ ask 1 Design
+                        , OfQuestion (Forwarded (q 1) TheUser)
+                        , answeredHere (q 1) reply TheUser
+                        ]
             )
             [yes, Other "a new request"]
             `shouldBe` [Right [yes], Right [Other "a new request"]]
@@ -3339,7 +3454,7 @@ questions = describe "questions" $ do
     it
         "keeps the run at its step while a question waits, the step named in the log (law Resume)"
         $ ( (.at)
-                <$> engineerAt Balanced [ask 1 Design, Forwarded (q 1) TheUser]
+                <$> engineerAt Balanced [ask 1 Design, OfQuestion (Forwarded (q 1) TheUser)]
           , map (.asking.step) . (.pending)
                 <$> engineerAt Balanced [ask 1 Design]
           )
@@ -3351,40 +3466,53 @@ questions = describe "questions" $ do
         map (\p -> (p.asking.question.qid, p.waits)) . (.pending)
             <$> engineerAt
                 Balanced
-                [ask 1 Design, Forwarded (q 1) TheUser, ask 2 Pick, Stopped halt]
+                [ ask 1 Design
+                , OfQuestion (Forwarded (q 1) TheUser)
+                , ask 2 Pick
+                , OfEngine (Stopped halt)
+                ]
             `shouldBe` Right [(q 1, ForAnswer), (q 2, ForTriage)]
 
     it "refuses a ruling where the run's row forwards" $
-        engineerAt Balanced [ask 1 Design, RuledOn (q 1) proposal]
+        engineerAt Balanced [ask 1 Design, OfQuestion (RuledOn (q 1) proposal)]
             `shouldBe` Left (NotAllowed (MayNotRule (q 1) Role.Lead Design))
 
     it
         "rules on a question its row forwards once the plan is confirmed, and refuses its forward to the user"
-        $ [ void (confirmedAsk [RuledOn (q 1) proposal])
+        $ [ void (confirmedAsk [OfQuestion (RuledOn (q 1) proposal)])
           , confirmedAsk [] >>= (`forwardRefused` q 1)
           ]
             `shouldBe` [Right (), Left (NotAllowed (ConfirmedRules (q 1) Design))]
 
     it "replays an old log's forward to the user after the plan was confirmed" $
-        map (.waits) . (.pending) <$> confirmedAsk [Forwarded (q 1) TheUser]
+        map (.waits) . (.pending)
+            <$> confirmedAsk [OfQuestion (Forwarded (q 1) TheUser)]
             `shouldBe` Right [ForAnswer]
 
     it "still forwards a confirmed child run's question to its parent" $
         let child = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
-            forwarded = toSlice <> [ask 1 Design, Forwarded (q 1) parent]
+            forwarded = toSlice <> [ask 1 Design, OfQuestion (Forwarded (q 1) parent)]
          in map (.waits) . (.pending)
                 <$> replay
                     g
-                    (logOf (Started (startOf Engineer child) :| fuelSet Balanced : forwarded))
+                    ( logOf
+                        (OfEngine (Started (startOf Engineer child)) :| fuelSet Balanced : forwarded)
+                    )
                 `shouldBe` Right [ForAnswer]
 
     it
         "refuses a forward of a question the run's row must answer, so no Fact climbs"
-        $ engineerAt Balanced [ask 1 Fact, Forwarded (q 1) TheUser]
+        $ engineerAt Balanced [ask 1 Fact, OfQuestion (Forwarded (q 1) TheUser)]
             `shouldBe` Left (NotAllowed (MustAnswer (q 1) Role.Lead Fact))
 
     it "refuses a ruling on a question retagged Security that names no basis" $
-        replayFlow TenX g [ask 1 Design, RetaggedSecurity (q 1), RuledOn (q 1) proposal]
+        replayFlow
+            TenX
+            g
+            [ ask 1 Design
+            , OfQuestion (RetaggedSecurity (q 1))
+            , OfQuestion (RuledOn (q 1) proposal)
+            ]
             `shouldBe` Left (NotAllowed (NoBasis (q 1)))
 
     it
@@ -3394,7 +3522,8 @@ questions = describe "questions" $ do
                 void
                     . replay g
                     . NonEmpty.appendList asked
-                    $ [line 3 (RuledOn (q 1) (proposal {basis = Just (AnsweredBy basis)}))]
+                    $ [ line 3 (OfQuestion (RuledOn (q 1) (proposal {basis = Just (AnsweredBy basis)})))
+                      ]
             )
             [ Numbered run 1
             , Hashed (Digest "d1")
@@ -3410,7 +3539,7 @@ questions = describe "questions" $ do
                        ]
 
     it "refuses a forward to another than whoever started the run" $
-        engineerAt Balanced [ask 1 Design, Forwarded (q 1) parent]
+        engineerAt Balanced [ask 1 Design, OfQuestion (Forwarded (q 1) parent)]
             `shouldBe` Left (NotAbove (q 1) parent)
 
     it "refuses an answer to a question the run never forwarded" $
@@ -3420,11 +3549,19 @@ questions = describe "questions" $ do
     it "refuses a retag once the question is forwarded" $
         engineerAt
             Balanced
-            [ask 1 Design, Forwarded (q 1) TheUser, RetaggedSecurity (q 1)]
+            [ ask 1 Design
+            , OfQuestion (Forwarded (q 1) TheUser)
+            , OfQuestion (RetaggedSecurity (q 1))
+            ]
             `shouldBe` Left (AlreadyForwarded (q 1))
 
     it "refuses an event on a question not pending" $
-        engineerAt Balanced [ask 1 Pick, RuledOn (q 1) proposal, RuledOn (q 1) proposal]
+        engineerAt
+            Balanced
+            [ ask 1 Pick
+            , OfQuestion (RuledOn (q 1) proposal)
+            , OfQuestion (RuledOn (q 1) proposal)
+            ]
             `shouldBe` Left (NotPending (q 1))
 
     it "refuses asking a pending question again" $
@@ -3432,11 +3569,17 @@ questions = describe "questions" $ do
             `shouldBe` Left (AskedTwice (q 1))
 
     it "refuses asking a ruled question again, so a retried relay is ruled once" $
-        engineerAt Balanced [ask 1 Pick, RuledOn (q 1) proposal, ask 1 Pick]
+        engineerAt
+            Balanced
+            [ask 1 Pick, OfQuestion (RuledOn (q 1) proposal), ask 1 Pick]
             `shouldBe` Left (AskedTwice (q 1))
 
     it "takes an answer it holds again as no news, and refuses another" $ do
-        let answered = [ask 1 Design, Forwarded (q 1) TheUser, answeredHere (q 1) yes TheUser]
+        let answered =
+                [ ask 1 Design
+                , OfQuestion (Forwarded (q 1) TheUser)
+                , answeredHere (q 1) yes TheUser
+                ]
         map
             (fmap (.answers) . engineerAt Balanced . (answered <>))
             [[], [answeredHere (q 1) yes TheUser]]
@@ -3458,7 +3601,10 @@ questions = describe "questions" $ do
         cover 40 "relayed or proven" (decider /= InAgentSession)
         state <-
             evalEither . engineerAt Balanced $
-                [ask 1 Design, Forwarded (q 1) TheUser, Answered (q 1) yes TheUser decider]
+                [ ask 1 Design
+                , OfQuestion (Forwarded (q 1) TheUser)
+                , OfQuestion (Answered (q 1) yes TheUser decider)
+                ]
         map (.decider) state.answers === [decider]
         append g state (line 100 (answeredHere (q 1) yes TheUser))
             === Right AlreadyLogged
@@ -3467,7 +3613,7 @@ questions = describe "questions" $ do
         engineerAt
             Balanced
             [ ask 1 Design
-            , Forwarded (q 1) TheUser
+            , OfQuestion (Forwarded (q 1) TheUser)
             , answeredHere (q 1) yes TheUser
             , ask 1 Design
             ]
@@ -3476,7 +3622,7 @@ questions = describe "questions" $ do
     it "every_ruling_is_in_show_and_in_the_handback" . hedgehog $ do
         (state, logged) <- forAll genAskLog
         let events = NonEmpty.toList logged
-        let ruled = [(qid, ruling) | RuledOn qid ruling <- events]
+        let ruled = [(qid, ruling) | OfQuestion (RuledOn qid ruling) <- events]
             sent = Text.lines (handback "READY ref" state.run [] state.rulings)
         -- About 37% of runs: a 100-test run misses 15% on about 1 seed in 3 million.
         cover 15 "a ruling" (not (null ruled))
@@ -3492,9 +3638,11 @@ questions = describe "questions" $ do
         let events = NonEmpty.toList logged
         let security =
                 Set.fromList $
-                    [ asking.question.qid | Asked asking _ <- events, asking.question.kind == Security
+                    [ asking.question.qid
+                    | OfQuestion (Asked asking _) <- events
+                    , asking.question.kind == Security
                     ]
-                        <> [qid | RetaggedSecurity qid <- events]
+                        <> [qid | OfQuestion (RetaggedSecurity qid) <- events]
             kinds =
                 [ pending.asking.question.kind
                 | pending <- state.pending
@@ -3520,7 +3668,7 @@ questions = describe "questions" $ do
         cover
             10
             "ruled below the user"
-            (any (\events -> not (null [qid | RuledOn qid _ <- events])) logs)
+            (any (\events -> not (null [qid | OfQuestion (RuledOn qid _) <- events])) logs)
         for_ (zip rungs logs) $ \(rung, events) -> do
             state <- evalEither (replay g (runLog rung events))
             -- A stop freezes the question where it stood, for a reopen.
@@ -3528,7 +3676,7 @@ questions = describe "questions" $ do
                 Answer _ -> []
                 Halt -> [first]
             -- An answer that came down, given again, is no news; another is refused.
-            for_ [(qid, answer, by) | Answered qid answer by _ <- events] $ \(qid, answer, by) -> do
+            for_ [(qid, answer, by) | OfQuestion (Answered qid answer by _) <- events] $ \(qid, answer, by) -> do
                 again <-
                     evalEither (replay g (runLog rung (events <> [answeredHere qid answer by])))
                 (again.answers, again.pending) === (state.answers, state.pending)
@@ -3553,7 +3701,7 @@ questions = describe "questions" $ do
         line 0 started
             :| [line 1 (fuelSet Balanced), (line 2 (ask 1 Pick)) {source = Hook (Digest "d1")}]
     parent = ParentRun (runId "p1")
-    forwardedTo events = [to | Forwarded _ to <- events]
+    forwardedTo events = [to | OfQuestion (Forwarded _ to) <- events]
     -- The engineer's own Design question once its plan is confirmed, then these lines.
     confirmedAsk closing =
         engineerAt Balanced (toSlice <> [ask 1 Design] <> closing)
@@ -3577,7 +3725,7 @@ userFacts = describe "the user's instructions and needs" $ do
         after <-
             evalEither $
                 (.instructions)
-                    <$> replayed (instructed told <> [Instructed newer (Just old)])
+                    <$> replayed (instructed told <> [OfNote (Instructed newer (Just old))])
         let n = fromIntegral (length told) + 1
         Map.lookup old after === Nothing
         Map.lookup n after === Just newer
@@ -3586,9 +3734,13 @@ userFacts = describe "the user's instructions and needs" $ do
     it "refuses a replace of an instruction not in force no_active_instruction" $
         map
             replayed
-            [ [Instructed goal (Just 1)]
-            , [Instructed goal Nothing, Instructed rule (Just 1), Instructed goal (Just 1)]
-            , [Noted "topic" "text" mempty Useful, Instructed goal (Just 1)]
+            [ [OfNote (Instructed goal (Just 1))]
+            ,
+                [ OfNote (Instructed goal Nothing)
+                , OfNote (Instructed rule (Just 1))
+                , OfNote (Instructed goal (Just 1))
+                ]
+            , [OfNote (Noted "topic" "text" mempty Useful), OfNote (Instructed goal (Just 1))]
             ]
             `shouldBe` [ Left (NoActiveInstruction 1 GoalInstruction [])
                        , Left (NoActiveInstruction 1 GoalInstruction [2])
@@ -3598,34 +3750,50 @@ userFacts = describe "the user's instructions and needs" $ do
     it "keeps a need open until its done, which closes it" $
         map
             (fmap (Map.keys . (.needs)) . replayed)
-            [ [UserNeeded need]
-            , [UserNeeded need, UserNeeded need, UserNeededDone 1 Nothing]
+            [ [OfQuestion (UserNeeded need)]
+            ,
+                [ OfQuestion (UserNeeded need)
+                , OfQuestion (UserNeeded need)
+                , OfQuestion (UserNeededDone 1 Nothing)
+                ]
             ]
             `shouldBe` [Right [1], Right [2]]
 
     it "refuses a done of a need not open no_open_need" $
         map
             replayed
-            [ [UserNeededDone 1 Nothing]
-            , [UserNeeded need, UserNeededDone 1 Nothing, UserNeededDone 1 Nothing]
-            , [Noted "topic" "text" mempty Useful, UserNeededDone 1 Nothing]
+            [ [OfQuestion (UserNeededDone 1 Nothing)]
+            ,
+                [ OfQuestion (UserNeeded need)
+                , OfQuestion (UserNeededDone 1 Nothing)
+                , OfQuestion (UserNeededDone 1 Nothing)
+                ]
+            ,
+                [ OfNote (Noted "topic" "text" mempty Useful)
+                , OfQuestion (UserNeededDone 1 Nothing)
+                ]
             ]
             `shouldBe` [Left (NoOpenNeed 1 []), Left (NoOpenNeed 1 []), Left (NoOpenNeed 1 [])]
 
     it "takes a need's done after the run stopped" $
-        (.needs) <$> replayed [UserNeeded need, Stopped halt, UserNeededDone 1 Nothing]
+        (.needs)
+            <$> replayed
+                [ OfQuestion (UserNeeded need)
+                , OfEngine (Stopped halt)
+                , OfQuestion (UserNeededDone 1 Nothing)
+                ]
             `shouldBe` Right Map.empty
 
     it
         "keeps each note's and artifact's tier, the latest retier winning, after a stop too"
         $ (.tiers)
             <$> replayed
-                [ Noted "traps" "cold cache" mempty Core
-                , ArtifactLogged doc Nothing Nothing mempty Archive
-                , Retiered 1 Archive
-                , Stopped halt
-                , Retiered 1 Useful
-                , Retiered 2 Archive
+                [ OfNote (Noted "traps" "cold cache" mempty Core)
+                , OfNote (ArtifactLogged doc Nothing Nothing mempty Archive)
+                , OfNote (Retiered 1 Archive)
+                , OfEngine (Stopped halt)
+                , OfNote (Retiered 1 Useful)
+                , OfNote (Retiered 2 Archive)
                 ]
             `shouldBe` Right (Map.fromList [(1, Useful), (2, Archive)])
 
@@ -3634,9 +3802,13 @@ userFacts = describe "the user's instructions and needs" $ do
             ( either (\case UnknownItem _ n _ -> Just n; _ -> Nothing) (const Nothing)
                 . replayed
             )
-            [ [Retiered 1 Core]
-            , [UserNeeded need, Retiered 1 Core]
-            , [Noted "traps" "cold cache" mempty Core, Voided 1 "wrong run", Retiered 1 Core]
+            [ [OfNote (Retiered 1 Core)]
+            , [OfQuestion (UserNeeded need), OfNote (Retiered 1 Core)]
+            ,
+                [ OfNote (Noted "traps" "cold cache" mempty Core)
+                , OfEngine (Voided 1 "wrong run")
+                , OfNote (Retiered 1 Core)
+                ]
             ]
             `shouldBe` [Just 1, Just 1, Just 1]
 
@@ -3646,14 +3818,14 @@ userFacts = describe "the user's instructions and needs" $ do
         $ do
             logged <- forAll (genAccepted >>= Fixtures.asking)
             let events = map (.event) (toList logged)
-            cover 5 "a retier logged" (or [True | Retiered {} <- events])
+            cover 5 "a retier logged" (or [True | OfNote Retiered {} <- events])
             state <- evalEither (replay g logged)
             cover 20 "an item to retier" (not (Map.null state.tiers))
             for_ (nonEmpty (Map.keys state.tiers)) $ \items -> do
                 n <- forAll (Gen.element items)
                 tiers <- forAll (Gen.nonEmpty (Range.linear 1 3) Gen.enumBounded)
                 let retier before (seq', tier) =
-                        case append g before (line seq' (Retiered n tier)) of
+                        case append g before (line seq' (OfNote (Retiered n tier))) of
                             Right (Appended after) -> Right after
                             other -> Left other
                 after <-
@@ -3673,7 +3845,10 @@ userFacts = describe "the user's instructions and needs" $ do
                 forAll
                     (Gen.filter (`Map.notMember` state.tiers) (Gen.integral (Range.linear 0 200)))
             tier <- forAll Gen.enumBounded
-            append g state (line ((NonEmpty.last logged).seq + 1) (Retiered n tier))
+            append
+                g
+                state
+                (line ((NonEmpty.last logged).seq + 1) (OfNote (Retiered n tier)))
                 === Left (UnknownItem state.run n NotesAndArtifacts)
 
     it
@@ -3692,7 +3867,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 (flow /= Leads Fleet && instruction.kind == GoalInstruction)
             before <- evalEither (replayedAs flow (instructed (toList told)))
             let after =
-                    replayedAs flow (instructed (toList told) <> [Retiered n tier])
+                    replayedAs flow (instructed (toList told) <> [OfNote (Retiered n tier)])
                 goals = [seq' | (seq', i) <- zip [1 ..] (toList told), i.kind == GoalInstruction]
                 retierable
                     | flow == Leads Fleet = GoalsToo (reverse goals)
@@ -3705,8 +3880,16 @@ userFacts = describe "the user's instructions and needs" $ do
     it "moves an archived goal back, and drops a replaced one's tier" $
         map
             (fmap (.tiers) . replayedAs (Leads Fleet))
-            [ [Instructed goal Nothing, Retiered 1 Archive, Retiered 1 Core]
-            , [Instructed goal Nothing, Retiered 1 Archive, Instructed goal (Just 1)]
+            [
+                [ OfNote (Instructed goal Nothing)
+                , OfNote (Retiered 1 Archive)
+                , OfNote (Retiered 1 Core)
+                ]
+            ,
+                [ OfNote (Instructed goal Nothing)
+                , OfNote (Retiered 1 Archive)
+                , OfNote (Instructed goal (Just 1))
+                ]
             ]
             `shouldBe` [Right (Map.singleton 1 Core), Right Map.empty]
 
@@ -3716,11 +3899,14 @@ userFacts = describe "the user's instructions and needs" $ do
         $ do
             logged <- forAll (genAccepted >>= Fixtures.asking)
             let events = map (.event) (toList logged)
-                retiered = Set.fromList [n | Retiered n _ <- events]
+                retiered = Set.fromList [n | OfNote (Retiered n _) <- events]
             cover
                 5
                 "an item"
-                (any (\case Noted {} -> True; ArtifactLogged {} -> True; _ -> False) events)
+                ( any
+                    (\case OfNote Noted {} -> True; OfNote ArtifactLogged {} -> True; _ -> False)
+                    events
+                )
             tiered <- evalEither ((.tiers) <$> replay g logged)
             untiered' <-
                 evalEither . fmap (.tiers) . replay g $
@@ -3731,10 +3917,10 @@ userFacts = describe "the user's instructions and needs" $ do
   where
     -- A run of these events after its start, at seq 0.
     replayed = replayRun g
-    instructed told = [Instructed i Nothing | i <- told]
+    instructed told = [OfNote (Instructed i Nothing) | i <- told]
     -- The same for a run of this flow: no event here moves the graph.
     replayedAs flow events =
-        replay g . logOf $ Started (startOfAny flow (ByUser OwnPr)) :| events
+        replay g . logOf $ OfEngine (Started (startOfAny flow (ByUser OwnPr))) :| events
     goal = Instruction GoalInstruction (verbatim "ship it") Nothing
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
     need = Need (titled "add the deploy key") Set.empty Nothing
@@ -3773,29 +3959,45 @@ handed back, a restart.
 genReplanning :: Gen [Event]
 genReplanning =
     Gen.frequency
-        [ (2, pure . Spawning . refTo <$> task)
-        , (2, (\c t -> [Spawned (childOf c t)]) <$> child <*> task)
-        , (2, (\c said -> [HandedBack (runId c) Nothing said]) <$> child <*> genSaid)
-        , (2, (\t moved -> [TaskMoved (refTo t) moved]) <$> task <*> genTaskState)
-        , (1, (\t -> [Held (refTo t) (Url "pull/9")]) <$> task)
-        , (1, (\t -> [TaskHead (refTo t) sha]) <$> task)
-        , (1, (\t -> [TaskAdded 1 (plainTask t [])]) <$> Gen.element ["t3", "t4"])
+        [ (2, pure . OfWorkgraph . Spawning . refTo <$> task)
+        , (2, (\c t -> [OfWorkgraph (Spawned (childOf c t))]) <$> child <*> task)
+        ,
+            ( 2
+            , (\c said -> [OfWorkgraph (HandedBack (runId c) Nothing said)])
+                <$> child
+                <*> genSaid
+            )
+        ,
+            ( 2
+            , (\t moved -> [OfWorkgraph (TaskMoved (refTo t) moved)])
+                <$> task
+                <*> genTaskState
+            )
+        , (1, (\t -> [OfWorkgraph (Held (refTo t) (Url "pull/9"))]) <$> task)
+        , (1, (\t -> [OfWorkgraph (TaskHead (refTo t) sha)]) <$> task)
+        ,
+            ( 1
+            , (\t -> [OfWorkgraph (TaskAdded 1 (plainTask t []))])
+                <$> Gen.element ["t3", "t4"]
+            )
         ,
             ( 3
-            , (\to -> [Overridden (StateName to) "re-plan"])
+            , (\to -> [OfEngine (Overridden (StateName to) "re-plan")])
                 <$> Gen.element ["plan", "breakdown", "engineers", "merge"]
             )
         ,
             ( 2
             , pure
-                ( [HandedBack (runId c) Nothing (Finished (oneLine "PR") Routine) | c <- children]
-                    <> [ Overridden (StateName "breakdown") "re-plan"
+                ( [ OfWorkgraph (HandedBack (runId c) Nothing (Finished (oneLine "PR") Routine))
+                  | c <- children
+                  ]
+                    <> [ OfEngine (Overridden (StateName "breakdown") "re-plan")
                        , stepTook
                             (BreakdownDone engineers (listedOf (plainTask "t1" [] :| [plainTask "t2" []])))
                        ]
                 )
             )
-        , (1, pure [Restarted])
+        , (1, pure [OfEngine Restarted])
         ]
   where
     task = Gen.element ["t1", "t2", "t3", "t4"]
@@ -3889,7 +4091,7 @@ genAskLog = do
             [ ByUser OwnPr
             , ByRole (Parent (runId "p1") (InFan (Tasked (TaskId "t1")))) OwnPr ChildConfirms
             ]
-    let begun = Started (startOf flow principal)
+    let begun = OfEngine (Started (startOf flow principal))
     first <- either (fail . show) pure (replay g (logOf (begun :| [])))
     tries <- Gen.int (Range.linear 0 60)
     fmap (begun :|) <$> go tries first 1 0
@@ -3914,21 +4116,32 @@ genAskLog = do
                 [
                     ( 30
                     , ( \kind text ->
-                            ( Asked
-                                (Asking (Question (QId run fresh) kind text) (StateName "implement") Itself)
-                                mempty
+                            ( OfQuestion
+                                ( Asked
+                                    (Asking (Question (QId run fresh) kind text) (StateName "implement") Itself)
+                                    mempty
+                                )
                             , fresh + 1
                             )
                       )
                         <$> Gen.enumBounded
                         <*> genOneLine
                     )
-                , (10, same (RetaggedSecurity <$> known))
-                , (40, same (RuledOn <$> known <*> genProposal))
-                , (30, same (Forwarded <$> known <*> above))
-                , (20, same (Answered <$> known <*> genReply <*> above <*> genDecider))
-                , (10, same (QuestionParked <$> known <*> genOneLine))
-                , (1, same (pure (Stopped halt)))
+                , (10, same (OfQuestion . RetaggedSecurity <$> known))
+                , (40, same ((\a b -> OfQuestion (RuledOn a b)) <$> known <*> genProposal))
+                , (30, same ((\a b -> OfQuestion (Forwarded a b)) <$> known <*> above))
+                ,
+                    ( 20
+                    , same
+                        ( (\a b c d -> OfQuestion (Answered a b c d))
+                            <$> known
+                            <*> genReply
+                            <*> above
+                            <*> genDecider
+                        )
+                    )
+                , (10, same ((\a b -> OfQuestion (QuestionParked a b)) <$> known <*> genOneLine))
+                , (1, same (pure (OfEngine (Stopped halt))))
                 ]
         case append g state (line n event) of
             Right (Appended later) -> fmap (event :) <$> go (k - 1) later (n + 1) next
@@ -3980,9 +4193,9 @@ climb from question = \case
         reading <- forAll genReading
         stops <- forAll (Gen.frequency [(9, pure False), (1, pure True)])
         fallback <- forAll genProposal
-        let asked = [Asked (Asking question (StateName "implement") from) mempty]
+        let asked = [OfQuestion (Asked (Asking question (StateName "implement") from) mempty)]
             retag =
-                [ RetaggedSecurity question.qid
+                [ OfQuestion (RetaggedSecurity question.qid)
                 | reading.kind == Security
                 , question.kind /= Security
                 ]
@@ -3993,8 +4206,8 @@ climb from question = \case
                     question.text
             up = deliver rung.start.principal
             event = \case
-                Rule ruling -> RuledOn question.qid ruling
-                Pass -> Forwarded question.qid up
+                Rule ruling -> OfQuestion (RuledOn question.qid ruling)
+                Pass -> OfQuestion (Forwarded question.qid up)
             tries = case reading.choice of
                 RuleOn ruling -> [Rule ruling, Pass]
                 PassOn -> [Pass, Rule fallback {basis = Just (Obvious (oneLine "the user said so"))}]
@@ -4004,7 +4217,7 @@ climb from question = \case
                 (\choice -> isRight (replay g (runLog rung (taken <> [event choice]))))
                 tries
              ) of
-            (True, _) -> pure ([asked <> [Stopped halt]], Halt)
+            (True, _) -> pure ([asked <> [OfEngine (Stopped halt)]], Halt)
             (False, []) -> do
                 annotate "the run may neither rule nor forward"
                 failure
@@ -4015,12 +4228,15 @@ climb from question = \case
                 (logs, end) <- climb (ChildRun rung.run) raised above
                 let closing = case end of
                         Answer answer -> answeredHere question.qid answer up
-                        Halt -> Stopped halt
+                        Halt -> OfEngine (Stopped halt)
                 pure ((taken <> [event Pass, closing]) : logs, end)
 
 runLog :: Rung -> [Event] -> NonEmpty Envelope
 runLog rung events =
-    NonEmpty.zipWith (lineOf rung.run) (0 :| [1 ..]) (Started rung.start :| events)
+    NonEmpty.zipWith
+        (lineOf rung.run)
+        (0 :| [1 ..])
+        (OfEngine (Started rung.start) :| events)
 
 -- | The state less the ids it has seen, which a void keeps.
 unseen :: RunState -> RunState
@@ -4107,7 +4323,7 @@ shellLog flow begun sends = do
         back k = NonEmpty.reverse logged NonEmpty.!! min k (length logged - 1)
         envelope = case sent of
             Fresh event -> hookLine (Text.pack ("d" <> show next)) next event
-            VoidBack k -> line next (Voided (back k).seq "logged in error")
+            VoidBack k -> line next (OfEngine (Voided (back k).seq "logged in error"))
             Refire k -> (back k) {seq = next}
 
 -- | The lines appended one by one to the log so far, as the shell appends them.
@@ -4141,7 +4357,10 @@ genLineAt seqs = do
 
 -- | A fixer's slice hand-back at this seq, its @Touches:@ these areas.
 handbackAt :: Natural -> Set Area -> Envelope
-handbackAt at areas = line at (SliceMoved (sliceId "s1") (WorkerEnded 1 BriefDone areas))
+handbackAt at areas =
+    line
+        at
+        (OfWorkgraph (SliceMoved (sliceId "s1") (WorkerEnded 1 BriefDone areas)))
 
 genAreas :: Gen (Set Area)
 genAreas = Set.fromList <$> Gen.subsequence [minBound .. maxBound]

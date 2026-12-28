@@ -31,6 +31,7 @@ import Engine.Run.Stored.Child (
     StopCause (Gave),
     StopReason (Failed),
  )
+import Engine.Run.Stored.Event (EngineEvent (Reopened, Stopped))
 import Engine.Store.EventRow (EventRow (..))
 import Hedgehog (annotateShow, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -49,7 +50,7 @@ import Processes.Handover.Data.Stored.SelfResume (
  )
 import Run.Event (
     Envelope (..),
-    Event (Reopened, SelfResumed, Stopped),
+    Event (OfEngine, SelfResumed),
     Source (Cli),
  )
 import Shared.Effects.Git (Git (WorktreeLock), HeadAt (..), LockReason (..))
@@ -99,7 +100,7 @@ spec = describe "state chief start over the doubles" $ do
                                                 .= ( "/engineer Base: main\nFuel: low\n\
                                                      \state init --notes /tmp/engineer-acme-widget-fix-a-00010203/"
                                                         <> " --goal 'fix the parser'\n\
-                                                           \Your brief, to read before you plan: state artifact show "
+                                                           \Your brief, to read before you plan: state show "
                                                         <> brief
                                                    )
                                             , "dead" .= ([] :: [Text])
@@ -337,7 +338,7 @@ spec = describe "state chief start over the doubles" $ do
                         `shouldBe` Just
                             [ "/architect Base: main"
                             , "Fuel: low"
-                            , "Your brief, to read before you plan: state artifact show " <> brief
+                            , "Your brief, to read before you plan: state show " <> brief
                             , "The user's words:"
                             , "resume the billing work;"
                             , "End of the user's words."
@@ -402,7 +403,7 @@ spec = describe "state chief start over the doubles" $ do
                                         <> roundUrl
                                         <> "' --goal 'fix the parser'"
                                     , "The branch here may be behind origin: pull it before you work."
-                                    , "Your brief, to read before you plan: state artifact show " <> brief
+                                    , "Your brief, to read before you plan: state show " <> brief
                                     ]
                                , onHead leftoverTop
                                )
@@ -1014,23 +1015,22 @@ refusesOtherThanChief world argv = do
     exported world "STATE_SESSION" "s2"
     refusesMakingNothing world argv =<< refusal world "" ["chief", "check"]
 
-{- | The start this names for a brief refused as @state artifact show@ refuses
-one that is an event of the good brief's run but no artifact, making nothing.
+{- | The start this names for a brief that is an event of the good brief's
+run but no artifact, refused with exit 4, making nothing.
 -}
 refusesNoArtifact :: IORef World -> Text -> (Text -> [Text]) -> IO ()
 refusesNoArtifact world brief startOf = do
     before' <- made world
     let started = Text.takeWhile (/= ':') brief <> ":1"
 
-    shown <- state world ["artifact", "show", started]
     refused <- state world (startOf started)
 
     after' <- made world
-    ( refused.code
-        , map (Text.replace "state chief" "state artifact") refused.err
-        , after'
-        )
-        `shouldBe` (shown.code, shown.err, before')
+    (refused.code, take 1 refused.err, after')
+        `shouldBe` ( 4
+                   , ["state chief: artifact " <> started <> " - it is a started line"]
+                   , before'
+                   )
 
 -- | A new agent refused with these words, that git made nothing for.
 refusesNew :: IORef World -> [Text] -> Text -> IO ()
@@ -1300,8 +1300,8 @@ reopenedThenStopped run = Log.locked run ((,()) . foldMap added)
         [ newest {seq = newest.seq + after, source = Cli, event}
         | newest <- take 1 (reverse stored.events)
         , (after, event) <-
-            [ (1, Reopened "the user came back")
-            , (2, Stopped (Stop (Gave Failed) "no access"))
+            [ (1, OfEngine (Reopened "the user came back"))
+            , (2, OfEngine (Stopped (Stop (Gave Failed) "no access")))
             ]
         ]
 

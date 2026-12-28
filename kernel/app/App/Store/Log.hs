@@ -2,12 +2,13 @@
 the write lock, and every write one read-decide-append under it, so two writers never number an
 event alike. Below it is the kernel's run store ("Engine.Store.Effects.Log"),
 which keeps rows: this module maps them to the domain and back through
-"Run.EventCodec", for the store and the test double alike.
+"Run.Codec", for the store and the test double alike.
 -}
 module App.Store.Log (
     Log (..),
     exists,
     firstEvent,
+    lineAt,
     rows,
     dumpedRow,
     readUntil,
@@ -106,6 +107,7 @@ import Engine.Store.Refused (Refused (..))
 import Engine.Store.Relation (namesUnknown)
 import Engine.Store.Tsv (Result, terminalLines, tsv)
 import Engine.Store.Upcast (Upcasts, shipped)
+import Facts.Gaps.Api (GapEvent (GapSame))
 import Facts.Gaps.Data.Stored.Gap (gapSourceText, linkingType, parseGapText)
 import Facts.Gaps.Logic.Report (Format, ReportedGap, ofRepo)
 import Facts.Gaps.Logic.Similar (OpenRoot (..))
@@ -124,8 +126,7 @@ import Facts.Usage.Data.Stored.Usage (
  )
 import Facts.Usage.View.Row qualified as Usage
 import Numeric.Natural (Natural)
-import Run.Event (Envelope (..), Event (GapSame))
-import Run.EventCodec (
+import Run.Codec (
     Decoded (..),
     RetiredEvent (..),
     UnknownEvent (..),
@@ -134,6 +135,7 @@ import Run.EventCodec (
     eventRow,
     runRow,
  )
+import Run.Event (Envelope (..), Event (OfGap))
 import Run.Lifecycle (StatusCase (ActiveCase), statusName)
 import Shared.Effects.Environment (Environment, lookupEnv)
 import Shared.Effects.Impl.Environment (runEnvironmentIO)
@@ -156,6 +158,8 @@ data Log :: Effect where
     Exists :: RunId -> Log m Bool
     -- | The run's first row the fold reads, decoded, without the write lock.
     FirstEvent :: RunId -> Log m (Maybe (Either Unread Envelope))
+    -- | The run's row of this seq, decoded alone, without the write lock.
+    LineAt :: EventRef -> Log m (Maybe (Either Unread Envelope))
     -- | The run's rows raw, one JSON Lines line each, without the write lock.
     Rows :: RunId -> Log m [Text]
     -- | The run's log as the fold reads it, its rows up to this seq if one is given, without the write lock.
@@ -238,6 +242,12 @@ exists = send . Exists
 firstEvent :: (Log :> es) => RunId -> Eff es (Maybe (Either Unread Envelope))
 firstEvent = send . FirstEvent
 
+{- | The line this ref names, or that this state cannot read it, whatever the
+run's other rows are: none for a retired row, or for one no run stores.
+-}
+lineAt :: (Log :> es) => EventRef -> Eff es (Maybe (Either Unread Envelope))
+lineAt = send . LineAt
+
 {- | The run's rows as they are stored, one line each in seq order, a row of
 any type or version included: none for a run never started.
 -}
@@ -308,7 +318,7 @@ linkedRoots root holding =
         root
             : [ named.run
               | (_, Right logged) <- holding
-              , Envelope {event = GapSame _ named} <- logged.events
+              , Envelope {event = OfGap (GapSame _ named)} <- logged.events
               ]
   where
     given = Set.fromList (map fst holding)
@@ -497,6 +507,9 @@ overRows :: (Store.Log :> es) => Upcasts -> Log m a -> Eff es a
 overRows upcasts = \case
     Exists run -> send (Store.Exists (runIdText run))
     FirstEvent run -> firstOf upcasts <$> send (Store.Rows (runIdText run))
+    LineAt ref ->
+        firstOf upcasts . filter ((== toInteger ref.seq) . toInteger . (.seq))
+            <$> send (Store.Rows (runIdText ref.run))
     Rows run -> map dumpLine <$> send (Store.Rows (runIdText run))
     ReadUntil run k -> loggedUntil upcasts k <$> send (Store.Rows (runIdText run))
     Locked run decide -> send (Store.Locked (runIdText run) (decision upcasts decide))
@@ -661,7 +674,7 @@ blobRead key = traverse (maybe (Left edited) Right . blobOf)
             <> " does not hash to its key: the store was edited"
 
 {- | A request's counts as a @usage@ row, its totals derived from their parts.
-It lives here, not beside "Run.EventCodec": the domain type is the protocol's,
+It lives here, not beside "Run.Codec": the domain type is the protocol's,
 a layer above the rows and what maps the domain to them.
 -}
 usageRow :: UsageRow -> Usage.UsageRow

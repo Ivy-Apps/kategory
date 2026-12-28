@@ -17,12 +17,17 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
 import Engine.Run.Stored.Child (Child (..))
+import Engine.Run.Stored.Event (EngineEvent (WorktreeMoved))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Sing (SimplifyPR))
+import Facts.Questions.Api (QuestionEvent (Asked))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Question qualified as Ask
+import Facts.Workgraph.Api (
+    WorkgraphEvent (HandedBack, Spawned, Spawning, TaskHead),
+ )
 import Hedgehog (cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -32,7 +37,7 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Run.Event (
     Envelope (..),
-    Event (Asked, HandedBack, Observed, Spawned, Spawning, TaskHead, WorktreeMoved),
+    Event (Observed, OfEngine, OfQuestion, OfWorkgraph),
     eventType,
  )
 import Run.Role (leadOf)
@@ -241,9 +246,10 @@ spec = describe "state over the doubles" $ do
                 done <- called world ["next"]
 
                 transcript `shouldBe` balancedTranscript
-                take 5 done
+                take 6 done
                     `shouldBe` [ "DONE " <> prUrl
                                , "  at the end: the flow is done"
+                               , "  title the run: state record title \"<words>\""
                                , "  fuel: balanced"
                                , "  changed lines: 1"
                                , "  PR: " <> prUrl <> " (draft)"
@@ -818,7 +824,7 @@ spec = describe "state over the doubles" $ do
 
                 events <- logged world
                 (map (.event) . take 1 . reverse $ events)
-                    `shouldBe` [WorktreeMoved (absolutePath "/target") (Just (Repo "o" "r"))]
+                    `shouldBe` [OfEngine (WorktreeMoved (absolutePath "/target") (Just (Repo "o" "r")))]
 
             it
                 "refuses an init in the worktree a run moved from, naming the take-over"
@@ -1870,9 +1876,14 @@ spec = describe "state over the doubles" $ do
                     -- A breakdown is named by its first task's add.
                     let breakdownAt = [e.seq | e <- envelopes, eventType e.event == "task_added"]
                         refs =
-                            [("spawning" :: Text, ref) | Spawning ref <- map (.event) envelopes]
-                                <> [("spawned", ref) | Spawned (Child _ (Tasked ref) _) <- map (.event) envelopes]
-                                <> [("handed_back", ref) | HandedBack _ (Just ref) _ <- map (.event) envelopes]
+                            [ ("spawning" :: Text, ref) | OfWorkgraph (Spawning ref) <- map (.event) envelopes
+                            ]
+                                <> [ ("spawned", ref)
+                                   | OfWorkgraph (Spawned (Child _ (Tasked ref) _)) <- map (.event) envelopes
+                                   ]
+                                <> [ ("handed_back", ref)
+                                   | OfWorkgraph (HandedBack _ (Just ref) _) <- map (.event) envelopes
+                                   ]
                     [(name, ref.task, Just ref.breakdown) | (name, ref) <- refs]
                         `shouldBe` [ (name, TaskId "t1", listToMaybe breakdownAt)
                                    | name <- ["spawning", "spawned", "handed_back"]
@@ -1973,7 +1984,8 @@ spec = describe "state over the doubles" $ do
                 ran `shouldBe` ["task t1 head " <> sha, "next: state next"]
                 short
                     `shouldRefuseSaying` "state record: record task - 0123456 is not a full commit sha, 40 or 64 lowercase hex characters"
-                [ref.task | TaskHead ref _ <- map (.event) envelopes] `shouldBe` [TaskId "t1"]
+                [ref.task | OfWorkgraph (TaskHead ref _) <- map (.event) envelopes]
+                    `shouldBe` [TaskId "t1"]
 
             it
                 "changes a task's base for its brief, and refuses a base closing a cycle or on no epic"
@@ -2483,7 +2495,7 @@ ownAsked :: [Envelope] -> [(Text, Text)]
 ownAsked envelopes =
     [ (Ask.qidText qid, numberedText envelope.run envelope.seq)
     | envelope <- envelopes
-    , Asked asking _ <- [envelope.event]
+    , OfQuestion (Asked asking _) <- [envelope.event]
     , let qid@(Ask.QId asker _) = asking.question.qid
     , asker == envelope.run
     ]

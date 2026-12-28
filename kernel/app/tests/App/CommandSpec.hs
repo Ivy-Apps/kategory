@@ -46,6 +46,7 @@ import Engine.Graph.Path (unrecorded)
 import Engine.Graph.Step (SomeStep (..), StateName (..), eventText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Stop (..), StopReason (..))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Store.Query (
@@ -60,6 +61,7 @@ import Engine.Store.Query (
 import Engine.Store.Search qualified as Search
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
+import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (..),
@@ -67,6 +69,7 @@ import Facts.Notes.Data.Stored.Instruction (
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
@@ -74,6 +77,7 @@ import Facts.Questions.Data.Stored.Question (
     Proposal (..),
     Route (..),
  )
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Finding qualified as Review
 import Facts.Review.Data.Stored.Reviewer (ReviewerId (GroupId))
 import Facts.Review.Data.Stored.Shard qualified as Log (
@@ -343,7 +347,7 @@ spec = describe "App.Command" $ do
 
         it "records an extend with its why" $
             recorded ["extend", "the", "user", "goes", "on"]
-                `shouldBe` Right (Extended "the user goes on")
+                `shouldBe` Right (OfEngine (Extended "the user goes on"))
 
         it "records the fixes' join at the PR branch head it names" $
             recorded ["fix.done", shaText mergeSha]
@@ -603,14 +607,18 @@ spec = describe "App.Command" $ do
                 , ["instructed", "rule", "no", "new", "verb", "--replaces", "4"]
                 ]
                 `shouldBe` [ Right
-                                ( Instructed
-                                    (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small.") Nothing)
-                                    Nothing
+                                ( OfNote
+                                    ( Instructed
+                                        (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small.") Nothing)
+                                        Nothing
+                                    )
                                 )
                            , Right
-                                ( Instructed
-                                    (Instruction RuleInstruction (verbatim "no new verb") Nothing)
-                                    (Just 4)
+                                ( OfNote
+                                    ( Instructed
+                                        (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                                        (Just 4)
+                                    )
                                 )
                            ]
 
@@ -643,11 +651,13 @@ spec = describe "App.Command" $ do
                 Right (OnRun (Record (OnTasks ids event))) ->
                     (ids, event [TaskRef (TaskId "t3") 2, TaskRef (TaskId "t4") 2])
                         `shouldBe` ( [TaskId "t3", TaskId "t4"]
-                                   , UserNeeded
-                                        ( Need
-                                            (titled "add the key")
-                                            (Set.fromList [TaskRef (TaskId "t3") 2, TaskRef (TaskId "t4") 2])
-                                            (Just (uri "https://github.com/o/r/settings"))
+                                   , OfQuestion
+                                        ( UserNeeded
+                                            ( Need
+                                                (titled "add the key")
+                                                (Set.fromList [TaskRef (TaskId "t3") 2, TaskRef (TaskId "t4") 2])
+                                                (Just (uri "https://github.com/o/r/settings"))
+                                            )
                                         )
                                    )
                 _ -> expectationFailure "not a need naming its tasks"
@@ -657,6 +667,16 @@ spec = describe "App.Command" $ do
                 Right (OnRun (Record (NeedDone ref note))) ->
                     (ref, note) `shouldBe` (EventRef (runId "r7f2") 5, Just (titled "added"))
                 _ -> expectationFailure "not a need done"
+
+        it "records the run's title, its words joined" $
+            case parse ["record", "title", "Add", "the title event"] of
+                Right (OnRun (Record (Plain (OfEngine (Titled title))))) ->
+                    title `shouldBe` oneLine "Add the title event"
+                _ -> expectationFailure "not a title"
+
+        it "refuses a title that is blank or holds a line break" $
+            map whyOf [["title"], ["title", " "], ["title", "Add\nit"]]
+                `shouldBe` replicate 3 "the run's title, one line"
 
         it "refuses a need with a bad url, a blank text, or flags of the other form" $
             map
@@ -688,8 +708,8 @@ spec = describe "App.Command" $ do
                     ]
                 , ["stopgap", "deploy.window", "--unset", "--reason", "no typed event holds it"]
                 ]
-                `shouldBe` [ Right (StopgapSet window (ijson "{\"days\":[1,2]}") reason)
-                           , Right (StopgapUnset window reason)
+                `shouldBe` [ Right (OfNote (StopgapSet window (ijson "{\"days\":[1,2]}") reason))
+                           , Right (OfNote (StopgapUnset window reason))
                            ]
 
         it "records a task's stopgap by the task's breakdown" $
@@ -706,10 +726,12 @@ spec = describe "App.Command" $ do
                 Right (OnRun (Record (OnTask task event))) ->
                     (task, event (TaskRef (TaskId "t1") 2))
                         `shouldBe` ( TaskId "t1"
-                                   , StopgapSet
-                                        (StopgapAt (Just (TaskRef (TaskId "t1") 2)) (stopgapKey "deploy.window"))
-                                        (ijson "1")
-                                        reason
+                                   , OfNote
+                                        ( StopgapSet
+                                            (StopgapAt (Just (TaskRef (TaskId "t1") 2)) (stopgapKey "deploy.window"))
+                                            (ijson "1")
+                                            reason
+                                        )
                                    )
                 _ -> expectationFailure "not a task's stopgap"
 
@@ -818,14 +840,21 @@ spec = describe "App.Command" $ do
                 [["--span", "5"], [], ["--span", "five"]]
                 `shouldBe` [Right (Just (SpanId 5)), Right Nothing, Left "seq five"]
 
-        it "names the artifact to show by its run and seq" $
-            ( case parse ["artifact", "show", "r1:4"] of
-                Right (ShowArtifact ref) -> Right (ref.run, ref.seq)
-                Right _ -> Left "not a show"
-                Left why -> Left why
-            , failureWhat (parse ["artifact", "show", "r1"])
-            )
-                `shouldBe` (Right (runId "r1", 4), Just "artifact r1")
+        it
+            "refuses artifact show, whatever follows it, naming state show of the line given"
+            $ map
+                ( fmap (\failure -> (failure.exit, failure.fixes))
+                    . refusal
+                    . (["artifact", "show"] <>)
+                )
+                [["r1:4"], ["--tier", "r1:4", "x"], [], ["r1"], ["a", "b"], ["--help"]]
+                `shouldBe` map
+                    (\line -> Right (BadInput, pure ("state show " <> line)))
+                    (replicate 2 "r1:4" <> replicate 4 "<run:seq>")
+
+        it "still registers a file named show" $
+            registered (parse ["artifact", "./show", "--kind", "plan", "--tier", "core"])
+                `shouldBe` Right (AtPath Artifact.Plan "./show", Nothing)
 
         it "takes a note's topic and tier, and the rest as its text" $
             case parse ["note", "--topic", "traps", "--tier", "core", "the", "cache", "-lies"] of
@@ -1003,7 +1032,7 @@ spec = describe "App.Command" $ do
                     ]
                 scopeOf argv =
                     parse argv >>= \case
-                        OnRun (Record (Plain (ShardPlanned shard))) -> Right shard.scope
+                        OnRun (Record (Plain (OfReview (ShardPlanned shard)))) -> Right shard.scope
                         _ -> Left "not a shard"
             it "plans a shard tests-only with --tests, whole without" $
                 map scopeOf [add, add <> ["--tests"]]
@@ -1620,7 +1649,7 @@ spec = describe "App.Command" $ do
         it "lists every event with no run, fixed by the help" $
             ( \failure ->
                 ( Text.isPrefixOf
-                    "the events are gap, instructed, user_needed, research.spawned, "
+                    "the events are gap, instructed, user_needed, title, research.spawned, "
                     failure.why
                 , failure.fixes
                 )
@@ -1728,6 +1757,22 @@ spec = describe "App.Command" $ do
             "usage"
                 `shouldSatisfy` says "or a date for that whole UTC day, the end included"
 
+    describe "show <run:seq>" $ do
+        it "names the line to show by its run and seq" $
+            ( case parse ["show", "r1:4"] of
+                Right (ShowLine ref) -> Right (ref.run, ref.seq)
+                Right _ -> Left "not a show"
+                Left why -> Left why
+            , failureWhat (parse ["show", "r1"])
+            )
+                `shouldBe` (Right (runId "r1", 4), Just "line r1")
+        it "refuses a search's options beside it, with the show that runs" $
+            [ (\failure -> (failure.exit, failure.fixes))
+                <$> refusal ["show", "r1:4", option, "2026-12-01"]
+            | option <- ["--find", "--since", "--until"]
+            ]
+                `shouldBe` replicate 3 (Right (BadInput, pure "state show r1:4"))
+
     describe "show --find" $ do
         let searchOf argv =
                 parse ("show" : argv) >>= \case
@@ -1811,12 +1856,12 @@ spec = describe "App.Command" $ do
         it "of a surplus argument, is the usage of the command it follows" $
             map
                 (take 3 . Text.lines . usageError "state" . parseCommand steps)
-                [["record", "gather.enough", "nope"], ["show", "nope"]]
+                [["record", "gather.enough", "nope"], ["show", "r1:4", "nope"]]
                 `shouldBe` [ ["Invalid argument `nope'", "", "Usage: state record gather.enough"]
                            ,
                                [ "Invalid argument `nope'"
                                , ""
-                               , "Usage: state show [--find <words>] [--since <time>] [--until <time>]"
+                               , "Usage: state show [<run:seq>] [--find <words>] [--since <time>] [--until <time>]"
                                ]
                            ]
 
@@ -1900,7 +1945,7 @@ spec = describe "App.Command" $ do
     tieredText = \case
         OnRun (NoteOn _ text _ tier) -> (Just tier, Just text)
         Register _ _ _ _ tier -> (Just tier, Nothing)
-        OnRun (Record (Plain (Retiered 7 tier))) -> (Just tier, Nothing)
+        OnRun (Record (Plain (OfNote (Retiered 7 tier)))) -> (Just tier, Nothing)
         _ -> (Nothing, Nothing)
     -- A fix line's argv: its words past @state@, its comment cut. Holds for
     -- words printed bare, as these tests' are.

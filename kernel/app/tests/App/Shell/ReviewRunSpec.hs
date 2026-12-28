@@ -24,9 +24,13 @@ import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (addUTCTime, diffUTCTime)
 import Data.Traversable (for)
 import Engine.Graph.Flow (AgentRole (..))
+import Engine.Run.Stored.Event (EngineEvent (SpanEnded, SpanStarted))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback), SpanStart (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Table (Insert (..), Value (..))
+import Facts.Review.Api (
+    ReviewEvent (FindingRaised, ReviewGathered, ReviewerPlanted, ShardPlanned),
+ )
 import Facts.Review.Data.Stored.Conversation qualified as Conversation (
     Conversation (threads),
     ReviewThread (file),
@@ -69,14 +73,7 @@ import Facts.Review.Testlib.ShardGen (plannedShard)
 import Processes.Hooks.Logic.Hook (spanEndedSource)
 import Run.Event (
     Envelope (..),
-    Event (
-        FindingRaised,
-        ReviewGathered,
-        ReviewerPlanted,
-        ShardPlanned,
-        SpanEnded,
-        SpanStarted
-    ),
+    Event (OfEngine, OfReview),
     stepTook,
  )
 import Run.Table qualified as Table
@@ -301,8 +298,10 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                             [requirementId 1 :| [], requirementId 2 :| []]
                         )
                     )
-                    . appendEvent (ReviewerPlanted (wholeDiff (Grouped 2 (requirementId 2 :| []))))
-                    . appendEvent (ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| []))))
+                    . appendEvent
+                        (OfReview (ReviewerPlanted (wholeDiff (Grouped 2 (requirementId 2 :| [])))))
+                    . appendEvent
+                        (OfReview (ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| [])))))
                 )
             ran <- state world ["show"]
 
@@ -1684,9 +1683,11 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 editLog
                     world
                     ( appendEvent
-                        ( ReviewGathered
-                            Log.Gathered
-                            (Log.Body Log.AdrIndex ("- docs/adrs/0001-x.md - X " <> fenceBreaking))
+                        ( OfReview
+                            ( ReviewGathered
+                                Log.Gathered
+                                (Log.Body Log.AdrIndex ("- docs/adrs/0001-x.md - X " <> fenceBreaking))
+                            )
                         )
                     )
                 brief <- verifierBrief world "1"
@@ -2418,7 +2419,7 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 [a1] <- pure (blockersSpans piped)
                 let ends events =
                         [ span'
-                        | SpanEnded ended (WithHandback _ _) _ _ <- map (.event) events
+                        | OfEngine (SpanEnded ended (WithHandback _ _) _ _) <- map (.event) events
                         , let span' = SqlInteger (fromIntegral ended.spanSeq)
                         , span' == a1
                         ]
@@ -2437,10 +2438,13 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 pure
                     [ (line.run, SpanId line.seq)
                     | line <- piped
-                    , SpanStarted start <- [line.event]
+                    , OfEngine (SpanStarted start) <- [line.event]
                     , start.role == AgentRole "blockers-reviewer"
                     ]
-            [ line.source | line <- piped, SpanEnded ended _ _ _ <- [line.event], ended == a1
+            [ line.source
+              | line <- piped
+              , OfEngine (SpanEnded ended _ _ _) <- [line.event]
+              , ended == a1
               ]
                 `shouldBe` [spanEndedSource run a1]
 
@@ -2740,7 +2744,8 @@ planGrouped world groups = state world (["record", "review_plan.done", "code"] <
 -- | Shard api planned in the log by hand, with no command.
 shardPlannedByHand :: IORef World -> IO ()
 shardPlannedByHand world =
-    editLog world . appendEvent . ShardPlanned . plannedShard . shardId $ "api"
+    editLog world . appendEvent . OfReview . ShardPlanned . plannedShard . shardId $
+        "api"
 
 -- | The running @agent@ of this role hands back this report, its hook recording it: what the hook printed.
 handsBackAs :: IORef World -> Text -> Text -> Text -> IO [Text]
@@ -2961,7 +2966,7 @@ groupedReviewers = [("a0", "house-rules"), ("a1", "blockers"), ("a2", "G1")]
 
 -- | This finding raised so in the log by hand, with no hand-back.
 raisedAt :: IORef World -> Log.RaisedIn -> Finding FindingId -> IO ()
-raisedAt world raisedIn = editLog world . appendEvent . FindingRaised (Log.At raisedIn)
+raisedAt world raisedIn = editLog world . appendEvent . (OfReview . FindingRaised (Log.At raisedIn))
 
 -- | 'raisedAt' this round, by a reviewer of the whole diff.
 raisedThisRound :: IORef World -> Finding FindingId -> IO ()
@@ -3232,7 +3237,7 @@ blockersSpans :: [Envelope] -> [Value]
 blockersSpans events =
     [ SqlInteger (fromIntegral line.seq)
     | line <- events
-    , SpanStarted start <- [line.event]
+    , OfEngine (SpanStarted start) <- [line.event]
     , start.role == AgentRole "blockers-reviewer"
     ]
 

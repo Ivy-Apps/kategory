@@ -258,7 +258,7 @@ spec = stateSpec $ \bin hookBin -> do
                     `shouldReturn` [("resume_context", object ["input_tokens" .= (20000 :: Int)])]
 
         it
-            "log an artifact show of a stored file's seq as its load"
+            "log a show of a stored file's seq as its load"
             $ \repo -> do
                 run <- goalRun bin repo
                 let plan = repo.notes </> "plan.md"
@@ -266,7 +266,7 @@ spec = stateSpec $ \bin hookBin -> do
                 seq' <- (+ 1) <$> logLines bin repo
                 _ <-
                     called bin repo ["artifact", plan, "--kind", "notes", "--tier", "useful"]
-                let shown = "state artifact show " <> Text.unpack run <> ":" <> show seq'
+                let shown = "state show " <> Text.unpack run <> ":" <> show seq'
                 _ <- shellTold hookBin repo "s1" "a1" shown 90000
                 eventsOf ["item_loaded"] repo run
                     `shouldReturn` [("item_loaded", object ["seq" .= seq', "tokens" .= (100 :: Int)])]
@@ -309,7 +309,7 @@ spec = stateSpec $ \bin hookBin -> do
                                )
 
         it
-            "log the sql the packet printed for a note as its load, and nothing for another query"
+            "log the show the packet printed for a note as its load, and nothing for a query"
             $ \repo -> do
                 run <- goalRun bin repo
                 seq' <- (+ 1) <$> logLines bin repo
@@ -317,9 +317,9 @@ spec = stateSpec $ \bin hookBin -> do
                     called bin repo ["note", "--tier", "useful", "--topic", "traps", "a", "note"]
                 packet <- called bin repo ["resume"]
                 let printedLoad =
-                        [ Text.unpack (snd (Text.breakOn "state sql" l))
+                        [ Text.unpack (snd (Text.breakOn "state show" l))
                         | l <- packet
-                        , "state sql \"select text from notes" `Text.isInfixOf` l
+                        , "note \"traps\"" `Text.isInfixOf` l
                         ]
                 for_
                     ( zip

@@ -14,12 +14,12 @@ labels: digest 5 (last 00010203:11)
   load: state sql "select seq, type, data from events where run_id = '00010203' and seq in (select event_seq from labels where run_id = '00010203' and label = 'digest') order by seq"
 
 plan 00010203:3 /work/plan.md ~3 tok: the plan
-  digest  ~7  state artifact show 00010203:11
-  digest  ~7  state artifact show 00010203:6
+  digest  ~7  state show 00010203:11
+  digest  ~7  state show 00010203:6
 
 useful [0.5]: load on demand
-  ci-logs.txt  BIG  ~12k  state artifact show 00010203:10
-    digest  stale   ~7    state artifact show 00010203:8
+  ci-logs.txt  BIG  ~12k  state show 00010203:10
+    digest  stale   ~7    state show 00010203:8
 
 archive [0.0]: 2 items and 12 events, ~1.1k tok
   state dump 00010203

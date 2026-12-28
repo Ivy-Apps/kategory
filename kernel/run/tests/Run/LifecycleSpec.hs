@@ -2,7 +2,9 @@
 module Run.LifecycleSpec (spec) where
 
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Testlib.ChildGen (genStop)
+import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Testlib.GapGen (genGap)
 import Hedgehog (Gen, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -42,7 +44,7 @@ spec = describe "Run.Lifecycle" $ do
         . hedgehog
         $ do
             gap <- forAll genGap
-            effectOf (Gapped gap) === Logs
+            effectOf (OfGap (Gapped gap)) === Logs
 
     it "takes a stopped run back to live on a reopen, whatever stopped it"
         . hedgehog
@@ -58,8 +60,8 @@ spec = describe "Run.Lifecycle" $ do
     it "gives only a stop its stop, and only a reopen a reopen" . hedgehog $ do
         event <- forAll genEvent
         case (event, effectOf event) of
-            (Stopped stopped, effect) -> effect === Stops stopped
-            (Reopened _, effect) -> effect === Reopens
+            (OfEngine (Stopped stopped), effect) -> effect === Stops stopped
+            (OfEngine (Reopened _), effect) -> effect === Reopens
             (_, effect) -> assert (effect `elem` [Logs, Works])
   where
     stop = Stop (Gave Blocked) "the base is red"

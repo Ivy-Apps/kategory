@@ -78,6 +78,7 @@ import Engine.Graph.Meter (AtCap (..))
 import Engine.Graph.Path (landing)
 import Engine.Graph.Step (EventName (..), builtEvent, eventText, stateNameText)
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (AgentGone (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..), Sing (..))
 import Facts.Gaps.Data.Stored.Gap (
@@ -92,6 +93,7 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     instructionKindText,
@@ -108,6 +110,7 @@ import Facts.Planning.Data.Stored.Step.Plan (
     parseCorrection,
  )
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..), Sing (..))
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
 import Facts.Review.Data.Stored.Finding (
@@ -140,6 +143,7 @@ import Facts.Review.Logic.Seed (
     tierChoices,
     tieredBy,
  )
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (prStates)
 import Facts.Workgraph.Data.Stored.Slice (Slice, SliceMove)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..), Sing (..))
@@ -205,7 +209,7 @@ import Shared.Stored.StepArtifact (
     shaRule,
     shellWord,
  )
-import Shared.Stored.Text (flattened, parseVerbatim)
+import Shared.Stored.Text (OneLine, flattened, parseVerbatim)
 import Shared.Stored.Words (tshow)
 
 {- | An event to record. Most carry the commit the worktree is at, which only
@@ -669,7 +673,7 @@ extend =
             "<why>"
             [WhySlot]
             []
-            (fmap (Plain . Extended) . because . (.positional))
+            (fmap (Plain . (OfEngine . Extended)) . because . (.positional))
         )
 
 {- | An event of the run, not of a step, as @fuel@ or @task@: no scope
@@ -762,7 +766,7 @@ recordables =
                         Right
                         (parseVerbatim (Text.unwords words'))
                 replaces <- traverse seqOf (option "replaces" a)
-                Right (Plain (Instructed (Instruction kind text Nothing) replaces))
+                Right (Plain (OfNote (Instructed (Instruction kind text Nothing) replaces)))
             _ -> Left "the instruction's kind, then the user's words"
     , atRoot
         $ Recordable
@@ -775,6 +779,11 @@ recordables =
             , Flag "note" (slotName TextSlot) Optional
             ]
         $ \a -> if switched "done" a then needDone a else needed a
+    , atRoot
+        . Recordable "title" "<words>" [] []
+        $ \a ->
+            Plain . OfEngine . Titled
+                <$> asOneLine "the run's title" (Text.unwords a.positional)
     , nothing ResearchSpawned
     , nothing ResearchHandedBack
     , nothing InterviewAsked
@@ -911,22 +920,22 @@ recordables =
                                 <> " and its PR, or parked and why; or head, the task and its sha"
                             )
            , named "held" "<task> <url>" $ \case
-                [task, link] -> Right (OnTask (TaskId task) (`Held` Url link))
+                [task, link] -> Right (OnTask (TaskId task) (OfWorkgraph . (`Held` Url link)))
                 _ -> Left "the task and the url"
            , named "acted" "<task> <url>" $ \case
-                [task, link] -> Right (OnTask (TaskId task) (`ActedOn` Url link))
+                [task, link] -> Right (OnTask (TaskId task) (OfWorkgraph . (`ActedOn` Url link)))
                 _ -> Left "the task and the held url acted on"
            , named "spawning" "<task>" $ \case
-                [task] -> Right (OnTask (TaskId task) Spawning)
+                [task] -> Right (OnTask (TaskId task) (OfWorkgraph . Spawning))
                 _ -> Left "the task the engineer you spawn takes"
            , named "resumed" "<child run>" $ \case
-                [child] -> (\run -> OnChild run (Resumed run)) <$> childRun child
+                [child] -> (\run -> OnChild run (OfWorkgraph . Resumed run)) <$> childRun child
                 _ -> Left "the child run you resume"
            , named "gone" "<child run> <why>" $ \case
                 child : why@(_ : _) -> do
                     run <- childRun child
-                    Plain . Gone run . Released . flattened . nonBlankText
-                        <$> oneLine "why its agent is gone" (Text.unwords why)
+                    Plain . (OfWorkgraph . Gone run) . Released
+                        <$> asOneLine "why its agent is gone" (Text.unwords why)
                 _ -> Left "the child run whose agent is gone, and why"
            ]
         <> concat
@@ -1152,8 +1161,7 @@ draftOf words' a = do
             (Left ("no " <> what <> " " <> raw <> ": one of " <> choices name))
             Right
             (parseByName name raw)
-    -- A NonBlank has no line break, so flattening it keeps its text.
-    areaOf = fmap (GapArea . flattened . nonBlankText) . oneLine "the area"
+    areaOf = fmap GapArea . asOneLine "the area"
     evidenceOf raw = case (parseEventRef raw, parseUri raw) of
         (Just ref, _) -> Right (OfEvent ref)
         (Nothing, Just uri) -> Right (OfUrl uri)
@@ -1197,7 +1205,7 @@ needed a = do
     Right
         ( OnTasks
             (Set.toList tasks)
-            (\refs -> UserNeeded (Need text (Set.fromList refs) url))
+            (\refs -> OfQuestion (UserNeeded (Need text (Set.fromList refs) url)))
         )
   where
     uriOf raw = maybe (Left (raw <> " is not " <> uriRule)) Right (parseUri raw)
@@ -1238,8 +1246,9 @@ stopgap =
                 (False, [raw, json]) -> do
                     key <- keyOf raw
                     value <- Bifunctor.first ijsonRefusalText (parseIJson json)
-                    Right (\scope -> StopgapSet (StopgapAt scope key) value reason)
-                (True, [raw]) -> (\key scope -> StopgapUnset (StopgapAt scope key) reason) <$> keyOf raw
+                    Right (\scope -> OfNote (StopgapSet (StopgapAt scope key) value reason))
+                (True, [raw]) ->
+                    (\key scope -> OfNote (StopgapUnset (StopgapAt scope key) reason)) <$> keyOf raw
                 (False, _) -> Left "the key, then its JSON value as one argument"
                 (True, _) -> Left "the key alone: --unset takes no value"
             Right $ case option "task" a of
@@ -1281,6 +1290,12 @@ seqOf raw =
 
 oneLine :: Text -> Text -> Either Text NonBlank
 oneLine what = maybe (Left (what <> ", one line")) Right . parseNonBlank
+
+-- | 'oneLine', for a field that holds a 'OneLine'.
+asOneLine :: Text -> Text -> Either Text OneLine
+asOneLine what =
+    -- A NonBlank has no line break, so flattening it keeps its text.
+    fmap (flattened . nonBlankText) . oneLine what
 
 -- | Refuses any of these flags: they belong to another form of the event, named.
 without :: [Text] -> Text -> Args -> Either Text ()
