@@ -17,6 +17,7 @@
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ChiefSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ChiefStartSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ChildReviewSpec
+- kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ContextSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/FeedbackSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/FixSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/GatherSpec
@@ -97,6 +98,7 @@
 - kernel#a-feature-is-its-own-library#lib/facts-gaps/Facts/Gaps/Logic/Similar
 - kernel#a-feature-is-its-own-library#lib/facts-gaps/Facts/Gaps/View/Report
 - kernel#a-feature-is-its-own-library#lib/facts-gaps/Facts/Gaps/View/Table
+- kernel#a-feature-is-its-own-library#lib/facts-notes/Facts/Notes/Data/Stored/Instruction
 - kernel#a-feature-is-its-own-library#lib/facts-notes/Facts/Notes/Data/Stored/Stopgap
 - kernel#a-feature-is-its-own-library#lib/facts-planning/Facts/Planning/Data/Stored/Step/Gather
 - kernel#a-feature-is-its-own-library#lib/facts-planning/Facts/Planning/Data/Stored/Step/Plan
@@ -104,6 +106,7 @@
 - kernel#a-feature-is-its-own-library#lib/facts-questions/Facts/Questions/Data/Derived/Pending
 - kernel#a-feature-is-its-own-library#lib/facts-questions/Facts/Questions/Data/Stored/Asking
 - kernel#a-feature-is-its-own-library#lib/facts-questions/Facts/Questions/Data/Stored/Codec
+- kernel#a-feature-is-its-own-library#lib/facts-questions/Facts/Questions/Data/Stored/Decider
 - kernel#a-feature-is-its-own-library#lib/facts-questions/Facts/Questions/Data/Stored/Need
 - kernel#a-feature-is-its-own-library#lib/facts-questions/Facts/Questions/Data/Stored/Question
 - kernel#a-feature-is-its-own-library#lib/facts-questions/Facts/Questions/View/Table
@@ -266,6 +269,7 @@
 - kernel#logic-is-above-data-only#lib/facts-review/Facts/Review/Logic/Log
 - kernel#only-the-store-names-sqlite#test/state-e2e/App/E2E/Harness
 - kernel#processes-use-doors#lib/joined-run/Processes/Chief/Logic/Acts
+- kernel#processes-use-doors#lib/joined-run/Processes/Chief/Logic/ChiefAdmin
 - kernel#processes-use-doors#lib/joined-run/Processes/Chief/Logic/ChiefArchive
 - kernel#processes-use-doors#lib/joined-run/Processes/Chief/Logic/ChiefStart
 - kernel#processes-use-doors#lib/joined-run/Processes/Chief/Logic/DeadRuns
@@ -292,10 +296,10 @@
 - kernel#processes-use-doors#lib/joined-run/Processes/Poster/View/Command
 - kernel#processes-use-doors#lib/joined-run/Processes/Poster/Workflows/GitHub
 - kernel#processes-use-doors#lib/joined-run/Processes/Poster/Workflows/Step
-- kernel#processes-use-doors#lib/processes-chief-stored/Processes/Chief/Data/Stored/Event
 - kernel#processes-use-doors#lib/processes-chief-testlib/Processes/Chief/Testlib/InboxGen
 - kernel#processes-use-doors#lib/processes-chief-testlib/Processes/Chief/Testlib/LineageGen
 - kernel#processes-use-doors#lib/processes-chief-tests/Processes/Chief/Logic/ActsSpec
+- kernel#processes-use-doors#lib/processes-chief-tests/Processes/Chief/Logic/ChiefAdminSpec
 - kernel#processes-use-doors#lib/processes-chief-tests/Processes/Chief/Logic/ChiefArchiveSpec
 - kernel#processes-use-doors#lib/processes-chief-tests/Processes/Chief/Logic/ChiefStartSpec
 - kernel#processes-use-doors#lib/processes-chief-tests/Processes/Chief/Logic/DeadRunsSpec

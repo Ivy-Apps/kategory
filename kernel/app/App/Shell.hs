@@ -199,13 +199,13 @@ import Engine.Graph.Step (
  )
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Deadline (epochDeadline)
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (
     AgentLaunch (..),
     RefusalCode (..),
     Session (..),
     Start (..),
-    epochDeadline,
  )
 import Engine.Run.Stored.Principal (
     ChildTask (..),

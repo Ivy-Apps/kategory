@@ -3,7 +3,8 @@ module Run.EventSpec (spec) where
 import Data.ByteString qualified as ByteString
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
-import Engine.Run.Stored.Event (childDeadline, epochDeadline)
+import Engine.Run.Deadline (epochDeadline)
+import Engine.Run.Stored.Event (childDeadline)
 import Hedgehog (Gen, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

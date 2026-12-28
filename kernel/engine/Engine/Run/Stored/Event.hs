@@ -1,7 +1,6 @@
 -- | What a run logs of itself: its start, its sessions, its refusals and the agents it launched.
 module Engine.Run.Stored.Event (
     Start (..),
-    epochDeadline,
     childDeadline,
     Session (..),
     Note (..),
@@ -9,12 +8,9 @@ module Engine.Run.Stored.Event (
     AgentLaunch (..),
 ) where
 
-import Data.Char (isDigit)
 import Data.Set (Set)
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Data.Time (UTCTime, addUTCTime, diffUTCTime)
-import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Engine.Run.Stored.Principal (Op (..), Principal (..))
 import Engine.Run.Stored.Span (Harness (..), Model (..))
 import Shared.Stored.Artifact (AbsPath)
@@ -26,7 +22,6 @@ import Shared.Stored.StepArtifact (
     RunFlow (..),
  )
 import Shared.Stored.Trigger (Trigger)
-import Text.Read (readMaybe)
 
 {- | The run's environment is data here, read by whoever delivers advice, never
 by the flow: a flow does not branch on who runs it (law Principal-blind).
@@ -46,16 +41,6 @@ data Start = Start
     -}
     }
     deriving stock (Eq, Show)
-
-{- | A run's deadline from @REVIEW_DEADLINE@'s text: whole seconds since
-the Unix epoch, digits only. Any other text is none, which @init@ refuses.
--}
-epochDeadline :: Text -> Maybe UTCTime
-epochDeadline raw
-    -- readMaybe alone takes a sign and spaces.
-    | Text.all isDigit raw =
-        posixSecondsToUTCTime . fromInteger <$> readMaybe (Text.unpack raw)
-    | otherwise = Nothing
 
 {- | When each child of a run that started at this time must have ended,
 under the run's deadline: three quarters of the way there, so the lead

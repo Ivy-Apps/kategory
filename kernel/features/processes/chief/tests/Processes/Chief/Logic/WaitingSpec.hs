@@ -10,7 +10,10 @@ import Data.Text qualified as Text
 import Engine.Run.Stored.Event (Note (..), RefusalCode (..), Start)
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
-import Facts.Notes.Data.Stored.Instruction (Instruction (..), InstructionKind (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
 import Facts.Questions.Data.Stored.Question (
