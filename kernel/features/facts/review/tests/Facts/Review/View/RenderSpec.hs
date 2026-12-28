@@ -15,6 +15,11 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Concern (Concern (..))
+import Facts.Review.Data.Derived.PostPlan (
+    bodyBytes,
+    bodyLimit,
+    commentsPerReview,
+ )
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     Confidence (..),
@@ -70,7 +75,6 @@ import Facts.Review.Data.Stored.Verification (
     Reach (..),
     Verification (..),
  )
-import Facts.Review.Logic.Post (bodyBytes, bodyLimit, commentsPerReview)
 import Facts.Review.Logic.Skip (Skip (..))
 import Facts.Review.Logic.Verification (GroupStanding (PastCap, Settled))
 import Facts.Review.Testlib.FindingGen (

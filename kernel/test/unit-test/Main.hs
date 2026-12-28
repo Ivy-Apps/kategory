@@ -27,8 +27,8 @@ import ProcessesHandoverSpecs qualified
 import ProcessesHooksSpecs qualified
 import ProcessesPosterSpecs qualified
 import RunSpecs qualified
-import Shared.Testlib.TestHook (unitHook)
 import SharedSpecs qualified
+import Shared.Testlib.TestHook (unitHook)
 import Test.Hspec (Spec, hspec)
 
 main :: IO ()

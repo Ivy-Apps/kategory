@@ -68,6 +68,12 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (NominalDiffTime)
 import Engine.Graph.Compact (compact, percent)
 import Engine.Run.Stored.Concern (Concern, concernItems)
+import Facts.Review.Data.Derived.PostPlan (
+    bodyBytes,
+    bodyLimit,
+    commentsPerReview,
+    prefixWithin,
+ )
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     CategoryCase (..),
@@ -135,12 +141,6 @@ import Facts.Review.Data.Stored.Verification (
     verificationCaseText,
  )
 import Facts.Review.Logic.Clamp (cappedSeverity)
-import Facts.Review.Logic.Post (
-    bodyBytes,
-    bodyLimit,
-    commentsPerReview,
-    prefixWithin,
- )
 import Facts.Review.Logic.Skip (Skip (..))
 import Facts.Review.Logic.TestCode (codeIn)
 import Facts.Review.Logic.Verification (
