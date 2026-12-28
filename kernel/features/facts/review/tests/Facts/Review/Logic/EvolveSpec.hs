@@ -61,9 +61,9 @@ import Facts.Review.Data.Stored.Source (SourceOrigin (..))
 import Facts.Review.Data.Stored.Tier (Tier (..))
 import Facts.Review.Logic.Evolve (
     Duty (..),
-    Lifecycle (Done, Planned, Running),
+    Lifecycle (Done, PlannedSlot, Running),
     PastCap (..),
-    Refusal (..),
+    ReviewerRefusal (..),
  )
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Seed (
@@ -520,7 +520,7 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                     (\work -> Reviewer.reviewerLine Low work (wholeDiff (Locked Tests)))
                     [one, done]
                 )
-                    `shouldBe` ( [Planned, Running, Done]
+                    `shouldBe` ( [PlannedSlot, Running, Done]
                                , True
                                , ["tests (locked): planned", "tests (locked): done"]
                                )
@@ -536,7 +536,7 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                 , Reviewer.reviewerLine Low (last failing) (wholeDiff (Locked Tests))
                 , Reviewer.sent Low testsSlot (SpanId 9) (last failing)
                 )
-                    `shouldBe` ( [Planned, Running, Reviewer.Failed]
+                    `shouldBe` ( [PlannedSlot, Running, Reviewer.Failed]
                                , "tests (locked): failed"
                                , Left (SpanRefused (OutOfAttempts testsSlot 4))
                                )
@@ -705,8 +705,8 @@ steps xs = zip xs (drop 1 xs)
 
 -- | Two works alike, where both are reached.
 sameWhereReached ::
-    Either Reviewer.Refusal ReviewerWork ->
-    Either Reviewer.Refusal ReviewerWork ->
+    Either Reviewer.ReviewerRefusal ReviewerWork ->
+    Either Reviewer.ReviewerRefusal ReviewerWork ->
     PropertyT IO ()
 sameWhereReached once twice = case once of
     Right _ -> twice === once
@@ -820,7 +820,11 @@ lenient work step = fromRight work (step work)
 
 -- | The op on the reviewers at seq @n@: a regroup's events folded in order, refused whole if one is.
 operated ::
-    Fuel -> Natural -> Op -> ReviewerWork -> Either Reviewer.Refusal ReviewerWork
+    Fuel ->
+    Natural ->
+    Op ->
+    ReviewerWork ->
+    Either Reviewer.ReviewerRefusal ReviewerWork
 operated fuel n op work = case op of
     Plant placed -> Reviewer.planted n placed work
     Drop reviewer -> Reviewer.dropped reviewer work

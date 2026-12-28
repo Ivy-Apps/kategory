@@ -244,9 +244,9 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Cause
 import Facts.Review.Api qualified as Finding
 import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as ReviewerMove
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api (
     Awaited (..),
     BuildStep,
@@ -985,7 +985,7 @@ applyArm g state n = \case
     -- The kernel alone plants verifiers, as triage is done.
     OfReview (VerifierPlanted group findings) ->
         going
-            (Right state {verifiers = Verifier.planted n group findings state.verifiers})
+            (Right state {verifiers = Verifier.groupPlanted n group findings state.verifiers})
     OfReview (VerifiersPastCap findings) ->
         going (Right state {verifiers = Verifier.pastCapped findings state.verifiers})
     OfReview (ConcernDropped cid reason) -> going (inReview (Log.concernDropped cid reason))
@@ -1128,7 +1128,9 @@ nodeSpanned span' node state = case node of
             { reviewers = Reviewer.spanned (fuelOf state) reviewer span' state.reviewers
             }
     OnVerifier group ->
-        state {verifiers = Verifier.spanned (fuelOf state) group span' state.verifiers}
+        state
+            { verifiers = Verifier.groupSpanned (fuelOf state) group span' state.verifiers
+            }
     OnNoNode -> state
 
 spanEnded :: SpanId -> SpanEnding -> RunState -> Either Refusal RunState
@@ -1166,7 +1168,7 @@ nodeEnded ended ending node state = case node of
                 | otherwise -> reviewerEnded reviewer (rejection told) moved
             NoHandback _ -> reviewerEnded reviewer Nothing moved
     OnVerifier group ->
-        Right state {verifiers = Verifier.ended group ending state.verifiers}
+        Right state {verifiers = Verifier.groupEnded group ending state.verifiers}
     OnSlice _ -> Right state
     OnNoNode -> Right state
 
@@ -1191,7 +1193,7 @@ handedBackLate ended told state = case break (isSpan ended) state.endedNoHandbac
                         told
                         unparked {reviewers = Reviewer.replaced reviewer told state.reviewers}
                 OnVerifier group ->
-                    unparked {verifiers = Verifier.replaced group told state.verifiers}
+                    unparked {verifiers = Verifier.groupReplaced group told state.verifiers}
                 OnSlice _ -> unparked
                 OnNoNode -> unparked
 
@@ -1212,7 +1214,7 @@ reviewerMoved reviewer move state =
 
 -- | The run with its reviewers changed, or their refusal.
 inReviewers ::
-    (ReviewerWork -> Either Reviewer.Refusal ReviewerWork) ->
+    (ReviewerWork -> Either Reviewer.ReviewerRefusal ReviewerWork) ->
     RunState ->
     Either Refusal RunState
 inReviewers change state =
@@ -2179,7 +2181,7 @@ write, after the decisions it logs and before it, then the
 @verify_plan.done@ the kernel takes after it: the groups are that step's
 list, so no lead records it. The groups hold the kept findings of these
 decisions and of each earlier triage that no group or cap took yet
-('Verifier.planting'), within the cap at the run's Fuel: checked here, as
+('Verifier.plantingGroups'), within the cap at the run's Fuel: checked here, as
 the events are recorded, never in the fold. Nothing in a @review@ run, or
 for any other event.
 -}
@@ -2194,7 +2196,7 @@ verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) o
         Just (Triages _) ->
             Just
                 ( map groupEvent $
-                    Verifier.planting
+                    Verifier.plantingGroups
                         (fuelOf state)
                         (Map.fromList decisions <> Log.triagedDecisions state.review)
                         state.verifiers
@@ -2970,7 +2972,7 @@ unworked state scope = \case
     Verifiers ->
         idle
             [group | OnVerifier group <- spanNodes]
-            (Verifier.unsettled (fuelOf state) (verifiedOf state) state.verifiers)
+            (Verifier.unsettledGroups (fuelOf state) (verifiedOf state) state.verifiers)
   where
     spanNodes = map (.node) state.workers
     idle worked = genericLength . filter (`notElem` worked)
