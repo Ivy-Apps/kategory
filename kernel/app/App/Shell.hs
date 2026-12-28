@@ -217,7 +217,7 @@ import Engine.Store.Effects.Impl.Migration (applicationId)
 import Engine.Store.Effects.Log (Position)
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Engine.Store.Path (stateHome)
-import Engine.Store.Query (boundsAt)
+import Engine.Store.Query (DecisionsForm (..), boundsAt)
 import Facts.Gaps.Data.Stored.Gap (Evidence (..), GapDraft (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
@@ -3133,6 +3133,11 @@ execute steps = \case
             Clock.now >>= \at -> Right <$> Log.usageReport (boundsAt at range) run groups
     ReportFriction since ->
         saying $ Clock.now >>= \at -> Right <$> Log.frictionReport at since
+    ReportDecisions form ->
+        saying $
+            Right <$> case form of
+                DecisionsTable window -> Log.decisionsReport window
+                DecisionsBlock run -> Log.decisionsBlock run
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port

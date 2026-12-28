@@ -29,8 +29,13 @@ module App.Reports (
     openGaps,
     signalGroups,
     hookOnly,
+    decisions,
+    decided,
+    StoredRepo (..),
+    treeRepos,
 ) where
 
+import App.Decisions (Decided)
 import App.Friction (HookOnly, SignalGroup, newestFirst)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Maybe (listToMaybe)
@@ -413,6 +418,68 @@ hookOnly ro since before =
             , "  HAVING count(*) > 0)"
             ]
             [SqlText since, SqlText before]
+
+-- | The columns of @v_decisions@, by its own time, in 'decisionOrder'.
+decisions :: (Monad n) => Reader n -> Filter -> n Result
+decisions ro window =
+    bound ro window
+        >>= fixed
+            ro
+            [ "SELECT * FROM v_decisions"
+            , "WHERE (?1 IS NULL OR time >= ?1) AND " <> inRun "run_id"
+            , "ORDER BY " <> decisionOrder
+            ]
+
+{- | The rows of 'decisions' as "App.Decisions" prints them for a PR. The words
+of a withheld one never leave the store.
+-}
+decided :: (Monad n) => Reader n -> Filter -> n [Decided]
+decided ro window =
+    bound ro window
+        >>= readBack
+            ro
+            [ "SELECT json_group_array(json_object("
+            , "  'runId', run_id,"
+            , "  'important', json(CASE WHEN important THEN 'true' ELSE 'false' END),"
+            , "  'withheld', json(CASE WHEN withheld THEN 'true' ELSE 'false' END),"
+            , "  'words', CASE WHEN withheld THEN NULL ELSE words END)"
+            , "  ORDER BY " <> decisionOrder <> ")"
+            , "FROM v_decisions"
+            , "WHERE (?1 IS NULL OR time >= ?1) AND " <> inRun "run_id"
+            ]
+
+-- | Important first, then as they were logged. It is total, so two prints are equal.
+decisionOrder :: Text
+decisionOrder = "important DESC, time, run_id, seq"
+
+-- | A run's repository, as its log spells it.
+data StoredRepo = StoredRepo {runId :: Text, repo :: Text}
+    deriving stock (Eq, Show, Generic)
+    deriving anyclass (FromJSON)
+
+{- | The repo of each run of this run's tree that names one, as
+'Run.Event.placeOf' says: its last move's, else its start's. A move to a
+worktree of no repo leaves the run none. It reads the log, as @run_states@ has
+no row for a run the fold refuses.
+-}
+treeRepos :: (Monad n) => Reader n -> Text -> n [StoredRepo]
+treeRepos ro root =
+    bound ro (Filter {since = Nothing, run = Just root})
+        >>= readBack
+            ro
+            [ "SELECT json_group_array(json_object('runId', run_id, 'repo', repo))"
+            , "FROM ("
+            , "  SELECT run_id, data ->> '$.repo' AS repo,"
+            , "    row_number() OVER ("
+            , "      PARTITION BY run_id ORDER BY type = 'worktree_moved' DESC, seq DESC) AS age"
+            , "  FROM events"
+            , "  WHERE type IN ('started', 'worktree_moved') AND " <> inRun "run_id"
+            , "    AND NOT EXISTS ("
+            , "      SELECT 1 FROM events AS void"
+            , "      WHERE void.run_id = events.run_id AND void.type = 'voided'"
+            , "        AND void.data ->> '$.seq' = events.seq))"
+            , "WHERE age = 1 AND repo IS NOT NULL"
+            ]
 
 {- | Rows read back for Haskell: the statement selects one JSON array of
 them, which decodes to these. A statement or JSON the code does not match

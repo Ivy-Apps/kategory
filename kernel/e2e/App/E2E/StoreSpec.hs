@@ -457,6 +457,18 @@ spec = stateSpec $ \bin hookBin -> do
             Text.unlines report
                 `shouldSatisfy` Text.isInfixOf "\tslowdown\tthe plan step was slow\n"
 
+        it "reports what a lead decided, and prints it as the block of its PR" $ \repo -> do
+            originNamed repo "alpha"
+            run <- startedRun bin repo
+            _ <- called bin repo ["record", "decision", "Kept SQLite\nfor now", "--important"]
+            table <- called bin repo ["report", "decisions"]
+            block <- called bin repo ["report", "decisions", "--run", Text.unpack run, "--pr"]
+            let cells = map (Text.splitOn "\t") table
+            [(who, important, words') | [_, _, _, _, who, important, _, _, words'] <- cells]
+                `shouldBe` [("who", "important", "words"), ("lead", "1", "Kept SQLite\\nfor now")]
+            filter ("- " `Text.isPrefixOf`) block
+                `shouldBe` ["- **IMPORTANT: Kept SQLite for now**"]
+
         it
             "reports a run's tree by --run: its gaps and its child's, each with the source the newest event names"
             $ \repo -> do

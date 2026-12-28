@@ -42,6 +42,8 @@ module App.Store.Log (
     terminalLines,
     usageReport,
     frictionReport,
+    decisionsReport,
+    decisionsBlock,
     sql,
     runLogIO,
     runLogWith,
@@ -51,6 +53,7 @@ module App.Store.Log (
     projected,
 ) where
 
+import App.Decisions qualified as Decisions
 import App.Friction qualified as Friction
 import App.Projections qualified as Registry
 import App.Reports qualified as Report
@@ -102,7 +105,7 @@ import Engine.Store.Query (
     groupName,
  )
 import Engine.Store.Refused (Refused (..))
-import Engine.Store.Tsv (Result, terminalLines, tsv)
+import Engine.Store.Tsv (Result, terminalLines, terminalTsv, tsv)
 import Engine.Store.Upcast (Upcasts, shipped)
 import Facts.Gaps.Data.Stored.Gap (gapSourceText, parseGapText)
 import Facts.Gaps.Logic.Report (Format, ReportedGap, ofRepo)
@@ -207,6 +210,14 @@ data Log :: Effect where
     answers it, as 'Report'.
     -}
     ReportFriction :: UTCTime -> Maybe UTCTime -> Log m Text
+    {- | What agents decided without the user (@v_decisions@) in this window, as
+    TSV. Only the real store answers it, as 'Report'.
+    -}
+    ReportDecisions :: Window -> Log m Text
+    {- | The block of the same rows of this run's tree for its PR
+    ("App.Decisions"). Only the real store answers it, as 'Report'.
+    -}
+    PrDecisions :: RunId -> Log m Text
     -- | One read-only SELECT's rows as TSV, or why it does not run. Only the real store answers it.
     Sql :: Text -> Log m (Either SqlRefusal Text)
 
@@ -431,6 +442,14 @@ openRootRead row =
             <*> parseGapText row.text
         )
 
+-- | The run and the repo this row names, or why no log holds it: a bug, never a run with no repo.
+repoRead :: Report.StoredRepo -> Either String (RunId, Repo)
+repoRead row =
+    maybe
+        (Left ("a run's repo no event writes: " <> show row))
+        Right
+        ((,) <$> parseRunId row.runId <*> parseRepo row.repo)
+
 -- | A fixed report's rows in this window, as TSV with a header.
 report :: (Log :> es) => Report -> Window -> Eff es Text
 report kind = send . Report kind
@@ -451,6 +470,14 @@ usageReport bounds run = send . ReportUsage bounds run
 -- | What slowed agents down, read at the first time, since the second or else 'Friction.windowStart''s default.
 frictionReport :: (Log :> es) => UTCTime -> Maybe UTCTime -> Eff es Text
 frictionReport now = send . ReportFriction now
+
+-- | What agents decided without the user in this window, important first, as TSV with a header.
+decisionsReport :: (Log :> es) => Window -> Eff es Text
+decisionsReport = send . ReportDecisions
+
+-- | The block for this run's PR of what its whole tree decided without the user.
+decisionsBlock :: (Log :> es) => RunId -> Eff es Text
+decisionsBlock = send . PrDecisions
 
 -- | One read-only SELECT's rows as TSV with a header, or why it does not run.
 sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
@@ -561,6 +588,23 @@ overRows upcasts = \case
         Friction.friction start hookOnly groups <$> gapsShown stored
     ReportUsage bounds run groups ->
         send (Store.Reading (fmap tsv . usageOf bounds run groups))
+    ReportDecisions window ->
+        send
+            ( Store.Reading
+                (\ro -> terminalTsv <$> Report.decisions ro (filterOf window.since window.run))
+            )
+    PrDecisions run -> do
+        (repos, rows) <-
+            send
+                ( Store.Reading
+                    ( \ro ->
+                        (,)
+                            <$> Report.treeRepos ro (runIdText run)
+                            <*> Report.decided ro (filterOf Nothing (Just run))
+                    )
+                )
+        named <- orThrow (traverse repoRead repos)
+        pure (Decisions.block run (Map.fromList named) rows)
     Sql text -> send (Store.Reading (\ro -> bimap sqlRefusal tsv <$> ro.select text []))
   where
     orThrow = either (throwIO . userError) pure

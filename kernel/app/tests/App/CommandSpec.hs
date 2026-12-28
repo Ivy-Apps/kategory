@@ -50,7 +50,14 @@ import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (Decision))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Run.Stored.Weight (Weight (..))
-import Engine.Store.Query (Group (..), Period (..), Range (..), parseBound)
+import Engine.Store.Query (
+    DecisionsForm (..),
+    Group (..),
+    Period (..),
+    Range (..),
+    Window (..),
+    parseBound,
+ )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
@@ -1698,6 +1705,29 @@ spec = describe "App.Command" $ do
         it "refuses a --since that is no RFC 3339 date-time" $
             failureWhat (since ["--since", "3 days"]) `shouldBe` Just "--since 3 days"
 
+    describe "report decisions" $ do
+        let form argv =
+                parse ("report" : "decisions" : argv) >>= \case
+                    ReportDecisions asked -> Right asked
+                    _ -> Left "not the decisions report"
+            at = "2026-12-01T00:00:00Z"
+        it "is the table of a window, or with --run and --pr the block of that run" $
+            map
+                form
+                [[], ["--since", at, "--run", "r7f2"], ["--run", "r7f2", "--pr"]]
+                `shouldBe` [ Right (DecisionsTable (Window Nothing Nothing))
+                           , Right (DecisionsTable (Window (parseBound at) (Just (runId "r7f2"))))
+                           , Right (DecisionsBlock (runId "r7f2"))
+                           ]
+        it "refuses --pr without --run or with --since, and names the call that works" $
+            [ (failure.what, failure.fixes)
+            | argv <- [["--pr"], ["--pr", "--since", at], ["--pr", "--since", at, "--run", "r7f2"]]
+            , Left failure <- [refusal (["report", "decisions"] <> argv)]
+            ]
+                `shouldBe` [ (what, pure "state report decisions --run <run> --pr")
+                           | what <- ["--pr without --run", "--pr with --since", "--pr with --since"]
+                           ]
+
     describe "help" $ do
         it "record's help lists every event the flow's arrows take from a lead" $
             -- An await's edges take no event, nor a fork of child runs', whose child's
@@ -1744,6 +1774,10 @@ spec = describe "App.Command" $ do
             golden
                 "usage/state-report-friction-help.txt"
                 (helpOf ["report", "friction", "--help"])
+        it "of state report decisions" $
+            golden
+                "usage/state-report-decisions-help.txt"
+                (helpOf ["report", "decisions", "--help"])
         it "of state brief" $
             golden "usage/state-brief-help.txt" (helpOf ["brief", "--help"])
         it "of state task" $

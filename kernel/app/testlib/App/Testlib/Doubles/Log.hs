@@ -45,6 +45,10 @@ runLogInMemory upcasts = interpret $ \_ -> \case
         throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
     ReportFriction {} ->
         throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
+    ReportDecisions _ ->
+        throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
+    PrDecisions _ ->
+        throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
     Sql _ ->
         throwIO (userError "the in-memory store has no SQL: state sql runs on SQLite")
     -- The rest map as in the store, each named, so a new one says here whether it reads by SQL.
