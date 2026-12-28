@@ -47,21 +47,43 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
 
         held <- hook world "route" asked
         hookSucceeds world "spawn" (deniedEarlier asked)
-        hookSucceeds world "denied" (blockedSpawn Null "state-route")
+        hookSucceeds world "denied" (blockedSpawn Null "a1" "state-route")
 
         denialOf held `shouldSatisfy` isJust
         refusalsAndDenials world >>= (`shouldBe` ["spawn_refused"])
 
     it "logs a bound worker's spawn the route hook holds, which no other hook logs" $ \world -> do
         _ <- boundRun world
-        hookSucceeds world "spawn" (spawned "researcher")
-        hookSucceeds world "bind" (spawnResult "researcher")
+        agentBound world "researcher" "a1"
         drained world
-        let worker = subagentOf "researcher" "a1"
+        let asked = byAgent researcher (spawnedAs "Explore" "a2")
 
-        hookSucceeds world "denied" (blockedSpawn worker "state-route")
+        held <- hook world "route" asked
+        hookSucceeds world "spawn" (deniedEarlier asked)
+        beforeDenied <- refusalsAndDenials world
+        hookSucceeds world "denied" (blockedSpawn researcher "a2" "state-route")
 
+        denialOf held `shouldSatisfy` isJust
+        beforeDenied `shouldBe` []
         refusalsAndDenials world >>= (`shouldBe` ["tool_denied"])
+
+    it "adds no denial to a verifier's spawn off its brief, logged as refused" $ \world -> do
+        _ <- boundRun world
+
+        refused <- hook world "spawn" (spawnedWith "verifier" "a1" "Verifier: 1\nCheck it.\n")
+        hookSucceeds world "denied" (blockedSpawn Null "a1" "state-spawn")
+
+        denialOf refused `shouldSatisfy` isJust
+        refusalsAndDenials world >>= (`shouldBe` ["spawn_refused"])
+
+    it "adds no denial to a refused hand-back" $ \world -> do
+        sliceBound world
+
+        refused <- hook world "handback" (handedBackBy "implementer" "a1" "Done, all green.\n")
+        hookSucceeds world "denied" (blockedHandback (subagentOf "implementer" "a1"))
+
+        denialOf refused `shouldSatisfy` isJust
+        refusalsAndDenials world >>= (`shouldBe` ["handback_refused"])
 
     describe "of an agent bound to no run" $ do
         it "logs a nested agent's block in its session's run" $ \world -> do
@@ -75,7 +97,7 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
         it "logs a nested lead's spawn before its init in its session's run" $ \world -> do
             _ <- boundRun world
 
-            hookSucceeds world "denied" (blockedSpawn (subagentOf "engineer" "a7") "state-route")
+            hookSucceeds world "denied" (blockedSpawn (subagentOf "engineer" "a7") "a8" "state-route")
 
             refusalsAndDenials world >>= (`shouldBe` ["tool_denied"])
 
@@ -94,6 +116,10 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
 
         length <$> denials world >>= (`shouldBe` 1)
 
+-- | The worker @agentBound world "researcher" "a1"@ binds.
+researcher :: Value
+researcher = subagentOf "researcher" "a1"
+
 -- | The run's denials, each with the session its line names.
 denials :: IORef World -> IO [(Maybe SessionId, Denial)]
 denials world = do
@@ -108,14 +134,21 @@ refusalsAndDenials =
 -- | This agent's (the lead: 'Null') @sleep 60@, blocked by this hook.
 blockedSleep :: Value -> Text -> LBS.ByteString
 blockedSleep agent =
-    blocked agent "toolu_sleep" (object ["type" .= String "shell", "command" .= String "sleep 60"])
+    blocked agent (String "toolu_sleep") (object ["type" .= String "shell", "command" .= String "sleep 60"])
 
--- | The spawn 'spawned' asks for, by this agent, blocked by this hook.
-blockedSpawn :: Value -> Text -> LBS.ByteString
-blockedSpawn agent =
-    blocked agent (spawnCall "a1") (object ["type" .= String "other", "tool_name" .= String "Agent"])
+-- | This agent's spawn of that one, by the call 'spawnCall' names, blocked by this hook.
+blockedSpawn :: Value -> Text -> Text -> LBS.ByteString
+blockedSpawn agent child = blocked agent (String (spawnCall child)) (otherCall "Agent")
 
-blocked :: Value -> Text -> Value -> Text -> LBS.ByteString
+-- | This agent's hand-back, blocked by the kernel's hook. Like 'handedBackBy', it names no call.
+blockedHandback :: Value -> LBS.ByteString
+blockedHandback agent = blocked agent Null (otherCall "SubagentHandback") "state-handback"
+
+-- | A call of this tool, no shell call, as a blocked call names it.
+otherCall :: Text -> Value
+otherCall tool = object ["type" .= String "other", "tool_name" .= tool]
+
+blocked :: Value -> Value -> Value -> Text -> LBS.ByteString
 blocked agent call denied guard' =
     hookEvent
         agent
