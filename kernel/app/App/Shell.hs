@@ -2085,6 +2085,7 @@ stopTold = \case
     Hook.AgentStart _ -> Nothing
     Hook.PromptExpansion {} -> Nothing
     Hook.SessionEnded {} -> Nothing
+    Hook.ToolDenied {} -> Nothing
 
 -- | The hook event stashed in this file, recorded by this act, then removed; one the act takes not is told.
 replayFile ::

@@ -50,6 +50,12 @@ module Processes.Hooks.Logic.Hook (
     Caller (..),
     callOf,
     ToolCallId (..),
+    DeniedCall (..),
+    ToolName (..),
+    Denier (..),
+    GuardName (..),
+    Verdict (..),
+    RuleName (..),
     Origin (..),
     Earlier (..),
     Spawn (..),
@@ -134,7 +140,7 @@ module Processes.Hooks.Logic.Hook (
     encodeReply,
 ) where
 
-import App.Next (Readiness (..), pickInto)
+import App.Next (Readiness (..), ToolName (..), pickInto)
 import Control.Applicative ((<|>))
 import Control.Monad (guard, mfilter)
 import Data.Aeson (
@@ -359,6 +365,11 @@ data HookEvent
       its main agent's requests sent, when the harness reports it.
       -}
       SessionEnded Call SessionEndReason (Maybe Natural)
+    | {- | The caller's tool call was blocked: the call as the agent asked for
+      it, one of its blockers, and that blocker's own text. A call several
+      block is one event for each.
+      -}
+      ToolDenied Call (Maybe ToolCallId) DeniedCall Denier Text
     deriving stock (Eq, Show)
 
 {- | A hook's caller; a hook naming an empty session names none. The harness
@@ -398,11 +409,36 @@ callOf = \case
     AgentStop call _ _ _ _ _ -> call
     AgentError call _ _ -> call
     SessionEnded call _ _ -> call
+    ToolDenied call _ _ _ _ -> call
 
 {- | The harness's id of one tool call (OpenTelemetry's
 @gen_ai.tool.call.id@): a spawn's before and after events share it.
 -}
 newtype ToolCallId = ToolCallId Text
+    deriving stock (Eq, Show)
+
+{- | The call a 'ToolDenied' tells of: a shell call's whole command, or any
+other tool's name alone, as its input may hold a secret.
+-}
+data DeniedCall = ShellCall Text | OtherCall ToolName
+    deriving stock (Eq, Show)
+
+-- | Who blocked a call: a hook before the tool, or the harness's own reviewer of its agents' calls.
+data Denier = Guard GuardName | Reviewer Verdict
+    deriving stock (Eq, Show)
+
+-- | A hook as the backend's manifest names it: any project's, unlike the kernel's own 'HookName'.
+newtype GuardName = GuardName Text
+    deriving stock (Eq, Show)
+
+{- | What the reviewer said of the call it blocked: denied, by a rule when it
+named one, no verdict, or nothing, as it could not be reached.
+-}
+data Verdict = Denied (Maybe RuleName) | NoVerdict | Unavailable
+    deriving stock (Eq, Show)
+
+-- | A reviewer's rule, in its own words.
+newtype RuleName = RuleName Text
     deriving stock (Eq, Show)
 
 {- | Who made a tool's call, as the wire's @origin@ names it: the agent
@@ -564,11 +600,17 @@ eventFrom o = do
             SessionEnded call
                 <$> (namedAt "reason" sessionEndReasonText o >>= byHarness)
                 <*> (o .: "context_peak_tokens" >>= traverse ijsonNatural)
+        "toolDenied" ->
+            ToolDenied call
+                <$> toolCallFrom o
+                <*> (o .: "denied" >>= withObject "denied" deniedCallFrom)
+                <*> (o .: "denier" >>= withObject "denier" denierFrom)
+                <*> o .: "reason"
         other ->
             fail $
                 "no event "
                     <> Text.unpack other
-                    <> ": sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError or sessionEnded"
+                    <> ": sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError, sessionEnded or toolDenied"
 
 callFrom :: Object -> Parser Call
 callFrom o =
@@ -652,6 +694,32 @@ so a span records none, and the key an older adapter still sends is ignored.
 -}
 responseFrom :: Object -> Parser Response
 responseFrom o = Response noTokens <$> responseModelOf o
+
+-- | No error here holds the command: it may hold a secret.
+deniedCallFrom :: Object -> Parser DeniedCall
+deniedCallFrom o =
+    (o .: "type" :: Parser Text) >>= \case
+        "shell" -> ShellCall <$> o .: "command"
+        "other" -> OtherCall . ToolName <$> o .: "tool_name"
+        other -> fail ("no denied call " <> Text.unpack other <> ": shell or other")
+
+denierFrom :: Object -> Parser Denier
+denierFrom o =
+    (o .: "type" :: Parser Text) >>= \case
+        "guard" -> Guard . GuardName <$> o .: "hook"
+        "reviewer" -> Reviewer <$> verdictFrom o
+        other -> fail ("no denier " <> Text.unpack other <> ": guard or reviewer")
+
+-- | A denial's rule is a required key, as @agent_hook.py@ sends it; null is none.
+verdictFrom :: Object -> Parser Verdict
+verdictFrom o =
+    (o .: "verdict" :: Parser Text) >>= \case
+        "denied" -> Denied . fmap RuleName <$> o .: "rule"
+        "no_verdict" -> pure NoVerdict
+        "unavailable" -> pure Unavailable
+        other ->
+            fail
+                ("no verdict " <> Text.unpack other <> ": denied, no_verdict or unavailable")
 
 -- | A session's end as a harness tells it: chief's close is the kernel's own word.
 byHarness :: SessionEndReason -> Parser SessionEndReason
@@ -900,6 +968,7 @@ eventName = \case
     AgentStop {} -> "agentStop"
     AgentError {} -> "agentError"
     SessionEnded {} -> "sessionEnded"
+    ToolDenied {} -> "toolDenied"
 
 -- | The hook ran at an event @kernel/hooks.nix@ does not declare it on: 'wants' tells which.
 data Undeclared = Undeclared
@@ -914,6 +983,7 @@ resumeWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnded {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 {- | Every spawn in a run starts a span; only the lead's is a step of its
 flow. A spawn an earlier hook denied never runs: a subagent's starts
@@ -937,6 +1007,7 @@ spawnWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnded {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 -- | Every subagent's hand-back ends its span; a step runner's is also its run's ('trackedRole').
 handbackWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
@@ -954,6 +1025,7 @@ handbackWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnded {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 bindWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 bindWants steps = \case
@@ -966,6 +1038,7 @@ bindWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnded {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 routeWants :: HookEvent -> Either Undeclared (Maybe Job)
 routeWants = \case
@@ -978,6 +1051,7 @@ routeWants = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnded {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 beginWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 beginWants steps = \case
@@ -993,6 +1067,7 @@ beginWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnded {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 stopWants :: HookEvent -> Either Undeclared (Maybe Job)
 stopWants = \case
@@ -1010,6 +1085,7 @@ stopWants = \case
     BeforeTool {} -> Left Undeclared
     AgentStart _ -> Left Undeclared
     PromptExpansion {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 -- | Only chief's own sends count, and a subagent is never chief.
 sentWants :: HookEvent -> Either Undeclared (Maybe Job)
@@ -1024,6 +1100,7 @@ sentWants = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnded {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 contextWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 contextWants steps = \case
@@ -1038,6 +1115,7 @@ contextWants steps = \case
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
     SessionEnded {} -> Left Undeclared
+    ToolDenied {} -> Left Undeclared
 
 -- | What only a lead asks of the run: a subagent asks nothing ('isLead').
 askedByLead :: Steps -> Maybe Agent -> Want -> Maybe Job

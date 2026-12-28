@@ -12,6 +12,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from model import (
+    BLOCKED_COMMAND,
     FAILING_COMMAND,
     HANDBACK_TAG,
     ORIGINAL_COMMAND,
@@ -460,6 +461,27 @@ def test_a_subagent_stop_records_what_its_last_assistant_message_says() -> None:
         "hook_runs_in_cwd": True,
         "agent_type": "probe",
         "last_assistant_message": f"done {HANDBACK_TAG}",
+    }
+
+
+def test_a_denied_call_records_the_classifiers_reason() -> None:
+    denied: Payload = {
+        "hook_event_name": "PermissionDenied",
+        "cwd": str(REPO),
+        "pwd": str(REPO),
+        "tool_name": "Bash",
+        "tool_input": {"command": BLOCKED_COMMAND},
+        "reason": "[Some Rule] the classifier's words",
+    }
+
+    assert event(denied, REPO) == {
+        "event": "PermissionDenied",
+        "keys": ["cwd", "hook_event_name", "reason", "tool_input", "tool_name"],
+        "cwd": ".",
+        "hook_runs_in_cwd": True,
+        "tool": "Bash",
+        "input": {"command": BLOCKED_COMMAND},
+        "reason": "[Some Rule] the classifier's words",
     }
 
 

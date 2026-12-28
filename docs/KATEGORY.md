@@ -537,6 +537,8 @@ also skips the project's `.agents/skills` and `.claude/rules`.
     `sessionEnded` never fires.
   - No hook runs on a typed command: OpenCode 2 has no hook for one, so
     `promptExpansion` never fires.
+  - `toolDenied` covers only our own hooks' denials: OpenCode has no hook for
+    its own.
   - A headless lead's (`opencode run`) `agentError` may be lost. OpenCode
     reports a failed session only as an event, with no hook that waits.
     `run` exits about 25 ms later, often before the plugin hands the event
