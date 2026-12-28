@@ -1,5 +1,5 @@
 -- | The report of 'Flows.Upgrader.Logic.Detect.detect' as @upgrader-detect@ prints it.
-module Flows.Upgrader.View.Detect (encode, render) where
+module Flows.Upgrader.View.Detect (render) where
 
 import Data.Aeson (Value, object, (.=))
 import Data.Aeson qualified as Aeson

@@ -1,4 +1,4 @@
--- | The pr-review flow: the same review, built for CI on any pull request.
+-- | The pr-review flow: a review of any pull request, run by CI.
 module Flows.Review.Logic.Flow (prReview, PrReviewS) where
 
 import Engine.Graph.Combinator (ParallelS, parallel, upTo, upToByFuel)
@@ -45,7 +45,7 @@ prReview =
                     :> Scope riskLoop (Await researchers :> Do Notes)
                     :> Do Owners
                     :> parallel reviewers (Do ReviewGroup)
-                    -- Stop, as 'reviewCore' says.
+                    -- Stop, as 'Flows.Blocks.Logic.Block.reviewCore' says.
                     :> Capped (upToByFuel 1 2 3) Stop (Step TriageS)
                 )
             -- The kernel takes verify_plan in triage.done's write: the groups are its list.
