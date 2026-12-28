@@ -10,9 +10,9 @@ import Processes.Chief.Testlib.LineageGen (
     openQuestion,
  )
 import Processes.Chief.View.Waiting (questionHelp, questionRow)
-import Run.Testlib.EventGen (runId)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Repo (..))
+import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec

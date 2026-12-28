@@ -82,16 +82,21 @@ import Engine.Store.Effects.Impl.Connection (
     patience,
     withStore,
  )
-import Engine.Store.Effects.Impl.Migration (OpenRefusal (StaleProjections))
 import Engine.Store.Effects.Impl.Projection (insert)
+import Engine.Store.Open (OpenRefusal (StaleProjections))
 import Engine.Store.Projection (Projection (..), Projections (..))
 import Engine.Store.Table (Insert (..), Table (..), Value (..))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
 import Facts.Feedback.View.Table (FeedbackRow (..), feedbackInsert)
 import Facts.Gaps.Data.Stored.Gap (Evidence (..), Gap (..), Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Gaps.View.Table (GapRow (..), evidenceInserts, gapInsert)
 import Facts.Notes.Data.Stored.Stopgap (Stopgap (..), StopgapAt (..))
+import Facts.Notes.Testlib.StopgapGen (stopgapKey)
+import Facts.Questions.Data.Derived.Pending (Waits (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
@@ -119,8 +124,11 @@ import Facts.Review.Data.Stored.Reviewer (Lane (BlockersLane), ReviewerId (..))
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.FindingGen qualified as FindingGen
 import Facts.Review.Testlib.Fixtures qualified as Review
+import Facts.Review.Testlib.ShardGen (genSplitRef, plannedShard, splitPlan)
 import Facts.Review.View.Table (fileReviewedInsert, findingInsert)
+import Facts.Workgraph.Data.Stored.Slice (SliceMove (SliceMerged))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (
     EpicMove (..),
     MergedEpic (..),
@@ -129,6 +137,7 @@ import Facts.Workgraph.Logic.Epic (
     stageName,
  )
 import Facts.Workgraph.Logic.Epic qualified as Epic
+import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Facts.Workgraph.View.Table (
     BreakdownRow (..),
     ChildRunRow (..),
@@ -151,8 +160,6 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Codec (taskStateKind)
 import Run.Event (
-    Asker (..),
-    Asking (..),
     Envelope (..),
     Event (
         ActedOn,
@@ -180,48 +187,18 @@ import Run.Event (
         UserNeeded
     ),
     Handover (..),
-    Need (..),
-    SliceMove (SliceMerged),
     Source (..),
-    TaskState (..),
     stepTook,
  )
 import Run.Event qualified as Event
 import Run.Event qualified as Started (Start (..))
-import Run.Fold (
-    RunState (..),
-    Waits (..),
- )
+import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
 import Run.Role (graphOf)
-import Run.Testlib.EventGen (
-    absolutePath,
-    answeredHere,
-    bareGap,
-    epicNamed,
-    fuelSet,
-    genSplitRef,
-    ijson,
-    line,
-    lineOf,
-    listedOf,
-    oneLine,
-    plannedShard,
-    run,
-    runId,
-    shardId,
-    sliceId,
-    sliceOf,
-    splitPlan,
-    start,
-    started,
-    stopgapKey,
-    titled,
-    uri,
-    verbatim,
- )
+import Run.Testlib.EventGen (answeredHere)
+import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
 import Run.Testlib.Projected (Row, inserted, projectionRows)
-import Run.Testlib.RunGen (g, genAccepted, happyPath, plainTask, sha, toSlice)
+import Run.Testlib.RunGen (g, genAccepted, happyPath, toSlice)
 import Run.Testlib.Store.Fixtures (
     appended,
     appendedAll,
@@ -233,10 +210,7 @@ import Run.Testlib.Store.Fixtures (
     shippedProjections,
     stopgapPool,
  )
-import Shared.Stored.Artifact (
-    Artifact (File),
-    FileArtifact (..),
- )
+import Shared.Stored.Artifact (Artifact (File), FileArtifact (..))
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.FlowName (FlowName (TenXFlow), ReviewedFlow (..))
@@ -267,6 +241,21 @@ import Shared.Stored.StepArtifact (
 import Shared.Stored.Tier (Tier (..))
 import Shared.Testlib.Concurrently (bothAtOnce)
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    epicNamed,
+    ijson,
+    listedOf,
+    oneLine,
+    run,
+    runId,
+    shardId,
+    sliceId,
+    titled,
+    uri,
+    verbatim,
+ )
+import Shared.Testlib.TaskFixtures (plainTask, sha)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (
@@ -1064,6 +1053,7 @@ at version =
         { projections = [p {version} | p <- shippedProjections.projections]
         , views = shippedProjections.views
         , refold = shippedProjections.refold
+        , kept = shippedProjections.kept
         }
 
 inStore :: (FilePath -> IO a) -> IO a

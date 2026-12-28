@@ -7,15 +7,10 @@ module Run.Testlib.RunGen (
     upgraderGraph,
     fleetGraph,
     reviewGraph,
-    ticketUrl,
     finalized,
     ticketWritten,
     givenPrompt,
     spawnPrompt,
-    childSpawned,
-    leadSpawn,
-    leadSpan,
-    agentBegan,
     securityGraph,
     securityScope,
     scopedIn,
@@ -24,19 +19,8 @@ module Run.Testlib.RunGen (
     tenXAt,
     tenXReplay,
     tenXLog,
-    plainTask,
-    roundTask,
-    breakdownJson,
-    taskJson,
-    taskAddArgs,
     resumeTail,
     childLead,
-    breakdownArgs,
-    childOf,
-    refTo,
-    sha,
-    mergeSha,
-    commit,
     happyPath,
     toSlice,
     oneSliceMerged,
@@ -46,9 +30,6 @@ module Run.Testlib.RunGen (
     spawnedIn,
     enoughIn,
     toPlan,
-    skipOf,
-    runOf,
-    pickOf,
     runAt,
     runUnder,
     replayedOn,
@@ -61,7 +42,6 @@ module Run.Testlib.RunGen (
 
 import Control.Monad (foldM)
 import Data.Aeson (eitherDecodeFileStrict, encode)
-import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, list)
 import Data.ByteString.Lazy qualified as LBS
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -71,7 +51,6 @@ import Data.Maybe (fromMaybe, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8)
 import Engine.Graph.Combinator (parallel)
 import Engine.Graph.Flow (
     Flow (..),
@@ -94,19 +73,17 @@ import Engine.Graph.Graph (
  )
 import Engine.Graph.Graph qualified as Graph
 import Engine.Graph.Path (awaitDone, landing, unrecorded)
-import Engine.Graph.Step (
-    EventName (..),
-    OutcomeName (..),
-    stateNameText,
- )
+import Engine.Graph.Step (EventName (..), stateNameText)
 import Engine.Graph.Ty (NotSum, TyOf (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
+import Facts.Workgraph.Data.Stored.Slice (SliceEnding (..), SliceMove (..))
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..), Sing (Refactor))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), engineers)
+import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Flows.Architect.Logic.Flow (architect)
 import Flows.Blocks.Logic.Block (prReview, review, reviewRun)
 import Flows.Blocks.Testlib.Collect (Sing (Collect))
@@ -122,44 +99,14 @@ import Run.Catalog (outcome)
 import Run.Catalog qualified as Catalog
 import Run.Event
 import Run.Event qualified as Event (Start (..))
-import Run.Fold (
-    Append (..),
-    Refusal,
-    RunState (..),
-    append,
-    childFork,
-    replay,
- )
-import Run.Role (drawnOutcomes)
+import Run.Fold (Append (..), Refusal, RunState (..), append, childFork, replay)
 import Run.Table (Steps, parseRoles, parseSteps)
-import Run.Testlib.EventGen (
-    fromRight',
-    fuelSet,
-    genOutcomeNamed,
-    line,
-    listedOf,
-    logOf,
-    runId,
-    sliceId,
-    sliceOf,
-    start,
-    started,
-    titled,
- )
-import Shared.Stored.FlowName (flowText)
-import Shared.Stored.Fuel (Fuel (..), fuelName)
-import Shared.Stored.StepArtifact (
-    baseText,
-    branchText,
-    nonBlankText,
-    planName,
-    repoText,
-    shellPathText,
-    taskEncoding,
-    taskIdText,
-    topicText,
-    urlText,
- )
+import Run.Testlib.EventGen (genOutcomeNamed)
+import Run.Testlib.LogLines (fuelSet, line, logOf, start, started)
+import Run.Testlib.Outcomes (pickOf, runOf)
+import Shared.Stored.Fuel (Fuel (..))
+import Shared.Testlib.Spelled (fromRight', listedOf, runId, sliceId)
+import Shared.Testlib.TaskFixtures (mergeSha, sha, ticketUrl)
 import System.Environment (getEnv)
 
 g :: OpenGraph
@@ -206,10 +153,6 @@ upgraderGraph = graphed upgrader
 fleetGraph :: OpenGraph
 fleetGraph = graphed fleet
 
--- | The ticket an architect run writes its design into.
-ticketUrl :: Url
-ticketUrl = Url "https://github.com/o/r/issues/1"
-
 {- | The talk's design finalized into this file: derisk's enough, the plan
 refined and confirmed, then adopted back into the talk at @deliver@.
 -}
@@ -235,34 +178,6 @@ spawnPrompt :: [Event]
 spawnPrompt =
     enginePrompt "spawn"
         <> [tookIn (scopePath "spawn") (BriefWritten "/n/prompt-store.md")]
-
--- | The child engineer an architect spawns on 'spawnPrompt'.
-childSpawned :: Event
-childSpawned = Spawned (Child (runId "c1") Untasked "/wt/c1")
-
--- | The lead's own spawn of this role: its span under no other.
-leadSpawn :: AgentRole -> Event
-leadSpawn = leadSpan Fresh
-
--- | A span of the lead's own, begun this way.
-leadSpan :: SpanOrigin -> AgentRole -> Event
-leadSpan origin role = agentBegan origin role "Work."
-
--- | A span of this role, begun this way with this brief, its parent and model unreported.
-agentBegan :: SpanOrigin -> AgentRole -> Text -> Event
-agentBegan origin role brief =
-    SpanStarted
-        SpanStart
-            { role
-            , family = role
-            , harness = Harness "claude-code"
-            , brief
-            , parent = Nothing
-            , model = Nothing
-            , step = Nothing
-            , checkout = NoRepo
-            , origin
-            }
 
 -- | The talk's picks of an engineer's prompt, to give or spawn on.
 enginePrompt :: Text -> [Event]
@@ -304,44 +219,6 @@ tenXLog tasks events = logOf (Started tenXStart :| toFanOut <> events)
         , stepTook (BreakdownDone engineers (listedOf tasks))
         ]
 
--- | A task on its own branch off main, Balanced, light, after these tasks.
-plainTask :: Text -> [Text] -> Task
-plainTask name deps =
-    Task
-        { id = TaskId name
-        , title = titled ("Task " <> name)
-        , deps = map TaskId deps
-        , base = OnDefault
-        , branch = Branch name
-        , fuel = Balanced
-        , qa = False
-        , heavy = False
-        , security = Set.empty
-        , shape = OwnPr
-        , plan = ChildConfirms
-        , repo = Nothing
-        , worktree = Nothing
-        , flow = EngineerFlow
-        }
-
--- | A round on the existing PR @pr@: a plain task otherwise.
-roundTask :: Text -> Text -> Task
-roundTask name pr = (plainTask name []) {shape = RoundOn (Url pr)}
-
--- | The breakdown file the 10x writes for these tasks, in this order.
-breakdownJson :: [Task] -> Text
-breakdownJson = encoded . list taskEncoding
-
-{- | The calls that record an agreed breakdown of these tasks, in this
-order: the override past the plan's agreement, a @state task add@ per task,
-then @breakdown.done@.
--}
-breakdownArgs :: [Task] -> [[Text]]
-breakdownArgs tasks =
-    ["override", "breakdown", "the", "plan", "is", "agreed"]
-        : map taskAddArgs tasks
-            <> [["record", "breakdown.done"]]
-
 -- | What a @RESUME@ line ends with: the child's record, then its resume.
 resumeTail :: Text -> Text
 resumeTail child =
@@ -354,60 +231,6 @@ childLead =
         { principal = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
         , interface = Set.empty
         }
-
-{- | @state task add@'s arguments for this task, every option given, so the
-task it records is this one whole.
--}
-taskAddArgs :: Task -> [Text]
-taskAddArgs task =
-    ["task", "add", taskIdText task.id, nonBlankText task.title]
-        <> ["--base", baseText task.base, "--branch", branchText task.branch]
-        <> ["--fuel", fuelName task.fuel]
-        <> ["--after", names (map taskIdText task.deps)]
-        <> ["--qa", yesNo task.qa, "--heavy", yesNo task.heavy]
-        <> ["--security", names (map topicText (Set.toList task.security))]
-        <> ["--shape", shapeArg task.shape, "--plan", planName task.plan]
-        <> foldMap (\repo -> ["--repo", repoText repo]) task.repo
-        <> foldMap (\path -> ["--worktree", Text.pack (shellPathText path)]) task.worktree
-        <> ["--flow", flowText task.flow]
-  where
-    names = \case
-        [] -> "none"
-        listed -> Text.intercalate "," listed
-    yesNo = \case
-        True -> "yes"
-        False -> "no"
-    shapeArg = \case
-        OwnPr -> "own_pr"
-        RoundOn url -> "round_on:" <> urlText url
-
--- | A task as the log spells it.
-taskJson :: Task -> Text
-taskJson = encoded . taskEncoding
-
-encoded :: Encoding -> Text
-encoded = decodeUtf8 . LBS.toStrict . encodingToLazyByteString
-
-{- | The task of this id, as an event names it. The fold reads a task event
-by its id alone, so a test of the fold names any breakdown: the seq here.
-The shell's writers name the right one, which their own tests check.
--}
-refTo :: Text -> TaskRef
-refTo name = TaskRef (TaskId name) 1
-
--- | The child run of this id, for this task.
-childOf :: Text -> Text -> Child
-childOf child task = Child (runId child) (Tasked (refTo task)) (Text.unpack child)
-
-sha :: Sha
-sha = Sha "abc123"
-
--- | A full commit sha, as a slice's merge records it.
-mergeSha :: Sha
-mergeSha = Sha (Text.replicate 4 "0123456789")
-
-commit :: Commit
-commit = Commit sha Set.empty
 
 -- | An engineer run from its gather to its end: one researcher, the plan confirmed, a clean review, the PR ready, its gaps triaged.
 happyPath :: [Event]
@@ -501,31 +324,6 @@ enoughIn choice =
 -- | The gather's then derisk's enough, no researcher open: from the gather's pick to @plan@.
 toPlan :: [Event]
 toPlan = enoughIn "gather" <> enoughIn "derisk"
-
--- | The outcome that skips the flows' optional block of this name.
-skipOf :: Text -> AnyOutcome
-skipOf = skipStep "skip"
-
--- | The outcome that runs the flows' optional block of this name.
-runOf :: Text -> AnyOutcome
-runOf = skipStep "run"
-
-skipStep :: Text -> Text -> AnyOutcome
-skipStep way block = drawn ("skip_" <> block) way
-
--- | The outcome of the flows' pick of this name that takes this label.
-pickOf :: Text -> Text -> AnyOutcome
-pickOf = drawn
-
--- | The flows' drawn outcome of this event: a skip's or a pick's.
-drawn :: Text -> Text -> AnyOutcome
-drawn step way =
-    fromMaybe
-        (error ("no drawn " <> Text.unpack step <> "." <> Text.unpack way))
-        ( find
-            ((== EventName (StateName step) (OutcomeName way)) . Catalog.outcomeEvent)
-            drawnOutcomes
-        )
 
 {- | Up to 300 tries at an event on an edge out of where the run is, or a
 researcher's hand-back while one is open, any Fuel at a Fuel step, keeping

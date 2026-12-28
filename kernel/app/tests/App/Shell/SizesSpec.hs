@@ -27,8 +27,8 @@ import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen (live)
 import Processes.Chief.Testlib.PullGen (agent, approvable, blocked, check, pull)
 import Shared.Github.GraphQl (GraphQl (document))
-import Shared.Show (tshow)
 import Shared.Stored.Id (RunId, SessionId (..))
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec

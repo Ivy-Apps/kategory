@@ -18,11 +18,11 @@ import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Chief.Data.Stored.Event (Address (..))
+import Processes.Chief.Effects.Impl.Sessions (runSessionsIO)
 import Processes.Chief.Effects.Sessions (
     Reach (..),
     SessionState (..),
     liveSessions,
-    runSessionsIO,
     sessionReach,
     sessionState,
  )
@@ -33,10 +33,10 @@ import Processes.Chief.Logic.LiveSessions (
     LiveSessions (..),
  )
 import Processes.Chief.Testlib.LineageGen (live, running)
-import Run.Testlib.EventGen (absolutePath)
-import Shared.Effects.FileSystem (runFileSystemIO)
+import Shared.Effects.Impl.FileSystem (runFileSystemIO)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
+import Shared.Testlib.Spelled (absolutePath)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (

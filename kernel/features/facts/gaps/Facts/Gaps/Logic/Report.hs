@@ -25,9 +25,9 @@ import Facts.Gaps.Logic.Cluster (
     linksAmong,
     rootOf,
  )
-import Shared.Show (tshow)
 import Shared.Stored.Id (EventRef (..), eventRefText)
 import Shared.Stored.StepArtifact (Repo, sameRepo)
+import Shared.Stored.Words (tshow)
 
 {- | A gap as its run logged it: its own status, its run's repo, which a run
 outside a GitHub clone has none of, and whether the report's filter keeps it.

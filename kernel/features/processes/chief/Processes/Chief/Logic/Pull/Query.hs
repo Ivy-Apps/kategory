@@ -36,7 +36,6 @@ import Shared.Github.GraphQl (
     optionalIn,
     repoVariables,
  )
-import Shared.Show (tshow)
 import Shared.Stored.StepArtifact (
     Branch (..),
     Repo,
@@ -45,6 +44,7 @@ import Shared.Stored.StepArtifact (
     parseSha,
     unknownCase,
  )
+import Shared.Stored.Words (tshow)
 
 -- * The query
 

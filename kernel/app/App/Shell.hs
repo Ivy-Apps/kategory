@@ -134,7 +134,7 @@ import App.Show (
     workerBegin,
  )
 import App.Show qualified as View
-import App.Store.Log (Appending (..), Log, eventsOnly, runLogIO, shipped)
+import App.Store.Log (Appending (..), Log, eventsOnly, runLogIO)
 import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Exception (Exception, IOException)
@@ -214,17 +214,21 @@ import Engine.Run.Stored.Span (
     SpanStart (..),
  )
 import Engine.Store.Effects.Impl.Connection (Durability (..), OnStale (Refresh))
-import Engine.Store.Effects.Impl.Migration (
-    Foreign (..),
-    OpenRefusal (..),
-    applicationId,
- )
+import Engine.Store.Effects.Impl.Migration (applicationId)
+import Engine.Store.Effects.Log (Position)
+import Engine.Store.Open (Foreign (..), OpenRefusal (..))
+import Engine.Store.Path (stateHome)
 import Engine.Store.Query (boundsAt)
 import Facts.Gaps.Data.Stored.Gap (Evidence (..), GapDraft (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..))
 import Facts.Gaps.Logic.Similar qualified as GapSimilar
+import Facts.Questions.Data.Derived.Pending (
+    Pending (asking, waits),
+    Waits (..),
+ )
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Above (ParentRun),
     Proposal (..),
@@ -236,11 +240,13 @@ import Facts.Requirements.Data.Stored.Requirement (Requirements)
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
 import Facts.Review.Data.Stored.Finding (ConcernId, concernIdText)
 import Facts.Review.Data.Stored.Finding qualified as Finding
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (slotText)
 import Facts.Review.Data.Stored.Slot qualified as Review
 import Facts.Review.Data.Stored.Step.ReviewRun qualified as ReviewRun
-import Facts.Review.Effects.Ctx (Ctx, runCtxIO)
+import Facts.Review.Effects.Ctx (Ctx)
 import Facts.Review.Effects.Ctx qualified as Ctx
+import Facts.Review.Effects.Impl.Ctx (runCtxIO)
 import Facts.Review.Logic.Adr qualified as Adr
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.DiffLines qualified as DiffLines
@@ -260,6 +266,7 @@ import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Usage.Data.Stored.Usage (parseUsageRow)
 import Facts.Usage.Data.Stored.Usage qualified as Usage
+import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -273,11 +280,11 @@ import Processes.Chief.Data.Stored.Event (
     ItemKey,
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
+import Processes.Chief.Effects.Impl.Sessions (runSessionsIO)
 import Processes.Chief.Effects.Sessions (
     SessionState (..),
     Sessions,
     liveSessions,
-    runSessionsIO,
     sessionReach,
     sessionState,
  )
@@ -382,7 +389,8 @@ import Processes.Handover.View.Resume (
  )
 import Processes.Handover.View.Resume qualified as Resume
 import Processes.Hooks.Data.Stored.Observation qualified as Observation
-import Processes.Hooks.Effects.Listener (Ended (..), Listener, runListenerIO)
+import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
+import Processes.Hooks.Effects.Listener (Ended (..), Listener)
 import Processes.Hooks.Effects.Listener qualified as Listener
 import Processes.Hooks.Logic.Binding (
     Lookup (..),
@@ -405,7 +413,6 @@ import Processes.Hooks.Logic.Binding (
     spanFile,
     spanLinkIn,
     stashFile,
-    stateHome,
     stopFile,
     storeRoot,
  )
@@ -500,22 +507,18 @@ import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Codec (eventType, stopText)
 import Run.Codec qualified as Codec
+import Run.Edits qualified as Edits
 import Run.Event (
     AgentLaunch (..),
-    Asker (..),
-    Asking (..),
     Decider (..),
     Envelope (..),
     Event (..),
     Handover,
     Instruction (..),
     InstructionKind (GoalInstruction),
-    Problem (Row, Unmet),
     RefusalCode (..),
-    ReviewerMove (..),
     RunLabel,
     Session (..),
-    SliceMove (..),
     Source (..),
     Start (..),
     artifactsOf,
@@ -527,10 +530,8 @@ import Run.Event (
 import Run.Event qualified as Event
 import Run.Fold (
     Append (..),
-    Pending (asking, waits),
     RequirementsAt (..),
     RunState (..),
-    Waits (..),
     WorkerNode (..),
     askedAt,
     goalOf,
@@ -540,10 +541,7 @@ import Run.Fold qualified as Fold
 import Run.Job (BriefPart (..))
 import Run.Job qualified as Job
 import Run.Lifecycle (statusName)
-import Run.Place (
-    Relocation (Moves, Stays),
-    relocate,
- )
+import Run.Place (Relocation (Moves, Stays), relocate)
 import Run.Place qualified as Place
 import Run.Role (RoleDef (..), graphOf)
 import Run.Role qualified as Role
@@ -558,23 +556,25 @@ import Run.Strictness (Hatch, Strictness (..), spawning, strictness)
 import Run.Table (Steps, familyOf, parseRoles, parseSteps)
 import Run.Wake qualified as Wake
 import Shared.Backoff (fractionOf)
-import Shared.Effects.Clock (Clock, runClockIO)
+import Shared.Effects.Clock (Clock)
 import Shared.Effects.Clock qualified as Clock
-import Shared.Effects.Console (Console, runConsoleIO, useUtf8)
+import Shared.Effects.Console (Console)
 import Shared.Effects.Console qualified as Console
-import Shared.Effects.Environment (Environment, lookupEnv, runEnvironmentIO)
-import Shared.Effects.FileSystem (
-    RoFileSystem,
-    WrFileSystem,
-    keepDescriptors,
-    runFileSystemIO,
- )
+import Shared.Effects.Environment (Environment, lookupEnv)
+import Shared.Effects.FileSystem (RoFileSystem, WrFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
-import Shared.Effects.Git (Git, runGitIO)
+import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
-import Shared.Effects.Github (Gh, runGhIO)
+import Shared.Effects.Github (Gh)
 import Shared.Effects.Github qualified as Gh
-import Shared.Effects.Random (Random, randomBytes, runRandomIO)
+import Shared.Effects.Impl.Clock (runClockIO)
+import Shared.Effects.Impl.Console (runConsoleIO, useUtf8)
+import Shared.Effects.Impl.Environment (runEnvironmentIO)
+import Shared.Effects.Impl.FileSystem (keepDescriptors, runFileSystemIO)
+import Shared.Effects.Impl.Git (runGitIO)
+import Shared.Effects.Impl.Github (runGhIO)
+import Shared.Effects.Impl.Random (runRandomIO)
+import Shared.Effects.Random (Random, randomBytes)
 import Shared.Github.PrView (PrRef (BranchPr))
 import Shared.Github.Rest (
     ApiPath (..),
@@ -582,7 +582,7 @@ import Shared.Github.Rest (
     RestResponse (..),
     RestResult (..),
  )
-import Shared.Show (hexText, jsonText, onOneLine, tshow)
+import Shared.Show (jsonText, onOneLine)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -640,6 +640,7 @@ import Shared.Stored.Id (
     shardIdText,
  )
 import Shared.Stored.LineCounts (LineCounts (..), changed)
+import Shared.Stored.Problem (Problem (Row, Unmet))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.StepArtifact (
     Base (OnEpic),
@@ -677,6 +678,7 @@ import Shared.Stored.Text (
  )
 import Shared.Stored.Tier (Tier (..), tierChoice)
 import Shared.Stored.Trigger (StartSource (..))
+import Shared.Stored.Words (hexText, tshow)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath (equalFilePath, takeDirectory, takeFileName, (</>))
 import System.IO (stderr)
@@ -750,9 +752,9 @@ runShellIO durability =
             . runSessionsIO
             . runGhIO
             . runGitIO
-            . runListenerIO durability Listener.idleAfter
+            . runListenerIO (Log.appendedIO durability) Listener.idleAfter
             . runErrorNoCallStack
-            . runLogIO shipped Refresh durability
+            . runLogIO Refresh durability
             . runRandomIO
   where
     -- 'main' and 'hook' tell each refusal themselves: one past them is a bug.
@@ -5160,7 +5162,7 @@ gitHubTells query parse =
 
 -- | Every root run of the store, as read at this position, chief's own log, and each agent a fleet run launched.
 data Runs = Runs
-    { position :: Maybe Log.Position
+    { position :: Maybe Position
     , chief :: SessionId
     , chiefLog :: NonEmpty Envelope
     , launched :: [ChiefStart.Launched]
@@ -7930,7 +7932,10 @@ planRefusal reviewing state plants = case ReviewLog.planHolds state.review of
             Just NoRequirement
         | otherwise ->
             ( (`ReviewersPastCap` plants.shardsFit)
-                <$> Reviewer.pastCap (Fold.fuelOf state) plants.events state.reviewers
+                <$> Reviewer.pastCap
+                    (Fold.fuelOf state)
+                    (Edits.slotEdits plants.events)
+                    state.reviewers
             )
                 <|> unownedAt reviewPlanDone state planted
   where
@@ -10809,7 +10814,7 @@ newSession = Event.newSessionId <$> randomBytes 16
 -- | Short and random: eight hex digits from the kernel's entropy.
 newRunId :: (Random :> es) => Eff es RunId
 newRunId = do
-    hex <- hexText <$> randomBytes 4
+    hex <- hexText . BS.unpack <$> randomBytes 4
     maybe (throwIO (userError "a hex run id did not parse")) pure (parseRunId hex)
 
 {- | A run holding a row this state cannot read, as a newer state wrote it:
@@ -10921,7 +10926,7 @@ changedLines since = runExceptT $ do
 
 {- | What the slice's workers changed, read from git before its merge is
 logged: from its first worker's base to its last one's head
-('Slice.revisionsIn'), as the merge commit may hold other slices' work too.
+('Edits.revisionsIn'), as the merge commit may hold other slices' work too.
 Read here, as every worktree shares the repo's commits and the slice's may be
 gone. None with no run here or no revisions logged; a git failure warns.
 -}
@@ -10929,7 +10934,7 @@ sliceCounts :: (Shell es) => SliceId -> Eff es (Maybe LineCounts, Text)
 sliceCounts slice = do
     stored <- traverse (`Log.readUntil` Nothing) =<< runHere
     let logged = either (const Nothing) Just =<< stored
-    case Slice.revisionsIn slice . (.events) =<< logged of
+    case Edits.revisionsIn slice . (.events) =<< logged of
         Nothing -> pure (Nothing, "")
         Just (base, head') ->
             Git.diffCounts (Git.BaseCommit base) head' <&> \case

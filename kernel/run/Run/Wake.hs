@@ -28,6 +28,7 @@ import Data.Maybe (isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 import Engine.Run.Stored.Span (SpanStart (..))
+import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
     Observation (..),
@@ -38,7 +39,6 @@ import Processes.Hooks.Data.Stored.Observation (
     quietText,
  )
 import Run.Event (Envelope (..), Event (..), spansOf)
-import Run.Fold (Pending (..), Waits (..))
 import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity)
 import Shared.Stored.Id (Key (..), SpanId)

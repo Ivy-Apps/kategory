@@ -29,11 +29,9 @@ import Facts.Review.Data.Stored.Step.Review (Outcome (PickFinal, PickLoop))
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.View.Render (Hunk (..))
 import Run.Event (Envelope (..), Event (SpanEnded), stepTook)
-import Shared.Show (tshow)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.RequirementId (Version (..))
@@ -44,7 +42,9 @@ import Shared.Stored.StepArtifact (
     Picks (..),
     VerdictKey (Keyed),
  )
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.FileSystem (Disk (..))
+import Shared.Testlib.Spelled (requirementId)
 import Test.Hspec (
     Expectation,
     Spec,

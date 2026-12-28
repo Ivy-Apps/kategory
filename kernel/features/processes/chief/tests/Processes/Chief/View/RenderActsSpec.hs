@@ -11,18 +11,13 @@ import Processes.Chief.Testlib.LineageGen (at)
 import Processes.Chief.View.Acts (Row (..))
 import Processes.Chief.View.RenderActs
 import Run.Event (AgentLaunch (..))
-import Run.Testlib.EventGen (
-    absolutePath,
-    actOn,
-    launchIn,
-    oneLine,
-    runId,
-    verbatim,
- )
+import Run.Testlib.EventGen (actOn)
+import Run.Testlib.SessionGen (launchIn)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Id (Digest (..), EventRef (..), SessionId (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (branchText, nonBlankText)
+import Shared.Testlib.Spelled (absolutePath, oneLine, runId, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec

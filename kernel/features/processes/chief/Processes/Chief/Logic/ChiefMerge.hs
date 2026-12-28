@@ -34,7 +34,6 @@ import Processes.Chief.Logic.Pull (Approval (..), PullState (..), Said)
 import Processes.Chief.Logic.Snapshot (Found (..))
 import Run.Event (AgentLaunch (..), Envelope (..), launches, placeOf)
 import Run.Fold (RunState (..))
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.MergedTree (Merged (..), TreeId)
 import Shared.Stored.StepArtifact (
@@ -49,6 +48,7 @@ import Shared.Stored.StepArtifact (
     shaText,
     urlText,
  )
+import Shared.Stored.Words (tshow)
 
 -- | Chief read the change since the approval, up to this head, and why it may land.
 data Judged = Judged {head :: Sha, why :: NonBlank}

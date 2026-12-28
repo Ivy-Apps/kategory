@@ -17,9 +17,10 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (diffUTCTime)
 import Numeric.Natural (Natural)
-import Run.Testlib.RunGen (breakdownArgs, plainTask, resumeTail)
+import Run.Testlib.RunGen (resumeTail)
 import Shared.Effects.Git (LockReason (..))
 import Shared.Testlib.Doubles.Git (Checkouts (..))
+import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)
 import Test.Hspec (
     Spec,
     before,

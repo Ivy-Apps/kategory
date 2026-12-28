@@ -4,20 +4,19 @@ import Data.Maybe (isJust)
 import Data.Text qualified as Text
 import Engine.Run.Rung (Rung (..))
 import Facts.Questions.Data.Stored.Question
+import Facts.Questions.Testlib.QuestionGen (
+    genProposal,
+    genQuestion,
+    genReading,
+ )
 import Hedgehog (Gen, PropertyT, assert, cover, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Testlib.EventGen (
-    genOneLine,
-    genProposal,
-    genQId,
-    genQuestion,
-    genReading,
-    oneLine,
-    runId,
- )
-import Shared.Show (breaksLine)
 import Shared.Stored.StepArtifact (PlanCall (..), Shape (..), TaskId (..))
+import Shared.Stored.Words (breaksLine)
+import Shared.Testlib.IdGen (genQId)
+import Shared.Testlib.Spelled (oneLine, runId)
+import Shared.Testlib.TextGen (genOneLine)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

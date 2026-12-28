@@ -108,13 +108,19 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   type's version and adds one total upcaster. A renamed type adds an
   alias. Upcasting runs at read time only: a stored event never changes.
   A new type or a bump adds its fixture under the kernel's
-  `golden/events/<type>/v<N>.json`; an old fixture never changes.
+  `golden/events/<type>/v<N>.json`; an old fixture never changes. More
+  payloads of a version sit in `golden/events/<type>/v<N>/<case>.json`.
   `golden/event-cases.tsv` beside them freezes every shape the kernel
   writes, one case per line. It is append-only: a new shape or a bump adds
   its lines, an old line never changes, and `kernel-accept` never touches it.
-  One narrow exception: a type that never reached main and has no row in a
-  real store may change its v1 in place, fixture and lines included. Both
-  must hold.
+  Two narrow exceptions:
+  - **A type that never reached main** and has no row in a real store may
+    change its v1 in place, fixture and lines included. Both must hold.
+  - **A version the kernel no longer reads** leaves with a DROPPED entry in
+    `golden/CHANGELOG.md` that says why. All its fixtures and lines go with
+    it: the entry excuses nothing while one is left. A stored row of that
+    version then decodes to `Unknown`.
+
   An optional key that changes what an older kernel's fold makes of the
   event is safe only beside a type that kernel cannot read. So
   `span_started`'s `continues` (an OpenTelemetry span Link to the span a
@@ -131,8 +137,9 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   | `Retired {type, data}` | a type that left the domain; its decoder stays | goes on: the fold skips it |
   | `Unknown {type, schema_version, data}` | an unknown type, a newer version or a payload that does not fit | dump, reports and SQL read it; append and resume refuse, naming the seq and the type |
 
-  A decoder is never deleted. Without `Retired`, every old run holding a
-  removed type would decode to `Unknown` and freeze.
+  A decoder is never deleted, but for a DROPPED version's. Without
+  `Retired`, every old run holding a removed type would decode to `Unknown`
+  and freeze.
 - **Typed tables are projections**, replaced per run in the append's
   transaction from the fold's trace, and rebuilt whole at an open that
   finds them stale. They take no writes of their own, so dropping one

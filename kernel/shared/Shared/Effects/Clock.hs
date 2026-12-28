@@ -7,23 +7,11 @@ module Shared.Effects.Clock (
     now,
     sleep,
     within,
-    runClockIO,
-    sleepIO,
 ) where
 
-import Control.Concurrent (threadDelay)
-import Data.Time (NominalDiffTime, UTCTime (..), getCurrentTime)
-import Effectful (
-    Dispatch (Dynamic),
-    DispatchOf,
-    Eff,
-    Effect,
-    IOE,
-    liftIO,
-    (:>),
- )
-import Effectful.Dispatch.Dynamic (interpret, localSeqUnliftIO, send)
-import System.Timeout (timeout)
+import Data.Time (NominalDiffTime, UTCTime (..))
+import Effectful (Dispatch (Dynamic), DispatchOf, Eff, Effect, (:>))
+import Effectful.Dispatch.Dynamic (send)
 
 data Clock :: Effect where
     Now :: Clock m UTCTime
@@ -41,20 +29,3 @@ sleep = send . Sleep
 -- | What the action gives, or Nothing when it took longer: it is stopped then.
 within :: (Clock :> es) => NominalDiffTime -> Eff es a -> Eff es (Maybe a)
 within limit = send . Within limit
-
-runClockIO :: (IOE :> es) => Eff (Clock : es) a -> Eff es a
-runClockIO = interpret $ \env -> \case
-    Now -> liftIO (milliseconds <$> getCurrentTime)
-    Sleep d -> liftIO (sleepIO d)
-    Within limit act ->
-        localSeqUnliftIO env $ \unlift -> timeout (floor (limit * 1000000)) (unlift act)
-  where
-    milliseconds t =
-        t {utctDayTime = fromInteger (floor (utctDayTime t * 1000)) / 1000}
-
-{- | Blocks this thread for the duration, floored to the microsecond, for a
-caller below the effect stack (the store's retry). A non-positive one returns
-at once.
--}
-sleepIO :: NominalDiffTime -> IO ()
-sleepIO d = threadDelay (floor (d * 1000000))

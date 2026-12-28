@@ -5,7 +5,7 @@ module Facts.Usage.View.TableSpec (spec) where
 
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
-import App.Testlib.Doubles.Log (noRuns, runLogInMemory)
+import App.Testlib.Doubles.Log (runLogInMemory)
 import Data.Either (isRight)
 import Data.Foldable (traverse_)
 import Data.List (nub, sort, unsnoc)
@@ -27,6 +27,7 @@ import Engine.Store.Query (
     Window (..),
  )
 import Engine.Store.Query qualified as Query
+import Engine.Store.Testlib.Doubles.Log (noRuns)
 import Engine.Store.Upcast (shipped)
 import Facts.Usage.Data.Stored.Usage (Raw (..), Source (..), parseUsageRow)
 import Facts.Usage.Testlib.UsageGen (genRaw)
@@ -39,7 +40,7 @@ import Run.Event (
     Start (..),
  )
 import Run.Event qualified as Event
-import Run.Testlib.EventGen (run, runId, start)
+import Run.Testlib.LogLines (start)
 import Run.Testlib.Store.Fixtures (
     atStore,
     cellsOf,
@@ -52,6 +53,7 @@ import Shared.Show (tshow)
 import Shared.Stored.Id (AgentId (..), SessionId (..), SpanId (..), runIdText)
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))
+import Shared.Testlib.Spelled (run, runId)
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)

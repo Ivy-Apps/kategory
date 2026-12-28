@@ -5,22 +5,17 @@ import App.Next (Action, Assignment (..), End (..))
 import App.Next qualified as Advice
 import App.Record (Option, commandOption)
 import Data.List.NonEmpty (NonEmpty)
+import Engine.Testlib.ChildGen (genStop)
+import Engine.Testlib.SpanGen (genAgentRole)
+import Facts.Questions.Testlib.QuestionGen (genQuestion)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Fold (Triaging (..))
-import Run.Testlib.EventGen (
-    genAgentRole,
-    genOneLine,
-    genQuestion,
-    genRunId,
-    genSliceId,
-    genStop,
-    genTaskId,
-    genText,
-    genWorker,
- )
+import Run.Testlib.SessionGen (genWorker)
 import Shared.Stored.StepArtifact (Url (..))
+import Shared.Testlib.IdGen (genRunId, genSliceId, genTaskId)
+import Shared.Testlib.TextGen (genOneLine, genText)
 
 -- | An action of any arm 'App.Next.deliver' prints.
 genAction :: Gen Action

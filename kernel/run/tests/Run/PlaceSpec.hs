@@ -10,22 +10,19 @@ import Data.Maybe (isJust, isNothing)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Principal (Link (..), Parent (..), Principal (..))
+import Engine.Testlib.ChildGen (genPrincipal)
 import Hedgehog (Gen, annotateShow, assert, discard, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Lifecycle (Standing (..))
 import Run.Place
-import Run.Testlib.EventGen (
-    absolutePath,
-    genAbsPath,
-    genPrincipal,
-    genRunId,
-    genShape,
-    runId,
- )
-import Run.Testlib.EventGen qualified as EventGen
+import Run.Testlib.SessionGen qualified as SessionGen
 import Shared.Stored.Artifact (AbsPath, absPath, absPathText)
 import Shared.Stored.Id (RunId, runIdText)
+import Shared.Testlib.IdGen (genRunId)
+import Shared.Testlib.PathGen (genAbsPath)
+import Shared.Testlib.Spelled (absolutePath, runId)
+import Shared.Testlib.TaskGen (genShape)
 import System.FilePath (takeDirectory, takeFileName, (</>))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -117,13 +114,13 @@ spec = describe "Run.Place" $ do
         it "removes the relay worktree exactly when the run works in no worktree"
             . hedgehog
             $ do
-                standing <- forAll EventGen.genStanding
+                standing <- forAll SessionGen.genStanding
                 relayWorktreeGoes standing === isJust (ended r1 standing)
         it
             "removes the relay worktree no later than the run's own, whatever its lead did"
             . hedgehog
             $ do
-                (lead, standing) <- forAll ((,) <$> Gen.enumBounded <*> EventGen.genStanding)
+                (lead, standing) <- forAll ((,) <$> Gen.enumBounded <*> SessionGen.genStanding)
                 when (ownWorktreeGoes lead standing) $ assert (relayWorktreeGoes standing)
     describe "successorDir" $ do
         it "starts a 10x run's successor in the relay worktree of the bridge's repo" $

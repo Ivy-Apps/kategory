@@ -17,7 +17,6 @@ import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.View.Packet
 import Run.Event (Envelope (..), Event (..), RunLabel, Source (..))
-import Run.Testlib.EventGen (absolutePath, run, uri)
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),
@@ -29,6 +28,7 @@ import Shared.Stored.Artifact (
  )
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Tier (Tier (..))
+import Shared.Testlib.Spelled (absolutePath, run, uri)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

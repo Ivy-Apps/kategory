@@ -12,27 +12,22 @@ import Engine.Run.Stored.Child (
     StopReason (Blocked),
  )
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
+import Engine.Testlib.ChildGen (genStop)
 import Hedgehog (Gen, annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Caller
 import Run.Event (Envelope (..), Event (Started, Stopped), Start (..))
-import Run.Testlib.EventGen (
-    fuelSet,
-    genShape,
-    genStop,
-    inSession,
-    lineOf,
-    runId,
-    sessionBegun,
-    start,
- )
+import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
 import Run.Testlib.RunGen (enoughIn, fleetGraph, replayedOn)
+import Run.Testlib.SessionGen (sessionBegun)
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (AgentId (..), RunId, SessionId (..))
 import Shared.Stored.StepArtifact (PlanCall (..), RunFlow (..), Shape (OwnPr))
 import Shared.Stored.Trigger (StartSource (..), Trigger (..))
+import Shared.Testlib.Spelled (runId)
+import Shared.Testlib.TaskGen (genShape)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

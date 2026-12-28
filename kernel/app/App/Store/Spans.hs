@@ -20,6 +20,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Engine.Graph.Flow (roleText)
 import Engine.Graph.Step (stateNameText)
+import Engine.Run.Codec (tokenWordName)
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -44,7 +45,6 @@ import Engine.Store.Table (
     strictTable,
  )
 import Numeric.Natural (Natural)
-import Run.Codec (tokenWordName)
 import Run.Event (Envelope (..), Event (..))
 import Run.Fold (RunState)
 import Shared.Stored.Artifact (absPathText)

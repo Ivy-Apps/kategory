@@ -9,13 +9,8 @@ import Data.Text qualified as Text
 import Effectful (Eff, IOE, runEff, runPureEff, (:>))
 import Effectful.Exception (try)
 import Facts.Review.Data.Stored.Finding (spanning)
-import Facts.Review.Effects.Ctx (
-    Ctx,
-    CtxDiff (..),
-    CtxFailed,
-    branchDiff,
-    runCtxIO,
- )
+import Facts.Review.Effects.Ctx (Ctx, CtxDiff (..), CtxFailed, branchDiff)
+import Facts.Review.Effects.Impl.Ctx (runCtxIO)
 import Facts.Review.Logic.Gather (
     DiffFolder (..),
     SimilarCommit (..),
@@ -29,12 +24,8 @@ import Facts.Review.Logic.TestCode (TestMarks (..), noMarks)
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures (line)
 import Run.Event qualified as Event
-import Shared.Effects.FileSystem (
-    RoFileSystem,
-    WrFileSystem,
-    inDirectory,
-    runFileSystemIO,
- )
+import Shared.Effects.FileSystem (RoFileSystem, WrFileSystem, inDirectory)
+import Shared.Effects.Impl.FileSystem (runFileSystemIO)
 import Shared.Stored.FilePath (pathText)
 import Shared.Stored.StepArtifact (Sha (..))
 import System.FilePath ((</>))

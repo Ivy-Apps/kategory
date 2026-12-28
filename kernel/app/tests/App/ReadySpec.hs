@@ -5,7 +5,9 @@ import App.Ready (Listed (..), admit, allowance, askedOf)
 import Data.Maybe (isJust)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Meter (Limit (..), limitAtMost)
+import Engine.Testlib.SpanGen (genAgentRole)
 import Facts.Review.Data.Stored.Slot (parseSlot)
+import Facts.Review.Testlib.ReviewerGen (genSlot)
 import Hedgehog (Gen, Range, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -13,13 +15,8 @@ import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (SpawnRefusal (..))
 import Processes.Hooks.Logic.Hook (Origin (..))
 import Run.Strictness (Spawning (..))
-import Run.Testlib.EventGen (
-    genAgentRole,
-    genSliceId,
-    genSlot,
-    genTaskId,
-    sliceId,
- )
+import Shared.Testlib.IdGen (genSliceId, genTaskId)
+import Shared.Testlib.Spelled (sliceId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
