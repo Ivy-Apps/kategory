@@ -20,11 +20,15 @@ import Facts.Requirements.Testlib.Edits (
     lenient,
     plan,
  )
-import Facts.Requirements.Testlib.RequirementGen (eventId, genRequirementEvent)
+import Facts.Requirements.Testlib.RequirementGen (
+    eventId,
+    genRequirementEvent,
+ )
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Shared.Testlib.Spelled (requirementId, titled)
+import Shared.Testlib.TextGen (genNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -67,8 +71,16 @@ spec = describe "requirements" $ do
             . hedgehog
             $ do
                 requirements <- lenient <$> forAll (Gen.list (Range.constant 0 20) genEdit)
-                event <- forAll genRequirementEvent
                 -- 'lenient' adds under 'nextId' alone, so every id below it was taken.
+                let takenIds = takeWhile (< nextId requirements) (map r [1 ..])
+                    droppedIds = filter (`notElem` map fst (live requirements)) takenIds
+                -- A change of a dropped id is rare among events on any id, so it is drawn on its own too.
+                event <-
+                    forAll . Gen.frequency $
+                        (6, genRequirementEvent)
+                            : [ (1, RequirementChanged <$> Gen.element droppedIds <*> genNonBlank)
+                              | not (null droppedIds)
+                              ]
                 let rid = eventId event
                     wasTaken = rid < nextId requirements
                     isLive = rid `elem` map fst (live requirements)

@@ -13,11 +13,13 @@ import Facts.Questions.Data.Stored.Event (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Question (Kind (Security), Question (..))
 import Facts.Questions.Logic.Evolve (evolve, evolveNeeds)
 import Facts.Questions.Testlib.QuestionsGen (
+    genEventOn,
     genNeeds,
     genQuestionEvent,
     genQuestions,
  )
 import Hedgehog (cover, forAll, (===))
+import Hedgehog.Gen qualified as Gen
 import Test.Hspec (Spec, describe, it)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -28,7 +30,20 @@ spec = describe "the questions after an event" $ do
         . hedgehog
         $ do
             before <- forAll genQuestions
-            event <- forAll genQuestionEvent
+            -- The very asking still open is never asked again: its first is what @find@ meets.
+            let isNew event =
+                    null
+                        [ asking
+                        | Asked asking _ <- [event]
+                        , asking `elem` map (.asking) before.pending
+                        ]
+            event <- forAll . Gen.filter isNew $ case map idOf before.pending of
+                [] -> genQuestionEvent
+                open -> Gen.frequency [(1, genQuestionEvent), (3, genEventOn (Gen.element open))]
+            cover
+                20
+                "a pending question"
+                (named event `elem` map (Just . idOf) before.pending)
             let after = evolve before event
                 at qid questions = find ((== qid) . idOf) questions.pending
                 waiting qid waits = (\old -> old {waits}) <$> at qid before
@@ -56,17 +71,11 @@ spec = describe "the questions after an event" $ do
         $ do
             before <- forAll genQuestions
             event <- forAll genQuestionEvent
-            let named = case event of
-                    Asked asking _ -> Just asking.question.qid
-                    RetaggedSecurity qid -> Just qid
-                    RuledOn qid _ -> Just qid
-                    Forwarded qid _ -> Just qid
-                    Answered qid _ _ _ -> Just qid
-                    QuestionParked qid _ -> Just qid
-                    UserNeeded _ -> Nothing
-                    UserNeededDone _ _ -> Nothing
-                others = filter ((/= named) . Just . idOf) . (.pending)
-            cover 5 "a pending question" (named `elem` map (Just . idOf) before.pending)
+            let others = filter ((/= named event) . Just . idOf) . (.pending)
+            cover
+                5
+                "a pending question"
+                (named event `elem` map (Just . idOf) before.pending)
             others (evolve before event) === others before
 
     it "needs: a need is held at its seq until it is done, and no other changes"
@@ -88,5 +97,15 @@ spec = describe "the questions after an event" $ do
                 QuestionParked _ _ -> after === before
   where
     idOf pending = pending.asking.question.qid
+    -- The question the event is on, none for a need's.
+    named = \case
+        Asked asking _ -> Just asking.question.qid
+        RetaggedSecurity qid -> Just qid
+        RuledOn qid _ -> Just qid
+        Forwarded qid _ -> Just qid
+        Answered qid _ _ _ -> Just qid
+        QuestionParked qid _ -> Just qid
+        UserNeeded _ -> Nothing
+        UserNeededDone _ _ -> Nothing
     -- Past every seq the needs hold.
     logged = 7

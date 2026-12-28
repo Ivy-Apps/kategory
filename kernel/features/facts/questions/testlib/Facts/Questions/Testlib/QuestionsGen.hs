@@ -3,6 +3,7 @@ module Facts.Questions.Testlib.QuestionsGen (
     genQuestions,
     genNeeds,
     genQuestionEvent,
+    genEventOn,
 ) where
 
 import Data.Map.Strict (Map)
@@ -45,7 +46,11 @@ genNeeds = Gen.map (Range.linear 0 4) ((,) <$> genSeq <*> genNeed)
 
 -- | Any event, over the ids of 'genQuestions' and the seqs of 'genNeeds'.
 genQuestionEvent :: Gen QuestionEvent
-genQuestionEvent =
+genQuestionEvent = genEventOn (Gen.element qids)
+
+-- | Any event, one on a question naming an id from this generator.
+genEventOn :: Gen QId -> Gen QuestionEvent
+genEventOn genOn =
     Gen.choice
         [ (`Asked` Set.empty) <$> (genAsking =<< genOn)
         , RetaggedSecurity <$> genOn
@@ -57,7 +62,6 @@ genQuestionEvent =
         , UserNeededDone <$> genSeq <*> pure Nothing
         ]
   where
-    genOn = Gen.element qids
     genNamed = Gen.element [TheUser, ParentRun (runId "p1"), TheCaller]
 
 genAsking :: QId -> Gen Asking
