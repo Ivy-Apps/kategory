@@ -13,6 +13,7 @@ import Engine.Graph.Flow (AgentRole (..), scopePath)
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Child (Said (..))
 import Engine.Run.Stored.Weight (Weight (..))
+import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Gaps.Data.Stored.Gap (
     Gap (..),
@@ -23,11 +24,22 @@ import Facts.Gaps.Data.Stored.Gap (
     Severity (Blocker, Papercut),
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Testlib.GapGen (gapText, genGapLine)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (Kind (..), Question (..))
+import Facts.Questions.Testlib.QuestionGen (genQuestion)
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceEnding (..),
+    SliceMove (..),
+ )
+import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
+import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Hedgehog (Gen, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -35,8 +47,6 @@ import Processes.Handbacks.Logic.Handback
 import Run.Catalog (outcome)
 import Run.Codec (parseStopLine)
 import Run.Event (
-    Asker (..),
-    Asking (..),
     Event (
         Asked,
         Gapped,
@@ -48,43 +58,22 @@ import Run.Event (
         TaskMoved,
         Took
     ),
-    Slice (..),
-    SliceEnding (..),
-    SliceMove (..),
-    TaskState (..),
     stepTook,
     tookIn,
  )
 import Run.Event qualified as Event
-import Run.Testlib.EventGen (
-    fuelSet,
-    gapText,
-    genGapLine,
-    genOneLine,
-    genQuestion,
-    genRunId,
-    oneLine,
-    run,
-    runId,
-    sliceId,
-    sliceOf,
-    titled,
- )
+import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (
-    childOf,
     g,
     happyPath,
     loadSteps,
     loadStepsWith,
-    plainTask,
-    refTo,
-    roundTask,
     runAt,
-    sha,
     tenXAt,
  )
 import Shared.Stored.Fuel (Area (..), Fuel (Balanced))
 import Shared.Stored.Id (AgentId (..))
+import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (
     Commit (..),
@@ -95,14 +84,11 @@ import Shared.Stored.StepArtifact (
     nonNone,
  )
 import Shared.Stored.Text (oneLineText)
-import Test.Hspec (
-    Spec,
-    describe,
-    it,
-    runIO,
-    shouldBe,
-    shouldSatisfy,
- )
+import Shared.Testlib.IdGen (genRunId)
+import Shared.Testlib.Spelled (oneLine, run, runId, sliceId, titled)
+import Shared.Testlib.TaskFixtures (plainTask, refTo, roundTask, sha)
+import Shared.Testlib.TextGen (genOneLine)
+import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -706,7 +692,7 @@ typing = describe "typeHandback" $ do
     atImplement = atEvent 19
     -- At the slices' await, s1's brief changed while its implementer works on version 1.
     atImplementV2 =
-        after 19 [SliceChanged (Slice s1 [] (titled "a new brief") Event.Builds)]
+        after 19 [SliceChanged (Slice s1 [] (titled "a new brief") Slice.Builds)]
     -- At the slices' await, two implementers at work, one per slice of the plan.
     twoImplementing =
         after
@@ -736,7 +722,7 @@ typing = describe "typeHandback" $ do
     -- At the fixers' await: the pick drew fix slice s2, its worker sent.
     atFixSliced = runAt fixSliced
     fixSliced = picked [SliceAdded (fixSlice s2)] <> [SliceMoved s2 (WorkerSent 1)]
-    fixSlice slice = Slice slice [] (titled "fix A") (Event.Fixes (Event.Row (Label "A") :| []))
+    fixSlice slice = Slice slice [] (titled "fix A") (Slice.Fixes (Problem.Row (Label "A") :| []))
     s1 = sliceId "s1"
     s2 = sliceId "s2"
     slicesEnd version ending = SliceMoved s1 (WorkerEnded version ending Set.empty)

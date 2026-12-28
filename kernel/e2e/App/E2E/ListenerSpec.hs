@@ -26,7 +26,7 @@ import Network.Socket (
  )
 import Network.Socket qualified as Socket
 import Network.Socket.ByteString (recv, sendAll)
-import Shared.Effects.Clock (sleepIO)
+import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Testlib.FreePort (freePort)
 import System.Exit (ExitCode (..))
 import System.IO (hGetContents)

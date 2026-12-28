@@ -43,7 +43,6 @@ module Run.Codec (
 
 import Data.Aeson (Object, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, Series)
-
 import Data.List (sortOn)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
@@ -64,6 +63,9 @@ import Engine.Run.Stored.Span (
     parseModelId,
  )
 import Facts.Gaps.Data.Stored.Gap (Closure (..), GapMove (..))
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Workgraph.Data.Stored.Slice (SliceEnding (..), SliceMove (..))
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (chiefEventType)
@@ -75,16 +77,7 @@ import Processes.Hooks.Data.Stored.Observation (
     parseAttempts,
     watchdogWait,
  )
-import Run.Event (
-    Event (..),
-    InstructionKind (..),
-    ReviewerMove (..),
-    SliceEnding (..),
-    SliceMove (..),
-    TaskState (..),
-    tookEvent,
- )
-import Shared.Show (parseTimeText, timeText)
+import Run.Event (Event (..), InstructionKind (..), tookEvent)
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.IJson (maxIJsonInteger)
@@ -99,6 +92,7 @@ import Shared.Stored.StepArtifact (
     topicText,
     urlText,
  )
+import Shared.Stored.Words (parseTimeText, timeText)
 
 eventType :: Event -> Text
 eventType = \case

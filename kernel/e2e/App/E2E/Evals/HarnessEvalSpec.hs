@@ -8,7 +8,7 @@ import Data.List (isInfixOf)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Shared.Show (tshow)
+import Shared.Stored.Words (tshow)
 import System.Directory (listDirectory)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))

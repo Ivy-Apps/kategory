@@ -65,9 +65,9 @@ import Processes.Hooks.Logic.Hook (
  )
 import Run.Role (leads, ledBy)
 import Run.Table (Steps)
-import Shared.Show (tshow)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
+import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 
 -- | A @state@ call that reads a run: the directory it runs in, its subcommand and its text as written.

@@ -16,7 +16,6 @@ module Facts.Gaps.View.Table (
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (roleText)
@@ -49,8 +48,6 @@ import Facts.Gaps.Data.Stored.Gap (
     statusCase,
  )
 import Numeric.Natural (Natural)
-import Run.Event (Envelope)
-import Run.Fold (RunState (..))
 import Shared.Stored.Artifact (parseUri, uriText)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (EventRef (..), RunId)
@@ -64,13 +61,11 @@ projection =
         , tables = gaps :| [gapEvidence]
         }
 
--- | The run's rows in every table of this projection, from its trace.
-rows :: NonEmpty (Envelope, RunState) -> [Insert]
-rows trace =
-    foldMap (\row -> gapInsert row : evidenceInserts row) gapRows
+-- | The run's rows in every table of this projection, from its gaps, each with its line's seq.
+rows :: RunId -> [(Natural, Tracked)] -> [Insert]
+rows run gaps' = foldMap (\row -> gapInsert row : evidenceInserts row) gapRows
   where
-    final = snd (NonEmpty.last trace)
-    gapRows = [GapRow final.run n tracked | (n, tracked) <- final.gaps]
+    gapRows = [GapRow run n tracked | (n, tracked) <- gaps']
 
 -- | A gap the run logged, by the seq of its @gap@ line, and where its fix stands.
 data GapRow = GapRow {runId :: RunId, id :: Natural, tracked :: Tracked}

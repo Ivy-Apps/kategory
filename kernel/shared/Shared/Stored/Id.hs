@@ -46,8 +46,8 @@ import Data.Text.Read (decimal)
 import Data.Word (Word64, Word8)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
-import Shared.Show (breaksLine, hexText, tshow)
 import Shared.Stored.StepArtifact (TaskId (..), nonNone)
+import Shared.Stored.Words (breaksLine, hexText, tshow)
 
 {- | Short and random, set by @init@; one log holds one run. Built only by
 'parseRunId'.
@@ -141,11 +141,11 @@ theirs (5.4).
 newSessionId :: BS.ByteString -> SessionId
 newSessionId random =
     SessionId . Text.intercalate "-" $
-        [ hexText . BS.take size . BS.drop start $ marked
+        [ hexText . take size . drop start $ marked
         | (start, size) <- [(0, 4), (4, 2), (6, 2), (8, 2), (10, 6)]
         ]
   where
-    marked = BS.pack (zipWith mark [0 :: Int ..] (BS.unpack random))
+    marked = zipWith mark [0 :: Int ..] (BS.unpack random)
     mark at byte = case at of
         6 -> 0x40 .|. (byte .&. 0x0f)
         8 -> 0x80 .|. (byte .&. 0x3f)

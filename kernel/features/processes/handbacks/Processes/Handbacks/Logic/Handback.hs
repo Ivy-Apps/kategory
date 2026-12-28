@@ -100,6 +100,7 @@ import Facts.Planning.Data.Stored.Step.Gather qualified as Gather
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan qualified as Plan
 import Facts.Planning.Data.Stored.Step.Ticket qualified as Ticket
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Kind (Stuck),
     Question (..),
@@ -109,9 +110,16 @@ import Facts.Questions.Data.Stored.Question (
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.Review qualified as Review
 import Facts.Review.Data.Stored.Step.ReviewRun qualified as ReviewRun
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceEnding (..),
+    SliceJob (..),
+    SliceMove (..),
+ )
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.Step.Build qualified as Build
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Facts.Workgraph.Logic.Task (TaskWork, childRef, lookupTask, saidPr)
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -126,14 +134,7 @@ import Run.Codec (
     waitingText,
  )
 import Run.Event (
-    Asker (..),
-    Asking (..),
     Event (Asked, Gapped, HandedBack, SliceMoved, TaskMoved),
-    Slice (..),
-    SliceEnding (..),
-    SliceJob (..),
-    SliceMove (..),
-    TaskState (..),
     tookIn,
  )
 import Run.Event qualified as Event

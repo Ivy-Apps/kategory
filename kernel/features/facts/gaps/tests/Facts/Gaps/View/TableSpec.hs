@@ -1,10 +1,11 @@
 module Facts.Gaps.View.TableSpec (spec) where
 
 import Facts.Gaps.Data.Stored.Gap (GapMove (..), GapStatus (..))
+import Facts.Gaps.Testlib.GapGen (genGapMove)
 import Facts.Gaps.View.Table (statusCells, storedStatus)
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
-import Run.Testlib.EventGen (genEventRef, genGapMove)
+import Shared.Testlib.IdGen (genEventRef)
 import Test.Hspec (Spec, describe, it)
 import Test.Hspec.Hedgehog (hedgehog)
 

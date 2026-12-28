@@ -37,8 +37,11 @@ x86_64-linux, and aarch64-linux is supported too.
   manual run. On a pull request it builds only when `flake.lock` or
   `check.yml` changed, and else ends green and says so. A filter is fine here:
   what it misses is no hidden failure, as main builds everything and shows it.
-- **`ci-ok`** needs `tech` and `arm`, and is the one status check branch
-  protection requires. Every job sets `allow-import-from-derivation = false`.
+- **The `guards` job compares with main.** It fails when a frozen event sample
+  changed or was deleted, and prints one notice when a rule, a fault or a check
+  changed. The files are in the job's summary.
+- **`ci-ok`** needs `tech`, `arm` and `guards`, and is the one status check
+  branch protection requires. Every job sets `allow-import-from-derivation = false`.
 - **One formatter door.** `formatter` is `pkgs.treefmt.withConfig` in
   `programs/tech-checks/formatter.nix`. A language adds an entry, not a flake
   input or a git hook, and `just format --ci` in `just check` enforces all of

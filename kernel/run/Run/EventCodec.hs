@@ -14,7 +14,6 @@ module Run.EventCodec (
     dumpLine,
     eventDecoders,
     outcomeParsers,
-    questionKindName,
     taskStateKind,
 ) where
 
@@ -110,6 +109,9 @@ import Facts.Notes.Data.Stored.Stopgap (
     parseStopgapKey,
     stopgapKeyText,
  )
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Codec (questionKindName)
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
@@ -131,6 +133,7 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerId,
     reviewerIdText,
  )
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), ShardRef (..), Slot (..))
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Conversation qualified as Conversation
@@ -162,6 +165,12 @@ import Facts.Review.Logic.Skip (filterName)
 import Facts.Review.Logic.TestCode (TestMarks (..))
 import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.View.Render (Hunk (..))
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceJob (..),
+    SliceMove (..),
+ )
+import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event qualified as Chief
@@ -211,30 +220,20 @@ import Run.Codec (
 import Run.Event (
     About (..),
     AgentLaunch (..),
-    Asker (..),
-    Asking (..),
     Decider (..),
-    DepsEdit (..),
     Envelope (..),
     Event (..),
     Handover (..),
     Instruction (..),
     InstructionKind (RuleInstruction),
-    Need (..),
     Note (..),
-    Problem (..),
     Proof (..),
     ProofSource (..),
     RefusalCode (..),
-    ReviewerMove (..),
     RunLabel,
     Session (..),
-    Slice (..),
-    SliceJob (..),
-    SliceMove (..),
     Source (..),
     Start (..),
-    TaskState (..),
     parseRunLabel,
     runLabelText,
  )
@@ -282,6 +281,7 @@ import Shared.Stored.Id (
     sliceIdText,
  )
 import Shared.Stored.LineCounts (LineCounts (..), Lines (..))
+import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId, parseQId, qidText)
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -1323,17 +1323,6 @@ under the qualified name, @security/review.rows@.
 -}
 outcomeParsers :: Map Text (Object -> Parser AnyOutcome)
 outcomeParsers = Map.fromList (map (first eventText) (outcomeDecoders <> drawnDecoders))
-
--- | A question's kind as the log spells it; the CLI's is 'Facts.Questions.Data.Stored.Question.kindName'.
-questionKindName :: Kind -> Text
-questionKindName = \case
-    Fact -> "fact"
-    Pick -> "pick"
-    Design -> "design"
-    Scope -> "scope"
-    Confirm -> "confirm"
-    Security -> "security"
-    Stuck -> "stuck"
 
 spanIdOf :: Natural -> Parser SpanId
 spanIdOf n = SpanId <$> ijsonNatural n

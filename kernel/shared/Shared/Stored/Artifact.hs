@@ -16,6 +16,7 @@ module Shared.Stored.Artifact (
     absPath,
     absPathText,
     pathText,
+    isBelow,
     pathComponent,
     Uri,
     parseUri,
@@ -47,6 +48,7 @@ import Control.Monad (guard)
 import Crypto.Hash.SHA256 qualified as SHA256
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
+import Data.List (isPrefixOf)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
@@ -54,9 +56,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Network.URI (parseAbsoluteURI)
 import Numeric.Natural (Natural)
-import Shared.Show (hexText)
 import Shared.Stored.StepArtifact (Repo, lowerHex, parseRepo)
-import System.FilePath (isAbsolute, normalise)
+import Shared.Stored.Words (hexText)
+import System.FilePath (isAbsolute, normalise, splitDirectories)
 
 -- | What a run registered: a file, or a URL, each with a kind of its own.
 data Artifact = File FileArtifact | Url UrlKind Uri
@@ -137,6 +139,16 @@ absPathText (AbsPath path) = path
 pathText :: AbsPath -> Text
 pathText = Text.pack . absPathText
 
+{- | Whether the first path is the second, a directory, or lies in it. By their
+names alone: a path that reaches the directory through a symlink is not below
+it here, and one that holds @..@ is below none.
+-}
+isBelow :: AbsPath -> AbsPath -> Bool
+isBelow path dir =
+    ".." `notElem` parts && splitDirectories (absPathText dir) `isPrefixOf` parts
+  where
+    parts = splitDirectories (absPathText path)
+
 {- | The text as one path component, 'Nothing' when it would name another
 directory: empty, @.@, @..@, or holding a @/@ or NUL. A path built from it
 stays in the directory it is joined to.
@@ -175,7 +187,7 @@ newtype Sha256 = Sha256 Text
     deriving stock (Eq, Ord, Show)
 
 sha256Of :: ByteString -> Sha256
-sha256Of = Sha256 . hexText . SHA256.hash
+sha256Of = Sha256 . hexText . ByteString.unpack . SHA256.hash
 
 -- | A digest as the log and the store spell it: 64 lowercase hex, nothing else.
 parseSha256 :: Text -> Maybe Sha256

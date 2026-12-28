@@ -42,11 +42,11 @@ import Processes.Chief.View.Waiting (
     questionRow,
     sessionColumn,
  )
-import Shared.Show (tshow)
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.QId (qidText)
 import Shared.Stored.StepArtifact (Repo, prUrl, repoText, urlText)
+import Shared.Stored.Words (tshow)
 
 -- | A line's cells.
 row :: Row -> [Maybe Text]

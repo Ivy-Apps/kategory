@@ -8,6 +8,7 @@ import App.Record (
     spawnChildOption,
  )
 import App.Testlib.ActionGen (genAction)
+import App.Testlib.PrintedPr (printedPr)
 import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -24,10 +25,13 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Lead))
 import Engine.Run.Stored.Weight (Weight (..))
+import Engine.Testlib.ChildGen (childOf, genSaid)
+import Engine.Testlib.SpanGen (genAgentGone)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (Obvious),
@@ -39,6 +43,7 @@ import Facts.Questions.Data.Stored.Question (
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask (deliver)
 import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..), Reviewer (..))
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot, placedSlot)
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
@@ -48,7 +53,9 @@ import Facts.Review.Logic.Seed (Tier (Code), Tiered (..))
 import Facts.Review.Logic.Seed qualified as Seed
 import Facts.Review.Testlib.Fixtures (path)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -64,32 +71,11 @@ import Run.Fold (
  )
 import Run.Fold qualified as Fold
 import Run.Role (skipHere)
-import Run.Testlib.EventGen (
-    answeredHere,
-    corrected,
-    fuelSet,
-    genAgentGone,
-    genRunFlow,
-    genSaid,
-    genShape,
-    genStart,
-    genStopgapEvent,
-    genTaskState,
-    genText,
-    logOf,
-    oneLine,
-    run,
-    runId,
-    shardId,
-    start,
-    started,
-    titled,
- )
+import Run.Testlib.EventGen (answeredHere, corrected, genStopgapEvent)
+import Run.Testlib.LogLines (fuelSet, logOf, start, started)
+import Run.Testlib.Outcomes (pickOf, runOf, skipOf)
 import Run.Testlib.RunGen (
     architectGraph,
-    childOf,
-    childSpawned,
-    commit,
     enoughIn,
     finalized,
     flowGraph,
@@ -98,27 +84,22 @@ import Run.Testlib.RunGen (
     givenPrompt,
     happyPath,
     loadSteps,
-    pickOf,
-    plainTask,
-    refTo,
     replayedOn,
     resumeTail,
     reviewGraph,
     runAt,
-    runOf,
     runUnder,
     securityGraph,
     securityScope,
-    sha,
-    skipOf,
     spawnPrompt,
     spawnedIn,
     tenXAt,
     tenXGraph,
     tenXReplay,
-    ticketUrl,
     ticketWritten,
  )
+import Run.Testlib.SessionGen (genStart)
+import Run.Testlib.SpanLines (childSpawned)
 import Shared.Stored.FlowName (ReviewedFlow (..), flowText, ledFlow)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.QId (QId (..))
@@ -130,15 +111,11 @@ import Shared.Testlib.ArtifactGen (
     genNearMiss,
     genSha,
  )
-import Shared.Testlib.Doubles.Github (printedPr)
-import Test.Hspec (
-    Spec,
-    describe,
-    it,
-    runIO,
-    shouldBe,
-    shouldSatisfy,
- )
+import Shared.Testlib.Spelled (oneLine, run, runId, shardId, titled)
+import Shared.Testlib.TaskFixtures (commit, plainTask, refTo, sha, ticketUrl)
+import Shared.Testlib.TaskGen (genRunFlow, genShape)
+import Shared.Testlib.TextGen (genText)
+import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec

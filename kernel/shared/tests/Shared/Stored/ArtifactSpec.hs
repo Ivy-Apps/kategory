@@ -8,7 +8,6 @@ import Data.Text qualified as Text
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Testlib.EventGen (absolutePath, genAbsPath, genRepo)
 import Shared.Stored.Artifact (
     Artifact (File),
     Blob (..),
@@ -21,6 +20,7 @@ import Shared.Stored.Artifact (
     blobKey,
     blobsOf,
     cap,
+    isBelow,
     newest,
     originRepo,
     parseUri,
@@ -32,11 +32,33 @@ import Shared.Stored.Artifact (
     uriText,
  )
 import Shared.Stored.StepArtifact (Repo (..))
+import Shared.Testlib.PathGen (genAbsPath)
+import Shared.Testlib.Spelled (absolutePath)
+import Shared.Testlib.TaskGen (genRepo)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "Shared.Stored.Artifact" $ do
+    describe "isBelow" $ do
+        it "holds for the directory itself and for a path in it, at any depth" $
+            map
+                ((`isBelow` absolutePath "/work/run") . absolutePath)
+                ["/work/run", "/work/run/a.md", "/work/run/notes/a.md"]
+                `shouldBe` [True, True, True]
+
+        it "refuses the parent, and a sibling whose name starts the same" $
+            map
+                ((`isBelow` absolutePath "/work/run") . absolutePath)
+                ["/work", "/work/run-2", "/work/run-2/a.md"]
+                `shouldBe` [False, False, False]
+
+        it "refuses a path that holds .., even one that stays in the directory" $
+            map
+                ((`isBelow` absolutePath "/work/run") . absolutePath)
+                ["/work/run/../other/a.md", "/work/run/notes/../a.md"]
+                `shouldBe` [False, False]
+
     describe "parseUri" $ do
         it "keeps an absolute URI as given" $
             uriText <$> parseUri "https://github.com/o/r/issues/7?q=a"

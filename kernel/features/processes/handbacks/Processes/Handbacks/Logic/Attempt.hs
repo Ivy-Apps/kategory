@@ -67,13 +67,13 @@ import Facts.Review.Logic.Handback (
  )
 import Facts.Review.Logic.Log (Raise (..), RaisedIn (..), ReviewLog)
 import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Review.Logic.Verification (
     Verification,
     VerifyRefusal,
     renderRefusal,
  )
 import Facts.Review.View.Render (Hunks)
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
 import Processes.Handbacks.Logic.Handback (
     messageGaps,
     parseHandback,
@@ -342,7 +342,7 @@ settleVerdicts findings logged message = \case
     Checked checked ->
         ( concat
             [ withRepairs
-                Fan.verifier
+                Roles.verifier
                 fid
                 (foldMap verdictRepairs (Map.lookup fid written))
                 (FindingVerified fid verdict)

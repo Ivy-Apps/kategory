@@ -25,9 +25,9 @@ import Processes.Poster.Logic.Wait (
  )
 import Processes.Poster.Workflows.Step (Stopped (..))
 import Shared.Github.Rest (RestResponse (..))
-import Shared.Show (tshow)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode))
 import Shared.Stored.StepArtifact (Sha, parseSha)
+import Shared.Stored.Words (tshow)
 
 data PosterCommand
     = Post PostArgs
