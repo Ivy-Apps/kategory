@@ -248,7 +248,9 @@ library joined-run
     Processes.Chief.Workflows.RelayedAnswer
     Processes.Handbacks.Logic.Attempt
     Processes.Handbacks.Logic.Handback
+    Processes.Handover.Api
     Processes.Handover.Logic.Relay
+    Processes.Handover.View.Load
     Processes.Handover.View.Packet
     Processes.Handover.View.Resume
     Processes.Hooks.Effects.Impl.Listener

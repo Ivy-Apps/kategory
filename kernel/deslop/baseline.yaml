@@ -18,7 +18,6 @@
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ChiefStartSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ChildReviewSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/FeedbackSpec
-- kernel#a-feature-has-one-door#lib/app-tests/App/Shell/FixSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/GatherSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/HookSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/MainSpec
@@ -192,7 +191,9 @@
 - kernel#a-feature-is-its-own-library#lib/joined-run/Processes/Chief/Workflows/RelayedAnswer
 - kernel#a-feature-is-its-own-library#lib/joined-run/Processes/Handbacks/Logic/Attempt
 - kernel#a-feature-is-its-own-library#lib/joined-run/Processes/Handbacks/Logic/Handback
+- kernel#a-feature-is-its-own-library#lib/joined-run/Processes/Handover/Api
 - kernel#a-feature-is-its-own-library#lib/joined-run/Processes/Handover/Logic/Relay
+- kernel#a-feature-is-its-own-library#lib/joined-run/Processes/Handover/View/Load
 - kernel#a-feature-is-its-own-library#lib/joined-run/Processes/Handover/View/Packet
 - kernel#a-feature-is-its-own-library#lib/joined-run/Processes/Handover/View/Resume
 - kernel#a-feature-is-its-own-library#lib/joined-run/Processes/Hooks/Effects/Impl/Listener

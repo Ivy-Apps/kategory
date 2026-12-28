@@ -15,7 +15,6 @@ module Processes.Handover.View.Resume (
     ContextCall (..),
     contextCalls,
     contextObserved,
-    itemLoad,
     keptOf,
     loadedItems,
     packet,
@@ -28,7 +27,6 @@ module Processes.Handover.View.Resume (
 
 import App.Command (
     Command (HandOver, InitResume, Resume, ShowArtifact, Sql),
-    pathWord,
  )
 import App.Record (reopenInit, resumeInit)
 import App.Render (fuelBlock)
@@ -101,21 +99,25 @@ import Facts.Workgraph.Logic.Task (TaskWork, childTaskId, pullRequest)
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
+import Processes.Handover.View.Load (
+    ItemRef (..),
+    Note (..),
+    Span (..),
+    fileLoad,
+    itemLoad,
+    itemSeq,
+ )
 import Processes.Handover.View.Packet (
     Cost (..),
     Digest (..),
     Freshness (..),
     Item (..),
-    ItemRef (..),
-    Note (..),
-    Span (..),
     big,
     bigCutoff,
     coreBudget,
     coreTokens,
     costTokens,
     digestLabel,
-    itemSeq,
     overBudget,
     tokensText,
  )
@@ -193,6 +195,7 @@ import Shared.Stored.StepArtifact (
     baseText,
     epicNameText,
     nonBlankText,
+    pathWord,
     repoText,
     runFlowName,
     shortSha,
@@ -649,33 +652,6 @@ itemName = \case
     FileItem _ file -> Text.pack (takeFileName (absPathText file.ref.path))
     UrlItem _ kind _ -> urlKindText kind
     SpanItem s -> "span " <> roleText s.role <> " " <> tshow s.spanId.spanSeq
-
-{- | The command that loads an item: a file whose bytes the run never stored
-is read at its path, a URL fetched.
--}
-itemLoad :: RunId -> ItemRef -> Text
-itemLoad runId = \case
-    NoteItem n _ ->
-        sqlLoad
-            ("select text from notes where run_id = " <> run <> " and id = " <> tshow n)
-    FileItem n file -> fileLoad runId n file
-    UrlItem _ _ uri -> uriText uri
-    SpanItem s ->
-        sqlLoad
-            ( "select brief, handback from spans where run_id = "
-                <> run
-                <> " and id = "
-                <> tshow s.spanId.spanSeq
-            )
-  where
-    run = sqlText (runIdText runId)
-
--- | The command that loads a file: its stored bytes, else its path.
-fileLoad :: RunId -> Natural -> FileArtifact -> Text
-fileLoad runId n file
-    | snapshotted file.kind file.ref.size =
-        "state artifact show " <> numberedText runId n
-    | otherwise = "read " <> pathWord (absPathText file.ref.path)
 
 costText :: Cost -> Text
 costText = \case
