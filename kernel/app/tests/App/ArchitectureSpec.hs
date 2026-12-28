@@ -267,6 +267,7 @@ data Library
     | HandbacksStored
     | HandoverStored
     | HooksStored
+    | RoadmapStart
     | Run
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
@@ -301,6 +302,7 @@ featureDirs = \case
     HandbacksStored -> ["features/processes/handbacks/stored"]
     HandoverStored -> ["features/processes/handover/stored"]
     HooksStored -> ["features/processes/hooks/stored"]
+    RoadmapStart -> ["features/processes/roadmap-start"]
     Run ->
         [ "run"
         , "app"
@@ -340,6 +342,7 @@ allowed =
         HandbacksStored -> core
         HandoverStored -> core
         HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
+        RoadmapStart -> Roadmap : core
         Run -> filter (/= Run) libraries
   where
     core = [Shared, Engine]
@@ -1064,6 +1067,7 @@ inLayer = \case
         , "Processes.Hooks.Logic.Route"
         , "Processes.Hooks.Workflows.Listener"
         , "Processes.Poster."
+        , "Processes.RoadmapStart."
         , "Shared.Github.Answer"
         , "Shared.Github.Rest"
         ]
