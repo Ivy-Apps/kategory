@@ -12,6 +12,7 @@ hooks:
 == state next
 DONE https://github.com/o/r/pull/1
   at the end: the flow is done
+  title the run: state record title "<words>"
   fuel: low
 
 == state resume

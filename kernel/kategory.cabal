@@ -209,6 +209,7 @@ library run
     Run.State
     Run.Strictness
     Run.Table
+    Run.Title
     Run.Wake
 
   build-depends:
@@ -687,6 +688,7 @@ library processes-handover-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/handover/stored
   exposed-modules:
+    Processes.Handover.Data.Stored.Handout
     Processes.Handover.Data.Stored.Handover
     Processes.Handover.Data.Stored.SelfResume
 
@@ -1190,6 +1192,7 @@ library run-tests
     Run.StallSpec
     Run.StrictnessSpec
     Run.TableSpec
+    Run.TitleSpec
     Run.WakeSpec
 
   build-depends:
@@ -1289,6 +1292,7 @@ library app-tests
     App.Shell.SelfResumeSpec
     App.Shell.SizesSpec
     App.Shell.SliceSpec
+    App.Shell.TitleSpec
     App.Shell.UnmarkedAnswerSpec
     App.Shell.VerifySpec
     App.Shell.WakeSpec

@@ -3601,6 +3601,8 @@ eventHatch = \case
     Event.OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.HandedOut {} -> Nothing
+    Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
 
 -- | A refusal as the log keeps it, for @next@ and @show@ to warn of.

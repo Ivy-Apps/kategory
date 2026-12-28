@@ -16,6 +16,7 @@ hooks:
 == state next
 DONE /notes/notes.md
   at the end: the flow is done
+  title the run: state record title "<words>"
   fuel: balanced
 
 == state resume

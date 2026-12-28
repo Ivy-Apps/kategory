@@ -1550,6 +1550,17 @@ spec = describe "App.Next" $ do
             ]
                 `shouldBe` ["DONE https://pr/1", "HANDBACK READY https://pr/1"]
 
+        it "prints the title's command under DONE, never under HANDBACK READY" $
+            [ "title the run: state record title \"<words>\""
+                `elem` explained Map.empty from ended
+            | let ended =
+                    (advise steps g noFacts atReady)
+                        { action = Done (OutputEnd (Just (Url "https://pr/1")))
+                        }
+            , from <- [start, child]
+            ]
+                `shouldBe` [True, False]
+
         it "stops for the user, or hands the stop back to a parent run" $
             [ deliver Map.empty from (Stopped (Stop (Gave OutOfRounds) "review"))
             | from <- [start, child]

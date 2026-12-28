@@ -92,6 +92,8 @@ data EngineEvent
       SpanBound SpanId AgentId
     | -- | The run's lead launched an agent in a session of its own.
       Launched AgentLaunch
+    | -- | The run's title from here on, logged only: "Run.Title" reads the newest.
+      Titled OneLine
     deriving stock (Eq, Show)
 
 -- | An event's type, as the log names it.
@@ -113,6 +115,7 @@ engineEventType = \case
     SpanEnded {} -> "span_ended"
     SpanBound {} -> "span_bound"
     Launched _ -> "launched"
+    Titled _ -> "titled"
 
 {- | The run's environment is data here, read by whoever delivers advice, never
 by the flow: a flow does not branch on who runs it (law Principal-blind).

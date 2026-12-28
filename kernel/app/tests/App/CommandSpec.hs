@@ -668,6 +668,16 @@ spec = describe "App.Command" $ do
                     (ref, note) `shouldBe` (EventRef (runId "r7f2") 5, Just (titled "added"))
                 _ -> expectationFailure "not a need done"
 
+        it "records the run's title, its words joined" $
+            case parse ["record", "title", "Add", "the title event"] of
+                Right (OnRun (Record (Plain (OfEngine (Titled title))))) ->
+                    title `shouldBe` oneLine "Add the title event"
+                _ -> expectationFailure "not a title"
+
+        it "refuses a title that is blank or holds a line break" $
+            map whyOf [["title"], ["title", " "], ["title", "Add\nit"]]
+                `shouldBe` replicate 3 "the run's title, one line"
+
         it "refuses a need with a bad url, a blank text, or flags of the other form" $
             map
                 whyOf
@@ -1634,7 +1644,7 @@ spec = describe "App.Command" $ do
         it "lists every event with no run, fixed by the help" $
             ( \failure ->
                 ( Text.isPrefixOf
-                    "the events are gap, instructed, user_needed, research.spawned, "
+                    "the events are gap, instructed, user_needed, title, research.spawned, "
                     failure.why
                 , failure.fixes
                 )

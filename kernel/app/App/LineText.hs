@@ -115,6 +115,8 @@ lineText line = case line.event of
     OfReview RequirementJudged {} -> AsRow
     Observed {} -> AsRow
     SelfResumed {} -> AsRow
+    HandedOut {} -> AsRow
+    OfEngine Titled {} -> AsRow
     Chief {} -> AsRow
 
 {- | A subagent's brief, then its hand-back, from the lines a replay keeps and
