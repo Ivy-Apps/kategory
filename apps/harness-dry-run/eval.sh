@@ -12,6 +12,8 @@ eval_turn_calls=12
 # agent types by hand is not remapped.
 eval_env=(
   KATEGORY_WAKE=off
+  HARNESS_DRY_RUN_CI=red-once
+  CLAUDE_CODE_EFFORT_LEVEL=low
   ANTHROPIC_MODEL=haiku
   ANTHROPIC_DEFAULT_OPUS_MODEL=claude-haiku-5-5
   ANTHROPIC_DEFAULT_SONNET_MODEL=claude-haiku-5-5
@@ -20,34 +22,31 @@ eval_env=(
 
 # eval_turns <harness> <suite dir> <out dir> <trials>
 # Runs every case of the suite <trials> times, six trials at once, and prints
-# `<case>/<trial>/<turn> <ending>` as each turn ends. A graded turn leaves
-# <out dir>/<case>/<trial>/<turn>.jsonl, whose last line is its `result`, a
+# `<case>/<trial>/act <ending>` as each trial's one turn ends. A graded turn
+# leaves <out dir>/<case>/<trial>/act.jsonl, whose last line is its `result`, a
 # second `system/init`, or where the cap or the time limit cut it. After a
-# second service error there is only <turn>.part, for a person. Beside either:
-# the seed's <turn>.ids.json and, when it keeps one, <turn>.seed.log, and
-# <turn>.log with what seed and client said on stderr. The worlds stay in $TMPDIR, as a whole flow's does.
+# second service error there is only act.part, for a person. Beside either:
+# the seed's act.ids.json and, when it keeps one, act.seed.log, and act.log
+# with what seed and client said on stderr. The worlds stay in $TMPDIR, as a
+# whole flow's does.
 #
 # Exits 1 with the reason, all trials stopped, when it cannot start or a seed
 # fails. It owns the shell's EXIT trap while it runs.
 eval_turns() {
   local harness=$1 suite_dir=$2 out=$3 trials=$4
-  local turns effort hidden_programs hidden_skills suite_env
-  local runtime_path skills_dir scratch held case_file trial running=0
+  local runtime_path tmux scratch held case_file trial running=0
 
   mkdir -p "$out"
   held=$(ls -A "$out")
   if [[ -n $held ]]; then refuse_eval "$out holds files already"; fi
-  suite_settings "${suite_dir##*/}"
   runtime_path=$(sed -n 's/^runtime_path=//p' "$harness/bin/claude-kategory")
-  skills_dir=$(sed -n 's/^skills_dir=//p' "$harness/bin/claude-kategory")
-  if [[ -z $runtime_path || -z $skills_dir ]]; then
-    refuse_eval "$harness/bin/claude-kategory names no runtime_path or no skills_dir"
-  fi
+  if [[ -z $runtime_path ]]; then refuse_eval "$harness/bin/claude-kategory names no runtime_path"; fi
+  tmux=$(PATH=$runtime_path type -P tmux) || refuse_eval "the harness has no tmux to hide from an eval turn"
 
   scratch=$(mktemp -d)
   # shellcheck disable=SC2064 # the path is fixed now
   trap "stop_trials '$scratch'" EXIT
-  hidden_paths >"$scratch/hidden"
+  echo "${tmux%/bin/*}" >"$scratch/hidden"
   nix-store -qR "$harness" "$eval_tools" >"$scratch/closure" || exit 1
   check_wall "$scratch"
 
@@ -68,23 +67,6 @@ eval_turns() {
   set +m
   trap - EXIT
   stop_trials "$scratch"
-}
-
-# The one row suite $1 has: the turns of a trial, their effort, the harness's
-# programs and skills they must not reach, and their environment.
-suite_settings() {
-  hidden_programs=(tmux) hidden_skills=()
-  case $1 in
-    first-call)
-      turns=(act) effort=low suite_env=(HARNESS_DRY_RUN_CI=red-once)
-      ;;
-    reviewer)
-      turns=(bug twin) effort=medium suite_env=(CLAUDE_CODE_DISABLE_CLAUDE_MDS=1)
-      # A reviewer that starts or messages other agents is no lone reviewer.
-      hidden_programs+=(chief claude-relay) hidden_skills+=(chief)
-      ;;
-    *) refuse_eval "no eval suite $1" ;;
-  esac
 }
 
 # Ends the run, before a paid turn, when the wall does not start or a command
@@ -108,16 +90,6 @@ refuse_eval() {
   exit 1
 }
 
-# Prints the harness's directories the suite hides, one a line.
-hidden_paths() {
-  local name path
-  for name in "${hidden_programs[@]}"; do
-    path=$(PATH=$runtime_path type -P "$name") || refuse_eval "the harness has no $name to hide from an eval turn"
-    echo "${path%/bin/*}"
-  done
-  for name in "${hidden_skills[@]}"; do echo "$skills_dir/$name"; done
-}
-
 # Stops the trials that still run and waits for them, then removes $1.
 stop_trials() {
   local group groups
@@ -128,46 +100,43 @@ stop_trials() {
   rm -rf "$1"
 }
 
-# Runs trial $2 of the case in $1, its turns one after the other. A service
-# error may pass, so it is waited out once.
+# Runs trial $2 of the case in $1. A service error may pass, so it is waited
+# out once.
 eval_trial() {
-  local case_dir=$1 trial_name=${1##*/}/$2 turn files how
-  mkdir -p "$out/$trial_name"
-  for turn in "${turns[@]}"; do
-    files=$out/$trial_name/$turn
-    try_turn "$case_dir" "$turn" "$files"
-    if [[ $how == service-error ]]; then
-      sleep 60
-      try_turn "$case_dir" "$turn" "$files"
-    fi
-    if [[ $how != service-error ]]; then mv "$files.part" "$files.jsonl"; fi
-    echo "$trial_name/$turn $how"
-  done
+  local case_dir=$1 turn=${1##*/}/$2/act files how
+  files=$out/$turn
+  mkdir -p "${files%/*}"
+  try_turn "$case_dir" "$files"
+  if [[ $how == service-error ]]; then
+    sleep 60
+    try_turn "$case_dir" "$files"
+  fi
+  if [[ $how != service-error ]]; then mv "$files.part" "$files.jsonl"; fi
+  echo "$turn $how"
 }
 
-# One try at turn $2 of the case in $1, in a fresh world. Its files start with
-# the path $3. Sets how to its ending. A seed that fails is our own bug and
+# One try at the turn of the case in $1, in a fresh world. Its files start with
+# the path $2. Sets how to its ending. A seed that fails is our own bug and
 # ends the trial with the seed's stderr.
 try_turn() {
-  local case_dir=$1 turn=$2 files=$3 dir prompt cwd role stop
+  local case_dir=$1 files=$2 dir prompt cwd role stop
   # Its name reaches the agent, so it says nothing of the case.
   dir=$(mktemp -d)
   # The same inside the wall and out, where the seed runs.
   make_world "$dir" "$runtime_path:$eval_tools/bin"
   world+=(
-    "${haiku_subagents[@]}" "${eval_env[@]}" "${suite_env[@]}"
-    "CLAUDE_CODE_EFFORT_LEVEL=$effort"
+    "${haiku_subagents[@]}" "${eval_env[@]}"
     "AGENT_CONTEXT_LIMITS=$dir/limits.json"
     "CTX_STORE=$dir/ctx"
   )
   write_limits "$unreachable_tokens" "$unreachable_tokens"
 
   # shellcheck disable=SC2310 # its failure ends the trial
-  if ! prompt=$(in_world bash "$suite_dir/seed.sh" "${case_dir##*/}" "$turn" "$dir" </dev/null 2>"$files.log") ||
+  if ! prompt=$(in_world bash "$suite_dir/seed.sh" "${case_dir##*/}" act "$dir" </dev/null 2>"$files.log") ||
     ! mv "$dir/ids.json" "$files.ids.json" 2>>"$files.log" ||
     { [[ -e $dir/seed.log ]] && ! mv "$dir/seed.log" "$files.seed.log" 2>>"$files.log"; } ||
     ! cwd=$(jq -er .cwd "$files.ids.json" 2>>"$files.log"); then
-    echo "harness-dry-run: the seed of $case_dir $turn failed:" >&2
+    echo "harness-dry-run: the seed of $case_dir failed:" >&2
     cat "$files.log" >&2
     exit 1
   fi

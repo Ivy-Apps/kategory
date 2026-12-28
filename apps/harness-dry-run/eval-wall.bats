@@ -10,19 +10,16 @@ load probe-eval-test-helper
 
 setup() { eval_setup; }
 
-@test "a reviewer reaches no chief skill, chief, relay or tmux, and still its other skills" {
-  a_case reviewer c 'for p in chief claude-relay tmux; do $p; done >reached 2>/dev/null
-cat "$skills_dir"/*/SKILL.md >>reached; clean'
+@test "a turn reaches no tmux" {
+  a_case c 'tmux >reached 2>&1; clean'
 
-  run eval_run reviewer
+  graded_as ended 3
 
-  [ "$status" -eq 0 ]
-  [ "$(cat "$TMPDIR"/*/reached)" = "other text
-other text" ]
+  [[ $(cat "$TMPDIR"/*/reached) == *"tmux: command not found" ]]
 }
 
 @test "the caller's token is not in the wall's own environment" {
-  a_case first-call c 'cat /proc/1/environ >all-env; clean'
+  a_case c 'cat /proc/1/environ >all-env; clean'
 
   graded_as ended 3
 
@@ -30,7 +27,7 @@ other text" ]
 }
 
 @test "a turn over the time limit takes all it started with it" {
-  a_case first-call c 'init; call; (while :; do sleep 1; done) & sleep 1000'
+  a_case c 'init; call; (while :; do sleep 1; done) & sleep 1000'
 
   limit=3 graded_as timeout 2
 

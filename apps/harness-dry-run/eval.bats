@@ -46,7 +46,7 @@ EOF
 # --- how a turn ends
 
 @test "a turn ends at its result line, copied as it came, its ids beside it and out of its world" {
-  a_case first-call c 'clean; text; sleep 1000'
+  a_case c 'clean; text; sleep 1000'
 
   graded_as ended 3
 
@@ -57,8 +57,8 @@ EOF
 }
 
 @test "the seed's log is out of the turn's world, beside its ids" {
-  a_case first-call c '[ ! -e seed.log ] || touch saw-seed-log; clean'
-  echo 'echo "the answer" >"$3/seed.log"' >"$BATS_TEST_TMPDIR/evals/first-call/c/seed"
+  a_case c '[ ! -e seed.log ] || touch saw-seed-log; clean'
+  echo 'echo "the answer" >"$3/seed.log"' >"$suite/c/seed"
 
   graded_as ended 3
 
@@ -67,40 +67,40 @@ EOF
 }
 
 @test "a second init line ends a turn and stays as its last line" {
-  a_case first-call c 'init; call; init; call; sleep 1000'
+  a_case c 'init; call; init; call; sleep 1000'
 
   graded_as ended 3
 }
 
 @test "the lead's 12th call is the cap, a subagent's calls beside it" {
-  a_case first-call c 'init; for i in 1 2 3 4 5 6 7 8 9 10; do call; subagent_call; done; two_calls; call; sleep 1000'
+  a_case c 'init; for i in 1 2 3 4 5 6 7 8 9 10; do call; subagent_call; done; two_calls; call; sleep 1000'
 
   graded_as cap 22
 }
 
 @test "a turn over the time limit keeps its whole lines and drops half a one" {
-  a_case first-call c 'init; call; printf "{\"type\":"; sleep 1000'
+  a_case c 'init; call; printf "{\"type\":"; sleep 1000'
 
   limit=3 graded_as timeout 2
   no_client_runs
 }
 
 @test "a client that never falls silent still meets the time limit" {
-  a_case first-call c 'init; while :; do text; sleep 0.1; done'
+  a_case c 'init; while :; do text; sleep 0.1; done'
 
-  limit=2 run eval_run first-call
+  limit=2 run eval_run
 
   [ "$output" = "c/1/act timeout" ]
 }
 
 @test "running out of output tokens is the agent's own ending" {
-  a_case first-call c 'init; lead_error max_output_tokens; result success false'
+  a_case c 'init; lead_error max_output_tokens; result success false'
 
   graded_as ended 3
 }
 
 @test "running out of output tokens is the agent's own ending even in an error result" {
-  a_case first-call c 'init; lead_error max_output_tokens; result success true'
+  a_case c 'init; lead_error max_output_tokens; result success true'
 
   graded_as ended 3
 }
@@ -108,14 +108,14 @@ EOF
 # --- service errors
 
 @test "each service error is met once more, then leaves no turn file" {
-  a_case first-call api-error 'init; lead_error authentication_failed; result success true'
-  a_case first-call broken-off 'init; call'
-  a_case first-call error-line-last 'init; call; lead_error server_error; init; sleep 1000'
-  a_case first-call no-line 'exit 1'
-  a_case first-call retrying 'init; call; api_retry; sleep 1000'
-  a_case first-call unclean 'init; call; result error_during_execution false'
+  a_case api-error 'init; lead_error authentication_failed; result success true'
+  a_case broken-off 'init; call'
+  a_case error-line-last 'init; call; lead_error server_error; init; sleep 1000'
+  a_case no-line 'exit 1'
+  a_case retrying 'init; call; api_retry; sleep 1000'
+  a_case unclean 'init; call; result error_during_execution false'
 
-  limit=4 run --separate-stderr eval_run first-call
+  limit=4 run --separate-stderr eval_run
 
   [ "$status" -eq 0 ]
   [ "$(sort <<<"$output")" = "api-error/1/act service-error
@@ -128,14 +128,14 @@ unclean/1/act service-error" ]
   local parts=("$out"/*/1/act.part)
   [ "${#parts[@]}" -eq 6 ]
   [ "$(sort "$BATS_TEST_TMPDIR/slept" | uniq -c | tr -s ' ')" = " 6 60" ]
-  [ "$(cat "$BATS_TEST_TMPDIR"/evals/first-call/*/act.tries | wc -l)" -eq 12 ]
+  [ "$(cat "$suite"/*/act.tries | wc -l)" -eq 12 ]
 }
 
 @test "a second try runs in a world seeded anew, and its turn is graded" {
-  a_case first-call c 'init; touch dirty' act.1
-  a_case first-call c 'clean; [ ! -e dirty ] || touch still-dirty' act.2
+  a_case c 'init; touch dirty' act.1
+  a_case c 'clean; [ ! -e dirty ] || touch still-dirty' act.2
 
-  run eval_run first-call
+  run eval_run
 
   [ "$output" = "c/1/act ended" ]
   [ "$(jq -s length "$out/c/1/act.jsonl")" -eq 3 ]
@@ -146,25 +146,17 @@ unclean/1/act service-error" ]
 
 # --- what a turn runs under
 
-# Passes when every world's file $1 has each of the lines "$@" after it.
-every_world_has() {
-  local file=$1 line recorded
-  shift
-  for recorded in "$TMPDIR"/*/"$file"; do
-    for line; do grep -qxF -- "$line" "$recorded" || fail "no $line in $(cat "$recorded")"; done
+@test "a turn and its subagents run on Haiku, at low effort" {
+  local line
+  a_case c clean
+
+  graded_as ended 3
+
+  for line in ANTHROPIC_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 \
+    ANTHROPIC_DEFAULT_{OPUS,SONNET,FABLE}_MODEL=claude-haiku-5-5 \
+    CLAUDE_CODE_EFFORT_LEVEL=low HARNESS_DRY_RUN_CI=red-once; do
+    grep -qxF "$line" "$TMPDIR"/*/env || fail "no $line in the turn's environment"
   done
-}
-
-haiku=(ANTHROPIC_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1
-  ANTHROPIC_DEFAULT_{OPUS,SONNET,FABLE}_MODEL=claude-haiku-5-5)
-
-@test "a first-call turn and its subagents run on Haiku, at low effort" {
-  a_case first-call c clean
-
-  run eval_run first-call
-
-  [ "$output" = "c/1/act ended" ]
-  every_world_has env "${haiku[@]}" CLAUDE_CODE_EFFORT_LEVEL=low HARNESS_DRY_RUN_CI=red-once
   [ "$(cat "$TMPDIR"/*/argv)" = "--model
 haiku
 -p
@@ -176,20 +168,19 @@ stream-json
 --verbose" ]
 }
 
-@test "a reviewer's turns and their subagents run on Haiku, at medium effort and as its role" {
-  a_case reviewer c clean
-  echo '{"role":"blockers-reviewer"}' >"$BATS_TEST_TMPDIR/evals/reviewer/c/case.json"
+@test "a case with a role runs as that agent" {
+  a_case c clean
+  echo '{"role":"implementer"}' >"$suite/c/case.json"
 
-  run eval_run reviewer
+  graded_as ended 3
 
-  [ "$output" = "c/1/bug ended
-c/1/twin ended" ]
-  every_world_has env "${haiku[@]}" CLAUDE_CODE_EFFORT_LEVEL=medium CLAUDE_CODE_DISABLE_CLAUDE_MDS=1
-  every_world_has argv haiku --agent blockers-reviewer
+  [[ $(cat "$TMPDIR"/*/argv) == *"--agent
+implementer
+-p"* ]]
 }
 
 @test "the caller's token is not in a turn's environment" {
-  a_case first-call c clean
+  a_case c clean
 
   graded_as ended 3
 
@@ -197,7 +188,7 @@ c/1/twin ended" ]
 }
 
 @test "a turn does not hold the caller's config lock" {
-  a_case first-call c 'for fd in /proc/$$/fd/*; do echo "${fd##*/}"; done >fds; clean'
+  a_case c 'for fd in /proc/$$/fd/*; do echo "${fd##*/}"; done >fds; clean'
   exec 9>"$config/.lock"
 
   graded_as ended 3
@@ -208,48 +199,38 @@ c/1/twin ended" ]
 
 # --- refusals
 
-# Runs suite $1 and expects it refused before a seed, with $2 alone on stderr.
+# Runs the suite and expects it refused before a seed, with $1 alone on stderr.
 refused_with() {
-  a_case "$1" c clean
-  run --separate-stderr eval_run "$1"
+  a_case c clean
+  run --separate-stderr eval_run
   [ "$status" -eq 1 ]
-  [ "$stderr" = "$2" ] || fail "stderr: $stderr"
-  run ! ls "$BATS_TEST_TMPDIR/evals/$1/c"/*.tries
-}
-
-@test "an unknown suite is refused" {
-  refused_with nope "harness-dry-run: no eval suite nope"
+  [ "$stderr" = "$1" ] || fail "stderr: $stderr"
+  [ ! -e "$suite/c/act.tries" ]
 }
 
 @test "an out dir that holds files is refused" {
   mkdir "$out"
   touch "$out/meta.json"
 
-  refused_with first-call "harness-dry-run: $out holds files already"
+  refused_with "harness-dry-run: $out holds files already"
 }
 
 @test "a harness that names no runtime is refused" {
   echo "exit 1" >"$harness/bin/claude-kategory"
 
-  refused_with first-call "harness-dry-run: $harness/bin/claude-kategory names no runtime_path or no skills_dir"
+  refused_with "harness-dry-run: $harness/bin/claude-kategory names no runtime_path"
 }
 
-@test "a harness without a skill the suite hides is refused" {
-  mv "$harness/skills/chief" "$harness/skills/renamed"
+@test "a harness without the tmux to hide is refused" {
+  rm "$BATS_TEST_TMPDIR/tmux/bin/tmux"
 
-  refused_with reviewer "harness-dry-run: no such directory to hide from an eval turn: $harness/skills/chief"
-}
-
-@test "a harness without a program the suite hides is refused" {
-  rm "$BATS_TEST_TMPDIR/chief/bin/chief"
-
-  refused_with reviewer "harness-dry-run: the harness has no chief to hide from an eval turn"
+  refused_with "harness-dry-run: the harness has no tmux to hide from an eval turn"
 }
 
 @test "a wall that hides nothing is refused, and nothing stays behind" {
   fake_wall leaks
 
-  refused_with first-call "harness-dry-run: the wall hides nothing: a file planted outside the trial can be read inside"
+  refused_with "harness-dry-run: the wall hides nothing: a file planted outside the trial can be read inside"
 
   [ -z "$(ls -A "$TMPDIR")" ]
   [ -z "$(ls -A "$out")" ]
@@ -258,7 +239,7 @@ refused_with() {
 @test "a wall that does not start is refused, not taken for one that hides" {
   stub bwrap 'echo "bwrap: no namespaces here" >&2; exit 1'
 
-  refused_with first-call "bwrap: no namespaces here"
+  refused_with "bwrap: no namespaces here"
 }
 
 @test "a machine without bubblewrap is refused" {
@@ -277,14 +258,14 @@ refused_with() {
 
 @test "six trials run at once and never a seventh" {
   # Each waits until six run, stays a while beside them and notes how many.
-  a_case first-call c 'running=$HOME/.claude-kategory/running me=${PWD##*/}
+  a_case c 'running=$HOME/.claude-kategory/running me=${PWD##*/}
 mkdir -p "$running"; touch "$running/$me"
 until set -- "$running"/*; [[ $# -ge 6 || -e $running.full ]]; do sleep 0.05; done
 touch "$running.full"; sleep 0.5
 set -- "$running"/*; echo $# >count
 mv "$running/$me" .; clean'
 
-  run eval_run first-call 8
+  run eval_run 8
 
   [ "${#lines[@]}" -eq 8 ]
   [ "$(cat "$TMPDIR"/*/count | sort -n | tail -n 1)" = 6 ]
@@ -292,21 +273,21 @@ mv "$running/$me" .; clean'
 }
 
 @test "a failed seed ends the run with its stderr and leaves no trial running" {
-  a_case first-call a 'init; touch started; sleep 1000'
-  a_case first-call b clean
+  a_case a 'init; touch started; sleep 1000'
+  a_case b clean
   echo 'for ((i = 0; i < 400; i++)); do [[ -z $(ls "$3"/../*/started 2>/dev/null) ]] || break; sleep 0.05; done
-echo "the seed says why" >&2; exit 3' >"$BATS_TEST_TMPDIR/evals/first-call/b/seed"
+echo "the seed says why" >&2; exit 3' >"$suite/b/seed"
 
-  run --separate-stderr eval_run first-call
+  run --separate-stderr eval_run
 
   [ "$status" -eq 1 ]
-  [[ $stderr == *"the seed of $BATS_TEST_TMPDIR/evals/first-call/b act failed:"*"the seed says why"* ]]
+  [[ $stderr == *"the seed of $suite/b failed:"*"the seed says why"* ]]
   wait_until no_client_runs
 }
 
 @test "an interrupted run leaves no trial running" {
-  a_case first-call c 'init; touch started; sleep 1000'
-  in_background eval_run first-call
+  a_case c 'init; touch started; sleep 1000'
+  in_background eval_run
   a_client_started() { [ -e "$(echo "$TMPDIR"/*/started)" ]; }
   wait_until a_client_started
 

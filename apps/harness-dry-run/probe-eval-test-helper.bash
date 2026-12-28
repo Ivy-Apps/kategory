@@ -19,33 +19,24 @@ eval_setup() {
   mkdir "$TMPDIR"
   config="$BATS_TEST_TMPDIR/config"
   mkdir "$config"
+  suite="$BATS_TEST_TMPDIR/suite"
   out="$BATS_TEST_TMPDIR/out"
   export GH_TOKEN=real-gh-token
 
   eval_tools="$BATS_TEST_TMPDIR/tools"
   make_eval_tools cat env ls mkdir mv sleep touch >"$BATS_TEST_TMPDIR/closure"
 
-  # A harness with the chief skill beside another, and the programs a suite
-  # hides, each in a store path of its own.
+  # A harness, and the tmux a turn must not reach in a store path of its own.
   harness="$BATS_TEST_TMPDIR/harness"
-  mkdir -p "$harness/bin" "$harness/skills/chief" "$harness/skills/other"
-  echo "chief text" >"$harness/skills/chief/SKILL.md"
-  echo "other text" >"$harness/skills/other/SKILL.md"
-  local name package runtime_path=$harness/bin
-  for name in chief claude-relay tmux; do
-    package=$BATS_TEST_TMPDIR/$name
-    mkdir -p "$package/bin"
-    printf '#!%s\necho %s runs\n' "$BASH" "$name" >"$package/bin/$name"
-    chmod +x "$package/bin/$name"
-    runtime_path+=:$package/bin
-    echo "$package" >>"$BATS_TEST_TMPDIR/closure"
-  done
-  echo "$harness" >>"$BATS_TEST_TMPDIR/closure"
+  local tmux=$BATS_TEST_TMPDIR/tmux
+  mkdir -p "$harness/bin" "$tmux/bin"
+  printf '#!%s\necho tmux runs\n' "$BASH" >"$tmux/bin/tmux"
   {
-    printf '#!%s\nruntime_path=%s\nskills_dir=%s\n' "$BASH" "$runtime_path" "$harness/skills"
+    printf '#!%s\nruntime_path=%s\n' "$BASH" "$harness/bin:$tmux/bin"
     client
   } >"$harness/bin/claude-kategory"
-  chmod +x "$harness/bin/claude-kategory"
+  chmod +x "$tmux/bin/tmux" "$harness/bin/claude-kategory"
+  printf '%s\n' "$harness" "$tmux" >>"$BATS_TEST_TMPDIR/closure"
 
   stub nix-store "cat '$BATS_TEST_TMPDIR/closure'"
   # The wait before a second try.
@@ -72,13 +63,12 @@ eval "${@: -6:1}"
 EOF
 }
 
-# A case $2 of suite $1 whose client does $3. $4: the turn it is for, or
-# <turn>.<n> for the turn's nth try; default every turn and try.
+# A case $1 whose client does $2. $3: act.<n> for the turn's nth try alone;
+# default every try.
 a_case() {
-  local suite="$BATS_TEST_TMPDIR/evals/$1"
-  mkdir -p "$suite/$2"
-  [ -e "$suite/$2/case.json" ] || echo '{}' >"$suite/$2/case.json"
-  echo "$3" >"$suite/$2/${4:-does}"
+  mkdir -p "$suite/$1"
+  echo '{}' >"$suite/$1/case.json"
+  echo "$2" >"$suite/$1/${3:-does}"
   # Counts the tries of a turn beside the case.
   cat >"$suite/seed.sh" <<'EOF'
 set -eu
@@ -88,13 +78,13 @@ mapfile -t tries <"$here/$2.tries"
 if [[ -e $here/seed ]]; then . "$here/seed"; fi
 mkdir "$3/repo"
 echo "{\"cwd\":\"$3/repo\",\"try\":${#tries[@]}}" >"$3/ids.json"
-for does in "$here/$2.${#tries[@]}" "$here/$2" "$here/does"; do
+for does in "$here/$2.${#tries[@]}" "$here/does"; do
   if [[ -e $does ]]; then cat "$does"; break; fi
 done
 EOF
 }
 
-# eval_turns over suite $1 with $2 trials (1), as the cli runs it, a turn's
+# eval_turns over the suite with $1 trials (1), as the cli runs it, a turn's
 # limit $limit seconds.
 eval_run() {
   {
@@ -104,13 +94,13 @@ eval_run() {
       "$config" "$eval_tools" "${limit:-60}"
     echo 'eval_turns "$@"'
   } >"$BATS_TEST_TMPDIR/eval-run"
-  exec "$RUNTIME_SHELL" "$BATS_TEST_TMPDIR/eval-run" "$harness" "$BATS_TEST_TMPDIR/evals/$1" "$out" "${2:-1}" 3>&-
+  exec "$RUNTIME_SHELL" "$BATS_TEST_TMPDIR/eval-run" "$harness" "$suite" "$out" "${1:-1}" 3>&-
 }
 
-# Runs suite first-call and expects its one turn to end as $1, graded, with
-# $2 lines in its file.
+# Runs the suite and expects its one turn, of case c, to end as $1, graded,
+# with $2 lines in its file.
 graded_as() {
-  run --separate-stderr eval_run first-call
+  run --separate-stderr eval_run
   [ "$output" = "c/1/act $1" ] || fail "printed: $output; stderr: $stderr"
   [ "$(jq -s length "$out/c/1/act.jsonl")" -eq "$2" ]
   [ ! -e "$out/c/1/act.part" ]
