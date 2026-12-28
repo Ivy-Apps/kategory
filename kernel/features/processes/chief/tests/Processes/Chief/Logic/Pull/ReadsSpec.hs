@@ -28,6 +28,16 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
+    it "asks for the repository that waited longest, and for each once in 60 seconds" $
+        ticksOver 130 [] [] both (prsOf []) []
+            `shouldBe` [ (0, Queried OfRuns api)
+                       , (10, Queried OfRuns web)
+                       , (60, Queried OfRuns api)
+                       , (70, Queried OfRuns web)
+                       , (120, Queried OfRuns api)
+                       , (130, Queried OfRuns web)
+                       ]
+
     it
         "waits twice as long after each failure in a row, 5 minutes at most, and a minute after an answer"
         $ [ after
@@ -163,8 +173,8 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
             . hedgehog
             $ do
                 answers <- forAll (Gen.list (Range.linear 0 30) genAnswer)
-                let calls = ticksIn 7200 answers [] ["a"]
-                    queries = [(after, list) | (after, Queried list _) <- calls]
+                let calls = ticksOver 7200 answers [] both items [(0, "a")]
+                    queries = [(after, (list, asked)) | (after, Queried list asked) <- calls]
                     resets =
                         [ (after, diffUTCTime reset (at 0))
                         | ((after, _), Fails reset) <- zip queries answers
@@ -177,8 +187,8 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
                         , failed < after
                         , after < reset
                         ]
-                    gaps list =
-                        let times = [after | (after, list') <- queries, list' == list]
+                    gaps query =
+                        let times = [after | (after, query') <- queries, query' == query]
                          in zipWith (-) (drop 1 times) times
                 annotateShow calls
                 cover
@@ -186,7 +196,7 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
                     "a limit spent for long"
                     (any (\(failed, reset) -> reset > failed + 600) resets)
                 early === []
-                assert (all (>= 60) (foldMap gaps [minBound ..]))
+                assert (all (>= 60) (foldMap gaps [(OfRuns, api), (OfRuns, web), (OfItems, web)]))
 
         it
             "leaves out a PR whose merge state GitHub has not told, but not one it does not show"
@@ -206,9 +216,17 @@ data Answer
       Fails UTCTime
     deriving stock (Show)
 
--- | An approved PR of 'api'.
+-- | An approved PR of 'api', then one of 'web'.
+both :: [(Lineage, HeldPr)]
+both =
+    readyPrs
+        [ engineer "r1" (ready one)
+        , engineer "r2" (ready (Url "https://github.com/acme/web/pull/2"))
+        ]
+
+-- | That of 'api' alone.
 ofApi :: [(Lineage, HeldPr)]
-ofApi = readyPrs [engineer "r1" (ready one)]
+ofApi = take 1 both
 
 -- | The limit's reset that the answer leaves, and what the watch is told.
 replyOf :: Answer -> (UTCTime, Either Text PullsReply)
