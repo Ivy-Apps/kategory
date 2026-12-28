@@ -1,0 +1,38 @@
+-- | The door of usage: the tokens each model request spent, as its source told them.
+module Facts.Usage.Api (
+    CacheWrite (..),
+    EnvelopeError,
+    OtlpUsage (..),
+    Reported (..),
+    Sender (..),
+    Source (..),
+    UsageRow,
+    cacheWriteTokens,
+    decodeOtlpLogs,
+    effortText,
+    envelopeErrorText,
+    inputTokens,
+    normalized,
+    parseUsageRow,
+    reasoningTokens,
+    requestIdText,
+) where
+
+import Facts.Usage.Data.Stored.Usage (
+    CacheWrite (..),
+    EnvelopeError,
+    OtlpUsage (..),
+    Reported (..),
+    Sender (..),
+    Source (..),
+    UsageRow,
+    cacheWriteTokens,
+    decodeOtlpLogs,
+    effortText,
+    envelopeErrorText,
+    inputTokens,
+    normalized,
+    parseUsageRow,
+    reasoningTokens,
+    requestIdText,
+ )

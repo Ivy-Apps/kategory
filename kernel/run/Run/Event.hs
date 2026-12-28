@@ -169,8 +169,11 @@ import Facts.Notes.Api (NoteEvent (..), noteEventType)
 import Facts.Questions.Api (QuestionEvent (..), questionEventType)
 import Facts.Requirements.Api (RequirementEvent (..), requirementEventType)
 import Facts.Review.Api (ReviewEvent (..), reviewEventType)
-import Facts.Workgraph.Api (WorkgraphEvent (..), workgraphEventType)
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
+import Facts.Workgraph.Api (
+    EpicMove (..),
+    WorkgraphEvent (..),
+    workgraphEventType,
+ )
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent, chiefEventType)
 import Processes.Handover.Data.Stored.Handover (Handover (..))

@@ -45,8 +45,8 @@ import Engine.Store.Table (
     strictTable,
     uniqueOn,
  )
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Stopgap (
+import Facts.Notes.Api (
+    NoteEvent (..),
     Stopgap (..),
     StopgapAt (..),
     stopgapKeyText,

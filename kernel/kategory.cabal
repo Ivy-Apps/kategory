@@ -358,7 +358,10 @@ library joined-app
 library facts-delivery
   import:          shared-properties
   hs-source-dirs:  features/facts/delivery
-  exposed-modules: Facts.Delivery.Data.Stored.Step.Ship
+  exposed-modules:
+    Facts.Delivery.Api
+    Facts.Delivery.Data.Stored.Step.Ship
+
   build-depends:
     , aeson
     , kategory:engine
@@ -421,6 +424,7 @@ library facts-planning
   import:          shared-properties
   hs-source-dirs:  features/facts/planning
   exposed-modules:
+    Facts.Planning.Api
     Facts.Planning.Data.Stored.Step.Gather
     Facts.Planning.Data.Stored.Step.Plan
     Facts.Planning.Data.Stored.Step.Ticket
@@ -530,6 +534,7 @@ library facts-usage
   import:          shared-properties
   hs-source-dirs:  features/facts/usage
   exposed-modules:
+    Facts.Usage.Api
     Facts.Usage.Data.Stored.Usage
     Facts.Usage.View.Row
 
@@ -569,7 +574,10 @@ library facts-workgraph
 library flows-architect
   import:          shared-properties
   hs-source-dirs:  features/flows/architect
-  exposed-modules: Flows.Architect.Logic.Flow
+  exposed-modules:
+    Flows.Architect.Api
+    Flows.Architect.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:facts-planning
@@ -580,7 +588,10 @@ library flows-architect
 library flows-blocks
   import:          shared-properties
   hs-source-dirs:  features/flows/blocks
-  exposed-modules: Flows.Blocks.Logic.Block
+  exposed-modules:
+    Flows.Blocks.Api
+    Flows.Blocks.Logic.Block
+
   build-depends:
     , kategory:engine
     , kategory:facts-delivery
@@ -592,7 +603,10 @@ library flows-blocks
 library flows-chief
   import:          shared-properties
   hs-source-dirs:  features/flows/chief
-  exposed-modules: Flows.Chief.Logic.Flow
+  exposed-modules:
+    Flows.Chief.Api
+    Flows.Chief.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:facts-planning
@@ -601,7 +615,10 @@ library flows-chief
 library flows-engineer
   import:          shared-properties
   hs-source-dirs:  features/flows/engineer
-  exposed-modules: Flows.Engineer.Logic.Flow
+  exposed-modules:
+    Flows.Engineer.Api
+    Flows.Engineer.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:flows-blocks
@@ -609,7 +626,10 @@ library flows-engineer
 library flows-tenx
   import:          shared-properties
   hs-source-dirs:  features/flows/tenx
-  exposed-modules: Flows.Tenx.Logic.Flow
+  exposed-modules:
+    Flows.Tenx.Api
+    Flows.Tenx.Logic.Flow
+
   build-depends:
     , kategory:engine
     , kategory:facts-delivery
@@ -622,6 +642,7 @@ library flows-upgrader
   import:          shared-properties
   hs-source-dirs:  features/flows/upgrader
   exposed-modules:
+    Flows.Upgrader.Api
     Flows.Upgrader.Logic.Adr
     Flows.Upgrader.Logic.Detect
     Flows.Upgrader.Logic.Detect.Item

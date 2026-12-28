@@ -1,16 +1,227 @@
--- | The door of the work graph: its events and how the log holds them.
+{- | The door of the work graph: the tasks, the slices, the epics and the child
+runs, where each stands, and the steps that build them.
+
+A name two of its modules share is of one of them here: 'kind' and
+'Refusal' are "Facts.Workgraph.Logic.Task"'s.
+-}
 module Facts.Workgraph.Api (
+    -- * Events
     WorkgraphEvent (..),
     workgraphEventType,
+    prStates,
+    sliceEndingText,
+    taskStateArgs,
+    taskStateKind,
+    taskStateName,
     workgraphEventData,
     workgraphEventReaders,
+
+    -- * EpicMove
+    EpicMove (..),
+
+    -- * Slice
+    Slice (..),
+    SliceEnding (..),
+    SliceJob (..),
+    SliceMove (..),
+
+    -- * Build
+    BuildStep (..),
+    Outcome (..),
+    Sing (..),
+
+    -- * Fan
+    Awaited (..),
+    FanStep,
+    awaitedNamed,
+    awaitsSlices,
+    breakdownName,
+    engineers,
+    fanNamed,
+    fanOf,
+    fanOuts,
+    fixer,
+    fixers,
+    implementer,
+    implementers,
+    mergeName,
+    researcher,
+    reviewAgents,
+    reviewLead,
+    verifiers,
+
+    -- * TaskState
+    DepsEdit (..),
+    TaskState (..),
+
+    -- * Epic
+    Epic,
+    OpenEpic (..),
+    ReadyEpic (..),
+    epicBranch,
+    epicPr,
+    epicRepo,
+    stageName,
+
+    -- * Slice
+    Count (..),
+    Sending (..),
+    SliceWork,
+    Spent (..),
+    Standing (..),
+    briefSlice,
+    revisionsIn,
+    sliceText,
+
+    -- * Task
+    Adding (..),
+    Notes (..),
+    Refusal (..),
+    TaskWork,
+    actedOn,
+    added,
+    addedTo,
+    agreed,
+    allParked,
+    broken,
+    changed,
+    childRef,
+    childTask,
+    childTaskId,
+    ciAwaited,
+    closed,
+    dropped,
+    finishedPrs,
+    gone,
+    handedBack,
+    headed,
+    held,
+    holds,
+    importantLines,
+    kind,
+    lookupTask,
+    mergesAwaited,
+    moved,
+    prWord,
+    pullRequest,
+    rebased,
+    resumed,
+    rounds,
+    saidPr,
+    spawned,
+    spawning,
+    statePr,
+    taskRef,
+    unmerged,
+    unnamed,
 ) where
 
 import Facts.Workgraph.Data.Stored.Codec (
+    prStates,
+    sliceEndingText,
+    taskStateArgs,
+    taskStateKind,
+    taskStateName,
     workgraphEventData,
     workgraphEventReaders,
  )
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Event (
     WorkgraphEvent (..),
     workgraphEventType,
+ )
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceEnding (..),
+    SliceJob (..),
+    SliceMove (..),
+ )
+import Facts.Workgraph.Data.Stored.Step.Build (
+    BuildStep (..),
+    Outcome (..),
+    Sing (..),
+ )
+import Facts.Workgraph.Data.Stored.Step.Fan (
+    Awaited (..),
+    FanStep,
+    Outcome (..),
+    Sing (..),
+    awaitedNamed,
+    awaitsSlices,
+    breakdownName,
+    engineers,
+    fanNamed,
+    fanOf,
+    fanOuts,
+    fixer,
+    fixers,
+    implementer,
+    implementers,
+    mergeName,
+    researcher,
+    reviewAgents,
+    reviewLead,
+    verifiers,
+ )
+import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
+import Facts.Workgraph.Logic.Epic (
+    Epic,
+    OpenEpic (..),
+    ReadyEpic (..),
+    epicBranch,
+    epicPr,
+    epicRepo,
+    stageName,
+ )
+import Facts.Workgraph.Logic.Slice (
+    Count (..),
+    Sending (..),
+    SliceWork,
+    Spent (..),
+    Standing (..),
+    briefSlice,
+    revisionsIn,
+    sliceText,
+ )
+import Facts.Workgraph.Logic.Task (
+    Adding (..),
+    Notes (..),
+    Refusal (..),
+    TaskWork,
+    actedOn,
+    added,
+    addedTo,
+    agreed,
+    allParked,
+    broken,
+    changed,
+    childRef,
+    childTask,
+    childTaskId,
+    ciAwaited,
+    closed,
+    dropped,
+    finishedPrs,
+    gone,
+    handedBack,
+    headed,
+    held,
+    holds,
+    importantLines,
+    kind,
+    lookupTask,
+    mergesAwaited,
+    moved,
+    prWord,
+    pullRequest,
+    rebased,
+    resumed,
+    rounds,
+    saidPr,
+    spawned,
+    spawning,
+    statePr,
+    taskRef,
+    unmerged,
+    unnamed,
  )

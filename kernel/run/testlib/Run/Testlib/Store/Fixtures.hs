@@ -74,16 +74,18 @@ import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, GapSourced, Gapped))
 import Facts.Gaps.Testlib.GapGen (genGap, genGapMove)
 import Facts.Notes.Api (
     NoteEvent (ArtifactLogged, Noted, Retiered, StopgapSet, StopgapUnset),
+    StopgapAt (..),
  )
-import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Api (
+    Above (..),
+    Asker (..),
+    Asking (..),
+    Pending (..),
+    Question (..),
     QuestionEvent (Answered, Asked, Forwarded, QuestionParked, RuledOn),
  )
 import Facts.Questions.Api qualified as Event (QuestionEvent (..))
-import Facts.Questions.Data.Derived.Pending (Pending (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Question (Above (..), Question (..))
 import Facts.Questions.Testlib.QuestionGen (genProposal, genReply)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen

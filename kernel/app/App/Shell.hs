@@ -210,6 +210,7 @@ import Engine.Run.Stored.Principal (
     Parent (..),
     Principal (..),
  )
+import Engine.Run.Stored.Principal qualified as Ask (Op (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Model,
@@ -217,6 +218,7 @@ import Engine.Run.Stored.Span (
     SpanOrigin (..),
     SpanStart (..),
  )
+import Engine.Run.Stored.Weight qualified as Ask (Weight (Routine))
 import Engine.Store.Effects.Impl.Connection (Durability (..), OnStale (Refresh))
 import Engine.Store.Effects.Impl.Migration (applicationId)
 import Engine.Store.Effects.Log (Position)
@@ -224,97 +226,85 @@ import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Engine.Store.Path (stateHome)
 import Engine.Store.Query (boundsAt)
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
-import Facts.Gaps.Api (GapEvent (..))
+import Facts.Gaps.Api (
+    Evidence (..),
+    GapDraft (..),
+    GapEvent (..),
+    OpenRoot (..),
+    Scored (..),
+ )
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
-import Facts.Gaps.Data.Stored.Gap (Evidence (..), GapDraft (..))
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Gaps.Logic.Cluster qualified as GapCluster
-import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..))
-import Facts.Gaps.Logic.Similar qualified as GapSimilar
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Api qualified as Event (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Gaps.Api qualified as Gap
+import Facts.Gaps.Api qualified as GapCluster
+import Facts.Gaps.Api qualified as GapSimilar
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (GoalInstruction),
+    NoteEvent (..),
  )
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Api qualified as Event (QuestionEvent (..))
-import Facts.Questions.Data.Derived.Pending (
-    Pending (asking, waits),
-    Waits (..),
- )
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Decider (Decider (..))
-import Facts.Questions.Data.Stored.Decider qualified as Event (Proof (..))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Notes.Api qualified as Event (NoteEvent (..))
+import Facts.Questions.Api (
     Above (ParentRun),
+    Asker (..),
+    Asking (..),
+    Decider (..),
+    Pending (asking, waits),
     Proposal (..),
     Question (..),
+    QuestionEvent (..),
+    Waits (..),
     kindName,
  )
-import Facts.Questions.Data.Stored.Question qualified as Ask
-import Facts.Requirements.Api (RequirementEvent (..))
+import Facts.Questions.Api qualified as Ask
+import Facts.Questions.Api qualified as Event (Proof (..), QuestionEvent (..))
+import Facts.Requirements.Api (RequirementEvent (..), Requirements)
 import Facts.Requirements.Api qualified as Event (RequirementEvent (..))
-import Facts.Requirements.Data.Stored.Requirement (Requirements)
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Api qualified as Event (ReviewEvent (..))
-import Facts.Review.Data.Stored.Cause qualified as Cause (
-    LaneSlot (..),
-    laneSlot,
- )
-import Facts.Review.Data.Stored.Finding (ConcernId, concernIdText)
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Raise qualified as ReviewLog (
-    Raise (..),
-    RaisedIn (..),
- )
-import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Shard (Shard (..))
-import Facts.Review.Data.Stored.Slot (slotText)
-import Facts.Review.Data.Stored.Slot qualified as Review
-import Facts.Review.Data.Stored.Source qualified as ReviewLog (
-    Change (..),
-    Diff (..),
-    DiffFile (..),
-    Source (..),
-    SourceOrigin (..),
- )
-import Facts.Review.Data.Stored.Step.ReviewRun qualified as ReviewRun
-import Facts.Review.Data.Stored.Verification qualified as Verification (
-    Evidence (..),
-    Verification (..),
-    VerifierGroup (..),
- )
-import Facts.Review.Effects.Ctx (Ctx)
-import Facts.Review.Effects.Ctx qualified as Ctx
-import Facts.Review.Effects.Impl.Ctx (runCtxIO)
-import Facts.Review.Logic.Adr qualified as Adr
-import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.DiffLines qualified as DiffLines
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Gather qualified as Gather
-import Facts.Review.Logic.Handback (
+import Facts.Requirements.Api qualified as Requirement
+import Facts.Review.Api (
+    ConcernId,
+    PostPlan (..),
+    ReviewEvent (..),
+    ReviewerMove (..),
+    Shard (..),
+    Tiered (..),
     VerdictBlock (..),
+    concernIdText,
+    decodePostPlan,
     exampleBlock,
     findingBlocks,
     foundVerdict,
+    lockedNames,
+    lockedReviewers,
     renderBlock,
+    slotText,
  )
-import Facts.Review.Logic.Log qualified as ReviewLog
-import Facts.Review.Logic.Post (PostPlan (..), decodePostPlan)
-import Facts.Review.Logic.Seed (Tiered (..), lockedNames, lockedReviewers)
-import Facts.Review.Logic.Verification qualified as Verification
-import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Usage.Data.Stored.Usage (parseUsageRow)
-import Facts.Usage.Data.Stored.Usage qualified as Usage
-import Facts.Workgraph.Api (WorkgraphEvent (..))
+import Facts.Review.Api qualified as Adr
+import Facts.Review.Api qualified as Cause
+import Facts.Review.Api qualified as DiffLines
+import Facts.Review.Api qualified as Event (ReviewEvent (..))
+import Facts.Review.Api qualified as Finding
+import Facts.Review.Api qualified as Gather
+import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as ReviewLog
+import Facts.Review.Api qualified as ReviewRun
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as Verification
+import Facts.Review.Api qualified as Verifier
+import Facts.Review.Effects.Ctx (Ctx)
+import Facts.Review.Effects.Ctx qualified as Ctx
+import Facts.Review.Effects.Impl.Ctx (runCtxIO)
+import Facts.Usage.Api (parseUsageRow)
+import Facts.Usage.Api qualified as Usage
+import Facts.Workgraph.Api (
+    EpicMove (..),
+    SliceMove (..),
+    WorkgraphEvent (..),
+    sliceEndingText,
+    taskStateArgs,
+ )
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateArgs)
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
-import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
-import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
 import Processes.Chief.Data.Stored.Event (
@@ -614,6 +604,7 @@ import Shared.Effects.Impl.Git (runGitIO)
 import Shared.Effects.Impl.Github (runGhIO)
 import Shared.Effects.Impl.Random (runRandomIO)
 import Shared.Effects.Random (Random, randomBytes)
+import Shared.Github.GraphQl qualified as Gather (GraphQl)
 import Shared.Github.PrView (PrRef (BranchPr))
 import Shared.Github.Rest (
     ApiPath (..),
@@ -652,7 +643,12 @@ import Shared.Stored.Artifact (
     urlKindText,
  )
 import Shared.Stored.FilePath (Path)
-import Shared.Stored.FilePath qualified as Finding (Line)
+import Shared.Stored.FilePath qualified as Finding (
+    FileAt (..),
+    Line,
+    Path,
+    pathText,
+ )
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (Fleet),
@@ -664,6 +660,10 @@ import Shared.Stored.FlowName (
     ledOf,
  )
 import Shared.Stored.Fuel (Area, Fuel, unrecorded)
+import Shared.Stored.GitTree qualified as Adr (
+    Listed (blob, path),
+    Spec (Children),
+ )
 import Shared.Stored.Id (
     AgentId (..),
     EventRef (..),
@@ -684,7 +684,9 @@ import Shared.Stored.LineCounts (LineCounts (..), changed)
 import Shared.Stored.PlanFile qualified as ChiefEvent (PlanFile (..))
 import Shared.Stored.Problem (Problem (Row, Unmet))
 import Shared.Stored.QId (QId (..), qidText)
+import Shared.Stored.QId qualified as Ask (QId)
 import Shared.Stored.Reply qualified as Ask (Reply (..))
+import Shared.Stored.RequirementId qualified as Requirement (requirementIdText)
 import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
     Base (OnEpic),
@@ -722,6 +724,7 @@ import Shared.Stored.Text (
     parseVerbatim,
     verbatimText,
  )
+import Shared.Stored.Text qualified as Ask (flattened, knownVerbatim)
 import Shared.Stored.Tier (Tier (..), tierChoice)
 import Shared.Stored.Trigger (StartSource (..))
 import Shared.Stored.Words (hexText, tshow)

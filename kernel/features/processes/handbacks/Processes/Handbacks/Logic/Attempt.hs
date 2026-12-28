@@ -34,8 +34,21 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Continuer))
 import Engine.Run.Stored.Span (TokenWord (..), Told (..))
-import Facts.Gaps.Data.Stored.Gap (GapArea)
+import Facts.Gaps.Api (GapArea)
 import Facts.Review.Api (
+    Decision (Dropped),
+    Discard (..),
+    DiscardReason (OutsideDiff),
+    DropReason (Discarded),
+    Finding (..),
+    FindingId,
+    Hunks,
+    Location,
+    Placed (..),
+    Raise (..),
+    RaisedIn (..),
+    Repair,
+    ReviewBlock (..),
     ReviewEvent (
         FileReviewed,
         FindingRaised,
@@ -43,29 +56,16 @@ import Facts.Review.Api (
         FindingVerified,
         RequirementJudged
     ),
- )
-import Facts.Review.Data.Stored.Finding (
-    Decision (Dropped),
-    Discard (..),
-    DiscardReason (OutsideDiff),
-    DropReason (Discarded),
-    Finding (..),
-    FindingId,
-    Location,
-    findingIdText,
- )
-import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
-import Facts.Review.Data.Stored.Repair (Repair)
-import Facts.Review.Data.Stored.Reviewer (Reviewer (..))
-import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
-import Facts.Review.Data.Stored.Verification (Verification)
-import Facts.Review.Logic.DiffLines (Sections, sourcePlace)
-import Facts.Review.Logic.Evolve (ReviewerWork)
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Handback (
-    ReviewBlock (..),
+    ReviewLog,
+    Reviewer (..),
+    ReviewerWork,
+    Sections,
+    Slot (..),
     VerdictBlock (..),
     VerdictError (..),
+    Verification,
+    VerifyRefusal,
+    findingIdText,
     foundFinding,
     foundRepairs,
     movedTo,
@@ -73,13 +73,13 @@ import Facts.Review.Logic.Handback (
     parseBlock,
     parseVerdicts,
     renderBlockError,
+    renderRefusal,
+    sourcePlace,
     verdictRepairs,
  )
-import Facts.Review.Logic.Log (ReviewLog)
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Verification (VerifyRefusal, renderRefusal)
-import Facts.Review.View.Render (Hunks)
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as Roles
 import Processes.Handbacks.Logic.Handback (
     lineOneWord,
     messageGaps,
