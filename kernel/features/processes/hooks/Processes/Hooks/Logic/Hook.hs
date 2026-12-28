@@ -221,6 +221,7 @@ import Processes.Handover.Data.Stored.SelfResume (
  )
 import Processes.Handover.Logic.Relay (AtWork (..), Drain (..), childLeadTasks)
 import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
     DeniedCall (..),
     Denier (..),
     GuardName (..),

@@ -14,7 +14,7 @@ import Processes.Hooks.Data.Stored.Denial (
 import Shared.Stored.Id (RunId)
 
 -- | The run a blocked call belongs to: its caller's own, else the one its session's lead is bound to.
-data Bound = OwnRun RunId | SessionRun RunId | NoRun
+data Bound = OwnRun RunId | SessionRun RunId | Nowhere
     deriving stock (Eq, Show)
 
 {- | The run that logs this denial, by whether its caller leads and the run it
@@ -25,7 +25,7 @@ denialRun :: Bool -> Bound -> Denial -> Maybe RunId
 denialRun lead bound denial = case bound of
     OwnRun run -> run <$ guard (not (always || lead && routedSpawn))
     SessionRun run -> run <$ guard (not always)
-    NoRun -> Nothing
+    Nowhere -> Nothing
   where
     always = loggedByItsHook denial.denier
     routedSpawn = spawnRouted denial.denier denial.denied

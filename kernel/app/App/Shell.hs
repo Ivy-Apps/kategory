@@ -1045,7 +1045,7 @@ boundOfSession call =
     callerBinding call >>= \case
         (_, Just own) -> pure (OwnRun own)
         (_, Nothing) ->
-            maybe NoRun SessionRun <$> (slotBinding =<< slotFor call.session Main)
+            maybe Nowhere SessionRun <$> (slotBinding =<< slotFor call.session Main)
 
 -- | What a beginning agent is told: how its work begins, after the marks it leaves.
 begunText :: (Shell es) => Steps -> Call -> Hook.Begin -> Eff es Text

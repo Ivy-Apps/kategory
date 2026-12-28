@@ -57,11 +57,11 @@ spec = describe "denialRun" $ do
   where
     own = runId "0a1b2c3d"
     session = runId "5e6f7a8b"
-    genBound = Gen.element [OwnRun own, SessionRun session, NoRun]
+    genBound = Gen.element [OwnRun own, SessionRun session, Nowhere]
     runOf = \case
         OwnRun run -> Just run
         SessionRun run -> Just run
-        NoRun -> Nothing
+        Nowhere -> Nothing
     routedSpawn =
         Denial Main Nothing (OtherCall (ToolName "Task")) (Guard (GuardName "state-route")) "held"
 
