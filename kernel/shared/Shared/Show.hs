@@ -2,6 +2,7 @@
 module Shared.Show (
     tshow,
     counted,
+    table,
     spanText,
     hexText,
     parsePositive,
@@ -20,6 +21,7 @@ import Data.Aeson (Value, encode)
 import Data.ByteString (ByteString)
 import Data.ByteString.Builder (byteStringHex, toLazyByteString)
 import Data.ByteString.Lazy qualified as Lazy
+import Data.List (transpose)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeLatin1, decodeUtf8)
@@ -40,6 +42,20 @@ tshow = Text.pack . show
 -- | A count and its noun, singular for one: @counted 2 "file" "files"@ is @2 files@.
 counted :: Int -> Text -> Text -> Text
 counted n one many = tshow n <> " " <> if n == 1 then one else many
+
+{- | Columns padded to their widest cell, two spaces apart; a row's cells
+past the header's columns trail it unpadded.
+-}
+table :: [[Text]] -> [Text]
+table rows =
+    [ Text.stripEnd
+        (Text.intercalate "  " (zipWith pad widths row <> drop (length widths) row))
+    | row <- rows
+    ]
+  where
+    header' = concat (take 1 rows)
+    widths = take (length header') (map (maximum . map Text.length) (transpose rows))
+    pad width = Text.justifyLeft width ' '
 
 -- | A time limit in whole hours, @24 h@, else in minutes, @30 min@.
 spanText :: NominalDiffTime -> Text

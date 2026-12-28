@@ -383,10 +383,12 @@ library processes-evals
     Processes.Evals.Logic.Compare
     Processes.Evals.Logic.ExactTest
     Processes.Evals.View.Baseline
+    Processes.Evals.View.Report
 
   build-depends:
     , aeson
     , containers
+    , filepath
     , kategory:joined-engine
     , kategory:shared
     , text
@@ -1167,6 +1169,7 @@ library processes-evals-tests
     Processes.Evals.Logic.CompareSpec
     Processes.Evals.Logic.ExactTestSpec
     Processes.Evals.View.BaselineSpec
+    Processes.Evals.View.ReportSpec
 
   build-depends:
     , containers
