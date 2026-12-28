@@ -43,30 +43,28 @@ import Engine.Store.Table (Table (..))
 import Engine.Store.Table qualified as Table
 import Engine.Store.Upcast (shipped)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
+import Facts.Review.Api (ReviewEvent (FindingVerified))
 import Facts.Review.Data.Stored.Finding qualified as Finding
 import Facts.Review.Data.Stored.Reviewer (Lane (ScreamLane), ReviewerId (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (PickFinal))
+import Facts.Review.Data.Stored.Verification qualified as Verification (
+    Evidence (..),
+    FixVerdict (..),
+    Verification (..),
+ )
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Post qualified as Post
-import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.Testlib.Fixtures (findingId, prUrl, text)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Facts.Workgraph.View.Table qualified as Tasks
 import Processes.Handover.View.Packet (utf8Bytes)
 import Processes.Handover.View.Resume qualified as Resume
-import Run.Codec qualified as Codec
-import Run.Event (Envelope (..), Event (FindingVerified), stepTook)
-import Run.Fold (
-    Refusal (NoEdge),
-    RunState (..),
-    nodeName,
-    replay,
-    replayLenient,
-    standingOf,
- )
+import Run.Event (Envelope (..), Event (OfReview), eventType, stepTook)
+import Run.Fold (replay, replayLenient)
 import Run.Lifecycle (Standing (RunActive, RunFinished))
+import Run.State (Refusal (NoEdge), RunState (..), nodeName, standingOf)
 import Run.Table (Steps)
 import Run.Testlib.Projected (inserted)
 import Run.Testlib.RunGen (
@@ -79,6 +77,7 @@ import Run.Testlib.RunGen (
  )
 import Shared.Show (jsonText)
 import Shared.Stored.Fuel (Fuel (Max))
+import Shared.Stored.Quote qualified as Verification (Quote (..))
 import Shared.Stored.StepArtifact (Picks (..))
 import Shared.Testlib.Golden (golden)
 import Shared.Testlib.Spelled (shardId)
@@ -267,17 +266,19 @@ spec = describe "an in-flight log, as stored" $ do
                 killed
                     { seq = killed.seq + 1
                     , event =
-                        FindingVerified
-                            (findingId "1.blockers.1")
-                            ( Verification.Proven
-                                Finding.Major
-                                ( Verification.Evidence
-                                    (Fixtures.path "src/Api.hs")
-                                    (Fixtures.line 3)
-                                    (Verification.Quote (text "count <- newIORef 0"))
+                        OfReview
+                            ( FindingVerified
+                                (findingId "1.blockers.1")
+                                ( Verification.Proven
+                                    Finding.Major
+                                    ( Verification.Evidence
+                                        (Fixtures.path "src/Api.hs")
+                                        (Fixtures.line 3)
+                                        (Verification.Quote (text "count <- newIORef 0"))
+                                    )
+                                    Nothing
+                                    Verification.FixKept
                                 )
-                                Nothing
-                                Verification.FixKept
                             )
                     }
         it "posts the findings triage kept, though the run never finished" $
@@ -620,7 +621,7 @@ restOf fixture rows =
 
 -- | The type of each event of the fixture, in order.
 eventTypes :: Text -> [Text]
-eventTypes = map (Codec.eventType . (.event)) . toList . logOf
+eventTypes = map (eventType . (.event)) . toList . logOf
 
 -- | The event a strict replay of the fixture finds no edge for, if that is why it refuses.
 refusedAt :: OpenGraph -> Text -> Maybe Text

@@ -11,6 +11,14 @@ module Facts.Review.Testlib.ShardGen (
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
+import Facts.Review.Data.Stored.Raise qualified as Log (
+    Raise (..),
+    RaisedIn (..),
+ )
+import Facts.Review.Data.Stored.Shard qualified as Log (
+    Shard (..),
+    ShardScope (..),
+ )
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.FindingGen qualified as Review
 import Facts.Review.Testlib.Fixtures qualified as ReviewFixture

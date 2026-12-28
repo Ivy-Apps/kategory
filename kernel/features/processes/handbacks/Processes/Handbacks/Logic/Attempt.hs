@@ -36,6 +36,15 @@ import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Continuer))
 import Engine.Run.Stored.Span (TokenWord (..), Told (..))
 import Facts.Gaps.Data.Stored.Gap (GapArea)
+import Facts.Review.Api (
+    ReviewEvent (
+        FileReviewed,
+        FindingRaised,
+        FindingTriaged,
+        FindingVerified,
+        RequirementJudged
+    ),
+ )
 import Facts.Review.Data.Stored.Finding (
     Decision (Dropped),
     Discard (..),
@@ -46,13 +55,15 @@ import Facts.Review.Data.Stored.Finding (
     Location,
     findingIdText,
  )
+import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
+import Facts.Review.Data.Stored.Repair (Repair)
 import Facts.Review.Data.Stored.Reviewer (Reviewer (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
+import Facts.Review.Data.Stored.Verification (Verification)
 import Facts.Review.Logic.DiffLines (Sections, sourcePlace)
 import Facts.Review.Logic.Evolve (ReviewerWork)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Handback (
-    Repair,
     ReviewBlock (..),
     VerdictBlock (..),
     VerdictError (..),
@@ -65,14 +76,10 @@ import Facts.Review.Logic.Handback (
     renderBlockError,
     verdictRepairs,
  )
-import Facts.Review.Logic.Log (Raise (..), RaisedIn (..), ReviewLog)
+import Facts.Review.Logic.Log (ReviewLog)
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Verification (
-    Verification,
-    VerifyRefusal,
-    renderRefusal,
- )
+import Facts.Review.Logic.Verification (VerifyRefusal, renderRefusal)
 import Facts.Review.View.Render (Hunks)
 import Processes.Handbacks.Logic.Handback (
     messageGaps,
@@ -83,14 +90,7 @@ import Processes.Handbacks.Logic.Handback (
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRepaired))
 import Run.Event (
-    Event (
-        FileReviewed,
-        FindingRaised,
-        FindingTriaged,
-        FindingVerified,
-        Observed,
-        RequirementJudged
-    ),
+    Event (Observed, OfReview),
  )
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Fuel (Fuel, UnreadFiles, atFuel, unreadFiles)
@@ -266,12 +266,12 @@ each requirement's verdict.
 -}
 blockEvents :: AttemptCtx -> AgentRole -> ReviewBlock -> [Event]
 blockEvents ctx agent block =
-    [ FileReviewed ctx.slot.reviewer ctx.slot.shard path
+    [ OfReview (FileReviewed ctx.slot.reviewer ctx.slot.shard path)
     | path <- Set.toList (Set.fromList block.coverage)
     ]
         <> concat
             (zipWith raised ctx.freshIds (sortOn ((.id) . foundFinding) block.findings))
-        <> [ RequirementJudged ctx.slot rid judgement why
+        <> [ OfReview (RequirementJudged ctx.slot rid judgement why)
            | (rid, (judgement, why)) <- Map.toList block.requirements
            ]
   where
@@ -280,7 +280,7 @@ blockEvents ctx agent block =
             agent
             fid
             (foundRepairs found)
-            (FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding)
+            (OfReview (FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding))
             <> toList (kernelDrop ctx.flow ctx.hunks fid finding.location)
       where
         finding = (foundFinding found) {id = fid}
@@ -292,7 +292,10 @@ decides it and no verifier checks it.
 kernelDrop :: RunFlow -> Maybe Hunks -> FindingId -> Location -> Maybe Event
 kernelDrop flow hunks fid location
     | Log.outsideDiff flow hunks location =
-        Just (FindingTriaged fid (Dropped (Discarded (Discard OutsideDiff Nothing))))
+        Just
+            ( OfReview
+                (FindingTriaged fid (Dropped (Discarded (Discard OutsideDiff Nothing))))
+            )
     | otherwise = Nothing
 
 -- | An event read from an agent's hand-back about a finding, then each repair reading it took.
@@ -345,7 +348,7 @@ settleVerdicts findings logged message = \case
                 Roles.verifier
                 fid
                 (foldMap verdictRepairs (Map.lookup fid written))
-                (FindingVerified fid verdict)
+                (OfReview (FindingVerified fid verdict))
             | (fid, Right verdict) <- checked
             ]
         , maybe (Told ReadyWord) (rejected checked) $

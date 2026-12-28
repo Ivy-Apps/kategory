@@ -4,12 +4,11 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Facts.Questions.Api (QuestionEvent (Forwarded, QuestionParked))
+import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (
-    Above (TheUser),
-    Kind (Pick),
-    Reply (Chose),
- )
+import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
+import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -48,11 +47,12 @@ import Processes.Chief.Testlib.LineageGen (
     stoppedShort,
  )
 import Processes.Chief.Testlib.PullGen (api, web)
-import Run.Event (Decider (UserSaid), Event (Forwarded, QuestionParked))
-import Run.Event qualified as Event (Event (Answered))
+import Run.Event (Event (OfQuestion))
+import Run.Event qualified as Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (PrAddress (..), Repo (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (oneLine, run, runId, verbatim)
@@ -126,7 +126,10 @@ spec = describe "Processes.Chief.Logic.Open" $ do
             map
                 (.activity)
                 ( agentsOf
-                    [ledRun "r1" (asked <> [QuestionParked (QId run 2) (oneLine "later")])]
+                    [ ledRun
+                        "r1"
+                        (asked <> [OfQuestion (QuestionParked (QId run 2) (oneLine "later"))])
+                    ]
                     []
                     [live "a" (Asking "Where?")]
                 )
@@ -304,13 +307,15 @@ unreadBy sessions =
         ]
 
 asked :: [Event]
-asked = [asksWhich qid Pick Itself, Forwarded qid TheUser]
+asked = [asksWhich qid Pick Itself, OfQuestion (Forwarded qid TheUser)]
   where
     qid = QId run 2
 
 -- | The answer to 'asked', given through chief.
 answer :: Event
-answer = Event.Answered (QId run 2) (Chose "A") TheUser (UserSaid (verbatim "A"))
+answer =
+    Event.OfQuestion
+        (Event.Answered (QId run 2) (Chose "A") TheUser (UserSaid (verbatim "A")))
 
 distinct :: [Text] -> [Text]
 distinct ids = filter (`elem` ids) ["a", "b", "c", "chief"]

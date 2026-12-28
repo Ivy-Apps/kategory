@@ -7,7 +7,13 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (EngineEvent (..), Session (..))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Testlib.ChildGen (childOf)
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Workgraph.Api (
+    WorkgraphEvent (EpicMoved, Spawned, TaskDropped, TaskMoved),
+ )
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (DraftDone))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
@@ -43,13 +49,10 @@ import Processes.Hooks.Data.Stored.Observation (
     WakeDecision (Woke),
     WakeReason (Silent),
  )
-import Run.Event hiding (Resumed, Url)
-import Run.Event qualified as Event (
-    Start (..),
-    Url (..),
- )
+import Run.Event hiding (Url)
+import Run.Event qualified as Event (Url (..))
 import Run.Fold (ChildId (..), Open (..))
-import Run.Fold qualified as Fold (RunState (run), over)
+import Run.State qualified as State (RunState (run), over)
 import Run.Testlib.EventGen (genEvent)
 import Run.Testlib.LogLines (fuelSet, inSession, line, start)
 import Run.Testlib.RunGen (spawnPrompt)
@@ -98,7 +101,8 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
 
         it "claims an epic's final PR once it is ready, then merged" $
             map
-                (\moves -> claims (tenX (map (EpicMoved (epicNamed "chief")) moves) []))
+                ( \moves -> claims (tenX (map (OfWorkgraph . EpicMoved (epicNamed "chief")) moves) [])
+                )
                 [[opens], [opens, Readies one], [opens, Readies one, Merges]]
                 `shouldBe` [[], [(one, PrReady)], [(one, PrMerged)]]
 
@@ -109,7 +113,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 [ [artifact]
                 , [artifact, stopped]
                 , registered
-                , [artifact, Voided 1 "wrong PR"]
+                , [artifact, OfEngine (Voided 1 "wrong PR")]
                 ]
                 `shouldBe` [[(one, PrWorking)], [(one, PrWorking)], [(one, PrReady)], []]
 
@@ -135,10 +139,10 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
             claims
                 ( tenX
                     [ t1Moved (Merged one)
-                    , Overridden (StateName "breakdown") "a new plan"
+                    , OfEngine (Overridden (StateName "breakdown") "a new plan")
                     , stepTook
                         (BreakdownDone engineers (listedOf (roundTask "t9" (urlText one) :| [])))
-                    , TaskMoved (refTo "t9") (InCi one)
+                    , OfWorkgraph (TaskMoved (refTo "t9") (InCi one))
                     ]
                     [onRound "c1" one []]
                 )
@@ -148,7 +152,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
             claims
                 ( tenX
                     [ t1Moved (InReview one)
-                    , Overridden (StateName "breakdown") "a new plan"
+                    , OfEngine (Overridden (StateName "breakdown") "a new plan")
                     , stepTook (BreakdownDone engineers (listedOf (plainTask "t9" [] :| [])))
                     ]
                     []
@@ -168,7 +172,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 `shouldBe` replicate 4 [(one, PrSetAside)]
 
         it "sets aside the PR of a dropped task and of its child, but one merged" $
-            [ claims (tenX (events <> [TaskDropped (refTo "t1")]) children)
+            [ claims (tenX (events <> [OfWorkgraph (TaskDropped (refTo "t1"))]) children)
             | (events, children) <-
                 [ ([spawned, saidReady one], [engineer "c1" (ready one)])
                 , ([spawned, saidReady one], [Unread (runId "c1")])
@@ -185,7 +189,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
         it "claims a dropped task's PR as working under another child's round" $
             claims
                 ( tenX
-                    [t1Moved (InReview one), TaskDropped (refTo "t1")]
+                    [t1Moved (InReview one), OfWorkgraph (TaskDropped (refTo "t1"))]
                     [onRound "c2" one []]
                 )
                 `shouldBe` [(one, PrWorking)]
@@ -325,7 +329,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                     === [ case event of
                             Observed _ -> False
                             Chief (ItemsShown _) -> False
-                            SessionStarted session -> case session.trigger of
+                            OfEngine (SessionStarted session) -> case session.trigger of
                                 ByInit _ -> True
                                 ByHarness _ -> False
                             _ -> True
@@ -481,13 +485,13 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
             root <- rootOf <$> forAll genTree
             again <- forAll (Gen.subsequence (everyRun root))
             let alone = Set.fromList (goingOn [Read root])
-                unfinished = [run' | run' <- everyRun root, not (Fold.over run'.state)]
+                unfinished = [run' | run' <- everyRun root, not (State.over run'.state)]
             cover 5 "a run left behind" (length unfinished > Set.size alone)
             cover 5 "a run going on below one over" $
                 or
                     [ nameOf run' `Set.member` alone
                     | above <- everyRun root
-                    , Fold.over above.state
+                    , State.over above.state
                     , run' <- drop 1 (everyRun above)
                     ]
             Set.fromList (goingOn (map Read (again <> [root]))) === alone
@@ -511,11 +515,11 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
     onEach = onEachPr unreadOn
     onEachPr :: ((Lineage, HeldPr) -> a) -> Member -> [a]
     onEachPr look member' = let root = rootOf member' in map (look . (root,)) (heldPrs root)
-    t1Moved = TaskMoved (refTo "t1")
+    t1Moved = OfWorkgraph . TaskMoved (refTo "t1")
     -- The child run c1 of 'spawned', at work.
     engineerC1 = OpenChild run (Open (RunChild (runId "c1")) (AgentRole "engineer"))
     holder = engineer "c1" . (ready one <>)
-    sibling = Spawned (childOf "c2" "t2")
+    sibling = OfWorkgraph (Spawned (childOf "c2" "t2"))
     workingBy = working . led run start
     -- The event only joins the log: most kinds need a state of their own to fold.
     armedThen event =
@@ -532,7 +536,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
     woken = Observed (WakeChecked (Woke Silent) (Quiet 1800))
     bound = sessionBy (ByInit Nothing)
     restarted = sessionBy (ByHarness Resumed)
-    launched = Launched (launchIn (SessionId "b"))
+    launched = OfEngine (Launched (launchIn (SessionId "b")))
     fixer = leadSpawn (AgentRole "fixer")
 
 otherSession :: SessionId
@@ -612,12 +616,14 @@ finishedNaming url = [artifactOf url, fuelSet Balanced] <> finished
 
 artifactOf :: Event.Url -> Event
 artifactOf url =
-    ArtifactLogged
-        (Url Pr . fromMaybe (error "a uri") . parseUri . urlText $ url)
-        Nothing
-        Nothing
-        Set.empty
-        Useful
+    OfNote
+        ( ArtifactLogged
+            (Url Pr . fromMaybe (error "a uri") . parseUri . urlText $ url)
+            Nothing
+            Nothing
+            Set.empty
+            Useful
+        )
 
 review :: Text -> Event.Url -> [Event] -> Member
 review name url events =
@@ -630,6 +636,6 @@ review name url events =
 drafted :: Event.Url -> [Event]
 drafted url =
     [ fuelSet Balanced
-    , Overridden (StateName "draft") "a test's draft"
+    , OfEngine (Overridden (StateName "draft") "a test's draft")
     , stepTook (DraftDone (DraftPr url (Branch "main") (Branch "b")))
     ]

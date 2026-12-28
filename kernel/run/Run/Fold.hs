@@ -9,19 +9,13 @@ after a forward: a stop freezes it, for a reopen. Each is checked against the
 run's own row of 'Facts.Questions.Data.Stored.Question.authority', the row of the role its flow runs.
 -}
 module Run.Fold (
-    RunState (..),
     trace,
     traceLenient,
-    Worker (..),
-    WorkerNode (..),
-    nodeSlice,
     ChildId (..),
     Open (..),
     ledger,
     returnOf,
-    spanNode,
     endSpan,
-    spanOpen,
     agentEndedIn,
     forkingAt,
     childFork,
@@ -38,24 +32,15 @@ module Run.Fold (
     holdsAlready,
     childRefIn,
     addedTo,
-    Round (..),
-    Problem (..),
-    Answer (..),
     Triaging (..),
     triaging,
-    Agreed (..),
     upward,
     forwardRefused,
     retagged,
-    Refusal (..),
-    Retierable (..),
-    Break (..),
-    Barred (..),
     RequirementsAt (..),
     requirementsAt,
     reviewHolds,
     groupsWithinCap,
-    openNeeds,
     unmetWithReReviewLeft,
     FixSlicing (..),
     fixSlicing,
@@ -73,15 +58,7 @@ module Run.Fold (
     fold,
     append,
     appendTo,
-    fuelOf,
-    verifiedOf,
-    goalOf,
-    unarchived,
-    shape,
     onRound,
-    planSettled,
-    rungOf,
-    correction,
     skipRefused,
     reviewerRefused,
     Stuck (..),
@@ -91,27 +68,11 @@ module Run.Fold (
     budgets,
     extendable,
     usedUp,
-    given,
-    heldAnswer,
-    pendingAt,
-    parkedFor,
-    askingChildren,
-    askedAt,
-    nodeName,
-    Standing (..),
-    standingOf,
-    over,
-    recordedPr,
-    recordedPrUrl,
     forks,
     awaitedOpen,
     awaitedBy,
     leadsChildRuns,
     childRunsAwaited,
-    ScopedFan (..),
-    fanAt,
-    fanIn,
-    currentFan,
     inScope,
     plantedBy,
     verifiersBy,
@@ -212,17 +173,12 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (
     Child (..),
     Said (Ended),
-    Stop,
-    StopCause,
     StopReason (Failed),
  )
 import Engine.Run.Stored.Concern (Concern)
-import Engine.Run.Stored.Principal (
-    ChildTask (..),
-    Principal (..),
-    principalPlan,
-    principalShape,
- )
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Engine.Run.Stored.Event qualified as Event (childDeadline)
+import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
 import Engine.Run.Stored.Span (
     Response,
     SpanEnding (..),
@@ -237,15 +193,20 @@ import Facts.Delivery.Data.Stored.Step.Ship (
     ShipStep,
     Sing (Ready),
  )
-import Facts.Gaps.Data.Stored.Gap (Closure, GapSource, Tracked (..))
+import Facts.Feedback.Api (FeedbackEvent (..))
+import Facts.Gaps.Api (GapEvent (..))
+import Facts.Gaps.Data.Stored.Gap (GapSource, Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Notes.Data.Stored.Stopgap (Stopgap (..), StopgapAt)
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction (Instruction (..))
+import Facts.Notes.Data.Stored.Stopgap (Stopgap (..))
 import Facts.Planning.Data.Stored.Step.Gather (GatherStep, Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Correction, Outcome (..), PlanStep)
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..), TicketStep)
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Need (Need)
+import Facts.Questions.Data.Stored.Decider (Decider)
 import Facts.Questions.Data.Stored.Question (
     Above,
     Basis (..),
@@ -253,13 +214,13 @@ import Facts.Questions.Data.Stored.Question (
     PlanStage (..),
     Proposal (..),
     Question (..),
-    Reply (..),
-    Ruling,
     deliver,
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask
+import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Requirements.Data.Stored.Requirement (Requirements)
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Finding qualified as Finding
 import Facts.Review.Data.Stored.Reviewer (
     Lane,
@@ -269,6 +230,11 @@ import Facts.Review.Data.Stored.Reviewer (
  )
 import Facts.Review.Data.Stored.ReviewerMove qualified as ReviewerMove
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot)
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Source (..),
+    SourceKind (..),
+    SourceOrigin (..),
+ )
 import Facts.Review.Data.Stored.Step.Review (
     Outcome (..),
     ReviewStep (Review),
@@ -285,9 +251,9 @@ import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Roles (skeptic)
 import Facts.Review.Logic.Seed (GroupCount (..), Tiered (..), lockedReviewers)
-import Facts.Review.Logic.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Data.Stored.Step.Build (BuildStep, Outcome (..))
@@ -297,14 +263,12 @@ import Facts.Workgraph.Data.Stored.Step.Fan (
     Outcome (..),
     awaitedNamed,
     breakdownName,
-    fanOf,
     mergeName,
  )
 import Facts.Workgraph.Data.Stored.TaskState (
     TaskState (Delivered, InCi, InReview, Kept, Merged, Parked),
  )
 import Facts.Workgraph.Data.Stored.TaskState qualified as TaskState
-import Facts.Workgraph.Logic.Epic (Epic)
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Slice (SliceWork)
 import Facts.Workgraph.Logic.Slice qualified as Slice
@@ -314,31 +278,43 @@ import Flows.Blocks.Logic.Block (deriskName, gatherName)
 import Numeric.Natural (Natural)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..), stepNamed)
 import Run.Edits (groupEvent, slotEvent)
-import Run.Event (
-    Decider,
-    Envelope (..),
-    Event (..),
-    Instruction (..),
-    InstructionKind (..),
-    Note,
-    Start (..),
-    eventId,
-    tookEvent,
- )
+import Run.Event (Envelope (..), Event (..), eventId, tookEvent)
 import Run.Event qualified as Event
-import Run.Lifecycle (Barred (..), Standing (..), effectOf, transition)
+import Run.Lifecycle (Standing (..), effectOf, transition)
 import Run.Role qualified as Role
-import Shared.Stored.Artifact (Uri)
+import Run.State (
+    Agreed (..),
+    Answer (..),
+    Break (..),
+    Refusal (..),
+    Retierable (..),
+    Round (..),
+    RunState (..),
+    ScopedFan (..),
+    Worker (..),
+    WorkerNode (..),
+    askedAt,
+    askingChildren,
+    fanAt,
+    fanIn,
+    fuelOf,
+    goalsOf,
+    heldAnswer,
+    isSpan,
+    nodeName,
+    nodeSlice,
+    openGaps,
+    openNeeds,
+    pendingId,
+    rungOf,
+    shape,
+    standingOf,
+    unarchived,
+    verifiedOf,
+ )
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.FlowName qualified as FlowName
-import Shared.Stored.Fuel (
-    Area,
-    Fuel (..),
-    PerFuel,
-    SkipWhen (..),
-    atFuel,
-    unrecorded,
- )
+import Shared.Stored.Fuel (Area, Fuel (..), PerFuel, SkipWhen (..), atFuel)
 import Shared.Stored.Id (
     AgentId (..),
     EventId (..),
@@ -350,16 +326,15 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Base,
     BreakdownTasks (..),
     DraftPr,
-    EpicName,
     Judgement (..),
     NonBlank,
     Picks (..),
-    PlanCall (ParentDecided),
     RunFlow (..),
     Sha,
     Shape (..),
@@ -367,148 +342,10 @@ import Shared.Stored.StepArtifact (
     TaskId,
     Url,
     VerdictKey (..),
-    parsePrUrl,
-    runFlowName,
-    urlText,
  )
-import Shared.Stored.Text (OneLine, Verbatim, oneLineText)
+import Shared.Stored.Text (OneLine)
 import Shared.Stored.Tier (Tier (Archive))
 import Shared.Stored.Words (tshow)
-
-data RunState = RunState
-    { run :: RunId
-    , start :: Start
-    , at :: Node
-    , fuel :: Maybe Fuel
-    -- ^ 'Nothing' until recorded: 'fuelOf' reads the default meanwhile.
-    , rounds :: Map Name (NonEmpty Round)
-    -- ^ The rounds so far of each loop the run is inside, oldest first.
-    , seen :: Set EventId
-    , stopped :: Maybe (Stop StopCause)
-    -- ^ The stop the run stands at, until a reopen: 'applyEvent' alone writes it.
-    , refused :: Maybe Note
-    -- ^ The refusal logged last, until the next event.
-    , pending :: [Pending]
-    -- ^ Oldest first.
-    , everAsked :: Set QId
-    -- ^ Every question asked, open or closed: a retried ask is refused, so it is never ruled twice.
-    , meters :: Map Metered Natural
-    {- ^ What the run spent of each capped step's budget since it entered the
-    innermost loop around the step's state, or extended it: none spent is absent.
-    -}
-    , askedHere :: [Question]
-    {- ^ The questions asked since the run last moved, oldest first: advice asks a step's
-    question once. A stuck loop's Stuck question stays to the end of its round
-    ('askedAfter'), so it too is asked once. Also emptied when a question uses up its step's budget, so the
-    question whether to go on is asked after that, whatever was asked before.
-    An extend drops only that go-on question, so it may be asked once more.
-    -}
-    , rulings :: [Ruling]
-    -- ^ Every ruling the run made, oldest first: @show@ and the hand-back list them (law Audit).
-    , answers :: [Answer]
-    -- ^ Every forwarded question answered from above, oldest first: @show@ lists them.
-    , gaps :: [(Natural, Tracked)]
-    {- ^ Every gap the run logged with its line's seq, and where its fix
-    stands, oldest first: @show@ lists them, @state void@ and @state gap@ take the seq.
-    -}
-    , drafted :: Maybe DraftPr
-    -- ^ The draft PR the run recorded last: its url when GitHub is not read.
-    , untriaged :: [(AgentRole, OneLine)]
-    -- ^ The workers' hand-backs the run has yet to ask as its own question, oldest first.
-    , workers :: [Worker]
-    {- ^ The agents spawned that have yet to return, oldest first: the run
-    hands back after them. The agent children of the run's 'ledger'. Each
-    open span is one, whatever its role: a reader that waits counts those
-    of the roles it waits on.
-    -}
-    , agentEnded :: Maybe AgentId
-    {- ^ The agent leading this child run that stopped with no hand-back: a
-    fresh one resumes the run from its notes. None once a step moves it again.
-    -}
-    , published :: Maybe Url
-    {- ^ The PR @ready@ recorded last: the url of a run that skipped its draft
-    by override, as a retry does, when GitHub is not read.
-    -}
-    , fans :: Map ScopedFan TaskWork
-    -- ^ Each fan-out's tasks and child runs, by its name in its scopes: none before its breakdown.
-    , slices :: SliceWork
-    -- ^ The engineer's slices, their workers and merges: one plan per run, none before its first slice.
-    , requirements :: Requirements
-    -- ^ What the run's work must meet, by id, the dropped ones' tombstones among them.
-    , reviewers :: ReviewerWork
-    -- ^ A review run's reviewers and their workers: none before the first is planted.
-    , verifiers :: VerifierWork
-    -- ^ A pr-review run's verifier groups and their workers: none before triage is done.
-    , grouping :: [Either Lane (NonEmpty RequirementId)]
-    {- ^ What the reviewers the last @review_plan.done@ plants ('planting') stand
-    for ('seatOf'): the reviewers' await holds until each is planted. This
-    kernel writes them before the outcome, in its write; an older one wrote
-    them after it.
-    -}
-    , tiered :: Maybe Tiered
-    -- ^ A review run's tier and diff facts, recorded last at @review_plan@: none before.
-    , judgement :: Maybe Picks
-    {- ^ A review run's findings and verdicts, derived at @triage@ from its
-    decisions and the outcome's ('picksFrom'): none before.
-    -}
-    , fixTouched :: Set Area
-    {- ^ The areas the last fix's join says its round's fixers touched
-    ('FixDone'), which pick the re-review's scope: none before.
-    -}
-    , assessment :: Maybe NonBlank
-    {- ^ The review lead's assessment its @hand_back.done@ gave, which the
-    posted review shows: none before the hand-back, or when it gave none.
-    -}
-    , review :: Log.ReviewLog
-    -- ^ A review run's sources, shards, coverage and findings, as its review events logged them.
-    , endedUnreported :: Map SliceId (Maybe Text)
-    {- ^ The slices whose worker's span ended with no hand-back, and no
-    worker or move of the slice recorded since, each with the worker's
-    closing message, if it left one: @state next@ asks the lead to pipe the
-    hand-back in.
-    -}
-    , agents :: Map SpanId AgentId
-    -- ^ Each span's agent, as its @span_bound@ told: a resumed worker is sent to it.
-    , stoppedSpans :: Set SpanId
-    {- ^ The sent spans whose resume the kernel stopped waiting on
-    (@reviewer_stopped@), each the reviewer's latest sent worker then: its
-    agent is never resumed again, even when its continuation never started.
-    -}
-    , endedNoHandback :: [Worker]
-    {- ^ The workers whose span ended with no hand-back, oldest first: a
-    real hand-back may still replace that end ('endSpan'), with a closing
-    message or without one. None once the lead's session restarts.
-    -}
-    , ticket :: Maybe Url
-    -- ^ The ticket @ticket@ recorded last: the url an architect run names at its end.
-    , epics :: Map EpicName Epic
-    -- ^ The epics the run opened, by name, each at its stage: none before its @epic_opened@.
-    , instructions :: Map Natural Instruction
-    -- ^ The user's instructions in force, by the seq that logged each: one replaced is gone.
-    , needs :: Map Natural Need
-    -- ^ What the user has yet to do by hand, by the seq that logged each: one done is gone.
-    , stopgaps :: Map StopgapAt Stopgap
-    {- ^ Each stopgap in force, its newest value: the store's @stopgaps@ table.
-    Nothing the run decides reads it.
-    -}
-    , corrections :: Map Natural Correction
-    -- ^ Every correction @adjust@ recorded, by its line's seq: 'correction' reads the current one.
-    , tiers :: Map Natural Tier
-    {- ^ Each live note's and artifact's tier, by its line's seq: the latest
-    @retiered@ naming it, else the one it was logged at. A voided one is absent.
-    A fleet run's goal has one from its first @retiered@, to 'Archive', on.
-    -}
-    , agreed :: Agreed
-    -- ^ What the user confirmed of the plan round: the 10x's next round plans anew.
-    }
-    deriving stock (Eq, Show)
-
-{- | What the user confirmed of a plan round: nothing yet, the architect's
-prompt (@brief.written@) or a design it adopted back into its
-talk (@adopt.done@), or the plan (@confirm.confirmed@).
--}
-data Agreed = NothingAgreed | BriefAgreed | PlanAgreed
-    deriving stock (Eq, Show, Enum, Bounded)
 
 {- | The plan stage a question from this asker meets. A confirmed brief
 binds only the architect's child: the architect's own questions, and its
@@ -523,30 +360,6 @@ stageFor agreed asker = case agreed of
         Itself -> Planning
         Subagent _ -> Planning
 
-{- | A worker at work: its role and that role's family, the seq of the
-@span_started@ that opened it, its span's id ('SpanId'), and the node its
-brief names. A fan waits on its family; a hand-back names its role.
--}
-data Worker = Worker
-    { role :: AgentRole
-    , family :: AgentRole
-    , spawnedAt :: Natural
-    , node :: WorkerNode
-    }
-    deriving stock (Eq, Show)
-
-{- | The plan node a worker's brief names: a slice, its job's worker's
-('Slice.sliceWorked'), a reviewer, a reviewer's ('Reviewer.briefSlot'),
-a verifier group, a verifier's ('Verifier.briefGroup'), or none, any other
-worker's or a brief naming no node of the plan.
--}
-data WorkerNode
-    = OnSlice SliceId
-    | OnReviewer Slot
-    | OnVerifier VerifierGroup
-    | OnNoNode
-    deriving stock (Eq, Show)
-
 {- | The node a span's brief names: each kind's worker families read only
 their own prefix, and a slice only its job's worker.
 -}
@@ -560,14 +373,6 @@ briefedNode slices family brief =
         (Nothing, Just reviewer, _) -> OnReviewer reviewer
         (Nothing, Nothing, Just group) -> OnVerifier group
         (Nothing, Nothing, Nothing) -> OnNoNode
-
--- | The slice a worker on this node works, if it works one.
-nodeSlice :: WorkerNode -> Maybe SliceId
-nodeSlice = \case
-    OnSlice slice -> Just slice
-    OnReviewer _ -> Nothing
-    OnVerifier _ -> Nothing
-    OnNoNode -> Nothing
 
 -- | A child of the run: a child run of its fan-out, or a span.
 data ChildId = RunChild RunId | SpanChild SpanId
@@ -602,140 +407,6 @@ ledger g state =
     unsettled fan = \case
         Tasked ref -> not (Work.settledAt Task.kind fan ref.task)
         Untasked -> True
-
-{- | A forwarded question, the answer that came down for it, the state the
-question was asked at, and who decided the answer.
--}
-data Answer = Answer
-    { about :: Question
-    , given :: Reply
-    , step :: StateName
-    , decider :: Decider
-    }
-    deriving stock (Eq, Show)
-
-{- | One round of a loop: the seq of the line that opened it, and what went
-wrong in it, which the stuck rule compares two of. The seq is kept for the
-store's @loop_rounds@ (#552 s9, D9) and for the 'correction' an @adjust@'s
-line opens a round with: no line names the round it opens,
-and a loop restarted at its first round looks, from its rounds alone, like
-one left as it was.
--}
-data Round = Round {opened :: Natural, found :: Set Problem}
-    deriving stock (Eq, Show)
-
-data Refusal
-    = -- | The log's first line is not @started@.
-      NotStarted
-    | StartedTwice
-    | OtherRun RunId
-    | -- | The run's standing takes the event no more ("Run.Lifecycle").
-      Barred RunId Barred
-    | -- | The flow has no edge on this event where the run is.
-      NoEdge Node EventName
-    | -- | The run's Fuel never skips this step.
-      NotSkippable Name
-    | -- | The event would spend past its step's cap, which allows this many at the run's Fuel.
-      OutOfBudget Cap Natural
-    | -- | A move off a group's 'Engine.Graph.Flow.Await' while this many of its children have yet to hand back.
-      StillOpen Natural
-    | -- | An @extend@ where no budget the user may extend holds the run.
-      NothingToExtend
-    | -- | An override names a state the flow does not have, or more than one.
-      NoSingleState StateName
-    | -- | The question was asked already, whether pending or closed.
-      AskedTwice QId
-    | NotPending QId
-    | -- | Forwarded already: only its answer is left.
-      AlreadyForwarded QId
-    | -- | An answer to a question the run never forwarded.
-      NotForwarded QId
-    | -- | Parked: only its answer is left.
-      IsParked QId
-    | -- | Another answer to a question answered already with this one.
-      AnsweredOtherwise QId Reply
-    | -- | The run's row of 'Facts.Questions.Data.Stored.Question.authority' does not allow it.
-      NotAllowed Ask.Refusal
-    | -- | A forward or answer naming another than whoever started the run.
-      NotAbove QId Above
-    | -- | A ruling whose basis names a line this run never logged.
-      UnknownBasis QId EventId
-    | FanRefused Task.Refusal
-    | SliceRefused (Work.SpanRefusal SliceId)
-    | -- | The plan is drawn as no slice: @slice@ needs one at least.
-      NoSlice
-    | RequirementRefused Requirement.Refusal
-    | ReviewerRefused Reviewer.Refusal
-    | {- | A verifier of this group spawned on a prompt that is not the brief
-      @state brief@ prints ('Verifier.unbriefed'): refused as it starts, never logged.
-      -}
-      VerifierUnbriefed VerifierGroup
-    | ReviewRefused Log.Refusal
-    | -- | A pick or triage, the event named, no verdict of which judges these live requirements at their version now.
-      Unjudged EventName (NonEmpty RequirementId)
-    | {- | Requirement groups that are no partition of the live requirements,
-      or past the cap: the live requirements, then why.
-      -}
-      Ungroupable [RequirementId] (Requirement.GroupingRefusal RequirementId)
-    | -- | A child's event no fan-out holds, or a task added, where the run is at no fan-out's state and has none.
-      NotAtFan
-    | -- | A void naming no line the run replays: no such seq, a line voided already, or a void.
-      NotVoidable Natural
-    | -- | A void of this seq leaves a log that does not replay, so.
-      VoidBreaks Natural Break
-    | {- | A gap's status or source event naming a seq whose line is no gap
-      of the run: the seq, the change, and the run's open gaps.
-      -}
-      UnknownGap Natural Gap.GapChange [EventRef]
-    | {- | A status event for the gap of this seq, which closed already so:
-      its source, which a gap that came back keeps.
-      -}
-      GapClosed EventRef GapSource Closure
-    | {- | A status change for the gap of this ref, which is linked to the
-      root named so: the root moves for it, and it links nowhere else. The
-      fold cannot see the root's run: @state gap@ refuses it across runs
-      ('Facts.Gaps.Logic.Cluster.linkedTo').
-      -}
-      GapLinked EventRef EventRef Gap.StatusChange
-    | {- | A link of the gap of this ref, which has a fix proposed in this PR
-      so: only an open gap links.
-      -}
-      GapPending EventRef Uri
-    | -- | The end of a span that is not open: never started, ended already, or lost to a restart.
-      SpanNotOpen SpanId
-    | EpicRefused Epic.Refusal
-    | {- | A @replaces@ naming a seq that logged no instruction in force: none,
-      or one replaced already. The seq, the new instruction's kind, and the
-      seqs of those in force.
-      -}
-      NoActiveInstruction Natural InstructionKind [Natural]
-    | {- | A need's @done@ naming a seq that logged no open need: none, or one
-      done already. The seq, and the run's open needs.
-      -}
-      NoOpenNeed Natural [EventRef]
-    | {- | A @retiered@ naming a seq of this run that logged no live note or
-      artifact: none, or one voided. Nor is it a goal a fleet run archives.
-      What the run's retier takes says what to name instead.
-      -}
-      UnknownItem RunId Natural Retierable
-    deriving stock (Eq, Show)
-
--- | What a run's @retiered@ takes.
-data Retierable
-    = NotesAndArtifacts
-    | {- | A fleet run's goals too, only to archive first: the seqs of those
-      not archived, newest first.
-      -}
-      GoalsToo [Natural]
-    deriving stock (Eq, Show)
-
--- | Why a log less a voided line does not replay.
-data Break
-    = -- | No kept line starts the run: the voided line is its @started@ line.
-      StartGone
-    | -- | The kept line at this seq refuses so without the voided one.
-      BreaksAt Natural Refusal
-    deriving stock (Eq, Show)
 
 {- | An id already in the log, or an answer the run holds already, is not
 appended twice: the append is a no-op.
@@ -829,7 +500,7 @@ unvoided logged = partition (\envelope -> Set.notMember envelope.seq voided) log
         Set.fromList
             [ line
             | envelope <- logged
-            , Voided n _ <- [envelope.event]
+            , OfEngine (Voided n _) <- [envelope.event]
             , line <- [envelope.seq, n]
             ]
 
@@ -840,7 +511,7 @@ and the log without that line must still replay.
 appendTo ::
     OpenGraph -> RunState -> NonEmpty Envelope -> Envelope -> Either Refusal Append
 appendTo g state logged envelope
-    | Voided n _ <- envelope.event = voiding n
+    | OfEngine (Voided n _) <- envelope.event = voiding n
     | otherwise = append g state envelope
   where
     voiding n
@@ -864,14 +535,14 @@ append g state envelope
     | envelope.run /= state.run = Left (OtherRun envelope.run)
     -- Written down from above, then given again by the run's own agent, or retried: still from above,
     -- and still decided by whom the first line names.
-    | Answered qid answer by _ <- envelope.event
+    | OfQuestion (Answered qid answer by _) <- envelope.event
     , Just answer == heldAnswer state qid =
         AlreadyLogged <$ fromAbove state.start.principal qid by
     -- The PR proposed already, proposed again, or the link made already made again: a retry, logged once.
-    | GapMoved n move <- envelope.event
+    | OfGap (GapMoved n move) <- envelope.event
     , again n (Gap.Moving move) =
         Right AlreadyLogged
-    | GapSame n root <- envelope.event
+    | OfGap (GapSame n root) <- envelope.event
     , again n (Gap.Linking root) =
         Right AlreadyLogged
     | otherwise = do
@@ -938,81 +609,81 @@ begin g envelope = case runStart envelope.event of
 -- | The run an event starts: a log's first line must start one.
 runStart :: Event -> Maybe Start
 runStart = \case
-    Started start -> Just start
-    Extended _ -> Nothing
-    Gapped _ -> Nothing
+    OfEngine (Started start) -> Just start
+    OfEngine (Extended _) -> Nothing
+    OfGap (Gapped _) -> Nothing
     Took _ _ -> Nothing
-    Stopped _ -> Nothing
-    Reopened _ -> Nothing
-    Overridden _ _ -> Nothing
-    Refused _ -> Nothing
-    Asked _ _ -> Nothing
-    RetaggedSecurity _ -> Nothing
-    RuledOn _ _ -> Nothing
-    Forwarded _ _ -> Nothing
-    Answered {} -> Nothing
-    QuestionParked _ _ -> Nothing
-    Spawning _ -> Nothing
-    Spawned _ -> Nothing
-    Resumed _ _ -> Nothing
-    Gone _ _ -> Nothing
-    HandedBack {} -> Nothing
-    TaskMoved _ _ -> Nothing
-    Held _ _ -> Nothing
-    ActedOn _ _ -> Nothing
-    TaskAdded _ _ -> Nothing
-    TaskChanged _ _ -> Nothing
-    TaskDropped _ -> Nothing
-    Restarted -> Nothing
-    WorkerHandedBack _ _ -> Nothing
-    AgentEnded _ -> Nothing
-    Voided _ _ -> Nothing
-    WorktreeMoved _ _ -> Nothing
-    ArtifactLogged {} -> Nothing
-    Noted {} -> Nothing
-    Retiered _ _ -> Nothing
+    OfEngine (Stopped _) -> Nothing
+    OfEngine (Reopened _) -> Nothing
+    OfEngine (Overridden _ _) -> Nothing
+    OfEngine (Refused _) -> Nothing
+    OfQuestion (Asked _ _) -> Nothing
+    OfQuestion (RetaggedSecurity _) -> Nothing
+    OfQuestion (RuledOn _ _) -> Nothing
+    OfQuestion (Forwarded _ _) -> Nothing
+    OfQuestion Answered {} -> Nothing
+    OfQuestion (QuestionParked _ _) -> Nothing
+    OfWorkgraph (Spawning _) -> Nothing
+    OfWorkgraph (Spawned _) -> Nothing
+    OfWorkgraph (Resumed _ _) -> Nothing
+    OfWorkgraph (Gone _ _) -> Nothing
+    OfWorkgraph HandedBack {} -> Nothing
+    OfWorkgraph (TaskMoved _ _) -> Nothing
+    OfWorkgraph (Held _ _) -> Nothing
+    OfWorkgraph (ActedOn _ _) -> Nothing
+    OfWorkgraph (TaskAdded _ _) -> Nothing
+    OfWorkgraph (TaskChanged _ _) -> Nothing
+    OfWorkgraph (TaskDropped _) -> Nothing
+    OfEngine Restarted -> Nothing
+    OfEngine (WorkerHandedBack _ _) -> Nothing
+    OfEngine (AgentEnded _) -> Nothing
+    OfEngine (Voided _ _) -> Nothing
+    OfEngine (WorktreeMoved _ _) -> Nothing
+    OfNote ArtifactLogged {} -> Nothing
+    OfNote Noted {} -> Nothing
+    OfNote (Retiered _ _) -> Nothing
     HandedOver _ -> Nothing
-    SessionStarted _ -> Nothing
-    GapMoved _ _ -> Nothing
-    GapSourced _ _ -> Nothing
-    GapSame _ _ -> Nothing
-    SpanStarted _ -> Nothing
-    SpanEnded {} -> Nothing
-    SpanBound _ _ -> Nothing
-    EpicMoved _ _ -> Nothing
-    TaskHead _ _ -> Nothing
-    TaskBaseChanged {} -> Nothing
-    Instructed _ _ -> Nothing
-    Launched _ -> Nothing
-    UserNeeded _ -> Nothing
-    UserNeededDone _ _ -> Nothing
-    StopgapSet {} -> Nothing
-    StopgapUnset _ _ -> Nothing
-    SliceAdded _ -> Nothing
-    SliceChanged _ -> Nothing
-    SliceDropped _ -> Nothing
-    SliceMoved _ _ -> Nothing
-    RequirementAdded _ _ -> Nothing
-    RequirementChanged _ _ -> Nothing
-    RequirementDropped _ -> Nothing
-    FedBack _ _ -> Nothing
-    ReviewerPlanted _ -> Nothing
-    ReviewerDropped _ -> Nothing
-    ReviewerMoved _ _ -> Nothing
-    ReviewGathered _ _ -> Nothing
-    CausesListed _ -> Nothing
-    CauseOwned _ _ -> Nothing
-    ShardPlanned _ -> Nothing
-    ShardDropped _ -> Nothing
-    FileDeferred _ _ -> Nothing
-    FileReviewed {} -> Nothing
-    FindingRaised {} -> Nothing
-    FindingTriaged _ _ -> Nothing
-    FindingVerified _ _ -> Nothing
-    VerifierPlanted _ _ -> Nothing
-    VerifiersPastCap _ -> Nothing
-    ConcernDropped _ _ -> Nothing
-    RequirementJudged {} -> Nothing
+    OfEngine (SessionStarted _) -> Nothing
+    OfGap (GapMoved _ _) -> Nothing
+    OfGap (GapSourced _ _) -> Nothing
+    OfGap (GapSame _ _) -> Nothing
+    OfEngine (SpanStarted _) -> Nothing
+    OfEngine SpanEnded {} -> Nothing
+    OfEngine (SpanBound _ _) -> Nothing
+    OfWorkgraph (EpicMoved _ _) -> Nothing
+    OfWorkgraph (TaskHead _ _) -> Nothing
+    OfWorkgraph TaskBaseChanged {} -> Nothing
+    OfNote (Instructed _ _) -> Nothing
+    OfEngine (Launched _) -> Nothing
+    OfQuestion (UserNeeded _) -> Nothing
+    OfQuestion (UserNeededDone _ _) -> Nothing
+    OfNote StopgapSet {} -> Nothing
+    OfNote (StopgapUnset _ _) -> Nothing
+    OfWorkgraph (SliceAdded _) -> Nothing
+    OfWorkgraph (SliceChanged _) -> Nothing
+    OfWorkgraph (SliceDropped _) -> Nothing
+    OfWorkgraph (SliceMoved _ _) -> Nothing
+    OfRequirement (RequirementAdded _ _) -> Nothing
+    OfRequirement (RequirementChanged _ _) -> Nothing
+    OfRequirement (RequirementDropped _) -> Nothing
+    OfFeedback (FedBack _ _) -> Nothing
+    OfReview (ReviewerPlanted _) -> Nothing
+    OfReview (ReviewerDropped _) -> Nothing
+    OfReview (ReviewerMoved _ _) -> Nothing
+    OfReview (ReviewGathered _ _) -> Nothing
+    OfReview (CausesListed _) -> Nothing
+    OfReview (CauseOwned _ _) -> Nothing
+    OfReview (ShardPlanned _) -> Nothing
+    OfReview (ShardDropped _) -> Nothing
+    OfReview (FileDeferred _ _) -> Nothing
+    OfReview FileReviewed {} -> Nothing
+    OfReview FindingRaised {} -> Nothing
+    OfReview (FindingTriaged _ _) -> Nothing
+    OfReview (FindingVerified _ _) -> Nothing
+    OfReview (VerifierPlanted _ _) -> Nothing
+    OfReview (VerifiersPastCap _) -> Nothing
+    OfReview (ConcernDropped _ _) -> Nothing
+    OfReview RequirementJudged {} -> Nothing
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
     Chief _ -> Nothing
@@ -1020,81 +691,81 @@ runStart = \case
 -- | The outcome an event records, in its scope: none for any other event.
 outcomeOf :: Event -> Maybe (ScopePath, AnyOutcome)
 outcomeOf = \case
-    Started _ -> Nothing
-    Extended _ -> Nothing
-    Gapped _ -> Nothing
+    OfEngine (Started _) -> Nothing
+    OfEngine (Extended _) -> Nothing
+    OfGap (Gapped _) -> Nothing
     Took scope outcome -> Just (scope, outcome)
-    Stopped _ -> Nothing
-    Reopened _ -> Nothing
-    Overridden _ _ -> Nothing
-    Refused _ -> Nothing
-    Asked _ _ -> Nothing
-    RetaggedSecurity _ -> Nothing
-    RuledOn _ _ -> Nothing
-    Forwarded _ _ -> Nothing
-    Answered {} -> Nothing
-    QuestionParked _ _ -> Nothing
-    Spawning _ -> Nothing
-    Spawned _ -> Nothing
-    Resumed _ _ -> Nothing
-    Gone _ _ -> Nothing
-    HandedBack {} -> Nothing
-    TaskMoved _ _ -> Nothing
-    Held _ _ -> Nothing
-    ActedOn _ _ -> Nothing
-    TaskAdded _ _ -> Nothing
-    TaskChanged _ _ -> Nothing
-    TaskDropped _ -> Nothing
-    Restarted -> Nothing
-    WorkerHandedBack _ _ -> Nothing
-    AgentEnded _ -> Nothing
-    Voided _ _ -> Nothing
-    WorktreeMoved _ _ -> Nothing
-    ArtifactLogged {} -> Nothing
-    Noted {} -> Nothing
-    Retiered _ _ -> Nothing
+    OfEngine (Stopped _) -> Nothing
+    OfEngine (Reopened _) -> Nothing
+    OfEngine (Overridden _ _) -> Nothing
+    OfEngine (Refused _) -> Nothing
+    OfQuestion (Asked _ _) -> Nothing
+    OfQuestion (RetaggedSecurity _) -> Nothing
+    OfQuestion (RuledOn _ _) -> Nothing
+    OfQuestion (Forwarded _ _) -> Nothing
+    OfQuestion Answered {} -> Nothing
+    OfQuestion (QuestionParked _ _) -> Nothing
+    OfWorkgraph (Spawning _) -> Nothing
+    OfWorkgraph (Spawned _) -> Nothing
+    OfWorkgraph (Resumed _ _) -> Nothing
+    OfWorkgraph (Gone _ _) -> Nothing
+    OfWorkgraph HandedBack {} -> Nothing
+    OfWorkgraph (TaskMoved _ _) -> Nothing
+    OfWorkgraph (Held _ _) -> Nothing
+    OfWorkgraph (ActedOn _ _) -> Nothing
+    OfWorkgraph (TaskAdded _ _) -> Nothing
+    OfWorkgraph (TaskChanged _ _) -> Nothing
+    OfWorkgraph (TaskDropped _) -> Nothing
+    OfEngine Restarted -> Nothing
+    OfEngine (WorkerHandedBack _ _) -> Nothing
+    OfEngine (AgentEnded _) -> Nothing
+    OfEngine (Voided _ _) -> Nothing
+    OfEngine (WorktreeMoved _ _) -> Nothing
+    OfNote ArtifactLogged {} -> Nothing
+    OfNote Noted {} -> Nothing
+    OfNote (Retiered _ _) -> Nothing
     HandedOver _ -> Nothing
-    SessionStarted _ -> Nothing
-    GapMoved _ _ -> Nothing
-    GapSourced _ _ -> Nothing
-    GapSame _ _ -> Nothing
-    SpanStarted _ -> Nothing
-    SpanEnded {} -> Nothing
-    SpanBound _ _ -> Nothing
-    EpicMoved _ _ -> Nothing
-    TaskHead _ _ -> Nothing
-    TaskBaseChanged {} -> Nothing
-    Instructed _ _ -> Nothing
-    Launched _ -> Nothing
-    UserNeeded _ -> Nothing
-    UserNeededDone _ _ -> Nothing
-    StopgapSet {} -> Nothing
-    StopgapUnset _ _ -> Nothing
-    SliceAdded _ -> Nothing
-    SliceChanged _ -> Nothing
-    SliceDropped _ -> Nothing
-    SliceMoved _ _ -> Nothing
-    RequirementAdded _ _ -> Nothing
-    RequirementChanged _ _ -> Nothing
-    RequirementDropped _ -> Nothing
-    FedBack _ _ -> Nothing
-    ReviewerPlanted _ -> Nothing
-    ReviewerDropped _ -> Nothing
-    ReviewerMoved _ _ -> Nothing
-    ReviewGathered _ _ -> Nothing
-    CausesListed _ -> Nothing
-    CauseOwned _ _ -> Nothing
-    ShardPlanned _ -> Nothing
-    ShardDropped _ -> Nothing
-    FileDeferred _ _ -> Nothing
-    FileReviewed {} -> Nothing
-    FindingRaised {} -> Nothing
-    FindingTriaged _ _ -> Nothing
-    FindingVerified _ _ -> Nothing
-    VerifierPlanted _ _ -> Nothing
-    VerifiersPastCap _ -> Nothing
-    ConcernDropped _ _ -> Nothing
-    RequirementJudged {} -> Nothing
+    OfEngine (SessionStarted _) -> Nothing
+    OfGap (GapMoved _ _) -> Nothing
+    OfGap (GapSourced _ _) -> Nothing
+    OfGap (GapSame _ _) -> Nothing
+    OfEngine (SpanStarted _) -> Nothing
+    OfEngine SpanEnded {} -> Nothing
+    OfEngine (SpanBound _ _) -> Nothing
+    OfWorkgraph (EpicMoved _ _) -> Nothing
+    OfWorkgraph (TaskHead _ _) -> Nothing
+    OfWorkgraph TaskBaseChanged {} -> Nothing
+    OfNote (Instructed _ _) -> Nothing
+    OfEngine (Launched _) -> Nothing
+    OfQuestion (UserNeeded _) -> Nothing
+    OfQuestion (UserNeededDone _ _) -> Nothing
+    OfNote StopgapSet {} -> Nothing
+    OfNote (StopgapUnset _ _) -> Nothing
+    OfWorkgraph (SliceAdded _) -> Nothing
+    OfWorkgraph (SliceChanged _) -> Nothing
+    OfWorkgraph (SliceDropped _) -> Nothing
+    OfWorkgraph (SliceMoved _ _) -> Nothing
+    OfRequirement (RequirementAdded _ _) -> Nothing
+    OfRequirement (RequirementChanged _ _) -> Nothing
+    OfRequirement (RequirementDropped _) -> Nothing
+    OfFeedback (FedBack _ _) -> Nothing
+    OfReview (ReviewerPlanted _) -> Nothing
+    OfReview (ReviewerDropped _) -> Nothing
+    OfReview (ReviewerMoved _ _) -> Nothing
+    OfReview (ReviewGathered _ _) -> Nothing
+    OfReview (CausesListed _) -> Nothing
+    OfReview (CauseOwned _ _) -> Nothing
+    OfReview (ShardPlanned _) -> Nothing
+    OfReview (ShardDropped _) -> Nothing
+    OfReview (FileDeferred _ _) -> Nothing
+    OfReview FileReviewed {} -> Nothing
+    OfReview FindingRaised {} -> Nothing
+    OfReview (FindingTriaged _ _) -> Nothing
+    OfReview (FindingVerified _ _) -> Nothing
+    OfReview (VerifierPlanted _ _) -> Nothing
+    OfReview (VerifiersPastCap _) -> Nothing
+    OfReview (ConcernDropped _ _) -> Nothing
+    OfReview RequirementJudged {} -> Nothing
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
     Chief _ -> Nothing
@@ -1187,18 +858,18 @@ applyEvent g state n event = do
 applyArm ::
     OpenGraph -> RunState -> Natural -> Event -> Either Refusal RunState
 applyArm g state n = \case
-    Refused note -> Right state {refused = Just note}
+    OfEngine (Refused note) -> Right state {refused = Just note}
     -- Feedback is logged only, at any step and after a stop too: the run reads it nowhere.
-    FedBack _ _ -> Right state
+    OfFeedback (FedBack _ _) -> Right state
     -- An observation is logged only, as feedback is: a session can end after the run stopped.
     Observed _ -> Right state
     -- A self-resume's step is logged only, as feedback is: a predecessor can end after the run stopped.
     SelfResumed _ -> Right state
     -- Logged only: a watch writes it beside the agent, so it clears no refusal the agent has yet to read.
     Chief _ -> Right state
-    Started _ -> going (Left StartedTwice)
-    Extended _ -> going (extended g state)
-    Gapped gap -> going (Right state {gaps = state.gaps <> [(n, Tracked gap Gap.Open)]})
+    OfEngine (Started _) -> going (Left StartedTwice)
+    OfEngine (Extended _) -> going (extended g state)
+    OfGap (Gapped gap) -> going (Right state {gaps = state.gaps <> [(n, Tracked gap Gap.Open)]})
     -- A step moved: an agent works the run again.
     Took scope (AnyOutcome PickLayer some) -> going (working <$> handle PickHandler g state (Picked n scope some))
     Took scope outcome@(AnyOutcome ReviewLayer (SomeOutcome Review _ inline)) ->
@@ -1211,33 +882,33 @@ applyArm g state n = \case
     A reopen goes on by itself where it can ('joined'): spans that ended while
     it was stopped may have emptied the await it stands at. A refusal logged
     while it was stopped no longer holds once it is reopened. -}
-    Stopped _ -> Right state
-    Reopened _ -> Right (joined g n state {refused = Nothing})
-    Overridden name _ -> going (overridden g n state name)
-    Asked asking _ -> going (handle AskHandler g state (Asks asking))
-    RetaggedSecurity qid -> going (handle AskHandler g state (Retags qid))
-    RuledOn qid proposal -> going (handle AskHandler g state (RulesOn qid proposal))
-    Forwarded qid to -> going (handle AskHandler g state (Forwards qid to))
-    Answered qid reply by decider ->
+    OfEngine (Stopped _) -> Right state
+    OfEngine (Reopened _) -> Right (joined g n state {refused = Nothing})
+    OfEngine (Overridden name _) -> going (overridden g n state name)
+    OfQuestion (Asked asking _) -> going (handle AskHandler g state (Asks asking))
+    OfQuestion (RetaggedSecurity qid) -> going (handle AskHandler g state (Retags qid))
+    OfQuestion (RuledOn qid proposal) -> going (handle AskHandler g state (RulesOn qid proposal))
+    OfQuestion (Forwarded qid to) -> going (handle AskHandler g state (Forwards qid to))
+    OfQuestion (Answered qid reply by decider) ->
         going (handle AskHandler g state (Answers qid reply by decider))
-    QuestionParked qid why -> going (handle AskHandler g state (Parks qid why))
-    Spawning ref -> going (taskSpawning g n ref.task state)
-    Spawned child -> going (childSpawned g n child state)
-    Resumed child _ -> going (childResumed g n child state)
+    OfQuestion (QuestionParked qid why) -> going (handle AskHandler g state (Parks qid why))
+    OfWorkgraph (Spawning ref) -> going (taskSpawning g n ref.task state)
+    OfWorkgraph (Spawned child) -> going (childSpawned g n child state)
+    OfWorkgraph (Resumed child _) -> going (childResumed g n child state)
     -- A child's agent gone: refused for an untasked child, as for a child no fan-out holds.
-    Gone child cause ->
+    OfWorkgraph (Gone child cause) ->
         going
             (maybe inFanHere inFanAt (childFan state child) (Task.gone child cause) state)
-    HandedBack child _ said -> going (childHandedBack g child said state)
-    TaskMoved ref moved -> going (taskMoved g n ref.task moved state)
-    Held ref url -> going (inTaskFan ref.task (Task.held ref.task url))
-    ActedOn ref url -> going (inTaskFan ref.task (Task.actedOn ref.task url))
-    TaskAdded _ task -> going (taskAdded g n task state)
-    TaskChanged _ task ->
+    OfWorkgraph (HandedBack child _ said) -> going (childHandedBack g child said state)
+    OfWorkgraph (TaskMoved ref moved) -> going (taskMoved g n ref.task moved state)
+    OfWorkgraph (Held ref url) -> going (inTaskFan ref.task (Task.held ref.task url))
+    OfWorkgraph (ActedOn ref url) -> going (inTaskFan ref.task (Task.actedOn ref.task url))
+    OfWorkgraph (TaskAdded _ task) -> going (taskAdded g n task state)
+    OfWorkgraph (TaskChanged _ task) ->
         going (epicsOf [task.base] state >> inTaskFan task.id (Task.changed task))
-    TaskDropped ref -> going (inTaskFan ref.task (Task.dropped ref.task))
+    OfWorkgraph (TaskDropped ref) -> going (inTaskFan ref.task (Task.dropped ref.task))
     -- The lead's session started afresh: every agent it had at work is gone.
-    Restarted ->
+    OfEngine Restarted ->
         going
             ( Right
                 state
@@ -1249,85 +920,85 @@ applyArm g state n = \case
                     , endedNoHandback = []
                     }
             )
-    WorkerHandedBack role line -> going (Right state {untriaged = state.untriaged <> [(role, line)]})
-    AgentEnded agent -> going (Right state {agentEnded = Just agent})
+    OfEngine (WorkerHandedBack role line) -> going (Right state {untriaged = state.untriaged <> [(role, line)]})
+    OfEngine (AgentEnded agent) -> going (Right state {agentEnded = Just agent})
     -- Context facts for a fresh agent: they move nothing.
-    WorktreeMoved _ _ -> going (Right state)
-    ArtifactLogged _ _ _ _ tier -> going (Right state {tiers = Map.insert n tier state.tiers})
-    Noted _ _ _ tier -> going (Right state {tiers = Map.insert n tier state.tiers})
+    OfEngine (WorktreeMoved _ _) -> going (Right state)
+    OfNote (ArtifactLogged _ _ _ _ tier) -> going (Right state {tiers = Map.insert n tier state.tiers})
+    OfNote (Noted _ _ _ tier) -> going (Right state {tiers = Map.insert n tier state.tiers})
     HandedOver _ -> going (Right state)
-    SessionStarted _ -> going (Right state)
-    Launched _ -> going (Right state)
-    SpanBound span' agent -> going (Right state {agents = Map.insert span' agent state.agents})
+    OfEngine (SessionStarted _) -> going (Right state)
+    OfEngine (Launched _) -> going (Right state)
+    OfEngine (SpanBound span' agent) -> going (Right state {agents = Map.insert span' agent state.agents})
     -- A gap's fix may land after its run stopped or finished: taken in any state.
-    GapMoved target move -> unrefused <$> gapChanged state target (Gap.Moving move)
-    GapSourced target source -> unrefused <$> gapSourced state target source
-    GapSame target root -> unrefused <$> gapChanged state target (Gap.Linking root)
+    OfGap (GapMoved target move) -> unrefused <$> gapChanged state target (Gap.Moving move)
+    OfGap (GapSourced target source) -> unrefused <$> gapSourced state target source
+    OfGap (GapSame target root) -> unrefused <$> gapChanged state target (Gap.Linking root)
     -- A reviewer's worker moves it by its span, its brief naming it, or by the lead's record ('ReviewerMoved').
-    SpanStarted start -> going (Right (spanStarted n start state))
-    SpanEnded ended ending _ _ -> going (spanEnded ended ending state)
-    EpicMoved epic move ->
+    OfEngine (SpanStarted start) -> going (Right (spanStarted n start state))
+    OfEngine (SpanEnded ended ending _ _) -> going (spanEnded ended ending state)
+    OfWorkgraph (EpicMoved epic move) ->
         going
             ( (\epics -> state {epics})
                 <$> Bifunctor.first EpicRefused (Epic.moved epic move state.epics)
             )
-    TaskHead ref sha -> going (inTaskFan ref.task (Task.headed ref.task sha))
-    TaskBaseChanged ref base _ deps ->
+    OfWorkgraph (TaskHead ref sha) -> going (inTaskFan ref.task (Task.headed ref.task sha))
+    OfWorkgraph (TaskBaseChanged ref base _ deps) ->
         going
             (epicsOf [base] state >> inTaskFan ref.task (Task.rebased ref.task base deps))
-    Instructed instruction replaces -> going (instructed n instruction replaces state)
-    UserNeeded need -> going (Right state {needs = Map.insert n need state.needs})
+    OfNote (Instructed instruction replaces) -> going (instructed n instruction replaces state)
+    OfQuestion (UserNeeded need) -> going (Right state {needs = Map.insert n need state.needs})
     -- The user may do it after the run stopped or finished: taken in any state, as a gap's fix is.
-    UserNeededDone target _ -> case Map.lookup target state.needs of
+    OfQuestion (UserNeededDone target _) -> case Map.lookup target state.needs of
         Just _ -> Right state {needs = Map.delete target state.needs, refused = Nothing}
         Nothing -> Left (NoOpenNeed target (openNeeds state))
     -- A tier may move after the run stopped or finished: taken in any state, as a gap's fix is.
-    Retiered target tier -> unrefused <$> retieredTo tier target state
+    OfNote (Retiered target tier) -> unrefused <$> retieredTo tier target state
     {- No refusal is cleared and nothing joins: what the run decides never
     reads a stopgap, so @state next@ is the same with or without one. -}
-    StopgapSet at value reason ->
+    OfNote (StopgapSet at value reason) ->
         Right state {stopgaps = Map.insert at (Stopgap n value reason) state.stopgaps}
-    StopgapUnset at _ -> Right state {stopgaps = Map.delete at state.stopgaps}
+    OfNote (StopgapUnset at _) -> Right state {stopgaps = Map.delete at state.stopgaps}
     -- A slice's event is taken at any step: the lead plans and edits slices as it goes.
-    SliceAdded slice -> going (inSlices (Slice.added (fuelOf state) n slice))
-    SliceChanged slice -> going (inSlices (Slice.changed slice))
-    SliceDropped slice -> going (inSlices (Slice.dropped slice))
-    SliceMoved slice move ->
+    OfWorkgraph (SliceAdded slice) -> going (inSlices (Slice.added (fuelOf state) n slice))
+    OfWorkgraph (SliceChanged slice) -> going (inSlices (Slice.changed slice))
+    OfWorkgraph (SliceDropped slice) -> going (inSlices (Slice.dropped slice))
+    OfWorkgraph (SliceMoved slice move) ->
         going
             ( (\moved -> moved {endedUnreported = Map.delete slice moved.endedUnreported})
                 <$> inSlices (Slice.moved (fuelOf state) (Stamp n) slice move)
             )
     -- A requirement's event is taken at any step, as a slice's is.
-    RequirementAdded rid requirement -> going (inRequirements (Requirement.added rid requirement))
-    RequirementChanged rid text -> going (inRequirements (Requirement.changed rid text))
-    RequirementDropped rid -> going (inRequirements (Requirement.dropped rid))
+    OfRequirement (RequirementAdded rid requirement) -> going (inRequirements (Requirement.added rid requirement))
+    OfRequirement (RequirementChanged rid text) -> going (inRequirements (Requirement.changed rid text))
+    OfRequirement (RequirementDropped rid) -> going (inRequirements (Requirement.dropped rid))
     -- A reviewer's event is taken at any step: the review flow plants them.
-    ReviewerPlanted placed -> going (inReviewers (Reviewer.planted n placed) state)
-    ReviewerDropped reviewer -> going (inReviewers (Reviewer.dropped reviewer) state)
-    ReviewerMoved reviewer move -> going (reviewerMoved reviewer move state)
+    OfReview (ReviewerPlanted placed) -> going (inReviewers (Reviewer.planted n placed) state)
+    OfReview (ReviewerDropped reviewer) -> going (inReviewers (Reviewer.dropped reviewer) state)
+    OfReview (ReviewerMoved reviewer move) -> going (reviewerMoved reviewer move state)
     -- A review's event is taken at any step: its steps log what their workers did.
-    ReviewGathered origin source -> going (inReview (Log.gathered origin source))
-    CausesListed causes -> going (Right state {review = state.review {Log.causes}})
-    CauseOwned cause owner -> going (inReview (Log.causeOwned cause owner))
-    ShardPlanned shard -> going (inReview (Log.planned shard))
-    ShardDropped shard ->
+    OfReview (ReviewGathered origin source) -> going (inReview (Log.gathered origin source))
+    OfReview (CausesListed causes) -> going (Right state {review = state.review {Log.causes}})
+    OfReview (CauseOwned cause owner) -> going (inReview (Log.causeOwned cause owner))
+    OfReview (ShardPlanned shard) -> going (inReview (Log.planned shard))
+    OfReview (ShardDropped shard) ->
         going (inReview (Log.shardDropped (Reviewer.liveSlots state.reviewers) shard))
-    FileDeferred path reason -> going (inReview (Log.deferred path reason))
-    FileReviewed reviewer shard path -> going (inReview (Log.reviewed reviewer shard path))
-    FindingRaised raise finding -> going (inReview (Log.raisedBy raise finding))
-    FindingTriaged fid decision -> going (inReview (Log.triaged fid decision))
-    FindingVerified fid verification -> going (inReview (Log.verified fid verification))
+    OfReview (FileDeferred path reason) -> going (inReview (Log.deferred path reason))
+    OfReview (FileReviewed reviewer shard path) -> going (inReview (Log.reviewed reviewer shard path))
+    OfReview (FindingRaised raise finding) -> going (inReview (Log.raisedBy raise finding))
+    OfReview (FindingTriaged fid decision) -> going (inReview (Log.triaged fid decision))
+    OfReview (FindingVerified fid verification) -> going (inReview (Log.verified fid verification))
     -- The kernel alone plants verifiers, as triage is done.
-    VerifierPlanted group findings ->
+    OfReview (VerifierPlanted group findings) ->
         going
             (Right state {verifiers = Verifier.planted n group findings state.verifiers})
-    VerifiersPastCap findings ->
+    OfReview (VerifiersPastCap findings) ->
         going (Right state {verifiers = Verifier.pastCapped findings state.verifiers})
-    ConcernDropped cid reason -> going (inReview (Log.concernDropped cid reason))
-    RequirementJudged slot rid judgement reason ->
+    OfReview (ConcernDropped cid reason) -> going (inReview (Log.concernDropped cid reason))
+    OfReview (RequirementJudged slot rid judgement reason) ->
         going (inReview (Log.judged slot rid judgement reason))
     -- A replay drops every void, so only an 'append' that is no 'appendTo' meets one.
-    Voided target _ -> Left (NotVoidable target)
+    OfEngine (Voided target _) -> Left (NotVoidable target)
   where
     working after = after {agentEnded = Nothing}
     inRequirements change =
@@ -1610,15 +1281,6 @@ concernOf = \case
     Event.Trimmed _ _ -> Nothing
     Event.Rejected _ -> Nothing
 
--- | The run's open gaps, each as @run:seq@ names it.
-openGaps :: RunState -> [EventRef]
-openGaps state =
-    [EventRef state.run n | (n, tracked) <- state.gaps, Gap.isOpen tracked.status]
-
--- | The run's open needs, each as @run:seq@ names it.
-openNeeds :: RunState -> [EventRef]
-openNeeds state = map (EventRef state.run) (Map.keys state.needs)
-
 {- | The gap of this seq moved on or linked, as 'Gap.transition' allows. A
 repeat is no line at all ('append'), so it never reaches here; met, it
 changes nothing.
@@ -1658,13 +1320,15 @@ A worker of the parent is a span, ended through its link, not here.
 -}
 agentEndedIn :: RunState -> RunId -> AgentId -> Maybe Event
 agentEndedIn state child agent =
-    HandedBack
-        child
-        Nothing
-        ( Ended
-            ( Event.Stop
-                Failed
-                ("agent " <> agent.agentIdText <> " ended with no hand-back")
+    OfWorkgraph
+        ( HandedBack
+            child
+            Nothing
+            ( Ended
+                ( Event.Stop
+                    Failed
+                    ("agent " <> agent.agentIdText <> " ended with no hand-back")
+                )
             )
         )
         <$ untaskedFan state child
@@ -1689,20 +1353,14 @@ returnOf ::
 returnOf state role agent node ending = case agent of
     Just _ -> Nothing
     Nothing ->
-        (\worker -> SpanEnded (SpanId worker.spawnedAt) ending unreported Nothing)
+        ( \worker -> OfEngine (SpanEnded (SpanId worker.spawnedAt) ending unreported Nothing)
+        )
             <$> case node of
                 Just named ->
                     find (\worker -> ofRole worker && worker.node == named) (reverse state.workers)
                 Nothing -> find ofRole state.workers
   where
     ofRole worker = worker.role == role
-
-{- | The plan node the span's worker works, as its brief names it
-('Worker'): while the span is open, or a hand-back may still replace its
-end. Nothing for any other span.
--}
-spanNode :: RunState -> SpanId -> Maybe WorkerNode
-spanNode state span' = (.node) <$> find (isSpan span') (state.workers <> state.endedNoHandback)
 
 {- | The event ending this span so, when it is open, or a real hand-back
 replacing the hand-back-less end it had (a harness may re-prompt an agent
@@ -1715,18 +1373,12 @@ the lock.
 endSpan ::
     RunState -> SpanId -> SpanEnding -> Response -> Maybe Sha -> Maybe Event
 endSpan state ended ending response head' =
-    SpanEnded ended ending response head' <$ find (isSpan ended) (endable ending)
+    OfEngine (SpanEnded ended ending response head')
+        <$ find (isSpan ended) (endable ending)
   where
     endable = \case
         WithHandback _ _ -> state.workers <> state.endedNoHandback
         NoHandback _ -> state.workers
-
--- | The span is open: its worker has yet to end it.
-spanOpen :: RunState -> SpanId -> Bool
-spanOpen state span' = any (isSpan span') state.workers
-
-isSpan :: SpanId -> Worker -> Bool
-isSpan ended worker = SpanId worker.spawnedAt == ended
 
 {- | The worker once its reviewer's resumed worker was stopped
 (@reviewer_stopped@): on no node when it is that continuation, so its late
@@ -2093,7 +1745,8 @@ recordedBy n effect state =
             state
                 { tiered = Just tiered
                 , grouping =
-                    [ seatOf placed.reviewer | ReviewerPlanted placed <- planting tiered state groups
+                    [ seatOf placed.reviewer
+                    | OfReview (ReviewerPlanted placed) <- planting tiered state groups
                     ]
                 }
         Just StillPartitions -> state
@@ -2617,9 +2270,11 @@ context is empty, and the risk loop is the lead's.
 gatherWrite :: ScopePath -> [Envelope] -> [Event] -> [Event]
 gatherWrite scope parent gathered = case runStart . (.event) =<< listToMaybe parent of
     Just Start {flow = Leads Engineer} ->
-        ReviewGathered
-            Log.Inherited
-            (Log.Body Log.CodeContext (handbacksSource (handbacksOf parent gatherName)))
+        OfReview
+            ( ReviewGathered
+                Log.Inherited
+                (Log.Body Log.CodeContext (handbacksSource (handbacksOf parent gatherName)))
+            )
             : riskGathered Log.Inherited (handbacksOf parent deriskName)
                 <> gathered
                 <> [ done
@@ -2635,7 +2290,8 @@ gatherWrite scope parent gathered = case runStart . (.event) =<< listToMaybe par
   where
     done = Event.tookIn scope GatherSourcesDone
     ownResearch =
-        ReviewGathered Log.Gathered (Log.Body Log.CodeContext "") : gathered <> [done]
+        OfReview (ReviewGathered Log.Gathered (Log.Body Log.CodeContext ""))
+            : gathered <> [done]
     -- The risk loop's pick, as 'Flows.Blocks.Logic.Block.risk' draws it with no other action.
     riskPick = Pick.Pick @'Ctx @'[ '("enough", 'Ctx), '("research", 'Ctx)] riskLoop
 
@@ -2645,8 +2301,8 @@ joined text: none when no skeptic handed back.
 -}
 riskGathered :: Log.SourceOrigin -> [(AgentRole, Text)] -> [Event]
 riskGathered origin handbacks =
-    ReviewGathered origin (Log.Body Log.Risk (handbacksSource handbacks))
-        : [CausesListed (Cause.listing skeptics) | not (null skeptics)]
+    OfReview (ReviewGathered origin (Log.Body Log.Risk (handbacksSource handbacks)))
+        : [OfReview (CausesListed (Cause.listing skeptics)) | not (null skeptics)]
   where
     skeptics = [text | (role, text) <- handbacks, role == skeptic]
 
@@ -2701,7 +2357,7 @@ researchersIn logged loop =
     | (spawn, line) <- zip logged (drop 1 logged)
     , spawn.seq + 1 == line.seq
     , spawnedIn spawn.seq spawn.event == Just loop
-    , SpanStarted start <- [line.event]
+    , OfEngine (SpanStarted start) <- [line.event]
     ]
   where
     spawnedIn seq' spawn = do
@@ -3014,86 +2670,86 @@ as moving none ('Reviewer.recorded'), so an older log still replays.
 -}
 reviewerRefused :: RunState -> Event -> Either Refusal ()
 reviewerRefused state = \case
-    ReviewerMoved reviewer move ->
+    OfReview (ReviewerMoved reviewer move) ->
         void
             ( Bifunctor.first
                 ReviewerRefused
                 (Reviewer.moved (fuelOf state) reviewer move state.reviewers)
             )
-    Started _ -> Right ()
-    Extended _ -> Right ()
-    Gapped _ -> Right ()
+    OfEngine (Started _) -> Right ()
+    OfEngine (Extended _) -> Right ()
+    OfGap (Gapped _) -> Right ()
     Took _ _ -> Right ()
-    Stopped _ -> Right ()
-    Reopened _ -> Right ()
-    Overridden _ _ -> Right ()
-    Refused _ -> Right ()
-    Asked _ _ -> Right ()
-    RetaggedSecurity _ -> Right ()
-    RuledOn _ _ -> Right ()
-    Forwarded _ _ -> Right ()
-    Answered {} -> Right ()
-    QuestionParked _ _ -> Right ()
-    Spawning _ -> Right ()
-    Spawned _ -> Right ()
-    Resumed _ _ -> Right ()
-    Gone _ _ -> Right ()
-    HandedBack {} -> Right ()
-    TaskMoved _ _ -> Right ()
-    Held _ _ -> Right ()
-    ActedOn _ _ -> Right ()
-    TaskAdded _ _ -> Right ()
-    TaskChanged _ _ -> Right ()
-    TaskDropped _ -> Right ()
-    Restarted -> Right ()
-    WorkerHandedBack _ _ -> Right ()
-    AgentEnded _ -> Right ()
-    Voided _ _ -> Right ()
-    WorktreeMoved _ _ -> Right ()
-    ArtifactLogged {} -> Right ()
-    Noted {} -> Right ()
-    Retiered _ _ -> Right ()
+    OfEngine (Stopped _) -> Right ()
+    OfEngine (Reopened _) -> Right ()
+    OfEngine (Overridden _ _) -> Right ()
+    OfEngine (Refused _) -> Right ()
+    OfQuestion (Asked _ _) -> Right ()
+    OfQuestion (RetaggedSecurity _) -> Right ()
+    OfQuestion (RuledOn _ _) -> Right ()
+    OfQuestion (Forwarded _ _) -> Right ()
+    OfQuestion Answered {} -> Right ()
+    OfQuestion (QuestionParked _ _) -> Right ()
+    OfWorkgraph (Spawning _) -> Right ()
+    OfWorkgraph (Spawned _) -> Right ()
+    OfWorkgraph (Resumed _ _) -> Right ()
+    OfWorkgraph (Gone _ _) -> Right ()
+    OfWorkgraph HandedBack {} -> Right ()
+    OfWorkgraph (TaskMoved _ _) -> Right ()
+    OfWorkgraph (Held _ _) -> Right ()
+    OfWorkgraph (ActedOn _ _) -> Right ()
+    OfWorkgraph (TaskAdded _ _) -> Right ()
+    OfWorkgraph (TaskChanged _ _) -> Right ()
+    OfWorkgraph (TaskDropped _) -> Right ()
+    OfEngine Restarted -> Right ()
+    OfEngine (WorkerHandedBack _ _) -> Right ()
+    OfEngine (AgentEnded _) -> Right ()
+    OfEngine (Voided _ _) -> Right ()
+    OfEngine (WorktreeMoved _ _) -> Right ()
+    OfNote ArtifactLogged {} -> Right ()
+    OfNote Noted {} -> Right ()
+    OfNote (Retiered _ _) -> Right ()
     HandedOver _ -> Right ()
-    SessionStarted _ -> Right ()
-    GapMoved _ _ -> Right ()
-    GapSourced _ _ -> Right ()
-    GapSame _ _ -> Right ()
-    SpanStarted _ -> Right ()
-    SpanEnded {} -> Right ()
-    SpanBound _ _ -> Right ()
-    EpicMoved _ _ -> Right ()
-    TaskHead _ _ -> Right ()
-    TaskBaseChanged {} -> Right ()
-    Instructed _ _ -> Right ()
-    Launched _ -> Right ()
-    UserNeeded _ -> Right ()
-    UserNeededDone _ _ -> Right ()
-    StopgapSet {} -> Right ()
-    StopgapUnset _ _ -> Right ()
-    SliceAdded _ -> Right ()
-    SliceChanged _ -> Right ()
-    SliceDropped _ -> Right ()
-    SliceMoved _ _ -> Right ()
-    RequirementAdded _ _ -> Right ()
-    RequirementChanged _ _ -> Right ()
-    RequirementDropped _ -> Right ()
-    FedBack _ _ -> Right ()
-    ReviewerPlanted _ -> Right ()
-    ReviewerDropped _ -> Right ()
-    ReviewGathered _ _ -> Right ()
-    CausesListed _ -> Right ()
-    CauseOwned _ _ -> Right ()
-    ShardPlanned _ -> Right ()
-    ShardDropped _ -> Right ()
-    FileDeferred _ _ -> Right ()
-    FileReviewed {} -> Right ()
-    FindingRaised _ _ -> Right ()
-    FindingTriaged _ _ -> Right ()
-    FindingVerified _ _ -> Right ()
-    VerifierPlanted _ _ -> Right ()
-    VerifiersPastCap _ -> Right ()
-    ConcernDropped _ _ -> Right ()
-    RequirementJudged {} -> Right ()
+    OfEngine (SessionStarted _) -> Right ()
+    OfGap (GapMoved _ _) -> Right ()
+    OfGap (GapSourced _ _) -> Right ()
+    OfGap (GapSame _ _) -> Right ()
+    OfEngine (SpanStarted _) -> Right ()
+    OfEngine SpanEnded {} -> Right ()
+    OfEngine (SpanBound _ _) -> Right ()
+    OfWorkgraph (EpicMoved _ _) -> Right ()
+    OfWorkgraph (TaskHead _ _) -> Right ()
+    OfWorkgraph TaskBaseChanged {} -> Right ()
+    OfNote (Instructed _ _) -> Right ()
+    OfEngine (Launched _) -> Right ()
+    OfQuestion (UserNeeded _) -> Right ()
+    OfQuestion (UserNeededDone _ _) -> Right ()
+    OfNote StopgapSet {} -> Right ()
+    OfNote (StopgapUnset _ _) -> Right ()
+    OfWorkgraph (SliceAdded _) -> Right ()
+    OfWorkgraph (SliceChanged _) -> Right ()
+    OfWorkgraph (SliceDropped _) -> Right ()
+    OfWorkgraph (SliceMoved _ _) -> Right ()
+    OfRequirement (RequirementAdded _ _) -> Right ()
+    OfRequirement (RequirementChanged _ _) -> Right ()
+    OfRequirement (RequirementDropped _) -> Right ()
+    OfFeedback (FedBack _ _) -> Right ()
+    OfReview (ReviewerPlanted _) -> Right ()
+    OfReview (ReviewerDropped _) -> Right ()
+    OfReview (ReviewGathered _ _) -> Right ()
+    OfReview (CausesListed _) -> Right ()
+    OfReview (CauseOwned _ _) -> Right ()
+    OfReview (ShardPlanned _) -> Right ()
+    OfReview (ShardDropped _) -> Right ()
+    OfReview (FileDeferred _ _) -> Right ()
+    OfReview FileReviewed {} -> Right ()
+    OfReview (FindingRaised _ _) -> Right ()
+    OfReview (FindingTriaged _ _) -> Right ()
+    OfReview (FindingVerified _ _) -> Right ()
+    OfReview (VerifierPlanted _ _) -> Right ()
+    OfReview (VerifiersPastCap _) -> Right ()
+    OfReview (ConcernDropped _ _) -> Right ()
+    OfReview RequirementJudged {} -> Right ()
     Observed _ -> Right ()
     SelfResumed _ -> Right ()
     Chief _ -> Right ()
@@ -3105,35 +2761,11 @@ fuelSkips state skipWhen = atFuel (fuelOf state) skipWhen /= Never
 notSkippable :: ScopePath -> Text -> Either Refusal ()
 notSkippable scope block = Left (NotSkippable (Name (qualifyText scope block)))
 
--- | What the run does to its PR: its start's.
-shape :: RunState -> Shape
-shape state = principalShape state.start.principal
-
 -- | The run is a round on a PR that exists already, named at init or by its parent's breakdown.
 onRound :: Shape -> Bool
 onRound = \case
     OwnPr -> False
     RoundOn _ -> True
-
--- | The run's plan needs no confirm from the user: its parent decided it.
-planSettled :: RunState -> Bool
-planSettled state = principalPlan state.start.principal == ParentDecided
-
--- | The rung the run's questions climb from: the role that leads its flow stands on it.
-rungOf :: RunState -> Role.Rung
-rungOf state = (Role.role (runFlowName state.start.flow)).rung
-
-{- | The correction the current plan round is for: the latest @adjust@'s, while
-the loop round it opened is still the run's. Its line opens a round of the
-loop it goes back round, so leaving that loop, or entering it anew, leaves
-none.
--}
-correction :: RunState -> Maybe Correction
-correction state =
-    fmap snd . Map.lookupMax . Map.filterWithKey (\n _ -> openedRound n) $
-        state.corrections
-  where
-    openedRound n = any (any ((== n) . (.opened))) state.rounds
 
 {- | A task added, a round asked, a task sent an agent or a child resumed
 at its fan-out's merge reopens that fan-out, where it is spawned, or hands
@@ -3150,27 +2782,6 @@ reopened g n scoped state = case state.at of
     At _ -> Right state
     Out -> Right state
     Exit -> Right state
-
-{- | A fan-out inside the scopes it sits in: two scoped copies of one
-fan-out are two, each with its own tasks and children.
--}
-data ScopedFan = ScopedFan {scope :: ScopePath, fan :: Name}
-    deriving stock (Eq, Ord, Show)
-
--- | The fan-out the run is at: at its breakdown, its own state or its merge.
-fanAt :: Node -> Maybe ScopedFan
-fanAt = \case
-    At place -> ScopedFan place.scope <$> fanOf place.name
-    Out -> Nothing
-    Exit -> Nothing
-
--- | A fan-out's tasks and children: empty before its breakdown.
-fanIn :: Map ScopedFan TaskWork -> ScopedFan -> TaskWork
-fanIn fans fan = Map.findWithDefault Work.empty fan fans
-
--- | The fan-out the run is at, and an empty one at any other state.
-currentFan :: RunState -> TaskWork
-currentFan state = maybe Work.empty (fanIn state.fans) (fanAt state.at)
 
 {- | A child of a 'Engine.Graph.Combinator.parallel' is spawned while the run waits
 for its group, at its 'Engine.Graph.Flow.Await': the 10x spawns an
@@ -3648,33 +3259,6 @@ adjust qid change =
 close :: QId -> [Pending] -> [Pending]
 close qid = filter ((/= qid) . pendingId)
 
-pendingId :: Pending -> QId
-pendingId pending = pending.asking.question.qid
-
--- | The answer from above the run holds to this question, if it was answered.
-heldAnswer :: RunState -> QId -> Maybe Reply
-heldAnswer state qid = (.given) <$> find ((== qid) . (.about.qid)) state.answers
-
--- | Each question the run ruled on or had answered from above, with its kind and answer: a ruling's is an option chosen.
-given :: RunState -> [(QId, Kind, Reply)]
-given state =
-    [ (ruling.qid, ruling.kind, Chose (oneLineText ruling.proposal.answer))
-    | ruling <- state.rulings
-    ]
-        <> [(answer.about.qid, answer.about.kind, answer.given) | answer <- state.answers]
-
--- | The question pending under this id, if one is.
-pendingAt :: RunState -> QId -> Maybe Pending
-pendingAt state qid = find ((== qid) . pendingId) state.pending
-
--- | Why the question is parked, if it is.
-parkedFor :: RunState -> QId -> Maybe OneLine
-parkedFor state qid =
-    pendingAt state qid >>= \pending -> case pending.waits of
-        ForLater why -> Just why
-        ForTriage -> Nothing
-        ForAnswer -> Nothing
-
 {- | A parked task's children wait on no answer: the questions they asked
 leave the pending ones, as no child of it will read an answer.
 -}
@@ -3686,45 +3270,6 @@ unaskedBy fan task state = state {pending = filter (not . byChild . (.asking.fro
         ChildRun run -> run `elem` children
         Itself -> False
         Subagent _ -> False
-
--- | The children whose question is still open, in triage or with the user: none of their tasks is retried.
-askingChildren :: RunState -> [RunId]
-askingChildren state = [run | pending <- state.pending, ChildRun run <- [pending.asking.from]]
-
--- | The state a question asked now is asked at, inside its scopes; past the end, the port's name.
-askedAt :: RunState -> StateName
-askedAt state = nodeName state.at
-
--- | A node's state, inside its scopes; past the end, the port's name.
-nodeName :: Node -> StateName
-nodeName = \case
-    At place -> placeName place
-    Out -> StateName "out"
-    Exit -> StateName "exit"
-
--- | The PR the run recorded last: the one it published, else its draft.
-recordedPr :: RunState -> Maybe Url
-recordedPr state = state.published <|> (.url) <$> state.drafted
-
-{- | 'recordedPr' when it is a GitHub PR URL. Nothing for a draft that only
-names a word, as @draft.done local@ records.
--}
-recordedPrUrl :: RunState -> Maybe Url
-recordedPrUrl state = parsePrUrl . urlText =<< recordedPr state
-
-standingOf :: RunState -> Standing
-standingOf state = case (state.stopped, state.at) of
-    (Just stop, _) -> RunStopped stop
-    (Nothing, At _) -> RunActive
-    (Nothing, Out) -> RunFinished
-    (Nothing, Exit) -> RunFinished
-
--- | The run stopped, or left its flow.
-over :: RunState -> Bool
-over state = case standingOf state of
-    RunActive -> False
-    RunStopped _ -> True
-    RunFinished -> True
 
 -- | Questions go up to, and answers come down from, whoever started the run.
 fromAbove :: Principal -> QId -> Above -> Either Refusal ()
@@ -3813,7 +3358,7 @@ touchedSince opened logged =
         [ areas
         | envelope <- logged
         , envelope.seq >= opened
-        , SliceMoved _ (WorkerEnded _ _ areas) <- [envelope.event]
+        , OfWorkgraph (SliceMoved _ (WorkerEnded _ _ areas)) <- [envelope.event]
         ]
 
 -- | A loop's rounds from its first, opened by the line of this seq.
@@ -3909,7 +3454,7 @@ jobChanged :: RunState -> Event -> Maybe Slice.Slice
 jobChanged state event =
     listToMaybe
         [ slice
-        | SliceChanged slice <- [event]
+        | OfWorkgraph (SliceChanged slice) <- [event]
         , not (null (Work.attemptsOf state.slices slice.id))
         , Just old <- [Work.lookupNode Slice.kind state.slices slice.id]
         , Slice.roleOf old.job /= Slice.roleOf slice.job
@@ -3992,42 +3537,12 @@ shipped = \case
     FixPrDone _ -> (Set.empty, Nothing)
     GapsDone -> (Set.empty, Nothing)
 
-fuelOf :: RunState -> Fuel
-fuelOf state = fromMaybe unrecorded state.fuel
-
--- | The review's findings with a verdict: none is checked again.
-verifiedOf :: RunState -> Set Finding.FindingId
-verifiedOf state = Map.keysSet state.review.verifications
-
-{- | The run's goal: the newest instructed goal in force, word for word, by
-its seq, if any.
--}
-goalOf :: RunState -> Maybe (Natural, Verbatim)
-goalOf = listToMaybe . goalsOf
-
--- | The instructed goals in force, each word for word by its seq, newest first.
-goalsOf :: RunState -> [(Natural, Verbatim)]
-goalsOf state =
-    [ (n, text)
-    | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
-    ]
-
 -- | What this run's @retiered@ takes: only a fleet run outlives its goals.
 retierable :: RunState -> Retierable
 retierable state
     | state.start.flow == Leads Fleet =
         GoalsToo (map fst (goalsOf (unarchived state)))
     | otherwise = NotesAndArtifacts
-
--- | The run without the instructions it archived: only a fleet run's goal can be.
-unarchived :: RunState -> RunState
-unarchived state =
-    state
-        { instructions =
-            Map.withoutKeys
-                state.instructions
-                (Map.keysSet (Map.filter (== Archive) state.tiers))
-        }
 
 -- | A loop making no progress: these problems were in both of its last two rounds.
 data Stuck = Stuck {loop :: Name, same :: Set Problem}

@@ -42,37 +42,37 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.LineOne (lineOneWord)
+import Engine.Run.Stored.Event (AgentLaunch (..))
 import Engine.Run.Stored.Span (
     SpanEnding (..),
     SpanStart (..),
     TokenWord (ReadyWord),
  )
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (PermissionInstruction),
+ )
+import Facts.Questions.Api (QuestionEvent (RetaggedSecurity))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself), Asking (..))
+import Facts.Questions.Data.Stored.Decider (Proof (..), ProofSource (..))
 import Facts.Questions.Data.Stored.Question (Kind (..), Question (..))
-import Facts.Review.Data.Stored.Finding (lineFrom)
-import Facts.Review.Logic.Verification (Quote, quotes)
+import Facts.Review.Logic.Verification (quotes)
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), everyRun, keptLines, unread)
 import Processes.Chief.Logic.RelayedAnswer (askingOf)
 import Processes.Chief.Logic.Waiting (Typed (..), TypedAnswer (..), wholeAnswer)
 import Processes.Handbacks.Logic.Handback (tokenPayload)
 import Run.Caller (OwnRun (..), ownRun)
 import Run.Event (
-    AgentLaunch (..),
     Envelope (..),
-    Event (RetaggedSecurity),
-    Instruction (..),
-    InstructionKind (PermissionInstruction),
-    Proof (..),
-    ProofSource (..),
+    Event (OfQuestion),
     artifactsOf,
     endsOf,
     launches,
     spansOf,
  )
-import Run.Fold (RunState (..), pendingAt)
+import Run.State (RunState (..), pendingAt)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -81,9 +81,11 @@ import Shared.Stored.Artifact (
     FileRef (..),
  )
 import Shared.Stored.Artifact qualified as Artifact (FileKind (Plan))
-import Shared.Stored.FilePath (FileAt (..), Path)
+import Shared.Stored.FilePath (FileAt (..), Path, lineFrom)
 import Shared.Stored.Id (RunId, SessionId)
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.Quote (Quote)
 import Shared.Stored.StepArtifact (
     NonBlank,
     Repo,
@@ -270,7 +272,10 @@ usersKind root qid =
         , let kept = keptLines held
         , kind <-
             [asking.question.kind | Just asking <- [askingOf kept qid]]
-                <> [Security | RetaggedSecurity raised <- map (.event) kept, raised == qid]
+                <> [ Security
+                   | OfQuestion (RetaggedSecurity raised) <- map (.event) kept
+                   , raised == qid
+                   ]
         , not (provable kind)
         ]
 

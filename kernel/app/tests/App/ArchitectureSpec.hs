@@ -241,7 +241,8 @@ spec = describe "kernel architecture" $ do
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
 {- | The libraries of the kernel's code. Most hold one feature. Features in a
-loop share one, until the last import that closes the loop goes.
+loop share one, until the last import that closes the loop goes. Each imports
+only those named before it.
 -}
 data Library
     = Shared
@@ -268,6 +269,8 @@ data Library
     | HandoverStored
     | HooksStored
     | Run
+    | Handbacks
+    | App
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 libraries :: [Library]
@@ -301,11 +304,11 @@ featureDirs = \case
     HandbacksStored -> ["features/processes/handbacks/stored"]
     HandoverStored -> ["features/processes/handover/stored"]
     HooksStored -> ["features/processes/hooks/stored"]
-    Run ->
-        [ "run"
-        , "app"
+    Run -> ["run"]
+    Handbacks -> ["features/processes/handbacks"]
+    App ->
+        [ "app"
         , "features/processes/chief"
-        , "features/processes/handbacks"
         , "features/processes/handover"
         , "features/processes/hooks"
         , "features/processes/poster"
@@ -340,8 +343,11 @@ allowed =
         HandbacksStored -> core
         HandoverStored -> core
         HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
-        Run -> filter (/= Run) libraries
+        Run -> before Run
+        Handbacks -> before Handbacks
+        App -> before App
   where
+    before library = takeWhile (/= library) libraries
     core = [Shared, Engine]
     inBlocks = [Delivery, Planning, ReviewFacts, Workgraph] <> core
     inFlow = Blocks : inBlocks
@@ -397,31 +403,39 @@ liftedSpecs =
             , "flows-blocks-testlib"
             , "flows-engineer"
             , "flows-tenx"
-            , "joined-run"
+            , "joined-app"
+            , "run"
             , "run-testlib"
             ]
         )
     , -- Gaps are read off a folded run.
-      ("facts-gaps-tests", ["joined-run", "run-testlib"])
+      ("facts-gaps-tests", ["run", "run-testlib"])
     , -- A stopgap is read off a folded run.
-      ("facts-notes-tests", ["joined-run", "run-testlib"])
+      ("facts-notes-tests", ["run", "run-testlib"])
     , -- A requirement is judged in a run's log.
 
         ( "facts-requirements-tests"
-        , ["facts-workgraph-testlib", "joined-run", "run-testlib"]
+        , ["facts-workgraph-testlib", "run", "run-testlib"]
         )
     , -- The review's fold is tried on logged runs.
-      ("facts-review-tests", ["joined-run", "run-testlib"])
+      ("facts-review-tests", ["run", "run-testlib"])
     , -- The usage view is read back through the log.
-      ("facts-usage-tests", ["app-testlib", "joined-run", "run-testlib"])
+      ("facts-usage-tests", ["app-testlib", "joined-app", "run", "run-testlib"])
     , -- Tasks and slices are read off a folded run.
-      ("facts-workgraph-tests", ["facts-questions", "joined-run", "run-testlib"])
+
+        ( "facts-workgraph-tests"
+        , ["facts-questions", "processes-handbacks", "run", "run-testlib"]
+        )
     , -- The blocks are tried in the engineer's flow and the step table.
-      ("flows-blocks-tests", ["flows-engineer", "joined-run"])
+      ("flows-blocks-tests", ["flows-engineer", "run"])
     , -- The flow is walked with the events' generator.
       ("flows-engineer-tests", ["run-testlib"])
     , -- The flow is walked on logged runs.
-      ("flows-tenx-tests", ["joined-run", "run-testlib"])
+      ("flows-tenx-tests", ["run", "run-testlib"])
+    , -- Logged runs are stored and projected by the app.
+      ("run-testlib", ["joined-app"])
+    , -- A run is read back through the store, and led through the app's advice.
+      ("run-tests", ["joined-app"])
     ]
 
 -- | What a library of the package holds: code, a feature's test helpers or its specs.
@@ -860,6 +874,7 @@ inLayer = \case
         , "Engine.Graph.Step"
         , "Engine.Graph.Ty"
         , "Engine.Store.Path"
+        , "Shared.Json"
         , "Shared.List"
         , "Shared.ShellCommand"
         , "Shared.Show"
@@ -901,11 +916,21 @@ inLayer = \case
         , "Run.Role"
         , "Run.Table"
         ]
-    RunId -> ["Shared.Stored.Id"]
+    RunId ->
+        [ "Shared.Stored.Field"
+        , "Shared.Stored.Id"
+        ]
     Review ->
         [ "Engine.Run.Stored.Concern"
+        , "Facts.Review.Data.Stored.Cause"
+        , "Facts.Review.Data.Stored.Conversation"
         , "Facts.Review.Data.Stored.Finding"
+        , "Facts.Review.Data.Stored.Raise"
+        , "Facts.Review.Data.Stored.Repair"
+        , "Facts.Review.Data.Stored.Shard"
         , "Facts.Review.Data.Stored.Slot"
+        , "Facts.Review.Data.Stored.Source"
+        , "Facts.Review.Data.Stored.Verification"
         , "Facts.Review.Logic.Adr"
         , "Facts.Review.Logic.Cause"
         , "Facts.Review.Logic.Clamp"
@@ -924,47 +949,78 @@ inLayer = \case
         , "Facts.Review.View.Render"
         , "Shared.Stored.FilePath"
         , "Shared.Stored.GitTree"
+        , "Shared.Stored.Quote"
         ]
     RunLog ->
         [ "App.ReviewReport"
         , "Engine.Plan.Work"
         , "Engine.Run.Codec"
+        , "Engine.Run.Deadline"
         , "Engine.Run.LineOne"
         , "Engine.Run.Stored.Child"
+        , "Engine.Run.Stored.Event"
         , "Engine.Run.Stored.Principal"
         , "Engine.Run.Stored.Span"
         , "Engine.Run.Stored.Weight"
+        , "Facts.Feedback.Api"
+        , "Facts.Feedback.Data.Stored.Event"
         , "Facts.Feedback.Data.Stored.Feedback"
+        , "Facts.Gaps.Api"
+        , "Facts.Gaps.Data.Stored.Codec"
+        , "Facts.Gaps.Data.Stored.Event"
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
+        , "Facts.Notes.Api"
+        , "Facts.Notes.Data.Stored.Event"
+        , "Facts.Notes.Data.Stored.Instruction"
         , "Facts.Notes.Data.Stored.Stopgap"
+        , "Facts.Questions.Api"
         , "Facts.Questions.Data.Derived.Pending"
         , "Facts.Questions.Data.Stored.Asking"
         , "Facts.Questions.Data.Stored.Codec"
+        , "Facts.Questions.Data.Stored.Decider"
+        , "Facts.Questions.Data.Stored.Event"
         , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
+        , "Facts.Requirements.Api"
+        , "Facts.Requirements.Data.Stored.Event"
+        , "Facts.Review.Api"
+        , "Facts.Review.Data.Stored.Event"
         , "Facts.Review.Data.Stored.ReviewerMove"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
+        , "Facts.Workgraph.Api"
+        , "Facts.Workgraph.Data.Stored.Codec"
+        , "Facts.Workgraph.Data.Stored.EpicMove"
+        , "Facts.Workgraph.Data.Stored.Event"
         , "Facts.Workgraph.Data.Stored.Slice"
         , "Facts.Workgraph.Logic."
         , "Processes.Chief.Data.Stored.Event"
         , "Processes.Handbacks.Data.Stored.Refusal"
+        , "Processes.Handover.Data.Stored.Handover"
         , "Processes.Handover.Data.Stored.SelfResume"
+        , "Processes.Hooks.Data.Stored.Codec"
         , "Processes.Hooks.Data.Stored.Observation"
-        , "Run.Codec"
+        , "Run.Claim"
+        , "Run.Commands"
         , "Run.Edits"
         , "Run.Event"
         , "Run.Fold"
         , "Run.Job"
         , "Run.Lifecycle"
         , "Run.Place"
+        , "Run.Revisions"
         , "Run.Stall"
+        , "Run.State"
         , "Run.Strictness"
         , "Run.Wake"
+        , "Shared.Stored.Codec"
         , "Shared.Stored.HttpStatus"
         , "Shared.Stored.IJson"
+        , "Shared.Stored.PlanFile"
         , "Shared.Stored.QId"
+        , "Shared.Stored.Reply"
+        , "Shared.Stored.RunLabel"
         , "Shared.Stored.Text"
         , "Shared.Stored.Tier"
         , "Shared.Stored.Trigger"
@@ -991,13 +1047,11 @@ inLayer = \case
         , "Facts.Review.View.Table"
         , "Facts.Usage.View.Row"
         , "Facts.Workgraph.View.Table"
-        , "Shared.Json"
-        , "Shared.Stored.Field"
         ]
     Payload ->
         [ "Engine.Store.BlobCodec"
         , "Engine.Store.Upcast"
-        , "Run.EventCodec"
+        , "Run.Codec"
         ]
     Store ->
         [ "Engine.Store.Effects."
