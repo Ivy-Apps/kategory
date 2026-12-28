@@ -858,6 +858,7 @@ inLayer = \case
         , "Engine.Graph.Ty"
         , "Engine.Store.Path"
         , "Shared.List"
+        , "Shared.ShellCommand"
         , "Shared.Show"
         , "Shared.Stored.FlowName"
         , "Shared.Stored.Fuel"
