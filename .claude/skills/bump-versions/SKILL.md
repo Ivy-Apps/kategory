@@ -100,8 +100,18 @@ A change with an effect on us gets a probe in step 4.
   (that repo's `just/cache-check/cache-check.just`).
 - Run `just probe-agents-hooks` on Linux, the only system that has its
   checks. It builds the offline hook probe and the delivery check of each
-  client. A delivery check fails when the client's own text changed: read what
-  it names, then accept it with `just probe-agents-hooks --update`.
+  client. If one fails:
+  1. A delivery check says OUR text is at fault: fix that first. `--update`
+     refuses it.
+  2. The hook contract differs: settle that diff as the rule file says, before
+     any `--update`, which accepts it too.
+  3. The CLIENT's own text changed: save the report in the notes directory. It
+     names sections, not words. Pick a request it reaches, run
+     `just agent-context <name>` here and in a checkout of the base, and diff
+     the two.
+  4. Our instructions no longer fit the client: go to "On a regression" below.
+  5. They fit: run `just probe-agents-hooks --update`. Rerun
+     `just probe-agents-hooks` for its summary lines, then commit the records.
 - Run `just probe-agents-hooks --live` where the real login may be used. The
   rule file says when to leave it to the owner.
 - Probe every change you mapped in step 2 on the old and the new binary, side
@@ -137,7 +147,8 @@ A change with an effect on us gets a probe in step 4.
    `llm-agents-opencode`.
 4. Say in the PR why the version is held back.
 
-Never weaken a probe or a check to pass.
+Never weaken a probe or a check to pass. Accepting a client change you have
+read is not weakening one.
 
 ## 6. The PR
 
@@ -147,6 +158,7 @@ Never weaken a probe or a check to pass.
   - a table of old and new versions,
   - the change table from step 2, with the proof of each row,
   - each probe summary line the rule file asks for, and the live table,
+  - the delivery report of each client whose text changed,
   - the old-vs-new probe results.
 - After the merge, close each superseded dependabot PR with a comment naming
   the merged PR.
