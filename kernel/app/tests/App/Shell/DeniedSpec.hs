@@ -191,7 +191,10 @@ storeReports now =
     traverse sequenceA $
         [(reportName kind, Log.report kind everything) | kind <- [minBound .. maxBound]]
             <> [("gaps", Log.gapsReport everything Nothing format) | format <- [Tsv, Json]]
-            <> [ ("usage", Log.usageReport (Bounds Nothing Nothing) Nothing [minBound .. maxBound])
+            <> [
+                   ( "usage"
+                   , Log.usageReport (Bounds Nothing Nothing) Nothing [minBound .. maxBound]
+                   )
                , ("friction", Log.frictionReport now Nothing)
                ]
   where

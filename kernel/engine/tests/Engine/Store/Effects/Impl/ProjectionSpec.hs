@@ -157,15 +157,6 @@ import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Hooks.Data.Stored.Denial (
-    Denial (..),
-    DeniedCall (..),
-    Denier (..),
-    GuardName (..),
-    RuleName (..),
-    Verdict (..),
- )
-import Processes.Hooks.Data.Stored.Observation (Observation (CallDenied))
 import Run.Codec (taskStateKind)
 import Run.Event (
     Envelope (..),
@@ -180,7 +171,6 @@ import Run.Event (
         Forwarded,
         HandedBack,
         Held,
-        Observed,
         Overridden,
         QuestionParked,
         ReviewGathered,
@@ -212,8 +202,8 @@ import Run.Testlib.Store.Fixtures (
     appended,
     appendedAll,
     asking,
-    balancedRun,
     contextRun,
+    deniedRun,
     fileRef,
     opened,
     raw,
@@ -231,7 +221,6 @@ import Shared.Stored.Id (
     Digest (..),
     EventId (..),
     EventRef (..),
-    Key (Main),
     RunId,
     SessionId (..),
     SpanId (..),
@@ -922,14 +911,7 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
             it
                 "v_signals: a blocked call, its code who blocked it, never its command or reason"
                 $ viewedOf
-                    ( balancedRun run start . map (Observed . CallDenied . blockedBy) $
-                        [ Guard (GuardName "wait-guard")
-                        , Reviewer (Denied (Just (RuleName "Push To Main")))
-                        , Reviewer (Denied Nothing)
-                        , Reviewer NoVerdict
-                        , Reviewer Unavailable
-                        ]
-                    )
+                    (deniedRun run)
                     "SELECT signal, code, detail FROM v_signals ORDER BY seq"
                     `shouldReturn` [ ("tool_denied" :: Text, Just code, Nothing :: Maybe Text)
                                    | code <-
@@ -1908,14 +1890,3 @@ rooted :: Envelope -> Envelope
 rooted e = case e.event of
     SpanStarted _ -> e {session = Just (SessionId "root")}
     _ -> e
-
--- | The lead's shell call, blocked by this one.
-blockedBy :: Denier -> Denial
-blockedBy denier =
-    Denial
-        { caller = Main
-        , toolCall = Nothing
-        , denied = ShellCall "sleep 60"
-        , denier
-        , reason = "no waiting"
-        }

@@ -1072,7 +1072,6 @@ library engine-tests
     , kategory:flows-engineer
     , kategory:flows-tenx
     , kategory:joined-run
-    , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
