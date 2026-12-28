@@ -7,24 +7,28 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (EngineEvent (..), Start)
+import Engine.Run.Stored.Event qualified as Event (Start (..))
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..))
+import Facts.Questions.Data.Stored.Decider (ProofSource (..))
+import Facts.Questions.Data.Stored.Decider qualified as Event (Proof (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
-import Facts.Review.Logic.Verification (Quote (..))
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
 import Processes.Chief.Logic.ProvenAnswer
 import Processes.Chief.Testlib.LineageGen (led, logsFile, rootOf)
-import Run.Event hiding (Proof (..), Task (..))
-import Run.Event qualified as Event (
-    Proof (..),
-    SpanStart (..),
-    Start (..),
- )
+import Run.Event hiding (Task (..))
+import Run.Event qualified as Event (SpanStart (..))
 import Run.Testlib.EventGen (answeredHere, asksAt, asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead)
@@ -32,7 +36,10 @@ import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Stored.Artifact (FileKind (Notes, Plan), sha256Of)
 import Shared.Stored.FilePath (FileAt (..), Path)
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Quote (Quote (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Testlib.Spelled (absolutePath, oneLine, runId, titled, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -76,7 +83,11 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                 (\events -> judged proven {root = rootWith events})
                 [ forwarded Confirm
                 , forwarded Stuck
-                , [asks Pick, RetaggedSecurity qid, Forwarded qid TheUser]
+                ,
+                    [ asks Pick
+                    , OfQuestion (RetaggedSecurity qid)
+                    , OfQuestion (Forwarded qid TheUser)
+                    ]
                 ]
                 `shouldBe` map (Left . UsersKind (runId "r1")) [Confirm, Stuck, Security]
 
@@ -86,7 +97,7 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                     { root =
                         above
                             [ asks Security
-                            , Forwarded qid parent
+                            , OfQuestion (Forwarded qid parent)
                             , answeredHere qid (Chose "B") parent
                             ]
                     }
@@ -95,11 +106,13 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
         it
             "is Security for good once a run of the lineage raised it, closed there or not"
             $ map
-                ( \after -> judged proven {root = above ([asks Pick, RetaggedSecurity qid] <> after)}
+                ( \after ->
+                    judged
+                        proven {root = above ([asks Pick, OfQuestion (RetaggedSecurity qid)] <> after)}
                 )
                 [ []
-                , [Forwarded qid parent]
-                , [Forwarded qid parent, answeredHere qid (Chose "B") parent]
+                , [OfQuestion (Forwarded qid parent)]
+                , [OfQuestion (Forwarded qid parent), answeredHere qid (Chose "B") parent]
                 ]
                 `shouldBe` replicate 3 (Left (UsersKind (runId "c1") Security))
 
@@ -112,7 +125,7 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
             map
                 (\events -> judged proven {root = rootWith events})
                 [ [asks Pick]
-                , forwarded Pick <> [QuestionParked qid (oneLine "later")]
+                , forwarded Pick <> [OfQuestion (QuestionParked qid (oneLine "later"))]
                 , forwarded Pick <> [answeredHere qid (Chose "B") TheUser]
                 ]
                 `shouldBe` map (Left . NotWaiting) [InTriage, Parked, Closed]
@@ -179,7 +192,7 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                 ( withChiefLog $
                     opinionOn briefed
                         : opinionEnded 4 "UNSURE r1:2"
-                        : Voided 5 "a slip"
+                        : OfEngine (Voided 5 "a slip")
                         : opinionEnded 4 "READY r1:2 A"
                         : [opinionOn briefed, opinionEnded 8 "READY r1:2 A"]
                 )
@@ -216,7 +229,7 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                     [ opinionOn briefed
                     , opinionClosed 4 (Just "UNSURE r1:2")
                     , opinionEnded 4 "READY r1:2 A"
-                    , Voided 6 "a slip"
+                    , OfEngine (Voided 6 "a slip")
                     ]
                 )
                 `shouldBe` Left (NotAgreed "UNSURE r1:2")
@@ -224,7 +237,7 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
         it "proves nothing once chief voids it" $
             judged
                 ( withChiefLog
-                    [opinionOn briefed, opinionEnded 4 "READY r1:2 A", Voided 5 "a slip"]
+                    [opinionOn briefed, opinionEnded 4 "READY r1:2 A", OfEngine (Voided 5 "a slip")]
                 )
                 `shouldBe` Left NoOpinion
 
@@ -243,9 +256,11 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                 ( withChiefLog
                     [ opinionOn briefed
                     , opinionEnded 4 "READY r1:2 A"
-                    , Instructed
-                        (Instruction RuleInstruction (verbatim "Use spaces in code.") Nothing)
-                        (Just 2)
+                    , OfNote
+                        ( Instructed
+                            (Instruction RuleInstruction (verbatim "Use spaces in code.") Nothing)
+                            (Just 2)
+                        )
                     ]
                 )
                 `shouldBe` Left QuoteNotFound
@@ -258,7 +273,11 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
             let source = sourceIn scene
             cover 2 "a plan's confirm" (source /= InstructedLine (saidAt scene))
             permitted
-                (evidenceIn scene [saying PermissionInstruction] [Forwarded qid TheUser])
+                ( evidenceIn
+                    scene
+                    [saying PermissionInstruction]
+                    [OfQuestion (Forwarded qid TheUser)]
+                )
                 === Right (Proven (Event.Proof (runId "f1") source smallPlans Nothing) permission)
 
         it "is found whatever else the user said in the same words, until revoked"
@@ -276,7 +295,8 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                             permission
                         )
                 revoke <-
-                    forAll (Gen.element (Voided at "a slip" : map (insteadOf at) [minBound ..]))
+                    forAll
+                        (Gen.element (OfEngine (Voided at "a slip") : map (insteadOf at) [minBound ..]))
                 permitted planned {chief = permitting (given <> [revoke])}
                     === Left (UsersKind (runId "r1") Confirm)
 
@@ -290,7 +310,7 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
             map
                 (\events -> permitted planned {root = rootWith events})
                 [ [asks Confirm]
-                , forwarded Confirm <> [QuestionParked qid (oneLine "later")]
+                , forwarded Confirm <> [OfQuestion (QuestionParked qid (oneLine "later"))]
                 , forwarded Confirm <> [answeredHere qid (Chose "B") TheUser]
                 ]
                 `shouldBe` map (Left . NotWaiting) [InTriage, Parked, Closed]
@@ -302,13 +322,14 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                 scene <- forAll (genScene Gen.enumBounded)
                 -- The fold refuses the forward of a Fact, so one waits in triage only.
                 let agentsOwn = scene.kind == Fact && null scene.raised
-                    sentUp = [Forwarded qid TheUser]
+                    sentUp = [OfQuestion (Forwarded qid TheUser)]
+                    parked = OfQuestion (QuestionParked qid (oneLine "later"))
                 waits <-
                     forAll . Gen.element $
                         []
                             : [ events
                               | not agentsOwn
-                              , events <- [sentUp, sentUp <> [QuestionParked qid (oneLine "later")]]
+                              , events <- [sentUp, sentUp <> [parked]]
                               ]
                 cover 5 "its agent's own" agentsOwn
                 cover 10 "sent up by the answer" (null waits && not agentsOwn)
@@ -325,7 +346,9 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                                 )
                 switchOff <-
                     forAll . Gen.element $
-                        [Voided (saidAt scene) "a slip", insteadOf (saidAt scene) RuleInstruction]
+                        [ OfEngine (Voided (saidAt scene) "a slip")
+                        , insteadOf (saidAt scene) RuleInstruction
+                        ]
                 let off = judgedOn [saying AutonomousInstruction, switchOff]
                 off === judgedOn [saying GoalInstruction, switchOff]
                 assert (isLeft off)
@@ -334,7 +357,8 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
             permitted
                 planned
                     { chief = permitting (map saying [PermissionInstruction, AutonomousInstruction])
-                    , root = rootWith (forwarded Pick <> [QuestionParked qid (oneLine "later")])
+                    , root =
+                        rootWith (forwarded Pick <> [OfQuestion (QuestionParked qid (oneLine "later"))])
                     }
                 `shouldBe` Right
                     ( Proven
@@ -367,7 +391,9 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
         it "is of the plan file logged before, once its run voids the last" $
             map
                 (planPath . rootWith . ([logsFile Plan "/w/a.md", logsFile Plan "/w/b.md"] <>))
-                [[Voided 3 "a slip"], [Voided 3 "a slip", Voided 2 "a slip"]]
+                [ [OfEngine (Voided 3 "a slip")]
+                , [OfEngine (Voided 3 "a slip"), OfEngine (Voided 2 "a slip")]
+                ]
                 `shouldBe` [Just (absolutePath "/w/a.md"), Nothing]
 
 -- | Judged on a quote of the user's permission.
@@ -406,7 +432,7 @@ genScene :: Gen Kind -> Gen Scene
 genScene genKind =
     Scene
         <$> genKind
-        <*> Gen.frequency [(3, pure []), (1, pure [RetaggedSecurity qid])]
+        <*> Gen.frequency [(3, pure []), (1, pure [OfQuestion (RetaggedSecurity qid)])]
         <*> Gen.element [Itself, Subagent (AgentRole "researcher"), ChildRun (runId "c1")]
         <*> Gen.element [Engineer, TenX, Architect]
         <*> Gen.element ["a", "other"]
@@ -458,7 +484,7 @@ permitting given =
 
 -- | Chief's run: the launch of this session, then these events, the first at seq 3.
 launching :: Text -> [Event] -> Lineage
-launching session = chiefLogging . (Launched (launchIn (SessionId session)) :)
+launching session = chiefLogging . (OfEngine (Launched (launchIn (SessionId session))) :)
 
 -- | Chief's run, every line of it by chief's session.
 chiefLogging :: [Event] -> Lineage
@@ -469,13 +495,17 @@ chiefLogging =
 
 saying :: InstructionKind -> Event
 saying kind =
-    Instructed
-        (Instruction kind (verbatim ("Listen.\n" <> permission)) Nothing)
-        Nothing
+    OfNote
+        ( Instructed
+            (Instruction kind (verbatim ("Listen.\n" <> permission)) Nothing)
+            Nothing
+        )
 
 -- | Other words of the user's, which replace the instruction at this seq.
 insteadOf :: Natural -> InstructionKind -> Event
-insteadOf at kind = Instructed (Instruction kind (verbatim "Ask me first.") Nothing) (Just at)
+insteadOf at kind =
+    OfNote
+        (Instructed (Instruction kind (verbatim "Ask me first.") Nothing) (Just at))
 
 permission :: Text
 permission = "You may confirm small plans."
@@ -533,10 +563,12 @@ chiefOn session said =
 chiefFrom :: Text -> [Event] -> Lineage
 chiefFrom session events =
     chiefLogging $
-        Instructed
-            (Instruction RuleInstruction (verbatim "Be brief.\nUse tabs in code.") Nothing)
-            Nothing
-            : Launched (launchIn (SessionId session))
+        OfNote
+            ( Instructed
+                (Instruction RuleInstruction (verbatim "Be brief.\nUse tabs in code.") Nothing)
+                Nothing
+            )
+            : OfEngine (Launched (launchIn (SessionId session)))
             : events
 
 opinionOn :: Text -> Event
@@ -544,17 +576,18 @@ opinionOn = briefing (AgentRole "second-opinion")
 
 briefing :: AgentRole -> Text -> Event
 briefing role brief = case leadSpawn role of
-    SpanStarted spawn -> SpanStarted spawn {Event.brief = brief}
+    OfEngine (SpanStarted spawn) -> OfEngine (SpanStarted spawn {Event.brief = brief})
     other -> other
 
 -- | The opinion asked at this seq hands this back.
 opinionEnded :: Natural -> Text -> Event
 opinionEnded n message =
-    SpanEnded (SpanId n) (WithHandback (Told ReadyWord) message) unreported Nothing
+    OfEngine
+        (SpanEnded (SpanId n) (WithHandback (Told ReadyWord) message) unreported Nothing)
 
 -- | The opinion asked at this seq stops with no hand-back, leaving this closing message, if any.
 opinionClosed :: Natural -> Maybe Text -> Event
-opinionClosed n closing = SpanEnded (SpanId n) (NoHandback closing) unreported Nothing
+opinionClosed n closing = OfEngine (SpanEnded (SpanId n) (NoHandback closing) unreported Nothing)
 
 briefed :: Text
 briefed = "Question r1:2, as asked:\nWhich?\nRead docs/a.md"
@@ -584,13 +617,13 @@ above events =
         (asked Pick [])
 
 forwarded :: Kind -> [Event]
-forwarded kind = [asks kind, Forwarded qid TheUser]
+forwarded kind = [asks kind, OfQuestion (Forwarded qid TheUser)]
 
 asks :: Kind -> Event
 asks kind = asksAt (StateName "context") "Which?" qid kind Itself
 
 firstOf :: Text -> Envelope
-firstOf name = inSession (SessionId "a") (lineOf (runId name) 0 (Started start))
+firstOf name = inSession (SessionId "a") (lineOf (runId name) 0 (OfEngine (Started start)))
 
 qid :: QId
 qid = QId (runId "r1") 2

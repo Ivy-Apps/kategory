@@ -7,7 +7,6 @@ import Data.Text qualified as Text
 import Facts.Questions.Data.Stored.Question (Question (qid))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Chief.Logic.Inbox (
     Answerer (..),
     Item (..),
@@ -31,6 +30,7 @@ import Processes.Chief.View.Inbox (help, wake)
 import Processes.Hooks.Data.Stored.Observation (ErrorKind (RateLimited))
 import Shared.Stored.Artifact (AbsPath, sha256Of)
 import Shared.Stored.Id (SessionId (..))
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Testlib.Golden (golden)
 import Shared.Testlib.Spelled (absolutePath, run)

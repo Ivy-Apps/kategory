@@ -7,12 +7,14 @@ module Run.Testlib.SpanLines (
 ) where
 
 import Data.Text (Text)
+import Engine.Run.Stored.Event (EngineEvent (..))
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Run.Event
 import Shared.Testlib.Spelled (runId)
 
 -- | The child engineer an architect spawns on 'Run.Testlib.RunGen.spawnPrompt'.
 childSpawned :: Event
-childSpawned = Spawned (Child (runId "c1") Untasked "/wt/c1")
+childSpawned = OfWorkgraph (Spawned (Child (runId "c1") Untasked "/wt/c1"))
 
 -- | The lead's own spawn of this role: its span under no other.
 leadSpawn :: AgentRole -> Event
@@ -25,15 +27,17 @@ leadSpan origin role = agentBegan origin role "Work."
 -- | A span of this role, begun this way with this brief, its parent and model unreported.
 agentBegan :: SpanOrigin -> AgentRole -> Text -> Event
 agentBegan origin role brief =
-    SpanStarted
-        SpanStart
-            { role
-            , family = role
-            , harness = Harness "claude-code"
-            , brief
-            , parent = Nothing
-            , model = Nothing
-            , step = Nothing
-            , checkout = NoRepo
-            , origin
-            }
+    OfEngine
+        ( SpanStarted
+            SpanStart
+                { role
+                , family = role
+                , harness = Harness "claude-code"
+                , brief
+                , parent = Nothing
+                , model = Nothing
+                , step = Nothing
+                , checkout = NoRepo
+                , origin
+                }
+        )

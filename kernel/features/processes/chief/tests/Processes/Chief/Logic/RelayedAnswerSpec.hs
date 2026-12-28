@@ -9,7 +9,15 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..))
+import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (AnsweredBy),
@@ -24,18 +32,17 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.RelayedAnswer
 import Run.Event
-import Run.Fold (
-    Append (..),
-    Refusal (..),
-    RunState (..),
-    appendTo,
- )
+import Run.Fold (Append (..), appendTo)
 import Run.Fold qualified as Fold
+import Run.Lifecycle qualified as Lifecycle
+import Run.State (Refusal (..), RunState (..))
+import Run.State qualified as State
 import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
 import Run.Testlib.LogLines (fuelSet, line, logOf, start)
 import Run.Testlib.RunGen (childLead, flowGraph, replayedOn, toSlice)
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Testlib.Spelled (oneLine, run, runId, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -47,13 +54,16 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
             map
                 (newEvents (UserSays b) . after)
                 [[], [Park]]
-                `shouldBe` replicate 2 (Right [Answered asked b TheUser (userSaid b)])
+                `shouldBe` replicate 2 (Right [OfQuestion (Answered asked b TheUser (userSaid b))])
 
         it "replace chief's own answer in one go, the same reply too" $
             map
                 (\reply -> newEvents (UserSays reply) (after [ChiefProves a]))
                 [a, b]
-                `shouldBe` [ Right [Voided 5 voidReason, Answered asked reply TheUser (userSaid reply)]
+                `shouldBe` [ Right
+                                [ OfEngine (Voided 5 voidReason)
+                                , OfQuestion (Answered asked reply TheUser (userSaid reply))
+                                ]
                            | reply <- [a, b]
                            ]
 
@@ -77,7 +87,7 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
             newEvents
                 (UserSays a)
                 (reopened (after [InSession a, UserSays b, UserRewords b]))
-                `shouldBe` Right [beside a (Just 7), Answered asked a TheUser (userSaid a)]
+                `shouldBe` Right [beside a (Just 7), OfQuestion (Answered asked a TheUser (userSaid a))]
 
         it "answer the question where a ruling rests on the older words" $ do
             let relayed =
@@ -90,9 +100,9 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
                 (UserSays a)
                 (after [ChiefProves a, RuleOnAnswer, UserSays b, VoidRuling])
                 `shouldBe` Right
-                    [ Voided 5 voidReason
+                    [ OfEngine (Voided 5 voidReason)
                     , beside a (Just 7)
-                    , Answered asked a TheUser (userSaid a)
+                    , OfQuestion (Answered asked a TheUser (userSaid a))
                     ]
 
         it "log the user's first answer again once the user came back to it" $
@@ -102,7 +112,10 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
         it "are logged when the run ruled on the question itself" $
             newEvents
                 (UserSays b)
-                (ran start [asksWhich asked Pick Itself, RuledOn asked (yesOn Nothing)])
+                ( ran
+                    start
+                    [asksWhich asked Pick Itself, OfQuestion (RuledOn asked (yesOn Nothing))]
+                )
                 `shouldBe` Right [beside b Nothing]
 
         it "are news again once another instruction retired them" $
@@ -113,7 +126,8 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
                     ( forwardedTo TheUser
                         <> [ answeredHere asked a TheUser
                            , beside b Nothing
-                           , Instructed (Instruction RuleInstruction (verbatim "neither") Nothing) (Just 6)
+                           , OfNote
+                                (Instructed (Instruction RuleInstruction (verbatim "neither") Nothing) (Just 6))
                            ]
                     )
                 )
@@ -121,21 +135,24 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
 
         it "are refused, not lost in silence, when a run over cannot hold them beside" $
             newEvents (UserSays b) (after [UserSays a, StopRun])
-                `shouldBe` Left (Barred run (Fold.AfterStop (Stop (Gave Blocked) "enough")))
+                `shouldBe` Left (Barred run (Lifecycle.AfterStop (Stop (Gave Blocked) "enough")))
 
         it "answer a child's question as its parent run does" $
             newEvents
                 (UserSays b)
                 ( ran
                     childLead
-                    (forwardedTo parent <> [Answered asked a parent (chiefProof a)])
+                    (forwardedTo parent <> [OfQuestion (Answered asked a parent (chiefProof a))])
                 )
-                `shouldBe` Right [Voided 5 voidReason, Answered asked b parent (userSaid b)]
+                `shouldBe` Right
+                    [ OfEngine (Voided 5 voidReason)
+                    , OfQuestion (Answered asked b parent (userSaid b))
+                    ]
 
     describe "chief's own answer" $ do
         it "answers an open question" $
             newEvents (ChiefProves a) (after [])
-                `shouldBe` Right [Answered asked a TheUser (chiefProof a)]
+                `shouldBe` Right [OfQuestion (Answered asked a TheUser (chiefProof a))]
 
         it "sends a question in triage up first, once its run's plan is confirmed too" $ do
             let inTriage = asksWhich asked Design Itself
@@ -145,14 +162,21 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
             map (newEvents (ChiefProves a)) [ran start [inTriage], confirmed]
                 `shouldBe` replicate
                     2
-                    (Right [Forwarded asked TheUser, Answered asked a TheUser (chiefProof a)])
+                    ( Right
+                        [ OfQuestion (Forwarded asked TheUser)
+                        , OfQuestion (Answered asked a TheUser (chiefProof a))
+                        ]
+                    )
 
         it "on a child's question goes up from its parent run, and down into the child" $ do
             let inParent = ran start [asksWhich asked Design (ChildRun (runId "c1"))]
                 inChild = ran childLead (forwardedTo parent)
             map (newEvents (ChiefProves a)) [inParent, inChild]
-                `shouldBe` [ Right [Forwarded asked TheUser, Answered asked a TheUser (chiefProof a)]
-                           , Right [Answered asked a parent (chiefProof a)]
+                `shouldBe` [ Right
+                                [ OfQuestion (Forwarded asked TheUser)
+                                , OfQuestion (Answered asked a TheUser (chiefProof a))
+                                ]
+                           , Right [OfQuestion (Answered asked a parent (chiefProof a))]
                            ]
 
         it "is refused on an open question the user has words on" $
@@ -196,10 +220,10 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
                         , (UserRewords reply, reworded reply, otherWordsFor reply)
                         ]
                 case taking act before of
-                    Left _ -> assert (Fold.over before.state)
+                    Left _ -> assert (State.over before.state)
                     Right once -> do
                         let overOlder =
-                                isJust (Fold.pendingAt before.state asked)
+                                isJust (State.pendingAt before.state asked)
                                     && not (null (wordsInForce before))
                         cover 3 "answered over older words" overOlder
                         cover 1 "over older words a ruling rests on" $
@@ -224,11 +248,11 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
             case newEvents (UserSays reply) before of
                 Left _ -> pure ()
                 Right events -> do
-                    let voids = [n | Voided n _ <- events]
+                    let voids = [n | OfEngine (Voided n _) <- events]
                         older =
                             [n | (n, one) <- Map.toList before.state.instructions, isJust one.about]
                         told = beside reply (listToMaybe older)
-                        answer = Answered asked reply TheUser (userSaid reply)
+                        answer = OfQuestion (Answered asked reply TheUser (userSaid reply))
                     cover 3 "replaced" (not (null voids))
                     cover 3 "beside chief's answer" (isJust (heldProof before) && null voids)
                     case voids of
@@ -268,7 +292,10 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
                 ( ran
                     start
                     ( forwardedTo TheUser
-                        <> [answeredHere asked a TheUser, Voided 5 "a typo", answeredHere asked b TheUser]
+                        <> [ answeredHere asked a TheUser
+                           , OfEngine (Voided 5 "a typo")
+                           , answeredHere asked b TheUser
+                           ]
                     )
                 )
                 `shouldBe` Nothing
@@ -311,17 +338,20 @@ taking act ran' = case act of
     UserRewords reply -> relayed reply (reworded reply)
     ChiefProves reply -> relayed reply (chiefProof reply)
     InSession reply -> commit ran' [answeredHere asked reply TheUser]
-    Park -> commit ran' [QuestionParked asked (oneLine "later")]
+    Park -> commit ran' [OfQuestion (QuestionParked asked (oneLine "later"))]
     RuleOnAnswer -> commit ran' (map ruledOn answers)
     RuleOnWords -> commit ran' (map ruledOn (Map.keys ran'.state.instructions))
-    VoidRuling -> commit ran' [undone e.seq | e <- keptLines ran', RuledOn _ _ <- [e.event]]
+    VoidRuling ->
+        commit
+            ran'
+            [undone e.seq | e <- keptLines ran', OfQuestion (RuledOn _ _) <- [e.event]]
     VoidProof -> commit ran' (map undone (toList (heldProof ran')))
     StopRun -> commit ran' [stop]
   where
     relayed reply = logWith (commit ran') . toLog ran'.state ran'.logged asked reply
-    ruledOn n = RuledOn other (yesOn (Just (basisOn n)))
-    answers = [e.seq | e <- keptLines ran', Answered {} <- [e.event]]
-    stop = Stopped (Stop (Gave Blocked) "enough")
+    ruledOn n = OfQuestion (RuledOn other (yesOn (Just (basisOn n))))
+    answers = [e.seq | e <- keptLines ran', OfQuestion Answered {} <- [e.event]]
+    stop = OfEngine (Stopped (Stop (Gave Blocked) "enough"))
 
 -- | All of the events or none, each a CLI line.
 commit :: Ran -> [Event] -> Either Refusal Ran
@@ -333,7 +363,7 @@ commit = foldM $ \before event -> do
 
 -- | The line at this seq voided by hand.
 undone :: Natural -> Event
-undone n = Voided n "undone"
+undone n = OfEngine (Voided n "undone")
 
 -- | The run's lines no void undid, oldest first.
 keptLines :: Ran -> [Envelope]
@@ -349,7 +379,7 @@ replaced ran' = replacedBefore ran'.logged asked
 
 -- | A ruling's basis on the line at this seq.
 basisOn :: Natural -> Basis
-basisOn n = AnsweredBy (eventId (line n (Voided 0 "")))
+basisOn n = AnsweredBy (eventId (line n (OfEngine (Voided 0 ""))))
 
 -- | The seq of chief's own answer the run holds, if it holds one.
 heldProof :: Ran -> Maybe Natural
@@ -357,7 +387,7 @@ heldProof ran' =
     listToMaybe
         [ e.seq
         | e <- keptLines ran'
-        , Answered _ _ _ decider <- [e.event]
+        , OfQuestion (Answered _ _ _ decider) <- [e.event]
         , byChief decider
         ]
 
@@ -371,7 +401,7 @@ ruledOnWords ran' =
     or
         [ basis == basisOn n
         | e <- keptLines ran'
-        , RuledOn _ Proposal {basis = Just basis} <- [e.event]
+        , OfQuestion (RuledOn _ Proposal {basis = Just basis}) <- [e.event]
         , n <- Map.keys ran'.state.instructions
         ]
 
@@ -379,7 +409,9 @@ ruledOnWords ran' =
 reopened :: Ran -> Ran
 reopened ran' =
     fromRight ran' $
-        commit ran' [undone e.seq | e <- keptLines ran', Answered {} <- [e.event]]
+        commit
+            ran'
+            [undone e.seq | e <- keptLines ran', OfQuestion Answered {} <- [e.event]]
 
 byChief :: Decider -> Bool
 byChief = \case
@@ -397,7 +429,7 @@ after = orFail . foldM (flip taking) (ran start (forwardedTo TheUser))
 ran :: Start -> [Event] -> Ran
 ran from events = orFail (commit begun (fuelSet Balanced : events))
   where
-    first = logOf (pure (Started from))
+    first = logOf (pure (OfEngine (Started from)))
     begun = Ran (replayedOn (flowGraph EngineerFlow) first) first
 
 orFail :: Either Refusal a -> a
@@ -465,7 +497,7 @@ forwardedTo :: Above -> [Event]
 forwardedTo above =
     [ asksWhich asked Design Itself
     , asksWhich other Pick Itself
-    , Forwarded asked above
+    , OfQuestion (Forwarded asked above)
     ]
 
 wordsFor :: Reply -> Text
@@ -480,7 +512,7 @@ reworded = UserSaid . verbatim . otherWordsFor
 
 -- | The user's words logged beside the answer, replacing this line.
 beside :: Reply -> Maybe Natural -> Event
-beside reply = Instructed (ruleAbout asked reply (wordsFor reply))
+beside reply = OfNote . Instructed (ruleAbout asked reply (wordsFor reply))
 
 chiefProof :: Reply -> Decider
 chiefProof reply = provenBy (replyWords reply) (InstructedLine 3)

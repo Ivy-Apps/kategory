@@ -24,6 +24,7 @@ import Engine.Plan.Work (
     Stamp (..),
  )
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Event (EngineEvent (SpanEnded, SpanStarted, Started))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -31,6 +32,9 @@ import Engine.Run.Stored.Span (
     SpanOrigin (..),
     SpanStart (..),
     unreported,
+ )
+import Facts.Workgraph.Data.Stored.Event (
+    WorkgraphEvent (SliceAdded, SliceMoved),
  )
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
@@ -47,13 +51,14 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Edits qualified as Edits
 import Run.Event (
     Envelope (..),
-    Event (SliceAdded, SliceMoved, SpanEnded, SpanStarted, Started),
+    Event (OfEngine, OfWorkgraph),
     Source (..),
  )
-import Run.Fold (RunState (..), replay)
+import Run.Fold (replay)
+import Run.Revisions qualified as Revisions
+import Run.State (RunState (..))
 import Run.Testlib.LogLines (fuelSet, line, logOf, start)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.Fuel (Fuel (..), atFuel)
@@ -173,19 +178,21 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
         let cut slice path = Slice.moved Low (Stamp 1) (s slice) (WorktreeCut (absolutePath path))
             revision c = Sha (Text.replicate 40 c)
             spawned slice version base =
-                SpanStarted
-                    ( SpanStart
-                        implementer
-                        implementer
-                        (Harness "claude-code")
-                        (Text.unlines (Slice.briefHead (s slice) version))
-                        Nothing
-                        Nothing
-                        Nothing
-                        (InRepo (absolutePath "/work/slice") base)
-                        Fresh
+                OfEngine
+                    ( SpanStarted
+                        ( SpanStart
+                            implementer
+                            implementer
+                            (Harness "claude-code")
+                            (Text.unlines (Slice.briefHead (s slice) version))
+                            Nothing
+                            Nothing
+                            Nothing
+                            (InRepo (absolutePath "/work/slice") base)
+                            Fresh
+                        )
                     )
-            endedAt seq' = SpanEnded (SpanId seq') (NoHandback Nothing) unreported
+            endedAt seq' = OfEngine . SpanEnded (SpanId seq') (NoHandback Nothing) unreported
         it "is the worktree the lead cut last for the slice" $
             (\work -> map (Slice.worktreeOf work) [s "s1", s "s2", s "s3"])
                 <$> planned
@@ -208,7 +215,7 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                                , endedAt 2 Nothing
                                ]
                         )
-             in map (`Edits.revisionsIn` logged) [s "s1", s "s2", s "s3"]
+             in map (`Revisions.revisionsIn` logged) [s "s1", s "s2", s "s3"]
                     `shouldBe` [Just (revision "a", revision "d"), Nothing, Nothing]
 
     describe "the slices' join" $ do
@@ -235,7 +242,10 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
         (`Work.attemptsOf` s "s1") . (.slices)
             <$> replay
                 g
-                ( logOf (Started start :| [fuelSet Low, SliceAdded (sliceOf "s1" []), spawn])
+                ( logOf
+                    ( OfEngine (Started start)
+                        :| [fuelSet Low, OfWorkgraph (SliceAdded (sliceOf "s1" [])), spawn]
+                    )
                     <> pure ((line 4 spawn) {source = Hook (Digest "00000000deadbeef")})
                 )
             `shouldBe` Right [Attempt (Revision 1) Runs Work.Recorded]
@@ -368,7 +378,7 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
     sortedRing = \case
         SpanGraph (Cycle ring) -> NonEmpty.toList (NonEmpty.sort ring)
         other -> error (show other)
-    spawn = SliceMoved (s "s1") (WorkerSent 1)
+    spawn = OfWorkgraph (SliceMoved (s "s1") (WorkerSent 1))
 
 ids :: [Text]
 ids = ["s1", "s2", "s3"]

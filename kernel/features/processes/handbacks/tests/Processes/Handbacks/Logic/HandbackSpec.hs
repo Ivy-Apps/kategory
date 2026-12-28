@@ -11,10 +11,13 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..), scopePath)
 import Engine.Graph.Step (StateName (..))
+import Engine.Run.Codec (parseStopLine)
 import Engine.Run.Stored.Child (Said (..))
+import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
+import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Data.Stored.Gap (
     Gap (..),
     GapArea (..),
@@ -27,10 +30,21 @@ import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText, genGapLine)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
+import Facts.Questions.Api (QuestionEvent (Asked))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (Kind (..), Question (..))
 import Facts.Questions.Testlib.QuestionGen (genQuestion)
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
+import Facts.Workgraph.Api (
+    WorkgraphEvent (
+        HandedBack,
+        SliceAdded,
+        SliceChanged,
+        SliceMoved,
+        Spawned,
+        TaskMoved
+    ),
+ )
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceEnding (..),
@@ -45,19 +59,8 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handbacks.Logic.Handback
 import Run.Catalog (outcome)
-import Run.Codec (parseStopLine)
 import Run.Event (
-    Event (
-        Asked,
-        Gapped,
-        HandedBack,
-        SliceAdded,
-        SliceChanged,
-        SliceMoved,
-        Spawned,
-        TaskMoved,
-        Took
-    ),
+    Event (OfGap, OfQuestion, OfWorkgraph, Took),
     stepTook,
     tookIn,
  )
@@ -228,7 +231,8 @@ typing = describe "typeHandback" $ do
     it "reads FAILED as the version failed" $
         (.events) <$> typed atImplement "implementer" "FAILED tests red"
             `shouldBe` Right
-                [ Event.WorkerHandedBack (AgentRole "implementer") (oneLine "FAILED tests red")
+                [ Event.OfEngine
+                    (Event.WorkerHandedBack (AgentRole "implementer") (oneLine "FAILED tests red"))
                 , slicesEnd 1 BriefFailed
                 ]
 
@@ -266,8 +270,9 @@ typing = describe "typeHandback" $ do
         $ map
             (fmap (.events) . typedOn (Just s2) atFixSliced "fixer")
             ["READY fixed\nTouches: auth", "READY fixed"]
-            `shouldBe` [ Right [SliceMoved s2 (WorkerEnded 1 BriefDone (Set.singleton Auth))]
-                       , Right [SliceMoved s2 (WorkerEnded 1 BriefDone Set.empty)]
+            `shouldBe` [ Right
+                            [OfWorkgraph (SliceMoved s2 (WorkerEnded 1 BriefDone (Set.singleton Auth)))]
+                       , Right [OfWorkgraph (SliceMoved s2 (WorkerEnded 1 BriefDone Set.empty))]
                        ]
 
     it "refuses a slice's hand-back by a role its job does not take" $
@@ -283,7 +288,7 @@ typing = describe "typeHandback" $ do
 
     it
         "ends no span for a hand-back by a known agent, whose span ends through its link"
-        $ (\result -> [ended | ended@Event.SpanEnded {} <- result.events])
+        $ (\result -> [ended | ended@(Event.OfEngine Event.SpanEnded {}) <- result.events])
             <$> typedFrom (Just (AgentId "a1")) steps Nothing fixing "fixer" "READY fixed"
             `shouldBe` Right []
 
@@ -291,7 +296,7 @@ typing = describe "typeHandback" $ do
         "ends the oldest open span of the role by the hand-back's token, with the hand-back in full"
         $ do
             let ending message =
-                    (\result -> [end | Event.SpanEnded _ end _ _ <- result.events])
+                    (\result -> [end | Event.OfEngine (Event.SpanEnded _ end _ _) <- result.events])
                         <$> typedOn Nothing fixing "fixer" message
             map ending ["READY fixed", "BLOCKED no access\nmore"]
                 `shouldBe` [ Right [Event.WithHandback (Event.Told Event.ReadyWord) "READY fixed"]
@@ -390,7 +395,7 @@ typing = describe "typeHandback" $ do
     it
         "asks a forked worker's stuck question under its line's id, after the line closing its child"
         $ fmap
-            (\typed' -> [asking.question.qid | Asked asking _ <- typed'.events])
+            (\typed' -> [asking.question.qid | OfQuestion (Asked asking _) <- typed'.events])
             (typed atGather "researcher" "NEEDS_DECISION stuck: two sources disagree")
             `shouldBe` Right [QId run 8]
 
@@ -398,13 +403,15 @@ typing = describe "typeHandback" $ do
         typed atImplement "engineer" "NEEDS_DECISION Design c1:2: which store?\nRun: c1"
             `shouldBe` Right
                 ( Typed
-                    [ Asked
-                        ( Asking
-                            (Question (QId (runId "c1") 2) Design (oneLine "which store?"))
-                            slicesAwait
-                            (ChildRun (runId "c1"))
+                    [ OfQuestion
+                        ( Asked
+                            ( Asking
+                                (Question (QId (runId "c1") 2) Design (oneLine "which store?"))
+                                slicesAwait
+                                (ChildRun (runId "c1"))
+                            )
+                            mempty
                         )
-                        mempty
                     ]
                     Nothing
                 )
@@ -426,8 +433,8 @@ typing = describe "typeHandback" $ do
         "keeps a question's qid when its hand-back names gaps, each well-formed one met at the step it closes"
         $ fmap
             ( \typed' ->
-                ( [asking.question.qid | Asked asking _ <- typed'.events]
-                , [(gap.text, gap.area) | Gapped gap <- typed'.events]
+                ( [asking.question.qid | OfQuestion (Asked asking _) <- typed'.events]
+                , [(gap.text, gap.area) | OfGap (Gapped gap) <- typed'.events]
                 )
             )
             ( typed
@@ -446,7 +453,7 @@ typing = describe "typeHandback" $ do
     it
         "accepts a hand-back with a malformed or sourceless Gap: line, logging no gap for it"
         $ fmap
-            (\typed' -> [gap.text | Gapped gap <- typed'.events])
+            (\typed' -> [gap.text | OfGap (Gapped gap) <- typed'.events])
             ( typed
                 atImplement
                 "implementer"
@@ -500,13 +507,15 @@ typing = describe "typeHandback" $ do
         ]
             `shouldBe` [ Right
                             ( Typed
-                                [ Asked
-                                    ( Asking
-                                        (Question (QId (runId "c1") 2) Design (oneLine "which store?"))
-                                        (StateName at)
-                                        (Subagent (AgentRole "nobody"))
+                                [ OfQuestion
+                                    ( Asked
+                                        ( Asking
+                                            (Question (QId (runId "c1") 2) Design (oneLine "which store?"))
+                                            (StateName at)
+                                            (Subagent (AgentRole "nobody"))
+                                        )
+                                        mempty
                                     )
-                                    mempty
                                 ]
                                 Nothing
                             )
@@ -570,7 +579,7 @@ typing = describe "typeHandback" $ do
     describe "a child's hand-back at the fan-out" $ do
         let fromChild = typed atFanOut "engineer"
             c1 = runId "c1"
-            fromC1 = HandedBack c1 (Just (refTo "t1"))
+            fromC1 = OfWorkgraph . HandedBack c1 (Just (refTo "t1"))
         it "refuses one that does not name its run" $
             fromChild "READY https://pr/1"
                 `shouldSatisfy` either
@@ -581,7 +590,7 @@ typing = describe "typeHandback" $ do
                 `shouldBe` Right
                     ( Typed
                         [ fromC1 (Finished (oneLine "https://pr/1") Routine)
-                        , TaskMoved (refTo "t1") (InReview (Url "https://pr/1"))
+                        , OfWorkgraph (TaskMoved (refTo "t1") (InReview (Url "https://pr/1")))
                         ]
                         Nothing
                     )
@@ -603,7 +612,7 @@ typing = describe "typeHandback" $ do
                     [ state
                     | Right recorded <-
                         [typed (atMerged task) "engineer" "READY https://pr/2\nRun: c1"]
-                    , TaskMoved _ state <- recorded.events
+                    , OfWorkgraph (TaskMoved _ state) <- recorded.events
                     ]
                 )
                 [plainTask "t1" [], roundTask "t1" "https://pr/1"]
@@ -622,13 +631,15 @@ typing = describe "typeHandback" $ do
                 `shouldBe` Right
                     ( Typed
                         [ fromC1 (AsksUp (QId c1 2))
-                        , Asked
-                            ( Asking
-                                (Question (QId c1 2) Design (oneLine "which store?"))
-                                engineers
-                                (ChildRun c1)
+                        , OfQuestion
+                            ( Asked
+                                ( Asking
+                                    (Question (QId c1 2) Design (oneLine "which store?"))
+                                    engineers
+                                    (ChildRun c1)
+                                )
+                                mempty
                             )
-                            mempty
                         ]
                         Nothing
                     )
@@ -692,40 +703,49 @@ typing = describe "typeHandback" $ do
     atImplement = atEvent 19
     -- At the slices' await, s1's brief changed while its implementer works on version 1.
     atImplementV2 =
-        after 19 [SliceChanged (Slice s1 [] (titled "a new brief") Slice.Builds)]
+        after
+            19
+            [OfWorkgraph (SliceChanged (Slice s1 [] (titled "a new brief") Slice.Builds))]
     -- At the slices' await, two implementers at work, one per slice of the plan.
     twoImplementing =
         after
             16
-            [ SliceAdded (sliceOf "s1" [])
-            , SliceAdded (sliceOf "s2" [])
+            [ OfWorkgraph (SliceAdded (sliceOf "s1" []))
+            , OfWorkgraph (SliceAdded (sliceOf "s2" []))
             , stepTook SliceDone
-            , SliceMoved s1 (WorkerSent 1)
-            , SliceMoved s2 (WorkerSent 1)
+            , OfWorkgraph (SliceMoved s1 (WorkerSent 1))
+            , OfWorkgraph (SliceMoved s2 (WorkerSent 1))
             ]
     -- At the slices' await, slice s1 a fix slice with its worker sent.
     atImplementFix =
         after
             16
-            [SliceAdded (fixSlice s1), stepTook SliceDone, SliceMoved s1 (WorkerSent 1)]
+            [ OfWorkgraph (SliceAdded (fixSlice s1))
+            , stepTook SliceDone
+            , OfWorkgraph (SliceMoved s1 (WorkerSent 1))
+            ]
     -- This role's worker handed back this line 1.
-    saysOf role = Event.WorkerHandedBack (AgentRole role) . oneLine
+    saysOf role = (Event.OfEngine . Event.WorkerHandedBack (AgentRole role)) . oneLine
     -- The implementer's stuck question, under the id of the run's next line.
     stuckAsked text =
-        Asked
-            ( Asking
-                (Question (QId run 7) Stuck (oneLine text))
-                slicesAwait
-                (Subagent (AgentRole "implementer"))
+        OfQuestion
+            ( Asked
+                ( Asking
+                    (Question (QId run 7) Stuck (oneLine text))
+                    slicesAwait
+                    (Subagent (AgentRole "implementer"))
+                )
+                mempty
             )
-            mempty
     -- At the fixers' await: the pick drew fix slice s2, its worker sent.
     atFixSliced = runAt fixSliced
-    fixSliced = picked [SliceAdded (fixSlice s2)] <> [SliceMoved s2 (WorkerSent 1)]
+    fixSliced =
+        picked [OfWorkgraph (SliceAdded (fixSlice s2))]
+            <> [OfWorkgraph (SliceMoved s2 (WorkerSent 1))]
     fixSlice slice = Slice slice [] (titled "fix A") (Slice.Fixes (Problem.Row (Label "A") :| []))
     s1 = sliceId "s1"
     s2 = sliceId "s2"
-    slicesEnd version ending = SliceMoved s1 (WorkerEnded version ending Set.empty)
+    slicesEnd version ending = OfWorkgraph (SliceMoved s1 (WorkerEnded version ending Set.empty))
     implementDone =
         stepTook (ImplementDone (Commit sha (Set.fromList [minBound .. maxBound])))
     atReReview = runAt (fixEvents <> [stepTook (FixDone (Commit sha Set.empty))])
@@ -736,17 +756,19 @@ typing = describe "typeHandback" $ do
     fixing =
         runAt
             ( fixSliced
-                <> [ Event.SpanStarted
-                        ( Event.SpanStart
-                            (AgentRole "fixer")
-                            (AgentRole "fixer")
-                            (Event.Harness "claude-code")
-                            "fix_slice"
-                            Nothing
-                            Nothing
-                            Nothing
-                            Event.NoRepo
-                            Event.Fresh
+                <> [ Event.OfEngine
+                        ( Event.SpanStarted
+                            ( Event.SpanStart
+                                (AgentRole "fixer")
+                                (AgentRole "fixer")
+                                (Event.Harness "claude-code")
+                                "fix_slice"
+                                Nothing
+                                Nothing
+                                Nothing
+                                Event.NoRepo
+                                Event.Fresh
+                            )
                         )
                    ]
             )
@@ -758,13 +780,13 @@ typing = describe "typeHandback" $ do
                 <> [Took mempty (outcome (ReviewRows sha))]
                 <> drawn
                 <> [Took mempty (outcome (PickLoop (Picks Set.empty Map.empty)))]
-    atFanOut = tenXAt (plainTask "t1" [] :| []) [Spawned (childOf "c1" "t1")]
+    atFanOut = tenXAt (plainTask "t1" [] :| []) [OfWorkgraph (Spawned (childOf "c1" "t1"))]
     -- The same fan-out, the task's PR merged before its child hands back.
     atMerged task =
         tenXAt
             (task :| [])
-            [ Spawned (childOf "c1" "t1")
-            , TaskMoved (refTo "t1") (Merged (Url "https://pr/1"))
+            [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+            , OfWorkgraph (TaskMoved (refTo "t1") (Merged (Url "https://pr/1")))
             ]
     slicesAwait = StateName "implementers"
     engineers = StateName "engineers"

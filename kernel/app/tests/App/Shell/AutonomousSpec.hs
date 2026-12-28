@@ -6,6 +6,12 @@ module App.Shell.AutonomousSpec (spec) where
 import App.Shell (linesInForce, modeSwitch)
 import Control.Monad (foldM_)
 import Data.List.NonEmpty (NonEmpty (..))
+import Engine.Run.Stored.Event (EngineEvent (Started), Start (..))
+import Facts.Notes.Api (NoteEvent (Instructed))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (GoalInstruction, RuleInstruction),
+ )
 import Hedgehog (PropertyT, annotateShow, evalEither, forAll, (===))
 import Numeric.Natural (Natural)
 import Processes.Autonomous.Testlib.Model (
@@ -15,13 +21,9 @@ import Processes.Autonomous.Testlib.Model (
     stepped,
  )
 import Processes.Autonomous.Testlib.Model qualified as Model
-import Run.Event (
-    Event (Instructed, Started),
-    Instruction (..),
-    InstructionKind (GoalInstruction, RuleInstruction),
-    Start (..),
- )
-import Run.Fold (Append (..), RunState, append)
+import Run.Event (Event (OfEngine, OfNote))
+import Run.Fold (Append (..), append)
+import Run.State (RunState)
 import Run.Testlib.LogLines (line, logOf, start)
 import Run.Testlib.RunGen (fleetGraph, replayedOn)
 import Shared.Stored.FlowName (LedFlow (Fleet))
@@ -64,10 +66,10 @@ bothStepped (model, run) step = do
 chiefsRun :: Verbatim -> RunState
 chiefsRun words' =
     replayedOn fleetGraph . logOf $
-        Started start {flow = Leads Fleet}
+        OfEngine (Started start {flow = Leads Fleet})
             :| [ said GoalInstruction words' Nothing
                , said RuleInstruction words' Nothing
                ]
 
 said :: InstructionKind -> Verbatim -> Maybe Natural -> Event
-said kind words' = Instructed (Instruction kind words' Nothing)
+said kind words' = OfNote . Instructed (Instruction kind words' Nothing)
