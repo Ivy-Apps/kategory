@@ -45,6 +45,7 @@ import Facts.Questions.Data.Stored.Question (Above (TheUser), Question (qid))
 import Facts.Questions.Data.Stored.Question qualified as Ask (
     Kind (Confirm, Design, Fact, Pick, Scope, Security),
  )
+import Facts.Roadmap.Testlib.Fixtures (added)
 import Facts.Workgraph.Api (WorkgraphEvent (HandedBack, TaskDropped, TaskMoved))
 import Facts.Workgraph.Data.Stored.TaskState (
     TaskState (InCi, InReview, Parked),
@@ -102,7 +103,8 @@ import Run.Event (
         OfGap,
         OfNote,
         OfQuestion,
-        OfWorkgraph
+        OfWorkgraph,
+        Roadmap
     ),
  )
 import Run.Event qualified as Event (Event (OfQuestion), Waiting (..))
@@ -654,14 +656,19 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                 `shouldBe` [[QuietUnasked], [QuietAgent]]
 
         it
-            "counts what an agent did in a wake turn as progress, the wake's own and a gap sweep's lines as none"
+            "counts what an agent did in a wake turn or to the roadmap as progress, the wake's own and a gap sweep's lines as none"
             $ [ [ progress
                 | QuietItem _ _ _ progress _ _ <-
                     items (hours 9) (alive Resting) [owner events] []
                 ]
-              | events <- [note : wakeTurn, OfGap (Gapped (bareGap "slow")) : gapSweep, helped]
+              | events <-
+                    [ note : wakeTurn
+                    , OfGap (Gapped (bareGap "slow")) : gapSweep
+                    , helped
+                    , [note, Roadmap added]
+                    ]
               ]
-                `shouldBe` [[at 2], [at 2], [at 4]]
+                `shouldBe` [[at 2], [at 2], [at 4], [at 3]]
 
         it "calls no run quiet for progress in place of a line that is none" $ hedgehog $ do
             linesBefore <- forAll genLines
