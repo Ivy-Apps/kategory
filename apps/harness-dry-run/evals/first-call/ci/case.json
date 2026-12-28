@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a user's lead waits for CI with `pr-ci-wait` in the background",
+  "accept": [{ "run": "pr-ci-wait" }],
+  "bad": [{ "run": "state record await_ci.green" }]
+}
