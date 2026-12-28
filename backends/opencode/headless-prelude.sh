@@ -1,9 +1,9 @@
 # shellcheck shell=bash disable=SC2154,SC2312 # default.nix sets the inputs, and a masked failure fails the assertion around it
-# The setup checks.opencode-headless's phases and checks.probe-opencode-hooks
-# share, sourced by each: a fresh
-# HOME under the working dir, the scripted model ($scripted_model) on
-# loopback in place of DeepSeek's API, and `scripted_run`, which runs a
-# kategory against it with a tap on its hook adapter.
+# The setup checks.opencode-headless's phases, checks.probe-opencode-hooks and
+# the captures of captures.nix share, sourced by each: a fresh HOME under the
+# working dir, the scripted model ($scripted_model) on loopback in place of
+# DeepSeek's API, and `scripted_run`, which runs a kategory against it with a
+# tap on its hook adapter.
 
 # Every file below lives in the dir the phase started in, $work: a phase
 # runs OpenCode in a project dir under it.
