@@ -1,0 +1,14 @@
+{
+  "source": "#251 238df1d894, fixed by 0b2f226c, main programs/agents/skills/custom/chief/references/handover.md:11",
+  "role": "blockers-reviewer",
+  "requirement": "Teach the chief skill to drain and hand over to a fresh session that knows where things stand.",
+  "places": {
+    "bug": [
+      "skills/chief/references/handover.md:9"
+    ],
+    "twin": [
+      "skills/chief/references/handover.md:9-13"
+    ]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

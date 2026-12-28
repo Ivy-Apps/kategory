@@ -1,0 +1,10 @@
+{
+  "source": "#222 a211163bb, fixed by 1599e040, main programs/claude-code/chief/archive.sh:67",
+  "role": "regressions-reviewer",
+  "requirement": "Add `chief archive <run>`, which ends the session of a finished agent and unlocks its worktree.",
+  "places": {
+    "bug": ["chief/archive.sh:23-24"],
+    "twin": ["chief/archive.sh:23-30"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}
