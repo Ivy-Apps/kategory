@@ -540,7 +540,7 @@ examplesFrom =
             testsSlot
             (ReviewerHandedBack (Concerned ReadyWord concern) Nothing)
         , CausesListed (Listing [titled "the parser loops"] 0)
-        , FindingRaised inWhole (findingAt "1.tests.1" onApi Major)
+        , FindingRaised inShard (findingAt "1.tests.1" onApi Major)
         ]
   where
     concern = Concern ("the limiter resets on restart" :| [])
@@ -569,8 +569,8 @@ logExamples =
     , ShardPlanned (plannedShard (shardId "ui"))
     , ShardDropped (shardId "api")
     , FileDeferred (path "docs") (text "a guide")
-    , FileReviewed tests WholeDiff (path "src/Api.hs")
-    , FindingRaised inWhole (findingAt "1.tests.2" onApi Minor)
+    , FileReviewed tests api (path "src/Api.hs")
+    , FindingRaised inShard (findingAt "1.tests.2" onApi Minor)
     , FindingTriaged (findingId "1.tests.1") (Kept Minor Other)
     , FindingVerified
         (findingId "1.tests.1")
@@ -578,11 +578,11 @@ logExamples =
     , ConcernDropped
         (ConcernId (round' 1) tests (no 1))
         (Discard (Disputed (text "the restart is planned")) Nothing)
-    , RequirementJudged g1 (r 1) Met (text "the limit holds")
+    , RequirementJudged (Slot (GroupId 1) api) (r 1) Met (text "the limit holds")
     ]
 
-inWhole :: Raise
-inWhole = At (ThisRound WholeDiff Nothing)
+inShard :: Raise
+inShard = At (ThisRound api Nothing)
 
 onApi :: Location
 onApi = InFile (path "src/Api.hs")
