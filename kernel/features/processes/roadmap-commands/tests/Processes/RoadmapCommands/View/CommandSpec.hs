@@ -20,7 +20,9 @@ spec = describe "a printed command of the roadmap" $ do
     for_
         [ (ShowRoadmap, "state roadmap")
         ,
-            ( AddItem (Known lower) [BriefIs (Known (at 7)), RoleIs TenXEngineer, IssueIs (prUrl onePr)]
+            ( AddItem
+                (Known lower)
+                [BriefIs (Known (at 7)), RoleIs TenXEngineer, IssueIs (prUrl onePr)]
             , "state roadmap add lower --brief '20261228-000000-aaaa:7' --role 10x-engineer --issue 'https://github.com/acme/widgets/pull/1'"
             )
         ,
@@ -28,7 +30,9 @@ spec = describe "a printed command of the roadmap" $ do
             , "state roadmap add \"<id>\" --brief \"<run>:<seq>\" --until merged"
             )
         ,
-            ( ChangeItem upper (TookOut lower :| [AfterAll (Known (Set.fromList [other, fourth]))])
+            ( ChangeItem
+                upper
+                (TookOut lower :| [AfterAll (Known (Set.fromList [other, fourth]))])
             , "state roadmap change upper --took-out lower \"<why>\" --after 'fourth,other'"
             )
         ,
@@ -41,7 +45,10 @@ spec = describe "a printed command of the roadmap" $ do
             )
         , (DropItem lower, "state roadmap drop lower")
         , (TakeItems, "state roadmap take \"<run>\"")
-        , (RetryAsUserDid lower, "state chief roadmap retry lower --user-did \"<answer>\"")
+        ,
+            ( RetryAsUserDid lower
+            , "state chief roadmap retry lower --user-did \"<answer>\""
+            )
         , (RetryAsChanged lower, "state chief roadmap retry lower --changed \"<why>\"")
         , (ParkForUser lower, "state chief roadmap park lower --needs-user \"<text>\"")
         , (RequestDeploy lower, "state chief roadmap deploy lower requested")
@@ -56,7 +63,9 @@ spec = describe "a printed command of the roadmap" $ do
 
     it "gives the shell the item's id as one word, whatever is in it" $
         hedgehog $ do
-            raw <- forAll (Gen.text (Range.linear 1 8) (Gen.element ("aZ9-_.'\"$`\\&;<>#*" :: String)))
+            raw <-
+                forAll
+                    (Gen.text (Range.linear 1 8) (Gen.element ("aZ9-_.'\"$`\\&;<>#*" :: String)))
             item <- evalEither (newItemId raw)
 
             fmap (map (.tokens)) (segments (commandText (DropItem item)))

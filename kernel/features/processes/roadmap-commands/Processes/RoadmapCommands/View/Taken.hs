@@ -22,7 +22,10 @@ takenLines run theirs mine taken =
         | otherwise = foldMap itemLines taken.adds
     itemLines item =
         ("added " <> itemIdText item.id)
-            : ["  parked, as there: " <> parkText park | (parked, park) <- taken.parks, parked == item.id]
+            : [ "  parked, as there: " <> parkText park
+              | (parked, park) <- taken.parks
+              , parked == item.id
+              ]
 
 parkText :: Park -> Text
 parkText = \case

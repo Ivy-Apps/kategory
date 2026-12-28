@@ -72,7 +72,8 @@ takeOfOwnRun run =
         { code = "own_roadmap"
         , what = "the take"
         , why = "run " <> runIdText run <> " is this run: its items are here already"
-        , fixes = pure (Fix (commandText TakeItems) "name the other run, such as the architect's")
+        , fixes =
+            pure (Fix (commandText TakeItems) "name the other run, such as the architect's")
         }
 
 -- | Whose the refused item is: one of this run, or one a take was about to add from that run.
@@ -85,41 +86,110 @@ refusedOf origin = \case
         itemRefused item "item_merged" "it merged: no edit, drop or start after that" $
             pure (addNew "for more work on it")
     BaseNotNeeded item bases ->
-        itemRefused item "base_not_needed" ("it would start on the branches of " <> names bases <> ", which it does not need") $
-            pure (needs item ("all it needs, " <> names bases <> " too"))
+        itemRefused
+            item
+            "base_not_needed"
+            ( "it would start on the branches of "
+                <> names bases
+                <> ", which it does not need"
+            )
+            $ pure (needs item ("all it needs, " <> names bases <> " too"))
     BaseTakenOut item bases ->
-        itemRefused item "base_taken_out" ("the start would bring back the code of " <> names bases <> ", which was taken out of its branch") $
-            pure (Fix (commandText ShowRoadmap) ("shows when " <> names bases <> " merged: start it then"))
+        itemRefused
+            item
+            "base_taken_out"
+            ( "the start would bring back the code of "
+                <> names bases
+                <> ", which was taken out of its branch"
+            )
+            $ pure
+                ( Fix
+                    (commandText ShowRoadmap)
+                    ("shows when " <> names bases <> " merged: start it then")
+                )
     CodeInBranch item bases ->
-        itemRefused item "code_in_branch" ("its branch holds the code of " <> names bases <> ", so it still needs them") $
-            pure (takeOut item bases)
+        itemRefused
+            item
+            "code_in_branch"
+            ("its branch holds the code of " <> names bases <> ", so it still needs them")
+            $ pure (takeOut item bases)
     BaseMerged item bases ->
-        itemRefused item "base_merged" ("the code of " <> names bases <> " was in its branch when they merged: it stays there, and so does the need") $
-            pure (needs item ("all it needs, " <> names bases <> " too"))
+        itemRefused
+            item
+            "base_merged"
+            ( "the code of "
+                <> names bases
+                <> " was in its branch when they merged: it stays there, and so does the need"
+            )
+            $ pure (needs item ("all it needs, " <> names bases <> " too"))
     NotABase item lower ->
-        itemRefused item "not_a_base" ("its branch does not hold the code of " <> itemIdText lower <> ": there is none to take out") $
-            pure (needs item ("only if it still needs " <> itemIdText lower <> ": all it needs but that one, or none"))
+        itemRefused
+            item
+            "not_a_base"
+            ( "its branch does not hold the code of "
+                <> itemIdText lower
+                <> ": there is none to take out"
+            )
+            $ pure
+                ( needs
+                    item
+                    ( "only if it still needs "
+                        <> itemIdText lower
+                        <> ": all it needs but that one, or none"
+                    )
+                )
     PrOfAnother item pr other ->
-        let notOthers = Fix (change other (pure PrIs)) ("if that one is " <> itemIdText item <> "'s: the right one of " <> itemIdText other)
-         in itemRefused item "pr_of_another" (urlText (prUrl pr) <> " is the pull request of " <> itemIdText other) $
-                case origin of
+        let notOthers =
+                Fix
+                    (change other (pure PrIs))
+                    ( "if that one is "
+                        <> itemIdText item
+                        <> "'s: the right one of "
+                        <> itemIdText other
+                    )
+         in itemRefused
+                item
+                "pr_of_another"
+                (urlText (prUrl pr) <> " is the pull request of " <> itemIdText other)
+                $ case origin of
                     OfThisRun -> Fix (change item (pure PrIs)) "its own pull request" :| [notOthers]
                     TakenOf _ -> pure notOthers
     PrClosed item pr ->
-        itemRefused item "pr_closed" ("its pull request " <> urlText (prUrl pr) <> " was closed without a merge") $
-            pure (Fix (commandText (RetryAsChanged item)) "in chief's run: say what changed, then set the new pull request")
+        itemRefused
+            item
+            "pr_closed"
+            ("its pull request " <> urlText (prUrl pr) <> " was closed without a merge")
+            $ pure
+                ( Fix
+                    (commandText (RetryAsChanged item))
+                    "in chief's run: say what changed, then set the new pull request"
+                )
     AlreadyStarted item pr ->
-        itemRefused item "item_started" ("it was started, and its pull request " <> urlText (prUrl pr) <> " is open") $
-            pure (Fix (commandText (DropItem item)) "once that pull request was seen closed")
+        itemRefused
+            item
+            "item_started"
+            ("it was started, and its pull request " <> urlText (prUrl pr) <> " is open")
+            $ pure
+                (Fix (commandText (DropItem item)) "once that pull request was seen closed")
     AlreadyDone item ->
         itemRefused item "item_done" "it is done: there is nothing to park" $
             pure (addNew "for more work on it")
     UserStepOpen item step ->
-        itemRefused item "user_step_open" ("it waits for a step of the user: " <> nonBlankText step) $
-            pure (Fix (commandText (RetryAsUserDid item)) "in the user's own words, once they said it is done")
+        itemRefused
+            item
+            "user_step_open"
+            ("it waits for a step of the user: " <> nonBlankText step)
+            $ pure
+                ( Fix
+                    (commandText (RetryAsUserDid item))
+                    "in the user's own words, once they said it is done"
+                )
     FailureOpen item failure ->
-        itemRefused item "failure_open" ("it is parked as failed: " <> nonBlankText failure) $
-            pure
+        itemRefused
+            item
+            "failure_open"
+            ("it is parked as failed: " <> nonBlankText failure)
+            $ pure
                 ( Fix
                     (inOneLine (RetryAsChanged item :| [ParkForUser item]))
                     "say what changed first, then the user's step"
@@ -128,12 +198,19 @@ refusedOf origin = \case
         itemRefused item "no_item_pr" "it has no pull request to leave open" $
             pure (Fix (change item (pure PrIs)) "its pull request")
     NoUserStep item (Just failure) ->
-        itemRefused item "no_user_step" ("it is parked as failed, not on a step of the user: " <> nonBlankText failure) $
-            pure (Fix (commandText (RetryAsChanged item)) "say what changed since it failed")
+        itemRefused
+            item
+            "no_user_step"
+            ("it is parked as failed, not on a step of the user: " <> nonBlankText failure)
+            $ pure
+                (Fix (commandText (RetryAsChanged item)) "say what changed since it failed")
     NoUserStep item Nothing ->
         itemRefused item "no_user_step" "it waits for no step of the user" $
             Fix (commandText ShowRoadmap) "shows how it stands"
-                :| [Fix (commandText (RetryAsChanged item)) "only if its pull request was closed or its starts ran out"]
+                :| [ Fix
+                        (commandText (RetryAsChanged item))
+                        "only if its pull request was closed or its starts ran out"
+                   ]
     NotMerged item ->
         itemRefused item "item_not_merged" "no deploy before its merge" $
             pure (Fix (commandText (RequestDeploy item)) "once it merged")
@@ -152,20 +229,28 @@ graphRefused origin = \case
             Fix (commandText ShowRoadmap) "lists the items"
                 :| [Fix (commandText (AddItem (Known item) newItem)) "to add it"]
     Work.Exists item ->
-        itemRefused item "roadmap_item_exists" "the roadmap has an item of that id already" $
-            case origin of
+        itemRefused
+            item
+            "roadmap_item_exists"
+            "the roadmap has an item of that id already"
+            $ case origin of
                 OfThisRun ->
                     Fix (change item (pure (BriefIs Blank))) "to change it instead"
                         :| [addNew "under another id"]
                 TakenOf run -> otherIdThan item run
     Work.Dropped item ->
-        itemRefused item "roadmap_item_dropped" "it was dropped here, and a dropped id is never used again" $
-            case origin of
+        itemRefused
+            item
+            "roadmap_item_dropped"
+            "it was dropped here, and a dropped id is never used again"
+            $ case origin of
                 OfThisRun -> pure (addNew "under another id")
                 TakenOf run -> otherIdThan item run
     Work.Cycle (item :| []) ->
         itemRefused item "roadmap_item_cycle" "it would wait for itself" $
-            Fix (commandText (AddItem (Known item) newItem)) "to add it: leave it out of its own --after"
+            Fix
+                (commandText (AddItem (Known item) newItem))
+                "to add it: leave it out of its own --after"
                 :| [needs item "to change it: all it needs but itself, or none"]
     Work.Cycle ring ->
         Refused
@@ -173,11 +258,18 @@ graphRefused origin = \case
             , what = "items " <> names ring
             , why = "they would wait for each other in a cycle"
             , fixes =
-                pure (needs (NonEmpty.head ring) "or change another of them: all it needs but those of the cycle, or none")
+                pure
+                    ( needs
+                        (NonEmpty.head ring)
+                        "or change another of them: all it needs but those of the cycle, or none"
+                    )
             }
     Work.Needed item needing ->
-        itemRefused item "roadmap_item_needed" ("not dropped: " <> names needing <> " need it") $
-            pure
+        itemRefused
+            item
+            "roadmap_item_needed"
+            ("not dropped: " <> names needing <> " need it")
+            $ pure
                 ( Fix
                     ( inOneLine
                         ( fmap (\one -> ChangeItem one (pure (AfterAll Blank))) needing
@@ -214,8 +306,13 @@ otherIdThan :: ItemId -> RunId -> NonEmpty Fix
 otherIdThan item run =
     Fix
         (commandText (ResumeRun run))
-        ("if that run goes on: drop " <> itemIdText item <> " there, add it under another id, then take again")
-        :| [addNew "if that run is over: add its items here by hand, this one under another id"]
+        ( "if that run goes on: drop "
+            <> itemIdText item
+            <> " there, add it under another id, then take again"
+        )
+        :| [ addNew
+                "if that run is over: add its items here by hand, this one under another id"
+           ]
 
 addNew :: Text -> Fix
 addNew = Fix (commandText (AddItem Blank newItem))

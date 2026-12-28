@@ -22,13 +22,15 @@ spec = describe "what a take prints" $ do
                        ]
 
     it "says that a second take finds nothing new" $
-        printed [added] [tookFrom 0 (itemOf lower)] `shouldBe` ["no new items in run there"]
+        printed [added] [tookFrom 0 (itemOf lower)]
+            `shouldBe` ["no new items in run there"]
 
     it "says that the other run has no items" $
         printed [] [added] `shouldBe` ["run there has no items"]
 
-    it "gives both values of each field that differs, and the command that makes it as there" $
-        printed
+    it
+        "gives both values of each field that differs, and the command that makes it as there"
+        $ printed
             [ added
             , ItemChanged lower $
                 Change
@@ -48,8 +50,14 @@ spec = describe "what a take prints" $ do
                        , "  to make it as there: state roadmap change lower --brief '20261228-000000-aaaa:7' --role 10x-engineer --until merged --issue 'https://github.com/acme/widgets/pull/1'"
                        ]
 
-    it "gives both lists of needs that differ, and no command that would wipe the links made here" $
-        printed [added, addedUpper] [tookFrom 0 (itemOf lower), tookFrom 1 (itemWith Engineer [lower] upper), needing [] upper]
+    it
+        "gives both lists of needs that differ, and no command that would wipe the links made here"
+        $ printed
+            [added, addedUpper]
+            [ tookFrom 0 (itemOf lower)
+            , tookFrom 1 (itemWith Engineer [lower] upper)
+            , needing [] upper
+            ]
             `shouldBe` [ "no new items in run there"
                        , "upper differs, and stays as it is here"
                        , "  needs here: none; there: lower"
@@ -72,7 +80,10 @@ spec = describe "what a take prints" $ do
 -- | The lines of a take from a run with these events, into one with those.
 printed :: [RoadmapEvent] -> [RoadmapEvent] -> [Text]
 printed theirs mine =
-    either (error . show) (takenLines there theirRoadmap myRoadmap) (take theirRoadmap myRoadmap)
+    either
+        (error . show)
+        (takenLines there theirRoadmap myRoadmap)
+        (take theirRoadmap myRoadmap)
   where
     theirRoadmap = roadmapOf (EventRef there) theirs
     myRoadmap = roadmapOf at mine

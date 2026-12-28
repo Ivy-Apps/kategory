@@ -17,15 +17,18 @@ spec :: Spec
 spec = do
     describe "a refused edit of the roadmap" $ do
         for_ edits $ \(refusal, code, why, commands) ->
-            it ("says why, and what leads on: " <> Text.unpack code <> ", " <> Text.unpack why) $
-                editRefused refusal `shouldRead` (code, why, commands)
+            it
+                ("says why, and what leads on: " <> Text.unpack code <> ", " <> Text.unpack why)
+                $ editRefused refusal `shouldRead` (code, why, commands)
 
         it "has a code of its own per case" $
             let codes = [(editRefused refusal).code | (refusal, _, _, _) <- edits]
              in length (nubOrd codes) `shouldBe` 21
 
-        it "says that chief runs it, where another run may read a fix only chief can take" $
-            for_ [CodeInBranch upper (pure lower), PrClosed lower onePr] $ \refusal ->
+        it
+            "says that chief runs it, where another run may read a fix only chief can take"
+            $ for_ [CodeInBranch upper (pure lower), PrClosed lower onePr]
+            $ \refusal ->
                 map (.fitsWhen) (toList (editRefused refusal).fixes)
                     `shouldSatisfy` all ("in chief's run" `Text.isPrefixOf`)
 
@@ -37,13 +40,14 @@ spec = do
         it "is refused from the run itself, and asks for the other one" $
             takeOfOwnRun there
                 `shouldRead` ( "own_roadmap"
-                        , "run there is this run: its items are here already"
-                        , ["state roadmap take \"<run>\""]
-                        )
+                             , "run there is this run: its items are here already"
+                             , ["state roadmap take \"<run>\""]
+                             )
   where
     shouldRead :: Refused -> (Text, Text, [Text]) -> Expectation
     refused `shouldRead` expected =
-        (refused.code, refused.why, map (.command) (toList refused.fixes)) `shouldBe` expected
+        (refused.code, refused.why, map (.command) (toList refused.fixes))
+            `shouldBe` expected
 
 edits :: [(Refusal, Text, Text, [Text])]
 edits =
@@ -51,7 +55,10 @@ edits =
         ( ItemGraph (Work.Unknown lower)
         , "unknown_roadmap_item"
         , "it is not in the roadmap"
-        , ["state roadmap", "state roadmap add lower --brief \"<run>:<seq>\" --role engineer"]
+        ,
+            [ "state roadmap"
+            , "state roadmap add lower --brief \"<run>:<seq>\" --role engineer"
+            ]
         )
     ,
         ( ItemGraph (Work.Exists lower)
@@ -88,7 +95,12 @@ edits =
             [ "state roadmap change upper --after \"<id>\" && state roadmap change other --after \"<id>\" && state roadmap drop lower"
             ]
         )
-    , (AlreadyMerged lower, "item_merged", "it merged: no edit, drop or start after that", [addNew])
+    ,
+        ( AlreadyMerged lower
+        , "item_merged"
+        , "it merged: no edit, drop or start after that"
+        , [addNew]
+        )
     ,
         ( BaseNotNeeded upper (pure lower)
         , "base_not_needed"
@@ -142,7 +154,12 @@ edits =
         , "it was started, and its pull request https://github.com/acme/widgets/pull/1 is open"
         , ["state roadmap drop lower"]
         )
-    , (AlreadyDone lower, "item_done", "it is done: there is nothing to park", [addNew])
+    ,
+        ( AlreadyDone lower
+        , "item_done"
+        , "it is done: there is nothing to park"
+        , [addNew]
+        )
     ,
         ( UserStepOpen lower loggingIn
         , "user_step_open"
