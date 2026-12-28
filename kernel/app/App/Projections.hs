@@ -21,6 +21,7 @@ import Facts.Gaps.View.Table qualified as Gaps
 import Facts.Questions.View.Table qualified as Questions
 import Facts.Review.View.Table qualified as Review
 import Facts.Workgraph.View.Table qualified as Tasks
+import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (..), Source (..), Start (..))
 import Run.Fold (
     RunState (..),
@@ -61,7 +62,7 @@ tasks trace' =
     Tasks.rows
         Tasks.Reading
             { run = final.run
-            , lines = mapMaybe (\(e, _) -> (e.seq,) <$> line e.event) (toList trace')
+            , lines = linesOf task trace'
             , fans =
                 [ (scoped.fan, fan)
                 | (_, state) <- toList trace'
@@ -71,35 +72,141 @@ tasks trace' =
             }
   where
     final = snd (NonEmpty.last trace')
-    line = \case
-        Spawned child -> Just (Tasks.SpawnedAt child)
-        Held ref url -> Just (Tasks.HeldAt ref url)
-        _ -> Nothing
+    task = \case
+        TaskLine line -> Just line
+        QuestionLine _ -> Nothing
+        FeedbackLine _ -> Nothing
+        NoLine -> Nothing
 
 questions :: NonEmpty (Envelope, RunState) -> [Insert]
 questions trace' =
     Questions.rows
         Questions.Reading
             { run = final.run
-            , lines = mapMaybe (\(e, _) -> (e.seq,) <$> line e.event) (toList trace')
+            , lines = linesOf question trace'
             , hooked =
-                Map.fromList
-                    [(digest, e.seq) | (e, _) <- toList trace', Hook digest <- [e.source]]
+                Map.fromList $
+                    mapMaybe (\(e, _) -> (,e.seq) <$> digestOf e.source) (toList trace')
             , pending = foldMap ((.pending) . snd) trace'
             , needs = final.needs
             }
   where
     final = snd (NonEmpty.last trace')
-    line = \case
-        Asked asking _ -> Just (Questions.AskedAt asking)
-        RuledOn qid proposal -> Just (Questions.RuledAt qid proposal)
-        Answered qid reply by _ -> Just (Questions.AnsweredAt qid reply by)
-        _ -> Nothing
+    question = \case
+        QuestionLine line -> Just line
+        TaskLine _ -> Nothing
+        FeedbackLine _ -> Nothing
+        NoLine -> Nothing
+    digestOf = \case
+        Hook digest -> Just digest
+        Cli -> Nothing
 
 feedback :: NonEmpty (Envelope, RunState) -> [Insert]
-feedback trace' =
-    Feedback.rows
-        [ Feedback.FeedbackRow
+feedback =
+    Feedback.rows . mapMaybe (\(e, state) -> said e state (lineOf e.event)) . toList
+  where
+    said e state = \case
+        FeedbackLine row -> Just (row e state)
+        TaskLine _ -> Nothing
+        QuestionLine _ -> Nothing
+        NoLine -> Nothing
+
+-- | The lines of a trace one table reads, each with its seq.
+linesOf :: (Line -> Maybe a) -> NonEmpty (Envelope, RunState) -> [(Natural, a)]
+linesOf wanted = mapMaybe (\(e, _) -> (e.seq,) <$> wanted (lineOf e.event)) . toList
+
+-- | What an event tells the tables here.
+data Line
+    = TaskLine Tasks.Line
+    | QuestionLine Questions.Line
+    | -- | The user's words, as the row they make of their line and the state it left.
+      FeedbackLine (Envelope -> RunState -> Feedback.FeedbackRow)
+    | NoLine
+
+-- | Each event is spelled, so a new one says here whether a table reads it.
+lineOf :: Event -> Line
+lineOf = \case
+    Started {} -> NoLine
+    Extended {} -> NoLine
+    Gapped {} -> NoLine
+    Took {} -> NoLine
+    Stopped {} -> NoLine
+    Reopened {} -> NoLine
+    Asked asking _ -> QuestionLine (Questions.AskedAt asking)
+    RetaggedSecurity {} -> NoLine
+    RuledOn qid proposal -> QuestionLine (Questions.RuledAt qid proposal)
+    Forwarded {} -> NoLine
+    Answered qid reply by _ -> QuestionLine (Questions.AnsweredAt qid reply by)
+    QuestionParked {} -> NoLine
+    Overridden {} -> NoLine
+    Refused {} -> NoLine
+    Spawning {} -> NoLine
+    Spawned child -> TaskLine (Tasks.SpawnedAt child)
+    Resumed {} -> NoLine
+    HandedBack {} -> NoLine
+    TaskMoved {} -> NoLine
+    Held ref url -> TaskLine (Tasks.HeldAt ref url)
+    ActedOn {} -> NoLine
+    TaskAdded {} -> NoLine
+    TaskChanged {} -> NoLine
+    TaskDropped {} -> NoLine
+    Restarted -> NoLine
+    WorkerHandedBack {} -> NoLine
+    AgentEnded {} -> NoLine
+    Gone {} -> NoLine
+    Voided {} -> NoLine
+    WorktreeMoved {} -> NoLine
+    ArtifactLogged {} -> NoLine
+    Noted {} -> NoLine
+    Retiered {} -> NoLine
+    HandedOver {} -> NoLine
+    SessionStarted {} -> NoLine
+    GapMoved {} -> NoLine
+    GapSourced {} -> NoLine
+    GapSame {} -> NoLine
+    SpanStarted {} -> NoLine
+    SpanEnded {} -> NoLine
+    SpanBound {} -> NoLine
+    EpicMoved {} -> NoLine
+    TaskHead {} -> NoLine
+    TaskBaseChanged {} -> NoLine
+    Instructed {} -> NoLine
+    Launched {} -> NoLine
+    UserNeeded {} -> NoLine
+    UserNeededDone {} -> NoLine
+    StopgapSet {} -> NoLine
+    StopgapUnset {} -> NoLine
+    SliceAdded {} -> NoLine
+    SliceChanged {} -> NoLine
+    SliceDropped {} -> NoLine
+    SliceMoved {} -> NoLine
+    RequirementAdded {} -> NoLine
+    RequirementChanged {} -> NoLine
+    RequirementDropped {} -> NoLine
+    FedBack sentiment words' -> FeedbackLine (feedbackRow sentiment words')
+    ReviewerPlanted {} -> NoLine
+    ReviewerDropped {} -> NoLine
+    ReviewerMoved {} -> NoLine
+    ReviewGathered {} -> NoLine
+    CausesListed {} -> NoLine
+    CauseOwned {} -> NoLine
+    ShardPlanned {} -> NoLine
+    ShardDropped {} -> NoLine
+    FileDeferred {} -> NoLine
+    FileReviewed {} -> NoLine
+    FindingRaised {} -> NoLine
+    FindingTriaged {} -> NoLine
+    FindingVerified {} -> NoLine
+    VerifierPlanted {} -> NoLine
+    VerifiersPastCap {} -> NoLine
+    ConcernDropped {} -> NoLine
+    RequirementJudged {} -> NoLine
+    Observed {} -> NoLine
+    SelfResumed {} -> NoLine
+    Chief {} -> NoLine
+  where
+    feedbackRow sentiment words' e state =
+        Feedback.FeedbackRow
             { runId = e.run
             , id = e.seq
             , sentiment
@@ -108,9 +215,6 @@ feedback trace' =
             , prUrl = urlText <$> recordedPr state
             , headBranch = branchText . (.branch) <$> state.drafted
             }
-        | (e, state) <- toList trace'
-        , FedBack sentiment words' <- [e.event]
-        ]
 
 {- | What a group's rows read of a trace: lines that need no edge of the
 flow's graph alone, which a log the graph has changed under since still
