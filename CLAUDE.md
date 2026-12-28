@@ -48,6 +48,8 @@ only. `just check` enforces it with
 and the kernel's own layers against `kernel/deslop/rules/`;
 see `docs/adr/0008-deslop-enforces-the-architecture.md`.
 
+A short copy of `deslop/rules/architecture.yaml`, the source:
+
 | Folder | Imports, besides itself |
 |---|---|
 | `flake.nix` | `lib/`, `shells/`, `adapters/`, tools, apps |
