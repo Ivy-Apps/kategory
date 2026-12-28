@@ -261,7 +261,6 @@ import Run.Testlib.RunGen (
 import Run.Testlib.Store.Fixtures qualified as Fixtures
 import Shared.Stored.Artifact qualified as Registry
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
-import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Stored.Text (oneLineText)

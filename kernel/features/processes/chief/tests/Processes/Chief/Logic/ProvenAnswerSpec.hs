@@ -18,7 +18,7 @@ import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
 import Processes.Chief.Logic.ProvenAnswer
 import Processes.Chief.Testlib.LineageGen (led, logsFile, rootOf)
-import Run.Event hiding (Parked, Proof (..), Task (..))
+import Run.Event hiding (Proof (..), Task (..))
 import Run.Event qualified as Event (
     Proof (..),
     SpanStart (..),

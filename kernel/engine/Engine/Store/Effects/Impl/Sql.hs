@@ -22,7 +22,6 @@ callback is freed only after the connection closed.
 -}
 module Engine.Store.Effects.Impl.Sql (
     ReadOnly,
-    Refused (..),
     readOnly,
     select,
 ) where
