@@ -47,7 +47,7 @@ is left to the owner.
 
 `capture.py` runs the shipped wrappers against the same mock and saves the
 first request of every role, lead and skill, raw, as
-`<flavor>/<name>.json`: `hookContract.captures`. `checks.claude-delivery`
+`<flavor>/<name>.json`: `delivery.captures`. `checks.claude-delivery`
 reads them (`agents-backend.md`, Delivery). Nix derives each flavor's names
 from `agents.manifest`; one with no capture fails the build. A capture's
 `sent`, the hook lines and brief it expects, is written by hand in
