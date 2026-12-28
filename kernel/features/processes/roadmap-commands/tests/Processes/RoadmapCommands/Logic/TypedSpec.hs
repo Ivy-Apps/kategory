@@ -90,6 +90,19 @@ spec = describe "a typed edit of the roadmap" $ do
             (actEvent mempty (either (error . show) id (decided stacked)) "UPPER" (Deploys WentLive))
             `shouldBe` (["read <item> UPPER as upper"], Right (DeployLive upper))
 
+    it "logs a take's adds first, in their order, then its parks" $
+        takeEvents
+            Taken
+                { adds = [itemOf lower, itemOf other]
+                , parks = [(lower, userStep), (other, failure)]
+                , differences = []
+                }
+            `shouldBe` [ ItemAdded (itemOf lower)
+                       , ItemAdded (itemOf other)
+                       , ItemParked lower userStep
+                       , ItemParked other failure
+                       ]
+
     it "names its brief before the roadmap is at hand" $
         map
             typedBrief

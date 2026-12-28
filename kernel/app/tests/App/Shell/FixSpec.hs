@@ -795,6 +795,19 @@ goingOn =
                 "AWAIT ci\nWaiting.\n"
                 ["handback", "requirement-reviewer", "--reviewer", "G1"]
         )
+    ,
+        ( "not_chiefs_run"
+        , \code world -> do
+            run <- startedRun world
+            putFile world "/work/brief.md" "the brief\n"
+            succeeds world ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+            stored <- length <$> loggedEvents world
+            for_ ["lower", "upper"] $ \item ->
+                succeeds
+                    world
+                    ["roadmap", "add", item, "--brief", run <> ":" <> tshow stored, "--role", "engineer"]
+            fixedAfter world code ["roadmap", "change", "upper", "--took-out", "lower", "rebased"]
+        )
     ]
 
 -- | The codes of 'continues' a section above runs, each with the value or worktree its fix needs.
@@ -882,14 +895,6 @@ neverReached =
     ,
         ( "no_active_instruction"
         , "its fix goes on only for the autonomous mode's line, which no command writes yet"
-        )
-    ,
-        ( "roadmap_refused"
-        , "a placeholder no command reaches yet: the commands task replaces it"
-        )
-    ,
-        ( "not_chiefs_run"
-        , "no command writes the autonomous mode or a roadmap event yet"
         )
     ,
         ( "revives_mode"

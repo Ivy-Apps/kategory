@@ -1753,6 +1753,30 @@ spec = describe "App.Command" $ do
             golden
                 "usage/state-roadmap-change-help.txt"
                 (helpOf ["roadmap", "change", "--help"])
+        it "of state roadmap take" $
+            golden
+                "usage/state-roadmap-take-help.txt"
+                (helpOf ["roadmap", "take", "--help"])
+        it "of state chief roadmap" $
+            golden
+                "usage/state-chief-roadmap-help.txt"
+                (helpOf ["chief", "roadmap", "--help"])
+        it "of state chief roadmap park" $
+            golden
+                "usage/state-chief-roadmap-park-help.txt"
+                (helpOf ["chief", "roadmap", "park", "--help"])
+        it "of state chief roadmap retry" $
+            golden
+                "usage/state-chief-roadmap-retry-help.txt"
+                (helpOf ["chief", "roadmap", "retry", "--help"])
+        it "of state chief roadmap leave-open" $
+            golden
+                "usage/state-chief-roadmap-leave-open-help.txt"
+                (helpOf ["chief", "roadmap", "leave-open", "--help"])
+        it "of state chief roadmap deploy" $
+            golden
+                "usage/state-chief-roadmap-deploy-help.txt"
+                (helpOf ["chief", "roadmap", "deploy", "--help"])
         it "of state slice" $
             golden "usage/state-slice-help.txt" (helpOf ["slice", "--help"])
         it "of state slice add" $

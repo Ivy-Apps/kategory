@@ -67,10 +67,18 @@ import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genShard)
 import Facts.Roadmap.Api qualified as Roadmap (
-    Refusal (NoPr),
+    Refusal (..),
     Standing (NoDraftPr),
+    TakeRefusal (..),
  )
-import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (lower, upper)
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
+    buildBroke,
+    loggingIn,
+    lower,
+    onePr,
+    other,
+    upper,
+ )
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -82,6 +90,9 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     EditRefusal (..),
     Input (AfterFlag, ItemName, RoleFlag),
     InputRefusal (..),
+    parksRefused,
+    takeOfOwnRun,
+    takeRefused,
  )
 import Run.Commands (slotName)
 import Run.Event (Event (OfReview))
@@ -283,6 +294,7 @@ reachableWhenStrict = \case
     LinkRefused {} -> True
     RoadmapInputRefused {} -> False
     RoadmapEditRefused {} -> False
+    RoadmapTakeRefused {} -> False
 
 -- | 'reachableWhenStrict' of the fold's refusal.
 foldReachableWhenStrict :: Refusal -> Bool
@@ -485,10 +497,29 @@ samplesWith given =
         <> noneOpen given
         <> hatchVariants
         <> ownersVariants
+        <> roadmapVariants given
 
 -- | The refusals that share a code with a constructor sample: a pr-review's @owners.done@ with a cause unowned.
 ownersVariants :: [CommandRefusal]
 ownersVariants = [UnownedCauses ownersDone (Cause.NoOwner (causeId 2) :| []) []]
+
+{- | The refusals that share a code with a constructor sample: a roadmap's of
+another shape, and those of a take, whose fixes name the run it takes from.
+-}
+roadmapVariants :: Ids -> [CommandRefusal]
+roadmapVariants given =
+    map
+        (FoldRefused . RoadmapRefused)
+        [ Roadmap.ItemGraph (Work.Cycle (pure Roadmap.lower))
+        , Roadmap.NoUserStep Roadmap.lower Nothing
+        ]
+        <> map
+            (RoadmapTakeRefused . Roadmap.takeRefused given.run . Roadmap.NotAdded)
+            [ Roadmap.ItemGraph (Work.Exists Roadmap.lower)
+            , Roadmap.ItemGraph (Work.Dropped Roadmap.lower)
+            , Roadmap.PrOfAnother Roadmap.upper Roadmap.onePr Roadmap.lower
+            ]
+        <> [RoadmapTakeRefused (Roadmap.parksRefused given.run)]
 
 -- | The refusals that share a code with a constructor sample: every other hatch a strict run refuses.
 hatchVariants :: [CommandRefusal]
@@ -582,6 +613,9 @@ constructorSamples given =
            , RoadmapEditRefused (Roadmap.NothingToChange Roadmap.lower)
            , RoadmapEditRefused (Roadmap.NotFailed Roadmap.lower Roadmap.NoDraftPr)
            , RoadmapEditRefused (Roadmap.NothingToLeaveOpen Roadmap.lower)
+           , RoadmapTakeRefused . Roadmap.takeRefused run $
+                Roadmap.StartedThere (Roadmap.lower :| [Roadmap.upper])
+           , RoadmapTakeRefused (Roadmap.takeOfOwnRun run)
            ]
   where
     unsliced groups = FixSliceRefused . Fold.Unsliced groups
@@ -729,10 +763,36 @@ constructorSamples given =
         , NoActiveInstruction 7 GoalInstruction [3, 6]
         , NoOpenNeed 8 [EventRef run 2]
         , UnknownItem given.run 9 NotesAndArtifacts
-        , RoadmapRefused (Roadmap.NoPr Roadmap.lower)
         , NotChiefsRun
         , RevivesMode 6 4
         ]
+            <> map RoadmapRefused roadmaps
+    roadmaps =
+        map
+            Roadmap.ItemGraph
+            [ Work.Unknown Roadmap.lower
+            , Work.Exists Roadmap.lower
+            , Work.Dropped Roadmap.lower
+            , Work.Cycle (Roadmap.lower :| [Roadmap.upper])
+            , Work.Needed Roadmap.lower (Roadmap.upper :| [Roadmap.other])
+            ]
+            <> [ Roadmap.AlreadyMerged Roadmap.lower
+               , Roadmap.BaseNotNeeded Roadmap.upper (pure Roadmap.lower)
+               , Roadmap.BaseTakenOut Roadmap.upper (pure Roadmap.lower)
+               , Roadmap.CodeInBranch Roadmap.upper (Roadmap.lower :| [Roadmap.other])
+               , Roadmap.BaseMerged Roadmap.upper (pure Roadmap.lower)
+               , Roadmap.NotABase Roadmap.upper Roadmap.lower
+               , Roadmap.PrOfAnother Roadmap.upper Roadmap.onePr Roadmap.lower
+               , Roadmap.PrClosed Roadmap.lower Roadmap.onePr
+               , Roadmap.AlreadyStarted Roadmap.lower Roadmap.onePr
+               , Roadmap.AlreadyDone Roadmap.lower
+               , Roadmap.UserStepOpen Roadmap.lower Roadmap.loggingIn
+               , Roadmap.FailureOpen Roadmap.lower Roadmap.buildBroke
+               , Roadmap.NoPr Roadmap.lower
+               , Roadmap.NoUserStep Roadmap.lower (Just Roadmap.buildBroke)
+               , Roadmap.NotMerged Roadmap.lower
+               , Roadmap.EndsAtMerge Roadmap.lower
+               ]
     live = [requirement, requirementId 2]
     cap = case Map.elems g.caps of
         first : _ -> first
