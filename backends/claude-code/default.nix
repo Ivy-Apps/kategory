@@ -17,6 +17,7 @@ let
   statusline = import ./statusline/statusline.nix { inherit pkgs theme; };
   linkSkills = import ./skills-link { inherit pkgs; };
 
+  home = import ./codegen/home.nix { inherit lib; };
   settings = import ./codegen/settings.nix { inherit lib statusline; };
   hookSettings = import ./codegen/hooks.nix {
     inherit lib;
@@ -129,13 +130,19 @@ let
       extraSettings ? { },
       applySkills ? link.mkApplySkills,
     }:
+    let
+      profile = agents.fold profiles;
+    in
     link.mkWrapper {
       inherit name applySkills;
-      target = codegen.mkTarget {
-        inherit name;
-        profile = agents.fold profiles;
-        settings = lib.recursiveUpdate settings.base extraSettings;
-      };
+      target =
+        codegen.mkTarget {
+          inherit name profile;
+          settings = lib.recursiveUpdate settings.base extraSettings;
+        }
+        // {
+          inherit profile;
+        };
     }
   );
 
@@ -233,6 +240,40 @@ let
   # of the shared ones, and no other host does.
   agentSources = renderAgents agents.roles baseProfile.instructions;
   factoryAgentSources = renderAgents agents.roles factoryProfile.instructions;
+
+  # The agent files of one Claude setup, each with its place under $HOME and
+  # what it holds, as `agents.holds` says it: the lead's instructions, the
+  # skills and the roles.
+  mkRows =
+    {
+      # The folded profile the lead and the skills come from.
+      profile,
+      # The lead's built instructions and the skills' farm.
+      instructions,
+      skillFarm,
+      # name -> the role's built file, and the instructions those files were
+      # rendered with: a flavor's roles are not always its own profile's.
+      roleSources,
+      roleInstructions,
+    }:
+    let
+      row = path: source: holds: { inherit path source holds; };
+    in
+    [ (row home.instructions instructions (agents.holds.contents profile.instructions).lead) ]
+    ++ map (name: row (home.skill name) "${skillFarm}/${name}" (agents.holds.skill name)) profile.skills
+    ++ lib.mapAttrsToList (
+      name: source: row (home.role name) source (agents.holds.contents roleInstructions).roles.${name}
+    ) roleSources;
+
+  # A flavor as `agents.manifest` takes it. Claude Code sends a role's
+  # preloaded skills as messages.
+  mkManifestFlavor =
+    { configDir, rows }:
+    {
+      inherit configDir rows;
+      preloads = "message";
+      everyAgent = [ ];
+    };
 
   activation = import ./link/activation.nix {
     inherit pkgs lib agentSources;
@@ -436,6 +477,51 @@ rec {
     inherit (factoryProfile) runtime;
   };
 
+  # Every wrapper that writes ~/.claude, with the role files its hosts install
+  # beside it. A new flavor reaches `check` and `flavors` through this list.
+  wrappers =
+    map (wrapper: {
+      inherit wrapper;
+      roleSources = agentSources;
+      roleInstructions = baseProfile.instructions;
+    }) packages
+    ++ [
+      {
+        inherit (factory) wrapper;
+        roleSources = factoryAgentSources;
+        roleInstructions = factoryProfile.instructions;
+      }
+    ];
+
+  # Every flavor's agent files and what each holds, by flavor name, for
+  # `agents.manifest`. claude-kategory's are its relocated copies.
+  flavors =
+    lib.listToAttrs (
+      map (
+        {
+          wrapper,
+          roleSources,
+          roleInstructions,
+        }:
+        lib.nameValuePair wrapper.name (mkManifestFlavor {
+          configDir = "~/.claude";
+          rows =
+            map
+              (row: {
+                file = row.source;
+                inherit (row) holds;
+              })
+              (mkRows {
+                inherit (wrapper) profile instructions skillFarm;
+                inherit roleSources roleInstructions;
+              });
+        })
+      ) wrappers
+    )
+    // {
+      ${kategory.name} = mkManifestFlavor { inherit (kategory) configDir rows; };
+    };
+
   # The factory's harness for anyone with Nix, in ~/.claude-kategory: see
   # kategory/. Outside `packages` and `check`, so no host installs it and no
   # existing check changes. Overridable for apps/harness-dry-run's gh.
@@ -444,6 +530,7 @@ rec {
     mkTarget = seconds: (mkCodegen seconds).mkTarget;
     inherit wakeSleep;
     inherit (agents) foldTargets homePathPattern;
+    inherit mkRows;
     profile = factoryProfile;
     settings = lib.recursiveUpdate settings.base factoryExtraSettings;
     roleSources = factoryAgentSources;
@@ -499,9 +586,9 @@ rec {
   # config-check.nix.
   check =
     let
-      flavors = packages ++ [ factory.wrapper ];
+      checked = map (entry: entry.wrapper) wrappers;
       # Each flavor's lead instructions, by flavor name.
-      leads = lib.listToAttrs (map (flavor: lib.nameValuePair flavor.name flavor.instructions) flavors);
+      leads = lib.listToAttrs (map (flavor: lib.nameValuePair flavor.name flavor.instructions) checked);
       config = import ./config-check.nix {
         inherit pkgs lib;
         inherit (agents.skills) frontmatter;
@@ -514,7 +601,7 @@ rec {
         inherit agentSources factoryAgentSources;
         inherit wakeSleep;
         flavorSettings = lib.listToAttrs (
-          map (flavor: lib.nameValuePair flavor.name flavor.settingsFile) flavors
+          map (flavor: lib.nameValuePair flavor.name flavor.settingsFile) checked
         );
         flavorInstructions = leads;
         roleSkills = lib.concatMap (role: role.skills) (lib.attrValues agents.roles);
@@ -526,7 +613,7 @@ rec {
             repoInstructions = ../../CLAUDE.md;
           })
           (budget.sizes {
-            inherit flavors;
+            flavors = checked;
             agentSources = factoryAgentSources;
           })
         ];
