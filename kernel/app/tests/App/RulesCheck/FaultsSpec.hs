@@ -126,8 +126,8 @@ spec = do
             `shouldSatisfy` all isLeft
 
     it "refuses a key it does not know, in a fault or beside the faults" $ do
-        decoded @Fault "{\"rule\": \"a\", \"add\": {}, \"remvoe\": \"x\"}"
-            `shouldBe` Left "Error in $: unknown key: remvoe"
+        decoded @Fault "{\"rule\": \"a\", \"add\": {}, \"removes\": \"x\"}"
+            `shouldBe` Left "Error in $: unknown key: removes"
         decoded @FaultSet "{\"tree\": {}, \"faults\": [], \"fautls\": []}"
             `shouldBe` Left "Error in $: unknown key: fautls"
 
