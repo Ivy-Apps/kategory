@@ -5,7 +5,7 @@ both together.
 module App.E2E.RulesCheckSpec (spec) where
 
 import App.E2E.Effects.TempRepo (gitIn, inTree)
-import Data.List (isInfixOf)
+import Data.List (isInfixOf, isPrefixOf)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import System.Directory (
@@ -49,7 +49,7 @@ spec = describe "rules-check" $ do
                     , "tree: {lib/a.nix: []}\nfaults: [{rule: \"x\\n::error::y\\r\", add: {}}]\n"
                     )
             (_, out, _) <- inTree (sly : drop 1 (ruleSet "")) (run "faults")
-            filter (not . ("rules-check: " `isInfixOf`)) (lines out) `shouldBe` []
+            filter (not . ("rules-check: " `isPrefixOf`)) (lines out) `shouldBe` []
             out `shouldSatisfy` notElem '\r'
 
     describe "alive" $ do
