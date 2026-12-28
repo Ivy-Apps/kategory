@@ -137,8 +137,7 @@
       "frontend/roles/shared/researching.md",
       "frontend/instructions/topics/engineering.md",
       "frontend/instructions/topics/path-rules.md",
-      "frontend/instructions/topics/structure.md",
-      "frontend/instructions/topics/coding.md"
+      "frontend/instructions/topics/structure.md"
     ],
     "role/house-rules-reviewer": [
       "frontend/instructions/agent.md",
@@ -205,9 +204,7 @@
       "frontend/roles/shared/common.md",
       "frontend/roles/qa-evidence/role.md",
       "frontend/instructions/topics/engineering.md",
-      "frontend/instructions/topics/path-rules.md",
-      "frontend/instructions/topics/structure.md",
-      "frontend/instructions/topics/coding.md"
+      "frontend/instructions/topics/path-rules.md"
     ],
     "role/qa-planner": [
       "frontend/instructions/agent.md",
@@ -215,9 +212,7 @@
       "frontend/roles/qa-planner/role.md",
       "frontend/roles/shared/researching.md",
       "frontend/instructions/topics/engineering.md",
-      "frontend/instructions/topics/path-rules.md",
-      "frontend/instructions/topics/structure.md",
-      "frontend/instructions/topics/coding.md"
+      "frontend/instructions/topics/path-rules.md"
     ],
     "role/qa-runner": [
       "frontend/instructions/agent.md",
@@ -269,9 +264,6 @@
       "frontend/roles/researcher/role.md",
       "frontend/roles/shared/researching.md",
       "frontend/instructions/topics/engineering.md",
-      "frontend/instructions/topics/path-rules.md",
-      "frontend/instructions/topics/structure.md",
-      "frontend/instructions/topics/coding.md",
       "frontend/instructions/topics/fuel.md"
     ],
     "role/review-lead": [
@@ -311,8 +303,7 @@
       "frontend/roles/shared/researching.md",
       "frontend/instructions/topics/engineering.md",
       "frontend/instructions/topics/path-rules.md",
-      "frontend/instructions/topics/structure.md",
-      "frontend/instructions/topics/coding.md"
+      "frontend/instructions/topics/structure.md"
     ],
     "role/skeptic": [
       "frontend/instructions/agent.md",
@@ -320,18 +311,14 @@
       "frontend/roles/skeptic/role.md",
       "frontend/roles/shared/researching.md",
       "frontend/instructions/topics/engineering.md",
-      "frontend/instructions/topics/path-rules.md",
-      "frontend/instructions/topics/structure.md",
-      "frontend/instructions/topics/coding.md"
+      "frontend/instructions/topics/path-rules.md"
     ],
     "role/skill-dry-run": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/skill-dry-run/role.md",
       "frontend/instructions/topics/engineering.md",
-      "frontend/instructions/topics/path-rules.md",
-      "frontend/instructions/topics/structure.md",
-      "frontend/instructions/topics/coding.md"
+      "frontend/instructions/topics/path-rules.md"
     ],
     "role/spike": [
       "frontend/instructions/agent.md",
@@ -350,18 +337,14 @@
       "frontend/roles/standards-plan/role.md",
       "frontend/roles/shared/researching.md",
       "frontend/instructions/topics/engineering.md",
-      "frontend/instructions/topics/path-rules.md",
-      "frontend/instructions/topics/structure.md",
-      "frontend/instructions/topics/coding.md"
+      "frontend/instructions/topics/path-rules.md"
     ],
     "role/tenx-audit": [
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/tenx-audit/role.md",
       "frontend/instructions/topics/engineering.md",
-      "frontend/instructions/topics/path-rules.md",
-      "frontend/instructions/topics/structure.md",
-      "frontend/instructions/topics/coding.md"
+      "frontend/instructions/topics/path-rules.md"
     ],
     "role/tests-reviewer": [
       "frontend/instructions/agent.md",
