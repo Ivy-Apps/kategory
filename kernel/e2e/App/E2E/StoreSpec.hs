@@ -580,6 +580,40 @@ spec = stateSpec $ \bin hookBin -> do
                 called bin repo ["sql", "SELECT sql FROM sqlite_schema WHERE name = 'runs'"]
             schema `shouldSatisfy` any ("-- One row per run." `Text.isInfixOf`)
 
+        it
+            "answers a query with a wrong column with every table's columns, a syntax error with none"
+            $ \repo -> do
+                _ <- startedRun bin repo
+                tables <- onStore repo $ \c -> do
+                    names <-
+                        SQLite.query_
+                            c
+                            "SELECT name FROM pragma_table_list WHERE name NOT LIKE 'sqlite%' ORDER BY name"
+                    for names $ \(SQLite.Only name) -> do
+                        columns <-
+                            SQLite.query
+                                c
+                                "SELECT name FROM pragma_table_info(?) ORDER BY cid"
+                                (SQLite.Only name)
+                        pure (name <> ": " <> Text.intercalate ", " (map SQLite.fromOnly columns))
+                unknown <- state bin repo ["sql", "SELECT nope FROM runs"]
+                unparsed <- state bin repo ["sql", "SELECT id FORM runs x"]
+                (unknown.code, unknown.err)
+                    `shouldBe` ( 2
+                               , ["state sql: sql_unknown_name - no such column: nope"]
+                                    <> tables
+                                    <> [ "fix: state sql \"SELECT * FROM v_steps LIMIT 5\"  # or any table and columns listed above"
+                                       ]
+                               )
+                Text.length (Text.unlines unknown.err) `shouldSatisfy` (< 10000)
+                (unparsed.code, unparsed.err)
+                    `shouldBe` ( 2
+                               ,
+                                   [ "state sql: sql_error - near \"runs\": syntax error"
+                                   , "fix: state sql \"SELECT sql FROM sqlite_schema\"  # it prints every table and view"
+                                   ]
+                               )
+
         it "refuses every write, and an ATTACH read-write leaves the log as it was" $ \repo -> do
             _ <- startedRun bin repo
             let events =

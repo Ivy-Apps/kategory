@@ -116,6 +116,7 @@ outside_run_tree
 sql_not_read_only
 sql_not_one_statement
 sql_error
+sql_unknown_name
 re_review_left
 no_requirement
 reviewers_past_cap

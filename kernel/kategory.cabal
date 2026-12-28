@@ -157,6 +157,7 @@ library engine
     Engine.Store.Projection
     Engine.Store.Query
     Engine.Store.Refused
+    Engine.Store.Relation
     Engine.Store.Report
     Engine.Store.RunRow
     Engine.Store.Table
@@ -192,6 +193,7 @@ library joined-run
     App.Ready
     App.Record
     App.Recorded
+    App.Relations
     App.Render
     App.Render.Mermaid
     App.Reports
@@ -203,6 +205,7 @@ library joined-run
     App.RulesCheck.Shell
     App.Shell
     App.Show
+    App.SqlHelp
     App.Store.Context
     App.Store.Log
     App.Store.Runs

@@ -32,6 +32,7 @@ import Data.Time (
  )
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
+import Engine.Store.Relation (Relation)
 import Shared.Stored.Id (RunId)
 
 {- | A fixed report: its columns are the body's table (#552 slice 6). The
@@ -145,4 +146,6 @@ data SqlRefusal
       SqlNotOneStatement
     | -- | SQLite could not run it, in SQLite's words.
       SqlError Text
+    | -- | It names a column or table the store does not hold, in SQLite's words: what it holds.
+      SqlUnknownName Text [Relation]
     deriving stock (Eq, Show)

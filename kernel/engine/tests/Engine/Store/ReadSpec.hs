@@ -4,20 +4,25 @@ temp dir. The in-memory double has no SQL.
 -}
 module Engine.Store.ReadSpec (spec) where
 
+import App.Relations (relations)
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
+import Engine.Store.Effects.Impl.Sql qualified as Sql
+import Engine.Store.Effects.Log (Reader (..))
 import Engine.Store.Query (
     Report (..),
     SqlRefusal (..),
     Window (..),
     parseSince,
  )
+import Engine.Store.Relation (Relation (..))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (Negative))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
@@ -27,7 +32,9 @@ import Facts.Gaps.Data.Stored.Gap (
  )
 import Facts.Gaps.Logic.Report (Format (Tsv), ReportedGap (..))
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Hedgehog (evalIO, forAll, (===))
+import Hedgehog (Gen, evalIO, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
 import Run.Event (
     Envelope (..),
     Event (FedBack, GapMoved, GapSame, Gapped, Started),
@@ -93,9 +100,39 @@ spec = describe "the store's read side" $ do
         it "takes one statement with a semicolon and a comment after it" $
             withFixture (Log.sql "SELECT 1 AS one; -- done") `shouldReturn` Right "one\n1\n"
 
-        it "tells SQLite's error for a statement it cannot run" $
-            withFixture (Log.sql "SELECT nope FROM runs")
-                `shouldReturn` Left (SqlError "no such column: nope")
+        it "tells SQLite's error alone for a syntax error and an unknown function" $
+            withFixture (traverse Log.sql ["SELECT id FORM runs x", "SELECT nope(1)"])
+                `shouldReturn` [ Left (SqlError "near \"runs\": syntax error")
+                               , Left (SqlError "no such function: nope")
+                               ]
+
+        it "tells every table and view with its columns for an unknown column or table" $
+            withSystemTempDirectory "state-read" $ \dir -> do
+                seed dir
+                held <- relationsIn dir
+                map (.name) held `shouldSatisfy` \names -> all (`elem` names) ["runs", "v_steps"]
+                atStore dir (traverse Log.sql ["SELECT nope FROM runs", "SELECT id FROM nope"])
+                    `shouldReturn` [ Left (SqlUnknownName "no such column: nope" held)
+                                   , Left (SqlUnknownName "no such table: nope" held)
+                                   ]
+
+        modifyMaxSuccess (const 50) $
+            it "tells a table's columns whatever its name holds" . hedgehog $ do
+                table <- forAll genName
+                column' <- forAll genName
+                told <- evalIO . withSystemTempDirectory "state-read" $ \dir -> do
+                    let db = dir </> "any.db"
+                    SQLite.withConnection db $ \c ->
+                        SQLite.execute_ c . SQLite.Query $
+                            "CREATE TABLE " <> bracketed table <> " (" <> bracketed column' <> ")"
+                    -- The store drops a table it does not know, so this one is on a file of its own.
+                    Sql.readOnly db $ \ro ->
+                        relations
+                            Reader
+                                { select = \sql _ -> Sql.select ro sql []
+                                , broken = fail
+                                }
+                told === [Relation table [column']]
 
         it "prints the column comments of the schema" $
             withFixture (Log.sql "SELECT sql FROM sqlite_schema WHERE name = 'runs'")
@@ -338,6 +375,8 @@ spec = describe "the store's read side" $ do
                 === length [() | (_, t) <- final.gaps, isOpen t.status]
   where
     everything = Window Nothing Nothing
+    -- SQLite's other quoting, so the test repeats none of the code's: it holds no "]".
+    bracketed name = "[" <> name <> "]"
     writes =
         [ "INSERT INTO runs (id, flow, notes_dir, created_at) VALUES ('x', 'f', 'n', '2026-01-01T00:00:00.000Z')"
         , "UPDATE runs SET flow = 'f'"
@@ -358,6 +397,29 @@ spec = describe "the store's read side" $ do
 -- | The store a test reads: the context run, and a run of gaps, one closed, then feedback.
 withFixture :: (forall es. (Log :> es) => Eff es a) -> IO a
 withFixture program = withSystemTempDirectory "state-read" $ \dir -> seed dir >> atStore dir program
+
+storeIn :: FilePath -> FilePath
+storeIn dir = dir </> "state" </> "kernel-v2.db"
+
+-- | The store's tables and views, read past the kernel on a plain connection.
+relationsIn :: FilePath -> IO [Relation]
+relationsIn dir = SQLite.withConnection (storeIn dir) $ \c -> do
+    names <-
+        SQLite.query_
+            c
+            "SELECT name FROM pragma_table_list WHERE schema = 'main' AND substr(name, 1, 7) <> 'sqlite_' ORDER BY name"
+    for names $ \(SQLite.Only name) ->
+        Relation name . map SQLite.fromOnly
+            <$> SQLite.query
+                c
+                "SELECT name FROM pragma_table_info(?) ORDER BY cid"
+                (SQLite.Only name)
+
+-- | A name holding what an SQL identifier must quote.
+genName :: Gen Text
+genName =
+    ("x" <>)
+        <$> Gen.text (Range.linear 0 8) (Gen.element (Text.unpack "aZ1 \"'`;-.%\n\233"))
 
 seed :: FilePath -> IO ()
 seed dir = atStore dir (writeLogs [contextRun, gapRun])

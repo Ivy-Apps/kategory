@@ -111,6 +111,7 @@ import App.Record (
  )
 import App.Render (FuelRole, fuelRoleName, fuelRoles)
 import App.ReviewReport qualified as Review
+import App.SqlHelp (relationFix, relationLines)
 import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Control.Monad (guard)
 import Data.Bifunctor (first)
@@ -3890,23 +3891,32 @@ closureText = \case
 -- | A @state sql@ statement not run, told with its code.
 sqlRefused :: SqlRefusal -> Failure
 sqlRefused refusal =
-    Failure BadInput (refusalCode (SqlRefused refusal)).codeText why (pure fix)
+    Showing
+        BadInput
+        (refusalCode (SqlRefused refusal)).codeText
+        why
+        shown
+        (pure fix)
   where
-    (why, fix) = case refusal of
+    (why, shown, fix) = case refusal of
         SqlNotReadOnly ->
             ( "state sql runs a SELECT only: no write, ATTACH, PRAGMA or WITH RECURSIVE"
+            , ""
             , "state sql \"SELECT * FROM v_steps\""
             )
         SqlNotOneStatement ->
             ( "state sql runs exactly one statement"
+            , ""
             , "state sql \"SELECT * FROM v_steps\""
                 `commented` "one statement, no semicolon between two"
             )
         SqlError detail ->
             ( detail
+            , ""
             , "state sql \"SELECT sql FROM sqlite_schema\""
                 `commented` "it prints every table and view"
             )
+        SqlUnknownName detail held -> (detail, relationLines held, relationFix)
 
 {- | A pick that does not fit the live fix slices, with the slice edits that
 make it fit: each fix line one command chain the lead runs before the pick
@@ -5291,6 +5301,7 @@ refusalCode =
             SqlNotReadOnly -> "sql_not_read_only"
             SqlNotOneStatement -> "sql_not_one_statement"
             SqlError {} -> "sql_error"
+            SqlUnknownName {} -> "sql_unknown_name"
         ReReviewLeft {} -> "re_review_left"
         FixSliceRefused inner -> case inner of
             Fold.Unsliced _ grouping -> case grouping of
