@@ -6,18 +6,14 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
-import Data.Text (Text)
 import Facts.Roadmap.Api
 import Facts.Roadmap.Testlib.Fixtures
 import Facts.Roadmap.Testlib.RoadmapGen (
-    Accepted (..),
-    genAcceptedAfter,
-    genSeen,
+    genEndedRoadmap,
+    genWatched,
  )
-import Hedgehog (Gen, cover, forAll, (===))
-import Hedgehog.Gen qualified as Gen
-import Shared.Stored.Id (SessionId (..))
-import Shared.Stored.StepArtifact (PrAddress (..))
+import Hedgehog (cover, forAll, (===))
+import Shared.Stored.StepArtifact (PrAddress (..), sameRepo)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
@@ -88,6 +84,30 @@ spec = describe "where each item stands" $ do
                 cover 8 "a start on a branch" $ any (not . Set.null . fst) starts
 
                 [why | (_, Left why) <- starts] === []
+
+        it "names for a start no branch of a repository other than the item's own" $
+            hedgehog $ do
+                (ended, roadmap) <- forAll genEndedRoadmap
+                let listed = standings ended roadmap
+                    abroad =
+                        [ (item, stands, need, needStands)
+                        | (item, stands) <- listed
+                        , Just own <- [item.pr]
+                        , (need, needStands) <- listed
+                        , Just theirs <- [need.pr]
+                        , not (sameRepo own.repo theirs.repo)
+                        ]
+                cover 2 "a needed item is in review in another repository" $
+                    or
+                        [ need.id `Set.member` item.after
+                        | (item, _, need, InReview (MergeBlocked _) _) <- abroad
+                        ]
+
+                [ (item.id, need.id)
+                  | (item, stands, need, _) <- abroad
+                  , any (need.id `Set.member`) (nextBase stands)
+                  ]
+                    === []
 
         it "is never ready, nor waiting for its first start, once started" $
             hedgehog $ do
@@ -187,6 +207,33 @@ spec = describe "where each item stands" $ do
                 `shouldBe` Right (Just waitsForOther)
             standsAs upper [] (both <> [endsAtMerge other, otherSeen notApproved])
                 `shouldBe` Right (Just (Ready (Set.fromList [lower, other])))
+
+    describe "of an item that needs one of another repository" $ do
+        it "waits for that where its branch would else be the base" $
+            standsAs upper [] (apart <> [elsewhere notApproved])
+                `shouldBe` Right (Just waits)
+
+        it "starts from main, once that merged" $
+            standsAs upper [] (apart <> [PrSeen lower onePrInOtherRepo sha Merged])
+                `shouldBe` Right (Just onMain)
+
+        it "goes on where its branch holds the code of that already" $
+            standsAs
+                upper
+                [("one", RunOver)]
+                (apart <> [elsewhere notApproved, building "one" upper [lower]])
+                `shouldBe` Right (Just (Building onNothingNew))
+
+    it "builds on a needed item of the same repository, whatever its letter case" $
+        standsAs
+            upper
+            []
+            ( pair
+                <> [ ItemPrSet lower onePrInCapitals
+                   , PrSeen lower onePrInCapitals sha (SeenUnmerged notApproved)
+                   ]
+            )
+            `shouldBe` Right (Just onLower)
 
     describe "of the first rule that fits" $ do
         it "1: a merged item is done, or its deploy is due, asked for, live or parked" $ do
@@ -406,6 +453,9 @@ spec = describe "where each item stands" $ do
     livePair = single <> needsLower
     pair = single <> [endsAtMerge lower] <> needsLower
     needsLower = [addedUpper, ItemPrSet upper otherPr]
+    apart = pair <> [inOtherRepo]
+    inOtherRepo = ItemPrSet lower onePrInOtherRepo
+    elsewhere = PrSeen lower onePrInOtherRepo sha . SeenUnmerged
     belowOpen =
         [ ItemAdded (itemOf other)
         , ItemPrSet other thirdPr
@@ -433,81 +483,8 @@ spec = describe "where each item stands" $ do
     brokeDown = Parked (ByFailure (SaidFailed buildBroke))
     outOfStarts = Parked (ByFailure OutOfStarts)
 
--- | Where the item stands after these events, the named sessions ended so.
-standsAs ::
-    ItemId -> [(Text, Ended)] -> [RoadmapEvent] -> Either Refusal (Maybe Standing)
-standsAs item ends events = (\roadmap -> standing ended roadmap item) <$> decided events
-  where
-    ended = Map.fromList [(SessionId name, end) | (name, end) <- ends]
-
-{- | A roadmap, and how some of its sessions ended. It begins with a chain of
-items whose pull requests were seen, as one item on another is rare by chance.
--}
-genEndedRoadmap :: Gen (Map SessionId Ended, Roadmap)
-genEndedRoadmap = do
-    begin <-
-        foldMap
-            genSeenItem
-            [(lower, onePr, []), (other, otherPr, [lower]), (upper, thirdPr, [other])]
-    roadmap <- (.roadmap) <$> genAcceptedAfter 30 begin
-    ended <-
-        traverse (const (Gen.maybe Gen.enumBounded)) (Map.fromSet id (sessions roadmap))
-    pure (Map.mapMaybe id ended, roadmap)
-  where
-    genSeenItem (item, own, needs) = do
-        seen <- genSeen
-        pure
-            [ ItemAdded (itemWith Engineer needs item)
-            , endsAtMerge item
-            , ItemPrSet item own
-            , PrSeen item own sha seen
-            ]
-    sessions roadmap =
-        Set.fromList
-            [start.session | item <- items roadmap, start <- startsOf roadmap item.id]
-
-{- | A roadmap whose every sighting is logged as the watch logs it, where no
-branch ever holds a final head. Its first two items can be stacked late.
--}
-genWatched :: Gen Roadmap
-genWatched = do
-    accepted <- genAcceptedAfter 40 begin
-    pure . foldl watching emptyRoadmap $ zip [0 ..] accepted.events
-  where
-    begin =
-        [ added
-        , endsAtMerge lower
-        , prSet
-        , addedUpper
-        , endsAtMerge upper
-        , ItemPrSet upper otherPr
-        , PrSeen upper otherPr sha (SeenUnmerged CanMerge)
-        ]
-    watching roadmap (n, event) =
-        either (error . show) id (decide (at n) (watched roadmap event) roadmap)
-    watched roadmap = \case
-        PrSeen item pr head' seen ->
-            PrSeen item pr head' (sighted (const Lacks) roadmap item seen)
-        event@(ItemAdded _) -> event
-        event@(ItemChanged _ _) -> event
-        event@(ItemDropped _) -> event
-        event@(ItemMovedFirst _) -> event
-        event@(ItemPrSet _ _) -> event
-        event@CodeTakenOut {} -> event
-        event@ItemBuilding {} -> event
-        event@PrLeftOpen {} -> event
-        event@(ItemParked _ _) -> event
-        event@(ItemReleased _ _) -> event
-        event@(DeployRequested _) -> event
-        event@(DeployLive _) -> event
-
-startsOf :: Roadmap -> ItemId -> [Start]
-startsOf roadmap item = case progressOf roadmap item of
-    Unmerged underway -> allStarts underway.starts
-    Landed _ -> []
-
 wasStarted :: Roadmap -> Item -> Bool
-wasStarted roadmap item = not (null (startsOf roadmap item.id))
+wasStarted roadmap item = not (null (allStartsOf roadmap item.id))
 
 isFirstStart :: Standing -> Bool
 isFirstStart = \case

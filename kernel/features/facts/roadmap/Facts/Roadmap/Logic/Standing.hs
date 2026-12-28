@@ -21,6 +21,7 @@ import Facts.Roadmap.Data.Stored.Event (
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..))
 import Facts.Roadmap.Logic.Merge (someOf, unmergedNeeds)
 import Shared.Stored.Id (SessionId)
+import Shared.Stored.StepArtifact (PrAddress (..), sameRepo)
 
 -- | The live items in the roadmap's order. A session with no end here is at work.
 standings :: Map SessionId Ended -> Roadmap -> [(Item, Standing)]
@@ -33,7 +34,8 @@ standings ended roadmap = found
         Landed landing -> ofLanded item.until landing
         Unmerged underway ->
             let needs = [need | need@(other, _) <- found, other.id `Set.member` item.after]
-             in ofUnmerged ended roadmap item underway (baseOf ended roadmap underway needs)
+                base = baseOf ended roadmap item.pr underway needs
+             in ofUnmerged ended roadmap item underway base
 
 -- | One item's, or nothing for an id the roadmap does not have.
 standing :: Map SessionId Ended -> Roadmap -> ItemId -> Maybe Standing
@@ -125,8 +127,13 @@ it needs. A start that never ran merged in nothing, so its bases are still to
 build on.
 -}
 baseOf ::
-    Map SessionId Ended -> Roadmap -> Underway -> [(Item, Standing)] -> Base
-baseOf ended roadmap underway needs =
+    Map SessionId Ended ->
+    Roadmap ->
+    Maybe PrAddress ->
+    Underway ->
+    [(Item, Standing)] ->
+    Base
+baseOf ended roadmap pr underway needs =
     maybe (OnBranchesOf (those OnBranch)) WaitsFor . someOf $ those Waits
   where
     those :: Need -> Set ItemId
@@ -139,10 +146,20 @@ baseOf ended roadmap underway needs =
             UntilMerged
                 | other.id `Set.member` inBranch -> Met
                 | bringsBack other.id -> Waits
+                | inOtherRepo pr other.pr -> Waits
                 | otherwise -> openNeed stands
     inBranch = basesFrom ran underway
     ran start = Map.lookup start.session ended /= Just NeverRan
     bringsBack = not . Set.null . broughtBack roadmap underway.takenOut . Set.singleton
+
+{- | Whether these pull requests are in two repositories. A start cannot merge in
+a branch of another one: its commits are not there to fetch.
+-}
+inOtherRepo :: Maybe PrAddress -> Maybe PrAddress -> Bool
+inOtherRepo own needed = case (own, needed) of
+    (Just here, Just there) -> not (sameRepo here.repo there.repo)
+    (Nothing, _) -> False
+    (_, Nothing) -> False
 
 -- | What an item asks of a start that needs it.
 data Need
