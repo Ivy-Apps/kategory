@@ -456,14 +456,30 @@
       # `kernel-test-<feature>` (one feature's unit suite), `kernel-lint` and
       # `kernel-accept`, olog's, `olog-<call>`, and agent-context's,
       # `agent-context-<call>`. The full ladder: .claude/rules/haskell.md.
+      # And `rules-check`, which holds the Deslop rules and the frozen event
+      # samples to their word: `just architecture` and check.yml's `guards`
+      # run it.
       apps = lib.forAllSystems (
         pkgs:
-        (import ./adapters/agents.nix {
-          inherit inputs pkgs;
-          root = self;
-        }).kernelDev.apps
+        let
+          inherit
+            (import ./adapters/agents.nix {
+              inherit inputs pkgs;
+              root = self;
+            })
+            kernelDev
+            state
+            ;
+        in
+        kernelDev.apps
         // (ologOf pkgs).tooling.apps
         // (agentContextOf pkgs).tooling.apps
+        // {
+          rules-check = {
+            type = "app";
+            program = state.rulesCheck;
+          };
+        }
       );
 
       packages = lib.forAllSystems (

@@ -55,8 +55,8 @@ import Facts.Review.Logic.Seed (
  )
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
-import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures qualified as Review
+import Facts.Review.Testlib.ShardGen (plannedShard)
 import Facts.Review.View.Render (Hunk (..))
 import Processes.Hooks.Logic.Hook (spanEndedSource)
 import Run.Event (
@@ -72,13 +72,13 @@ import Run.Event (
     stepTook,
  )
 import Run.Table qualified as Table
-import Run.Testlib.EventGen (plannedShard, shardId)
 import Run.Testlib.RunGen (loadSteps)
-import Shared.Show (tshow)
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.StepArtifact (Sha (..), shaText)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.FileSystem (Disk (..))
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (requirementId, shardId)
 import System.FilePath ((</>))
 import Test.Hspec (
     Spec,

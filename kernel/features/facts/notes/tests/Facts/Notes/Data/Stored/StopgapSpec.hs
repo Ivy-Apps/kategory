@@ -7,25 +7,22 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Facts.Notes.Data.Stored.Stopgap
+import Facts.Notes.Testlib.StopgapGen (
+    genStopgapAt,
+    genStopgapKeyText,
+    stopgapKey,
+ )
 import Hedgehog (Gen, PropertyT, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Event (Event (..), Note (..), RefusalCode (..))
 import Run.Fold (Refusal (..), RunState (..), replay)
 import Run.Lifecycle (Barred (..))
-import Run.Testlib.EventGen (
-    genIJson,
-    genStopgapAt,
-    genStopgapKeyText,
-    ijson,
-    logOf,
-    run,
-    started,
-    stopgapKey,
-    titled,
- )
+import Run.Testlib.LogLines (logOf, started)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.IJson (IJson)
+import Shared.Testlib.JsonGen (genIJson)
+import Shared.Testlib.Spelled (ijson, run, titled)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

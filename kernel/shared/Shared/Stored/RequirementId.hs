@@ -15,7 +15,7 @@ module Shared.Stored.RequirementId (
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
-import Shared.Show (parsePositive, tshow)
+import Shared.Stored.Words (parsePositive, tshow)
 
 -- | @R<n>@, n from 1: built by 'parseRequirementId', 'firstId' and 'nextAfter' alone.
 newtype RequirementId = RequirementId Natural

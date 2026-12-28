@@ -4,13 +4,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Gaps.Data.Stored.Gap (GapSource (..), GapText, gapTextText)
 import Facts.Gaps.Logic.Similar
+import Facts.Gaps.Testlib.GapGen (gapText)
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Testlib.EventGen (gapText, runId)
 import Shared.Stored.Id (EventRef (..))
 import Shared.Stored.StepArtifact (Repo (..))
+import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

@@ -52,12 +52,13 @@ import Run.Event (
     Envelope (..),
     Event (Observed, SelfResumed, SessionStarted, Spawned, Stopped),
  )
-import Run.Testlib.EventGen (runId, titled)
-import Run.Testlib.RunGen (breakdownArgs, leadSpawn, plainTask)
+import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Effects.Git (Git (..), LockReason (..))
 import Shared.Stored.Id (SessionId (..), runIdText)
 import Shared.Stored.StepArtifact (PrAddress (..), Repo (..), Sha (..))
 import Shared.Testlib.Doubles.Git (Checkouts (..), Reach (..))
+import Shared.Testlib.Spelled (runId, titled)
+import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
     Spec,

@@ -17,6 +17,7 @@ module Facts.Review.Data.Stored.BodyKind (
 ) where
 
 import Data.Text (Text)
+import Shared.Stored.PrSource (linkedIssueName, prBodyName)
 
 {- | A source the log holds as its text, which may be empty: none was found.
 Not every kind is always logged: a gather may leave an optional kind out
@@ -42,8 +43,8 @@ data BodyKind
 
 bodyKindText :: BodyKind -> Text
 bodyKindText = \case
-    PrBody -> "pr_body"
-    LinkedIssue -> "linked_issue"
+    PrBody -> prBodyName
+    LinkedIssue -> linkedIssueName
     RepoRules -> "repo_rules"
     SimilarPrs -> "similar_prs"
     EarlierThreads -> "earlier_threads"

@@ -7,8 +7,10 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Testlib.ChildGen (childOf)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (DraftDone))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -44,39 +46,24 @@ import Processes.Hooks.Data.Stored.Observation (
 import Run.Event hiding (Resumed, Url)
 import Run.Event qualified as Event (
     Start (..),
-    TaskState (Merged),
     Url (..),
  )
 import Run.Fold (ChildId (..), Open (..))
 import Run.Fold qualified as Fold (RunState (run), over)
-import Run.Testlib.EventGen (
-    epicNamed,
-    fuelSet,
-    genEvent,
-    inSession,
-    launchIn,
-    line,
-    listedOf,
-    run,
-    runId,
-    start,
- )
-import Run.Testlib.RunGen (
-    childOf,
-    childSpawned,
-    leadSpawn,
-    plainTask,
-    refTo,
-    roundTask,
-    spawnPrompt,
- )
-import Shared.Show (tshow)
+import Run.Testlib.EventGen (genEvent)
+import Run.Testlib.LogLines (fuelSet, inSession, line, start)
+import Run.Testlib.RunGen (spawnPrompt)
+import Run.Testlib.SessionGen (launchIn)
+import Run.Testlib.SpanLines (childSpawned, leadSpawn)
 import Shared.Stored.Artifact (Artifact (Url), UrlKind (Pr), parseUri)
 import Shared.Stored.FlowName (ReviewedFlow (Review))
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.StepArtifact (urlText)
 import Shared.Stored.Tier (Tier (Useful))
 import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
+import Shared.Stored.Words (tshow)
+import Shared.Testlib.Spelled (epicNamed, listedOf, run, runId)
+import Shared.Testlib.TaskFixtures (plainTask, refTo, roundTask)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -97,7 +84,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 [ InCi one
                 , InReview one
                 , Delivered one
-                , Event.Merged one
+                , Merged one
                 , Parked "later" (Just one)
                 , Parked "later" Nothing
                 ]
@@ -147,7 +134,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
         it "keeps a merged PR merged under a later plan's round and its child" $
             claims
                 ( tenX
-                    [ t1Moved (Event.Merged one)
+                    [ t1Moved (Merged one)
                     , Overridden (StateName "breakdown") "a new plan"
                     , stepTook
                         (BreakdownDone engineers (listedOf (roundTask "t9" (urlText one) :| [])))
@@ -186,7 +173,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 [ ([spawned, saidReady one], [engineer "c1" (ready one)])
                 , ([spawned, saidReady one], [Unread (runId "c1")])
                 , ([t1Moved (InReview one)], [])
-                , ([t1Moved (Event.Merged one)], [])
+                , ([t1Moved (Merged one)], [])
                 ]
             ]
                 `shouldBe` [ [(one, PrSetAside)]
@@ -215,7 +202,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
         it "holds each PR once, whatever the case of its URL" . hedgehog $ do
             tracked <- forAll genPr
             status <-
-                forAll (Gen.element [InCi tracked, InReview tracked, Event.Merged tracked])
+                forAll (Gen.element [InCi tracked, InReview tracked, Merged tracked])
             named <- forAll (Gen.list (Range.constant 0 4) genPr)
             let prs =
                     map (lowerUrl . fst) . claims . tenX [t1Moved status] $
@@ -244,7 +231,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 [ ([], InReview one)
                 , ([stopped], InReview one)
                 , (ready one, InReview one)
-                , ([], Event.Merged one)
+                , ([], Merged one)
                 ]
             ]
                 `shouldBe` map
@@ -274,7 +261,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
 
         it "keeps a PR merged that any root logged so" $
             across
-                [ tenX [t1Moved (Event.Merged one)] []
+                [ tenX [t1Moved (Merged one)] []
                 , later 10 (onRound "r2" one [])
                 ]
                 `shouldBe` [(runId "r2", PrMerged)]

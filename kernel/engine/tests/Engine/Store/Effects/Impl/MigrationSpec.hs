@@ -27,7 +27,7 @@ import Engine.Store.Effects.Impl.Connection (
     patience,
     withStore,
  )
-import Engine.Store.Effects.Impl.Migration (Foreign (..), OpenRefusal (..))
+import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Run.Testlib.Store.Fixtures (opened, shippedProjections)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)

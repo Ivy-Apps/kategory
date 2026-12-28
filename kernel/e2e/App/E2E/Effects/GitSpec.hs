@@ -22,7 +22,6 @@ import Shared.Effects.FileSystem (
     RoFileSystem,
     WrFileSystem,
     inDirectory,
-    runFileSystemIO,
     writeText,
  )
 import Shared.Effects.Git (
@@ -52,7 +51,6 @@ import Shared.Effects.Git (
     lockAt,
     mergeBase,
     originTip,
-    runGitIO,
     toplevel,
     worktreeAdd,
     worktreeLock,
@@ -62,6 +60,8 @@ import Shared.Effects.Git (
     worktreeRemove,
     worktreeUnlock,
  )
+import Shared.Effects.Impl.FileSystem (runFileSystemIO)
+import Shared.Effects.Impl.Git (runGitIO)
 import Shared.Stored.FilePath (FileAt (..), Path)
 import Shared.Stored.GitTree (Listed (Listed), Mode (..))
 import Shared.Stored.LineCounts (LineCounts (..), Lines (..))

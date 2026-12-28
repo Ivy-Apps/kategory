@@ -14,6 +14,7 @@ import Data.List (tails)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Question (Question (..))
 import Processes.Chief.Data.Stored.Event (
     Act (Did),
@@ -36,7 +37,6 @@ import Processes.Chief.Logic.RelayedAnswer (
     newestDecided,
  )
 import Run.Event (
-    Asking (..),
     Decider (..),
     Envelope (..),
     Event (Chief),

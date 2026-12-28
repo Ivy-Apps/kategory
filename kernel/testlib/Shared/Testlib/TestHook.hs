@@ -4,7 +4,7 @@ process, then a time limit on each item.
 module Shared.Testlib.TestHook (hook, unitHook) where
 
 import Control.Monad ((>=>))
-import Shared.Effects.Console (useUtf8)
+import Shared.Effects.Impl.Console (useUtf8)
 import System.Timeout (timeout)
 import Test.Hspec (Spec, around_, expectationFailure, parallel, runIO)
 

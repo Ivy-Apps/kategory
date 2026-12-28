@@ -73,7 +73,7 @@ import Network.HTTP.Types.Header (
     hOrigin,
  )
 import Numeric.Natural (Natural)
-import Shared.Show (tshow)
+import Shared.Stored.Words (tshow)
 import Text.Read (readMaybe)
 
 -- | A TCP port the listener binds, from 1: 0 asks the OS for any.

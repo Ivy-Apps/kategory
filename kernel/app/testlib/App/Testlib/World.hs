@@ -243,15 +243,8 @@ import App.Next (PullRequest (..), Readiness (..))
 import App.Record (Slot, fillWith)
 import App.Shell qualified as Shell
 import App.Store.Log qualified as RunLog
-import App.Testlib.Doubles.Log (
-    Access (..),
-    Runs,
-    editRows,
-    noRuns,
-    rowsOf,
-    runLogInMemory,
-    withAccess,
- )
+import App.Testlib.Doubles.Log (runLogInMemory)
+import App.Testlib.PrintedPr (printedPr)
 import App.Testlib.SlotFill (filler)
 import Control.Monad (void, (<=<), (>=>))
 import Control.Monad qualified as Monad (when)
@@ -296,9 +289,17 @@ import Engine.Run.Stored.Span (
     SpanOrigin (..),
     SpanStart (SpanStart),
  )
-import Engine.Store.Effects.Impl.Migration (OpenRefusal)
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.EventRow qualified as Row
+import Engine.Store.Open (OpenRefusal)
+import Engine.Store.Testlib.Doubles.Log (
+    Access (..),
+    Runs,
+    editRows,
+    noRuns,
+    rowsOf,
+    withAccess,
+ )
 import Engine.Store.Upcast (shipped)
 import Facts.Review.Data.Stored.Slot qualified as Review
 import Facts.Review.Effects.Ctx (CtxDiff (..))
@@ -334,14 +335,11 @@ import Run.Codec (eventType)
 import Run.Event (Envelope (..), Event (..), Source (..), Start (..))
 import Run.Event qualified as Task (Task (flow))
 import Run.EventCodec (Decoded (..), decodeRow, eventRow)
-import Run.Testlib.EventGen (absolutePath)
-import Run.Testlib.RunGen (breakdownArgs, plainTask)
 import Shared.Effects.Clock (Clock (..))
 import Shared.Effects.Git (Git, Since (..))
 import Shared.Effects.Github (RateLimit (..))
 import Shared.Github.GraphQl (GraphQl)
 import Shared.Github.PrView (PrView (..))
-import Shared.Show (tshow)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (FlowName (TenXFlow))
 import Shared.Stored.Id (RunId, SessionId (..), parseRunId, runIdText)
@@ -355,6 +353,7 @@ import Shared.Stored.StepArtifact (
     Url (..),
     parseRepo,
  )
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Clock (runClockFake)
 import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
@@ -389,10 +388,11 @@ import Shared.Testlib.Doubles.Git qualified as Git (Worktree (origin))
 import Shared.Testlib.Doubles.Github (
     Tracker,
     noTracker,
-    printedPr,
     runGhScripted,
  )
 import Shared.Testlib.Doubles.Random (runRandomFixed)
+import Shared.Testlib.Spelled (absolutePath)
+import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (splitDirectories, (</>))
@@ -1487,7 +1487,7 @@ editLogIn world dir edit = modifyIORef' world $ \w ->
         { runs =
             maybe
                 (withAccess Writable w.runs)
-                (\found -> editRows found edit w.runs)
+                (\found -> editRows (runIdText found) edit w.runs)
                 (runIn w dir)
         }
 
@@ -1594,7 +1594,10 @@ logRows world = logRowsIn world notes
 logRowsIn :: IORef World -> FilePath -> IO [EventRow]
 logRowsIn world dir =
     ( \w ->
-        maybe [] (\found -> fromMaybe [] (lookup found (rowsOf w.runs))) (runIn w dir)
+        maybe
+            []
+            (\found -> fromMaybe [] (lookup (runIdText found) (rowsOf w.runs)))
+            (runIn w dir)
     )
         <$> readIORef world
 
@@ -1603,8 +1606,8 @@ runIn :: World -> FilePath -> Maybe RunId
 runIn w dir =
     listToMaybe
         [ found
-        | (found, first : _) <- rowsOf w.runs
-        , Known Envelope {event = Started start} <- [decodeRow shipped first]
+        | (_, first : _) <- rowsOf w.runs
+        , Known Envelope {run = found, event = Started start} <- [decodeRow shipped first]
         , start.notes == dir
         ]
 
@@ -1617,7 +1620,10 @@ storeDownFor :: IORef World -> FilePath -> IO ()
 storeDownFor world dir = modifyIORef' world $ \w ->
     w
         { runs =
-            maybe w.runs (\found -> withAccess (ReadOnlyFor found) w.runs) (runIn w dir)
+            maybe
+                w.runs
+                (\found -> withAccess (ReadOnlyFor (runIdText found)) w.runs)
+                (runIn w dir)
         }
 
 -- | A file's bytes as written, if it exists.

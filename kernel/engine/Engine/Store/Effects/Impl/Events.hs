@@ -4,8 +4,6 @@ the write lock before it reads, so two processes never number an event alike.
 Each row's columns are its row module's, such as "Engine.Store.EventRow"'s.
 -}
 module Engine.Store.Effects.Impl.Events (
-    Write (..),
-    Batch (..),
     exists,
     rows,
     locked,
@@ -16,18 +14,16 @@ module Engine.Store.Effects.Impl.Events (
     placedAt,
     placeOf,
     lastAt,
-    placingTypes,
     blob,
-    misnumbered,
     children,
     roots,
     lastPosition,
     rootsMovedSince,
     rootsAt,
     inNotes,
-    latestReviewOf,
+    lastStartedWith,
     ofSession,
-    appendUsage,
+    keep,
 ) where
 
 import Control.Exception (throwIO)
@@ -45,27 +41,16 @@ import Database.SQLite.Simple (
     query_,
     withImmediateTransaction,
  )
+import Engine.Store.Batch (Batch (..), Write (..), misnumbered)
 import Engine.Store.Blob (BlobRow (..), blobInsert)
 import Engine.Store.Effects.Impl.Connection (Store (..))
 import Engine.Store.Effects.Impl.EventRows (selectRows)
 import Engine.Store.Effects.Impl.Projection (insert, replace)
-import Engine.Store.EventRow (EventRow (..), eventInsert)
+import Engine.Store.Effects.Log (RunStatus (..), StartedKey (..), Worktree (..))
+import Engine.Store.EventRow (EventRow, eventInsert, placingTypes)
 import Engine.Store.Projection (enumIn)
-import Engine.Store.RunRow (RunRow, runInsert)
-import Facts.Usage.View.Row (UsageRow, usageInsert)
-
-{- | What a decision appends: events to a started run, or a run's start, its
-@runs@ row with its first events. A @runs@ row without its event 1 is no
-write.
--}
-data Write = Append (NonEmpty EventRow) | Start RunRow (NonEmpty EventRow)
-    deriving stock (Eq, Show)
-
-{- | A write and the blobs its events' file artifacts snapshot, in one
-transaction: a blob rides only with events, never alone.
--}
-data Batch = Batch {write :: Write, blobs :: [BlobRow]}
-    deriving stock (Eq, Show)
+import Engine.Store.RunRow (runInsert)
+import Engine.Store.Table (Insert)
 
 -- | Whether the run was started in the store.
 exists :: Store -> Text -> IO Bool
@@ -91,7 +76,7 @@ locked store run decide = lockedWith store (const (pure ())) run (const decide)
 on this connection: under 'lockedWith', two decisions over one worktree
 never both find it free (ADR 0023).
 -}
-placedRows :: Text -> Text -> Connection -> IO [(Text, [EventRow])]
+placedRows :: RunStatus -> Worktree -> Connection -> IO [(Text, [EventRow])]
 placedRows status worktree conn = runRows conn =<< placedIn conn status worktree
 
 {- | The rows of each run holding an event of this type, oldest run first,
@@ -145,11 +130,11 @@ lockedWith (Store conn projections) beside run decide = withImmediateTransaction
 @run_states.status@ spelling), oldest first: a run is placed by its start
 and its last move.
 -}
-placedAt :: Store -> Text -> Text -> IO [Text]
+placedAt :: Store -> RunStatus -> Worktree -> IO [Text]
 placedAt (Store conn _) = placedIn conn
 
-placedIn :: Connection -> Text -> Text -> IO [Text]
-placedIn conn status worktree =
+placedIn :: Connection -> RunStatus -> Worktree -> IO [Text]
+placedIn conn (RunStatus status) (Worktree worktree) =
     map fromOnly
         <$> query
             conn
@@ -161,8 +146,8 @@ placedIn conn status worktree =
 active or not: the one whose placing event ('placingTypes') was appended
 last, so a run moved here wins over one started here before the move.
 -}
-lastAt :: Store -> Text -> IO (Maybe Text)
-lastAt (Store conn _) worktree =
+lastAt :: Store -> Worktree -> IO (Maybe Text)
+lastAt (Store conn _) (Worktree worktree) =
     listToMaybe
         <$> ids
             conn
@@ -175,25 +160,20 @@ lastAt (Store conn _) worktree =
             )
             worktree
 
-{- | The event types that place a run at a worktree: its start, then each
-move. A run's latest is the one that placed it where it is now.
--}
-placingTypes :: [Text]
-placingTypes = ["started", "worktree_moved"]
-
 {- | The worktree the projection places the run at; none for a run the
 store lacks or the projection holds no row of.
 -}
-placeOf :: Store -> Text -> IO (Maybe Text)
+placeOf :: Store -> Text -> IO (Maybe Worktree)
 placeOf (Store conn _) run =
-    listToMaybe
+    fmap Worktree . listToMaybe
         <$> ids conn "SELECT worktree FROM run_states WHERE run_id = ?" run
 
-{- | These requests' counts, in one transaction. A request already stored
-from the same source is kept as it is. Run-free: no projection reads them.
+{- | These rows of the tables beside the log, all or none, in one transaction.
+Each one's 'Engine.Store.Table.OnConflict' says whether a row already stored
+under its key is kept as it is. Run-free: no projection reads them.
 -}
-appendUsage :: Store -> NonEmpty UsageRow -> IO ()
-appendUsage (Store conn _) = withImmediateTransaction conn . traverse_ (insert conn . usageInsert)
+keep :: Store -> NonEmpty Insert -> IO ()
+keep (Store conn _) = withImmediateTransaction conn . traverse_ (insert conn)
 
 -- | The blob stored under this key, if any.
 blob :: Store -> Text -> IO (Maybe BlobRow)
@@ -205,26 +185,6 @@ blob (Store conn _) key =
             (Only key)
   where
     blobRow (sha256, sizeBytes, content) = BlobRow {sha256, sizeBytes, content}
-
-{- | Why these rows cannot follow a log of this many: seqs run densely from
-1, so a duplicate or a gap is a writer's bug. The unique key alone refuses
-only the duplicate.
--}
-misnumbered :: Int -> NonEmpty EventRow -> Maybe String
-misnumbered count new =
-    told
-        <$> listToMaybe
-            [ (row.seq, next)
-            | (row, next) <- zip (toList new) [fromIntegral count + 1 ..]
-            , row.seq /= next
-            ]
-  where
-    told (got, next) =
-        "seq "
-            <> show got
-            <> " where "
-            <> show next
-            <> " is next: a log's seqs run densely from 1"
 
 {- | The runs started as children of this one, oldest first: in the order
 their starts were written, the rowid's, as two in one millisecond tie on
@@ -264,28 +224,30 @@ rootsMovedSince (Store conn _) position =
             (Only position)
 
 -- | The 'roots' the projection holds with this status (a @run_states.status@ spelling), oldest first.
-rootsAt :: Store -> Text -> IO [Text]
-rootsAt (Store conn _) =
+rootsAt :: Store -> RunStatus -> IO [Text]
+rootsAt (Store conn _) (RunStatus status) =
     ids
         conn
         "SELECT r.id FROM runs r JOIN run_states s ON s.run_id = r.id \
         \WHERE r.parent_run_id IS NULL AND s.status = ? ORDER BY r.rowid"
+        status
 
 -- | The runs started in this notes dir, oldest first, as 'children' orders them.
 inNotes :: Store -> Text -> IO [Text]
 inNotes (Store conn _) =
     ids conn "SELECT id FROM runs WHERE notes_dir = ? ORDER BY rowid"
 
-{- | The review run started last on this PR, as its @started@ row's
-@review_pr@ spells it: the highest rowid, since run ids are random.
+{- | The run started last of those whose @started@ row holds this value under
+this key: the highest rowid, since run ids are random.
 -}
-latestReviewOf :: Store -> Text -> IO (Maybe Text)
-latestReviewOf (Store conn _) =
-    fmap listToMaybe
-        . ids
+lastStartedWith :: Store -> StartedKey -> Text -> IO (Maybe Text)
+lastStartedWith (Store conn _) (StartedKey key) value =
+    listToMaybe . map fromOnly
+        <$> query
             conn
             "SELECT r.id FROM runs r JOIN events e ON e.run_id = r.id AND e.seq = 1 \
-            \WHERE json_extract(e.data, '$.review_pr') = ? ORDER BY r.rowid DESC LIMIT 1"
+            \WHERE json_extract(e.data, ?) = ? ORDER BY r.rowid DESC LIMIT 1"
+            ("$." <> key, value)
 
 {- | The runs holding a @started@ row of this session or its bind, a
 @session_started@ row from @state init@, oldest first, as 'children' orders

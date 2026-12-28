@@ -10,7 +10,6 @@ import Engine.Run.Stored.Principal (
  )
 import Run.Event (Start (..))
 import Run.Strictness (Spawning (..), spawning)
-import Run.Testlib.EventGen (absolutePath, runId)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -19,6 +18,7 @@ import Shared.Stored.StepArtifact (
     RunFlow (..),
     Shape (..),
  )
+import Shared.Testlib.Spelled (absolutePath, runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec

@@ -50,7 +50,6 @@ module Facts.Workgraph.Logic.Slice (
 
 import Control.Monad (mfilter)
 import Data.Bifunctor (first)
-import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -81,23 +80,20 @@ import Engine.Plan.Work (
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (Checkout (..), SpanStart (..))
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
-import Numeric.Natural (Natural)
-import Run.Event (
-    Envelope (..),
-    Event (SpanEnded),
-    Problem (..),
+import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceEnding (..),
     SliceJob (..),
     SliceMove (..),
-    spansOf,
  )
-import Shared.Show (tshow)
+import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
+import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (SliceId, SpanId, parseSliceId, sliceIdText)
+import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.StepArtifact (Label (..), Sha)
+import Shared.Stored.Words (tshow)
 
 {- | Its notes are each slice's worktree, as the lead last cut it
 ('WorktreeCut').
@@ -317,20 +313,21 @@ parseVersion raw = case Text.Read.decimal <$> Text.stripPrefix "v" (Text.strip r
 worktreeOf :: SliceWork -> SliceId -> Maybe AbsPath
 worktreeOf work slice = Map.lookup slice work.notes
 
-{- | The commits the slice's workers worked from and to, in these lines: its
+{- | The commits the slice's workers worked from and to, of these spans and
+the heads ended ones left, both in log order: its
 first worker's base and the head its last ended worker left. None until
 both are known. A worker steered here by a rebase brings the rebase's
 commits along.
 -}
-revisionsIn :: (Foldable t) => SliceId -> t Envelope -> Maybe (Sha, Sha)
-revisionsIn slice logged =
+revisionsIn ::
+    SliceId -> [(SpanId, SpanStart)] -> [(SpanId, Sha)] -> Maybe (Sha, Sha)
+revisionsIn slice spans heads =
     (,)
         <$> listToMaybe [base | (_, InRepo _ base) <- workers]
         <*> listToMaybe
             ( reverse
                 [ head'
-                | line <- toList logged
-                , SpanEnded span' _ _ (Just head') <- [line.event]
+                | (span', head') <- heads
                 , span' `elem` map fst workers
                 ]
             )
@@ -338,7 +335,7 @@ revisionsIn slice logged =
     workers :: [(SpanId, Checkout)]
     workers =
         [ (span', start.checkout)
-        | (span', start) <- spansOf logged
+        | (span', start) <- spans
         , briefSlice start.family start.brief == Just slice
         ]
 
