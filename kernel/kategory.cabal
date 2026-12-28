@@ -584,6 +584,7 @@ library processes-evals
     Processes.Evals.Data.Derived.Outcome
     Processes.Evals.Data.Derived.Run
     Processes.Evals.Data.Derived.Transcript
+    Processes.Evals.Logic.Command
     Processes.Evals.Logic.Compare
     Processes.Evals.Logic.ExactTest
     Processes.Evals.Logic.Grade
@@ -1608,6 +1609,7 @@ library processes-evals-tests
   exposed-modules:    ProcessesEvalsSpecs
   other-modules:
     Processes.Evals.Data.Derived.RunSpec
+    Processes.Evals.Logic.CommandSpec
     Processes.Evals.Logic.CompareSpec
     Processes.Evals.Logic.ExactTestSpec
     Processes.Evals.Logic.GradeSpec
@@ -1623,6 +1625,7 @@ library processes-evals-tests
     , kategory:processes-evals
     , kategory:processes-evals-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , kategory:testlib
     , text
 

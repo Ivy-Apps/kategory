@@ -1,5 +1,5 @@
 -- | Whether an agent's turn did what its case asks: the first act the case names decides.
-module Processes.Evals.Logic.Grade (Grade (..), grade, graderVersion) where
+module Processes.Evals.Logic.Grade (Grade (..), grade, graderVersion, isCall, isFlag) where
 
 import Data.Foldable (asum)
 import Data.List (isInfixOf, isPrefixOf)
@@ -27,8 +27,9 @@ data Grade = Passed | Failed
 
 {- | Raise it when the same transcript, or the same case, would now count
 differently. A change here can do that. So can one in what the grader reads
-with, @Shared.ShellCommand@ and "Engine.Run.LineOne", and one in how the runner
-gets its turns: its prompt, its turn cap or its Fuel.
+with, "Processes.Evals.Logic.Command", "Shared.ShellCommand" and
+"Engine.Run.LineOne", and one in how the runner gets its turns: its prompt, its
+turn cap or its Fuel.
 -}
 graderVersion :: GraderVersion
 graderVersion = GraderVersion 1
@@ -108,8 +109,11 @@ opensWith leading typed = case (leading, typed) of
         | isFlag word -> opensWith leading rest
         | otherwise -> word == first && opensWith more rest
   where
-    isFlag word = "-" `Text.isPrefixOf` word && word /= "-"
     holdsValue = Text.any (== '=')
+
+-- | Whether the word is a flag, one dash or two. A @-@ alone is a word.
+isFlag :: Text -> Bool
+isFlag word = "-" `Text.isPrefixOf` word && word /= "-"
 
 -- | Whether the words hold the flag, as @--flag value@ or @--flag=value@.
 isGiven :: [Text] -> Flag -> Bool

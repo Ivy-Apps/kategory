@@ -4,6 +4,7 @@ module Processes.Evals.Api (
     module Processes.Evals.Data.Derived.Outcome,
     module Processes.Evals.Data.Derived.Run,
     module Processes.Evals.Data.Derived.Transcript,
+    module Processes.Evals.Logic.Command,
     module Processes.Evals.Logic.Compare,
     module Processes.Evals.Logic.Grade,
     module Processes.Evals.View.Baseline,
@@ -14,6 +15,7 @@ import Processes.Evals.Data.Derived.Case
 import Processes.Evals.Data.Derived.Outcome
 import Processes.Evals.Data.Derived.Run
 import Processes.Evals.Data.Derived.Transcript
+import Processes.Evals.Logic.Command
 import Processes.Evals.Logic.Compare
 import Processes.Evals.Logic.Grade
 import Processes.Evals.View.Baseline
