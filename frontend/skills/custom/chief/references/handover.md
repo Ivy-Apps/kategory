@@ -32,22 +32,30 @@ Read this before you hand over, or when the hub was ended by mistake.
    warning" does not hold for chief. Its limit is the `state` notice, not the
    guard's. The other two cases come at any size.
 3. The first run hands nothing over. It prints a short list of what can move.
-   Promote what your successor must read and demote what is stale:
-   `state retier <seq> --tier <t>`. A rule or permission it does not need at
-   once gets `--tier useful`: it stays in force, as one line that loads it. A
-   done goal gets `--tier archive`, and so does a note that the handover waits:
-   with it your successor may hand over again. Then run the list's last line,
-   any `<...>` slot filled.
-4. Run the launch line it ends with as your last command. Copy it from that
-   output: `state next` may not print it again. The successor starts by
-   itself.
+   Move a line with `state retier <seq> --tier <t>`:
+
+   - `core`: what your successor must read. Keep a "stop acting alone" rule here.
+   - `useful`: a rule or permission it does not need at once, never `archive`. It
+     stays in force, as one line that loads it.
+   - `archive`: a done goal, a stale note or file, and a note that the handover
+     waits. With that note your successor may hand over again.
+
+   Older items are only counted: the `... N earlier` line names the command that
+   shows them. The `state record title` line is optional: it names the run.
+
+   Then run the list's last line, the one with `--reviewed`. A long command comes
+   back with `"<...>"` slots. Replace each, its double quotes too, with step 2's
+   text in single quotes, as step 2 says. Give one `--next` per step.
+4. Run the launch line the `--reviewed` command ends with as your last command.
+   Copy it from that output: `state next` may not print it again. The successor
+   starts by itself.
 5. Then write your final text: a new chat, `Chief · restart N`, takes over, and
    what it starts first. Put in it too each helper's result and each reply you
    have not given yet. This session ends after it.
 
-No launch line, or one refused at the cap on relays: no successor starts. Tell
-the user to open a new session in this folder with `/chief resume <run>`. Do
-nothing more.
+No launch line from the `--reviewed` command, or one refused at the cap on
+relays: no successor starts. Tell the user to open a new session in this folder
+with `/chief resume <run>`. Do nothing more.
 
 ## Undo a mistaken end
 
