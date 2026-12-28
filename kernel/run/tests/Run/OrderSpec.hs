@@ -48,7 +48,9 @@ spec = describe "Run.Order" $ do
         it "is refused before a rebased task no fan-out holds" $
             void
                 ( tenXRun
-                    [OfWorkgraph (TaskBaseChanged (refTo "t9") (OnEpic payments) (titled "moved") DepsKept)]
+                    [ OfWorkgraph
+                        (TaskBaseChanged (refTo "t9") (OnEpic payments) (titled "moved") DepsKept)
+                    ]
                 )
                 `shouldBe` unknownEpic
         it "is refused before the id a breakdown's task takes from another" $

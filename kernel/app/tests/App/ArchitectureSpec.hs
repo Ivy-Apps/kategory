@@ -364,7 +364,6 @@ untested :: [FilePath]
 untested =
     [ "features/facts/delivery"
     , "features/facts/feedback"
-    , "features/facts/planning"
     , "features/flows/architect"
     , "features/flows/chief"
     , "features/processes/chief/stored"

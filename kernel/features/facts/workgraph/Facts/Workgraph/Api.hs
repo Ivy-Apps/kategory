@@ -50,6 +50,14 @@ module Facts.Workgraph.Api (
     reviewLead,
     verifiers,
 
+    -- * Evolve
+    basesOf,
+    built,
+    drawsSlices,
+    endsWork,
+    fanOutcome,
+    startsRound,
+
     -- * TaskState
     DepsEdit (..),
     TaskState (..),
@@ -201,6 +209,14 @@ import Facts.Workgraph.Logic.Epic (
     epicRepo,
     opened,
     stageName,
+ )
+import Facts.Workgraph.Logic.Evolve (
+    basesOf,
+    built,
+    drawsSlices,
+    endsWork,
+    fanOutcome,
+    startsRound,
  )
 import Facts.Workgraph.Logic.Slice (
     briefHead,
