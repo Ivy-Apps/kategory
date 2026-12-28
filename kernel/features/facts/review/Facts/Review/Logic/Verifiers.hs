@@ -13,7 +13,6 @@ module Facts.Review.Logic.Verifiers (
     verifierKind,
     minorBatch,
     verifyGroups,
-    GroupEdit (..),
     plantingGroups,
     replanting,
     groupPlanted,
@@ -34,6 +33,7 @@ module Facts.Review.Logic.Verifiers (
     parseGroup,
 
     -- * For task owners: import these from their home, then drop them here
+    GroupEdit (..),
     kind,
     planting,
     unsettled,
@@ -79,6 +79,7 @@ import Facts.Review.Data.Derived.Verification (
     GroupStanding (..),
  )
 import Facts.Review.Data.Derived.Work (
+    GroupEdit (..),
     VerifierNotes (..),
     VerifierWork,
     VerifyGroup (..),
@@ -123,12 +124,6 @@ verifierKind =
         , releases = OnDoneOrDrop
         , seed = []
         }
-
--- | An edit of the verifier groups, which the run logs as an event.
-data GroupEdit
-    = PlantGroup VerifierGroup (NonEmpty FindingId)
-    | LeavePastCap (NonEmpty FindingId)
-    deriving stock (Eq, Show)
 
 -- | The most findings that cannot block on their own one verifier checks.
 minorBatch :: Int

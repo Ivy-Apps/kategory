@@ -17,6 +17,8 @@ module Facts.Review.Logic.Seed (
     reachOf,
     readings,
     slotReads,
+    plants,
+    skippingTests,
 
     -- * For task owners: import these from their home, then drop them here
     DiffFacts (..),
@@ -40,8 +42,11 @@ import Facts.Review.Data.Stored.Reviewer (
     Lane (..),
     LockedReviewer (..),
     ReviewerId (..),
+    laneText,
     lockedText,
+    spawnable,
  )
+import Facts.Review.Data.Stored.Shard (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (ShardRef (..))
 import Facts.Review.Data.Stored.Tier (
     DiffFacts (..),
@@ -208,3 +213,25 @@ slotReads reach order shard =
     fromMaybe
         (pure shard)
         (find ((== shard) . NonEmpty.head) (readings reach order))
+
+{- | Whether a lane of this reach starts slots on a shard of this scope: a
+single lane ('skippingTests') skips a tests-only shard, a paired one reads
+it beside its neighbour.
+-}
+plants :: ShardScope -> Reach -> Bool
+plants scope reach = case (scope, reach) of
+    (Whole, Single) -> True
+    (Whole, Paired) -> True
+    (TestsOnly, Single) -> False
+    (TestsOnly, Paired) -> True
+
+-- | The lanes a tests-only shard has no reviewer of ('plants'), as help and advice name them.
+skippingTests :: Text
+skippingTests =
+    Text.intercalate
+        ", "
+        [ laneText lane
+        | lane <- [minBound .. maxBound]
+        , spawnable lane
+        , not (plants TestsOnly (shardsPerReviewer lane))
+        ]

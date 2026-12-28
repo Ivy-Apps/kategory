@@ -504,6 +504,7 @@ library facts-review
     Facts.Review.Logic.Cause
     Facts.Review.Logic.Clamp
     Facts.Review.Logic.Conversation
+    Facts.Review.Logic.Decide
     Facts.Review.Logic.DiffLines
     Facts.Review.Logic.Evolve
     Facts.Review.Logic.Fence
@@ -1494,6 +1495,7 @@ library facts-review-tests
     Facts.Review.Logic.CauseSpec
     Facts.Review.Logic.ClampSpec
     Facts.Review.Logic.ConversationSpec
+    Facts.Review.Logic.DecideSpec
     Facts.Review.Logic.DiffLinesSpec
     Facts.Review.Logic.EvolveSpec
     Facts.Review.Logic.FingerprintSpec

@@ -10,16 +10,20 @@ import Facts.Gaps.Api (GapEvent (..))
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Requirements.Api (RequirementEvent (..))
-import Facts.Review.Api (GroupEdit (..), ReviewEvent (..), SlotEdit (..))
+import Facts.Review.Api (
+    GroupEdit,
+    ReviewEvent (..),
+    SlotEdit (..),
+    groupEdited,
+    slotEdited,
+ )
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Run.Event (Event (..))
 import Shared.Stored.Id (SpanId)
 import Shared.Stored.StepArtifact (Sha)
 
 slotEvent :: SlotEdit -> Event
-slotEvent = \case
-    PlantSlot placed -> OfReview (ReviewerPlanted placed)
-    DropSlot slot -> OfReview (ReviewerDropped slot)
+slotEvent = OfReview . slotEdited
 
 -- | The edits of the plan's slots among these events.
 slotEdits :: [Event] -> [SlotEdit]
@@ -31,9 +35,7 @@ slotEdits = mapMaybe $ slot . editOf
         NoEdit -> Nothing
 
 groupEvent :: GroupEdit -> Event
-groupEvent = \case
-    PlantGroup group findings -> OfReview (VerifierPlanted group findings)
-    LeavePastCap findings -> OfReview (VerifiersPastCap findings)
+groupEvent = OfReview . groupEdited
 
 -- | The commit each span's checkout was at as it ended, among these events.
 spanHeads :: [Event] -> [(SpanId, Sha)]

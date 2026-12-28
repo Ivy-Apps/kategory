@@ -1003,6 +1003,7 @@ inLayer = \case
         , "Facts.Review.Data.Stored.Codec"
         , "Facts.Review.Data.Stored.Event"
         , "Facts.Review.Data.Stored.ReviewerMove"
+        , "Facts.Review.Logic.Decide"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
         , "Facts.Workgraph.Api"
