@@ -329,6 +329,7 @@ a_client_started() { [ -e "$(echo "$TMPDIR"/*/started)" ]; }
   # The clean-up holds at its first kill until the second signal is sent.
   eval_run_held() {
     export runner=$BASHPID
+    # shellcheck disable=SC2329 # the run's own shell calls it
     kill() {
       # The fake bwrap of the wall's check has it too, and must not hold.
       if [[ $$ == "$runner" ]]; then
