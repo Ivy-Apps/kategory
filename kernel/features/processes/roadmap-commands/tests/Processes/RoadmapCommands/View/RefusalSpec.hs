@@ -18,7 +18,7 @@ spec = do
     describe "a refused edit of the roadmap" $ do
         for_ edits $ \(refusal, code, why, commands) ->
             it ("says why, and what leads on: " <> Text.unpack code <> ", " <> Text.unpack why) $
-                editRefused refusal `reads` (code, why, commands)
+                editRefused refusal `shouldRead` (code, why, commands)
 
         it "has a code of its own per case" $
             let codes = [(editRefused refusal).code | (refusal, _, _, _) <- edits]
@@ -32,17 +32,17 @@ spec = do
     describe "a refused take" $ do
         for_ takes $ \(refusal, code, why, commands) ->
             it ("says why, and what leads on: " <> Text.unpack why) $
-                takeRefused there refusal `reads` (code, why, commands)
+                takeRefused there refusal `shouldRead` (code, why, commands)
 
         it "is refused from the run itself, and asks for the other one" $
             takeOfOwnRun there
-                `reads` ( "own_roadmap"
+                `shouldRead` ( "own_roadmap"
                         , "run there is this run: its items are here already"
                         , ["state roadmap take \"<run>\""]
                         )
   where
-    reads :: Refused -> (Text, Text, [Text]) -> Expectation
-    refused `reads` expected =
+    shouldRead :: Refused -> (Text, Text, [Text]) -> Expectation
+    refused `shouldRead` expected =
         (refused.code, refused.why, map (.command) (toList refused.fixes)) `shouldBe` expected
 
 edits :: [(Refusal, Text, Text, [Text])]

@@ -9,7 +9,7 @@ import Hedgehog (evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.RoadmapCommands.Api
-import Shared.ShellCommand (segments, tokens)
+import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.StepArtifact (prUrl)
 import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -56,8 +56,8 @@ spec = describe "a printed command of the roadmap" $ do
 
     it "gives the shell the item's id as one word, whatever is in it" $
         hedgehog $ do
-            raw <- forAll (Gen.text (Range.linear 1 8) (Gen.element "aZ9-_.'\"$`\\&;<>#*"))
+            raw <- forAll (Gen.text (Range.linear 1 8) (Gen.element ("aZ9-_.'\"$`\\&;<>#*" :: String)))
             item <- evalEither (newItemId raw)
 
-            fmap (map tokens) (segments (commandText (DropItem item)))
+            fmap (map (.tokens)) (segments (commandText (DropItem item)))
                 === Just [["state", "roadmap", "drop", raw]]

@@ -15,7 +15,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Plan.Work qualified as Work
-import Facts.Roadmap.Api
+import Facts.Roadmap.Api hiding (bases)
 import Processes.RoadmapCommands.View.Command
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.StepArtifact (nonBlankText, prUrl, urlText)
@@ -59,7 +59,12 @@ takeRefused run = \case
             }
     NotAdded refusal ->
         let refused = refusedOf (TakenOf run) refusal
-         in refused {why = refused.why <> ", so nothing was taken"}
+         in Refused
+                { code = refused.code
+                , what = refused.what
+                , why = refused.why <> ", so nothing was taken"
+                , fixes = refused.fixes
+                }
 
 takeOfOwnRun :: RunId -> Refused
 takeOfOwnRun run =
