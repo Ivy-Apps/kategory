@@ -44,14 +44,23 @@ spec = describe "agent-context's split" $ do
 
     for_
         [ ("a lost text", drop 1 held, "lost role.md")
-        , ("a doubled text", held <> held, "role.md arrived 2 times")
-        , ("a text of another name", "# QA\nTest.\n" : held, "foreign text qa/SKILL.md")
+        , ("a doubled text", held <> held, "role.md arrived 2 times, not 1")
+        ,
+            ( "a text of another name"
+            , "# QA\nTest.\nReport.\n" : held
+            , "foreign text qa/SKILL.md"
+            )
         , ("a line of such a text", "# QA" : held, "foreign line of qa/SKILL.md: # QA")
+        ,
+            ( "an altered text"
+            , "# QA\nTest it.\nReport.\n" : held
+            , "foreign line of qa/SKILL.md: # QA (and 1 more)"
+            )
         , ("half a held text again", "Do it." : held, "foreign line of role.md: Do it.")
         ,
             ( "a description twice"
             , listed : listed : held
-            , "the description in qa/SKILL.md arrived 2 times"
+            , "the description in qa/SKILL.md arrived 2 times, not 1"
             )
         ]
         $ \(what, system, line) ->
@@ -93,7 +102,9 @@ capture flavor name system =
 withFiles :: (FilePath -> IO a) -> IO a
 withFiles act = withSystemTempDirectory "agent-context" $ \dir -> do
     writeFile (dir </> "role.md") "# Role\nDo it.\n"
-    writeFile (dir </> "qa.md") "---\ndescription: Runs QA\n---\n\n# QA\nTest.\n"
+    writeFile
+        (dir </> "qa.md")
+        "---\ndescription: Runs QA\n---\n\n# QA\nTest.\nReport.\n"
     encodeFile (dir </> "manifest.json") $
         object
             [ "texts"

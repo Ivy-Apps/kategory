@@ -67,7 +67,7 @@ expand client source text = case source of
 skillDirIn :: Text -> [Text] -> Maybe Text
 skillDirIn skill blocks =
     find ((== skill) . snd . Text.breakOnEnd "/") $
-        mapMaybe (Text.stripPrefix skillDirLine) (concatMap Text.lines blocks)
+        foldMap (mapMaybe (Text.stripPrefix skillDirLine) . Text.lines) blocks
 
 skillDirLine :: Text
 skillDirLine = "Base directory for this skill: "

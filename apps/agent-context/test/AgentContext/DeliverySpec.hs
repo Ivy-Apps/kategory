@@ -80,7 +80,7 @@ spec = do
         for_
             [ ("passes each text once", held, [])
             , ("finds a lost text", ["# Agent\na"], [Lost role])
-            , ("finds a doubled text", held <> ["# Role\nr"], [ArrivedTimes 2 role])
+            , ("finds a doubled text", held <> ["# Role\nr"], [ArrivedTimes 2 1 role])
             ,
                 ( "finds a text the name does not hold"
                 , held <> ["# Other\no"]
@@ -89,20 +89,20 @@ spec = do
             ,
                 ( "finds one line of such a text"
                 , held <> ["see\n# Other"]
-                , [ForeignLine other "# Other"]
+                , [ForeignLines other "# Other" 0]
                 )
-            , ("finds half a held text again", held <> ["r"], [ForeignLine role "r"])
+            , ("finds half a held text again", held <> ["r"], [ForeignLines role "r" 0])
             , ("leaves a line with no letter or digit", held <> ["---"], [])
             , ("passes a description once", held <> ["- r: Does r"], [])
             ,
                 ( "finds a role's description twice"
                 , held <> ["- r: Does r\n- r: Does r"]
-                , [ArrivedTimes 2 (Entry (Key "roles.nix") "r")]
+                , [ArrivedTimes 2 1 (Entry (Key "roles.nix") "r")]
                 )
             ,
                 ( "finds a skill's description twice"
                 , held <> ["- qa: Runs QA", "- qa: Runs QA"]
-                , [ArrivedTimes 2 (DescriptionIn (Key "qa/SKILL.md"))]
+                , [ArrivedTimes 2 1 (DescriptionIn (Key "qa/SKILL.md"))]
                 )
             ,
                 ( "finds a table's text outside its list"
@@ -121,7 +121,7 @@ spec = do
 
         it "wants each entry of a table the name holds" $
             problemsOf (request "claude" "lead/r" (held <> ["Does r", "Does s", "Does s"]))
-                `shouldBe` Right [ArrivedTimes 2 (Entry (Key "roles.nix") "s")]
+                `shouldBe` Right [ArrivedTimes 2 1 (Entry (Key "roles.nix") "s")]
 
         for_ ["claude", "oc"] $ \flavor ->
             it ("finds a sent text lost, and one twice, on " <> Text.unpack flavor) $
@@ -129,7 +129,45 @@ spec = do
                     (request flavor "role/r" (held <> ["go go"]))
                         { sent = [Sent Kernel "state: x", Sent Brief "go"]
                         }
-                    `shouldBe` Right [Lost (SentText Kernel "state: x"), ArrivedTimes 2 (SentText Brief "go")]
+                    `shouldBe` Right
+                        [Lost (SentText Kernel "state: x"), ArrivedTimes 2 1 (SentText Brief "go")]
+
+        for_
+            [ ("passes a text sent twice that arrives twice", ["go", "go"], [])
+            ,
+                ( "finds a text sent twice that arrives once"
+                , ["go"]
+                , [ArrivedTimes 1 2 (SentText Brief "go")]
+                )
+            ,
+                ( "finds a text sent twice that arrives three times"
+                , ["go", "go", "go"]
+                , [ArrivedTimes 3 2 (SentText Brief "go")]
+                )
+            ]
+            $ \(what, messages, expected) ->
+                it what $
+                    problemsOf
+                        (request "claude" "role/r" held)
+                            { messages
+                            , sent = [Sent Brief "go", Sent Brief "go"]
+                            }
+                        `shouldBe` Right expected
+
+        it "counts a brief apart from the longer sent line that holds it" $
+            problemsOf
+                (request "claude" "role/r" held)
+                    { messages = ["CAPTURE-BRIEF-r", "ARGUMENTS: CAPTURE-BRIEF-r"]
+                    , sent =
+                        [ Sent Brief "CAPTURE-BRIEF-r"
+                        , Sent Brief "ARGUMENTS: CAPTURE-BRIEF-r"
+                        ]
+                    }
+                `shouldBe` Right []
+
+        it "gives an altered text one problem, its shared lines too" $
+            problemsOf (request "claude" "role/r" (held <> ["# Lead\nx\nl\n# Agent"]))
+                `shouldBe` Right [ForeignLines (Whole (Key "lead.md")) "# Lead" 2]
 
         for_
             [("its brief", "Test `the app` in "), ("no brief", "Test `` in ")]

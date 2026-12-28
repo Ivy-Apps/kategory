@@ -51,6 +51,8 @@ import Data.Char (isAlphaNum)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList, traverse_)
 import Data.List (intersperse, mapAccumL, sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
@@ -137,11 +139,14 @@ data What
 
 data Problem
     = Lost What
-    | ArrivedTimes Int What
+    | -- | How often it arrived, and how often it should have.
+      ArrivedTimes Int Int What
     | -- | A text the name does not hold, or one more copy with other blanks.
       ForeignText What
-    | -- | The text it is a line of, the first if several, and the line.
-      ForeignLine What Text
+    | {- | The text whose lines are left over, the first of them and how many
+      more there are. A line of several texts counts for the one with the most.
+      -}
+      ForeignLines What Text Int
     deriving stock (Eq, Show)
 
 -- | One of our texts, or a table's, in one spelling.
@@ -156,7 +161,7 @@ data Known = Known
 
 data Claim = Claim {what :: What, times :: Times, forms :: [Text]}
 
-data Times = Once | AtMostOnce
+data Times = Exactly Int | AtMostOnce
 
 {- | Gives each piece of the request its owner. The longest form goes first, as
 one text can hold another. What nobody claims is the client's.
@@ -175,10 +180,12 @@ split manifest capture = do
             <$> traverse (uncurry (knownIn install capture held)) (Map.toList manifest.texts)
     let spell = canonical install.configDir Nothing
         claims =
-            [Claim {what = k.what, times = Once, forms = k.forms} | k <- known, k.isHeld]
+            [Claim k.what (Exactly 1) k.forms | k <- known, k.isHeld]
                 <> mapMaybe (.listed) known
-                <> [ Claim (SentText sent.owner sent.text) Once [spell sent.text]
-                   | sent <- capture.sent
+                <> [ Claim (SentText sender text) (Exactly copies) [spell text]
+                   | ((sender, text), copies) <-
+                        Map.toList . Map.fromListWith (+) $
+                            [((sent.owner, sent.text), 1) | sent <- capture.sent]
                    ]
         (blocks, arrivals) =
             mapAccumL
@@ -254,7 +261,7 @@ longestFirst claims =
 
 -- | Gives each copy of a form in the client's parts its owner, and counts them.
 claimed :: [[Part]] -> (What, Text) -> ([[Part]], (What, Int))
-claimed blocks (what, form) = (map (concatMap claimIn) blocks, (what, copies))
+claimed blocks (what, form) = (map (foldMap claimIn) blocks, (what, copies))
   where
     copies = sum (map (Text.count form) (clientTexts (concat blocks)))
     claimIn part = case part.owner of
@@ -280,13 +287,15 @@ miscounted :: [Claim] -> Map What Int -> [Problem]
 miscounted claims arrivals = mapMaybe (\claim -> judge claim (count claim)) claims
   where
     count claim = Map.findWithDefault 0 claim.what arrivals
-    judge claim = \case
-        1 -> Nothing
-        0 -> case claim.times of
+    judge claim copies = case claim.times of
+        Exactly wanted
             -- An empty text cannot arrive.
-            Once | not (all Text.null claim.forms) -> Just (Lost claim.what)
-            _ -> Nothing
-        copies -> Just (ArrivedTimes copies claim.what)
+            | copies == wanted || all Text.null claim.forms -> Nothing
+            | copies == 0 -> Just (Lost claim.what)
+            | otherwise -> Just (ArrivedTimes copies wanted claim.what)
+        AtMostOnce
+            | copies <= 1 -> Nothing
+            | otherwise -> Just (ArrivedTimes copies 1 claim.what)
 
 {- | What the client's parts hold of our texts, held ones too: half a text sent
 again is a fault. A line with no letter or digit is anyone's.
@@ -294,20 +303,29 @@ again is a fault. A line with no letter or digit is anyone's.
 foreignIn :: [Known] -> [Part] -> [Problem]
 foreignIn known parts =
     map (ForeignText . (.what)) arrived
-        <> [ ForeignLine what line
-           | line <- nubOrd left
-           , Set.notMember line explained
-           , Just what <- [Map.lookup line ours]
+        <> [ ForeignLines what line (length more)
+           | (what, line) :| more <- NonEmpty.groupAllWith fst foreignLines
            ]
   where
-    left = concatMap wordedLines (clientTexts parts)
-    arrived = filter (any (isIn (Set.fromList left) . wordedLines) . (.forms)) known
+    left = foldMap wordedLines (clientTexts parts)
+    leftLines = Set.fromList left
+    foreignLines =
+        [ (what, line)
+        | line <- nubOrd left
+        , Set.notMember line explained
+        , Just what <- [Map.lookup line ours]
+        ]
+    arrived = filter (any (isIn leftLines . wordedLines) . (.forms)) known
     isIn found worded = not (null worded) && all (`Set.member` found) worded
-    explained = Set.fromList (concatMap linesOf arrived)
+    explained = Set.fromList (foldMap linesOf arrived)
     ours =
         Map.fromListWith (\_ firstText -> firstText) $
-            [(line, text.what) | text <- known, line <- linesOf text]
-    linesOf text = concatMap wordedLines (text.source : text.forms)
+            [ (line, text.what)
+            | text <- sortOn (Down . leftOf) known
+            , line <- linesOf text
+            ]
+    leftOf = Set.size . Set.intersection leftLines . Set.fromList . linesOf
+    linesOf text = foldMap wordedLines (text.source : text.forms)
     wordedLines = filter (Text.any isAlphaNum) . Text.splitOn "\n"
 
 -- | One line, with whose capture it is.
@@ -315,10 +333,17 @@ problemText :: Capture -> Problem -> Text
 problemText Capture {flavor = Flavor flavor, name} problem =
     flavor <> " " <> nameText name <> ": " <> case problem of
         Lost what -> "lost " <> whatText what
-        ArrivedTimes copies what ->
-            whatText what <> " arrived " <> Text.pack (show copies) <> " times"
+        ArrivedTimes copies wanted what ->
+            whatText what
+                <> " arrived "
+                <> shown copies
+                <> " times, not "
+                <> shown wanted
         ForeignText what -> "foreign text " <> whatText what
-        ForeignLine what line -> "foreign line of " <> whatText what <> ": " <> line
+        ForeignLines what line more ->
+            "foreign line of " <> whatText what <> ": " <> line <> case more of
+                0 -> ""
+                _ -> " (and " <> shown more <> " more)"
   where
     whatText = \case
         Whole (Key key) -> key
@@ -327,6 +352,7 @@ problemText Capture {flavor = Flavor flavor, name} problem =
         SentText Kernel text -> "the kernel's " <> quoted text
         SentText Brief text -> "the brief " <> quoted text
     quoted = Text.pack . show
+    shown = Text.pack . show
 
 -- | Why a capture is refused.
 data Refusal
