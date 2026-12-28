@@ -157,20 +157,22 @@ sourceOf = tagged "source" $ \obj -> \case
 seenEncoding :: Seen -> Encoding
 seenEncoding =
     pairs . \case
-        Unfinished pending -> tag "unfinished" <> "pending" .= pendingText pending
-        CanMerge -> tag "can_merge"
-        Cannot why -> tag "cannot" <> pair "why" (whyEncoding why)
         Merged -> tag "merged"
-        Closed -> tag "closed"
+        SeenUnmerged pr -> case pr of
+            Unfinished pending -> tag "unfinished" <> "pending" .= pendingText pending
+            CanMerge -> tag "can_merge"
+            Cannot why -> tag "cannot" <> pair "why" (whyEncoding why)
+            Closed -> tag "closed"
 
 seenOf :: Value -> Parser Seen
 seenOf = tagged "sighting" $ \obj -> \case
     "unfinished" ->
-        Unfinished <$> (obj .: "pending" >>= named "pending" (parseByName pendingText))
-    "can_merge" -> pure CanMerge
-    "cannot" -> Cannot <$> (obj .: "why" >>= whyOf)
+        SeenUnmerged . Unfinished
+            <$> (obj .: "pending" >>= named "pending" (parseByName pendingText))
+    "can_merge" -> pure (SeenUnmerged CanMerge)
+    "cannot" -> SeenUnmerged . Cannot <$> (obj .: "why" >>= whyOf)
     "merged" -> pure Merged
-    "closed" -> pure Closed
+    "closed" -> pure (SeenUnmerged Closed)
     other -> unknownCase "sighting" other
 
 pendingText :: Pending -> Text
@@ -181,27 +183,24 @@ pendingText = \case
 whyEncoding :: Why -> Encoding
 whyEncoding =
     pairs . \case
-        NotApproved -> tag "not_approved"
-        ChangesRequested -> tag "changes_requested"
-        Commented -> tag "commented"
-        Conflicting -> tag "conflicting"
-        Blocked -> tag "blocked"
-        OtherBase -> tag "other_base"
-        AgentAtWork -> tag "agent_at_work"
         LacksHeadOf items ->
             tag "lacks_head_of" <> "items" .= fmap itemIdText items
+        HasObstacle obstacle -> tag (obstacleText obstacle)
 
 whyOf :: Value -> Parser Why
 whyOf = tagged "why" $ \obj -> \case
-    "not_approved" -> pure NotApproved
-    "changes_requested" -> pure ChangesRequested
-    "commented" -> pure Commented
-    "conflicting" -> pure Conflicting
-    "blocked" -> pure Blocked
-    "other_base" -> pure OtherBase
-    "agent_at_work" -> pure AgentAtWork
     "lacks_head_of" -> LacksHeadOf <$> (obj .: "items" >>= traverse itemIdNamed)
-    other -> unknownCase "why" other
+    other -> HasObstacle <$> named "why" (parseByName obstacleText) other
+
+obstacleText :: Obstacle -> Text
+obstacleText = \case
+    NotApproved -> "not_approved"
+    ChangesRequested -> "changes_requested"
+    Commented -> "commented"
+    Conflicting -> "conflicting"
+    Blocked -> "blocked"
+    OtherBase -> "other_base"
+    AgentAtWork -> "agent_at_work"
 
 parkEncoding :: Park -> Encoding
 parkEncoding =

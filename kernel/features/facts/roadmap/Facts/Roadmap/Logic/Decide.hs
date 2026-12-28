@@ -18,7 +18,7 @@ import Facts.Roadmap.Logic.Evolve (evolve)
 import Shared.Stored.Id (EventRef)
 import Shared.Stored.StepArtifact (NonBlank, Url)
 
--- | Why an event is not logged, or a take is refused. For an event, the first id is the item it is of.
+-- | Why an event is not logged. The first id is the item it is of.
 data Refusal
     = -- | The graph's own: an unknown, dropped, doubled or needed item, or a cycle.
       ItemGraph (Work.Refusal ItemId)
@@ -50,8 +50,6 @@ data Refusal
       NotMerged ItemId
     | -- | No deploy at all: it is done once merged.
       EndsAtMerge ItemId
-    | -- | Only of a take: these items were started or merged in the other run, so an engineer there has them.
-      StartedThere (NonEmpty ItemId)
     deriving stock (Eq, Show)
 
 -- | The roadmap after the event logged at this line, or why the event may not be logged.

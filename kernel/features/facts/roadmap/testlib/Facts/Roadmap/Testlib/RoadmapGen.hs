@@ -132,13 +132,13 @@ genChange =
 
 genSeen :: Gen Seen
 genSeen =
-    Gen.frequency [(4, genUnmerged), (1, pure Merged)]
+    Gen.frequency [(4, SeenUnmerged <$> genUnmerged), (1, pure Merged)]
 
 -- | A merge is final, so few of them leave more to happen to an item.
 genRarelyMerged :: Gen Seen
-genRarelyMerged = Gen.frequency [(7, genUnmerged), (1, pure Merged)]
+genRarelyMerged = Gen.frequency [(7, SeenUnmerged <$> genUnmerged), (1, pure Merged)]
 
-genUnmerged :: Gen Seen
+genUnmerged :: Gen UnmergedPr
 genUnmerged =
     Gen.choice
         [ Unfinished <$> Gen.enumBounded
@@ -150,15 +150,7 @@ genUnmerged =
 genWhy :: Gen Why
 genWhy =
     Gen.choice
-        [ Gen.element
-            [ NotApproved
-            , ChangesRequested
-            , Commented
-            , Conflicting
-            , Blocked
-            , OtherBase
-            , AgentAtWork
-            ]
+        [ HasObstacle <$> Gen.enumBounded
         , LacksHeadOf <$> Gen.nonEmpty (Range.linear 1 3) genItemId
         ]
 

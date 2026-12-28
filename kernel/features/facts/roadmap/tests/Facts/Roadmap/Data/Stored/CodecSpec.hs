@@ -108,34 +108,49 @@ unknownWords =
 -- | Every word of a sighting, and of why one cannot merge, as stored logs spell it.
 seenTexts :: [(Seen, Lazy.Text)]
 seenTexts =
-    [ (Unfinished NeedsWork, "{\"kind\":\"unfinished\",\"pending\":\"needs_work\"}")
+    [
+        ( SeenUnmerged (Unfinished NeedsWork)
+        , "{\"kind\":\"unfinished\",\"pending\":\"needs_work\"}"
+        )
     ,
-        ( Unfinished ChecksRunning
+        ( SeenUnmerged (Unfinished ChecksRunning)
         , "{\"kind\":\"unfinished\",\"pending\":\"checks_running\"}"
         )
-    , (CanMerge, "{\"kind\":\"can_merge\"}")
+    , (SeenUnmerged CanMerge, "{\"kind\":\"can_merge\"}")
     ,
-        ( Cannot NotApproved
+        ( SeenUnmerged (Cannot (HasObstacle NotApproved))
         , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"not_approved\"}}"
         )
     ,
-        ( Cannot ChangesRequested
+        ( SeenUnmerged (Cannot (HasObstacle ChangesRequested))
         , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"changes_requested\"}}"
         )
-    , (Cannot Commented, "{\"kind\":\"cannot\",\"why\":{\"kind\":\"commented\"}}")
-    , (Cannot Conflicting, "{\"kind\":\"cannot\",\"why\":{\"kind\":\"conflicting\"}}")
-    , (Cannot Blocked, "{\"kind\":\"cannot\",\"why\":{\"kind\":\"blocked\"}}")
-    , (Cannot OtherBase, "{\"kind\":\"cannot\",\"why\":{\"kind\":\"other_base\"}}")
     ,
-        ( Cannot AgentAtWork
+        ( SeenUnmerged (Cannot (HasObstacle Commented))
+        , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"commented\"}}"
+        )
+    ,
+        ( SeenUnmerged (Cannot (HasObstacle Conflicting))
+        , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"conflicting\"}}"
+        )
+    ,
+        ( SeenUnmerged (Cannot (HasObstacle Blocked))
+        , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"blocked\"}}"
+        )
+    ,
+        ( SeenUnmerged (Cannot (HasObstacle OtherBase))
+        , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"other_base\"}}"
+        )
+    ,
+        ( SeenUnmerged (Cannot (HasObstacle AgentAtWork))
         , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"agent_at_work\"}}"
         )
     ,
-        ( Cannot (LacksHeadOf (pure item))
+        ( SeenUnmerged (Cannot (LacksHeadOf (pure item)))
         , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"lacks_head_of\",\"items\":[\"log\"]}}"
         )
     , (Merged, "{\"kind\":\"merged\"}")
-    , (Closed, "{\"kind\":\"closed\"}")
+    , (SeenUnmerged Closed, "{\"kind\":\"closed\"}")
     ]
 
 item :: ItemId

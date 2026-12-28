@@ -103,7 +103,12 @@ spec = describe "the roadmap its events fold into" $ do
 
         it "remembers it began on a finished pull request, though that is a draft again" $
             startsAfter
-                [added, prSet, seenAs (Cannot Conflicting), start "one", seenAs draft]
+                [ added
+                , prSet
+                , seenAs (Cannot (HasObstacle Conflicting))
+                , start "one"
+                , seenAs draft
+                ]
                 `shouldBe` Right (NeverChanged [startOf "one" FinishedPr])
 
         it "gives a finished pull request to the latest start, not to those before it" $
@@ -132,12 +137,16 @@ spec = describe "the roadmap its events fold into" $ do
             parkAfter [added, failed, changed] `shouldBe` Right Nothing
 
         it "is void once the item merged" $
-            (`progressOf` lower) <$> folded [added, prSet, failed, seenAs Merged]
+            (`progressOf` lower) <$> folded [added, prSet, failed, seenMerged]
                 `shouldBe` landing Nothing NotRequested
 
     describe "of a merged item" $ do
-        it "ignores every later sighting" $
-            for_ [draft, CanMerge, Cannot Blocked, Merged, Closed] $ \seen ->
+        it "ignores every later sighting"
+            $ for_
+                ( Merged
+                    : map SeenUnmerged [draft, CanMerge, Cannot (HasObstacle Blocked), Closed]
+                )
+            $ \seen ->
                 merged [PrSeen lower url otherSha seen] `shouldBe` merged []
 
         it "moves its deploy on to live, and never back" $ do
@@ -175,7 +184,7 @@ spec = describe "the roadmap its events fold into" $ do
             folded [added, ItemDropped lower, seenAs CanMerge]
                 `shouldBe` Left (Work.Dropped lower)
   where
-    merged events = (`progressOf` lower) <$> folded ([added, prSet, seenAs Merged] <> events)
+    merged events = (`progressOf` lower) <$> folded ([added, prSet, seenMerged] <> events)
     landing park deploy = Right (Landed (Landing sha park deploy))
     unmerged events = underwayOf lower <$> folded events
     startsAfter events = (.starts) <$> unmerged events

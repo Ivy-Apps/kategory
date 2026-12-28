@@ -18,52 +18,54 @@ spec = describe "what holds a merge" $ do
         it "asks for the order first, then for the final heads" $
             held
                 Lacks
-                [added, prSet, ItemAdded (itemOf other), needsBoth, onLower, seenAs Merged]
+                [added, prSet, ItemAdded (itemOf other), needsBoth, onLower, seenMerged]
                 `shouldBe` Right (Just (NeedsNotMerged (pure other)))
 
         it "names the merged items whose final head the branch lacks" $
-            held Lacks (stacked <> [seenAs Merged])
+            held Lacks (stacked <> [seenMerged])
                 `shouldBe` Right (Just (LacksHeads (pure lower)))
 
         it "is free once the branch holds the final head" $
-            held Holds (stacked <> [seenAs Merged]) `shouldBe` Right Nothing
+            held Holds (stacked <> [seenMerged]) `shouldBe` Right Nothing
 
         it
             "asks for no head of an item that merged before the start, or that is not needed"
             $ do
-                held Lacks [added, prSet, seenAs Merged, addedUpper, building "one" upper []]
+                held Lacks [added, prSet, seenMerged, addedUpper, building "one" upper []]
                     `shouldBe` Right Nothing
                 held Lacks [added, ItemAdded (itemOf upper)] `shouldBe` Right Nothing
 
         it "asks for no head of an item whose code was taken out" $
-            held Lacks (stacked <> [takenOut, seenAs Merged]) `shouldBe` Right Nothing
+            held Lacks (stacked <> [takenOut, seenMerged]) `shouldBe` Right Nothing
 
     it "lists the final head of each merged item whose code is in the branch" $ do
         let headsAfter events = (`finalHeads` upper) <$> decided events
 
         headsAfter stacked `shouldBe` Right Map.empty
-        headsAfter (stacked <> [seenAs Merged])
+        headsAfter (stacked <> [seenMerged])
             `shouldBe` Right (Map.singleton lower sha)
 
     describe "of a sighting" $ do
         it "cannot merge while the branch lacks a final head, read or not there yet" $ do
-            logged Lacks (stacked <> [seenAs Merged]) CanMerge `shouldBe` Right lacksLower
-            logged Holds stacked CanMerge `shouldBe` Right lacksLower
+            logged Lacks (stacked <> [seenMerged]) canMerge
+                `shouldBe` Right (SeenUnmerged lacksLower)
+            logged Holds stacked canMerge `shouldBe` Right (SeenUnmerged lacksLower)
 
         it "can merge once the branch holds every final head" $
-            logged Holds (stacked <> [seenAs Merged]) CanMerge `shouldBe` Right CanMerge
+            logged Holds (stacked <> [seenMerged]) canMerge `shouldBe` Right canMerge
 
         it "is what GitHub said where that is no merge"
             $ for_
-                [ draft
-                , Unfinished ChecksRunning
-                , Cannot NotApproved
+                [ SeenUnmerged draft
+                , SeenUnmerged (Unfinished ChecksRunning)
+                , SeenUnmerged (Cannot (HasObstacle NotApproved))
                 , Merged
-                , Closed
+                , SeenUnmerged Closed
                 ]
             $ \seen ->
                 logged Lacks stacked seen `shouldBe` Right seen
   where
+    canMerge = SeenUnmerged CanMerge
     needsBoth = ItemAdded (itemWith Engineer [lower, other] upper)
     onLower = building "one" upper [lower]
     held branch events = (\roadmap -> mergeHeld (const branch) roadmap upper) <$> decided events

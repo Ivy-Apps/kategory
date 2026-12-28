@@ -229,7 +229,7 @@ spec = describe "what may be logged of a roadmap" $ do
         , prSet
         , CodeTakenOut lower other (knownNonBlank "rebased")
         , building "one" lower []
-        , seenAs Merged
+        , seenMerged
         , leftOpenThere
         , needsUser
         , userDid
@@ -237,9 +237,9 @@ spec = describe "what may be logged of a roadmap" $ do
             <> deploys
     deploys = [DeployRequested lower, DeployLive lower]
     alone = ItemAdded (itemOf upper)
-    stackedOnMerged = stacked <> [seenAs Merged]
-    merged = [added, prSet, seenAs Merged]
-    mergedAtEnd = [added, endsAtMerge lower, prSet, seenAs Merged]
+    stackedOnMerged = stacked <> [seenMerged]
+    merged = [added, prSet, seenMerged]
+    mergedAtEnd = [added, endsAtMerge lower, prSet, seenMerged]
     stepOpen = UserStepOpen lower loggingIn
     needsAfter events = map (Set.toList . (.after)) . items <$> decided (stacked <> events)
     prsAfter events = map (.pr) . items <$> decided events

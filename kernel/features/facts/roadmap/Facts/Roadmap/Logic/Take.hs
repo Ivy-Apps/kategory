@@ -2,12 +2,13 @@
 only what is new: an item is the same one where both roadmaps have it from the
 same line of the log.
 -}
-module Facts.Roadmap.Logic.Take (take, Taken (..), Difference (..)) where
+module Facts.Roadmap.Logic.Take (take, Taken (..), Difference (..), TakeRefusal (..)) where
 
 import Control.Monad (foldM_, guard)
+import Data.Bifunctor (first)
 import Data.Foldable (traverse_)
 import Data.List (find, partition, unfoldr)
-import Data.List.NonEmpty (nonEmpty)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -15,7 +16,7 @@ import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Stored.Event (Change (..), RoadmapEvent (ItemAdded))
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Source (..))
-import Facts.Roadmap.Logic.Decide (Refusal (..), decide)
+import Facts.Roadmap.Logic.Decide (Refusal, decide)
 import Shared.Stored.Id (EventRef)
 import Prelude hiding (take)
 
@@ -35,10 +36,17 @@ data Difference
       LinkLeftOut ItemId ItemId
     deriving stock (Eq, Show)
 
+data TakeRefusal
+    = -- | These items were started or merged in the other run, so an engineer there has them.
+      StartedThere (NonEmpty ItemId)
+    | -- | The add of an item may not be logged here.
+      NotAdded Refusal
+    deriving stock (Eq, Show)
+
 -- | What the second roadmap takes of the first one, all of it or nothing.
-take :: Roadmap -> Roadmap -> Either Refusal Taken
+take :: Roadmap -> Roadmap -> Either TakeRefusal Taken
 take theirs mine = do
-    foldM_ joining mine new
+    first NotAdded (foldM_ joining mine new)
     traverse_ (Left . StartedThere) . nonEmpty . filter (begunIn theirs) $
         map (.item.id) new
     Right

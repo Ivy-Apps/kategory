@@ -11,6 +11,7 @@ module Facts.Roadmap.Testlib.Fixtures (
     added,
     prSet,
     seenAs,
+    seenMerged,
     leftOpenThere,
     needsUser,
     failed,
@@ -94,8 +95,11 @@ userDid =
         (UserDid (fromMaybe (error "verbatim") (parseVerbatim "done")))
 changed = ItemReleased lower (Changed (knownNonBlank "a new brief"))
 
-seenAs :: Seen -> RoadmapEvent
-seenAs = PrSeen lower url sha
+seenAs :: UnmergedPr -> RoadmapEvent
+seenAs = PrSeen lower url sha . SeenUnmerged
+
+seenMerged :: RoadmapEvent
+seenMerged = PrSeen lower url sha Merged
 
 addedUpper, takenOut :: RoadmapEvent
 addedUpper = ItemAdded (itemWith Engineer [lower] upper)
@@ -141,7 +145,7 @@ loggingIn = knownNonBlank "log in"
 buildBroke = knownNonBlank "the build broke"
 flakyCheck = knownNonBlank "a flaky check"
 
-draft, lacksLower :: Seen
+draft, lacksLower :: UnmergedPr
 draft = Unfinished NeedsWork
 lacksLower = Cannot (LacksHeadOf (pure lower))
 
