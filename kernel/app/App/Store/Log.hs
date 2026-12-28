@@ -26,7 +26,6 @@ module App.Store.Log (
     Unread (..),
     children,
     roots,
-    Position (..),
     lastPosition,
     rootsMovedSince,
     activeRoots,
@@ -46,8 +45,8 @@ module App.Store.Log (
     usageReport,
     sql,
     runLogIO,
-    Upcasts,
-    shipped,
+    runLogWith,
+    appendedIO,
     firstOf,
     loggedUntil,
     decision,
@@ -57,8 +56,7 @@ module App.Store.Log (
 
 import App.Projections qualified as Registry
 import App.Reports qualified as Report
-import Control.Exception (throwIO)
-import Control.Monad ((<=<))
+import Control.Exception (IOException, throw)
 import Data.Bifunctor (bimap, first)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (traverse_)
@@ -67,7 +65,7 @@ import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -79,26 +77,23 @@ import Effectful (
     Eff,
     Effect,
     IOE,
-    liftIO,
+    runEff,
     (:>),
  )
 import Effectful.Dispatch.Dynamic (interpret, send)
-import Effectful.Error.Static (Error, throwError)
+import Effectful.Error.Static (Error, runErrorNoCallStack)
+import Effectful.Exception (throwIO)
 import Engine.Run.Stored.Span (ModelId (..), Usage (Usage))
+import Engine.Store.Batch (Batch (..), Write (..))
 import Engine.Store.Blob (BlobRow)
 import Engine.Store.BlobCodec (blobOf, blobRow)
-import Engine.Store.Effects.Impl.Connection (
-    Durability,
-    OnStale,
-    Store (..),
-    patience,
-    withStore,
- )
-import Engine.Store.Effects.Impl.Events (Batch (..), Write (..))
-import Engine.Store.Effects.Impl.Events qualified as Store
-import Engine.Store.Effects.Impl.Migration (OpenRefusal)
-import Engine.Store.Effects.Impl.Sql qualified as Sql
+import Engine.Store.Effects.Impl.Connection (Durability, OnStale (RefuseStale))
+import Engine.Store.Effects.Impl.Log qualified as Impl
+import Engine.Store.Effects.Log (Position (..))
+import Engine.Store.Effects.Log qualified as Store
 import Engine.Store.EventRow (EventRow (..))
+import Engine.Store.Open (OpenRefusal)
+import Engine.Store.Path (runStore)
 import Engine.Store.Projection (Projections (..))
 import Engine.Store.Query (
     Bounds (..),
@@ -108,6 +103,7 @@ import Engine.Store.Query (
     Window (..),
     groupName,
  )
+import Engine.Store.Refused (Refused (..))
 import Engine.Store.Tsv (Result, terminalLines, tsv)
 import Engine.Store.Upcast (Upcasts, shipped)
 import Facts.Gaps.Data.Stored.Gap (gapSourceText, parseGapText)
@@ -128,7 +124,6 @@ import Facts.Usage.Data.Stored.Usage (
  )
 import Facts.Usage.View.Row qualified as Usage
 import Numeric.Natural (Natural)
-import Processes.Hooks.Logic.Binding (runStore)
 import Run.Codec (linkingType)
 import Run.Event (Envelope (..), Event (GapSame))
 import Run.EventCodec (
@@ -141,7 +136,7 @@ import Run.EventCodec (
     runRow,
  )
 import Run.Lifecycle (StatusCase (ActiveCase), statusName)
-import Shared.Effects.Environment (Environment, lookupEnv)
+import Shared.Effects.Environment (Environment, lookupEnv, runEnvironmentIO)
 import Shared.Stored.Artifact (Blob, Sha256, digestText)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.Fuel (parseByName)
@@ -342,10 +337,6 @@ cannot read is still listed, so a caller can name it rather than lose it.
 roots :: (Log :> es) => Eff es [RunId]
 roots = send Roots
 
--- | An event's place in the append order over all runs.
-newtype Position = Position Int64
-    deriving stock (Eq, Ord, Show)
-
 {- | The last event's position, of any run; none in an empty store. While it
 stands still no run has moved: read it before the runs, so an event appended
 during that read moves it. Usage rows do not.
@@ -458,90 +449,102 @@ sql = send . Sql
 
 {- | The log in the run store the environment names ('runStore'), opened for
 each operation at this durability and keeping its projections as 'OnStale'
-says, its rows read through these upcasts. A
+says, its rows read through the upcasts this kernel ships. A
 file that is not this kernel's store is an 'OpenRefusal'. A busy store is
 retried for up to 'patience'. A store error, such as a lock still held past
 that, or no store at all, throws an 'IOException': an outage the shell tells.
 -}
 runLogIO ::
     (Environment :> es, Error OpenRefusal :> es, IOE :> es) =>
+    OnStale -> Durability -> Eff (Log : es) a -> Eff es a
+runLogIO = runLogWith shipped
+
+{- | 'runLogIO' through these upcasts. The path is read at each operation, never
+at the start: a command that never opens the store runs with no @HOME@.
+-}
+runLogWith ::
+    (Environment :> es, Error OpenRefusal :> es, IOE :> es) =>
     Upcasts -> OnStale -> Durability -> Eff (Log : es) a -> Eff es a
-runLogIO upcasts onStale durability = interpret $ \_ op -> do
-    path <- runStore <$> lookupEnv "XDG_STATE_HOME" <*> lookupEnv "HOME"
-    db <- maybe (liftIO (throwIO noStore)) pure path
-    liftIO
-        ( withStore
-            patience
-            onStale
-            durability
-            db
-            (projected upcasts)
-            (onStore upcasts db op)
-        )
-        >>= either throwError pure
+runLogWith upcasts onStale durability = interpret $ \_ op -> do
+    db <- storePath
+    Impl.runLogIO db (projected upcasts) onStale durability (overRows upcasts op)
+
+-- | The run store's file, from the environment as it is now.
+storePath :: (Environment :> es) => Eff es FilePath
+storePath =
+    maybe (throwIO noStore) pure
+        =<< (runStore <$> lookupEnv "XDG_STATE_HOME" <*> lookupEnv "HOME")
   where
     noStore = userError "no run store: neither XDG_STATE_HOME nor HOME is an absolute path"
 
-onStore :: Upcasts -> FilePath -> Log m a -> Store -> IO a
-onStore upcasts path op store = case op of
-    Exists run -> Store.exists store (runIdText run)
-    FirstEvent run -> firstOf upcasts <$> Store.rows store (runIdText run)
-    Rows run -> map dumpLine <$> Store.rows store (runIdText run)
-    ReadUntil run k -> loggedUntil upcasts k <$> Store.rows store (runIdText run)
-    Locked run decide -> Store.locked store (runIdText run) (decision upcasts decide)
+-- | The listener's append: a store another kernel replaced refuses it.
+appendedIO :: Durability -> NonEmpty UsageRow -> IO (Either OpenRefusal ())
+appendedIO durability =
+    runEff
+        . runEnvironmentIO
+        . runErrorNoCallStack
+        . runLogIO RefuseStale durability
+        . appendUsage
+
+-- | Each operation as one of the store's, its rows read through these upcasts.
+overRows :: (Store.Log :> es) => Upcasts -> Log m a -> Eff es a
+overRows upcasts = \case
+    Exists run -> send (Store.Exists (runIdText run))
+    FirstEvent run -> firstOf upcasts <$> send (Store.Rows (runIdText run))
+    Rows run -> map dumpLine <$> send (Store.Rows (runIdText run))
+    ReadUntil run k -> loggedUntil upcasts k <$> send (Store.Rows (runIdText run))
+    Locked run decide -> send (Store.Locked (runIdText run) (decision upcasts decide))
     LockedAt beside run decide ->
-        Store.lockedWith
-            store
-            (besideLogs beside)
-            (runIdText run)
-            (decision upcasts . decide)
+        send
+            ( Store.LockedAt
+                (besideOf beside)
+                (runIdText run)
+                (decision upcasts . decide . map logged)
+            )
     ReadBlob key ->
-        Store.blob store (Field.encode Field.sha256 key) >>= orThrow . blobRead key
-    AppendUsage requests -> Store.appendUsage store (fmap usageRow requests)
-    Open -> pure ()
-    Children run -> Store.children store (runIdText run) >>= runIds
-    Roots -> Store.roots store >>= runIds
-    LastPosition -> fmap Position <$> Store.lastPosition store
-    RootsMovedSince (Position position) -> Store.rootsMovedSince store position >>= runIds
-    ActiveRoots -> Store.rootsAt store active >>= runIds
-    InNotes notes -> Store.inNotes store (Text.pack notes) >>= runIds
-    ActiveAt worktree -> Store.placedAt store active (Text.pack worktree) >>= runIds
-    LastAt worktree -> Store.lastAt store (Text.pack worktree) >>= traverse runIdIn
-    PlaceOf run -> fmap Text.unpack <$> Store.placeOf store (runIdText run)
-    LatestReviewOf (Url pr) -> Store.latestReviewOf store pr >>= traverse runIdIn
-    OfSession (SessionId session) -> Store.ofSession store session >>= runIds
+        send (Store.ReadBlob (Field.encode Field.sha256 key)) >>= orThrow . blobRead key
+    AppendUsage requests -> send (Store.Keep (fmap (Usage.usageInsert . usageRow) requests))
+    Open -> send Store.Open
+    Children run -> send (Store.Children (runIdText run)) >>= runIds
+    Roots -> send Store.Roots >>= runIds
+    LastPosition -> send Store.LastPosition
+    RootsMovedSince position -> send (Store.RootsMovedSince position) >>= runIds
+    ActiveRoots -> send (Store.RootsAt active) >>= runIds
+    InNotes notes -> send (Store.InNotes (Text.pack notes)) >>= runIds
+    ActiveAt worktree -> send (Store.PlacedAt active (Text.pack worktree)) >>= runIds
+    LastAt worktree -> send (Store.LastAt (Text.pack worktree)) >>= traverse runIdIn
+    PlaceOf run -> fmap Text.unpack <$> send (Store.PlaceOf (runIdText run))
+    LatestReviewOf (Url pr) -> send (Store.LatestReviewOf pr) >>= traverse runIdIn
+    OfSession (SessionId session) -> send (Store.OfSession session) >>= runIds
     SpanTotals run ->
         Map.fromList . map totalsOf
-            <$> Sql.readOnly path (Report.spanTotals (runIdText run))
+            <$> send (Store.Reading (Report.spanTotals (runIdText run)))
     OpenGaps ->
-        Sql.readOnly path (Report.openGaps Gaps.openStatuses)
+        send (Store.Reading (Report.openGaps Gaps.openStatuses))
             >>= orThrow . traverse openRootRead
-    -- Read on a second, read-only connection once the open made the projections current.
     Report kind window ->
-        Sql.readOnly path $ \ro -> tsv <$> reportOf kind ro (filterOf window.since window.run)
+        send
+            ( Store.Reading
+                (\ro -> tsv <$> reportOf kind ro (filterOf window.since window.run))
+            )
     ReportedGaps window ->
-        Sql.readOnly path (\ro -> Report.gaps ro (filterOf window.since window.run))
+        send (Store.Reading (\ro -> Report.gaps ro (filterOf window.since window.run)))
             >>= orThrow . first (("a report's gaps: " <>) . Text.unpack) . GapsReport.reported
     ReportUsage bounds run groups ->
-        Sql.readOnly path $ fmap tsv . usageOf bounds run groups
-    Sql text -> Sql.readOnly path $ \ro -> bimap sqlRefusal tsv <$> Sql.select ro text []
+        send (Store.Reading (fmap tsv . usageOf bounds run groups))
+    Sql text -> send (Store.Reading (\ro -> bimap sqlRefusal tsv <$> ro.select text []))
   where
     orThrow = either (throwIO . userError) pure
-    -- Local: a signature would name SQLite's connection, which only the store's modules may.
-    besideLogs = \case
-        PlacedAt worktree -> logsOf <=< Store.placedRows active (Text.pack worktree)
-        GapLinked root -> \conn -> do
-            holding <- logsOf =<< Store.holdingRows linkingType conn
-            linked <-
-                logsOf =<< Store.runRows conn (map runIdText (linkedRoots root holding))
-            pure (holding <> linked)
-    logsOf = traverse (\(raw, logged) -> (,loggedOf upcasts logged) <$> runIdIn raw)
+    logged (raw, stored) = (idIn raw, loggedOf upcasts stored)
+    besideOf = \case
+        PlacedAt worktree -> Store.InWorktree active (Text.pack worktree)
+        GapLinked root -> Store.Holding linkingType (map runIdText . linkedRoots root . map logged)
 
 -- | An active run's status, as the projection spells it.
 active :: Text
 active = statusName ActiveCase
 
-reportOf :: Report -> Sql.ReadOnly -> Report.Filter -> IO Result
+reportOf :: (Monad n) => Report -> Store.Reader n -> Report.Filter -> n Result
 reportOf = \case
     RunsReport -> Report.runs Gaps.openStatuses
     StepsReport -> Report.steps
@@ -549,7 +552,8 @@ reportOf = \case
     FeedbackReport -> Report.feedback
     WaitsReport -> Report.waits
 
-usageOf :: Bounds -> Maybe RunId -> [Group] -> Sql.ReadOnly -> IO Result
+usageOf ::
+    (Monad n) => Bounds -> Maybe RunId -> [Group] -> Store.Reader n -> n Result
 usageOf bounds run groups ro =
     Report.usage
         (map groupName groups)
@@ -564,11 +568,11 @@ filterOf since run =
         , run = runIdText <$> run
         }
 
-sqlRefusal :: Sql.Refused -> SqlRefusal
+sqlRefusal :: Refused -> SqlRefusal
 sqlRefusal = \case
-    Sql.NotReadOnly -> SqlNotReadOnly
-    Sql.NotOneStatement -> SqlNotOneStatement
-    Sql.Failed why -> SqlError why
+    NotReadOnly -> SqlNotReadOnly
+    NotOneStatement -> SqlNotOneStatement
+    Failed why -> SqlError why
 
 {- | The projections the store keeps, a run's rows in them folded from its
 rows read through these upcasts: none for a run with a row it cannot read
@@ -582,6 +586,7 @@ projected upcasts =
         , refold =
             either (const []) (maybe [] Registry.rows . nonEmpty . (.events))
                 . loggedOf upcasts
+        , kept = [(Usage.table, Usage.triggers)]
         }
 
 {- | The first of a run's rows the fold reads, decoded: a retired row is
@@ -692,7 +697,7 @@ writeOf new@(head1 :| _) = case runRow head1 of
     Just run -> Start run (fmap eventRow new)
     Nothing -> Append (fmap eventRow new)
 
-runIds :: [Text] -> IO [RunId]
+runIds :: [Text] -> Eff es [RunId]
 runIds = traverse runIdIn
 
 totalsOf :: Report.StoredTotals -> (SpanId, Usage)
@@ -701,11 +706,13 @@ totalsOf row =
     , Usage row.input row.output row.cacheRead row.cacheWrite row.contextPeak
     )
 
-runIdIn :: Text -> IO RunId
-runIdIn raw =
-    maybe
-        ( throwIO
-            (userError ("the store holds a run id that does not parse: " <> Text.unpack raw))
-        )
-        pure
-        (parseRunId raw)
+runIdIn :: Text -> Eff es RunId
+runIdIn raw = maybe (throwIO (unparsed raw)) pure (parseRunId raw)
+
+-- | The id of a run read under the lock, where a decision is pure: thrown as it is forced.
+idIn :: Text -> RunId
+idIn raw = fromMaybe (throw (unparsed raw)) (parseRunId raw)
+
+unparsed :: Text -> IOException
+unparsed raw =
+    userError ("the store holds a run id that does not parse: " <> Text.unpack raw)

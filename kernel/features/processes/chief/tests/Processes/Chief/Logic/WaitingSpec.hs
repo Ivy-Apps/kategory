@@ -1,6 +1,7 @@
 -- | What a user's root runs wait on or claim, and the codes that name their questions.
 module Processes.Chief.Logic.WaitingSpec (spec) where
 
+import Facts.Workgraph.Data.Stored.TaskState qualified as TaskState
 import Data.Char (isAscii)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -8,6 +9,7 @@ import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
+import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Kind (Pick),
@@ -206,7 +208,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             map
                 readyIn
                 [
-                    [ tenX [TaskMoved (refTo "t1") (Event.Merged one)] []
+                    [ tenX [TaskMoved (refTo "t1") (TaskState.Merged one)] []
                     , onRound "r2" one (ready one)
                     ]
                 , [engineer "r1" (ready one), later 10 (onRound "r2" one [])]

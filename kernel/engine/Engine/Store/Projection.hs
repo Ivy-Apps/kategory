@@ -76,4 +76,9 @@ data Projections = Projections
     { projections :: [Projection]
     , views :: [Text]
     , refold :: [EventRow] -> [Insert]
+    , kept :: [(Table, [Text])]
+    {- ^ Each append-only table a feature keeps beside the log, with its triggers.
+    Migration 2 made it and has shipped: a change of a table's DDL, indexes,
+    triggers or order here, or a further table, needs a new migration.
+    -}
     }

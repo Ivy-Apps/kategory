@@ -16,7 +16,10 @@ import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Questions.Data.Derived.Pending (Waits (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (Kind (Pick), Question (..))
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Hedgehog (Gen, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -41,7 +44,6 @@ import Processes.Hooks.Data.Stored.Observation (
 import Run.Event hiding (Url)
 import Run.Event qualified as AgentLaunch (AgentLaunch (..))
 import Run.Event qualified as Event (Start (..), Url (..))
-import Run.Fold (Waits (..))
 import Run.Lifecycle (Standing (..))
 import Run.Testlib.EventGen (
     absolutePath,

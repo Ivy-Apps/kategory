@@ -57,8 +57,6 @@ module Run.Event (
     Link (..),
     Op (..),
     Reply (..),
-    Asking (..),
-    Asker (..),
     AgentRole (..),
     roleText,
     Stop (..),
@@ -108,16 +106,7 @@ module Run.Event (
     ChildTask (..),
     Said (..),
     Waiting (..),
-    TaskState (..),
-    DepsEdit (..),
     SliceId,
-    Slice (..),
-    SliceJob (..),
-    Problem (..),
-    problemText,
-    SliceMove (..),
-    SliceEnding (..),
-    ReviewerMove (..),
     Decider (..),
     Proof (..),
     ProofSource (..),
@@ -132,7 +121,6 @@ module Run.Event (
     runLabelText,
     labelsOf,
     isObservation,
-    Need (..),
     artifactsOf,
     spansOf,
     lastEnd,
@@ -193,19 +181,21 @@ import Engine.Run.Stored.Span (
 import Facts.Feedback.Data.Stored.Feedback (Sentiment)
 import Facts.Gaps.Data.Stored.Gap (Gap, GapMove, GapSource)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt)
-import Facts.Questions.Data.Stored.Question (
-    Above,
-    Proposal,
-    Question,
-    Reply (..),
- )
+import Facts.Questions.Data.Stored.Asking (Asking (..))
+import Facts.Questions.Data.Stored.Need (Need (..))
+import Facts.Questions.Data.Stored.Question (Above, Proposal, Reply (..))
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
 import Facts.Review.Data.Stored.Finding qualified as Review
 import Facts.Review.Data.Stored.Reviewer (ReviewerId)
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (Placed, Slot)
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Verification (Quote, Verification, VerifierGroup)
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceMove (..))
+import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent, PlanFile)
@@ -213,9 +203,8 @@ import Processes.Handover.Data.Stored.SelfResume (SelfResume)
 import Processes.Hooks.Data.Stored.Observation (Observation)
 import Run.Catalog (AnyOutcome, KnownLayer, outcome, outcomeEvent)
 import Shared.List (lastMaybe)
-import Shared.Stored.Artifact (AbsPath, Artifact, Uri)
+import Shared.Stored.Artifact (AbsPath, Artifact)
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
-import Shared.Stored.Fuel (Area)
 import Shared.Stored.IJson (IJson)
 import Shared.Stored.Id (
     AgentId (..),
@@ -234,7 +223,6 @@ import Shared.Stored.Id (
     runIdText,
     sessionText,
  )
-import Shared.Stored.LineCounts (LineCounts)
 import Shared.Stored.QId (QId)
 import Shared.Stored.StepArtifact (
     Base (..),
@@ -266,7 +254,6 @@ import Shared.Stored.StepArtifact (
     runFlowName,
     taskList,
     tasksInOrder,
-    verdictKeyText,
  )
 import Shared.Stored.Text (OneLine, Verbatim, parseVerbatim, verbatimText)
 import Shared.Stored.Tier (Tier)
@@ -627,14 +614,6 @@ data Session = Session
     }
     deriving stock (Eq, Show)
 
--- | A question as it reached this run, and the step the run was at.
-data Asking = Asking {question :: Question, step :: StateName, from :: Asker}
-    deriving stock (Eq, Show)
-
--- | Who put the question to this run.
-data Asker = Itself | Subagent AgentRole | ChildRun RunId
-    deriving stock (Eq, Show)
-
 -- | A refusal as the reader saw it: its code, what was wrong, and the fix.
 data Note = Note {code :: RefusalCode, message :: Text, fix :: Text}
     deriving stock (Eq, Show)
@@ -658,106 +637,6 @@ data AgentLaunch = AgentLaunch
     , session :: SessionId
     }
     deriving stock (Eq, Show)
-
--- | Where a task's PR stands; the child's own hand-back settles it otherwise.
-data TaskState
-    = InCi Url
-    | InReview Url
-    | Merged Url
-    | -- | A round's PR, left open on purpose: settled, and no merge awaited.
-      Kept Url
-    | -- | Another round on this PR, asked of a task in review, kept or merged: open until its child's READY keeps it.
-      Round Url
-    | -- | Set aside, and why: a parked task counts as settled.
-      Parked Text (Maybe Url)
-    | {- | Done as the run's rules define it, its PR left open: settled, not
-      merged, and no merge awaited.
-      -}
-      Delivered Url
-    deriving stock (Eq, Show)
-
-{- | What a base change does to the task's dependencies: keeps them, or
-sets them to these, none to many.
--}
-data DepsEdit = DepsKept | DepsSet (Set TaskId)
-    deriving stock (Eq, Show)
-
-{- | A slice of an engineer's plan: its worker's brief, the slices whose
-merged work it builds on, and its job.
--}
-data Slice = Slice {id :: SliceId, deps :: [SliceId], brief :: NonBlank, job :: SliceJob}
-    deriving stock (Eq, Show)
-
-{- | What a slice's worker does: builds the plan's work, or fixes these
-problems a review pick found. A fix slice holds rows and unmet requirements
-only: the boundary refuses 'Failing', which no review pick names.
--}
-data SliceJob = Builds | Fixes (NonEmpty Problem)
-    deriving stock (Eq, Show)
-
--- | What went wrong in a loop's round: a review row, an unmet requirement or a failing CI check.
-data Problem = Row Label | Unmet VerdictKey | Failing Check
-    deriving stock (Eq, Ord, Show)
-
--- | A problem in words, as a stuck ask or a refusal names it to the lead.
-problemText :: Problem -> Text
-problemText = \case
-    Row (Label label) -> "row " <> label
-    Unmet key -> verdictKeyText key <> " not met"
-    Failing (Check check) -> "failing " <> check
-
--- | What happened to a slice's worker, or to the slice's work.
-data SliceMove
-    = -- | A worker was sent, briefed at this version of the slice.
-      WorkerSent Natural
-    | -- | The lead stopped the slice's running worker.
-      WorkerStopped
-    | {- | The slice's worker handed back for this version of its brief, its
-      @Brief: v<n>@ line: a worker steered to a newer brief names that one.
-      Beside it, the areas a fix slice's fixer said it touched, its
-      @Touches:@ line: none when it named none, and always none for a slice
-      that builds, whose review is never cut short.
-      -}
-      WorkerEnded Natural SliceEnding (Set Area)
-    | {- | The lead merged the slice's branch into the PR branch: its head
-      then, and what the slice's workers changed, from the first one's base
-      to the last one's head; none when no worker's commits were recorded.
-      -}
-      SliceMerged Sha (Maybe LineCounts)
-    | {- | The lead cut the slice's worktree here (@state slice worktree@):
-      its workers work in it from here on.
-      -}
-      WorktreeCut AbsPath
-    deriving stock (Eq, Show)
-
-{- | What happened to a reviewer's worker: no version, as a reviewer's
-brief never changes.
--}
-data ReviewerMove
-    = -- | A worker was sent to the reviewer.
-      ReviewerSent
-    | {- | The reviewer's worker handed back, as its line 1 told or as the
-      kernel rejected it, and the whole text as given. The text is absent
-      only on events logged before the kernel kept it.
-      -}
-      ReviewerHandedBack Told (Maybe Text)
-    | {- | The kernel stopped waiting on the reviewer's resumed worker: its
-      later hand-back moves nothing.
-      -}
-      ReviewerStopped
-    deriving stock (Eq, Show)
-
--- | How a slice's worker handed back its brief's version.
-data SliceEnding
-    = -- | @READY@: the version is done, its branch ready to merge.
-      BriefDone
-    | -- | @FAILED@ or @BLOCKED@: a retry of the version may follow.
-      BriefFailed
-    | {- | Handed over unfinished, its @Remaining:@ line saying what is left,
-      or stopped on a question: a successor may follow.
-      -}
-      BriefHandedOver
-    deriving stock (Eq, Show, Enum, Bounded)
 
 -- | Who decided an answer, whoever wrote it down.
 data Decider
@@ -1007,12 +886,6 @@ data InstructionKind
     | RuleInstruction
     | PermissionInstruction
     deriving stock (Bounded, Enum, Eq, Show)
-
-{- | What the user must do by hand, the tasks it holds up, by their
-breakdowns, and where to do it, if a URL says.
--}
-data Need = Need {text :: NonBlank, blocks :: Set TaskRef, url :: Maybe Uri}
-    deriving stock (Eq, Show)
 
 -- | The artifacts these lines log, each with its seq.
 artifactsOf :: (Foldable t) => t Envelope -> [(Natural, Artifact)]

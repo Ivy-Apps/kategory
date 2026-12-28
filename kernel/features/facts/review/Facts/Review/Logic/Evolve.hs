@@ -23,6 +23,7 @@ module Facts.Review.Logic.Evolve (
     Refusal (..),
     planted,
     PastCap (..),
+    SlotEdit (..),
     pastCap,
     shardsFit,
     unplanned,
@@ -97,6 +98,7 @@ import Facts.Review.Data.Stored.Reviewer (
     originText,
     spawnable,
  )
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (
     Placed (..),
     Slot (..),
@@ -111,10 +113,9 @@ import Facts.Review.Logic.Log (
     ShardScope (..),
     SourceOrigin (..),
  )
+import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Review.Logic.Seed (Reach (..), Tier (..), shardsPerReviewer)
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
 import Numeric.Natural (Natural)
-import Run.Event (Event (ReviewerDropped, ReviewerPlanted), ReviewerMove (..))
 import Shared.Show (tshow)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (SpanId, newShardId, seamsShard)
@@ -139,7 +140,7 @@ kind :: Kind AsSpan Slot Placed Void
 kind =
     Kind
         { noun = "reviewer"
-        , workers = Set.singleton Fan.reviewer
+        , workers = Set.singleton Roles.reviewer
         , runsAs =
             AsSpan
                 { respawns = MaxAttempts 4
@@ -175,6 +176,10 @@ today's cap still replays.
 planted :: Natural -> Placed -> ReviewerWork -> Either Refusal ReviewerWork
 planted n placed = first (SpanRefused . SpanGraph) . Work.edit kind (Add n placed)
 
+-- | An edit of the plan's slots, which the run logs as an event.
+data SlotEdit = PlantSlot Placed | DropSlot Slot
+    deriving stock (Eq, Show)
+
 -- | A plan of this many live slots, past its cap at the run's Fuel.
 data PastCap = PastCap {slots :: Natural, cap :: Natural}
     deriving stock (Eq, Show)
@@ -182,8 +187,8 @@ data PastCap = PastCap {slots :: Natural, cap :: Natural}
 {- | The plan these reviewers' events leave, past the cap of live slots at
 this Fuel: checked as they are recorded, never in the fold.
 -}
-pastCap :: Fuel -> [Event] -> ReviewerWork -> Maybe PastCap
-pastCap fuel events work = case compare slots (toInteger cap) of
+pastCap :: Fuel -> [SlotEdit] -> ReviewerWork -> Maybe PastCap
+pastCap fuel edits work = case compare slots (toInteger cap) of
     GT -> Just (PastCap (fromInteger slots) cap)
     EQ -> Nothing
     LT -> Nothing
@@ -191,8 +196,8 @@ pastCap fuel events work = case compare slots (toInteger cap) of
     cap = atFuel fuel kind.runsAs.perPlan
     slots =
         genericLength (Work.nodesOf kind work)
-            + genericLength [() | ReviewerPlanted _ <- events]
-            - genericLength [() | ReviewerDropped _ <- events]
+            + genericLength [() | PlantSlot _ <- edits]
+            - genericLength [() | DropSlot _ <- edits]
 
 {- | The most shards a fresh plan of these locked lanes and groups may have
 within the cap at this Fuel, as 'planting' plants it, paired lanes on two
@@ -247,10 +252,10 @@ planting ::
     [LockedReviewer] ->
     [NonEmpty RequirementId] ->
     ReviewerWork ->
-    [Event]
+    [SlotEdit]
 planting shards locked groups work =
-    [ReviewerDropped slot | slot@Slot {reviewer = GroupId _} <- live]
-        <> [ReviewerPlanted (Placed reviewer shard) | (shard, reviewer) <- new]
+    [DropSlot slot | slot@Slot {reviewer = GroupId _} <- live]
+        <> [PlantSlot (Placed reviewer shard) | (shard, reviewer) <- new]
   where
     live = liveSlots work
     kept = [slot | slot@Slot {reviewer = LaneId _} <- live]

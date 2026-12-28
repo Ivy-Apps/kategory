@@ -41,7 +41,6 @@ import Facts.Review.Data.Stored.Reviewer (
 import Facts.Review.Data.Stored.Reviewer qualified as Locked
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..), placedSlot)
 import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log (
     Change (..),
     Diff (..),
@@ -137,6 +136,7 @@ import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Event (Event (ReviewerPlanted))
+import Run.Testlib.EditEvents (slotsPlanted)
 import Run.Testlib.EventGen (
     Split (..),
     causeId,
@@ -295,7 +295,7 @@ spec = describe "Facts.Review.Logic.Log" $ do
                     slots =
                         [ placedSlot placed
                         | ReviewerPlanted placed <-
-                            Reviewer.planting (shardOrder log') [lockedOf lane] [] Work.empty
+                            slotsPlanted (shardOrder log') [lockedOf lane] [] Work.empty
                         ]
                     lefts = [files | slot <- slots, Remaining files <- [remaining slot log']]
                 cover 10 "a paired lane" (shardsPerReviewer lane == Paired)

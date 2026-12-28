@@ -19,7 +19,7 @@ module Run.Testlib.Store.Fixtures (
     column,
 ) where
 
-import App.Store.Log (Log, locked, projected, runLogIO)
+import App.Store.Log (Log, locked, projected, runLogWith)
 import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -46,6 +46,7 @@ import Engine.Run.Stored.Span (
     Told (..),
     unreported,
  )
+import Engine.Store.Batch (Batch (..), Write (..))
 import Engine.Store.Effects.Impl.Connection (
     Durability (Full, Unsynced),
     OnStale (Refresh),
@@ -53,20 +54,19 @@ import Engine.Store.Effects.Impl.Connection (
     patience,
     withStore,
  )
-import Engine.Store.Effects.Impl.Events (Batch (..), Write (..))
 import Engine.Store.Effects.Impl.Events qualified as Store
-import Engine.Store.Effects.Impl.Migration (OpenRefusal)
+import Engine.Store.Open (OpenRefusal)
 import Engine.Store.Projection (Projections)
 import Engine.Store.Upcast (Upcasts, shipped)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
+import Facts.Questions.Data.Derived.Pending (Pending (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Question (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (
-    Asker (..),
-    Asking (..),
     Envelope (..),
     Event (
         Answered,
@@ -97,7 +97,7 @@ import Run.Event (
  )
 import Run.Event qualified as Event
 import Run.EventCodec (eventRow, runRow)
-import Run.Fold (Pending (..), RunState (..), Worker (..))
+import Run.Fold (RunState (..), Worker (..))
 import Run.Fold qualified as Fold
 import Run.Testlib.EventGen (
     absolutePath,
@@ -439,7 +439,7 @@ atStoreWith upcasts dir program =
     runEff
         ( runErrorNoCallStack @OpenRefusal
             . runEnvironmentGiven (Map.fromList [("XDG_STATE_HOME", dir)])
-            . runLogIO upcasts Refresh Full
+            . runLogWith upcasts Refresh Full
             $ program
         )
         >>= either (fail . show) pure

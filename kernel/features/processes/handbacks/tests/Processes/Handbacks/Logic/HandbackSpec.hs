@@ -1,5 +1,7 @@
 module Processes.Handbacks.Logic.HandbackSpec (spec) where
 
+import Shared.Stored.Problem qualified as Problem
+import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isLeft)
 import Data.Foldable (for_)
@@ -25,9 +27,16 @@ import Facts.Gaps.Data.Stored.Gap (
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (Kind (..), Question (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceEnding (..),
+    SliceMove (..),
+ )
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Hedgehog (Gen, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -35,8 +44,6 @@ import Processes.Handbacks.Logic.Handback
 import Run.Catalog (outcome)
 import Run.Codec (parseStopLine)
 import Run.Event (
-    Asker (..),
-    Asking (..),
     Event (
         Asked,
         Gapped,
@@ -48,10 +55,6 @@ import Run.Event (
         TaskMoved,
         Took
     ),
-    Slice (..),
-    SliceEnding (..),
-    SliceMove (..),
-    TaskState (..),
     stepTook,
     tookIn,
  )
@@ -95,14 +98,7 @@ import Shared.Stored.StepArtifact (
     nonNone,
  )
 import Shared.Stored.Text (oneLineText)
-import Test.Hspec (
-    Spec,
-    describe,
-    it,
-    runIO,
-    shouldBe,
-    shouldSatisfy,
- )
+import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -706,7 +702,7 @@ typing = describe "typeHandback" $ do
     atImplement = atEvent 19
     -- At the slices' await, s1's brief changed while its implementer works on version 1.
     atImplementV2 =
-        after 19 [SliceChanged (Slice s1 [] (titled "a new brief") Event.Builds)]
+        after 19 [SliceChanged (Slice s1 [] (titled "a new brief") Slice.Builds)]
     -- At the slices' await, two implementers at work, one per slice of the plan.
     twoImplementing =
         after
@@ -736,7 +732,7 @@ typing = describe "typeHandback" $ do
     -- At the fixers' await: the pick drew fix slice s2, its worker sent.
     atFixSliced = runAt fixSliced
     fixSliced = picked [SliceAdded (fixSlice s2)] <> [SliceMoved s2 (WorkerSent 1)]
-    fixSlice slice = Slice slice [] (titled "fix A") (Event.Fixes (Event.Row (Label "A") :| []))
+    fixSlice slice = Slice slice [] (titled "fix A") (Slice.Fixes (Problem.Row (Label "A") :| []))
     s1 = sliceId "s1"
     s2 = sliceId "s2"
     slicesEnd version ending = SliceMoved s1 (WorkerEnded version ending Set.empty)

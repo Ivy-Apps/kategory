@@ -40,9 +40,7 @@ module Run.Fold (
     addedTo,
     Round (..),
     Problem (..),
-    Pending (..),
     Answer (..),
-    Waits (..),
     Triaging (..),
     triaging,
     Agreed (..),
@@ -134,6 +132,9 @@ module Run.Fold (
     picksFrom,
 ) where
 
+import Facts.Review.Data.Stored.ReviewerMove qualified as ReviewerMove
+import Facts.Workgraph.Data.Stored.TaskState qualified as TaskState
+import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, mfilter, void, when)
 import Data.Bifunctor qualified as Bifunctor
@@ -245,6 +246,9 @@ import Facts.Notes.Data.Stored.Stopgap (Stopgap (..), StopgapAt)
 import Facts.Planning.Data.Stored.Step.Gather (GatherStep, Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Correction, Outcome (..), PlanStep)
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..), TicketStep)
+import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Need (Need)
 import Facts.Questions.Data.Stored.Question (
     Above,
     Basis (..),
@@ -281,14 +285,12 @@ import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Evolve (ReviewerWork)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Seed (
-    GroupCount (..),
-    Tiered (..),
-    lockedReviewers,
- )
+import Facts.Review.Logic.Roles (skeptic)
+import Facts.Review.Logic.Seed (GroupCount (..), Tiered (..), lockedReviewers)
 import Facts.Review.Logic.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
 import Facts.Workgraph.Data.Stored.Step.Build (BuildStep, Outcome (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (
     Awaited (..),
@@ -298,7 +300,9 @@ import Facts.Workgraph.Data.Stored.Step.Fan (
     breakdownName,
     fanOf,
     mergeName,
-    skeptic,
+ )
+import Facts.Workgraph.Data.Stored.TaskState (
+    TaskState (Delivered, InCi, InReview, Kept, Merged, Parked),
  )
 import Facts.Workgraph.Logic.Epic (Epic)
 import Facts.Workgraph.Logic.Epic qualified as Epic
@@ -309,30 +313,20 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Flows.Blocks.Logic.Block (deriskName, gatherName)
 import Numeric.Natural (Natural)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..), stepNamed)
+import Run.Edits (groupEvent, slotEvent)
 import Run.Event (
-    Asker (..),
-    Asking (..),
     Decider,
     Envelope (..),
     Event (..),
     Instruction (..),
     InstructionKind (..),
-    Need,
     Note,
-    Problem (..),
-    SliceMove (..),
     Start (..),
-    TaskState (Delivered, InCi, InReview, Kept, Merged, Parked),
     eventId,
     tookEvent,
  )
 import Run.Event qualified as Event
-import Run.Lifecycle (
-    Barred (..),
-    Standing (..),
-    effectOf,
-    transition,
- )
+import Run.Lifecycle (Barred (..), Standing (..), effectOf, transition)
 import Run.Role qualified as Role
 import Shared.Show (tshow)
 import Shared.Stored.Artifact (Uri)
@@ -355,6 +349,7 @@ import Shared.Stored.Id (
     SpanId (..),
     TaskRef (..),
  )
+import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
@@ -617,19 +612,6 @@ data Answer = Answer
     , step :: StateName
     , decider :: Decider
     }
-    deriving stock (Eq, Show)
-
--- | A question asked and not yet ruled on, answered or ended by a stop.
-data Pending = Pending {asking :: Asking, waits :: Waits}
-    deriving stock (Eq, Show)
-
-data Waits
-    = -- | For this run to rule on it or forward it.
-      ForTriage
-    | -- | Forwarded, for the answer to come down.
-      ForAnswer
-    | -- | Parked, and why: for an answer later, which alone closes it.
-      ForLater OneLine
     deriving stock (Eq, Show)
 
 {- | One round of a loop: the seq of the line that opened it, and what went
@@ -1429,7 +1411,7 @@ taskMoved g n task moved state = do
     holder <- holderOf state task
     after <- inFanAt holder.fan (Task.moved (Stamp n) task moved) state
     case moved of
-        Event.Round _ -> reopened g n holder.fan after
+        TaskState.Round _ -> reopened g n holder.fan after
         InCi _ -> Right after
         InReview _ -> Right after
         Merged _ -> Right after
@@ -1550,12 +1532,12 @@ handedBackLate ended told state = case break (isSpan ended) state.endedNoHandbac
 
 -- | The reviewer's slot moved by the lead's record, not by its span.
 reviewerMoved ::
-    Slot -> Event.ReviewerMove -> RunState -> Either Refusal RunState
+    Slot -> ReviewerMove.ReviewerMove -> RunState -> Either Refusal RunState
 reviewerMoved reviewer move state =
     inReviewers (Reviewer.recorded (fuelOf state) reviewer move) state <&> \moved -> case move of
-        Event.ReviewerHandedBack told _ -> reviewerReported reviewer told moved
-        Event.ReviewerSent -> moved
-        Event.ReviewerStopped ->
+        ReviewerMove.ReviewerHandedBack told _ -> reviewerReported reviewer told moved
+        ReviewerMove.ReviewerSent -> moved
+        ReviewerMove.ReviewerStopped ->
             moved
                 { workers = map (stoppedOn reviewer moved.reviewers) moved.workers
                 , stoppedSpans =
@@ -2564,10 +2546,11 @@ verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) o
     (Reviews FlowName.PrReview _, Just (scope, outcome)) -> case (effects n scope outcome).settling of
         Just (Triages _) ->
             Just
-                ( Verifier.planting
-                    (fuelOf state)
-                    (Map.fromList decisions <> Log.triagedDecisions state.review)
-                    state.verifiers
+                ( map groupEvent $
+                    Verifier.planting
+                        (fuelOf state)
+                        (Map.fromList decisions <> Log.triagedDecisions state.review)
+                        state.verifiers
                 , Event.tookIn scope VerifyPlanDone
                 )
         Just (HandingBack _) -> Nothing
@@ -2589,12 +2572,13 @@ replantsBefore :: UTCTime -> UTCTime -> VerifierWork -> RunState -> [Event]
 replantsBefore now started before after = case (after.start.flow, standingOf after) of
     (Reviews FlowName.PrReview _, RunActive)
         | all ((now <) . Event.childDeadline started) after.start.deadline ->
-            Verifier.replanting
-                (fuelOf after)
-                (Log.triagedDecisions after.review)
-                (verifiedOf after)
-                before
-                after.verifiers
+            map groupEvent $
+                Verifier.replanting
+                    (fuelOf after)
+                    (Log.triagedDecisions after.review)
+                    (verifiedOf after)
+                    before
+                    after.verifiers
         | otherwise -> []
     (Reviews FlowName.PrReview _, RunStopped _) -> []
     (Reviews FlowName.PrReview _, RunFinished) -> []
@@ -2887,7 +2871,8 @@ review's shards, as 'plantedBy' says.
 -}
 planting :: Tiered -> RunState -> [NonEmpty RequirementId] -> [Event]
 planting tiered state groups =
-    Reviewer.planting (Log.shardOrder state.review) seeded groups state.reviewers
+    map slotEvent $
+        Reviewer.planting (Log.shardOrder state.review) seeded groups state.reviewers
   where
     seeded
         | firstGrouping = toList (seedAt tiered state groups)
@@ -3920,7 +3905,7 @@ worker's role once a worker was sent to it: its job names that role
 ('Slice.roleOf'), so the role holds from the first send on. None for another
 event. The fold takes such a change, so a log that holds one still replays.
 -}
-jobChanged :: RunState -> Event -> Maybe Event.Slice
+jobChanged :: RunState -> Event -> Maybe Slice.Slice
 jobChanged state event =
     listToMaybe
         [ slice

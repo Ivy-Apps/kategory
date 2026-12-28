@@ -5,6 +5,7 @@ import App.Command (Failure)
 import Data.Either (isRight)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
+import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
     Kind (Design),
@@ -18,7 +19,7 @@ import Processes.Chief.Logic.Lineage (Member (..))
 import Processes.Chief.Logic.Waiting (Typed, typedQuestion)
 import Processes.Chief.Testlib.LineageGen (engineerFrom, holding)
 import Processes.Chief.Workflows.RelayedAnswer (Relay (..), resolve)
-import Run.Event (Asker (Itself), Event (Forwarded), Start (..))
+import Run.Event (Event (Forwarded), Start (..))
 import Run.Testlib.EventGen (asksWhich, runId, start)
 import Shared.Show (tshow)
 import Shared.Stored.Id (RunId)

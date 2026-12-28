@@ -18,7 +18,7 @@ import Engine.Store.Effects.Impl.Connection (
     withStore,
  )
 import Engine.Store.Effects.Impl.Events qualified as Store
-import Engine.Store.Effects.Impl.Migration (OpenRefusal)
+import Engine.Store.Open (OpenRefusal)
 import Engine.Store.Upcast (shipped)
 import Run.Event qualified as Event
 import Run.Testlib.EventGen (epicNamed)

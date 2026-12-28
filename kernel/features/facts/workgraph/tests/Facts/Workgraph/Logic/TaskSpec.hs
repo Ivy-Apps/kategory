@@ -28,6 +28,7 @@ import Engine.Plan.Work (
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Weight (Weight (..))
 import Facts.Questions.Data.Stored.Question (handback)
+import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Task hiding (
     Refusal,
     merged,

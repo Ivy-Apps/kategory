@@ -95,12 +95,7 @@ import Engine.Graph.Graph (
  )
 import Engine.Graph.Meter (AtCap (..))
 import Engine.Graph.Path (landing)
-import Engine.Graph.Step (
-    EventName (..),
-    builtEvent,
-    eventText,
-    stateNameText,
- )
+import Engine.Graph.Step (EventName (..), builtEvent, eventText, stateNameText)
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
 import Engine.Run.Stored.Span (AgentGone (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..), Sing (..))
@@ -128,6 +123,7 @@ import Facts.Planning.Data.Stored.Step.Plan (
     parseCorrection,
  )
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..), Sing (..))
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
 import Facts.Review.Data.Stored.Finding (
     CategoryCase (..),
@@ -159,22 +155,15 @@ import Facts.Review.Logic.Seed (
     tierChoices,
     tieredBy,
  )
+import Facts.Workgraph.Data.Stored.Slice (Slice, SliceMove)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..), Sing (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), Sing (..), fanOuts)
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
 import Run.Codec qualified as Codec
-import Run.Event (
-    Event (..),
-    Instruction (..),
-    Need (..),
-    Problem,
-    Slice,
-    SliceMove,
-    TaskState (..),
-    tookIn,
- )
+import Run.Event (Event (..), Instruction (..), tookIn)
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
 import Run.Strictness (Strictness (..), byHand)
@@ -183,12 +172,7 @@ import Shared.Show (spanText, tshow)
 import Shared.Stored.Artifact (FileKind, parseUri, uriRule)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (FlowName (..))
-import Shared.Stored.Fuel (
-    Area,
-    choices,
-    parseByName,
-    parseFuel,
- )
+import Shared.Stored.Fuel (Area, choices, parseByName, parseFuel)
 import Shared.Stored.IJson (IJsonRefusal (..), ijsonCap, parseIJson)
 import Shared.Stored.Id (
     EventRef (..),
@@ -200,6 +184,7 @@ import Shared.Stored.Id (
     parseSeq,
     runIdText,
  )
+import Shared.Stored.Problem (Problem)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (

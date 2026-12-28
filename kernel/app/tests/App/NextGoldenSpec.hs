@@ -72,13 +72,15 @@ import Facts.Review.Logic.Log (
     SourceOrigin (Gathered),
  )
 import Facts.Review.Logic.Log qualified as Log (Raise (At))
-import Facts.Review.Logic.Seed (
-    DiffFacts (..),
-    Tier (..),
-    Tiered (..),
- )
+import Facts.Review.Logic.Seed (DiffFacts (..), Tier (..), Tiered (..))
 import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures (findingAt, line, path)
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceEnding (..),
+    SliceJob (..),
+    SliceMove (..),
+ )
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (SliceDone))
 import Processes.Handover.Logic.Relay (
     Crossing (..),
@@ -87,14 +89,7 @@ import Processes.Handover.Logic.Relay (
  )
 import Processes.Hooks.Logic.Hook (Begin (..), flowSkill, leadSkillName)
 import Run.Catalog (outcome)
-import Run.Event (
-    Event (..),
-    Slice (..),
-    SliceEnding (..),
-    SliceJob (..),
-    SliceMove (..),
-    Start (..),
- )
+import Run.Event (Event (..), Start (..))
 import Run.Event qualified as Event (Start (..))
 import Run.Fold (
     Refusal,

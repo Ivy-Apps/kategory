@@ -24,12 +24,7 @@ import App.Command (
     unknownEvent,
  )
 import App.Command qualified as Command
-import App.Record (
-    Recordable (..),
-    Recording (..),
-    recordables,
-    usageOf,
- )
+import App.Record (Recordable (..), Recording (..), recordables, usageOf)
 import App.Render (fuelRoleName, fuelRoles)
 import App.Testlib.World (saysAll)
 import Control.Monad ((>=>))
@@ -57,6 +52,7 @@ import Engine.Store.Query (Group (..), Period (..), Range (..), parseBound)
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Kind (..),
@@ -107,7 +103,6 @@ import Run.Event (
     Handover (..),
     Instruction (..),
     InstructionKind (..),
-    Need (..),
     RunLabel,
     stepTook,
     tookIn,

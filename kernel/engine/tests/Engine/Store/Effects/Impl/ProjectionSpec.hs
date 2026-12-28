@@ -82,8 +82,8 @@ import Engine.Store.Effects.Impl.Connection (
     patience,
     withStore,
  )
-import Engine.Store.Effects.Impl.Migration (OpenRefusal (StaleProjections))
 import Engine.Store.Effects.Impl.Projection (insert)
+import Engine.Store.Open (OpenRefusal (StaleProjections))
 import Engine.Store.Projection (Projection (..), Projections (..))
 import Engine.Store.Table (Insert (..), Table (..), Value (..))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
@@ -92,6 +92,9 @@ import Facts.Gaps.Data.Stored.Gap (Evidence (..), Gap (..), Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.View.Table (GapRow (..), evidenceInserts, gapInsert)
 import Facts.Notes.Data.Stored.Stopgap (Stopgap (..), StopgapAt (..))
+import Facts.Questions.Data.Derived.Pending (Waits (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
@@ -120,7 +123,9 @@ import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.FindingGen qualified as FindingGen
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.View.Table (fileReviewedInsert, findingInsert)
+import Facts.Workgraph.Data.Stored.Slice (SliceMove (SliceMerged))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (
     EpicMove (..),
     MergedEpic (..),
@@ -151,8 +156,6 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Codec (taskStateKind)
 import Run.Event (
-    Asker (..),
-    Asking (..),
     Envelope (..),
     Event (
         ActedOn,
@@ -180,18 +183,12 @@ import Run.Event (
         UserNeeded
     ),
     Handover (..),
-    Need (..),
-    SliceMove (SliceMerged),
     Source (..),
-    TaskState (..),
     stepTook,
  )
 import Run.Event qualified as Event
 import Run.Event qualified as Started (Start (..))
-import Run.Fold (
-    RunState (..),
-    Waits (..),
- )
+import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
 import Run.Role (graphOf)
 import Run.Testlib.EventGen (
@@ -233,10 +230,7 @@ import Run.Testlib.Store.Fixtures (
     shippedProjections,
     stopgapPool,
  )
-import Shared.Stored.Artifact (
-    Artifact (File),
-    FileArtifact (..),
- )
+import Shared.Stored.Artifact (Artifact (File), FileArtifact (..))
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.FlowName (FlowName (TenXFlow), ReviewedFlow (..))
@@ -1064,6 +1058,7 @@ at version =
         { projections = [p {version} | p <- shippedProjections.projections]
         , views = shippedProjections.views
         , refold = shippedProjections.refold
+        , kept = shippedProjections.kept
         }
 
 inStore :: (FilePath -> IO a) -> IO a

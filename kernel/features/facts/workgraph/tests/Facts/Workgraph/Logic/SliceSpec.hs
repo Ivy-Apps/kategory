@@ -32,6 +32,12 @@ import Engine.Run.Stored.Span (
     SpanStart (..),
     unreported,
  )
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceEnding (..),
+    SliceJob (..),
+    SliceMove (..),
+ )
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
 import Facts.Workgraph.Logic.Slice (SliceWork)
 import Facts.Workgraph.Logic.Slice qualified as Slice
@@ -40,14 +46,10 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Run.Edits qualified as Edits
 import Run.Event (
     Envelope (..),
     Event (SliceAdded, SliceMoved, SpanEnded, SpanStarted, Started),
-    Problem (..),
-    Slice (..),
-    SliceEnding (..),
-    SliceJob (..),
-    SliceMove (..),
     Source (..),
  )
 import Run.Fold (RunState (..), replay)
@@ -68,6 +70,7 @@ import Run.Testlib.EventGen (
 import Run.Testlib.RunGen (g)
 import Shared.Stored.Fuel (Fuel (..), atFuel)
 import Shared.Stored.Id (Digest (..), SliceId, SpanId (..))
+import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.StepArtifact (Label (..), Sha (..))
 import Shared.Testlib.ArtifactGen (genSha)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -209,7 +212,7 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                                , endedAt 2 Nothing
                                ]
                         )
-             in map (`Slice.revisionsIn` logged) [s "s1", s "s2", s "s3"]
+             in map (`Edits.revisionsIn` logged) [s "s1", s "s2", s "s3"]
                     `shouldBe` [Just (revision "a", revision "d"), Nothing, Nothing]
 
     describe "the slices' join" $ do

@@ -9,7 +9,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Store.Effects.Impl.Connection (Durability (..))
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Hedgehog (Gen, annotateShow, cover, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

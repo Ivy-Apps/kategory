@@ -56,11 +56,9 @@ import Engine.Graph.Graph (
     shownOrder,
  )
 import Engine.Graph.Meter (Limit (..), SomeMeter (..), someMeterName)
-import Engine.Graph.Step (
-    SomeStep (..),
-    stateNameText,
- )
+import Engine.Graph.Step (SomeStep (..), stateNameText)
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Orchestrator, ReviewLead, User, Worker))
 import Engine.Run.Stored.Span (TokenWord (NeedsDecisionWord))
 import Facts.Gaps.Data.Stored.Gap (
@@ -106,7 +104,6 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Logic.Handback (areaNames, tokenWords)
 import Run.Catalog (AnyStep (..), shownEdges, stepNamed, termSkips)
-import Run.Codec (tokenWordText)
 import Run.Role (
     LeadRole,
     RoleDef (..),

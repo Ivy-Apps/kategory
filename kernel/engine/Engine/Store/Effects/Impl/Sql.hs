@@ -52,22 +52,13 @@ import Database.SQLite3.Bindings.Types (CError (..), CNumBytes (..))
 import Database.SQLite3.Direct (Database (..), Statement (..), Utf8 (..))
 import Database.SQLite3.Direct qualified as Direct
 import Engine.Store.Effects.Impl.Connection (busyWaitPragma)
+import Engine.Store.Refused (Refused (..))
 import Engine.Store.Tsv (Cell (..), Result (..))
 import Foreign (FunPtr, Ptr, alloca, freeHaskellFunPtr, minusPtr, nullPtr, peek)
 import Foreign.C (CInt (..), CString, peekCString)
 
 -- | The guarded connection: read-only, no ATTACH, the authorizer installed.
 newtype ReadOnly = ReadOnly Database
-
--- | Why a statement is not run.
-data Refused
-    = -- | It would write, attach, run a PRAGMA or recurse: a guard denied it.
-      NotReadOnly
-    | -- | It is no statement, or more than one.
-      NotOneStatement
-    | -- | SQLite could not prepare or run it, in SQLite's words.
-      Failed Text
-    deriving stock (Eq, Show)
 
 {- | The store at this path, open read-only and guarded for one action. The
 wait comes first: a PRAGMA is refused once the authorizer is in.

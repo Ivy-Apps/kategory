@@ -49,8 +49,6 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Facts.Review.Data.Stored.BodyKind (bodyKindText)
-import Facts.Review.Data.Stored.BodyKind qualified as BodyKind
 import Numeric.Natural (Natural)
 import Shared.List (repeated)
 import Shared.Stored.Fuel (PerFuel (..))
@@ -84,8 +82,8 @@ sourceText = \case
     Plan -> "plan"
     Decision -> "decision"
     Security -> "security"
-    PrBody -> bodyKindText BodyKind.PrBody
-    LinkedIssue -> bodyKindText BodyKind.LinkedIssue
+    PrBody -> "pr_body"
+    LinkedIssue -> "linked_issue"
 
 -- | What must hold, one line, and where it comes from: a change keeps the source.
 data Requirement = Requirement {source :: Source, text :: NonBlank}

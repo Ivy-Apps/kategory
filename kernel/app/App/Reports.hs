@@ -27,13 +27,11 @@ module App.Reports (
     openGaps,
 ) where
 
-import Control.Exception (throwIO)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Database.SQLite3 (SQLData (..))
-import Engine.Store.Effects.Impl.Sql (ReadOnly, select)
+import Engine.Store.Effects.Log (Reader (..), giveUp)
 import Engine.Store.Report (
     SpanTime (..),
     StoredGap,
@@ -42,6 +40,7 @@ import Engine.Store.Report (
     restsJson,
     runTree,
  )
+import Engine.Store.Table (Value (..))
 import Engine.Store.Tsv (Cell (..), Result (..))
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
@@ -72,7 +71,7 @@ The requests no run claims, as a lead's before its run's @state init@, are
 one last row, @unattributed@: by their own time for @--since@, and none for
 @--run@. It has no run's columns, only its last request's time and tokens.
 -}
-runs :: [Text] -> ReadOnly -> Filter -> IO Result
+runs :: (Monad n) => [Text] -> Reader n -> Filter -> n Result
 runs open ro window = do
     params <- bound ro window
     fixed
@@ -122,10 +121,10 @@ runs open ro window = do
         , "HAVING count(*) > 0)"
         , "ORDER BY run_id = 'unattributed', run_id"
         ]
-        (params <> [SQLText (jsonText open)])
+        (params <> [SqlText (jsonText open)])
 
 -- | The columns of @v_steps@, by the visit's entry.
-steps :: ReadOnly -> Filter -> IO Result
+steps :: (Monad n) => Reader n -> Filter -> n Result
 steps ro window =
     bound ro window
         >>= fixed
@@ -136,7 +135,7 @@ steps ro window =
             ]
 
 -- | The columns of @v_signals@, by the signal's time.
-signals :: ReadOnly -> Filter -> IO Result
+signals :: (Monad n) => Reader n -> Filter -> n Result
 signals ro window =
     bound ro window
         >>= fixed
@@ -150,7 +149,7 @@ signals ro window =
 read back, the filter only marking those it keeps: a kept duplicate's root,
 whose status its row shows ("Facts.Gaps.Logic.Report"), may lie outside it.
 -}
-gaps :: ReadOnly -> Filter -> IO [StoredGap]
+gaps :: (Monad n) => Reader n -> Filter -> n [StoredGap]
 gaps ro window = do
     params <- bound ro window
     readBack
@@ -182,7 +181,7 @@ gaps ro window = do
 {- | One row per feedback line, named @<run_id>:<id>@, by its time: where
 the run stood then, its task its spawn's when a fan-out spawned it.
 -}
-feedback :: ReadOnly -> Filter -> IO Result
+feedback :: (Monad n) => Reader n -> Filter -> n Result
 feedback ro window =
     bound ro window
         >>= fixed
@@ -212,7 +211,7 @@ and the rest time, which only the left visits have. The rest comes from
 "Engine.Store.Report" over visits and spans read back as JSON, bound as JSON, so
 SQLite spells its seconds as it spells the others.
 -}
-waits :: ReadOnly -> Filter -> IO Result
+waits :: (Monad n) => Reader n -> Filter -> n Result
 waits ro window = do
     params <- bound ro window
     visits <-
@@ -257,7 +256,7 @@ waits ro window = do
         , "GROUP BY run_id, step"
         , "ORDER BY run_id, min(step_visit_id)"
         ]
-        (params <> [SQLText (restsJson (rests visits spans))])
+        (params <> [SqlText (restsJson (rests visits spans))])
 
 {- | The tokens of @v_usage@'s requests summed per group, by these columns
 in this order: one row of every request when none is named, and no row when
@@ -268,7 +267,7 @@ that report it, NULL when none does. @estimated@ is 1 when any request of
 the group is an estimate. A lead no span spawned has the role @lead@. The sums take short names, @input@ for
 @input_tokens@ and so on: a report column is read by a person.
 -}
-usage :: [Text] -> ReadOnly -> Filter -> Maybe Text -> IO Result
+usage :: (Monad n) => [Text] -> Reader n -> Filter -> Maybe Text -> n Result
 usage groups ro window before = do
     params <- bound ro window
     fixed
@@ -300,7 +299,7 @@ usage groups ro window before = do
                     let keys = Text.intercalate ", " groups
                      in ["GROUP BY " <> keys, "ORDER BY " <> keys]
         )
-        (params <> [maybe SQLNull SQLText before])
+        (params <> [maybe SqlNull SqlText before])
 
 -- | A span's tokens as @v_spans@ derives them: NULL is none known.
 data StoredTotals = StoredTotals
@@ -315,7 +314,7 @@ data StoredTotals = StoredTotals
     deriving anyclass (FromJSON)
 
 -- | Each span of this run, with its tokens.
-spanTotals :: Text -> ReadOnly -> IO [StoredTotals]
+spanTotals :: (Monad n) => Text -> Reader n -> n [StoredTotals]
 spanTotals run ro =
     readBack
         ro
@@ -329,7 +328,7 @@ spanTotals run ro =
         , "FROM v_spans"
         , "WHERE run_id = ?1"
         ]
-        [SQLText run]
+        [SqlText run]
 
 {- | An open gap as the store holds it, its cells as @gaps@ spells them,
 and its run's repository as @run_states@ spells it, when the run named one.
@@ -347,7 +346,7 @@ data StoredOpen = StoredOpen
 {- | Every gap of every run whose status is one of these spellings: the
 caller passes the one open-gap rule, as to 'runs'.
 -}
-openGaps :: [Text] -> ReadOnly -> IO [StoredOpen]
+openGaps :: (Monad n) => [Text] -> Reader n -> n [StoredOpen]
 openGaps open ro =
     readBack
         ro
@@ -361,23 +360,24 @@ openGaps open ro =
         , "LEFT JOIN run_states ON run_states.run_id = gaps.run_id"
         , "WHERE gaps.status IN (SELECT value FROM json_each(?1))"
         ]
-        [SQLText (jsonText open)]
+        [SqlText (jsonText open)]
 
 {- | Rows read back for Haskell: the statement selects one JSON array of
 them, which decodes to these. A statement or JSON the code does not match
 is a bug.
 -}
-readBack :: (FromJSON a) => ReadOnly -> [Text] -> [SQLData] -> IO [a]
+readBack :: (Monad n, FromJSON a) => Reader n -> [Text] -> [Value] -> n [a]
 readBack ro statement params =
     fixed ro statement params >>= \case
         Result _ [[Text json]] ->
             either
-                (throwIO . userError . ("a report's read-back: " <>))
+                (giveUp ro . ("a report's read-back: " <>))
                 pure
                 (eitherDecodeStrict (encodeUtf8 json))
         result ->
-            throwIO
-                (userError ("a report's read-back is not one JSON cell: " <> show result))
+            giveUp
+                ro
+                ("a report's read-back is not one JSON cell: " <> show result)
 
 -- | A stored time as milliseconds since the epoch, rounded.
 millis :: Text -> Text
@@ -386,11 +386,11 @@ millis column = "CAST(round(unixepoch(" <> column <> ", 'subsec') * 1000) AS INT
 {- | The filter's parameters: @?1@ the time, @?2@ the run's tree as a JSON
 array of run ids ('runTree'), each NULL when not given.
 -}
-bound :: ReadOnly -> Filter -> IO [SQLData]
+bound :: (Monad n) => Reader n -> Filter -> n [Value]
 bound ro window = do
     tree <- traverse treeOf window.run
     pure
-        [maybe SQLNull SQLText window.since, maybe SQLNull (SQLText . jsonText) tree]
+        [maybe SqlNull SqlText window.since, maybe SqlNull (SqlText . jsonText) tree]
   where
     treeOf run =
         runTree run
@@ -404,7 +404,7 @@ inRun :: Text -> Text
 inRun column = "(?2 IS NULL OR " <> column <> " IN (SELECT value FROM json_each(?2)))"
 
 -- | A report's statement: fixed text, so a guard refusing it is a bug.
-fixed :: ReadOnly -> [Text] -> [SQLData] -> IO Result
+fixed :: (Monad n) => Reader n -> [Text] -> [Value] -> n Result
 fixed ro statement params =
-    select ro (Text.unlines statement) params
-        >>= either (throwIO . userError . ("a report's SQL was refused: " <>) . show) pure
+    ro.select (Text.unlines statement) params
+        >>= either (giveUp ro . ("a report's SQL was refused: " <>) . show) pure

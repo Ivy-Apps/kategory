@@ -40,6 +40,7 @@ import Facts.Review.Data.Stored.Slot (placedSlot, wholeDiff)
 import Facts.Review.Logic.Handback (Repair (..))
 import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures (findingId)
+import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceJob (..))
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (SliceDone))
 import Hedgehog (assert, forAll)
 import Hedgehog.Gen qualified as Gen
@@ -64,8 +65,6 @@ import Run.Event (
         Started,
         Took
     ),
-    Slice (..),
-    SliceJob (..),
     Start (..),
  )
 import Run.Fold (RunState (..), Worker (..))

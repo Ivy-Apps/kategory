@@ -67,6 +67,9 @@ module App.Next (
     missedShown,
 ) where
 
+import Facts.Questions.Data.Stored.Asking qualified as Asking
+import Facts.Review.Data.Stored.ReviewerMove qualified as ReviewerMove
+import Shared.Stored.Problem qualified as Problem
 import App.Record (
     Option (..),
     Slot (..),
@@ -175,6 +178,7 @@ import Engine.Graph.Stored.Step.Fuel (Sing (Fuel))
 import Engine.Graph.Ty (TyOf (..), TyVal)
 import Engine.Plan.Work (ChildRun (..), Work (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -197,6 +201,11 @@ import Facts.Planning.Data.Stored.Step.Plan (
     Outcome (..),
     Sing (Adopt, Confirm, PlanS, Present),
     correctionText,
+ )
+import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
+import Facts.Questions.Data.Stored.Asking (
+    Asker (Itself, Subagent),
+    Asking (..),
  )
 import Facts.Questions.Data.Stored.Question (
     Above (..),
@@ -229,6 +238,7 @@ import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Handback (renderFinding)
 import Facts.Review.Logic.Log (ReviewLog)
 import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Review.Logic.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
@@ -238,12 +248,14 @@ import Facts.Review.View.Packet (
     readerSources,
     resumeMessage,
  )
+import Facts.Workgraph.Data.Stored.Slice (Slice (..))
 import Facts.Workgraph.Data.Stored.Step.Build (
     Outcome (..),
     Sing (Draft, SliceS),
  )
 import Facts.Workgraph.Data.Stored.Step.Fan (fanNamed, reviewAgents)
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Slice (
     Count (..),
     Sending (..),
@@ -277,29 +289,17 @@ import Run.Codec (
     stopToken,
     taskStateArgs,
     taskStateName,
-    tokenWordText,
     waitingText,
  )
-import Run.Event (
-    Asker (Itself, Subagent),
-    Asking (..),
-    Envelope (..),
-    Event (Asked, Forwarded),
-    RunLabel,
-    Slice (..),
-    Start (..),
-    TaskState (..),
- )
+import Run.Event (Envelope (..), Event (Asked, Forwarded), RunLabel, Start (..))
 import Run.Event qualified as Event
 import Run.Fold (
     Answer (..),
     Budget (..),
-    Pending (..),
     RunState (..),
     ScopedFan (..),
     Stuck (..),
     Triaging (..),
-    Waits (..),
     Worker (..),
     WorkerNode (..),
     askedAt,
@@ -768,7 +768,7 @@ waitedOn state = filter waits state.pending
         (ForAnswer, _) -> True
         (ForLater _, Itself) -> True
         (ForLater _, Subagent _) -> False
-        (ForLater _, Event.ChildRun _) -> False
+        (ForLater _, Asking.ChildRun _) -> False
 
 -- | The next action, from the run's state alone.
 advise :: Steps -> OpenGraph -> Facts -> RunState -> Advice
@@ -1746,7 +1746,7 @@ windowPassed now logged state slot = all ((<= now) . addUTCTime resumeWindow) ha
         ]
             <> [ line.ts
                | line <- toList logged
-               , Event.ReviewerMoved moved (Event.ReviewerHandedBack _ _) <- [line.event]
+               , Event.ReviewerMoved moved (ReviewerMove.ReviewerHandedBack _ _) <- [line.event]
                , moved == slot
                ]
 
@@ -1773,7 +1773,7 @@ findings with a verdict, in the plan's order: parallel spans.
 -}
 verifiersAtOnce :: Category.Fuel -> Set FindingId -> VerifierWork -> [Action]
 verifiersAtOnce fuel verified work =
-    [ Spawn Fan.verifier (Just (ForVerifier node.group))
+    [ Spawn Roles.verifier (Just (ForVerifier node.group))
     | node <- Verifier.sendable fuel verified work
     ]
 
@@ -2014,7 +2014,7 @@ stuckText found =
     "the "
         <> nameText found.loop
         <> " loop repeats "
-        <> Text.intercalate ", " (map Event.problemText (Set.toList found.same))
+        <> Text.intercalate ", " (map Problem.problemText (Set.toList found.same))
         <> ": go on, change course, or stop?"
 
 factLines :: OpenGraph -> Facts -> RunState -> [Text]

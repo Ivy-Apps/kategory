@@ -10,6 +10,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
+import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
     Kind (Scope),
@@ -45,7 +46,6 @@ import Processes.Hooks.Logic.Hook (Typed (..), typedOf)
 import Run.Caller (OwnRun (..))
 import Run.Event (
     AgentLaunch (..),
-    Asker (Itself),
     Event (EpicMoved, Forwarded, Reopened, SelfResumed, Stopped, WorktreeMoved),
  )
 import Run.Event qualified as Envelope (Envelope (..))

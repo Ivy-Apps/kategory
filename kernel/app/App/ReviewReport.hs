@@ -105,6 +105,7 @@ import Facts.Review.Logic.Post (
     postPlanPairs,
     reportVersion3,
  )
+import Facts.Review.Logic.Roles (skeptic)
 import Facts.Review.Logic.Verification (
     Dropped (..),
     Treatment (..),
@@ -135,7 +136,6 @@ import Facts.Review.View.Render (
     verdictOf,
     viewStage,
  )
-import Facts.Workgraph.Data.Stored.Step.Fan (skeptic)
 import Run.Event (Envelope (..), Start (..), spansOf)
 import Run.Fold (RunState (..), fuelOf, standingOf)
 import Run.Lifecycle (Standing (..), StatusCase (..), statusName)

@@ -10,15 +10,11 @@ import Data.Foldable (fold, for_)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Codec (
-    prStates,
-    taskStateArgs,
-    taskStateName,
- )
-import Run.Event (TaskState (..))
+import Run.Codec (prStates, taskStateArgs, taskStateName)
 import Run.Testlib.EventGen (epicNamed, genTaskState, replacing, titled)
 import Run.Testlib.RunGen (breakdownJson, plainTask, roundTask, taskJson)
 import Shared.Stored.FlowName (FlowName (..))

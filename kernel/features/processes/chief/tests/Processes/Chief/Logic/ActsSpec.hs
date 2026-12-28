@@ -2,6 +2,7 @@
 module Processes.Chief.Logic.ActsSpec (spec) where
 
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Facts.Questions.Data.Stored.Asking (Asker (ChildRun))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
     Kind (Pick),
@@ -21,7 +22,6 @@ import Processes.Chief.Logic.Inbox (
 import Processes.Chief.Testlib.InboxGen (r1)
 import Processes.Chief.Testlib.LineageGen (engineer, rootOf)
 import Run.Event (
-    Asker (ChildRun),
     Decider (..),
     Envelope (..),
     Event (Answered, Chief, Forwarded),

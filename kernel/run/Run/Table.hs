@@ -52,6 +52,7 @@ import Engine.Graph.Step (
     stepName,
  )
 import Facts.Review.Data.Stored.Step.ReviewRun (Sing (ReviewGroup))
+import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
 import Run.Catalog (
     AnyStep (..),
@@ -83,7 +84,7 @@ misses one, so a rename fails as the list loads.
 heads :: [AgentRole]
 heads =
     [ Fan.implementer
-    , Fan.reviewer
+    , Roles.reviewer
     , Fan.researcher
     , Fan.fixer
     , refactorer

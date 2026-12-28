@@ -16,6 +16,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Graph.Step (StateName (..))
 import Engine.Store.EventRow (EventRow (..))
+import Facts.Questions.Data.Stored.Asking (Asker (ChildRun), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Above (ParentRun),
     Kind (Pick),
@@ -36,8 +37,6 @@ import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (
  )
 import Processes.Chief.Effects.Sessions (SessionState (Idle))
 import Run.Event (
-    Asker (ChildRun),
-    Asking (..),
     Decider (..),
     Envelope (..),
     Event (Answered, Asked, Instructed, SpanEnded),

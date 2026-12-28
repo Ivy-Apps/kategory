@@ -2,7 +2,7 @@
 module App.Shell.WatchSpec (spec) where
 
 import App.Shell qualified as Shell
-import App.Store.Log (Log (LastPosition, Roots, RootsMovedSince), Position (..))
+import App.Store.Log (Log (LastPosition, Roots, RootsMovedSince))
 import App.Store.Log qualified as RunLog
 import App.Testlib.ChiefWorld
 import App.Testlib.World
@@ -18,6 +18,8 @@ import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
+import Engine.Store.Effects.Log (Position (..))
+import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
     Kind (Pick),
@@ -48,7 +50,6 @@ import Processes.Chief.Testlib.PullGen (
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (at)
 import Run.Event (
-    Asker (Itself),
     Decider (UserSaid),
     Envelope (..),
     Event (Chief, Forwarded, Started),

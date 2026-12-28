@@ -192,6 +192,8 @@ import Facts.Planning.Data.Stored.Step.Plan (
     parseCorrection,
  )
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
@@ -207,6 +209,7 @@ import Facts.Review.Data.Stored.Reviewer (
     Reviewer (..),
     reviewerId,
  )
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
@@ -229,8 +232,14 @@ import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.FindingGen qualified as Review
 import Facts.Review.Testlib.Fixtures qualified as ReviewFixture
 import Facts.Review.View.Render (Hunk (..))
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceJob (..),
+    SliceMove (..),
+ )
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), fanOuts)
+import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -282,6 +291,7 @@ import Shared.Stored.Id (
     parseEventId,
  )
 import Shared.Stored.LineCounts (LineCounts (..), Lines (..))
+import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (

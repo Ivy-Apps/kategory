@@ -12,7 +12,6 @@ module Facts.Review.View.Table (
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Engine.Store.Column (runIdValue)
@@ -57,8 +56,6 @@ import Facts.Review.Logic.Log (
     ReviewLog (..),
     Triage (..),
  )
-import Run.Event (Envelope)
-import Run.Fold (RunState (..))
 import Shared.Stored.FilePath (pathText)
 import Shared.Stored.Id (RunId, SpanId (..))
 import Shared.Stored.StepArtifact (nonBlankText)
@@ -71,17 +68,14 @@ projection =
         , tables = filesReviewed :| [findings]
         }
 
--- | The run's rows in every table of this projection, from its trace.
-rows :: NonEmpty (Envelope, RunState) -> [Insert]
-rows trace =
-    [ fileReviewedInsert final.run reviewer shard path
+-- | The run's rows in every table of this projection, from its review log.
+rows :: RunId -> ReviewLog -> [Insert]
+rows run review =
+    [ fileReviewedInsert run reviewer shard path
     | (Slot reviewer shard, paths) <- Map.toList review.coverage
     , path <- Set.toList paths
     ]
-        <> map (findingInsert final.run) (Map.elems review.found)
-  where
-    final = snd (NonEmpty.last trace)
-    review = final.review
+        <> map (findingInsert run) (Map.elems review.found)
 
 fileReviewedInsert :: RunId -> ReviewerId -> ShardRef -> Review.Path -> Insert
 fileReviewedInsert run reviewer shard path =

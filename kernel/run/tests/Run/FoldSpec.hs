@@ -54,6 +54,8 @@ import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), Sing (PlanS))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
@@ -72,6 +74,7 @@ import Facts.Review.Data.Stored.Reviewer (
     Reviewer (Grouped),
     ReviewerId (GroupId),
  )
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (
     ShardRef (WholeDiff),
     Slot (..),
@@ -85,11 +88,8 @@ import Facts.Review.Data.Stored.Step.ReviewRun (
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Seed (
-    DiffFacts (..),
-    Tier (Code),
-    Tiered (..),
- )
+import Facts.Review.Logic.Roles (skeptic)
+import Facts.Review.Logic.Seed (DiffFacts (..), Tier (Code), Tiered (..))
 import Facts.Review.Testlib.FindingGen (
     genDecision,
     genFinding,
@@ -99,6 +99,12 @@ import Facts.Review.Testlib.FindingGen (
     requirementId,
  )
 import Facts.Review.Testlib.Fixtures qualified as Review
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceEnding (..),
+    SliceJob (..),
+    SliceMove (..),
+ )
 import Facts.Workgraph.Data.Stored.Step.Build (
     Outcome (ImplementDone, SliceDone),
     Sing (Refactor),
@@ -109,8 +115,8 @@ import Facts.Workgraph.Data.Stored.Step.Fan (
     engineers,
     implementers,
     reviewAgents,
-    skeptic,
  )
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Task (TaskWork)
 import Facts.Workgraph.Logic.Task qualified as Task
 import Flows.Blocks.Logic.Block qualified as Block
@@ -254,6 +260,7 @@ import Run.Testlib.RunGen (
 import Run.Testlib.Store.Fixtures qualified as Fixtures
 import Shared.Stored.Artifact qualified as Registry
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
+import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Stored.Text (oneLineText)

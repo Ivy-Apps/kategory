@@ -42,6 +42,8 @@ import Engine.Run.Stored.Principal (
     Parent (..),
     Principal (..),
  )
+import Engine.Store.Batch (Batch (..), Write (Append))
+import Engine.Store.Effects.Log (Position (..))
 import Engine.Store.Effects.Impl.Connection (
     Bound (..),
     Durability (Full),
@@ -49,7 +51,6 @@ import Engine.Store.Effects.Impl.Connection (
     patience,
     withStore,
  )
-import Engine.Store.Effects.Impl.Events (Batch (..), Write (Append))
 import Engine.Store.Effects.Impl.Events qualified as Store
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.EventRow qualified as Row
@@ -426,7 +427,7 @@ contract on = do
                         , movedBy (line other)
                         , movedBy (line grandchild)
                         , movedBy (line child *> line top)
-                        , Log.rootsMovedSince (Log.Position 0)
+                        , Log.rootsMovedSince (Position 0)
                         ]
                     )
 

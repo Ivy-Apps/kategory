@@ -13,7 +13,6 @@ module Processes.Hooks.Effects.Listener (
     bound,
 ) where
 
-import App.Store.Log (appendUsage, runLogIO)
 import Control.Arrow ((&&&))
 import Control.Concurrent.Async (race)
 import Control.Concurrent.MVar (newEmptyMVar, takeMVar, tryPutMVar)
@@ -31,14 +30,9 @@ import Effectful (
     Effect,
     IOE,
     liftIO,
-    runEff,
-    (:>),
- )
+    (:>))
 import Effectful.Dispatch.Dynamic (interpret, send)
-import Effectful.Error.Static (runErrorNoCallStack)
-import Engine.Store.Effects.Impl.Connection (Durability, OnStale (RefuseStale))
-import Engine.Store.Effects.Impl.Migration (OpenRefusal)
-import Engine.Store.Upcast (shipped)
+import Engine.Store.Open (OpenRefusal)
 import Facts.Usage.Data.Stored.Usage (OtlpUsage (..), UsageRow)
 import GHC.Clock (getMonotonicTime)
 import Network.Socket (
@@ -78,7 +72,6 @@ import Processes.Hooks.Workflows.Listener (
     wireCap,
  )
 import Shared.Effects.Clock (sleepIO)
-import Shared.Effects.Environment (runEnvironmentIO)
 import System.IO (hPutStrLn, stderr)
 
 data Listener :: Effect where
@@ -100,13 +93,17 @@ data Ended
 listen :: (Listener :> es) => Port -> Eff es Ended
 listen = send . Listen
 
-{- | The listener on the network, its batches stored at this durability. It
+{- | The listener on the network, its batches stored at this append. It
 stops once no request came for this long: 'idleAfter' outside tests.
 -}
 runListenerIO ::
     (IOE :> es) =>
-    Durability -> NominalDiffTime -> Eff (Listener : es) a -> Eff es a
-runListenerIO durability idle = interpret $ \_ (Listen port) -> liftIO (serve durability idle port)
+    -- | Stores the requests it took: the app says how.
+    (NonEmpty UsageRow -> IO (Either OpenRefusal ())) ->
+    NominalDiffTime ->
+    Eff (Listener : es) a ->
+    Eff es a
+runListenerIO append idle = interpret $ \_ (Listen port) -> liftIO (serve append idle port)
 
 {- | Six hours with no request, far above the lead's 31 minute wake sleep:
 a session idle longer falls back to its hook rows until its next start.
@@ -114,14 +111,18 @@ a session idle longer falls back to its hook rows until its next start.
 idleAfter :: NominalDiffTime
 idleAfter = 6 * 60 * 60
 
-serve :: Durability -> NominalDiffTime -> Port -> IO Ended
-serve durability idle port =
+serve ::
+    (NonEmpty UsageRow -> IO (Either OpenRefusal ())) ->
+    NominalDiffTime ->
+    Port ->
+    IO Ended
+serve append idle port =
     try (bound port) >>= \case
         Left e -> pure (Unbound e)
         Right sock -> flip finally (Socket.close sock) $ do
             stop <- newEmptyMVar
             seen <- newIORef =<< getMonotonicTime
-            let app = answering durability port seen (void . tryPutMVar stop)
+            let app = answering append port seen (void . tryPutMVar stop)
             race
                 (either id id <$> race (takeMVar stop) (idled idle seen))
                 (runSettingsSocket defaultSettings sock app)
@@ -157,14 +158,14 @@ idled idle seen = do
 answers 503 first, then stops the listener.
 -}
 answering ::
-    Durability ->
+    (NonEmpty UsageRow -> IO (Either OpenRefusal ())) ->
     Port ->
     IORef Double ->
     (Ended -> IO ()) ->
     Request ->
     (Response -> IO ResponseReceived) ->
     IO ResponseReceived
-answering durability port seen stop request respond = do
+answering append port seen stop request respond = do
     writeIORef seen =<< getMonotonicTime
     (answer, ended) <- case decide port (Head request.requestMethod request.pathInfo request.requestHeaders) of
         Refuse refusal -> pure (Refused (HeadRefused refusal), Nothing)
@@ -172,7 +173,7 @@ answering durability port seen stop request respond = do
             body <- capped (getRequestBodyChunk request)
             case body >>= batch encoding of
                 Left refusal -> pure (Refused (BodyRefused refusal), Nothing)
-                Right usage -> (storeAnswer &&& storeEnded) <$> stored durability usage
+                Right usage -> (storeAnswer &&& storeEnded) <$> stored append usage
     let Reply {status, headers, body} = reply answer
     respond (responseLBS status headers body) <* traverse stop ended
 
@@ -199,11 +200,12 @@ data Storing
       Refusing OpenRefusal
 
 -- | The batch's rows stored, or why the store took none.
-stored :: Durability -> OtlpUsage -> IO Storing
-stored durability usage = case nonEmpty usage.rows of
+stored ::
+    (NonEmpty UsageRow -> IO (Either OpenRefusal ())) -> OtlpUsage -> IO Storing
+stored append usage = case nonEmpty usage.rows of
     Nothing -> pure (Took usage.rejected)
     Just rows ->
-        try (appended durability rows) >>= \case
+        try (append rows) >>= \case
             Right (Right ()) -> pure (Took usage.rejected)
             Right (Left refusal) -> pure (Refusing refusal)
             Left (e :: IOException) -> do
@@ -223,11 +225,3 @@ storeEnded = \case
     Took _ -> Nothing
     Busy -> Nothing
     Refusing refusal -> Just (StoreRefused refusal)
-
-appended :: Durability -> NonEmpty UsageRow -> IO (Either OpenRefusal ())
-appended durability =
-    runEff
-        . runEnvironmentIO
-        . runErrorNoCallStack
-        . runLogIO shipped RefuseStale durability
-        . appendUsage

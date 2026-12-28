@@ -18,8 +18,6 @@ module Run.Codec (
     judgementText,
     flowText,
     waitingText,
-    tokenWordText,
-    tokenWordName,
     shaText,
     urlText,
     taskIdText,
@@ -45,13 +43,13 @@ module Run.Codec (
 
 import Data.Aeson (Object, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, Series)
-
 import Data.List (sortOn)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Effect (Waiting (..))
 import Engine.Graph.Step (eventText)
+import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason (..))
 import Engine.Run.Stored.Span (
     HandoverReason (..),
@@ -65,6 +63,9 @@ import Engine.Run.Stored.Span (
     parseModelId,
  )
 import Facts.Gaps.Data.Stored.Gap (Closure (..), GapMove (..))
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Workgraph.Data.Stored.Slice (SliceEnding (..), SliceMove (..))
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (chiefEventType)
@@ -76,15 +77,7 @@ import Processes.Hooks.Data.Stored.Observation (
     parseAttempts,
     watchdogWait,
  )
-import Run.Event (
-    Event (..),
-    InstructionKind (..),
-    ReviewerMove (..),
-    SliceEnding (..),
-    SliceMove (..),
-    TaskState (..),
-    tookEvent,
- )
+import Run.Event (Event (..), InstructionKind (..), tookEvent)
 import Shared.Show (parseTimeText, timeText)
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
@@ -209,19 +202,6 @@ instructionKindText = \case
     ScopeInstruction -> "scope"
     RuleInstruction -> "rule"
     PermissionInstruction -> "permission"
-
--- | A hand-back token as line 1 opens with it, on the wire (#360).
-tokenWordText :: TokenWord -> Text
-tokenWordText = \case
-    ReadyWord -> "READY"
-    NeedsDecisionWord -> "NEEDS_DECISION"
-    AwaitWord -> "AWAIT"
-    BlockedWord -> "BLOCKED"
-    FailedWord -> "FAILED"
-
--- | A hand-back token as the log and @state resume@ spell it: its wire word in lowercase.
-tokenWordName :: TokenWord -> Text
-tokenWordName = Text.toLower . tokenWordText
 
 -- | A hand-over's reason, as the log and the CLI spell it.
 handoverReasonText :: HandoverReason -> Text

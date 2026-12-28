@@ -18,6 +18,8 @@ import Engine.Run.Stored.Span (
     Told (..),
     unreported,
  )
+import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -29,8 +31,7 @@ import Processes.Hooks.Data.Stored.Observation (
     WakeDecision (..),
     WakeReason (..),
  )
-import Run.Event (Asker (..), Asking (..), Envelope (..), Event (..))
-import Run.Fold (Pending (..), Waits (..))
+import Run.Event (Envelope (..), Event (..))
 import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity, stallAfter)
 import Run.Testlib.EventGen (

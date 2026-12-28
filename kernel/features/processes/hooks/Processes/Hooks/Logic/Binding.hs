@@ -28,8 +28,6 @@ module Processes.Hooks.Logic.Binding (
     Key (..),
     Slot,
     storeRoot,
-    runStore,
-    stateHome,
     slotOf,
     bindingFile,
     stashFile,
@@ -62,6 +60,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Engine.Run.Stored.Span (Model)
+import Engine.Store.Path (stateHome)
 import Run.Codec (modelData, modelOf)
 import Shared.Show (tshow)
 import Shared.Stored.Artifact (pathComponent)
@@ -74,7 +73,7 @@ import Shared.Stored.Id (
     parseRunId,
     runIdText,
  )
-import System.FilePath (isAbsolute, (</>))
+import System.FilePath ((</>))
 import Text.Read (readMaybe)
 
 -- | @run <id>@: a binding's file, and the line @state init@ prints.
@@ -117,26 +116,6 @@ data Slot = Slot {dir :: FilePath, name :: FilePath}
 -- | The bindings' store's root, in 'stateHome'.
 storeRoot :: Maybe FilePath -> Maybe FilePath -> Maybe FilePath
 storeRoot xdgStateHome home = (</> "bindings") <$> stateHome xdgStateHome home
-
-{- | The kernel's run store, one SQLite database ("Engine.Store.Effects.Impl.Connection"),
-in 'stateHome'. @kernel-v2.db@: the store before it, @kernel.db@, is never
-opened.
--}
-runStore :: Maybe FilePath -> Maybe FilePath -> Maybe FilePath
-runStore xdgStateHome home = (</> "kernel-v2.db") <$> stateHome xdgStateHome home
-
-{- | The kernel's directory, @state@, from @XDG_STATE_HOME@ and @HOME@, as the
-XDG base directory spec reads them: a relative or empty one is unset. No
-root, no store.
--}
-stateHome :: Maybe FilePath -> Maybe FilePath -> Maybe FilePath
-stateHome xdgStateHome home = (</> "state") <$> base
-  where
-    base = case (absolute =<< xdgStateHome, absolute =<< home) of
-        (Just state, _) -> Just state
-        (Nothing, Just h) -> Just (h </> ".local" </> "state")
-        (Nothing, Nothing) -> Nothing
-    absolute path = if isAbsolute path then Just path else Nothing
 
 {- | A key's slot in its session, 'Nothing' when the session or the agent id
 is no single path component: a binding is never written outside the store.

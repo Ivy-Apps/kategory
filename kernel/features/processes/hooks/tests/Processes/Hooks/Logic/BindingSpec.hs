@@ -77,16 +77,6 @@ spec = describe "the agent-to-run binding" $ do
                            , Nothing
                            ]
 
-        it "keeps the run store beside the bindings, in one file" $
-            [ runStore (Just "/xdg") (Just "/home/me")
-            , runStore Nothing (Just "/home/me")
-            , runStore Nothing Nothing
-            ]
-                `shouldBe` [ Just "/xdg/state/kernel-v2.db"
-                           , Just "/home/me/.local/state/state/kernel-v2.db"
-                           , Nothing
-                           ]
-
         it "keeps a session's agents and their stashed hand-backs side by side" $
             [ (bindingFile <$> slot, stashFile <$> slot)
             | slot <- slotOf "/b" (SessionId "s1") <$> [Main, AgentKey (AgentId "a1")]

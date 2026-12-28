@@ -14,17 +14,19 @@ import Data.Text qualified as Text
 import Engine.Graph.Step (SomeOutcome (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (FixDone), Sing (Fix))
 import Facts.Review.Testlib.FindingGen (requirementId)
-import Run.Catalog (AnyOutcome (..), Layer (ReviewLayer))
-import Run.Event (
-    Envelope (..),
-    Event (SliceAdded, SliceChanged, SliceMoved, Took),
-    Problem (..),
+import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
     SliceMove (SliceMerged),
  )
+import Run.Catalog (AnyOutcome (..), Layer (ReviewLayer))
+import Run.Event (
+    Envelope (..),
+    Event (SliceAdded, SliceChanged, SliceMoved, Took),
+ )
 import Run.Testlib.EventGen (titled)
 import Shared.Stored.Fuel (Area (..))
+import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (
     Commit (touches),

@@ -4,6 +4,8 @@ slots are filled.
 -}
 module App.CodeSpec (spec) where
 
+import Shared.Stored.Problem qualified as Problem
+import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import App.Command (
     Command (OnRun),
     CommandRefusal (..),
@@ -70,7 +72,6 @@ import Run.Event (
     InstructionKind (GoalInstruction),
     RefusalCode (..),
  )
-import Run.Event qualified as Event
 import Run.Fold (Break (..), Refusal (..), Retierable (..), RunState (..))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
@@ -544,7 +545,7 @@ constructorSamples given =
                 (Requirement.TooManyGroups 2 1)
            , FixSliceRefused (Fold.FixSlicesLive (slice :| [other]))
            , SliceJobFixed
-                (Event.Slice slice [] (titled "Fix it") (Event.Fixes (row "F1" :| [unmet 2])))
+                (Slice.Slice slice [] (titled "Fix it") (Slice.Fixes (row "F1" :| [unmet 2])))
            , linkRefused GapCluster.UnknownRoot
            , linkRefused $
                 GapCluster.ClosedRoot (EventRef (runId "a1b2") 2) (Gap.Fixed (uri pull7))
@@ -559,8 +560,8 @@ constructorSamples given =
     finding1 = Review.findingId "1.blockers.1"
     finding2 = Review.findingId "1.blockers.2"
     api = shardId "api"
-    row = Event.Row . Label
-    unmet n = Event.Unmet (Keyed (requirementId n) (Version 1))
+    row = Problem.Row . Label
+    unmet n = Problem.Unmet (Keyed (requirementId n) (Version 1))
     qid = given.qid
     run = given.run
     folds =

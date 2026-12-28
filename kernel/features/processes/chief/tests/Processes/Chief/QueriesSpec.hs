@@ -21,6 +21,7 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Effectful (Eff, (:>))
+import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen

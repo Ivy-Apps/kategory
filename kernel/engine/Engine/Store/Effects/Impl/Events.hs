@@ -4,8 +4,6 @@ the write lock before it reads, so two processes never number an event alike.
 Each row's columns are its row module's, such as "Engine.Store.EventRow"'s.
 -}
 module Engine.Store.Effects.Impl.Events (
-    Write (..),
-    Batch (..),
     exists,
     rows,
     locked,
@@ -27,7 +25,7 @@ module Engine.Store.Effects.Impl.Events (
     inNotes,
     latestReviewOf,
     ofSession,
-    appendUsage,
+    keep,
 ) where
 
 import Control.Exception (throwIO)
@@ -45,27 +43,15 @@ import Database.SQLite.Simple (
     query_,
     withImmediateTransaction,
  )
+import Engine.Store.Batch (Batch (..), Write (..))
 import Engine.Store.Blob (BlobRow (..), blobInsert)
 import Engine.Store.Effects.Impl.Connection (Store (..))
 import Engine.Store.Effects.Impl.EventRows (selectRows)
 import Engine.Store.Effects.Impl.Projection (insert, replace)
 import Engine.Store.EventRow (EventRow (..), eventInsert)
 import Engine.Store.Projection (enumIn)
-import Engine.Store.RunRow (RunRow, runInsert)
-import Facts.Usage.View.Row (UsageRow, usageInsert)
-
-{- | What a decision appends: events to a started run, or a run's start, its
-@runs@ row with its first events. A @runs@ row without its event 1 is no
-write.
--}
-data Write = Append (NonEmpty EventRow) | Start RunRow (NonEmpty EventRow)
-    deriving stock (Eq, Show)
-
-{- | A write and the blobs its events' file artifacts snapshot, in one
-transaction: a blob rides only with events, never alone.
--}
-data Batch = Batch {write :: Write, blobs :: [BlobRow]}
-    deriving stock (Eq, Show)
+import Engine.Store.RunRow (runInsert)
+import Engine.Store.Table (Insert)
 
 -- | Whether the run was started in the store.
 exists :: Store -> Text -> IO Bool
@@ -192,8 +178,8 @@ placeOf (Store conn _) run =
 {- | These requests' counts, in one transaction. A request already stored
 from the same source is kept as it is. Run-free: no projection reads them.
 -}
-appendUsage :: Store -> NonEmpty UsageRow -> IO ()
-appendUsage (Store conn _) = withImmediateTransaction conn . traverse_ (insert conn . usageInsert)
+keep :: Store -> NonEmpty Insert -> IO ()
+keep (Store conn _) = withImmediateTransaction conn . traverse_ (insert conn)
 
 -- | The blob stored under this key, if any.
 blob :: Store -> Text -> IO (Maybe BlobRow)

@@ -26,7 +26,6 @@ import App.Store.Log (
     Beside (..),
     Log (..),
     Logged (..),
-    Position (..),
     Unread,
     blobRead,
     decision,
@@ -57,13 +56,10 @@ import Effectful.Dispatch.Dynamic (interpret)
 import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, get, put)
 import Engine.Run.Stored.Span (Usage (..))
+import Engine.Store.Batch (Batch (..), Write (..))
 import Engine.Store.Blob (BlobRow (..))
-import Engine.Store.Effects.Impl.Events (
-    Batch (..),
-    Write (..),
-    misnumbered,
-    placingTypes,
- )
+import Engine.Store.Effects.Impl.Events (misnumbered, placingTypes)
+import Engine.Store.Effects.Log (Position (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Projection (Projections (..))
 import Engine.Store.RunRow (RunRow (..))

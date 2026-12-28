@@ -296,9 +296,9 @@ import Engine.Run.Stored.Span (
     SpanOrigin (..),
     SpanStart (SpanStart),
  )
-import Engine.Store.Effects.Impl.Migration (OpenRefusal)
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.EventRow qualified as Row
+import Engine.Store.Open (OpenRefusal)
 import Engine.Store.Upcast (shipped)
 import Facts.Review.Data.Stored.Slot qualified as Review
 import Facts.Review.Effects.Ctx (CtxDiff (..))

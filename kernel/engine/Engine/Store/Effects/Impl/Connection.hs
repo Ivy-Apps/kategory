@@ -16,8 +16,6 @@ module Engine.Store.Effects.Impl.Connection (
     Store (..),
     Durability (..),
     OnStale (..),
-    OpenRefusal (..),
-    Foreign (..),
     Bound (..),
     patience,
     busyWait,
@@ -41,14 +39,10 @@ import Database.SQLite.Simple (
     execute_,
     withConnection,
  )
-import Engine.Store.Effects.Impl.Migration (
-    Foreign (..),
-    OpenRefusal (..),
-    check,
-    migrate,
- )
+import Engine.Store.Effects.Impl.Migration (check, migrate)
 import Engine.Store.Effects.Impl.Projection (current, refresh)
-import Engine.Store.Projection (Projections)
+import Engine.Store.Open (OpenRefusal (..))
+import Engine.Store.Projection (Projections (..))
 import GHC.Clock (getMonotonicTime)
 import Numeric.Natural (Natural)
 import Shared.Backoff (Backoff (..), Fraction, delay, fractionOf)
@@ -188,7 +182,7 @@ opened onStale durability path projections act =
     withConnection path $ \conn -> runExceptT $ do
         -- The wait first, and it writes nothing: switching to WAL takes a lock another writer may hold.
         lift $ execute_ conn (Query busyWaitPragma)
-        _ <- ExceptT $ check path conn
+        _ <- ExceptT $ check projections.kept path conn
         lift $
             traverse_
                 (execute_ conn)
@@ -197,7 +191,7 @@ opened onStale durability path projections act =
                 , "PRAGMA foreign_keys = ON"
                 , "PRAGMA recursive_triggers = ON"
                 ]
-        ExceptT $ migrate path conn
+        ExceptT $ migrate projections.kept path conn
         case onStale of
             Refresh -> lift $ refresh projections conn
             RefuseStale -> do

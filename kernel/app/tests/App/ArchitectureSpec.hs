@@ -236,10 +236,25 @@ data Library
     = Shared
     | Engine
     | Delivery
+    | Feedback
+    | Gaps
     | Notes
     | Planning
+    | Questions
+    | Requirements
+    | ReviewFacts
+    | Usage
+    | Workgraph
+    | Architect
+    | Blocks
+    | ChiefFlow
+    | Engineer
+    | Tenx
+    | UpgraderFlow
+    | ChiefStored
     | HandbacksStored
     | HandoverStored
+    | HooksStored
     | Run
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
@@ -252,33 +267,34 @@ each. A feature never joins a library that holds several: it moves out of one.
 featureDirs :: Library -> [FilePath]
 featureDirs = \case
     Shared -> ["shared"]
-    Engine -> ["engine", "features/facts/usage"]
+    Engine -> ["engine"]
     Delivery -> ["features/facts/delivery"]
+    Feedback -> ["features/facts/feedback"]
+    Gaps -> ["features/facts/gaps"]
     Notes -> ["features/facts/notes"]
     Planning -> ["features/facts/planning"]
+    Questions -> ["features/facts/questions"]
+    Requirements -> ["features/facts/requirements"]
+    ReviewFacts -> ["features/facts/review"]
+    Usage -> ["features/facts/usage"]
+    Workgraph -> ["features/facts/workgraph"]
+    Architect -> ["features/flows/architect"]
+    Blocks -> ["features/flows/blocks"]
+    ChiefFlow -> ["features/flows/chief"]
+    Engineer -> ["features/flows/engineer"]
+    Tenx -> ["features/flows/tenx"]
+    UpgraderFlow -> ["features/flows/upgrader"]
+    ChiefStored -> ["features/processes/chief/stored"]
     HandbacksStored -> ["features/processes/handbacks/stored"]
     HandoverStored -> ["features/processes/handover/stored"]
+    HooksStored -> ["features/processes/hooks/stored"]
     Run ->
         [ "run"
         , "app"
-        , "features/facts/feedback"
-        , "features/facts/gaps"
-        , "features/facts/questions"
-        , "features/facts/requirements"
-        , "features/facts/review"
-        , "features/facts/workgraph"
-        , "features/flows/architect"
-        , "features/flows/blocks"
-        , "features/flows/chief"
-        , "features/flows/engineer"
-        , "features/flows/tenx"
-        , "features/flows/upgrader"
         , "features/processes/chief"
-        , "features/processes/chief/stored"
         , "features/processes/handbacks"
         , "features/processes/handover"
         , "features/processes/hooks"
-        , "features/processes/hooks/stored"
         , "features/processes/poster"
         ]
 
@@ -290,12 +306,30 @@ allowed =
     Set.fromList . \case
         Shared -> []
         Engine -> [Shared]
-        Delivery -> [Shared, Engine]
-        Notes -> [Shared, Engine]
-        Planning -> [Shared, Engine]
-        HandbacksStored -> [Shared, Engine]
-        HandoverStored -> [Shared, Engine]
-        Run -> [Shared, Engine, Delivery, Notes, Planning, HandbacksStored, HandoverStored]
+        Delivery -> core
+        Feedback -> core
+        Gaps -> core
+        Notes -> core
+        Planning -> core
+        Questions -> core
+        Requirements -> core
+        ReviewFacts -> core
+        Usage -> core
+        Workgraph -> core
+        Blocks -> inBlocks
+        ChiefFlow -> Blocks : inBlocks
+        Engineer -> Blocks : inBlocks
+        UpgraderFlow -> Blocks : inBlocks
+        Architect -> Engineer : Blocks : inBlocks
+        Tenx -> Engineer : Blocks : inBlocks
+        ChiefStored -> Questions : core
+        HandbacksStored -> core
+        HandoverStored -> core
+        HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
+        Run -> filter (/= Run) libraries
+  where
+    core = [Shared, Engine]
+    inBlocks = [Delivery, Planning, ReviewFacts, Workgraph] <> core
 
 -- | One source dir of the kernel's code, and the library that builds it.
 data Feature = Feature {dir :: FilePath, library :: Library}
@@ -332,20 +366,45 @@ liftedSpecs =
         ( "engine-tests"
         ,
             [ "facts-delivery"
+            , "facts-feedback"
+            , "facts-gaps"
             , "facts-notes"
             , "facts-planning"
+            , "facts-questions"
+            , "facts-review"
             , "facts-review-testlib"
+            , "facts-workgraph"
+            , "flows-architect"
+            , "flows-blocks"
             , "flows-blocks-testlib"
+            , "flows-engineer"
+            , "flows-tenx"
             , "joined-run"
             , "run-testlib"
             ]
         )
+    , -- Gaps are read off a folded run.
+      ("facts-gaps-tests", ["joined-run", "run-testlib"])
     , -- A stopgap is read off a folded run.
       ("facts-notes-tests", ["joined-run", "run-testlib"])
+    , -- Its values are drawn by the events' generator.
+      ("facts-questions-tests", ["run-testlib"])
+    , -- A requirement is judged in a run's log.
+      ("facts-requirements-tests", ["facts-review-testlib", "joined-run", "run-testlib"])
+    , -- The review's fold is tried on logged runs.
+      ("facts-review-tests", ["joined-run", "run-testlib"])
     , -- Its generator takes ids and models from the events' one.
       ("facts-usage-testlib", ["run-testlib"])
     , -- The usage view is read back through the log.
       ("facts-usage-tests", ["app-testlib", "joined-run", "run-testlib"])
+    , -- Tasks and slices are read off a folded run.
+      ("facts-workgraph-tests", ["facts-questions", "joined-run", "run-testlib"])
+    , -- The blocks are tried in the engineer's flow and the step table.
+      ("flows-blocks-tests", ["flows-engineer", "joined-run"])
+    , -- The flow is walked with the events' generator.
+      ("flows-engineer-tests", ["run-testlib"])
+    , -- The flow is walked on logged runs.
+      ("flows-tenx-tests", ["joined-run", "run-testlib"])
     , -- The GitHub doubles speak the poster's ledger and the pull request
       -- "App.Next" asks for.
       ("shared-testlib", ["joined-run"])
@@ -781,6 +840,7 @@ inLayer = \case
         , "Engine.Graph.Path"
         , "Engine.Graph.Step"
         , "Engine.Graph.Ty"
+        , "Engine.Store.Path"
         , "Shared.List"
         , "Shared.Show"
         , "Shared.Stored.FlowName"
@@ -795,7 +855,8 @@ inLayer = \case
         , "Facts.Review.Data.Stored.Reviewer"
         , "Facts.Review.Data.Stored.Step."
         , "Facts.Review.Logic.Seed"
-        , "Facts.Workgraph.Data."
+        , "Facts.Workgraph.Data.Stored.Step."
+        , "Facts.Workgraph.Data.Stored.TaskState"
         , "Run.Catalog"
         , "Shared.Github.GraphQl"
         , "Shared.Stored.Artifact"
@@ -804,10 +865,12 @@ inLayer = \case
         , "Shared.Stored.MergedTree"
         , "Shared.Stored.RequirementId"
         , "Shared.Stored.StepArtifact"
+        , "Shared.Stored.Problem"
         ]
     FlowTerms ->
         [ "Engine.Graph.Combinator"
         , "Engine.Run.Rung"
+        , "Facts.Review.Logic.Roles"
         , "Flows.Architect.Logic.Flow"
         , "Flows.Blocks.Logic.Block"
         , "Flows.Chief.Logic.Flow"
@@ -848,6 +911,13 @@ inLayer = \case
         , "Engine.Run.Stored.Principal"
         , "Engine.Run.Stored.Span"
         , "Engine.Run.Stored.Weight"
+        , "Engine.Run.Codec"
+        , "Facts.Questions.Data.Derived.Pending"
+        , "Facts.Questions.Data.Stored.Asking"
+        , "Facts.Questions.Data.Stored.Codec"
+        , "Facts.Questions.Data.Stored.Need"
+        , "Facts.Review.Data.Stored.ReviewerMove"
+        , "Run.Edits"
         , "Facts.Feedback.Data.Stored.Feedback"
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
@@ -855,6 +925,7 @@ inLayer = \case
         , "Facts.Questions.Data.Stored.Question"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
+        , "Facts.Workgraph.Data.Stored.Slice"
         , "Facts.Workgraph.Logic."
         , "Processes.Chief.Data.Stored.Event"
         , "Processes.Handbacks.Data.Stored.Refusal"
@@ -886,6 +957,8 @@ inLayer = \case
         , "Engine.Store.Column"
         , "Engine.Store.EventRow"
         , "Engine.Store.Projection"
+        , "Engine.Store.Batch"
+        , "Engine.Store.Refused"
         , "Engine.Store.Report"
         , "Engine.Store.RunRow"
         , "Engine.Store.Table"
@@ -907,6 +980,7 @@ inLayer = \case
     Store ->
         [ "App.Reports"
         , "Engine.Store.Effects."
+        , "Engine.Store.Open"
         ]
     StoreQuery -> ["Engine.Store.Query"]
     LogEffect -> ["App.Store.Log"]
