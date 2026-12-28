@@ -23,6 +23,12 @@ import Engine.Run.Stored.Event (
  )
 import Engine.Run.Stored.Event qualified as Event (Session (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
+import Engine.Run.Stored.Span qualified as Event (
+    Harness (..),
+    Response (..),
+    Usage (..),
+    noTokens,
+ )
 import Engine.Store.Query (
     Bounds (..),
     Group (ByEffort, ByStep),

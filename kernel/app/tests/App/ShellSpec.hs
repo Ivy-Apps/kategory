@@ -7,6 +7,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Store.Effects.Impl.Connection (Durability (..))
@@ -18,7 +19,7 @@ import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Workgraph.Api (WorkgraphEvent (..))
+import Facts.Workgraph.Api (EpicMove (..), WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Hedgehog (Gen, annotateShow, cover, forAll, forAllWith, (===))
@@ -30,8 +31,22 @@ import Run.State (RunState (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (loadSteps, replayedOn, tenXGraph)
+import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Fuel (Fuel (Balanced))
-import Shared.Stored.StepArtifact (taskIdText)
+import Shared.Stored.Id (TaskRef (..))
+import Shared.Stored.StepArtifact (
+    Base (..),
+    Branch (..),
+    BreakdownTasks (..),
+    Repo (..),
+    RunFlow (..),
+    Sha (..),
+    Task (..),
+    TaskId (..),
+    Url (..),
+    taskIdText,
+    taskList,
+ )
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
 import Shared.Testlib.Spelled (ijson, listedOf, runId, titled)
 import Shared.Testlib.TaskFixtures (plainTask, taskAddArgs)

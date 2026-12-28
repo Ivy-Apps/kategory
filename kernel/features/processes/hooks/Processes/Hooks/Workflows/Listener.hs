@@ -42,7 +42,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Word (Word16)
-import Facts.Usage.Data.Stored.Usage (
+import Facts.Usage.Api (
     EnvelopeError,
     OtlpUsage,
     decodeOtlpLogs,

@@ -98,10 +98,13 @@ import Engine.Run.Stored.Event (
  )
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (Harness (..))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asking (..))
-import Facts.Questions.Data.Stored.Question (Question (..))
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Questions.Api (
+    Asking (..),
+    Pending (..),
+    Question (..),
+    Waits (..),
+ )
+import Facts.Workgraph.Api qualified as Task
 import Processes.Chief.Logic.Lineage (
     AtWork (..),
     HeldPr (..),

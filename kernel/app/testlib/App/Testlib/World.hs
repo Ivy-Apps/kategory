@@ -346,7 +346,6 @@ import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Commands (Slot)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
-import Run.Event qualified as Task (Task (flow))
 import Shared.Effects.Clock (Clock (..))
 import Shared.Effects.Git (Git, Since (..))
 import Shared.Effects.Github (RateLimit (..))
@@ -366,6 +365,7 @@ import Shared.Stored.StepArtifact (
     Url (..),
     parseRepo,
  )
+import Shared.Stored.StepArtifact qualified as Task (Task (flow))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Clock (runClockFake)
 import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)

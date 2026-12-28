@@ -26,11 +26,11 @@ import Facts.Review.Logic.Gather (
 import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures (line)
-import Run.Event qualified as Event
 import Shared.Effects.FileSystem (RoFileSystem, WrFileSystem, inDirectory)
 import Shared.Effects.Impl.FileSystem (runFileSystemIO)
 import Shared.Stored.FilePath (pathText)
 import Shared.Stored.StepArtifact (Sha (..))
+import Shared.Stored.StepArtifact qualified as Event (Branch (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, around, describe, it, shouldBe)

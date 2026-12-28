@@ -175,10 +175,11 @@ import Engine.Run.Stored.Child (
     Said (Ended),
     StopReason (Failed),
  )
+import Engine.Run.Stored.Child qualified as Event (Stop (..))
 import Engine.Run.Stored.Concern (Concern)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Event qualified as Event (childDeadline)
-import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
+import Engine.Run.Stored.Principal (ChildTask (..), Parent (..), Principal (..))
 import Engine.Run.Stored.Span (
     Response,
     SpanEnding (..),
@@ -188,98 +189,91 @@ import Engine.Run.Stored.Span (
     toldWord,
     unreported,
  )
-import Facts.Delivery.Data.Stored.Step.Ship (
-    Outcome (..),
-    ShipStep,
-    Sing (Ready),
- )
+import Engine.Run.Stored.Span qualified as Event (Told (..))
+import Engine.Run.Stored.Weight qualified as Ask (Weight)
+import Facts.Delivery.Api (Outcome (..), ShipStep, Sing (Ready))
 import Facts.Feedback.Api (FeedbackEvent (..))
-import Facts.Gaps.Api (GapEvent (..))
-import Facts.Gaps.Data.Stored.Gap (GapSource, Tracked (..))
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Gaps.Api (GapEvent (..), GapSource, Tracked (..))
+import Facts.Gaps.Api qualified as Gap
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
+    NoteEvent (..),
+    Stopgap (..),
  )
-import Facts.Notes.Data.Stored.Stopgap (Stopgap (..))
-import Facts.Planning.Data.Stored.Step.Gather (GatherStep, Outcome (..))
-import Facts.Planning.Data.Stored.Step.Plan (Correction, Outcome (..), PlanStep)
-import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..), TicketStep)
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Decider (Decider)
-import Facts.Questions.Data.Stored.Question (
+import Facts.Planning.Api (
+    Correction,
+    GatherStep,
+    Outcome (..),
+    PlanStep,
+    TicketStep,
+ )
+import Facts.Questions.Api (
     Above,
+    Asker (..),
+    Asking (..),
     Basis (..),
+    Decider,
     Kind (Security),
+    Pending (..),
     PlanStage (..),
     Proposal (..),
     Question (..),
+    QuestionEvent (..),
+    Waits (..),
     deliver,
  )
-import Facts.Questions.Data.Stored.Question qualified as Ask
-import Facts.Requirements.Api (RequirementEvent (..))
-import Facts.Requirements.Data.Stored.Requirement (Requirements)
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Reviewer (
+import Facts.Questions.Api qualified as Ask
+import Facts.Requirements.Api (RequirementEvent (..), Requirements)
+import Facts.Requirements.Api qualified as Requirement
+import Facts.Review.Api (
+    GroupCount (..),
     Lane,
     LockedReviewer,
-    Reviewer (..),
-    laneOf,
- )
-import Facts.Review.Data.Stored.ReviewerMove qualified as ReviewerMove
-import Facts.Review.Data.Stored.Slot (Placed (..), Slot)
-import Facts.Review.Data.Stored.Source qualified as Log (
-    Source (..),
-    SourceKind (..),
-    SourceOrigin (..),
- )
-import Facts.Review.Data.Stored.Step.Review (
     Outcome (..),
-    ReviewStep (Review),
-    Sing (PickRows, Review),
- )
-import Facts.Review.Data.Stored.Step.ReviewRun (
-    Outcome (..),
+    Placed (..),
+    ReviewEvent (..),
     ReviewRunStep,
+    ReviewStep (Review),
+    Reviewer (..),
+    ReviewerWork,
+    Sing (PickRows, Review),
+    Slot,
+    Tiered (..),
+    VerifierWork,
+    laneOf,
+    lockedReviewers,
     riskLoop,
+    skeptic,
  )
-import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Evolve (ReviewerWork)
+import Facts.Review.Api qualified as Cause
+import Facts.Review.Api qualified as Finding
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as ReviewerMove
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Roles (skeptic)
-import Facts.Review.Logic.Seed (GroupCount (..), Tiered (..), lockedReviewers)
-import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Roadmap.Api (Writer (..), loggedBy, roadmapEventType)
 import Facts.Roadmap.Api qualified as Roadmap
-import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
-import Facts.Workgraph.Data.Stored.Slice qualified as Slice
-import Facts.Workgraph.Data.Stored.Step.Build (BuildStep, Outcome (..))
-import Facts.Workgraph.Data.Stored.Step.Fan (
+import Facts.Workgraph.Api (
     Awaited (..),
+    BuildStep,
     FanStep,
     Outcome (..),
+    SliceMove (..),
+    SliceWork,
+    TaskState (Delivered, InCi, InReview, Kept, Merged, Parked),
+    TaskWork,
+    WorkgraphEvent (..),
     awaitedNamed,
     breakdownName,
     mergeName,
  )
-import Facts.Workgraph.Data.Stored.TaskState (
-    TaskState (Delivered, InCi, InReview, Kept, Merged, Parked),
- )
-import Facts.Workgraph.Data.Stored.TaskState qualified as TaskState
+import Facts.Workgraph.Api qualified as Task
+import Facts.Workgraph.Api qualified as TaskState
+import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Logic.Epic qualified as Epic
-import Facts.Workgraph.Logic.Slice (SliceWork)
 import Facts.Workgraph.Logic.Slice qualified as Slice
-import Facts.Workgraph.Logic.Task (TaskWork)
-import Facts.Workgraph.Logic.Task qualified as Task
-import Flows.Blocks.Logic.Block (deriskName, gatherName)
+import Flows.Blocks.Api (deriskName, gatherName)
 import Numeric.Natural (Natural)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..), stepNamed)
 import Run.Edits (groupEvent, slotEvent)
@@ -337,6 +331,7 @@ import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Base,
     BreakdownTasks (..),
+    Commit (..),
     DraftPr,
     Judgement (..),
     NonBlank,
@@ -344,11 +339,12 @@ import Shared.Stored.StepArtifact (
     RunFlow (..),
     Sha,
     Shape (..),
-    Task,
+    Task (..),
     TaskId,
     Url,
     VerdictKey (..),
  )
+import Shared.Stored.StepArtifact qualified as Event (Label (..), taskList)
 import Shared.Stored.Text (OneLine)
 import Shared.Stored.Tier (Tier (Archive))
 import Shared.Stored.Words (tshow)
@@ -3141,7 +3137,9 @@ ruledOn state qid proposal = do
             , rulings = state.rulings <> [ruling]
             }
 
--- | A ruling on a child's question weighs on its task ('Task.ruledImportant').
+{- | A ruling on a child's question weighs on its task
+('Facts.Workgraph.Logic.Task.ruledImportant').
+-}
 weighed :: Asker -> Ask.Weight -> RunState -> RunState
 weighed from weight state = case from of
     -- A run id is its child's alone: whichever fan-out holds it, only it is marked.
