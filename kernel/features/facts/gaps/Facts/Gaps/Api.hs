@@ -1,7 +1,8 @@
-{- | What a caller outside the gaps feature reads of it: a gap as the reports
-show it, and whether its cluster is still open.
+{- | What a caller outside the gaps feature reads of it: a gap as logged and
+as the reports show it, and whether its cluster is still open.
 -}
 module Facts.Gaps.Api (
+    Gap (..),
     ReportedGap (..),
     ClusterStatus (..),
     Closure (..),
@@ -10,6 +11,6 @@ module Facts.Gaps.Api (
     severityText,
 ) where
 
-import Facts.Gaps.Data.Stored.Gap (Closure (..), isOpen, severityText)
+import Facts.Gaps.Data.Stored.Gap (Closure (..), Gap (..), isOpen, severityText)
 import Facts.Gaps.Logic.Cluster (ClusterStatus (..), rootStatus)
 import Facts.Gaps.Logic.Report (ReportedGap (..))

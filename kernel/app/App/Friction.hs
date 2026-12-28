@@ -76,7 +76,7 @@ treatmentOf = \case
 
 -- | Where the window starts: at the time given, else 3 days before now.
 windowStart :: UTCTime -> Maybe UTCTime -> UTCTime
-windowStart now = fromMaybe (addUTCTime (-3 * nominalDay) now)
+windowStart now = fromMaybe (addUTCTime (negate (3 * nominalDay)) now)
 
 -- | The report of the window that starts at this time, its groups and gaps in any order.
 friction :: UTCTime -> Maybe HookOnly -> [SignalGroup] -> [ReportedGap] -> Text
