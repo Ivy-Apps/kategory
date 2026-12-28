@@ -1,0 +1,153 @@
+diff --git a/.github/workflows/pr-review.yml b/.github/workflows/pr-review.yml
+new file mode 100644
+index 0000000..8817bc7
+--- /dev/null
++++ b/.github/workflows/pr-review.yml
+@@ -0,0 +1,81 @@
++name: PR review
++
++# Reviews one pull request with the pr-review flow and uploads its report.
++on:
++  workflow_dispatch:
++    inputs:
++      pr:
++        description: The pull request number to review.
++        type: string
++        required: true
++
++permissions: {}
++
++jobs:
++  gate:
++    runs-on: ubuntu-24.04
++    timeout-minutes: 5
++    permissions:
++      pull-requests: read # the pull request
++    outputs:
++      head: ${{ steps.pr.outputs.head }}
++      url: ${{ steps.pr.outputs.url }}
++    steps:
++      - name: Read the pull request
++        id: pr
++        env:
++          GH_TOKEN: ${{ github.token }}
++          GH_REPO: ${{ github.repository }}
++          PR: ${{ inputs.pr }}
++        run: |
++          pr="$(gh pr view "$PR" --json headRefOid,url)"
++          {
++            echo "head=$(jq -r .headRefOid <<<"$pr")"
++            echo "url=$(jq -r .url <<<"$pr")"
++          } >>"$GITHUB_OUTPUT"
++
++  review:
++    needs: gate
++    runs-on: ubuntu-24.04
++    timeout-minutes: 120
++    permissions:
++      contents: read # the checkout
++      pull-requests: read # the pull request, its reviews and comments
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++
++      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
++
++      - name: Review
++        id: review
++        timeout-minutes: 110
++        env:
++          DEEPSEEK_API_KEY: ${{ secrets.LLM_API_KEY }}
++          GH_TOKEN: ${{ github.token }}
++          PR_URL: ${{ needs.gate.outputs.url }}
++        run: |
++          export PATH="$PWD/bin:$PATH" XDG_STATE_HOME="$RUNNER_TEMP/review-state"
++          nix run .#review -- run --auto --agent review-lead \
++            "state init --flow pr-review --pr $PR_URL" </dev/null >>"$RUNNER_TEMP/run.log" 2>&1
++
++      # The gate's head is the reviewed commit when the run stored none. A
++      # stored run exits 0 when finished, 3 when not.
++      - name: Report the review
++        if: always() && steps.review.outcome != 'skipped'
++        env:
++          PR_URL: ${{ needs.gate.outputs.url }}
++          HEAD_SHA: ${{ needs.gate.outputs.head }}
++        run: |
++          code=0
++          XDG_STATE_HOME="$RUNNER_TEMP/review-state" \
++            bin/state report review --pr "$PR_URL" --json --sha "$HEAD_SHA" >"$RUNNER_TEMP/review.json" || code=$?
++          [ "$code" = 0 ] || [ "$code" = 3 ]
++
++      - if: always() && steps.review.outcome != 'skipped'
++        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: pr-review-${{ inputs.pr }}
++          path: ${{ runner.temp }}/review.json
++          overwrite: true
+diff --git a/bin/state b/bin/state
+new file mode 100755
+index 0000000..a5b6081
+--- /dev/null
++++ b/bin/state
+@@ -0,0 +1,45 @@
++#!/usr/bin/env bash
++# state: the review run's record, one JSON file in the run store. The commands
++# are listed in docs/state.md.
++set -euo pipefail
++
++store=${XDG_STATE_HOME:-$HOME/.local/state}/state
++run=$store/run.json
++
++refuse() {
++  echo "state: $1" >&2
++  exit "$2"
++}
++
++# Changes the run with the jq filter $1 and its arguments.
++change() {
++  [[ -f $run ]] || refuse "no run is in the run store" 3
++  jq "$@" "$run" >"$run.new"
++  mv "$run.new" "$run"
++}
++
++report() {
++  local pr=$1 sha=$2 status
++  [[ -f $run && $(jq -r .pr "$run") == "$pr" ]] ||
++    refuse "no review run of this PR is in the run store" 3
++  jq -e --arg sha "$sha" '.head // $sha | . != ""' "$run" >/dev/null ||
++    refuse "it stored no head its review read, so its JSON needs the head given
++fix: state report review --pr $pr --json --sha <sha>" 2
++  jq --arg sha "$sha" '{run: {id, status}, pr, headSha: (.head // $sha)}' "$run"
++  status=$(jq -r .status "$run")
++  [[ $status == finished ]] || refuse "the run is $status - its review is final once the run finishes" 3
++}
++
++case "$*" in
++  "init --flow pr-review --pr "*)
++    mkdir -p "$store"
++    jq -n --arg pr "$5" '{id: "r-1", pr: $pr, status: "active", head: null}' >"$run"
++    echo "r-1"
++    ;;
++  "init --resume "*) change --arg id "$3" 'if .id == $id then . else error("no such run") end' ;;
++  "gather --head "*) change --arg head "$3" '.head = $head' ;;
++  "finish") change '.status = "finished"' ;;
++  "report review --pr "*" --json --sha "*) report "$4" "$7" ;;
++  "report review --pr "*" --json") report "$4" "" ;;
++  *) refuse "unknown command, see docs/state.md" 2 ;;
++esac
+diff --git a/docs/state.md b/docs/state.md
+new file mode 100644
+index 0000000..795d3a2
+--- /dev/null
++++ b/docs/state.md
+@@ -0,0 +1,9 @@
++# The `state` command
++
++| Command | What it does |
++|---|---|
++| `state init --flow pr-review --pr <url>` | starts a review run of a PR and prints its id |
++| `state init --resume <run>` | takes the run over in a new session |
++| `state gather --head <sha>` | stores the head the review reads |
++| `state finish` | finishes the run |
++| `state report review --pr <url> --json [--sha <sha>]` | prints the report of the review run on that PR. Its `headSha` is the head the run stored, else `--sha`; with neither, exit 2. Exit 0 once the run finished. An active or stopped run still prints its report, with the reason on stderr, exit 3; no review run of the PR prints nothing, exit 3. Run it with the store the review ran in: the launcher sets `XDG_STATE_HOME` |

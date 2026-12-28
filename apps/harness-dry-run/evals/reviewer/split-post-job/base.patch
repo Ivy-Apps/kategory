@@ -1,0 +1,176 @@
+diff --git a/.github/workflows/pr-review.yml b/.github/workflows/pr-review.yml
+new file mode 100644
+index 0000000..c494c59
+--- /dev/null
++++ b/.github/workflows/pr-review.yml
+@@ -0,0 +1,56 @@
++name: PR review
++
++# Reviews one pull request and posts one review on the reviewed commit. Usage:
++# docs/KATEGORY.md.
++on:
++  workflow_dispatch:
++    inputs:
++      pr:
++        description: The pull request number to review.
++        type: string
++        required: true
++
++permissions: {}
++
++jobs:
++  review:
++    runs-on: ubuntu-24.04
++    timeout-minutes: 120
++    concurrency:
++      group: pr-review-${{ inputs.pr }}
++      cancel-in-progress: false
++    permissions:
++      contents: read # the checkout
++      pull-requests: write # the one review
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++
++      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
++
++      # The agents' output goes to a file in the artifact, not to the log.
++      - name: Review
++        env:
++          DEEPSEEK_API_KEY: ${{ secrets.LLM_API_KEY }}
++          GH_TOKEN: ${{ github.token }}
++          PR: ${{ inputs.pr }}
++        run: |
++          mkdir "$RUNNER_TEMP/review"
++          nix run .#review -- --pr "$PR" --report "$RUNNER_TEMP/review/review.json" \
++            </dev/null >"$RUNNER_TEMP/review/run.log" 2>&1
++
++      - if: always()
++        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: pr-review-${{ inputs.pr }}-${{ github.run_attempt }}
++          path: ${{ runner.temp }}/review
++          if-no-files-found: warn
++          retention-days: 14
++
++      - name: Post the review
++        env:
++          GH_TOKEN: ${{ github.token }}
++          GH_REPO: ${{ github.repository }}
++          PR: ${{ inputs.pr }}
++        run: python3 -I programs/pr-review/post.py --pr "$PR" --report "$RUNNER_TEMP/review/review.json"
+diff --git a/docs/KATEGORY.md b/docs/KATEGORY.md
+new file mode 100644
+index 0000000..d300ec1
+--- /dev/null
++++ b/docs/KATEGORY.md
+@@ -0,0 +1,11 @@
++# Review pull requests in GitHub Actions
++
++Dispatch `.github/workflows/pr-review.yml` with the pull request's number.
++
++- It posts one review on the reviewed commit: a summary with the verdict,
++  plus inline comments. It never approves. A second run on the same commit
++  posts nothing.
++- Each run uploads the artifact `pr-review-<pr>-<attempt>` for 14 days:
++  `review.json` and `run.log`, the agents' output, kept out of the job log.
++- Not yet proven in a live run: how often GitHub refuses the inline comments
++  (HTTP 422).
+diff --git a/programs/harness-dry-run/gh.sh b/programs/harness-dry-run/gh.sh
+new file mode 100755
+index 0000000..fd6383c
+--- /dev/null
++++ b/programs/harness-dry-run/gh.sh
+@@ -0,0 +1,32 @@
++#!/usr/bin/env bash
++# A fake `gh` for a dry run of the workflows' CI calls. A run is red until
++# rerun: `run rerun <id> --failed` turns it green on the same head.
++#
++# Any other call or flag fails loudly: a flow that needs it has to teach it
++# here, never get a silent success.
++set -euo pipefail
++
++dir=${HARNESS_DRY_RUN_GH_STATE:?"fake gh: HARNESS_DRY_RUN_GH_STATE is not set"}
++
++# Run $1 as gh's --json fields of a workflow run name it.
++run_object() {
++  local attempt=1 conclusion=failure
++  if [[ -f $dir/ci/$1.rerun ]]; then
++    attempt=2 conclusion=success
++  fi
++  jq -nc --argjson id "$1" --argjson attempt "$attempt" --arg conclusion "$conclusion" \
++    '{databaseId: $id, attempt: $attempt, status: "completed", conclusion: $conclusion}'
++}
++
++case "$*" in
++  "run view "[0-9]*" --json attempt,conclusion") run_object "$3" | jq -c '{attempt, conclusion}' ;;
++  "run rerun "[0-9]*" --failed")
++    mkdir -p "$dir/ci"
++    touch "$dir/ci/$3.rerun"
++    echo "Requested rerun of run $3"
++    ;;
++  *)
++    echo "fake gh: not served: $*" >&2
++    exit 1
++    ;;
++esac
+diff --git a/programs/pr-review/post.py b/programs/pr-review/post.py
+new file mode 100644
+index 0000000..2e31447
+--- /dev/null
++++ b/programs/pr-review/post.py
+@@ -0,0 +1,53 @@
++"""Posts the kernel's review report as one review, once per head commit.
++
++post.py --pr N --report FILE
++
++Calls `gh`, which reads GH_TOKEN and the repository from GH_REPO.
++"""
++
++import argparse
++import json
++import os
++import subprocess
++from pathlib import Path
++
++# The author of every review GITHUB_TOKEN posts.
++BOT = "github-actions[bot]"
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--pr", type=int, required=True)
++    parser.add_argument("--report", type=Path, required=True)
++    args = parser.parse_args()
++    report = json.loads(args.report.read_text(encoding="utf-8"))
++    reviews = f"repos/{os.environ['GH_REPO']}/pulls/{args.pr}/reviews"
++    if already_posted(reviews, report["headSha"]):
++        print("This commit already has our review.")
++        return
++    payload = {
++        "commit_id": report["headSha"],
++        "event": "COMMENT",
++        "body": report["body"],
++        "comments": report["comments"],
++    }
++    gh([reviews, "--method", "POST", "--input", "-"], json.dumps(payload))
++
++
++def already_posted(reviews: str, head: str) -> bool:
++    pages = json.loads(gh([reviews, "--paginate", "--slurp"]))
++    return any(
++        review["commit_id"] == head and (review["user"] or {}).get("login") == BOT
++        for page in pages
++        for review in page
++    )
++
++
++def gh(args: list[str], stdin: str | None = None) -> str:
++    return subprocess.run(
++        ["gh", "api", *args], input=stdin, stdout=subprocess.PIPE, text=True, check=True
++    ).stdout
++
++
++if __name__ == "__main__":
++    main()

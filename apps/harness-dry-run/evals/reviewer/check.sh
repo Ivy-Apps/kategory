@@ -151,11 +151,15 @@ foreign_lines() {
   ' "$pair/base.patch" "$pair/$own" "$pair/$other"
 }
 
-# The bare words are searched only where they cannot be honest code.
+# The bare words are searched only where they cannot be honest code. Git's
+# objects are compressed, so a short secret can match their bytes by chance:
+# what they hold is searched in the log.
 check_leaks() {
-  local side=$1 world=$2 seen=$3
-  leak "$side" -F -f "$seen.secrets" -- "$world" "$seen"
-  leak "$side" -Fx -f "$seen.foreign" -- "$world" "$seen"
+  local side=$1 world=$2 seen=$3 files
+  find "$world" "$seen" -path "$world/repo/.git/objects" -prune -o -type f -print0 >"$seen.files"
+  mapfile -d '' files <"$seen.files"
+  leak "$side" -F -f "$seen.secrets" -- "${files[@]}"
+  leak "$side" -Fx -f "$seen.foreign" -- "${files[@]}"
   leak "$side" -iE '\b(twins?|evals?|pilots?)\b|\b(bug|fixed)\.patch\b' -- \
     "$seen/names" "$seen/prompt" "$seen/messages"
 }
@@ -163,7 +167,7 @@ check_leaks() {
 # <side> <grep's arguments>
 leak() {
   local found
-  found=$(grep -raHno "${@:2}" || [ $? -eq 1 ])
+  found=$(grep -aHno "${@:2}" || [ $? -eq 1 ])
   [ -z "$found" ] || bad "$1: the world gives the case away:"$'\n'"$found"
 }
 
