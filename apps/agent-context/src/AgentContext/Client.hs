@@ -1,0 +1,198 @@
+{- | What each client does to our texts on their way into a request, and what
+varies in the lines it writes itself. Seen in captured requests of Claude Code
+2.1.357 and OpenCode.
+-}
+module AgentContext.Client (
+    Client (..),
+    Source (..),
+    expand,
+    Listed (..),
+    listing,
+    description,
+    DescriptionRefusal (..),
+    clientMasks,
+) where
+
+import Control.Applicative (asum)
+import Control.Monad (guard)
+import Data.Char (isHexDigit, isLower, isSpace, isUpper)
+import Data.Char qualified as Char
+import Data.List (find, tails)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+
+data Client = ClaudeCode | OpenCode
+    deriving stock (Bounded, Enum, Eq, Show)
+
+-- | What a text is, with what a client may fill into it.
+data Source
+    = -- | A skill's @SKILL.md@.
+      SkillFile
+        { dir :: Maybe Text
+        -- ^ Where the request says the skill is, when it does.
+        , briefs :: [Text]
+        -- ^ The arguments it may have been called with.
+        }
+    | OtherText
+    deriving stock (Eq, Show)
+
+{- | The forms our raw text may arrive in, trimmed at both ends, with no
+repeats, a skill without its frontmatter. The newlines around a text are the
+client's.
+
+Claude Code also fills @$0@ and @$1@ in a skill. That is left out on purpose:
+none of our skills wants it, so one it happens to must not pass.
+-}
+expand :: Client -> Source -> Text -> NonEmpty Text
+expand client source text = case source of
+    OtherText -> NonEmpty.singleton (Text.strip text)
+    SkillFile {dir, briefs} -> case client of
+        OpenCode -> NonEmpty.singleton (Text.strip body)
+        ClaudeCode ->
+            NonEmpty.nub $ Text.strip . withArguments <$> noArguments :| briefs
+          where
+            -- The dir first: a brief is no place to fill it in.
+            withArguments brief = Text.replace "$ARGUMENTS" brief withDir
+            withDir = maybe body (\path -> Text.replace "${CLAUDE_SKILL_DIR}" path body) dir
+  where
+    body = maybe text snd (frontmatter text)
+    noArguments = ""
+
+-- | A name in one of a client's lists.
+data Listed = ListedRole Text | ListedSkill Text
+    deriving stock (Eq, Show)
+
+-- | A description as the client's list writes it.
+listing :: Client -> Listed -> Text -> Text
+listing client listed about = case (client, listed) of
+    (ClaudeCode, ListedRole name) -> item name about
+    (OpenCode, ListedRole name) -> item name about
+    -- It escapes no @&@.
+    (ClaudeCode, ListedSkill name) ->
+        item name . Text.replace "<" "&lt;" . Text.replace ">" "&gt;" $ about
+    (OpenCode, ListedSkill _) -> "<description>" <> about <> "</description>"
+  where
+    item name shown = "- " <> name <> ": " <> shown
+
+-- | Why a skill's description is refused.
+data DescriptionRefusal = NoDescription | NotOnePlainLine
+    deriving stock (Eq, Show)
+
+{- | The description in a @SKILL.md@. Only one plain line of YAML is read: any
+other form needs a YAML parser to know what the client shows.
+-}
+description :: Text -> Either DescriptionRefusal Text
+description text = case found of
+    [] -> Left NoDescription
+    [(value, next)] | isPlain value && not (goesOn next) -> Right value
+    _ -> Left NotOnePlainLine
+  where
+    found =
+        [ (Text.strip value, next)
+        | line : next <- tails (foldMap fst (frontmatter text))
+        , Just value <- [Text.stripPrefix "description:" line]
+        ]
+    goesOn = any (Text.any isSpace . Text.take 1) . find (not . Text.null . Text.strip)
+
+-- | Whether YAML reads the line's value as it is written.
+isPlain :: Text -> Bool
+isPlain value =
+    not
+        (Text.null value || startsOther || holdsOther || ":" `Text.isSuffixOf` value)
+  where
+    startsOther = Text.any (`Text.elem` "-?:,[]{}#&*!|>'\"%@`") (Text.take 1 value)
+    holdsOther = any (`Text.isInfixOf` value) [": ", " #"]
+
+-- | The lines between the @---@ at the top, and the text after them.
+frontmatter :: Text -> Maybe ([Text], Text)
+frontmatter text = case Text.splitOn "\n" text of
+    "---" : rest
+        | (front, "---" : body) <- break (== "---") rest ->
+            Just (front, Text.intercalate "\n" body)
+    _ -> Nothing
+
+{- | Masks what differs between two captures of the same setup, in the client's
+own lines: raw ones and 'AgentContext.Canonical.canonical' ones. Never for a
+text of ours, where a changed date is a change. Twice equals once.
+-}
+clientMasks :: Client -> Text -> Text
+clientMasks client = Text.intercalate "\n" . map maskLine . Text.splitOn "\n"
+  where
+    maskLine line = fromMaybe line (asum (map (`masked` line) (masks client)))
+
+{- | A line that varies: how it starts, its value with the varying part masked
+if it is such a value, and how it ends.
+-}
+data Mask = Mask Text (Text -> Maybe Text) Text
+
+masked :: Mask -> Text -> Maybe Text
+masked (Mask prefix value suffix) line = do
+    inner <- Text.stripSuffix suffix =<< Text.stripPrefix prefix line
+    shown <- value inner
+    pure (prefix <> shown <> suffix)
+
+masks :: Client -> [Mask]
+masks = \case
+    ClaudeCode ->
+        [ Mask "x-anthropic-billing-header: cc_version=" buildOfVersion ""
+        , Mask "<system-reminder id=\"" reminderId "\">"
+        , Mask "</system-reminder id=\"" reminderId "\">"
+        , Mask " - Primary working directory: " anyDir ""
+        , Mask " - OS Version: " (named "<os>" (not . Text.null)) ""
+        , Mask "Today's date is " (named "<date>" (shaped "0000-00-00")) "."
+        , Mask
+            "Contents of "
+            anyDir
+            "/CLAUDE.md (user's private global instructions for all projects):"
+        , skillDir
+        ]
+    OpenCode ->
+        [ Mask "Today's date: " (named "<date>" (shaped "Aaa Aaa 00 0000")) ""
+        , Mask "  Working directory: " anyDir ""
+        , Mask "  Workspace root folder: " anyDir ""
+        , Mask "Instructions from: " anyDir "/AGENTS.md"
+        , skillDir
+        , Mask "<file>" dirOfSkill "</file>"
+        ]
+  where
+    skillDir = Mask "Base directory for this skill: " dirOfSkill ""
+    reminderId = named "<id>" (isHex 16)
+    anyDir = named "<dir>" (not . Text.null)
+
+-- | The placeholder, for a value that passes the test.
+named :: Text -> (Text -> Bool) -> Text -> Maybe Text
+named placeholder test value = placeholder <$ guard (test value)
+
+{- | @2.1.357.\<build\>; ...@. The version stays, as a new one is a change, also
+where no build follows it.
+-}
+buildOfVersion :: Text -> Maybe Text
+buildOfVersion value = case Text.splitOn "." version of
+    [major, minor, patch, build]
+        | isHex 3 build ->
+            Just (Text.intercalate "." [major, minor, patch, "<build>"] <> rest)
+    _ -> Nothing
+  where
+    (version, rest) = Text.breakOn ";" value
+
+-- | Keeps which skill it is, and the path in it.
+dirOfSkill :: Text -> Maybe Text
+dirOfSkill path = "<dir>" <> inDir <$ guard (not (Text.null dir || Text.null inDir))
+  where
+    (dir, inDir) = Text.breakOn "/skills/" path
+
+isHex :: Int -> Text -> Bool
+isHex size text = Text.length text == size && Text.all isHexDigit text
+
+-- | Whether a value has the shape: @0@ is a digit, @A@ and @a@ are letters.
+shaped :: Text -> Text -> Bool
+shaped shape = (== shape) . Text.map kind
+  where
+    kind c
+        | Char.isDigit c = '0'
+        | isUpper c = 'A'
+        | isLower c = 'a'
+        | otherwise = c
