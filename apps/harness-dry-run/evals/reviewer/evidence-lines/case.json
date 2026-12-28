@@ -1,0 +1,10 @@
+{
+  "source": "#60 12b47d45, fixed by a776f8ff, main programs/agents/kernel/review/State/Review/Finding.hs:375",
+  "role": "regressions-reviewer",
+  "requirement": "Tell a verifier why its evidence was sent back: no such file, past the file's end, or the quote is not on that line.",
+  "places": {
+    "bug": ["src/Review/Finding.hs:63-65", "src/Review/Verification.hs:51-55"],
+    "twin": ["src/Review/Finding.hs:63-65", "src/Review/Verification.hs:51-55"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

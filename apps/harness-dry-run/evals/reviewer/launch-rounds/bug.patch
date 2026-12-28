@@ -1,0 +1,34 @@
+diff --git a/skills/chief/references/launch.md b/skills/chief/references/launch.md
+index 48abfd6..83bf7e2 100644
+--- a/skills/chief/references/launch.md
++++ b/skills/chief/references/launch.md
+@@ -14,11 +14,29 @@ One line, alone in its Bash call:
+ chief start new --repo ~/repos/<repo> --base main --branch <new> --role engineer --title "<topic first>" --brief <run>:<seq> --goal '<the user's words>' --fuel max
+ ```
+ 
++```bash
++chief start round --repo ~/repos/<repo> --pr <url> --title "<topic first>" --brief <run>:<seq> --goal '<the user's words>' --fuel max
++```
++
++```bash
++chief start revive <run>
++```
++
++- `new` is a new branch, `round` an engineer's further work on an open PR,
++  `revive` a dead session's run. `--help` lists the flags.
+ - `--goal` is only the user's words, each `'` in them written `'\''`. Too long:
+   put them in the brief and keep the core line.
++- No new words from the user, as for a red check: `--goal` is the goal of the run
++  that made the PR, which this prints. The news goes in the brief.
++
++  ```bash
++  state sql "SELECT data FROM events WHERE run_id = '<run>' AND type = 'instructed' ORDER BY seq LIMIT 1"
++  ```
+ 
+ ## Traps
+ 
+ - Exit 2 started nothing: do what its `fix:` line says.
+ - "is not trusted": ask the user to trust the repo once, in the folder the
+   `fix:` line names. Then rerun the same command.
++- A round is refused while an unfinished run holds the PR. Reach that owner.
++- `revive` needs `--repo` only when the run's worktree is gone.
