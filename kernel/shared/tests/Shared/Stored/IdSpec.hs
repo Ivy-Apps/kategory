@@ -1,4 +1,4 @@
-module Run.EventSpec (spec) where
+module Shared.Stored.IdSpec (spec) where
 
 import Data.ByteString qualified as ByteString
 import Data.Text qualified as Text

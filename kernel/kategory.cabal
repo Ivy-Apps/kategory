@@ -1118,6 +1118,7 @@ library shared-tests
     Shared.Stored.ArtifactSpec
     Shared.Stored.FieldSpec
     Shared.Stored.FuelSpec
+    Shared.Stored.IdSpec
     Shared.Stored.IJsonSpec
     Shared.Stored.LineCountsSpec
     Shared.Stored.StepArtifactSpec
@@ -1209,7 +1210,6 @@ library run-tests
   other-modules:
     Run.CallerSpec
     Run.CodecSpec
-    Run.EventSpec
     Run.FoldSpec
     Run.InlineSpec
     Run.JobSpec
