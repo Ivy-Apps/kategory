@@ -1,8 +1,9 @@
 {- | @state listener@: an OTLP/HTTP logs endpoint on 127.0.0.1, where Claude
 Code exports each model request; each lands one @otel@ row in the run store.
 "Processes.Hooks.Workflows.Listener" decides each answer. Each batch opens the store
-refusing stale projections ('App.Store.Log.appendedIO'): a binary a newer kernel replaced
-answers 503 and stops, and its next start runs the new one.
+leaving another kernel's projections alone ('App.Store.Log.appendedIO'), as its rows go to
+a permanent table. A newer kernel's schema answers 503 and stops it, and its next start
+runs the new binary.
 -}
 module Processes.Hooks.Effects.Listener (
     Listener (..),
@@ -30,7 +31,7 @@ data Ended
       Idled
     | -- | The port is taken, or not ours to bind.
       Unbound IOException
-    | -- | A batch's store open refused: a newer kernel's schema or projections.
+    | -- | A batch's store open refused, as at a newer kernel's schema.
       StoreRefused OpenRefusal
     deriving stock (Show)
 

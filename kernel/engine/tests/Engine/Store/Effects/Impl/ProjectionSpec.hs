@@ -77,13 +77,12 @@ import Engine.Run.Stored.Span (
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Effects.Impl.Connection (
     Durability (Unsynced),
-    OnStale (RefuseStale),
+    OnStale (LeaveStale),
     Store (..),
     patience,
     withStore,
  )
 import Engine.Store.Effects.Impl.Projection (insert)
-import Engine.Store.Open (OpenRefusal (StaleProjections))
 import Engine.Store.Projection (Projection (..), Projections (..))
 import Engine.Store.Table (Insert (..), Table (..), Value (..))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
@@ -349,33 +348,21 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
                     `shouldReturn` [Only (fromIntegral version :: Int)]
                 rowsIn dir `shouldReturn` before
 
-    describe "at an open that refuses stale projections" $ do
-        it "runs the action when the projections are current" $
-            withRun $ \dir before ->
-                refusingStale dir shippedProjections (projectionRows . (.connection))
-                    `shouldReturn` Right before
+    it "leaves a projection whose DDL differs at a LeaveStale open" $
+        withRun $ \dir _ -> do
+            otherRoundProblems dir
+            unchanged <- schemaVersion dir
 
-        it "refuses differing versions, up or down, and rebuilds nothing" $
-            withRun $ \dir before ->
-                for_ [99, 0] $ \version -> do
-                    let versions =
-                            raw dir (`query_` "SELECT DISTINCT version FROM projection_versions") ::
-                                IO [Only Int]
-                    stored <- versions
-                    unchanged <- schemaVersion dir
-                    refusingStale dir (at version) (const (pure ()))
-                        `shouldReturn` Left (StaleProjections (dir </> "kernel-v2.db"))
-                    versions `shouldReturn` stored
-                    schemaVersion dir `shouldReturn` unchanged
-                    rowsIn dir `shouldReturn` before
+            withStore
+                patience
+                LeaveStale
+                Unsynced
+                (dir </> "kernel-v2.db")
+                shippedProjections
+                (const (pure "ran"))
+                `shouldReturn` Right ("ran" :: Text)
 
-        it "refuses a projection whose DDL text differs, and rebuilds nothing" $
-            withRun $ \dir _ -> do
-                otherRoundProblems dir
-                unchanged <- schemaVersion dir
-                refusingStale dir shippedProjections (const (pure ()))
-                    `shouldReturn` Left (StaleProjections (dir </> "kernel-v2.db"))
-                schemaVersion dir `shouldReturn` unchanged
+            schemaVersion dir `shouldReturn` unchanged
 
     it
         "rebuilds once when two processes open a stale store at once, foreign keys on"
@@ -1087,11 +1074,6 @@ withRun act = withSystemTempDirectory "state-store" $ \dir -> do
     rows <- rowsIn dir
     rows `shouldSatisfy` (not . null)
     act dir rows
-
--- | The store under this directory, open for one action without refreshing these projections.
-refusingStale ::
-    FilePath -> Projections -> (Store -> IO a) -> IO (Either OpenRefusal a)
-refusingStale dir = withStore patience RefuseStale Unsynced (dir </> "kernel-v2.db")
 
 -- | A new store's rows after each line is appended by itself, then the rows a full rebuild makes.
 appendedThenRebuilt :: NonEmpty Envelope -> IO (Set Row, Set Row)
