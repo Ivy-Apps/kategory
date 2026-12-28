@@ -5,7 +5,8 @@ import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Facts.Roadmap.Api
+import Facts.Roadmap.Api hiding (Item (..))
+import Facts.Roadmap.Api qualified as Item (Item (..))
 import Facts.Roadmap.Testlib.Fixtures
 import Processes.RoadmapCommands.Api
 import Shared.Repaired (repairLine)
@@ -18,12 +19,12 @@ spec = describe "a typed edit of the roadmap" $ do
     describe "an add" $ do
         it "ends at the merge and needs nothing, unless its flags say so" $
             edited (TypedAdd "other" brief "engineer" bare)
-                `shouldBe` ([], Right (pure (ItemAdded (itemOf other) {until = UntilMerged, brief = at 7})))
+                `shouldBe` ([], Right (pure (ItemAdded (itemOf other) {Item.until = UntilMerged, Item.brief = at 7})))
 
         it "takes every need its flags name together" $
-            edited (TypedAdd "other" brief "engineer" bare {after = ["lower", "upper"], until = Just "live"})
+            edited (TypedAdd "other" brief "engineer" (TypedFlags [] ["lower", "upper"] (Just "live")))
                 `shouldBe` ( []
-                           , Right (pure (ItemAdded (itemWith Engineer [lower, upper] other) {brief = at 7}))
+                           , Right (pure (ItemAdded (itemWith Engineer [lower, upper] other) {Item.brief = at 7}))
                            )
 
     it "logs a change's code out first, and its move last" $
@@ -32,7 +33,7 @@ spec = describe "a typed edit of the roadmap" $ do
                 "upper"
                 Nothing
                 Nothing
-                bare {after = ["none"]}
+                (TypedFlags [] ["none"] Nothing)
                 (ChangeOnly (Just pr) (Just ("lower", "rebased")) True)
             )
             `shouldBe` ( []
@@ -56,7 +57,7 @@ spec = describe "a typed edit of the roadmap" $ do
                 `shouldBe` (["read <item> UPPER as upper"], Left (NotRead (NotAForm RoleFlag "boss")))
 
         for_
-            [ ("where the code's way out is blank", change bare noOther {tookOut = Just ("lower", " ")}, NotRead BlankWhy)
+            [ ("where the code's way out is blank", change bare (ChangeOnly Nothing (Just ("lower", " ")) False), NotRead BlankWhy)
             , ("where no flag is given", change bare noOther, NotMade (NothingToChange upper))
             , ("for a drop of no item", TypedDrop "nope", NotRead (UnknownItem ItemName "nope"))
             ]
@@ -76,7 +77,7 @@ spec = describe "a typed edit of the roadmap" $ do
         first (map repairLine) $
             editEvents (either (error . show) id (decided stacked)) edit
     change = TypedChange "upper" Nothing Nothing
-    bare = TypedFlags {issues = [], after = [], until = Nothing}
-    noOther = ChangeOnly {pr = Nothing, tookOut = Nothing, first = False}
+    bare = TypedFlags [] [] Nothing
+    noOther = ChangeOnly Nothing Nothing False
     brief = eventRefText (at 7) :: Text
     pr = urlText (prUrl onePr)

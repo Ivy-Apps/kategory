@@ -1397,6 +1397,7 @@ library app-tests
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-commands
     , kategory:run
     , kategory:run-testlib
     , kategory:shared

@@ -4,6 +4,7 @@ its text until the roadmap is at hand, as items are read by the names it has.
 module Processes.RoadmapCommands.Logic.Typed (
     TypedEdit (..),
     TypedFlags (..),
+    ChangeOnly (..),
     typedBrief,
     EditStop (..),
     editEvents,
