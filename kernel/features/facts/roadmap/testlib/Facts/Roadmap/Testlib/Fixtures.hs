@@ -24,6 +24,10 @@ module Facts.Roadmap.Testlib.Fixtures (
     stacked,
     takenOut,
 
+    -- * The upper item on the other one, itself on the lower one
+    chained,
+    takenOutOf,
+
     -- * Events of any item
     building,
     needing,
@@ -41,9 +45,9 @@ module Facts.Roadmap.Testlib.Fixtures (
     flakyCheck,
     draft,
     lacksLower,
-    url,
-    otherUrl,
-    thirdUrl,
+    onePr,
+    otherPr,
+    thirdPr,
     sha,
     otherSha,
     at,
@@ -92,7 +96,7 @@ itemId = either (error . show) id . newItemId
 
 added, prSet, leftOpenThere, needsUser, failed, userDid, changed :: RoadmapEvent
 added = ItemAdded (itemOf lower)
-prSet = ItemPrSet lower url
+prSet = ItemPrSet lower onePr
 leftOpenThere = PrLeftOpen lower sha flakyCheck
 needsUser = ItemParked lower userStep
 failed = ItemParked lower failure
@@ -103,18 +107,36 @@ userDid =
 changed = ItemReleased lower (Changed (knownNonBlank "a new brief"))
 
 seenAs :: UnmergedPr -> RoadmapEvent
-seenAs = PrSeen lower url sha . SeenUnmerged
+seenAs = PrSeen lower onePr sha . SeenUnmerged
 
 seenMerged :: RoadmapEvent
-seenMerged = PrSeen lower url sha Merged
+seenMerged = PrSeen lower onePr sha Merged
 
 addedUpper, takenOut :: RoadmapEvent
 addedUpper = ItemAdded (itemWith Engineer [lower] upper)
-takenOut = CodeTakenOut upper lower (knownNonBlank "rebased")
+takenOut = takenOutOf upper
 
 -- | The upper item started on the branch of the lower one, which has a pull request.
 stacked :: [RoadmapEvent]
 stacked = [added, prSet, addedUpper, building "one" upper [lower]]
+
+-- | Each has a pull request and is done once merged. The upper item needs only the other one.
+chained :: [RoadmapEvent]
+chained =
+    [ added
+    , prSet
+    , ItemAdded (itemWith Engineer [lower] other)
+    , ItemPrSet other otherPr
+    , building "two" other [lower]
+    , ItemAdded (itemWith Engineer [other] upper)
+    , ItemPrSet upper thirdPr
+    , building "three" upper [other]
+    ]
+        <> map endsAtMerge [lower, other, upper]
+
+-- | The code of the lower item is out of this one's branch.
+takenOutOf :: ItemId -> RoadmapEvent
+takenOutOf item = CodeTakenOut item lower (knownNonBlank "rebased")
 
 -- | The session starts the item on the branches of these.
 building :: Text -> ItemId -> [ItemId] -> RoadmapEvent
@@ -156,10 +178,10 @@ draft, lacksLower :: UnmergedPr
 draft = Unfinished NeedsWork
 lacksLower = Cannot (LacksHeadOf (pure lower))
 
-url, otherUrl, thirdUrl :: PrAddress
-url = PrAddress (Repo "acme" "widgets") 1
-otherUrl = url {number = 2}
-thirdUrl = url {number = 3}
+onePr, otherPr, thirdPr :: PrAddress
+onePr = PrAddress (Repo "acme" "widgets") 1
+otherPr = onePr {number = 2}
+thirdPr = onePr {number = 3}
 
 sha, otherSha :: Sha
 sha = Sha "0123456789abcdef0123456789abcdef01234567"

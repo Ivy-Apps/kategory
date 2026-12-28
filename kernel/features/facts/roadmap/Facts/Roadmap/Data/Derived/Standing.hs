@@ -4,6 +4,7 @@ module Facts.Roadmap.Data.Derived.Standing (
     Stopped (..),
     Failure (..),
     Hold (..),
+    ClosedBase (..),
     HeldWhy (..),
     Review (..),
     Worker (..),
@@ -55,17 +56,22 @@ data Failure
     deriving stock (Eq, Show)
 
 data Hold
-    = {- | The pull requests of these items were closed without a merge, and
-      their code is in its branch. Two ways out: start the lower item again,
-      or take its code out and then drop the link.
-      -}
-      BaseClosed (NonEmpty ItemId)
+    = -- | The pull requests of these items were closed without a merge, and their code is in its branch.
+      BaseClosed (NonEmpty ClosedBase)
     | MergeHeld HeldWhy
+    deriving stock (Eq, Show)
+
+-- | A closed item whose code is in the branch. Each case has its own two ways out.
+data ClosedBase
+    = -- | It needs this item: start that again, or take its code out and then drop the link.
+      DirectBase ItemId
+    | -- | The code came along with another base: start that item again, or take its code out. There is no link to drop.
+      InheritedBase ItemId
     deriving stock (Eq, Show)
 
 -- | Why the merge guard refuses an item.
 data HeldWhy
-    = -- | It needs these items, which did not merge yet.
+    = -- | It needs these items, or its branch holds their code, and they did not merge yet.
       NeedsNotMerged (NonEmpty ItemId)
     | -- | Its branch lacks the final head of these items, whose code it was built on.
       LacksHeads (NonEmpty ItemId)

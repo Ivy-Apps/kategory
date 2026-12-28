@@ -27,7 +27,7 @@ data Refusal
       AlreadyMerged ItemId
     | -- | A start on the branches of these items, which it does not need.
       BaseNotNeeded ItemId (NonEmpty ItemId)
-    | -- | A start on the branches of these items, whose code was taken out of its own: it waits for their merge.
+    | -- | A start whose branches hold the code of these items, which was taken out of its own: it waits for their merge.
       BaseTakenOut ItemId (NonEmpty ItemId)
     | -- | The need of these items stays while their code is in its branch: take the code out first.
       CodeInBranch ItemId (NonEmpty ItemId)
@@ -67,19 +67,21 @@ allowed :: RoadmapEvent -> Roadmap -> Either Refusal ()
 allowed event roadmap = case event of
     ItemAdded item -> traverse_ (ofNoOther roadmap item.id) item.pr
     ItemChanged item change -> do
-        (_, underway) <- unmerged item
-        traverse_ (keepsBases roadmap item underway) change.after
+        (found, underway) <- unmerged item
+        traverse_ (keepsBases roadmap found underway) change.after
     ItemDropped item -> unmerged item >>= uncurry mayDrop
     ItemMovedFirst item -> void (unmerged item)
     ItemPrSet item pr -> unmerged item >>= uncurry (maySetPr roadmap pr)
     CodeTakenOut item lower _ -> do
         (_, underway) <- unmerged item
-        _ <- known lower
-        mayTakeOut roadmap item lower underway
+        -- One in the branch may be dropped by now: no link of this item keeps an inherited one.
+        when (Set.notMember lower (bases underway)) $
+            known lower >> Left (NotABase item lower)
+        when (hasMerged roadmap lower) $ Left (BaseMerged item (pure lower))
     ItemBuilding item _ onto -> do
         (found, underway) <- unmerged item
         traverse_ known onto
-        mayBuildOn onto found underway
+        mayBuildOn roadmap onto found underway
     PrSeen item _ _ _ -> void (known item)
     PrLeftOpen item _ _ -> do
         (found, _) <- unmerged item
@@ -97,13 +99,15 @@ allowed event roadmap = case event of
             (found, Unmerged underway) -> Right (found, underway)
             (_, Landed _) -> Left (AlreadyMerged item)
 
--- | The new needs leave out no item whose code is in the branch.
-keepsBases :: Roadmap -> ItemId -> Underway -> Set ItemId -> Either Refusal ()
+-- | The new needs drop the link to no item whose code is in the branch.
+keepsBases :: Roadmap -> Item -> Underway -> Set ItemId -> Either Refusal ()
 keepsBases roadmap item underway needs = do
-    refuseAny (BaseMerged item) merged
-    refuseAny (CodeInBranch item) open
+    refuseAny (BaseMerged item.id) merged
+    refuseAny (CodeInBranch item.id) open
   where
-    (merged, open) = Set.partition (hasMerged roadmap) (bases underway `Set.difference` needs)
+    (merged, open) =
+        Set.partition (hasMerged roadmap) $
+            bases underway `Set.intersection` (item.after `Set.difference` needs)
 
 mayDrop :: Item -> Underway -> Either Refusal ()
 mayDrop item underway =
@@ -122,15 +126,10 @@ ofNoOther roadmap item pr =
         (Left . PrOfAnother item pr)
         [other.id | other <- items roadmap, other.id /= item, other.pr == Just pr]
 
-mayTakeOut :: Roadmap -> ItemId -> ItemId -> Underway -> Either Refusal ()
-mayTakeOut roadmap item lower underway = do
-    when (Set.notMember lower (bases underway)) $ Left (NotABase item lower)
-    when (hasMerged roadmap lower) $ Left (BaseMerged item (pure lower))
-
-mayBuildOn :: Set ItemId -> Item -> Underway -> Either Refusal ()
-mayBuildOn onto item underway = do
+mayBuildOn :: Roadmap -> Set ItemId -> Item -> Underway -> Either Refusal ()
+mayBuildOn roadmap onto item underway = do
     refuseAny (BaseNotNeeded item.id) (onto `Set.difference` item.after)
-    refuseAny (BaseTakenOut item.id) (onto `Set.intersection` underway.takenOut)
+    refuseAny (BaseTakenOut item.id) (broughtBack roadmap underway onto)
 
 mayPark :: Park -> Item -> Progress -> Either Refusal ()
 mayPark park item progress = do

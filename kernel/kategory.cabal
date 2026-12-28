@@ -1422,9 +1422,9 @@ library facts-roadmap-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:engine
     , kategory:facts-roadmap
     , kategory:facts-roadmap-testlib
-    , kategory:engine
     , kategory:shared
     , kategory:shared-testlib
     , text

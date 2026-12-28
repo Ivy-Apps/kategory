@@ -1,5 +1,6 @@
 module Facts.Roadmap.Logic.EvolveSpec (spec) where
 
+import Control.Arrow ((&&&))
 import Data.Foldable (for_)
 import Data.Graph (SCC (..), stronglyConnComp)
 import Data.List (delete)
@@ -9,7 +10,13 @@ import Data.Text (Text)
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api
 import Facts.Roadmap.Testlib.Fixtures
-import Facts.Roadmap.Testlib.RoadmapGen (genItemId, genRoadmapEvent, genSeen)
+import Facts.Roadmap.Testlib.RoadmapGen (
+    Accepted (..),
+    genAccepted,
+    genItemId,
+    genRoadmapEvent,
+    genSeen,
+ )
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -50,6 +57,16 @@ spec = describe "the roadmap its events fold into" $ do
 
                 (once >>= evolve (at 101) sighting) === once
 
+        it "is the same after a start logged twice as after it once" $
+            hedgehog $ do
+                before <- (.roadmap) <$> forAll genAccepted
+                begun <- forAll (genStart before)
+                let once = evolve (at 100) begun before
+                cover 10 "the start named a base" $
+                    or [not (Set.null onto) | ItemBuilding _ _ onto <- [begun]]
+
+                (once >>= evolve (at 101) begun) === once
+
     describe "of a pull request" $ do
         it "goes on when a closed one is reopened at its url" $
             unmerged [added, prSet, seenAs Closed, seenAs draft]
@@ -63,20 +80,20 @@ spec = describe "the roadmap its events fold into" $ do
                 prAndProgress (left <> [seenAs Closed])
                     `shouldBe` Right ([Nothing], Unmerged fresh {starts = SinceChange [] []})
                 prAndProgress (left <> [prSet, seenAs CanMerge])
-                    `shouldBe` Right ([Just url], Unmerged (retriedWith CanMerge))
+                    `shouldBe` Right ([Just onePr], Unmerged (retriedWith CanMerge))
 
         it "keeps an open one when something changed" $
             prAndProgress [added, prSet, seenAs draft, failed, changed]
-                `shouldBe` Right ([Just url], Unmerged (retriedWith draft))
+                `shouldBe` Right ([Just onePr], Unmerged (retriedWith draft))
 
         it "ignores a sighting of another one" $
-            folded [added, prSet, PrSeen lower otherUrl sha Merged]
+            folded [added, prSet, PrSeen lower otherPr sha Merged]
                 `shouldBe` folded [added, prSet]
 
         it "forgets what was seen of the old one when it gets another" $
             prAndProgress
-                [added, prSet, seenAs CanMerge, leftOpenThere, ItemPrSet lower otherUrl]
-                `shouldBe` Right ([Just otherUrl], untouched)
+                [added, prSet, seenAs CanMerge, leftOpenThere, ItemPrSet lower otherPr]
+                `shouldBe` Right ([Just otherPr], untouched)
 
         it "keeps the head it was left open at, and why" $
             unmerged [added, prSet, leftOpenThere]
@@ -96,6 +113,43 @@ spec = describe "the roadmap its events fold into" $ do
             basesAfter twice `shouldBe` Right (Set.fromList [lower, other])
             basesAfter (twice <> [takenOut])
                 `shouldBe` Right (Set.singleton other)
+
+        it "holds the open items under the branch it builds on too" $ do
+            let fourth = itemId "fourth"
+                onUpper =
+                    [ItemAdded (itemWith Engineer [upper] fourth), building "four" fourth [upper]]
+                basesOfFourth before =
+                    bases . underwayOf fourth <$> folded (chained <> before <> onUpper)
+
+            basesOfFourth [] `shouldBe` Right (Set.fromList [lower, other, upper])
+            basesOfFourth [seenMerged] `shouldBe` Right (Set.fromList [other, upper])
+
+        it "never holds the item itself, though its code comes back with a branch" $ do
+            let turned =
+                    [ takenOutOf other
+                    , needing [] other
+                    , needing [upper] lower
+                    , building "four" lower [upper]
+                    ]
+            bases . underwayOf lower <$> folded (chained <> turned)
+                `shouldBe` Right (Set.fromList [other, upper])
+
+        it "is one start a session, which gains the bases of each time it is logged" $ do
+            let onBoth = [added, ItemAdded (itemOf other), ItemAdded (itemOf upper)]
+                sessionsAfter events =
+                    map ((.session) &&& (.onto)) . allStarts . (.starts) . underwayOf upper
+                        <$> folded (onBoth <> events)
+                once = [(SessionId "one", Set.fromList [lower, other])]
+                again = building "one" upper [other]
+                changedUpper = ItemReleased upper (Changed flakyCheck)
+
+            sessionsAfter [building "one" upper [lower], again] `shouldBe` Right once
+            sessionsAfter [building "one" upper [lower], changedUpper, again]
+                `shouldBe` Right once
+
+        it "stays before the change it was made before, when it is logged again" $
+            startsAfter [added, start "one", failed, changed, start "one"]
+                `shouldBe` Right (SinceChange [] [startOf "one" NoFinishedPr])
 
         it "remembers its finished pull request, though that is a draft again" $
             startsAfter [added, start "one", prSet, seenAs CanMerge, seenAs draft]
@@ -147,7 +201,7 @@ spec = describe "the roadmap its events fold into" $ do
                     : map SeenUnmerged [draft, CanMerge, Cannot (HasObstacle Blocked), Closed]
                 )
             $ \seen ->
-                merged [PrSeen lower url otherSha seen] `shouldBe` merged []
+                merged [PrSeen lower onePr otherSha seen] `shouldBe` merged []
 
         it "moves its deploy on to live, and never back" $ do
             merged [DeployRequested lower] `shouldBe` landing Nothing Requested
@@ -222,10 +276,19 @@ genTried = do
 -- | A sighting of an item's own pull request, or of an unknown item where none has one.
 genSighting :: Roadmap -> Gen RoadmapEvent
 genSighting roadmap = case [(found.id, own) | found <- items roadmap, Just own <- [found.pr]] of
-    [] -> PrSeen lower url <$> genSha <*> genSeen
+    [] -> PrSeen lower onePr <$> genSha <*> genSeen
     watched -> do
         (name, own) <- Gen.element watched
         PrSeen name own <$> genSha <*> genSeen
+
+-- | A start of a live item on some of those it needs, or of an unknown item where there is none.
+genStart :: Roadmap -> Gen RoadmapEvent
+genStart roadmap = case items roadmap of
+    [] -> pure (start "one")
+    live -> do
+        item <- Gen.element live
+        session <- Gen.element ["session-1", "session-4"]
+        building session item.id . Set.toList <$> Gen.subset item.after
 
 -- | The order by hand: the ids alone, moved by the accepted events.
 ordered :: [ItemId] -> RoadmapEvent -> [ItemId]
@@ -263,4 +326,4 @@ start :: Text -> RoadmapEvent
 start name = building name lower []
 
 startOf :: Text -> Reached -> Start
-startOf name = Start (SessionId name) Set.empty
+startOf name = Start (SessionId name) Set.empty Set.empty

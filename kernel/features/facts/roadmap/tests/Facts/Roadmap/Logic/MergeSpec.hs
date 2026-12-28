@@ -25,6 +25,22 @@ spec = describe "what holds a merge" $ do
             held Lacks (stacked <> [seenMerged])
                 `shouldBe` Right (Just (LacksHeads (pure lower)))
 
+        it "names an item under the branch it was built on, until that merged too" $ do
+            let otherMerged = PrSeen other otherPr sha Merged
+
+            held Holds (chained <> [otherMerged])
+                `shouldBe` Right (Just (NeedsNotMerged (pure lower)))
+            held Lacks (chained <> [otherMerged, seenMerged])
+                `shouldBe` Right (Just (LacksHeads (lower :| [other])))
+            held Holds (chained <> [otherMerged, seenMerged]) `shouldBe` Right Nothing
+            held Holds (chained <> [otherMerged, takenOut]) `shouldBe` Right Nothing
+
+        it "asks for the final heads after a logged change too" $
+            held
+                Lacks
+                (stacked <> [ItemReleased upper (Changed flakyCheck), seenMerged])
+                `shouldBe` Right (Just (LacksHeads (pure lower)))
+
         it "is free once the branch holds the final head" $
             held Holds (stacked <> [seenMerged]) `shouldBe` Right Nothing
 
@@ -50,6 +66,8 @@ spec = describe "what holds a merge" $ do
             logged Lacks (stacked <> [seenMerged]) canMerge
                 `shouldBe` Right (SeenUnmerged lacksLower)
             logged Holds stacked canMerge `shouldBe` Right (SeenUnmerged lacksLower)
+            logged Holds (chained <> [PrSeen other otherPr sha Merged]) canMerge
+                `shouldBe` Right (SeenUnmerged lacksLower)
 
         it "can merge once the branch holds every final head" $
             logged Holds (stacked <> [seenMerged]) canMerge `shouldBe` Right canMerge
