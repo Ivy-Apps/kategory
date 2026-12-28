@@ -1,0 +1,19 @@
+{
+  "source": "#1 7fefa5e6, fixed by 2e73717f, main programs/mutation/mutation_diff.py:224",
+  "role": "blockers-reviewer",
+  "requirement": "Let each repository name the modules to mutate, and the files their tests need, in mutation-targets.toml.",
+  "places": {
+    "bug": [
+      "programs/mutation/mutation.py:76-82",
+      "programs/mutation/mutation.py:98-103",
+      "programs/mutation/mutation.py:125-128"
+    ],
+    "twin": [
+      "programs/mutation/mutation.py:76-82",
+      "programs/mutation/mutation.py:90-95",
+      "programs/mutation/mutation.py:106-122",
+      "programs/mutation/mutation.py:144-147"
+    ]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

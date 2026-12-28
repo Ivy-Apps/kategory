@@ -1,0 +1,152 @@
+diff --git a/.github/workflows/pr-review.yml b/.github/workflows/pr-review.yml
+index 792eac5..e0220ca 100644
+--- a/.github/workflows/pr-review.yml
++++ b/.github/workflows/pr-review.yml
+@@ -157,3 +157,44 @@ jobs:
+               kill -KILL "${pid%/environ}" 2>/dev/null || :
+             fi
+           done
++
++      # A fresh post.py: the agents could write to any file they reach, the
++      # workspace included. It replaces the pull request's checkout. No step
++      # after it runs code the agents could have touched.
++      - if: always() && steps.review.outcome != 'skipped'
++        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          repository: ${{ steps.tool.outputs.repo }}
++          ref: ${{ steps.tool.outputs.sha }}
++          sparse-checkout: programs/pr-review
++          persist-credentials: false
++
++      - name: Stage and redact the run's notes and report
++        id: redact
++        if: always() && steps.review.outcome != 'skipped'
++        env:
++          API_KEY: ${{ secrets.api-key }}
++          GH_TOKEN: ${{ github.token }}
++          NOTES: ${{ steps.gate.outputs.notes }}
++        run: |
++          report="$RUNNER_TEMP/pr-review-report"
++          found=()
++          for path in "$NOTES" "$report/review.md" "$report/run.log"; do
++            if [ -e "$path" ]; then
++              found+=("$path")
++            fi
++          done
++          if [ "${#found[@]}" -eq 0 ]; then
++            echo '::notice::The review left nothing to upload.'
++            exit 0
++          fi
++          /usr/bin/python3 -I programs/pr-review/post.py redact --env API_KEY --env GH_TOKEN \
++            --out "$RUNNER_TEMP/pr-review-artifact" "${found[@]}"
++
++      - if: always() && steps.redact.outcome == 'success'
++        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: pr-review-${{ inputs.pr }}-${{ github.run_attempt }}
++          path: ${{ runner.temp }}/pr-review-artifact
++          if-no-files-found: warn
++          retention-days: 14
+diff --git a/programs/pr-review/post.py b/programs/pr-review/post.py
+index 1458f6f..f9e8a0c 100644
+--- a/programs/pr-review/post.py
++++ b/programs/pr-review/post.py
+@@ -2,6 +2,9 @@
+ 
+ - provider-env --lead M --worker M: prints the env var the models' provider
+   reads its key from.
++- redact --env NAME... --out DIR PATH...: copies each PATH into the new DIR
++  with every named env value blanked. Symbolic links are dropped, never
++  followed.
+ 
+ Exits 2 on a usage error.
+ 
+@@ -10,8 +13,11 @@ API newer than 3.12.
+ """
+ 
+ import argparse
++import os
++import shutil
+ import sys
+-from collections.abc import Sequence
++from collections.abc import Iterable, Mapping, Sequence
++from pathlib import Path
+ 
+ # The env var each provider's key lives in, as OpenCode reads it.
+ PROVIDER_KEYS = {
+@@ -29,7 +35,11 @@ class UsageError(Exception):
+ def main(argv: Sequence[str] | None = None) -> int:
+     args = parse_args(argv)
+     try:
+-        print(provider_key(args.lead, args.worker))
++        match args.command:
++            case "provider-env":
++                print(provider_key(args.lead, args.worker))
++            case "redact":
++                redact(args.paths, secrets(args.env, os.environ), args.out)
+     except UsageError as error:
+         print(f"post.py: {error}", file=sys.stderr)
+         return 2
+@@ -42,6 +52,10 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+     provider_env = commands.add_parser("provider-env")
+     provider_env.add_argument("--lead", required=True)
+     provider_env.add_argument("--worker", required=True)
++    redact_ = commands.add_parser("redact")
++    redact_.add_argument("--env", action="append", required=True)
++    redact_.add_argument("--out", type=Path, required=True)
++    redact_.add_argument("paths", type=Path, nargs="+")
+     return parser.parse_args(argv)
+ 
+ 
+@@ -71,5 +85,51 @@ def provider(model: str) -> str:
+     return name
+ 
+ 
++# redact
++
++
++def secrets(names: Iterable[str], environ: Mapping[str, str]) -> tuple[str, ...]:
++    """The named env values, longest first so none is cut inside another. An
++    unset name is a usage error, never skipped: a typo would leak its value."""
++    missing = [name for name in names if name not in environ]
++    if missing:
++        raise UsageError(f"no env var {', '.join(missing)} to redact")
++    return tuple(
++        sorted({environ[name] for name in names} - {""}, key=len, reverse=True)
++    )
++
++
++def redact(paths: Sequence[Path], values: Sequence[str], out: Path) -> None:
++    """Copies each path, a file or a directory, to `out`/<its name>, and
++    replaces every value in the copies with as many `*`."""
++    out.mkdir()
++    for path in paths:
++        stage(path, out / path.name)
++    for file in out.rglob("*"):
++        if file.is_file():
++            scrub(file, values)
++
++
++def stage(source: Path, target: Path) -> None:
++    if source.is_symlink():
++        return
++    if source.is_dir():
++        shutil.copytree(source, target, ignore=links, copy_function=shutil.copyfile)
++    else:
++        shutil.copyfile(source, target)
++
++
++def links(directory: str, names: list[str]) -> set[str]:
++    return {name for name in names if Path(directory, name).is_symlink()}
++
++
++def scrub(file: Path, values: Sequence[str]) -> None:
++    data = file.read_bytes()
++    for value in values:
++        encoded = value.encode()
++        data = data.replace(encoded, b"*" * len(encoded))
++    file.write_bytes(data)
++
++
+ if __name__ == "__main__":
+     sys.exit(main())
