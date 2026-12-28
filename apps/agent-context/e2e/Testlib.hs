@@ -47,7 +47,9 @@ manifest dir =
                 [ "role.md" .= source "role.md" "markdown"
                 , "qa/SKILL.md" .= source "qa.md" "skill"
                 ]
-        , "contexts" .= object ["role/r" .= [text "role.md"]]
+        , -- Nothing installs the skill.
+          "contexts"
+            .= object ["role/r" .= [text "role.md"], "skill/qa" .= [text "qa/SKILL.md"]]
         , "installed" .= object ["claude" .= install]
         ]
   where

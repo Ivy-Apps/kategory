@@ -26,6 +26,11 @@ spec = describe "agent-context's split" $ do
             )
         , ("a line of such a text", "# QA" : held, "foreign line of qa/SKILL.md: # QA")
         ,
+            ( "a text of another name behind words of the client"
+            , "Hook: # QA\nTest.\nReport. Now." : held
+            , "foreign text qa/SKILL.md"
+            )
+        ,
             ( "an altered text"
             , "# QA\nTest it.\nReport.\n" : held
             , "foreign line of qa/SKILL.md: # QA (and 1 more)"
@@ -46,9 +51,14 @@ spec = describe "agent-context's split" $ do
                 splits [capture "claude" "role/r" held, capture "claude" "role/r" system]
                     `shouldReturn` (ExitFailure 1, "claude role/r: " <> line <> "\n", "")
 
+    it "exits 1 on a text of another name in a tool's schema" $
+        splits [captureWith [schemaOf "# QA\nTest.\nReport.\n"] "claude" "role/r" held]
+            `shouldReturn` (ExitFailure 1, "claude role/r: foreign text qa/SKILL.md\n", "")
+
     for_
         [ ("a flavor the manifest lacks", capture "gone" "role/r" held)
         , ("a name the manifest lacks", capture "claude" "role/gone" held)
+        , ("a name the flavor does not install", capture "claude" "skill/qa" held)
         , ("a file that is no capture", object [])
         ]
         $ \(what, value) ->
@@ -67,13 +77,24 @@ held = ["# Role\nSince 2026-12-28.\n"]
 listed :: Text
 listed = "- qa: Runs QA"
 
+schemaOf :: Text -> Value
+schemaOf about =
+    object
+        [ "name" .= ("Run" :: Text)
+        , "description" .= ("Runs" :: Text)
+        , "schema" .= object ["description" .= about]
+        ]
+
 capture :: Text -> Text -> [Text] -> Value
-capture flavor name system =
+capture = captureWith []
+
+captureWith :: [Value] -> Text -> Text -> [Text] -> Value
+captureWith tools flavor name system =
     object
         [ "flavor" .= flavor
         , "name" .= name
         , "system" .= system
         , "messages" .= ([] :: [Value])
-        , "tools" .= ([] :: [Value])
+        , "tools" .= tools
         , "sent" .= ([] :: [Value])
         ]

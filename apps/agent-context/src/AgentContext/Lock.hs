@@ -7,6 +7,7 @@ module AgentContext.Lock (
     empty,
     Item (..),
     Key (..),
+    sectionText,
     Row (..),
     rowOf,
     Flavor (..),
@@ -106,6 +107,10 @@ empty = Lock Map.empty Map.empty Map.empty
 newtype Key = Key Text
     deriving stock (Eq, Ord, Show)
     deriving newtype (FromJSON, FromJSONKey, ToJSON)
+
+-- | Where a section is, for a person.
+sectionText :: Key -> SectionName -> Text
+sectionText (Key key) (SectionName section) = key <> " > " <> section
 
 -- | An install: a client and its settings.
 newtype Flavor = Flavor Text

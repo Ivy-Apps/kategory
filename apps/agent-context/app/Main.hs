@@ -122,7 +122,7 @@ split manifestFile files = do
         bytes <- ByteString.readFile file
         orRefuse file . first Delivery.refusalText $ do
             capture <- Delivery.parse bytes
-            map (Delivery.problemText capture) . (.problems)
+            map (Delivery.problemText capture.flavor capture.name) . (.problems)
                 <$> Delivery.split manifest capture
 
 -- | Prints a line each, and gives the exit code for them.

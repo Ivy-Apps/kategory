@@ -28,29 +28,42 @@ import AgentContext.Client (
     skillDirIn,
  )
 import AgentContext.Client qualified as Client
-import AgentContext.Lock (Flavor (..), Key (..), Name, flavorText, nameText)
+import AgentContext.Lock (
+    Flavor (..),
+    Key (..),
+    Name (..),
+    flavorText,
+    nameText,
+    sectionText,
+ )
 import AgentContext.Manifest (
+    Holds (..),
     Install (..),
+    Installed (..),
     Kind (..),
     Manifest (..),
     SourceText (..),
  )
 import AgentContext.Manifest qualified as Manifest
+import AgentContext.Section (SectionName (..))
+import Control.Monad (unless)
 import Data.Aeson (
     FromJSON (..),
-    Value,
+    ToJSON,
+    Value (..),
     eitherDecodeStrict,
     encode,
     withObject,
     withText,
     (.:),
  )
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Char (isAlphaNum)
 import Data.Containers.ListUtils (nubOrd)
-import Data.Foldable (toList, traverse_)
-import Data.List (intersperse, mapAccumL, sortOn)
+import Data.Foldable (fold, toList, traverse_)
+import Data.List (intercalate, intersperse, mapAccumL, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -116,6 +129,7 @@ data Split = Split
     { blocks :: [[Part]]
     {- ^ The parts of each block, which join to its canonical text. In order:
     the system texts, the messages, then each tool's description and schema.
+    A part in a schema's string has the string's escapes.
     -}
     , problems :: [Problem]
     }
@@ -174,6 +188,8 @@ split manifest capture = do
     held <-
         maybe (Left (NoSuchName capture.name)) (Right . Set.fromList) $
             Manifest.held manifest.contexts install capture.name
+    unless (installs install capture.name) $
+        Left (NotInstalled capture.flavor capture.name)
     traverse_ (Left . NoText) (Set.difference held (Map.keysSet manifest.texts))
     known <-
         concat
@@ -190,25 +206,75 @@ split manifest capture = do
         (blocks, arrivals) =
             mapAccumL
                 claimed
-                [[Part Client (spell block)] | block <- received capture]
+                (map (map (fmap (pure . Part Client . spell))) (received capture))
                 (longestFirst claims)
     pure
         Split
-            { blocks
+            { blocks = map written blocks
             , problems =
                 miscounted claims (Map.fromListWith (+) arrivals)
-                    <> foreignIn known (concat blocks)
+                    <> foreignIn known (partsIn blocks)
             }
 
--- | Each block of a request. No text of ours spans two.
-received :: Capture -> [Text]
-received capture =
-    capture.system
-        <> capture.messages
-        <> concat [[tool.description, schemaText tool.schema] | tool <- capture.tools]
+{- | Whether an agent of this name can start in a flavor. A role runs as the root
+session from its own file, or from one of that name.
+-}
+installs :: Install file -> Name -> Bool
+installs install name =
+    has name || case name of
+        RoleAsRoot mode role -> has (Lead mode) && has (Role role)
+        Lead _ -> False
+        Role _ -> False
+        Skill _ -> False
   where
-    -- aeson writes no spaces, and an object's keys sorted.
-    schemaText = Lazy.toStrict . decodeUtf8 . encode
+    has = (`elem` map (.holds) install.files) . InContext
+
+-- | A piece of a block. No text of ours spans two.
+data Piece a
+    = Plain a
+    | -- | What a JSON string says. The request holds it escaped.
+      InString a
+    deriving stock (Foldable, Functor)
+
+-- | Each block of a request.
+received :: Capture -> [[Piece Text]]
+received capture =
+    map (pure . Plain) (capture.system <> capture.messages)
+        <> concat
+            [[[Plain tool.description], jsonPieces tool.schema] | tool <- capture.tools]
+
+{- | As aeson writes it: no spaces, and an object's keys sorted. A key stays in
+its quotes: a field's name may be a line of ours by chance.
+-}
+jsonPieces :: Value -> [Piece Text]
+jsonPieces = \case
+    String text -> [Plain "\"", InString text, Plain "\""]
+    Array values -> within "[" "]" (map jsonPieces (toList values))
+    Object fields -> within "{" "}" (map field (KeyMap.toAscList fields))
+    Number number -> [Plain (jsonText number)]
+    Bool bool -> [Plain (jsonText bool)]
+    Null -> [Plain (jsonText Null)]
+  where
+    field (key, value) = Plain (jsonText key <> ":") : jsonPieces value
+    within open close items =
+        [Plain open] <> intercalate [Plain ","] items <> [Plain close]
+
+jsonText :: (ToJSON a) => a -> Text
+jsonText = Lazy.toStrict . decodeUtf8 . encode
+
+-- | A block's parts as the request has them, the client's joined.
+written :: [Piece [Part]] -> [Part]
+written = map joined . NonEmpty.groupBy bothClient . foldMap spelled
+  where
+    spelled = \case
+        Plain parts -> parts
+        InString parts -> [Part part.owner (escaped part.text) | part <- parts]
+    escaped = Text.dropEnd 1 . Text.drop 1 . jsonText
+    bothClient a b = a.owner == Client && b.owner == Client
+    joined parts@(part :| _) = Part part.owner (foldMap (.text) parts)
+
+partsIn :: [[Piece [Part]]] -> [Part]
+partsIn = foldMap (foldMap fold)
 
 knownIn ::
     Install Text ->
@@ -221,7 +287,8 @@ knownIn install capture held key source = case source.kind of
     Markdown -> Right [whole Client.OtherText Nothing]
     SkillFile -> do
         about <- first (BadDescription key) (description source.file)
-        let dir = flip skillDirIn (received capture) =<< source.skill
+        let dir =
+                flip skillDirIn (foldMap (foldMap toList) (received capture)) =<< source.skill
             briefs = [sent.text | sent <- capture.sent, sent.owner == Brief]
             line skill = listing install.client (ListedSkill skill) about
         pure
@@ -260,10 +327,11 @@ longestFirst claims =
         ]
 
 -- | Gives each copy of a form in the client's parts its owner, and counts them.
-claimed :: [[Part]] -> (What, Text) -> ([[Part]], (What, Int))
-claimed blocks (what, form) = (map (foldMap claimIn) blocks, (what, copies))
+claimed :: [[Piece [Part]]] -> (What, Text) -> ([[Piece [Part]]], (What, Int))
+claimed blocks (what, form) =
+    (map (map (fmap (foldMap claimIn))) blocks, (what, copies))
   where
-    copies = sum (map (Text.count form) (clientTexts (concat blocks)))
+    copies = sum (map (Text.count form) (clientTexts (partsIn blocks)))
     claimIn part = case part.owner of
         Client ->
             filter (not . Text.null . (.text))
@@ -298,7 +366,8 @@ miscounted claims arrivals = mapMaybe (\claim -> judge claim (count claim)) clai
             | otherwise -> Just (ArrivedTimes copies 1 claim.what)
 
 {- | What the client's parts hold of our texts, held ones too: half a text sent
-again is a fault. A line with no letter or digit is anyone's.
+again is a fault. A line with no letter or digit is anyone's. A whole text is
+found among other words, one line of it only when it is a whole line there.
 -}
 foreignIn :: [Known] -> [Part] -> [Problem]
 foreignIn known parts =
@@ -307,7 +376,8 @@ foreignIn known parts =
            | (what, line) :| more <- NonEmpty.groupAllWith fst foreignLines
            ]
   where
-    left = foldMap wordedLines (clientTexts parts)
+    texts = clientTexts parts
+    left = foldMap wordedLines texts
     leftLines = Set.fromList left
     foreignLines =
         [ (what, line)
@@ -315,8 +385,11 @@ foreignIn known parts =
         , Set.notMember line explained
         , Just what <- [Map.lookup line ours]
         ]
-    arrived = filter (any (isLeft . wordedLines) . (.forms)) known
-    isLeft worded = not (null worded) && all (`Set.member` leftLines) worded
+    arrived = filter (any isLeft . (.forms)) known
+    isLeft form = case wordedLines form of
+        [] -> False
+        worded ->
+            any (form `Text.isInfixOf`) texts || all (`Set.member` leftLines) worded
     explained = Set.fromList (foldMap linesOf arrived)
     ours =
         Map.fromListWith (\_ firstText -> firstText) $
@@ -329,8 +402,8 @@ foreignIn known parts =
     wordedLines = filter (Text.any isAlphaNum) . Text.splitOn "\n"
 
 -- | One line, with whose capture it is.
-problemText :: Capture -> Problem -> Text
-problemText Capture {flavor = Flavor flavor, name} problem =
+problemText :: Flavor -> Name -> Problem -> Text
+problemText (Flavor flavor) name problem =
     flavor <> " " <> nameText name <> ": " <> case problem of
         Lost what -> "lost " <> whatText what
         ArrivedTimes copies wanted what ->
@@ -347,7 +420,7 @@ problemText Capture {flavor = Flavor flavor, name} problem =
   where
     whatText = \case
         Whole (Key key) -> key
-        Entry (Key key) entry -> key <> " > " <> entry
+        Entry key entry -> sectionText key (SectionName entry)
         DescriptionIn (Key key) -> "the description in " <> key
         SentText Kernel text -> "the kernel's " <> Text.show text
         SentText Brief text -> "the brief " <> Text.show text
@@ -358,6 +431,7 @@ data Refusal
       NotACapture Text
     | NoSuchFlavor Flavor
     | NoSuchName Name
+    | NotInstalled Flavor Name
     | -- | The name holds a text that is not there.
       NoText Key
     | BadDescription Key DescriptionRefusal
@@ -369,6 +443,8 @@ refusalText = \case
     NotACapture why -> "not a capture: " <> why
     NoSuchFlavor flavor -> "the manifest has no " <> flavorText flavor
     NoSuchName name -> "the manifest has no context for " <> nameText name
+    NotInstalled flavor name ->
+        flavorText flavor <> " does not install " <> nameText name
     NoText (Key key) -> "the manifest has no text " <> key
     BadDescription (Key key) NoDescription -> key <> " has no description"
     BadDescription (Key key) NotOnePlainLine ->

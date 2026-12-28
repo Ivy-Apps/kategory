@@ -239,8 +239,7 @@ changeLines reached = \case
     sizeText bytes = Text.show bytes <> " bytes"
 
 placeText :: Place -> Text
-placeText Place {key = Key key, section = SectionName section} =
-    key <> " > " <> section
+placeText place = sectionText place.key place.section
 
 wayText :: Way -> Text
 wayText = \case
