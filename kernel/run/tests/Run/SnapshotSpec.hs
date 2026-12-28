@@ -65,7 +65,7 @@ spec :: Spec
 spec = describe "event payload corpus" $ do
     files <- runIO (sort <$> packageFiles corpus)
 
-    it "holds a fixture for every catalogue entry, and no file of another" $
+    it "holds a fixture for every catalogue entry, and no other" $
         ( Map.keys (Map.withoutKeys fixtures (Set.fromList files))
         , filter (isNothing . entryOf) files
         )
