@@ -186,8 +186,9 @@ Reply like: `K52 A`
 - **A roadmap:** an architect's roadmap is ready: `state roadmap take <run>`.
   - Before any start, link the items of different roadmaps that need each other:
     `state roadmap change <item> --after <every item it needs, comma-separated>`.
-  - `chief roadmap draft <item> --repo <owner/name>` for each item. Show the user
-    the drafts, so they can approve them in advance.
+  - `chief roadmap draft <item> --repo <owner/name>` for each item: the
+    repository its prompt names. Show the user the drafts, so they can approve
+    them in advance.
   - `state next` names an item as ready: start it as `launch.md`, A roadmap item,
     says.
 - **Done or stopped:** `chief archive <run>`, without asking. While its PR is

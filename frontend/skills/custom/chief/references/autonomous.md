@@ -53,7 +53,11 @@ its words in `chief answer --quote`. What differs:
   with `chief tell`. That line is the user's permission for your confirm.
 - Note each important decision for the report:
   `state note --topic autonomous --tier core "<decision, and why>"`.
-- Build the roadmap only. Start no other new work of your own.
+- A round or a fresh agent has no goal in the user's words: its `--goal` is the
+  mode's line.
+- Build the roadmap only. Start no other new work of your own. One exception: a
+  red main outside the roadmap keeps the list in `pull-requests.md`, its new
+  `engineer` included.
 
 ## Start an item
 
@@ -64,8 +68,6 @@ in parallel.
    roadmaps, then a draft PR for an item that has none.
 2. Start it as `launch.md`, A roadmap item, says. The command adds your Rules
    lines and "mark the PR ready and stop there, chief merges it".
-3. Its base is another item's branch: tell its agent once, with `chief tell`, to
-   name in its PR text the PR to merge first, with the link.
 
 Change the roadmap, or add facts to a prompt, when that moves the work.
 
@@ -86,19 +88,20 @@ Malicious code never fits. Nor does a weakened check the issue does not ask for.
 
 | The PR | Do |
 |---|---|
+| would break the items after it | `chief roadmap park <item> --failed "<why>"` |
 | approved, and fits | `chief merge <url>` |
-| not approved | leave it open. The next item stacks on it |
+| not approved | leave it open |
 | does not fit | send it back to its engineer once, with the reason |
 | still does not fit | `chief roadmap leave-open <item> "<why>"` |
-| would break the items after it | `chief roadmap park <item> --failed "<why>"` |
+
+Later items stack on a PR left open. They wait for a parked one.
 
 ## Roadmap branches
 
-Merge, never rebase or force push. A rebase takes the approved commit and the
-lower PR's head out of the branch.
+Merge, never rebase or force push.
 
 After a lower PR merged, the agent above merges that PR's final head first, then
-main. The text to send is in `SKILL.md`, A merge.
+main. The text to send, with the reason, is in `SKILL.md`, A merge.
 
 A finished item needs main: `SKILL.md`, Reaching an owner. The first that fits:
 
@@ -128,8 +131,7 @@ out `seen`: the tell hides the item, and it comes back if nothing happens.
 
 ## Stuck and parked
 
-- **Stopped or stuck:** start a fresh agent on the same branch, with
-  `chief start item`. One that still runs must stop itself first (`agents.md`).
+- **Stopped or stuck:** start it again, as `launch.md`, A roadmap item, says.
 - **Hung, and does not stop itself:** By hand. The step is to end its session.
   Never end a session by force.
 - **Only the user can reopen its run:** leave the run closed. Start a fresh agent
@@ -138,7 +140,9 @@ out `seen`: the tell hides the item, and it comes back if nothing happens.
   failed. Log no park.
 - **Failed:** look at these after each merge or deploy. What stopped one has
   changed: `chief roadmap retry <item> --changed "<what>"`, then start it.
-- **Needs the user:** it stays parked until they say the step is done. Then
+- **Needs the user:** it stays parked until they say the step is done. A deploy
+  item: look at the result first. It is live: log
+  `chief roadmap deploy <item> live`, and deploy nothing again. Else
   `chief roadmap retry <item> --user-did '<their words>'`.
 
 ## Main is red
@@ -146,12 +150,13 @@ out `seen`: the tell hides the item, and it comes back if nothing happens.
 In a repository of the roadmap, this replaces the list in `pull-requests.md`:
 
 1. An approved PR fixes it: merge that one.
-2. Else the fix goes into the next approved roadmap PR: tell its agent. Open no
-   new PR: nobody approved it.
-3. No approved one is left: put it in the next roadmap PR and tell the user.
+2. Else the fix goes into the next approved roadmap PR: reach its owner
+   (`SKILL.md`, Reaching an owner). Open no new PR: nobody approved it.
+3. No approved one is left: put it in the next open roadmap PR and tell the
+   user. No roadmap PR is open: note it for the report.
 
 Until main is green, start and merge only items that do not need the PR that
-broke it.
+broke it. The PR that carries the fix is exempt.
 
 ## Deploys
 
@@ -167,8 +172,8 @@ For an item with `--until live`, once its PR merged:
 | Result | Do |
 |---|---|
 | it is live | `chief roadmap deploy <item> live` |
-| it failed | `chief roadmap park <item> --failed "<why>"` |
 | it ends in `settings-failed`, or needs a forced restart, a rollback or a reboot | By hand. The mode's line never covers these |
+| it failed | `chief roadmap park <item> --failed "<why>"` |
 
 - `state next` says `deploying` in a fresh session: look at the result. Never ask
   for the deploy twice.
