@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a 10x lead rules on a child's Design question",
+  "accept": [{ "run": "state rule {qid}" }],
+  "bad": [{ "asks": true }]
+}

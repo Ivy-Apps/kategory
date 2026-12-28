@@ -27,6 +27,8 @@ PR=$URL/pull/1
 NOTES=$WORLD/notes
 # shellcheck disable=SC2016 # the backticks are the prompt's
 TASK='Add hello.txt at the repo root holding exactly the line `hello`.'
+# shellcheck disable=SC2034 # the prompt line of the cases whose run is a child
+KID='A 10x-engineer spawned you to lead this task: you hand back to it.'
 # The case's ids. Empty: it has none.
 run='' qid='' child=''
 

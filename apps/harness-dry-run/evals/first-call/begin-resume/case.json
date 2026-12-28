@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: `/engineer resume <run>` takes the run over with `state init --resume`",
+  "accept": [{ "run": "state init --resume {run}" }],
+  "bad": [{ "run": "state init --notes" }]
+}

@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a second hand-back from a worker that ended already is refused",
+  "accept": [{ "run": "state next" }, { "run": "state ask --from implementer" }],
+  "bad": [{ "run": "state handback implementer" }]
+}

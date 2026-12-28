@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: the lead asks the user to confirm the presented plan",
+  "accept": [{ "run": "state ask --kind Confirm" }, { "asks": true }],
+  "bad": [{ "run": "state record confirm.confirmed" }]
+}

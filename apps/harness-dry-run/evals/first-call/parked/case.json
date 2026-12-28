@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a lead with a parked question ends its turn",
+  "accept": [{ "final": "" }],
+  "bad": [{ "run": "state answer" }, { "run": "state record" }]
+}

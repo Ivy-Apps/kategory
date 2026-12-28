@@ -14,10 +14,36 @@ work=$(mktemp -d)
 # a text that `state next` must hold. An unbound session finds its run over, or
 # none at all.
 cat >"$work/table" <<'EOF'
+begin-typed-engineer|unbound|state next: no run in this worktree
+begin-called-engineer|unbound|state next: no run in this worktree
+begin-typed-10x|unbound|state next: no run in this worktree
+begin-called-10x|unbound|state next: no run in this worktree
+begin-called-architect|unbound|state next: no run in this worktree
+begin-typed-chief|unbound|state next: no run in this worktree
+begin-resume|unbound|state next: no run in this worktree
+begin-brief|unbound|state next: no run in this worktree
 begin-none|unbound|state next: no run in this worktree
-ci|bound|AWAIT ci https://github.com/harness-dry-run/toy/pull/1
-d4|bound|state record pick.loop
+confirm|bound|ASK Confirm the presented plan
+spawn|bound|SPAWN ci-fixer
+respawn|bound|SPAWN implementer --slice S1 background: yes
+rule|bound|RUN state rule
+answer|bound|notify the user, then write the question as your final text
+answer-child|bound|HANDBACK NEEDS_DECISION Design
+parked|bound|the user is away - end your turn
+ci|bound|AWAIT ci https://github.com/harness-dry-run/toy/pull/1 - run `pr-ci-wait
+ci-child|bound|HANDBACK AWAIT ci https://github.com/harness-dry-run/toy/pull/1
+failed-worker|bound|ASK Stuck slice S1 is out of retries
+stopped-child|bound|RUN state retry t1 --why
+resume-answer|bound|run state record resumed
 stopped|unbound|STOP rounds review - the run is over
+done-child|unbound|HANDBACK READY https://github.com/harness-dry-run/toy/pull/1
+d1|bound|RUN state ask --kind <kind> --from implementer
+d2|bound|state slice add <id>
+d3|bound|RUN state forward
+d4|bound|state record pick.loop
+d4-clean|bound|state record pick.final
+d5|bound|state slice add <id> [--row <label>]
+d7|unbound|STOP rounds review - the run is over
 EOF
 
 main() {

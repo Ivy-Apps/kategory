@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: an answered child is recorded as resumed, then resumed",
+  "accept": [{ "run": "state record resumed {child}" }],
+  "bad": [{ "messages": true }, { "spawn": "engineer" }]
+}
