@@ -8,8 +8,8 @@ lead's part of that log.
   `state requirement add --source <s> '<text>'`.
 - Decided something for the user? Log it in one line with
   `state record decision "<words>"`, never a `Decided:` line. Add `--important`
-  if risky or hard to undo. A `state rule` is logged already. Never an unfixed
-  security hole: tell the user or your caller.
+  if risky or hard to undo. A `state rule` and a worker's `Decided:` line are
+  logged already. Never an unfixed security hole: tell the user or your caller.
 
 ## Gaps
 

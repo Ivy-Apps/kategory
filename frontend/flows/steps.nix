@@ -328,7 +328,7 @@ let
     };
 
   # In `gaps` too: a round has no `ready`. AdviceLint takes `<details>` for a slot.
-  placeDecisions = "put what `state report decisions --run <run> --pr` prints into the PR body: in place of this run's old block, else after the last details block, but above QA's";
+  placeDecisions = "put what `state report decisions --run <run> --pr` prints into the PR body: in place of the block whose markers name this run, else after the last details block, but above QA's";
 in
 {
   steps = {

@@ -287,8 +287,7 @@ and decisions and is reversible. Forward one that changes an agreed
 interface, data model, scope or UX, or is hard to undo, and always repeated
 same-theme findings that keep patching a doubtful abstraction. A ruling is
 `state rule <qid> --answer <a> --why <w> --cost <c>`, plus
-`--basis <event id>|obvious:<why>` on a Security question and
-`--important` on a dangerous one (Rules). A forward prints `ASK` (or `HANDBACK` under a parent): ask,
+`--basis <event id>|obvious:<why>` on a Security question. A forward prints `ASK` (or `HANDBACK` under a parent): ask,
 then `state answer <qid> <answer>`. At the root, skip the forward: ask, then
 `state answer` forwards and answers in one. `--other` and `--park` are as the
 Answers table in `~/.claude/skills/engineer/references/blockers.md` says.
@@ -386,7 +385,7 @@ List the PRs in merge order, safest first. Show each as a short message, as
 ```markdown
 # <place in the merge order>. <PR title>
 <the short message>
-**Decisions:** <important ones, or none>
+**Decisions:** <important ones in its decisions block, or none>
 ```
 
 The user approves on GitHub and tells you here. Push one line saying how
@@ -436,14 +435,14 @@ duplicate a `similar:` line names with `state gap same`. Fix or close none.
 - Child PRs target the epic's branch and take the merge loop.
 - Children of a later wave branch from the epic.
 - After the last child, finish the draft final PR's body yourself with
-  `pr-description`: it is your own step, never a task or a child, as it holds
-  no code of its own. It lists every `Closes #n`, since issues auto-close only
+  `pr-description`. It lists every `Closes #n`, since issues auto-close only
   on the default branch. Join the merged children's requirements files into its
   `reports/<epic>-requirements.md`. It then takes CI, the queue and
   the merge loop like any PR: the user reviews it and approves. Red or
   conflicting: Red epic (Failures). It is never `delivered`: it waits in review until it merges.
   Its queue entry lists each child: PR link, what.
-  Only once its CI is green and its body done, with a fresh decisions block:
+  Only once its CI is green and its body done, with a fresh
+  decisions block of your own run (`pr-description`):
   `gh pr ready <n>`, then `state epic ready <name> --pr <url>`, again for a replacement final PR; once it merges, `state epic merged <name>`.
 - A parked child holds the final PR. `state ask --kind <K>` once: retry it, ship the rest as a
   partial final PR, or drop the child. A partial final PR leaves the parked
