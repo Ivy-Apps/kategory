@@ -40,6 +40,7 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (
     Placed (..),
     ShardRef (WholeDiff),
@@ -50,6 +51,7 @@ import Facts.Review.Data.Stored.Slot (
     wholeDiff,
  )
 import Facts.Review.Data.Stored.Slot qualified as Slot
+import Facts.Review.Data.Stored.Source (SourceOrigin (..))
 import Facts.Review.Logic.Evolve (
     Duty (..),
     Lifecycle (Done, Planned, Running),
@@ -58,11 +60,7 @@ import Facts.Review.Logic.Evolve (
     ReviewerWork,
  )
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log (
-    OrderedShard (..),
-    ShardScope (..),
-    SourceOrigin (..),
- )
+import Facts.Review.Logic.Log (OrderedShard (..))
 import Facts.Review.Logic.Seed (
     GroupCount (..),
     Reach (..),

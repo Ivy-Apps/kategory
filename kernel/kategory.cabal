@@ -450,12 +450,19 @@ library facts-review
   hs-source-dirs:  features/facts/review
   exposed-modules:
     Facts.Review.Data.Stored.BodyKind
+    Facts.Review.Data.Stored.Cause
+    Facts.Review.Data.Stored.Conversation
     Facts.Review.Data.Stored.Finding
+    Facts.Review.Data.Stored.Raise
+    Facts.Review.Data.Stored.Repair
     Facts.Review.Data.Stored.Reviewer
     Facts.Review.Data.Stored.ReviewerMove
+    Facts.Review.Data.Stored.Shard
     Facts.Review.Data.Stored.Slot
+    Facts.Review.Data.Stored.Source
     Facts.Review.Data.Stored.Step.Review
     Facts.Review.Data.Stored.Step.ReviewRun
+    Facts.Review.Data.Stored.Verification
     Facts.Review.Effects.Ctx
     Facts.Review.Effects.Impl.Ctx
     Facts.Review.Logic.Adr
@@ -514,6 +521,7 @@ library facts-workgraph
   import:          shared-properties
   hs-source-dirs:  features/facts/workgraph
   exposed-modules:
+    Facts.Workgraph.Data.Stored.EpicMove
     Facts.Workgraph.Data.Stored.Slice
     Facts.Workgraph.Data.Stored.Step.Build
     Facts.Workgraph.Data.Stored.Step.Fan

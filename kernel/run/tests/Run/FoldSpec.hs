@@ -90,16 +90,34 @@ import Facts.Questions.Testlib.QuestionGen (
     genReading,
     genReply,
  )
+import Facts.Review.Data.Stored.Cause qualified as Cause (
+    Listing (..),
+    causeIdText,
+ )
 import Facts.Review.Data.Stored.Finding qualified as Review
+import Facts.Review.Data.Stored.Raise qualified as Log (
+    Raise (..),
+    RaisedIn (..),
+ )
 import Facts.Review.Data.Stored.Reviewer (
     Reviewer (Grouped),
     ReviewerId (GroupId),
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard qualified as Log (
+    Shard (..),
+    ShardScope (..),
+ )
 import Facts.Review.Data.Stored.Slot (
     ShardRef (WholeDiff),
     Slot (..),
     wholeDiff,
+ )
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Diff (..),
+    Source (..),
+    SourceKind (..),
+    SourceOrigin (..),
  )
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (

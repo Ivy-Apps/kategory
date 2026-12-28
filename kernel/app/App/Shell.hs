@@ -245,12 +245,33 @@ import Facts.Questions.Data.Stored.Question (
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Requirements.Data.Stored.Requirement (Requirements)
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Data.Stored.Cause qualified as Cause (
+    LaneSlot (..),
+    laneSlot,
+ )
 import Facts.Review.Data.Stored.Finding (ConcernId, concernIdText)
 import Facts.Review.Data.Stored.Finding qualified as Finding
+import Facts.Review.Data.Stored.Raise qualified as ReviewLog (
+    Raise (..),
+    RaisedIn (..),
+ )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard (Shard (..))
 import Facts.Review.Data.Stored.Slot (slotText)
 import Facts.Review.Data.Stored.Slot qualified as Review
+import Facts.Review.Data.Stored.Source qualified as ReviewLog (
+    Change (..),
+    Diff (..),
+    DiffFile (..),
+    Source (..),
+    SourceOrigin (..),
+ )
 import Facts.Review.Data.Stored.Step.ReviewRun qualified as ReviewRun
+import Facts.Review.Data.Stored.Verification qualified as Verification (
+    Evidence (..),
+    Verification (..),
+    VerifierGroup (..),
+ )
 import Facts.Review.Effects.Ctx (Ctx)
 import Facts.Review.Effects.Ctx qualified as Ctx
 import Facts.Review.Effects.Impl.Ctx (runCtxIO)
@@ -273,8 +294,8 @@ import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Usage.Data.Stored.Usage (parseUsageRow)
 import Facts.Usage.Data.Stored.Usage qualified as Usage
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
-import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)

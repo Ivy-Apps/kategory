@@ -110,12 +110,19 @@
 - kernel#a-feature-is-its-own-library#lib/facts-questions/Facts/Questions/View/Table
 - kernel#a-feature-is-its-own-library#lib/facts-requirements/Facts/Requirements/Data/Stored/Requirement
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/BodyKind
+- kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Cause
+- kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Conversation
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Finding
+- kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Raise
+- kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Repair
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Reviewer
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/ReviewerMove
+- kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Shard
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Slot
+- kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Source
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Step/Review
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Step/ReviewRun
+- kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Data/Stored/Verification
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Effects/Ctx
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Effects/Impl/Ctx
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/Logic/Adr
@@ -141,6 +148,7 @@
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/View/Table
 - kernel#a-feature-is-its-own-library#lib/facts-usage/Facts/Usage/Data/Stored/Usage
 - kernel#a-feature-is-its-own-library#lib/facts-usage/Facts/Usage/View/Row
+- kernel#a-feature-is-its-own-library#lib/facts-workgraph/Facts/Workgraph/Data/Stored/EpicMove
 - kernel#a-feature-is-its-own-library#lib/facts-workgraph/Facts/Workgraph/Data/Stored/Slice
 - kernel#a-feature-is-its-own-library#lib/facts-workgraph/Facts/Workgraph/Data/Stored/Step/Build
 - kernel#a-feature-is-its-own-library#lib/facts-workgraph/Facts/Workgraph/Data/Stored/Step/Fan

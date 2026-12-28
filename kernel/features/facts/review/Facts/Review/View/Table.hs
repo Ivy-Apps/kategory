@@ -43,18 +43,14 @@ import Facts.Review.Data.Stored.Finding (
     severityName,
  )
 import Facts.Review.Data.Stored.Finding qualified as Review
+import Facts.Review.Data.Stored.Raise (RaisedIn (..))
 import Facts.Review.Data.Stored.Reviewer (
     ReviewerId,
     aspectText,
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.Slot (ShardRef, Slot (..), shardRefText)
-import Facts.Review.Logic.Log (
-    Logged (..),
-    RaisedIn (..),
-    ReviewLog (..),
-    Triage (..),
- )
+import Facts.Review.Logic.Log (Logged (..), ReviewLog (..), Triage (..))
 import Shared.Stored.FilePath (lineNumber, pathText)
 import Shared.Stored.Id (RunId, SpanId (..))
 import Shared.Stored.StepArtifact (nonBlankText)
