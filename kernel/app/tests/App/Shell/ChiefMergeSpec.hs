@@ -11,6 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Facts.Notes.Api (NoteEvent (Noted))
 import Hedgehog (PropertyT, cover, evalIO, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -29,7 +30,7 @@ import Processes.Chief.Testlib.PullGen (
     repo,
     says,
  )
-import Run.Event (Envelope (event), Event (Noted))
+import Run.Event (Envelope (event), Event (OfNote))
 import Shared.Effects.Clock (Clock, sleep)
 import Shared.Effects.Git (DiffShape (..), Reapply (..))
 import Shared.Effects.Github (Gh (..))
@@ -451,7 +452,7 @@ judgement = ["--judged", shaText newHead, "only a typo"]
 
 notesOf :: IORef World -> IO [Text]
 notesOf world =
-    (\events -> [text | Noted "chief-merge" text _ _ <- map (.event) events])
+    (\events -> [text | OfNote (Noted "chief-merge" text _ _) <- map (.event) events])
         <$> logged world
 
 judgedText :: Text

@@ -4,8 +4,9 @@ keeps one word.
 -}
 module App.Testlib.SlotFill (fill, filler) where
 
-import App.Record (Slot (..), fillWith)
+import App.Record (fillWith)
 import Data.Text (Text)
+import Run.Commands (Slot (..))
 
 -- | The line with each slot filled by 'filler'.
 fill :: Text -> Text

@@ -207,7 +207,7 @@ taskStatus = \case
     Moved (Parked _ _) -> ParkedStatus
     Moved (Delivered _) -> DeliveredStatus
 
-{- | As the log's @kind@ ('Run.Codec.taskStateKind') spells a task
+{- | As the log's @kind@ ('Facts.Workgraph.Data.Stored.Codec.taskStateKind') spells a task
 state, which a unit test pins, and @planned@ and @running@ besides.
 -}
 taskStatusName :: TaskStatus -> Text

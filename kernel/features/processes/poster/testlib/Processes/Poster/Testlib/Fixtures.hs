@@ -39,7 +39,6 @@ import Facts.Review.Data.Stored.Finding (
     Marker (..),
     Progress (..),
     Stated (..),
-    lineNumber,
     linesEnd,
     oneLine,
     parseMarker,
@@ -82,6 +81,7 @@ import Processes.Poster.Testlib.GithubFake (
     Review (body),
     pullRequest,
  )
+import Shared.Stored.FilePath (lineNumber)
 import Shared.Stored.StepArtifact (Repo (..), Sha, parseSha)
 import Shared.Stored.Words (tshow)
 

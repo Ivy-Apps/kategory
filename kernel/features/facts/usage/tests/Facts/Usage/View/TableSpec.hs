@@ -17,6 +17,11 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Effectful (Eff, runPureEff, (:>))
 import Effectful.State.Static.Local (evalState)
+import Engine.Run.Stored.Event (
+    EngineEvent (Extended, SessionStarted, SpanEnded, Started),
+    Start (..),
+ )
+import Engine.Run.Stored.Event qualified as Event (Session (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
 import Engine.Store.Query (
     Bounds (..),
@@ -33,10 +38,7 @@ import Hedgehog (Gen, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Event (
-    Event (Extended, SessionStarted, SpanEnded, Started),
-    Start (..),
- )
+import Run.Event (Event (OfEngine))
 import Run.Event qualified as Event
 import Run.Testlib.LogLines (start)
 import Run.Testlib.Store.Fixtures (
@@ -154,8 +156,17 @@ spec = describe "v_usage" $ do
             atStore dir $
                 traverse_
                     (uncurry record)
-                    [ (first, [begin first 0 (ByUser OwnPr), line first 2 300 (Extended "more")])
-                    , (second, [begin second 100 (ByUser OwnPr), line second 2 150 (Extended "more")])
+                    [
+                        ( first
+                        , [begin first 0 (ByUser OwnPr), line first 2 300 (OfEngine (Extended "more"))]
+                        )
+                    ,
+                        ( second
+                        ,
+                            [ begin second 100 (ByUser OwnPr)
+                            , line second 2 150 (OfEngine (Extended "more"))
+                            ]
+                        )
                     ]
             view <-
                 viewAt
@@ -512,10 +523,11 @@ spec = describe "v_usage" $ do
     endedWith n reported =
         fmap
             ( \logged -> case logged.event of
-                SpanEnded spanId ending _ sha
+                OfEngine (SpanEnded spanId ending _ sha)
                     | spanId == SpanId n ->
                         logged
-                            { Event.event = SpanEnded spanId ending (Event.Response reported Nothing) sha
+                            { Event.event =
+                                OfEngine (SpanEnded spanId ending (Event.Response reported Nothing) sha)
                             }
                 _ -> logged
             )
@@ -528,7 +540,7 @@ spec = describe "v_usage" $ do
     -}
     childLedBy agent =
         [ begin child 0 (ByRole (Parent run Direct) OwnPr minBound)
-        , line child 2 0 . SessionStarted $
+        , line child 2 0 . OfEngine . SessionStarted $
             Event.Session
                 (Event.Harness "claude-code")
                 Nothing
@@ -537,7 +549,7 @@ spec = describe "v_usage" $ do
                 Nothing
         ]
     -- A run's first line, written in session s1 this many seconds after 'epoch'.
-    begin ofRun at principal = line ofRun 1 at (Started start {principal})
+    begin ofRun at principal = line ofRun 1 at (OfEngine (Started start {principal}))
     -- A run's line at this seq, written in session s1 this many seconds after 'epoch'.
     line ofRun number at =
         Event.Envelope
