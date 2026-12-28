@@ -104,7 +104,6 @@ import Facts.Review.Data.Derived.Work (
 import Facts.Review.Data.Stored.Event (ReviewEvent (..))
 import Facts.Review.Data.Stored.Reviewer (
     Lane (..),
-    Reviewer (..),
     ReviewerId (..),
     originText,
  )
