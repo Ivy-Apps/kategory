@@ -1,6 +1,9 @@
 -- | What the watch logs of the items' pull requests, and what it must read in git before it can.
 module Processes.RoadmapWatch.Logic.Sightings (
+    ItemPr (..),
+    openPrs,
     Look (..),
+    agreed,
     HeadPair (..),
     Ancestry,
     Sightings (..),
@@ -16,11 +19,28 @@ import Data.Maybe (catMaybes)
 import Data.Set (Set)
 import Facts.Roadmap.Api
 import Shared.Stored.Id (EventRef)
-import Shared.Stored.StepArtifact (PrAddress, Sha)
+import Shared.Stored.StepArtifact (PrAddress, Sha, Url, prUrl)
+
+-- | The pull request of an item.
+data ItemPr = ItemPr {address :: PrAddress, url :: Url}
+    deriving stock (Eq, Show)
+
+-- | Those the watch asks GitHub for: the merge of one is never undone.
+openPrs :: Roadmap -> [(ItemId, ItemPr)]
+openPrs roadmap =
+    [ (item.id, ItemPr pr (prUrl pr))
+    | item <- items roadmap
+    , not (hasMerged roadmap item.id)
+    , Just pr <- [item.pr]
+    ]
 
 -- | An item's pull request as GitHub shows it. One it would merge is 'CanMerge', whatever its branch lacks.
 data Look = Look {pr :: PrAddress, head :: Sha, seen :: Seen}
     deriving stock (Eq, Show)
+
+-- | The looks two replies both tell: GitHub may show a state that passes, as before a check registers.
+agreed :: Map ItemId Look -> Map ItemId Look -> Map ItemId Look
+agreed before = Map.filterWithKey (\item look -> Map.lookup item before == Just look)
 
 -- | A question to git: does the branch at this head hold the lower item's final head?
 data HeadPair = HeadPair {branch :: Sha, lower :: Sha}

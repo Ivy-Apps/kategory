@@ -5,7 +5,7 @@ import App.E2E.Drive (flowRun)
 import App.E2E.Harness
 import App.Testlib.ChiefWorld (headings)
 import App.Testlib.World (sentFields)
-import Control.Monad (void)
+import Control.Monad (replicateM, void)
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Pair)
@@ -94,6 +94,25 @@ spec = stateSpec $ \bin hookBin ->
                     notes
                     `shouldBe` [True]
                 watched bin chief `shouldReturn` ["an agent is done"]
+
+        it "wakes for the merge of a roadmap item's approved PR that no run holds" $ \repo -> do
+            (run, engineer) <- fleetAndEngineer bin hookBin repo
+            head' <- committed engineer
+            chief <- approvedOnGitHub repo head' head'
+            brief <- briefStored bin chief run
+            traverse_
+                (called bin chief)
+                [ ["roadmap", "add", "login", "--brief", brief, "--role", "engineer"]
+                , ["roadmap", "change", "login", "--pr", prUrlString]
+                ]
+
+            -- No agent was started for it, so it is ready until GitHub is read twice.
+            prints <- replicateM 2 (watchPrints bin chief)
+
+            map headings prints `shouldBe` replicate 2 ["a roadmap item waits for you"]
+            map (mentions ("chief merge '" <> prUrl <> "'")) prints `shouldBe` [False, True]
+            seen <- filter (mentions "roadmap_pr_seen" . pure) <$> dumpOf bin chief run
+            length seen `shouldBe` 1
 
         it "lets chief end the session of a finished run whose PR is open" $ \repo -> do
             (_, engineer) <- fleetAndEngineer bin hookBin repo
@@ -194,14 +213,28 @@ handedOverBy session bin hookBin repo = do
     _ <- resumedBy session bin hookBin repo run
     void $ called bin repo ["record", "gaps.done"]
 
-{- | What each item is that a watch prints. One GitHub tells of takes a minute of
-real time: the watch prints it once a second read tells it too. A watch has no
-end of its own, so one that prints nothing in three minutes fails.
--}
+-- | A brief stored in chief's run, as @<run>:<seq>@.
+briefStored :: FilePath -> Repo -> Text -> IO String
+briefStored bin chief run = do
+    let file = chief.root </> "brief.md"
+    writeFile file "the brief\n"
+    _ <-
+        called bin chief ["artifact", file, "--kind", "research", "--tier", "useful"]
+    stored <- length <$> dumpOf bin chief run
+    pure (Text.unpack run <> ":" <> show stored)
+
+-- | What each item is that a watch prints.
 watched :: FilePath -> Repo -> IO [Text]
-watched bin repo =
+watched bin = fmap headings . watchPrints bin
+
+{- | What a watch prints. An item GitHub tells of takes a minute of real time:
+the watch prints it once a second read tells it too. A watch has no end of its
+own, so one that prints nothing in three minutes fails.
+-}
+watchPrints :: FilePath -> Repo -> IO [Text]
+watchPrints bin repo =
     timeout (180 * 1000000) (state bin repo ["chief", "watch"])
-        >>= maybe (fail "chief watch printed no item in 180 s") (fmap headings . succeeded)
+        >>= maybe (fail "chief watch printed no item in 180 s") succeeded
 
 {- | The repo as chief's session @s1@ sees it: every session is idle, only
 @s1@ and @s2@ run, and @gh@ shows no repository @o/gone@. It

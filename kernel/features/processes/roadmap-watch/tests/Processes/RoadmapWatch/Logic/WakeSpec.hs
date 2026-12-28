@@ -2,6 +2,7 @@ module Processes.RoadmapWatch.Logic.WakeSpec (spec) where
 
 import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -9,10 +10,43 @@ import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Facts.Roadmap.Api hiding (standing)
 import Facts.Roadmap.Testlib.Fixtures
 import Processes.RoadmapWatch.Api
+import Shared.Stored.Id (SessionId (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldNotBe)
 
 spec :: Spec
 spec = describe "the wake of a roadmap item" $ do
+    describe "among the items" $ do
+        it "comes for each that needs chief alone" $
+            keysOf
+                Map.empty
+                (const Nothing)
+                [added, prSet, addedUpper, ItemPrSet upper thirdPr]
+                `shouldBe` Right [["roadmap_item", "lower", "ready"]]
+
+        it "comes for a missing final head only where git said so" $ do
+            let lacking ancestry =
+                    keysOf ancestry (const Nothing) $
+                        stacked
+                            <> [ ItemPrSet upper thirdPr
+                               , PrSeen upper thirdPr otherSha (SeenUnmerged lacksLower)
+                               , seenMerged
+                               ]
+                lacksHead = ["roadmap_item", "upper", "lacks_heads", "lower"]
+
+            (lacksHead `elem`) <$> lacking (Map.singleton (HeadPair otherSha sha) Lacks)
+                `shouldBe` Right True
+            (lacksHead `elem`) <$> lacking Map.empty `shouldBe` Right False
+
+        it "counts a deploy from the item's newest event" $ do
+            let deploying quiet =
+                    keysOf
+                        Map.empty
+                        (const (Just (addUTCTime (-(quiet * 60)) start)))
+                        [added, prSet, seenMerged, DeployRequested lower]
+
+            deploying 29 `shouldBe` Right []
+            deploying 30 `shouldBe` Right [["roadmap_item", "lower", "deploying"]]
+
     describe "comes, with a key stored for good, for one"
         $ for_
             [ ("ready on main", Ready Set.empty, ["ready"])
@@ -105,6 +139,16 @@ spec = describe "the wake of a roadmap item" $ do
 
 keyWith :: Set ItemId -> Standing -> Maybe [Text]
 keyWith = keyAfter 0
+
+-- | The keys of the wakes of the roadmap these events make, its engineers gone.
+keysOf ::
+    Ancestry ->
+    (ItemId -> Maybe UTCTime) ->
+    [RoadmapEvent] ->
+    Either Refusal [[Text]]
+keysOf ancestry newest = fmap (map (toList . (.key)) . wakes) . decided
+  where
+    wakes = wakesOf start newest ancestry (Map.singleton (SessionId "one") RunOver)
 
 -- | The key of the upper item's wake, so long after its newest event.
 keyAfter :: NominalDiffTime -> Set ItemId -> Standing -> Maybe [Text]

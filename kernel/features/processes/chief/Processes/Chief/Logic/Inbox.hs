@@ -217,6 +217,8 @@ data RoadmapNow = RoadmapNow
     -- ^ Each with what chief does next, as one line.
     , prs :: Map ItemId PrAddress
     -- ^ The PR of every item that has one, whether it wakes chief or not.
+    , unshown :: [Url]
+    -- ^ The PRs of items that GitHub does not show, by two replies.
     }
 
 -- | The sessions that run, as their program last told.
@@ -331,6 +333,7 @@ itemsOf time facts = exact <> mapMaybe quiet (filter mayBeQuiet leads)
             <> [ RoadmapItem due (prUrl <$> Map.lookup due.item facts.roadmap.prs) next
                | (due, next) <- facts.roadmap.wakes
                ]
+            <> map PrNotFound (filter (not . isAskedForARun) facts.roadmap.unshown)
             <> map (uncurry MainRed) facts.github.redMains
             <> [ApproverMissing why | NoApprover why <- [facts.github.approver]]
             <> blindItems time facts.listing facts.github.failing
@@ -384,6 +387,9 @@ itemsOf time facts = exact <> mapMaybe quiet (filter mayBeQuiet leads)
     isRoadmapMerge item =
         kindOf item == PrApproved && any (`Set.member` roadmapPrs) (prKey =<< prIn item)
     roadmapPrs = Set.fromList (mapMaybe (prKey . prUrl) (toList facts.roadmap.prs))
+
+    -- The runs' own replies tell of it then.
+    isAskedForARun url = prKey url `elem` map (prKey . (.read.url)) facts.github.pulls
 
     quiet root = quietItem now sessions (archivable root) root
     -- One silent agent is one item, the most exact one: an open question is

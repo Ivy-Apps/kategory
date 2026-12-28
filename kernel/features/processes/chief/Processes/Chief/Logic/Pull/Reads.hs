@@ -10,19 +10,11 @@ module Processes.Chief.Logic.Pull.Reads (
     replied,
 
     -- * The reads of a watch
-    Pace,
-    freshPace,
-    pollGap,
-    Call (..),
-    nextCall,
-    answered,
-    limitTold,
-    nowAndBefore,
-    failingSince,
-
-    -- * The reads of a watch that has a roadmap too
     Paces,
     freshPaces,
+    pollGap,
+    nowAndBefore,
+    failingSince,
     ofRuns,
     ofItems,
     PullList (..),
@@ -189,21 +181,15 @@ replied named prs replies =
         InDraft -> True
         UpForMerge _ -> True
 
--- | What a watch knows of GitHub between two calls.
-data Pace = Pace {limit :: Limit, polls :: Polls}
-
-{- | Of one list of PRs: each query's last good replies, when it is due again,
-and the PRs seen merged, which no later read can change, so they are asked for
-no more.
+{- | What a watch knows of one list of PRs between two calls: each query's last
+good replies, when it is due again, and the PRs seen merged, which no later read
+can change, so they are asked for no more.
 -}
 data Polls = Polls
     { merged :: Map PrKey (UTCTime, Sha)
     , account :: Maybe Login
     , queries :: Map QueryKey Polled
     }
-
-freshPace :: Pace
-freshPace = Pace NotLimited freshPolls
 
 freshPolls :: Polls
 freshPolls = Polls Map.empty Nothing Map.empty
@@ -226,17 +212,6 @@ data Limit
     | -- | A query failed: the limit may be why.
       ToAsk
     | SpentUntil UTCTime
-
-data Call = AskPulls QueryKey Repo PullsQuery | AskLimit
-
-{- | The one call to make now, if any is due: the query that waited longest. A
-call may block for 10 s, so the watch makes one at a time.
--}
-nextCall ::
-    (HasField "url" pr Url) => UTCTime -> [(owner, pr)] -> Pace -> Maybe Call
-nextCall now prs pace =
-    withinLimit now pace.limit AskLimit . longestDue now $
-        queryCalls AskPulls prs pace.polls
 
 -- | The check of the limit when it is to be asked for, else this call unless the limit is spent.
 withinLimit :: UTCTime -> Limit -> call -> Maybe call -> Maybe call
@@ -274,11 +249,6 @@ keyed polls prs =
     , (part, (repo, query)) <- zip [0 ..] (NonEmpty.toList sameRepo)
     ]
 
--- | What the query told at this time, or why it told nothing.
-answered :: UTCTime -> QueryKey -> Either Text PullsReply -> Pace -> Pace
-answered now key answer pace =
-    Pace (limitAfter answer) (pollAnswered now key answer pace.polls)
-
 limitAfter :: Either Text PullsReply -> Limit
 limitAfter = either (const ToAsk) (const NotLimited)
 
@@ -293,9 +263,7 @@ pollAnswered now key answer polls = case answer of
                     polls.queries
             }
       where
-        trouble = case before >>= (.trouble) of
-            Nothing -> Trouble now 1 why
-            Just known -> Trouble known.since (known.times + 1) why
+        trouble = failedAgain now why (before >>= (.trouble))
     Right reply ->
         polls
             { queries =
@@ -321,13 +289,15 @@ pollAnswered now key answer polls = case answer of
                 , MergedAt at <- [pull.stage]
                 ]
 
+-- | One failure more, at this time.
+failedAgain :: UTCTime -> Text -> Maybe Trouble -> Trouble
+failedAgain now why = \case
+    Nothing -> Trouble now 1 why
+    Just known -> Trouble known.since (known.times + 1) why
+
 -- | When to try again after so many failures in a row.
 retryAt :: UTCTime -> Int -> UTCTime
 retryAt now times = addUTCTime (min longestGap (pollGap * 2 ^ (min 4 times - 1))) now
-
--- | When the spent limit resets, if it is spent.
-limitTold :: UTCTime -> Maybe UTCTime -> Pace -> Pace
-limitTold now spent pace = Pace (limitFrom now spent) pace.polls
 
 -- | At least a poll's wait: a reset just past must not make the watch spin.
 limitFrom :: UTCTime -> Maybe UTCTime -> Limit
@@ -345,11 +315,11 @@ nowAndBefore ::
     (HasField "url" pr Url) =>
     Approver ->
     [(owner, pr)] ->
-    Pace ->
+    Polls ->
     ( Replied ((owner, pr), Maybe Stands)
     , Replied ((owner, pr), Maybe Stands)
     )
-nowAndBefore named prs Pace {polls} = (told 0, told 1)
+nowAndBefore named prs polls = (told 0, told 1)
   where
     asked =
         [ (repo, polled.good)
@@ -380,15 +350,31 @@ nowAndBefore named prs Pace {polls} = (told 0, told 1)
     seenMerged (_, held) = (`Map.lookup` polls.merged) =<< prKey held.url
     mergedAs at head' = Stands head' Nothing (Settled (Merged at))
 
--- | Since when a query of these PRs fails, and why: the one that fails longest.
+{- | Since when a query of these PRs or an ancestry read still to make fails, and
+why: the one that fails longest.
+-}
 failingSince ::
-    (HasField "url" pr Url) => [(owner, pr)] -> Pace -> Maybe (UTCTime, Text)
-failingSince prs Pace {polls} =
+    (HasField "url" ofRun Url, HasField "url" ofItem Url, Ord pair) =>
+    [(run, ofRun)] ->
+    [(item, ofItem)] ->
+    [pair] ->
+    Paces pair ->
+    Maybe (UTCTime, Text)
+failingSince runs items pairs paces =
     listToMaybe . sortOn fst $
-        [ (trouble.since, repoText repo <> ": " <> trouble.why)
-        | (key, (repo, _)) <- keyed polls prs
-        , Just trouble <- [(.trouble) =<< Map.lookup key polls.queries]
-        ]
+        failingIn runs paces.runs
+            <> failingIn items paces.items
+            <> [ (failed.trouble.since, failed.trouble.why)
+               | Just failed <- map (`Map.lookup` paces.unread) pairs
+               ]
+
+failingIn ::
+    (HasField "url" pr Url) => [(owner, pr)] -> Polls -> [(UTCTime, Text)]
+failingIn prs polls =
+    [ (trouble.since, repoText repo <> ": " <> trouble.why)
+    | (key, (repo, _)) <- keyed polls prs
+    , Just trouble <- [(.trouble) =<< Map.lookup key polls.queries]
+    ]
 
 {- | What a watch knows between two calls when it reads the PRs of the runs and
 those of the roadmap's items. Each list has its own replies, so a bad one for
@@ -402,16 +388,16 @@ data Paces pair = Paces
     -- ^ The ancestry reads that failed.
     }
 
--- | When a read that failed so often in a row is due again.
-data Retry = Retry {due :: UTCTime, times :: Int}
+-- | A read that failed, and when it is due again.
+data Retry = Retry {due :: UTCTime, trouble :: Trouble}
 
 freshPaces :: Paces pair
 freshPaces = Paces NotLimited freshPolls freshPolls Map.empty
 
--- | One list as a pace of its own, to read what it tells.
-ofRuns, ofItems :: Paces pair -> Pace
-ofRuns paces = Pace paces.limit paces.runs
-ofItems paces = Pace paces.limit paces.items
+-- | One list alone, to read what it tells.
+ofRuns, ofItems :: Paces pair -> Polls
+ofRuns = (.runs)
+ofItems = (.items)
 
 data PullList = OfRuns | OfItems
     deriving stock (Bounded, Enum, Eq, Show)
@@ -465,13 +451,14 @@ limitToldBoth :: UTCTime -> Maybe UTCTime -> Paces pair -> Paces pair
 limitToldBoth now spent paces =
     Paces (limitFrom now spent) paces.runs paces.items paces.unread
 
--- | An ancestry read failed at this time: it waits as long as a failed query does.
-ancestryFailed :: (Ord pair) => UTCTime -> pair -> Paces pair -> Paces pair
-ancestryFailed now pair paces = paces {unread = Map.alter again pair paces.unread}
+-- | An ancestry read failed at this time, and why: it waits as long as a failed query does.
+ancestryFailed ::
+    (Ord pair) => UTCTime -> pair -> Text -> Paces pair -> Paces pair
+ancestryFailed now pair why paces = paces {unread = Map.alter again pair paces.unread}
   where
-    again known = Just (Retry (retryAt now times) times)
+    again known = Just (Retry (retryAt now trouble.times) trouble)
       where
-        times = maybe 1 ((+ 1) . (.times)) known
+        trouble = failedAgain now why ((.trouble) <$> known)
 
 -- | Why the logs of the root runs that hold this PR hold it up, if they do.
 holdInLogs :: [Member] -> Url -> Maybe Hold

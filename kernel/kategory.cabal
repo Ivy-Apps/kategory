@@ -940,6 +940,8 @@ library app-testlib
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib

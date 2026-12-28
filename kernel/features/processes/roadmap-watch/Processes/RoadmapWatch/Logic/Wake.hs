@@ -1,14 +1,40 @@
 -- | Which standings of a roadmap item need chief.
-module Processes.RoadmapWatch.Logic.Wake (wakeOf) where
+module Processes.RoadmapWatch.Logic.Wake (wakesOf, wakeOf) where
 
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict (Map)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 import Facts.Roadmap.Api hiding (standing)
 import Processes.RoadmapWatch.Data.Derived.Wake (Wake (..))
+import Processes.RoadmapWatch.Logic.Sightings (Ancestry, trulyLacked)
+import Shared.Stored.Id (SessionId)
+
+{- | The items that need chief now, in the roadmap's order. It takes the time now,
+that of each item's newest roadmap event, git's answers and the starts that ended.
+-}
+wakesOf ::
+    UTCTime ->
+    (ItemId -> Maybe UTCTime) ->
+    Ancestry ->
+    Map SessionId Ended ->
+    Roadmap ->
+    [Wake]
+wakesOf now newest ancestry ended roadmap = mapMaybe wake (standings ended roadmap)
+  where
+    wake (item, stands) =
+        wakeOf
+            now
+            (changed item.id)
+            (trulyLacked ancestry roadmap item.id)
+            item.id
+            stands
+    -- The event that added it is one, so every item has a time.
+    changed = fromMaybe now . newest
 
 {- | The wake of an item that stands so, if chief has something to do for it.
 It takes the time now, that of the item's newest roadmap event, and the items
