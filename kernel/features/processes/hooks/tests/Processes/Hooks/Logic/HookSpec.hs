@@ -75,7 +75,7 @@ import Processes.Hooks.Logic.Binding (SpanLink (..), slotOf)
 import Processes.Hooks.Logic.Hook
 import Run.Event (
     Envelope (..),
-    Event (Observed, OfEngine, OfWorkgraph, Took),
+    Event (HandedOver, Observed, OfEngine, OfWorkgraph, Took),
     Source (..),
     stepTook,
  )
@@ -94,7 +94,7 @@ import Run.Testlib.RunGen (
     spawnedIn,
     tenXAt,
  )
-import Run.Testlib.SessionGen (sessionBegun)
+import Run.Testlib.SessionGen (genHandover, sessionBegun)
 import Shared.Stored.Artifact (absPath)
 import Shared.Stored.FlowName (LedFlow (TenX))
 import Shared.Stored.Fuel (Fuel (Balanced))
@@ -357,6 +357,28 @@ spec = describe "the hooks" $ do
 
                 map resumedAfter [SessionId "s", SessionId "s0"]
                     `shouldBe` [Nothing, Just (ByInit Nothing)]
+
+        it
+            "binds a session again once its run was handed over since its bind, by another agent alone"
+            . hedgehog
+            $ do
+                handover <- HandedOver <$> forAll genHandover
+                let engineer agent = Agent (Just (AgentId agent)) (Just (AgentRole "engineer")) Nothing
+                    bound = sessionBegun (ByInit (Just (AgentId "a1")))
+                    boundAfter events caller =
+                        (.trigger)
+                            <$> initSession
+                                (called (engineer <$> caller))
+                                Nothing
+                                (zipWith (\n -> inSession (SessionId "s") . line n) [1 ..] events)
+
+                [ map (boundAfter events) [Nothing, Just "a1", Just "a2"]
+                  | events <- [[bound], [handover, bound], [bound, handover]]
+                  ]
+                    === [ [Nothing, Nothing, Nothing]
+                        , [Nothing, Nothing, Nothing]
+                        , [Just (ByInit Nothing), Nothing, Just (ByInit (Just (AgentId "a2")))]
+                        ]
 
         it "reads a subagent's start, by its agent" $
             parseHookEvent (agentStart "engineer")
@@ -1275,6 +1297,14 @@ spec = describe "the hooks" $ do
         it "records nothing on a run with no agent at work" $
             map (\source -> restartOf steps source (runAt [])) [Startup, Resumed]
                 `shouldBe` [Nothing, Nothing]
+
+        it
+            "records a restart at a bind that lost an agent at work: the run's first or a new session's, not the same session's"
+            $ do
+                let boundBy session = [inSession session (line 1 (sessionBegun (ByInit Nothing)))]
+                    restartAfter logged = restartAtBind steps (Just (SessionId "s")) logged childAtWork
+                map restartAfter [[], boundBy (SessionId "s0"), boundBy (SessionId "s")]
+                    `shouldBe` [Just (OfEngine Restarted), Just (OfEngine Restarted), Nothing]
 
     describe "the reply" $ do
         it "names the run a hook's text is about, and says nothing for nothing" $
