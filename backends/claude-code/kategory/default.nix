@@ -18,8 +18,9 @@
   # The folded factory profile and its settings, as claude-factory gets them.
   profile,
   settings,
-  # name -> the role's agents/<name>.md, rendered with `profile`.
-  roleSources,
+  # The roles' agents/<name>.md rendered with `profile`, as `renderRoles` in
+  # ../default.nix gives them.
+  roles,
   # Permission deny rules that hold off the factory too: no push to main, no
   # reading credentials or keys.
   deny,
@@ -132,9 +133,8 @@ let
   );
 
   rows = mkRows {
-    inherit profile roleSources;
+    inherit profile roles;
     inherit (target) instructions skillFarm;
-    roleInstructions = profile.instructions;
   };
 
   # The files in the layout of codegen/home.nix, folded so one path with two

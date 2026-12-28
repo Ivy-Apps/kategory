@@ -238,8 +238,17 @@ let
 
   # The factory's sessions and subagents get its profile's instructions on top
   # of the shared ones, and no other host does.
-  agentSources = renderAgents agents.roles baseProfile.instructions;
-  factoryAgentSources = renderAgents agents.roles factoryProfile.instructions;
+  baseRoles = renderRoles baseProfile.instructions;
+  factoryRoles = renderRoles factoryProfile.instructions;
+  agentSources = baseRoles.sources;
+  factoryAgentSources = factoryRoles.sources;
+
+  # Every role's built file by name, beside the instructions they were rendered
+  # with, which say what each file holds.
+  renderRoles = instructions: {
+    inherit instructions;
+    sources = renderAgents agents.roles instructions;
+  };
 
   # The agent files of one Claude setup, each with its place under $HOME and
   # what it holds, as `agents.holds` says it: the lead's instructions, the
@@ -251,19 +260,25 @@ let
       # The lead's built instructions and the skills' farm.
       instructions,
       skillFarm,
-      # name -> the role's built file, and the instructions those files were
-      # rendered with: a flavor's roles are not always its own profile's.
-      roleSources,
-      roleInstructions,
+      # From `renderRoles`: a flavor's roles are not always its own profile's.
+      roles,
     }:
     let
-      row = path: source: holds: { inherit path source holds; };
+      # Target maps of codegen/home.nix as rows, all holding `holds`.
+      rowsOf = holds: lib.concatMap (lib.mapAttrsToList (path: source: { inherit path source holds; }));
+      roleHolds = (agents.holds.contents roles.instructions).roles;
     in
-    [ (row home.instructions instructions (agents.holds.contents profile.instructions).lead) ]
-    ++ map (name: row (home.skill name) "${skillFarm}/${name}" (agents.holds.skill name)) profile.skills
-    ++ lib.mapAttrsToList (
-      name: source: row (home.role name) source (agents.holds.contents roleInstructions).roles.${name}
-    ) roleSources;
+    rowsOf (agents.holds.contents profile.instructions).lead [
+      { ${home.instructions} = instructions; }
+    ]
+    ++ lib.concatMap (
+      name: rowsOf (agents.holds.skill name) (home.skills skillFarm [ name ])
+    ) profile.skills
+    ++ lib.concatLists (
+      lib.mapAttrsToList (
+        name: source: rowsOf roleHolds.${name} (home.roles { ${name} = source; })
+      ) roles.sources
+    );
 
   # A flavor as `agents.manifest` takes it. Claude Code sends a role's
   # preloaded skills as messages.
@@ -482,14 +497,12 @@ rec {
   wrappers =
     map (wrapper: {
       inherit wrapper;
-      roleSources = agentSources;
-      roleInstructions = baseProfile.instructions;
+      roles = baseRoles;
     }) packages
     ++ [
       {
         inherit (factory) wrapper;
-        roleSources = factoryAgentSources;
-        roleInstructions = factoryProfile.instructions;
+        roles = factoryRoles;
       }
     ];
 
@@ -498,11 +511,7 @@ rec {
   flavors =
     lib.listToAttrs (
       map (
-        {
-          wrapper,
-          roleSources,
-          roleInstructions,
-        }:
+        { wrapper, roles }:
         lib.nameValuePair wrapper.name (mkManifestFlavor {
           configDir = "~/.claude";
           rows =
@@ -513,7 +522,7 @@ rec {
               })
               (mkRows {
                 inherit (wrapper) profile instructions skillFarm;
-                inherit roleSources roleInstructions;
+                inherit roles;
               });
         })
       ) wrappers
@@ -533,7 +542,7 @@ rec {
     inherit mkRows;
     profile = factoryProfile;
     settings = lib.recursiveUpdate settings.base factoryExtraSettings;
-    roleSources = factoryAgentSources;
+    roles = factoryRoles;
     deny = import ./deny.nix;
     inherit mkRelay mkChief telemetryEnv;
     withListener = hookSettings.withListener (lib.getExe listener);
