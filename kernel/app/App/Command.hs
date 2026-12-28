@@ -259,7 +259,12 @@ import Facts.Review.Logic.Seed (
     tieredBy,
  )
 import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Roadmap.Api qualified as Roadmap (roleText, untilText)
+import Facts.Roadmap.Api qualified as Roadmap (
+    Park (..),
+    Release (..),
+    roleText,
+    untilText,
+ )
 import Facts.Workgraph.Api (WorkgraphEvent (SliceDropped, TaskDropped))
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (taskStateArgs)
@@ -330,6 +335,7 @@ import Processes.Hooks.Workflows.Listener (
  )
 import Processes.RoadmapCommands.Api qualified as Roadmap (
     ChangeOnly (..),
+    ChiefAct (..),
     EditRefusal,
     Fix (..),
     InputRefusal,
@@ -337,6 +343,8 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     TypedEdit (..),
     TypedFlags (..),
     acceptedLines,
+    deployStepText,
+    editRefused,
     inputRefused,
     notMade,
  )
@@ -549,6 +557,8 @@ data Command
       ShowRoadmap
     | -- | An edit of them, its flags as typed: some read only against the roadmap.
       EditRoadmap Roadmap.TypedEdit
+    | -- | The items of this other run's roadmap, taken into the worktree's run.
+      TakeRoadmap RunId
     | -- | Answers chief writes into the root runs that asked.
       RelayAnswers Relayed
     | -- | The findings on stdin raised from this concern ('RaiseFrom').
@@ -632,6 +642,8 @@ data ChiefStep
     | CloseIssue Closing
     | ArchiveRun RunId (Maybe Ended)
     | ArchiveDead
+    | -- | On the roadmap's item of this name, as typed.
+      ActOnItem Text Roadmap.ChiefAct
     deriving stock (Eq, Show)
 
 -- | How the wrapper that ended a session names it.
@@ -1225,11 +1237,11 @@ commandInfo steps scope argv =
             , Optparse.command
                 "roadmap"
                 ( Optparse.info
-                    ( Optparse.hsubparser (roadmapAdd <> roadmapChange <> roadmapDrop)
+                    ( Optparse.hsubparser (roadmapAdd <> roadmapChange <> roadmapDrop <> roadmapTake)
                         <|> pure (Right ShowRoadmap)
                     )
                     ( Optparse.progDesc
-                        "The run's roadmap: bare, print its items; or add, change or drop one"
+                        "The run's roadmap: bare, print its items; or add, change or drop one, or take another run's"
                         <> Optparse.footerDoc (Just (vsep (map paragraph roadmapFooter)))
                     )
                 )
@@ -1810,6 +1822,11 @@ commandInfo steps scope argv =
     roadmapDrop =
         sub "drop" "Drop an item: its id is never used again" $
             Right . EditRoadmap . Roadmap.TypedDrop <$> textArgument "<item>"
+    roadmapTake =
+        sub
+            "take"
+            "Add the new items of another run's roadmap, all or none: an item already here stays as it is, and what differs is printed"
+            (fmap TakeRoadmap . runId <$> textArgument "<run>")
     itemBrief = textOption "brief" "<run>:<seq>" "the stored file its agent is started with"
     itemRole = textOption "role" (choices Roadmap.roleText) "the lead that builds it"
     itemFlags =
@@ -2018,8 +2035,42 @@ commandInfo steps scope argv =
                     <> chiefMerge
                     <> chiefCloseIssue
                     <> chiefArchive
+                    <> chiefRoadmap
                 )
             )
+    chiefRoadmap =
+        sub
+            "roadmap"
+            "Log in chief's run what became of an item of its roadmap"
+            (Optparse.hsubparser (itemPark <> itemRetry <> itemLeaveOpen <> itemDeploy))
+    itemPark =
+        sub "park" "The item waits: for a step of the user, or as it failed" . onItem $
+            fmap (Roadmap.Parks . Roadmap.NeedsUser) . said "--needs-user" parseNonBlank
+                <$> textOption "needs-user" "<step>" "what the user has to do"
+                <|> fmap (Roadmap.Parks . Roadmap.Failed) . said "--failed" parseNonBlank
+                    <$> textOption "failed" "<why>" "why its work failed"
+    itemRetry =
+        sub "retry" "A parked item goes on" . onItem $
+            fmap (Roadmap.Releases . Roadmap.UserDid) . said "--user-did" parseVerbatim
+                <$> textOption "user-did" "<words>" "the user's own words that their step is done"
+                <|> fmap (Roadmap.Releases . Roadmap.Changed) . said "--changed" parseNonBlank
+                    <$> textOption "changed" "<what>" "what changed since it failed"
+    itemLeaveOpen =
+        sub "leave-open" "Its finished pull request stays open, at the head the watch saw last"
+            . onItem
+            $ fmap Roadmap.LeavesOpen . said "<why>" parseNonBlank <$> textArgument "<why>"
+    itemDeploy =
+        sub "deploy" "A deploy of the merged item was asked for, or is live" . onItem $
+            ( \raw ->
+                parsedOr
+                    ("deploy " <> raw)
+                    ("it is one of " <> choices Roadmap.deployStepText)
+                    (Roadmap.Deploys <$> parseByNameAnyCase Roadmap.deployStepText raw)
+            )
+                <$> textArgument (choices Roadmap.deployStepText)
+    onItem act = (\item -> fmap (Chief . ActOnItem item)) <$> textArgument "<item>" <*> act
+    said :: Text -> (Text -> Maybe a) -> Text -> Either Failure a
+    said flag parse = parsedOr flag "its text is not blank" . parse
     chiefCheck =
         sub
             "check"
@@ -3454,6 +3505,8 @@ data CommandRefusal
       RoadmapInputRefused Roadmap.InputRefusal
     | -- | A roadmap command that made no event of its flags. Only told.
       RoadmapEditRefused Roadmap.EditRefusal
+    | -- | A take of another run's roadmap, in the words of its refusal. Only told.
+      RoadmapTakeRefused Roadmap.Refused
     deriving stock (Eq, Show)
 
 {- | The escape hatch a command is, if any: a move the run's hooks or its
@@ -3518,6 +3571,7 @@ hatchOf = \case
     MergeSlice {} -> Nothing
     ShowRoadmap -> Nothing
     EditRoadmap _ -> Nothing
+    TakeRoadmap _ -> Nothing
 
 -- | The hatch a @state record@ is: a worker's spawn or hand-back the hook records.
 recordingHatch :: Recording -> Maybe Hatch
@@ -3700,6 +3754,7 @@ explainRefusal g strict fuel at = \case
     LinkRefused dup root refusal -> linkRefused dup root refusal
     RoadmapInputRefused refusal -> roadmapFailure (Roadmap.inputRefused refusal)
     RoadmapEditRefused refusal -> roadmapFailure (Roadmap.notMade refusal)
+    RoadmapTakeRefused refusal -> roadmapFailure refusal
     ReReviewLeft rids ->
         let unmet = Text.unwords (map Requirement.requirementIdText (toList rids))
          in Failure
@@ -4856,7 +4911,7 @@ explain g strict fuel at = \case
                     <> " order by id"
                 )
                 `commented` "it lists the run's notes and artifacts, each by its seq and tier"
-    RoadmapRefused _ -> refused "the roadmap event" "the roadmap does not take it" goOn
+    RoadmapRefused refusal -> roadmapFailure (Roadmap.editRefused refusal)
     NotChiefsRun ->
         refused
             "the event"
@@ -5441,7 +5496,7 @@ refusalCode =
             NoActiveInstruction {} -> "no_active_instruction"
             NoOpenNeed {} -> "no_open_need"
             UnknownItem {} -> "unknown_item"
-            RoadmapRefused _ -> "roadmap_refused"
+            RoadmapRefused inner -> (Roadmap.editRefused inner).code
             NotChiefsRun -> "not_chiefs_run"
             RevivesMode {} -> "revives_mode"
         FileUnreadable {} -> "file_unreadable"
@@ -5476,6 +5531,7 @@ refusalCode =
             Log.PastFileEnd {} -> "past_file_end"
         RoadmapInputRefused inner -> (Roadmap.inputRefused inner).code
         RoadmapEditRefused inner -> (Roadmap.notMade inner).code
+        RoadmapTakeRefused inner -> inner.code
         LinkRefused _ _ inner -> case inner of
             GapCluster.UnknownRoot -> "unknown_root"
             GapCluster.ClosedRoot {} -> "root_closed"

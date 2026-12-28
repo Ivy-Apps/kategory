@@ -84,6 +84,12 @@ spec = describe "a typed edit of the roadmap" $ do
             ]
             $ \(name, edit, stop) -> it name $ edited edit `shouldBe` ([], Left stop)
 
+    it "reads the item of chief's act as an edit reads it" $
+        first
+            (map repairLine)
+            (actEvent mempty (either (error . show) id (decided stacked)) "UPPER" (Deploys WentLive))
+            `shouldBe` (["read <item> UPPER as upper"], Right (DeployLive upper))
+
     it "names its brief before the roadmap is at hand" $
         map
             typedBrief

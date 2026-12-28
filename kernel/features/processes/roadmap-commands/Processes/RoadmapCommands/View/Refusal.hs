@@ -8,6 +8,7 @@ module Processes.RoadmapCommands.View.Refusal (
     inputRefused,
     notMade,
     takeRefused,
+    parksRefused,
     takeOfOwnRun,
 ) where
 
@@ -131,6 +132,22 @@ takeRefused run = \case
                 , why = refused.why <> ", so nothing was taken"
                 , fixes = refused.fixes
                 }
+
+{- | Of a take that brings a park into a run that is not chief's. The code is the
+one that the run's own rule on who logs what has.
+-}
+parksRefused :: RunId -> Refused
+parksRefused run =
+    Refused
+        { code = "not_chiefs_run"
+        , what = "the take"
+        , why =
+            "a new item is parked in run "
+                <> runIdText run
+                <> ", a take brings its park too, and only chief's own run logs a park: nothing was taken"
+        , fixes =
+            pure (addNew "to add here, by hand, the items you need: that logs no park")
+        }
 
 takeOfOwnRun :: RunId -> Refused
 takeOfOwnRun run =

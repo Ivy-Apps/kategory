@@ -8,6 +8,11 @@ module Processes.RoadmapCommands.Logic.Typed (
     typedBrief,
     EditStop (..),
     editEvents,
+    ChiefAct (..),
+    DeployStep (..),
+    deployStepText,
+    actEvent,
+    takeEvents,
 ) where
 
 import Control.Monad.Trans.Class (lift)
@@ -19,6 +24,7 @@ import Control.Monad.Trans.Except (
  )
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.Map.Strict (Map)
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -26,8 +32,8 @@ import Facts.Roadmap.Api
 import Processes.RoadmapCommands.Logic.Edit
 import Processes.RoadmapCommands.Logic.Input
 import Shared.Repaired (Repair, Repaired (..))
-import Shared.Stored.Id (EventRef)
-import Shared.Stored.StepArtifact (parseNonBlank)
+import Shared.Stored.Id (EventRef, SessionId)
+import Shared.Stored.StepArtifact (NonBlank, parseNonBlank)
 
 data TypedEdit
     = {- | The item, its brief and its role, which an add needs, then the flags
@@ -103,6 +109,43 @@ editEvents roadmap =
         (,)
             <$> reading (readTookOut roadmap lower)
             <*> except (maybe (Left (NotRead BlankWhy)) Right (parseNonBlank why))
+
+-- | What chief did about an item, or saw of it.
+data ChiefAct
+    = Parks Park
+    | Releases Release
+    | -- | Its pull request stays open, and why.
+      LeavesOpen NonBlank
+    | Deploys DeployStep
+    deriving stock (Eq, Show)
+
+data DeployStep = AskedFor | WentLive
+    deriving stock (Bounded, Enum, Eq, Show)
+
+deployStepText :: DeployStep -> Text
+deployStepText = \case
+    AskedFor -> "requested"
+    WentLive -> "live"
+
+-- | What chief's act on the item of this name logs, or why nothing, beside the repair of the name.
+actEvent ::
+    Map SessionId Ended ->
+    Roadmap ->
+    Text ->
+    ChiefAct ->
+    ([Repair], Either EditStop RoadmapEvent)
+actEvent ended roadmap name act = runExceptT $ do
+    item <- reading (readItem roadmap name)
+    withExceptT NotMade . except $ case act of
+        Parks park -> Right (ItemParked item park)
+        Releases release -> retry ended roadmap item release
+        LeavesOpen why -> leaveOpen roadmap item why
+        Deploys AskedFor -> Right (DeployRequested item)
+        Deploys WentLive -> Right (DeployLive item)
+
+-- | What a take logs: the parks after the adds, as only an item already here is parked.
+takeEvents :: Taken -> [RoadmapEvent]
+takeEvents taken = map ItemAdded taken.adds <> map (uncurry ItemParked) taken.parks
 
 readChange ::
     Roadmap -> Maybe Text -> Maybe Text -> TypedFlags -> Reading Change
