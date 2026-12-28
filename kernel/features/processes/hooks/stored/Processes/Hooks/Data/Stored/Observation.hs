@@ -187,10 +187,11 @@ observationLine = \case
     DecisionMade decision -> "decision " <> decisionLine decision
     CallDenied denial ->
         "call denied ("
-            <> oneLineText (plainLine (agentKeyText denial.caller))
+            <> callerText denial.caller
             <> ") by "
             <> denierText denial.denier
   where
+    callerText = oneLineText . plainLine . agentKeyText
     agentKeyText = \case
         Main -> "main agent"
         AgentKey agent -> "subagent " <> agent.agentIdText

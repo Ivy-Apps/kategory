@@ -7,7 +7,7 @@ import App.Testlib.World
 import Data.Foldable (for_)
 import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (Decision))
 import Engine.Run.Stored.Weight (Weight (..))
-import Run.Event (Envelope (..), decisionEvent)
+import Run.Event (decisionEvent)
 import Shared.Testlib.Spelled (verbatim)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -22,11 +22,11 @@ spec = describe "state record decision over the doubles" $ before newWorld $ do
             it ("logs one in " <> name <> ", state next as before") $ \world -> do
                 _ <- reach world
                 next <- state world ["next"]
-                earlier <- events world
+                earlier <- eventsOf world
 
                 _ <- called world ["record", "decision", "Kept SQLite"]
 
-                logs <- events world
+                logs <- eventsOf world
                 again <- state world ["next"]
                 drop (length earlier) logs
                     `shouldBe` [decisionEvent (Decision Lead Routine (verbatim "Kept SQLite"))]
@@ -47,7 +47,7 @@ spec = describe "state record decision over the doubles" $ before newWorld $ do
         succeeds
             world
             ["record", "decision", " Kept  SQLite,\n\na server adds a service\n"]
-        logs <- events world
+        logs <- eventsOf world
         take 1 (reverse logs)
             `shouldBe` [ decisionEvent
                             ( Decision
@@ -65,9 +65,5 @@ spec = describe "state record decision over the doubles" $ before newWorld $ do
                                , "fix: state record decision '<words>' [--important]"
                                ]
   where
-    events world = map (.event) <$> logged world
     runningRun world = driveOut world (Record ["fuel.set", "balanced"] : toImplement)
-    stoppedRun world = do
-        reached <- runningRun world
-        succeeds world ["stop", "failed", "no", "access"]
-        pure reached
+    stoppedRun world = runningRun world <* stopRun world
