@@ -20,7 +20,9 @@ main() {
   if systemctl --user show-environment >/dev/null 2>&1; then
     scope=(systemd-run --user --scope --collect --quiet --)
   fi
-  mkdir -p "$dir"
+  # For the user only, as the run store in it may hold a secret from a blocked
+  # command. A dir already there keeps its mode.
+  (umask 077 && mkdir -p "$dir")
   # A subshell detaches it: macOS has no setsid.
   (
     nohup "${scope[@]}" env -i "${keep[@]}" "$state" listener --port "$port" \
