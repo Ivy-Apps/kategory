@@ -77,7 +77,7 @@ echo x >>"$here/$2.tries"
 mapfile -t tries <"$here/$2.tries"
 if [[ -e $here/seed ]]; then . "$here/seed"; fi
 mkdir "$3/repo"
-echo "{\"cwd\":\"$3/repo\",\"try\":${#tries[@]}}" >"$3/ids.json"
+echo "{\"cwd\":\"$3/repo\",\"try\":\"${#tries[@]}\"}" >"$3/ids.json"
 for does in "$here/$2.${#tries[@]}" "$here/does"; do
   if [[ -e $does ]]; then cat "$does"; break; fi
 done

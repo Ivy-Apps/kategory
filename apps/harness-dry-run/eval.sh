@@ -21,8 +21,10 @@ eval_env=(
 )
 
 # eval_turns <harness> <suite dir> <out dir> <trials>
-# Runs every case of the suite <trials> times, six trials at once, and prints
-# `<case>/<trial>/act <ending>` as each trial's one turn ends. A graded turn
+# Runs every case of the suite <trials> times, six trials at once and all first
+# trials before any second one. It prints `<case>/<trial>/act <ending>` as each
+# trial's one turn ends, and before the wait for its second try
+# `<case>/<trial>/act service-error, tried again in 60 s`. A graded turn
 # leaves <out dir>/<case>/<trial>/act.jsonl, whose last line is its `result`, a
 # second `system/init`, or where the cap or the time limit cut it. After a
 # second service error there is only act.part, for a person. Beside either:
@@ -52,8 +54,9 @@ eval_turns() {
 
   # A process group a trial, so that one signal stops all of it.
   set -m
-  for case_file in "$suite_dir"/*/case.json; do
-    for ((trial = 1; trial <= trials; trial++)); do
+  # The cases inside, so a seed that fails shows in the first minutes.
+  for ((trial = 1; trial <= trials; trial++)); do
+    for case_file in "$suite_dir"/*/case.json; do
       if ((running == 6)); then
         wait -n || exit 1
         running=$((running - 1))
@@ -65,8 +68,9 @@ eval_turns() {
   done
   for (( ; running > 0; running--)); do wait -n || exit 1; done
   set +m
+  # Not stop_trials: no trial is left, and the caller goes on to take signals.
+  rm -rf "$scratch"
   trap - EXIT
-  stop_trials "$scratch"
 }
 
 # Ends the run, before a paid turn, when the wall does not start or a command
@@ -90,9 +94,12 @@ refuse_eval() {
   exit 1
 }
 
-# Stops the trials that still run and waits for them, then removes $1.
+# Stops the trials that still run and waits for them, then removes $1. For a
+# shell that exits: it takes no signal from here on, as a second one, which a
+# kill of the whole group can send, would cut this short.
 stop_trials() {
   local group groups
+  trap '' TERM INT HUP
   groups=$(jobs -pr)
   # One that just ended has no group left.
   for group in $groups; do kill -- "-$group" 2>/dev/null || true; done
@@ -108,6 +115,7 @@ eval_trial() {
   mkdir -p "${files%/*}"
   try_turn "$case_dir" "$files"
   if [[ $how == service-error ]]; then
+    echo "$turn service-error, tried again in 60 s"
     sleep 60
     try_turn "$case_dir" "$files"
   fi
