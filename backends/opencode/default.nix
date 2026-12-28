@@ -86,6 +86,13 @@ let
   # Flavor name -> its entry in `agents.manifest`.
   flavors = lib.mapAttrs' (_: flavor: lib.nameValuePair flavor.kategory.name flavor.manifest) shipped;
 
+  captures = import ./captures.nix {
+    inherit pkgs lib scriptedEnv;
+    kategories = lib.mapAttrsToList (_: flavor: flavor.kategory) shipped;
+    inherit (agents.manifest [ flavors ]) installed;
+    inherit (agents) skills;
+  };
+
   # What headless-prelude.sh reads, for each check that runs the review flavor
   # against the scripted model.
   scriptedEnv = {
@@ -179,14 +186,23 @@ lib.mapAttrs (_: flavor: flavor.kategory) shipped
         fi
       '';
 
-  # What every role, lead and skill of each flavor receives, one JSON file
-  # each, captured from the real OpenCode offline: see captures.nix. No check
-  # builds it yet.
-  captures = import ./captures.nix {
-    inherit pkgs lib scriptedEnv;
-    kategories = lib.mapAttrsToList (_: flavor: flavor.kategory) shipped;
-    inherit (agents.manifest [ flavors ]) installed;
-    inherit (agents) skills;
+  # For apps/agent-context's delivery check, which compares what each agent
+  # receives with what we built:
+  # - `captures`: what every role, lead and skill of each flavor receives, one
+  #   JSON file each, captured from the real OpenCode offline: see captures.nix;
+  # - `records`: the committed record of OpenCode's own text in them, one
+  #   <flavor>.lock per captured flavor;
+  # - `expected`: where a flavor may differ from the manifest.
+  delivery = {
+    inherit captures;
+    records = ./records;
+    expected = {
+      # The skills the model may not load: `run` expands no typed /skill, so
+      # OpenCode cannot start them with nobody there.
+      inherit (captures) notCaptured;
+      # Every captured name receives exactly what is installed for it.
+      deviations = { };
+    };
   };
 
   # checks.opencode-review-closure: the review flavor's closure holds no browser
