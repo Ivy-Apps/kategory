@@ -1,0 +1,189 @@
+diff --git a/bin/claude-sessions b/bin/claude-sessions
+new file mode 100755
+--- /dev/null
++++ b/bin/claude-sessions
+@@ -0,0 +1,65 @@
++#!/usr/bin/env python3
++"""claude-sessions: which Claude Code sessions run.
++
++    claude-sessions alive <session id>
++
++Read only, from Claude's own files under ${CLAUDE_CONFIG_DIR:-~/.claude}.
++
++`alive` prints a JSON line per live process of the session and exits 0, or 1
++when none is.
++
++Exit 1 is only ever a proven no. So whatever else goes wrong exits 2, "cannot
++tell", the reason on stderr.
++
++Each running session keeps `sessions/<pid>.json`. Linux only.
++"""
++
++import json
++import os
++import sys
++from pathlib import Path
++
++
++def main() -> None:
++    try:
++        match sys.argv[1:]:
++            case ["alive", session]:
++                rows = alive(config_dir(), session)
++            case _:
++                raise ValueError("usage: claude-sessions alive <id>")
++        for row in rows:
++            print(json.dumps(row))
++    except Exception as error:  # Python's own exit 1 would read as "none is"
++        print(f"claude-sessions: {error!r}", file=sys.stderr)
++        sys.exit(2)
++    sys.exit(0 if rows else 1)
++
++
++def config_dir() -> Path:
++    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
++
++
++def alive(config: Path, session: str) -> list[dict[str, object]]:
++    rows = []
++    files = [p for p in (config / "sessions").iterdir() if p.name.endswith(".json")]
++    for path in sorted(files, key=lambda path: int(path.stem)):
++        try:
++            record = json.loads(path.read_text())
++        except FileNotFoundError:  # Claude removes its own file as it exits.
++            continue
++        if record["procStart"] == started(path.stem) and record["sessionId"] == session:
++            rows.append({"pid": int(path.stem), "status": record["status"]})
++    return rows
++
++
++def started(pid: str) -> str | None:
++    """When the process began, in clock ticks since boot; None when none runs."""
++    try:
++        fields = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
++    except (FileNotFoundError, ProcessLookupError):
++        return None
++    return None if fields[0] in {"Z", "X"} else fields[19]
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/chief/chief.sh b/chief/chief.sh
+new file mode 100755
+--- /dev/null
++++ b/chief/chief.sh
+@@ -0,0 +1,40 @@
++#!/usr/bin/env bash
++# chief close-issue <flags>: closes one GitHub issue, whole in the kernel.
++#
++# stdout holds one line, what was done. Exit 0 done, 2 refused, 1 failed.
++set -euo pipefail
++
++lock_seconds=60
++
++main() {
++  case "${1-}" in
++    close-issue)
++      shift
++      take_lock
++      state chief close-issue "$@" 9>&-
++      ;;
++    *)
++      echo "usage: chief close-issue <flags>" >&2
++      exit 2
++      ;;
++  esac
++}
++
++# Holds fd 9 on the lock file until this script ends. A child that outlives it
++# would keep the lock, so each one that may is started with 9>&-.
++take_lock() {
++  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/chief"
++  mkdir -p "$dir"
++  exec 9>"$dir/start.lock"
++  flock -w "$lock_seconds" 9 ||
++    refuse "another chief start still runs after $lock_seconds s" "run this one again once it is done"
++}
++
++# refuse <what> <fix>
++refuse() {
++  echo "chief: $1" >&2
++  echo "fix: $2" >&2
++  exit 2
++}
++
++main "$@"
+diff --git a/chief/session.sh b/chief/session.sh
+new file mode 100644
+--- /dev/null
++++ b/chief/session.sh
+@@ -0,0 +1,37 @@
++# shellcheck shell=bash
++# Ending a Claude Code session from outside it.
++
++# How long a process gets to exit on each signal.
++end_seconds=10
++
++# end_process <pid>: ends the Claude Code process <pid>; 1 when it still runs.
++# SIGTERM only if SIGINT did not end it. Never SIGKILL. A process gone before a
++# signal is already ended: the rest is skipped, as its pid may by then name
++# another process.
++end_process() {
++  local pid=$1 signal
++  for signal in INT TERM; do
++    if running "$pid"; then
++      echo "SIG$signal to $pid"
++      kill "-$signal" "$pid" 2>/dev/null || true
++    fi
++    if gone "$pid"; then
++      return 0
++    fi
++  done
++  return 1
++}
++
++running() {
++  kill -0 "$1" 2>/dev/null
++}
++
++# gone <pid>: whether <pid> exits within end_seconds.
++gone() {
++  local waited=0
++  while running "$1"; do
++    [ "$waited" -lt "$end_seconds" ] || return 1
++    sleep 1
++    waited=$((waited + 1))
++  done
++}
+diff --git a/docs/harness.md b/docs/harness.md
+new file mode 100644
+--- /dev/null
++++ b/docs/harness.md
+@@ -0,0 +1,27 @@
++# The harness
++
++Two flavors of Claude Code can run side by side on one machine:
++
++| Flavor | Its config dir |
++|---|---|
++| `claude` | `~/.claude`, Claude Code's own |
++| `claude-kategory` | sets `CLAUDE_CONFIG_DIR` to `~/.claude-kategory` |
++
++Both share one run store, `$XDG_STATE_HOME/state`.
++
++## chief
++
++Every worktree chief starts an agent in is locked, so no prune or cleanup
++takes it.
++
++`state chief archive <run>` checks that the run is finished and prints one JSON
++object:
++
++| Key | Value |
++|---|---|
++| `session` | the session that leads the run |
++| `transcript` | the absolute path of its transcript, or `null` where the harness writes none |
++
++`state chief archive <run> --ended gone|interrupted|terminated --session <session>`
++logs the end and unlocks the worktree, unless another session leads the run by
++then.

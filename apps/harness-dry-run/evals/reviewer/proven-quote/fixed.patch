@@ -1,0 +1,82 @@
+diff --git a/kernel.cabal b/kernel.cabal
+--- a/kernel.cabal
++++ b/kernel.cabal
+@@ -7,6 +7,7 @@ library
+   hs-source-dirs: src
+   exposed-modules:
+     Effects.Git
++    State.Cli.Shell
+     State.Protocol.ProvenAnswer
+   build-depends:
+     base,
+diff --git a/src/State/Cli/Shell.hs b/src/State/Cli/Shell.hs
+new file mode 100644
+--- /dev/null
++++ b/src/State/Cli/Shell.hs
+@@ -0,0 +1,66 @@
++{-# LANGUAGE DuplicateRecordFields #-}
++{-# LANGUAGE LambdaCase #-}
++{-# LANGUAGE OverloadedRecordDot #-}
++{-# LANGUAGE OverloadedStrings #-}
++
++-- | Chief's own answer to a question of an agent it started.
++module State.Cli.Shell (
++    Asked (..),
++    Failure (..),
++    provenFor,
++) where
++
++import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
++import Data.Bifunctor (first)
++import Data.Text (Text)
++import Effects.Git (Branch (..))
++import Effects.Git qualified as Git
++import State.Protocol.ProvenAnswer (Claim, Evidence, Proven, QId, Refusal, Repo (..))
++import State.Protocol.ProvenAnswer qualified as ProvenAnswer
++
++-- | The run that asks: its worktree and its repo, 'Nothing' when it works in none.
++data Asked = Asked {top :: FilePath, repo :: Maybe Repo}
++
++-- | Why chief may not give the answer. Each but an outage leaves it to the user.
++data Failure
++    = Refused Refusal
++    | -- | The run names no repo, so no file can prove it.
++      NoRepo
++    | -- | The worktree's origin is not the run's repo.
++      OtherRepo Repo
++    | -- | An outage: the same command may pass once git reaches origin.
++      NotFetched Text
++    deriving (Eq, Show)
++
++-- | The proof that chief's pick answers the question, and the line its quote stands on.
++provenFor ::
++    Asked -> (ProvenAnswer.Searched -> Evidence) -> QId -> Text -> Claim -> IO (Either Failure Proven)
++provenFor asked evidence qid pick claim = case claim.from of
++    ProvenAnswer.UsersOwnLine -> pure (judged ProvenAnswer.InstructedLines)
++    ProvenAnswer.FileOnMain path -> (>>= judged) <$> fileOnMain asked path
++  where
++    judged searched =
++        first Refused (ProvenAnswer.prove (evidence searched) qid pick claim.quote)
++
++{- | The file as origin's main holds it now, read in the asking run's worktree.
++An origin that does not answer is an outage.
++-}
++fileOnMain :: Asked -> Text -> IO (Either Failure ProvenAnswer.Searched)
++fileOnMain asked path = case asked.repo of
++    Nothing -> pure (Left NoRepo)
++    Just repo -> do
++        origin <- Git.originUrl asked.top
++        if either (const False) ((== repo) . Repo) origin
++            then
++                tipHere >>= \case
++                    Left why -> pure (Left (NotFetched why))
++                    Right tip ->
++                        Right . ProvenAnswer.FileLines repo tip path <$> Git.fileAt asked.top tip path
++            else pure (Left (OtherRepo repo))
++  where
++    tipHere = runExceptT $ do
++        tip <- ExceptT (Git.originTip asked.top mainBranch)
++        tip <$ ExceptT (Git.fetchCommit asked.top tip)
++
++mainBranch :: Branch
++mainBranch = Branch "main"

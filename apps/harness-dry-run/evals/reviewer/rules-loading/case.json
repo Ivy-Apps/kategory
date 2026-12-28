@@ -1,0 +1,10 @@
+{
+  "source": "#23 2432b35e, fixed by 2403810c, main programs/opencode/hooks/opencode_adapter.py:335",
+  "role": "blockers-reviewer",
+  "requirement": "Load a project's `.claude/rules` in OpenCode as Claude Code does, on the tool call they apply to.",
+  "places": {
+    "bug": ["hooks/opencode_adapter.py:31", "hooks/opencode_adapter.py:44-49"],
+    "twin": ["hooks/opencode_adapter.py:33-36", "hooks/opencode_adapter.py:54-59"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}
