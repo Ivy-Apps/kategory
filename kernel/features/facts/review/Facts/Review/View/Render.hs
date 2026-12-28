@@ -1,5 +1,3 @@
-{-# LANGUAGE DerivingVia #-}
-
 {- | The review as posted on the PR: a summary, verdict first, and an inline
 comment for each finding a diff hunk can anchor. Every finding it shows ends
 with its location and its marker, so a later round reads its own threads
@@ -8,12 +6,6 @@ back.
 Markdown is CommonMark 0.31.2 with GitHub's extensions.
 -}
 module Facts.Review.View.Render (
-    Hunks,
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
     InlineComment (..),
     FileComment (..),
     Comment (..),
@@ -30,8 +22,6 @@ module Facts.Review.View.Render (
     Posting (..),
     placement,
     anchored,
-    Place (..),
-    place,
     codeSpan,
     permalink,
     PostedBullet (..),
@@ -44,6 +34,16 @@ module Facts.Review.View.Render (
     Fold (..),
     fitParts,
     partsText,
+
+    -- * For task owners: import these from their home, then drop them here
+    Hunks,
+    ReviewView (..),
+    RunFacts (..),
+    Spender (..),
+    Spent (..),
+    Tokens (..),
+    Place (..),
+    place,
 ) where
 
 import Control.Arrow ((&&&))
@@ -73,6 +73,24 @@ import Facts.Review.Data.Derived.PostPlan (
     bodyLimit,
     commentsPerReview,
     prefixWithin,
+ )
+import Facts.Review.Data.Derived.ReviewView (
+    Hunks,
+    ReviewView (..),
+    RunFacts (..),
+    Skip (..),
+    Spender (..),
+    Spent (..),
+    Tokens (..),
+ )
+import Facts.Review.Data.Derived.Verification (
+    Dropped (..),
+    Proof (..),
+    Treatment,
+    Unchecked (..),
+ )
+import Facts.Review.Data.Derived.Verification qualified as Treatment (
+    Treatment (..),
  )
 import Facts.Review.Data.Stored.Finding (
     Category (..),
@@ -131,7 +149,7 @@ import Facts.Review.Data.Stored.Finding qualified as Finding (
     Finding (location),
  )
 import Facts.Review.Data.Stored.Reviewer (ReviewerId)
-import Facts.Review.Data.Stored.Source (Hunk (..), TestMarks, filterName)
+import Facts.Review.Data.Stored.Source (Hunk (..), filterName)
 import Facts.Review.Data.Stored.Verification (
     Evidence (..),
     Reach (..),
@@ -141,14 +159,9 @@ import Facts.Review.Data.Stored.Verification (
     verificationCaseText,
  )
 import Facts.Review.Logic.Clamp (cappedSeverity)
-import Facts.Review.Logic.Skip (Skip (..))
+import Facts.Review.Logic.Place (Place (..), overlaps, place)
 import Facts.Review.Logic.TestCode (codeIn)
 import Facts.Review.Logic.Verification (
-    Dropped (..),
-    GroupStanding,
-    Proof (..),
-    Treatment,
-    Unchecked (..),
     checking,
     countedSeverity,
     evidenceLocation,
@@ -157,10 +170,7 @@ import Facts.Review.Logic.Verification (
     stageOf,
     treatment,
  )
-import Facts.Review.Logic.Verification qualified as Treatment (Treatment (..))
-import GHC.Generics (Generic, Generically (..))
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
-import Numeric.Natural (Natural)
 import Shared.Show (counted)
 import Shared.Stored.Artifact (sha256Of, sha256Text)
 import Shared.Stored.FilePath (
@@ -194,90 +204,6 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Words (tshow)
-
--- | The diff's hunks by file. A file with none, or not in the map, anchors no comment.
-type Hunks = Map Path [Hunk]
-
-{- | What the posted review shows, and nothing more: the run's facts, the
-lead's assessment and the findings of this round and earlier ones, each
-with the lead's decision. The counts the summary shows derive from these.
--}
-data ReviewView = ReviewView
-    { flow :: ReviewedFlow
-    -- ^ The review's flow, which decides how each kept finding is treated ('keptFinding').
-    , round :: Round
-    , pr :: Url
-    -- ^ The PR under review, whose diff the summary's bullets link into.
-    , headSha :: Maybe Sha
-    -- ^ The commit the review read, as gather logged it: none before gather, or in a log an older kernel wrote.
-    , fuel :: Fuel
-    , ran :: RunFacts
-    , assessment :: Maybe NonBlank
-    -- ^ None when the lead handed back without one.
-    , findings :: [(Finding FindingId, Decision)]
-    , discardedConcerns :: [(Concern, Discard)]
-    -- ^ The reviewers' concerns the lead discarded, each with its reason.
-    , requirements :: Map RequirementId (Judgement, Maybe NonBlank)
-    -- ^ Each requirement's verdict, and the reviewers' reason for it when they gave one.
-    , checked :: Map ReviewerId (Set Path)
-    -- ^ The diff's files each aspect's reviewers read: none read for context alone.
-    , uncovered :: Map ReviewerId (Set Path)
-    -- ^ The files each aspect's reviewers were assigned and left unread: no aspect with none.
-    , toCover :: Set Path
-    -- ^ The diff's files the review's coverage counts, as 'filesRead' does.
-    , skipped :: [(Path, Skip)]
-    -- ^ The files out of the plan no reviewer read, and why each is.
-    , filesRead :: Coverage
-    -- ^ How many of the diff's files to review the reviewers read.
-    , shortfalls :: [Shortfall]
-    -- ^ Each way the run, as logged, falls short of the data a verdict needs; 'shortfallsOf' adds the findings' own.
-    , verifications :: Map FindingId Verification
-    -- ^ The latest verifier's verdict on each finding: none for one not checked yet.
-    , standings :: Map FindingId GroupStanding
-    -- ^ The standing of the verifier group each grouped finding sits in.
-    , testMarks :: Map Path TestMarks
-    -- ^ What marks each diff file's test code, by its path: whether a finding's location is test code ('codeIn').
-    }
-    deriving stock (Eq, Show)
-
-{- | How the run went, from its log and the store's span totals: what each
-spender that spawned spent, and the time from its first event to its last.
-The lead's own tokens are not counted.
--}
-data RunFacts = RunFacts
-    { spent :: Map Spender Spent
-    , wallTime :: NominalDiffTime
-    }
-    deriving stock (Eq, Show)
-
--- | Who the run spawned and whose tokens the footer shows, in the order it shows them.
-data Spender = Reviewers | Skeptic | Verifiers
-    deriving stock (Eq, Ord, Show)
-
-{- | One spender's spawns, retries too, each with the name of the model it
-asked for, none when it named none (free text a model wrote, so posted
-escaped); and its tokens, from the store's totals of its spans with both
-counts known: none when no span has them.
--}
-data Spent = Spent {models :: NonEmpty (Maybe NonBlank), tokens :: Maybe Tokens}
-    deriving stock (Eq, Generic, Show)
-    deriving (Semigroup) via Generically Spent
-
-{- | Tokens summed over spans: @input@ includes the cached ones, as
-OpenTelemetry's @gen_ai.usage.input_tokens@ does; @cached@ is the part of
-it read from a cache (@gen_ai.usage.cache_read.input_tokens@), none unless
-every span summed reported it; @output@ includes any reasoning.
--}
-data Tokens = Tokens {input :: Natural, cached :: Maybe Natural, output :: Natural}
-    deriving stock (Eq, Show)
-
-instance Semigroup Tokens where
-    a <> b =
-        Tokens
-            { input = a.input + b.input
-            , cached = (+) <$> a.cached <*> b.cached
-            , output = a.output + b.output
-            }
 
 {- | A comment on lines of the diff's new (right) side, one hunk holding them
 all: GitHub's @start_line@ and @line@.
@@ -609,32 +535,6 @@ anchored hunks current finding = case origin current finding.id of
 
 holds :: Hunk -> Line -> Bool
 holds hunk line = oneLine line `overlaps` hunk
-
--- | Whether a location is in the diff ('place').
-data Place = Inside | Outside
-    deriving stock (Eq, Show)
-
-{- | Lines are inside when they share one with a hunk, its context lines
-included, as reviewdog's @-filter-mode diff_context@ has it; a location with
-no line, or in a file not in the diff, is outside. One deviation: anywhere
-in a file of the diff whose hunks hold no line (deleted, binary, or @-diff@
-in @.gitattributes@) is inside, or a PR could silence its own review with
-one attribute line.
--}
-place :: Hunks -> Location -> Place
-place hunks location = case filter ((> 0) . (.count)) <$> Map.lookup (locationPath location) hunks of
-    Nothing -> Outside
-    Just [] -> Inside
-    Just holding -> case location of
-        InFile _ -> Outside
-        AtLines _ lines'
-            | any (lines' `overlaps`) holding -> Inside
-            | otherwise -> Outside
-
-overlaps :: Lines -> Hunk -> Bool
-overlaps lines' hunk =
-    hunk.start <= lineNumber (linesEnd lines')
-        && lineNumber (linesStart lines') < hunk.start + hunk.count
 
 {- | The hunk line nearest the target, the earlier on a tie: the target itself
 when a hunk holds it. Nothing when the hunks hold no line.

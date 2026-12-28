@@ -5,6 +5,13 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Data.Derived.Verification (
+    Checking (..),
+    GroupStanding (..),
+    Proof (..),
+    Treatment (..),
+    Unchecked (..),
+ )
 import Facts.Review.Data.Stored.Finding (
     Category,
     Confidence (..),
@@ -21,11 +28,6 @@ import Facts.Review.Data.Stored.Verification (
  )
 import Facts.Review.Logic.TestCode (Code (..))
 import Facts.Review.Logic.Verification (
-    Checking (..),
-    GroupStanding (..),
-    Proof (..),
-    Treatment (..),
-    Unchecked (..),
     VerifyRefusal (..),
     checking,
     countedSeverity,

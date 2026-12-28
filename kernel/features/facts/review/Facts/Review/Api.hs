@@ -458,6 +458,30 @@ import Facts.Review.Data.Derived.PostPlan (
     trimFileLevel,
     withLine,
  )
+import Facts.Review.Data.Derived.ReviewLog (
+    Logged (finding, triage),
+    LoggedConcern (concern, slot),
+    OrderedShard,
+    Remaining (..),
+    ReviewLog (causes, found, owners, plan, rejected, sources, verifications),
+    Triage (..),
+ )
+import Facts.Review.Data.Derived.ReviewView (
+    Hunks,
+    ReviewView (..),
+    RunFacts (..),
+    Spender (..),
+    Spent (..),
+    Tokens (..),
+ )
+import Facts.Review.Data.Derived.Verification (
+    CapSource (..),
+    Capped (..),
+    Dropped (..),
+    Treatment (..),
+    Unverdicted (..),
+ )
+import Facts.Review.Data.Derived.Work (ReviewerWork, VerifierWork)
 import Facts.Review.Data.Stored.BodyKind (
     BodyKind (..),
     Reader (PlanLead, Verifier),
@@ -647,8 +671,6 @@ import Facts.Review.Logic.Cause (
     unownedCauses,
  )
 import Facts.Review.Logic.Clamp (
-    CapSource (..),
-    Capped (..),
     capSourceName,
     categoryCap,
     codeCap,
@@ -663,7 +685,6 @@ import Facts.Review.Logic.DiffLines (
  )
 import Facts.Review.Logic.Evolve (
     PastCap,
-    ReviewerWork,
     SlotEdit (..),
     briefPrefix,
     briefSlot,
@@ -705,17 +726,11 @@ import Facts.Review.Logic.Handback (
  )
 import Facts.Review.Logic.Log (
     LineAtHead (LineAtHead),
-    Logged (finding, triage),
-    LoggedConcern (concern, slot),
-    OrderedShard,
     ReadOf (..),
     Refusal (..),
-    Remaining (..),
-    ReviewLog (causes, found, owners, plan, rejected, sources, verifications),
     Settled,
     SlotStanding (..),
     Staffing (..),
-    Triage (..),
     TriageRefusal (..),
     causeOwned,
     concernDropped,
@@ -783,9 +798,6 @@ import Facts.Review.Logic.Seed (
  )
 import Facts.Review.Logic.TestCode (Code (Test), noMarks)
 import Facts.Review.Logic.Verification (
-    Dropped (..),
-    Treatment (..),
-    Unverdicted (..),
     VerifyRefusal (FileAbsent, NoBase),
     evidenceOf,
     quoteRefusal,
@@ -797,7 +809,6 @@ import Facts.Review.Logic.Verification (
  )
 import Facts.Review.Logic.Verifiers (
     GroupEdit (..),
-    VerifierWork,
     briefGroup,
     groupFindings,
     groupText,
@@ -839,17 +850,11 @@ import Facts.Review.View.PostPlan (
  )
 import Facts.Review.View.Render (
     FileComment (..),
-    Hunks,
     InlineComment (..),
     Kept (..),
     Placement (..),
     Posting (..),
     ReviewPart (..),
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
     keptFinding,
     markdownText,
     placement,

@@ -20,6 +20,16 @@ import Facts.Review.Data.Derived.PostPlan (
     bodyLimit,
     commentsPerReview,
  )
+import Facts.Review.Data.Derived.ReviewView (
+    Hunks,
+    ReviewView (..),
+    RunFacts (..),
+    Skip (..),
+    Spender (..),
+    Spent (..),
+    Tokens (..),
+ )
+import Facts.Review.Data.Derived.Verification (GroupStanding (PastCap, Settled))
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     Confidence (..),
@@ -75,8 +85,7 @@ import Facts.Review.Data.Stored.Verification (
     Reach (..),
     Verification (..),
  )
-import Facts.Review.Logic.Skip (Skip (..))
-import Facts.Review.Logic.Verification (GroupStanding (PastCap, Settled))
+import Facts.Review.Logic.Place (Place (..), place)
 import Facts.Review.Testlib.FindingGen (
     genCategory,
     genDecision,
@@ -108,22 +117,15 @@ import Facts.Review.View.Render (
     Comment (..),
     FileComment (..),
     Fold (..),
-    Hunks,
     InlineComment (..),
     Item (..),
     Kept (..),
     Part (..),
-    Place (..),
     Placement (..),
     PostedBullet (PostedBullet),
     Posting (..),
     Priority (..),
     ReviewPart (..),
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
     anchored,
     codeSpan,
     fitParts,
@@ -134,7 +136,6 @@ import Facts.Review.View.Render (
     parseInline,
     partsText,
     permalink,
-    place,
     placement,
     reviewParts,
     verdictOf,

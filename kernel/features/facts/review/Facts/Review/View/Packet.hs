@@ -23,6 +23,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Data.Derived.ReviewLog (Remaining (..), ReviewLog (..))
 import Facts.Review.Data.Stored.BodyKind (
     BodyKind (..),
     Budget (..),
@@ -49,8 +50,6 @@ import Facts.Review.Logic.Conversation (
 import Facts.Review.Logic.Fence (escapeClosing, fenced)
 import Facts.Review.Logic.Log (
     Refusal (UnknownShard),
-    Remaining (..),
-    ReviewLog (..),
     remaining,
     slotShards,
  )

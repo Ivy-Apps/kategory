@@ -164,8 +164,6 @@
 - kernel#json-in-codec-and-view#lib/joined-app/Processes/Poster/Workflows/GitHub
 - kernel#known-place#lib/processes-chief-tests/Processes/Chief/QueriesSpec
 - kernel#known-place#lib/processes-poster-tests/Processes/Poster/PostPySpec
-- kernel#logic-is-above-data-only#lib/facts-review/Facts/Review/Logic/DiffLines
-- kernel#logic-is-above-data-only#lib/facts-review/Facts/Review/Logic/Log
 - kernel#only-the-store-names-sqlite#test/state-e2e/App/E2E/Harness
 - kernel#processes-use-doors#lib/joined-app/Processes/Chief/Logic/ChiefArchive
 - kernel#processes-use-doors#lib/joined-app/Processes/Chief/Logic/ChiefStart
