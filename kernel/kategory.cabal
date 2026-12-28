@@ -89,6 +89,7 @@ library shared
     Shared.Stored.HttpStatus
     Shared.Stored.Id
     Shared.Stored.IJson
+    Shared.Stored.ItemId
     Shared.Stored.LineCounts
     Shared.Stored.Login
     Shared.Stored.MergedTree
@@ -665,7 +666,6 @@ library processes-chief-stored
   hs-source-dirs:  features/processes/chief/stored
   exposed-modules: Processes.Chief.Data.Stored.Event
   build-depends:
-    , kategory:facts-roadmap
     , kategory:shared
     , text
     , time

@@ -339,7 +339,7 @@ allowed =
         UpgraderFlow -> inFlow
         Architect -> Engineer : inFlow
         Tenx -> Engineer : inFlow
-        ChiefStored -> Questions : Roadmap : core
+        ChiefStored -> Questions : core
         HandbacksStored -> core
         HandoverStored -> core
         HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
@@ -1017,6 +1017,7 @@ inLayer = \case
         , "Shared.Stored.Codec"
         , "Shared.Stored.HttpStatus"
         , "Shared.Stored.IJson"
+        , "Shared.Stored.ItemId"
         , "Shared.Stored.PlanFile"
         , "Shared.Stored.QId"
         , "Shared.Stored.Reply"
