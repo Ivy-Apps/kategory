@@ -4,11 +4,14 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
-import Facts.Questions.Api (QuestionEvent (Forwarded, QuestionParked))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (Itself),
+    Decider (UserSaid),
+    Kind (Pick),
+    QuestionEvent (Forwarded, QuestionParked),
+ )
 import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

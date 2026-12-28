@@ -650,6 +650,8 @@ library processes-chief
   import:          shared-properties
   hs-source-dirs:  features/processes/chief
   exposed-modules:
+    Processes.Chief.Api
+    Processes.Chief.Data.Derived.LiveSessions
     Processes.Chief.Effects.Impl.Sessions
     Processes.Chief.Effects.Sessions
     Processes.Chief.Logic.Acts
