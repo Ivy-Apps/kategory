@@ -3,7 +3,7 @@ module App.LineTextSpec (spec) where
 import App.LineText
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (annotateShow, assert, failure, forAll)
+import Hedgehog (annotateShow, assert, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -18,7 +18,7 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "App.LineText" $ do
     it
-        "prints a note's text whole, ended by a newline, with at most that one character added"
+        "prints a note's text whole, ended by a newline, which it adds only where there is none"
         . hedgehog
         $ do
             text <- forAll (Gen.text (Range.linear 0 40) (Gen.element ("ab \n" :: String)))
@@ -29,6 +29,7 @@ spec = describe "App.LineText" $ do
             assert (text `Text.isPrefixOf` printed)
             assert ("\n" `Text.isSuffixOf` printed)
             assert (Text.length printed - Text.length text <= 1)
+            lineText (line 2 (noted printed)) === InWords printed
 
     it "prints an instruction's text word for word" $
         lineText (line 2 (told RuleInstruction "Ask  me\nfirst."))

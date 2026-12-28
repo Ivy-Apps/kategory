@@ -37,6 +37,7 @@ import App.Testlib.World (
     succeeded,
     succeeds,
     transcriptFile,
+    unknownType,
     untaskedChild,
  )
 import Control.Monad (void)
@@ -715,7 +716,7 @@ notesRegistered world path =
 unreadAt :: Int64 -> [EventRow] -> [EventRow]
 unreadAt n =
     map
-        (\row -> if row.seq == n then row {Row.eventType = "no_such_event"} else row)
+        (\row -> if row.seq == n then row {Row.eventType = unknownType} else row)
 
 -- | @state show@ of this @\<run\>:\<seq\>@.
 showLine :: IORef World -> Text -> IO Ran
