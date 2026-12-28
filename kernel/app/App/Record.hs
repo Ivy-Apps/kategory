@@ -111,7 +111,10 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Notes.Data.Stored.Instruction (Instruction (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    instructionKindText,
+ )
 import Facts.Notes.Data.Stored.Stopgap (
     StopgapAt (..),
     parseStopgapKey,
@@ -156,6 +159,7 @@ import Facts.Review.Logic.Seed (
     tierChoices,
     tieredBy,
  )
+import Facts.Workgraph.Data.Stored.Codec (prStates)
 import Facts.Workgraph.Data.Stored.Slice (Slice, SliceMove)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..), Sing (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), Sing (..), fanOuts)
@@ -163,7 +167,6 @@ import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
-import Run.Codec qualified as Codec
 import Run.Event (Event (..), tookIn)
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
@@ -934,7 +937,7 @@ recordables =
     , atRoot
         $ Recordable
             "instructed"
-            ("<" <> choices Codec.instructionKindText <> "> <verbatim>")
+            ("<" <> choices instructionKindText <> "> <verbatim>")
             []
             [Flag "replaces" (slotName SeqSlot) Optional]
         $ \a -> case a.positional of
@@ -945,11 +948,11 @@ recordables =
                             ( "no instruction kind "
                                 <> raw
                                 <> ": one of "
-                                <> choices Codec.instructionKindText
+                                <> choices instructionKindText
                             )
                         )
                         Right
-                        (parseByName Codec.instructionKindText raw)
+                        (parseByName instructionKindText raw)
                 text <-
                     maybe
                         (Left "the user's words")
@@ -1094,7 +1097,7 @@ recordables =
                             (Right . moving task . Round)
                             (parsePrUrl pr)
                     [task, state, pr]
-                        | Just moved <- lookup state Codec.prStates ->
+                        | Just moved <- lookup state prStates ->
                             Right (moving task (moved (Url pr)))
                     task : "parked" : why@(_ : _) ->
                         Right (moving task (Parked (Text.unwords why) (Url <$> option "pr" a)))
@@ -1144,7 +1147,7 @@ recordables =
         _ -> Left "no arguments: state task add records each task first"
     named name usageText build = atRoot (Recordable name usageText [] [] (build . (.positional)))
     moving task = MovesTask (TaskId task)
-    prStateNames = Text.intercalate "|" (map fst Codec.prStates)
+    prStateNames = Text.intercalate "|" (map fst prStates)
     outcome event = Recordable (eventText event)
     nothing done = outcome (Catalog.outcomeEvent (Catalog.outcome done)) "" [] [] $ \a -> case a.positional of
         [] -> Right (Plain (tookIn a.scope done))

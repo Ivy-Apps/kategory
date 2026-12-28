@@ -199,6 +199,7 @@ import Engine.Graph.Step (
  )
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (stopText)
 import Engine.Run.Deadline (epochDeadline)
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (
@@ -279,6 +280,7 @@ import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Usage.Data.Stored.Usage (parseUsageRow)
 import Facts.Usage.Data.Stored.Usage qualified as Usage
+import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateArgs)
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Facts.Workgraph.Logic.Slice qualified as Slice
@@ -519,14 +521,13 @@ import Processes.Poster.Workflows.GitHub (
 import Processes.Poster.Workflows.Step qualified as Step
 import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
-import Run.Codec (eventType, stopText)
-import Run.Codec qualified as Codec
 import Run.Edits qualified as Edits
 import Run.Event (
     Envelope (..),
     Event (..),
     Source (..),
     artifactsOf,
+    eventType,
     launches,
     placeOf,
     spansOf,
@@ -625,6 +626,7 @@ import Shared.Stored.FlowName (
     defaultLed,
     fixedFuel,
     flowKind,
+    flowText,
     ledOf,
  )
 import Shared.Stored.Fuel (Area, Fuel, unrecorded)
@@ -668,9 +670,11 @@ import Shared.Stored.StepArtifact (
     Task (..),
     TaskId,
     epicNameText,
+    judgementText,
     nonBlankText,
     prAddress,
     runFlowName,
+    shaText,
     shellPathText,
     shellWord,
     taskIdText,
@@ -7115,7 +7119,7 @@ notChief = \case
                         ", only "
                             <> Text.intercalate
                                 ", "
-                                [ runIdText run <> " (" <> Codec.flowText (runFlowName flow) <> ")"
+                                [ runIdText run <> " (" <> flowText (runFlowName flow) <> ")"
                                 | (run, flow) <- others
                                 ]
             )
@@ -7159,7 +7163,7 @@ notChief = \case
     -- The log links no cleared session to the one it was, so the query lists every live fleet run.
     fleetRunsQuery =
         "state sql \"SELECT id, notes_dir FROM runs LEFT JOIN run_states ON run_id = id WHERE flow = '"
-            <> Codec.flowText (runFlowName (Leads Fleet))
+            <> flowText (runFlowName (Leads Fleet))
             <> "' AND coalesce(status, 'active') = 'active' ORDER BY created_at DESC\""
     startOne = ("/" <> leadSkillName (flowSkill Fleet)) `commented` "starts a fleet run"
 
@@ -7611,7 +7615,7 @@ childTold parent since child = case (Fold.over child, child.agentEnded) of
                 )
   where
     flow = runFlowName child.start.flow
-    line = "child " <> runIdText child.run <> " " <> Codec.flowText flow
+    line = "child " <> runIdText child.run <> " " <> flowText flow
     at = stateNameText (askedAt child) <> ", last event " <> since <> " ago"
 
 {- | @state dump <run>@: the run's rows as stored, one JSON Lines line each in
@@ -7782,7 +7786,7 @@ recordedAs ::
 recordedAs after alike recording written = case recording of
     HeadOf task sha ->
         printed
-            ("task " <> taskIdText task <> " head " <> Codec.shaText sha <> "\n" <> nextLine)
+            ("task " <> taskIdText task <> " head " <> shaText sha <> "\n" <> nextLine)
     Plain _ -> requirementsEdited after written <> recorded written
     AddsRequirement _ -> requirementsEdited after written <> recorded written
     Judging _ _ -> recorded written
@@ -8067,8 +8071,8 @@ sliceMoveText = \case
     WorkerSent version -> "spawned v" <> tshow version
     WorkerStopped -> "stopped"
     WorkerEnded version end _ ->
-        "handed back v" <> tshow version <> " " <> Codec.sliceEndingText end
-    SliceMerged sha _ -> "merged " <> Codec.shaText sha
+        "handed back v" <> tshow version <> " " <> sliceEndingText end
+    SliceMerged sha _ -> "merged " <> shaText sha
     WorktreeCut worktree -> "worktree " <> Text.pack (absPathText worktree)
 
 -- | What a command needs, read before the lock.
@@ -8521,7 +8525,7 @@ recordedAlready state = \case
     MovesTask task moved
         | Fold.holdsAlready state task moved ->
             Just
-                (heldAlready ("task " <> taskIdText task <> " " <> Codec.taskStateArgs moved))
+                (heldAlready ("task " <> taskIdText task <> " " <> taskStateArgs moved))
     MovesSlice slice move
         | let moved = move (Slice.liveVersion state.slices slice)
         , Slice.holds (Fold.fuelOf state) slice moved state.slices ->
@@ -8862,9 +8866,9 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
             ( "it judged "
                 <> Requirement.requirementIdText rid
                 <> " "
-                <> Codec.judgementText theirs
+                <> judgementText theirs
                 <> ", not "
-                <> Codec.judgementText typed
+                <> judgementText typed
                 <> ": the first pick's verdicts are the child's"
             )
             "record the pick with no --verdict"
@@ -9023,7 +9027,7 @@ handbackFailure state role child refusal =
         NoSimplified head' ->
             again
                 ( "READY on line 1, then a blank line, then Simplified: "
-                    <> maybe "<head sha>" Codec.shaText head'
+                    <> maybe "<head sha>" shaText head'
                     <> " as the last line"
                 )
         {- A tasked child awaits only CI or a merge: an AWAIT of anything else
@@ -10778,16 +10782,16 @@ childFlow named task = case named of
             Left
                 ( Failure
                     BadInput
-                    ("--flow " <> Codec.flowText (runFlowName asked))
+                    ("--flow " <> flowText (runFlowName asked))
                     ( "task "
                         <> taskIdText task.id
                         <> " runs the "
-                        <> Codec.flowText task.flow
+                        <> flowText task.flow
                         <> " flow"
                     )
                     ( pure
                         ( "state brief "
-                            <> Codec.flowText task.flow
+                            <> flowText task.flow
                             <> " --task "
                             <> taskIdText task.id
                             <> ", in the parent's worktree, prints the init line"
@@ -11071,13 +11075,13 @@ gatheringPr url = do
     pr <-
         readOr
             "a GitHub PR URL"
-            (maybe (Left (Text.unpack (Codec.urlText url))) Right (prAddress url))
+            (maybe (Left (Text.unpack (urlText url))) Right (prAddress url))
     reply <-
         readOr "the Gather reply" . Gather.parseGather
             =<< Gh.graphql (Gather.gatherQuery pr)
     fetched reply.baseOid Git.ShaOnOrigin
     fetched reply.headOid (Git.PullHead pr.number)
-    let base = Event.Branch (Codec.shaText reply.baseOid)
+    let base = Event.Branch (shaText reply.baseOid)
     diff <- Ctx.branchDiff base reply.headOid
     commits <- similarCommits diff.similar
     similar <- case nonEmpty commits of

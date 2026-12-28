@@ -74,6 +74,7 @@ import Engine.Graph.Step (
  )
 import Engine.Plan.Work (Breakdown (..), ChildRun (child), Work (..), asWork)
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (stopText)
 import Engine.Run.Stored.Child (Child (run))
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Principal (
@@ -165,7 +166,6 @@ import Processes.Hooks.Logic.Hook (
     opensChild,
  )
 import Run.Catalog (AnyStep (..))
-import Run.Codec (stopText)
 import Run.Event (Envelope (..), Event (Observed, SelfResumed), labelsOf)
 import Run.Fold (
     Answer (..),

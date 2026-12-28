@@ -180,6 +180,7 @@ import Engine.Graph.Step (
     stepName,
  )
 import Engine.Plan.Work (Kind (..))
+import Engine.Run.Codec (modelOf, responseModelOf)
 import Engine.Run.Stored.Event (Session (..))
 import Engine.Run.Stored.Span (
     Checkout,
@@ -216,6 +217,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     selfResumeType,
  )
 import Processes.Handover.Logic.Relay (AtWork (..), Drain (..), childLeadTasks)
+import Processes.Hooks.Data.Stored.Codec (watchdogWaitOf)
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind,
     Observation (HandbackRefused),
@@ -228,7 +230,6 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Processes.Hooks.Logic.Binding (Slot, SpanLink (..), bindingIn)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
-import Run.Codec (ijsonNatural, modelOf, responseModelOf, watchdogWaitOf)
 import Run.Event (
     Envelope (..),
     Event (HandedOver, Observed, Restarted, SessionStarted, Took),
@@ -249,6 +250,7 @@ import Run.Fold (
 import Run.Role (drawnOutcomes, leads)
 import Run.Table (Steps, agentRoles, checker, familyOf, stepsRunBy)
 import Shared.Stored.Artifact (AbsPath, absPath)
+import Shared.Stored.Codec (ijsonNatural)
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Id (
     AgentId (..),

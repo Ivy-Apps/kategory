@@ -19,7 +19,6 @@
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ChildReviewSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ContextSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/FeedbackSpec
-- kernel#a-feature-has-one-door#lib/app-tests/App/Shell/FixSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/GatherSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/HookSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/MainSpec
@@ -59,7 +58,6 @@
 - kernel#a-feature-has-one-door#lib/joined-run/App/Upgrader/Shell
 - kernel#a-feature-has-one-door#lib/joined-run/Run/Caller
 - kernel#a-feature-has-one-door#lib/joined-run/Run/Catalog
-- kernel#a-feature-has-one-door#lib/joined-run/Run/Codec
 - kernel#a-feature-has-one-door#lib/joined-run/Run/Edits
 - kernel#a-feature-has-one-door#lib/joined-run/Run/Event
 - kernel#a-feature-has-one-door#lib/joined-run/Run/EventCodec
@@ -73,7 +71,6 @@
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/FlowGen
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/RunGen
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/Store/Fixtures
-- kernel#a-feature-has-one-door#lib/run-tests/Run/CodecSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/EventCodecSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/FoldSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/InlineSpec
@@ -143,6 +140,7 @@
 - kernel#a-feature-is-its-own-library#lib/facts-review/Facts/Review/View/Table
 - kernel#a-feature-is-its-own-library#lib/facts-usage/Facts/Usage/Data/Stored/Usage
 - kernel#a-feature-is-its-own-library#lib/facts-usage/Facts/Usage/View/Row
+- kernel#a-feature-is-its-own-library#lib/facts-workgraph/Facts/Workgraph/Data/Stored/Codec
 - kernel#a-feature-is-its-own-library#lib/facts-workgraph/Facts/Workgraph/Data/Stored/Slice
 - kernel#a-feature-is-its-own-library#lib/facts-workgraph/Facts/Workgraph/Data/Stored/Step/Build
 - kernel#a-feature-is-its-own-library#lib/facts-workgraph/Facts/Workgraph/Data/Stored/Step/Fan

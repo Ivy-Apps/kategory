@@ -26,7 +26,12 @@ import Engine.Graph.Effect (Waiting (..))
 import Engine.Graph.Flow (AgentRole (..), scopePath, unqualify)
 import Engine.Graph.Step (StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
-import Engine.Run.Codec (tokenWordName)
+import Engine.Run.Codec (
+    causeText,
+    handoverReasonText,
+    tokenWordName,
+    waitingText,
+ )
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -148,6 +153,7 @@ import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genTier)
 import Facts.Review.Testlib.ShardGen (genShard, plannedShard)
 import Facts.Review.View.Render (Hunk (..))
+import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
@@ -196,17 +202,11 @@ import Processes.Hooks.Data.Stored.Observation (
     sessionEndReasonText,
  )
 import Run.Catalog (AnyOutcome, outcome)
-import Run.Codec (
-    causeText,
-    eventType,
-    handoverReasonText,
-    taskStateKind,
-    waitingText,
- )
 import Run.Event (
     Envelope (..),
     Event (..),
     Source (..),
+    eventType,
     labelsOf,
     stepTook,
     tookIn,

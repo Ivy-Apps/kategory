@@ -10,6 +10,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Codec (stopText)
 import Facts.Questions.Data.Stored.Question (Question (..), kindName)
 import Processes.Chief.Data.Stored.Event (ItemKey (..))
 import Processes.Chief.Logic.Inbox (
@@ -41,7 +42,6 @@ import Processes.Chief.Logic.Waiting (
     questionCode,
  )
 import Processes.Chief.View.PullState (pullStateText, whyText)
-import Run.Codec (stopText)
 import Shared.Show (onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)
 import Shared.Stored.FlowName (flowText)

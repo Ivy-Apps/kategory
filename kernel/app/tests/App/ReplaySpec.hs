@@ -56,8 +56,7 @@ import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Facts.Workgraph.View.Table qualified as Tasks
 import Processes.Handover.View.Packet (utf8Bytes)
 import Processes.Handover.View.Resume qualified as Resume
-import Run.Codec qualified as Codec
-import Run.Event (Envelope (..), Event (FindingVerified), stepTook)
+import Run.Event (Envelope (..), Event (FindingVerified), eventType, stepTook)
 import Run.Fold (
     Refusal (NoEdge),
     RunState (..),
@@ -621,7 +620,7 @@ restOf fixture rows =
 
 -- | The type of each event of the fixture, in order.
 eventTypes :: Text -> [Text]
-eventTypes = map (Codec.eventType . (.event)) . toList . logOf
+eventTypes = map (eventType . (.event)) . toList . logOf
 
 -- | The event a strict replay of the fixture finds no edge for, if that is why it refuses.
 refusedAt :: OpenGraph -> Text -> Maybe Text

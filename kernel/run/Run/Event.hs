@@ -24,6 +24,7 @@ module Run.Event (
     sessionText,
     Digest (..),
     Event (..),
+    eventType,
     HandoverReason (..),
     AgentGone (..),
     Harness (..),
@@ -119,7 +120,7 @@ import Data.Text (Text)
 import Data.Time (UTCTime)
 import Engine.Graph.Effect (Waiting (..))
 import Engine.Graph.Flow (AgentRole (..), ScopePath, qualifyEvent, roleText)
-import Engine.Graph.Step (EventName, Outcome, StateName (..))
+import Engine.Graph.Step (EventName, Outcome, StateName (..), eventText)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -164,7 +165,13 @@ import Engine.Run.Stored.Span (
     unreported,
  )
 import Facts.Feedback.Data.Stored.Feedback (Sentiment)
-import Facts.Gaps.Data.Stored.Gap (Gap, GapMove, GapSource)
+import Facts.Gaps.Data.Stored.Gap (
+    Closure (..),
+    Gap,
+    GapMove (..),
+    GapSource,
+    linkingType,
+ )
 import Facts.Notes.Data.Stored.Instruction (Instruction (..))
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt)
 import Facts.Questions.Data.Stored.Asking (Asking (..))
@@ -183,10 +190,10 @@ import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceMove (..))
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (ChiefEvent)
+import Processes.Chief.Data.Stored.Event (ChiefEvent, chiefEventType)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Processes.Handover.Data.Stored.SelfResume (SelfResume)
-import Processes.Hooks.Data.Stored.Observation (Observation)
+import Processes.Handover.Data.Stored.SelfResume (SelfResume, selfResumeType)
+import Processes.Hooks.Data.Stored.Observation (Observation, observationType)
 import Run.Catalog (AnyOutcome, KnownLayer, outcome, outcomeEvent)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (AbsPath, Artifact)
@@ -520,6 +527,102 @@ data Event
     | -- | What chief's run logs of its inbox: the fold takes it as a no-op ("Processes.Chief.Data.Stored.Event").
       Chief ChiefEvent
     deriving stock (Eq, Show)
+
+-- | An event's type, as the log names it.
+eventType :: Event -> Text
+eventType = \case
+    Started _ -> "started"
+    Extended _ -> "extend"
+    Gapped _ -> "gap"
+    Took scope taken -> eventText (tookEvent scope taken)
+    Stopped _ -> "stop"
+    Reopened _ -> "reopened"
+    Overridden _ _ -> "overridden"
+    Refused _ -> "refused"
+    Asked _ _ -> "asked"
+    RetaggedSecurity _ -> "retagged"
+    RuledOn _ _ -> "ruled"
+    Forwarded _ _ -> "forwarded"
+    Answered {} -> "answered"
+    QuestionParked _ _ -> "parked"
+    Spawning _ -> "spawning"
+    Spawned _ -> "spawned"
+    Resumed _ _ -> "resumed"
+    Gone _ _ -> "gone"
+    HandedBack {} -> "handed_back"
+    TaskMoved _ _ -> "task"
+    Held _ _ -> "held"
+    ActedOn _ _ -> "acted"
+    TaskAdded _ _ -> "task_added"
+    TaskChanged _ _ -> "task_changed"
+    TaskDropped _ -> "task_dropped"
+    Restarted -> "restarted"
+    WorkerHandedBack _ _ -> "worker_handed_back"
+    AgentEnded _ -> "agent_ended"
+    Voided _ _ -> "voided"
+    WorktreeMoved _ _ -> "worktree_moved"
+    ArtifactLogged {} -> "artifact"
+    Noted {} -> "note"
+    Retiered _ _ -> "retiered"
+    HandedOver _ -> "handover"
+    SessionStarted _ -> "session_started"
+    GapMoved _ move -> case move of
+        Propose _ -> "gap_fix_proposed"
+        Close (Fixed _) -> "gap_fixed"
+        Close (WontFix _) -> "gap_wont_fix"
+    GapSourced _ _ -> "gap_sourced"
+    GapSame _ _ -> linkingType
+    SpanStarted _ -> "span_started"
+    SpanEnded {} -> "span_ended"
+    SpanBound {} -> "span_bound"
+    EpicMoved _ move -> case move of
+        Opens _ _ -> "epic_opened"
+        Readies _ -> "epic_ready"
+        Merges -> "epic_merged"
+    TaskHead _ _ -> "task_head"
+    TaskBaseChanged {} -> "task_base_changed"
+    Instructed _ _ -> "instructed"
+    Launched _ -> "launched"
+    UserNeeded _ -> "user_needed"
+    UserNeededDone _ _ -> "user_needed_done"
+    StopgapSet {} -> "stopgap_set"
+    StopgapUnset _ _ -> "stopgap_unset"
+    SliceAdded _ -> "slice_added"
+    SliceChanged _ -> "slice_changed"
+    SliceDropped _ -> "slice_dropped"
+    SliceMoved _ move -> case move of
+        WorkerSent _ -> "slice_spawned"
+        WorkerStopped -> "slice_stopped"
+        WorkerEnded {} -> "slice_handed_back"
+        SliceMerged _ _ -> "slice_merged"
+        WorktreeCut _ -> "slice_worktree"
+    RequirementAdded _ _ -> "requirement_added"
+    RequirementChanged _ _ -> "requirement_changed"
+    RequirementDropped _ -> "requirement_dropped"
+    FedBack _ _ -> "feedback"
+    ReviewerPlanted _ -> "reviewer_planted"
+    ReviewerDropped _ -> "reviewer_dropped"
+    ReviewerMoved _ move -> case move of
+        ReviewerSent -> "reviewer_spawned"
+        ReviewerHandedBack _ _ -> "reviewer_handed_back"
+        ReviewerStopped -> "reviewer_stopped"
+    ReviewGathered _ _ -> "gathered"
+    CausesListed _ -> "causes_listed"
+    CauseOwned _ _ -> "cause_owned"
+    ShardPlanned _ -> "shard"
+    ShardDropped _ -> "shard_dropped"
+    FileDeferred _ _ -> "file_deferred"
+    FileReviewed {} -> "file_reviewed"
+    FindingRaised {} -> "finding"
+    FindingTriaged _ _ -> "triaged"
+    FindingVerified _ _ -> "verified"
+    VerifierPlanted _ _ -> "verifier_planted"
+    VerifiersPastCap _ -> "verifiers_past_cap"
+    ConcernDropped _ _ -> "concern_dropped"
+    RequirementJudged {} -> "requirement_judged"
+    Observed observation -> observationType observation
+    SelfResumed step -> selfResumeType step
+    Chief event -> chiefEventType event
 
 -- | The event a step's outcome appends, at a step in no scope.
 stepTook :: (KnownLayer k) => Outcome (s :: k) l -> Event

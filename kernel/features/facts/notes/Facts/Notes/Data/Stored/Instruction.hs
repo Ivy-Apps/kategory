@@ -3,8 +3,10 @@ module Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     About (..),
     InstructionKind (..),
+    instructionKindText,
 ) where
 
+import Data.Text (Text)
 import Shared.Stored.QId (QId)
 import Shared.Stored.Reply (Reply)
 import Shared.Stored.Text (Verbatim)
@@ -31,3 +33,11 @@ data InstructionKind
     | RuleInstruction
     | PermissionInstruction
     deriving stock (Bounded, Enum, Eq, Show)
+
+-- | An instruction's kind, as @state record instructed@ and the log spell it.
+instructionKindText :: InstructionKind -> Text
+instructionKindText = \case
+    GoalInstruction -> "goal"
+    ScopeInstruction -> "scope"
+    RuleInstruction -> "rule"
+    PermissionInstruction -> "permission"

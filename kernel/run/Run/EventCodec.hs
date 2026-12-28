@@ -57,7 +57,17 @@ import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
 import Engine.Graph.Flow (AgentRole (..), roleText, unqualify)
 import Engine.Graph.Step (StateName (..), eventText)
-import Engine.Run.Codec (tokenWordName)
+import Engine.Run.Codec (
+    causeText,
+    handoverReasonText,
+    modelData,
+    modelOf,
+    reasonText,
+    responseData,
+    responseOf,
+    tokenWordName,
+    waitingText,
+ )
 import Engine.Run.Stored.Child (Child (..), Said (..), Stop (..))
 import Engine.Run.Stored.Concern (Concern (..), concernItems)
 import Engine.Run.Stored.Event (
@@ -115,6 +125,7 @@ import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
     InstructionKind (RuleInstruction),
+    instructionKindText,
  )
 import Facts.Notes.Data.Stored.Stopgap (
     StopgapAt (..),
@@ -181,6 +192,7 @@ import Facts.Review.Logic.Skip (filterName)
 import Facts.Review.Logic.TestCode (TestMarks (..))
 import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.View.Render (Hunk (..))
+import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateKind)
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
@@ -205,6 +217,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     relayRefusalText,
     spawnRefusalText,
  )
+import Processes.Hooks.Data.Stored.Codec (watchdogWaitData, watchdogWaitOf)
 import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
     Quiet (..),
@@ -217,24 +230,7 @@ import Processes.Hooks.Data.Stored.Observation (
     wakeReasonText,
  )
 import Run.Catalog (AnyOutcome, outcomeData, outcomeDecoders)
-import Run.Codec (
-    causeText,
-    eventType,
-    handoverReasonText,
-    ijsonNatural,
-    instructionKindText,
-    modelData,
-    modelOf,
-    reasonText,
-    responseData,
-    responseOf,
-    sliceEndingText,
-    taskStateKind,
-    waitingText,
-    watchdogWaitData,
-    watchdogWaitOf,
- )
-import Run.Event (Envelope (..), Event (..), Source (..))
+import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.Role (drawnDecoders)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -253,6 +249,7 @@ import Shared.Stored.Artifact (
     urlKindText,
  )
 import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
+import Shared.Stored.Codec (ijsonNatural)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.FilePath qualified as Review (Line, lineFrom, lineNumber)
 import Shared.Stored.FlowName (FlowName, flowKind, flowText)

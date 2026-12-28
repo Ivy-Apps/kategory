@@ -80,6 +80,7 @@ library shared
     Shared.ShellCommand
     Shared.Show
     Shared.Stored.Artifact
+    Shared.Stored.Codec
     Shared.Stored.Field
     Shared.Stored.FilePath
     Shared.Stored.FlowName
@@ -263,7 +264,6 @@ library joined-run
     Processes.Poster.Workflows.Step
     Run.Caller
     Run.Catalog
-    Run.Codec
     Run.Edits
     Run.Event
     Run.EventCodec
@@ -483,6 +483,7 @@ library facts-workgraph
   import:          shared-properties
   hs-source-dirs:  features/facts/workgraph
   exposed-modules:
+    Facts.Workgraph.Data.Stored.Codec
     Facts.Workgraph.Data.Stored.Slice
     Facts.Workgraph.Data.Stored.Step.Build
     Facts.Workgraph.Data.Stored.Step.Fan
@@ -606,8 +607,12 @@ library processes-handover-stored
 library processes-hooks-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/hooks/stored
-  exposed-modules: Processes.Hooks.Data.Stored.Observation
+  exposed-modules:
+    Processes.Hooks.Data.Stored.Codec
+    Processes.Hooks.Data.Stored.Observation
+
   build-depends:
+    , aeson
     , kategory:engine
     , kategory:facts-review
     , kategory:processes-handbacks-stored
@@ -1072,7 +1077,6 @@ library run-tests
   exposed-modules:    RunSpecs
   other-modules:
     Run.CallerSpec
-    Run.CodecSpec
     Run.EventCodecSpec
     Run.EventSpec
     Run.FoldSpec
@@ -1415,12 +1419,14 @@ library facts-workgraph-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsWorkgraphSpecs
   other-modules:
+    Facts.Workgraph.Data.Stored.CodecSpec
     Facts.Workgraph.Logic.EpicSpec
     Facts.Workgraph.Logic.SliceSpec
     Facts.Workgraph.Logic.TaskSpec
     Facts.Workgraph.View.TableSpec
 
   build-depends:
+    , aeson
     , containers
     , hedgehog
     , hspec

@@ -65,7 +65,7 @@ import Engine.Plan.Work (
     latest,
  )
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (tokenWordName)
+import Engine.Run.Codec (handoverReasonText, stopToken, tokenWordName)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -85,6 +85,7 @@ import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
     InstructionKind (GoalInstruction),
+    instructionKindText,
  )
 import Facts.Notes.Data.Stored.Stopgap (
     Stopgap (..),
@@ -101,6 +102,7 @@ import Facts.Questions.Data.Stored.Question (
     replyWords,
     rulingLine,
  )
+import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (Parked))
 import Facts.Workgraph.Logic.Epic (Epic (..), ReadyEpic (..), stageName)
 import Facts.Workgraph.Logic.Task (TaskWork, childTaskId, pullRequest)
@@ -134,14 +136,14 @@ import Processes.Hooks.Data.Stored.Observation (
 import Processes.Hooks.Logic.Hook (Called (..), Claim (..), latestClaim)
 import Processes.Hooks.Logic.Route qualified as Route
 import Run.Catalog (AnyOutcome (..), Layer (..))
-import Run.Codec (
+import Run.Event (
+    Envelope (..),
+    Event (..),
+    artifactsOf,
     eventType,
-    handoverReasonText,
-    instructionKindText,
-    stopToken,
-    taskStateKind,
+    placeOf,
+    spansOf,
  )
-import Run.Event (Envelope (..), Event (..), artifactsOf, placeOf, spansOf)
 import Run.Fold (
     Answer (..),
     RunState (..),

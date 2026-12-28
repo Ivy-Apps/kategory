@@ -331,8 +331,7 @@ import Processes.Hooks.Data.Stored.Observation (
     SessionEndReason (EndedByChiefsClose),
  )
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
-import Run.Codec (eventType)
-import Run.Event (Envelope (..), Event (..), Source (..))
+import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.Event qualified as Task (Task (flow))
 import Run.EventCodec (Decoded (..), decodeRow, eventRow)
 import Shared.Effects.Clock (Clock (..))

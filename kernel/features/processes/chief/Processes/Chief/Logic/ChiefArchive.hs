@@ -95,6 +95,7 @@ import Data.Text qualified as Text
 import Engine.Graph.Flow (roleText)
 import Engine.Plan.Work (ChildRun (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (reasonText, stopText)
 import Engine.Run.Stored.Child (
     Child (..),
     Stop (..),
@@ -130,7 +131,6 @@ import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (SuccessorLaunched),
  )
 import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
-import Run.Codec (reasonText, stopText)
 import Run.Event (Envelope (..), Event (SelfResumed, SessionStarted), placeOf)
 import Run.Fold (ChildId (..), Open (..), RunState (..))
 import Run.Fold qualified as Fold

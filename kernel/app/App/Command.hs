@@ -161,6 +161,7 @@ import Engine.Graph.Step (
     stateNameText,
  )
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (handoverReasonText, reasonText, stopText)
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopReason)
 import Engine.Run.Stored.Event (
     AgentLaunch (AgentLaunch),
@@ -186,6 +187,7 @@ import Facts.Gaps.Data.Stored.Gap (GapChange, GapMove)
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Gaps.Logic.Report qualified as Gaps
+import Facts.Notes.Data.Stored.Instruction (instructionKindText)
 import Facts.Questions.Data.Derived.Pending qualified as Asked (Pending (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
@@ -228,6 +230,7 @@ import Facts.Review.Logic.Seed (
  )
 import Facts.Review.Logic.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Workgraph.Data.Stored.Codec (taskStateArgs)
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (Slice, id, job),
     SliceJob (..),
@@ -295,8 +298,6 @@ import Processes.Hooks.Workflows.Listener (
  )
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
-import Run.Codec (handoverReasonText, reasonText, stopText)
-import Run.Codec qualified as Codec
 import Run.Event (
     Event (
         CauseOwned,
@@ -426,7 +427,9 @@ import Shared.Stored.StepArtifact (
     shaRule,
     shellPath,
     shellPathRule,
+    taskIdText,
     topicText,
+    urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (
@@ -2775,7 +2778,7 @@ taskOptions absent =
                 <$> optional
                     ( textOption
                         "flow"
-                        (choices Codec.flowText)
+                        (choices flowText)
                         (defaulted "engineer" "the flow its child run follows")
                     )
             ]
@@ -3023,13 +3026,13 @@ fuelBlock :: Text
 fuelBlock = "fuel"
 
 flowOption :: Optparse.Parser Text
-flowOption = textOption "flow" (choices Codec.flowText) "the flow (default engineer)"
+flowOption = textOption "flow" (choices flowText) "the flow (default engineer)"
 
 flowOf :: Maybe Text -> Either Failure FlowName
 flowOf = maybe (Right defaultFlow) flowNamed
 
 flowNamed :: Text -> Either Failure FlowName
-flowNamed = named "flow" (parseByName Codec.flowText)
+flowNamed = named "flow" (parseByName flowText)
 
 textOption :: String -> Text -> String -> Optparse.Parser Text
 textOption name value about =
@@ -4158,30 +4161,30 @@ explain g strict fuel at = \case
                     refused
                         "unknown_task"
                         ( "task "
-                            <> Codec.taskIdText task
+                            <> taskIdText task
                             <> " is not in the breakdown"
                         )
-                        (taskAdd (Codec.taskIdText task) `commented` "only if it is a new task")
+                        (taskAdd (taskIdText task) `commented` "only if it is a new task")
                 Work.Exists task ->
                     refused
-                        ("task " <> Codec.taskIdText task)
+                        ("task " <> taskIdText task)
                         "the fan-out has a task of that id already"
                         ( "state task change "
-                            <> Codec.taskIdText task
+                            <> taskIdText task
                             <> " --title "
                             <> slot TitleSlot
                                 `commented` "to change it instead"
                         )
                 Work.Dropped task ->
                     refused
-                        ("task " <> Codec.taskIdText task)
+                        ("task " <> taskIdText task)
                         "it was dropped, and a dropped task's id is never used again"
                         (taskAdd (slot IdSlot) `commented` "under a new id")
                 Work.Cycle ring ->
                     refused
                         "task_cycle"
                         ( "tasks "
-                            <> Text.unwords (map Codec.taskIdText (toList ring))
+                            <> Text.unwords (map taskIdText (toList ring))
                             <> " would build on each other in a cycle, by their bases and dependencies"
                         )
                         ( taskOnNone (NonEmpty.head ring)
@@ -4189,19 +4192,19 @@ explain g strict fuel at = \case
                         )
                 Work.Needed task needing ->
                     refused
-                        ("dropping task " <> Codec.taskIdText task)
+                        ("dropping task " <> taskIdText task)
                         ( "tasks "
-                            <> Text.unwords (map Codec.taskIdText (toList needing))
+                            <> Text.unwords (map taskIdText (toList needing))
                             <> " build on it"
                         )
                         ( Text.intercalate
                             " && "
-                            (map taskOnNone (toList needing) <> ["state task drop " <> Codec.taskIdText task])
+                            (map taskOnNone (toList needing) <> ["state task drop " <> taskIdText task])
                             `commented` "so none builds on it"
                         )
             Work.StillRunning task child ->
                 refused
-                    ("a child for task " <> Codec.taskIdText task)
+                    ("a child for task " <> taskIdText task)
                     ("child " <> runIdText child <> " still runs it")
                     goOn
             Work.SpawnedTwice child -> refused ("child " <> runIdText child) "it was spawned already" goOn
@@ -4241,7 +4244,7 @@ explain g strict fuel at = \case
                 refused
                     "a new breakdown"
                     ( "an agent is at work on tasks: "
-                        <> Text.unwords (map Codec.taskIdText (toList tasks))
+                        <> Text.unwords (map taskIdText (toList tasks))
                     )
                     ( case Fold.fanAt at of
                         Just scoped ->
@@ -4254,28 +4257,28 @@ explain g strict fuel at = \case
             refused
                 "the round's end"
                 ( "tasks neither merged, kept, delivered nor parked: "
-                    <> Text.unwords (map Codec.taskIdText (toList tasks))
+                    <> Text.unwords (map taskIdText (toList tasks))
                 )
                 goOn
         Task.NotARound task ->
             choose
-                ("task " <> Codec.taskIdText task <> " kept")
+                ("task " <> taskIdText task <> " kept")
                 "only a round on an existing PR is kept: merge or park it"
                 ( ( "state record task "
-                        <> Codec.taskIdText task
+                        <> taskIdText task
                         <> " merged "
                         <> slot PrSlot `commented` "once its PR merged"
                   )
-                    :| ["state record task " <> Codec.taskIdText task <> " parked " <> slot WhySlot]
+                    :| ["state record task " <> taskIdText task <> " parked " <> slot WhySlot]
                 )
         Task.NotItsRound task url ->
             refused
-                ("task " <> Codec.taskIdText task <> " kept")
-                ("its round is on " <> Codec.urlText url <> ": only that PR is kept")
+                ("task " <> taskIdText task <> " kept")
+                ("its round is on " <> urlText url <> ": only that PR is kept")
                 ( "state record task "
-                    <> Codec.taskIdText task
+                    <> taskIdText task
                     <> " "
-                    <> Codec.taskStateArgs (Kept url)
+                    <> taskStateArgs (Kept url)
                 )
         Task.NoTaskAdded ->
             refused
@@ -4287,11 +4290,11 @@ explain g strict fuel at = \case
                 )
         Task.Taken task listed ->
             refused
-                ("task " <> Codec.taskIdText task)
+                ("task " <> taskIdText task)
                 ( "breakdown "
                     <> tshow listed
                     <> " of the run names a task "
-                    <> Codec.taskIdText task
+                    <> taskIdText task
                     <> " already: an id is used once per run, a replaced or dropped task's too"
                 )
                 (taskAdd (slot IdSlot) `commented` "under an id no breakdown names")
@@ -4299,9 +4302,9 @@ explain g strict fuel at = \case
             refused
                 "task_merged"
                 ( "task "
-                    <> Codec.taskIdText task
+                    <> taskIdText task
                     <> " merged already by "
-                    <> Codec.urlText url
+                    <> urlText url
                     <> ": a merged task moves no more"
                 )
                 (goOn `commented` "the run goes on without moving it")
@@ -4672,7 +4675,7 @@ explain g strict fuel at = \case
       where
         instructed =
             "state record instructed "
-                <> Codec.instructionKindText kind
+                <> instructionKindText kind
                 <> " "
                 <> slot TextSlot
     NoOpenNeed n open ->
@@ -4732,12 +4735,12 @@ explain g strict fuel at = \case
     -- Likeliest first: its child hands back, its agent ended without one, its child's run cannot go on.
     atWork task gone =
         choose
-            ("an agent for task " <> Codec.taskIdText task)
+            ("an agent for task " <> taskIdText task)
             "one works on it already, until its child hands back"
             ( (goOn `commented` "until its child hands back")
                 :| gone
                 <> [ "state retry "
-                        <> Codec.taskIdText task
+                        <> taskIdText task
                         <> " --why "
                         <> slot WhySlot
                             `commented` "if its child's run cannot go on: once its stop is recorded in the child's worktree"
@@ -4775,7 +4778,7 @@ explain g strict fuel at = \case
             ]
     taskOnNone task =
         "state task change "
-            <> Codec.taskIdText task
+            <> taskIdText task
             <> " --base on_default --after none"
     sliceAdd one = "state slice add " <> one <> " " <> slot BriefSlot
     sliceChange one = "state slice change " <> sliceIdText one <> " " <> slot BriefSlot
@@ -5087,7 +5090,7 @@ refusal's @fix:@ names it.
 briefCommand :: AgentRole -> BriefPart -> Text
 briefCommand agent part =
     "state brief " <> roleText agent <> case part of
-        Whole task -> foldMap ((" --task " <>) . Codec.taskIdText) task
+        Whole task -> foldMap ((" --task " <>) . taskIdText) task
         OfSlice slice -> " --slice " <> sliceIdText slice
         OfReviewer one -> " --reviewer " <> slotText one
         OfVerifier group -> " --verifier " <> Verifier.groupText group
@@ -5469,9 +5472,9 @@ retryOf retrying state task = case ( Task.lookupTask fan task
                     ( "state ask --kind Stuck --from "
                         <> runIdText child.run
                         <> " <question>, then state forward <qid>, then once it is answered state record spawning "
-                        <> Codec.taskIdText task
+                        <> taskIdText task
                         <> " | state record task "
-                        <> Codec.taskIdText task
+                        <> taskIdText task
                         <> " parked <why>"
                     )
                 )
@@ -5481,7 +5484,7 @@ retryOf retrying state task = case ( Task.lookupTask fan task
     retryable = case retrying of
         Afresh -> Work.untriaged
         Reopen -> Work.stoppedChildren
-    refused why fix = Failure BadInput ("task " <> Codec.taskIdText task) why (pure fix)
+    refused why fix = Failure BadInput ("task " <> taskIdText task) why (pure fix)
     retriesSpent :: Natural -> Text
     retriesSpent = \case
         0 -> "it gets no retry"
