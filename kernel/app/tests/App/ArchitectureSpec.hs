@@ -996,6 +996,7 @@ inLayer = \case
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
         , "Facts.Workgraph.Api"
+        , "Facts.Workgraph.Data.Derived."
         , "Facts.Workgraph.Data.Stored.Codec"
         , "Facts.Workgraph.Data.Stored.EpicMove"
         , "Facts.Workgraph.Data.Stored.Event"

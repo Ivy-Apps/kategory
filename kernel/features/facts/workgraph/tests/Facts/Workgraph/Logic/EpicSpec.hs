@@ -5,6 +5,7 @@ import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Facts.Workgraph.Data.Derived.Epic (Epic (..), OpenEpic (..))
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Logic.Epic
 import Facts.Workgraph.Testlib.EpicGen (genEpicMove)
@@ -30,7 +31,7 @@ spec = describe "Facts.Workgraph.Logic.Epic" $ do
     describe "takes the epic table's edges and refuses every other move" $
         for_ table $ \(from, move, expected) ->
             it (show (stageName <$> from) <> " then " <> show move) $
-                (stageName <$> (moved limits move (at from) >>= found))
+                (stageName <$> (epicMoved limits move (at from) >>= found))
                     `shouldBe` expected
 
     it "takes no move but a listed edge, over any sequence of moves" $ hedgehog $ do
@@ -40,7 +41,7 @@ spec = describe "Facts.Workgraph.Logic.Epic" $ do
                     (Range.linear 0 20)
                     ((,) <$> Gen.element [limits, epicNamed "auth"] <*> genEpicMove)
                 )
-        let step epics (name, move) = case moved name move epics of
+        let step epics (name, move) = case epicMoved name move epics of
                 Right after -> do
                     -- One epic moved, along its listed edge.
                     Map.delete name after === Map.delete name epics
@@ -54,7 +55,7 @@ spec = describe "Facts.Workgraph.Logic.Epic" $ do
 
     it "takes a replacement final PR of a ready epic, and the same one as it is" $
         map
-            (\url -> epicPr <$> (moved limits (Readies url) (at (Just ready')) >>= found))
+            (\url -> epicPr <$> (epicMoved limits (Readies url) (at (Just ready')) >>= found))
             [replacement, pr]
             `shouldBe` [Right (Just replacement), Right (Just pr)]
 
