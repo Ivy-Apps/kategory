@@ -75,8 +75,8 @@ block root repos rows
     shown =
         [ line row.weight words'
         | row <- rows
-        , Words words' <- [row.said]
         , ofRootRepo row.run
+        , Words words' <- [row.said]
         ]
     hidden = [hiddenLine n | let n = length rows - length shown, n > 0]
     ofRootRepo = inSameRepo repos root
