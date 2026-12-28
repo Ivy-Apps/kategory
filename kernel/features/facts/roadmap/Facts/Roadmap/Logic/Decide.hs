@@ -60,7 +60,7 @@ decide line event roadmap = do
 
 allowed :: RoadmapEvent -> Roadmap -> Either Refusal ()
 allowed event roadmap = case event of
-    ItemAdded _ -> Right ()
+    ItemAdded item -> traverse_ (ofNoOther roadmap item.id) item.pr
     ItemChanged item change -> do
         (_, underway) <- unmerged item
         traverse_ (keepsBases roadmap item underway) change.after
@@ -108,9 +108,14 @@ mayDrop item underway =
 maySetPr :: Roadmap -> Url -> Item -> Underway -> Either Refusal ()
 maySetPr roadmap url item underway = do
     when (seenClosed underway) $ traverse_ (Left . PrClosed item.id) item.pr
+    ofNoOther roadmap item.id url
+
+-- | No other live item has this pull request.
+ofNoOther :: Roadmap -> ItemId -> Url -> Either Refusal ()
+ofNoOther roadmap item url =
     traverse_
-        (Left . PrOfAnother item.id url)
-        [other.id | other <- items roadmap, other.id /= item.id, other.pr == Just url]
+        (Left . PrOfAnother item url)
+        [other.id | other <- items roadmap, other.id /= item, other.pr == Just url]
 
 mayTakeOut :: Roadmap -> ItemId -> ItemId -> Underway -> Either Refusal ()
 mayTakeOut roadmap item lower underway = do

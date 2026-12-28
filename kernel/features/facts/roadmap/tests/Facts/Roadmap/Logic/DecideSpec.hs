@@ -151,6 +151,10 @@ spec = describe "what may be logged of a roadmap" $ do
             ([added, prSet, addedUpper], ItemPrSet upper url)
                 `refusedAs` PrOfAnother upper url lower
 
+        it "refuses to add an item with the one another item has" $
+            ([added, prSet], ItemAdded (itemOf upper) {pr = Just url})
+                `refusedAs` PrOfAnother upper url lower
+
         it "takes the one it has already, and that of a dropped item" $ do
             prsAfter [added, prSet, prSet] `shouldBe` Right [Just url]
             prsAfter
