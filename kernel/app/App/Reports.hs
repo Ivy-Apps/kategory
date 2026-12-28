@@ -37,6 +37,7 @@ module App.Reports (
 
 import App.Decisions (Decided)
 import App.Friction (HookOnly, SignalGroup, newestFirst)
+import App.Views.Decisions (unvoided)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
@@ -168,9 +169,9 @@ gaps ro window = do
         [ "SELECT json_group_array(json_object("
         , "  'runId', gaps.run_id,"
         , "  'id', gaps.id,"
-        , "  'kept', json(CASE WHEN (?1 IS NULL OR events.time >= ?1) AND "
-            <> inRun "gaps.run_id"
-            <> " THEN 'true' ELSE 'false' END),"
+        , "  'kept', "
+            <> flag ("(?1 IS NULL OR events.time >= ?1) AND " <> inRun "gaps.run_id")
+            <> ","
         , "  'repo', run_states.repo,"
         , "  'source', gaps.source,"
         , "  'kind', gaps.kind,"
@@ -430,22 +431,22 @@ decisions ro window =
             , "ORDER BY " <> decisionOrder
             ]
 
-{- | The rows of 'decisions' as "App.Decisions" prints them for a PR. The words
-of a withheld one never leave the store.
+{- | The rows of 'decisions' of this run's tree, as "App.Decisions" prints them
+for a PR. The words of a withheld one never leave the store.
 -}
-decided :: (Monad n) => Reader n -> Filter -> n [Decided]
-decided ro window =
-    bound ro window
+decided :: (Monad n) => Reader n -> Text -> n [Decided]
+decided ro root =
+    boundTree ro root
         >>= readBack
             ro
             [ "SELECT json_group_array(json_object("
             , "  'runId', run_id,"
-            , "  'important', json(CASE WHEN important THEN 'true' ELSE 'false' END),"
-            , "  'withheld', json(CASE WHEN withheld THEN 'true' ELSE 'false' END),"
+            , "  'important', " <> flag "important" <> ","
+            , "  'withheld', " <> flag "withheld" <> ","
             , "  'words', CASE WHEN withheld THEN NULL ELSE words END)"
             , "  ORDER BY " <> decisionOrder <> ")"
             , "FROM v_decisions"
-            , "WHERE (?1 IS NULL OR time >= ?1) AND " <> inRun "run_id"
+            , "WHERE " <> inRun "run_id"
             ]
 
 -- | Important first, then as they were logged. It is total, so two prints are equal.
@@ -464,20 +465,18 @@ no row for a run the fold refuses.
 -}
 treeRepos :: (Monad n) => Reader n -> Text -> n [StoredRepo]
 treeRepos ro root =
-    bound ro (Filter {since = Nothing, run = Just root})
+    boundTree ro root
         >>= readBack
             ro
-            [ "SELECT json_group_array(json_object('runId', run_id, 'repo', repo))"
+            [ "WITH unvoided AS ("
+            , Text.unlines unvoided <> ")"
+            , "SELECT json_group_array(json_object('runId', run_id, 'repo', repo))"
             , "FROM ("
             , "  SELECT run_id, data ->> '$.repo' AS repo,"
             , "    row_number() OVER ("
             , "      PARTITION BY run_id ORDER BY type = 'worktree_moved' DESC, seq DESC) AS age"
-            , "  FROM events"
-            , "  WHERE type IN ('started', 'worktree_moved') AND " <> inRun "run_id"
-            , "    AND NOT EXISTS ("
-            , "      SELECT 1 FROM events AS void"
-            , "      WHERE void.run_id = events.run_id AND void.type = 'voided'"
-            , "        AND void.data ->> '$.seq' = events.seq))"
+            , "  FROM unvoided"
+            , "  WHERE type IN ('started', 'worktree_moved') AND " <> inRun "run_id" <> ")"
             , "WHERE age = 1 AND repo IS NOT NULL"
             ]
 
@@ -498,6 +497,10 @@ readBack ro statement params =
                 ro
                 ("a report's read-back is not one JSON cell: " <> show result)
 
+-- | A condition as a JSON @true@ or @false@, which SQLite spells 1 or 0. NULL is @false@.
+flag :: Text -> Text
+flag condition = "json(CASE WHEN " <> condition <> " THEN 'true' ELSE 'false' END)"
+
 -- | A stored time as milliseconds since the epoch, rounded.
 millis :: Text -> Text
 millis column = "CAST(round(unixepoch(" <> column <> ", 'subsec') * 1000) AS INTEGER)"
@@ -517,6 +520,10 @@ bound ro window = do
                 ro
                 ["SELECT json_group_array(json_array(id, parent_run_id)) FROM runs"]
                 []
+
+-- | 'bound' for every row of this run's tree, whatever its time.
+boundTree :: (Monad n) => Reader n -> Text -> n [Value]
+boundTree ro root = bound ro (Filter {since = Nothing, run = Just root})
 
 -- | The filter's run condition on this column: any row when no run is given, else a row of the run's tree.
 inRun :: Text -> Text

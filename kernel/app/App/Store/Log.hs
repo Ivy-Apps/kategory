@@ -600,7 +600,7 @@ overRows upcasts = \case
                     ( \ro ->
                         (,)
                             <$> Report.treeRepos ro (runIdText run)
-                            <*> Report.decided ro (filterOf Nothing (Just run))
+                            <*> Report.decided ro (runIdText run)
                     )
                 )
         named <- orThrow (traverse repoRead repos)

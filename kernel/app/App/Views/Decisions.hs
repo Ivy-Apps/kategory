@@ -12,7 +12,7 @@ the same question in another run, and a log the fold refuses has no questions,
 so it reads every run's log for the kind, voided lines too, and hides an answer
 whose question is missing.
 -}
-module App.Views.Decisions (decisions) where
+module App.Views.Decisions (decisions, unvoided) where
 
 import Data.Text (Text)
 
@@ -26,35 +26,32 @@ decisions stepAt =
     , "-- chief gave on its own. Voided lines and answers the user gave or overruled are left out."
     , "WITH"
     , "  unvoided AS NOT MATERIALIZED ("
-    , "    SELECT * FROM events"
-    , "    WHERE NOT EXISTS ("
-    , "      SELECT 1 FROM events AS void"
-    , "      WHERE void.run_id = events.run_id AND void.type = 'voided' AND void.data ->> '$.seq' = events.seq"
-    , "    )"
-    , "  ),"
-    , "  security AS MATERIALIZED ("
-    , "    SELECT data ->> '$.qid' AS qid FROM events"
-    , "    WHERE type IN ('asked', 'retagged') AND data ->> '$.question_kind' = 'security'"
-    , "  ),"
-    , "  held AS MATERIALIZED ("
-    , "    SELECT run_id, id, origin_run_id || ':' || origin_question_id AS qid, text FROM questions"
-    , "  ),"
-    , "  logged AS ("
-    , "    SELECT run_id, seq, time, type, data, data ->> '$.qid' AS qid FROM unvoided"
-    , "    WHERE type IN ('decision', 'ruled')"
-    , "       OR (type = 'answered'"
-    , "           AND data ->> '$.decided_by.kind' = 'proven' AND data ->> '$.by.kind' = 'user'"
-    , "           AND NOT EXISTS ("
-    , "             SELECT 1 FROM unvoided AS said"
-    , "             WHERE said.run_id = unvoided.run_id AND said.type = 'instructed'"
-    , "               AND said.data ->> '$.about.qid' = unvoided.data ->> '$.qid'"
-    , "           ))"
-    , "  )"
-    , "SELECT"
-    , "  logged.run_id AS run_id,              -- the run"
-    , "  logged.seq AS seq,                    -- the event's seq"
-    , "  logged.time AS time,                  -- when it was logged"
     ]
+        <> indented (indented unvoided)
+        <> [ "  ),"
+           , "  security AS MATERIALIZED ("
+           , "    SELECT data ->> '$.qid' AS qid FROM events"
+           , "    WHERE type IN ('asked', 'retagged') AND data ->> '$.question_kind' = 'security'"
+           , "  ),"
+           , "  held AS MATERIALIZED ("
+           , "    SELECT run_id, id, origin_run_id || ':' || origin_question_id AS qid, text FROM questions"
+           , "  ),"
+           , "  logged AS ("
+           , "    SELECT run_id, seq, time, type, data, data ->> '$.qid' AS qid FROM unvoided"
+           , "    WHERE type IN ('decision', 'ruled')"
+           , "       OR (type = 'answered'"
+           , "           AND data ->> '$.decided_by.kind' = 'proven' AND data ->> '$.by.kind' = 'user'"
+           , "           AND NOT EXISTS ("
+           , "             SELECT 1 FROM unvoided AS said"
+           , "             WHERE said.run_id = unvoided.run_id AND said.type = 'instructed'"
+           , "               AND said.data ->> '$.about.qid' = unvoided.data ->> '$.qid'"
+           , "           ))"
+           , "  )"
+           , "SELECT"
+           , "  logged.run_id AS run_id,              -- the run"
+           , "  logged.seq AS seq,                    -- the event's seq"
+           , "  logged.time AS time,                  -- when it was logged"
+           ]
         <> indented (stepAt "logged.run_id" "logged.time")
         <> [ "  AS step,                              -- the step the run was in then. NULL: none known"
            , "  CASE logged.type"
@@ -85,3 +82,13 @@ decisions stepAt =
            ]
   where
     indented = map ("  " <>)
+
+-- | The lines of a SELECT of every event that no line voids.
+unvoided :: [Text]
+unvoided =
+    [ "SELECT * FROM events"
+    , "WHERE NOT EXISTS ("
+    , "  SELECT 1 FROM events AS void"
+    , "  WHERE void.run_id = events.run_id AND void.type = 'voided' AND void.data ->> '$.seq' = events.seq"
+    , ")"
+    ]

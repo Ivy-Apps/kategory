@@ -15,7 +15,7 @@ import Run.Testlib.LogLines (line, start, started)
 import Run.Testlib.Store.Fixtures (atStore, balancedRun, cellsOf, writeLogs)
 import Shared.Testlib.Spelled (runId)
 import System.IO.Temp (withSystemTempDirectory)
-import Test.Hspec (Spec, describe, it, shouldNotSatisfy, shouldReturn)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldNotSatisfy, shouldReturn)
 
 spec :: Spec
 spec = describe "v_decisions" $ do
@@ -132,9 +132,7 @@ spec = describe "v_decisions" $ do
     it "shows a proof's quote in no column" $ do
         cells <- viewed "*" [logOf "r1" (provenOn "design")]
         cells `shouldNotSatisfy` any (any ("small plans" `Text.isInfixOf`))
-        map (take 2) cells `shouldBeRow` ["r1", "6"]
-  where
-    shouldBeRow cells row = pure cells `shouldReturn` [row]
+        map (take 2) cells `shouldBe` [["r1", "6"]]
 
 -- | These columns of the view over these logs, one list of cells a row, by run and seq.
 viewed :: Text -> [NonEmpty Envelope] -> IO [[Text]]
