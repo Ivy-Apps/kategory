@@ -634,12 +634,16 @@ library processes-roadmap-start
   exposed-modules:
     Processes.RoadmapStart.Api
     Processes.RoadmapStart.Logic.Base
+    Processes.RoadmapStart.Logic.Gate
+    Processes.RoadmapStart.View.Words
     Processes.RoadmapStart.Workflows.Merging
 
   build-depends:
     , containers
     , kategory:facts-roadmap
     , kategory:shared
+    , text
+    , time
 
 -- Test helpers other parts reuse: one library per folder's `testlib/`, and
 -- `testlib` for those of every part.
@@ -1780,6 +1784,8 @@ library processes-roadmap-start-tests
   exposed-modules:    ProcessesRoadmapStartSpecs
   other-modules:
     Processes.RoadmapStart.Logic.BaseSpec
+    Processes.RoadmapStart.Logic.GateSpec
+    Processes.RoadmapStart.View.WordsSpec
     Processes.RoadmapStart.Workflows.MergingSpec
 
   build-depends:
@@ -1793,6 +1799,8 @@ library processes-roadmap-start-tests
     , kategory:processes-roadmap-start
     , kategory:shared
     , kategory:shared-testlib
+    , text
+    , time
 
 -- One folder's unit specs alone, from its gate: `<folder>-test`, its Main
 -- `test/<suite>/Main.hs`.
