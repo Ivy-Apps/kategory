@@ -1,4 +1,4 @@
-module Processes.Hooks.Logic.RouteSpec (spec) where
+module App.RouteSpec (spec) where
 
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -15,7 +15,7 @@ import Processes.Hooks.Logic.Hook (
     Gate (..),
     LeadSkill (..),
  )
-import Processes.Hooks.Logic.Route
+import App.Route
 import Run.Table (Steps)
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.FlowName (FlowName (..))

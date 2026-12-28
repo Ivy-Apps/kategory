@@ -1,5 +1,5 @@
 -- | @state resume@ over the doubles: the packet a fresh agent takes a run up from.
-module Processes.Handover.View.ResumeSpec (spec) where
+module App.ResumeSpec (spec) where
 
 import App.Testlib.World (
     Act (..),
@@ -80,7 +80,7 @@ import Processes.Handover.View.Packet (
     Span (..),
  )
 import Processes.Handover.View.Packet qualified as Packet
-import Processes.Handover.View.Resume (itemLoad, loadedItems)
+import App.Resume (itemLoad, loadedItems)
 import Processes.Hooks.Logic.Hook (Called (..))
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Event (OfEngine))

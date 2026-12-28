@@ -60,7 +60,7 @@ import Facts.Review.Testlib.Fixtures (findingId, prUrl, text)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Facts.Workgraph.View.Table qualified as Tasks
 import Processes.Handover.View.Packet (utf8Bytes)
-import Processes.Handover.View.Resume qualified as Resume
+import App.Resume qualified as Resume
 import Run.Event (Envelope (..), Event (OfReview), eventType, stepTook)
 import Run.Fold (replay, replayLenient)
 import Run.Lifecycle (Standing (RunActive, RunFinished))

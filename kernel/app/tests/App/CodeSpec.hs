@@ -70,7 +70,7 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Hooks.Logic.Route (stateCommands)
+import App.Route (stateCommands)
 import Run.Commands (slotName)
 import Run.Event (Event (OfReview))
 import Run.Fold qualified as Fold

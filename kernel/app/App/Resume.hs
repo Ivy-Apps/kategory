@@ -9,7 +9,7 @@ Each kernel fact is one function of the 'Input', in the order 'kernelFacts'
 lists: a new one is one more entry there. The items and their costs are
 "Processes.Handover.View.Packet"'s index.
 -}
-module Processes.Handover.View.Resume (
+module App.Resume (
     Input (..),
     coreFiles,
     ContextCall (..),
@@ -135,7 +135,7 @@ import Processes.Hooks.Data.Stored.Observation (
     observationType,
  )
 import Processes.Hooks.Logic.Hook (Called (..))
-import Processes.Hooks.Logic.Route qualified as Route
+import App.Route qualified as Route
 import Run.Catalog (AnyOutcome (..), Layer (..))
 import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (reopenInit, resumeInit)

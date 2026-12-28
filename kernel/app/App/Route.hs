@@ -13,7 +13,7 @@ the call goes on.
 An agent bound to no run is gated instead (#378): a lead's write waits for
 its run ('gate'), so its record starts before its work does.
 -}
-module Processes.Hooks.Logic.Route (
+module App.Route (
     StateCall (..),
     Target (..),
     stateCalls,

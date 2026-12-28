@@ -430,13 +430,13 @@ import Processes.Handover.Data.Stored.SelfResume (
 import Processes.Handover.Logic.Relay (ContextLimits)
 import Processes.Handover.Logic.Relay qualified as Relay
 import Processes.Handover.View.Packet qualified as Packet
-import Processes.Handover.View.Resume (
+import App.Resume (
     Missing (..),
     keptOf,
     missingFix,
     missingOf,
  )
-import Processes.Handover.View.Resume qualified as Resume
+import App.Resume qualified as Resume
 import Processes.Hooks.Data.Stored.Observation qualified as Observation
 import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
 import Processes.Hooks.Effects.Listener (Ended (..), Listener)
@@ -524,7 +524,7 @@ import Processes.Hooks.Logic.Hook (
     wants,
  )
 import Processes.Hooks.Logic.Hook qualified as Hook
-import Processes.Hooks.Logic.Route (
+import App.Route (
     Lead (..),
     StateCall (..),
     Target (..),
@@ -533,7 +533,7 @@ import Processes.Hooks.Logic.Route (
     route,
     stateCalls,
  )
-import Processes.Hooks.Logic.Route qualified as Route
+import App.Route qualified as Route
 import Processes.Hooks.Workflows.Listener (Port, portText)
 import Processes.Poster.Logic.Ledger (PrNumber, capPlan)
 import Processes.Poster.Logic.Ledger qualified as Ledger
@@ -7724,7 +7724,7 @@ noSuchRun run =
         (pure "state show names the worktree's run")
 
 {- | @state resume [<run>] [--until <seq>]@: the packet a fresh agent takes
-the run up from ("Processes.Handover.View.Resume"), of the run named, else the run the
+the run up from ("App.Resume"), of the run named, else the run the
 session (@STATE_SESSION@) is bound to, else the worktree's. Read in one
 statement without the lock, and cut at @--until@ before any line is read: a
 line this state cannot read refuses the packet only when the cut keeps it.

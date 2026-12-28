@@ -1,5 +1,5 @@
 -- | Whether the help of chief's lists tells of the lines they print.
-module App.Testlib.HelpColumns (linesUnlikeHelp) where
+module Processes.Chief.Testlib.HelpColumns (linesUnlikeHelp) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)

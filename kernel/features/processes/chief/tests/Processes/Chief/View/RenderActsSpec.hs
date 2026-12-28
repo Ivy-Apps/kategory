@@ -1,6 +1,6 @@
 module Processes.Chief.View.RenderActsSpec (spec) where
 
-import App.Testlib.HelpColumns (linesUnlikeHelp)
+import Processes.Chief.Testlib.HelpColumns (linesUnlikeHelp)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text

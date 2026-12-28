@@ -10,7 +10,7 @@ import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Processes.Hooks.Logic.Route (stateCalls)
+import App.Route (stateCalls)
 import Run.Testlib.RunGen (loadSteps)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
