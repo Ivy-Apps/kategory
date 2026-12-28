@@ -10,7 +10,7 @@ module App.RulesCheck.Faults (
     faultProblems,
 ) where
 
-import App.RulesCheck.Book (DeslopRun (..), RuleId (..))
+import App.RulesCheck.Book (DeslopRun (..), Finding (..), RuleId (..))
 import Control.Applicative ((<|>))
 import Data.Aeson (
     FromJSON (..),
@@ -21,11 +21,15 @@ import Data.Aeson (
     (.:),
     (.:?),
  )
-import Data.Aeson.Types (Parser)
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (Object, Parser)
 import Data.Char (isUpper)
+import Data.Containers.ListUtils (nubOrd)
+import Data.Foldable (traverse_)
+import Data.List ((\\))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -71,6 +75,7 @@ instance FromJSON Content where
 
 instance FromJSON Fault where
     parseJSON = withObject "fault" $ \fault -> do
+        onlyKeys ["rule", "add", "remove"] fault
         rule <- fault .: "rule"
         adds <- fault .:? "add"
         removes <- fault .:? "remove"
@@ -81,11 +86,19 @@ instance FromJSON Fault where
 
 instance FromJSON FaultSet where
     parseJSON = withObject "faults" $ \set -> do
+        onlyKeys ["tree", "faults"] set
         tree <- set .: "tree"
         faults <- set .: "faults"
         case [path | Removes path <- map (.change) faults, Map.notMember path tree] of
             [] -> pure FaultSet {tree, faults}
             path : _ -> fail ("a fault removes a file the tree lacks: " <> show path.toFilePath)
+
+-- | A key we do not know may be a typo, so the fault would not be the one written.
+onlyKeys :: [Key.Key] -> Object -> Parser ()
+onlyKeys known =
+    traverse_ (fail . ("unknown key: " <>) . Key.toString)
+        . filter (`notElem` known)
+        . KeyMap.keys
 
 -- | The tree that keeps every rule, as the text of each file.
 unplanted :: FaultSet -> Map TreePath Text
@@ -112,12 +125,15 @@ moduleName file = case dropWhile (not . Text.any isUpper . Text.take 1) (Text.sp
     [] -> "Main"
     parts -> Text.intercalate "." parts
 
-{- | What is wrong with the set, given its rules, the run on the unplanted tree
+{- | What is wrong with the set, given the ids of its rules, the run on the unplanted tree
 and the run on each fault's.
 -}
-faultProblems :: Set RuleId -> DeslopRun -> [(Fault, DeslopRun)] -> [Text]
-faultProblems rules clean runs =
-    ["there is no rule" | Set.null rules]
+faultProblems :: [RuleId] -> DeslopRun -> [(Fault, DeslopRun)] -> [Text]
+faultProblems ids clean runs =
+    ["there is no rule" | null ids]
+        <> [ rule.text <> " is the id of more than one rule"
+           | rule <- nubOrd (ids \\ nubOrd ids)
+           ]
         <> ["there is no planted fault" | null runs]
         <> uncleanTree clean
         <> foldMap (uncurry missed) runs
@@ -128,20 +144,27 @@ faultProblems rules clean runs =
            | rule <- Set.toList (Set.difference tried rules)
            ]
   where
+    rules = Set.fromList ids
     tried = Set.fromList (map ((.rule) . fst) runs)
 
 uncleanTree :: DeslopRun -> [Text]
 uncleanTree = \case
     NotLoaded printed -> ["the rules did not load on the unplanted tree:\n" <> printed]
-    Checked warnings red ->
+    Checked warnings findings ->
         map ("the unplanted tree warns: " <>) warnings
-            <> [rule.text <> " is red on the unplanted tree" | rule <- Set.toList red]
+            <> map found (Set.toList findings)
+  where
+    found = \case
+        Broken rule -> rule.text <> " is red on the unplanted tree"
+        Unresolved rule -> rule.text <> " meets an unresolved import on the unplanted tree"
 
 missed :: Fault -> DeslopRun -> [Text]
 missed fault = \case
     NotLoaded printed -> ["the rules did not load on " <> place <> ":\n" <> printed]
-    Checked _ red ->
-        [fault.rule.text <> " stayed green on " <> place | Set.notMember fault.rule red]
+    Checked _ findings ->
+        [ fault.rule.text <> " stayed green on " <> place
+        | Set.notMember (Broken fault.rule) findings
+        ]
   where
     place = case fault.change of
         Adds files -> "+ " <> Text.intercalate ", " (map name (Map.keys files))

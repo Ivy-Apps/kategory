@@ -1,6 +1,6 @@
 module App.RulesCheck.FaultsSpec (spec) where
 
-import App.RulesCheck.Book (DeslopRun (..), RuleId (..))
+import App.RulesCheck.Book (DeslopRun (..), Finding (..), RuleId (..))
 import App.RulesCheck.Faults (
     Fault (..),
     FaultSet (..),
@@ -30,14 +30,15 @@ spec = do
             rules <- forAll genRules
             runs <- forAll (genRuns rules)
             cover 20 "a rule with two faults" (length runs > Set.size rules)
-            faultProblems rules green runs === []
+            faultProblems (Set.toList rules) green runs === []
 
         it "name a rule with no fault" . hedgehog $ do
             rules <- forAll genRules
             runs <- forAll (genRuns rules)
             bare <- forAll (Gen.element (Set.toList rules))
             cover 5 "it was the only rule" (Set.size rules == 1)
-            let problems = faultProblems rules green (filter ((/= bare) . (.rule) . fst) runs)
+            let problems =
+                    faultProblems (Set.toList rules) green (filter ((/= bare) . (.rule) . fst) runs)
             annotateShow problems
             assert (bare.text <> " has no planted fault" `elem` problems)
 
@@ -45,7 +46,7 @@ spec = do
             rules <- forAll genRules
             runs <- forAll (genRuns rules)
             gone <- forAll (Gen.element (Set.toList rules))
-            faultProblems (Set.delete gone rules) green runs
+            faultProblems (Set.toList (Set.delete gone rules)) green runs
                 === ["there is no rule" | Set.size rules == 1]
                     <> [gone.text <> " has a planted fault and is no rule"]
 
@@ -56,27 +57,46 @@ spec = do
             others <- forAll (Gen.subset rules)
             let red = Set.delete blind others
             cover 20 "another rule is red" (not (Set.null red))
-            faultProblems rules green ((faultOf blind, Checked [] red) : runs)
+            faultProblems (Set.toList rules) green ((faultOf blind, redOn red) : runs)
                 === [blind.text <> " stayed green on + a.nix"]
 
+        it "name a fault only an import Deslop cannot resolve speaks for" $
+            faultProblems
+                [rule]
+                green
+                [(faultOf rule, Checked [] (Set.singleton (Unresolved rule)))]
+                `shouldBe` ["a stayed green on + a.nix"]
+
+        it "name an id that several rules use, once" . hedgehog $ do
+            rules <- forAll genRules
+            runs <- forAll (genRuns rules)
+            shared <- forAll (Gen.element (Set.toList rules))
+            more <- forAll (Gen.int (Range.linear 1 3))
+            ids <- forAll (Gen.shuffle (replicate more shared <> Set.toList rules))
+            faultProblems ids green runs
+                === [shared.text <> " is the id of more than one rule"]
+
         it "name an empty set of rules and of faults" $
-            faultProblems Set.empty green []
+            faultProblems [] green []
                 `shouldBe` ["there is no rule", "there is no planted fault"]
 
         it "name what is wrong on the unplanted tree" $
             map
-                (\clean -> faultProblems (Set.singleton rule) clean [(faultOf rule, redOn rule)])
+                ( \clean -> faultProblems [rule] clean [(faultOf rule, redOn (Set.singleton rule))]
+                )
                 [ Checked ["WARNING: x"] Set.empty
-                , Checked [] (Set.singleton rule)
+                , redOn (Set.singleton rule)
+                , Checked [] (Set.singleton (Unresolved rule))
                 , NotLoaded "why"
                 ]
                 `shouldBe` [ ["the unplanted tree warns: WARNING: x"]
                            , ["a is red on the unplanted tree"]
+                           , ["a meets an unresolved import on the unplanted tree"]
                            , ["the rules did not load on the unplanted tree:\nwhy"]
                            ]
 
         it "name a fault whose rules did not load" $
-            faultProblems (Set.singleton rule) green [(faultOf rule, NotLoaded "why")]
+            faultProblems [rule] green [(faultOf rule, NotLoaded "why")]
                 `shouldBe` ["the rules did not load on + a.nix:\nwhy"]
 
     describe "a planted tree" $ do
@@ -104,6 +124,12 @@ spec = do
             , "{\"rule\": \"a\", \"add\": {\"/x\": []}}"
             ]
             `shouldSatisfy` all isLeft
+
+    it "refuses a key it does not know, in a fault or beside the faults" $ do
+        decoded @Fault "{\"rule\": \"a\", \"add\": {}, \"remvoe\": \"x\"}"
+            `shouldBe` Left "Error in $: unknown key: remvoe"
+        decoded @FaultSet "{\"tree\": {}, \"faults\": [], \"fautls\": []}"
+            `shouldBe` Left "Error in $: unknown key: fautls"
 
     it "refuses a fault that removes a file the tree lacks" $
         faultSet [object ["rule" .= ("a" :: Text), "remove" .= ("gone" :: Text)]]
@@ -139,8 +165,9 @@ tree =
 green :: DeslopRun
 green = Checked [] Set.empty
 
-redOn :: RuleId -> DeslopRun
-redOn = Checked [] . Set.singleton
+-- | A run that finds a broken module for each of these rules.
+redOn :: Set RuleId -> DeslopRun
+redOn = Checked [] . Set.map Broken
 
 -- | A fault of the rule that adds @a.nix@.
 faultOf :: RuleId -> Fault
@@ -160,4 +187,4 @@ genRuns rules = do
   where
     run rule = do
         others <- Gen.subset rules
-        pure (faultOf rule, Checked [] (Set.insert rule others))
+        pure (faultOf rule, redOn (Set.insert rule others))

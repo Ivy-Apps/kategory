@@ -8,6 +8,7 @@ module App.RulesCheck.Book (
     RuleId (..),
     Pattern (..),
     DeslopRun (..),
+    Finding (..),
     parseRun,
 ) where
 
@@ -54,9 +55,16 @@ instance FromJSON Rule where
 data DeslopRun
     = -- | It judged nothing, such as on a book that does not parse: all it printed.
       NotLoaded Text
-    | -- | It judged the tree: its warnings, and each rule with a finding.
-      Checked [Text] (Set RuleId)
+    | -- | It judged the tree: its warnings and its findings.
+      Checked [Text] (Set Finding)
     deriving stock (Eq, Show)
+
+data Finding
+    = -- | A module breaks the rule.
+      Broken RuleId
+    | -- | Deslop could not tell: an import of the module leads to no file.
+      Unresolved RuleId
+    deriving stock (Eq, Ord, Show)
 
 {- | A run's stdout, then its stderr. Deslop prints its verdict on stdout and
 its findings on stderr. The exit code tells nothing: a book that does not load
@@ -80,10 +88,14 @@ isVerdict line = case dropWhile (/= "Checked") (Text.words line) of
     _ : count : "modules" : _ -> Text.all isDigit count
     _ -> False
 
--- | The rule of @# book#rule#module@, the first line of a finding.
-finding :: Text -> [RuleId]
+{- | The first line of a finding: @# book#rule#module@, with @#unresolved#import@
+behind it when Deslop could not resolve that import.
+-}
+finding :: Text -> [Finding]
 finding line = case Text.splitOn "#" <$> Text.stripPrefix "# " line of
-    Just (_book : rule : _module : _) -> [RuleId rule]
+    Just (_book : rule : _module : rest)
+        | "unresolved" `elem` rest -> [Unresolved (RuleId rule)]
+        | otherwise -> [Broken (RuleId rule)]
     _ -> []
 
 -- | The text without its ANSI colour codes, @ESC [ 31 m@.

@@ -64,7 +64,7 @@ type Samples = Map Sample Int
 -- | Finds the golden folder among a commit's files, each by its path from the root.
 goldenIn :: [(Text, file)] -> Either Text (Golden file)
 goldenIn files = do
-    root <- case Set.toList (Set.fromList (mapMaybe (goldenRoot . fst) paths)) of
+    root <- case nubOrd (mapMaybe (goldenRoot . fst) paths) of
         [one] -> Right one
         [] -> Left "there is no golden/events and no golden/event-cases.tsv"
         many ->
@@ -204,15 +204,23 @@ droppedIn heading = do
     day <- iso8601ParseM (Text.unpack date)
     pure (EventVersion {eventType, number}, day)
 
--- | A line for each dropped version the base still holds samples of.
-skippedLines :: Set EventVersion -> Samples -> [Text]
-skippedLines dropped base =
+{- | The dropped versions whose samples are all gone from the head. While it holds
+one, the version is still in use, and its samples are compared as any other.
+-}
+letGo :: Set EventVersion -> Samples -> Set EventVersion
+letGo dropped new = Set.difference dropped (versionsOf new)
+
+versionsOf :: Samples -> Set EventVersion
+versionsOf = Set.map (.version) . Map.keysSet
+
+-- | A line for each version let go that the base still holds samples of.
+skippedLines :: Set EventVersion -> Samples -> Samples -> [Text]
+skippedLines dropped base new =
     [ versionText version <> ": skipped, CHANGELOG.md marks it DROPPED"
-    | version <-
-        Set.toList (Set.intersection dropped (Set.map (.version) (Map.keysSet base)))
+    | version <- Set.toList (Set.intersection (letGo dropped new) (versionsOf base))
     ]
 
--- | A line for each sample of the base the head holds fewer of, its version not dropped.
+-- | A line for each sample of the base the head holds fewer of, its version not let go.
 goneLines :: Set EventVersion -> Samples -> Samples -> [Text]
 goneLines dropped base new =
     [ versionText sample.version
@@ -225,8 +233,10 @@ goneLines dropped base new =
     | (sample, count) <- Map.toList base
     , let left = Map.findWithDefault 0 sample new
     , left < count
-    , Set.notMember sample.version dropped
+    , Set.notMember sample.version excused
     ]
+  where
+    excused = letGo dropped new
 
 versionText :: EventVersion -> Text
 versionText version = version.eventType <> " v" <> Text.pack (show version.number)
