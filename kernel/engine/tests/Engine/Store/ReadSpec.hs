@@ -8,6 +8,7 @@ import App.Reports qualified as Reports
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
 import Control.Monad (when)
+import Data.Foldable (for_)
 import Data.IORef (atomicModifyIORef', newIORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -54,6 +55,7 @@ import Facts.Questions.Data.Stored.Question (
     Proposal (..),
  )
 import Hedgehog (evalIO, forAll, (===))
+import Numeric.Natural (Natural)
 import Run.Event (
     Envelope (..),
     Event (OfEngine, OfFeedback, OfGap, OfQuestion),
@@ -490,6 +492,31 @@ spec = describe "the store's read side" $ do
                                , "- 1 decision is not shown here, as it concerns security or another repository: see the run"
                                ]
 
+        it
+            "--pr counts the retry of a child in another repo, asked under the lead's own id"
+            $ itemsOf
+                [ balancedRun leadId (start {Event.repo = Just rootRepo}) (retryOf leadId 3 "b1")
+                , below "b1" (Just otherRepo) []
+                ]
+                `shouldReturn` [ "- 1 decision is not shown here, as it concerns security or another repository: see the run"
+                               ]
+
+        it "--pr counts a ruling on a question whose deepest child is in another repo" $
+            itemsOf (relayedOver otherRepo)
+                `shouldReturn` [ "- 1 decision is not shown here, as it concerns security or another repository: see the run"
+                               ]
+
+        it
+            "--pr shows a retry and a relayed ruling when every child is in the run's repo"
+            $ do
+                itemsOf
+                    [ balancedRun leadId (start {Event.repo = Just rootRepo}) (retryOf leadId 3 "b1")
+                    , below "b1" (Just rootRepo) []
+                    ]
+                    `shouldReturn` ["- Decided: Retry - so. Cost: none \x200B"]
+                itemsOf (relayedOver rootRepo)
+                    `shouldReturn` ["- Decided: Retry - so. Cost: none \x200B"]
+
         it "reads a run's move with what it decided after it, whenever both are logged" $ do
             trees <- traverse treeAsOneMoves [1 .. 4]
             [ (Just "o/other" `elem` map (.repo) tree.places, length tree.rows)
@@ -545,6 +572,18 @@ spec = describe "the store's read side" $ do
         , "DROP VIEW v_steps"
         , "BEGIN"
         ]
+    -- A line may name only a stored run and question: every run starts, then the deepest goes on first.
+    itemsOf logs =
+        filter ("- " `Text.isPrefixOf`) . Text.lines
+            <$> withSystemTempDirectory
+                "state-read"
+                ( `atStore`
+                    ( do
+                        for_ logs $ \logged -> record (NonEmpty.head logged).run (NonEmpty.take 2 logged)
+                        for_ (reverse logs) $ \logged -> record (NonEmpty.head logged).run (NonEmpty.drop 2 logged)
+                        Log.decisionsBlock leadId
+                    )
+                )
     decisionsIn window = briefly . drop 1 . cellsOf <$> Log.decisionsReport window
     briefly rows =
         [ [weight, ofRun, seq', words']
@@ -677,7 +716,7 @@ withDecisions program =
                     "e1"
                     (Just rootRepo)
                     [ asksWhich (QId (runId "b1") 3) Pick (ChildRun (runId "b1"))
-                    , rules "b1" 3 "Elsewhere"
+                    , rules (QId (runId "b1") 3) "Elsewhere"
                     ]
                 , below
                     "m1"
@@ -707,8 +746,8 @@ withDecisions program =
                     "f1"
                     (Just rootRepo)
                     [ asksWhich (QId (runId "f1") 3) Security Itself
-                    , rules "f1" 3 "Secret"
-                    , rules "f1" 99 "Lost"
+                    , rules (QId (runId "f1") 3) "Secret"
+                    , rules (QId (runId "f1") 99) "Lost"
                     , leadDecided Routine "Own words"
                     ]
                 ]
@@ -716,22 +755,52 @@ withDecisions program =
             )
   where
     answered = QId leadId 5
-    rules asker n answer =
-        OfQuestion
-            ( RuledOn
-                (QId (runId asker) n)
-                (Proposal (oneLine answer) (oneLine "so") (oneLine "none") Nothing Routine)
-            )
+
+{- | The lead rules on a question that its child b1 put to it, and that b1
+asked under its own id for its child b2, which works in this repo. Only b1's
+log names b2.
+-}
+relayedOver :: Repo -> [NonEmpty Envelope]
+relayedOver deepest =
+    [ balancedRun
+        leadId
+        (start {Event.repo = Just rootRepo})
+        (retryOf (runId "b1") 3 "b1")
+    , below
+        "b1"
+        (Just rootRepo)
+        [asksWhich (QId (runId "b1") 3) Pick (ChildRun (runId "b2"))]
+    , under (runId "b1") "b2" (Just deepest) []
+    ]
+
+-- | A question under this run's id, asked for this child, and the ruling on it.
+retryOf :: RunId -> Natural -> Text -> [Event]
+retryOf asker n child =
+    [asksWhich qid Pick (ChildRun (runId child)), rules qid "Retry"]
+  where
+    qid = QId asker n
+
+rules :: QId -> Text -> Event
+rules qid answer =
+    OfQuestion
+        ( RuledOn
+            qid
+            (Proposal (oneLine answer) (oneLine "so") (oneLine "none") Nothing Routine)
+        )
 
 -- | The log of a run under the lead that started in this repo.
 below :: Text -> Maybe Repo -> [Event] -> NonEmpty Envelope
-below name repo =
+below = under leadId
+
+-- | The log of a run under this parent that started in this repo.
+under :: RunId -> Text -> Maybe Repo -> [Event] -> NonEmpty Envelope
+under parent name repo =
     balancedRun
         (runId name)
         start
             { Event.repo = repo
             , Event.principal =
-                ByRole (Parent leadId Direct) (principalShape start.principal) minBound
+                ByRole (Parent parent Direct) (principalShape start.principal) minBound
             }
 
 leadId :: RunId

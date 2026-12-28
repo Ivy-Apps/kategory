@@ -1,7 +1,7 @@
 module Facts.Review.View.SafeTextSpec (spec) where
 
 import Control.Monad (guard)
-import Data.Char (isAlphaNum, isAscii, toUpper)
+import Data.Char (isAlphaNum, isAscii, isControl, toUpper)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Review.View.SafeText (codeSpan, decisionText)
@@ -50,11 +50,17 @@ spec = describe "Facts.Review.View.SafeText" $ do
             assert (not ("<!--" `Text.isInfixOf` posted))
 
     describe "decisionText" $ do
-        it "law: any words are one line" $ hedgehog $ do
+        it "law: any words are one line, with no control character" $ hedgehog $ do
             words' <- forAll genWords
             cover 20 "the words hold a line break" $
                 Text.any (`elem` lineBreaks) (verbatimText words')
-            Text.filter (`elem` lineBreaks) (decisionText words') === ""
+            cover 10 "the words hold another control character" $
+                Text.any (`elem` controls) (verbatimText words')
+            Text.filter unprintable (decisionText words') === ""
+
+        it "turns an escape sequence into plain text" $
+            decisionText (knownVerbatim "a\ESC[31mb\x9B\&2J\tc\DEL")
+                `shouldBe` "a [31mb 2J c  \x200B"
 
         it
             "law: a zero-width space follows every character that starts a mention, a reference, HTML, an escape or an image"
@@ -90,12 +96,15 @@ spec = describe "Facts.Review.View.SafeText" $ do
         it "keeps the end safe for words that are one line separator alone" $
             decisionText (knownVerbatim "\x2028") `shouldBe` "  \x200B"
 
-        it "law: short words read as written, a line break as a space" $ hedgehog $ do
-            words' <- forAll genShortWords
-            let shown =
-                    Text.replace "\x2217" "*" . Text.filter (/= '\x200B') . decisionText $ words'
-                asSpace c = if c `elem` lineBreaks then ' ' else c
-            shown === Text.map asSpace (verbatimText words') <> " "
+        it
+            "law: short words read as written, a line break or control character as a space"
+            $ hedgehog
+            $ do
+                words' <- forAll genShortWords
+                let shown =
+                        Text.replace "\x2217" "*" . Text.filter (/= '\x200B') . decisionText $ words'
+                    asSpace c = if unprintable c then ' ' else c
+                shown === Text.map asSpace (verbatimText words') <> " "
 
         it "keeps an issue link whole" $
             map
@@ -138,6 +147,7 @@ genShortWords =
         Gen.frequency
             [ (3, Gen.element hostile)
             , (1, Text.singleton <$> Gen.element lineBreaks)
+            , (1, Text.singleton <$> Gen.element controls)
             , (1, anyCase =<< Gen.element nineKeywords)
             , (1, Gen.element [" ", "a", "#12", ": "])
             ]
@@ -168,6 +178,13 @@ nineKeywords =
 
 lineBreaks :: [Char]
 lineBreaks = ['\n', '\v', '\f', '\r', '\x85', '\x2028', '\x2029']
+
+-- | Control characters that break no line: those that open an escape sequence among them.
+controls :: [Char]
+controls = ['\0', '\a', '\b', '\t', '\ESC', '\DEL', '\x9B', '\x9D']
+
+unprintable :: Char -> Bool
+unprintable c = isControl c || c `elem` lineBreaks
 
 {- | A CommonMark code span's content (0.31.2 §6.1), when the text is one
 whole span: the opening backtick run, then content with no run of that

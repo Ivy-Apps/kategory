@@ -34,7 +34,7 @@ import Shared.Stored.Words (tshow)
 
 {- | One line of the list: the runs its words come from, its weight and its
 words. They come from the run that logged it and, when it settles a question,
-from the run that asked that.
+from every run that asked that.
 -}
 data Decided = Decided {from :: NonEmpty RunId, weight :: Weight, said :: Said}
     deriving stock (Eq, Show)

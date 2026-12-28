@@ -12,6 +12,10 @@ reads it.
 the same question in another run, and a log the fold refuses has no questions,
 so it reads every run's log for the kind, voided lines too, and hides an answer
 whose question is missing.
+
+@asker_run_ids@ errs the same way. A lead asks under its own id for a child it
+retries, and a relayed question names only the next child down, so the runs
+that asked are read from every run's log, voided lines too.
 -}
 module App.Views.Decisions (decisions) where
 
@@ -33,6 +37,13 @@ decisions stepAt =
            , "  security AS MATERIALIZED ("
            , "    SELECT data ->> '$.qid' AS qid FROM events"
            , "    WHERE type IN ('asked', 'retagged') AND data ->> '$.question_kind' = 'security'"
+           , "  ),"
+           , "  askers AS MATERIALIZED ("
+           , "    SELECT data ->> '$.qid' AS qid, data ->> '$.from.run' AS run_id FROM events"
+           , "    WHERE type = 'asked' AND data ->> '$.from.kind' = 'child_run'"
+           , "    UNION"
+           , "    SELECT data ->> '$.qid', data ->> '$.child' FROM events"
+           , "    WHERE type = 'handed_back' AND data ->> '$.kind' = 'asks_up'"
            , "  ),"
            , "  held AS MATERIALIZED ("
            , "    SELECT run_id, id, origin_run_id || ':' || origin_question_id AS qid, text FROM questions"
@@ -73,8 +84,14 @@ decisions stepAt =
            , "    ORDER BY held.id DESC"
            , "    LIMIT 1"
            , "  ) AS question,                        -- the question it settles. NULL: a logged decision, or a missing question"
-           , "  substr(logged.qid, 1, instr(logged.qid, ':') - 1) AS asker_run_id,"
-           , "                                        -- the run that asked it, as its id says. NULL: a logged decision"
+           , "  CASE WHEN logged.qid IS NOT NULL THEN ("
+           , "    SELECT json_group_array(run_id ORDER BY run_id) FROM ("
+           , "      SELECT substr(logged.qid, 1, instr(logged.qid, ':') - 1) AS run_id"
+           , "      UNION"
+           , "      SELECT askers.run_id FROM askers WHERE askers.qid = logged.qid"
+           , "    )"
+           , "  ) END AS asker_run_ids,               -- a JSON array of every run that asked it: the one its id names, and each"
+           , "                                        -- child it was asked for, by any run's log. NULL: a logged decision"
            , "  CASE logged.type"
            , "    WHEN 'decision' THEN logged.data ->> '$.words'"
            , "    WHEN 'ruled' THEN logged.data ->> '$.answer' || ' - ' || (logged.data ->> '$.reason')"

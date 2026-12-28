@@ -13,6 +13,7 @@ import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Envelope (event), Event)
 import Run.Testlib.LogLines (line, start, started)
 import Run.Testlib.Store.Fixtures (atStore, balancedRun, cellsOf, writeLogs)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (runId)
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldNotSatisfy, shouldReturn)
@@ -48,13 +49,41 @@ spec = describe "v_decisions" $ do
                 [logOf "r1" (provenOn "design")]
                 `shouldReturn` [["6", "chief", "0", "0", "Which?", "v1"]]
 
-        it "the run that asked the question a line settles, none for a logged decision" $
+        it "the run a settled question's id names, no run for a logged decision" $
             viewed
-                "run_id, seq, asker_run_id"
+                "run_id, seq, asker_run_ids"
                 [ logOf "c1" [asked "pick" "c1:4"]
                 , logOf "r1" [asked "pick" "c1:4", ruled "c1:4", decision]
                 ]
-                `shouldReturn` [["r1", "5", "c1"], ["r1", "6", "\\N"]]
+                `shouldReturn` [["r1", "5", "[\"c1\"]"], ["r1", "6", "\\N"]]
+
+        it
+            "each child any run's log names as the asker of the question, once, voided lines too"
+            $ viewed
+                "run_id, seq, asker_run_ids"
+                [ logOf "c2" []
+                , logOf "c3" []
+                , logOf "c1" [askedFrom "c2" "pick" "c1:4", voided 4]
+                , logOf "r1" [askedFrom "c1" "pick" "c1:4", ruled "c1:4"]
+                , logOf "r2" [askedFrom "c3" "pick" "r2:4", ruled "r2:4"]
+                ]
+                `shouldReturn` [ ["r1", "5", "[\"c1\",\"c2\"]"]
+                               , ["r2", "5", "[\"c3\",\"r2\"]"]
+                               ]
+
+        it "the child whose hand-back asked the question up" $
+            viewed
+                "run_id, seq, asker_run_ids"
+                [ logOf "r1" [asked "pick" "r1:4", ruled "r1:4"]
+                , logOf
+                    "r2"
+                    [
+                        ( "handed_back"
+                        , "{'child':'c1','task':'t1','breakdown':9,'kind':'asks_up','qid':'r1:4'}"
+                        )
+                    ]
+                ]
+                `shouldReturn` [["r1", "5", "[\"c1\",\"r1\"]"]]
 
         it "each line's time and its own run's step then, for two runs at one time" $
             viewed
@@ -200,16 +229,26 @@ decision :: (Text, Text)
 decision = ("decision", "{'by':{'kind':'lead'},'words':'Kept SQLite'}")
 
 voided :: Int -> (Text, Text)
-voided line' = ("voided", "{'seq':" <> Text.pack (show line') <> ",'reason':'an error'}")
+voided line' = ("voided", "{'seq':" <> tshow line' <> ",'reason':'an error'}")
 
+-- | A question the run asked itself.
 asked :: Text -> Text -> (Text, Text)
-asked kind qid =
+asked = askedBy "{'kind':'self'}"
+
+-- | A question this child run put to the run.
+askedFrom :: Text -> Text -> Text -> (Text, Text)
+askedFrom child = askedBy ("{'kind':'child_run','run':'" <> child <> "'}")
+
+askedBy :: Text -> Text -> Text -> (Text, Text)
+askedBy from kind qid =
     ( "asked"
     , "{'qid':'"
         <> qid
         <> "','question_kind':'"
         <> kind
-        <> "','question':'Which?','step':'plan','from':{'kind':'self'}}"
+        <> "','question':'Which?','step':'plan','from':"
+        <> from
+        <> "}"
     )
 
 ruled :: Text -> (Text, Text)

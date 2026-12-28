@@ -468,7 +468,7 @@ treeDecisions ro root =
                 <> ")),"
             , "  'rows', json(("
             , "    SELECT json_group_array(json_object("
-            , "      'from', json_array(run_id, coalesce(asker_run_id, run_id)),"
+            , "      'from', json_insert(coalesce(asker_run_ids, '[]'), '$[#]', run_id),"
             , "      'important', " <> flag "important" <> ","
             , "      'withheld', " <> flag "withheld" <> ","
             , "      'words', CASE WHEN withheld THEN NULL ELSE words END)"
