@@ -3815,7 +3815,10 @@ userFacts = describe "the user's instructions and needs" $ do
             map
                 (fmap (Map.keys . (.instructions)) . inChiefsRun)
                 [ [OfNote (Instructed autonomous Nothing), OfNote (Instructed autonomous Nothing)]
-                , [OfNote (Instructed autonomous Nothing), OfNote (Instructed autonomous (Just 1))]
+                ,
+                    [ OfNote (Instructed autonomous Nothing)
+                    , OfNote (Instructed autonomous (Just 1))
+                    ]
                 ,
                     [ OfNote (Instructed rule Nothing)
                     , OfNote (Instructed autonomous Nothing)
@@ -3946,7 +3949,10 @@ userFacts = describe "the user's instructions and needs" $ do
 
         it "warns of a refusal through a sighting, until the next edit" $
             map
-                (fmap (.refused) . inChiefsRun . ([Roadmap Roadmap.added, OfEngine (Refused warned)] <>))
+                ( fmap (.refused)
+                    . inChiefsRun
+                    . ([Roadmap Roadmap.added, OfEngine (Refused warned)] <>)
+                )
                 [[Roadmap Roadmap.seenMerged], [Roadmap Roadmap.addedUpper]]
                 `shouldBe` [Right (Just warned), Right Nothing]
 
@@ -4097,7 +4103,8 @@ userFacts = describe "the user's instructions and needs" $ do
     modeAfterVoid n events = do
         let logged = chiefsLog events
         state <- replay g logged
-        autonomousNow <$> takenNext (state, logged) (OfEngine (Voided n "logged in error"))
+        autonomousNow
+            <$> takenNext (state, logged) (OfEngine (Voided n "logged in error"))
     -- The run once its log takes this event as its next line.
     takenNext (state, logged) event =
         appendTo g state logged (nextLine logged event) <&> \case
@@ -4127,7 +4134,8 @@ userFacts = describe "the user's instructions and needs" $ do
         Gen.choice
             [ OfNote . Instructed autonomous <$> replaces
             , fmap OfNote . Instructed <$> Gen.element [goal, rule] <*> replaces
-            , (OfEngine . (`Voided` "logged in error")) <$> maybe (pure 1) genNamed (nonEmpty inForce)
+            , OfEngine . (`Voided` "logged in error")
+                <$> maybe (pure 1) genNamed (nonEmpty inForce)
             ]
       where
         replaces = Gen.choice [pure Nothing, traverse genNamed (nonEmpty inForce)]
@@ -4135,7 +4143,8 @@ userFacts = describe "the user's instructions and needs" $ do
     modeLines :: RunState -> [Natural]
     modeLines state =
         Map.keys (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
-    chiefsLog events = logOf (OfEngine (Started (startOfAny (Leads Fleet) (ByUser OwnPr))) :| events)
+    chiefsLog events =
+        logOf (OfEngine (Started (startOfAny (Leads Fleet) (ByUser OwnPr))) :| events)
     warned = Note (RefusalCode "no_edge") "no edge" "state next"
     need = Need (titled "add the deploy key") Set.empty Nothing
     doc = Registry.Url Registry.Doc (uri "https://example.com/d")
