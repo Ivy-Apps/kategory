@@ -5,7 +5,7 @@ import AgentContext.Lock hiding (Refusal, parse)
 import AgentContext.LockGen (provides)
 import AgentContext.Manifest
 import AgentContext.Section (SectionName (..))
-import AgentContext.Testlib (config, name, replaced, skill)
+import AgentContext.Testlib (config, name, replaced, role, skill)
 import Data.ByteString (ByteString)
 import Data.Foldable (for_)
 import Data.Map.Strict (Map)
@@ -56,6 +56,12 @@ spec = do
                 , "\"role/r\": ["
                 , "\"role/r\": [\"role.md\", "
                 , LockRefused (KeyTwice (name "role/r") (Key "role.md"))
+                )
+            ,
+                ( "a role run as root with no context of its own"
+                , "\"lead/headless/r\""
+                , "\"lead/headless/gone\""
+                , RootWithoutRole Headless (role "gone")
                 )
             ,
                 ( "a skill that holds another's file"

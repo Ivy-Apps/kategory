@@ -1,14 +1,19 @@
 -- | Values the specs share. Each is loud on a bad input: no example may vanish.
-module AgentContext.Testlib (name, skill, dirAt, config, replaced) where
+module AgentContext.Testlib (name, role, skill, dirAt, config, replaced) where
 
 import AgentContext.Canonical (ConfigDir, configDir)
-import AgentContext.Lock (Name, SkillId, parseName, skillId)
+import AgentContext.Lock (Name (Role), RoleId, SkillId, parseName, skillId)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
 name :: Text -> Name
 name text = fromMaybe (error ("no name: " <> show text)) (parseName text)
+
+role :: Text -> RoleId
+role who = case name ("role/" <> who) of
+    Role known -> known
+    other -> error ("no role: " <> show other)
 
 skill :: Text -> SkillId
 skill text = fromMaybe (error ("no skill: " <> show text)) (skillId text)

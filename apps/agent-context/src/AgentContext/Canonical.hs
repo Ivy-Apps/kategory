@@ -10,6 +10,7 @@ module AgentContext.Canonical (
     storePaths,
 ) where
 
+import AgentContext.Lock (SkillId (..))
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Foldable (toList)
@@ -45,19 +46,19 @@ sourceDir = UnderHome ".claude"
 {- | Undoes what an install rewrites in a text (@relocate.sh@ in @backends/@),
 and masks the hash of each store path. Twice equals once.
 
-The skill is the folder name of the one whose file this is. A role's file can
+The skill is the one whose file this is. A role's file can
 hold several, so it has none, and @${CLAUDE_SKILL_DIR}@ stays.
 
 Two edits do not show: @$HOME/.claude/@ for @~/.claude/@, which one install
 merges, and the skill dir variable for its value.
 -}
-canonical :: ConfigDir -> Maybe Text -> Text -> Text
+canonical :: ConfigDir -> Maybe SkillId -> Text -> Text
 canonical dir skill = maskHashes . undoRewrites
   where
     -- Before the hashes: a config dir in the store holds one.
     undoRewrites text = foldl' undo text (rewrites dir <> toList skillDir)
     undo text (installed, source) = Text.replace installed source text
-    skillDir = ("${CLAUDE_SKILL_DIR}",) . ("~/.claude/skills/" <>) <$> skill
+    skillDir = ("${CLAUDE_SKILL_DIR}",) . ("~/.claude/skills/" <>) . (.text) <$> skill
 
 -- | Each installed spelling of the config dir, and the one it becomes.
 rewrites :: ConfigDir -> [(Text, Text)]

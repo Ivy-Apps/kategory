@@ -36,7 +36,7 @@ fence (CommonMark 0.31.2, 4.2 and 4.5). What stands before the first heading is
 the section @(start)@. An empty text has none.
 
 One pass over the lines, with no block structure. It leaves CommonMark on
-three inputs, none of them in our texts:
+four inputs, none of them in our texts:
 
 * A list item. A heading indented into one cuts here. A fence opened on the
   marker's line is missed, and one the item's end closes stays open.
