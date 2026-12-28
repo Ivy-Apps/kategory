@@ -85,7 +85,7 @@ questions trace' =
             , hooked =
                 Map.fromList
                     [(digest, e.seq) | (e, _) <- toList trace', Hook digest <- [e.source]]
-            , pending = concatMap ((.pending) . snd) (toList trace')
+            , pending = foldMap ((.pending) . snd) trace'
             , needs = final.needs
             }
   where

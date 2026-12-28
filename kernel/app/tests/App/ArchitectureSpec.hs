@@ -345,13 +345,13 @@ of its process or of @run@.
 untested :: [FilePath]
 untested =
     [ "features/facts/delivery"
-    , "features/facts/planning"
-    , "features/processes/handbacks/stored"
-    , "features/processes/handover/stored"
     , "features/facts/feedback"
+    , "features/facts/planning"
     , "features/flows/architect"
     , "features/flows/chief"
     , "features/processes/chief/stored"
+    , "features/processes/handbacks/stored"
+    , "features/processes/handover/stored"
     , "features/processes/hooks/stored"
     ]
 
