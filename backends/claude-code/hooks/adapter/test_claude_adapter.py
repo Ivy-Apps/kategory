@@ -24,8 +24,10 @@ from agent_hook import (
     Allow,
     BeforeTool,
     ByHook,
+    Caller,
     CallId,
     ContextSize,
+    Denied,
     Deny,
     Effort,
     EndReason,
@@ -38,22 +40,31 @@ from agent_hook import (
     Model,
     ModelId,
     Note,
+    NoVerdict,
     Observed,
     Other,
+    OtherCall,
     OtherTool,
     PromptExpansion,
     Request,
     RequestId,
+    Reviewer,
+    ReviewerVerdict,
     Role,
     Root,
+    RuleName,
     SessionEnded,
     SessionId,
     SessionStart,
     Shell,
+    ShellCall,
     SkillName,
     Source,
     Spawned,
     Tool,
+    ToolDenied,
+    ToolName,
+    Unavailable,
     Verdict,
     WatchdogWait,
     caller,
@@ -183,6 +194,17 @@ RAN: JsonObject = {
     "tool_use_id": "toolu_03",
 }
 LEAD_RAN: JsonObject = {k: v for k, v in RAN.items() if k not in WORKER}
+# A call auto mode blocked, with the keys the contract's snapshot.json records.
+LEAD_DENIED: JsonObject = {
+    **COMMON,
+    "permission_mode": "auto",
+    "hook_event_name": "PermissionDenied",
+    "tool_name": "Bash",
+    "tool_input": {"command": "make deploy", "description": "Deploy"},
+    "tool_use_id": "toolu_10",
+    "reason": "[Destructive or Unwanted Actions] It deploys unreviewed code.",
+}
+WORKER_DENIED: JsonObject = LEAD_DENIED | WORKER
 
 
 # ---- Transcripts, as Claude Code writes them: one line per content block ----------
@@ -511,6 +533,7 @@ def prompt_of(payload: JsonObject, disk: Reads) -> str | None:
         pytest.param(WORKER_START, id="start"),
         pytest.param(SHELL_CALL, id="tool call"),
         pytest.param(RAN, id="tool result"),
+        pytest.param(WORKER_DENIED, id="blocked call"),
         pytest.param(HANDBACK, id="hand-back"),
         pytest.param(WORKER_STOP, id="stop"),
     ],
@@ -666,6 +689,8 @@ def test_a_stop_with_no_background_tasks_has_none_running() -> None:
         SESSION_START,
         SPAWN,
         RAN,
+        LEAD_DENIED,
+        WORKER_DENIED,
         LEAD_STOP,
     ],
 )
@@ -1971,6 +1996,181 @@ def test_the_built_adapter_runs_an_end_events_hook_and_prints_nothing_for_claude
         }
         | wire
     )
+
+
+# ---- A call auto mode blocked: Claude's PermissionDenied ---------------------------
+
+
+@pytest.mark.parametrize(
+    ("payload", "blocked"),
+    [
+        pytest.param(LEAD_DENIED, Root(None), id="lead"),
+        pytest.param(
+            WORKER_DENIED,
+            Spawned(Agent(AgentId("a1b2"), Role("implementer"))),
+            id="subagent",
+        ),
+    ],
+)
+def test_a_call_auto_mode_blocks_is_its_agents_denied_call(
+    payload: JsonObject, blocked: Caller
+) -> None:
+    assert parse_claude(payload, TOOLS, NO_TRANSCRIPT) == ToolDenied(
+        SessionId("abc123"),
+        Path("/work/repo"),
+        blocked,
+        ShellCall("make deploy"),
+        Reviewer(Denied(RuleName("Destructive or Unwanted Actions"))),
+        "[Destructive or Unwanted Actions] It deploys unreviewed code.",
+        harness=HARNESS,
+        transcript=MAIN_TRANSCRIPT,
+        call=CallId("toolu_10"),
+    )
+
+
+# How Claude's hooks docs say a reason starts when nothing was judged.
+NOT_EVALUATED = "Auto mode could not evaluate this action and is blocking it for safety"
+CLASSIFIER_DOWN = "Classifier unavailable"
+
+
+@pytest.mark.parametrize(
+    ("reason", "verdict"),
+    [
+        (
+            "[Irreversible Local Destruction]",
+            Denied(RuleName("Irreversible Local Destruction")),
+        ),
+        (
+            "[Unauthorized Access] It reads [another] token.",
+            Denied(RuleName("Unauthorized Access")),
+        ),
+        # The pinned client's own text when the classifier names no reason.
+        ("Blocked by classifier", Denied(None)),
+        ("It pushes to main, against [Git Policy]", Denied(None)),
+        ("", Denied(None)),
+        ("[]", Denied(None)),
+        ("[ ] It deploys.", Denied(None)),
+        ("[Unauthorized\nAccess]", Denied(None)),
+        ("[Unauthorized Access\n]", Denied(None)),
+        ("[Unauthorized Access", Denied(None)),
+        (NOT_EVALUATED, NoVerdict()),
+        (f"{NOT_EVALUATED} \u2014 run with --debug for details", NoVerdict()),
+        (CLASSIFIER_DOWN, Unavailable()),
+        (f"{CLASSIFIER_DOWN} - blocking for safety", Unavailable()),
+    ],
+)
+def test_each_reason_claude_gives_is_its_verdict(
+    reason: str, verdict: ReviewerVerdict
+) -> None:
+    assert reviewed(reason) == (verdict, reason)
+
+
+reasons = st.builds(
+    str.__add__,
+    st.sampled_from(["", NOT_EVALUATED, CLASSIFIER_DOWN])
+    | st.builds("[{}]".format, st.text() | st.sampled_from(["", " ", "\n", "a\nb"])),
+    st.text(),
+)
+
+
+@given(reasons)
+def test_any_reason_gives_a_verdict_its_rule_one_line_and_its_text_verbatim(
+    reason: str,
+) -> None:
+    verdict, told = reviewed(reason)
+
+    assert told == reason
+    match verdict:
+        case Denied(rule=rule) if rule is not None:
+            assert reason.startswith(f"[{rule}]")
+            assert rule.strip()
+            assert len(f"{rule}.".splitlines()) == 1
+        case Denied() | NoVerdict() | Unavailable():
+            pass
+
+
+# No control character or line separator, so always one line.
+rule_names = st.text(
+    st.characters(exclude_categories=["C", "Zl", "Zp"], exclude_characters="]")
+).filter(str.strip)
+
+
+@given(rule_names, st.text())
+def test_a_rule_reads_back_whatever_its_name_and_the_text_after_it(
+    rule: str, rest: str
+) -> None:
+    verdict, _ = reviewed(f"[{rule}]{rest}")
+
+    assert verdict == Denied(RuleName(rule))
+
+
+@given(st.text())
+def test_an_outage_reads_as_one_whatever_follows_its_first_words(rest: str) -> None:
+    assert reviewed(NOT_EVALUATED + rest)[0] == NoVerdict()
+    assert reviewed(CLASSIFIER_DOWN + rest)[0] == Unavailable()
+
+
+def reviewed(reason: str) -> tuple[ReviewerVerdict, str]:
+    """The verdict and the text of a call blocked for `reason`."""
+    match parse_claude(LEAD_DENIED | {"reason": reason}, TOOLS, NO_TRANSCRIPT):
+        case ToolDenied(denier=Reviewer(verdict=verdict), reason=told):
+            return verdict, told
+        case other:
+            raise AssertionError(f"not a reviewer's denial: {other!r}")
+
+
+def test_a_blocked_call_of_another_tool_tells_its_claude_name_alone() -> None:
+    payload: JsonObject = {
+        **LEAD_DENIED,
+        "tool_name": "WebFetch",
+        "tool_input": {"url": "https://example.com/?key=hidden", "command": "hidden"},
+    }
+
+    event = parse_claude(payload, TOOLS, NO_TRANSCRIPT)
+
+    assert isinstance(event, ToolDenied)
+    assert event.denied == OtherCall(ToolName("WebFetch"))
+    assert "hidden" not in emit_event(event)
+
+
+@pytest.mark.parametrize(
+    ("payload", "agent"),
+    [
+        pytest.param(LEAD_DENIED, None, id="lead"),
+        pytest.param(
+            WORKER_DENIED,
+            {"id": "a1b2", "role": "implementer", "prompt": None},
+            id="subagent",
+        ),
+    ],
+)
+def test_the_built_adapter_hands_a_blocked_call_to_its_hook_and_answers_nothing(
+    tmp_path: Path, payload: JsonObject, agent: JsonObject | None
+) -> None:
+    seen = tmp_path / "seen.json"
+
+    done = adapter(tmp_path, {"toolDenied": [recording(seen)]}, payload)
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == {}
+    assert json.loads(seen.read_text()) == {
+        "event": "toolDenied",
+        "session": "abc123",
+        "cwd": "/work/repo",
+        "agent": agent,
+        "lead_role": None,
+        "harness": "claude-code",
+        "transcript_path": "/home/u/.claude/projects/p/abc123.jsonl",
+        "launch_dir": None,
+        "call": "toolu_10",
+        "denied": {"type": "shell", "command": "make deploy"},
+        "denier": {
+            "type": "reviewer",
+            "verdict": "denied",
+            "rule": "Destructive or Unwanted Actions",
+        },
+        "reason": "[Destructive or Unwanted Actions] It deploys unreviewed code.",
+    }
 
 
 # ---- The tool-call timing log: one line per call a PostToolUse(Failure) ends ------

@@ -29,7 +29,9 @@ prints.
 
 A PreToolUse that hooks deny is one neutral `toolDenied` event per denying
 hook, sent after its answer: a hook that fails there changes nothing Claude
-sees.
+sees. A PermissionDenied, a call auto mode's classifier blocked, is one too,
+its verdict parsed from Claude's `reason` (reviewer_verdict). Claude gets
+`{}` for it.
 
 A PostToolUse and a PostToolUseFailure each end a tool call: after its answer
 the adapter appends the call's timing line to the day's file under
@@ -74,6 +76,7 @@ from agent_hook import (
     CallId,
     ContextSize,
     Denial,
+    Denied,
     Deny,
     Effort,
     EndReason,
@@ -90,14 +93,18 @@ from agent_hook import (
     Model,
     ModelId,
     Note,
+    NoVerdict,
     Observed,
     Other,
     OtherTool,
     PromptExpansion,
     Request,
     RequestId,
+    Reviewer,
+    ReviewerVerdict,
     Role,
     Root,
+    RuleName,
     SessionEnded,
     SessionId,
     SessionStart,
@@ -111,11 +118,13 @@ from agent_hook import (
     ToolDenied,
     ToolName,
     ToolShape,
+    Unavailable,
     Verdict,
     WatchdogWait,
     append_tool_call,
     as_list,
     as_str,
+    denied_call,
     dispatch_note,
     dispatch_verdict,
     guard_denials,
@@ -352,8 +361,11 @@ def answer(
 def denied_events(
     event: Event | ToolFailed, payload: Json, denials: Sequence[Denial]
 ) -> tuple[ToolDenied, ...]:
-    """The toolDenied events of the call `payload` asks for."""
+    """The toolDenied events of the call `payload` asks for, or says was
+    blocked."""
     match event, payload:
+        case ToolDenied(), _:
+            return (event,)
         case BeforeTool(), {"tool_name": str(tool)}:
             return guard_denials(event, ToolName(tool), denials)
         case _:
@@ -456,6 +468,25 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
                 call=parse_call(payload.get("tool_use_id")),
             )
         case {
+            "hook_event_name": "PermissionDenied",
+            "session_id": str(session),
+            "cwd": str(cwd),
+            "tool_name": str(name),
+            "tool_input": dict() as tool_input,
+            "reason": str(reason),
+        }:
+            return ToolDenied(
+                SessionId(session),
+                Path(cwd),
+                calling(payload, read.head),
+                denied_call(vendor_free(tools, name), tool_input, ToolName(name)),
+                Reviewer(reviewer_verdict(reason)),
+                reason,
+                harness=HARNESS,
+                transcript=session_transcript,
+                call=parse_call(payload.get("tool_use_id")),
+            )
+        case {
             "hook_event_name": "SubagentStart",
             "session_id": str(session),
             "cwd": str(cwd),
@@ -540,8 +571,41 @@ def parse_claude(  # noqa: C901, PLR0911, PLR0912 - one case per Claude event
             )
         case _:
             raise ValueError(
-                "not a SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, UserPromptExpansion, SubagentStop, Stop, StopFailure or SessionEnd event"
+                "not a SessionStart, PreToolUse, PostToolUse, PostToolUseFailure, PermissionDenied, SubagentStart, UserPromptExpansion, SubagentStop, Stop, StopFailure or SessionEnd event"
             )
+
+
+# How a PermissionDenied's `reason` starts when auto mode judged nothing
+# (https://code.claude.com/docs/en/hooks#permissiondenied). More text may
+# follow either.
+NO_VERDICT = "Auto mode could not evaluate this action"
+UNAVAILABLE = "Classifier unavailable"
+# The rule a denial opens with: "[Destructive or Unwanted Actions] ...".
+NAMED_RULE = re.compile(r"\[([^\]]+)\]")
+
+
+def reviewer_verdict(reason: str) -> ReviewerVerdict:
+    """Auto mode's verdict, from the words Claude gives. No complete list of
+    them exists, so a text not known here is a denial that names no rule."""
+    match reason:
+        case _ if reason.startswith(NO_VERDICT):
+            return NoVerdict()
+        case _ if reason.startswith(UNAVAILABLE):
+            return Unavailable()
+        case _:
+            return Denied(named_rule(reason))
+
+
+def named_rule(reason: str) -> RuleName | None:
+    """The rule in the brackets `reason` opens with, unless blank or of more
+    than one line."""
+    match NAMED_RULE.match(reason):
+        case re.Match() as found:
+            rule = found[1]
+            one_line = rule.splitlines() == [rule]
+            return RuleName(rule) if one_line and rule.strip() else None
+        case None:
+            return None
 
 
 # Claude's StopFailure `error` -> its neutral kind. A value Claude adds later
