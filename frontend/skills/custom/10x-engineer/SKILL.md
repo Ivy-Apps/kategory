@@ -311,8 +311,7 @@ fresh agent gets its spawn prompt and that message, without the answer when
 the line names none. Its `state init` line rejoins the child's run in its
 worktree. A resumed child's reply with no token on line 1 records nothing:
 pipe it into `state handback engineer` with the token its words name as
-line 1 and `Run: <child>` as line 2. A ruling also goes into its PR
-body's "Decided without you". A child whose run stopped is resumed only by
+line 1 and `Run: <child>` as line 2. A child whose run stopped is resumed only by
 a reopen: Failures.
 
 **Re-plan.** An answer that changes the breakdown itself, a task added,
@@ -366,8 +365,7 @@ line 1 names, in review, or `kept` for a round task, which skips the queue;
 with none named, `state next` prints the record. Record its branch's head,
 `state record task head <id> <sha>`, here and after each fixer's push. A
 task is delivered when its work is done and its PR is left open for the user,
-not merged: `state record task <id> delivered <url>`. An IMPORTANT ruling
-never holds a merge: it is a bold line in the PR body. Notify as the engineer skill's Ship
+not merged: `state record task <id> delivered <url>`. Notify as the engineer skill's Ship
 does in a run with no parent, with the PR as a short message. For a UI or
 runtime change, add the optional next step `/qa <PR>` in a fresh session, ready
 to paste. Only the user runs it. Never offer to run the app. Run it only
@@ -388,7 +386,7 @@ List the PRs in merge order, safest first. Show each as a short message, as
 ```markdown
 # <place in the merge order>. <PR title>
 <the short message>
-**Rulings:** <each, IMPORTANT first, or none>
+**Decisions:** <the important ones, or none>
 ```
 
 The user approves on GitHub and tells you here. Push one line saying how
@@ -412,7 +410,7 @@ Then comes the record:
 
 - the tasks merged, kept, delivered, and parked with why
 - the follow-up issues
-- every decision, yours and the children's, IMPORTANT ones first, each in bold
+- every decision, as `state report decisions --run <run>` prints them
 
 **Gaps.** `merge.done` leads to `gaps`, over the whole run: every child
 engineer run's gaps are in `state report gaps --run <run>`. Each child ran
@@ -441,14 +439,13 @@ duplicate a `similar:` line names with `state gap same`. Fix or close none.
   `pr-description`: it is your own step, never a task or a child, as it holds
   no code of its own. It
   lists every `Closes #n`, since issues auto-close only on the default branch.
-  Its "Decided without you" rolls up every child PR's IMPORTANT rulings, in
-  bold, the same way. Join the merged children's
+  Join the merged children's
   requirements files into its `reports/<epic>-requirements.md`. It then takes
   CI, the queue and the merge loop like any PR: the user reviews it and
   approves. Red or conflicting: Red epic (Failures). It is never `delivered`:
   it waits in review until it merges.
-  Its queue entry adds a line per child: PR link, what, rulings.
-  Only once its CI is green and its body is done: `gh pr ready <n>`, then
+  Its queue entry adds a line per child: PR link, what.
+  Only once its CI is green, its body is done and a fresh decisions block is in it: `gh pr ready <n>`, then
   `state epic ready <name> --pr <url>`, again for a replacement final PR; once it merges, `state epic merged <name>`.
 - A parked child holds the final PR. `state ask --kind <K>` once: retry it, ship the rest as a
   partial final PR, or drop the child. A partial final PR leaves the parked
@@ -539,8 +536,7 @@ first step that matches, from the top at each wake:
    The review covers only the fix and the conflict resolution.
 
 Other tasks go on. Only step 7 asks. Never ask what the fix should be: the fix
-task decides. A choice the user did not ask for is a ruling, flagged IMPORTANT
-in its PR body.
+task decides.
 
 Check a worker's claim about broken infrastructure yourself before acting on
 it. Parked work is never discarded: keep its branch and PR.
