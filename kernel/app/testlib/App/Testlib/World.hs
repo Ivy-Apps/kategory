@@ -240,7 +240,7 @@ module App.Testlib.World (
 ) where
 
 import App.Next (PullRequest (..), Readiness (..))
-import App.Record (Slot, fillWith)
+import App.Record (fillWith)
 import App.Shell qualified as Shell
 import App.Store.Log qualified as RunLog
 import App.Testlib.Doubles.Log (runLogInMemory)
@@ -332,6 +332,7 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
 import Run.Codec (eventType)
+import Run.Commands (Slot)
 import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.Event qualified as Task (Task (flow))
 import Run.EventCodec (Decoded (..), decodeRow, eventRow)

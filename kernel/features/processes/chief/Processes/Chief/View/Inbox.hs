@@ -3,8 +3,6 @@ item, one block per item, in the order they come.
 -}
 module Processes.Chief.View.Inbox (wake, help, handleText, answerMessage) where
 
-import App.Record (itemFlag, reviveForm, tellForm, tellLine)
-import App.Record qualified as Record
 import Data.Char (isControl)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
@@ -42,6 +40,8 @@ import Processes.Chief.Logic.Waiting (
  )
 import Processes.Chief.View.PullState (pullStateText, whyText)
 import Run.Codec (stopText)
+import Run.Commands (itemFlag, reviveForm, tellForm, tellLine)
+import Run.Commands qualified as Commands
 import Shared.Show (onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)
 import Shared.Stored.FlowName (flowText)
@@ -211,7 +211,7 @@ tellOnly :: Text -> Maybe Text -> Offer
 tellOnly run handle =
     Offer
         { tell = tellForm run handle
-        , tellToStop = Record.tellToStop run handle
+        , tellToStop = Commands.tellToStop run handle
         , ownAnswer = Nothing
         , goOn = Nothing
         , revive = Nothing

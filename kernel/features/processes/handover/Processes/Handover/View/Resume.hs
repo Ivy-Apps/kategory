@@ -30,7 +30,6 @@ import App.Command (
     Command (HandOver, InitResume, Resume, ShowArtifact, Sql),
     pathWord,
  )
-import App.Record (reopenInit, resumeInit)
 import App.Render (fuelBlock)
 import App.Show (
     LaterWords (..),
@@ -141,6 +140,7 @@ import Run.Codec (
     stopToken,
     taskStateKind,
  )
+import Run.Commands (reopenInit, resumeInit)
 import Run.Event (Envelope (..), Event (..), artifactsOf, placeOf, spansOf)
 import Run.Fold (
     Answer (..),

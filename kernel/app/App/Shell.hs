@@ -103,19 +103,13 @@ import App.Ready qualified as Ready
 import App.Record (
     Option (..),
     Recording (..),
-    commented,
     concernRaiseCommand,
-    failedHandback,
     failedPipe,
     ownersDone,
     recordGapCommand,
     recordGone,
-    reopenInit,
-    resumeInit,
     reviewPlanDone,
-    reviveForm,
  )
-import App.Record qualified as Record
 import App.Recorded qualified as Recorded
 import App.Render qualified as Render
 import App.Render.Mermaid (mermaid)
@@ -521,6 +515,14 @@ import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Codec (eventType, stopText)
 import Run.Codec qualified as Codec
+import Run.Commands (
+    commented,
+    failedHandback,
+    reopenInit,
+    resumeInit,
+    reviveForm,
+ )
+import Run.Commands qualified as Commands
 import Run.Edits qualified as Edits
 import Run.Event (
     Envelope (..),
@@ -4927,7 +4929,7 @@ askJudged pr mergeable change =
                         , url
                         , "--judged"
                         , Artifact.shaText mergeable.commits.head
-                        , Record.slot Record.WhySlot
+                        , Commands.slot Commands.WhySlot
                         ]
                         `commented` "once you read the whole change"
                     )
@@ -5445,7 +5447,7 @@ chiefAnswer relayed = runErrorNoCallStack $ do
             <> " takes messages is not known: "
             <> onOneLine why
             <> "\nfix: "
-            <> Record.tellLine (runIdText run) Nothing message
+            <> Commands.tellLine (runIdText run) Nothing message
             <> "\n"
     planLine = \case
         ChiefEvent.PlanPermission plan -> "plan: " <> pathText plan.path <> "\n"
@@ -5463,7 +5465,7 @@ chiefTell run handle text = runErrorNoCallStack $ do
     root <- orStop =<< lineageOf run
     Monad.when (null (Waiting.usersRoots [Lineage.Read root])) $
         throwError notUsers
-    item <- traverse (orStop <=< itemOfRun Record.tellForm root.state.run) handle
+    item <- traverse (orStop <=< itemOfRun Commands.tellForm root.state.run) handle
     leadReach root >>= \case
         Reach.ReachedAt address -> do
             let told = ChiefEvent.Told (ChiefEvent.LeadOf root.state.run address) text
@@ -6287,7 +6289,7 @@ launchedItself launch =
                 , "--worktree " <> shellWord (pathText launch.worktree)
                 , "--branch " <> shellWord (Artifact.branchText launch.branch)
                 , "--title " <> shellWord (nonBlankText launch.title)
-                , "--session " <> Record.slot Record.IdSlot
+                , "--session " <> Commands.slot Commands.IdSlot
                 ]
                 `commented` "the launched agent's session id"
             )
@@ -6711,7 +6713,7 @@ reviveRefused asking run = \case
         pure
             ( fixedBy
                 ("it stopped: " <> stopText (Event.Gave <$> stop))
-                ( reopenInit run (Record.slot Record.WhySlot)
+                ( reopenInit run (Commands.slot Commands.WhySlot)
                     `commented` "only the user reopens it: ask first"
                 )
             )
@@ -7127,7 +7129,7 @@ notChief = \case
         ofRun
             run
             ("it stopped: " <> stopText stop)
-            (pure (reopenInit run (Record.slot Record.WhySlot) `commented` "run alone"))
+            (pure (reopenInit run (Commands.slot Commands.WhySlot) `commented` "run alone"))
     Caller.RunOver run Caller.Finished -> ofRun run "it finished" (pure startOne)
     Caller.Unbound run ->
         ofRun
@@ -7152,7 +7154,7 @@ notChief = \case
     refused = Failure BadInput
     ofRun run = refused ("run " <> runIdText run)
     resumeCleared =
-        ("state init --resume " <> Record.slot Record.RunSlot)
+        ("state init --resume " <> Commands.slot Commands.RunSlot)
             `commented` ( "run alone, when this session was cleared while it led one: find its id with "
                             <> fleetRunsQuery
                         )

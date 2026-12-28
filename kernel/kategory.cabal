@@ -264,6 +264,7 @@ library joined-run
     Run.Caller
     Run.Catalog
     Run.Codec
+    Run.Commands
     Run.Edits
     Run.Event
     Run.EventCodec

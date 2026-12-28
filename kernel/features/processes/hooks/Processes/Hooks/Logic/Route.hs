@@ -44,7 +44,7 @@ import App.Command (
     parseCommand,
     pathWord,
  )
-import App.Record (Recording (NeedDone), commented, resumeInit)
+import App.Record (Recording (NeedDone))
 import Control.Monad (guard)
 import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.List (inits, mapAccumL, tails)
@@ -59,6 +59,7 @@ import Processes.Hooks.Logic.Hook (
     Gate (..),
     LeadSkill (..),
  )
+import Run.Commands (commented, resumeInit)
 import Run.Role (leads, ledBy)
 import Run.Table (Steps)
 import Shared.ShellCommand (Segment (..), segments)
