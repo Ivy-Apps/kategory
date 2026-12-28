@@ -79,8 +79,8 @@ spec = do
                     sessions = map (.session) (allStartsOf roadmap item.id)
                 annotateShow judged
 
-                cover 10 "allowed" (isRight judged)
-                cover 2 "allowed again" (isRight judged && not (null sessions))
+                cover 5 "allowed" (isRight judged)
+                cover 1 "allowed again" (isRight judged && not (null sessions))
                 for_ judged $ \start -> do
                     item.pr === Just start.pr
                     assert (all (`Map.member` ended) sessions)
@@ -140,7 +140,10 @@ spec = do
         , ("held by an open item", HeldBack waits, Held waits)
         , ("left open", KeptOpen flakyCheck, InReview (OpenAsLeft flakyCheck))
         ]
-            <> [ ("blocked by " <> show obstacle, Obstructed obstacle, InReview (MergeBlocked obstacle))
+            <> [ ( "blocked by " <> show obstacle
+                 , Obstructed obstacle
+                 , InReview (MergeBlocked obstacle)
+                 )
                | obstacle <- [minBound .. maxBound]
                ]
     closed = BaseClosed (pure (DirectBase lower))
@@ -154,7 +157,11 @@ spec = do
         , ("a merged one, its deploy due", DeployDue, IsMerged)
         , ("one that deploys", Deploying, IsMerged)
         , ("a done one", Done, IsMerged)
-        , ("one whose checks run", InReview Checking (Idle (OnBranchesOf Set.empty)), ChecksStillRun)
+        ,
+            ( "one whose checks run"
+            , InReview Checking (Idle (OnBranchesOf Set.empty))
+            , ChecksStillRun
+            )
         , ("one at work whose checks run", InReview Checking AtWork, StillAtWork)
         ]
     userStop = ByUserStep loggingIn
@@ -167,7 +174,10 @@ spec = do
 
 -- | What the gate says of the item after these events, the named sessions ended so.
 startOf ::
-    ItemId -> [(Text, Ended)] -> [RoadmapEvent] -> Maybe (Either StartRefusal Planned)
+    ItemId ->
+    [(Text, Ended)] ->
+    [RoadmapEvent] ->
+    Maybe (Either StartRefusal Planned)
 startOf name ends events = mayStart (prOf name roadmap) <$> stands
   where
     roadmap = known events

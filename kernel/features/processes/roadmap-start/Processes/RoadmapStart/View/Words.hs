@@ -24,17 +24,15 @@ import Processes.RoadmapStart.Logic.Gate (Cause (..), Lead (..))
 import Shared.Github.Answer (NotDone (..), leastWait, serverWait)
 import Shared.Github.Rest (RestResponse (..))
 import Shared.Show (onOneLine, spanText)
-import Shared.Stored.Fuel (Fuel, fuelName)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode))
 import Shared.Stored.StepArtifact (
     Branch,
-    PrAddress (..),
+    PrAddress,
     Sha,
     branchText,
     epicNameText,
     nonBlankText,
     prUrl,
-    repoText,
     shaText,
     shellWord,
     urlText,
@@ -50,7 +48,6 @@ data StartBrief = StartBrief
     -- ^ The pull request's own.
     , cause :: Cause
     , lead :: Lead
-    , fuel :: Fuel
     }
 
 -- | The prompt's lines, in order. A conflict comes first.
@@ -59,9 +56,6 @@ startLines brief =
     conflictLine brief.conflicts
         <> [pullLine brief.branch]
         <> causeLine brief.cause
-        <> [ "Repository: " <> repoText brief.pr.repo
-           , "Fuel: " <> fuelName brief.fuel
-           ]
         <> ruleLines
         <> leadLines brief.pr brief.branch brief.lead
         <> ["Once the work is done, mark the PR ready and stop there, chief merges it."]
@@ -127,7 +121,8 @@ obstacleText = \case
     Conflicting -> "the PR conflicted with main."
     Blocked -> "GitHub blocks the PR's merge. Find out why."
     OtherBase -> "the PR was not to the default branch."
-    AgentAtWork -> "an agent was at work on the PR, and it ended. Go on from what the branch holds."
+    AgentAtWork ->
+        "an agent was at work on the PR, and it ended. Go on from what the branch holds."
 
 -- | The Rules lines of the chief skill's @references/launch.md@, word for word.
 ruleLines :: [Text]
@@ -168,7 +163,9 @@ notDoneText now = \case
 -- | The wait in whole minutes, rounded up: a rerun that comes early is refused again.
 waitThenRerun :: NominalDiffTime -> Text
 waitThenRerun wait =
-    "Wait at least " <> spanText (60 * fromInteger minutes) <> ", then run the same command again."
+    "Wait at least "
+        <> spanText (60 * fromInteger minutes)
+        <> ", then run the same command again."
   where
     minutes = max 1 (ceiling (wait / 60))
 

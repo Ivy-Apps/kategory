@@ -1,10 +1,16 @@
 module Processes.RoadmapStart.View.WordsSpec (spec) where
 
 import Data.Foldable (for_)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
-import Facts.Roadmap.Api (ClosedBase (..), HeldWhy (..), Hold (..), Obstacle (..))
+import Facts.Roadmap.Api (
+    ClosedBase (..),
+    HeldWhy (..),
+    Hold (..),
+    Obstacle (..),
+ )
 import Facts.Roadmap.Testlib.Fixtures
 import Hedgehog (Gen, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -12,8 +18,13 @@ import Hedgehog.Range qualified as Range
 import Processes.RoadmapStart.Api
 import Shared.Github.Answer (Hint (..), NotDone (..))
 import Shared.Github.Rest (RestResponse (..), headers)
-import Shared.Stored.Fuel (Fuel (..))
-import Shared.Stored.StepArtifact (Branch (..), EpicName, Sha, parseEpicName, shaText)
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    EpicName,
+    Sha,
+    parseEpicName,
+    shaText,
+ )
 import Shared.Testlib.ArtifactGen (genSha)
 import Shared.Testlib.Spelled (httpStatus)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -25,8 +36,6 @@ spec = do
         it "tell an engineer's first start to pull, the rules, and where to stop" $
             startLines firstStart
                 `shouldBe` [ "Commit what is here, then git pull --no-rebase origin roadmap-log. Never reset, rebase or force push."
-                           , "Repository: acme/widgets"
-                           , "Fuel: max"
                            ]
                     <> rules
                     <> [stopsThere]
@@ -55,13 +64,13 @@ spec = do
 
         for_ reasons $ \(cause, reason) ->
             it ("tell a restart why: " <> show cause) $
-                take 1 (drop 1 (startLines firstStart {cause = cause}))
+                take 1 (drop 1 (startLines (made ([], cause, LeadsPr))))
                     `shouldBe` [reason]
 
         it "hold each line whole, and never make the start a round" $ hedgehog $ do
             brief <- forAll genBrief
             let said = startLines (made brief)
-                (shas, _, _, _) = brief
+                (shas, _, _) = brief
             annotateShow said
 
             cover 20 "a conflict" (not (null shas))
@@ -95,7 +104,9 @@ spec = do
         it "names GitHub's status and its words, on one line" $
             notDoneText
                 now
-                (Failed (RestResponse (httpStatus 404) (headers []) "{\n  \"message\": \"Not Found\"\n}"))
+                ( Failed
+                    (RestResponse (httpStatus 404) (headers []) "{\n  \"message\": \"Not Found\"\n}")
+                )
                 `shouldBe` "GitHub refused the write: HTTP 404: { \"message\": \"Not Found\" }"
   where
     now = UTCTime (fromGregorian 2026 12 28) 0
@@ -106,11 +117,18 @@ spec = do
             )
         ,
             ( HeldBack (BaseClosed (pure (DirectBase lower) <> pure (InheritedBase other)))
-            , again "your branch holds the code of items that were closed or dropped: lower, other. Take that code out."
+            , again
+                "your branch holds the code of items that were closed or dropped: lower, other. Take that code out."
+            )
+        ,
+            ( HeldBack (MergeHeld (NeedsNotMerged (pure lower)))
+            , again
+                "the PR waits for these items to merge: lower. See on the PR what is left to do."
             )
         ,
             ( HeldBack (MergeHeld (LacksHeads (pure lower)))
-            , again "the branch lacked the last commits of these merged items: lower. Check that your work still fits them."
+            , again
+                "the branch lacked the last commits of these merged items: lower. Check that your work still fits them."
             )
         , (KeptOpen flakyCheck, again "chief left the finished PR open: a flaky check")
         , (Obstructed ChangesRequested, again "a review asks for changes on the PR.")
@@ -127,13 +145,12 @@ firstStart =
         , branch = Branch "roadmap-log"
         , cause = FirstStart
         , lead = LeadsPr
-        , fuel = Max
         }
 
--- | The commits that conflict, the cause, the lead and the Fuel.
-genBrief :: Gen ([Sha], Cause, Lead, Fuel)
+-- | The commits that conflict, the cause and the lead.
+genBrief :: Gen ([Sha], Cause, Lead)
 genBrief =
-    (,,,)
+    (,,)
         <$> Gen.list (Range.linear 0 3) genSha
         <*> Gen.choice
             [ Gen.element [FirstStart, EndedEarly, KeptOpen flakyCheck]
@@ -145,14 +162,13 @@ genBrief =
             , Obstructed <$> Gen.enumBounded
             ]
         <*> Gen.element [LeadsPr, LeadsEpic logEpic]
-        <*> Gen.enumBounded
 
-made :: ([Sha], Cause, Lead, Fuel) -> StartBrief
-made (conflicts, cause, lead, fuel) =
-    firstStart {conflicts = conflicts, cause = cause, lead = lead, fuel = fuel}
+made :: ([Sha], Cause, Lead) -> StartBrief
+made (conflicts, cause, lead) =
+    firstStart {conflicts = conflicts, cause = cause, lead = lead}
 
 logEpic :: EpicName
-logEpic = maybe (error "log names an epic") id (parseEpicName "log")
+logEpic = fromMaybe (error "log names an epic") (parseEpicName "log")
 
 rules :: [Text]
 rules =
