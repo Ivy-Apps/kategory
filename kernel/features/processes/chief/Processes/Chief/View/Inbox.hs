@@ -3,14 +3,13 @@ item, one block per item, in the order they come.
 -}
 module Processes.Chief.View.Inbox (wake, help, handleText, answerMessage) where
 
-import App.Record (itemFlag, reviveForm, tellForm, tellLine)
-import App.Record qualified as Record
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Codec (stopText)
 import Facts.Questions.Data.Stored.Question (Question (..), kindName)
-import Processes.Chief.Data.Stored.Event (ItemKey (..), PlanFile (..))
+import Processes.Chief.Data.Stored.Event (ItemKey (..))
 import Processes.Chief.Logic.Inbox (
     Answerer (..),
     Item (..),
@@ -40,11 +39,13 @@ import Processes.Chief.Logic.Waiting (
     questionCode,
  )
 import Processes.Chief.View.PullState (pullStateText, whyText)
-import Run.Codec (stopText)
+import Run.Commands (itemFlag, reviveForm, tellForm, tellLine)
+import Run.Commands qualified as Commands
 import Shared.Show (onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.Id (Digest (..), SessionId (..), runIdText)
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (repoText, shaText, urlText)
 import Shared.Stored.Text (oneLineText, plainLine)
@@ -209,7 +210,7 @@ tellOnly :: Text -> Maybe Text -> Offer
 tellOnly run handle =
     Offer
         { tell = tellForm run handle
-        , tellToStop = Record.tellToStop run handle
+        , tellToStop = Commands.tellToStop run handle
         , ownAnswer = Nothing
         , goOn = Nothing
         , revive = Nothing

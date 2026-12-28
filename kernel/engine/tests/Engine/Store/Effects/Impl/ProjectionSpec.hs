@@ -58,6 +58,11 @@ import Engine.Run.Stored.Child (
     StopCause (..),
     StopReason (..),
  )
+import Engine.Run.Stored.Event (
+    EngineEvent (Overridden, SpanEnded, SpanStarted, Started),
+ )
+import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
+import Engine.Run.Stored.Event qualified as Started (Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
@@ -85,14 +90,23 @@ import Engine.Store.Effects.Impl.Connection (
 import Engine.Store.Effects.Impl.Projection (insert)
 import Engine.Store.Projection (Projection (..), Projections (..))
 import Engine.Store.Table (Insert (..), Table (..), Value (..))
+import Facts.Feedback.Api (FeedbackEvent (FedBack))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
 import Facts.Feedback.View.Table (FeedbackRow (..), feedbackInsert)
 import Facts.Gaps.Data.Stored.Gap (Evidence (..), Gap (..), Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Gaps.View.Table (GapRow (..), evidenceInserts, gapInsert)
+import Facts.Notes.Api qualified as Event (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction qualified as Event (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Notes.Data.Stored.Stopgap (Stopgap (..), StopgapAt (..))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
+import Facts.Questions.Api (
+    QuestionEvent (Asked, Forwarded, QuestionParked, RuledOn, UserNeeded),
+ )
 import Facts.Questions.Data.Derived.Pending (Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
@@ -102,7 +116,6 @@ import Facts.Questions.Data.Stored.Question (
     Kind (..),
     Proposal (..),
     Question (..),
-    Reply (..),
  )
 import Facts.Questions.View.Table (
     AnswerRow (..),
@@ -118,18 +131,49 @@ import Facts.Questions.View.Table (
     userNeedBlockInsert,
     userNeedInsert,
  )
+import Facts.Review.Api (
+    ReviewEvent (
+        FileReviewed,
+        FindingRaised,
+        FindingTriaged,
+        ReviewGathered,
+        ShardPlanned
+    ),
+ )
 import Facts.Review.Data.Stored.Finding qualified as Review
+import Facts.Review.Data.Stored.Raise qualified as Log (
+    Raise (..),
+    RaisedIn (..),
+ )
 import Facts.Review.Data.Stored.Reviewer (Lane (BlockersLane), ReviewerId (..))
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Diff (..),
+    Source (..),
+    SourceOrigin (..),
+ )
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.FindingGen qualified as FindingGen
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genSplitRef, plannedShard, splitPlan)
 import Facts.Review.View.Table (fileReviewedInsert, findingInsert)
+import Facts.Workgraph.Api (
+    WorkgraphEvent (
+        ActedOn,
+        EpicMoved,
+        HandedBack,
+        Held,
+        SliceAdded,
+        SliceMoved,
+        Spawned,
+        TaskMoved
+    ),
+ )
+import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (SliceMerged))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (
-    EpicMove (..),
     MergedEpic (..),
     OpenEpic (..),
     ReadyEpic (..),
@@ -157,47 +201,21 @@ import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Codec (taskStateKind)
 import Run.Event (
     Envelope (..),
-    Event (
-        ActedOn,
-        Asked,
-        EpicMoved,
-        FedBack,
-        FileReviewed,
-        FindingRaised,
-        FindingTriaged,
-        Forwarded,
-        HandedBack,
-        Held,
-        Overridden,
-        QuestionParked,
-        ReviewGathered,
-        RuledOn,
-        ShardPlanned,
-        SliceAdded,
-        SliceMoved,
-        SpanEnded,
-        SpanStarted,
-        Spawned,
-        Started,
-        TaskMoved,
-        UserNeeded
-    ),
-    Handover (..),
+    Event (OfEngine, OfFeedback, OfQuestion, OfReview, OfWorkgraph),
     Source (..),
     stepTook,
  )
 import Run.Event qualified as Event
-import Run.Event qualified as Started (Start (..))
-import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
 import Run.Role (graphOf)
+import Run.State (RunState (..))
 import Run.Testlib.EventGen (answeredHere)
 import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
 import Run.Testlib.Projected (Row, inserted, projectionRows)
 import Run.Testlib.RunGen (g, genAccepted, happyPath, toSlice)
+import Run.Testlib.SessionGen (handoverOf)
 import Run.Testlib.Store.Fixtures (
     appended,
     appendedAll,
@@ -228,6 +246,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.LineCounts (LineCounts (LineCounts), Lines (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch (..),
@@ -336,7 +355,10 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
             opened dir shippedProjections $ \store ->
                 appended
                     store
-                    (line 3 (Event.Stopped (Stop ClosedByChief "its session is gone")))
+                    ( line
+                        3
+                        (Event.OfEngine (Event.Stopped (Stop ClosedByChief "its session is gone")))
+                    )
 
             raw dir (`query_` "SELECT status, stop_reason, stop_detail FROM run_states")
                 `shouldReturn` [("stopped", "closed", "its session is gone") :: (Text, Text, Text)]
@@ -441,7 +463,7 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
                             ( HandoverRow
                                 run
                                 1
-                                (Handover reason (verbatim "s") (verbatim "a" :| [verbatim "b"]))
+                                (handoverOf reason ("a" :| ["b"]))
                             )
                         )
                 traverse_ (written . stopgapInsert) stopgapRows
@@ -618,10 +640,12 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
     describe "v_reviews" $ do
         let reviewed target lines' = inNewStore $ \store -> do
                 appendedAll store . numbered $
-                    Started start {Started.flow = Event.Reviews Review target}
-                        :| [ ReviewGathered
-                                Log.Gathered
-                                (Log.DiffIndex (Log.Diff Nothing Nothing Nothing [] lines'))
+                    OfEngine (Started start {Started.flow = Event.Reviews Review target})
+                        :| [ OfReview
+                                ( ReviewGathered
+                                    Log.Gathered
+                                    (Log.DiffIndex (Log.Diff Nothing Nothing Nothing [] lines'))
+                                )
                            ]
                 query_
                     store.connection
@@ -653,28 +677,31 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
 
     describe "a worker's commits and a slice's size" $ do
         let viewedAfter events sql = inNewStore $ \store -> do
-                appendedAll store (numbered (Started start :| events))
+                appendedAll store (numbered (OfEngine (Started start) :| events))
                 query_ store.connection sql
             base = Sha (Text.replicate 40 "a")
             moved = Sha (Text.replicate 40 "b")
             worker =
-                SpanStarted
-                    ( SpanStart
-                        (AgentRole "implementer")
-                        (AgentRole "implementer")
-                        (Harness "claude-code")
-                        "a brief"
-                        Nothing
-                        (Just (Model "a-model" Nothing))
-                        (Just (StateName "implementers"))
-                        (InRepo (absolutePath "/work/s1") base)
-                        Fresh
+                OfEngine
+                    ( SpanStarted
+                        ( SpanStart
+                            (AgentRole "implementer")
+                            (AgentRole "implementer")
+                            (Harness "claude-code")
+                            "a brief"
+                            Nothing
+                            (Just (Model "a-model" Nothing))
+                            (Just (StateName "implementers"))
+                            (InRepo (absolutePath "/work/s1") base)
+                            Fresh
+                        )
                     )
             endedAt seq' model =
-                SpanEnded
-                    (SpanId seq')
-                    (WithHandback (Told ReadyWord) "READY")
-                    (Response (Usage Nothing Nothing Nothing Nothing Nothing) model)
+                OfEngine
+                    . SpanEnded
+                        (SpanId seq')
+                        (WithHandback (Told ReadyWord) "READY")
+                        (Response (Usage Nothing Nothing Nothing Nothing Nothing) model)
         it
             "v_spans: a worker's step, models and commits, a no-op only when it ended where it started"
             $ viewedAfter
@@ -704,10 +731,11 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
         it
             "v_slice_merges: a slice's files and lines, none when git could not count them"
             $ viewedAfter
-                [ SliceAdded (sliceOf "s1" [])
-                , SliceAdded (sliceOf "s2" [])
-                , SliceMoved (sliceId "s1") (SliceMerged moved (Just (LineCounts 3 (Lines 40 7))))
-                , SliceMoved (sliceId "s2") (SliceMerged moved Nothing)
+                [ OfWorkgraph (SliceAdded (sliceOf "s1" []))
+                , OfWorkgraph (SliceAdded (sliceOf "s2" []))
+                , OfWorkgraph
+                    (SliceMoved (sliceId "s1") (SliceMerged moved (Just (LineCounts 3 (Lines 40 7)))))
+                , OfWorkgraph (SliceMoved (sliceId "s2") (SliceMerged moved Nothing))
                 ]
                 "SELECT slice, head_sha, files, lines_added, lines_removed FROM v_slice_merges ORDER BY seq"
                 `shouldReturn` [
@@ -971,15 +999,15 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
                 cover
                     5
                     "a file read twice"
-                    (repeated [(r, s, p) | FileReviewed r s p <- events])
+                    (repeated [(r, s, p) | OfReview (FileReviewed r s p) <- events])
                 cover
                     5
                     "a finding raised twice"
-                    (repeated [f.id | FindingRaised _ f <- events])
+                    (repeated [f.id | OfReview (FindingRaised _ f) <- events])
                 cover
                     5
                     "a finding triaged twice"
-                    (repeated [fid | FindingTriaged fid _ <- events])
+                    (repeated [fid | OfReview (FindingTriaged fid _) <- events])
                 (incremental, rebuilt) <- evalIO (appendedThenRebuilt logged)
                 incremental === inserted (Registry.rows logged)
                 rebuilt === incremental
@@ -999,7 +1027,7 @@ genReview = do
     reads' <-
         Gen.list
             (Range.linear 1 4)
-            ( FileReviewed
+            ( (\a b c -> OfReview (FileReviewed a b c))
                 <$> FindingGen.genReviewerId
                 <*> genSplitRef split
                 <*> FindingGen.genPath
@@ -1008,7 +1036,8 @@ genReview = do
         Map.fromList
             <$> Gen.list
                 (Range.linear 1 4)
-                ( (\raisedIn finding -> (finding.id, FindingRaised (Log.At raisedIn) finding))
+                ( ( \raisedIn finding -> (finding.id, OfReview (FindingRaised (Log.At raisedIn) finding))
+                  )
                     <$> Gen.choice
                         -- No span: the log starts none, and findings.span_id references one.
                         [ (`Log.ThisRound` Nothing) <$> genSplitRef split
@@ -1016,8 +1045,11 @@ genReview = do
                         ]
                     <*> FindingGen.genFinding FindingGen.genFindingId FindingGen.genLocation
                 )
-    let triage = FindingTriaged <$> Gen.element (Map.keys raises) <*> FindingGen.genDecision
-    (map ShardPlanned (splitPlan split) <>) . afterRaised
+    let triage =
+            (\a b -> OfReview (FindingTriaged a b))
+                <$> Gen.element (Map.keys raises)
+                <*> FindingGen.genDecision
+    (map (OfReview . ShardPlanned) (splitPlan split) <>) . afterRaised
         <$> Gen.list
             (Range.linear 1 30)
             (Gen.choice [Gen.element reads', Gen.element (Map.elems raises), triage])
@@ -1025,8 +1057,8 @@ genReview = do
     afterRaised = go Set.empty
     go raised = \case
         [] -> []
-        event@(FindingRaised _ finding) : rest -> event : go (Set.insert finding.id raised) rest
-        event@(FindingTriaged fid _) : rest
+        event@(OfReview (FindingRaised _ finding)) : rest -> event : go (Set.insert finding.id raised) rest
+        event@(OfReview (FindingTriaged fid _)) : rest
             | fid `Set.member` raised -> event : go raised rest
             | otherwise -> go raised rest
         event : rest -> event : go raised rest
@@ -1044,7 +1076,7 @@ anyColumn column logged =
 -- | A question of the log's is pending when its stop ends it.
 stopEnded :: NonEmpty Envelope -> Bool
 stopEnded logged = case (NonEmpty.last logged).event of
-    Event.Stopped _ -> any (\(_, state) -> not (null state.pending)) (lastTwo logged)
+    Event.OfEngine (Event.Stopped _) -> any (\(_, state) -> not (null state.pending)) (lastTwo logged)
     _ -> False
   where
     lastTwo = either (const []) (take 1 . drop 1 . reverse . toList) . Fold.trace g
@@ -1115,9 +1147,9 @@ feedbackRun =
     numbered
         ( started
             :| fuelSet Balanced
-            : FedBack Negative (titled "too slow")
+            : OfFeedback (FedBack Negative (titled "too slow"))
             : toSlice
-                <> [FedBack Positive (titled "a clean PR")]
+                <> [OfFeedback (FedBack Positive (titled "a clean PR"))]
         )
 
 {- | An engineer run's review: blockers reads two files in shard ui, one of
@@ -1129,31 +1161,37 @@ reviewRun =
     numbered
         ( started
             :| [ fuelSet Balanced
-               , ShardPlanned (plannedShard (shardId "api"))
-               , ShardPlanned (plannedShard (shardId "ui"))
-               , FileReviewed blockers ui mainHs
-               , FileReviewed (GroupId 1) (Log.Planned (shardId "api")) mainHs
-               , FileReviewed blockers ui libHs
-               , FileReviewed blockers ui mainHs
+               , OfReview (ShardPlanned (plannedShard (shardId "api")))
+               , OfReview (ShardPlanned (plannedShard (shardId "ui")))
+               , OfReview (FileReviewed blockers ui mainHs)
+               , OfReview (FileReviewed (GroupId 1) (Log.Planned (shardId "api")) mainHs)
+               , OfReview (FileReviewed blockers ui libHs)
+               , OfReview (FileReviewed blockers ui mainHs)
                , raised
                     ui
                     "1.blockers.1"
                     (Review.atLine mainHs (Review.line 3))
                     Review.Major
-               , FindingTriaged
-                    (Review.findingId "1.blockers.1")
-                    (Review.Kept Review.Minor Review.Other)
-               , FindingTriaged
-                    (Review.findingId "1.blockers.1")
-                    (Review.Kept Review.Blocker (Review.Bug Review.Confirmed))
+               , OfReview
+                    ( FindingTriaged
+                        (Review.findingId "1.blockers.1")
+                        (Review.Kept Review.Minor Review.Other)
+                    )
+               , OfReview
+                    ( FindingTriaged
+                        (Review.findingId "1.blockers.1")
+                        (Review.Kept Review.Blocker (Review.Bug Review.Confirmed))
+                    )
                , raised
                     (Log.Planned (shardId "api"))
                     "1.G1.1"
                     (Review.InFile mainHs)
                     Review.Minor
-               , FindingTriaged
-                    (Review.findingId "1.G1.1")
-                    (Review.Dropped (Review.Discarded (Review.Discard Review.OutsideDiff Nothing)))
+               , OfReview
+                    ( FindingTriaged
+                        (Review.findingId "1.G1.1")
+                        (Review.Dropped (Review.Discarded (Review.Discard Review.OutsideDiff Nothing)))
+                    )
                , raised ui "1.tests.1" (Review.InFile libHs) Review.Nit
                ]
         )
@@ -1162,9 +1200,11 @@ reviewRun =
     blockers = LaneId BlockersLane
     libHs = Review.path "src/Lib.hs"
     raised shard fid location severity =
-        FindingRaised
-            (Log.At (Log.ThisRound shard Nothing))
-            (Review.findingAt fid location severity)
+        OfReview
+            ( FindingRaised
+                (Log.At (Log.ThisRound shard Nothing))
+                (Review.findingAt fid location severity)
+            )
 
 {- | Blockers' finding at the location, raised this round or posted by an
 earlier one, under each call the lead can make, and none.
@@ -1509,7 +1549,7 @@ refusals =
             Core
     aNote = NoteRow run 1 "traps" "cold cache" Archive
     handover1 reason = case handoverInserts
-        (HandoverRow run 1 (Handover reason (verbatim "s") (verbatim "a" :| []))) of
+        (HandoverRow run 1 (handoverOf reason ("a" :| []))) of
         row : _ -> row
         [] -> error "a hand-over is a row"
     runStopgap =
@@ -1793,49 +1833,55 @@ tenXRun =
     NonEmpty.zipWith
         (\n (source, event) -> (line n event) {Event.source = source})
         (1 :| [2 ..])
-        ( (Cli, Started start {Started.flow = Event.Leads Event.TenX})
+        ( (Cli, OfEngine (Started start {Started.flow = Event.Leads Event.TenX}))
             :| map
                 (Cli,)
                 [ fuelSet Balanced
-                , EpicMoved e1 (Opens (Repo "o" "r") (Branch "epic/e1"))
-                , Overridden (StateName "breakdown") "the plan is agreed"
+                , OfWorkgraph (EpicMoved e1 (Opens (Repo "o" "r") (Branch "epic/e1")))
+                , OfEngine (Overridden (StateName "breakdown") "the plan is agreed")
                 , stepTook (BreakdownDone engineers (listedOf (t1 :| [t2])))
                 ]
             <> [
                    ( Hook (Digest spawnDigest)
-                   , Spawned (Child c1 (Tasked (TaskRef (TaskId "t1") 5)) "/w/c1")
+                   , OfWorkgraph (Spawned (Child c1 (Tasked (TaskRef (TaskId "t1") 5)) "/w/c1"))
                    )
                ]
             <> map
                 (Cli,)
-                [ Held (TaskRef (TaskId "t1") 5) (Url "u1")
-                , Held (TaskRef (TaskId "t1") 5) (Url "u2")
-                , HandedBack
-                    c1
-                    (Just (TaskRef (TaskId "t1") 5))
-                    (Ended (Stop Replan "re-plan"))
-                , ActedOn (TaskRef (TaskId "t1") 5) (Url "u1")
+                [ OfWorkgraph (Held (TaskRef (TaskId "t1") 5) (Url "u1"))
+                , OfWorkgraph (Held (TaskRef (TaskId "t1") 5) (Url "u2"))
+                , OfWorkgraph
+                    ( HandedBack
+                        c1
+                        (Just (TaskRef (TaskId "t1") 5))
+                        (Ended (Stop Replan "re-plan"))
+                    )
+                , OfWorkgraph (ActedOn (TaskRef (TaskId "t1") 5) (Url "u1"))
                 , asked 11 Pick Itself
-                , RuledOn (q 11) (ruling (Just (AnsweredBy (Hashed (Digest spawnDigest)))))
+                , OfQuestion
+                    (RuledOn (q 11) (ruling (Just (AnsweredBy (Hashed (Digest spawnDigest))))))
                 , asked 13 Pick Itself
-                , RuledOn (q 13) (ruling (Just (AnsweredBy (Numbered (runId "p1") 4))))
+                , OfQuestion
+                    (RuledOn (q 13) (ruling (Just (AnsweredBy (Numbered (runId "p1") 4)))))
                 , asked 15 Design (Subagent (AgentRole "researcher"))
-                , Forwarded (q 15) TheUser
+                , OfQuestion (Forwarded (q 15) TheUser)
                 , answeredHere (q 15) (Chose "yes") TheUser
-                , Overridden (StateName "breakdown") "re-plan"
+                , OfEngine (Overridden (StateName "breakdown") "re-plan")
                 , stepTook (BreakdownDone engineers (listedOf (plainTask "t3" [] :| [])))
-                , TaskMoved (TaskRef (TaskId "t3") 19) (Delivered (Url "u3"))
-                , UserNeeded
-                    ( Need
-                        (titled "add the secret")
-                        (Set.singleton (TaskRef (TaskId "t3") 19))
-                        (Just (uri "https://example.com/s"))
+                , OfWorkgraph (TaskMoved (TaskRef (TaskId "t3") 19) (Delivered (Url "u3")))
+                , OfQuestion
+                    ( UserNeeded
+                        ( Need
+                            (titled "add the secret")
+                            (Set.singleton (TaskRef (TaskId "t3") 19))
+                            (Just (uri "https://example.com/s"))
+                        )
                     )
                 , asked 22 Scope Itself
-                , Forwarded (q 22) TheUser
-                , QuestionParked (q 22) (oneLine "after the release")
+                , OfQuestion (Forwarded (q 22) TheUser)
+                , OfQuestion (QuestionParked (q 22) (oneLine "after the release"))
                 , asked 25 Confirm Itself
-                , Event.Stopped (Stop (Gave Blocked) "out of options")
+                , Event.OfEngine (Event.Stopped (Stop (Gave Blocked) "out of options"))
                 ]
         )
   where
@@ -1844,9 +1890,11 @@ tenXRun =
     t2 = (plainTask "t2" ["t1"]) {base = OnTask (TaskId "t1")}
     q = QId run
     asked n kind from =
-        Asked
-            (Asking (Question (q n) kind (oneLine "which way?")) (StateName "engineers") from)
-            mempty
+        OfQuestion
+            ( Asked
+                (Asking (Question (q n) kind (oneLine "which way?")) (StateName "engineers") from)
+                mempty
+            )
     ruling basis =
         Proposal (oneLine "this way") (oneLine "it fits") (oneLine "none") basis Routine
 
@@ -1867,10 +1915,12 @@ childRun = lineOf c1 1 started :| []
 
 -- | The user's instruction of this kind, in these words, retiring the one at this seq if named.
 instructed :: Event.InstructionKind -> Text -> Maybe Natural -> Event
-instructed kind words' = Event.Instructed (Event.Instruction kind (verbatim words') Nothing)
+instructed kind words' =
+    Event.OfNote
+        . Event.Instructed (Event.Instruction kind (verbatim words') Nothing)
 
 -- | The line as the lead's root session writes it, when it starts a span.
 rooted :: Envelope -> Envelope
 rooted e = case e.event of
-    SpanStarted _ -> e {session = Just (SessionId "root")}
+    OfEngine (SpanStarted _) -> e {session = Just (SessionId "root")}
     _ -> e

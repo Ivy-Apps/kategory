@@ -31,6 +31,7 @@ import Engine.Run.Stored.Child (
     StopCause (Gave),
     StopReason (Failed),
  )
+import Engine.Run.Stored.Event (EngineEvent (Reopened, Stopped))
 import Engine.Store.EventRow (EventRow (..))
 import Hedgehog (annotateShow, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -49,7 +50,7 @@ import Processes.Handover.Data.Stored.SelfResume (
  )
 import Run.Event (
     Envelope (..),
-    Event (Reopened, SelfResumed, Stopped),
+    Event (OfEngine, SelfResumed),
     Source (Cli),
  )
 import Shared.Effects.Git (Git (WorktreeLock), HeadAt (..), LockReason (..))
@@ -1300,8 +1301,8 @@ reopenedThenStopped run = Log.locked run ((,()) . foldMap added)
         [ newest {seq = newest.seq + after, source = Cli, event}
         | newest <- take 1 (reverse stored.events)
         , (after, event) <-
-            [ (1, Reopened "the user came back")
-            , (2, Stopped (Stop (Gave Failed) "no access"))
+            [ (1, OfEngine (Reopened "the user came back"))
+            , (2, OfEngine (Stopped (Stop (Gave Failed) "no access")))
             ]
         ]
 

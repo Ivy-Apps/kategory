@@ -9,8 +9,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Store.EventRow qualified as Row
 import Engine.Store.Upcast (shipped)
+import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Envelope (event), Event)
-import Run.EventCodec (Decoded (..), decodeRow, eventRow)
 import Run.Testlib.LogLines (line, start, started)
 import Run.Testlib.Store.Fixtures (atStore, balancedRun, cellsOf, writeLogs)
 import Shared.Testlib.Spelled (runId)

@@ -22,14 +22,6 @@ import App.Command (
     relayForm,
     relayOtherForm,
  )
-import App.Record (
-    Slot (AnswerSlot, WhySlot),
-    commented,
-    reopenInit,
-    reviveForm,
-    slot,
-    slotName,
- )
 import App.Show (quoted)
 import Control.Applicative ((<|>))
 import Control.Monad (unless)
@@ -44,12 +36,13 @@ import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (..))
+import Engine.Run.Stored.Event (EngineEvent (Voided), Start (..))
+import Facts.Questions.Api (QuestionEvent (Answered))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
     Question (..),
-    Reply (..),
     deliver,
     replyWords,
  )
@@ -57,12 +50,22 @@ import Processes.Chief.Logic.Lineage (Lineage (..), Member (..), everyRun)
 import Processes.Chief.Logic.RelayedAnswer (askingOf)
 import Processes.Chief.Logic.Waiting (Askable (..), Root (..), Typed (..))
 import Processes.Chief.Logic.Waiting qualified as Waiting
-import Run.Event (Envelope (..), Event (Answered, Voided), Start (..))
-import Run.Fold (RunState (..), pendingAt)
+import Run.Commands (
+    Slot (AnswerSlot, WhySlot),
+    commented,
+    reopenInit,
+    reviveForm,
+    slot,
+    slotName,
+ )
+import Run.Event (Envelope (..), Event (OfEngine, OfQuestion))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
+import Run.State (RunState (..), pendingAt)
+import Run.State qualified as State
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.QId (QId (..), qidText)
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.Text (oneLineText)
 
 -- | An answer and the question it is to, in the root run whose log holds it.
@@ -216,14 +219,16 @@ recordedLine relay after events = did <> toQuestion <> aside <> "\n"
   where
     (did, aside)
         | null events = ("recorded already: ", "")
-        | not (null [() | Answered {} <- events]) =
+        | not (null [() | OfQuestion Answered {} <- events]) =
             ( "answered: "
             , -- Only chief's own answer is ever voided for the user's.
-              if null [() | Voided {} <- events] then "" else ", replacing chief's own answer"
+              if null [() | OfEngine Voided {} <- events]
+                then ""
+                else ", replacing chief's own answer"
             )
         | otherwise =
             ( "told the agent: "
-            , case Fold.heldAnswer after relay.question.qid of
+            , case State.heldAnswer after relay.question.qid of
                 Just reply -> ", beside the answer " <> quoted (replyWords reply) <> ", which stands"
                 Nothing -> ", as the question is closed"
             )
@@ -244,7 +249,7 @@ notRecorded relay run failure =
     failure
         { what = "the answer to " <> qidText relay.question.qid <> " is NOT recorded"
         , why = failure.what <> ": " <> failure.why
-        , fixes = case Fold.standingOf <$> run of
+        , fixes = case State.standingOf <$> run of
             Just (RunStopped stop) -> case stop.reason of
                 Gave _ ->
                     pure
@@ -289,7 +294,7 @@ refusedBelow qid state why =
             <> maybe
                 "no answer to it"
                 (("the answer " <>) . quoted . replyWords)
-                (Fold.heldAnswer state qid)
+                (State.heldAnswer state qid)
         )
 
 below :: RunId -> Text -> Text

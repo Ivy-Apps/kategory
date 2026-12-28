@@ -47,6 +47,7 @@ import Engine.Graph.Step (SomeStep (..), StateName (..), eventText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Stop (..), StopReason (..))
 import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (Decision))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Run.Stored.Weight (Weight (..))
@@ -60,23 +61,32 @@ import Engine.Store.Query (
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Kind (..),
     Proposal (..),
-    Reply (..),
     Route (..),
  )
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Finding qualified as Review
 import Facts.Review.Data.Stored.Reviewer (ReviewerId (GroupId))
+import Facts.Review.Data.Stored.Shard qualified as Log (
+    Shard (..),
+    ShardScope (..),
+ )
 import Facts.Review.Data.Stored.Slot (ShardRef (WholeDiff), Slot (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
-import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Seed (
     DiffFacts (..),
     Sweep (..),
@@ -84,7 +94,6 @@ import Facts.Review.Logic.Seed (
     Tiered (..),
     noFacts,
  )
-import Facts.Review.Logic.Verification (Quote (..))
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Workgraph.Logic.Task qualified as Task
 import Hedgehog (forAll, (===))
@@ -98,6 +107,7 @@ import Processes.Chief.Logic.ProvenAnswer (
     pickedText,
  )
 import Processes.Chief.Logic.Waiting (typedText)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Catalog (
     AnyStep (..),
     historicalSteps,
@@ -108,19 +118,11 @@ import Run.Catalog (
     stepEvents,
     unrecordedEvents,
  )
-import Run.Event (
-    Event (..),
-    Handover (..),
-    Instruction (..),
-    InstructionKind (..),
-    RunLabel,
-    decisionEvent,
-    stepTook,
-    tookIn,
- )
-import Run.Fold (Break (..), Refusal (..), RunState (..), childFlowAt)
+import Run.Event (Event (..), decisionEvent, stepTook, tookIn)
+import Run.Fold (childFlowAt)
 import Run.Job (BriefPart (..))
 import Run.Role (drawnDecoders)
+import Run.State (Break (..), Refusal (..), RunState (..))
 import Run.Strictness (Strictness (..))
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.Outcomes (pickOf)
@@ -131,6 +133,9 @@ import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (EventRef (..), RunId, SpanId (..), TaskRef (..))
+import Shared.Stored.Quote (Quote (..))
+import Shared.Stored.Reply (Reply (..))
+import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
     Branch (..),
     Commit (..),
@@ -339,7 +344,7 @@ spec = describe "App.Command" $ do
 
         it "records an extend with its why" $
             recorded ["extend", "the", "user", "goes", "on"]
-                `shouldBe` Right (Extended "the user goes on")
+                `shouldBe` Right (OfEngine (Extended "the user goes on"))
 
         it "records the fixes' join at the PR branch head it names" $
             recorded ["fix.done", shaText mergeSha]
@@ -599,14 +604,18 @@ spec = describe "App.Command" $ do
                 , ["instructed", "rule", "no", "new", "verb", "--replaces", "4"]
                 ]
                 `shouldBe` [ Right
-                                ( Instructed
-                                    (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small.") Nothing)
-                                    Nothing
+                                ( OfNote
+                                    ( Instructed
+                                        (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small.") Nothing)
+                                        Nothing
+                                    )
                                 )
                            , Right
-                                ( Instructed
-                                    (Instruction RuleInstruction (verbatim "no new verb") Nothing)
-                                    (Just 4)
+                                ( OfNote
+                                    ( Instructed
+                                        (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                                        (Just 4)
+                                    )
                                 )
                            ]
 
@@ -652,11 +661,13 @@ spec = describe "App.Command" $ do
                 Right (OnRun (Record (OnTasks ids event))) ->
                     (ids, event [TaskRef (TaskId "t3") 2, TaskRef (TaskId "t4") 2])
                         `shouldBe` ( [TaskId "t3", TaskId "t4"]
-                                   , UserNeeded
-                                        ( Need
-                                            (titled "add the key")
-                                            (Set.fromList [TaskRef (TaskId "t3") 2, TaskRef (TaskId "t4") 2])
-                                            (Just (uri "https://github.com/o/r/settings"))
+                                   , OfQuestion
+                                        ( UserNeeded
+                                            ( Need
+                                                (titled "add the key")
+                                                (Set.fromList [TaskRef (TaskId "t3") 2, TaskRef (TaskId "t4") 2])
+                                                (Just (uri "https://github.com/o/r/settings"))
+                                            )
                                         )
                                    )
                 _ -> expectationFailure "not a need naming its tasks"
@@ -697,8 +708,8 @@ spec = describe "App.Command" $ do
                     ]
                 , ["stopgap", "deploy.window", "--unset", "--reason", "no typed event holds it"]
                 ]
-                `shouldBe` [ Right (StopgapSet window (ijson "{\"days\":[1,2]}") reason)
-                           , Right (StopgapUnset window reason)
+                `shouldBe` [ Right (OfNote (StopgapSet window (ijson "{\"days\":[1,2]}") reason))
+                           , Right (OfNote (StopgapUnset window reason))
                            ]
 
         it "records a task's stopgap by the task's breakdown" $
@@ -715,10 +726,12 @@ spec = describe "App.Command" $ do
                 Right (OnRun (Record (OnTask task event))) ->
                     (task, event (TaskRef (TaskId "t1") 2))
                         `shouldBe` ( TaskId "t1"
-                                   , StopgapSet
-                                        (StopgapAt (Just (TaskRef (TaskId "t1") 2)) (stopgapKey "deploy.window"))
-                                        (ijson "1")
-                                        reason
+                                   , OfNote
+                                        ( StopgapSet
+                                            (StopgapAt (Just (TaskRef (TaskId "t1") 2)) (stopgapKey "deploy.window"))
+                                            (ijson "1")
+                                            reason
+                                        )
                                    )
                 _ -> expectationFailure "not a task's stopgap"
 
@@ -1012,7 +1025,7 @@ spec = describe "App.Command" $ do
                     ]
                 scopeOf argv =
                     parse argv >>= \case
-                        OnRun (Record (Plain (ShardPlanned shard))) -> Right shard.scope
+                        OnRun (Record (Plain (OfReview (ShardPlanned shard)))) -> Right shard.scope
                         _ -> Left "not a shard"
             it "plans a shard tests-only with --tests, whole without" $
                 map scopeOf [add, add <> ["--tests"]]
@@ -1848,7 +1861,7 @@ spec = describe "App.Command" $ do
     tieredText = \case
         OnRun (NoteOn _ text _ tier) -> (Just tier, Just text)
         Register _ _ _ _ tier -> (Just tier, Nothing)
-        OnRun (Record (Plain (Retiered 7 tier))) -> (Just tier, Nothing)
+        OnRun (Record (Plain (OfNote (Retiered 7 tier)))) -> (Just tier, Nothing)
         _ -> (Nothing, Nothing)
     -- A fix line's argv: its words past @state@, its comment cut. Holds for
     -- words printed bare, as these tests' are.

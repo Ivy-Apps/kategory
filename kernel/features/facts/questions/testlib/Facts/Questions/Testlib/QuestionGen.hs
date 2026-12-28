@@ -23,11 +23,11 @@ import Facts.Questions.Data.Stored.Question (
     Proposal (..),
     Question (..),
     Reading (..),
-    Reply (..),
  )
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Shared.Stored.Reply (Reply (..))
 import Shared.Testlib.IdGen (genEventId, genQId, genRunId, genTaskRef)
 import Shared.Testlib.PathGen (genUri)
 import Shared.Testlib.Spelled (oneLine)

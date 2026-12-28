@@ -9,14 +9,21 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..))
+import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..), replyWords)
 import Facts.Questions.Testlib.QuestionGen (yesOn)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Handover.View.Resume qualified as Resume
 import Run.Event
 import Run.Table (Steps)
@@ -25,7 +32,9 @@ import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (childLead, g, happyPath, loadSteps, runUnder)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Fuel (Fuel (Balanced))
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.Words (breaksLine)
 import Shared.Testlib.Spelled (absolutePath, run, runId, verbatim)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
@@ -39,7 +48,11 @@ spec = describe "an answer chief relayed" $ do
 
     it "names who decided it, and an answer of the run's own session no one" $
         map
-            (answeredIn . (forwarded Itself <>) . pure . Answered asked b TheUser)
+            ( answeredIn
+                . (forwarded Itself <>)
+                . pure
+                . (OfQuestion . Answered asked b TheUser)
+            )
             [ InAgentSession
             , said "K52 B"
             , proven (InstructedLine 3)
@@ -70,15 +83,18 @@ spec = describe "an answer chief relayed" $ do
         answered
             ( Logged
                 childLead
-                [asks Itself, Forwarded asked parent, Answered asked b parent (said "K52 B")]
+                [ asks Itself
+                , OfQuestion (Forwarded asked parent)
+                , OfQuestion (Answered asked b parent (said "K52 B"))
+                ]
             )
             `shouldBe` ["r7f2:1 Design: Which? - \"B\" (the user, through chief: \"K52 B\")"]
 
     it "keeps what a reply that is no option asks of the run" $
         answeredIn
             [ asksOf Pick Itself
-            , Forwarded asked TheUser
-            , Answered asked (Other "drop it") TheUser (said "K52 drop it")
+            , OfQuestion (Forwarded asked TheUser)
+            , OfQuestion (Answered asked (Other "drop it") TheUser (said "K52 drop it"))
             ]
             `shouldBe` [ "r7f2:1 Pick: Which? - \"drop it\" (none of the options: it may be a new request - re-plan for it, or take it up as one) (the user, through chief: \"K52 drop it\")"
                        ]
@@ -119,7 +135,7 @@ spec = describe "an answer chief relayed" $ do
                 ( forwarded Itself
                     <> [ answeredHere asked a TheUser
                        , beside
-                       , Voided 4 "the user came back"
+                       , OfEngine (Voided 4 "the user came back")
                        , answeredHere asked b TheUser
                        ]
                 )
@@ -143,9 +159,11 @@ spec = describe "an answer chief relayed" $ do
                 forwarded Itself
                     <> [ answeredHere asked a TheUser
                        , besideWith b "K52 B, N7 3"
-                       , Instructed
-                            (Instruction RuleInstruction (verbatim "no new verb") Nothing)
-                            Nothing
+                       , OfNote
+                            ( Instructed
+                                (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                                Nothing
+                            )
                        ]
             )
             `shouldBe` [ "6 rule \"no new verb\""
@@ -154,7 +172,7 @@ spec = describe "an answer chief relayed" $ do
 
     it "reads the same in resume as in show"
         $ for_
-            [ forwarded Itself <> [Answered asked b TheUser (said "K52 B")]
+            [ forwarded Itself <> [OfQuestion (Answered asked b TheUser (said "K52 B"))]
             , replacedOn ofChild 4 b (ChildRun child)
             , forwarded Itself <> [answeredHere asked a TheUser, beside]
             , ruledThenSaid
@@ -194,11 +212,11 @@ spec = describe "an answer chief relayed" $ do
                 | view <- [shown steps, resumed]
                 , events <-
                     [ forwarded Itself
-                        <> [Answered asked (Chose o) TheUser (provenBy q (InstructedLine 3))]
+                        <> [OfQuestion (Answered asked (Chose o) TheUser (provenBy q (InstructedLine 3)))]
                     , forwarded Itself
-                        <> [ Answered asked (Chose o) TheUser (provenBy q (InstructedLine 3))
-                           , Voided 4 "the user answered it"
-                           , Answered asked (Chose r) TheUser (said w)
+                        <> [ OfQuestion (Answered asked (Chose o) TheUser (provenBy q (InstructedLine 3)))
+                           , OfEngine (Voided 4 "the user answered it")
+                           , OfQuestion (Answered asked (Chose r) TheUser (said w))
                            ]
                     , forwarded Itself <> [answeredHere asked a TheUser, besideWith (Chose r) w]
                     ]
@@ -216,23 +234,23 @@ spec = describe "an answer chief relayed" $ do
     replacedAt = replacedOn asked
     replacedOn qid n reply from =
         [ asksWhich qid Design from
-        , Forwarded qid TheUser
-        , Answered qid a TheUser (proven (InstructedLine 3))
-        , Voided n "the user answered it"
-        , Answered qid reply TheUser (said ("K52 " <> replyWords reply))
+        , OfQuestion (Forwarded qid TheUser)
+        , OfQuestion (Answered qid a TheUser (proven (InstructedLine 3)))
+        , OfEngine (Voided n "the user answered it")
+        , OfQuestion (Answered qid reply TheUser (said ("K52 " <> replyWords reply)))
         ]
     beside = besideWith b "K52 B"
     ruledThenSaid =
         [ asksOf Pick Itself
-        , RuledOn asked (yesOn Nothing)
+        , OfQuestion (RuledOn asked (yesOn Nothing))
         , beside
         ]
     -- Chief's answer undone by hand, after the user's words came beside it.
     unanswered =
         forwarded Itself
-            <> [ Answered asked a TheUser (proven (InstructedLine 3))
+            <> [ OfQuestion (Answered asked a TheUser (proven (InstructedLine 3)))
                , beside
-               , Voided 4 "undone"
+               , OfEngine (Voided 4 "undone")
                ]
     -- Every break a reader honours starts a line.
     linesOf = length . Text.split breaksLine
@@ -247,7 +265,7 @@ eventsOf :: Logged -> [Event]
 eventsOf (Logged _ events) = fuelSet Balanced : events
 
 logOfRun :: Logged -> NonEmpty Envelope
-logOfRun logged@(Logged from _) = logOf (Started from :| eventsOf logged)
+logOfRun logged@(Logged from _) = logOf (OfEngine (Started from) :| eventsOf logged)
 
 shown :: Steps -> Logged -> Text
 shown steps logged@(Logged from _) =
@@ -284,7 +302,7 @@ asksOf = asksWhich asked
 
 -- | The question asked and sent up to the user: the next line is at seq 4.
 forwarded :: Asker -> [Event]
-forwarded from = [asks from, Forwarded asked TheUser]
+forwarded from = [asks from, OfQuestion (Forwarded asked TheUser)]
 
 said :: Text -> Decider
 said = UserSaid . verbatim
@@ -294,7 +312,7 @@ proven = provenBy "no new verb"
 
 -- | The user's words logged beside the answer, as this reply.
 besideWith :: Reply -> Text -> Event
-besideWith reply words' = Instructed (ruleAbout asked reply words') Nothing
+besideWith reply words' = OfNote (Instructed (ruleAbout asked reply words') Nothing)
 
 -- | Words of the user's: some break the line, fake one or hold an escape.
 genWords :: Gen Text

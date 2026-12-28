@@ -53,8 +53,6 @@ import Facts.Review.Data.Stored.Finding (
     PartComments (..),
     Progress (..),
     Round,
-    lineFrom,
-    lineNumber,
     linesEnd,
     linesStart,
     oneLine,
@@ -67,7 +65,7 @@ import Facts.Review.Data.Stored.Finding (
     spanning,
     stageName,
  )
-import Shared.Stored.FilePath (Path, parsePath, pathText)
+import Shared.Stored.FilePath (Path, lineFrom, lineNumber, parsePath, pathText)
 import Shared.Stored.StepArtifact (
     Sha,
     named,

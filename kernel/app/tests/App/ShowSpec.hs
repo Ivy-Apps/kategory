@@ -26,6 +26,7 @@ import Data.Text.Encoding (encodeUtf16LE)
 import Engine.Graph.Flow (AgentRole (..), Runner (..))
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Decision (DecidedBy (..), Decision (..))
+import Engine.Run.Stored.Event (EngineEvent (SpanStarted, Started), Start (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -33,15 +34,19 @@ import Engine.Run.Stored.Span (
     SpanStart (..),
  )
 import Engine.Run.Stored.Weight (Weight (Important))
+import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Testlib.GapGen (bareGap)
+import Facts.Notes.Api (NoteEvent (Noted))
+import Facts.Review.Api (ReviewEvent (ReviewerPlanted))
+import Facts.Review.Data.Stored.Repair (Repair (..))
 import Facts.Review.Data.Stored.Reviewer (
     Depth (..),
     LockedReviewer (..),
     Reviewer (..),
  )
 import Facts.Review.Data.Stored.Slot (placedSlot, wholeDiff)
-import Facts.Review.Logic.Handback (Repair (..))
 import Facts.Review.Testlib.Fixtures (findingId)
+import Facts.Workgraph.Api (WorkgraphEvent (SliceAdded))
 import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceJob (..))
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (SliceDone))
 import Hedgehog (assert, forAll)
@@ -63,22 +68,12 @@ import Processes.Hooks.Data.Stored.Observation (
 import Processes.Hooks.Logic.Hook (Begin (..), LeadSkill (..))
 import Run.Catalog (outcome)
 import Run.Event (
-    Event (
-        Gapped,
-        Noted,
-        Observed,
-        ReviewerPlanted,
-        SliceAdded,
-        SpanStarted,
-        Started,
-        Took
-    ),
-    Start (..),
+    Event (Observed, OfEngine, OfGap, OfNote, OfReview, OfWorkgraph, Took),
     decisionEvent,
  )
-import Run.Fold (RunState (..), Worker (..))
 import Run.Job (BriefPart (..), Job (..), Prompted (..))
 import Run.Role (leads)
+import Run.State (RunState (..), Worker (..))
 import Run.Table (agentRoles)
 import Run.Testlib.LogLines (fuelSet, logOf, start, started)
 import Run.Testlib.RunGen (
@@ -242,16 +237,16 @@ spec = describe "the texts that need no run" $ do
                     ]
 
         it "lists the run's gaps, oldest first, each after its seq" $
-            shown steps [Gapped (bareGap "one"), Gapped (bareGap "two")]
+            shown steps [OfGap (Gapped (bareGap "one")), OfGap (Gapped (bareGap "two"))]
                 `shouldSatisfy` Text.isInfixOf
                     "gaps:\n  1 harness other slowdown \"one\" (area plan, by engineer): open\n  2 harness other slowdown \"two\" (area plan, by engineer): open\n"
 
         it "lists the lines each label is on, oldest first, by label" $ do
             let events =
                     [ fuelSet Balanced
-                    , Noted "traps" "cold cache" (runLabels ["design"]) Useful
-                    , Noted "live" "on main" mempty Core
-                    , Noted "traps" "warm cache" (runLabels ["code", "design"]) Archive
+                    , OfNote (Noted "traps" "cold cache" (runLabels ["design"]) Useful)
+                    , OfNote (Noted "live" "on main" mempty Core)
+                    , OfNote (Noted "traps" "warm cache" (runLabels ["code", "design"]) Archive)
                     ]
             shown steps events
                 `shouldSatisfy` Text.isInfixOf "labels:\n  code: r7f2:4\n  design: r7f2:2, r7f2:4\n"
@@ -318,7 +313,9 @@ spec = describe "the texts that need no run" $ do
                     "observed:\n  2 decision by the lead, important: Kept SQLite\n  3 call denied (main agent) by hook wait-guard\n"
 
         it "lists no labels when no line carries one" $
-            shown steps [fuelSet Balanced, Noted "traps" "cold cache" mempty Useful]
+            shown
+                steps
+                [fuelSet Balanced, OfNote (Noted "traps" "cold cache" mempty Useful)]
                 `shouldSatisfy` (not . Text.isInfixOf "labels:")
 
     describe "how work begins" $ do
@@ -502,8 +499,8 @@ spec = describe "the texts that need no run" $ do
     -- A run of this review flow of a diff from main, with this reviewer planted.
     reviewing graph flow placed =
         replayedOn graph . logOf $
-            Started start {flow = Reviews flow (ReviewsFrom (Branch "main"))}
-                :| [fuelSet Balanced, ReviewerPlanted placed]
+            OfEngine (Started start {flow = Reviews flow (ReviewsFrom (Branch "main"))})
+                :| [fuelSet Balanced, OfReview (ReviewerPlanted placed)]
     -- The plan done and refined to align_plan; the run past refactor, at review.
     atAlignPlanEvents = fuelSet Balanced : take 12 happyPath
     atReviewEvents = fuelSet Balanced : take 23 happyPath
@@ -521,8 +518,8 @@ spec = describe "the texts that need no run" $ do
     slicedEvents drawn =
         fuelSet Balanced
             : toSlice
-                <> [ SliceAdded (Slice (sliceId "s1") [] (titled drawn) Builds)
-                   , SliceAdded (Slice (sliceId "s2") [] (titled drawn) Builds)
+                <> [ OfWorkgraph (SliceAdded (Slice (sliceId "s1") [] (titled drawn) Builds))
+                   , OfWorkgraph (SliceAdded (Slice (sliceId "s2") [] (titled drawn) Builds))
                    , Took mempty (outcome SliceDone)
                    ]
     sliced drawn = spawned (slicedEvents drawn)
@@ -530,8 +527,10 @@ spec = describe "the texts that need no run" $ do
     spawned events opened =
         runAt
             ( events
-                <> [ SpanStarted
-                        (SpanStart role role claudeCode text Nothing Nothing Nothing NoRepo Fresh)
+                <> [ OfEngine
+                        ( SpanStarted
+                            (SpanStart role role claudeCode text Nothing Nothing Nothing NoRepo Fresh)
+                        )
                    | (role, text) <- opened
                    ]
             )
