@@ -4,6 +4,7 @@ module Shared.Show (
     spanText,
     firstLine,
     onOneLine,
+    sanitize,
     jsonText,
     sqlLoad,
     sqlText,
@@ -11,6 +12,12 @@ module Shared.Show (
 
 import Data.Aeson (Value, encode)
 import Data.ByteString.Lazy qualified as Lazy
+import Data.Char (
+    GeneralCategory (Format, LineSeparator, ParagraphSeparator),
+    generalCategory,
+    isControl,
+    isSpace,
+ )
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
@@ -40,6 +47,17 @@ which some renderers still break on.
 onOneLine :: Text -> Text
 onOneLine =
     Text.unwords . Text.words . Text.map (\c -> if breaksLine c then ' ' else c)
+
+{- | Text safe on one line of a prompt: control and format (bidi, zero
+width) characters and line separators stripped, white space folded to
+one space, at most 120 characters.
+-}
+sanitize :: Text -> Text
+sanitize = Text.take 120 . Text.unwords . Text.words . Text.filter (not . unsafe)
+  where
+    unsafe c =
+        (isControl c && not (isSpace c))
+            || generalCategory c `elem` [Format, LineSeparator, ParagraphSeparator]
 
 {- | A JSON value as one line of JSON text (RFC 8259): a string comes out
 quoted, its quotes and line breaks escaped, so a user's words print whole.

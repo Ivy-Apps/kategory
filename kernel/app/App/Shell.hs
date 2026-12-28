@@ -3139,6 +3139,8 @@ execute steps = \case
     ReportUsage range run groups ->
         saying $
             Clock.now >>= \at -> Right <$> Log.usageReport (boundsAt at range) run groups
+    ReportFriction since ->
+        saying $ Clock.now >>= \at -> Right <$> Log.frictionReport at since
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port

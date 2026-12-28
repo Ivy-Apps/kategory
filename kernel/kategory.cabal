@@ -187,6 +187,7 @@ library joined-run
   exposed-modules:
     App.Cli
     App.Command
+    App.Friction
     App.Next
     App.Projections
     App.Ready
@@ -341,6 +342,7 @@ library facts-gaps
   import:          shared-properties
   hs-source-dirs:  features/facts/gaps
   exposed-modules:
+    Facts.Gaps.Api
     Facts.Gaps.Data.Stored.Gap
     Facts.Gaps.Logic.Cluster
     Facts.Gaps.Logic.Report
@@ -1125,6 +1127,7 @@ library app-tests
     App.CategoryLawsSpec
     App.CodeSpec
     App.CommandSpec
+    App.FrictionSpec
     App.NextGoldenSpec
     App.NextSpec
     App.ReadySpec

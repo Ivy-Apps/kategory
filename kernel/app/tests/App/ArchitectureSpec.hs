@@ -930,6 +930,7 @@ inLayer = \case
         , "Engine.Run.Stored.Span"
         , "Engine.Run.Stored.Weight"
         , "Facts.Feedback.Data.Stored.Feedback"
+        , "Facts.Gaps.Api"
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
         , "Facts.Notes.Data.Stored.Stopgap"
@@ -965,7 +966,8 @@ inLayer = \case
         , "Shared.Stored.Trigger"
         ]
     Rows ->
-        [ "App.Projections"
+        [ "App.Friction"
+        , "App.Projections"
         , "App.Store.Context"
         , "App.Store.Runs"
         , "App.Store.Spans"
