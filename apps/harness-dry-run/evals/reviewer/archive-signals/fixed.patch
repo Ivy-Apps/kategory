@@ -1,5 +1,4 @@
 diff --git a/chief/archive.sh b/chief/archive.sh
-index a63155b..745fa4c 100644
 --- a/chief/archive.sh
 +++ b/chief/archive.sh
 @@ -1,12 +1,13 @@

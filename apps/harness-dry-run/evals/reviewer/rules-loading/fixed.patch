@@ -1,5 +1,4 @@
 diff --git a/hooks/opencode_adapter.py b/hooks/opencode_adapter.py
-index ccaf94d..9505056 100644
 --- a/hooks/opencode_adapter.py
 +++ b/hooks/opencode_adapter.py
 @@ -6,11 +6,23 @@ One envelope on stdin, a JSON object:

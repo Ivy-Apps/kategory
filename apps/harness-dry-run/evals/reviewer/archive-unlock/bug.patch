@@ -1,6 +1,5 @@
 diff --git a/chief/archive.sh b/chief/archive.sh
 new file mode 100644
-index 0000000..0dbe7b4
 --- /dev/null
 +++ b/chief/archive.sh
 @@ -0,0 +1,62 @@
@@ -67,7 +66,6 @@ index 0000000..0dbe7b4
 +  jq -rs 'map(.status | select(. != "idle")) | first // empty' <<<"$1"
 +}
 diff --git a/chief/chief.sh b/chief/chief.sh
-index d3a82b1..d81f4df 100755
 --- a/chief/chief.sh
 +++ b/chief/chief.sh
 @@ -1,20 +1,32 @@

@@ -1,6 +1,5 @@
 diff --git a/docs/opencode.md b/docs/opencode.md
 new file mode 100644
-index 0000000..bd9266f
 --- /dev/null
 +++ b/docs/opencode.md
 @@ -0,0 +1,16 @@
@@ -22,7 +21,6 @@ index 0000000..bd9266f
 +other flavor.
 diff --git a/hooks/opencode_adapter.py b/hooks/opencode_adapter.py
 new file mode 100644
-index 0000000..ccaf94d
 --- /dev/null
 +++ b/hooks/opencode_adapter.py
 @@ -0,0 +1,35 @@
@@ -63,7 +61,6 @@ index 0000000..ccaf94d
 +    main()
 diff --git a/hooks/rule_match.py b/hooks/rule_match.py
 new file mode 100644
-index 0000000..0859b43
 --- /dev/null
 +++ b/hooks/rule_match.py
 @@ -0,0 +1,50 @@
@@ -119,7 +116,6 @@ index 0000000..0859b43
 +    return (items if "paths:" in front else None), body
 diff --git a/launch-review.sh b/launch-review.sh
 new file mode 100755
-index 0000000..d27722b
 --- /dev/null
 +++ b/launch-review.sh
 @@ -0,0 +1,6 @@
@@ -131,7 +127,6 @@ index 0000000..d27722b
 +exec opencode run "$@"
 diff --git a/plugin/kategory.js b/plugin/kategory.js
 new file mode 100644
-index 0000000..62c221f
 --- /dev/null
 +++ b/plugin/kategory.js
 @@ -0,0 +1,32 @@

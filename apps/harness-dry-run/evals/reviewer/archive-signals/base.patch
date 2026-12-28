@@ -1,6 +1,5 @@
 diff --git a/bin/claude-sessions b/bin/claude-sessions
 new file mode 100755
-index 0000000..ea7e41c
 --- /dev/null
 +++ b/bin/claude-sessions
 @@ -0,0 +1,65 @@
@@ -71,7 +70,6 @@ index 0000000..ea7e41c
 +    main()
 diff --git a/chief/archive.sh b/chief/archive.sh
 new file mode 100644
-index 0000000..a63155b
 --- /dev/null
 +++ b/chief/archive.sh
 @@ -0,0 +1,53 @@
@@ -130,7 +128,6 @@ index 0000000..a63155b
 +}
 diff --git a/chief/chief.sh b/chief/chief.sh
 new file mode 100755
-index 0000000..d81f4df
 --- /dev/null
 +++ b/chief/chief.sh
 @@ -0,0 +1,59 @@
@@ -195,7 +192,6 @@ index 0000000..d81f4df
 +main "$@"
 diff --git a/chief/session.sh b/chief/session.sh
 new file mode 100644
-index 0000000..80c896b
 --- /dev/null
 +++ b/chief/session.sh
 @@ -0,0 +1,37 @@
@@ -238,7 +234,6 @@ index 0000000..80c896b
 +}
 diff --git a/docs/harness.md b/docs/harness.md
 new file mode 100644
-index 0000000..c9d3528
 --- /dev/null
 +++ b/docs/harness.md
 @@ -0,0 +1,27 @@
