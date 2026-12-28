@@ -744,7 +744,7 @@ data Layer
       Protocol
     | -- | the effects every command shares, each with its real code in @Impl@
       Effects
-    | -- | the effects that speak the words of the commands
+    | -- | the effects that speak the words of the commands, and the workflows that name an effect
       CommandEffects
     | -- | the command line
       Commands
@@ -1097,6 +1097,7 @@ inLayer = \case
     CommandEffects ->
         [ "Facts.Review.Effects.Ctx"
         , "Facts.Review.Effects.Impl.Ctx"
+        , "Facts.Roadmap.Workflows."
         , "Processes.Chief.Effects.Impl.Sessions"
         , "Processes.Chief.Effects.Sessions"
         , "Processes.Hooks.Effects.Impl.Listener"
@@ -1112,7 +1113,6 @@ inLayer = \case
         , "App.Render.Mermaid"
         , "App.Shell"
         , "App.Show"
-        , "Facts.Roadmap.Workflows."
         , "Processes.Chief.View.Inbox"
         , "Processes.Chief.View.Open"
         , "Processes.Chief.View.PullState"
