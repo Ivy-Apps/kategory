@@ -747,7 +747,7 @@ data Layer
       CommandEffects
     | -- | the command line
       Commands
-    | -- | the upgrader and rules-check, which read a repository, not a run, and share nothing with the rest
+    | -- | the commands of the upgrader and rules-check, which read a repository: they may reach flow terms, and reach no run
       Upgrader
     deriving stock (Eq, Show, Enum, Bounded)
 
@@ -777,7 +777,7 @@ mayReach = \case
     Effects -> flows
     CommandEffects -> allButUpgrader
     Commands -> allButUpgrader
-    Upgrader -> []
+    Upgrader -> [Words, Core, Steps, FlowTerms]
   where
     flows = [Words, Core, Steps, FlowTerms, RunId]
     run = Review : RunLog : flows
@@ -907,18 +907,7 @@ inLayer = \case
         [ "Engine.Graph.Combinator"
         , "Engine.Run.Rung"
         , "Facts.Review.Logic.Roles"
-        , "Flows.Architect.Api"
-        , "Flows.Architect.Logic.Flow"
-        , "Flows.Blocks.Api"
-        , "Flows.Blocks.Logic.Block"
-        , "Flows.Chief.Api"
-        , "Flows.Chief.Logic.Flow"
-        , "Flows.Engineer.Api"
-        , "Flows.Engineer.Logic.Flow"
-        , "Flows.Review."
-        , "Flows.Tenx.Api"
-        , "Flows.Tenx.Logic.Flow"
-        , "Flows.Upgrader.Logic.Flow"
+        , "Flows."
         , "Run.Role"
         , "Run.Table"
         ]
@@ -1137,12 +1126,7 @@ inLayer = \case
         [ "App.Cli"
         , "App.RulesCheck."
         , "App.Upgrader.Shell"
-        , "Flows.Upgrader.Api"
-        , "Flows.Upgrader.Logic.Adr"
-        , "Flows.Upgrader.Logic.Detect"
-        , "Flows.Upgrader.Logic.Detect."
-        , "Flows.Upgrader.Logic.Scrub"
-        , "Flows.Upgrader.Logic.Scrub.Gitleaks"
+        , "App.Upgrader.Tools"
         ]
 
 -- | A kernel module and every kernel module it imports, directly or not.

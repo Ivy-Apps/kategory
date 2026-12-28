@@ -267,6 +267,7 @@ library joined-app
     App.Store.Runs
     App.Store.Spans
     App.Upgrader.Shell
+    App.Upgrader.Tools
     App.Views
     Processes.Chief.Effects.Impl.Sessions
     Processes.Chief.Effects.Sessions
@@ -665,7 +666,9 @@ library flows-upgrader
     Flows.Upgrader.Logic.Detect.Stack
     Flows.Upgrader.Logic.Flow
     Flows.Upgrader.Logic.Scrub
-    Flows.Upgrader.Logic.Scrub.Gitleaks
+    Flows.Upgrader.View.Adr
+    Flows.Upgrader.View.Detect
+    Flows.Upgrader.View.Scrub
 
   build-depends:
     , aeson
@@ -675,6 +678,7 @@ library flows-upgrader
     , kategory:engine
     , kategory:facts-planning
     , kategory:flows-blocks
+    , kategory:shared
     , network-uri
     , text
 
@@ -1342,6 +1346,7 @@ library app-tests
     App.ShellSpec
     App.ShowSpec
     App.Store.LogSpec
+    App.Upgrader.ToolsSpec
 
   build-depends:
     , aeson
@@ -1377,6 +1382,7 @@ library app-tests
     , kategory:flows-review
     , kategory:flows-tenx
     , kategory:flows-upgrader
+    , kategory:flows-upgrader-testlib
     , kategory:joined-app
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
@@ -1652,12 +1658,11 @@ library flows-upgrader-tests
     Flows.Upgrader.Logic.Detect.StackFilesSpec
     Flows.Upgrader.Logic.Detect.StackSpec
     Flows.Upgrader.Logic.DetectSpec
-    Flows.Upgrader.Logic.Scrub.GitleaksSpec
     Flows.Upgrader.Logic.ScrubSpec
+    Flows.Upgrader.View.DetectSpec
+    Flows.Upgrader.View.ScrubSpec
 
   build-depends:
-    , aeson
-    , bytestring
     , containers
     , directory
     , filepath

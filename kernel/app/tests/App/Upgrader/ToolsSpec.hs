@@ -1,16 +1,18 @@
-{- | gitleaks' report to code-point spans. Every secret here is built at
-runtime: the repo is public, so none sits in the source.
+{- | gitleaks' report to code-point spans, and gh's answer to a visibility.
+Every secret here is built at runtime: the repo is public, so none sits in the
+source.
 -}
-module Flows.Upgrader.Logic.Scrub.GitleaksSpec (spec) where
+module App.Upgrader.ToolsSpec (spec) where
 
+import App.Upgrader.Tools (ghAnswer, gitleaksArgs, gitleaksSpans)
 import Data.Aeson (Value, encode, object, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (isLeft)
+import Data.Foldable (traverse_)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Flows.Upgrader.Logic.Scrub (Span (..))
-import Flows.Upgrader.Logic.Scrub.Gitleaks (gitleaksArgs, gitleaksSpans)
+import Flows.Upgrader.Api (Span (..), Visibility (..))
 import Flows.Upgrader.Testlib.ScrubGen (token)
 import System.Exit (ExitCode (..))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -69,6 +71,36 @@ spec = do
         it "reports finds under the exit code its arguments set" $
             gitleaksSpans secret findsExit (report [textFind secret (1, 1) (1, 32)])
                 `shouldBe` Right [Span 0 32]
+
+    describe "gh's answer" $ do
+        it "is the repository's visibility" $
+            map
+                (\v -> ghAnswer ExitSuccess ("{\"visibility\":\"" <> v <> "\"}") "")
+                ["PUBLIC", "PRIVATE", "INTERNAL"]
+                `shouldBe` map Right [Public, Private, Internal]
+        it "is not-found when GitHub resolves no repository" $
+            ghAnswer
+                (ExitFailure 1)
+                ""
+                "GraphQL: Could not resolve to a Repository with the name 'zqo/zqn'. (repository)\n"
+                `shouldBe` Right NotFound
+        it "is an error with gh's first line when gh fails otherwise" $
+            ghAnswer
+                (ExitFailure 4)
+                ""
+                "To get started with GitHub CLI, please run:  gh auth login\nmore\n"
+                `shouldBe` Left "gh exited 4: To get started with GitHub CLI, please run:  gh auth login"
+        it "is an error for a network failure or an answer it cannot read" $
+            traverse_
+                (\(exit, out, err) -> ghAnswer exit out err `shouldSatisfy` isLeft)
+                [
+                    ( ExitFailure 1
+                    , ""
+                    , "Post \"https://api.github.com/graphql\": proxyconnect tcp: refused\n"
+                    )
+                , (ExitSuccess, "{\"visibility\":\"SECRET\"}", "")
+                , (ExitSuccess, "not json", "")
+                ]
   where
     finds body = gitleaksSpans body findsExit . report
     findsExit = case dropWhile (/= "--exit-code") gitleaksArgs of

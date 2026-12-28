@@ -1,10 +1,15 @@
-{- | gitleaks 8 reads the body on stdin and reports each secret it finds. This
+{- | What the tools @upgrader-scrub@ runs answered, read from their exit codes
+and output.
+
+gitleaks 8 reads the body on stdin and reports each secret it finds. This
 module owns its report's quirks and turns it into the code-point spans
-'Flows.Upgrader.Logic.Scrub.Context' takes.
+'Flows.Upgrader.Logic.Scrub.Context' takes. gh says whether a repository is
+public.
 -}
-module Flows.Upgrader.Logic.Scrub.Gitleaks (
+module App.Upgrader.Tools (
     gitleaksArgs,
     gitleaksSpans,
+    ghAnswer,
 ) where
 
 import Control.Monad (guard)
@@ -16,14 +21,16 @@ import Data.Aeson (
     (.:),
     (.:?),
  )
+import Data.Aeson.Types (parseEither)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8', encodeUtf8)
-import Flows.Upgrader.Logic.Scrub (Span (..), tshow)
+import Data.Text.Encoding (decodeUtf8', decodeUtf8Lenient, encodeUtf8)
+import Flows.Upgrader.Api (Span (..), Visibility (..))
+import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (..))
 
 {- | @gitleaks ARGS@ with the body on stdin prints its JSON report on stdout
@@ -147,3 +154,29 @@ columnSpan body finding =
             <> tshow finding.endLine
             <> " column "
             <> tshow finding.endColumn
+
+{- | What @gh repo view <owner/name> --json visibility@ said: its exit code,
+stdout and stderr. GitHub answers not-found for a private repository the
+token cannot see too, so that one is left like a public one. Any other
+failure (no auth exits 4, a network error 1) is our error text: an
+unanswered check must never let a body through.
+-}
+ghAnswer :: ExitCode -> ByteString -> ByteString -> Either Text Visibility
+ghAnswer exit out err = case exit of
+    ExitSuccess -> case parseEither (withObject "repository" (.: "visibility"))
+        =<< eitherDecodeStrict out of
+        Right ("PUBLIC" :: Text) -> Right Public
+        Right "PRIVATE" -> Right Private
+        Right "INTERNAL" -> Right Internal
+        Right other -> Left ("gh answered visibility " <> other)
+        Left reason -> Left ("unreadable gh answer: " <> Text.pack reason)
+    ExitFailure 1
+        | "GraphQL: Could not resolve to a Repository" `Text.isPrefixOf` stderr ->
+            Right NotFound
+    ExitFailure code ->
+        Left $
+            "gh exited "
+                <> tshow code
+                <> foldMap (": " <>) (listToMaybe (Text.lines stderr))
+  where
+    stderr = decodeUtf8Lenient err
