@@ -9,9 +9,11 @@ module Shared.Stored.Text (
     verbatimText,
     flattened,
     plainLine,
+    labelledValue,
 ) where
 
 import Data.Char (isControl, isSpace)
+import Data.Foldable (asum)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -59,3 +61,16 @@ only: a stored value keeps its text.
 -}
 plainLine :: Text -> OneLine
 plainLine = OneLine . Text.map (\c -> if isControl c || breaksLine c then ' ' else c)
+
+{- | What a line holds after this label, indented or as a @- @ or @* @ list
+item, as agents write it. Unlike a git trailer, the nearest standard, it may
+stand anywhere in the text, and its label may hold a space.
+-}
+labelledValue :: Text -> Text -> Maybe Text
+labelledValue label = Text.stripPrefix label . unlisted . Text.stripStart
+  where
+    unlisted line =
+        maybe
+            line
+            Text.stripStart
+            (asum [Text.stripPrefix marker line | marker <- ["- ", "* "]])

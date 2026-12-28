@@ -135,6 +135,7 @@ library engine
     Engine.Graph.Ty
     Engine.Plan.Work
     Engine.Run.Codec
+    Engine.Run.DecidedLine
     Engine.Run.Rung
     Engine.Run.Stored.Child
     Engine.Run.Stored.Concern
