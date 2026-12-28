@@ -38,6 +38,8 @@ Each folder has its own rule, loaded when you work in it:
 | `vale/` | `vale-house`: vale with the house prose style, its samples and check | `vale/default.nix` |
 
 `default.nix` is the surface: `profiles`, `fold`, `renderLead`, `renderRole`,
+`renderLeadByRole`, `roleStart`, `manifest` and `holds` (`lib/manifest.nix`),
+`fenceFixture` (the path of the shared markdown fence cases),
 `skills`, `ctx`, `state`, `kernel` (the `state` package), `guards`, `hooks`,
 `roles`, `budget`, `homePathPattern`, `check`, and `mkProfile`, `mkFragment`
 and `mkInstructions`, which build a host's own profile from a `profile.nix`.
