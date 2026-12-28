@@ -27,6 +27,9 @@ x86_64-linux, and aarch64-linux is supported too.
   row takes, computed from the matrix itself, so a check without a row still
   runs. It also runs what is no flake check: statix, deadnix, Deslop, the
   format check and `nix flake check --no-build --all-systems`.
+- **One check is not built by CI:** `eval-wall`, the real wall around an eval
+  turn, as GitHub's runner refuses bubblewrap. `not_in_ci` in the Justfile
+  names it, and only `just check` builds it.
 - **No path filter on `tech`.** It would have to list `flake.lock`,
   `flake.nix` and `programs/tech-checks/` too, and forgetting one hides a
   failure.
@@ -46,7 +49,7 @@ x86_64-linux, and aarch64-linux is supported too.
 `shell-actionlint` (workflows), `shell-lint` (every `.sh`, `.bats` and
 `.bash`), `shell-format` (shfmt and `just --fmt`), `shell-just` (recipes, and
 no `{{ }}` on a sudo line), `shell-limits`, `shell-script-tests` (every bats
-suite, each running the `.sh` beside it with stubs for what it calls) and
+suite but `*wall.bats`, which `eval-wall` runs, each running the `.sh` beside it with stubs for what it calls) and
 `shell-embedded` (the `writeShellApplication` wrappers no other check builds).
 The lint rules live in `programs/shell-check`, shared with
 `writeShellApplication`. `shell-script-tests` and `shell-embedded` exist on

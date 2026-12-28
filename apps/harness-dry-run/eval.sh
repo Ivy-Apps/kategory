@@ -65,9 +65,7 @@ eval_turns() {
   trap "stop_trials '$scratch'" EXIT
   hidden_paths >"$scratch/hidden"
   nix-store -qR "$harness" "$eval_tools" >"$scratch/closure" || exit 1
-  # Whatever the wall refuses, it refuses here, before a paid turn.
-  # shellcheck disable=SC2310 # its failure ends the run
-  in_wall "$scratch" "$scratch" "$scratch/closure" "$scratch/hidden" "$eval_tools/bin/true" || exit 1
+  check_wall "$scratch"
 
   # A process group a trial, so that one signal stops all of it.
   set -m
@@ -83,6 +81,22 @@ eval_turns() {
   set +m
   trap - EXIT
   stop_trials "$scratch"
+}
+
+# Ends the run, before a paid turn, when the wall does not start or a command
+# inside can read a file planted in $1, beside the only folder it is given.
+# Without this a wall that hides nothing would show only in the grades.
+check_wall() {
+  local scratch=$1 seen
+  mkdir "$scratch/inside"
+  echo planted >"$scratch/marker"
+  # A wall that does not start fails here, so silence means hidden.
+  # shellcheck disable=SC2016,SC2310 # expanded inside; its failure ends the run
+  seen=$(in_wall "$scratch/inside" "$scratch/inside" "$scratch/closure" "$scratch/hidden" \
+    "$eval_tools/bin/bash" -c 'if { read -r line <"$1"; } 2>/dev/null; then echo "$line"; fi' _ "$scratch/marker") || exit 1
+  if [[ -n $seen ]]; then
+    refuse_eval "the wall hides nothing: a file planted outside the trial can be read inside"
+  fi
 }
 
 refuse_eval() {

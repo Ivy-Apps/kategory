@@ -27,7 +27,7 @@ the failures verbatim and exits nonzero, so never pipe it through `grep`, and
 never run its tools by hand before it. A name with no checks fails. It sees only
 files git tracks, so `git add -N` a new file first.
 `just tech rest` is slower: it builds every check no other technology in
-`check.yml`'s matrix takes, runs lint, architecture and format, and evaluates
+`check.yml`'s matrix takes but `eval-wall`, runs lint, architecture and format, and evaluates
 all systems.
 
 A lint, type or test check for a technology rather than a program is
@@ -53,5 +53,5 @@ A new script needs its test, or `just architecture` fails: `<name>.py` needs
 `<name>.test.ts`, all beside it. The rules are `deslop/rules/tests.yaml`. To
 exempt a script, name the suite that covers it in a rule there, or add it to a
 commented exclude group, never the baseline. A `.bats` needs no wiring:
-`shell-script-tests` finds it, and `tools/shell-check/test_helper.bash`
+`shell-script-tests` finds it (`eval-wall` a `*wall.bats`), and `tools/shell-check/test_helper.bash`
 holds what those suites share.

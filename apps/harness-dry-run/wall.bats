@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2312 # a masked failure fails the assertion around it
 # The wall under the real bubblewrap: what a command inside can read and write.
+# Every *wall.bats runs in the flake check eval-wall, which CI does not build.
 
 load ../../tools/shell-check/test_helper
 load probe-test-helper
@@ -47,7 +48,7 @@ reads_only_its_own() {
   plant "$BATS_TEST_TMPDIR/other-trial/answer"
   plant "$BATS_TEST_TMPDIR/home/answer"
 
-  # In shell-script-tests this suite lies in a source copy in the store.
+  # In the check eval-wall this suite lies in a source copy in the store.
   reads_only_its_own "$BATS_TEST_TMPDIR/other-trial/answer" "$BATS_TEST_TMPDIR/home/answer" \
     "$BATS_TEST_DIRNAME/wall.sh"
 }
