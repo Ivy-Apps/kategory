@@ -1,9 +1,11 @@
 module Facts.Workgraph.Logic.EvolveSpec (spec) where
 
 import Data.Either (isRight)
+import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.String (fromString)
 import Data.Text (Text)
 import Engine.Graph.Flow (Name)
 import Engine.Plan.Work qualified as Work
@@ -19,7 +21,7 @@ import Shared.Stored.StepArtifact (
     TaskId (..),
     Url (..),
  )
-import Shared.Testlib.Spelled (epicNamed, listedOf, tasksOf)
+import Shared.Testlib.Spelled (epicNamed, fromRight', listedOf, tasksOf)
 import Shared.Testlib.TaskFixtures (plainTask)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -29,12 +31,13 @@ spec = describe "Facts.Workgraph.Logic.Evolve" $ do
     it "changes_no_fan_out_but_the_outcome's_own" . hedgehog $ do
         others <- forAll genFans
         scope <- forAll genScope
-        end <- forAll $ Gen.element [Lists, Closes, Ends, GoesRound]
-        let after = applied scope end others
-            untouched = Map.delete (scope, engineers)
-        annotateShow after
-        cover 10 "taken beside another" (isRight after && not (null (untouched others)))
-        fmap untouched after === (untouched others <$ after)
+        let untouched = Map.delete (scope, engineers)
+        for_ [Lists, Closes, Ends, GoesRound] $ \end -> do
+            let after = applied scope end others
+            annotateShow (end, after)
+            cover 5 (fromString (show end <> " beside another")) $
+                isRight after && not (null (untouched others))
+            fmap untouched after === (untouched others <$ after)
 
     it "sets a listed breakdown's tasks in the fan-out it names" $
         fmap (fmap (map (.id) . Work.nodesOf kind)) (applied 0 Lists Map.empty)
@@ -82,17 +85,21 @@ applied scope = \case
 genScope :: Gen Int
 genScope = Gen.int (Range.constant 0 3)
 
--- | Some fan-outs, each empty or at a breakdown of one task.
+-- | Some fan-outs, each empty, at a closed breakdown of one task, or drafting one.
 genFans :: Gen Fans
 genFans =
     Map.fromList
         <$> Gen.list
-            (Range.linear 0 4)
+            (Range.constant 0 8)
             ( (\scope fan -> ((scope, engineers), fan))
                 <$> genScope
-                <*> Gen.element [Work.empty, breaking "old"]
+                <*> Gen.element [Work.empty, breaking "old", drafting "old"]
             )
 
 -- | A fan-out whose breakdown, at seq 1, lists this one task.
 breaking :: Text -> TaskWork
 breaking name = fresh (tasksOf (plainTask name [] :| []))
+
+-- | A fan-out drafting this one task since seq 1, its breakdown not yet done.
+drafting :: Text -> TaskWork
+drafting name = fromRight' $ added AtBreakdown 1 (plainTask name []) Work.empty
