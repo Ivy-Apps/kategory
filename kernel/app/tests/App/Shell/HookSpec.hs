@@ -1157,9 +1157,9 @@ spec = describe "state-hook over the doubles" $ do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
                 agentBound world "implementer" "a1"
                 before' <- logged world
-                let byWorker = KeyMap.insert "agent" (subagentOf "implementer" "a1")
+                let byWorker = byAgent (subagentOf "implementer" "a1")
 
-                said <- hook world "spawn" (editedEvent byWorker (spawnedAs "explorer" "a2"))
+                said <- hook world "spawn" (byWorker (spawnedAs "explorer" "a2"))
 
                 new <- logged world `gainedSince` before'
                 (said.code, said.out) `shouldBe` (0, [])
@@ -1966,22 +1966,6 @@ spec = describe "state-hook over the doubles" $ do
 
                 after <- logRows world
                 after `shouldBe` before'
-
--- | 'sliceSpawned', the implementer bound.
-sliceBound :: IORef World -> IO ()
-sliceBound world = do
-    sliceSpawned world
-    hookSucceeds world "bind" (spawnResult "implementer")
-
--- | 'implementing', slice s1's implementer @a1@ spawned, its spawner's bind yet to come.
-sliceSpawned :: IORef World -> IO ()
-sliceSpawned world = do
-    implementing world
-    hookSucceeds world "spawn" (spawnedSlice "s1")
-
--- | A Balanced engineer run at its implement step, slice s1 there to build.
-implementing :: IORef World -> IO ()
-implementing world = void $ drive world (Record ["fuel.set", "balanced"] : atImplement)
 
 -- | Binds session @s1@'s agent, @main@ for the session itself, to this run.
 boundTo :: IORef World -> FilePath -> Text -> IO ()

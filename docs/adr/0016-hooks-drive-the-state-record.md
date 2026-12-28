@@ -23,11 +23,16 @@ flowchart LR
 
 - **Hooks write every record a tool call gives.** The state hooks are
   `kernel/hooks.nix`, each running `state-hook <name>`:
-  `resume`, `spawn`, `handback`, `bind`, `route`, `begin`, `stop` and
-  `context`. What each records, on which event, is the table at the top of
-  `Processes.Hooks.Logic.Hook`, the one source. Each does nothing for an agent
-  bound to no run, or for a run that is over. They inject `state` context
-  where it is used.
+  `resume`, `spawn`, `handback`, `bind`, `route`, `begin`, `stop`, `sent`,
+  `context` and `denied`. What each records, on which event, is the table at
+  the top of `Processes.Hooks.Logic.Hook`, the one source. Each does nothing
+  for an agent bound to no run, or for a run that is over. They inject `state`
+  context where it is used.
+- **`denied` logs a blocked call wherever it can.** An agent with no run of
+  its own logs in the run its session's lead is bound to, and a run that is
+  over takes the row too. A denial the kernel's own hook logged already is
+  skipped (`Processes.Hooks.Logic.Denied`). It says nothing: the call has its
+  answer.
 - **What stays manual** is what only the model decides: the Fuel, a step's
   outcome that is a choice (confirm or adjust, which findings, CI green or
   red), a question's kind and ruling. `state next` advises each.
