@@ -15,7 +15,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Effectful (Eff, (:>))
 import Engine.Store.Query (Bounds (..), Window (..), reportName)
-import Facts.Gaps.Logic.Report (Format (Json, Tsv))
+import Facts.Gaps.Api (Format (Json, Tsv))
 import Processes.Hooks.Data.Stored.Denial (
     Denial (..),
     DeniedCall (..),

@@ -374,8 +374,8 @@ untested =
     , "features/processes/chief/stored"
     , "features/processes/handbacks/stored"
     , "features/processes/handover/stored"
-    , "features/processes-hooks"
     , "features/processes/hooks/stored"
+    , "features/processes-hooks"
     ]
 
 {- | The test libraries that build on code above their feature, each with what
