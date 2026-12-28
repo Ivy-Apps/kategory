@@ -2,7 +2,7 @@
 group of kept findings per node, each worker a span of the lead's session.
 Every group starts at once, waiting on none.
 
-The kernel plants the groups as triage is done ('planting'): each finding
+The kernel plants the groups as triage is done ('plantingGroups'): each finding
 that can block on its own, the rest in batches ('verifyGroups'), up to the
 cap at the run's Fuel. The findings past it are logged as such, never
 checked. A Minor or worse finding whose group settled with no verdict for
@@ -10,23 +10,23 @@ it is planted once more ('replanting'): a Nit never is. Where each finding
 stands is derived ('standings').
 -}
 module Facts.Review.Logic.Verifiers (
-    kind,
+    verifierKind,
     minorBatch,
     verifyGroups,
     GroupEdit (..),
-    planting,
+    plantingGroups,
     replanting,
-    planted,
+    groupPlanted,
     pastCapped,
     standings,
-    unsettled,
-    sendable,
-    spanned,
-    ended,
-    replaced,
+    unsettledGroups,
+    sendableGroups,
+    groupSpanned,
+    groupEnded,
+    groupReplaced,
     groupFindings,
     lastRejection,
-    briefPrefix,
+    verifierBriefPrefix,
     briefMarker,
     briefGroup,
     unbriefed,
@@ -34,6 +34,11 @@ module Facts.Review.Logic.Verifiers (
     parseGroup,
 
     -- * For task owners: import these from their home, then drop them here
+    kind,
+    planting,
+    unsettled,
+    sendable,
+    briefPrefix,
     VerifierWork,
     VerifierNotes (..),
     VerifyGroup (..),
@@ -95,8 +100,8 @@ import Shared.Stored.Words (parsePositive, tshow)
 {- | A group per node, as a span. Its caps by Fuel: groups per run. At every
 Fuel: 2 workers in all, the first included, and at most 24 at once.
 -}
-kind :: Kind AsSpan VerifierGroup VerifyGroup Void
-kind =
+verifierKind :: Kind AsSpan VerifierGroup VerifyGroup Void
+verifierKind =
     Kind
         { noun = "verifier"
         , workers = Set.singleton Roles.verifier
@@ -159,8 +164,8 @@ counting the groups planted before, numbered past them, then the findings
 of the rest as past the cap. The cap is checked here, as the events are
 recorded, never in the fold, so a log replays whatever today's caps.
 -}
-planting :: Fuel -> Map FindingId Decision -> VerifierWork -> [GroupEdit]
-planting fuel decisions work =
+plantingGroups :: Fuel -> Map FindingId Decision -> VerifierWork -> [GroupEdit]
+plantingGroups fuel decisions work =
     plants work within
         <> [ LeavePastCap past
            | Just past <- [NonEmpty.nonEmpty (foldMap toList beyond)]
@@ -176,7 +181,7 @@ then sits in two groups. A Nit is never planted again: it is cheap noise,
 and a second verifier costs more than it is worth. Only the groups within
 the room the cap leaves at this Fuel; the rest stay as their group left
 them, never past the cap, since a verifier was sent to each. Checked as the
-events are recorded, like 'planting'.
+events are recorded, like 'plantingGroups'.
 -}
 replanting ::
     Fuel ->
@@ -214,12 +219,15 @@ plants work groups =
     next =
         1
             + maximum
-                (0 : [n | VerifyGroup {group = VerifierGroup n} <- Work.nodesOf kind work])
+                ( 0
+                    : [n | VerifyGroup {group = VerifierGroup n} <- Work.nodesOf verifierKind work]
+                )
 
 -- | How many groups more the cap at this Fuel lets the work plant.
 room :: Fuel -> VerifierWork -> Int
 room fuel work =
-    fromIntegral (atFuel fuel kind.runsAs.perPlan) - length (Work.nodesOf kind work)
+    fromIntegral (atFuel fuel verifierKind.runsAs.perPlan)
+        - length (Work.nodesOf verifierKind work)
 
 -- | The groups holding each planted finding, in the plan's order: the latest last.
 findingGroups :: VerifierWork -> Map FindingId (NonEmpty VerifierGroup)
@@ -227,7 +235,7 @@ findingGroups work =
     Map.fromListWith
         (flip (<>))
         [ (finding, node.group :| [])
-        | node <- Work.nodesOf kind work
+        | node <- Work.nodesOf verifierKind work
         , finding <- toList node.findings
         ]
 
@@ -235,10 +243,12 @@ findingGroups work =
 each past every group before it, so a number seen again is a log no kernel
 wrote: the first group of it stands.
 -}
-planted ::
+groupPlanted ::
     Natural -> VerifierGroup -> NonEmpty FindingId -> VerifierWork -> VerifierWork
-planted n group findings work =
-    fromRight work (Work.edit kind (Add n (VerifyGroup group findings)) work)
+groupPlanted n group findings work =
+    fromRight
+        work
+        (Work.edit verifierKind (Add n (VerifyGroup group findings)) work)
 
 -- | These findings never get a verifier: the cap was spent.
 pastCapped :: NonEmpty FindingId -> VerifierWork -> VerifierWork
@@ -274,7 +284,7 @@ workers and none runs.
 -}
 settledAt :: Fuel -> VerifierWork -> VerifierGroup -> Bool
 settledAt fuel work group =
-    case ( Work.closed kind fuel work group (Work.versionOf work group)
+    case ( Work.closed verifierKind fuel work group (Work.versionOf work group)
          , Work.spanning work group
          ) of
         (Just VersionCompleted, _) -> True
@@ -287,10 +297,10 @@ settledAt fuel work group =
 {- | The planted groups the verifiers' await waits on, in the plan's order:
 those not settled with a finding left to check ('leftToCheck').
 -}
-unsettled :: Fuel -> Set FindingId -> VerifierWork -> [VerifierGroup]
-unsettled fuel verified work =
+unsettledGroups :: Fuel -> Set FindingId -> VerifierWork -> [VerifierGroup]
+unsettledGroups fuel verified work =
     [ node.group
-    | node <- Work.nodesOf kind work
+    | node <- Work.nodesOf verifierKind work
     , not (settledAt fuel work node.group)
     , leftToCheck verified node
     ]
@@ -300,15 +310,15 @@ workers runs, none completed it, it has not taken its cap of workers, and
 it has a finding left to check ('leftToCheck'). No more than the kind's
 'inFlight' less the workers running.
 -}
-sendable :: Fuel -> Set FindingId -> VerifierWork -> [VerifyGroup]
-sendable fuel verified work =
+sendableGroups :: Fuel -> Set FindingId -> VerifierWork -> [VerifyGroup]
+sendableGroups fuel verified work =
     Work.inFlightRoom
-        kind
+        verifierKind
         work
         [ node
-        | node <- Work.ready kind [] work
+        | node <- Work.ready verifierKind [] work
         , isNothing
-            (Work.closed kind fuel work node.group (Work.versionOf work node.group))
+            (Work.closed verifierKind fuel work node.group (Work.versionOf work node.group))
         , leftToCheck verified node
         ]
 
@@ -324,22 +334,35 @@ leftToCheck verified node = any (`Set.notMember` verified) node.findings
 attempt. A group the plan lacks, or one past its cap of workers, moves none:
 the hook refuses such a spawn as it starts, so the fold replays any log.
 -}
-spanned :: Fuel -> VerifierGroup -> SpanId -> VerifierWork -> VerifierWork
-spanned fuel group span' work =
+groupSpanned :: Fuel -> VerifierGroup -> SpanId -> VerifierWork -> VerifierWork
+groupSpanned fuel group span' work =
     fromRight
         work
-        (Work.started kind fuel group (Work.versionOf work group) (Work.Sent span') work)
+        ( Work.started
+            verifierKind
+            fuel
+            group
+            (Work.versionOf work group)
+            (Work.Sent span')
+            work
+        )
 
 {- | A worker's span on the group ended: with no hand-back it failed, else as
 its token says. The fold ends only a span it holds open, so the work never
 refuses the end.
 -}
-ended :: VerifierGroup -> SpanEnding -> VerifierWork -> VerifierWork
-ended group ending work =
+groupEnded :: VerifierGroup -> SpanEnding -> VerifierWork -> VerifierWork
+groupEnded group ending work =
     told
         ( fromRight
             work
-            (Work.ended kind group (Work.versionOf work group) (Work.spanEnding ending) work)
+            ( Work.ended
+                verifierKind
+                group
+                (Work.versionOf work group)
+                (Work.spanEnding ending)
+                work
+            )
         )
   where
     told = case ending of
@@ -347,8 +370,8 @@ ended group ending work =
         NoHandback _ -> id
 
 -- | A real hand-back replaced the hand-back-less end of the group's latest worker.
-replaced :: VerifierGroup -> Told -> VerifierWork -> VerifierWork
-replaced group told work =
+groupReplaced :: VerifierGroup -> Told -> VerifierWork -> VerifierWork
+groupReplaced group told work =
     toldBy group told (Work.amended group (Work.toldEnding told) work)
 
 -- | The group's latest rejection, as this hand-back leaves it.
@@ -363,7 +386,8 @@ toldBy group told work = case told of
 
 -- | The findings of a group the run planted.
 groupFindings :: VerifierGroup -> VerifierWork -> Maybe (NonEmpty FindingId)
-groupFindings group work = either (const Nothing) (Just . (.findings)) (Work.known kind group work)
+groupFindings group work =
+    either (const Nothing) (Just . (.findings)) (Work.known verifierKind group work)
 
 {- | Why the kernel rejected the group's latest hand-back, if it did. A
 group planted again ('replanting') with none of its own yet gives the
@@ -386,8 +410,8 @@ lastRejection group work =
             )
 
 -- | The brief line that names a verifier's group, which its spawn and hand-back hooks read.
-briefPrefix :: Text
-briefPrefix = "Verifier:"
+verifierBriefPrefix :: Text
+verifierBriefPrefix = "Verifier:"
 
 -- | A group as its brief line and spawn name it: its number.
 groupText :: VerifierGroup -> Text
@@ -395,7 +419,7 @@ groupText (VerifierGroup n) = tshow n
 
 -- | The group a worker of this family checks, by its first @Verifier: <group>@ line.
 briefGroup :: AgentRole -> Text -> Maybe VerifierGroup
-briefGroup = Work.briefNode kind briefPrefix parseGroup
+briefGroup = Work.briefNode verifierKind verifierBriefPrefix parseGroup
 
 {- | The line only the kernel's brief holds, above the findings it lists. A
 spawn prompt without it is a brief the lead wrote itself, which drops the
@@ -415,3 +439,20 @@ unbriefed family brief =
 -- | A group by the number 'groupText' prints: groups count from 1.
 parseGroup :: Text -> Maybe VerifierGroup
 parseGroup = fmap VerifierGroup . parsePositive
+
+-- The old names below serve the callers that import this module, not the "Facts.Review.Api".
+
+kind :: Kind AsSpan VerifierGroup VerifyGroup Void
+kind = verifierKind
+
+planting :: Fuel -> Map FindingId Decision -> VerifierWork -> [GroupEdit]
+planting = plantingGroups
+
+unsettled :: Fuel -> Set FindingId -> VerifierWork -> [VerifierGroup]
+unsettled = unsettledGroups
+
+sendable :: Fuel -> Set FindingId -> VerifierWork -> [VerifyGroup]
+sendable = sendableGroups
+
+briefPrefix :: Text
+briefPrefix = verifierBriefPrefix

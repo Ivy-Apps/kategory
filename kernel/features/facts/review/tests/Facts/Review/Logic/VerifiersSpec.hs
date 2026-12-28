@@ -93,7 +93,9 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
                     planted = [findings | OfReview (VerifierPlanted _ findings) <- events]
                     past = concat [toList findings | OfReview (VerifiersPastCap findings) <- events]
                 assert
-                    (length planted <= fromIntegral (atFuel fuel Verifier.kind.runsAs.perPlan))
+                    ( length planted
+                        <= fromIntegral (atFuel fuel Verifier.verifierKind.runsAs.perPlan)
+                    )
                 sort (foldMap toList planted <> past) === sort (map fst (keptOf decisions))
                 [n | OfReview (VerifierPlanted (VerifierGroup n) _) <- events]
                     === [1 .. fromIntegral (length planted)]
@@ -112,7 +114,10 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
 
     describe "caps" $
         it "law: each cap is monotone in Fuel" $
-            [cap.name | cap <- Work.spanCaps Verifier.kind, not (monotone (<=) cap.limit)]
+            [ cap.name
+            | cap <- Work.spanCaps Verifier.verifierKind
+            , not (monotone (<=) cap.limit)
+            ]
                 `shouldBe` []
 
     describe "standings" $ do
@@ -218,8 +223,8 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
                         === []
                     replants before planted === []
                     assert
-                        ( length (Work.nodesOf Verifier.kind planted)
-                            <= fromIntegral (atFuel fuel Verifier.kind.runsAs.perPlan)
+                        ( length (Work.nodesOf Verifier.verifierKind planted)
+                            <= fromIntegral (atFuel fuel Verifier.verifierKind.runsAs.perPlan)
                         )
                     assert (all (<= 2) (groupsPerFinding planted))
 
@@ -227,14 +232,15 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
         let again = replanted (spendsLast 1 atThree)
             groupsOf = map (\(VerifierGroup n) -> n)
         it "is sent no worker" $
-            ( groupsOf (map (.group) (Verifier.sendable Max Set.empty again))
-            , groupsOf (map (.group) (Verifier.sendable Max (Set.singleton (fid 1)) again))
+            ( groupsOf (map (.group) (Verifier.sendableGroups Max Set.empty again))
+            , groupsOf
+                (map (.group) (Verifier.sendableGroups Max (Set.singleton (fid 1)) again))
             )
                 `shouldBe` ([2, 3, 4], [2, 3])
 
         it "is not waited on" $
-            ( groupsOf (Verifier.unsettled Max Set.empty again)
-            , groupsOf (Verifier.unsettled Max (Set.singleton (fid 1)) again)
+            ( groupsOf (Verifier.unsettledGroups Max Set.empty again)
+            , groupsOf (Verifier.unsettledGroups Max (Set.singleton (fid 1)) again)
             )
                 `shouldBe` ([2, 3, 4], [2, 3])
 
@@ -303,7 +309,7 @@ noVerdict = "no verdict for 1.blockers.1"
 -- | The group's running worker handed back, and the kernel rejected it so.
 rejectedBy :: Integer -> Text -> VerifierWork -> VerifierWork
 rejectedBy n why =
-    Verifier.ended
+    Verifier.groupEnded
         (VerifierGroup (fromInteger n))
         (WithHandback (Rejected (knownNonBlank why)) "")
 
@@ -313,7 +319,7 @@ groupsPerFinding work =
     Map.fromListWith
         (+)
         [ (finding, 1)
-        | node <- Work.nodesOf Verifier.kind work
+        | node <- Work.nodesOf Verifier.verifierKind work
         , finding <- toList node.findings
         ]
 
@@ -373,14 +379,23 @@ genSpanOp =
 step :: Op -> VerifierWork -> VerifierWork
 step op work = case op of
     Plant n (f : fs) ->
-        Verifier.planted 0 (VerifierGroup (fromInteger n)) (fid f :| map fid fs) work
+        Verifier.groupPlanted
+            0
+            (VerifierGroup (fromInteger n))
+            (fid f :| map fid fs)
+            work
     Plant _ [] -> work
     Cap (f : fs) -> Verifier.pastCapped (fid f :| map fid fs) work
     Cap [] -> work
-    Start n -> Verifier.spanned Max (group n) (SpanId (fromInteger n)) work
+    Start n -> Verifier.groupSpanned Max (group n) (SpanId (fromInteger n)) work
     End n ending ->
         fromRight work $
-            Work.ended Verifier.kind (group n) (Work.versionOf work (group n)) ending work
+            Work.ended
+                Verifier.verifierKind
+                (group n)
+                (Work.versionOf work (group n))
+                ending
+                work
     Restart -> Work.restarted work
   where
     group = VerifierGroup . fromInteger
@@ -396,7 +411,7 @@ folded' :: VerifierWork -> [Event] -> VerifierWork
 folded' = foldl take'
   where
     take' work = \case
-        OfReview (VerifierPlanted group findings) -> Verifier.planted 0 group findings work
+        OfReview (VerifierPlanted group findings) -> Verifier.groupPlanted 0 group findings work
         OfReview (VerifiersPastCap findings) -> Verifier.pastCapped findings work
         _ -> work
 

@@ -1,8 +1,10 @@
 {- | The door of the review: its plan and reviewers, the sources they read, the
 findings with their verdicts, and the text of the review that is posted.
 
-A name two of its modules share is of one of them here: 'kind' is
-"Facts.Review.Logic.Evolve"'s, 'Refusal' "Facts.Review.Logic.Log"'s.
+The plain names of a kind of work, such as 'kind' and 'ended', are the
+reviewers' ("Facts.Review.Logic.Evolve"). The verifiers' say so:
+'verifierKind', 'groupEnded'. 'Refusal' is the review log's, 'ReviewerRefusal'
+the reviewers'.
 -}
 module Facts.Review.Api (
     -- * Events
@@ -221,22 +223,38 @@ module Facts.Review.Api (
     unplaced,
 
     -- * Evolve
-    PastCap,
+    Duty (..),
+    Lifecycle (..),
+    PastCap (..),
+    ReviewerRefusal (..),
     ReviewerWork,
     SlotEdit (..),
     briefPrefix,
     briefSlot,
+    continued,
+    continues,
+    dropped,
+    duties,
+    ended,
     failed,
     holds,
     kind,
     lastSent,
+    lifecycle,
     liveSlots,
+    moved,
     pastCap,
+    planted,
     planting,
+    recorded,
+    replaced,
     resuming,
+    reviewerLine,
     roleOf,
     sendable,
+    shardsFit,
     skippingTests,
+    spanned,
     spent,
     unplanned,
     unsettled,
@@ -403,13 +421,28 @@ module Facts.Review.Api (
 
     -- * Verifiers
     GroupEdit (..),
+    VerifierNotes (..),
     VerifierWork,
+    VerifyGroup (..),
     briefGroup,
+    briefMarker,
+    groupEnded,
     groupFindings,
+    groupPlanted,
+    groupReplaced,
+    groupSpanned,
     groupText,
+    lastRejection,
     parseGroup,
+    pastCapped,
+    plantingGroups,
+    replanting,
+    sendableGroups,
     standings,
     unbriefed,
+    unsettledGroups,
+    verifierBriefPrefix,
+    verifierKind,
 
     -- * Packet
     fencedCauses,
@@ -481,7 +514,12 @@ import Facts.Review.Data.Derived.Verification (
     Treatment (..),
     Unverdicted (..),
  )
-import Facts.Review.Data.Derived.Work (ReviewerWork, VerifierWork)
+import Facts.Review.Data.Derived.Work (
+    ReviewerWork,
+    VerifierNotes (..),
+    VerifierWork,
+    VerifyGroup (..),
+ )
 import Facts.Review.Data.Stored.BodyKind (
     BodyKind (..),
     Reader (PlanLead, Verifier),
@@ -684,21 +722,37 @@ import Facts.Review.Logic.DiffLines (
     unplaced,
  )
 import Facts.Review.Logic.Evolve (
-    PastCap,
+    Duty (..),
+    Lifecycle (..),
+    PastCap (..),
+    ReviewerRefusal (..),
     SlotEdit (..),
     briefPrefix,
     briefSlot,
+    continued,
+    continues,
+    dropped,
+    duties,
+    ended,
     failed,
     holds,
     kind,
     lastSent,
+    lifecycle,
     liveSlots,
+    moved,
     pastCap,
+    planted,
     planting,
+    recorded,
+    replaced,
     resuming,
+    reviewerLine,
     roleOf,
     sendable,
+    shardsFit,
     skippingTests,
+    spanned,
     spent,
     unplanned,
     unsettled,
@@ -810,11 +864,24 @@ import Facts.Review.Logic.Verification (
 import Facts.Review.Logic.Verifiers (
     GroupEdit (..),
     briefGroup,
+    briefMarker,
+    groupEnded,
     groupFindings,
+    groupPlanted,
+    groupReplaced,
+    groupSpanned,
     groupText,
+    lastRejection,
     parseGroup,
+    pastCapped,
+    plantingGroups,
+    replanting,
+    sendableGroups,
     standings,
     unbriefed,
+    unsettledGroups,
+    verifierBriefPrefix,
+    verifierKind,
  )
 import Facts.Review.View.Github (
     Earlier (finding, posted),

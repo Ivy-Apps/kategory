@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+
 {- | A review run's reviewers as a kind of work ("Engine.Plan.Work"): a
 slot per node, a reviewer on a shard ("Facts.Review.Data.Stored.Slot"), each a span of
 the lead's session. Every slot starts at once, waiting on none.
@@ -19,7 +21,7 @@ ever had, so no id comes back.
 module Facts.Review.Logic.Evolve (
     kind,
     roleOf,
-    Refusal (..),
+    ReviewerRefusal (..),
     planted,
     PastCap (..),
     SlotEdit (..),
@@ -55,6 +57,8 @@ module Facts.Review.Logic.Evolve (
 
     -- * For task owners: import these from their home, then drop them here
     ReviewerWork,
+    Refusal,
+    pattern Planned,
 ) where
 
 import Control.Monad ((<=<))
@@ -158,7 +162,7 @@ kind =
         }
 
 -- | Why a reviewer's event is refused.
-data Refusal
+data ReviewerRefusal
     = -- | A locked reviewer's slot: the kernel's rule seeded it, so it is never dropped.
       KeptLocked Slot
     | SpanRefused (SpanRefusal Slot)
@@ -169,7 +173,8 @@ plan has or had. No cap refuses it here:
 'pastCap' is checked as the plants are recorded, so a log planted past
 today's cap still replays.
 -}
-planted :: Natural -> Placed -> ReviewerWork -> Either Refusal ReviewerWork
+planted ::
+    Natural -> Placed -> ReviewerWork -> Either ReviewerRefusal ReviewerWork
 planted n placed = first (SpanRefused . SpanGraph) . Work.edit kind (Add n placed)
 
 -- | An edit of the plan's slots, which the run logs as an event.
@@ -221,7 +226,7 @@ skips it ('sent'). A run with no reviewer planted refuses none: a
 review-lead working as another run's worker spawns reviewers its run never
 planted.
 -}
-unplanned :: Slot -> ReviewerWork -> Maybe Refusal
+unplanned :: Slot -> ReviewerWork -> Maybe ReviewerRefusal
 unplanned slot work = case (work.breakdown, Work.lookupNode kind work slot) of
     (Just _, Nothing) -> Just (SpanRefused (SpanGraph (Work.Unknown slot)))
     (Just _, Just _) -> Nothing
@@ -230,7 +235,7 @@ unplanned slot work = case (work.breakdown, Work.lookupNode kind work slot) of
 {- | A group's reviewer's slot leaves the plan, its id never used again:
 refused for a locked reviewer's slot, or while its worker runs unstopped.
 -}
-dropped :: Slot -> ReviewerWork -> Either Refusal ReviewerWork
+dropped :: Slot -> ReviewerWork -> Either ReviewerRefusal ReviewerWork
 dropped slot work = case slot.reviewer of
     LaneId _ -> Left (KeptLocked slot)
     GroupId _ -> first SpanRefused (Work.dropSpan kind slot work)
@@ -364,7 +369,8 @@ an older log may hold such a span. The record of one is refused instead
 a second worker: the lead records one only when its hook missed it
 ('moved').
 -}
-sent :: Fuel -> Slot -> SpanId -> ReviewerWork -> Either Refusal ReviewerWork
+sent ::
+    Fuel -> Slot -> SpanId -> ReviewerWork -> Either ReviewerRefusal ReviewerWork
 sent fuel reviewer span' work = case Work.lookupNode kind work reviewer of
     Just _ ->
         first
@@ -380,7 +386,7 @@ sent fuel reviewer span' work = case Work.lookupNode kind work reviewer of
     Nothing -> Right work
 
 -- | Why the slot takes no further worker, as 'sent' refuses one before its span is logged.
-spent :: Fuel -> Slot -> ReviewerWork -> Maybe Refusal
+spent :: Fuel -> Slot -> ReviewerWork -> Maybe ReviewerRefusal
 spent fuel reviewer work = case Work.lookupNode kind work reviewer of
     Just _ ->
         either (Just . SpanRefused) (const Nothing) $
@@ -411,7 +417,11 @@ the plan no longer holds moves none, nor one no worker of runs: the lead
 recorded its hand-back first.
 -}
 ended ::
-    Slot -> SpanId -> SpanEnding -> ReviewerWork -> Either Refusal ReviewerWork
+    Slot ->
+    SpanId ->
+    SpanEnding ->
+    ReviewerWork ->
+    Either ReviewerRefusal ReviewerWork
 ended reviewer span' ending work = case ( Work.lookupNode kind work reviewer
                                         , Work.spanning work reviewer
                                         , continues work reviewer span'
@@ -469,7 +479,7 @@ moved ::
     Slot ->
     ReviewerMove ->
     ReviewerWork ->
-    Either Refusal ReviewerWork
+    Either ReviewerRefusal ReviewerWork
 moved fuel reviewer move work =
     first SpanRefused $ case move of
         ReviewerSent -> Work.sent kind fuel reviewer version work
@@ -491,7 +501,7 @@ recorded ::
     Slot ->
     ReviewerMove ->
     ReviewerWork ->
-    Either Refusal ReviewerWork
+    Either ReviewerRefusal ReviewerWork
 recorded fuel reviewer move work = case (move, moved fuel reviewer move work) of
     (ReviewerSent, Left (SpanRefused (Work.OutOfAttempts _ _))) -> Right work
     (ReviewerSent, Left (SpanRefused (Work.VersionDone _ _)))
@@ -550,7 +560,7 @@ closedAt fuel work slot = Work.closed kind fuel work slot (Work.versionOf work s
 -- | Where a reviewer stands, in order.
 data Lifecycle
     = -- | No worker of its live version runs or completed it.
-      Planned
+      PlannedSlot
     | -- | A worker of it runs.
       Running
     | -- | A worker completed its live version.
@@ -568,7 +578,7 @@ lifecycle fuel work reviewer =
         (True, _, _) -> Done
         (False, True, _) -> Running
         (False, False, True) -> Failed
-        (False, False, False) -> Planned
+        (False, False, False) -> PlannedSlot
 
 -- | A slot as @state show@ and @state tasks@ list it: @blockers\@api (locked, deep): planned@.
 reviewerLine :: Fuel -> ReviewerWork -> Placed -> Text
@@ -581,7 +591,14 @@ reviewerLine fuel work placed =
 
 lifecycleText :: Lifecycle -> Text
 lifecycleText = \case
-    Planned -> "planned"
+    PlannedSlot -> "planned"
     Running -> "running"
     Done -> "done"
     Failed -> "failed"
+
+-- The old names below serve the callers that import this module, not the "Facts.Review.Api".
+
+type Refusal = ReviewerRefusal
+
+pattern Planned :: Lifecycle
+pattern Planned = PlannedSlot
