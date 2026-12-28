@@ -49,6 +49,7 @@ decide grounds questions = \case
     RuledOn qid proposal -> do
         question <- (.question) <$> forTriage qid questions.pending
         knownBasis grounds.run grounds.seen qid proposal.basis
+        -- Never none here: the run gives a row with every pending question.
         row <- maybe (Left (NotPending qid)) Right grounds.row
         first NotAllowed $
             if row.forwardsOnly
