@@ -14,8 +14,12 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
-import Facts.Gaps.Api (Closure (Fixed), ClusterStatus (..), ReportedGap (..))
-import Facts.Gaps.Data.Stored.Gap (Gap (..))
+import Facts.Gaps.Api (
+    Closure (Fixed),
+    ClusterStatus (..),
+    Gap (..),
+    ReportedGap (..),
+ )
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
