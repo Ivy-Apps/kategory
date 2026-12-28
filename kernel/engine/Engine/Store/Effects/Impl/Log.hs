@@ -44,7 +44,7 @@ onStore path op store = case op of
     PlacedAt status worktree -> Store.placedAt store status worktree
     LastAt worktree -> Store.lastAt store worktree
     PlaceOf run -> Store.placeOf store run
-    LatestReviewOf pr -> Store.latestReviewOf store pr
+    LastStartedWith key value -> Store.lastStartedWith store key value
     OfSession session -> Store.ofSession store session
     Reading program ->
         Sql.readOnly path $ \ro ->

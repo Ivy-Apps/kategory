@@ -1,7 +1,14 @@
 {- | The run store as rows: every run's log, read and appended by its id, and
 nothing of what a row means. It names no event: "App.Store.Log" maps the rows.
 -}
-module Engine.Store.Effects.Log (Log (..), Beside (..), Reader (..), giveUp, Position (..)) where
+module Engine.Store.Effects.Log (
+    Log (..),
+    Beside (..),
+    StartedKey (..),
+    Reader (..),
+    giveUp,
+    Position (..),
+) where
 
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
@@ -37,7 +44,8 @@ data Log :: Effect where
     PlacedAt :: Text -> Text -> Log m [Text]
     LastAt :: Text -> Log m (Maybe Text)
     PlaceOf :: Text -> Log m (Maybe Text)
-    LatestReviewOf :: Text -> Log m (Maybe Text)
+    -- | The run started last whose @started@ row holds this value under this key.
+    LastStartedWith :: StartedKey -> Text -> Log m (Maybe Text)
     OfSession :: Text -> Log m [Text]
     -- | Read-only SELECTs on one connection, after the open made the projections current.
     Reading :: (forall n. (Monad n) => Reader n -> n a) -> Log m a
@@ -50,6 +58,9 @@ data Beside
       InWorktree Text Text
     | -- | Each run holding an event of this type, then the runs these name.
       Holding Text ([(Text, [EventRow])] -> [Text])
+
+-- | A top-level key of a @started@ row's JSON.
+newtype StartedKey = StartedKey Text
 
 -- | What a report reads with: a statement, or giving up, as the store broke a promise.
 data Reader n = Reader

@@ -26,7 +26,7 @@ import Control.Monad (replicateM_)
 import Data.ByteString (ByteString)
 import Data.Either (fromRight, isLeft)
 import Data.Foldable (for_, traverse_)
-import Data.List (isPrefixOf)
+import Data.List (isInfixOf, isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text qualified as Text
@@ -44,6 +44,7 @@ import Engine.Run.Stored.Principal (
  )
 import Engine.Store.Batch (Batch (..), Write (Append))
 import Engine.Store.Batch qualified as Batch (Write (Start))
+import Engine.Store.Blob (BlobRow (..), blobInsert)
 import Engine.Store.Effects.Impl.Connection (
     Bound (..),
     Durability (Full),
@@ -163,6 +164,30 @@ spec = describe "App.Store.Log" $ do
                     atStore dir (Log.appendUsage (request :| []) >> Log.appendUsage (request :| []))
                     storeRows dir "SELECT count(*) FROM usage" ()
                 stored === [SQLite.Only (1 :: Int)]
+
+        it "stores no row of a kept batch when a later one breaks a CHECK" $
+            withSystemTempDirectory "state-store" $ \dir -> do
+                let path = dir </> "state" </> "kernel-v2.db"
+                    row digit sizeBytes =
+                        blobInsert
+                            BlobRow
+                                { sha256 = Text.replicate 64 digit
+                                , sizeBytes
+                                , content = "the plan"
+                                }
+                    good = row "a" 8
+                    missized = row "b" 9
+                    keeping store = Store.keep store (good :| [missized])
+                atStore dir Log.open
+
+                failed <-
+                    Exception.try @IOException
+                        (withStore patience Refresh Full path (Log.projected shipped) keeping)
+
+                either (Just . ioeGetErrorString) (const Nothing) failed
+                    `shouldSatisfy` any ("blobs_size_bytes_matches_content" `isInfixOf`)
+                storeRows dir "SELECT count(*) FROM blobs" ()
+                    `shouldReturn` [SQLite.Only (0 :: Int)]
 
         it "throws on a stored blob whose content does not hash to its key" $
             withSystemTempDirectory "state-store" $ \dir -> do

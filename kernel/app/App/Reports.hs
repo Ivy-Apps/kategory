@@ -34,7 +34,6 @@ import Data.Text.Encoding (encodeUtf8)
 import Engine.Store.Effects.Log (Reader (..), giveUp)
 import Engine.Store.Report (
     SpanTime (..),
-    StoredGap,
     Visit (..),
     rests,
     restsJson,
@@ -42,6 +41,7 @@ import Engine.Store.Report (
  )
 import Engine.Store.Table (Value (..))
 import Engine.Store.Tsv (Cell (..), Result (..))
+import Facts.Gaps.View.Report (StoredGap)
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
 import Shared.Json (jsonText)
