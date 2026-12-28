@@ -120,7 +120,7 @@ import Data.List (nub)
 import Data.List qualified as List
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, maybeToList)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -1413,28 +1413,25 @@ commandInfo steps scope argv =
                 (sinceOption searchExample "with --find, only runs active at or after this time")
             <*> optional
                 (untilOption searchExample "with --find, only runs active before this time")
-    shownOf line words' since to = case line of
-        Nothing -> thisRunOr words' since to
-        Just raw
-            | isNothing words' && isNothing since && isNothing to ->
-                ShowLine
-                    <$> parsedOr
-                        ("line " <> raw)
-                        "a line is named <run:seq>, as state resume prints it"
-                        (parseEventRef raw)
-            | otherwise ->
-                Left
-                    ( Failure
-                        BadInput
-                        (raw <> " with --find, --since or --until")
-                        "those search past runs, and a <run:seq> names one line"
-                        (pure (showing (parseEventRef raw)))
-                    )
-    thisRunOr words' since to = case (words', since, to) of
-        (Nothing, Nothing, Nothing) -> Right (OnRun ShowRun)
-        (Nothing, Just _, _) -> Left (lone "--since")
-        (Nothing, Nothing, Just _) -> Left (lone "--until")
-        (Just raw, _, _) ->
+    shownOf line words' since to = case (line, words', since, to) of
+        (Nothing, Nothing, Nothing, Nothing) -> Right (OnRun ShowRun)
+        (Just raw, Nothing, Nothing, Nothing) ->
+            ShowLine
+                <$> parsedOr
+                    ("line " <> raw)
+                    "a line is named <run:seq>, as state resume prints it"
+                    (parseEventRef raw)
+        (Just raw, _, _, _) ->
+            Left
+                ( Failure
+                    BadInput
+                    (raw <> " with --find, --since or --until")
+                    "those search past runs, and a <run:seq> names one line"
+                    (pure (showing (parseEventRef raw)))
+                )
+        (Nothing, Nothing, Just _, _) -> Left (lone "--since")
+        (Nothing, Nothing, Nothing, Just _) -> Left (lone "--until")
+        (Nothing, Just raw, _, _) ->
             Search
                 <$> maybe (Left blankSearch) Right (Search.searchWords raw)
                 <*> (Bounds <$> sequenceA since <*> sequenceA to)
