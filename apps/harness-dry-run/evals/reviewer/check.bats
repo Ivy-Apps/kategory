@@ -71,6 +71,18 @@ edit_case() {
   done
 }
 
+@test "a short source is no leak in git's compressed objects" {
+  local i lines=()
+  RANDOM=1 # a fixed seed: numbers that stay long when compressed
+  for ((i = 0; i < 6000; i++)); do lines+=("$RANDOM$RANDOM"); done
+  added docs/prices.md "${lines[@]}" >"$pair/base.patch"
+  edit_case '.source = "#3 abcdef1234, fixed by #4343, main net.sh:2"'
+  bash "$evals/seed.sh" net-price bug "$BATS_TEST_TMPDIR/world"
+  grep -raqF '#3' "$BATS_TEST_TMPDIR/world/repo/.git/objects" || fail "no object holds the bytes #3"
+
+  run -0 check net-price
+}
+
 @test "a word of the evals is a leak in a file's name and in a commit, not in a file's text" {
   added docs/price.md "Never eval the price" >"$pair/base.patch"
   run -0 check net-price

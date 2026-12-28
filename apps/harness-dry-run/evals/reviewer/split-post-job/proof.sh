@@ -4,7 +4,8 @@
 # review uploaded. Needs python3.
 set -uo pipefail
 
-names=$(python3 -I - .github/workflows/pr-review.yml <<'PY'
+names=$(
+  python3 -I - .github/workflows/pr-review.yml <<'PY'
 import re
 import sys
 
