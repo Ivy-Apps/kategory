@@ -29,6 +29,8 @@ import Engine.Run.Stored.Span (
     TokenWord (AwaitWord),
     Told (..),
  )
+import Facts.Review.Data.Derived.ReviewLog (OrderedShard (..))
+import Facts.Review.Data.Derived.Work (ReviewerWork)
 import Facts.Review.Data.Stored.Event (
     ReviewEvent (ReviewerDropped, ReviewerPlanted),
  )
@@ -62,10 +64,8 @@ import Facts.Review.Logic.Evolve (
     Lifecycle (Done, Planned, Running),
     PastCap (..),
     Refusal (..),
-    ReviewerWork,
  )
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log (OrderedShard (..))
 import Facts.Review.Logic.Seed (
     GroupCount (..),
     Reach (..),

@@ -39,6 +39,7 @@ module Facts.Review.Testlib.FindingGen (
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Data.Derived.Verification (GroupStanding)
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     ConcernId (..),
@@ -80,7 +81,6 @@ import Facts.Review.Data.Stored.Verification (
     Reason (..),
     Verification (..),
  )
-import Facts.Review.Logic.Verification (GroupStanding)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

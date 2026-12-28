@@ -10,6 +10,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
+import Facts.Review.Data.Derived.ReviewLog (ReviewLog (..))
 import Facts.Review.Data.Stored.BodyKind (
     BodyKind (..),
     Budget (..),
@@ -54,7 +55,7 @@ import Facts.Review.Data.Stored.Source (
     SourceOrigin (..),
  )
 import Facts.Review.Logic.Fence (fenced)
-import Facts.Review.Logic.Log (Refusal (UnknownShard), ReviewLog (..))
+import Facts.Review.Logic.Log (Refusal (UnknownShard))
 import Facts.Review.Testlib.ConversationGen (
     genAssociation,
     genAuthor,

@@ -17,7 +17,6 @@ reviewers and plants one per new group, numbered past every group the plan
 ever had, so no id comes back.
 -}
 module Facts.Review.Logic.Evolve (
-    ReviewerWork,
     kind,
     roleOf,
     Refusal (..),
@@ -53,6 +52,9 @@ module Facts.Review.Logic.Evolve (
     Lifecycle (..),
     lifecycle,
     reviewerLine,
+
+    -- * For task owners: import these from their home, then drop them here
+    ReviewerWork,
 ) where
 
 import Control.Monad ((<=<))
@@ -86,6 +88,8 @@ import Engine.Plan.Work (
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (SpanEnding, Told)
+import Facts.Review.Data.Derived.ReviewLog (OrderedShard (..))
+import Facts.Review.Data.Derived.Work (ReviewerWork)
 import Facts.Review.Data.Stored.Reviewer (
     Lane (..),
     LockedReviewer,
@@ -108,7 +112,6 @@ import Facts.Review.Data.Stored.Slot (
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Source (SourceOrigin (..))
 import Facts.Review.Data.Stored.Tier (Tier (..))
-import Facts.Review.Logic.Log (OrderedShard (..))
 import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Review.Logic.Seed (Reach (..), readings, shardsPerReviewer)
 import Numeric.Natural (Natural)
@@ -116,9 +119,6 @@ import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (SpanId, newShardId, seamsShard)
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.Words (tshow)
-
--- | No status is recorded of a slot: its lifecycle is its workers'.
-type ReviewerWork = Work Slot Placed Void ()
 
 {- | The role a reviewer runs as: a lane's own role, or the requirement
 reviewer for a group. Each is in the kind's worker's family.

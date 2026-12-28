@@ -13,6 +13,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Concern (Concern (..))
+import Facts.Review.Data.Derived.ReviewLog (
+    Logged (..),
+    OrderedShard (..),
+    Remaining (..),
+    ReviewLog (..),
+    Triage (..),
+ )
+import Facts.Review.Data.Derived.ReviewView (ReviewView (..), Skip (..))
 import Facts.Review.Data.Stored.BodyKind (BodyKind (..))
 import Facts.Review.Data.Stored.Cause qualified as Cause (
     Listing (..),
@@ -63,15 +71,10 @@ import Facts.Review.Data.Stored.Source (
  )
 import Facts.Review.Data.Stored.Tier (DiffFacts (..), Tier (..), Tiered (..))
 import Facts.Review.Logic.Log (
-    Logged (..),
-    OrderedShard (..),
     ReadOf (..),
     Refusal (..),
-    Remaining (..),
-    ReviewLog (..),
     SlotStanding (..),
     Staffing (..),
-    Triage (..),
     causeOwned,
     concernDropped,
     concerned,
@@ -111,7 +114,6 @@ import Facts.Review.Logic.Log (
  )
 import Facts.Review.Logic.Log qualified as ReviewLog
 import Facts.Review.Logic.Seed (Reach (..), shardsPerReviewer)
-import Facts.Review.Logic.Skip (Skip (..))
 import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.Testlib.CauseGen (causeId, genOwner)
 import Facts.Review.Testlib.FindingGen (
@@ -139,7 +141,6 @@ import Facts.Review.Testlib.Fixtures (
  )
 import Facts.Review.Testlib.ShardGen (Split (..), genSplitRef, splitPlan)
 import Facts.Review.Testlib.SourceGen (genDiffFile)
-import Facts.Review.View.Render (ReviewView (..))
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

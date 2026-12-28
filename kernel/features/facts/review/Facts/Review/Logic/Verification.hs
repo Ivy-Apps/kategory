@@ -6,15 +6,8 @@ module Facts.Review.Logic.Verification (
     evidenceLocation,
     quoteText,
     quotes,
-    GroupStanding (..),
-    Checking (..),
-    Unchecked (..),
     checking,
     stageOf,
-    Treatment (..),
-    Proof (..),
-    Dropped (..),
-    Unverdicted (..),
     treatment,
     prTreatment,
     countedSeverity,
@@ -23,6 +16,15 @@ module Facts.Review.Logic.Verification (
     verdictRefusal,
     quoteRefusal,
     renderRefusal,
+
+    -- * For task owners: import these from their home, then drop them here
+    GroupStanding (..),
+    Checking (..),
+    Unchecked (..),
+    Treatment (..),
+    Proof (..),
+    Dropped (..),
+    Unverdicted (..),
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
@@ -30,6 +32,16 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Data.Derived.Verification (
+    Capped (Uncapped),
+    Checking (..),
+    Dropped (..),
+    GroupStanding (..),
+    Proof (..),
+    Treatment (..),
+    Unchecked (..),
+    Unverdicted (..),
+ )
 import Facts.Review.Data.Stored.Finding (
     Blocking (..),
     Category,
@@ -49,10 +61,9 @@ import Facts.Review.Data.Stored.Finding (
  )
 import Facts.Review.Data.Stored.Verification (
     Evidence (..),
-    Reach (..),
     Verification (..),
  )
-import Facts.Review.Logic.Clamp (Capped (..), capped, cappedSeverity, clamp)
+import Facts.Review.Logic.Clamp (capped, cappedSeverity, clamp)
 import Facts.Review.Logic.TestCode (Code)
 import Shared.Stored.FilePath (pathText)
 import Shared.Stored.Quote (Quote (..))
@@ -67,20 +78,6 @@ evidenceOf = \case
 
 evidenceLocation :: Evidence -> Location
 evidenceLocation evidence = atLine evidence.path evidence.line
-
--- | Where a verifier group stands: still working, done, or never run as the cap was spent.
-data GroupStanding = Open | Settled | PastCap
-    deriving stock (Eq, Show, Enum, Bounded)
-
--- | Whether a finding has a verdict, will get one, or never will, and why.
-data Checking = Pending | NotChecked Unchecked | Checked Verification
-    deriving stock (Eq, Show)
-
-{- | Why a finding never gets a verdict: its group's verifier settled with
-none for it, or the cap was spent before any verifier ran on it.
--}
-data Unchecked = VerifierGaveNone | NoVerifierRan
-    deriving stock (Eq, Show, Enum, Bounded)
 
 {- | A finding's checking, from the latest verdict per finding and the
 standing of the one verifier group each grouped finding sits in. A verdict
@@ -118,47 +115,6 @@ stageOf judgement standings verdicts kept = case (judgement, any pending kept) o
     (Just _, False) -> Verified
   where
     pending fid = checking verdicts standings fid == Pending
-
-{- | How the posted review treats a kept finding, from its checking: the
-one carrier of the severity it shows. Proof before blocking: only the
-counted cases reach the merge verdict.
--}
-data Treatment
-    = {- | Proven, at the verifier's severity as the caps left it ('Capped'), by
-      its evidence, and what it proves.
-      -}
-      Counts Severity Capped Evidence Proof
-    | -- | Not checked yet, at triage's severity.
-      CountsPending Severity
-    | -- | Never checked, at triage's severity, and why.
-      CountsUnchecked Severity Unchecked
-    | -- | An Unproven Blocker or Major: shown, flagged, never blocking.
-      Flagged Blocking
-    | -- | Out of the findings the review posts, and why.
-      Collapsed Dropped
-    deriving stock (Eq, Show)
-
-{- | What a counted finding's verdict proves: the finding as flagged, or a
-pr-review's Potential finding with the reach where its assumption holds.
--}
-data Proof = ProvenConfirmed | ProvenPotential Reach
-    deriving stock (Eq, Show)
-
-{- | Why a kept finding collapses, and the severity it shows at, so every
-'Treatment' shows one ('shownSeverity'): triage's for an Unproven or
-Disproven one. An unsettled one, which no verifier gave a verdict in a
-pr-review, shows triage's under the caps of its own facts ('clamp'), and
-whether a verifier may still give one.
--}
-data Dropped
-    = DroppedUnproven Severity
-    | DroppedDisproven Severity
-    | DroppedUnsettled Severity Unverdicted
-    deriving stock (Eq, Show)
-
--- | Why a pr-review finding has no verdict: one may still come, or none ever will, and why.
-data Unverdicted = AwaitingVerdict | NoVerdict Unchecked
-    deriving stock (Eq, Show)
 
 {- | A kept finding's treatment in an engineer's child review, from triage's
 severity and its checking: no cap, and a finding no verifier settled counts.

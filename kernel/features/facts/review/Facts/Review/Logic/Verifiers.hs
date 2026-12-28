@@ -1,5 +1,3 @@
-{-# LANGUAGE DerivingVia #-}
-
 {- | A pr-review run's verifiers as a kind of work ("Engine.Plan.Work"): a
 group of kept findings per node, each worker a span of the lead's session.
 Every group starts at once, waiting on none.
@@ -12,9 +10,6 @@ it is planted once more ('replanting'): a Nit never is. Where each finding
 stands is derived ('standings').
 -}
 module Facts.Review.Logic.Verifiers (
-    VerifierWork,
-    VerifierNotes (..),
-    VerifyGroup (..),
     kind,
     minorBatch,
     verifyGroups,
@@ -37,6 +32,11 @@ module Facts.Review.Logic.Verifiers (
     unbriefed,
     groupText,
     parseGroup,
+
+    -- * For task owners: import these from their home, then drop them here
+    VerifierWork,
+    VerifierNotes (..),
+    VerifyGroup (..),
 ) where
 
 import Control.Applicative ((<|>))
@@ -70,6 +70,14 @@ import Engine.Plan.Work (
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (SpanEnding (..), Told (..))
+import Facts.Review.Data.Derived.Verification (
+    GroupStanding (..),
+ )
+import Facts.Review.Data.Derived.Work (
+    VerifierNotes (..),
+    VerifierWork,
+    VerifyGroup (..),
+ )
 import Facts.Review.Data.Stored.Finding (
     Decision (..),
     FindingId,
@@ -78,31 +86,11 @@ import Facts.Review.Data.Stored.Finding (
  )
 import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
 import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Verification (GroupStanding (..))
-import GHC.Generics (Generic, Generically (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (SpanId)
 import Shared.Stored.StepArtifact (NonBlank)
 import Shared.Stored.Words (parsePositive, tshow)
-
--- | No status is recorded of a group; the notes are 'VerifierNotes'.
-type VerifierWork = Work VerifierGroup VerifyGroup Void VerifierNotes
-
-{- | The findings past the cap, and why the kernel rejected each group's
-latest hand-back, which its retry's brief gives: none once one is taken.
-Only 'Work.empty' combines notes: no two sets of notes ever meet.
--}
-data VerifierNotes = VerifierNotes
-    { pastCap :: Set FindingId
-    , rejected :: Map VerifierGroup NonBlank
-    }
-    deriving stock (Eq, Generic, Show)
-    deriving (Semigroup, Monoid) via Generically VerifierNotes
-
--- | A verifier group: the kept findings one verifier checks.
-data VerifyGroup = VerifyGroup {group :: VerifierGroup, findings :: NonEmpty FindingId}
-    deriving stock (Eq, Show)
 
 {- | A group per node, as a span. Its caps by Fuel: groups per run. At every
 Fuel: 2 workers in all, the first included, and at most 24 at once.

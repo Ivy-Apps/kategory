@@ -13,6 +13,8 @@ import Engine.Plan.Work (AsSpan (..), Ending (..), Kind (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Event (EngineEvent (Started))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback), Told (Rejected))
+import Facts.Review.Data.Derived.Verification (GroupStanding (..))
+import Facts.Review.Data.Derived.Work (VerifierWork)
 import Facts.Review.Data.Stored.Event (
     ReviewEvent (VerifierPlanted, VerifiersPastCap),
  )
@@ -25,8 +27,6 @@ import Facts.Review.Data.Stored.Finding (
     Severity (..),
  )
 import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
-import Facts.Review.Logic.Verification (GroupStanding (..))
-import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.Testlib.FindingGen (genCategory, genFindingId, genSeverity)
 import Facts.Review.Testlib.Fixtures qualified as Review

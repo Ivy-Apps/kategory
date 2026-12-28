@@ -39,6 +39,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Data.Derived.ReviewView (RunFacts (..))
 import Facts.Review.Data.Stored.Finding (
     ConcernId,
     Finding (..),
@@ -56,7 +57,6 @@ import Facts.Review.Data.Stored.Finding (
 import Facts.Review.Data.Stored.Source (Change, DiffFile (..), Filter, Hunk)
 import Facts.Review.Data.Stored.Verification (Evidence (..), Reason (..))
 import Facts.Review.Logic.TestCode (noMarks)
-import Facts.Review.View.Render (RunFacts (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.FilePath (Line, Path, lineFrom, parsePath)
 import Shared.Stored.Quote (Quote (..))
