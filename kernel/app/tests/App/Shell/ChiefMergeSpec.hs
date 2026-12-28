@@ -17,15 +17,7 @@ import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (AutonomousInstruction),
  )
-import Facts.Roadmap.Api (RoadmapEvent (ItemPrSet, PrSeen))
-import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
-import Facts.Roadmap.Testlib.Fixtures (
-    added,
-    addedUpper,
-    building,
-    lower,
-    upper,
- )
+import Facts.Roadmap.Testlib.Fixtures (upper)
 import Hedgehog (PropertyT, cover, evalIO, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -55,7 +47,7 @@ import Processes.Chief.Testlib.PullGen (
  )
 import Run.Event (
     Envelope (event, seq),
-    Event (OfNote, Roadmap),
+    Event (OfNote),
  )
 import Shared.Effects.Clock (Clock, sleep)
 import Shared.Effects.Git (DiffShape (..), Reapply (..))
@@ -65,8 +57,6 @@ import Shared.Stored.MergedTree (Merged (Clean), TreeId (..))
 import Shared.Stored.MergedTree qualified as Tree
 import Shared.Stored.StepArtifact (
     Branch (..),
-    PrAddress (..),
-    Repo (..),
     Sha (..),
     Url (..),
     shaText,
@@ -461,34 +451,6 @@ tookLowerIn world = do
                 , mergeBases = [((newHead, Branch (shaText lowerHead)), lowerHead)]
                 }
 
--- | Two items, the upper one with this PR and built on the branch of the lower one.
-upperOnLower :: PrAddress -> [RoadmapEvent]
-upperOnLower pr =
-    [ added
-    , ItemPrSet lower lowerPr
-    , addedUpper
-    , building "s2" upper [lower]
-    , ItemPrSet upper pr
-    ]
-
--- | The lower PR as the watch saw it, whoever merged it.
-lowerMerged :: RoadmapEvent
-lowerMerged = PrSeen lower lowerPr lowerHead Seen.Merged
-
-lowerPr :: PrAddress
-lowerPr = inRepo 2
-
-lowerHead :: Sha
-lowerHead = Sha (Text.replicate 40 "e")
-
--- | The PR of this number in the approved one's repository.
-inRepo :: Natural -> PrAddress
-inRepo = PrAddress (Repo "o" "r")
-
--- | Chief's run logs these of its roadmap now.
-roadmapLogs :: IORef World -> [RoadmapEvent] -> IO ()
-roadmapLogs world = chiefLogs world . map Roadmap
-
 -- | The user turned the autonomous mode on in chief's run: the seq of its line.
 autonomousOn :: IORef World -> IO Natural
 autonomousOn world = do
@@ -501,12 +463,6 @@ autonomousOn world = do
         ]
     maybe (fail "chief's run is empty") (pure . (.seq) . snd) . unsnoc
         =<< logged world
-
--- | Chief's run logs these now.
-chiefLogs :: IORef World -> [Event] -> IO ()
-chiefLogs world events = do
-    chief <- parsedRunId =<< runOf world
-    inWorld world (appendsIn chief (const events))
 
 -- | The PR merged at this head, and what chief tells of why.
 mergedAt :: Sha -> MergeRecord -> Deed

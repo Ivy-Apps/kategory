@@ -10,6 +10,7 @@ import Control.Monad (replicateM, when)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -26,6 +27,15 @@ import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
+import Facts.Roadmap.Api (
+    Obstacle (..),
+    RoadmapEvent (DeployRequested, ItemPrSet, PrSeen),
+    Seen (SeenUnmerged),
+    UnmergedPr (..),
+    Why (HasObstacle),
+ )
+import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
+import Facts.Roadmap.Testlib.Fixtures (added, endsAtMerge, lower)
 import Hedgehog (Gen, annotateShow, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -47,10 +57,12 @@ import Processes.Chief.Testlib.PullGen (
     approver,
     blocked,
     check,
+    headSha,
+    pull,
     says,
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (at)
-import Run.Event (Envelope (..), Event (Chief, OfEngine, OfQuestion))
+import Run.Event (Envelope (..), Event (Chief, OfEngine, OfQuestion, Roadmap))
 import Run.Event qualified as Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf)
@@ -61,7 +73,7 @@ import Shared.Effects.Github (RateLimit (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))
-import Shared.Stored.StepArtifact (Shape (OwnPr))
+import Shared.Stored.StepArtifact (Branch (..), Shape (OwnPr), shaText)
 import Shared.Stored.Trigger (Trigger (ByInit))
 import Shared.Testlib.Spelled (runId, verbatim)
 import System.Exit (ExitCode)
@@ -72,6 +84,7 @@ import Test.Hspec (
     describe,
     it,
     shouldBe,
+    shouldReturn,
     shouldSatisfy,
  )
 import Test.Hspec.Hedgehog (hedgehog)
@@ -469,6 +482,120 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         annotateShow printed
         (code, length shown) === (0, 1)
 
+    describe "for the items of chief's roadmap" $ do
+        it "wakes for the merge of an item's approved PR, though no run holds that PR" $ \world -> do
+            onRoadmap world withPr (UpForMerge approvable)
+
+            (watched, took) <- timedWatch world
+
+            (headings watched.out, took) `shouldBe` ([itemWaits], 70)
+            watched.out `tells` "chief merge it"
+            seenOf world `shouldReturn` [SeenUnmerged CanMerge]
+
+        it "gives an item's approved PR that a run holds no row of its own" $ \world -> do
+            _ <- rested world
+            roadmapLogs world withPr
+
+            watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+            headings watched.out `shouldBe` [itemWaits]
+
+        it "prints an approved PR outside the roadmap as it does with none" $ \world -> do
+            _ <- rested world
+            roadmapLogs world [added, ItemPrSet lower (inRepo 2)]
+            change world $ \hub ->
+                hub {pulls = Map.insert 2 (pull notApproved) hub.pulls}
+
+            watched <- state world ["chief", "watch"]
+
+            headings watched.out `shouldBe` ["a PR is approved"]
+            watched.out `tells` ("chief merge " <> prUrl)
+
+        it "logs what a reply repeats once, and a change once more" $ \world -> do
+            onRoadmap world withPr notApproved
+            plan world [(400, conflicted)]
+
+            watched <- ranFor 900 world (Shell.main ["chief", "watch"])
+
+            watched.out `shouldBe` []
+            seenOf world
+                `shouldReturn` map (SeenUnmerged . Cannot . HasObstacle) [NotApproved, Conflicting]
+
+        it "wakes to deploy an item once its PR is merged by hand" $ \world -> do
+            onRoadmap world withPr notApproved
+            plan world [(100, \hub -> onPull (MergedAt (PullGen.at 0)) hub)]
+
+            watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+            headings watched.out `shouldBe` [itemWaits]
+            watched.out `tells` "log it before you deploy"
+            (last <$> seenOf world) `shouldReturn` Seen.Merged
+
+        it "parks an item whose PR is closed, and wakes" $ \world -> do
+            onRoadmap world withPr ClosedUnmerged
+
+            watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+            headings watched.out `shouldBe` [itemWaits]
+            watched.out `tells` "its pull request was closed without a merge"
+            seenOf world `shouldReturn` [SeenUnmerged Closed]
+
+        it "wakes for a deploy 30 minutes after it was asked for" $ \world -> do
+            onRoadmap world (deployDue <> [DeployRequested lower]) notApproved
+
+            (watched, took) <- timedWatch world
+
+            (headings watched.out, took) `shouldBe` ([itemWaits], 1800)
+            watched.out `tells` "look at the result, never ask again"
+
+        it "prints a ready item every 30 minutes, and never sends it to the user" $ \world -> do
+            onRoadmap world [added] notApproved
+
+            prints <- replicateM 4 (timedWatch world)
+
+            map snd prints `shouldBe` [0, 1800, 1800, 1800]
+            for_ prints $ \(watched, _) -> do
+                headings watched.out `shouldBe` [itemWaits]
+                filter ("show the user" `Text.isInfixOf`) watched.out `shouldBe` []
+
+        it "prints an item again within the 30 minutes once it stands otherwise" $ \world -> do
+            onRoadmap world [added] notApproved
+            _ <- timedWatch world
+            roadmapLogs world (drop 1 deployDue)
+
+            (watched, took) <- timedWatch world
+
+            (headings watched.out, took) `shouldBe` ([itemWaits], 0)
+            watched.out `tells` "log it before you deploy"
+
+        it "logs that a stacked PR can merge once git tells it holds the lower head" $ \world -> do
+            stackedOnMerged world
+            modifyIORef' world $ \w ->
+                w {mergeBases = [((headSha, Branch (shaText lowerHead)), lowerHead)]}
+
+            watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+            watched.out `tells` "chief merge it"
+            (last <$> seenOf world) `shouldReturn` SeenUnmerged CanMerge
+
+        it "says GitHub gives no answer, and logs no merge, while git cannot read the lower head" $ \world -> do
+            stackedOnMerged world
+            modifyIORef' world $ \w -> w {originShas = [headSha]}
+
+            watched <- ranFor 2400 world (Shell.main ["chief", "watch"])
+
+            headings watched.out `shouldBe` ["GitHub gives no answer"]
+            seenOf world `shouldReturn` [Seen.Merged]
+
+        it "asks GitHub once a tick at most, for the runs' PRs and the items' in turn" $ \world -> do
+            _ <- workedOn world
+            roadmapLogs world withPr
+
+            _ <- ranFor 300 world (Shell.main ["chief", "watch"])
+
+            readAt <- readsOf world
+            gapsBetween readAt `shouldBe` [10, 50, 10, 50, 10, 50, 10, 50, 10]
+
     it "ends with exit 1 when the store fails" $ \world -> do
         _ <- handedOver world
 
@@ -530,6 +657,49 @@ workedOn world =
 rested :: IORef World -> IO Text
 rested world =
     handedOver world <* besideChief world [LineageGen.live "s2" Resting]
+
+-- | Chief alone, its roadmap of these events, and GitHub's one PR at this stage: no run holds it.
+onRoadmap :: IORef World -> [RoadmapEvent] -> Stage -> IO ()
+onRoadmap world events stage = do
+    _ <- chiefOf world
+    approverSet world
+    besideChief world []
+    roadmapLogs world events
+    change world (\hub -> hub {pulls = Map.singleton 1 (pull stage)})
+
+{- | 'onRoadmap', the one PR approved and of an item built on a lower one that is
+merged and done. Its session is at work, and origin serves both heads.
+-}
+stackedOnMerged :: IORef World -> IO ()
+stackedOnMerged world = do
+    onRoadmap
+        world
+        (upperOnLower (inRepo 1) <> [endsAtMerge lower, lowerMerged])
+        (UpForMerge approvable)
+    besideChief world [LineageGen.live "s2" (Working "busy")]
+    withOrigin world "https://github.com/o/r.git"
+    modifyIORef' world $ \w -> w {originShas = [headSha, lowerHead]}
+
+-- | An item with the one PR, then the same merged, its deploy still to come.
+withPr, deployDue :: [RoadmapEvent]
+withPr = [added, ItemPrSet lower (inRepo 1)]
+deployDue = withPr <> [PrSeen lower (inRepo 1) headSha Seen.Merged]
+
+notApproved :: Stage
+notApproved = UpForMerge approvable {opinions = []}
+
+itemWaits :: Text
+itemWaits = "a roadmap item waits for you"
+
+-- | One of the lines printed holds this.
+tells :: [Text] -> Text -> Expectation
+tells out part = out `shouldSatisfy` any (part `Text.isInfixOf`)
+
+-- | What chief's log says was seen of the items' PRs, the first first.
+seenOf :: IORef World -> IO [Seen]
+seenOf world = do
+    events <- map (.event) <$> logged world
+    pure [seen | Roadmap (PrSeen _ _ _ seen) <- events]
 
 conflicted :: GitHub -> GitHub
 conflicted = onOpen (\o -> o {mergeability = Conflicted})
