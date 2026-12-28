@@ -4,8 +4,9 @@ what a fresh agent needs to take a run up again, as titled sections
 agent's summary and next steps, where the run stands and its open questions.
 Core is printed in full: every kernel fact, then the core notes, the plan and
 the other files. Every useful item is one line with its cost and the command
-that loads it; the archive is a count. A pure function of the run's log, so the same log prints the same bytes,
-and the log cut at @--until k@ prints the packet as it was after line @k@.
+that loads it; the archive is a count. A pure function of the run's log, so the
+same log prints the same bytes, and the log cut at @--until k@ prints the packet
+as it was after line @k@.
 
 Each kernel fact is one function of the 'Input', in the order 'kernelFacts'
 lists: a new one is one more entry there. The items and their costs are

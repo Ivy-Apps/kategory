@@ -467,7 +467,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 _ <- startedIn world ["--goal", Text.replicate 30000 "g"]
                 for_ [1 :: Int .. 40] $ \i -> do
                     picked <- askedQId world ["--kind", "Pick", "which", "lib", tshow i]
-                    succeeds world $
+                    succeeds
+                        world
                         ["rule", picked, "--answer", "zod", "--why", "used", "--cost", "none"]
                 succeeds world (reviewedHandover "half")
                 succeeds world ["ask", "--kind", "Design", "which", "store?"]
