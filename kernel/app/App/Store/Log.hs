@@ -150,6 +150,7 @@ import Shared.Stored.Id (
     runIdText,
  )
 import Shared.Stored.StepArtifact (Repo, Url (..), parseRepo)
+import Shared.Stored.Words (timeText)
 
 data Log :: Effect where
     Exists :: RunId -> Log m Bool
@@ -447,7 +448,7 @@ gapsReport window repo format =
 usageReport :: (Log :> es) => Bounds -> Maybe RunId -> [Group] -> Eff es Text
 usageReport bounds run = send . ReportUsage bounds run
 
--- | What slowed agents down since this time, else in the last days before now, the first of the two.
+-- | What slowed agents down, read at the first time, since the second or else 'Friction.windowStart''s default.
 frictionReport :: (Log :> es) => UTCTime -> Maybe UTCTime -> Eff es Text
 frictionReport now = send . ReportFriction now
 
@@ -547,8 +548,11 @@ overRows upcasts = \case
                 ( Store.Reading
                     ( \ro ->
                         (,,)
-                            <$> Report.hookOnly ro (stamp start) (stamp (addUTCTime (-settling) now))
-                            <*> Report.signalGroups ro (stamp start)
+                            <$> Report.hookOnly
+                                ro
+                                (timeText start)
+                                (timeText (addUTCTime (-settling) now))
+                            <*> Report.signalGroups ro (timeText start)
                             <*> Report.gaps ro (filterOf (Just start) Nothing)
                     )
                 )
@@ -586,18 +590,14 @@ usageOf bounds run groups ro =
         (map groupName groups)
         ro
         (filterOf bounds.since run)
-        (stamp <$> bounds.until)
+        (timeText <$> bounds.until)
 
 filterOf :: Maybe UTCTime -> Maybe RunId -> Report.Filter
 filterOf since run =
     Report.Filter
-        { since = stamp <$> since
+        { since = timeText <$> since
         , run = runIdText <$> run
         }
-
--- | A time as the store spells it.
-stamp :: UTCTime -> Text
-stamp = Field.encode Field.time
 
 {- | How long the listener may take to store a request: one a hook stored
 later than this before now is no loss yet.

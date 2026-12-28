@@ -21,6 +21,7 @@ import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Engine.Store.Effects.Impl.Connection (busyWait)
 import Run.Testlib.Projected (projectionRows, projectionTables)
+import Run.Testlib.Store.Fixtures (rowsUnder)
 import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Show (jsonText)
 import Shared.Testlib.Concurrently (allAtOnce, bothAtOnce)
@@ -449,9 +450,7 @@ spec = stateSpec $ \bin hookBin -> do
                     called bin repo ["sql", Text.unpack query]
 
             take 1 report `shouldBe` ["0 requests with no listener row"]
-            let ranked =
-                    Text.splitOn "\t"
-                        <$> drop 1 (dropWhile (not . Text.isPrefixOf "runs\ttimes") report)
+            let ranked = rowsUnder "runs\ttimes" (Text.unlines report)
             map (map (drop 3 . Text.splitOn "\t") . drop 1) cases
                 `shouldBe` [replicate 2 (drop 5 row) | row <- take 1 ranked]
             map (take 2) (take 1 ranked) `shouldBe` [["1", "2"]]

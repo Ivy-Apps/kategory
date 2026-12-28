@@ -11,6 +11,7 @@ import App.Friction (
  )
 import Data.Char (isControl)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
@@ -21,9 +22,10 @@ import Facts.Gaps.Api (
     ReportedGap (..),
  )
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Hedgehog (Gen, annotateShow, assert, forAll, (===))
+import Hedgehog (Gen, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Run.Testlib.Store.Fixtures (rowsUnder)
 import Shared.Stored.Id (EventRef (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (runId, uri)
@@ -86,8 +88,7 @@ spec = describe "state report friction, from the store's rows" $ do
                 ]
 
     it "shows a cluster by its root's own text when the window keeps the root" $
-        rowsUnder
-            "runs\tgaps"
+        clusterRows
             ( friction
                 since
                 Nothing
@@ -96,7 +97,7 @@ spec = describe "state report friction, from the store's rows" $ do
                 , gapOf (ref "r2" 3) (ref "r2" 3) RootOpen "the root"
                 ]
             )
-            `shouldBe` ["2\t2\tr2:3\tslowdown\tthe root"]
+            `shouldBe` [["2", "2", "r2:3", "slowdown", "the root"]]
 
     it "starts the window 3 days before now, or at the time given" $
         (windowStart now Nothing, windowStart now (Just now)) `shouldBe` (since, now)
@@ -104,42 +105,41 @@ spec = describe "state report friction, from the store's rows" $ do
     describe "for any rows" $ do
         it "prints the same text whatever order they come in" . hedgehog $ do
             groups <- forAll genGroups
-            gaps <- forAll genGaps
+            gaps <- forAll (genGaps 100)
             groups' <- forAll (Gen.shuffle groups)
             gaps' <- forAll (Gen.shuffle gaps)
             friction since Nothing groups' gaps' === friction since Nothing groups gaps
 
         it "ranks every signal it may, up to 20" . hedgehog $ do
             groups <- forAll genGroups
-            length (rowsUnder "runs\ttimes" (friction since Nothing groups []))
-                === min 20 (length (filter ((/= Unranked) . treatmentOf . (.signal)) groups))
+            let rankable = length (filter ((/= Unranked) . treatmentOf . (.signal)) groups)
+            cover 5 "more than 20" (rankable > 20)
+            length (ranking (friction since Nothing groups [])) === min 20 rankable
 
         it "shows at most 20 clusters, and counts the rest" . hedgehog $ do
-            gaps <- forAll genGaps
-            let clusters =
-                    Map.size (Map.fromList [(gap.root, ()) | gap <- gaps, gap.status == RootOpen])
-                rows = rowsUnder "runs\tgaps" (friction since Nothing [] gaps)
-                more = [tshow (clusters - 20) <> " more" | clusters > 20]
+            gaps <- forAll (genGaps 100)
+            let clusters = Set.size (Set.fromList [gap.root | gap <- gaps, gap.status == RootOpen])
+                rows = clusterRows (friction since Nothing [] gaps)
+                more = [[tshow (clusters - 20) <> " more"] | clusters > 20]
+            cover 5 "more than 20" (clusters > 20)
             length rows === min 20 clusters + length more
             drop 20 rows === more
 
         it "holds each open gap in exactly one cluster" . hedgehog $ do
-            gaps <- forAll (Gen.filter ((<= 20) . length) genGaps)
+            -- At most 20 gaps, so every cluster is shown.
+            gaps <- forAll (genGaps 20)
             sum
-                [ read (Text.unpack (Text.splitOn "\t" row !! 1))
-                | row <- rowsUnder "runs\tgaps" (friction since Nothing [] gaps)
+                [ read (Text.unpack (row !! 1))
+                | row <- clusterRows (friction since Nothing [] gaps)
                 ]
                 === length (filter ((== RootOpen) . (.status)) gaps)
 
         it "prints no control character, and no detail or gap text over 120 characters"
             . hedgehog
             $ do
-                text <- forAll (friction since Nothing <$> genGroups <*> genGaps)
+                text <- forAll (friction since Nothing <$> genGroups <*> genGaps 100)
                 assert (not (Text.any (\c -> isControl c && c `notElem` ['\t', '\n']) text))
-                let details =
-                        [ last (Text.splitOn "\t" row)
-                        | row <- ranking text <> rowsUnder "runs\tgaps" text
-                        ]
+                let details = last <$> ranking text <> clusterRows text
                 annotateShow details
                 -- COPY text doubles a backslash.
                 assert (all ((<= 120) . Text.length . Text.replace "\\\\" "\\") details)
@@ -153,25 +153,20 @@ spec = describe "state report friction, from the store's rows" $ do
             assert ("SELECT run_id, seq, time FROM v_signals" `Text.isInfixOf` text)
   where
     ranking = rowsUnder "runs\ttimes"
+    clusterRows = rowsUnder "runs\tgaps"
     now = UTCTime (fromGregorian 2026 12 28) 0
     codes = ["why", "it's"]
-
--- | The lines of the block whose header line starts so.
-rowsUnder :: Text -> Text -> [Text]
-rowsUnder header =
-    drop 1
-        . takeWhile (not . Text.null)
-        . dropWhile (not . (header `Text.isPrefixOf`))
-        . Text.lines
 
 -- | Groups as the store gives them: one per signal and code.
 genGroups :: Gen [SignalGroup]
 genGroups =
     map groupOf . Map.toList
-        <$> Gen.map (Range.linear 0 40) ((,) <$> genKey <*> genCounts)
+        <$> Gen.map (Range.linear 0 60) ((,) <$> genKey <*> genCounts)
   where
     genKey =
-        (,) <$> Gen.element signals <*> Gen.maybe (Gen.element ["a", "b", "c", "it's"])
+        (,)
+            <$> Gen.element signals
+            <*> Gen.maybe (Gen.element ["a", "b", "c", "d", "e", "f", "g", "it's"])
     genCounts =
         (,,)
             <$> Gen.integral (Range.linear 1 3)
@@ -191,12 +186,14 @@ genGroups =
         , "a_new_one"
         ]
 
--- | Gaps, each once, whose cluster has one status, and whose root may be left out.
-genGaps :: Gen [ReportedGap]
-genGaps = do
-    refs <- Map.keys <$> Gen.map (Range.linear 0 60) ((,()) <$> genRef)
+-- | At most this many gaps, each once, whose cluster has one status, and whose root may be left out.
+genGaps :: Int -> Gen [ReportedGap]
+genGaps atMost = do
+    refs <- Set.toList <$> Gen.set (Range.linear 0 atMost) genRef
     statuses <-
-        Gen.map (Range.linear 1 30) ((,) <$> genRef <*> Gen.element [RootOpen, closed])
+        Gen.map
+            (Range.linear 1 100)
+            ((,) <$> genRef <*> Gen.frequency [(3, pure RootOpen), (1, pure closed)])
     traverse (reportedIn (Map.toList statuses)) refs
   where
     genRef =

@@ -10,9 +10,12 @@ module App.Friction (
     treatmentOf,
     windowStart,
     friction,
+    newestFirst,
 ) where
 
 import Data.Aeson (FromJSON)
+import Data.Containers.ListUtils (nubOrd)
+import Data.Foldable (toList)
 import Data.List (find, sortOn)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -127,10 +130,7 @@ signalLines groups =
         , Just group.lastSeen
         , Just group.signal
         , group.code
-        , case treatmentOf group.signal of
-            WithDetail -> sanitize <$> group.detail
-            CodeOnly -> Nothing
-            Unranked -> Nothing
+        , if showsDetail group.signal then sanitize <$> group.detail else Nothing
         ]
 
 -- | The acts' counts over every code, on one line; none of them, no line.
@@ -166,7 +166,7 @@ clustersOf = sortOn order . map clusterOf . NonEmpty.groupAllWith (.root) . filt
     clusterOf members =
         Cluster
             { root
-            , runs = length (NonEmpty.groupAllWith (.ref.run) (NonEmpty.toList members))
+            , runs = length . nubOrd . map (.ref.run) . toList $ members
             , gaps = length members
             , shownGap = fromMaybe (NonEmpty.head byRef) (find ((== root) . (.ref)) byRef)
             }
@@ -202,10 +202,16 @@ casesLine since group = "The cases of the first line: " <> sqlLoad query <> "\n"
             , "WHERE signal = " <> sqlText group.signal
             , "AND code IS " <> maybe "NULL" sqlText group.code
             , "AND time >= " <> sqlText (timeText since)
-            , "ORDER BY time DESC, run_id, seq DESC"
+            , "ORDER BY " <> newestFirst
             ]
-    columns =
-        ["run_id", "seq", "time"] <> case treatmentOf group.signal of
-            WithDetail -> ["detail"]
-            CodeOnly -> []
-            Unranked -> []
+    columns = ["run_id", "seq", "time"] <> ["detail" | showsDetail group.signal]
+
+{- | The order of a group's cases in SQL. "App.Reports" picks the detail a line
+shows by it too, so that detail is on the first case.
+-}
+newestFirst :: Text
+newestFirst = "time DESC, run_id, seq DESC"
+
+-- | Whether the report may print this signal's detail, or select it.
+showsDetail :: Text -> Bool
+showsDetail = (== WithDetail) . treatmentOf

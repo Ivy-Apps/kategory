@@ -48,7 +48,7 @@ onOneLine :: Text -> Text
 onOneLine =
     Text.unwords . Text.words . Text.map (\c -> if breaksLine c then ' ' else c)
 
-{- | Text safe on one line of a prompt: control and format (bidi, zero
+{- | Text safe on one line of a prompt or a terminal: control and format (bidi, zero
 width) characters and line separators stripped, white space folded to
 one space, at most 120 characters.
 -}

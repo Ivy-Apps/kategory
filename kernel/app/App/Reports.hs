@@ -31,7 +31,7 @@ module App.Reports (
     hookOnly,
 ) where
 
-import App.Friction (HookOnly, SignalGroup)
+import App.Friction (HookOnly, SignalGroup, newestFirst)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
@@ -378,7 +378,9 @@ signalGroups ro since =
         ro
         [ "WITH cases AS ("
         , "  SELECT run_id, signal, code, time, detail,"
-        , "    row_number() OVER (PARTITION BY signal, code ORDER BY time DESC, run_id, seq DESC) AS age"
+        , "    row_number() OVER (PARTITION BY signal, code ORDER BY "
+            <> newestFirst
+            <> ") AS age"
         , "  FROM v_signals WHERE time >= ?1)"
         , "SELECT json_group_array(json_object("
         , "  'signal', signal,"

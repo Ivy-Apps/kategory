@@ -8,7 +8,6 @@ import App.Store.Log (Log)
 import App.Store.Log qualified as Log
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
@@ -45,6 +44,7 @@ import Run.Testlib.Store.Fixtures (
     column,
     contextRun,
     refusedRun,
+    rowsUnder,
     writeLogs,
  )
 import Shared.Stored.Field qualified as Field
@@ -200,25 +200,22 @@ spec = describe "the store's read side" $ do
                         , refusedRun rootRunId
                         , extending memberRunId ["before the window", "older", "newest"]
                         ]
-                        >> Log.frictionReport (lineOf run 60 started).ts (Just (lineOf run 4 started).ts)
+                        >> rowsUnder "runs\ttimes"
+                            <$> Log.frictionReport
+                                (lineOf run 60 started).ts
+                                (Just (lineOf run 4 started).ts)
                     )
-                    >>= ( `shouldBe`
-                            [
-                                [ "2"
-                                , "2"
-                                , at 5
-                                , "agent_error"
-                                , "rate_limited"
-                                , "You've hit your limit"
-                                ]
-                            , ["2", "2", at 4, "spawn_refused", "draining", "\\N"]
-                            , ["1", "2", at 5, "extend", "\\N", "newest"]
-                            ]
-                        )
-                        . takeWhile ((> 1) . length)
-                        . drop 1
-                        . dropWhile ((/= Just "runs") . listToMaybe)
-                        . cellsOf
+                    `shouldReturn` [
+                                       [ "2"
+                                       , "2"
+                                       , at 5
+                                       , "agent_error"
+                                       , "rate_limited"
+                                       , "You've hit your limit"
+                                       ]
+                                   , ["2", "2", at 4, "spawn_refused", "draining", "\\N"]
+                                   , ["1", "2", at 5, "extend", "\\N", "newest"]
+                                   ]
 
         it "gaps: each gap as <run>:<seq>, where its fix stands" $
             withFixture (cellsOf <$> gapsTsv everything)
