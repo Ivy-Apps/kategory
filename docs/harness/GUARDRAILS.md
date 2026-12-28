@@ -382,7 +382,9 @@ CI is the top of [the reliability pyramid](README.md#the-reliability-pyramid):
 each project's own gate, outside the harness. In this repo,
 [`check.yml`](../../.github/workflows/check.yml) runs on every PR: lint,
 `deslop` architecture rules, format and each flake check once, on
-x86_64-linux. Main builds them on aarch64-linux too.
+x86_64-linux. Main builds them on aarch64-linux too. Its `guards` job fails
+when a frozen event sample changed or was deleted, and prints a notice when an
+architecture rule, its planted fault or a check changed.
 The flake checks hold `agents-check`, which runs the passes above (Fuel
 rows, rendered blocks, hooks, roles, flows). An engineer run waits for CI
 in its `ship` block and fixes red CI up to 5 times, unless its PR goes into

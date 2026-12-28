@@ -185,6 +185,7 @@ library joined-run
     features/processes/poster
 
   exposed-modules:
+    App.Cli
     App.Command
     App.Next
     App.Projections
@@ -195,6 +196,11 @@ library joined-run
     App.Render.Mermaid
     App.Reports
     App.ReviewReport
+    App.RulesCheck.Alive
+    App.RulesCheck.Book
+    App.RulesCheck.Faults
+    App.RulesCheck.Samples
+    App.RulesCheck.Shell
     App.Shell
     App.Show
     App.Store.Context
@@ -307,6 +313,7 @@ library joined-run
     , unix
     , wai
     , warp
+    , yaml
     , zlib
 
 library facts-delivery
@@ -1126,6 +1133,10 @@ library app-tests
     App.RenderSpec
     App.ReplaySpec
     App.ReviewReportSpec
+    App.RulesCheck.AliveSpec
+    App.RulesCheck.BookSpec
+    App.RulesCheck.FaultsSpec
+    App.RulesCheck.SamplesSpec
     App.Shell.ActSpec
     App.Shell.ActsSpec
     App.Shell.ArchiveSpec
@@ -1856,6 +1867,13 @@ executable adr-check
   main-is:        Main.hs
   build-depends:  kategory:joined-run
 
+-- Check-only: `just architecture` runs it; no profile installs it.
+executable rules-check
+  import:         shared-properties
+  hs-source-dirs: app/mains/rules-check
+  main-is:        Main.hs
+  build-depends:  kategory:joined-run
+
 executable state
   import:         shared-properties
   hs-source-dirs: app/mains/state
@@ -1915,6 +1933,7 @@ test-suite state-e2e
     App.E2E.RelayedAnswerSpec
     App.E2E.ResumeSpec
     App.E2E.ReviewerResumeSpec
+    App.E2E.RulesCheckSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
     App.E2E.TenXSpec

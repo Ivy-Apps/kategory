@@ -161,12 +161,23 @@ spec = describe "kernel architecture" $ do
 
     -- Read, decide in pure code, write: only the effects and "App.Shell" do
     -- IO or name an effect; the mains, under @app/mains@, only interpret. The
-    -- upgrader runs no effectful shell: its IO is plain, in "App.Upgrader.Shell".
+    -- upgrader and rules-check run no effectful shell: their IO is plain, in
+    -- "App.Upgrader.Shell", "App.RulesCheck.Shell" and "App.Cli".
     it "keeps IO and effects out of every module but the effects' and the shell's" $ do
         kernel <- kernelModules
         shells <- named kernel ["App.Shell"]
+        -- Pure modules of a layer that may do IO.
+        judges <-
+            named
+                kernel
+                [ "App.RulesCheck.Alive"
+                , "App.RulesCheck.Book"
+                , "App.RulesCheck.Faults"
+                , "App.RulesCheck.Samples"
+                ]
         let decisions =
                 Map.keys (Map.filter (not . doesIO . (.layer)) (Map.withoutKeys kernel shells))
+                    <> Set.toList judges
         reached <-
             traverse (\name -> (name,) . Set.toList <$> closure kernel name) decisions
         effects <-
@@ -720,7 +731,7 @@ data Layer
       CommandEffects
     | -- | the command line
       Commands
-    | -- | the upgrader, which reads a repository, not a run, and shares nothing with the rest
+    | -- | the upgrader and rules-check, which read a repository, not a run, and share nothing with the rest
       Upgrader
     deriving stock (Eq, Show, Enum, Bounded)
 
@@ -756,12 +767,13 @@ mayReach = \case
     run = Review : RunLog : flows
     allButUpgrader = filter (/= Upgrader) layers
 
-{- | The mains of the upgrader's commands. Their library holds the whole
+{- | The mains of the 'Upgrader' layer's commands. Their library holds the whole
 kernel, so Cabal keeps none of it from them.
 -}
 upgraderMains :: [FilePath]
 upgraderMains =
     [ "app/mains/adr-check/Main.hs"
+    , "app/mains/rules-check/Main.hs"
     , "app/mains/upgrader-detect/Main.hs"
     , "app/mains/upgrader-scrub/Main.hs"
     ]
@@ -1050,7 +1062,9 @@ inLayer = \case
         , "Shared.Github.Rest"
         ]
     Upgrader ->
-        [ "App.Upgrader.Shell"
+        [ "App.Cli"
+        , "App.RulesCheck."
+        , "App.Upgrader.Shell"
         , "Flows.Upgrader.Logic.Adr"
         , "Flows.Upgrader.Logic.Detect"
         , "Flows.Upgrader.Logic.Detect."
