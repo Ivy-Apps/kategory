@@ -26,6 +26,7 @@ import Data.Aeson.Types (
     (<?>),
  )
 import Data.Bifunctor (first)
+import Data.Char (isSpace)
 import Data.Foldable (traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -35,6 +36,7 @@ import Engine.Run.Stored.Span (ModelId (..), parseModelId)
 import Processes.Evals.Data.Derived.Run
 import Shared.List (repeated)
 import Shared.Show (jsonText)
+import Shared.Stored.MergedTree (parseTreeId)
 import Shared.Stored.StepArtifact (parseSha, shaRule, shaText)
 
 {- | One case a line, sorted by id, so a diff of two baselines shows the cases
@@ -132,16 +134,15 @@ object members = "{" <> Text.intercalate "," members <> "}"
 -- | The rows, and the run they belong to once they are read as cases.
 runOf :: Object -> Parser ([(CaseId, CaseCounts)], Map CaseId CaseCounts -> Run)
 runOf obj = do
-    suite <- SuiteName <$> obj .: "suite"
+    suite <- SuiteName <$> (obj .: "suite" >>= notBlank "suite")
     mainCommit <-
         obj .: "mainCommit"
             >>= maybe (fail ("mainCommit is not " <> Text.unpack shaRule)) pure . parseSha
     model <- obj .: "model" >>= maybe (fail "model is empty") pure . parseModelId
-    client <- ClientVersion <$> obj .: "client"
+    client <- ClientVersion <$> (obj .: "client" >>= notBlank "client")
     casesTree <-
         obj .: "casesTree"
-            >>= maybe (fail "casesTree is not a full git tree id") (pure . TreeId . shaText)
-                . parseSha
+            >>= maybe (fail "casesTree is not a full git tree id") pure . parseTreeId
     graderVersion <- GraderVersion <$> obj .: "graderVersion"
     rows <- obj .: "cases" >>= zipWithM rowAt [0 ..]
     tokens <- explicitParseField tokensOf obj "tokens"
@@ -164,8 +165,14 @@ runOf obj = do
 rowOf :: Value -> Parser (CaseId, CaseCounts)
 rowOf = withObject "case" $ \obj ->
     (,) . CaseId
-        <$> obj .: "id"
+        <$> (obj .: "id" >>= notBlank "id")
         <*> (CaseCounts <$> obj .: "pass" <*> obj .: "fail" <*> obj .: "error")
+
+-- | A name the report prints: a blank one would leave a hole in its line.
+notBlank :: String -> Text -> Parser Text
+notBlank key name
+    | Text.all isSpace name = fail (key <> " is blank")
+    | otherwise = pure name
 
 tokensOf :: Value -> Parser Tokens
 tokensOf = withObject "tokens" $ \obj ->

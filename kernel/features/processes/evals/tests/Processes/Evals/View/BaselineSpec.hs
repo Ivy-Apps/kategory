@@ -1,5 +1,6 @@
 module Processes.Evals.View.BaselineSpec (spec) where
 
+import Data.Char (isSpace)
 import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -63,6 +64,13 @@ spec = do
                     why (Text.replace tree id' (documentOf [firstCall 1 0 0]))
                         `shouldSatisfy` ("casesTree is not a full git tree id" `Text.isInfixOf`)
 
+        for_ [("suite", "first"), ("client", "2.1.357"), ("id", "spawn")] $ \(key, name) ->
+            for_ ["", " "] $ \blank ->
+                it ("refuses " <> show blank <> " as the " <> Text.unpack key) $
+                    why
+                        (Text.replace (field key name) (field key blank) (documentOf [firstCall 1 0 0]))
+                        `shouldSatisfy` ((key <> " is blank") `Text.isInfixOf`)
+
         it "refuses more cache tokens than input tokens" $
             decodeRun
                 (Text.replace "\"input\":3" "\"input\":1" (documentOf [firstCall 1 0 0]))
@@ -86,6 +94,7 @@ spec = do
     spawn = CaseId "spawn"
     refusal = decodeRun . documentOf
     why = either badRunText (const "") . decodeRun
+    field key name = "\"" <> key <> "\":\"" <> name <> "\""
 
 -- | Three cases given out of order, one id with a quote in it.
 mixedRun :: Run
@@ -118,7 +127,7 @@ commit = "0123456789abcdef0123456789abcdef01234567"
 tree :: Text
 tree = "89abcdef0123456789abcdef0123456789abcdef"
 
--- | The run under names of any characters, the ones JSON escapes often among them.
+-- | The run under names of any characters but never blank, the ones JSON escapes often among them.
 renamed :: Run -> Gen Run
 renamed run = do
     suite <- SuiteName <$> name
@@ -129,11 +138,12 @@ renamed run = do
     pure run {suite, client, cases}
   where
     name =
-        Gen.text
-            (Range.linear 0 8)
-            ( Gen.choice
-                [Gen.unicode, Gen.element ['"', '\\', '/', '\n', '\r', '\t', '\0', '\x2028']]
-            )
+        Gen.filter (not . Text.all isSpace) $
+            Gen.text
+                (Range.linear 1 8)
+                ( Gen.choice
+                    [Gen.unicode, Gen.element ['"', '\\', '/', '\n', '\r', '\t', '\0', '\x2028']]
+                )
 
 -- * Documents by hand
 

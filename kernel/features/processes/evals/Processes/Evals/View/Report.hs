@@ -74,7 +74,7 @@ modelLine runs =
 comparison :: FilePath -> Run -> Run -> [Text]
 comparison out now before =
     movedLines out (Map.mapMaybe id changes)
-        <> notComparedLines (Map.keys (Map.filter isNothing changes))
+        <> (notComparedLines . Map.keys . Map.filter isNothing $ changes)
         <> ["passes: " <> maybe noneGraded sizeText (total changes)]
   where
     changes = passChanges before now

@@ -93,7 +93,7 @@ import Shared.Stored.GitTree (
     pathspec,
  )
 import Shared.Stored.LineCounts (LineCounts, lineCountsOf)
-import Shared.Stored.MergedTree (Merged (..), TreeId (..))
+import Shared.Stored.MergedTree (Merged (..), TreeId (..), parseTreeId)
 import Shared.Stored.StepArtifact (Branch (..), Sha (..), shaText)
 import System.Exit (ExitCode (..))
 import System.IO (hSetBinaryMode)
@@ -741,9 +741,7 @@ unhidden =
     )
 
 treeIn :: Text -> Either Text TreeId
-treeIn out = case Field.decode Field.sha out of
-    Just (Sha tree) -> Right (TreeId tree)
-    Nothing -> Left ("git named no tree: " <> out)
+treeIn out = maybe (Left ("git named no tree: " <> out)) Right (parseTreeId out)
 
 lockRecorded ::
     (IOE :> es, RoFileSystem :> es) => FilePath -> Eff es (Either Text Lock)
