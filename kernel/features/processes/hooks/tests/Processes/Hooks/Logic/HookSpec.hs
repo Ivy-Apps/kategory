@@ -2107,7 +2107,7 @@ hookIds =
                 (CallDenied (Denial Main (Just call) (ShellCall "sleep 60") denier "no"))
             | denier <- [Guard (GuardName "wait-guard"), Reviewer (Denied Nothing)]
             ]
-        , ["pin-1", "pin-2"]
+        , ["533b84184efd6b99", "98d7f4061a7898cb"]
         )
     , ("chief's message sent", [chiefSentSource lead call], ["f189d01659506059"])
     , ("slice sent", [sliceSentSource lead call], ["5862fe5cc7e4fc01"])
