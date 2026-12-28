@@ -373,6 +373,22 @@ library facts-planning
     , kategory:shared
     , text
 
+library processes-evals
+  import:          shared-properties
+  hs-source-dirs:  features/processes/evals
+  exposed-modules:
+    Processes.Evals.Api
+    Processes.Evals.Data.Derived.Outcome
+    Processes.Evals.Data.Derived.Run
+    Processes.Evals.Logic.Compare
+    Processes.Evals.Logic.ExactTest
+
+  build-depends:
+    , containers
+    , kategory:joined-engine
+    , kategory:shared
+    , text
+
 library processes-handbacks-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/handbacks/stored
@@ -590,6 +606,18 @@ library processes-chief-testlib
     , kategory:shared
     , text
     , time
+
+library processes-evals-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/evals/testlib
+  exposed-modules: Processes.Evals.Testlib.RunGen
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:joined-engine
+    , kategory:processes-evals
+    , kategory:shared
+    , text
 
 library processes-hooks-testlib
   import:          shared-properties, test-code
@@ -1128,6 +1156,26 @@ library processes-chief-tests
     , text
     , time
 
+library processes-evals-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/evals/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesEvalsSpecs
+  other-modules:
+    Processes.Evals.Logic.CompareSpec
+    Processes.Evals.Logic.ExactTestSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:joined-engine
+    , kategory:processes-evals
+    , kategory:processes-evals-testlib
+    , kategory:shared
+    , text
+
 library processes-handbacks-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/processes/handbacks/tests
@@ -1352,6 +1400,13 @@ test-suite processes-chief-test
   main-is:        Main.hs
   build-depends:  kategory:processes-chief-tests
 
+test-suite processes-evals-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-evals-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-evals-tests
+
 test-suite processes-handbacks-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -1402,6 +1457,7 @@ test-suite unit-test
     , kategory:flows-tenx-tests
     , kategory:flows-upgrader-tests
     , kategory:processes-chief-tests
+    , kategory:processes-evals-tests
     , kategory:processes-handbacks-tests
     , kategory:processes-handover-tests
     , kategory:processes-hooks-tests
