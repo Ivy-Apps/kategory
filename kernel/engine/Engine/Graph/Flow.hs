@@ -62,6 +62,7 @@ import Engine.Graph.Step (
     handedBackOutcome,
     spawnedOutcome,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Engine.Graph.Ty (KnownTy, NotSum, Ty, TyOf (..))
 import GHC.OverloadedLabels (IsLabel (..))
 import GHC.TypeError (ErrorMessage (..), TypeError)
@@ -309,13 +310,6 @@ run, or child runs of a flow, each its own run started by its own
 -}
 data Runner = Agents AgentRole | ChildRuns FlowName
     deriving stock (Eq, Show)
-
--- | A subagent's role, as @state handback <role>@ names it: @implementer@.
-newtype AgentRole = AgentRole Text
-    deriving stock (Eq, Ord, Show)
-
-roleText :: AgentRole -> Text
-roleText (AgentRole name) = name
 
 {- | What 'Capped' may wrap: one step, as 'Do' draws it, or a 'Fork' of
 one step, whose cap counts the children it starts. No other flow has a

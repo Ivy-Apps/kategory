@@ -855,6 +855,7 @@ inLayer = \case
         , "Engine.Graph.Meter"
         , "Engine.Graph.Path"
         , "Engine.Graph.Step"
+        , "Engine.Graph.Stored.AgentRole"
         , "Engine.Graph.Ty"
         , "Engine.Store.Path"
         , "Shared.List"
@@ -864,7 +865,7 @@ inLayer = \case
         , "Shared.Stored.Fuel"
         ]
     Steps ->
-        [ "Engine.Graph.Stored."
+        [ "Engine.Graph.Stored.Step."
         , "Facts.Delivery.Data.Stored.Step.Ship"
         , "Facts.Planning."
         , "Facts.Requirements.Data.Stored.Requirement"
@@ -931,6 +932,7 @@ inLayer = \case
         , "Engine.Plan.Work"
         , "Engine.Run.Codec"
         , "Engine.Run.Stored.Child"
+        , "Engine.Run.Stored.Decision"
         , "Engine.Run.Stored.Principal"
         , "Engine.Run.Stored.Span"
         , "Engine.Run.Stored.Weight"
@@ -952,6 +954,7 @@ inLayer = \case
         , "Processes.Chief.Data.Stored.Event"
         , "Processes.Handbacks.Data.Stored.Refusal"
         , "Processes.Handover.Data.Stored.SelfResume"
+        , "Processes.Hooks.Data.Stored.Denial"
         , "Processes.Hooks.Data.Stored.Observation"
         , "Run.Codec"
         , "Run.Edits"
@@ -998,6 +1001,7 @@ inLayer = \case
     Payload ->
         [ "Engine.Store.BlobCodec"
         , "Engine.Store.Upcast"
+        , "Processes.Hooks.Data.Stored.Codec"
         , "Run.EventCodec"
         ]
     Store ->

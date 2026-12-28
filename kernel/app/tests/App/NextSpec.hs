@@ -60,6 +60,7 @@ import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handover.Logic.Relay qualified as Relay
+import Processes.Hooks.Data.Stored.Denial (ToolName (..))
 import Run.Event hiding (Stopped)
 import Run.Event qualified as Event (Start (..))
 import Run.Fold (

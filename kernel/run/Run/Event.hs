@@ -120,6 +120,7 @@ module Run.Event (
     parseRunLabel,
     runLabelText,
     labelsOf,
+    decisionEvent,
     isObservation,
     artifactsOf,
     spansOf,
@@ -148,6 +149,7 @@ import Engine.Run.Stored.Child (
     StopCause (..),
     StopReason (..),
  )
+import Engine.Run.Stored.Decision (Decision)
 import Engine.Run.Stored.Principal (
     ChildTask (..),
     Link (..),
@@ -201,7 +203,7 @@ import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent, PlanFile)
 import Processes.Handover.Data.Stored.SelfResume (SelfResume)
-import Processes.Hooks.Data.Stored.Observation (Observation)
+import Processes.Hooks.Data.Stored.Observation (Observation (DecisionMade))
 import Run.Catalog (AnyOutcome, KnownLayer, outcome, outcomeEvent)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (AbsPath, Artifact)
@@ -528,7 +530,7 @@ data Event
       reason: the latest per requirement wins.
       -}
       RequirementJudged Slot Requirement.RequirementId Judgement NonBlank
-    | -- | What the harness saw, logged only: the fold takes it as a no-op ("Processes.Hooks.Data.Stored.Observation").
+    | -- | What the harness saw or an agent decided, logged only: the fold takes it as a no-op ("Processes.Hooks.Data.Stored.Observation").
       Observed Observation
     | -- | A step of a self-resume, logged only: the fold takes it as a no-op ("Processes.Handover.Data.Stored.SelfResume").
       SelfResumed SelfResume
@@ -798,7 +800,11 @@ labelsOf = \case
     SelfResumed _ -> mempty
     Chief _ -> mempty
 
--- | Whether the event is what the harness saw ('Observed'): it changes nothing the run knows.
+-- | The line that logs a design decision.
+decisionEvent :: Decision -> Event
+decisionEvent = Observed . DecisionMade
+
+-- | Whether the event is only told ('Observed'), as what the harness saw or a decision: it changes nothing the run knows.
 isObservation :: Event -> Bool
 isObservation = \case
     Observed _ -> True

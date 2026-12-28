@@ -49,13 +49,6 @@ module Processes.Hooks.Logic.Hook (
     Call (..),
     Caller (..),
     callOf,
-    ToolCallId (..),
-    DeniedCall (..),
-    ToolName (..),
-    Denier (..),
-    GuardName (..),
-    Verdict (..),
-    RuleName (..),
     Origin (..),
     Earlier (..),
     Spawn (..),
@@ -140,7 +133,7 @@ module Processes.Hooks.Logic.Hook (
     encodeReply,
 ) where
 
-import App.Next (Readiness (..), ToolName (..), pickInto)
+import App.Next (Readiness (..), pickInto)
 import Control.Applicative ((<|>))
 import Control.Monad (guard, mfilter)
 import Data.Aeson (
@@ -221,6 +214,15 @@ import Processes.Handover.Data.Stored.SelfResume (
     selfResumeType,
  )
 import Processes.Handover.Logic.Relay (AtWork (..), Drain (..), childLeadTasks)
+import Processes.Hooks.Data.Stored.Denial (
+    DeniedCall (..),
+    Denier (..),
+    GuardName (..),
+    RuleName (..),
+    ToolCallId (..),
+    ToolName (..),
+    Verdict (..),
+ )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind,
     Observation (HandbackRefused),
@@ -406,36 +408,6 @@ callOf = \case
     AgentError call _ _ -> call
     SessionEnded call _ _ -> call
     ToolDenied call _ _ _ _ -> call
-
-{- | The harness's id of one tool call (OpenTelemetry's
-@gen_ai.tool.call.id@): a spawn's before and after events share it.
--}
-newtype ToolCallId = ToolCallId Text
-    deriving stock (Eq, Show)
-
-{- | The call a 'ToolDenied' tells of: a shell call's whole command, or any
-other tool's name alone, as its input may hold a secret.
--}
-data DeniedCall = ShellCall Text | OtherCall ToolName
-    deriving stock (Eq, Show)
-
--- | Who blocked a call: a hook before the tool, or the harness's own reviewer of its agents' calls.
-data Denier = Guard GuardName | Reviewer Verdict
-    deriving stock (Eq, Show)
-
--- | A hook as the backend's manifest names it: any project's, unlike the kernel's own 'HookName'.
-newtype GuardName = GuardName Text
-    deriving stock (Eq, Show)
-
-{- | What the reviewer said of the call it blocked: denied, by a rule when it
-named one, no verdict, or nothing, as it could not be reached.
--}
-data Verdict = Denied (Maybe RuleName) | NoVerdict | Unavailable
-    deriving stock (Eq, Show)
-
--- | A reviewer's rule, in its own words.
-newtype RuleName = RuleName Text
-    deriving stock (Eq, Show)
 
 {- | Who made a tool's call, as the wire's @origin@ names it: the agent
 itself (@agent@, the wire's default), or the harness's spawner tool

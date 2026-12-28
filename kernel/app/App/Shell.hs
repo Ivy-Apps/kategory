@@ -82,7 +82,6 @@ import App.Next (
     Facts (..),
     HarnessTool (..),
     PullRequest (..),
-    ToolName (..),
     Tools,
     advise,
     deliver,
@@ -388,6 +387,7 @@ import Processes.Handover.View.Resume (
     missingOf,
  )
 import Processes.Handover.View.Resume qualified as Resume
+import Processes.Hooks.Data.Stored.Denial (ToolCallId, ToolName (..))
 import Processes.Hooks.Data.Stored.Observation qualified as Observation
 import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
 import Processes.Hooks.Effects.Listener (Ended (..), Listener)
@@ -432,7 +432,6 @@ import Processes.Hooks.Logic.Hook (
     Reply (..),
     Requests (..),
     Spawn (..),
-    ToolCallId,
     Want (..),
     aboutKnown,
     aboutRun,
