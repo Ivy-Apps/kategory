@@ -1343,6 +1343,7 @@ library app-tests
     App.Shell.RequirementSpec
     App.Shell.ReviewerSpec
     App.Shell.ReviewRunSpec
+    App.Shell.RoadmapSpec
     App.Shell.SelfResumeSpec
     App.Shell.SizesSpec
     App.Shell.SliceSpec
