@@ -148,7 +148,6 @@ let
     given:
     let
       isHeadless = lib.all (fragment: lib.elem fragment given.forLead) headless.forLead;
-      context = name: texts: { context = { inherit name texts; }; };
     in
     {
       lead = context (if isHeadless then "lead/headless" else "lead/plain") (
@@ -180,12 +179,7 @@ let
         in
         lib.nameValuePair path (
           if path == "SKILL.md" then
-            {
-              context = {
-                name = "skill/${name}";
-                texts = [ (skillBody name) ];
-              };
-            }
+            context "skill/${name}" [ (skillBody name) ]
           # Build source, such as deep-security's references.nix. That path is
           # the key of the text generated from it, which a role's file holds.
           else if lib.hasSuffix ".nix" path then
@@ -196,6 +190,8 @@ let
       ) (lib.filesystem.listFilesRecursive skills.${name})
     );
   };
+
+  context = name: texts: { context = { inherit name texts; }; };
 
   skillBody = name: skillFile "skill" name "SKILL.md";
 
