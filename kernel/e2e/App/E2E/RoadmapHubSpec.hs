@@ -17,7 +17,11 @@ spec = stateSpec $ \bin hookBin -> describe "chief's hub" $ do
     it "names each ready item with its base, the same after a handover" $ \repo -> do
         (run, brief) <- chiefsRun bin hookBin repo
         for_
-            [("done", 1, []), ("lower", 2, []), ("upper", 3, ["--after", "lower"]), ("solo", 4, [])]
+            [ ("done", 1, [])
+            , ("lower", 2, [])
+            , ("upper", 3, ["--after", "lower"])
+            , ("solo", 4, [])
+            ]
             (added bin repo brief)
         for_
             [ started "done"
