@@ -8,6 +8,7 @@ module Processes.RoadmapCommands.Api (
     TypedFlags (..),
     ChangeOnly (..),
     typedBrief,
+    readItem,
     acceptedLines,
     editEvents,
     EditStop (..),

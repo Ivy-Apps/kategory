@@ -351,6 +351,7 @@ import Processes.Hooks.Data.Stored.Observation (
     SessionEndReason (EndedByChiefsClose),
  )
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
+import Processes.RoadmapStart.Testlib.DraftReads (runDraftReads)
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Commands (Slot)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
@@ -609,6 +610,7 @@ withDoubles input program w =
                     . runState w.github
                     . runGhScripted w.branch w.pr w.graphql
                     . runGitHubPulls
+                    . runDraftReads
                     . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
                     . runListenerIdle
                     . runErrorNoCallStack @OpenRefusal

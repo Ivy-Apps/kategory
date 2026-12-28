@@ -346,6 +346,7 @@ library joined-app
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
     , kategory:processes-roadmap-commands
+    , kategory:processes-roadmap-start
     , kategory:run
     , kategory:shared
     , network
@@ -989,6 +990,7 @@ library app-testlib
     , kategory:processes-chief-testlib
     , kategory:processes-hooks-stored
     , kategory:processes-hooks-testlib
+    , kategory:processes-roadmap-start-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -1194,6 +1196,19 @@ library processes-poster-testlib
     , kategory:shared-testlib
     , text
     , time
+
+library processes-roadmap-start-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/roadmap-start/testlib
+  exposed-modules: Processes.RoadmapStart.Testlib.DraftReads
+  build-depends:
+    , aeson
+    , effectful
+    , kategory:facts-roadmap-testlib
+    , kategory:processes-roadmap-start
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
 
 -- A folder's unit specs. Its gate, `<Rank><Feature>Specs`, runs them all.
 library shared-tests
@@ -1413,6 +1428,7 @@ library app-tests
     App.Shell.RequirementSpec
     App.Shell.ReviewerSpec
     App.Shell.ReviewRunSpec
+    App.Shell.RoadmapDraftSpec
     App.Shell.RoadmapSpec
     App.Shell.SelfResumeSpec
     App.Shell.SizesSpec
@@ -1468,6 +1484,7 @@ library app-tests
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
     , kategory:processes-roadmap-commands
+    , kategory:processes-roadmap-start-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -2041,6 +2058,7 @@ library processes-roadmap-start-tests
     , kategory:facts-roadmap
     , kategory:facts-roadmap-testlib
     , kategory:processes-roadmap-start
+    , kategory:processes-roadmap-start-testlib
     , kategory:shared
     , kategory:shared-testlib
     , text
