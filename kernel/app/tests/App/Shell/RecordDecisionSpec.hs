@@ -14,7 +14,7 @@ import Test.Hspec (Spec, before, describe, it, shouldBe)
 spec :: Spec
 spec = describe "state record decision over the doubles" $ before newWorld $ do
     for_
-        [ ("a running run", (`driveOut` toImplement))
+        [ ("a running run", runningRun)
         , ("a stopped run", stoppedRun)
         , ("a finished run", (`driveOut` balancedPath))
         ]
@@ -61,12 +61,13 @@ spec = describe "state record decision over the doubles" $ before newWorld $ do
         _ <- startedRun world
         ran <- loggingNothing world $ state world ["record", "decision", " \n "]
         ran
-            `shouldRefuseWith` [ "state record decision: the decision's words"
+            `shouldRefuseWith` [ "state record: record decision - the decision's words"
                                , "fix: state record decision '<words>' [--important]"
                                ]
   where
     events world = map (.event) <$> logged world
+    runningRun world = driveOut world (Record ["fuel.set", "balanced"] : toImplement)
     stoppedRun world = do
-        reached <- driveOut world toImplement
+        reached <- runningRun world
         succeeds world ["stop", "failed", "no", "access"]
         pure reached
