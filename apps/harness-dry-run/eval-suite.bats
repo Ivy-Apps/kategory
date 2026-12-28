@@ -119,9 +119,10 @@ run_dir() {
   [[ ${lines[0]} == "model: claude-haiku-5-5"* ]]
   [[ $(last_line) == "no significant change seen: 12 to 12 of 12"* ]]
   [ "$(cat "$builds")" = "$head" ]
-  local dir
+  local dir trials
   dir=$(run_dir)
-  [ "$(ls "$dir/head/spawn" | wc -l)" -eq 12 ]
+  trials=("$dir"/head/spawn/*)
+  [ "${#trials[@]}" -eq 12 ]
   [ "$(jq -r '.mainCommit, .casesTree' "$dir/head/meta.json")" = "$start
 $(git rev-parse "HEAD:$evals/first-call")" ]
   [[ $stderr == *"$head into $dir/head"*"spawn/12/act ended"* ]]
