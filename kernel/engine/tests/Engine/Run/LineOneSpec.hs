@@ -1,10 +1,12 @@
 module Engine.Run.LineOneSpec (spec) where
 
 import Data.Maybe (mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.LineOne (lineOne, lineOneWord, tokenSplit)
 import Engine.Run.Stored.Span (TokenWord (..))
-import Hedgehog (forAll, (===))
+import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -15,8 +17,11 @@ spec = describe "Engine.Run.LineOne" $ do
     it "reads the token word whatever payload and lines follow it" . hedgehog $ do
         word <- forAll Gen.enumBounded
         payload <- forAll $ Gen.text (Range.linear 0 40) Gen.unicode
+        below <- forAll $ Gen.list (Range.linear 0 4) genLine
 
-        lineOneWord (tokenWordText word <> " " <> payload) === Just word
+        cover 30 "lines below" (not (null below))
+        lineOneWord (Text.intercalate "\n" (tokenWordText word <> " " <> payload : below))
+            === Just word
 
     it "drops the HANDBACK prefix of a pasted delivery" $
         lineOne "HANDBACK READY done\nBrief: v1"
@@ -45,3 +50,11 @@ spec = describe "Engine.Run.LineOne" $ do
             , "READYdone"
             ]
             `shouldBe` []
+
+-- | A line below line 1: any text, or one that would read as a line 1 itself.
+genLine :: Gen Text
+genLine =
+    Gen.choice
+        [ Gen.text (Range.linear 0 40) Gen.unicode
+        , (<> " done") . tokenWordText <$> Gen.enumBounded
+        ]
