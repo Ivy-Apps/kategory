@@ -65,6 +65,13 @@ spec = describe "state chief admin over the doubles" $ before newWorld $ do
 
             refusesOrder world order
 
+        it "is not the autonomous mode's, which permits answers only" $ \world -> do
+            _ <- chiefOf world
+            succeeds world ["chief", "autonomous", "on", "go on, deploy web"]
+            mode <- Text.pack . show . length <$> loggedEvents world
+
+            refusesOrder world mode
+
         it "is no other event, nor a seq the log lacks" $ \world -> do
             _ <- chiefOf world
 
@@ -139,7 +146,7 @@ refusesOrder world order = do
                         <> run
                         <> ":"
                         <> order
-                        <> " - no instruction in force has this seq: name the user's line that asks for the session"
+                        <> " - no instruction in force has this seq, or it is the autonomous mode's line: name the user's line that asks for the session"
                    ,
                        [ "state record instructed permission '<the user's words that ask for it>'  # only once the user said them: then --order its seq"
                        ]

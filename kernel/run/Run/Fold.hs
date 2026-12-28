@@ -77,6 +77,7 @@ module Run.Fold (
     verifiedOf,
     goalOf,
     autonomousNow,
+    besidesMode,
     unarchived,
     shape,
     onRound,
@@ -1605,7 +1606,7 @@ instructed n instruction replaces state = do
     for_ replaces $ \old ->
         unless
             (Map.member old replaceable)
-            (Left (NoActiveInstruction old instruction.kind (Map.keys besidesMode)))
+            (Left (NoActiveInstruction old instruction.kind (Map.keys (besidesMode state))))
     Right
         state
             { instructions =
@@ -1617,14 +1618,13 @@ instructed n instruction replaces state = do
     ended =
         Set.fromList
             (toList replaces <> [mode | setsMode, mode <- toList (autonomousNow state)])
-    besidesMode = Map.filter ((/= AutonomousInstruction) . (.kind)) state.instructions
     replaceable = case instruction.kind of
         AutonomousInstruction -> state.instructions
         -- What turns the mode off: the user's rule in its place.
         RuleInstruction -> state.instructions
-        GoalInstruction -> besidesMode
-        ScopeInstruction -> besidesMode
-        PermissionInstruction -> besidesMode
+        GoalInstruction -> besidesMode state
+        ScopeInstruction -> besidesMode state
+        PermissionInstruction -> besidesMode state
 
 -- | Refuses what only chief's own run logs in any other run.
 ledByChief :: RunState -> Either Refusal ()
@@ -4071,6 +4071,13 @@ autonomousNow state =
     fst
         <$> Map.lookupMax
             (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
+
+{- | The instructions in force but the autonomous mode's line, which permits
+chief's answers alone: its words name no repository and ask for no session.
+-}
+besidesMode :: RunState -> Map Natural Instruction
+besidesMode state =
+    Map.filter ((/= AutonomousInstruction) . (.kind)) state.instructions
 
 -- | What this run's @retiered@ takes: only a fleet run outlives its goals.
 retierable :: RunState -> Retierable

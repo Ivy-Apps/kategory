@@ -6199,7 +6199,7 @@ chiefCloseIssue closing = runErrorNoCallStack $ do
     mayClose loaded
         | any
             ((`CloseIssue.namedIn` repo) . verbatimText . (.text))
-            loaded.state.instructions =
+            (Fold.besidesMode loaded.state) =
             Right ()
         | otherwise = Left (repoNotNamed loaded.state.run repo)
 
@@ -6906,7 +6906,7 @@ chiefStartsAdmin ask = runErrorNoCallStack $ do
         run <- stillChief stamp loaded
         Bifunctor.first
             adminRefused
-            (ChiefAdmin.admitted session run loaded.state.instructions ask)
+            (ChiefAdmin.admitted session run (Fold.besidesMode loaded.state) ask)
 
 adminRefused :: ChiefAdmin.Refusal -> Failure
 adminRefused = \case
@@ -6914,7 +6914,7 @@ adminRefused = \case
         Failure
             BadInput
             ("--order " <> eventRefText order)
-            "no instruction in force has this seq: name the user's line that asks for the session"
+            "no instruction in force has this seq, or it is the autonomous mode's line: name the user's line that asks for the session"
             ( pure
                 ( "state record instructed permission '<the user's words that ask for it>'"
                     `commented` "only once the user said them: then --order its seq"

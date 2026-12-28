@@ -77,9 +77,9 @@ data Refusal
     | TooLong PromptTooLong
     deriving stock (Eq, Show)
 
-{- | The start, on a line among chief's run's instructions in force. Any kind
-of instruction passes: whether its words ask for the session is chief's to
-judge.
+{- | The start, on a line among these: chief's run's instructions in force but
+the autonomous mode's. Any kind passes: whether its words ask for the session
+is chief's to judge.
 -}
 admitted ::
     SessionId -> RunId -> Map Natural Instruction -> Ask -> Either Refusal Start
