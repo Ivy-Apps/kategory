@@ -49,10 +49,10 @@ spec = describe "v_decisions" $ do
             viewed
                 "run_id, time, step"
                 [ logAt "plan" "r1" [decision]
-                , logAt "implement" "r2" [decision]
+                , logAt "confirm" "r2" [decision]
                 ]
                 `shouldReturn` [ ["r1", "2025-11-21T00:00:04.000Z", "plan"]
-                               , ["r2", "2025-11-21T00:00:04.000Z", "implement"]
+                               , ["r2", "2025-11-21T00:00:04.000Z", "confirm"]
                                ]
 
     describe "leaves out" $ do
@@ -112,8 +112,8 @@ spec = describe "v_decisions" $ do
         it "a ruling on a question that is of security in another run only" $
             viewed
                 "run_id, question, withheld"
-                [ logOf "r1" [asked "pick" "c1:4", ruled "c1:4"]
-                , logOf "c1" [asked "security" "c1:4"]
+                [ logOf "c1" [asked "security" "c1:4"]
+                , logOf "r1" [asked "pick" "c1:4", ruled "c1:4"]
                 ]
                 `shouldReturn` [["r1", "Which?", "1"]]
 
