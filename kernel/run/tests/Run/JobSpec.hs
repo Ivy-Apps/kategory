@@ -10,8 +10,8 @@ import Engine.Graph.Step (StateName (..))
 import Hedgehog (Gen, assert, forAll)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Fold (Worker (..), WorkerNode (..))
 import Run.Job
+import Run.State (Worker (..), WorkerNode (..))
 import Shared.Stored.Id (SpanId (..))
 import Shared.Testlib.Spelled (sliceId)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)

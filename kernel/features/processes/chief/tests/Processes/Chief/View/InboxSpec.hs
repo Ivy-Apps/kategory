@@ -1,13 +1,11 @@
 -- | What a watch prints of each item, and what its help says of each kind.
 module Processes.Chief.View.InboxSpec (spec) where
 
-import Data.Char (isControl)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Questions.Data.Stored.Question (Question (qid))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Chief.Logic.Inbox (
     Answerer (..),
     Item (..),
@@ -31,9 +29,11 @@ import Processes.Chief.View.Inbox (help, wake)
 import Processes.Hooks.Data.Stored.Observation (ErrorKind (RateLimited))
 import Shared.Stored.Artifact (AbsPath, sha256Of)
 import Shared.Stored.Id (SessionId (..))
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Testlib.Golden (golden)
 import Shared.Testlib.Spelled (absolutePath, run)
+import Shared.Testlib.TextGen (breaksOrControls)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (cover, forAll, hedgehog, (===))
 
@@ -104,16 +104,15 @@ spec = describe "Processes.Chief.View.Inbox" $ do
             forAll . Gen.text (Range.linear 1 20) $
                 Gen.choice
                     [Gen.element ("\n\r\ESC\DEL\x9b\x85\x2028\x2029" :: String), Gen.unicode]
-        let isBreak c = isControl c || c `elem` ("\x2028\x2029" :: String)
-            printed =
+        let printed =
                 [ wakeOf [item]
                 | item <-
                     [ AgentItem r1 (agent (AtDialog said) (Just (at 3))) False
                     , ErroredItem r1 3 RateLimited said
                     ]
                 ]
-        cover 50 "a break" (Text.any isBreak said)
-        map (Text.length . Text.filter isBreak) printed === [5, 4]
+        cover 50 "a break" (Text.any breaksOrControls said)
+        map (Text.length . Text.filter breaksOrControls) printed === [5, 4]
 
     it "prints a dialog that forges a line of a wake as one indented line" $
         filter

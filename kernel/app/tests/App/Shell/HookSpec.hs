@@ -30,6 +30,10 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
 import Engine.Graph.Flow (AgentRole (..), scopePath)
 import Engine.Graph.Step (StateName (..))
+import Engine.Run.Stored.Event (
+    EngineEvent (SessionStarted, SpanBound, SpanEnded, SpanStarted),
+    Session (..),
+ )
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -43,7 +47,13 @@ import Engine.Run.Stored.Span (
     TokenWord (ReadyWord),
     Told (Told),
  )
+import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Data.Stored.Gap (Gap (..), gapTextText)
+import Facts.Notes.Api (NoteEvent (Instructed))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (GoalInstruction),
+ )
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (ResearchSpawned))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -54,18 +64,7 @@ import Processes.Handbacks.Data.Stored.Refusal (Refusal (NoArea, NoToken, Why))
 import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRefused))
 import Run.Event (
     Envelope (..),
-    Event (
-        Gapped,
-        Instructed,
-        Observed,
-        SessionStarted,
-        SpanBound,
-        SpanEnded,
-        SpanStarted
-    ),
-    Instruction (..),
-    InstructionKind (GoalInstruction),
-    Session (..),
+    Event (Observed, OfEngine, OfGap, OfNote),
     tookIn,
  )
 import Run.Event qualified as Event
@@ -136,13 +135,15 @@ spec = describe "state-hook over the doubles" $ do
                 (said.code, take 1 (reverse events))
                     `shouldBe` ( 0
                                ,
-                                   [ SessionStarted
-                                        ( Session
-                                            (Harness "claude-code")
-                                            (absPath transcriptFile)
-                                            (absPath "/work")
-                                            (ByHarness Startup)
-                                            Nothing
+                                   [ OfEngine
+                                        ( SessionStarted
+                                            ( Session
+                                                (Harness "claude-code")
+                                                (absPath transcriptFile)
+                                                (absPath "/work")
+                                                (ByHarness Startup)
+                                                Nothing
+                                            )
                                         )
                                    ]
                                )
@@ -404,7 +405,7 @@ spec = describe "state-hook over the doubles" $ do
 
                     said `shouldBe` [(0, Nothing), (0, Nothing)]
                     [seen | Observed seen@HandbackRefused {} <- events] `shouldBe` []
-                    [ending | SpanEnded _ ending _ _ <- events]
+                    [ending | OfEngine (SpanEnded _ ending _ _) <- events]
                         `shouldBe` replicate 2 (WithHandback (Told ReadyWord) "READY fixed\n")
 
             it
@@ -418,7 +419,7 @@ spec = describe "state-hook over the doubles" $ do
                     events <- map (.event) <$> logged world `gainedSince` before'
 
                     piped.code `shouldBe` 0
-                    [ending | SpanEnded _ ending _ _ <- events]
+                    [ending | OfEngine (SpanEnded _ ending _ _) <- events]
                         `shouldBe` [WithHandback (Told ReadyWord) "READY fixed\n"]
 
             let gapped = "READY fixed\nGap: harness tool papercut the CI log is cut\n" :: Text
@@ -441,7 +442,7 @@ spec = describe "state-hook over the doubles" $ do
                         _ <- succeeded =<< handBack world
                         events <- map (.event) <$> logged world `gainedSince` before'
 
-                        [(gap.reporter, gapTextText gap.text) | Gapped gap <- events]
+                        [(gap.reporter, gapTextText gap.text) | OfGap (Gapped gap) <- events]
                             `shouldBe` [(AgentRole "ci-fixer", "the CI log is cut")]
 
             it "refuses a fixer's hand-back in an engineer run at a step no fixer runs" $ \world -> do
@@ -527,7 +528,7 @@ spec = describe "state-hook over the doubles" $ do
 
                         gained <- logged world `gainedSince` before'
                         shown <- called world ["show"]
-                        [() | SpanEnded {} <- map (.event) gained]
+                        [() | OfEngine SpanEnded {} <- map (.event) gained]
                             `shouldBe` []
                         shown `shouldContain` ["step: pick"]
 
@@ -543,7 +544,9 @@ spec = describe "state-hook over the doubles" $ do
                             (agentStopAnsweredBy "review-lead" "a1" "claude-opus-4-5" [])
 
                         events <- logged world
-                        [response.responseModel | SpanEnded _ _ response _ <- map (.event) events]
+                        [ response.responseModel
+                          | OfEngine (SpanEnded _ _ response _) <- map (.event) events
+                          ]
                             `shouldBe` [Just (ModelId "claude-opus-4-5")]
 
                 it
@@ -556,7 +559,7 @@ spec = describe "state-hook over the doubles" $ do
 
                         gained <- logged world `gainedSince` before'
                         shown <- called world ["show"]
-                        [() | SpanEnded {} <- map (.event) gained]
+                        [() | OfEngine SpanEnded {} <- map (.event) gained]
                             `shouldBe` []
                         shown `shouldContain` ["step: pick"]
 
@@ -579,7 +582,9 @@ spec = describe "state-hook over the doubles" $ do
                     events <- logged world `gainedSince` finished
                     -- a2's own end keeps its model; a1, no longer running, ends with none.
                     ( stopped.code
-                        , [response.responseModel | SpanEnded _ _ response _ <- map (.event) events]
+                        , [ response.responseModel
+                          | OfEngine (SpanEnded _ _ response _) <- map (.event) events
+                          ]
                         )
                         `shouldBe` (0, [Just (ModelId "claude-opus-4-5"), Nothing])
 
@@ -870,7 +875,7 @@ spec = describe "state-hook over the doubles" $ do
                 envelopes <- logged world
                 let continuations =
                         [ continued.seq
-                        | continued@Envelope {event = SpanStarted SpanStart {origin = Continues _}} <-
+                        | continued@Envelope {event = OfEngine (SpanStarted SpanStart {origin = Continues _})} <-
                             envelopes
                         ]
                     followers =
@@ -879,7 +884,7 @@ spec = describe "state-hook over the doubles" $ do
                         , continued.seq `elem` continuations
                         ]
                 (length continuations, followers)
-                    `shouldBe` (1, [SpanBound (SpanId seq') (AgentId "i1") | seq' <- continuations])
+                    `shouldBe` (1, [OfEngine (SpanBound (SpanId seq') (AgentId "i1")) | seq' <- continuations])
 
             it "starts a continuation at the commit its worktree is at as it starts again" $ \world -> do
                 sliceHandedBack world
@@ -889,7 +894,9 @@ spec = describe "state-hook over the doubles" $ do
                 _ <- implementerStarts world "i1"
 
                 envelopes <- logged world
-                [revision start.checkout | Envelope {event = SpanStarted start} <- envelopes]
+                [ revision start.checkout
+                  | Envelope {event = OfEngine (SpanStarted start)} <- envelopes
+                  ]
                     `shouldBe` map (Just . headOf) [spawnedAt, spawnedAt + 1]
 
             it
@@ -1001,7 +1008,7 @@ spec = describe "state-hook over the doubles" $ do
                     spans <-
                         logged world <&> \envelopes ->
                             [ (start.role, start.family, start.step)
-                            | Envelope {event = SpanStarted start} <- envelopes
+                            | Envelope {event = OfEngine (SpanStarted start)} <- envelopes
                             ]
 
                     (contextOf spawn, enough.code, contextOf back)
@@ -1163,9 +1170,11 @@ spec = describe "state-hook over the doubles" $ do
 
                 new <- logged world `gainedSince` before'
                 (said.code, said.out) `shouldBe` (0, [])
-                [(started.role, started.parent) | SpanStarted started <- map (.event) new]
+                [ (started.role, started.parent)
+                  | OfEngine (SpanStarted started) <- map (.event) new
+                  ]
                     `shouldBe` [ (AgentRole "explorer", Just (SpanId e.seq))
-                               | e@Envelope {event = SpanStarted _} <- before'
+                               | e@Envelope {event = OfEngine (SpanStarted _)} <- before'
                                ]
 
             it "sends a slice's worker at the live version when its brief names none" $ \world -> do
@@ -2126,7 +2135,8 @@ goalsLogged world =
     logged world <&> \envelopes ->
         [ verbatimText text
         | envelope <- envelopes
-        , Instructed (Instruction GoalInstruction text Nothing) _ <- [envelope.event]
+        , OfNote (Instructed (Instruction GoalInstruction text Nothing) _) <-
+            [envelope.event]
         ]
 
 -- | The model an OpenCode lead asks for in CI.
@@ -2150,7 +2160,7 @@ leadModels world =
     logged world <&> \envelopes ->
         [ started.model
         | envelope <- envelopes
-        , SessionStarted started <- [envelope.event]
+        , OfEngine (SessionStarted started) <- [envelope.event]
         ]
 
 -- | A researcher's spawn, as the hook records it at the gather's research state.
@@ -2191,19 +2201,22 @@ request requestId =
 -- | The spans the run's log started, oldest first.
 spanStarts :: IORef World -> IO [SpanId]
 spanStarts world =
-    (\envelopes -> [SpanId e.seq | e <- envelopes, SpanStarted _ <- [e.event]])
+    ( \envelopes -> [SpanId e.seq | e <- envelopes, OfEngine (SpanStarted _) <- [e.event]]
+    )
         <$> logged world
 
 -- | How each span the run's log started began, oldest first.
 spanOrigins :: IORef World -> IO [SpanOrigin]
 spanOrigins world =
-    (\envelopes -> [start.origin | e <- envelopes, SpanStarted start <- [e.event]])
+    ( \envelopes -> [start.origin | e <- envelopes, OfEngine (SpanStarted start) <- [e.event]]
+    )
         <$> logged world
 
 -- | The spans the run's log ended, oldest first.
 spanEnds :: IORef World -> IO [SpanId]
 spanEnds world =
-    (\envelopes -> [span' | e <- envelopes, SpanEnded span' _ _ _ <- [e.event]])
+    ( \envelopes -> [span' | e <- envelopes, OfEngine (SpanEnded span' _ _ _) <- [e.event]]
+    )
         <$> logged world
 
 -- | The commit a span's checkout is at, if it is in a repository.
@@ -2215,6 +2228,7 @@ revision = \case
 -- | The binds the run's log holds, each span to its agent, oldest first.
 spanBinds :: IORef World -> IO [(SpanId, AgentId)]
 spanBinds world =
-    ( \envelopes -> [(span', agent) | e <- envelopes, SpanBound span' agent <- [e.event]]
+    ( \envelopes ->
+        [(span', agent) | e <- envelopes, OfEngine (SpanBound span' agent) <- [e.event]]
     )
         <$> logged world

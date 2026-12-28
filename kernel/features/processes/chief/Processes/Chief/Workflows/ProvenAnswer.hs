@@ -11,13 +11,13 @@ module Processes.Chief.Workflows.ProvenAnswer (
 ) where
 
 import App.Command (Exit (..), Failure (..), relayForm)
-import App.Record (commented)
 import App.Show (proofSourceText, quoted)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Questions.Data.Stored.Question (Reply, kindName, replyWords)
+import Facts.Questions.Data.Stored.Decider (Proof (..))
+import Facts.Questions.Data.Stored.Question (kindName, replyWords)
 import Facts.Review.Logic.Verification (quoteText)
 import Processes.Chief.Logic.ProvenAnswer (
     Claim (..),
@@ -25,12 +25,13 @@ import Processes.Chief.Logic.ProvenAnswer (
     NotOpen (..),
     Refusal (..),
  )
-import Run.Event (Proof (..))
+import Run.Commands (commented)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.Artifact qualified as Artifact (pathText)
 import Shared.Stored.FilePath (pathText)
 import Shared.Stored.Id (runIdText)
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.Reply (Reply)
 import Shared.Stored.StepArtifact (Repo, repoText)
 
 {- | The whole line the quote stands on, and where, so chief sees what it

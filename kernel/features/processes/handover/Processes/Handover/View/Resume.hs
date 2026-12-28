@@ -30,7 +30,6 @@ import App.Command (
     Command (HandOver, InitResume, Resume, ShowArtifact, Sql),
     pathWord,
  )
-import App.Record (reopenInit, resumeInit)
 import App.Render (fuelBlock)
 import App.Show (
     LaterWords (..),
@@ -65,20 +64,30 @@ import Engine.Plan.Work (
     latest,
  )
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (tokenWordName)
+import Engine.Run.Codec (handoverReasonText, stopToken, tokenWordName)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
     Stop (..),
     StopCause (..),
  )
+import Engine.Run.Stored.Decision (Decision (weight), decisionLine)
+import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
 import Engine.Run.Stored.Span (Harness (..), SpanStart (..), TokenWord (..))
+import Engine.Run.Stored.Weight (byWeight)
 import Facts.Gaps.Data.Stored.Gap (
     Gap (..),
     Severity (Blocker),
     Tracked (..),
     isOpen,
+ )
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction (
+    About (..),
+    Instruction (..),
+    InstructionKind (GoalInstruction),
+    instructionKindText,
  )
 import Facts.Notes.Data.Stored.Stopgap (
     Stopgap (..),
@@ -86,6 +95,7 @@ import Facts.Notes.Data.Stored.Stopgap (
     stopgapKeyText,
  )
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
@@ -95,11 +105,13 @@ import Facts.Questions.Data.Stored.Question (
     replyWords,
     rulingLine,
  )
+import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (Parked))
 import Facts.Workgraph.Logic.Epic (Epic (..), ReadyEpic (..), stageName)
 import Facts.Workgraph.Logic.Task (TaskWork, childTaskId, pullRequest)
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.View.Packet (
     Cost (..),
@@ -124,31 +136,22 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
     observationType,
  )
-import Processes.Hooks.Logic.Hook (Called (..), Claim (..), latestClaim)
+import Processes.Hooks.Logic.Hook (Called (..))
 import Processes.Hooks.Logic.Route qualified as Route
 import Run.Catalog (AnyOutcome (..), Layer (..))
-import Run.Codec (
-    eventType,
-    handoverReasonText,
-    instructionKindText,
-    stopToken,
-    taskStateKind,
- )
+import Run.Claim (Claim (..), latestClaim)
+import Run.Commands (reopenInit, resumeInit)
 import Run.Event (
-    About (..),
     Envelope (..),
     Event (..),
-    Handover (..),
-    Instruction (..),
-    InstructionKind (GoalInstruction),
-    Session (..),
-    Start (..),
     artifactsOf,
+    eventType,
     placeOf,
-    runLabelText,
     spansOf,
  )
-import Run.Fold (
+import Run.Fold (unvoided)
+import Run.Lifecycle (Standing (..))
+import Run.State (
     Answer (..),
     RunState (..),
     askedAt,
@@ -157,12 +160,10 @@ import Run.Fold (
     recordedPr,
     standingOf,
     unarchived,
-    unvoided,
  )
-import Run.Lifecycle (Standing (..))
 import Run.Table (Steps)
 import Shared.List (lastMaybe)
-import Shared.Show (jsonText, sqlLoad, sqlText)
+import Shared.Show (cut, jsonText, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     Artifact (..),
     Blob (..),
@@ -187,6 +188,7 @@ import Shared.Stored.Id (
     runIdText,
  )
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.RunLabel (runLabelText)
 import Shared.Stored.StepArtifact (
     RunFlow (Leads),
     Task (..),
@@ -470,6 +472,7 @@ kernelFacts =
     , openQuestions
     , \input ->
         decisions (replacedNote input.state.run input.logged) input.state input.logged
+    , withoutUser
     , openWorkers
     , openGaps
     , stopgaps
@@ -841,13 +844,13 @@ sinceHandover input = foldMap (since . fst) (lastHandover input)
             (\what -> here input line.seq <> " " <> what)
             ( [eventType line.event | Took {} <- [line.event]]
                 <> [ "overridden to " <> stateNameText to <> ": " <> why
-                   | Overridden to why <- [line.event]
+                   | OfEngine (Overridden to why) <- [line.event]
                    ]
                 <> [ "asked "
                         <> kindName asking.question.kind
                         <> ": "
                         <> oneLineText asking.question.text
-                   | Asked asking _ <- [line.event]
+                   | OfQuestion (Asked asking _) <- [line.event]
                    , asking.question.qid `elem` [p.asking.question.qid | p <- input.state.pending]
                    ]
             )
@@ -1012,11 +1015,32 @@ decisions noteOn state logged =
                    ]
             )
     decidedBy line =
-        [qid | RuledOn qid _ <- [line.event]]
-            <> [qid | Answered qid _ _ _ <- [line.event]]
+        [qid | OfQuestion (RuledOn qid _) <- [line.event]]
+            <> [qid | OfQuestion (Answered qid _ _ _) <- [line.event]]
             <> [ about.question
-               | Instructed Instruction {about = Just about} _ <- [line.event]
+               | OfNote (Instructed Instruction {about = Just about} _) <- [line.event]
                ]
+
+{- | The decisions the run logged as made without the user, important first,
+then newest first, each on one line cut to 'decisionWidth'.
+-}
+withoutUser :: Input -> [Text]
+withoutUser input =
+    section
+        ("decided without the user (" <> tshow (length made) <> "):")
+        ( capped
+            "state show"
+            [ here input n <> " " <> cut decisionWidth (decisionLine decision)
+            | (n, decision) <- byWeight ((.weight) . snd) (reverse made)
+            ]
+        )
+  where
+    made =
+        [(line.seq, d) | line <- kept input, Observed (DecisionMade d) <- [line.event]]
+
+-- | The characters of a decision's line the packet shows: @state show@ prints it whole.
+decisionWidth :: Int
+decisionWidth = 300
 
 {- | Each subagent the run spawned that has not ended: its span, role and
 the first line of its brief.
@@ -1038,7 +1062,8 @@ openWorkers input =
         | (spanId, started) <- spansOf (kept input)
         , spanId `notElem` ended
         ]
-    ended = [spanId | line <- kept input, SpanEnded spanId _ _ _ <- [line.event]]
+    ended =
+        [spanId | line <- kept input, OfEngine (SpanEnded spanId _ _ _) <- [line.event]]
     firstLine =
         fromMaybe "" . find (not . Text.null . Text.strip) . Text.lines
 
@@ -1168,7 +1193,9 @@ sessions input =
             , maybe "-" (Text.pack . absPathText) ((.transcript) =<< started)
             ]
         | (SessionId sid, lines') <- sessionsOf input
-        , let started = lastMaybe [s | line <- toList lines', SessionStarted s <- [line.event]]
+        , let started =
+                lastMaybe
+                    [s | line <- toList lines', OfEngine (SessionStarted s) <- [line.event]]
         ]
 
 -- | CI and mergeable state are live GitHub reads: the run's own PR's commands.
@@ -1231,7 +1258,7 @@ block title text = case Text.lines text of
     [one] -> [title <> " " <> one]
     many -> title : map (\line -> if Text.null line then line else "  " <> line) many
 
-{- | At most 'cap' items, newest first as given, then how many more and the
+{- | At most 'cap' items, the first ones as given, then how many more and the
 command that lists them all (Appendix E's inline caps).
 -}
 capped :: Text -> [Text] -> [Text]

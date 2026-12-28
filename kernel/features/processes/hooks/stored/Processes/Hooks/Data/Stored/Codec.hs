@@ -1,4 +1,4 @@
--- | How the log spells a decision and a denial.
+-- | The JSON of a watchdog wait, which the hooks and the log spell alike, and of a decision and a denial in the log.
 module Processes.Hooks.Data.Stored.Codec (
     decisionData,
     decisionOf,
@@ -6,6 +6,8 @@ module Processes.Hooks.Data.Stored.Codec (
     denialOf,
     agentData,
     agentOf,
+    watchdogWaitData,
+    watchdogWaitOf,
 ) where
 
 import Data.Aeson (Object, Value, (.:), (.:?), (.=))
@@ -25,9 +27,18 @@ import Processes.Hooks.Data.Stored.Denial (
     ToolName (..),
     Verdict (..),
  )
+import Processes.Hooks.Data.Stored.Observation (
+    Attempts (..),
+    WatchdogWait (..),
+    parseAttempts,
+    watchdogWait,
+ )
+import Shared.Stored.Codec (ijsonNatural, verbatimAt)
+import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.Id (AgentId (..), Key (..))
-import Shared.Stored.StepArtifact (named, tag, tagged, unknownCase)
-import Shared.Stored.Text (parseVerbatim, verbatimText)
+import Shared.Stored.StepArtifact (tag, tagged, unknownCase)
+import Shared.Stored.Text (verbatimText)
+import Shared.Stored.Words (parseTimeText, timeText)
 
 decisionData :: Decision -> Series
 decisionData decision =
@@ -40,7 +51,7 @@ decisionOf obj =
     Decision
         <$> (obj .: "by" >>= deciderOf)
         <*> weightOf obj
-        <*> (obj .: "words" >>= named "verbatim words" parseVerbatim)
+        <*> verbatimAt "words" obj
 
 {- | The reason's key is @denial_reason@: the view @v_signals@ prints any
 @reason@, and a denial's may quote the command.
@@ -70,6 +81,31 @@ agentData = \case
 
 agentOf :: Object -> Parser Key
 agentOf obj = maybe Main (AgentKey . AgentId) <$> obj .:? "agent"
+
+{- | A watchdog wait: its times RFC 3339 UTC to the millisecond ('timeText'),
+its status OpenTelemetry's @http.response.status_code@.
+-}
+watchdogWaitData :: WatchdogWait -> Series
+watchdogWaitData wait =
+    "start_time" .= timeText wait.start
+        <> "end_time" .= timeText wait.end
+        <> "attempts" .= wait.attempts.attemptCount
+        <> "http_response_status_code" .= wait.status.statusCode
+
+-- | A watchdog wait from the hook's @waits@ or the log's payload.
+watchdogWaitOf :: Object -> Parser WatchdogWait
+watchdogWaitOf obj = do
+    from <- timeAt "start_time"
+    to <- timeAt "end_time"
+    tries <- countAt "attempts" >>= orFail "no attempt" . parseAttempts
+    got <-
+        countAt "http_response_status_code"
+            >>= orFail "no HTTP status code" . parseHttpStatus
+    orFail "a watchdog wait ends before it starts" (watchdogWait from to tries got)
+  where
+    timeAt key = obj .: key >>= \raw -> orFail ("no time " <> show raw) (parseTimeText raw)
+    countAt key = obj .: key >>= ijsonNatural
+    orFail why = maybe (fail why) pure
 
 deciderEncoding :: DecidedBy -> Encoding
 deciderEncoding =

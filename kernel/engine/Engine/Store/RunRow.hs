@@ -1,5 +1,5 @@
 {- | One row of @runs@, flat as SQL holds it: a write-once index of a run's
-first event, built from it by "Run.EventCodec". Beside it the table's
+first event, built from it by "Run.Codec". Beside it the table's
 DDL, its append-only triggers and its row's 'Insert'.
 -}
 module Engine.Store.RunRow (RunRow (..), table, triggers, runInsert) where

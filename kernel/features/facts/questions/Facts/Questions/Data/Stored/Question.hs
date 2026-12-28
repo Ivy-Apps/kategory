@@ -67,7 +67,6 @@ module Facts.Questions.Data.Stored.Question (
     ask,
     Route (..),
     route,
-    Reply (..),
     replyText,
     replyWords,
     otherNote,
@@ -75,13 +74,10 @@ module Facts.Questions.Data.Stored.Question (
     deliver,
     questionLine,
     handback,
-    byWeight,
     rulingLine,
     rulingPrefix,
 ) where
 
-import Data.List (sortOn)
-import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Rung (Rung (..))
@@ -94,11 +90,12 @@ import Engine.Run.Stored.Principal (
     principalPlan,
     principalShape,
  )
-import Engine.Run.Stored.Weight (Weight (..), rulingPrefix)
+import Engine.Run.Stored.Weight (Weight (..), byWeight, rulingPrefix)
 import GHC.Records (HasField (..))
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (EventId, RunId, eventIdText, runIdText)
 import Shared.Stored.QId (QId (..), parseQId, qidText)
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.Text (
     OneLine,
     Verbatim,
@@ -423,12 +420,6 @@ deliver = \case
     ByRole parent _ _ -> ParentRun parent.run
     ByCaller _ -> TheCaller
 
-{- | An answer from above: one of the options the question offered, or a
-reply that is none of them, which may be a new request.
--}
-data Reply = Chose Text | Other Text
-    deriving stock (Eq, Show)
-
 -- | The reply's text, marked with what it asks of the run that reads it, if anything ('otherNote').
 replyText :: Kind -> Reply -> Text
 replyText kind reply =
@@ -480,11 +471,7 @@ handback first run important rulings =
     Text.unlines $
         [first, "Run: " <> runIdText run]
             <> important
-            <> map rulingLine (byWeight rulings)
-
--- | The rulings, 'Important' ones first, each weight in the order given.
-byWeight :: [Ruling] -> [Ruling]
-byWeight = sortOn (Down . (.proposal.weight))
+            <> map rulingLine (byWeight (.proposal.weight) rulings)
 
 -- | As @state show@ lists one: what, why, and what it costs if wrong.
 rulingLine :: Ruling -> Text

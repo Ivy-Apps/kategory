@@ -44,6 +44,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (diffUTCTime)
 import Engine.Graph.Flow (AgentRole)
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (Model (..), SpanStart (..), Usage (..), isSpawn)
 import Facts.Review.Data.Stored.Finding (
     Category (..),
@@ -53,7 +54,6 @@ import Facts.Review.Data.Stored.Finding (
     DropReason (..),
     Finding (..),
     FindingId,
-    Line,
     Location (..),
     MergeVerdict (..),
     NonBlocking (..),
@@ -77,7 +77,6 @@ import Facts.Review.Data.Stored.Finding (
     fingerprint,
     fingerprintText,
     lane,
-    lineNumber,
     linesEnd,
     linesStart,
     origin,
@@ -92,6 +91,10 @@ import Facts.Review.Data.Stored.Reviewer (
     ruleText,
  )
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
+import Facts.Review.Data.Stored.Verification (
+    VerificationCase (..),
+    verificationCaseText,
+ )
 import Facts.Review.Logic.Clamp (Capped (..), capSourceName)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
@@ -110,9 +113,7 @@ import Facts.Review.Logic.Verification (
     Dropped (..),
     Treatment (..),
     Unverdicted (..),
-    VerificationCase (..),
     shownSeverity,
-    verificationCaseText,
  )
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.View.Render (
@@ -136,11 +137,11 @@ import Facts.Review.View.Render (
     verdictOf,
     viewStage,
  )
-import Run.Event (Envelope (..), Start (..), spansOf)
-import Run.Fold (RunState (..), fuelOf, standingOf)
+import Run.Event (Envelope (..), spansOf)
 import Run.Lifecycle (Standing (..), StatusCase (..), statusName)
+import Run.State (RunState (..), fuelOf, standingOf)
 import Shared.Show (jsonText)
-import Shared.Stored.FilePath (Path, pathText)
+import Shared.Stored.FilePath (Line, Path, lineNumber, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel)
 import Shared.Stored.Id (RunId, SpanId, runIdText, shardIdText)

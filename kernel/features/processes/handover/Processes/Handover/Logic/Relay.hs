@@ -82,7 +82,6 @@ module Processes.Handover.Logic.Relay (
     contextLine,
 ) where
 
-import App.Record (failedCommand, failedHandback, goneCommand)
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Aeson (FromJSON (..), withObject, (.!=), (.:), (.:?))
@@ -99,7 +98,12 @@ import Data.Time (Day, defaultTimeLocale, formatTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Plan.Work (Work (..))
+import Engine.Run.Stored.Event (
+    EngineEvent (Restarted, SessionStarted, SpanStarted),
+    Session (..),
+ )
 import Engine.Run.Stored.Span (SpanStart (..), isSpawn)
+import Facts.Workgraph.Api (WorkgraphEvent (Spawning))
 import Numeric.Natural (Natural, minusNaturalMaybe)
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),
@@ -110,22 +114,14 @@ import Processes.Handover.Data.Stored.SelfResume (
     Tokens (..),
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (WakeArmed))
+import Run.Commands (failedCommand, failedHandback, goneCommand)
 import Run.Event (
     Envelope (..),
-    Event (
-        HandedOver,
-        Observed,
-        Restarted,
-        SelfResumed,
-        SessionStarted,
-        SpanStarted,
-        Spawning
-    ),
-    Session (..),
+    Event (HandedOver, Observed, OfEngine, OfWorkgraph, SelfResumed),
  )
-import Run.Fold (RunState (..), Worker)
 import Run.Lifecycle (Standing (..))
 import Run.Role (leads)
+import Run.State (RunState (..), Worker)
 import Run.Strictness (Strictness)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (AbsPath)
@@ -360,7 +356,9 @@ endWaitHolds wait envelopes = case break launched (reverse envelopes) of
   where
     launched envelope = not (null [() | SelfResumed (SuccessorLaunched _) <- [envelope.event]])
     holds predecessor envelope = case wait of
-        Bound -> or [byInit session.trigger | SessionStarted session <- [envelope.event]]
+        Bound ->
+            or
+                [byInit session.trigger | OfEngine (SessionStarted session) <- [envelope.event]]
         Idle ->
             or
                 [ Just armer == predecessor
@@ -382,7 +380,10 @@ no origin.
 origin :: [Event] -> Maybe AbsPath
 origin events =
     listToMaybe
-        [dir | SessionStarted session <- events, Just dir <- [session.launchDir]]
+        [ dir
+        | OfEngine (SessionStarted session) <- events
+        , Just dir <- [session.launchDir]
+        ]
 
 -- | The run's restarts: its handovers, one successor each.
 restarts :: [Event] -> Natural
@@ -522,13 +523,13 @@ pays, a researcher's apart.
 -}
 tallyOf :: Bool -> Event -> [Tally]
 tallyOf beforeDrain event =
-    [Records ref.task | beforeDrain, Spawning ref <- [event]]
+    [Records ref.task | beforeDrain, OfWorkgraph (Spawning ref) <- [event]]
         <> [ Pays
-           | SpanStarted start@SpanStart {role, parent = Nothing} <- [event]
+           | OfEngine (SpanStarted start@SpanStart {role, parent = Nothing}) <- [event]
            , isSpawn start
            , not (spawnsInHandover (Just role))
            ]
-        <> [Clears | Restarted <- [event]]
+        <> [Clears | OfEngine Restarted <- [event]]
 
 {- | Why the lead may not spawn this role, in this mode, its drain owing so,
 and with these child leads at work: in handover mode, any but a researcher,
