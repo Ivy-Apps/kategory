@@ -405,7 +405,7 @@ RUN state record ready.done <pr-url>
   options:
     state record ready.done <pr-url> - on to gaps
   fuel: low
-Ship: the skill's gates, then mark the PR ready.
+Ship: the skill's gates. Then put what `state report decisions --run r7f2 --pr` prints into the PR body: in place of this run's old block, else after the last details block, but above QA's. Then mark the PR ready.
 
 == gaps
 RUN state record gaps.done
@@ -414,7 +414,7 @@ RUN state record gaps.done
   options:
     state record gaps.done - the flow ends
   fuel: low
-Gaps: read this run's gaps, its child runs' included: `state report gaps --run r7f2`. Log each gap the run hit but never logged: `state record gap --source <harness|code|setup> ...`. Fix each wrong source: `state gap source <run:seq> <harness|code|setup>`. A 10x lead also logs a gap only its children together show, such as one friction three children hit. For a clear duplicate of a gap a `similar:` line names, run that line's `fix: state gap same` line. Never fix, close or wont-fix a gap: `close-gaps` does that. Then run its `done` option.
+Gaps: read this run's gaps, its child runs' included: `state report gaps --run r7f2`. Log each gap the run hit but never logged: `state record gap --source <harness|code|setup> ...`. Fix each wrong source: `state gap source <run:seq> <harness|code|setup>`. A 10x lead also logs a gap only its children together show, such as one friction three children hit. For a clear duplicate of a gap a `similar:` line names, run that line's `fix: state gap same` line. Never fix, close or wont-fix a gap: `close-gaps` does that. An engineer first does this: put what `state report decisions --run r7f2 --pr` prints into the PR body: in place of this run's old block, else after the last details block, but above QA's. Then run its `done` option.
 
 
 == fuel
@@ -826,7 +826,7 @@ RUN state record ready.done <pr-url>
   options:
     state record ready.done <pr-url> - on to gaps
   fuel: balanced
-Ship: the skill's gates, then mark the PR ready.
+Ship: the skill's gates. Then put what `state report decisions --run r7f2 --pr` prints into the PR body: in place of this run's old block, else after the last details block, but above QA's. Then mark the PR ready.
 
 == gaps
 RUN state record gaps.done
@@ -835,7 +835,7 @@ RUN state record gaps.done
   options:
     state record gaps.done - the flow ends
   fuel: balanced
-Gaps: read this run's gaps, its child runs' included: `state report gaps --run r7f2`. Log each gap the run hit but never logged: `state record gap --source <harness|code|setup> ...`. Fix each wrong source: `state gap source <run:seq> <harness|code|setup>`. A 10x lead also logs a gap only its children together show, such as one friction three children hit. For a clear duplicate of a gap a `similar:` line names, run that line's `fix: state gap same` line. Never fix, close or wont-fix a gap: `close-gaps` does that. Then run its `done` option.
+Gaps: read this run's gaps, its child runs' included: `state report gaps --run r7f2`. Log each gap the run hit but never logged: `state record gap --source <harness|code|setup> ...`. Fix each wrong source: `state gap source <run:seq> <harness|code|setup>`. A 10x lead also logs a gap only its children together show, such as one friction three children hit. For a clear duplicate of a gap a `similar:` line names, run that line's `fix: state gap same` line. Never fix, close or wont-fix a gap: `close-gaps` does that. An engineer first does this: put what `state report decisions --run r7f2 --pr` prints into the PR body: in place of this run's old block, else after the last details block, but above QA's. Then run its `done` option.
 
 
 == fuel
@@ -1245,7 +1245,7 @@ RUN state record ready.done <pr-url>
   options:
     state record ready.done <pr-url> - on to gaps
   fuel: max
-Ship: the skill's gates, then mark the PR ready.
+Ship: the skill's gates. Then put what `state report decisions --run r7f2 --pr` prints into the PR body: in place of this run's old block, else after the last details block, but above QA's. Then mark the PR ready.
 
 == gaps
 RUN state record gaps.done
@@ -1254,6 +1254,6 @@ RUN state record gaps.done
   options:
     state record gaps.done - the flow ends
   fuel: max
-Gaps: read this run's gaps, its child runs' included: `state report gaps --run r7f2`. Log each gap the run hit but never logged: `state record gap --source <harness|code|setup> ...`. Fix each wrong source: `state gap source <run:seq> <harness|code|setup>`. A 10x lead also logs a gap only its children together show, such as one friction three children hit. For a clear duplicate of a gap a `similar:` line names, run that line's `fix: state gap same` line. Never fix, close or wont-fix a gap: `close-gaps` does that. Then run its `done` option.
+Gaps: read this run's gaps, its child runs' included: `state report gaps --run r7f2`. Log each gap the run hit but never logged: `state record gap --source <harness|code|setup> ...`. Fix each wrong source: `state gap source <run:seq> <harness|code|setup>`. A 10x lead also logs a gap only its children together show, such as one friction three children hit. For a clear duplicate of a gap a `similar:` line names, run that line's `fix: state gap same` line. Never fix, close or wont-fix a gap: `close-gaps` does that. An engineer first does this: put what `state report decisions --run r7f2 --pr` prints into the PR body: in place of this run's old block, else after the last details block, but above QA's. Then run its `done` option.
 
 
