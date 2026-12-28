@@ -53,7 +53,8 @@ let
 
   # The laws of #360's Tests table over the real table and records.
   # `roles` are the records, `prose` maps a prose name to its fragment, and
-  # `golden` holds today's records, each { capabilities skills operations prose }.
+  # `golden` holds today's records, each { capabilities skills operations }. It
+  # has no prose: the check `agent-context` pins the texts a role gets.
   check =
     {
       table,
@@ -119,7 +120,9 @@ let
       lean = failing extras;
       shrinking = failing shrinks;
       drifted = lib.attrNames (
-        lib.filterAttrs (role: _: derive table role != golden.${role} or null) roles
+        lib.filterAttrs (
+          role: _: removeAttrs (derive table role) [ "prose" ] != golden.${role} or null
+        ) roles
       );
     in
     assert lib.assertMsg (
