@@ -57,7 +57,7 @@ import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
 import Engine.Graph.Flow (AgentRole (..), roleText, unqualify)
 import Engine.Graph.Step (StateName (..), eventText)
-import Engine.Run.Codec (tokenWordName)
+import Engine.Run.Codec (tokenWordName, weightData, weightOf)
 import Engine.Run.Stored.Child (Child (..), Said (..), Stop (..))
 import Engine.Run.Stored.Concern (Concern (..), concernItems)
 import Engine.Run.Stored.Principal (
@@ -78,7 +78,6 @@ import Engine.Run.Stored.Span (
     Told (..),
     parseHarness,
  )
-import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Upcast (
@@ -188,6 +187,14 @@ import Processes.Handover.Data.Stored.SelfResume (
     relayRefusalText,
     spawnRefusalText,
  )
+import Processes.Hooks.Data.Stored.Codec (
+    agentData,
+    agentOf,
+    decisionData,
+    decisionOf,
+    denialData,
+    denialOf,
+ )
 import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
     Quiet (..),
@@ -262,7 +269,6 @@ import Shared.Stored.IJson (ijsonOf, ijsonValue)
 import Shared.Stored.Id (
     AgentId (..),
     Digest,
-    Key (..),
     RunId,
     SessionId,
     ShardId,
@@ -1183,8 +1189,8 @@ eventDecoders =
         ( "agent_error"
         , \obj ->
             fmap Observed $
-                AgentErrored . maybe Main (AgentKey . AgentId)
-                    <$> obj .:? "agent"
+                AgentErrored
+                    <$> agentOf obj
                     <*> (obj .: "error_type" >>= named "error type" (parseByName errorKindText))
                     <*> obj .: "detail"
         )
@@ -1233,8 +1239,8 @@ eventDecoders =
         ( "handback_refused"
         , \obj ->
             fmap Observed $
-                HandbackRefused . maybe Main (AgentKey . AgentId)
-                    <$> obj .:? "agent"
+                HandbackRefused
+                    <$> agentOf obj
                     <*> (AgentRole <$> obj .: "role")
                     <*> (obj .:? "span" >>= traverse spanIdOf)
                     <*> handbackRefusalOf obj
@@ -1249,6 +1255,8 @@ eventDecoders =
                     <*> findingIdAt obj
                     <*> repairOf obj
         )
+    , ("decision", fmap (Observed . DecisionMade) . decisionOf)
+    , ("tool_denied", fmap (Observed . CallDenied) . denialOf)
     , ("hard_stop_crossed", fmap (SelfResumed . HardStopCrossed) . tokensAt)
     , ("drain_started", fmap (SelfResumed . DrainStarted) . tokensAt)
     ,
@@ -1441,9 +1449,7 @@ toldOf obj = do
                 <> show (tokenWordName word)
             )
 
-{- | An observation's payload: the main agent is the one with no @agent@
-key, as a hook names no id for it.
--}
+-- | An observation's payload.
 observationData :: Observation -> Series
 observationData = \case
     AgentErrored agent kind detail ->
@@ -1468,10 +1474,8 @@ observationData = \case
             <> "handback" .= handback
     HandbackRepaired (AgentRole role) finding repair ->
         "role" .= role <> findingIdData finding <> repairData repair
-  where
-    agentData = \case
-        Main -> mempty
-        AgentKey agent -> "agent" .= agent.agentIdText
+    DecisionMade decision -> decisionData decision
+    CallDenied denial -> denialData denial
 
 {- | Why a hand-back was refused: its stable code as OpenTelemetry's
 @error.type@, and the case's own fields.
@@ -2359,21 +2363,6 @@ saidData = \case
     AsksUp qid -> tag "asks_up" <> "qid" .= qidText qid
     Awaits on summary -> tag "awaits" <> "on" .= waitingText on <> "summary" .= oneLineText summary
     Ended stop -> tag "ended" <> stopData reasonText stop
-
-{- | Only an 'Important' weight writes its key: a payload without one, as
-every one before weights came, is 'Routine'.
--}
-weightData :: Weight -> Series
-weightData = \case
-    Routine -> mempty
-    Important -> "important" .= True
-
-weightOf :: Object -> Parser Weight
-weightOf obj =
-    obj .:? "important" <&> \case
-        Just True -> Important
-        Just False -> Routine
-        Nothing -> Routine
 
 {- | A shard's scope, an optional boolean key: absent on a 'Whole' shard,
 so it writes what an older kernel wrote, and every older shard reads

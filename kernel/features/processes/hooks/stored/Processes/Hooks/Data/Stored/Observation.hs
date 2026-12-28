@@ -48,6 +48,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Engine.Graph.Flow (AgentRole (..))
+import Engine.Run.Stored.Decision (Decision, decisionLine)
 import Facts.Review.Data.Stored.Finding (FindingId, findingIdText)
 import Facts.Review.Logic.Handback (Repair, repairCase, repairCaseText)
 import Numeric.Natural (Natural)
@@ -57,8 +58,10 @@ import Processes.Handbacks.Data.Stored.Refusal (
     refusalCaseText,
  )
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
+import Processes.Hooks.Data.Stored.Denial (Denial (..), denierText)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
+import Shared.Stored.Text (oneLineText, plainLine)
 import Shared.Stored.Words (timeText, tshow)
 
 data Observation
@@ -106,6 +109,10 @@ data Observation
       only after this repair: its id names the raise, and so its span.
       -}
       HandbackRepaired AgentRole FindingId Repair
+    | -- | A design decision, logged as it was made.
+      DecisionMade Decision
+    | -- | A tool call was blocked before it ran.
+      CallDenied Denial
     deriving stock (Eq, Show)
 
 -- | An observation's event type, as the log and @state sql@'s @events.type@ spell it.
@@ -121,6 +128,8 @@ observationType = \case
     ItemLoaded _ _ -> "item_loaded"
     HandbackRefused {} -> "handback_refused"
     HandbackRepaired {} -> "handback_repaired"
+    DecisionMade _ -> "decision"
+    CallDenied _ -> "tool_denied"
 
 -- | An observation as @state show@ lists it: one line.
 observationLine :: Observation -> Text
@@ -175,6 +184,12 @@ observationLine = \case
             <> findingIdText finding
             <> "): "
             <> repairCaseText (repairCase repair)
+    DecisionMade decision -> "decision " <> decisionLine decision
+    CallDenied denial ->
+        "call denied ("
+            <> oneLineText (plainLine (agentKeyText denial.caller))
+            <> ") by "
+            <> denierText denial.denier
   where
     agentKeyText = \case
         Main -> "main agent"

@@ -41,7 +41,6 @@ module App.Next (
     drained,
     handedOn,
     HarnessTool (..),
-    ToolName (..),
     Tools,
     deliver,
     AdvisedSpawn (..),
@@ -279,6 +278,7 @@ import Processes.Handbacks.Logic.Handback (
  )
 import Processes.Handover.Logic.Relay (childLeadRoom)
 import Processes.Handover.Logic.Relay qualified as Relay
+import Processes.Hooks.Data.Stored.Denial (ToolName (..))
 import Run.Catalog (AnyOutcome (..), AnyStep (..), shownEdges, stepNamed)
 import Run.Catalog qualified as Catalog
 import Run.Codec (
@@ -2453,12 +2453,6 @@ spawner ('Ask.Spawner') or its continuer ('Ask.Continuer').
 -}
 data HarnessTool = SpawnerTool | ContinuerTool
     deriving stock (Eq, Ord, Show, Enum, Bounded)
-
-{- | A harness tool's name, as the harness gives it: the kernel names no
-harness, so it prints the name it is told.
--}
-newtype ToolName = ToolName Text
-    deriving stock (Eq, Show)
 
 -- | The tools the harness names, each by its name.
 type Tools = Map HarnessTool ToolName

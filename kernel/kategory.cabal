@@ -129,6 +129,7 @@ library engine
     Engine.Graph.Meter
     Engine.Graph.Path
     Engine.Graph.Step
+    Engine.Graph.Stored.AgentRole
     Engine.Graph.Stored.Step.Fuel
     Engine.Graph.Stored.Step.Pick
     Engine.Graph.Ty
@@ -137,6 +138,7 @@ library engine
     Engine.Run.Rung
     Engine.Run.Stored.Child
     Engine.Run.Stored.Concern
+    Engine.Run.Stored.Decision
     Engine.Run.Stored.Principal
     Engine.Run.Stored.Span
     Engine.Run.Stored.Weight
@@ -596,8 +598,13 @@ library processes-handover-stored
 library processes-hooks-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/hooks/stored
-  exposed-modules: Processes.Hooks.Data.Stored.Observation
+  exposed-modules:
+    Processes.Hooks.Data.Stored.Codec
+    Processes.Hooks.Data.Stored.Denial
+    Processes.Hooks.Data.Stored.Observation
+
   build-depends:
+    , aeson
     , kategory:engine
     , kategory:facts-review
     , kategory:processes-handbacks-stored

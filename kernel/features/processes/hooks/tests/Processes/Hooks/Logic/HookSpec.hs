@@ -61,6 +61,15 @@ import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (DrainFinished),
     Tokens (..),
  )
+import Processes.Hooks.Data.Stored.Denial (
+    DeniedCall (..),
+    Denier (..),
+    GuardName (..),
+    RuleName (..),
+    ToolCallId (..),
+    ToolName (..),
+    Verdict (..),
+ )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
     Observation (HandbackRefused),
