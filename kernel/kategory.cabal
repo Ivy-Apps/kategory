@@ -469,6 +469,7 @@ library facts-roadmap
     Facts.Roadmap.Logic.Merge
     Facts.Roadmap.Logic.Standing
     Facts.Roadmap.Logic.Take
+    Facts.Roadmap.Logic.Writer
     Facts.Roadmap.View.MergeGuard
     Facts.Roadmap.Workflows.MergeGuard
 
@@ -740,6 +741,7 @@ library run-testlib
     , kategory:facts-requirements-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:flows-architect
@@ -1138,6 +1140,8 @@ library run-tests
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:flows-architect
@@ -1424,6 +1428,7 @@ library facts-roadmap-tests
     Facts.Roadmap.Logic.MergeSpec
     Facts.Roadmap.Logic.StandingSpec
     Facts.Roadmap.Logic.TakeSpec
+    Facts.Roadmap.Logic.WriterSpec
     Facts.Roadmap.Workflows.MergeGuardSpec
 
   build-depends:
@@ -1618,6 +1623,8 @@ library processes-chief-tests
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:joined-run

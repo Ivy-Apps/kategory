@@ -67,6 +67,7 @@ import Facts.Review.Testlib.FindingGen qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genSlot, genTier)
 import Facts.Review.Testlib.ShardGen (genRaise, genShard, genShardRef)
 import Facts.Review.Testlib.SourceGen (genSource)
+import Facts.Roadmap.Testlib.RoadmapGen (genRoadmapEvent)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), fanOuts)
 import Facts.Workgraph.Testlib.EpicGen (genEpicMove)
@@ -236,6 +237,7 @@ genEvent =
                 [ Chief.ItemsShown <$> Gen.nonEmpty (Range.linear 1 3) genShown
                 , Chief.Acted <$> genAct
                 ]
+        , Roadmap <$> genRoadmapEvent
         ]
 
 -- | Any reviewer move, of every case.
