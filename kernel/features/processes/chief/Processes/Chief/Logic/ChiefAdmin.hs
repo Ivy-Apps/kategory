@@ -7,6 +7,7 @@ module Processes.Chief.Logic.ChiefAdmin (
     Ask (..),
     Opening,
     parseOpening,
+    deploySentence,
     Start (..),
     startJson,
     Refusal (..),
@@ -122,14 +123,26 @@ deploys order roadmap opening = do
         (standing Map.empty roadmap item == Just Deploying)
         (Left (NotDeploying order item))
 
--- | The item of an opening that ends with exactly @Roadmap deploy of \<item>.@
+-- | The item of an opening that ends with exactly 'deploySentence'.
 deployOf :: Opening -> Maybe ItemId
 deployOf (Opening opening) = do
     (before, item) <-
-        Text.breakOnEnd "Roadmap deploy of "
-            <$> Text.stripSuffix "." (verbatimText opening)
+        Text.breakOnEnd beforeItem
+            <$> Text.stripSuffix afterItem (verbatimText opening)
     guard (not (Text.null before))
     either (const Nothing) Just (parseItemId item)
+  where
+    (beforeItem, afterItem) = aroundItem
+
+-- | How an opening on the autonomous mode's line ends, for a reader.
+deploySentence :: Text
+deploySentence = beforeItem <> "<item>" <> afterItem
+  where
+    (beforeItem, afterItem) = aroundItem
+
+-- | The words of 'deploySentence' before the item's id and after it.
+aroundItem :: (Text, Text)
+aroundItem = ("Roadmap deploy of ", ".")
 
 {- | Chief's words first, so a leading @/skill@ runs it. The space ends that
 skill's name: a line break may not.

@@ -55,10 +55,11 @@ covers the act.**
 - **Autonomous mode is such a permission.** The user switches it on and off in
   their own words, and chief's log keeps them. It covers each open question of
   every agent. It ends only at `off`, not when the user writes. Where this ADR
-  asks for the user's word, the mode's line is that word. The user keeps two
-  things: a PR's approval on GitHub and `state stop`. Closing issues and merging
-  a PR outside the roadmap keep their rules. The mode never changes
-  which roadmap items are ready. Its rules are in
+  asks for the user's word, the mode's line is that word, with two limits. It
+  starts the admin session only for a requested roadmap deploy, and it never
+  closes an issue. The user keeps two things: a PR's approval on GitHub and
+  `state stop`. Merging a PR outside the roadmap keeps its rule. The mode never
+  changes which roadmap items are ready. Its rules are in
   [the mode's guide](../../frontend/skills/custom/chief/references/autonomous.md).
 - **The second opinion is blind.** It never sees chief's pick. Without a
   permission it is a gate: one `UNSURE` leaves the question to the user.

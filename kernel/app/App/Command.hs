@@ -2036,7 +2036,10 @@ commandInfo steps scope argv =
                 <$> textOption
                     "order"
                     "<seq>"
-                    "the line of your run with the user's words that ask for the session. The autonomous mode's line starts only a deploy the roadmap waits for: the prompt then ends with exactly 'Roadmap deploy of <item>.'"
+                    ( "the line of your run with the user's words that ask for the session. The autonomous mode's line starts only a deploy the roadmap waits for: the prompt then ends with exactly '"
+                        <> Text.unpack ChiefAdmin.deploySentence
+                        <> "'"
+                    )
                 <*> textArgument "<prompt>"
             )
     chiefAutonomous =
@@ -2628,7 +2631,7 @@ commandInfo steps scope argv =
                 ( textOption
                     "quote"
                     "<line>"
-                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. A line of a permission of the user's in force needs no opinion, and answers any open question"
+                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. A line of a permission of the user's in force needs no opinion, and answers any open question. The autonomous mode's line needs none either, and answers a parked question too, and one not yet handed up that may go to the user"
                 )
             <*> optional
                 ( textOption

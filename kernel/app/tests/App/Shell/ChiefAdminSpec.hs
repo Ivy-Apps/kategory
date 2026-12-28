@@ -4,7 +4,7 @@ who may ask, and that it logs nothing.
 module App.Shell.ChiefAdminSpec (spec) where
 
 import App.Shell qualified as Shell
-import App.Testlib.ChiefWorld (chiefLogs)
+import App.Testlib.ChiefWorld (chiefLogs, switchedOn)
 import App.Testlib.World
 import Data.Aeson (Value (Null), decodeStrict, object, (.=))
 import Data.Foldable (for_)
@@ -14,6 +14,7 @@ import Data.Text qualified as Text
 import Facts.Roadmap.Api (RoadmapEvent (DeployRequested))
 import Facts.Roadmap.Testlib.Fixtures (added, lower, prSet, seenMerged)
 import Run.Event (Event (Roadmap))
+import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (ExitFailure))
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -163,14 +164,11 @@ told world words' = do
 
 -- | The user turned the autonomous mode on for a chief: the seq of its line.
 modeOn :: IORef World -> IO Text
-modeOn world = do
-    _ <- chiefOf world
-    succeeds world ["chief", "autonomous", "on", "go on, deploy web"]
-    lastLine world
+modeOn world = chiefOf world *> (tshow <$> switchedOn world)
 
 -- | The seq of the last line of chief's run.
 lastLine :: IORef World -> IO Text
-lastLine world = Text.pack . show . length <$> loggedEvents world
+lastLine world = tshow . length <$> loggedEvents world
 
 -- | A chief the user told to deploy web: the line's seq.
 toldToDeploy :: IORef World -> IO Text

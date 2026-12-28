@@ -7085,7 +7085,10 @@ adminRefused = \case
     ChiefAdmin.NoDeployAsked order ->
         onOrder
             order
-            "the autonomous mode's line starts only a deploy of the roadmap: the prompt must end with exactly 'Roadmap deploy of <item>.'"
+            ( "the autonomous mode's line starts only a deploy of the roadmap: the prompt must end with exactly '"
+                <> ChiefAdmin.deploySentence
+                <> "'"
+            )
     ChiefAdmin.NotDeploying order item ->
         onOrder
             order

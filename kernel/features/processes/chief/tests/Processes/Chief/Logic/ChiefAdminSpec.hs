@@ -129,6 +129,7 @@ spec = describe "the admin session's start" $ do
             , "Roadmap deploy of lower, upper."
             , "Roadmap deploy of ."
             , "roadmap deploy of lower."
+            , "lower."
             ]
             $ \words' ->
                 it ("starts none for other last words: " <> show words') $

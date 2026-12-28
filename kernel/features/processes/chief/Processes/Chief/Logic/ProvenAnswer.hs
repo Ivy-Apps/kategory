@@ -1,8 +1,9 @@
 {- | Whether chief may answer an agent's question alone, on proof. A quote of a
-permission of the user's in force is enough for any open question. Any other
-quote, of the user's own words or of a file on main, answers only some kinds,
-and takes a blind second opinion that agrees. Pure: the caller reads the
-evidence and words the refusal.
+permission of the user's in force is enough for any open question. One of the
+autonomous mode's line is enough for any that waits: open, parked, or not yet
+handed up where its run may send it up. Any other quote, of the user's own
+words or of a file on main, answers only some kinds, and takes a blind second
+opinion that agrees. Pure: the caller reads the evidence and words the refusal.
 
 This checks chief's mistakes. It is no two-person control: chief spawns the
 opinion and could type its hand-back.

@@ -1,7 +1,7 @@
 -- | @state answer --quote@ by chief over the doubles: its own answer, on proof.
 module App.Shell.ProvenAnswerSpec (spec) where
 
-import App.Testlib.ChiefWorld (deeds)
+import App.Testlib.ChiefWorld (deeds, modeWords, switchedOn)
 import App.Testlib.World
 import Control.Monad (void)
 import Data.Aeson (Value (Null))
@@ -254,6 +254,16 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
 
                 refusesAll world whyOff (byMode qid)
 
+        it "hands a question in triage up before it answers it" $ \world -> do
+            qid <- askedInTriage world
+            inTriage <- loggedEventsIn world otherNotes
+            _ <- switchedOn world
+
+            succeeds world ("answer" : byMode qid)
+
+            loggedEventsIn world otherNotes `gainedSince` inTriage
+                `shouldReturn` ["forwarded", "answered"]
+
         it "answers no closed question" $ \world -> do
             qid <- launchedAsking world "Design"
             succeeds world ["answer", qid <> " B", "--said", "B"]
@@ -467,11 +477,8 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             )
         ,
             ( "a question its agent has not handed up yet"
-            , noOpinion
-            , \world -> do
-                _ <- launchedAsking world "Design"
-                byOthersSession world "/other" $
-                    askedQId world ["--kind", "Design", "which", "cache?"]
+            , "its agent has yet to rule on it or forward it to the user"
+            , askedInTriage
             )
         , ("a child's question", noOpinion, askedByChild)
         ]
@@ -667,17 +674,8 @@ userPermission = "You may confirm small plans yourself."
 onPermission :: Text -> [Text]
 onPermission qid = ["answer", qid <> " A", "--quote", "small plans"]
 
-modeWords :: Text
-modeWords = "go on in autonomous mode"
-
 switching :: Text -> [Text] -> [Text]
 switching turn = (["chief", "autonomous", turn] <>)
-
--- | The user switched the mode on: the seq of its line.
-switchedOn :: IORef World -> IO Natural
-switchedOn world = do
-    succeeds world (switching "on" [modeWords])
-    lastSeq world isInstructed
 
 switchedOff :: IORef World -> IO ()
 switchedOff world = succeeds world (switching "off" ["I'm back"])
@@ -742,6 +740,16 @@ askedByChild world = do
     _ <- launchedAsking world "Design"
     qid <- inChild world (askedQId world ["--kind", "Design", "which", "store?"])
     qid <$ byOthersAgent world ["forward", qid]
+
+-- | A Pick the launched run asked itself, which it has not handed up: its log ends with the ask.
+askedInTriage :: IORef World -> IO Text
+askedInTriage world = do
+    _ <- launchedAsking world "Design"
+    qid <-
+        byOthersSession world "/other" $
+            askedQId world ["--kind", "Pick", "which", "cache?"]
+    last <$> loggedEventsIn world otherNotes `shouldReturn` "asked"
+    pure qid
 
 -- | The launched run heard its child's question as a Pick, as a hand-back typed so logs it.
 heardAsPick :: QId -> [EventRow] -> [EventRow]

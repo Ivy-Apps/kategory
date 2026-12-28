@@ -1774,7 +1774,6 @@ library processes-autonomous-tests
     , hspec-hedgehog
     , kategory:processes-autonomous
     , kategory:processes-autonomous-testlib
-    , kategory:shared
     , kategory:shared-testlib
     , text
 

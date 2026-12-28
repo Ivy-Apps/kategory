@@ -26,6 +26,8 @@ module App.Testlib.ChiefWorld (
     during,
     appendsIn,
     chiefLogs,
+    modeWords,
+    switchedOn,
     change,
     plan,
     onPull,
@@ -280,6 +282,16 @@ chiefLogs :: IORef World -> [Event] -> IO ()
 chiefLogs world events = do
     chief <- parsedRunId =<< runOf world
     inWorld world (appendsIn chief (const events))
+
+-- | The user's words 'switchedOn' logs.
+modeWords :: Text
+modeWords = "go on in autonomous mode"
+
+-- | The user switched the autonomous mode on, off until now: the seq of its line.
+switchedOn :: IORef World -> IO Natural
+switchedOn world = do
+    succeeds world ["chief", "autonomous", "on", modeWords]
+    (.seq) . last <$> logged world
 
 -- | GitHub changes so, now.
 change :: IORef World -> (GitHub -> GitHub) -> IO ()
