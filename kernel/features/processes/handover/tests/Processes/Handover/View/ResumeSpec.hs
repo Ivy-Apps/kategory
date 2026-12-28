@@ -6,6 +6,7 @@ import App.Testlib.World (
     Ran (..),
     World (..),
     addWorktree,
+    agentStartedAs,
     appendEvent,
     appendSpan,
     appendUnread,
@@ -31,14 +32,15 @@ import App.Testlib.World (
     runOf,
     saysAll,
     sessionStart,
-    shouldRefuseSaying,
     shouldRefuseWith,
     spawnResultOf,
     spawnedAs,
     startedIn,
     startedRun,
     state,
+    stateCallFrom,
     stateIn,
+    subagentOf,
     succeeded,
     succeeds,
     tenXAtFanOutBy,
@@ -81,7 +83,8 @@ import Processes.Handover.View.Packet (
 import Processes.Handover.View.Packet qualified as Packet
 import Processes.Handover.View.Resume (itemLoad, loadedItems)
 import Processes.Hooks.Logic.Hook (Called (..))
-import Run.Event (Event (Reopened, SpanEnded, Voided))
+import Run.Event (Event (Reopened, SpanEnded))
+import Run.Event qualified as Event
 import Run.EventCodec (Decoded (..), decodeRow, eventRow)
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Show (utf8Bytes)
@@ -789,9 +792,12 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         it "logs nothing, also while a subagent of the lead runs it" $ \world -> do
             inSession world "s1"
             run <- longRun world
-            hookSucceeds world "spawn" (spawnedAs "Explore" "")
+            hookSucceeds world "spawn" (spawnedAs "Explore" "a1")
+            hookSucceeds world "begin" (agentStartedAs "Explore" "a1")
             rows <- logRows world
 
+            hookSucceeds world "route" $
+                stateCallFrom (subagentOf "Explore" "a1") ("state resume " <> run)
             _ <- pagesOf world ["resume", run]
 
             after <- logRows world
@@ -852,7 +858,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             $ \world -> do
                 run <- startedRun world
                 editLog world $
-                    appendEvent (Voided 2 "in error") . appendEvent (Reopened "why")
+                    appendEvent (Event.Voided 2 "in error") . appendEvent (Reopened "why")
                 whole <- state world ["resume"]
                 cut <- state world ["resume", "--page", "1@2"]
                 whole.code `shouldBe` 0

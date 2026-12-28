@@ -2,9 +2,11 @@
 module Processes.Handover.View.PageSpec (spec) where
 
 import Data.Foldable (fold, for_, toList)
+import Data.List (genericLength, unsnoc)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
+import Data.Semigroup (stimes)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, assert, cover, diff, forAll, (===))
@@ -14,7 +16,9 @@ import Numeric.Natural (Natural)
 import Processes.Handover.View.Page
 import Processes.Handover.View.Section (Section (..), sectionText)
 import Shared.Show (utf8Bytes)
+import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.IdGen (genRunId)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -125,6 +129,28 @@ spec = do
                     `shouldBe` [Before (PageNo 2), Before (PageNo 3), Last]
                 fmap placeOf (pages (Bytes 0) (rowsUnder "rows:" 1 :| [])) `shouldBe` Only :| []
 
+    describe "resumePage" $
+        it
+            "leads from page 1 to every page by the command under each one, and only the last says it is the last"
+            . hedgehog
+            $ do
+                run <- forAll genRunId
+                at <- forAll genPositive
+                copies <- forAll (Gen.int (Range.constant 1 40))
+                sections <- stimes copies <$> forAll genSections
+                let printedAt cursor = resumePage run cursor sections
+                    printed = followed run printedAt Cursor {page = PageNo 1, at}
+                    total = genericLength printed
+                    linesOf = map Text.lines printed
+                cover 5 "one page" (total == 1)
+                cover 20 "three pages or more" (total >= 3)
+                printedAt Cursor {page = PageNo (total + 1), at} === Left (PageNo total)
+                concatMap (filter ("page " `Text.isPrefixOf`) . take 1) linesOf
+                    === ["page " <> tshow n <> " of " <> tshow total | total > 1, n <- [1 .. total]]
+                [n | (n, text) <- zip [1 ..] linesOf, "this is the last page" `elem` text]
+                    === [total | total > 1]
+                for_ printed $ \text -> diff (utf8Bytes text) (<=) 25_000
+
     describe "parseCursor" $ do
         it "reads back every cursor's text" . hedgehog $ do
             cursor <- forAll (Cursor . PageNo <$> genPositive <*> genPositive)
@@ -138,6 +164,15 @@ spec = do
                 parseCursor
                 ["", "2", "2@", "@9", "0@9", "2@0", "02@9", "-2@9", "2@9@9", "2 @9"]
                 `shouldBe` replicate 10 Nothing
+
+-- | What the page at this cursor prints, then what the command under each page prints.
+followed :: RunId -> (Cursor -> Either PageNo Text) -> Cursor -> [Text]
+followed run printedAt = foldMap onward . printedAt
+  where
+    onward text = text : foldMap (followed run printedAt) (nextUnder text)
+    nextUnder text =
+        parseCursor =<< Text.stripPrefix command . snd =<< unsnoc (Text.lines text)
+    command = "state resume " <> runIdText run <> " --page "
 
 -- | Rows of 20 bytes, their newline and indent included, under a title.
 rowsUnder :: Text -> Int -> Section
