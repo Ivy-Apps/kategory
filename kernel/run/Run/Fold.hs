@@ -3090,18 +3090,10 @@ ruledOn state qid proposal = do
         RulesOnly -> ruled asking.question.kind asking.question proposal
         ForwardsOnly -> Left (Ask.MayNotRule qid rung asking.question.kind)
     Right
-        (weighed asking.from proposal.weight state)
+        state
             { pending = close qid state.pending
             , rulings = state.rulings <> [ruling]
             }
-
--- | A ruling on a child's question weighs on its task ('Task.ruledImportant').
-weighed :: Asker -> Ask.Weight -> RunState -> RunState
-weighed from weight state = case from of
-    -- A run id is its child's alone: whichever fan-out holds it, only it is marked.
-    ChildRun child -> state {fans = Map.map (Work.weighed child weight) state.fans}
-    Itself -> state
-    Subagent _ -> state
 
 {- | A basis naming a line names one the run logged: a hook's line by its
 digest, the run's own by its seq. Another run's line is not checked: its

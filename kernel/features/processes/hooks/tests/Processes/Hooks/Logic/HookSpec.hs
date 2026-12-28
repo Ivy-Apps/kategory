@@ -22,6 +22,7 @@ import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -48,6 +49,7 @@ import Engine.Run.Stored.Span (
     unreported,
  )
 import Engine.Testlib.ChildGen (childOf)
+import Facts.Gaps.Data.Stored.Gap (GapArea (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Usage.Data.Stored.Usage (Reported (..))
 import Facts.Usage.Data.Stored.Usage qualified as Usage
@@ -61,7 +63,12 @@ import Processes.Handbacks.Data.Stored.Refusal (
     Refusal (NoToken),
     RefusalCase (..),
  )
-import Processes.Handbacks.Logic.Handback (tokenWords)
+import Processes.Handbacks.Logic.Handback (
+    LoggedLine,
+    lineEvent,
+    loggedLines,
+    tokenWords,
+ )
 import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (DrainFinished),
     Tokens (..),
@@ -117,7 +124,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Branch (..), DraftPr (..), Url (..))
-import Shared.Stored.Text (parseVerbatim, verbatimText)
+import Shared.Stored.Text (flattened, parseVerbatim, verbatimText)
 import Shared.Stored.Trigger (Trigger (..))
 import Shared.Testlib.Spelled (oneLine, run, runId)
 import Shared.Testlib.TaskFixtures (commit, plainTask)
@@ -1279,11 +1286,60 @@ spec = describe "the hooks" $ do
                 (UTCTime (fromGregorian 2026 1 2) 11045.5)
                 `shouldBe` "chief archive s1 2026-01-02 03:04:05.5 UTC"
 
+    describe "the lines a hand-back logs" $ do
+        let texts =
+                [ "Gap: harness tool papercut slow grep"
+                , "Decided: slow grep"
+                , "Decided IMPORTANT: slow grep"
+                , "Decided: kept SQLite"
+                ]
+            -- Each hand-back at a step of its own: a gap's area is no part of its key.
+            said step role = loggedLines (GapArea step) role . Text.unlines . ("READY" :)
+            genLines = Gen.subsequence texts
+            genAgent = Gen.maybe (AgentId <$> Gen.element ["a1", "a2"])
+            -- The envelopes the log gains, as an id it holds already appends nothing.
+            loggedOn :: NonEmpty Envelope -> Maybe AgentId -> [LoggedLine] -> [Envelope]
+            loggedOn held agent new =
+                [ envelope
+                | (seq', line') <- zip [1 ..] (unheldLines run agent held new)
+                , let envelope = sourcedBy (lineSource run agent line') (line seq' (lineEvent line'))
+                , envelope.source `notElem` fmap (.source) held
+                ]
+            logsAfter (firstRole, firstAgent, first') (secondRole, secondAgent, second') =
+                let empty = line 0 started :| []
+                    once = loggedOn empty firstAgent (said (flattened "fuel") firstRole first')
+                 in map
+                        (.event)
+                        ( loggedOn
+                            (line 0 started :| once)
+                            secondAgent
+                            (said (flattened "ship") secondRole second')
+                        )
+            eventsOf role = map lineEvent . said (flattened "ship") role
+            fixerRole = AgentRole "fixer"
+        it
+            "are new alone in a role's second hand-back, unless both name different agents"
+            . hedgehog
+            $ do
+                (one, other) <- forAll ((,) <$> genAgent <*> genAgent)
+                (before', after') <- forAll ((,) <$> genLines <*> genLines)
+                let apart = isJust one && isJust other && one /= other
+                logsAfter (fixerRole, one, before') (fixerRole, other, after')
+                    === eventsOf
+                        fixerRole
+                        (if apart then after' else filter (`notElem` before') after')
+
+        it "are each role's own, whatever agent hands them back" . hedgehog $ do
+            (one, other) <- forAll ((,) <$> genAgent <*> genAgent)
+            (before', after') <- forAll ((,) <$> genLines <*> genLines)
+            let ciFixer = AgentRole "ci-fixer"
+            logsAfter (fixerRole, one, before') (ciFixer, other, after')
+                === eventsOf ciFixer after'
+
     describe "a hand-back logged already" $ do
         let sources = hookSources run fixerAgent (AgentRole "fixer") "READY"
             -- The fixer's done, as the hook records it under its record's id.
-            hooked n = case line 1 (stepTook (FixDone commit)) of
-                Envelope _ seq' ts ofRun at session done -> Envelope (sources !! n) seq' ts ofRun at session done
+            hooked n = sourcedBy (sources !! n) (line 1 (stepTook (FixDone commit)))
             logWith = loggedAlready . (line 0 started :|)
         it "is the one whose first record the log holds" $
             logWith [hooked 0] sources `shouldBe` True
@@ -2128,3 +2184,7 @@ hookIds =
     child = runId "c1"
     link = ParentChild {parent = lead, child}
     qid = QId child 3
+
+-- | The envelope, logged by this source.
+sourcedBy :: Source -> Envelope -> Envelope
+sourcedBy source (Envelope _ seq' ts ofRun at session done) = Envelope source seq' ts ofRun at session done
