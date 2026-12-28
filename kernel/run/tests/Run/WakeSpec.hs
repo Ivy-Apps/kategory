@@ -23,6 +23,10 @@ import Engine.Testlib.ChildGen (genStop)
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Testlib.QuestionGen (genQuestion)
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
+    needsUser,
+    seenMerged,
+ )
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -193,6 +197,12 @@ spec = describe "Run.Wake" $ do
                     (Observed (rateLimited Main))
                 )
                 `shouldBe` minutesAgo 40
+
+        it "moves for chief's acts on its roadmap, not for its watch's sightings" $
+            map
+                (lastActivity . append (quietLog 50) (minutesAgo 10) . Roadmap)
+                [Roadmap.needsUser, Roadmap.seenMerged]
+                `shouldBe` [minutesAgo 10, minutesAgo 50]
 
     describe "reminder" $ do
         it "tells the lead how long the run was quiet, and to run state next" $

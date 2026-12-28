@@ -26,7 +26,10 @@ import Processes.Chief.Data.Stored.Event (
     ItemKey (..),
     Shown (..),
  )
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Deed (Merged))
+import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (
+    Deed (Merged),
+    MergeFacts (NotRecorded),
+ )
 import Processes.Chief.Effects.Sessions (SessionState (CannotTell, Dead, Idle))
 import Processes.Chief.Logic.LiveSessions (Activity (Resting))
 import Processes.Chief.Logic.Pull (Outcome (Failed), Stage (InDraft))
@@ -432,7 +435,10 @@ spec = before newWorld . describe "chief's acts" $ do
                 ( "merge"
                 , \world -> do
                     _ <- printed world
-                    pure (["merge", prUrl], ChiefEvent.Merged (Url prUrl) approvedSha)
+                    pure
+                        ( ["merge", prUrl]
+                        , ChiefEvent.Merged (Url prUrl) approvedSha ChiefEvent.NotRecorded
+                        )
                 )
             ,
                 ( "revived"

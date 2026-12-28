@@ -94,7 +94,7 @@ module Run.Fold (
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (foldM, mfilter, void, when)
+import Control.Monad (foldM, mfilter, unless, void, when)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Foldable (for_, maximumBy, toList, traverse_)
 import Data.Functor ((<&>))
@@ -198,7 +198,10 @@ import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Data.Stored.Gap (GapSource, Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (Instruction (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Notes.Data.Stored.Stopgap (Stopgap (..))
 import Facts.Planning.Data.Stored.Step.Gather (GatherStep, Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Correction, Outcome (..), PlanStep)
@@ -253,6 +256,8 @@ import Facts.Review.Logic.Roles (skeptic)
 import Facts.Review.Logic.Seed (GroupCount (..), Tiered (..), lockedReviewers)
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Roadmap.Api (Writer (..), loggedBy, roadmapEventType)
+import Facts.Roadmap.Api qualified as Roadmap
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
@@ -295,6 +300,7 @@ import Run.State (
     WorkerNode (..),
     askedAt,
     askingChildren,
+    autonomousNow,
     fanAt,
     fanIn,
     fuelOf,
@@ -506,7 +512,8 @@ unvoided logged = partition (\envelope -> Set.notMember envelope.seq voided) log
 
 {- | One more line to the log the state replays. A void is no step of the
 fold, so the log is replayed with it: it must name a line the replay keeps,
-and the log without that line must still replay.
+the log without that line must still replay, and no line of the autonomous
+mode may come back in force by it. A replay takes a logged void as it is.
 -}
 appendTo ::
     OpenGraph -> RunState -> NonEmpty Envelope -> Envelope -> Either Refusal Append
@@ -517,9 +524,11 @@ appendTo g state logged envelope
     voiding n
         | n `notElem` map (.seq) (fst (unvoided (NonEmpty.toList logged))) =
             Left (NotVoidable n)
-        | otherwise =
-            Appended
-                <$> Bifunctor.first (VoidBreaks n) (replayTo g (logged <> pure envelope))
+        | otherwise = do
+            after <- Bifunctor.first (VoidBreaks n) (replayTo g (logged <> pure envelope))
+            case autonomousNow after of
+                Just mode | Just mode /= autonomousNow state -> Left (RevivesMode n mode)
+                _ -> Right (Appended after)
 
 -- | The log's events after a state: @fold (a <> b) = fold a >=> fold b@.
 fold :: OpenGraph -> RunState -> [Envelope] -> Either Refusal RunState
@@ -604,6 +613,7 @@ begin g envelope = case runStart envelope.event of
                 , corrections = Map.empty
                 , tiers = Map.empty
                 , agreed = NothingAgreed
+                , roadmap = Roadmap.emptyRoadmap
                 }
 
 -- | The run an event starts: a log's first line must start one.
@@ -687,6 +697,7 @@ runStart = \case
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
     Chief _ -> Nothing
+    Roadmap _ -> Nothing
 
 -- | The outcome an event records, in its scope: none for any other event.
 outcomeOf :: Event -> Maybe (ScopePath, AnyOutcome)
@@ -769,6 +780,7 @@ outcomeOf = \case
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
     Chief _ -> Nothing
+    Roadmap _ -> Nothing
 
 {- | The logged event that answers an effect ('Eff'), its handler's input. A
 run's live command and its replay append the same event, so one handler
@@ -867,6 +879,11 @@ applyArm g state n = \case
     SelfResumed _ -> Right state
     -- Logged only: a watch writes it beside the agent, so it clears no refusal the agent has yet to read.
     Chief _ -> Right state
+    Roadmap event -> case loggedBy (roadmapEventType event) of
+        AnyRun -> going (inRoadmap event)
+        ChiefsAgent -> going (ledByChief state >> inRoadmap event)
+        -- The watch writes a sighting beside the agent too: it clears no refusal and joins nothing.
+        ChiefsWatch -> ledByChief state >> inRoadmap event
     OfEngine (Started _) -> going (Left StartedTwice)
     OfEngine (Extended _) -> going (extended g state)
     OfGap (Gapped gap) -> going (Right state {gaps = state.gaps <> [(n, Tracked gap Gap.Open)]})
@@ -1010,6 +1027,11 @@ applyArm g state n = \case
     inReview change =
         (\review -> state {review})
             <$> Bifunctor.first ReviewRefused (change state.review)
+    inRoadmap event =
+        (\roadmap -> state {roadmap})
+            <$> Bifunctor.first
+                RoadmapRefused
+                (Roadmap.decide (EventRef state.run n) event state.roadmap)
     -- A task's event goes to the fan-out that holds the task, wherever the run is ('taskHolder').
     inTaskFan task change = do
         holder <- holderOf state task
@@ -1236,20 +1258,43 @@ reviewerReported reviewer told state =
 reviewerEnded :: Slot -> Maybe NonBlank -> RunState -> RunState
 reviewerEnded reviewer why state = state {review = Log.handedBack reviewer why state.review}
 
--- | The instruction in force from its seq on, in place of the one it replaces.
+{- | The instruction in force from its seq on, in place of the one it replaces.
+A line of the autonomous mode ends the mode's older one too, so at most one is
+in force and one line always turns the mode off.
+-}
 instructed ::
     Natural -> Instruction -> Maybe Natural -> RunState -> Either Refusal RunState
-instructed n instruction replaces state = case replaces of
-    Nothing -> Right state {instructions = Map.insert n instruction state.instructions}
-    Just old
-        | Map.member old state.instructions ->
-            Right
-                state
-                    { instructions = Map.insert n instruction (Map.delete old state.instructions)
-                    , tiers = Map.delete old state.tiers
-                    }
-        | otherwise ->
-            Left (NoActiveInstruction old instruction.kind (Map.keys state.instructions))
+instructed n instruction replaces state = do
+    when setsMode (ledByChief state)
+    for_ replaces $ \old ->
+        unless
+            (Map.member old replaceable)
+            (Left (NoActiveInstruction old instruction.kind (Map.keys besidesMode)))
+    Right
+        state
+            { instructions =
+                Map.insert n instruction (Map.withoutKeys state.instructions ended)
+            , tiers = Map.withoutKeys state.tiers ended
+            }
+  where
+    setsMode = instruction.kind == AutonomousInstruction
+    ended =
+        Set.fromList
+            (toList replaces <> [mode | setsMode, mode <- toList (autonomousNow state)])
+    besidesMode = Map.filter ((/= AutonomousInstruction) . (.kind)) state.instructions
+    replaceable = case instruction.kind of
+        AutonomousInstruction -> state.instructions
+        -- What turns the mode off: the user's rule in its place.
+        RuleInstruction -> state.instructions
+        GoalInstruction -> besidesMode
+        ScopeInstruction -> besidesMode
+        PermissionInstruction -> besidesMode
+
+-- | Refuses what only chief's own run logs in any other run.
+ledByChief :: RunState -> Either Refusal ()
+ledByChief state
+    | leadsFleet state = Right ()
+    | otherwise = Left NotChiefsRun
 
 retieredTo :: Tier -> Natural -> RunState -> Either Refusal RunState
 retieredTo tier target state
@@ -2753,6 +2798,7 @@ reviewerRefused state = \case
     Observed _ -> Right ()
     SelfResumed _ -> Right ()
     Chief _ -> Right ()
+    Roadmap _ -> Right ()
 
 -- | The run's Fuel lets the agent, or the changed lines, skip the block.
 fuelSkips :: RunState -> PerFuel SkipWhen -> Bool
@@ -3540,9 +3586,12 @@ shipped = \case
 -- | What this run's @retiered@ takes: only a fleet run outlives its goals.
 retierable :: RunState -> Retierable
 retierable state
-    | state.start.flow == Leads Fleet =
-        GoalsToo (map fst (goalsOf (unarchived state)))
+    | leadsFleet state = GoalsToo (map fst (goalsOf (unarchived state)))
     | otherwise = NotesAndArtifacts
+
+-- | The run is chief's own.
+leadsFleet :: RunState -> Bool
+leadsFleet state = state.start.flow == Leads Fleet
 
 -- | A loop making no progress: these problems were in both of its last two rounds.
 data Stuck = Stuck {loop :: Name, same :: Set Problem}

@@ -11,6 +11,7 @@ import Engine.Run.Stored.Event (EngineEvent (..), Session (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Notes.Api (NoteEvent (..))
+import Facts.Roadmap.Api (RoadmapEvent (PrSeen))
 import Facts.Workgraph.Api (
     WorkgraphEvent (EpicMoved, Spawned, TaskDropped, TaskMoved),
  )
@@ -329,6 +330,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                     === [ case event of
                             Observed _ -> False
                             Chief (ItemsShown _) -> False
+                            Roadmap (PrSeen {}) -> False
                             OfEngine (SessionStarted session) -> case session.trigger of
                                 ByInit _ -> True
                                 ByHarness _ -> False

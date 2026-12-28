@@ -35,7 +35,9 @@ import Engine.Run.Stored.Event (RefusalCode (..))
 import Engine.Store.Query (SqlRefusal (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
-import Facts.Notes.Data.Stored.Instruction (InstructionKind (GoalInstruction))
+import Facts.Notes.Data.Stored.Instruction (
+    InstructionKind (AutonomousInstruction, GoalInstruction),
+ )
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
@@ -64,6 +66,8 @@ import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genShard)
+import Facts.Roadmap.Api qualified as Roadmap (Refusal (NoPr))
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (lower)
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -246,8 +250,8 @@ hatchesIn steps at refusal =
     ]
 
 {- | Whether a strict review run can meet this refusal: not one only a hatch
-meets, which the run refuses first (an override's, a void's), nor a slice's
-or a task's, which a review run has none of.
+meets, which the run refuses first (an override's, a void's), nor a slice's,
+a task's or a roadmap's, which a review run has none of.
 -}
 reachableWhenStrict :: CommandRefusal -> Bool
 reachableWhenStrict = \case
@@ -278,6 +282,9 @@ foldReachableWhenStrict = \case
     VoidBreaks {} -> False
     SliceRefused {} -> False
     FanRefused {} -> False
+    RoadmapRefused {} -> False
+    NotChiefsRun -> False
+    RevivesMode {} -> False
     NotStarted -> True
     StartedTwice -> True
     OtherRun {} -> True
@@ -699,6 +706,9 @@ constructorSamples given =
         , NoActiveInstruction 7 GoalInstruction [3, 6]
         , NoOpenNeed 8 [EventRef run 2]
         , UnknownItem given.run 9 NotesAndArtifacts
+        , RoadmapRefused (Roadmap.NoPr Roadmap.lower)
+        , NotChiefsRun
+        , RevivesMode 6 4
         ]
     live = [requirement, requirementId 2]
     cap = case Map.elems g.caps of
@@ -727,6 +737,7 @@ noneOpen :: Ids -> [CommandRefusal]
 noneOpen given =
     [ FoldRefused (UnknownGap 5 (Gap.Moves . Gap.Propose $ uri pull7) [])
     , FoldRefused (NoActiveInstruction 7 GoalInstruction [])
+    , FoldRefused (NoActiveInstruction 7 AutonomousInstruction [3])
     , FoldRefused (NoOpenNeed 8 [])
     , OutsideRunTree (EventRef given.run 10) (runId "a1b2") []
     , FoldRefused (Ungroupable [] (Requirement.NotLive (requirement :| [])))

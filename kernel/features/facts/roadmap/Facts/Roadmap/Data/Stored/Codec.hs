@@ -5,6 +5,7 @@ fails with that word, and an optional key is left out, never null.
 module Facts.Roadmap.Data.Stored.Codec (
     roadmapEventData,
     roadmapEventDecoders,
+    itemIdNamed,
 ) where
 
 import Data.Aeson (

@@ -383,7 +383,10 @@ launching session = chiefLogging . (OfEngine (Launched (launchIn (SessionId sess
 
 -- | Chief's run, every line of it by chief's session.
 chiefLogging :: [Event] -> Lineage
-chiefLogging = rootOf . led (runId "f1") start . map (SessionId "chief",)
+chiefLogging =
+    rootOf
+        . led (runId "f1") start {Event.flow = Leads Fleet}
+        . map (SessionId "chief",)
 
 saying :: InstructionKind -> Event
 saying kind =

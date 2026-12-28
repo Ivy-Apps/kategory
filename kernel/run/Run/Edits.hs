@@ -135,3 +135,4 @@ editOf = \case
     Observed {} -> NoEdit
     SelfResumed {} -> NoEdit
     Chief {} -> NoEdit
+    Roadmap {} -> NoEdit

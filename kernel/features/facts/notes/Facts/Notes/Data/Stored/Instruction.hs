@@ -26,18 +26,21 @@ data Instruction = Instruction
 data About = About {question :: QId, reply :: Reply}
     deriving stock (Eq, Show)
 
--- | What an instruction sets: the run's goal, its scope, a rule to keep, or a permission.
+-- | What an instruction sets: the run's goal, its scope, a rule to keep, a permission, or the autonomous mode.
 data InstructionKind
     = GoalInstruction
     | ScopeInstruction
     | RuleInstruction
     | PermissionInstruction
+    | -- | Chief answers for the user while it is in force. Only chief's own command logs it.
+      AutonomousInstruction
     deriving stock (Bounded, Enum, Eq, Show)
 
--- | An instruction's kind, as @state record instructed@ and the log spell it.
+-- | An instruction's kind, as the commands and the log spell it.
 instructionKindText :: InstructionKind -> Text
 instructionKindText = \case
     GoalInstruction -> "goal"
     ScopeInstruction -> "scope"
     RuleInstruction -> "rule"
     PermissionInstruction -> "permission"
+    AutonomousInstruction -> "autonomous"

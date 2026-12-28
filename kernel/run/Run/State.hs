@@ -41,6 +41,7 @@ module Run.State (
     verifiedOf,
     goalOf,
     goalsOf,
+    autonomousNow,
     unarchived,
 ) where
 
@@ -96,6 +97,8 @@ import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Seed (Tiered (..))
 import Facts.Review.Logic.Verifiers (VerifierWork)
+import Facts.Roadmap.Api (Roadmap)
+import Facts.Roadmap.Api qualified as Roadmap (Refusal)
 import Facts.Workgraph.Data.Stored.Step.Fan (fanOf)
 import Facts.Workgraph.Logic.Epic (Epic)
 import Facts.Workgraph.Logic.Epic qualified as Epic
@@ -259,6 +262,8 @@ data RunState = RunState
     -}
     , agreed :: Agreed
     -- ^ What the user confirmed of the plan round: the 10x's next round plans anew.
+    , roadmap :: Roadmap
+    -- ^ The items chief builds, in order, and how far each came: none before the first is added.
     }
     deriving stock (Eq, Show)
 
@@ -403,8 +408,9 @@ data Refusal
       SpanNotOpen SpanId
     | EpicRefused Epic.Refusal
     | {- | A @replaces@ naming a seq that logged no instruction in force: none,
-      or one replaced already. The seq, the new instruction's kind, and the
-      seqs of those in force.
+      one replaced already, or the autonomous mode's, which only a rule or a
+      newer mode line replaces. The seq, the new instruction's kind, and the
+      seqs of those in force but the mode's: a mistyped seq must not end it.
       -}
       NoActiveInstruction Natural InstructionKind [Natural]
     | {- | A need's @done@ naming a seq that logged no open need: none, or one
@@ -416,6 +422,13 @@ data Refusal
       What the run's retier takes says what to name instead.
       -}
       UnknownItem RunId Natural Retierable
+    | RoadmapRefused Roadmap.Refusal
+    | -- | The autonomous mode's line, or chief's own fact about a roadmap item, in a run that is not chief's.
+      NotChiefsRun
+    | {- | A void of this seq puts the autonomous mode's line at the second seq
+      back in force: only the user's own words turn the mode on.
+      -}
+      RevivesMode Natural Natural
     deriving stock (Eq, Show)
 
 -- | What a run's @retiered@ takes.
@@ -588,6 +601,13 @@ goalsOf state =
     [ (n, text)
     | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
     ]
+
+-- | The seq of the autonomous mode's one line in force ('Run.Fold.instructed'): none while the mode is off.
+autonomousNow :: RunState -> Maybe Natural
+autonomousNow state =
+    fst
+        <$> Map.lookupMax
+            (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
 
 -- | The run without the instructions it archived: only a fleet run's goal can be.
 unarchived :: RunState -> RunState

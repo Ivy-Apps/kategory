@@ -74,6 +74,7 @@ import App.Record (
     Args (..),
     Arity (..),
     Flag (..),
+    Misuse (..),
     Option (..),
     Recordable (..),
     Recording (..),
@@ -183,7 +184,10 @@ import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Gaps.Logic.Report qualified as Gaps
 import Facts.Notes.Api (NoteEvent (Retiered))
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (instructionKindText)
+import Facts.Notes.Data.Stored.Instruction (
+    InstructionKind (..),
+    instructionKindText,
+ )
 import Facts.Questions.Api qualified as Event (QuestionEvent (..))
 import Facts.Questions.Data.Derived.Pending qualified as Asked (Pending (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
@@ -3004,12 +3008,12 @@ recordEvent scope = Optparse.hsubparser (Optparse.metavar "EVENT" <> foldMap eve
             )
     recording r positional options =
         OnRun . Record <$> first (refused r) (r.parse (Args scope positional options))
-    refused r why =
-        Failure
-            BadInput
-            ("record " <> qualified r)
-            why
-            (pure (Text.strip ("state record " <> qualified r <> " " <> usageOf r)))
+    refused r misuse = Failure BadInput ("record " <> qualified r) why (pure fix)
+      where
+        (why, fix) = case misuse of
+            Misshaped misshaped ->
+                (misshaped, Text.strip ("state record " <> qualified r <> " " <> usageOf r))
+            LoggedBy elsewhere command -> (elsewhere, command)
     qualified r = qualifyText scope r.name
     positionals r
         | Text.null r.positional = pure []
@@ -3546,6 +3550,7 @@ eventHatch = \case
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
     Event.Chief {} -> Nothing
+    Event.Roadmap {} -> Nothing
 
 -- | A refusal as the log keeps it, for @next@ and @show@ to warn of.
 refusedNote :: OpenGraph -> Strictness -> Fuel -> Node -> CommandRefusal -> Note
@@ -4703,13 +4708,19 @@ explain g strict fuel at = \case
     NoActiveInstruction n kind inForce ->
         choose
             ("the replaced instruction " <> tshow n)
-            "the run logged no instruction in force at this seq: none, or one replaced already"
-            ( NonEmpty.reverse
+            "the run logged no instruction in force at this seq that this one may replace: none, one replaced already, or the autonomous mode's, which only a rule or a newer line of the mode replaces"
+            $ case kind of
+                AutonomousInstruction -> pure goOn
+                GoalInstruction -> replacing
+                ScopeInstruction -> replacing
+                RuleInstruction -> replacing
+                PermissionInstruction -> replacing
+      where
+        replacing =
+            NonEmpty.reverse
                 ( (instructed `commented` "if it replaces none")
                     :| [instructed <> " --replaces " <> tshow seq' | seq' <- inForce]
                 )
-            )
-      where
         instructed =
             "state record instructed "
                 <> instructionKindText kind
@@ -4749,6 +4760,20 @@ explain g strict fuel at = \case
                     <> " order by id"
                 )
                 `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+    RoadmapRefused _ -> refused "the roadmap event" "the roadmap does not take it" goOn
+    NotChiefsRun ->
+        refused
+            "the event"
+            "only chief's own run logs the autonomous mode and what chief did about a roadmap item"
+            goOn
+    RevivesMode n mode ->
+        refused
+            ("the void of " <> tshow n)
+            ( "the log without it puts the autonomous mode's line "
+                <> tshow mode
+                <> " back in force, and only the user's own words turn the mode on"
+            )
+            goOn
   where
     refused what why fix = Failure BadInput what why (pure fix)
     choose = Failure BadInput
@@ -5320,6 +5345,9 @@ refusalCode =
             NoActiveInstruction {} -> "no_active_instruction"
             NoOpenNeed {} -> "no_open_need"
             UnknownItem {} -> "unknown_item"
+            RoadmapRefused _ -> "roadmap_refused"
+            NotChiefsRun -> "not_chiefs_run"
+            RevivesMode {} -> "revives_mode"
         FileUnreadable {} -> "file_unreadable"
         UnknownEvent {} -> "unknown_event"
         OutsideRunTree {} -> "outside_run_tree"

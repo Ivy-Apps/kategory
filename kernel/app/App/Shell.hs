@@ -4873,7 +4873,7 @@ mergeNow url runs held mergeable approved = do
     case ChiefMerge.landed head' (foundIn after') of
         ChiefMerge.Landed ->
             (wordsText mergeable.words <> mergedLine url head')
-                <$ noteActed (ChiefEvent.Merged url head') approved
+                <$ noteActed (ChiefEvent.Merged url head' ChiefEvent.NotRecorded) approved
         ChiefMerge.LandedOther other ->
             throwError . mergeFailed url $
                 "it merged at another head, " <> Artifact.shaText other
@@ -8108,6 +8108,7 @@ ownersRefusal state = \case
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
     Event.Chief {} -> Nothing
+    Event.Roadmap {} -> Nothing
 
 {- | The causes the step's end @done@ leaves with no owner among @planted@,
 and each planted slot on a lane they name, with the shards it reads.

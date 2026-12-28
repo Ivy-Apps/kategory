@@ -221,6 +221,12 @@ import Facts.Review.Data.Stored.Verification qualified as Verification (
 import Facts.Review.Logic.Conversation qualified as Conversation
 import Facts.Review.Logic.Gather (threadOwner)
 import Facts.Review.Logic.Log qualified as Log
+import Facts.Roadmap.Api (
+    itemIdNamed,
+    itemIdText,
+    roadmapEventData,
+    roadmapEventDecoders,
+ )
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateKind)
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
@@ -249,6 +255,8 @@ import Processes.Handover.Data.Stored.SelfResume (
  )
 import Processes.Hooks.Data.Stored.Codec (watchdogWaitData, watchdogWaitOf)
 import Processes.Hooks.Data.Stored.Observation (
+    FlagName (..),
+    InputRepair (..),
     Observation (..),
     Quiet (..),
     WakeDecision (..),
@@ -522,6 +530,7 @@ eventData = \case
     Observed observation -> observationData observation
     SelfResumed step -> selfResumeData step
     Chief event -> chiefEventData event
+    Roadmap event -> roadmapEventData event
 
 eventOf :: Text -> Object -> Parser Event
 eventOf kind obj = case Map.lookup kind readerByType of
@@ -557,6 +566,7 @@ eventReaders =
         , owned Observed observationReaders
         , owned SelfResumed selfResumeReaders
         , owned Chief chiefEventReaders
+        , owned Roadmap roadmapEventDecoders
         ]
 
 -- | An owner's readers, each reading the joined event.
@@ -2585,7 +2595,10 @@ deedData = \case
             <> "line" .= eventRefText given.line
             <> pair "by" (answerByEncoding given.by)
     Chief.Told to text -> receiverData to <> "text" .= verbatimText text
-    Chief.Merged url sha -> "pr_url" .= urlText url <> "sha" .= Field.encode Field.sha sha
+    Chief.Merged url sha facts ->
+        "pr_url" .= urlText url
+            <> "sha" .= Field.encode Field.sha sha
+            <> mergeFactsData facts
     Chief.Archived run session -> runSessionData run session
     Chief.Revived run session -> runSessionData run session
     Chief.IssueClosed url -> "issue_url" .= urlText url
@@ -2617,6 +2630,7 @@ actOf obj =
                 ( Chief.Merged
                     <$> url "pr_url"
                     <*> (obj .: "sha" >>= named "sha" (Field.decode Field.sha))
+                    <*> mergeFactsOf obj
                 )
         Chief.ArchivedCase -> did (Chief.Archived <$> run <*> session)
         Chief.RevivedCase -> did (Chief.Revived <$> run <*> session)
@@ -2644,6 +2658,46 @@ actOf obj =
         "proof" -> pure Chief.ChiefsProof
         "plan_permission" -> Chief.PlanPermission <$> planFileAt "path" "sha256" by
         other -> unknownCase "answer's giver" other
+
+{- | What a merge recorded: @approved_sha@ and @mode@ both, or neither for a
+line that recorded nothing. New optional keys, so no version bump (ADR 0023).
+-}
+mergeFactsData :: Chief.MergeFacts -> Series
+mergeFactsData = \case
+    Chief.NotRecorded -> mempty
+    Chief.Recorded record ->
+        "approved_sha" .= Field.encode Field.sha record.approved
+            <> pair "mode" (pairs (modeData record.mode))
+            <> mergedAsData record.mergedAs
+  where
+    modeData = \case
+        Chief.WithUser -> tag "with_user"
+        Chief.Autonomous line -> tag "autonomous" <> "seq" .= line
+    mergedAsData = \case
+        Chief.OutsideRoadmap -> mempty
+        Chief.AsItem item -> "roadmap_item" .= itemIdText item
+
+-- | A @roadmap_item@ with no record beside it is refused, else the item would be lost.
+mergeFactsOf :: Object -> Parser Chief.MergeFacts
+mergeFactsOf obj = do
+    item <- obj .:? "roadmap_item" >>= traverse itemIdNamed
+    recorded <-
+        (,) <$> obj .:? "approved_sha" <*> obj .:? "mode"
+            >>= bothOrNeither "approved_sha" "mode"
+    case (recorded, item) of
+        (Just (approved, mode), _) ->
+            fmap Chief.Recorded $
+                Chief.MergeRecord
+                    <$> named "approved sha" (Field.decode Field.sha) approved
+                    <*> pure (maybe Chief.OutsideRoadmap Chief.AsItem item)
+                    <*> modeOf mode
+        (Nothing, Nothing) -> pure Chief.NotRecorded
+        (Nothing, Just _) -> fail "roadmap_item with no approved_sha and mode"
+  where
+    modeOf = tagged "merge mode" $ \mode -> \case
+        "with_user" -> pure Chief.WithUser
+        "autonomous" -> Chief.Autonomous <$> (mode .: "seq" >>= ijsonNatural)
+        other -> unknownCase "merge mode" other
 
 itemKeyOf :: Text -> Parser Chief.ItemKey
 itemKeyOf = fmap Chief.ItemKey . named "item key" (Field.decode Field.digest)
@@ -2693,6 +2747,10 @@ observationData = \case
             <> "handback" .= handback
     HandbackRepaired (AgentRole role) finding repair ->
         "role" .= role <> findingIdData finding <> repairData repair
+    InputRepaired repair ->
+        "flag" .= repair.flag.flagNameText
+            <> "given" .= repair.given
+            <> "read_as" .= repair.readAs
   where
     agentData = \case
         Main -> mempty
@@ -2763,6 +2821,15 @@ observationReaders =
                 <$> obj .: "role"
                 <*> findingIdAt obj
                 <*> repairOf obj
+        )
+    ,
+        ( "input_repaired"
+        , \obj ->
+            fmap InputRepaired $
+                InputRepair . FlagName
+                    <$> obj .: "flag"
+                    <*> obj .: "given"
+                    <*> obj .: "read_as"
         )
     ]
 
