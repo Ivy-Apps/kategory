@@ -3,13 +3,13 @@
 A lead writes its run's log; a worker only hands back. These rules are the
 lead's part of that log.
 
-- Record each important fact as it lands, so a fresh agent
-  resumes from the log alone: `state note --topic <t> --tier core|useful
-  "<text>"`, and `state requirement add --source <s> '<text>'`.
+- Record each important fact as it lands, so a fresh agent resumes from the
+  log alone: `state note --topic <t> --tier core|useful "<text>"`, and
+  `state requirement add --source <s> '<text>'`.
 - Decided something for the user? Log it in one line with
   `state record decision "<words>"`, never a `Decided:` line. Add `--important`
-  if it is risky or hard to undo. A `state rule` is logged already. Never an
-  unfixed security hole: tell the user or your caller instead.
+  if risky or hard to undo. A `state rule` is logged already. Never an unfixed
+  security hole: tell the user or your caller.
 
 ## Gaps
 

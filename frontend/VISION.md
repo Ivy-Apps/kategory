@@ -210,7 +210,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   That is why agents work through the kernel.
   The user can let go because they can look at any time.
   The goal: they see every decision made without them, by whom and why.
-  The PR's list is printed from those records.
+  The PR's list comes from those records.
   The goal: what a guard or a permission check blocked is recorded too.
   Tokens are the record: no price is stored, as anyone can derive one from them.
   The goal: a finished run answers a fixed list of questions from its log alone, better than the harnesses we wrap, and we publish the result with the questions we lose.

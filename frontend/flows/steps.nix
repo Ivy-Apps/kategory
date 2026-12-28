@@ -327,10 +327,7 @@ let
       };
     };
 
-  # Puts the run's decisions block in the PR body: at `ready`, and again at
-  # `gaps`, for a decision logged since and for a round, which has no `ready`.
-  # "details block", not the tag: AdviceLint takes `<details>` for an unfilled
-  # slot.
+  # In `gaps` too: a round has no `ready`. AdviceLint takes `<details>` for a slot.
   placeDecisions = "put what `state report decisions --run <run> --pr` prints into the PR body: in place of this run's old block, else after the last details block, but above QA's";
 in
 {

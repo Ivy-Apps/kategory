@@ -309,7 +309,4 @@ run with no parent, notify: the draft is complete and CI runs.
   add the optional next step `/qa <PR>` in a fresh session. Only the user
   runs it.
 - A round never runs `gh pr ready`: `state` records `ready.skipped <url>`.
-- Gaps, after ready: log each gap the run hit, your review runs' included,
-  with its source, and fix each wrong source, as `state next` says. Link a
-  clear duplicate a `similar:` line names with `state gap same`. Fix or
-  close none: `close-gaps` does that.
+- Gaps: as `state next` says.

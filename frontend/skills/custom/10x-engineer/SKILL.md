@@ -311,8 +311,8 @@ fresh agent gets its spawn prompt and that message, without the answer when
 the line names none. Its `state init` line rejoins the child's run in its
 worktree. A resumed child's reply with no token on line 1 records nothing:
 pipe it into `state handback engineer` with the token its words name as
-line 1 and `Run: <child>` as line 2. A child whose run stopped is resumed only by
-a reopen: Failures.
+line 1 and `Run: <child>` as line 2. A child whose run stopped is
+resumed only by a reopen: Failures.
 
 **Re-plan.** An answer that changes the breakdown itself, a task added,
 dropped or reshaped across tasks: `state ask --kind Confirm "<q>"`. Before
@@ -386,7 +386,7 @@ List the PRs in merge order, safest first. Show each as a short message, as
 ```markdown
 # <place in the merge order>. <PR title>
 <the short message>
-**Decisions:** <the important ones, or none>
+**Decisions:** <important ones, or none>
 ```
 
 The user approves on GitHub and tells you here. Push one line saying how
@@ -410,7 +410,7 @@ Then comes the record:
 
 - the tasks merged, kept, delivered, and parked with why
 - the follow-up issues
-- every decision, as `state report decisions --run <run>` prints them
+- what `state report decisions --run <run>` prints
 
 **Gaps.** `merge.done` leads to `gaps`, over the whole run: every child
 engineer run's gaps are in `state report gaps --run <run>`. Each child ran
@@ -437,16 +437,14 @@ duplicate a `similar:` line names with `state gap same`. Fix or close none.
 - Children of a later wave branch from the epic.
 - After the last child, finish the draft final PR's body yourself with
   `pr-description`: it is your own step, never a task or a child, as it holds
-  no code of its own. It
-  lists every `Closes #n`, since issues auto-close only on the default branch.
-  Join the merged children's
-  requirements files into its `reports/<epic>-requirements.md`. It then takes
-  CI, the queue and the merge loop like any PR: the user reviews it and
-  approves. Red or conflicting: Red epic (Failures). It is never `delivered`:
-  it waits in review until it merges.
-  Its queue entry adds a line per child: PR link, what.
-  Only once its CI is green, its body is done and a fresh decisions block is in it: `gh pr ready <n>`, then
-  `state epic ready <name> --pr <url>`, again for a replacement final PR; once it merges, `state epic merged <name>`.
+  no code of its own. It lists every `Closes #n`, since issues auto-close only
+  on the default branch. Join the merged children's requirements files into its
+  `reports/<epic>-requirements.md`. It then takes CI, the queue and
+  the merge loop like any PR: the user reviews it and approves. Red or
+  conflicting: Red epic (Failures). It is never `delivered`: it waits in review until it merges.
+  Its queue entry lists each child: PR link, what.
+  Only once its CI is green and its body done, with a fresh decisions block:
+  `gh pr ready <n>`, then `state epic ready <name> --pr <url>`, again for a replacement final PR; once it merges, `state epic merged <name>`.
 - A parked child holds the final PR. `state ask --kind <K>` once: retry it, ship the rest as a
   partial final PR, or drop the child. A partial final PR leaves the parked
   child's issues out of `Closes`.

@@ -66,7 +66,7 @@ interfaces from the pre-flight>
 
 ## Rulings
 
-<each ruling made for this task, or none>
+<this task's rulings, or none>
 
 ## Acceptance criteria
 

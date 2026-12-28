@@ -87,9 +87,9 @@ Leave out an extra with no content.
   Never claim proof that was not run.
 - **Acceptance criteria** - the plan's full list as it stands. It repeats the
   key ones on purpose: QA and the reviewer check the change against it.
-- **Decisions block** - never written by hand. The run's lead prints it with
-  `state report decisions --run <run> --pr` and puts it in place of that run's
-  old block, else after the last `<details>`, but above QA's.
+- **Decisions block** - never by hand. The run's lead puts in what
+  `state report decisions --run <run> --pr` prints, in place of the run's old block,
+  else after the last `<details>`, but above QA's.
 - **After merge** - steps to take once it lands.
 - **Follow-ups** - only fixes planned for later, each with its reason and its
   issue link if any. A won't-fix is a known gap.
@@ -134,8 +134,7 @@ Pass the real file: vale lints a missing path as text, so a typo passes
 silently.
 
 A rewrite keeps every fact that still holds, each visual that shows something
-new, the open Follow-ups, the decisions block or an old hand-typed list, the QA
-block and the `Security-sensitive:` line. A body
-in an older shape is a source of facts. Its How goes into the Approach, its Out of scope
-into Known gaps. A visible `## Follow-ups` or `## QA` moves into its
-`<details>` block.
+new, the open Follow-ups, the decisions block or an old typed list, the QA
+block and the `Security-sensitive:` line. A body in an older shape is a source
+of facts. Its How goes into the Approach, its Out of scope into Known gaps. A
+visible `## Follow-ups` or `## QA` moves into its `<details>` block.
