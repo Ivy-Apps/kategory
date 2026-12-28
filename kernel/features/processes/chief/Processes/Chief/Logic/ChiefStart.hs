@@ -51,10 +51,12 @@ module Processes.Chief.Logic.ChiefStart (
     bounded,
     usersWords,
     newPrompt,
+    itemPrompt,
     roundPrompt,
     revivePrompt,
 ) where
 
+import Control.Applicative ((<|>))
 import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as ByteString
@@ -105,6 +107,7 @@ import Shared.Stored.Id (
     runIdText,
     sessionText,
  )
+import Shared.Stored.ItemId (ItemId, itemIdText)
 import Shared.Stored.StepArtifact (
     Branch (..),
     NonBlank,
@@ -123,7 +126,7 @@ import Shared.Stored.StepArtifact (
     shellWord,
     urlText,
  )
-import Shared.Stored.Text (Verbatim, verbatimText)
+import Shared.Stored.Text (Verbatim, knownVerbatim, verbatimText)
 
 -- | A session the launcher may start, its worktree placed and locked.
 data Starting = Starting
@@ -223,9 +226,13 @@ data Lead = Lead Role (Maybe Fuel)
 
 -- | The role at this Fuel; or the Fuel its flow is fixed at, which takes no other.
 leadOf :: Role -> Maybe Fuel -> Either Fuel Lead
-leadOf role fuel = case (fuel, fixedFuel . ledFlow . roleFlow $ role) of
+leadOf role fuel = case (fuel, roleFuel role) of
     (Just _, Just fixed) -> Left fixed
     _ -> Right (Lead role fuel)
+
+-- | The Fuel the role's flow is fixed at, if it is.
+roleFuel :: Role -> Maybe Fuel
+roleFuel = fixedFuel . ledFlow . roleFlow
 
 -- | Where a branch's worktree goes, under the repository's main checkout.
 chiefWorktree :: FilePath -> Branch -> FilePath
@@ -652,6 +659,44 @@ newPrompt session repo base branch (Lead role fuel) brief goal = case role of
                 <> [briefLine brief]
                 <> usersWords "" goal
 
+{- | The prompt of an agent that builds a roadmap item. The given lines, what a
+start says of the item's branch and PR, come right after the command line. Its
+goal is a sentence of ours, so it is never called the user's words, and the
+Fuel is named even where the flow fixes it.
+-}
+itemPrompt ::
+    SessionId ->
+    Repo ->
+    Branch ->
+    Branch ->
+    Lead ->
+    EventRef ->
+    ItemId ->
+    [Url] ->
+    [Text] ->
+    Either PromptTooLong Prompt
+itemPrompt session repo base branch (Lead role fuel) brief item issues startLines =
+    bounded $
+        commandLine role base
+            :| startLines
+            <> fuelLine (fuel <|> roleFuel role)
+            <> ["Repository: " <> repoText repo, goalLine, briefLine brief]
+  where
+    goal = itemGoal item issues
+    goalLine = case role of
+        EngineerRole -> initLine Nothing session repo branch goal
+        TenXRole -> typed
+        ArchitectRole -> typed
+    typed = "Goal: " <> verbatimText goal
+
+itemGoal :: ItemId -> [Url] -> Verbatim
+itemGoal item issues =
+    knownVerbatim $ "Build the roadmap item " <> itemIdText item <> designedIn
+  where
+    designedIn = case issues of
+        [] -> ""
+        _ -> ": " <> Text.unwords (map urlText issues)
+
 -- | An engineer's prompt for a round on this PR, with the branches it is on.
 roundPrompt ::
     SessionId ->
@@ -681,22 +726,24 @@ engineerPrompt ::
     EventRef ->
     Verbatim ->
     Either PromptTooLong Prompt
-engineerPrompt pr (SessionId session) repo base branch fuel brief goal =
+engineerPrompt pr session repo base branch fuel brief goal =
     bounded $
         commandLine EngineerRole base
             :| fuelLine fuel
             <> ["Round on PR: " <> urlText url | url <- toList pr]
-            <> [initLine]
+            <> [initLine pr session repo branch goal]
             <> [ "The branch here may be behind origin: pull it before you work."
                | Just _ <- [pr]
                ]
             <> [briefLine brief]
-  where
-    initLine =
-        Text.unwords $
-            ["state init --notes", engineerDir ("-" <> Text.take 8 session) branch repo]
-                <> concat [["--pr", shellWord (urlText url)] | url <- toList pr]
-                <> ["--goal", shellWord (verbatimText goal)]
+
+-- | An engineer's whole @state init@ line, with the PR of its round, if it is one.
+initLine :: Maybe Url -> SessionId -> Repo -> Branch -> Verbatim -> Text
+initLine pr (SessionId session) repo branch goal =
+    Text.unwords $
+        ["state init --notes", engineerDir ("-" <> Text.take 8 session) branch repo]
+            <> concat [["--pr", shellWord (urlText url)] | url <- toList pr]
+            <> ["--goal", shellWord (verbatimText goal)]
 
 {- | The skill's command and the base, joined by a space: Claude Code may end a
 command's name at a space only, not at a line break.
