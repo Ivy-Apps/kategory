@@ -291,7 +291,7 @@ fix: cd <worktree> && state record ...
 ```
 
 Read: [GUARDRAILS: hooks](GUARDRAILS.md#hooks),
-[VISION: scope](../../programs/agents/VISION.md#scope) (the
+[VISION: scope](../../frontend/VISION.md#scope) (the
 escape hatch),
 [ADR 0014](../adr/0014-pure-core-event-sourced-flow.md) (override is the
 one event the graph does not decide).

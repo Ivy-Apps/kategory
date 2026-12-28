@@ -149,12 +149,12 @@ adrCheckSkips =
     , -- The upgrader's E2E specs: ADR paths of the temp repos they build.
       "kernel/e2e/App/E2E/Upgrader/"
     , -- The ADR format's own examples: ADRs of an imagined repository.
-      "programs/agents/skills/custom/domain-modeling/ADR-FORMAT.md"
-    , "programs/agents/skills/custom/domain-modeling/SKILL.md"
+      "frontend/skills/custom/domain-modeling/ADR-FORMAT.md"
+    , "frontend/skills/custom/domain-modeling/SKILL.md"
     , -- The ADR the upgrader prescribes to another repository.
-      "programs/agents/skills/custom/upgrader/SKILL.md"
+      "frontend/skills/custom/upgrader/SKILL.md"
     , -- Rule-glob test data: made-up ADR paths a glob must match or not.
-      "programs/agents/ctx/test_rule_match.py"
+      "frontend/ctx/test_rule_match.py"
     ]
 
 {- | Every file below DIR, as a path relative to it, but in @.git@. A symlink

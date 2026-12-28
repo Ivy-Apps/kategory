@@ -6,7 +6,7 @@ paths:
 ## ADRs (`docs/adr`)
 
 An ADR holds only the decision as it is today. The shape and the template:
-[ADR-FORMAT.md](../../programs/agents/skills/custom/domain-modeling/ADR-FORMAT.md).
+[ADR-FORMAT.md](../../frontend/skills/custom/domain-modeling/ADR-FORMAT.md).
 
 - `# Title`, `## Context`, `## Decision`, `## Consequences`, then
   `## Considered options` only for a rejected option still worth knowing.

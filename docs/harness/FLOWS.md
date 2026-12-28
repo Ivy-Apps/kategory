@@ -483,7 +483,7 @@ It runs three ways:
 - as a worker: a review-lead spawned with no run runs no review run, and
   `state reviewers` prints the same rule's set for it.
 
-The [review-lead role](../../programs/agents/roles/review-lead/role.md)
+The [review-lead role](../../frontend/roles/review-lead/role.md)
 says when it leads a run.
 
 ```mermaid
@@ -602,9 +602,9 @@ The lead is the agent that ran the flow's skill (`/engineer`,
 `/10x-engineer`, `/architect`, `/upgrader`, `/chief`), or the review-lead that leads a
 review run (the `review-lead` role); every other runner is a subagent
 with a narrow role. Each step's runner is one row of
-[`flows/steps.nix`](../../programs/agents/flows/steps.nix),
+[`flows/steps.nix`](../../frontend/flows/steps.nix),
 and each role's tools are derived from the rows it runs
-([`lib/derive.nix`](../../programs/agents/lib/derive.nix);
+([`lib/derive.nix`](../../frontend/lib/derive.nix);
 see [ARCHITECTURE](ARCHITECTURE.md)).
 
 ## Where Fuel skips a step
@@ -620,7 +620,7 @@ Four blocks are optional, each behind its own `skip_*` state:
 
 When each runs, by Fuel, is a row of the lead's Fuel rows: the Derisk,
 Refine, Refactor and Polish rows of the
-[engineer's Fuel rows](../../programs/agents/skills/custom/engineer/SKILL.md#fuel-rows),
+[engineer's Fuel rows](../../frontend/skills/custom/engineer/SKILL.md#fuel-rows),
 which `state next` prints at the run's Fuel. The kernel is their one
 source, so this page does not copy their cells. Every other step runs at every Fuel, `review`, `describe` and `gaps` among them (the
 Keep law in [CATEGORY-THEORY](CATEGORY-THEORY.md#fuel)).

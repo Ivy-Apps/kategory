@@ -1,6 +1,6 @@
 {- | The hooks that keep a run's record as the agents work, without the model
 remembering to (#360's hooks contract): the neutral hook event in
-(programs/agents/hooks/agent_hook.py), what the run is asked, and the reply out.
+(frontend/hooks/agent_hook.py), what the run is asked, and the reply out.
 
 @
 resume    sessionStart          records session_started, and restarted for a fresh or resumed session; context: show and next
@@ -1095,7 +1095,7 @@ typedOf args = case Text.words args of
     _ -> Goal <$> parseVerbatim args
 
 {- | The skills a lead's run begins under, as the skill catalog names them
-(@programs/agents/skills/custom@): the engineer's, the 10x's, the architect's
+(@frontend/skills/custom@): the engineer's, the 10x's, the architect's
 and the upgrader's.
 
 Typed here, as no source names them apart: the step table's @skills@ (which

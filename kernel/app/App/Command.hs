@@ -2,7 +2,8 @@
 
 {- | The @state@ command line (#360's CLI contract): argv parsed into a
 'Command' before any effect, the usage text generated from the same tables,
-and every failure in the shape the session analyzer (@programs/agents/analyze/analyze.py@) parses:
+and every failure in the shape the session analyzer
+(@backends/claude-code/analyze/analyze.py@) parses:
 @state <sub>: what - why@, then @fix: <command>@.
 -}
 module App.Command (

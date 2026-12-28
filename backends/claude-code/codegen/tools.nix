@@ -1,0 +1,19 @@
+# Claude Code's tools by their vendor-free name (frontend/hooks'
+# vocabulary.json): the one table a role's `tools:` list, a hook's matcher and
+# the hook adapter all read.
+{
+  shell = [ "Bash" ];
+  read = [ "Read" ];
+  edit = [ "Edit" ];
+  write = [ "Write" ];
+  web = [
+    "WebFetch"
+    "WebSearch"
+  ];
+  delegate = [ "Agent" ];
+  handback = [ "SubagentHandback" ];
+  skill = [ "Skill" ];
+  stopAgent = [ "TaskStop" ];
+  # The first is the tool STATE_CONTINUER names (settings.nix).
+  continueAgent = [ "SendMessage" ];
+}

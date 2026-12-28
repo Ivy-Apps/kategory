@@ -15,7 +15,7 @@ the [README](README.md#the-reliability-pyramid). Above it sits each
 project's own CI, outside the harness.
 
 The vision's principle
-[Text first, code once understood](../../programs/agents/VISION.md#principles)
+[Text first, code once understood](../../frontend/VISION.md#principles)
 says when a rule belongs in code. It then lives on the first rung that can
 hold it. Each rung down is less deterministic and harder to test.
 
@@ -177,7 +177,7 @@ and the tools, skills, operations and prose it needs.
 | [`steps_match`][stepsmatch] | the table's types and outcomes equal the kernel's steps |
 | [sufficient][derive106] | every role holds what each of its steps needs |
 | [lean][derive109] | no role holds what none of its steps needs |
-| golden | the derived roles equal [`roles/golden.nix`](../../programs/agents/roles/golden.nix), so a change shows in review |
+| golden | the derived roles equal [`roles/golden.nix`](../../frontend/roles/golden.nix), so a change shows in review |
 
 `roles/<name>/role.nix` keeps only a role's identity.
 
@@ -186,7 +186,7 @@ and the tools, skills, operations and prose it needs.
 [effects]: ../../kernel/shared/Shared/Effects
 [doubles]: ../../kernel/shared/testlib/Shared/Testlib/Doubles
 [kernelhooks]: ../../kernel/hooks.nix
-[guardshooks]: ../../programs/agents/hooks/guards/hooks.nix
+[guardshooks]: ../../frontend/hooks/guards/hooks.nix
 [archlayers]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L28
 [layers]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L96
 [archio]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L53
@@ -203,10 +203,10 @@ and the tools, skills, operations and prose it needs.
 [advice]: ../../kernel/app/App/Next.hs
 [command]: ../../kernel/app/App/Command.hs
 [novendor]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/deslop/rules/architecture.yaml#L30
-[katdefault]: ../../programs/claude-code/kategory/default.nix
-[linksh]: ../../programs/claude-code/kategory/link.sh
-[steps]: ../../programs/agents/flows/steps.nix
-[derive]: ../../programs/agents/lib/derive.nix
+[katdefault]: ../../backends/claude-code/kategory/default.nix
+[linksh]: ../../backends/claude-code/kategory/link.sh
+[steps]: ../../frontend/flows/steps.nix
+[derive]: ../../frontend/lib/derive.nix
 [stepsmatch]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/TableSpec.hs#L38
 [derive106]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/lib/derive.nix#L125
 [derive109]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/lib/derive.nix#L128

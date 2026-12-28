@@ -159,10 +159,10 @@ A run appends its events to one SQLite database,
 `schema_version`, stored beside its payload (`Run.EventCodec`). `Engine.Store` maps
 events to rows, and only `Engine/Store/Effects/Impl/` speaks SQL.
 `state dump <run>` prints the raw rows. The session analyzer
-`programs/agents/analyze/analyze.py` reads the events, so a format change
-updates it too. The step table is `programs/agents/flows/steps.nix`, handed to
+`backends/claude-code/analyze/analyze.py` reads the events, so a format change
+updates it too. The step table is `frontend/flows/steps.nix`, handed to
 the kernel as JSON (`Run.Table`) and to the roles, whose capabilities and
-skills derive from it (`programs/agents/lib/derive.nix`). Why: ADR 0,
+skills derive from it (`frontend/lib/derive.nix`). Why: ADR 0,
 `docs/adr/0000-index.md`.
 
 ### Flow terms
@@ -179,7 +179,7 @@ the drawn flows: `docs/harness/FLOWS.md` and
 `docs/harness/CATEGORY-THEORY.md`.
 
 How to extend it; the compiler and `parseSteps` name what is missing
-(`steps.nix` is `programs/agents/flows/steps.nix`):
+(`steps.nix` is `frontend/flows/steps.nix`):
 
 - **A step:** a constructor in its layer's `Stored/Step/` module (its `Sing`,
   `Sig` and `Outcome` cases), its row in `steps.nix`, and its arm in
@@ -199,5 +199,5 @@ How to extend it; the compiler and `parseSteps` name what is missing
   yours.
 - **A role that leads a flow:** a `FlowName` constructor in
   `Shared.Stored.FlowName`, its `role` arm in `Run.Role` (name, flow, rung),
-  its entry in `leads` of `programs/agents/flows/default.nix`, and the name in
+  its entry in `leads` of `frontend/flows/default.nix`, and the name in
   a row's `flows` in `steps.nix`. A worker role is only a row's `runner`.

@@ -1,6 +1,6 @@
 ---
 paths:
-  - "programs/agents/skills/**"
+  - "frontend/skills/**"
   - "kernel/**"
 ---
 
@@ -36,7 +36,7 @@ refactors, DRY and large files do not.
 - `state report gaps [--since <t>] [--run <id>] [--repo <owner/name>]
   [--json]` lists every run's gaps. Each JSON row holds `ref`, `run`,
   `repo`, `kind`, `source`, `severity`, `status`, `root` and `text`.
-- Only [close-gaps](../../programs/agents/skills/custom/close-gaps/SKILL.md)
+- Only [close-gaps](../../frontend/skills/custom/close-gaps/SKILL.md)
   fixes or closes gaps, and only the clear wins its test names.
 
 ### Idle wake

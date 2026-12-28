@@ -36,7 +36,7 @@ long-term design.**
   One exception: `Facts.Usage.Data.Stored.Usage` holds each harness's token quirks
   and event names, so the `usage` rows mean one thing (ADR 0023).
 - **The Haskell `state` code is the source of truth for the flow.** Nix
-  holds only data that Haskell lacks: `programs/agents/flows/steps.nix` names
+  holds only data that Haskell lacks: `frontend/flows/steps.nix` names
   no step's types or outcomes, which the kernel's layers already state.
 
 ## Total parsing of model output
