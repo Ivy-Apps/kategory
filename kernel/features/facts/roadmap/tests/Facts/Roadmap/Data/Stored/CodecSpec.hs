@@ -12,14 +12,16 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding (decodeUtf8, encodeUtf8)
 import Facts.Roadmap.Data.Stored.Codec
 import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item
-import Facts.Roadmap.Testlib.Fixtures (sha, url)
+import Facts.Roadmap.Testlib.Fixtures (itemId, itemOf, sha, url)
 import Facts.Roadmap.Testlib.RoadmapGen (genRoadmapEvent)
 import Hedgehog (cover, forAll, (===))
+import Shared.Stored.StepArtifact (prUrlRule)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
@@ -46,6 +48,16 @@ spec = describe "a roadmap event's payload" $ do
                 read_ kind (fields <> itemKey)
                     `shouldSatisfy` either ("mystery" `isInfixOf`) (const False)
 
+    it "fails on a URL of no GitHub pull request, and says what one is"
+        $ for_
+            [ ItemAdded (itemOf item) {pr = Just url}
+            , ItemPrSet item url
+            , PrSeen item url sha Merged
+            ]
+        $ \event ->
+            read_ (typeOf event) (KeyMap.insert "pr_url" issue (payload event))
+                `shouldSatisfy` either (Text.unpack prUrlRule `isInfixOf`) (const False)
+
     describe "of a change" $ do
         it "leaves out a field that is not set, and reads it back as not set" $ do
             payload (ItemChanged item unchanged) `shouldBe` itemKey
@@ -70,6 +82,7 @@ spec = describe "a roadmap event's payload" $ do
     changed = read_ "roadmap_item_changed"
     unchanged = Change Nothing Nothing Nothing Nothing Nothing
     noItems = [] :: [Text]
+    issue = "https://github.com/acme/widgets/issues/1"
 
 -- | A payload per closed word, holding one no case names.
 unknownWords :: [(String, Text, Object)]
@@ -154,7 +167,7 @@ seenTexts =
     ]
 
 item :: ItemId
-item = either (error . show) id (newItemId "log")
+item = itemId "log"
 
 itemKey :: Object
 itemKey = KeyMap.fromList ["item" .= itemIdText item]

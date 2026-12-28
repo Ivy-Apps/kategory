@@ -14,7 +14,11 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Data.Derived.Roadmap
-import Facts.Roadmap.Data.Stored.Event (Change (..), RoadmapEvent (ItemAdded))
+import Facts.Roadmap.Data.Stored.Event (
+    Change (..),
+    Park,
+    RoadmapEvent (ItemAdded),
+ )
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Source (..))
 import Facts.Roadmap.Logic.Decide (Refusal, decide)
 import Shared.Stored.Id (EventRef)
@@ -23,6 +27,8 @@ import Prelude hiding (take)
 data Taken = Taken
     { adds :: [Item]
     -- ^ The items to add here, each after those it needs.
+    , parks :: [(ItemId, Park)]
+    -- ^ The open park of each item to add, logged after the adds. Never of an item already here.
     , differences :: [Difference]
     }
     deriving stock (Eq, Show)
@@ -52,6 +58,11 @@ take theirs mine = do
     Right
         Taken
             { adds = map (.item) new
+            , parks =
+                [ (offer.item.id, park)
+                | offer <- new
+                , Just park <- [openPark (progressOf theirs offer.item.id)]
+                ]
             , differences = edits <> dropsThere <> linksLeftOut
             }
   where

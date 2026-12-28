@@ -8,6 +8,7 @@ import Control.Monad (void, when)
 import Data.Bifunctor (first)
 import Data.Foldable (traverse_)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.Maybe (isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Engine.Plan.Work qualified as Work
@@ -16,7 +17,7 @@ import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..))
 import Facts.Roadmap.Logic.Evolve (evolve)
 import Shared.Stored.Id (EventRef)
-import Shared.Stored.StepArtifact (NonBlank, Url)
+import Shared.Stored.StepArtifact (NonBlank, PrAddress)
 
 -- | Why an event is not logged. The first id is the item it is of.
 data Refusal
@@ -35,15 +36,19 @@ data Refusal
     | -- | The code of the second item is not in the branch of the first.
       NotABase ItemId ItemId
     | -- | The pull request is the second item's already.
-      PrOfAnother ItemId Url ItemId
+      PrOfAnother ItemId PrAddress ItemId
     | -- | Its pull request, this one, was closed: something must change before it gets another.
-      PrClosed ItemId Url
+      PrClosed ItemId PrAddress
     | -- | It was started, and its pull request, this one, is open: not dropped until that is closed.
-      AlreadyStarted ItemId Url
+      AlreadyStarted ItemId PrAddress
     | -- | A done item is not parked.
       AlreadyDone ItemId
     | -- | Only the user's words that this step is done move it on.
       UserStepOpen ItemId NonBlank
+    | -- | No step for the user while this failure is open: log what changed first.
+      FailureOpen ItemId NonBlank
+    | -- | It has no pull request to leave open: set its pull request first.
+      NoPr ItemId
     | -- | The user's words end no step: none is open. This failure is, if there is one.
       NoUserStep ItemId (Maybe NonBlank)
     | -- | No deploy before the merge.
@@ -66,7 +71,7 @@ allowed event roadmap = case event of
         traverse_ (keepsBases roadmap item underway) change.after
     ItemDropped item -> unmerged item >>= uncurry mayDrop
     ItemMovedFirst item -> void (unmerged item)
-    ItemPrSet item url -> unmerged item >>= uncurry (maySetPr roadmap url)
+    ItemPrSet item pr -> unmerged item >>= uncurry (maySetPr roadmap pr)
     CodeTakenOut item lower _ -> do
         (_, underway) <- unmerged item
         _ <- known lower
@@ -76,7 +81,9 @@ allowed event roadmap = case event of
         traverse_ known onto
         mayBuildOn onto found underway
     PrSeen item _ _ _ -> void (known item)
-    PrLeftOpen item _ _ -> void (unmerged item)
+    PrLeftOpen item _ _ -> do
+        (found, _) <- unmerged item
+        when (isNothing found.pr) $ Left (NoPr item)
     ItemParked item park -> known item >>= uncurry (mayPark park)
     ItemReleased item release -> known item >>= uncurry (mayRelease release)
     DeployRequested item -> known item >>= uncurry mayDeploy
@@ -103,17 +110,17 @@ mayDrop item underway =
     when (everStarted underway && not (seenClosed underway)) $
         traverse_ (Left . AlreadyStarted item.id) item.pr
 
-maySetPr :: Roadmap -> Url -> Item -> Underway -> Either Refusal ()
-maySetPr roadmap url item underway = do
+maySetPr :: Roadmap -> PrAddress -> Item -> Underway -> Either Refusal ()
+maySetPr roadmap pr item underway = do
     when (seenClosed underway) $ traverse_ (Left . PrClosed item.id) item.pr
-    ofNoOther roadmap item.id url
+    ofNoOther roadmap item.id pr
 
 -- | No other live item has this pull request.
-ofNoOther :: Roadmap -> ItemId -> Url -> Either Refusal ()
-ofNoOther roadmap item url =
+ofNoOther :: Roadmap -> ItemId -> PrAddress -> Either Refusal ()
+ofNoOther roadmap item pr =
     traverse_
-        (Left . PrOfAnother item url)
-        [other.id | other <- items roadmap, other.id /= item, other.pr == Just url]
+        (Left . PrOfAnother item pr)
+        [other.id | other <- items roadmap, other.id /= item, other.pr == Just pr]
 
 mayTakeOut :: Roadmap -> ItemId -> ItemId -> Underway -> Either Refusal ()
 mayTakeOut roadmap item lower underway = do
@@ -129,7 +136,7 @@ mayPark :: Park -> Item -> Progress -> Either Refusal ()
 mayPark park item progress = do
     when (isDone item.until progress) $ Left (AlreadyDone item.id)
     case park of
-        NeedsUser _ -> Right ()
+        NeedsUser _ -> noPark item.id progress
         Failed _ -> noUserStep item.id progress
 
 mayRelease :: Release -> Item -> Progress -> Either Refusal ()
@@ -147,16 +154,17 @@ mayDeploy item progress = case (item.until, progress) of
     (UntilLive, Unmerged _) -> Left (NotMerged item.id)
     (UntilLive, Landed _) -> Right ()
 
+noPark :: ItemId -> Progress -> Either Refusal ()
+noPark item progress = case openPark progress of
+    Just (NeedsUser step) -> Left (UserStepOpen item step)
+    Just (Failed why) -> Left (FailureOpen item why)
+    Nothing -> Right ()
+
 noUserStep :: ItemId -> Progress -> Either Refusal ()
 noUserStep item progress = case openPark progress of
     Just (NeedsUser step) -> Left (UserStepOpen item step)
     Just (Failed _) -> Right ()
     Nothing -> Right ()
-
-openPark :: Progress -> Maybe Park
-openPark = \case
-    Unmerged underway -> underway.park
-    Landed landing -> landing.park
 
 refuseAny :: (NonEmpty ItemId -> Refusal) -> Set ItemId -> Either Refusal ()
 refuseAny why = traverse_ (Left . why) . nonEmpty . Set.toList

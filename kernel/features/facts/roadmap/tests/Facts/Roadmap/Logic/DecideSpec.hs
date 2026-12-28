@@ -4,6 +4,7 @@ import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api hiding (take)
@@ -53,6 +54,35 @@ spec = describe "what may be logged of a roadmap" $ do
                 accepted <- forAll genAccepted
 
                 replayed evolve at accepted.events === Right accepted.roadmap
+
+        it "ends an open user's step by a release or a merge alone" $
+            hedgehog $ do
+                accepted <- forAll genAccepted
+                let roadmaps = roadmapsOf accepted.events
+                    moves = zip3 roadmaps accepted.events (drop 1 roadmaps)
+                    stepsKept =
+                        [ (event, openPark (progressOf after item.id) == Just step)
+                        | (before, event, after) <- moves
+                        , item <- items after
+                        , Just step@(NeedsUser _) <- [openPark (progressOf before item.id)]
+                        ]
+                cover 10 "something was logged while a step was open" $
+                    not (null stepsKept)
+
+                [ event
+                  | (event, False) <- stepsKept
+                  , roadmapEventType event `notElem` [ItemReleasedType, PrSeenType]
+                  ]
+                    === []
+
+        it "leaves no pull request open on an item that has none" $
+            hedgehog $ do
+                found <- progresses . (.roadmap) <$> forAll genAccepted
+                let leftOpenOn =
+                        [item | (item, Unmerged underway) <- found, isJust underway.leftOpen]
+                cover 5 "left open" $ not (null leftOpenOn)
+
+                [item.id | item <- leftOpenOn, isNothing item.pr] === []
 
         it "is drawn with every state an item can be in" $
             hedgehog $ do
@@ -156,6 +186,9 @@ spec = describe "what may be logged of a roadmap" $ do
                 [added, prSet, ItemDropped lower, ItemAdded (itemOf other), ItemPrSet other url]
                 `shouldBe` Right [Just url]
 
+        it "refuses to leave one open on an item that has none" $
+            ([added], leftOpenThere) `refusedAs` NoPr lower
+
         it "refuses another while its own is closed, until something changed" $ do
             ([added, prSet, seenAs Closed], ItemPrSet lower otherUrl)
                 `refusedAs` PrClosed lower url
@@ -181,9 +214,14 @@ spec = describe "what may be logged of a roadmap" $ do
                 `shouldBe` Right []
 
     describe "of a park" $ do
-        it "refuses a failure while a user's step is open, after the merge too" $
+        it "refuses any other while a user's step is open, after the merge too" $
             for_ [[added], merged] $ \before ->
-                (before <> [needsUser], failed) `refusedAs` stepOpen
+                for_ [failed, anotherStep] $ \park ->
+                    (before <> [needsUser], park) `refusedAs` stepOpen
+
+        it "refuses a user's step while a failure is open, after the merge too" $
+            for_ [[added], merged] $ \before ->
+                (before <> [failed], needsUser) `refusedAs` FailureOpen lower buildBroke
 
         it "refuses a done item: merged, or live where it goes on until then" $
             for_ [mergedAtEnd, merged <> [DeployLive lower]] $ \done ->
@@ -241,6 +279,7 @@ spec = describe "what may be logged of a roadmap" $ do
     merged = [added, prSet, seenMerged]
     mergedAtEnd = [added, endsAtMerge lower, prSet, seenMerged]
     stepOpen = UserStepOpen lower loggingIn
+    anotherStep = ItemParked lower (NeedsUser (knownNonBlank "pay the bill"))
     needsAfter events = map (Set.toList . (.after)) . items <$> decided (stacked <> events)
     prsAfter events = map (.pr) . items <$> decided events
     progressAfter events = (`progressOf` lower) <$> decided events
@@ -254,6 +293,12 @@ refusedAs :: ([RoadmapEvent], RoadmapEvent) -> Refusal -> Expectation
 refusedAs (before, event) why = case decided before of
     Left early -> expectationFailure ("refused too early: " <> show early)
     Right roadmap -> decide (at 100) event roadmap `shouldBe` Left why
+
+-- | The empty roadmap, then the one after each of these accepted events.
+roadmapsOf :: [RoadmapEvent] -> [Roadmap]
+roadmapsOf = scanl logging emptyRoadmap . zip [0 ..]
+  where
+    logging roadmap (n, event) = either (error . show) id (decide (at n) event roadmap)
 
 progresses :: Roadmap -> [(Item, Progress)]
 progresses roadmap = [(item, progressOf roadmap item.id) | item <- items roadmap]

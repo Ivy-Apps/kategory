@@ -4,6 +4,7 @@ module Facts.Roadmap.Testlib.Fixtures (
     lower,
     upper,
     other,
+    itemId,
     itemOf,
     itemWith,
 
@@ -56,7 +57,13 @@ import Data.Text (Text)
 import Facts.Roadmap.Api
 import Numeric.Natural (Natural)
 import Shared.Stored.Id (EventRef (..), RunId, SessionId (..), parseRunId)
-import Shared.Stored.StepArtifact (NonBlank, Sha (..), Url (..), knownNonBlank)
+import Shared.Stored.StepArtifact (
+    NonBlank,
+    PrAddress (..),
+    Repo (..),
+    Sha (..),
+    knownNonBlank,
+ )
 import Shared.Stored.Text (parseVerbatim)
 
 lower, upper, other :: ItemId
@@ -149,10 +156,10 @@ draft, lacksLower :: UnmergedPr
 draft = Unfinished NeedsWork
 lacksLower = Cannot (LacksHeadOf (pure lower))
 
-url, otherUrl, thirdUrl :: Url
-url = Url "https://github.com/acme/widgets/pull/1"
-otherUrl = Url "https://github.com/acme/widgets/pull/2"
-thirdUrl = Url "https://github.com/acme/widgets/pull/3"
+url, otherUrl, thirdUrl :: PrAddress
+url = PrAddress (Repo "acme" "widgets") 1
+otherUrl = url {number = 2}
+thirdUrl = url {number = 3}
 
 sha, otherSha :: Sha
 sha = Sha "0123456789abcdef0123456789abcdef01234567"

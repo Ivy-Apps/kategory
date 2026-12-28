@@ -21,7 +21,7 @@ import Data.Set (Set)
 import Data.Text (Text)
 import Facts.Roadmap.Data.Stored.Item (Item, ItemId, Role, Until)
 import Shared.Stored.Id (EventRef, SessionId)
-import Shared.Stored.StepArtifact (NonBlank, Sha, Url)
+import Shared.Stored.StepArtifact (NonBlank, PrAddress, Sha, Url)
 import Shared.Stored.Text (Verbatim)
 
 data RoadmapEvent
@@ -30,13 +30,13 @@ data RoadmapEvent
     | ItemDropped ItemId
     | -- | Moved to the front of the roadmap's order.
       ItemMovedFirst ItemId
-    | ItemPrSet ItemId Url
+    | ItemPrSet ItemId PrAddress
     | -- | The code of the lower item, the second one, is out of the item's branch, and how.
       CodeTakenOut ItemId ItemId NonBlank
     | -- | This session builds it, on the branches of these open items: none is main alone.
       ItemBuilding ItemId SessionId (Set ItemId)
     | -- | Its pull request, at the pull request's own head: for a merged one too, as a squash leaves that head out of main.
-      PrSeen ItemId Url Sha Seen
+      PrSeen ItemId PrAddress Sha Seen
     | -- | Chief leaves the finished pull request open at this head, and why.
       PrLeftOpen ItemId Sha NonBlank
     | ItemParked ItemId Park
@@ -56,7 +56,10 @@ data Change = Change
     deriving stock (Eq, Show)
 
 -- | A pull request as the watch saw it.
-data Seen = Merged | SeenUnmerged UnmergedPr
+data Seen
+    = -- | Merged into main. A merge into another branch is logged as 'Closed'.
+      Merged
+    | SeenUnmerged UnmergedPr
     deriving stock (Eq, Show)
 
 data UnmergedPr
