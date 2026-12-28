@@ -3,7 +3,6 @@ item, one block per item, in the order they come.
 -}
 module Processes.Chief.View.Inbox (wake, help, handleText, answerMessage) where
 
-import Data.Char (isControl)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -49,7 +48,7 @@ import Shared.Stored.Id (Digest (..), SessionId (..), runIdText)
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (repoText, shaText, urlText)
-import Shared.Stored.Text (oneLineText)
+import Shared.Stored.Text (oneLineText, plainLine)
 import Shared.Stored.Words (timeText)
 
 {- | With the plans of 'Processes.Chief.Logic.Inbox.plansIn' as read just now: one that
@@ -80,7 +79,7 @@ block plans showing =
                 ]
   where
     -- A text an agent or GitHub wrote must not read as a line of its own, or drive the terminal.
-    oneLine = onOneLine . Text.map (\c -> if isControl c then ' ' else c)
+    oneLine = onOneLine . oneLineText . plainLine
 
 {- | The act, with its whole command where there is one. Of the facts only a quiet
 agent's names one more. Each must exist, and the kernel must take it for that item.

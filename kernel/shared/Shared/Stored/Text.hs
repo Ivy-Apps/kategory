@@ -8,9 +8,10 @@ module Shared.Stored.Text (
     knownVerbatim,
     verbatimText,
     flattened,
+    plainLine,
 ) where
 
-import Data.Char (isSpace)
+import Data.Char (isControl, isSpace)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -51,3 +52,10 @@ verbatimText (Verbatim text) = text
 -- | Text the run wrote itself, made one line: each line break a space.
 flattened :: Text -> OneLine
 flattened = OneLine . Text.map (\c -> if breaksLine c then ' ' else c)
+
+{- | Anyone's text as a terminal may print it: each line break and each
+control character a space, so no escape sequence gets through. For printing
+only: a stored value keeps its text.
+-}
+plainLine :: Text -> OneLine
+plainLine = OneLine . Text.map (\c -> if isControl c || breaksLine c then ' ' else c)

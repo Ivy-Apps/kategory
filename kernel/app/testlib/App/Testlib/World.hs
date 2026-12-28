@@ -109,6 +109,7 @@ module App.Testlib.World (
     childWorktree,
     logged,
     loggedIn,
+    eventsOf,
     runOf,
     parsedRunId,
     storeDown,
@@ -1370,6 +1371,10 @@ loggedIn world dir =
         []
             <$ expectationFailure
                 ("the log's row " <> show n <> " does not read: " <> show why)
+
+-- | The events 'logged' gives, in order.
+eventsOf :: IORef World -> IO [Event]
+eventsOf world = map (.event) <$> logged world
 
 -- | The id of the worktree's notes' run.
 runOf :: IORef World -> IO Text

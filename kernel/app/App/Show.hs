@@ -82,6 +82,7 @@ import Engine.Run.Stored.Principal (
     Parent (..),
     Principal (ByRole),
  )
+import Engine.Run.Stored.Weight (byWeight)
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
     Evidence (..),
@@ -104,8 +105,8 @@ import Facts.Questions.Data.Stored.Decider (
     ProofSource (..),
  )
 import Facts.Questions.Data.Stored.Question (
+    Proposal (weight),
     Question (..),
-    byWeight,
     kindName,
     otherNote,
     replyText,
@@ -271,7 +272,7 @@ showRun steps g state logged =
                 ]
             <> section "reviewers:" (reviewerLines state)
             <> section "pending:" (pendingLines state)
-            <> section "rulings:" (foldMap ruled (byWeight state.rulings))
+            <> section "rulings:" (foldMap ruled (byWeight (.proposal.weight) state.rulings))
             <> section "answered:" (foldMap answered state.answers <> map snd later.alone)
             <> section
                 "labels:"

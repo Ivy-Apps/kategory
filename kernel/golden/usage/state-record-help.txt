@@ -12,6 +12,7 @@ Available commands:
                            <area>] [--evidence <run:seq|url>]...
   instructed               <goal|scope|rule|permission> <verbatim> [--replaces
                            <seq>]
+  decision                 '<words>' [--important]
   user_needed              <text> | <run:seq> [--blocks <task>,...] [--url
                            <url>] [--done] [--note <text>]
   research.spawned         no arguments
@@ -124,6 +125,9 @@ A commit event records HEAD. Record a fact by the first row that fits:
   build, only when the user changes it; scope: what is in or out; rule: a
   standing do or don't; permission: what the user allows. --replaces <seq>
   retires an earlier one.
+- decision '<words>' for what you decided without the user. --important: risky
+  or hard to undo. An unfixed security hole is never logged: tell it in the
+  session.
 - state note --topic <topic> --tier core|useful|archive '<text>' for prose
   context.
 - stopgap <key> <json> --reason <why> for a keyed value read back later, only

@@ -25,6 +25,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf16LE)
 import Engine.Graph.Flow (AgentRole (..), Runner (..))
 import Engine.Graph.Step (StateName (..))
+import Engine.Run.Stored.Decision (DecidedBy (..), Decision (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanStarted, Started), Start (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
@@ -32,6 +33,7 @@ import Engine.Run.Stored.Span (
     SpanOrigin (..),
     SpanStart (..),
  )
+import Engine.Run.Stored.Weight (Weight (Important))
 import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Notes.Api (NoteEvent (Noted))
@@ -52,6 +54,12 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handbacks.Logic.Handback (tokenWords)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
+import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
+    DeniedCall (..),
+    Denier (..),
+    GuardName (..),
+ )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
     Observation (..),
@@ -61,6 +69,7 @@ import Processes.Hooks.Logic.Hook (Begin (..), LeadSkill (..))
 import Run.Catalog (outcome)
 import Run.Event (
     Event (Observed, OfEngine, OfGap, OfNote, OfReview, OfWorkgraph, Took),
+    decisionEvent,
  )
 import Run.Job (BriefPart (..), Job (..), Prompted (..))
 import Run.Role (leads)
@@ -93,6 +102,7 @@ import Shared.Stored.StepArtifact (
     RunFlow (Reviews),
     Url (..),
  )
+import Shared.Stored.Text (knownVerbatim)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Testlib.Spelled (requirementId, sliceId, titled)
 import Test.Hspec (
@@ -282,6 +292,25 @@ spec = describe "the texts that need no run" $ do
             shown steps events
                 `shouldSatisfy` Text.isInfixOf
                     "observed:\n  2 hand-back repaired (blockers-reviewer, 1.blockers.4): exposure_unread\n  3 hand-back repaired (verifier, 1.blockers.4): verdict_reread\n"
+
+        it "lists a decision by who made it, and a denied call by its blocker" $ do
+            let events =
+                    [ fuelSet Balanced
+                    , decisionEvent (Decision Lead Important (knownVerbatim "Kept\nSQLite"))
+                    , Observed
+                        ( CallDenied
+                            ( Denial
+                                Main
+                                Nothing
+                                (ShellCall "git push")
+                                (Guard (GuardName "wait-guard"))
+                                "wait for the checks"
+                            )
+                        )
+                    ]
+            shown steps events
+                `shouldSatisfy` Text.isInfixOf
+                    "observed:\n  2 decision by the lead, important: Kept SQLite\n  3 call denied (main agent) by hook wait-guard\n"
 
         it "lists no labels when no line carries one" $
             shown

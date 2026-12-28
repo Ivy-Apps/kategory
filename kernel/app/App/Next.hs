@@ -41,7 +41,6 @@ module App.Next (
     drained,
     handedOn,
     HarnessTool (..),
-    ToolName (..),
     Tools,
     deliver,
     AdvisedSpawn (..),
@@ -292,6 +291,7 @@ import Processes.Handbacks.Logic.Handback (
  )
 import Processes.Handover.Logic.Relay (childLeadRoom)
 import Processes.Handover.Logic.Relay qualified as Relay
+import Processes.Hooks.Data.Stored.Denial (ToolName (..))
 import Run.Catalog (AnyOutcome (..), AnyStep (..), shownEdges, stepNamed)
 import Run.Catalog qualified as Catalog
 import Run.Commands (
@@ -354,7 +354,7 @@ import Run.Table (
     row,
  )
 import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
-import Shared.Show (firstLine)
+import Shared.Show (cut, firstLine)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (PrReview))
 import Shared.Stored.Fuel (
@@ -1865,11 +1865,8 @@ handbackMissing unreported slice = \case
 whether it is the report before it pipes it in.
 -}
 closedOn :: Maybe Text -> Text
-closedOn = foldMap (("; it closed on: " <>) . cut . firstMessageLine)
+closedOn = foldMap (("; it closed on: " <>) . cut closingWidth . firstMessageLine)
   where
-    cut line = case Text.splitAt closingWidth line of
-        (shown, "") -> shown
-        (shown, _) -> shown <> "..."
     firstMessageLine = fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
 
 -- | The characters of a closing message 'closedOn' shows.
@@ -2471,12 +2468,6 @@ spawner ('Ask.Spawner') or its continuer ('Ask.Continuer').
 -}
 data HarnessTool = SpawnerTool | ContinuerTool
     deriving stock (Eq, Ord, Show, Enum, Bounded)
-
-{- | A harness tool's name, as the harness gives it: the kernel names no
-harness, so it prints the name it is told.
--}
-newtype ToolName = ToolName Text
-    deriving stock (Eq, Show)
 
 -- | The tools the harness names, each by its name.
 type Tools = Map HarnessTool ToolName

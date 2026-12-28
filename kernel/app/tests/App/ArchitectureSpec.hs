@@ -869,6 +869,7 @@ inLayer = \case
         , "Engine.Graph.Meter"
         , "Engine.Graph.Path"
         , "Engine.Graph.Step"
+        , "Engine.Graph.Stored.AgentRole"
         , "Engine.Graph.Ty"
         , "Engine.Store.Path"
         , "Shared.Json"
@@ -879,7 +880,7 @@ inLayer = \case
         , "Shared.Stored.Fuel"
         ]
     Steps ->
-        [ "Engine.Graph.Stored."
+        [ "Engine.Graph.Stored.Step."
         , "Facts.Delivery.Data.Stored.Step.Ship"
         , "Facts.Planning."
         , "Facts.Requirements.Data.Stored.Requirement"
@@ -957,6 +958,7 @@ inLayer = \case
         , "Engine.Run.Codec"
         , "Engine.Run.Deadline"
         , "Engine.Run.Stored.Child"
+        , "Engine.Run.Stored.Decision"
         , "Engine.Run.Stored.Event"
         , "Engine.Run.Stored.Principal"
         , "Engine.Run.Stored.Span"
@@ -999,6 +1001,7 @@ inLayer = \case
         , "Processes.Handover.Data.Stored.Handover"
         , "Processes.Handover.Data.Stored.SelfResume"
         , "Processes.Hooks.Data.Stored.Codec"
+        , "Processes.Hooks.Data.Stored.Denial"
         , "Processes.Hooks.Data.Stored.Observation"
         , "Run.Claim"
         , "Run.Commands"

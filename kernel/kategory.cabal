@@ -134,6 +134,7 @@ library engine
     Engine.Graph.Meter
     Engine.Graph.Path
     Engine.Graph.Step
+    Engine.Graph.Stored.AgentRole
     Engine.Graph.Stored.Step.Fuel
     Engine.Graph.Stored.Step.Pick
     Engine.Graph.Ty
@@ -143,6 +144,7 @@ library engine
     Engine.Run.Rung
     Engine.Run.Stored.Child
     Engine.Run.Stored.Concern
+    Engine.Run.Stored.Decision
     Engine.Run.Stored.Event
     Engine.Run.Stored.Principal
     Engine.Run.Stored.Span
@@ -693,6 +695,7 @@ library processes-hooks-stored
   hs-source-dirs:  features/processes/hooks/stored
   exposed-modules:
     Processes.Hooks.Data.Stored.Codec
+    Processes.Hooks.Data.Stored.Denial
     Processes.Hooks.Data.Stored.Observation
 
   build-depends:
@@ -764,6 +767,7 @@ library engine-testlib
     Engine.Store.Testlib.Cells
     Engine.Store.Testlib.Doubles.Log
     Engine.Testlib.ChildGen
+    Engine.Testlib.DecisionGen
     Engine.Testlib.SpanGen
 
   build-depends:
@@ -1118,6 +1122,7 @@ library engine-tests
     Engine.Graph.GraphSpec
     Engine.Graph.PathSpec
     Engine.Plan.WorkSpec
+    Engine.Run.Stored.DecisionSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec
     Engine.Store.PathSpec
@@ -1135,6 +1140,7 @@ library engine-tests
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-feedback
     , kategory:facts-gaps
@@ -1271,6 +1277,7 @@ library app-tests
     App.Shell.OpenSpec
     App.Shell.OwnerAtWorkSpec
     App.Shell.ProvenAnswerSpec
+    App.Shell.RecordDecisionSpec
     App.Shell.RecordGapSpec
     App.Shell.RelayedAnswerSpec
     App.Shell.RequirementSpec
@@ -1751,6 +1758,7 @@ library processes-hooks-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesHooksSpecs
   other-modules:
+    Processes.Hooks.Data.Stored.DenialSpec
     Processes.Hooks.Effects.ListenerSpec
     Processes.Hooks.Logic.BindingSpec
     Processes.Hooks.Logic.HookSpec

@@ -247,7 +247,16 @@ import Processes.Handover.Data.Stored.SelfResume (
     relayRefusalText,
     spawnRefusalText,
  )
-import Processes.Hooks.Data.Stored.Codec (watchdogWaitData, watchdogWaitOf)
+import Processes.Hooks.Data.Stored.Codec (
+    agentData,
+    agentOf,
+    decisionData,
+    decisionOf,
+    denialData,
+    denialOf,
+    watchdogWaitData,
+    watchdogWaitOf,
+ )
 import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
     Quiet (..),
@@ -323,7 +332,6 @@ import Shared.Stored.IJson (ijsonOf, ijsonValue)
 import Shared.Stored.Id (
     AgentId (..),
     Digest,
-    Key (..),
     ShardId,
     SliceId,
     SpanId (..),
@@ -2666,9 +2674,7 @@ shownAt obj = obj .: "items" >>= traverse shown
             <*> (item .:? "run" >>= traverse (named "run id" (Field.decode Field.runId)))
             <*> (fmap Url <$> item .:? "pr_url")
 
-{- | An observation's payload: the main agent is the one with no @agent@
-key, as a hook names no id for it.
--}
+-- | An observation's payload.
 observationData :: Observation -> Series
 observationData = \case
     AgentErrored agent kind detail ->
@@ -2693,18 +2699,16 @@ observationData = \case
             <> "handback" .= handback
     HandbackRepaired (AgentRole role) finding repair ->
         "role" .= role <> findingIdData finding <> repairData repair
-  where
-    agentData = \case
-        Main -> mempty
-        AgentKey agent -> "agent" .= agent.agentIdText
+    DecisionMade decision -> decisionData decision
+    CallDenied denial -> denialData denial
 
 observationReaders :: [(Text, Object -> Parser Observation)]
 observationReaders =
     [
         ( "agent_error"
         , \obj ->
-            AgentErrored . maybe Main (AgentKey . AgentId)
-                <$> obj .:? "agent"
+            AgentErrored
+                <$> agentOf obj
                 <*> (obj .: "error_type" >>= named "error type" (parseByName errorKindText))
                 <*> obj .: "detail"
         )
@@ -2749,8 +2753,8 @@ observationReaders =
     ,
         ( "handback_refused"
         , \obj ->
-            HandbackRefused . maybe Main (AgentKey . AgentId)
-                <$> obj .:? "agent"
+            HandbackRefused
+                <$> agentOf obj
                 <*> (AgentRole <$> obj .: "role")
                 <*> (obj .:? "span" >>= traverse spanIdOf)
                 <*> handbackRefusalOf obj
@@ -2764,6 +2768,8 @@ observationReaders =
                 <*> findingIdAt obj
                 <*> repairOf obj
         )
+    , ("decision", fmap DecisionMade . decisionOf)
+    , ("tool_denied", fmap CallDenied . denialOf)
     ]
 
 {- | Why a hand-back was refused: its stable code as OpenTelemetry's

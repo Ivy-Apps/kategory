@@ -1,0 +1,1 @@
+{"agent":"a1b2","tool_call_id":"toolu_1","denied":{"kind":"shell","command":"git push"},"denier":{"kind":"guard","hook":"wait-guard"},"denial_reason":"that blocker's own text"}
