@@ -579,7 +579,8 @@ spawnHeldText strictness mode ending = \case
     SpawnerOnly -> spawnerOnlyText
     NotReady -> notReadyText
     -- Total only: the spawn hook alone finds a verifier off its brief, and tells its group.
-    OffBrief -> "state: the verifier's prompt is not its brief\nfix: spawn it again with the whole output of `state brief verifier --verifier <n>` as its prompt, as printed"
+    OffBrief ->
+        "state: the verifier's prompt is not its brief\nfix: spawn it again with the whole output of `state brief verifier --verifier <n>` as its prompt, as printed"
   where
     drainingText =
         "state: the lead hands its run over, its context past its handover limit: "
