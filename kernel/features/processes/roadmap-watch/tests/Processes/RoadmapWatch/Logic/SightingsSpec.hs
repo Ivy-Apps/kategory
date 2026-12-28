@@ -7,7 +7,11 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Facts.Roadmap.Api
 import Facts.Roadmap.Testlib.Fixtures
-import Facts.Roadmap.Testlib.RoadmapGen (Accepted (..), genAcceptedAfter, genSeen)
+import Facts.Roadmap.Testlib.RoadmapGen (
+    Accepted (..),
+    genAcceptedAfter,
+    genSeen,
+ )
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.RoadmapWatch.Api
@@ -20,7 +24,8 @@ spec = describe "the sightings of a tick" $ do
     describe "of one item" $ do
         it "are logged where the state or the head changed" $ do
             ofLower [added, prSet] (look draft) `shouldBe` logs [seenAs draft]
-            ofLower [added, prSet, seenAs draft] (look Closed) `shouldBe` logs [seenAs Closed]
+            ofLower [added, prSet, seenAs draft] (look Closed)
+                `shouldBe` logs [seenAs Closed]
             ofLower [added, prSet, seenAs draft] (Look onePr otherSha (SeenUnmerged draft))
                 `shouldBe` logs [PrSeen lower onePr otherSha (SeenUnmerged draft)]
 
@@ -31,7 +36,11 @@ spec = describe "the sightings of a tick" $ do
         for_
             [ ("a repeat", [added, prSet, seenAs draft], look draft)
             , ("a merged item", [added, prSet, seenMerged], look draft)
-            , ("a pull request it no longer has", [added, ItemPrSet lower otherPr], look draft)
+            ,
+                ( "a pull request it no longer has"
+                , [added, ItemPrSet lower otherPr]
+                , look draft
+                )
             , ("a dropped item", [added, prSet, ItemDropped lower], look CanMerge)
             ]
             $ \(name, events, seen) ->
@@ -39,11 +48,14 @@ spec = describe "the sightings of a tick" $ do
 
     describe "of an item GitHub would merge, on a merged one" $ do
         it "ask first whether its branch holds the final head" $
-            ofUpper Map.empty [seenMerged] `shouldBe` Right (Sightings [] (Map.singleton pair thirdPr))
+            ofUpper Map.empty [seenMerged]
+                `shouldBe` Right (Sightings [] (Map.singleton pair thirdPr))
 
         it "log what the answer makes of it" $ do
-            ofUpper (Map.singleton pair Holds) [seenMerged] `shouldBe` logs [upperSeen CanMerge]
-            ofUpper (Map.singleton pair Lacks) [seenMerged] `shouldBe` logs [upperSeen lacksLower]
+            ofUpper (Map.singleton pair Holds) [seenMerged]
+                `shouldBe` logs [upperSeen CanMerge]
+            ofUpper (Map.singleton pair Lacks) [seenMerged]
+                `shouldBe` logs [upperSeen lacksLower]
 
         it "ask nothing again once it was logged at this head" $
             ofUpper Map.empty [seenMerged, upperSeen CanMerge] `shouldBe` logs []
@@ -116,14 +128,20 @@ data Tick = Tick {roadmap :: Roadmap, looks :: Map ItemId Look, ancestry :: Ance
 -- | A roadmap, what GitHub shows of some of its items, and some of git's answers.
 genTick :: Gen Tick
 genTick = do
-    begin <- Gen.element [[], chained, chained <> [seenMerged], chained <> [seenMerged, otherMerged]]
+    begin <-
+        Gen.element
+            [[], chained, chained <> [seenMerged], chained <> [seenMerged, otherMerged]]
     roadmap <- (.roadmap) <$> genAcceptedAfter 25 begin
     looks <-
         Map.fromList
-            <$> (traverse genLook =<< Gen.subsequence [(item.id, pr) | item <- items roadmap, Just pr <- [item.pr]])
+            <$> ( traverse genLook
+                    =<< Gen.subsequence [(item.id, pr) | item <- items roadmap, Just pr <- [item.pr]]
+                )
     ancestry <-
         Map.fromList
-            <$> (traverse genAnswer =<< Gen.subsequence [HeadPair branch final | branch <- heads, final <- heads])
+            <$> ( traverse genAnswer
+                    =<< Gen.subsequence [HeadPair branch final | branch <- heads, final <- heads]
+                )
     pure Tick {roadmap, looks, ancestry}
   where
     genLook :: (ItemId, PrAddress) -> Gen (ItemId, Look)

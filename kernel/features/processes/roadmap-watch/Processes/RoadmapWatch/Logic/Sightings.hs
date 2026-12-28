@@ -53,9 +53,15 @@ sightings line ancestry looks roadmap =
     -- A merge decides which heads the others are asked for, so it goes first.
     (merged, open) = Map.partition ((== Merged) . (.seen)) looks
     (afterMerges, merges) =
-        changing line roadmap . map (\(item, look) -> prSeen item look look.seen) . Map.toList $ merged
+        changing line roadmap
+            . map (\(item, look) -> prSeen item look look.seen)
+            . Map.toList
+            $ merged
     (unread, judged) =
-        partitionEithers . map (uncurry (judge line ancestry afterMerges)) . Map.toList $ open
+        partitionEithers
+            . map (uncurry (judge line ancestry afterMerges))
+            . Map.toList
+            $ open
 
 -- | The questions to answer first, or the sighting to log if it changes anything.
 judge ::
@@ -66,7 +72,8 @@ judge ::
     Look ->
     Either (Map HeadPair PrAddress) RoadmapEvent
 judge line ancestry roadmap item look
-    | couldMerge && not (null unread) && isNews = Left (Map.fromList [(pair, look.pr) | pair <- unread])
+    | couldMerge && not (null unread) && isNews =
+        Left (Map.fromList [(pair, look.pr) | pair <- unread])
     | otherwise = Right (prSeen item look (seenWith answered))
   where
     seenWith :: (Sha -> Holds) -> Seen
