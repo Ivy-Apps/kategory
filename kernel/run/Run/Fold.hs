@@ -259,7 +259,12 @@ import Facts.Workgraph.Api (
     WorkgraphEvent (..),
     awaitedNamed,
     breakdownName,
+    epicMoved,
     mergeName,
+    sliceAdded,
+    sliceChanged,
+    sliceDropped,
+    sliceMoved,
  )
 import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Api qualified as TaskState
@@ -934,7 +939,7 @@ applyArm g state n = \case
     OfWorkgraph (EpicMoved epic move) ->
         going
             ( (\epics -> state {epics})
-                <$> Bifunctor.first EpicRefused (Epic.moved epic move state.epics)
+                <$> Bifunctor.first EpicRefused (epicMoved epic move state.epics)
             )
     OfWorkgraph (TaskHead ref sha) -> going (inTaskFan ref.task (Task.headed ref.task sha))
     OfWorkgraph (TaskBaseChanged ref base _ deps) ->
@@ -954,13 +959,13 @@ applyArm g state n = \case
         Right state {stopgaps = Map.insert at (Stopgap n value reason) state.stopgaps}
     OfNote (StopgapUnset at _) -> Right state {stopgaps = Map.delete at state.stopgaps}
     -- A slice's event is taken at any step: the lead plans and edits slices as it goes.
-    OfWorkgraph (SliceAdded slice) -> going (inSlices (Slice.added (fuelOf state) n slice))
-    OfWorkgraph (SliceChanged slice) -> going (inSlices (Slice.changed slice))
-    OfWorkgraph (SliceDropped slice) -> going (inSlices (Slice.dropped slice))
+    OfWorkgraph (SliceAdded slice) -> going (inSlices (sliceAdded (fuelOf state) n slice))
+    OfWorkgraph (SliceChanged slice) -> going (inSlices (sliceChanged slice))
+    OfWorkgraph (SliceDropped slice) -> going (inSlices (sliceDropped slice))
     OfWorkgraph (SliceMoved slice move) ->
         going
             ( (\moved -> moved {endedUnreported = Map.delete slice moved.endedUnreported})
-                <$> inSlices (Slice.moved (fuelOf state) (Stamp n) slice move)
+                <$> inSlices (sliceMoved (fuelOf state) (Stamp n) slice move)
             )
     -- A requirement's event is taken at any step, as a slice's is.
     OfRequirement (RequirementAdded rid requirement) -> going (inRequirements (Requirement.added rid requirement))

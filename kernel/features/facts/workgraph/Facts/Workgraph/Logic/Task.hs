@@ -1,5 +1,3 @@
-{-# LANGUAGE DerivingVia #-}
-
 {- | The 10x's task as a kind of work ("Engine.Plan.Work"): the tasks of the
 breakdown, the child run spawned for each, what each child said, and where
 each task's PR stands. A task is settled when its latest child finished and
@@ -23,10 +21,7 @@ starts the task's next revision. Merged is absorbing: a later move is
 refused, not joined.
 -}
 module Facts.Workgraph.Logic.Task (
-    TaskWork,
-    Notes (..),
     Refusal (..),
-    Draft (..),
     Adding (..),
     kind,
     broken,
@@ -66,13 +61,17 @@ module Facts.Workgraph.Logic.Task (
     finishedPrs,
     mergesAwaited,
     ciAwaited,
+
+    -- * For task owners: import these from their home, then drop them here
+    TaskWork,
+    Notes (..),
+    Draft (..),
 ) where
 
 import Data.Bifunctor (first)
 import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
@@ -96,8 +95,8 @@ import Engine.Run.Stored.Child (Child (..), Said (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (AgentGone)
 import Engine.Run.Stored.Weight (Weight (..), rulingPrefix)
+import Facts.Workgraph.Data.Derived.TaskWork (Draft (..), Notes (..), TaskWork)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
-import GHC.Generics (Generic, Generically (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.FlowName (FlowName (EngineerFlow), flowText)
 import Shared.Stored.Fuel (Fuel, always)
@@ -116,34 +115,6 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Text (OneLine, oneLineText)
-
-type TaskWork = Work TaskId Task TaskState Notes
-
--- | The 10x's own facts of a breakdown, beside the graph's.
-data Notes = Notes
-    { held :: [(TaskId, Url)]
-    -- ^ The CI wakes held, oldest first.
-    , heads :: Map TaskId Sha
-    -- ^ The commit each task's branch was last seen at: a task never seen is absent.
-    , draft :: Draft
-    }
-    deriving stock (Eq, Generic, Show)
-    deriving (Semigroup, Monoid) via Generically Notes
-
-{- | Whether the plan is open to the breakdown step's tasks: drafted there
-until @breakdown.done@ closes it. A closed plan is in force, or none is
-yet: the breakdown step's next task starts a fresh one.
--}
-data Draft = Drafting | Closed
-    deriving stock (Eq, Show)
-
--- | A draft on either side keeps the plan open.
-instance Semigroup Draft where
-    Drafting <> _ = Drafting
-    Closed <> other = other
-
-instance Monoid Draft where
-    mempty = Closed
 
 -- | Where the run stands at the fan-out a task is added to.
 data Adding = AtBreakdown | PastBreakdown
