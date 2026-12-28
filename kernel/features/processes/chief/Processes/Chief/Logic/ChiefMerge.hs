@@ -109,7 +109,7 @@ standing = \case
     Merged _ -> Done
     Approved approval words' -> Passing approval words'
     Closed -> Lacking
-    OtherBase -> Lacking
+    OtherBase _ -> Lacking
     Draft -> Lacking
     Conflicting -> Lacking
     Red _ -> Lacking

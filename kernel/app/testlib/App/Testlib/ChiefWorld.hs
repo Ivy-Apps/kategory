@@ -299,7 +299,7 @@ onOpen f = onPulls (\pr -> pr {stage = opened pr.stage})
         UpForMerge facts -> UpForMerge (f facts)
         MergedAt at' -> MergedAt at'
         ClosedUnmerged -> ClosedUnmerged
-        BasedOn base -> BasedOn base
+        BasedOn base there -> BasedOn base there
         InDraft -> InDraft
 
 -- | The one PR at another head.

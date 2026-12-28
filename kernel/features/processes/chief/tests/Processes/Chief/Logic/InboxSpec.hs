@@ -1623,7 +1623,8 @@ wakes =
 -- | The other states.
 silent :: [PullState]
 silent =
-    [Closed, OtherBase, Draft, ChecksRunning, CheckMissing ("ci-ok" :| [])]
+    [Closed, Draft, ChecksRunning, CheckMissing ("ci-ok" :| [])]
+        <> map OtherBase [minBound ..]
         <> map Held [minBound ..]
 
 pull :: PullState -> PullNow
