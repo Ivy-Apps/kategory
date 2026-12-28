@@ -15,6 +15,8 @@ rules:
     description: The frontend is vendor-free, it uses the kernel, the tools and itself
     target: "frontend/**"
     allows-only: [{import: "frontend/**"}, {import: "kernel/default.nix"}, {import: "tools/*/default.nix"}, {import: "docs/**"}, {import: ".claude/skills/**"}]
+    # Also not through docs/ or .github/, which have no list of their own.
+    forbids: [{import: "backends/**", transitive: true}]
     fix: Keep the vendor-free data in frontend/, and let the backend translate it to its own format
   - id: a-backend-knows-only-itself
     description: A backend is handed the frontend as an argument, and never sees another backend
@@ -34,7 +36,7 @@ rules:
   - id: adapters-are-thin
     description: An adapter binds flake inputs to entry points and does nothing else
     target: "adapters/**"
-    allows-only: [{import: "adapters/**"}, {import: "frontend/default.nix"}, {import: "kernel/default.nix"}, {import: "backends/*/default.nix"}, {import: "tools/*/default.nix"}, {import: "apps/*/default.nix"}, {import: "modules/*/default.nix"}, {import: "inputs/**"}]
+    allows-only: [{import: "adapters/**"}, {import: "frontend/default.nix"}, {import: "backends/*/default.nix"}, {import: "tools/*/default.nix"}, {import: "apps/*/default.nix"}, {import: "modules/*/default.nix"}, {import: "inputs/**"}]
     fix: Move the logic behind the default.nix it belongs to, and expose there what the adapter needs
   - id: a-module-uses-only-entry-points
     description: A module wires a part into a host's activation, by entry points only
@@ -57,11 +59,13 @@ rules:
     forbids: [{import: "kernel/**"}, {import: "frontend/**"}, {import: "backends/**"}, {import: "apps/**"}, {import: "modules/**"}, {import: "tools/**"}]
     allows: [{import: "tools/*/default.nix"}, {import: "apps/*/default.nix"}]
     fix: Expose it from the part's adapter, or from the tool's or the app's default.nix
-  # What has no list above: docs/, .github/, .claude/, deslop/ and the root files.
+  # What has no list above: docs/, .github/, .claude/, deslop/, the root files, and
+  # a file that lies loose in backends/, tools/, apps/ or modules/, whose lists
+  # start one folder down.
   - id: the-flake-and-lib-are-private
     description: Only flake.nix imports lib, and nothing imports flake.nix
     target: "**"
-    exclude: ["flake.nix", "kernel/**", "frontend/**", "backends/**", "tools/**", "apps/**", "adapters/**", "modules/**", "shells/**", "lib/**"]
+    exclude: ["flake.nix", "kernel/**", "frontend/**", "adapters/**", "shells/**", "lib/**"]
     forbids: [{import: "lib/**"}, {import: "flake.nix"}]
     fix: Import what flake.nix imports instead, or take it as an argument
   - id: known-place

@@ -8,7 +8,7 @@ tree:
   biome.json: "{}\n"
   lib/default.nix: []
   shells/default.nix: [../tools/typos]
-  adapters/claude-code.nix: "{ inputs, ... }: [ ../frontend ../kernel ../backends/claude-code ../apps/olog inputs.hm.nixosModules.default ]\n"
+  adapters/claude-code.nix: "{ inputs, ... }: [ ../frontend ../backends/claude-code ../apps/olog inputs.hm.nixosModules.default ]\n"
   modules/state-listener/default.nix: [./unit.nix]
   modules/state-listener/unit.nix: []
   kernel/default.nix: [./source.nix]
@@ -35,6 +35,9 @@ faults:
   - {rule: the-kernel-stands-alone, add: {kernel/source.nix: [../backends/claude-code]}}
   - {rule: the-frontend-knows-no-backend, add: {frontend/default.nix: [../backends/claude-code]}}
   - {rule: the-frontend-knows-no-backend, add: {frontend/default.nix: [../backends/codex/new.nix], backends/codex/new.nix: []}}
+  - {rule: the-frontend-knows-no-backend, add: {frontend/default.nix: [../docs/x.nix], docs/x.nix: [../backends/claude-code]}}
+  - {rule: the-frontend-knows-no-backend, add: {frontend/default.nix: [../docs/x.nix], docs/x.nix: [../adapters/claude-code.nix]}}
+  - {rule: the-frontend-knows-no-backend, add: {frontend/default.nix: [../tools/typos], tools/typos/default.nix: [../../.github/y.nix], .github/y.nix: [../backends/claude-code]}}
   - {rule: a-backend-knows-only-itself, add: {backends/opencode/default.nix: [../claude-code]}}
   - {rule: a-backend-knows-only-itself, add: {backends/opencode/default.nix: [../../frontend]}}
   - {rule: a-tool-uses-only-tools, add: {tools/shell-check/default.nix: [../../backends/claude-code]}}
@@ -42,6 +45,7 @@ faults:
   - {rule: a-tool-uses-only-tools, add: {tools/typos/default.nix: [../../README.md], README.md: "x"}}
   - {rule: an-app-uses-only-tools, add: {apps/olog/default.nix: [../../backends/claude-code]}}
   - {rule: adapters-are-thin, add: {adapters/claude-code.nix: [../backends/claude-code/codegen.nix]}}
+  - {rule: adapters-are-thin, add: {adapters/claude-code.nix: [../kernel]}}
   - {rule: a-module-uses-only-entry-points, add: {modules/state-listener/unit.nix: [../../kernel/source.nix]}}
   - {rule: a-shell-uses-only-entry-points, add: {shells/default.nix: [../frontend/profiles]}}
   - {rule: lib-knows-only-inputs, add: {lib/default.nix: [../flake.nix]}}
@@ -50,6 +54,14 @@ faults:
   - {rule: the-flake-goes-through-adapters, add: {flake.nix: [./tools/typos/other.nix]}}
   - {rule: the-flake-and-lib-are-private, add: {docs/x.nix: [../lib]}}
   - {rule: the-flake-and-lib-are-private, add: {.github/y.nix: [../flake.nix]}}
+  - {rule: the-flake-and-lib-are-private, add: {tools/loose.nix: [../lib]}}
+  - {rule: the-flake-and-lib-are-private, add: {tools/loose.nix: [../flake.nix]}}
+  - {rule: the-flake-and-lib-are-private, add: {modules/loose.nix: [../lib]}}
+  - {rule: the-flake-and-lib-are-private, add: {modules/loose.nix: [../flake.nix]}}
+  - {rule: the-flake-and-lib-are-private, add: {backends/loose.nix: [../lib]}}
+  - {rule: the-flake-and-lib-are-private, add: {backends/loose.nix: [../flake.nix]}}
+  - {rule: the-flake-and-lib-are-private, add: {apps/loose.nix: [../lib]}}
+  - {rule: the-flake-and-lib-are-private, add: {apps/loose.nix: [../flake.nix]}}
   - {rule: known-place, add: {scripts/new.nix: []}}
   - {rule: known-place, add: {scripts/default.nix: []}}
   - {rule: known-place, add: {new.txt: "x"}}

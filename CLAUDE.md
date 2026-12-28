@@ -53,7 +53,7 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 | Folder | Imports, besides itself |
 |---|---|
 | `flake.nix` | `lib/`, `shells/`, `adapters/`, tools, apps |
-| `adapters/` | flake inputs and every part: `frontend/`, `kernel/`, backends, tools, apps, modules |
+| `adapters/` | flake inputs, `frontend/`, backends, tools, apps, modules |
 | `kernel/` | nothing |
 | `frontend/` | `kernel/`, tools, `docs/`, `.claude/skills/` |
 | `backends/<vendor>/` | tools, `CLAUDE.md` |
@@ -85,7 +85,8 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 1. A skill, subagent role or instruction `.md` edit: `nix build --no-link .#checks.x86_64-linux.agents`,
    `.#checks.x86_64-linux.claude-config` (size ceilings: `just skill-budget`)
    and `.#checks.x86_64-linux.typos`.
-2. An edit in `backends/`, `apps/`, `tools/` or `kernel/`: build that part's checks - `claude-code`, `claude-config`,
+2. An edit in `frontend/`, `backends/`, `apps/`, `tools/` or `kernel/`: build that
+   part's checks - `claude-code`, `claude-config`,
    `python-tests` and `shell-embedded` for `backends/claude-code`,
    `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
    and `just tech ts` for `apps/playwright`,

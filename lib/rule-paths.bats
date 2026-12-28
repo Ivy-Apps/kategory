@@ -25,6 +25,13 @@ rule_on() {
   rule-paths live.md
 }
 
+@test "a wildcard reaches a file in a dot folder" {
+  mkdir .github
+  touch .github/ci.yml
+  rule_on dot.md '**/*.yml'
+  rule-paths dot.md
+}
+
 @test "a glob that matches nothing fails, though the others match" {
   rule_on dead.md 'src/**' 'gone/**' flake.nix
   run rule-paths dead.md

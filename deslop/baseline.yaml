@@ -2,6 +2,8 @@
   script
 - architecture#roles-climb-the-ladder#frontend/roles/default.nix#unresolved#import
   file
+- architecture#the-flake-and-lib-are-private#tools/shell-check/default.nix#unresolved#builtins.readFile
+  script
 - architecture#the-frontend-knows-no-backend#frontend/hooks/guards/default.nix#unresolved#builtins.readFile
   file
 - architecture#the-frontend-knows-no-backend#frontend/lib/role.nix#unresolved#builtins.readDir

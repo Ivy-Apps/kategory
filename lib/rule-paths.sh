@@ -7,7 +7,8 @@
 # name found only in a subfolder: both read as dead here.
 
 # Not `compgen -G`: it ignores globstar. No IFS: a glob with a space is one word.
-shopt -s globstar nullglob
+# dotglob: Claude Code's wildcards reach .github/ and the like too.
+shopt -s globstar nullglob dotglob
 IFS=
 
 # Whether glob $1 matches a file, not only folders.
