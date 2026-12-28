@@ -5,8 +5,8 @@ opencode-kategory-review, the real binary, offline against the scripted model
 a shell call and hands back, and a second one, whose first request fails; then
 the lead prints its final text. `check` then asserts:
 
-- every event of the hook vocabulary reaches the kernel, but those OpenCode
-  cannot send (UNSUPPORTED), and none of those does;
+- every event of the hook vocabulary reaches the kernel, but those it cannot
+  see here (UNSUPPORTED), and none of those does;
 - each assistant message OpenCode stored that made a model call lands one
   plugin usage row, keyed by its id;
 - differential: each session's rows sum to the tokens OpenCode itself stored
@@ -36,8 +36,10 @@ type Payload = dict[str, Json]
 # A request's or a session's tokens, one count per KINDS field, in its order.
 type Tokens = tuple[int, ...]
 
-# The events OpenCode 2.5.1 has no source for, as the plugin's known gaps say.
-UNSUPPORTED = ["promptExpansion", "sessionEnded"]
+# The events the kernel never sees here. OpenCode 2.5.1 has no source for the
+# first two, as the plugin's known gaps say. No kernel hook listens to
+# toolDenied, and `script` has no denied call.
+UNSUPPORTED = ["promptExpansion", "sessionEnded", "toolDenied"]
 
 # A usage row's token fields, in the order of session_v2's columns below.
 KINDS = (

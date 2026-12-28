@@ -13,6 +13,7 @@ import Data.Aeson (
  )
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (Pair)
 import Data.ByteString.Lazy qualified as LBS
 import Data.Char (isSpace)
 import Data.Either (isLeft)
@@ -558,6 +559,60 @@ spec = describe "the hooks" $ do
             map (parseHookEvent . sessionEnded) ["logout", "closed_by_chief"]
                 `shouldSatisfy` all isLeft
 
+        it
+            "reads a guard's denial of a shell call: its command, the guard's name and own reason"
+            $ parseHookEvent (toolDenied fixer deniedPush byWaitGuard)
+                `shouldBe` Right
+                    ( ToolDenied
+                        (called (Just fixerAgent))
+                        (Just (ToolCallId "toolu_1"))
+                        (ShellCall "git push origin main")
+                        (Guard (GuardName "wait-guard"))
+                        "its own text"
+                    )
+
+        it "reads a denied call of any other tool by the harness's own name of it" $
+            parseHookEvent (withNull "call" (toolDenied Null deniedFetch byWaitGuard))
+                `shouldBe` Right
+                    ( ToolDenied
+                        (called Nothing)
+                        Nothing
+                        (OtherCall (ToolName "WebFetch"))
+                        (Guard (GuardName "wait-guard"))
+                        "its own text"
+                    )
+
+        it "reads each verdict of a reviewer, a denial with its rule or none" $
+            map
+                (fmap denierOf . parseHookEvent . toolDenied Null deniedPush)
+                [ byReviewer ["verdict" .= String "denied", "rule" .= String "Push To Main"]
+                , byReviewer ["verdict" .= String "denied", "rule" .= Null]
+                , byReviewer ["verdict" .= String "no_verdict"]
+                , byReviewer ["verdict" .= String "unavailable"]
+                ]
+                `shouldBe` map
+                    (Right . Just . Reviewer)
+                    [ Denied (Just (RuleName "Push To Main"))
+                    , Denied Nothing
+                    , NoVerdict
+                    , Unavailable
+                    ]
+
+        it "refuses an unknown denier, verdict or denied call, or one short of a field" $
+            map
+                parseHookEvent
+                [ toolDenied Null deniedPush (object ["type" .= String "person"])
+                , toolDenied Null deniedPush (object ["type" .= String "guard"])
+                , toolDenied Null deniedPush (byReviewer ["verdict" .= String "allowed"])
+                , toolDenied Null deniedPush (byReviewer ["verdict" .= String "denied"])
+                , toolDenied Null (object ["type" .= String "read"]) byWaitGuard
+                , toolDenied Null (object ["type" .= String "shell"]) byWaitGuard
+                , toolDenied Null (object ["type" .= String "other"]) byWaitGuard
+                , without "call" (toolDenied Null deniedPush byWaitGuard)
+                , without "reason" (toolDenied Null deniedPush byWaitGuard)
+                ]
+                `shouldSatisfy` all isLeft
+
         it "refuses an agent's stop that lists no agents running" $
             parseHookEvent (wire Null [("event", "agentStop")])
                 `shouldSatisfy` isLeft
@@ -605,6 +660,7 @@ spec = describe "the hooks" $ do
                     , "agentStop"
                     , "agentError"
                     , "sessionEnded"
+                    , "toolDenied"
                     ]
             map
                 (\name -> toolOf <$> parseHookEvent (beforeTool name Null (object [])))
@@ -1482,6 +1538,7 @@ oneOfEach =
     , AgentStop lead [] unreported Nothing [] noRequests
     , AgentError lead UnknownError ""
     , SessionEnded lead EndedByExit Nothing
+    , ToolDenied lead Nothing (ShellCall "") (Reviewer NoVerdict) ""
     ]
   where
     lead = called Nothing
@@ -1496,14 +1553,31 @@ undeclaredAt =
     , ("route", ["sessionStart", "afterTool"] <> agentEvents)
     ,
         ( "begin"
-        , ["sessionStart", "afterTool", "agentStop", "agentError", "sessionEnded"]
+        ,
+            [ "sessionStart"
+            , "afterTool"
+            , "agentStop"
+            , "agentError"
+            , "sessionEnded"
+            , "toolDenied"
+            ]
         )
-    , ("stop", ["sessionStart", "beforeTool", "agentStart", "promptExpansion"])
+    ,
+        ( "stop"
+        , ["sessionStart", "beforeTool", "agentStart", "promptExpansion", "toolDenied"]
+        )
     , ("sent", ["sessionStart", "beforeTool"] <> agentEvents)
     , ("context", ["sessionStart", "beforeTool"] <> agentEvents)
     ]
   where
-    agentEvents = ["agentStart", "promptExpansion", "agentStop", "agentError", "sessionEnded"]
+    agentEvents =
+        [ "agentStart"
+        , "promptExpansion"
+        , "agentStop"
+        , "agentError"
+        , "sessionEnded"
+        , "toolDenied"
+        ]
 
 spawnCall :: ToolCallId
 spawnCall = ToolCallId "toolu_1"
@@ -1588,6 +1662,7 @@ event = \case
     "agentStop" -> agentStop fixer ["a1"]
     "agentError" -> agentError fixer "unknown" ""
     "sessionEnded" -> sessionEnded "other"
+    "toolDenied" -> toolDenied Null deniedPush byWaitGuard
     _ -> encodeObject (afterToolFields "shell")
 
 -- | This agent's request failing for good, of this kind, with this text.
@@ -1609,6 +1684,30 @@ sessionEnded reason =
         , ("reason", String reason)
         , ("context_peak_tokens", Null)
         ]
+
+-- | This agent's call blocked, by this denier.
+toolDenied :: Value -> Value -> Value -> LBS.ByteString
+toolDenied agent denied denier =
+    wire
+        agent
+        [ ("event", "toolDenied")
+        , ("call", "toolu_1")
+        , ("denied", denied)
+        , ("denier", denier)
+        , ("reason", "its own text")
+        ]
+
+deniedPush :: Value
+deniedPush = object ["type" .= String "shell", "command" .= String "git push origin main"]
+
+deniedFetch :: Value
+deniedFetch = object ["type" .= String "other", "tool_name" .= String "WebFetch"]
+
+byWaitGuard :: Value
+byWaitGuard = object ["type" .= String "guard", "hook" .= String "wait-guard"]
+
+byReviewer :: [Pair] -> Value
+byReviewer verdict = object (("type" .= String "reviewer") : verdict)
 
 -- | This agent stopping, these agents running.
 agentStop :: Value -> [Text] -> LBS.ByteString
@@ -1799,6 +1898,7 @@ answeredBy = \case
     PromptExpansion {} -> Nothing
     AgentError {} -> Nothing
     SessionEnded {} -> Nothing
+    ToolDenied {} -> Nothing
 
 withBool :: Text -> Bool -> LBS.ByteString -> LBS.ByteString
 withBool key value = edited (KeyMap.insert (Key.fromText key) (Bool value))
@@ -1825,6 +1925,7 @@ eventOf = \case
     AgentStop {} -> "agentStop"
     AgentError {} -> "agentError"
     SessionEnded {} -> "sessionEnded"
+    ToolDenied {} -> "toolDenied"
 
 providerOf :: HookEvent -> Maybe Provider
 providerOf = \case
@@ -1836,6 +1937,7 @@ providerOf = \case
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
     SessionEnded {} -> Nothing
+    ToolDenied {} -> Nothing
 
 originOf :: HookEvent -> Maybe Origin
 originOf = \case
@@ -1847,6 +1949,7 @@ originOf = \case
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
     SessionEnded {} -> Nothing
+    ToolDenied {} -> Nothing
 
 earlierOf :: HookEvent -> Maybe Earlier
 earlierOf = \case
@@ -1858,6 +1961,7 @@ earlierOf = \case
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
     SessionEnded {} -> Nothing
+    ToolDenied {} -> Nothing
 
 toolOf :: HookEvent -> Maybe Tool
 toolOf = \case
@@ -1869,6 +1973,7 @@ toolOf = \case
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
     SessionEnded {} -> Nothing
+    ToolDenied {} -> Nothing
 
 sourceOf :: HookEvent -> Maybe StartSource
 sourceOf = \case
@@ -1880,6 +1985,7 @@ sourceOf = \case
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
     SessionEnded {} -> Nothing
+    ToolDenied {} -> Nothing
 
 errorOf :: HookEvent -> Maybe ErrorKind
 errorOf = \case
@@ -1891,6 +1997,7 @@ errorOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     SessionEnded {} -> Nothing
+    ToolDenied {} -> Nothing
 
 reasonOf :: HookEvent -> Maybe SessionEndReason
 reasonOf = \case
@@ -1902,6 +2009,19 @@ reasonOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
+    ToolDenied {} -> Nothing
+
+denierOf :: HookEvent -> Maybe Denier
+denierOf = \case
+    ToolDenied _ _ _ denier _ -> Just denier
+    SessionStart _ _ -> Nothing
+    BeforeTool {} -> Nothing
+    AfterTool {} -> Nothing
+    AgentStart _ -> Nothing
+    PromptExpansion {} -> Nothing
+    AgentStop {} -> Nothing
+    AgentError {} -> Nothing
+    SessionEnded {} -> Nothing
 
 -- | @vocabulary.json@: each list of names.
 type Vocabulary = Map Text [Text]

@@ -69,6 +69,9 @@ let
     # Claude gives a SessionEnd hook 1.5 s by default; the run store's write
     # needs more on a busy box. Claude ignores its output and never waits on it.
     sessionEnded = [ (unmatched "SessionEnd" // { timeout = 5; }) ];
+    # Auto mode's own denials, of any tool. A guard's denial has no Claude
+    # event: the adapter knows it from the dispatch.
+    toolDenied = [ (unmatched "PermissionDenied") ];
   };
   unmatched = name: {
     inherit name;

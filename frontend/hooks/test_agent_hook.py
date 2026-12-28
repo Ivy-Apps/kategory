@@ -23,6 +23,9 @@ from agent_hook import (
     ByPlugin,
     CallId,
     ContextSize,
+    Denied,
+    DeniedCall,
+    Denier,
     Deny,
     Effort,
     EndReason,
@@ -32,6 +35,7 @@ from agent_hook import (
     EveryTool,
     ExitCode,
     Failed,
+    Guard,
     Harness,
     Hook,
     HookName,
@@ -40,27 +44,34 @@ from agent_hook import (
     Model,
     ModelId,
     Note,
+    NoVerdict,
     Observed,
     Origin,
     Other,
+    OtherCall,
     OtherTool,
     PromptExpansion,
     ProviderName,
     Request,
     RequestId,
+    Reviewer,
     Role,
     Root,
+    RuleName,
     SessionEnded,
     SessionId,
     SessionStart,
     Shell,
+    ShellCall,
     SkillName,
     Source,
     Spawned,
     Succeeded,
     Tool,
     ToolCallEnded,
+    ToolDenied,
     ToolName,
+    Unavailable,
     Verdict,
     WatchdogWait,
     append_tool_call,
@@ -297,6 +308,25 @@ events: st.SearchStrategy[Event] = st.one_of(
         launch_dir=st.none() | abs_paths,
         context_peak=st.none() | counts,
     ),
+    st.builds(
+        ToolDenied,
+        sessions,
+        paths,
+        callers,
+        st.builds(ShellCall, st.text()) | st.builds(OtherCall, st.text().map(ToolName)),
+        st.builds(Guard, st.text().map(HookName))
+        | st.builds(
+            Reviewer,
+            st.builds(Denied, st.none() | st.text().map(RuleName))
+            | st.just(NoVerdict())
+            | st.just(Unavailable()),
+        ),
+        st.text(),
+        harness=harnesses,
+        transcript=st.none() | abs_paths,
+        launch_dir=st.none() | abs_paths,
+        call=calls,
+    ),
 )
 contexts = st.none() | texts
 verdicts: st.SearchStrategy[Verdict] = st.one_of(
@@ -403,6 +433,15 @@ SESSION_ENDED: dict[str, Json] = ANY | {
     "event": "sessionEnded",
     "reason": "exited",
     "context_peak_tokens": None,
+}
+FETCH: Json = {"type": "other", "tool_name": "WebFetch"}
+WAIT_GUARD: Json = {"type": "guard", "hook": "wait-guard"}
+TOOL_DENIED: dict[str, Json] = ANY | {
+    "event": "toolDenied",
+    "call": None,
+    "denied": FETCH,
+    "denier": WAIT_GUARD,
+    "reason": "",
 }
 
 
@@ -558,6 +597,29 @@ def without(wire: dict[str, Json], key: str) -> Json:
         ),
         pytest.param(BEFORE_SHELL | {"origin": "plugin"}, id="an unknown origin"),
         pytest.param(BEFORE_SHELL | {"origin": 7}, id="origin not a string"),
+        pytest.param(
+            TOOL_DENIED | {"denier": {"type": "person"}}, id="an unknown denier"
+        ),
+        pytest.param(
+            TOOL_DENIED | {"denier": {"type": "guard"}}, id="a guard with no name"
+        ),
+        pytest.param(
+            TOOL_DENIED | {"denier": {"type": "reviewer", "verdict": "allowed"}},
+            id="an unknown reviewer's verdict",
+        ),
+        pytest.param(
+            TOOL_DENIED | {"denier": {"type": "reviewer", "verdict": "denied"}},
+            id="a reviewer's denial with no rule key",
+        ),
+        pytest.param(
+            TOOL_DENIED | {"denied": {"type": "read"}}, id="an unknown denied call"
+        ),
+        pytest.param(
+            TOOL_DENIED | {"denied": {"type": "shell", "command": 7}},
+            id="a denied shell call whose command is no string",
+        ),
+        pytest.param(without(TOOL_DENIED, "call"), id="a denial with no call key"),
+        pytest.param(without(TOOL_DENIED, "reason"), id="a denial with no reason"),
         pytest.param(BEFORE_SHELL | {"denied": "yes"}, id="denied not a boolean"),
         pytest.param(
             BEFORE_SHELL | {"agent": {"id": "a", "role": "fixer", "prompt": 7}},
@@ -931,6 +993,65 @@ def test_a_session_end_reads_as_the_wire_names_it_with_no_agent() -> None:
     assert parse_event(json.dumps(wire)) == SessionEnded(
         SESSION, CWD, EndReason.CLEARED, harness=CLAUDE, context_peak=180_000
     )
+
+
+@pytest.mark.parametrize(
+    ("denied", "read_denied"),
+    [
+        (
+            {"type": "shell", "command": "git push origin main"},
+            ShellCall("git push origin main"),
+        ),
+        ({"type": "other", "tool_name": "WebFetch"}, OtherCall(ToolName("WebFetch"))),
+    ],
+)
+@pytest.mark.parametrize(
+    ("denier", "read_denier"),
+    [
+        ({"type": "guard", "hook": "wait-guard"}, Guard(HookName("wait-guard"))),
+        (
+            {"type": "reviewer", "verdict": "denied", "rule": "Push To Main"},
+            Reviewer(Denied(RuleName("Push To Main"))),
+        ),
+        (
+            {"type": "reviewer", "verdict": "denied", "rule": None},
+            Reviewer(Denied(None)),
+        ),
+        ({"type": "reviewer", "verdict": "no_verdict"}, Reviewer(NoVerdict())),
+        ({"type": "reviewer", "verdict": "unavailable"}, Reviewer(Unavailable())),
+    ],
+)
+def test_a_denied_call_reads_as_the_wire_names_it(
+    denied: Json, read_denied: DeniedCall, denier: Json, read_denier: Denier
+) -> None:
+    wire = COMMON | {
+        "event": "toolDenied",
+        "agent": {"id": "a1", "role": "implementer"},
+        "call": "toolu_1",
+        "denied": denied,
+        "denier": denier,
+        "reason": "its own text",
+    }
+
+    assert parse_event(json.dumps(wire)) == ToolDenied(
+        SESSION,
+        CWD,
+        Spawned(WORKER),
+        read_denied,
+        read_denier,
+        "its own text",
+        harness=CLAUDE,
+        call=CallId("toolu_1"),
+    )
+
+
+def test_a_denied_call_that_does_not_parse_never_shows_its_command() -> None:
+    wire = TOOL_DENIED | {"denied": {"type": "bash", "command": "echo hunter2"}}
+
+    with pytest.raises(ValueError, match="denied") as error:
+        _ = parse_event(json.dumps(wire))
+
+    assert "hunter2" not in str(error.value)
 
 
 def test_a_lead_started_as_a_role_is_still_the_lead_and_names_it() -> None:
