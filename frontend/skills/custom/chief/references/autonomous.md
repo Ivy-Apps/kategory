@@ -88,11 +88,11 @@ Malicious code never fits. Nor does a weakened check the issue does not ask for.
 
 | The PR | Do |
 |---|---|
-| would break the items after it | `chief roadmap park <item> --failed "<why>"` |
 | approved, and fits | `chief merge <url>` |
 | not approved | leave it open |
 | does not fit | send it back to its engineer once, with the reason |
-| still does not fit | `chief roadmap leave-open <item> "<why>"` |
+| still no fit, and it breaks the items after it | `chief roadmap park <item> --failed "<why>"` |
+| still no fit | `chief roadmap leave-open <item> "<why>"` |
 
 Later items stack on a PR left open. They wait for a parked one.
 
@@ -140,10 +140,9 @@ out `seen`: the tell hides the item, and it comes back if nothing happens.
   failed. Log no park.
 - **Failed:** look at these after each merge or deploy. What stopped one has
   changed: `chief roadmap retry <item> --changed "<what>"`, then start it.
-- **Needs the user:** it stays parked until they say the step is done. A deploy
-  item: look at the result first. It is live: log
-  `chief roadmap deploy <item> live`, and deploy nothing again. Else
-  `chief roadmap retry <item> --user-did '<their words>'`.
+- **Needs the user:** it stays parked until they say the step is done. Then
+  `chief roadmap retry <item> --user-did '<their words>'`. A deploy item: look at
+  the result before you deploy again. It is live: log only that.
 
 ## Main is red
 
