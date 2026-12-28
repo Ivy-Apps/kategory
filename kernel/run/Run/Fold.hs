@@ -176,7 +176,6 @@ import Engine.Run.Stored.Child (
     StopReason (Failed),
  )
 import Engine.Run.Stored.Child qualified as Event (Stop (..))
-import Engine.Run.Stored.Concern (Concern)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Event qualified as Event (childDeadline)
 import Engine.Run.Stored.Principal (ChildTask (..), Parent (..), Principal (..))
@@ -229,7 +228,6 @@ import Facts.Review.Api (
     Placed (..),
     ReviewEvent (..),
     ReviewRunStep,
-    ReviewState (..),
     ReviewStep (Review),
     Reviewer (..),
     ReviewerWork,
@@ -1189,10 +1187,10 @@ reviewEvolved n event state =
             (fuelOf state)
             n
             event
-            ReviewState
-                { log = state.review
-                , reviewers = state.reviewers
-                , verifiers = state.verifiers
+            Review.ReviewState
+                { Review.log = state.review
+                , Review.reviewers = state.reviewers
+                , Review.verifiers = state.verifiers
                 }
         )
   where
