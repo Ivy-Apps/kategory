@@ -3405,7 +3405,11 @@ roadmapEdited edit = do
         Roadmap.NotRead refusal -> RoadmapInputRefused refusal
         Roadmap.NotMade refusal -> RoadmapEditRefused refusal
     repaired repair =
-        Event.Observed (Observation.InputRepaired repair.flag repair.given repair.form)
+        Event.Observed . Observation.InputRepaired $
+            Observation.InputRepair
+                (Observation.FlagName repair.flag)
+                repair.given
+                repair.form
     briefStored ref =
         storedArtifact ref <&> \case
             Left failure -> Left (Left failure)
