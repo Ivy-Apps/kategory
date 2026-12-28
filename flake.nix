@@ -36,12 +36,12 @@
     { self, ... }@inputs:
     let
       lib = import ./lib { inherit inputs; };
-      # `olog` (programs/olog), its tooling in `passthru.tooling`.
+      # `olog` (apps/olog), its tooling in `passthru.tooling`.
       ologOf =
         pkgs:
-        import ./programs/olog {
+        import ./apps/olog {
           inherit pkgs;
-          haskell = import ./programs/haskell { inherit pkgs; };
+          haskell = import ./tools/haskell { inherit pkgs; };
         };
     in
     {
@@ -72,14 +72,15 @@
       homeModules.state-listener = import ./adapters/state-listener.nix { root = self; };
 
       # `nix fmt` - treefmt, the one door to every formatter.
-      formatter = lib.forAllSystems (pkgs: import ./programs/tech-checks/formatter.nix { inherit pkgs; });
+      formatter = lib.forAllSystems (pkgs: (import ./tools/tech-checks { inherit pkgs; }).formatter);
 
-      # `nix flake check` (run by `just check` in CI) validates every installed
-      # SKILL.md - frontmatter present, name matches the directory, description
-      # within the Agent Skills limit - the Claude Code MCP catalog logic and the
-      # Playwright environment. The `<tech>-<kind>` checks at the end are the
-      # groups `just tech <tech>` builds, each with no host evaluation; CI builds
-      # this set on aarch64-linux (`check`) and x86_64-linux (`checks-x86_64`).
+      # `nix flake check` validates every installed SKILL.md - frontmatter
+      # present, name matches the directory, description within the Agent Skills
+      # limit - the Claude Code MCP catalog logic and the Playwright environment.
+      # The `<tech>-<kind>` checks at the end are the groups `just tech <tech>`
+      # builds, each with no host evaluation; `just tech rest` builds all the
+      # others. CI builds each check once on x86_64-linux (`tech`), and the set
+      # on aarch64-linux on main (`arm`).
       checks = lib.forAllSystems (
         pkgs:
         let
@@ -113,7 +114,7 @@
 
           # The ~/.claude.json MCP structure and the secret file guard, against
           # synthetic servers and secret paths.
-          claude-code = import ./programs/claude-code/check.nix { inherit pkgs; };
+          claude-code = (self.lib.claude-code { inherit pkgs; }).checkUnit;
 
           # The real Claude Code configuration: no catalog skill hidden, and
           # every measured size under its committed ceiling.
@@ -126,13 +127,13 @@
           # That the Playwright environment given to agent sessions resolves
           # `require('playwright')` from an empty directory and finds Chromium,
           # which on Linux it also launches headless.
-          playwright = import ./programs/playwright/check.nix { inherit pkgs; };
+          playwright = (import ./apps/playwright { inherit pkgs; }).check;
 
           # Spell check. Pinned to the locked nixpkgs deliberately: typos' dictionary
           # is its product and grows with every release, so a floating version could
           # turn CI red with no change to this repo. Sees only the committed
           # `.typos.toml`, never the private global allowlist.
-          typos = (import ./programs/typos { inherit pkgs; }).mkCheck self;
+          typos = (import ./tools/typos { inherit pkgs; }).mkCheck self;
 
           # That pr-review.yml lists the public caches of lib/caches.nix in its
           # top-level env NIX_CONFIG, and nowhere else: Nix reads NIX_CONFIG
@@ -161,7 +162,7 @@
           # cap (bytes, a stricter bound). Whether a rule loads at all no build
           # can prove: that took a recorded probe (#609).
           agents-vision = pkgs.runCommand "agents-vision" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
-            rules=${self}/.claude/rules vision=../../programs/agents/VISION.md
+            rules=${self}/.claude/rules vision=../../frontend/VISION.md
             [ "$(readlink "$rules/agents-vision.md")" = "$vision" ] || { echo "ERROR: .claude/rules/agents-vision.md is not a symlink to $vision" >&2; exit 1; }
             vision=$rules/$vision
             # Plain assignments, not `<(...)`: there a failing yq is swallowed.
@@ -175,21 +176,14 @@
           '';
 
           # That chief's vision loads for work on chief, and never for chief at
-          # work: its rule is a symlink to it, each of its `paths:` matches a
-          # file, and the installed skill neither holds nor names it.
+          # work: its rule is a symlink to it, and the installed skill neither
+          # holds nor names it. And that every rule can load: each glob of its
+          # `paths:` matches a file.
           chief-vision = pkgs.runCommand "chief-vision" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
             cd ${self}
-            rule=.claude/rules/chief-vision.md vision=../../programs/agents/skills/custom/chief/VISION.md
+            rule=.claude/rules/chief-vision.md vision=../../frontend/skills/custom/chief/VISION.md
             [ "$(readlink "$rule")" = "$vision" ] || { echo "ERROR: $rule is not a symlink to $vision" >&2; exit 1; }
-            paths=$(yq --front-matter=extract '.paths[]' "$rule")
-            [ -n "$paths" ] || { echo "ERROR: $rule has no paths:" >&2; exit 1; }
-            # Not `compgen -G`: it ignores globstar.
-            shopt -s globstar nullglob
-            while read -r path; do
-              files=($path)
-              # -e, not a count: nullglob keeps a dead path without a wildcard.
-              [ -e "''${files[0]:-}" ] || { echo "ERROR: $rule: no file matches $path" >&2; exit 1; }
-            done <<< "$paths"
+            bash -euo pipefail ${./lib/rule-paths.sh} .claude/rules/*.md
             skill=${skills.all.chief}
             [ -f "$skill/SKILL.md" ] || { echo "ERROR: no installed chief skill at $skill" >&2; exit 1; }
             [ ! -e "$skill/VISION.md" ] || { echo "ERROR: the installed chief skill holds VISION.md" >&2; exit 1; }
@@ -199,7 +193,7 @@
 
           # Static analysis of .github/: pinned actions, token permissions,
           # credential persistence. Offline, against `.github/zizmor.yml`.
-          zizmor = import ./programs/zizmor/check.nix {
+          zizmor = import ./tools/zizmor {
             inherit pkgs;
             src = self;
           };
@@ -226,7 +220,7 @@
 
           # A reference to a missing ADR, a Status, History or supersede line
           # in an ADR, or an ADR its index lacks fails the build
-          # (kernel Upgrader.Adr).
+          # (kernel Flows.Upgrader.Logic.Adr).
           adr-refs = pkgs.runCommand "adr-refs" { } ''
             cd ${self}
             ${state.adrCheck} .
@@ -246,10 +240,7 @@
         # claude-kategory builds and guards both logins: see
         # kategory/check.nix. Where `llm-agents` has a Claude Code.
         // pkgs.lib.optionalAttrs (self.packages.${pkgs.stdenv.hostPlatform.system} ? claude-kategory) {
-          kategory = import ./programs/claude-code/kategory/check.nix {
-            inherit pkgs;
-            inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) claude-kategory;
-          };
+          kategory = (self.lib.claude-code { inherit pkgs; }).checkKategory;
           # harness-dry-run-harness's own PATH finds the fake gh first.
           harness-dry-run =
             (import ./adapters/harness-dry-run.nix {
@@ -335,7 +326,7 @@
             pkgs.runCommand "flake-lib" { } "touch $out";
         }
         # opencode-kategory run offline against what it promises: see
-        # programs/opencode/check.sh. Where `llm-agents-opencode` has an OpenCode.
+        # backends/opencode/check.sh. Where `llm-agents-opencode` has an OpenCode.
         // pkgs.lib.optionalAttrs (self.packages.${pkgs.stdenv.hostPlatform.system} ? opencode-kategory) {
           opencode =
             (import ./adapters/opencode.nix {
@@ -343,14 +334,14 @@
               root = self;
             }).check;
           # opencode-kategory-headless runs to the end with nobody there: see
-          # programs/opencode/check-headless.sh.
+          # backends/opencode/check-headless.sh.
           opencode-headless =
             (import ./adapters/opencode.nix {
               inherit inputs pkgs;
               root = self;
             }).checkHeadless;
           # opencode-kategory-review reaches no browser QA: see
-          # programs/opencode/default.nix.
+          # backends/opencode/default.nix.
           opencode-review-closure =
             (import ./adapters/opencode.nix {
               inherit inputs pkgs;
@@ -358,7 +349,7 @@
             }).checkReviewClosure;
         }
         # The pinned OpenCode's hook contract, offline against a scripted
-        # model: see programs/opencode/probe-hooks.py. Linux only, as
+        # model: see backends/opencode/probe-hooks.py. Linux only, as
         # probe-agents-hooks.
         //
           pkgs.lib.optionalAttrs
@@ -377,25 +368,11 @@
         # session browser shared by probe processes with redacted capture.
         # Linux only, as the Darwin sandbox cannot launch Chromium.
         // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
-          qa = import ./programs/playwright/qa-check.nix { inherit pkgs; };
+          qa = (import ./apps/playwright { inherit pkgs; }).checkQa;
           # The pinned Claude Code's hook contract, offline against a scripted
-          # model: see programs/claude-code/hooks/contract/default.nix. Linux
+          # model: see backends/claude-code/hooks/contract/default.nix. Linux
           # only, as CI is.
-          probe-agents-hooks =
-            let
-              agents = import ./adapters/agents.nix {
-                inherit inputs pkgs;
-                root = self;
-              };
-            in
-            (import ./programs/claude-code/hooks/contract {
-              inherit pkgs;
-              inherit (inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}) claude-code;
-            }).check
-              {
-                inherit (agents.hooks) vocabulary;
-                inherit (agents) state;
-              };
+          probe-agents-hooks = (self.lib.claude-code { inherit pkgs; }).hookContract.check;
 
           # The generated systemd unit of homeModules.state-listener.
           state-listener-module = unitCheck {
@@ -410,25 +387,24 @@
             ];
           };
         }
-        // import ./programs/tech-checks {
-          inherit pkgs;
+        // (import ./tools/tech-checks { inherit pkgs; }).checks {
           root = ./.;
           # The skill whose samples test_blocks.py checks, then the TypeScript
           # files mutation-targets.toml names, which test_mutation_diff.py checks
           # exist. Read from the table so the two cannot drift. The table is
-          # optional: a repo with no TypeScript has none. Built here, as Deslop
-          # reads an interpolated path in a program as an import of every file.
-          extraFiles = [
-            ./programs/agents/skills/custom/presenting/SKILL.md
-          ]
-          ++ (
-            let
-              typescript = (pkgs.lib.importTOML ./mutation-targets.toml).typescript or null;
-            in
-            if typescript == null then
-              [ ]
-            else
-              map (file: ./. + "/${typescript.root}/${file}") (typescript.files ++ [ "package.json" ])
+          # optional: a repo with no TypeScript has none. These are data for a
+          # test, not imports, so they are strings: Deslop does not see them.
+          extraFiles = map (pkgs.lib.path.append ./.) (
+            [ "frontend/skills/custom/presenting/SKILL.md" ]
+            ++ (
+              let
+                typescript = (pkgs.lib.importTOML ./mutation-targets.toml).typescript or null;
+              in
+              if typescript == null then
+                [ ]
+              else
+                map (file: "${typescript.root}/${file}") (typescript.files ++ [ "package.json" ])
+            )
           );
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
@@ -446,12 +422,9 @@
               qa-sepolia-key = "/run/secrets/qa-sepolia-key";
             };
           };
-          # Only its fake gh, which needs no Claude Code.
-          fakeGh =
-            (import ./adapters/harness-dry-run.nix {
-              inherit inputs pkgs;
-              root = self;
-            }).gh;
+          # Off Linux only its fake gh is read, which needs no Claude Code.
+          harnessDryRun = self.lib.harness-dry-run { inherit pkgs; };
+          inherit (import ./apps/playwright { inherit pkgs; }) typescript;
           inherit
             (import ./adapters/agents.nix {
               inherit inputs pkgs;
@@ -462,6 +435,7 @@
             state
             ;
           ologDev = (ologOf pkgs).tooling;
+          inherit (ours) hoogle;
         }
       );
 
@@ -487,30 +461,33 @@
               inherit inputs pkgs;
               root = self;
             })
+            kernelDev
             state
             ;
         in
         {
           # `just mutation-diff` and `just mutation` run it. Not a check: see
-          # programs/mutation/default.nix.
-          mutation = (import ./programs/mutation { inherit pkgs; }).runner state;
+          # tools/mutation/default.nix.
+          mutation = (import ./tools/mutation { inherit pkgs; }).runner state;
           # The engineer flow's event log, for a machine without the harness,
           # such as a CI job: `nix run "github:Ivy-Apps/kategory#state"`.
           inherit state;
           # Checks and draws ologs: `nix run .#olog -- check olog.d2`.
           olog = ologOf pkgs;
+          # Searches the libraries our Haskell uses, by name or type:
+          # `nix run .#hoogle -- "Ord k => [(k, v)] -> Map k v"`.
+          hoogle = (import ./tools/haskell { inherit pkgs; }).hoogle [
+            kernelDev
+            (ologOf pkgs).tooling
+          ];
           # pr-review.yml's bounded resume loop over `review` sessions: see
-          # programs/pr-review/review-loop.sh.
-          review-loop = (import ./programs/pr-review { inherit pkgs state; }).reviewLoop;
+          # apps/pr-review/review-loop.sh.
+          review-loop = (import ./apps/pr-review { inherit pkgs state; }).reviewLoop;
         }
         # `just probe-agents-hooks --live` runs it, see its default.nix. Not on
         # x86_64-darwin: `llm-agents` has no package there.
         // pkgs.lib.optionalAttrs (inputs.llm-agents.packages ? ${system}) {
-          probe-agents-hooks =
-            (import ./programs/claude-code/hooks/contract {
-              inherit pkgs;
-              inherit (inputs.llm-agents.packages.${system}) claude-code;
-            }).runner;
+          probe-agents-hooks = (self.lib.claude-code { inherit pkgs; }).hookContract.runner;
           # The factory's harness in ~/.claude-kategory, for anyone with Nix:
           # `nix profile add "github:Ivy-Apps/kategory#claude-kategory"`.
           claude-kategory =
@@ -565,7 +542,7 @@
       devShells = lib.forAllSystems (
         pkgs:
         let
-          default = import ./shells/default.nix { inherit pkgs inputs; };
+          default = import ./shells { inherit pkgs inputs vale-house; };
           inherit
             (import ./adapters/agents.nix {
               inherit inputs pkgs;
@@ -573,6 +550,7 @@
             })
             kernelDev
             state
+            vale-house
             ;
         in
         {
@@ -587,7 +565,7 @@
           # `default`. The Python tests' env too, so a plain `pytest` reads
           # what it reads in python-tests.
           dev = pkgs.mkShell (
-            (import ./programs/mutation { inherit pkgs; }).testEnv state
+            (import ./tools/mutation { inherit pkgs; }).testEnv state
             // {
               inputsFrom = [
                 default

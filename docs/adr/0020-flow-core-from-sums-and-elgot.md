@@ -23,7 +23,7 @@ fixReReview =
 
 ### The core
 
-- **A small core.** `Flow s i e o` (`State/Category/Flow.hs`): `s` the
+- **A small core.** `Flow s i e o` (`Engine/Graph/Flow.hs`): `s` the
   structure (`Shape`), in `i`, an optional exit `e`, out `o`. These
   constructors and no others:
 
@@ -51,7 +51,7 @@ fixReReview =
   `ExitedAs l`) beside its continuing one. A `Loop` or `Catch` around it
   has that sum as its out, so a `Case` after it takes each exit to its
   branch. `Exit` takes one type only: it would not say which summand.
-- **The library builds the rest.** `State/Flow/Combinator.hs`:
+- **The library builds the rest.** `Engine/Graph/Combinator.hs`:
 
   | Function | Term |
   |---|---|
@@ -62,11 +62,11 @@ fixReReview =
   | `upTo n atCap c` | `Capped` with the same limit at every Fuel |
   | `upToByFuel low balanced max` | a limit per Fuel level |
 
-  `State/Flow/Block.hs` holds the blocks the named flows compose, such as
+  `Flows/Blocks/Logic/Block.hs` holds the blocks the named flows compose, such as
   `agree`, `gather`, `derisk`, `build`, `sliced`, `review`, `reviewRun`,
   `describe` and `ship`.
 - **Budgets are step meters.** A step's `Meter` instance
-  (`State/Category/Meter.hs`) names its budget and says which outcome or
+  (`Engine/Graph/Meter.hs`) names its budget and says which outcome or
   question spends one. `Capped` gives the limit per Fuel as a
   `PerFuel Limit` and what happens at the cap (`AtCap`):
 
@@ -77,7 +77,8 @@ fixReReview =
   | `Extend` | the user is asked whether to go on; `extend` grants the budget again |
 
   A step with no `Meter` cannot be capped (a compile error). `graph`
-  refuses a `Loop` whose body caps no step, so every loop is bounded.
+  refuses a `Loop` whose body caps no step, so every loop is bounded between
+  overrides.
 - **A pick and its action are two steps, two events.** The agent records
   the pick, `gather.research`, then the action's own event. The fold, the
   advice and the graph need no special case.
@@ -101,18 +102,18 @@ fixReReview =
 ### Effects
 
 - **An effect is what a run needs from outside the flow.**
-  `type data Eff = PickE | AskE | AwaitE` (`State/Category/Effect.hs`).
+  `type data Eff = PickE | AskE | AwaitE` (`Engine/Graph/Effect.hs`).
   Pick: the agent picks a branch. Ask: a question goes to the run's
   principal. Await: the run waits on a PR's CI or merge.
 - **A step's type says what it raises.** Each step layer states
-  `Raises s :: [Op]` (`State/Category/Step.hs`), with
+  `Raises s :: [Op]` (`Engine/Graph/Step.hs`), with
   `data OpOf text = Picks | Confirms text | Discusses | Awaits Waiting`.
   `EffOf` maps each to its effect: a Confirm or a Discuss is an Ask. Every
   step may also ask a question. A flow's `Effects s` collects them from
   its `Shape`, a forked child's included. There is no node per effect.
 - **`Handle` takes one effect off.** `Handler` is a closed GADT naming who
   answers: `PickHandler`, `AskHandler`, `AwaitHandler`. A named flow is
-  `Handle PickHandler (...)`. The role registry (`State.Role`) is the one
+  `Handle PickHandler (...)`. The role registry (`Run.Role`) is the one
   root: each registered flow sits under
   `Handle AskHandler (Handle AwaitHandler ...)`.
 - **A whole flow handles every effect.** `SomeFlow` demands
@@ -192,10 +193,10 @@ copairing with beta and fusion tested; eta cannot be written.
   already appends events through the replay fold, so one handler serves
   both.
 - **`Effects` as a type-level list union by `If` and `Elem`.** Rejected:
-  GHC's coercions grew with the whole flow's `Shape`, and `State.Role`
+  GHC's coercions grew with the whole flow's `Shape`, and `Run.Role`
   ran past 8.8G of heap. The flag set builds the library in 24s at 0.6G.
 - **`Raises` as a closed type family.** Rejected: the pick and Fuel
-  layers import `State.Category.Flow`, which reads `Raises`, so one place
+  layers import `Engine.Graph.Flow`, which reads `Raises`, so one place
   naming every layer cannot import them back. It stays an associated
   family, as `Sig` is.
 - **The name `Circuit`.** Rejected by the user: `Flow` stays.

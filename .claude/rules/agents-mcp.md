@@ -1,6 +1,6 @@
 ---
 paths:
-  - "programs/agents/mcp/**"
+  - "frontend/mcp/**"
 ---
 
 ## Agents: MCP catalog

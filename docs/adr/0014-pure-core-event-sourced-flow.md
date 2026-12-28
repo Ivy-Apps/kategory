@@ -4,7 +4,7 @@
 
 The agent flows are state machines. A run of one must be easy to reason
 about, testable as a set of laws, replayable, and never dead weight for the
-agent. The kernel (`programs/agents/kernel`, the `state` program) keeps
+agent. The kernel (`kernel/`, the `state` program) keeps
 each run. [ADR 0018](0018-category-model-haskell-state.md) is the model the
 fold walks. [ADR 0023](0023-append-only-event-store-with-rebuilt-projections.md)
 is the store that holds the log.
@@ -21,8 +21,9 @@ read git and GitHub, append, print     effect shell
 
 - **Pure core, effects at the edge.** The functions that decide what a run
   does are pure: no clock, no file, no network. Reading git and GitHub, the
-  clock, the store and printing are effects, each an `effectful` effect in
-  `kernel/<feature>/Effects/`, run by the shell.
+  clock, the store and printing are effects, each an `effectful` effect run
+  by the shell. IO is only in the `Effects` modules and in `app`, where
+  `App/Store/Log.hs` holds the log's effect.
 - **Algebraic data, total functions.** Events, states and advice are sum
   types. Untrusted text is parsed into them once, at the edge. Every
   function on (state, event) is defined on every pair: a pair with no edge
@@ -30,7 +31,7 @@ read git and GitHub, append, print     effect shell
 - **Event sourcing.** A run's facts are an append-only log of events in the
   past tense. Its state is never stored: it is rebuilt by replaying the
   log. How the log is stored is ADR 0023.
-- **State is a fold.** `replay` (`State.Run.Fold`) folds a non-empty log
+- **State is a fold.** `replay` (`Run.Fold`) folds a non-empty log
   whose first event is `started`; a log that starts otherwise is refused
   (`NotStarted`). The fold is a partial action of the log on run states: a
   step may be refused.
@@ -39,9 +40,9 @@ read git and GitHub, append, print     effect shell
   refused: `state` exits 2 and prints `fix: <command>`. The refusal is
   logged as a `Refused` event, so the next `state next`, `state show` and
   hook warn of it. It never moves the run.
-- **Loops are bounded.** Every loop holds a capped step
-  ([ADR 0020](0020-flow-core-from-sums-and-elgot.md)), and the stuck rule
-  stops a loop that meets the same problem two rounds in a row.
+- **Loops are bounded.** Every loop is bounded between overrides: it holds a
+  capped step ([ADR 0020](0020-flow-core-from-sums-and-elgot.md)), and the
+  stuck rule stops a loop that meets the same problem two rounds in a row.
 - **Override is the escape.** `state override <state> <why>` moves the run
   by hand. It is the one event whose target is not a function of the graph,
   and it is logged like any other. A refusal is never a dead end: the agent
@@ -50,11 +51,11 @@ read git and GitHub, append, print     effect shell
   `Voided` event; replay drops both lines, as if neither was logged.
 - **Hook records are idempotent.** A hook's record is keyed on a hash of
   the run, the agent, its role and its message (`hookSources` in
-  `State.Protocol.Hook`); a span's start on a hash of the run and the tool
+  `Processes.Hooks.Logic.Hook`); a span's start on a hash of the run and the tool
   call that spawned it. A hook that fires twice appends once.
 - **Outside reads enter as events.** Before it advises, the shell records
   the one outcome the facts or the Fuel already decide (`due` in
-  `State.Protocol.Advice`): a draft or ready PR seen on GitHub, a skip the
+  `App.Next`): a draft or ready PR seen on GitHub, a skip the
   Fuel makes, the present and confirm of a plan a parent settled, an
   architect's adopt. So a replay never reads the world: same log, same
   state.

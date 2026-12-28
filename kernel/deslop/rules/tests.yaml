@@ -1,0 +1,48 @@
+id: tests
+name: The kernel's test code
+description: Test code has the features and layers of the code it tests. The rank rules hold for it too
+rules:
+  - id: production-imports-no-test-code
+    description: Test code never ships
+    target: "**"
+    exclude: ["**/Testlib/**", "**/*Spec", "**/*Specs", "test/**"]
+    forbids: [{import: "**/Testlib/**"}, {import: "**/*Spec"}, {import: "**/*Specs"}, {import: "Test/**"}, {import: "Hedgehog"}, {import: "Hedgehog/**"}]
+    fix: Move what production needs out of the test code (see .claude/rules/kernel-architecture.md)
+  - id: a-spec-is-a-leaf
+    description: What a second spec needs lives in Testlib
+    target: "**"
+    exclude: ["**/*Specs", "Main"]
+    forbids: [{import: "**/*Spec"}]
+    fix: Move the helper to the feature's Testlib (see .claude/rules/kernel-architecture.md)
+  - id: only-effects-interpret
+    description: An effect is implemented in Effects.Impl, or for tests in Testlib.Doubles
+    target: "**"
+    exclude: ["**/Effects/**", "**/Testlib/Doubles/**"]
+    forbids: [{import: "Effectful/Dispatch/**"}]
+    fix: Use or extend the double in Testlib.Doubles (see .claude/rules/kernel-architecture.md)
+  - id: a-double-knows-interface-and-data
+    description: A double leans on the interface and plain data, never on the real code
+    target: "**/Testlib/Doubles/**"
+    forbids: [{import: "**/Effects/Impl/**"}, {import: "**/Logic/**"}, {import: "**/Workflows/**"}, {import: "**/View/**"}]
+    fix: Move what both need to Data (see .claude/rules/kernel-architecture.md)
+  - id: a-double-is-of-its-own-effect
+    description: One effect has one double, beside the effect's owner
+    target: "{{RankName}}/**/Testlib/Doubles/{{EffectName}}"
+    exists: [{module: "{{TARGET_DIR}}/../../Effects/{{EffectName}}"}]
+    fix: Use or extend the double in the owner's testlib (see .claude/rules/kernel-architecture.md)
+  - id: an-effect-has-a-double
+    description: Every effect can be run without the world
+    target: "{{RankName}}/**/Effects/{{EffectName}}"
+    exclude: ["**/*Spec", "App/E2E/**"]
+    exists: [{module: "{{TARGET_DIR}}/../Testlib/Doubles/{{EffectName}}"}]
+    fix: Add the double to the owner's testlib (see .claude/rules/kernel-architecture.md)
+  - id: decide-has-a-spec
+    description: A decision has its spec
+    target: "{{RankName}}/{{FeatureName}}/Logic/Decide"
+    exists: [{module: "{{RankName}}/{{FeatureName}}/Logic/DecideSpec"}]
+    fix: Add DecideSpec to the feature's tests (see .claude/rules/kernel-architecture.md)
+  - id: evolve-has-a-spec
+    description: A replay step has its law test
+    target: "{{RankName}}/{{FeatureName}}/Logic/Evolve"
+    exists: [{module: "{{RankName}}/{{FeatureName}}/Logic/EvolveSpec"}]
+    fix: Add EvolveSpec, with the evolve laws, to the feature's tests (see .claude/rules/kernel-architecture.md)

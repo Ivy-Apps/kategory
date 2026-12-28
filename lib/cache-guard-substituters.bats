@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # The cache guard, against small workflows written here.
 
-load ../programs/shell-check/test_helper.bash
+load ../tools/shell-check/test_helper.bash
 
 setup() {
   script_on_path cache-guard-substituters "$BATS_TEST_DIRNAME/cache-guard-substituters.sh"

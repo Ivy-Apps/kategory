@@ -1,87 +1,89 @@
 id: architecture
-name: The layers of the kategory agent harness
+name: The layers of kategory
 description: >-
-  flake.nix alone imports lib, and it composes the shells and adapters.
-  Adapters bind flake inputs to programs and modules. Programs are
-  host-agnostic packages and configs that use each other only through their
-  default.nix. Modules take part in a host's activation and use only programs.
+  Each top folder lists all it may import. The kernel and the frontend know no
+  backend, backends know neither each other nor the frontend, and only the
+  adapters and flake.nix bring the parts together. The kernel's own layers are
+  in kernel/deslop/.
 rules:
-  - id: programs-are-host-agnostic
-    description: A program is the same on every machine - it knows no host and no secret, even through what it imports.
-    target: "programs/**"
-    forbids:
-      - import: "hosts/**"
-        transitive: true
-      - import: "secrets/**"
-        transitive: true
-    fix: Take what differs per host as an argument, and let the host or a module pass it in.
-
-  - id: programs-are-isolated
-    description: A program uses another program only through its entry point (its default.nix).
-    target: "programs/{{program-name}}/**"
-    forbids:
-      - import: "programs/**"
-    allows:
-      - import: "programs/{{program-name}}/**"
-      - import: "programs/*/default.nix"
-    fix: Expose it from the other program's default.nix, or move the shared code.
-
-  - id: agents-name-no-vendor
-    description: The agent frontend is vendor-agnostic, so it never reaches an agent backend, even through another program.
-    target: "programs/agents/**"
-    forbids:
-      - import: "programs/claude-code/**"
-        transitive: true
-      - import: "programs/opencode/**"
-        transitive: true
-      - import: "programs/codex/**"
-        transitive: true
-    fix: Keep the vendor-agnostic data in programs/agents, and let the backend import it and translate it to its own format.
+  - id: the-kernel-stands-alone
+    description: The kernel is a package of its own, it reaches no folder but its own
+    target: "kernel/**"
+    allows-only: [{import: "kernel/**"}]
+    fix: Take it as an argument of kernel/default.nix
+  - id: the-frontend-knows-no-backend
+    description: The frontend is vendor-free, it uses the kernel, the tools and itself
+    target: "frontend/**"
+    allows-only: [{import: "frontend/**"}, {import: "kernel/default.nix"}, {import: "tools/*/default.nix"}, {import: "docs/**"}, {import: ".claude/skills/**"}]
+    # Also not through docs/ or .github/, which have no list of their own.
+    forbids: [{import: "backends/**", transitive: true}]
+    fix: Keep the vendor-free data in frontend/, and let the backend translate it to its own format
+  - id: a-backend-knows-only-itself
+    description: A backend is handed the frontend as an argument, and never sees another backend
+    target: "backends/{{vendor-name}}/**"
+    allows-only: [{import: "backends/{{vendor-name}}/**"}, {import: "tools/*/default.nix"}, {import: "CLAUDE.md"}]
+    fix: Take it as an argument from the adapter, or move shared code to tools/ and use it by its default.nix
+  - id: a-tool-uses-only-tools
+    description: A tool checks or builds any project, it knows none of this one's parts
+    target: "tools/{{tool-name}}/**"
+    allows-only: [{import: "tools/{{tool-name}}/**"}, {import: "tools/*/default.nix"}, {import: "biome.json"}, {import: ".hlint.yaml"}, {import: "pyproject.toml"}, {import: "mutation-targets.toml"}, {import: ".github/**"}]
+    fix: Take it as an argument, or expose it from the other tool's default.nix
+  - id: an-app-uses-only-tools
+    description: An app is a product beside the harness, it is handed the kernel or a backend
+    target: "apps/{{app-name}}/**"
+    allows-only: [{import: "apps/{{app-name}}/**"}, {import: "tools/*/default.nix"}]
+    fix: Take it as an argument from the adapter, or expose it from the tool's default.nix
+  - id: adapters-are-thin
+    description: An adapter binds flake inputs to entry points and does nothing else
+    target: "adapters/**"
+    allows-only: [{import: "adapters/**"}, {import: "frontend/default.nix"}, {import: "kernel/default.nix"}, {import: "backends/*/default.nix"}, {import: "tools/*/default.nix"}, {import: "apps/*/default.nix"}, {import: "modules/*/default.nix"}, {import: "inputs/**"}]
+    fix: Move the logic behind the default.nix it belongs to, and expose there what the adapter needs
+  - id: a-module-uses-only-entry-points
+    description: A module wires a part into a host's activation, by entry points only
+    target: "modules/{{module-name}}/**"
+    allows-only: [{import: "modules/{{module-name}}/**"}, {import: "tools/*/default.nix"}, {import: "apps/*/default.nix"}]
+    fix: Have its adapter pass it in. Code another module needs belongs in a tool
+  - id: a-shell-uses-only-entry-points
+    description: A dev shell is composed from entry points
+    target: "shells/**"
+    allows-only: [{import: "shells/**"}, {import: "tools/*/default.nix"}, {import: "frontend/default.nix"}, {import: "inputs/**"}]
+    fix: Expose it from the entry point, or let flake.nix pass it in
+  - id: lib-knows-only-inputs
+    description: The flake's helpers know no part
+    target: "lib/**"
+    allows-only: [{import: "lib/**"}, {import: "inputs/**"}]
+    fix: Move it to the part
+  - id: the-flake-goes-through-adapters
+    description: flake.nix composes lib, shells, adapters, tools and apps. Any other part comes from its adapter
+    target: "flake.nix"
+    forbids: [{import: "kernel/**"}, {import: "frontend/**"}, {import: "backends/**"}, {import: "apps/**"}, {import: "modules/**"}, {import: "tools/**"}]
+    allows: [{import: "tools/*/default.nix"}, {import: "apps/*/default.nix"}]
+    fix: Expose it from the part's adapter, or from the tool's or the app's default.nix
+  # What has no list above: docs/, .github/, .claude/, deslop/, the root files, and
+  # a file that lies loose in backends/, tools/, apps/ or modules/, whose lists
+  # start one folder down.
+  - id: the-flake-and-lib-are-private
+    description: Only flake.nix imports lib, and nothing imports flake.nix
+    target: "**"
+    exclude: ["flake.nix", "kernel/**", "frontend/**", "adapters/**", "shells/**", "lib/**"]
+    forbids: [{import: "lib/**"}, {import: "flake.nix"}]
+    fix: Import what flake.nix imports instead, or take it as an argument
+  - id: known-place
+    description: Every file is in a folder these rules cover
+    target: "**"
+    exclude: [".envrc", ".gitattributes", ".gitignore", ".hlint.yaml", ".typos.toml", "CLAUDE.md", "CONTEXT.md", "Justfile", "LICENSE", "QA.md", "README.md", "biome.json", "conftest.py", "flake.lock", "flake.nix", "mutation-targets.toml", "pyproject.toml", ".git/**", "kernel/**", "frontend/**", "backends/**", "tools/**", "apps/**", "adapters/**", "modules/**", "shells/**", "lib/**", "docs/**", "deslop/**", ".github/**", ".claude/**"]
+    exists: [{module: "put-it-in-a-folder-the-rules-cover"}]
+    fix: Move it, or add the folder and its rule here
 
   - id: roles-climb-the-ladder
-    description: A role reads only its own folder and any shared/ at or above it, never another role.
-    target: "programs/agents/roles/**"
-    forbids:
-      - import: "programs/agents/roles/**"
-    allows:
-      - import: "{{TARGET_DIR}}/**"
-      - import: "{{TARGET_DIR}}/..*/shared/**"
-    fix: Move prose a second role needs into the nearest shared/ above both, and back into the role when only one reads it. Prose every role needs goes in roles/shared/common.md, which the base profile's forRole gives every role.
-
-  - id: adapters-are-thin
-    description: An adapter binds flake inputs to a program's or a module's entry point and does nothing else.
-    target: "adapters/**"
-    allows-only:
-      - import: "adapters/**"
-      - import: "programs/*/default.nix"
-      - import: "modules/*/default.nix"
-      - import: "inputs/**"
-    fix: >-
-      Adapters only pass flake inputs to a program's or a module's
-      default.nix. Move the logic into that program or module, and expose
-      what an adapter needs from its entry point.
-
-  - id: modules-use-only-programs
-    description: A module wires programs into a host's activation, so it uses only its own folder and programs' entry points.
-    target: "modules/{{module-name}}/**"
-    allows-only:
-      - import: "modules/{{module-name}}/**"
-      - import: "programs/*/default.nix"
-    fix: >-
-      Take what the module needs from a program's default.nix, or have its
-      adapter pass it in. Code another module needs belongs in a program.
-
-  - id: lib-is-private-to-the-flake
-    description: Only flake.nix and lib itself import lib; everything else is handed what it needs as an argument.
-    target: "**"
-    exclude: ["flake.nix", "lib/**"]
-    forbids:
-      - import: "lib/**"
-    fix: Move what binds flake inputs to a program into adapters/, what is shared into programs/, or pass it in through specialArgs.
-
-  - id: nothing-imports-the-flake
-    description: flake.nix is the entry point, so nothing imports it.
-    target: "**"
-    forbids:
-      - import: "flake.nix"
-    fix: Import what flake.nix imports instead.
+    description: A role reads only its own folder and any shared/ at or above it, never another role
+    target: "frontend/roles/**"
+    forbids: [{import: "frontend/roles/**"}]
+    allows: [{import: "{{TARGET_DIR}}/**"}, {import: "{{TARGET_DIR}}/..*/shared/**"}]
+    fix: Move prose a second role needs into the nearest shared/ above both, and back into the role when only one reads it. Prose every role needs goes in roles/shared/common.md, which the base profile's forRole gives every role
+  - id: profiles-are-isolated
+    description: A profile builds on what it is given, never on another profile
+    target: "frontend/profiles/{{profile-name}}/**"
+    forbids: [{import: "frontend/profiles/**"}]
+    allows: [{import: "frontend/profiles/{{profile-name}}/**"}]
+    fix: Move what both need to the base profile, which profiles/default.nix adds to each

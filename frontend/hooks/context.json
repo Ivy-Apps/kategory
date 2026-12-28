@@ -1,0 +1,11 @@
+{
+  "main": { "warn": 300000, "stop": 600000 },
+  "roles": {
+    "engineer": { "warn": 260000, "stop": 350000 },
+    "implementer": { "warn": 120000, "stop": 160000 }
+  },
+  "flows": {
+    "fleet": { "warn": 180000, "stop": 600000 }
+  },
+  "other": { "warn": 220000, "stop": 300000 }
+}
