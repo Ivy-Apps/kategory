@@ -15,8 +15,8 @@ import Engine.Plan.Work (Work (notes))
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Stored.Event
-import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Source (..))
-import Facts.Roadmap.Logic.Merge (someOf)
+import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Source (..), hasPr)
+import Facts.Roadmap.Logic.Merge (lacking)
 import Shared.Stored.Id (EventRef (..), SessionId)
 import Shared.Stored.StepArtifact (PrAddress, Sha)
 
@@ -109,8 +109,8 @@ changedBy change item =
 prSet :: PrAddress -> Item -> Progress -> (Item, Progress)
 prSet pr item = \case
     Unmerged underway
-        | item.pr /= Just pr -> withPr (Just pr) item underway
-        | otherwise -> (item, Unmerged underway)
+        | hasPr pr item -> (item, Unmerged underway)
+        | otherwise -> withPr (Just pr) item underway
     Landed landing -> (item, Landed landing)
 
 -- | The item on another pull request, or on none: what was seen of the old one goes.
@@ -122,7 +122,7 @@ withPr pr item underway =
 prSeen :: PrAddress -> Sha -> Seen -> Item -> Progress -> (Item, Progress)
 prSeen pr head' seen item = \case
     Unmerged underway
-        | item.pr == Just pr -> (item, withSeen head' seen underway)
+        | hasPr pr item -> (item, withSeen head' seen underway)
         | otherwise -> (item, Unmerged underway)
     Landed landing -> (item, Landed landing)
 
@@ -148,26 +148,23 @@ reachedBy = \case
 reaching :: Reached -> Start -> Start
 reaching now start = start {reached = max now start.reached}
 
+{- | A merged item whose code was taken out can come back with a base: its final
+head is asked for again. So is that of each new base, as the pull request was
+seen before its branch held their code.
+-}
 startedOn :: SessionId -> Set ItemId -> Set ItemId -> Underway -> Underway
 startedOn session onto inherited underway =
-    grown {sighting = lacking new <$> underway.sighting}
+    grown {sighting = lackingNew <$> underway.sighting}
   where
-    grown = underway {starts = started start underway.starts}
+    lackingNew sighting = sighting {seen = lacking new sighting.seen}
+    grown =
+        underway
+            { starts = started start underway.starts
+            , takenOut = underway.takenOut `Set.difference` broughtIn start
+            }
     new = bases grown `Set.difference` bases underway
     start = Start {session, onto, inherited, reached}
     reached = maybe NoFinishedPr (reachedBy . (.seen)) underway.sighting
-
-{- | The pull request was seen before its branch held the code of these items,
-so it can no longer merge on that word: their final heads are asked for.
--}
-lacking :: Set ItemId -> Sighting -> Sighting
-lacking new sighting = maybe sighting without (someOf new)
-  where
-    without lowers = case sighting.seen of
-        CanMerge -> sighting {seen = Cannot (LacksHeadOf lowers)}
-        Cannot _ -> sighting
-        Unfinished _ -> sighting
-        Closed -> sighting
 
 -- | A session starts an item once: logged again, before a change or after it, it adds its bases to that start.
 started :: Start -> Starts -> Starts
@@ -251,7 +248,9 @@ withPark park underway =
         , park
         }
 
--- | A deploy only moves on: a request on a live item leaves it live.
+{- | A deploy only moves on: a request on a live item leaves it live. An open park
+outlives 'Live' on purpose: only its own release ends it.
+-}
 deployed :: Deploy -> Progress -> Progress
 deployed now = \case
     Unmerged underway -> Unmerged underway

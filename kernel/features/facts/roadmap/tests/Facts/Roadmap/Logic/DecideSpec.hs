@@ -47,7 +47,7 @@ spec = describe "what may be logged of a roadmap" $ do
             hedgehog $ do
                 roadmap <- (.roadmap) <$> forAll genAccepted
                 let onBranches =
-                        [ (directBases underway, item.after)
+                        [ (directBases roadmap underway, item.after)
                         | (item, Unmerged underway) <- progresses roadmap
                         ]
                 cover 10 "an item on the branch of another" $
@@ -171,6 +171,11 @@ spec = describe "what may be logged of a roadmap" $ do
                 (decided (chained <> [takenOut, takenOutOf other, building "four" upper [other]]))
                 `shouldBe` True
 
+        it "takes a branch that brings back code taken out of its own, once that merged" $
+            isRight
+                (decided (chained <> [takenOut, seenMerged, building "four" upper [other]]))
+                `shouldBe` True
+
     describe "of the needs" $ do
         it "refuses to drop one whose code is in the branch, no needs at all included" $
             for_ [[], [other]] $ \needs ->
@@ -237,6 +242,12 @@ spec = describe "what may be logged of a roadmap" $ do
         it "refuses to add an item with the one another item has" $
             ([added, prSet], ItemAdded (itemOf upper) {pr = Just onePr})
                 `refusedAs` PrOfAnother upper onePr lower
+
+        it "refuses the one another item has in other letter case too" $ do
+            ([added, prSet, addedUpper], ItemPrSet upper onePrInCapitals)
+                `refusedAs` PrOfAnother upper onePrInCapitals lower
+            ([added, prSet], ItemAdded (itemOf upper) {pr = Just onePrInCapitals})
+                `refusedAs` PrOfAnother upper onePrInCapitals lower
 
         it "takes the one it has already, and changes nothing" $ do
             let leftOpenOnce = [added, prSet, seenAs CanMerge, leftOpenThere]
@@ -367,9 +378,16 @@ roadmapsOf = scanl logging emptyRoadmap . zip [0 ..]
   where
     logging roadmap (n, event) = either (error . show) id (decide (at n) event roadmap)
 
-directBases :: Underway -> Set ItemId
-directBases underway =
-    foldMap (.onto) (allStarts underway.starts) `Set.difference` underway.takenOut
+{- | The bases that must be needed. One that merged and that a start inherits may
+be needed no longer: its need can go while its code is out of the branch.
+-}
+directBases :: Roadmap -> Underway -> Set ItemId
+directBases roadmap underway =
+    foldMap (.onto) starts
+        `Set.difference` underway.takenOut
+        `Set.difference` Set.filter (hasMerged roadmap) (foldMap (.inherited) starts)
+  where
+    starts = allStarts underway.starts
 
 progresses :: Roadmap -> [(Item, Progress)]
 progresses roadmap = [(item, progressOf roadmap item.id) | item <- items roadmap]

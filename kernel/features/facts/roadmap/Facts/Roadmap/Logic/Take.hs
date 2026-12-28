@@ -67,7 +67,7 @@ take theirs mine = do
             , differences = edits <> dropsThere <> linksLeftOut
             }
   where
-    (here, fresh) = partition (isSame . (.item.id)) (offersOf theirs mine)
+    (here, fresh) = partition (isSame . (.item.id)) (offersOf theirs mine.dropped)
     new = needsFirst fresh
     joining roadmap offer = decide offer.origin (ItemAdded offer.item) roadmap
     isSame item = originIn theirs item == originIn mine item
@@ -96,16 +96,17 @@ data Offer = Offer
     -- ^ The items it needs there that were dropped here.
     }
 
-offersOf :: Roadmap -> Roadmap -> [Offer]
-offersOf theirs mine =
+-- | The live items of the other roadmap, without their links to these, which were dropped here.
+offersOf :: Roadmap -> Set ItemId -> [Offer]
+offersOf theirs droppedHere =
     [ Offer
         { origin
         , item =
             item
-                { after = item.after `Set.difference` mine.dropped
+                { after = item.after `Set.difference` droppedHere
                 , source = TakenFrom origin
                 }
-        , leftOut = item.after `Set.intersection` mine.dropped
+        , leftOut = item.after `Set.intersection` droppedHere
         }
     | item <- items theirs
     , Just origin <- [originIn theirs item.id]

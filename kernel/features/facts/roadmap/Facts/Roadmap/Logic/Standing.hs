@@ -140,7 +140,7 @@ baseOf ended roadmap underway needs =
         | otherwise = openNeed stands
     inBranch = basesFrom ran underway
     ran start = Map.lookup start.session ended /= Just NeverRan
-    bringsBack = not . Set.null . broughtBack roadmap underway . Set.singleton
+    bringsBack = not . Set.null . broughtBack roadmap underway.takenOut . Set.singleton
 
 -- | What an item asks of a start that needs it.
 data Need

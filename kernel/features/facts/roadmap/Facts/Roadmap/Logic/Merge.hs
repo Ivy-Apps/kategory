@@ -5,6 +5,7 @@ module Facts.Roadmap.Logic.Merge (
     Holds (..),
     mergeHeld,
     sighted,
+    lacking,
     finalHeads,
     unmergedNeeds,
     someOf,
@@ -48,14 +49,18 @@ logged 'CanMerge' never outlives the merge of a lower item.
 sighted :: (Sha -> Holds) -> Roadmap -> ItemId -> Seen -> Seen
 sighted branch roadmap item = \case
     Merged -> Merged
-    SeenUnmerged pr -> SeenUnmerged $ case pr of
-        CanMerge -> maybe CanMerge (Cannot . LacksHeadOf) (someOf lacked)
-        Unfinished pending -> Unfinished pending
-        Cannot why -> Cannot why
-        Closed -> Closed
+    SeenUnmerged pr -> SeenUnmerged (lacking lacked pr)
   where
     lacked =
         lackedHeads branch roadmap item <> notMerged roadmap (basesOf roadmap item)
+
+-- | What a pull request is while its branch lacks the final heads of these items: one that could merge cannot.
+lacking :: Set ItemId -> UnmergedPr -> UnmergedPr
+lacking lowers = \case
+    CanMerge -> maybe CanMerge (Cannot . LacksHeadOf) (someOf lowers)
+    Unfinished pending -> Unfinished pending
+    Cannot why -> Cannot why
+    Closed -> Closed
 
 -- | The heads the item's branch must hold: the last one of each merged item it was built on.
 finalHeads :: Roadmap -> ItemId -> Map ItemId Sha
