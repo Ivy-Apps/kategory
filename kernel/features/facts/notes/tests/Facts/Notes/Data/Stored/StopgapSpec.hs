@@ -7,6 +7,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Note (..), RefusalCode (..))
+import Facts.Notes.Data.Derived.State (Stopgap (..))
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
 import Facts.Notes.Data.Stored.Stopgap
 import Facts.Notes.Testlib.StopgapGen (

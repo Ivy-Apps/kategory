@@ -195,7 +195,8 @@ import Facts.Delivery.Api (Outcome (..), ShipStep, Sing (Ready))
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..), GapSource, Tracked (..))
 import Facts.Gaps.Api qualified as Gap
-import Facts.Notes.Api (Instruction (..), NoteEvent (..), Stopgap (..))
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Api qualified as Note
 import Facts.Planning.Api (
     Correction,
     GatherStep,
@@ -338,7 +339,6 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.StepArtifact qualified as Event (Label (..), taskList)
 import Shared.Stored.Text (OneLine)
-import Shared.Stored.Tier (Tier (Archive))
 import Shared.Stored.Words (tshow)
 
 {- | The plan stage a question from this asker meets. A confirmed brief
@@ -918,8 +918,8 @@ applyArm g state n = \case
     OfEngine (AgentEnded agent) -> going (Right state {agentEnded = Just agent})
     -- Context facts for a fresh agent: they move nothing.
     OfEngine (WorktreeMoved _ _) -> going (Right state)
-    OfNote (ArtifactLogged _ _ _ _ tier) -> going (Right state {tiers = Map.insert n tier state.tiers})
-    OfNote (Noted _ _ _ tier) -> going (Right state {tiers = Map.insert n tier state.tiers})
+    OfNote event@ArtifactLogged {} -> going (inNotes n event state)
+    OfNote event@Noted {} -> going (inNotes n event state)
     HandedOver _ -> going (Right state)
     OfEngine (SessionStarted _) -> going (Right state)
     OfEngine (Launched _) -> going (Right state)
@@ -940,19 +940,18 @@ applyArm g state n = \case
     OfWorkgraph (TaskBaseChanged ref base _ deps) ->
         going
             (epicsOf [base] state >> inTaskFan ref.task (Task.rebased ref.task base deps))
-    OfNote (Instructed instruction replaces) -> going (instructed n instruction replaces state)
+    OfNote event@(Instructed _ _) -> going (inNotes n event state)
     OfQuestion (UserNeeded need) -> going (Right state {needs = Map.insert n need state.needs})
     -- The user may do it after the run stopped or finished: taken in any state, as a gap's fix is.
     OfQuestion (UserNeededDone target _) -> case Map.lookup target state.needs of
         Just _ -> Right state {needs = Map.delete target state.needs, refused = Nothing}
         Nothing -> Left (NoOpenNeed target (openNeeds state))
     -- A tier may move after the run stopped or finished: taken in any state, as a gap's fix is.
-    OfNote (Retiered target tier) -> unrefused <$> retieredTo tier target state
+    OfNote event@(Retiered _ _) -> unrefused <$> inNotes n event state
     {- No refusal is cleared and nothing joins: what the run decides never
     reads a stopgap, so @state next@ is the same with or without one. -}
-    OfNote (StopgapSet at value reason) ->
-        Right state {stopgaps = Map.insert at (Stopgap n value reason) state.stopgaps}
-    OfNote (StopgapUnset at _) -> Right state {stopgaps = Map.delete at state.stopgaps}
+    OfNote event@StopgapSet {} -> inNotes n event state
+    OfNote event@(StopgapUnset _ _) -> inNotes n event state
     -- A slice's event is taken at any step: the lead plans and edits slices as it goes.
     OfWorkgraph (SliceAdded slice) -> going (inSlices (Slice.added (fuelOf state) n slice))
     OfWorkgraph (SliceChanged slice) -> going (inSlices (Slice.changed slice))
@@ -1230,32 +1229,25 @@ reviewerReported reviewer told state =
 reviewerEnded :: Slot -> Maybe NonBlank -> RunState -> RunState
 reviewerEnded reviewer why state = state {review = Log.handedBack reviewer why state.review}
 
--- | The instruction in force from its seq on, in place of the one it replaces.
-instructed ::
-    Natural -> Instruction -> Maybe Natural -> RunState -> Either Refusal RunState
-instructed n instruction replaces state = case replaces of
-    Nothing -> Right state {instructions = Map.insert n instruction state.instructions}
-    Just old
-        | Map.member old state.instructions ->
-            Right
-                state
-                    { instructions = Map.insert n instruction (Map.delete old state.instructions)
-                    , tiers = Map.delete old state.tiers
-                    }
-        | otherwise ->
-            Left (NoActiveInstruction old instruction.kind (Map.keys state.instructions))
-
-retieredTo :: Tier -> Natural -> RunState -> Either Refusal RunState
-retieredTo tier target state
-    | Map.member target state.tiers || archivesGoal =
-        Right state {tiers = Map.insert target tier state.tiers}
-    | otherwise = Left (UnknownItem state.run target (retierable state))
+-- | The run with its notes after the event of this seq, or why it is refused.
+inNotes :: Natural -> NoteEvent -> RunState -> Either Refusal RunState
+inNotes n event state =
+    state
+        { tiers = after.tiers
+        , instructions = after.instructions
+        , stopgaps = after.stopgaps
+        }
+        <$ Bifunctor.first refusal (Note.decide goals notes event)
   where
-    -- The goal stays in 'instructions', which proves what the user said.
-    archivesGoal =
-        tier == Archive && case retierable state of
-            GoalsToo goals -> target `elem` goals
-            NotesAndArtifacts -> False
+    notes = Note.Notes state.tiers state.instructions state.stopgaps
+    after = Note.evolve notes n event
+    takes = retierable state
+    goals = case takes of
+        GoalsToo seqs -> seqs
+        NotesAndArtifacts -> []
+    refusal = \case
+        Note.NoActiveInstruction old kind inForce -> NoActiveInstruction old kind inForce
+        Note.UnknownItem target -> UnknownItem state.run target takes
 
 -- | Why the kernel rejected a hand-back, if it did.
 rejection :: Event.Told -> Maybe NonBlank

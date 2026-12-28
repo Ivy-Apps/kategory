@@ -409,10 +409,13 @@ library facts-notes
   hs-source-dirs:  features/facts/notes
   exposed-modules:
     Facts.Notes.Api
+    Facts.Notes.Data.Derived.State
     Facts.Notes.Data.Stored.Codec
     Facts.Notes.Data.Stored.Event
     Facts.Notes.Data.Stored.Instruction
     Facts.Notes.Data.Stored.Stopgap
+    Facts.Notes.Logic.Decide
+    Facts.Notes.Logic.Evolve
 
   build-depends:
     , aeson
@@ -938,8 +941,12 @@ library facts-gaps-testlib
 library facts-notes-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/notes/testlib
-  exposed-modules: Facts.Notes.Testlib.StopgapGen
+  exposed-modules:
+    Facts.Notes.Testlib.NotesGen
+    Facts.Notes.Testlib.StopgapGen
+
   build-depends:
+    , containers
     , hedgehog
     , kategory:facts-notes
     , kategory:shared-testlib
@@ -1422,7 +1429,11 @@ library facts-notes-tests
   hs-source-dirs:     features/facts/notes/tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsNotesSpecs
-  other-modules:      Facts.Notes.Data.Stored.StopgapSpec
+  other-modules:
+    Facts.Notes.Data.Stored.StopgapSpec
+    Facts.Notes.Logic.DecideSpec
+    Facts.Notes.Logic.EvolveSpec
+
   build-depends:
     , containers
     , hedgehog

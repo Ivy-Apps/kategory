@@ -98,12 +98,12 @@ import Facts.Gaps.Data.Stored.Gap (Evidence (..), Gap (..), Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Gaps.View.Table (GapRow (..), evidenceInserts, gapInsert)
+import Facts.Notes.Api (Stopgap (..), StopgapAt (..))
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction qualified as Event (
     Instruction (..),
     InstructionKind (..),
  )
-import Facts.Notes.Data.Stored.Stopgap (Stopgap (..), StopgapAt (..))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Api (
     QuestionEvent (Asked, Forwarded, QuestionParked, RuledOn, UserNeeded),
