@@ -28,7 +28,6 @@ import Processes.Evals.Api (
     Ending (..),
     Flag (..),
     Step (..),
-    Tokens (..),
     Transcript (..),
  )
 
@@ -39,7 +38,7 @@ turn steps final =
         { steps
         , final
         , session = Nothing
-        , tokens = Tokens {input = 0, cacheRead = 0, cacheWrite = 0, output = 0}
+        , tokens = mempty
         }
 
 -- | A command that wrote no file.

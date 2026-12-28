@@ -592,6 +592,7 @@ library processes-evals
     Processes.Evals.View.Baseline
     Processes.Evals.View.CaseFile
     Processes.Evals.View.Report
+    Processes.Evals.View.Stream
 
   build-depends:
     , aeson
@@ -1620,9 +1621,11 @@ library processes-evals-tests
     Processes.Evals.View.BaselineSpec
     Processes.Evals.View.CaseFileSpec
     Processes.Evals.View.ReportSpec
+    Processes.Evals.View.StreamSpec
 
   build-depends:
     , aeson
+    , bytestring
     , containers
     , hedgehog
     , hspec

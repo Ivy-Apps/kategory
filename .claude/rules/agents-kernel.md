@@ -33,8 +33,13 @@ long-term design.**
 - **Vendor-free**: `state` knows nothing of the harness running the agents
   (Claude Code, OpenCode, Codex). It is as helpful as its own data allows:
   run logs, events, timestamps. Harness-specific code lives in a backend.
-  One exception: `Facts.Usage.Data.Stored.Usage` holds each harness's token quirks
-  and event names, so the `usage` rows mean one thing (ADR 0023).
+  The exceptions, each named here and in its module:
+  - `Facts.Usage.Data.Stored.Usage` holds each harness's token quirks and event
+    names, so the `usage` rows mean one thing (ADR 0023).
+  - `Run.Place` knows Claude Code's worktree layout and its remote control's
+    `bridge-*` names, so a relayed agent starts where its rules load.
+  - `Processes.Evals.View.Stream` reads Claude Code's transcript for the evals.
+    Only `harness-eval` holds it, `state` does not.
 - **The Haskell `state` code is the source of truth for the flow.** Nix
   holds only data that Haskell lacks: `frontend/flows/steps.nix` names
   no step's types or outcomes, which the kernel's layers already state.
