@@ -864,6 +864,7 @@ inLayer = \case
         , "Engine.Graph.Ty"
         , "Engine.Store.Path"
         , "Shared.List"
+        , "Shared.Repaired"
         , "Shared.ShellCommand"
         , "Shared.Show"
         , "Shared.Stored.FlowName"
