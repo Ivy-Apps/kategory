@@ -7,6 +7,7 @@ tables' beside their rows functions is, and the store only runs it.
 -}
 module App.Views (stepAt, views) where
 
+import App.Views.Decisions (decisions)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
@@ -22,6 +23,7 @@ views =
     , sliceMerges
     , usage
     , spans
+    , statement (decisions stepAt)
     ]
 
 statement :: [Text] -> Text

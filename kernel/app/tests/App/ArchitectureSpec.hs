@@ -980,6 +980,7 @@ inLayer = \case
         , "App.Store.Runs"
         , "App.Store.Spans"
         , "App.Views"
+        , "App.Views.Decisions"
         , "Engine.Store.Blob"
         , "Engine.Store.Column"
         , "Engine.Store.EventRow"
