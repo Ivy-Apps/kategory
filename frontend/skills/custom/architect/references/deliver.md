@@ -135,7 +135,8 @@ instructions.
 
 For a roadmap item:
 
-- A 10x item also takes the `## Authority` section above.
+- A 10x item also takes the `## Authority` section above, right after the
+  `Fuel:` line.
 - With no issue, drop `## Issues`. The last section then holds the whole
   task, with its decisions and acceptance criteria.
 - Link, never copy: no issue text in the prompt. Never cite a `/tmp` path.

@@ -1,13 +1,14 @@
 # Roadmap
 
-Read this when the user wants several pieces of work designed, put in order
-and handed to chief. A roadmap is an ordered list of items, stored by
-`state roadmap`. The session uses the picks of the talk. Each section below
-names its pick and says only what differs.
+A roadmap is an ordered list of items for chief, stored by `state roadmap`.
+Sections 1 to 4 use the picks of the talk: each names its pick and says only
+what differs. Sections 5, 6 and Later edits are plain commands you run at the
+pick, with no pick of their own.
 
 ## 1. List first
 
 Pick `discuss`. Agree on the list with the user before you design anything.
+Fill in what is known: section 3 settles Role, After and Until.
 
 Keep it in the run's `notes.md`, then register that file. Register it again
 each time it changes, so a successor finds the list:
@@ -27,40 +28,37 @@ Once the items are added, `state roadmap` is the only truth.
 ## 2. Design each issue
 
 Pick `finalize`, once per issue. Deliver it as an issue: on a roadmap that is
-settled, so skip Deliver's ask. An issue that is already designed needs no
-`finalize`: link it as it is.
+settled, so skip Deliver's ask. An issue that exists may skip `finalize`. Read
+it: it must hold Decisions and acceptance criteria, and no open question. The
+user must confirm it is the design. Then link it as it is. Else `finalize` it.
 
 ## 3. Group issues into items
 
 Pick `discuss` when the grouping is not obvious.
 
-- An item is one PR to main. It covers one or more issues.
-- Its role is `engineer`, or `10x-engineer` for work that needs a breakdown
-  into tasks.
+- An item is one PR to main of its repository. It covers one or more issues.
+- Its role is `engineer`, or `10x-engineer` for work to break into tasks.
 - `--after` names the items it needs.
 - `--until live` is for an item that ends in a deploy. What comes after it
-  waits until it is live, not only merged.
+  waits until it is live, not only merged. It has a PR too, usually the
+  version bump in the host's repository.
 - An item may have no issue, such as a deploy: its prompt holds the task.
 
 ## 4. One prompt per item
 
-Pick `prompt`, once per item. Answer `give`, never `spawn`: chief starts the
-items.
+Pick `prompt`, once per item. Answer `give`, never `spawn`: chief starts it.
 
-1. Write the prompt as the **Roadmap item** entry of `deliver.md`'s Prompt
-   says.
+1. Write it as the **Roadmap item** entry of `deliver.md`'s Prompt says.
 2. Register it: `state artifact <path> --kind brief --tier core`. It prints
    `artifact <run>:<seq>`. That is the ref `--brief` takes.
 3. Record `brief.written`, or `10x/brief.written` for a 10x, as the skill's
    Prompt says. This moves the talk on. It gives no ref.
 
-The prompt does not end your turn, and you do not print it. Go on to the next
-item.
+A prompt does not end your turn. Do not print it. Go on to the next item.
 
 ## 5. Add the items
 
-Add them in the order of need: `--after` takes only items already on this
-run's roadmap.
+Add in order of need: `--after` takes only items already on this run's roadmap.
 
 ```bash
 state roadmap add handover \
@@ -74,15 +72,16 @@ state roadmap add handover \
 
 ## 6. Show it
 
-Run `state roadmap`. Your last message holds:
+Run `state roadmap`, then send the message below. It ends your turn, not the
+talk: record no `enough` until the user is done. The message holds:
 
 - the list it prints;
 - each prompt's path;
 - how to hand it on: "tell chief to take run `<run>`". `<run>` is the part of
   a ref before the colon;
 - each need on an item of another roadmap, such as "`handover` comes after
-  `login` of run `<other run>`". Chief sets that link after the take, before
-  it starts anything.
+  `login` of run `<other run>`". Chief sets that link right after the take,
+  before it starts anything.
 
 ## Later edits
 
@@ -92,8 +91,9 @@ Run `state roadmap`. Your last message holds:
 - **Order:** `state roadmap change <item> --first` moves it to the front.
   `--after none` clears its needs.
 - **Remove:** `state roadmap drop <item>`.
+- **New issue text:** edit the issue. The roadmap needs no change, so a take
+  prints nothing. After a take, the user tells chief which item's issue changed.
 - **After a take:** make the same edits here. Then the user tells chief to
-  take the run again, and names each changed item. The take brings what is
-  new. It only prints what differs.
-- **Before `enough`:** an ended run takes no edits. To add more later, start
-  a new architect run.
+  take the run again, and names each changed item. The take adds new items but
+  only prints a difference. Chief applies it once the user names the item.
+- **After `enough`:** the run takes no edits. Start a new architect run.

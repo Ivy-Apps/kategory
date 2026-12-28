@@ -440,7 +440,9 @@ prompt.
 The user wants several pieces of work designed, ordered and handed to chief:
 read `${CLAUDE_SKILL_DIR}/references/roadmap.md` before you start. It holds
 the session's steps: list, design, group, prompt, add with `state roadmap`,
-show, and later edits.
+show, and later edits. During such a session it wins where it differs from
+Prompt, Deliver or Rules. For example, a prompt ends no turn, and a changed
+file is registered again.
 
 ## Ending
 
