@@ -237,8 +237,10 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
     describe "chief's hub" $ do
         it "is in state next of chief's run, the same in a fresh session" $ \world -> do
             brief <- briefedIn chiefOf world
-            succeeds world (adding "lower" brief)
-            succeeds world (adding "upper" brief <> ["--after", "lower"])
+            succeeds world (adding "lower" brief <> ["--pr", prUrl])
+            succeeds world $
+                adding "upper" brief
+                    <> ["--after", "lower", "--pr", "https://github.com/o/r/pull/2"]
 
             printed <- called world ["next"]
             exported world "STATE_SESSION" "s2"

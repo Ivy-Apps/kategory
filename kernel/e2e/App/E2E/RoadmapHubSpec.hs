@@ -19,10 +19,10 @@ spec = stateSpec $ \bin hookBin -> describe "chief's hub" $ do
         for_
             [ ("done", ["--pr", prOf 1])
             , ("lower", ["--pr", prOf 2])
-            , ("upper", ["--after", "lower"])
-            , ("solo", [])
+            , ("upper", ["--after", "lower", "--pr", prOf 3])
+            , ("solo", ["--pr", prOf 4])
             ]
-            $ \(item, flags) -> added bin repo brief item flags
+            (uncurry (added bin repo brief))
         for_
             [ started "done"
             , seen "done" 1 "{\"kind\":\"merged\"}"
@@ -36,19 +36,26 @@ spec = stateSpec $ \bin hookBin -> describe "chief's hub" $ do
 
         for_ [printed, fresh] $ \hub -> do
             hub `shouldContain` ["  roadmap: 1 merged, 1 in review, 2 ready"]
-            hub `shouldContain` (["  ready: upper", "    on the branches of lower"] <> start "upper")
+            hub
+                `shouldContain` (["  ready: upper", "    on the branches of lower"] <> start "upper")
             hub `shouldContain` (["  ready: solo", "    on main"] <> start "solo")
 
     it "tells a fresh session that a deploy was asked for already" $ \repo -> do
         (run, brief) <- chiefsRun bin hookBin repo
         added bin repo brief "site" ["--pr", prOf 1, "--until", "live"]
-        for_ [started "site", seen "site" 1 "{\"kind\":\"merged\"}"] (logged bin repo run)
+        for_
+            [started "site", seen "site" 1 "{\"kind\":\"merged\"}"]
+            (logged bin repo run)
         _ <-
-            called bin (session "s1" repo) ["chief", "roadmap", "deploy", "site", "requested"]
+            called
+                bin
+                (session "s1" repo)
+                ["chief", "roadmap", "deploy", "site", "requested"]
 
         fresh <- handedOverTo "s2" bin hookBin repo run
 
-        fresh `shouldContain` ["  deploying: site", "    its deploy was asked for already"]
+        fresh
+            `shouldContain` ["  deploying: site", "    its deploy was asked for already"]
 
     it "names the guide only while the autonomous mode is on" $ \repo -> do
         (run, brief) <- chiefsRun bin hookBin repo
@@ -75,14 +82,18 @@ chiefsRun bin hookBin repo = do
     _ <- called bin repo ["record", "instructed", "goal", "ship the roadmap"]
     Text.writeFile (repo.work </> "brief.md") "the brief\n"
     _ <-
-        called bin repo ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+        called
+            bin
+            repo
+            ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
     stored <- logLines bin repo
     pure (run, run <> ":" <> Text.pack (show stored))
 
 -- | This item added to the roadmap with this brief and these flags.
 added :: FilePath -> Repo -> Text -> Text -> [String] -> IO ()
 added bin repo brief item flags =
-    void $ called bin (session "s1" repo) (map Text.unpack (adding item brief) <> flags)
+    void $
+        called bin (session "s1" repo) (map Text.unpack (adding item brief) <> flags)
 
 -- | The run handed over and resumed by this session: what its @state next@ prints.
 handedOverTo :: String -> FilePath -> FilePath -> Repo -> Text -> IO [Text]
@@ -105,7 +116,12 @@ started item =
     OlderEvent
         1
         "roadmap_item_building"
-        ("{\"item\":\"" <> item <> "\",\"session_id\":\"of-" <> item <> "\",\"bases\":[]}")
+        ( "{\"item\":\""
+            <> item
+            <> "\",\"session_id\":\"of-"
+            <> item
+            <> "\",\"bases\":[]}"
+        )
 
 -- | The watch saw the item's pull request, of this number, so.
 seen :: Text -> Int -> Text -> OlderEvent
