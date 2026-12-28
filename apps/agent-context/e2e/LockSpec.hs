@@ -65,6 +65,7 @@ spec = describe "agent-context's locks" $ do
             ( "a text that is not UTF-8"
             , \dir -> ByteString.writeFile (dir </> "role.md") "\xff"
             )
+        , ("a context that lists a text twice", doubledText)
         , ("a manifest that is none", \dir -> writeFile (dir </> "manifest.json") "{}")
         ]
         $ \(what, spoil) ->
@@ -106,6 +107,11 @@ spec = describe "agent-context's locks" $ do
     writeRole dir content =
         for_ ["role.md", "installed.md"] $ \file ->
             ByteString.writeFile (dir </> file) content
+    doubledText dir = do
+        let file = dir </> "manifest.json"
+        (before, rest) <-
+            Char8.breakSubstring "\"role.md\"]" <$> ByteString.readFile file
+        ByteString.writeFile file (before <> "\"role.md\"," <> rest)
     doubled content =
         let (before, rest) = Char8.breakSubstring "    \"role.md\": [" content
          in before <> "    \"role.md\": [],\n" <> rest

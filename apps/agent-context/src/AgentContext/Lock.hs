@@ -15,6 +15,7 @@ module AgentContext.Lock (
     Mode (..),
     RoleId (text),
     SkillId (text),
+    skillId,
     parseName,
     nameText,
     write,
@@ -41,8 +42,9 @@ import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList, traverse_)
-import Data.List (sort)
+import Data.List (sort, uncons, (\\))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
@@ -51,8 +53,8 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Numeric.Natural (Natural)
 
-{- | Made by 'mkLock' only: a key in a context or a flavor has its text, and
-a name in a flavor has its context.
+{- | Made by 'mkLock' only: a key in a context or a flavor has its text, a
+context lists it once, and a name in a flavor has its context.
 -}
 data Lock = Lock
     { texts :: Map Key [Row]
@@ -81,6 +83,12 @@ mkLock texts contexts flavors = do
         | (name, keys) <- Map.toList contexts
         , key <- keys
         , Map.notMember key texts
+        ]
+    traverse_
+        (Left . uncurry KeyTwice)
+        [ (name, key)
+        | (name, keys) <- Map.toList contexts
+        , key <- keys \\ nubOrd keys
         ]
     traverse_
         (Left . uncurry NameWithoutContext)
@@ -153,21 +161,35 @@ data Mode = Plain | Headless
 newtype RoleId = RoleId {text :: Text}
     deriving stock (Eq, Ord, Show)
 
--- | Made by 'parseName' only.
+-- | Made by 'skillId' only: the name of a skill's folder.
 newtype SkillId = SkillId {text :: Text}
     deriving stock (Eq, Ord, Show)
 
 parseName :: Text -> Maybe Name
-parseName name = case Text.splitOn "/" name of
-    ["lead", "plain"] -> Just (Lead Plain)
-    ["lead", "headless"] -> Just (Lead Headless)
-    ["lead", role] -> RoleAsRoot Plain <$> roleId role
-    ["lead", "headless", role] -> RoleAsRoot Headless <$> roleId role
-    ["role", role] -> Role <$> roleId role
-    ["skill", skill] -> Skill (SkillId skill) <$ guard (skill /= "")
-    _ -> Nothing
+parseName name = do
+    (kind, rest) <- uncons (Text.splitOn "/" name)
+    ($ rest) =<< lookup kind nameKinds
+
+-- | Each kind of name: the part before its first slash, and how the rest reads.
+nameKinds :: [(Text, [Text] -> Maybe Name)]
+nameKinds = [("lead", lead), ("role", role), ("skill", skill)]
   where
-    roleId role = RoleId role <$ guard (role `notElem` ["", "plain", "headless"])
+    lead = \case
+        ["plain"] -> Just (Lead Plain)
+        ["headless"] -> Just (Lead Headless)
+        [who] -> RoleAsRoot Plain <$> roleId who
+        ["headless", who] -> RoleAsRoot Headless <$> roleId who
+        _ -> Nothing
+    role = \case
+        [who] -> Role <$> roleId who
+        _ -> Nothing
+    skill = \case
+        [folder] -> Skill <$> skillId folder
+        _ -> Nothing
+    roleId who = RoleId who <$ guard (who `notElem` ["", "plain", "headless"])
+
+skillId :: Text -> Maybe SkillId
+skillId folder = SkillId folder <$ guard (folder /= "")
 
 nameText :: Name -> Text
 nameText = \case
@@ -191,7 +213,7 @@ nameIn name =
 -- | A name starts with its kind. No text's path starts so.
 instance FromJSON Item where
     parseJSON = withText "name or text" $ \item ->
-        if any (`Text.isPrefixOf` item) ["lead/", "role/", "skill/"]
+        if any ((`Text.isPrefixOf` item) . (<> "/") . fst) nameKinds
             then Reads <$> nameIn item
             else pure (EveryAgent (Key item))
 
@@ -265,6 +287,7 @@ data Refusal
       NotALock Text
     | NotAsWritten
     | KeyWithoutText Name Key
+    | KeyTwice Name Key
     | NameWithoutContext Flavor Name
     | EveryAgentWithoutText Flavor Key
     deriving stock (Eq, Show)
@@ -276,6 +299,7 @@ refusalText = \case
         "not as the program writes it: a doubled key or an edit by hand"
     KeyWithoutText name (Key key) ->
         nameText name <> " reads " <> key <> ", which has no text"
+    KeyTwice name (Key key) -> nameText name <> " lists " <> key <> " twice"
     NameWithoutContext flavor name ->
         flavorText flavor <> " lists " <> nameText name <> ", which has no context"
     EveryAgentWithoutText flavor (Key key) ->

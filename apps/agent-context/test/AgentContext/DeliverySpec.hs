@@ -6,7 +6,7 @@ import AgentContext.Delivery hiding (Owner (Client))
 import AgentContext.Delivery qualified as Delivery (Owner (..))
 import AgentContext.Lock (Flavor (..), Key (..))
 import AgentContext.Manifest hiding (Refusal (..), held, parse, refusalText)
-import AgentContext.Testlib (config, dirAt, name)
+import AgentContext.Testlib (config, dirAt, name, skill)
 import Data.Aeson (object, (.=))
 import Data.Either (isLeft)
 import Data.Foldable (for_)
@@ -258,13 +258,13 @@ manifest =
     Manifest
         { texts =
             Map.fromList
-                [ (Key "agent.md", SourceText Markdown Nothing "# Agent\na\n")
-                , (Key "lead.md", SourceText Markdown Nothing "# Lead\nl\n# Agent\na\n")
-                , (Key "other.md", SourceText Markdown Nothing "# Other\no\n")
-                , (Key "role.md", SourceText Markdown Nothing "# Role\nr\n")
+                [ (Key "agent.md", SourceText (Markdown Nothing) "# Agent\na\n")
+                , (Key "lead.md", SourceText (Markdown Nothing) "# Lead\nl\n# Agent\na\n")
+                , (Key "other.md", SourceText (Markdown Nothing) "# Other\no\n")
+                , (Key "role.md", SourceText (Markdown Nothing) "# Role\nr\n")
                 ,
                     ( Key "roles.nix"
-                    , SourceText Table Nothing "{\"r\": \"Does r\", \"s\": \"Does s\"}"
+                    , SourceText Table "{\"r\": \"Does r\", \"s\": \"Does s\"}"
                     )
                 , (Key "qa/SKILL.md", skillText "Runs QA")
                 ]
@@ -291,7 +291,7 @@ manifest =
 
 skillText :: Text -> SourceText Text
 skillText about =
-    SourceText SkillFile (Just "qa") $
+    SourceText (SkillFile (skill "qa")) $
         "---\nname: qa\ndescription: "
             <> about
             <> "\n---\n\nTest `$ARGUMENTS` in ${CLAUDE_SKILL_DIR}/x\n"
