@@ -26,7 +26,10 @@ common shared-properties
 library
   import:          shared-properties
   hs-source-dirs:  src
-  exposed-modules: AgentContext.Section
+  exposed-modules:
+    AgentContext.Canonical
+    AgentContext.Section
+
   build-depends:
     , bytestring
     , cryptohash-sha256
@@ -47,6 +50,7 @@ test-suite agent-context-test
   hs-source-dirs:     test
   main-is:            Main.hs
   other-modules:
+    AgentContext.CanonicalSpec
     AgentContext.Gen
     AgentContext.SectionSpec
     Specs
