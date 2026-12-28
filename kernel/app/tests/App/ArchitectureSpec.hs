@@ -981,12 +981,14 @@ inLayer = \case
         , "Run.EventCodec"
         ]
     Store ->
-        [ "App.Reports"
-        , "Engine.Store.Effects."
+        [ "Engine.Store.Effects."
         , "Engine.Store.Open"
         ]
     StoreQuery -> ["Engine.Store.Query"]
-    LogEffect -> ["App.Store.Log"]
+    LogEffect ->
+        [ "App.Reports"
+        , "App.Store.Log"
+        ]
     Protocol ->
         [ "App.Next"
         , "App.Ready"
