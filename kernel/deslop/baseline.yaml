@@ -132,8 +132,6 @@
 - kernel#facts-know-only-themselves#lib/facts-review-tests/Facts/Review/Logic/LogSpec
 - kernel#facts-know-only-themselves#lib/facts-review-tests/Facts/Review/Logic/VerifiersSpec
 - kernel#facts-know-only-themselves#lib/facts-review-tests/Facts/Review/View/PacketSpec
-- kernel#facts-know-only-themselves#lib/facts-workgraph-tests/Facts/Workgraph/Logic/SliceSpec
-- kernel#facts-know-only-themselves#lib/facts-workgraph-tests/Facts/Workgraph/Logic/TaskSpec
 - kernel#flows-know-no-run#lib/flows-architect/Flows/Architect/Logic/Flow
 - kernel#flows-know-no-run#lib/flows-blocks-testlib/Flows/Blocks/Testlib/Collect
 - kernel#flows-know-no-run#lib/flows-blocks-testlib/Flows/Blocks/Testlib/Triage
