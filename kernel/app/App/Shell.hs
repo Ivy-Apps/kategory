@@ -4812,8 +4812,8 @@ loggedAll stamp run events = case commit stamp run events of
     Right (written, after) -> (map (.envelope) written, Right (written, after))
 
 {- | @state chief merge@: merge the PR at the head this call read, if it reads
-as approved then ('ChiefMerge.verdict') and the roadmap does not hold it. A change since the approval is
-written to a file first, for chief to judge.
+as approved then ('ChiefMerge.verdict') and the roadmap does not hold it. A
+change since the approval is written to a file first, for chief to judge.
 -}
 chiefMerge ::
     (Shell es) => PrAddress -> Maybe Judged -> Eff es (Either Failure Text)
@@ -4971,11 +4971,10 @@ changeSince ::
 changeSince repo members mains commits
     | commits.approved == commits.head = pure (Right Nothing)
     | otherwise = case mains of
-        [(_, main')] ->
-            standingWorktree repo members >>= \case
-                Left why -> pure (Left why)
-                Right top ->
-                    FileSystem.inDirectory (absPathText top) (runErrorNoCallStack (readIn main'))
+        [(_, main')] -> runExceptT $ do
+            top <- ExceptT (standingWorktree repo members)
+            ExceptT . FileSystem.inDirectory (absPathText top) . runErrorNoCallStack $
+                readIn main'
         _ -> pure (Left "its default branch's head is unknown")
   where
     readIn main' = do
