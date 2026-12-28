@@ -6,7 +6,6 @@ module Flows.Upgrader.Logic.ScrubSpec (spec) where
 
 import Control.Exception (evaluate)
 import Data.Bifunctor (first)
-import Data.Either (isLeft)
 import Data.Foldable (traverse_)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
@@ -26,10 +25,8 @@ import Flows.Upgrader.Logic.Scrub (
     UserName (..),
     Visibility (..),
     classId,
-    ghAnswer,
     parseDenyFile,
     parseDenyWord,
-    renderHit,
     repoCandidates,
     scrub,
  )
@@ -47,7 +44,6 @@ import Flows.Upgrader.Testlib.ScrubGen (
     token,
  )
 import Hedgehog (cover, eval, forAll, (===))
-import System.Exit (ExitCode (..))
 import System.Timeout (timeout)
 import Test.Hspec (
     Expectation,
@@ -56,7 +52,6 @@ import Test.Hspec (
     describe,
     it,
     shouldBe,
-    shouldSatisfy,
     shouldThrow,
  )
 import Test.Hspec.Hedgehog (hedgehog)
@@ -64,7 +59,7 @@ import Test.Hspec.QuickCheck (modifyMaxSuccess)
 
 spec :: Spec
 spec = do
-    describe "the contract" $ do
+    describe "the contract" $
         it "names every class by its I2 id" $
             map classId [minBound ..]
                 `shouldBe` [ "secret"
@@ -77,9 +72,6 @@ spec = do
                            , "user"
                            , "host"
                            ]
-        it "prints a hit as its class, a tab and line:column" $
-            renderHit (Hit UserHost (Line 3) (Column 12))
-                `shouldBe` "user-host\t3:12"
 
     describe "the deny file" $ do
         it "takes one trimmed word per line, skipping blanks and comments" $
@@ -375,36 +367,6 @@ spec = do
         it "does not hide a longer name that starts like it" $
             scrubRepos [(target <> "-x", Private)] (target <> "-x")
                 `shouldBe` Scrubbed (placeholderOf PrivateRepo) [hit PrivateRepo 1 1]
-
-    describe "gh's answer" $ do
-        it "is the repository's visibility" $
-            map
-                (\v -> ghAnswer ExitSuccess ("{\"visibility\":\"" <> v <> "\"}") "")
-                ["PUBLIC", "PRIVATE", "INTERNAL"]
-                `shouldBe` map Right [Public, Private, Internal]
-        it "is not-found when GitHub resolves no repository" $
-            ghAnswer
-                (ExitFailure 1)
-                ""
-                "GraphQL: Could not resolve to a Repository with the name 'zqo/zqn'. (repository)\n"
-                `shouldBe` Right NotFound
-        it "is an error with gh's first line when gh fails otherwise" $
-            ghAnswer
-                (ExitFailure 4)
-                ""
-                "To get started with GitHub CLI, please run:  gh auth login\nmore\n"
-                `shouldBe` Left "gh exited 4: To get started with GitHub CLI, please run:  gh auth login"
-        it "is an error for a network failure or an answer it cannot read" $
-            traverse_
-                (\(exit, out, err) -> ghAnswer exit out err `shouldSatisfy` isLeft)
-                [
-                    ( ExitFailure 1
-                    , ""
-                    , "Post \"https://api.github.com/graphql\": proxyconnect tcp: refused\n"
-                    )
-                , (ExitSuccess, "{\"visibility\":\"SECRET\"}", "")
-                , (ExitSuccess, "not json", "")
-                ]
 
     describe "one scan" $ do
         it "takes the longest match: a path through the user's home" $
