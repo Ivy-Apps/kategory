@@ -19,10 +19,16 @@ let
     "topic"
   ];
 
+  # `source` is the repo path of the text: `file` itself, but for a file Nix
+  # generates, the committed file it is made from.
   mkFragment =
-    { layer, file }:
+    {
+      layer,
+      file,
+      source ? file,
+    }:
     if lib.elem layer layers then
-      { inherit layer file; }
+      { inherit layer file source; }
     else
       throw "instructions: unknown layer ${layer} for ${toString file}, expected one of ${toString layers}";
 
@@ -48,34 +54,44 @@ let
       forRole = a.forRole ++ b.forRole;
     };
 
-  # The agent leading a session.
-  renderLead = instructions: render (leadFragments instructions);
+  # The files each kind of agent reads, in order.
+  renderLead = instructions: render (ordered.lead instructions);
+  renderLeadBeside = instructions: fragments: render (ordered.leadBeside instructions fragments);
+  renderRole = instructions: fragments: render (ordered.role instructions fragments);
 
-  # The lead's render minus what a role's render already holds: for a session
-  # whose own prompt is that role's render and which leads, so it reads each
-  # fragment once.
-  renderLeadBeside =
-    instructions: fragments:
-    render (lib.subtractLists (roleFragments instructions fragments) (leadFragments instructions));
+  # The fragments each kind of agent reads, in order: the renders map them to
+  # files, lib/manifest.nix to repo paths.
+  ordered = {
+    # The agent leading a session.
+    lead = instructions: byLayer (leadFragments instructions);
 
-  # A subagent role: `forAll`, `forRole`, then its own fragments (its prose and
-  # topics).
-  renderRole = instructions: fragments: render (roleFragments instructions fragments);
+    # The lead's fragments minus what a role's already hold: for a session
+    # whose own prompt is that role's render and which leads, so it reads each
+    # fragment once.
+    leadBeside =
+      instructions: fragments:
+      byLayer (lib.subtractLists (roleFragments instructions fragments) (leadFragments instructions));
+
+    # A subagent role: `forAll`, `forRole`, then its own fragments (its prose
+    # and topics).
+    role = instructions: fragments: byLayer (roleFragments instructions fragments);
+  };
+
+  # What a role starts with, in order: its texts, then the skills it preloads.
+  # `texts` maps the role's own fragments to a list, `preload` a skill's name
+  # to one element of it.
+  roleStart = { texts, preload }: role: texts role.instructions ++ map preload role.skills;
 
   leadFragments = instructions: instructions.forAll ++ instructions.forLead;
 
   roleFragments = instructions: fragments: instructions.forAll ++ instructions.forRole ++ fragments;
 
-  # The files of these fragments, in layer order, with a blank line between
-  # each two: every fragment ends in one newline, so `partBreak` adds the blank
-  # line. builtins.sort is stable.
-  render =
-    fragments:
-    lib.intersperse partBreak (
-      map (fragment: fragment.file) (
-        builtins.sort (a: b: rank a.layer < rank b.layer) (lib.unique fragments)
-      )
-    );
+  # builtins.sort is stable.
+  byLayer = fragments: builtins.sort (a: b: rank a.layer < rank b.layer) (lib.unique fragments);
+
+  # The files of these fragments, with a blank line between each two: every
+  # fragment ends in one newline, so `partBreak` adds the blank line.
+  render = fragments: lib.intersperse partBreak (map (fragment: fragment.file) fragments);
 
   partBreak = builtins.toFile "part-break" "\n";
 
@@ -172,6 +188,8 @@ in
     mkInstructions
     empty
     append
+    ordered
+    roleStart
     renderLead
     renderLeadBeside
     renderRole
