@@ -345,6 +345,7 @@ library joined-app
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-commands
     , kategory:run
     , kategory:shared
     , network
@@ -738,6 +739,7 @@ library processes-roadmap-commands
     Processes.RoadmapCommands.Logic.Edit
     Processes.RoadmapCommands.Logic.Ended
     Processes.RoadmapCommands.Logic.Input
+    Processes.RoadmapCommands.Logic.Typed
     Processes.RoadmapCommands.View.Command
     Processes.RoadmapCommands.View.Refusal
     Processes.RoadmapCommands.View.Standing
@@ -749,6 +751,7 @@ library processes-roadmap-commands
     , kategory:facts-roadmap
     , kategory:shared
     , text
+    , transformers
 
 -- Test helpers other parts reuse: one library per folder's `testlib/`, and
 -- `testlib` for those of every part.

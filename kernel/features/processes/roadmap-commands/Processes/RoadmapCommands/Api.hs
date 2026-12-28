@@ -6,6 +6,7 @@ module Processes.RoadmapCommands.Api (
     module Processes.RoadmapCommands.Logic.Edit,
     module Processes.RoadmapCommands.Logic.Ended,
     module Processes.RoadmapCommands.Logic.Input,
+    module Processes.RoadmapCommands.Logic.Typed,
     module Processes.RoadmapCommands.View.Command,
     module Processes.RoadmapCommands.View.Refusal,
     module Processes.RoadmapCommands.View.Standing,
@@ -15,6 +16,7 @@ module Processes.RoadmapCommands.Api (
 import Processes.RoadmapCommands.Logic.Edit
 import Processes.RoadmapCommands.Logic.Ended
 import Processes.RoadmapCommands.Logic.Input
+import Processes.RoadmapCommands.Logic.Typed
 import Processes.RoadmapCommands.View.Command hiding (names)
 import Processes.RoadmapCommands.View.Refusal
 import Processes.RoadmapCommands.View.Standing

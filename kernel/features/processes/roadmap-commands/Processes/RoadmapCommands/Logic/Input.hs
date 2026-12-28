@@ -127,6 +127,10 @@ data InputRefusal
       BadNewItem Text Text
     | -- | None of the forms the flag takes.
       NotAForm Input Text
+    | -- | No word on how the code left the branch, where @--took-out@ asks for it.
+      BlankWhy
+    | -- | The brief's line holds a URL, and a start hands its agent stored bytes.
+      BriefAtUrl EventRef
     deriving stock (Eq, Show)
 
 -- | An item the roadmap has. A dropped one reads too: the roadmap's own rules say what it still allows.

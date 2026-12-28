@@ -308,6 +308,16 @@ import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Usage.Data.Stored.Usage (parseUsageRow)
 import Facts.Usage.Data.Stored.Usage qualified as Usage
+import Facts.Roadmap.Api qualified as Roadmap (
+    Item (..),
+    Progress (..),
+    Roadmap,
+    Start (..),
+    Underway (..),
+    allStarts,
+    items,
+    progressOf,
+ )
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateArgs)
@@ -532,6 +542,17 @@ import Processes.Hooks.Logic.Route (
  )
 import Processes.Hooks.Logic.Route qualified as Route
 import Processes.Hooks.Workflows.Listener (Port, portText)
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    EditStop (..),
+    InputRefusal (BriefAtUrl),
+    StartSession (..),
+    TypedEdit,
+    editEvents,
+    endedStarts,
+    listLines,
+    typedBrief,
+    withNoRun,
+ )
 import Processes.Poster.Logic.Ledger (PrNumber, capPlan)
 import Processes.Poster.Logic.Ledger qualified as Ledger
 import Processes.Poster.View.Command (
@@ -622,6 +643,7 @@ import Shared.Github.Rest (
     RestResult (..),
  )
 import Shared.Show (jsonText, onOneLine)
+import Shared.Repaired (Repair (..), repairLine)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -3211,6 +3233,8 @@ execute steps = \case
     OnRun command@(Retry task Reopen why) ->
         saying . runExceptT $
             ExceptT (reopenedFirst task why) *> ExceptT (onRunCommand steps command)
+    ShowRoadmap -> saying roadmapShown
+    EditRoadmap edit -> saying $ roadmapEdited edit
     OnRun command -> saying $ onRunCommand steps command
     RelayAnswers relayed -> relayAnswers relayed
 
@@ -3341,6 +3365,72 @@ sliceMergedHere steps slice sha = do
     (counted, warned) <- sliceCounts slice
     fmap (warned <>)
         <$> onRunCommand steps (Record (MovesSlice slice (const (SliceMerged sha counted))))
+
+-- | @state roadmap@: the items in order, each with where it stands.
+roadmapShown :: (Shell es) => Eff es (Either Failure Text)
+roadmapShown = runExceptT $ do
+    roadmap <- ExceptT (orNoRun <$> onRun (\_ run -> ([], Right run.state.roadmap)))
+    known <- lift (startSessions roadmap)
+    pure . Text.unlines $
+        Roadmap.listLines roadmap (Roadmap.endedStarts known) (Roadmap.withNoRun known)
+
+{- | An add, change or drop, saved whole or not at all, each repair of its flags
+logged beside it. Refused, it logs nothing and shows the repairs.
+-}
+roadmapEdited :: (Shell es) => Roadmap.TypedEdit -> Eff es (Either Failure Text)
+roadmapEdited edit = do
+    -- Read before the lock, and judged after the flags.
+    brief <- maybe (pure (Right ())) briefStored (Roadmap.typedBrief edit)
+    orNoRun <$> onRun (\stamp run -> maybe (planned brief stamp run) (([],) . Left) (untaken stamp run))
+  where
+    planned brief stamp run =
+        let (repairs, made) = Roadmap.editEvents run.state.roadmap edit
+            told = Text.unlines (map repairLine repairs)
+            refused failure = failure {shown = told <> failure.shown}
+            explained = Left . explainRefusal run.g (strictness run.state.start) (State.fuelOf run.state) run.state.at
+            events = do
+                changes <- either (explained . stopped) Right made
+                either (either Left explained) Right brief
+                Right (map repaired repairs <> map Event.Roadmap (toList changes))
+         in Bifunctor.second (Bifunctor.bimap refused ((told <>) . recordedLines . fst)) $
+                either (([],) . Left) (loggedAll stamp run . map (Cli,)) events
+    stopped = \case
+        Roadmap.NotRead refusal -> RoadmapInputRefused refusal
+        Roadmap.NotMade refusal -> RoadmapEditRefused refusal
+    repaired repair =
+        Event.Observed (Observation.InputRepaired repair.flag repair.given repair.form)
+    briefStored ref =
+        storedArtifact ref <&> \case
+            Left failure -> Left (Left failure)
+            Right (StoredUrl _) -> Left (Right (RoadmapInputRefused (Roadmap.BriefAtUrl ref)))
+            Right (StoredFile _) -> Right ()
+
+{- | What is known of the session of each start of the roadmap, for
+'Roadmap.endedStarts'. Only one that opened no run is asked whether it lives.
+-}
+startSessions ::
+    (Log :> es, Sessions :> es) =>
+    Roadmap.Roadmap -> Eff es (Map SessionId Roadmap.StartSession)
+startSessions roadmap = sequenceA (Map.fromSet known sessions)
+  where
+    sessions =
+        Set.fromList
+            [ start.session
+            | item <- Roadmap.items roadmap
+            , Roadmap.Unmerged underway <- [Roadmap.progressOf roadmap item.id]
+            , start <- Roadmap.allStarts underway.starts
+            ]
+    known session =
+        Caller.ownRun session <$> firstEventsOf session >>= \case
+            Caller.OwnRun run -> either (const Roadmap.OwnRunGoesOn) overOrOn <$> replayedRun run
+            Caller.OwnRunUnread -> pure Roadmap.OwnRunGoesOn
+            Caller.NoOwnRun -> unopened <$> sessionState session
+    overOrOn state = if State.over state then Roadmap.OwnRunOver else Roadmap.OwnRunGoesOn
+    unopened = \case
+        Dead -> Roadmap.NoRunAndDead
+        Idle -> Roadmap.NoRunMaybeAlive
+        AtWork _ -> Roadmap.NoRunMaybeAlive
+        CannotTell _ -> Roadmap.NoRunMaybeAlive
 
 -- | A command on the run here: what it needs read first, then planned and recorded under the lock.
 onRunCommand ::
