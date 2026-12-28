@@ -15,6 +15,7 @@ import Engine.Run.Stored.Principal (
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Upcast (shipped, versionOf)
 import Facts.Notes.Api (NoteEvent (..))
+import Facts.Workgraph.Api (TaskState (InCi), WorkgraphEvent (TaskMoved))
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -48,8 +49,8 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Tier (Tier (Useful))
-import Shared.Testlib.Spelled (absolutePath, run, runId, uri)
-import Shared.Testlib.TaskFixtures (ticketUrl)
+import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, uri)
+import Shared.Testlib.TaskFixtures (refTo, ticketUrl)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -81,7 +82,7 @@ spec = describe "App.RunTexts" $ do
                     runTexts . toLines $
                         started
                             :| [goalTold "first", goalTold "second", OfEngine (Voided 2 "a slip")]
-            (texts.goal, texts.instructions) `shouldBe` (Just "first", [])
+            (texts.goal, texts.instructions) `shouldBe` (Just (Goal 1 "first"), [])
 
         it "gives the PR of a draft inside a scope" $
             (runTexts . toLines $ started :| [drafted (scopePath "round") draft]).links
@@ -155,6 +156,9 @@ spec = describe "App.RunTexts" $ do
                , ticketWritten ticketUrl
                , OfEngine (WorktreeMoved (absolutePath "/elsewhere") (Just moved))
                , OfEngine Restarted
+               , OfEngine (Titled (oneLine "the first title"))
+               , OfEngine (Titled (oneLine "the title"))
+               , OfWorkgraph (TaskMoved (refTo "t1") (InCi (Url taskPr)))
                ]
     registered artifact = OfNote (ArtifactLogged artifact Nothing Nothing mempty Useful)
     file =
@@ -169,11 +173,12 @@ spec = describe "App.RunTexts" $ do
         RunTexts
             { origin =
                 Just Origin {flow = start.flow, repo = Just moved, parent = Just parent}
-            , goal = Just "the goal"
+            , title = Just "the title"
+            , goal = Just (Goal 3 "the goal")
             , instructions = ["the first goal", "a rule"]
             , answers = ["a choice", "my words", "my own"]
             , notes = [TopicNote "topic" "a note"]
-            , links = ["https://example.com/doc", draftUrl, "https://github.com/o/r/issues/1"]
+            , links = ["https://example.com/doc", draftUrl, "https://github.com/o/r/issues/1", taskPr]
             , files = ["report.md"]
             }
     parent = runId "p4r3"
@@ -189,3 +194,6 @@ textLines logged = filter ((`Set.member` types.texts) . typeOfLine) logged
 
 draftUrl :: Text
 draftUrl = "https://github.com/o/r/pull/1"
+
+taskPr :: Text
+taskPr = "https://github.com/o/r/pull/9"

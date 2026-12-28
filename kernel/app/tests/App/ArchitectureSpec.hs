@@ -1085,6 +1085,7 @@ inLayer = \case
         , "App.RunTexts"
         , "App.Search"
         , "App.Store.Log"
+        , "App.Summary"
         ]
     Protocol ->
         [ "App.Next"

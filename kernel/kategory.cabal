@@ -274,6 +274,7 @@ library joined-app
     App.Store.Log
     App.Store.Runs
     App.Store.Spans
+    App.Summary
     App.Upgrader.Shell
     App.Views
     Processes.Chief.Effects.Impl.Sessions
@@ -1343,6 +1344,7 @@ library app-tests
     App.ShellSpec
     App.ShowSpec
     App.Store.LogSpec
+    App.SummarySpec
 
   build-depends:
     , aeson

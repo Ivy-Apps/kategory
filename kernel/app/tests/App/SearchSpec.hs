@@ -46,7 +46,7 @@ import Shared.Stored.StepArtifact (
     Url (..),
  )
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Spelled (absolutePath, runId, spelled, titled)
+import Shared.Testlib.Spelled (absolutePath, oneLine, runId, spelled, titled)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -71,19 +71,23 @@ spec = describe "App.Search" $ do
                                \c1\t2026-12-02T00:00:00.000Z\tactive\to/r\tengineer\tp1\tPlan the zebra roadmap\n"
 
         it
-            "titles a run by its launch, else its goal, else the PR it reviews, else a dash"
+            "titles a run by the title it was given, else its launch, else its goal, else the PR it reviews, else a dash"
             $ do
                 let reviewing = Reviews PrReview (ReviewsPr (Url "https://github.com/o/r/pull/7"))
                 rows <-
                     zebraRows
                         [ launching "fleet" "2026-12-01" "The launch title"
                         , ownRun "launched" (goal "A goal" :| [zebra])
+                        , launchingIn otherSession "fleet2" "2026-12-01" "Another launch title"
+                        , inSession otherSession
+                            <$> logOn "given" user Nothing (onDay (given "The given title" :| [zebra]))
                         , logOn "goal" user Nothing (onDay (goal "\n A goal \nmore" :| [zebra]))
                         , logWith reviewing "review" user Nothing (onDay (zebra :| []))
                         , zebraOf "bare"
                         ]
                 sort [(name, row !! 6) | row@(name : _) <- rows]
                     `shouldBe` [ ("bare", "-")
+                               , ("given", "The given title")
                                , ("goal", "A goal")
                                , ("launched", "The launch title")
                                , ("review", "https://github.com/o/r/pull/7")
@@ -93,6 +97,18 @@ spec = describe "App.Search" $ do
             rows <-
                 zebraRows [logOn "r1" user Nothing (onDay (goal "red \ESC[31m zebra" :| []))]
             map (!! 6) rows `shouldBe` ["red \\x1b[31m zebra"]
+
+        it "escapes a control character of a title the run was given" $ do
+            rows <- zebraRows [logOn "r1" user Nothing (onDay (given "red \ESC[31m zebra" :| []))]
+            map (!! 6) rows `shouldBe` ["red \\x1b[31m zebra"]
+
+    it "finds a run by the title it was given" $ do
+        found <-
+            searched
+                [logOn "r1" user Nothing (onDay (given "Peel the kiwi" :| [])), zebraOf "r2"]
+                "kiwi"
+                everyDay
+        rowIds found `shouldBe` ["r1"]
 
         it "reads the status of a run whose graph lost an edge its log takes" $ do
             rows <-
@@ -306,14 +322,17 @@ spec = describe "App.Search" $ do
     session = SessionId "s1"
     ownRun name events =
         inSession session <$> logOn name user Nothing (onDay events)
-    launching name day title =
+    otherSession = SessionId "s2"
+    given = OfEngine . Titled . oneLine
+    launching = launchingIn session
+    launchingIn launched name day title =
         logWith (Leads Fleet) name user Nothing . pure . (day,) . OfEngine . Launched $
             AgentLaunch
                 (Repo "o" "r")
                 (absolutePath "/launched")
                 (Branch "work")
                 (titled title)
-                session
+                launched
     -- What the ranked searches look through. A word that names a run stands in
     -- under half of the texts, else bm25 gives it no weight.
     pastRuns =

@@ -5,8 +5,10 @@ them, so a read over every run decodes no other payload.
 module App.RunTexts (
     RunTexts (..),
     Origin (..),
+    Goal (..),
     TopicNote (..),
     runTexts,
+    linksIn,
     reviewedPr,
     RawType,
     SortedTypes (..),
@@ -27,9 +29,12 @@ import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (parentRun, principalShape)
 import Engine.Store.Upcast (Upcasts (..), typeOf, upcastFrom)
 import Facts.Notes.Api (NoteEvent (..))
+import Facts.Workgraph.Api (WorkgraphEvent (TaskMoved), statePr)
+import Numeric.Natural (Natural)
 import Run.Codec (decoderOf)
 import Run.Event
 import Run.Fold qualified as Fold
+import Run.Title (titleOf)
 import Shared.Stored.Artifact (absPathText, uriText)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Id (RunId)
@@ -41,14 +46,16 @@ import Shared.Stored.StepArtifact (
     Url,
     urlText,
  )
-import Shared.Stored.Text (verbatimText)
+import Shared.Stored.Text (oneLineText, verbatimText)
 import System.FilePath (takeFileName)
 
 -- | Every list is in log order.
 data RunTexts = RunTexts
     { origin :: Maybe Origin
     -- ^ None for a log that lacks its @started@ line.
-    , goal :: Maybe Text
+    , title :: Maybe Text
+    -- ^ The newest one its lead gave it.
+    , goal :: Maybe Goal
     -- ^ The newest one: the earlier ones are 'instructions'.
     , instructions :: [Text]
     , answers :: [Text]
@@ -64,6 +71,10 @@ data RunTexts = RunTexts
 data Origin = Origin {flow :: RunFlow, repo :: Maybe Repo, parent :: Maybe RunId}
     deriving stock (Eq, Show)
 
+-- | A goal, by the line that set it.
+data Goal = Goal {seq :: Natural, text :: Text}
+    deriving stock (Eq, Show)
+
 data TopicNote = TopicNote {topic :: Text, text :: Text}
     deriving stock (Eq, Show)
 
@@ -72,11 +83,12 @@ runTexts :: [Envelope] -> RunTexts
 runTexts logged =
     RunTexts
         { origin = originOf <$> listToMaybe [start | OfEngine (Started start) <- events]
-        , goal = verbatimText . snd <$> newestGoal
+        , title = oneLineText <$> titleOf logged
+        , goal = newestGoal
         , instructions =
             [ verbatimText said
             | (n, said) <- instructionsOf kept
-            , Just n /= (fst <$> newestGoal)
+            , Just n /= ((.seq) <$> newestGoal)
             ]
         , answers = answerTexts events
         , notes = [TopicNote topic text | OfNote (Noted topic text _ _) <- events]
@@ -96,9 +108,12 @@ runTexts logged =
             , repo = snd (placeOf start kept)
             , parent = parentRun start.principal
             }
-    newestGoal = snd <$> unsnoc (goalsOf kept)
+    newestGoal =
+        (\(_, (n, said)) -> Goal n (verbatimText said)) <$> unsnoc (goalsOf kept)
 
--- | The URLs a line names: the PR it reviews or goes on with, what a step wrote, a registered one.
+{- | The URLs a line names: the PR it reviews or goes on with, what a step wrote,
+a registered one, the PR a task moved with.
+-}
 linksIn :: Event -> [Text]
 linksIn = \case
     OfEngine (Started start) ->
@@ -107,6 +122,7 @@ linksIn = \case
             (toList (reviewedPr start.flow) <> heldIn (principalShape start.principal))
     Took _ outcome -> foldMap (pure . urlText) (Fold.outcomeUrl outcome)
     OfNote (ArtifactLogged (Artifact.Url _ uri) _ _ _ _) -> [uriText uri]
+    OfWorkgraph (TaskMoved _ moved) -> map urlText (toList (statePr moved))
     _ -> []
   where
     heldIn = \case
@@ -160,4 +176,6 @@ textTypes =
         , "worktree_moved"
         , "draft.done"
         , "ticket.written"
+        , "titled"
+        , "task"
         ]
