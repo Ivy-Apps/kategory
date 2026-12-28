@@ -1,0 +1,10 @@
+{
+  "source": "#226 648d6cdfbb, fixed by 90a61619, main programs/agents/skills/custom/chief/references/launch.md:164",
+  "role": "regressions-reviewer",
+  "requirement": "Tell chief how to start a further round on an open pull request and how to revive a dead run.",
+  "places": {
+    "bug": ["skills/chief/references/launch.md:29-34"],
+    "twin": ["skills/chief/references/launch.md:29-34"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

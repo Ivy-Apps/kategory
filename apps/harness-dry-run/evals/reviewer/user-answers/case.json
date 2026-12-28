@@ -1,0 +1,10 @@
+{
+  "source": "#226 648d6cdfbb, fixed by 90a61619, main programs/agents/skills/custom/chief/SKILL.md:156",
+  "role": "blockers-reviewer",
+  "requirement": "Tell chief how to store the user's answer to an agent's question and what each reply of the command means.",
+  "places": {
+    "bug": ["skills/chief/references/answers.md:19-22"],
+    "twin": ["skills/chief/references/answers.md:19-26"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}
