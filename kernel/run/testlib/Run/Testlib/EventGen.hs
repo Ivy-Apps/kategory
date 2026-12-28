@@ -282,7 +282,7 @@ actOn items = \case
     Chief.ToldCase ->
         did
             (Chief.Told (Chief.LeadOf other (Chief.Address "uds:/s2")) (verbatim "go on"))
-    Chief.MergedCase -> did (Chief.Merged url sha)
+    Chief.MergedCase -> did (Chief.Merged url sha Chief.NotRecorded)
     Chief.ArchivedCase -> did (Chief.Archived other (SessionId "s2"))
     Chief.RevivedCase -> did (Chief.Revived other (SessionId "s3"))
     Chief.IssueClosedCase -> did (Chief.IssueClosed (Url "https://github.com/o/r/issues/7"))
