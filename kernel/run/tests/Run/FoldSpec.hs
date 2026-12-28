@@ -109,6 +109,15 @@ import Facts.Review.Testlib.FindingGen (
  )
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.SourceGen (genSource, genSourceOf)
+import Facts.Roadmap.Api qualified as Roadmap (Refusal (NoPr), items)
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
+    added,
+    addedUpper,
+    itemOf,
+    leftOpenThere,
+    lower,
+    seenMerged,
+ )
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceEnding (..),
@@ -3582,6 +3591,34 @@ userFacts = describe "the user's instructions and needs" $ do
         (.needs) <$> replayed [UserNeeded need, Stopped halt, UserNeededDone 1 Nothing]
             `shouldBe` Right Map.empty
 
+    it "names the autonomous line in force, and none once a rule replaced it" $
+        map
+            (fmap autonomousNow . inChiefsRun)
+            [ [Instructed goal Nothing]
+            , [Instructed goal Nothing, Instructed autonomous Nothing]
+            , [Instructed autonomous Nothing, Instructed rule (Just 1)]
+            ]
+            `shouldBe` [Right Nothing, Right (Just 2), Right Nothing]
+
+    describe "the roadmap" $ do
+        it "holds an item once it is added" $
+            Roadmap.items . (.roadmap) <$> replayed [Roadmap Roadmap.added]
+                `shouldBe` Right [Roadmap.itemOf Roadmap.lower]
+
+        it "refuses an event the roadmap does not take" $
+            void (inChiefsRun [Roadmap Roadmap.added, Roadmap Roadmap.leftOpenThere])
+                `shouldBe` Left (RoadmapRefused (Roadmap.NoPr Roadmap.lower))
+
+        it "takes no event after a stop" $
+            void (replayed [Stopped halt, Roadmap Roadmap.added])
+                `shouldBe` Left (Barred run (AfterStop halt))
+
+        it "warns of a refusal through a sighting, until the next edit" $
+            map
+                (fmap (.refused) . inChiefsRun . ([Roadmap Roadmap.added, Refused warned] <>))
+                [[Roadmap Roadmap.seenMerged], [Roadmap Roadmap.addedUpper]]
+                `shouldBe` [Right (Just warned), Right Nothing]
+
     it
         "keeps each note's and artifact's tier, the latest retier winning, after a stop too"
         $ (.tiers)
@@ -3703,6 +3740,9 @@ userFacts = describe "the user's instructions and needs" $ do
         replay g . logOf $ Started (startOfAny flow (ByUser OwnPr)) :| events
     goal = Instruction GoalInstruction (verbatim "ship it") Nothing
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
+    autonomous = Instruction AutonomousInstruction (verbatim "decide for me") Nothing
+    inChiefsRun = replayedAs (Leads Fleet)
+    warned = Note (RefusalCode "no_edge") "no edge" "state next"
     need = Need (titled "add the deploy key") Set.empty Nothing
     doc = Registry.Url Registry.Doc (uri "https://example.com/d")
 

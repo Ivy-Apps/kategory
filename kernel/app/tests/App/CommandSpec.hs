@@ -613,6 +613,15 @@ spec = describe "App.Command" $ do
                            , "four is no seq: a line's number in the log"
                            ]
 
+        it "refuses to record the autonomous mode, and names chief's own command for it" $
+            fmap
+                (\failure -> (failure.why, failure.fixes))
+                (refusal ["record", "instructed", "autonomous", "go on"])
+                `shouldBe` Right
+                    ( "only chief's own command switches the autonomous mode"
+                    , pure "chief autonomous on '<the user's words>'"
+                    )
+
         it
             "records a need naming the tasks it blocks, a repeat once, by their breakdown"
             $ case parse

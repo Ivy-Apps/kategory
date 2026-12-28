@@ -74,6 +74,7 @@ import App.Record (
     Args (..),
     Arity (..),
     Flag (..),
+    Misuse (..),
     Option (..),
     Recordable (..),
     Recording (..),
@@ -2963,12 +2964,12 @@ recordEvent scope = Optparse.hsubparser (Optparse.metavar "EVENT" <> foldMap eve
             )
     recording r positional options =
         OnRun . Record <$> first (refused r) (r.parse (Args scope positional options))
-    refused r why =
-        Failure
-            BadInput
-            ("record " <> qualified r)
-            why
-            (pure (Text.strip ("state record " <> qualified r <> " " <> usageOf r)))
+    refused r misuse = Failure BadInput ("record " <> qualified r) why (pure fix)
+      where
+        (why, fix) = case misuse of
+            Misshaped misshaped ->
+                (misshaped, Text.strip ("state record " <> qualified r <> " " <> usageOf r))
+            LoggedBy elsewhere command -> (elsewhere, command)
     qualified r = qualifyText scope r.name
     positionals r
         | Text.null r.positional = pure []

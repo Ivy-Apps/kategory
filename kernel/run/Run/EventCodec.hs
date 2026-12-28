@@ -1251,6 +1251,15 @@ eventDecoders =
                     <*> findingIdAt obj
                     <*> repairOf obj
         )
+    ,
+        ( "input_repaired"
+        , \obj ->
+            fmap Observed $
+                InputRepaired
+                    <$> obj .: "flag"
+                    <*> obj .: "given"
+                    <*> obj .: "read_as"
+        )
     , ("hard_stop_crossed", fmap (SelfResumed . HardStopCrossed) . tokensAt)
     , ("drain_started", fmap (SelfResumed . DrainStarted) . tokensAt)
     ,
@@ -1471,6 +1480,8 @@ observationData = \case
             <> "handback" .= handback
     HandbackRepaired (AgentRole role) finding repair ->
         "role" .= role <> findingIdData finding <> repairData repair
+    InputRepaired flag given readAs ->
+        "flag" .= flag <> "given" .= given <> "read_as" .= readAs
   where
     agentData = \case
         Main -> mempty

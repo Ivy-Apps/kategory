@@ -8,6 +8,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Testlib.ChildGen (childOf)
+import Facts.Roadmap.Api (RoadmapEvent (PrSeen))
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (DraftDone))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
@@ -325,6 +326,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                     === [ case event of
                             Observed _ -> False
                             Chief (ItemsShown _) -> False
+                            Roadmap (PrSeen {}) -> False
                             SessionStarted session -> case session.trigger of
                                 ByInit _ -> True
                                 ByHarness _ -> False
