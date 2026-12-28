@@ -22,6 +22,7 @@ import FlowsBlocksSpecs qualified
 import FlowsEngineerSpecs qualified
 import FlowsTenxSpecs qualified
 import FlowsUpgraderSpecs qualified
+import ProcessesAutonomousSpecs qualified
 import ProcessesChiefSpecs qualified
 import ProcessesHandbacksSpecs qualified
 import ProcessesHandoverSpecs qualified
@@ -51,6 +52,7 @@ spec =
         FlowsBlocksSpecs.spec
         FlowsEngineerSpecs.spec
         FlowsTenxSpecs.spec
+        ProcessesAutonomousSpecs.spec
         ProcessesChiefSpecs.spec
         ProcessesHandbacksSpecs.spec
         ProcessesHandoverSpecs.spec

@@ -587,6 +587,20 @@ library flows-upgrader
     , network-uri
     , text
 
+library processes-autonomous
+  import:          shared-properties
+  hs-source-dirs:  features/processes/autonomous
+  exposed-modules:
+    Processes.Autonomous.Api
+    Processes.Autonomous.Logic.Switch
+    Processes.Autonomous.View.Switch
+
+  build-depends:
+    , aeson
+    , containers
+    , kategory:shared
+    , text
+
 library processes-chief-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/chief/stored
@@ -933,6 +947,17 @@ library flows-upgrader-testlib
     , hspec-golden
     , kategory:flows-upgrader
     , text
+
+library processes-autonomous-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/autonomous/testlib
+  exposed-modules: Processes.Autonomous.Testlib.Model
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:processes-autonomous
+    , kategory:shared
+    , kategory:shared-testlib
 
 library processes-chief-testlib
   import:          shared-properties, test-code
@@ -1558,6 +1583,26 @@ library flows-upgrader-tests
     , kategory:flows-upgrader-testlib
     , text
 
+library processes-autonomous-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/autonomous/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesAutonomousSpecs
+  other-modules:
+    Processes.Autonomous.Logic.SwitchSpec
+    Processes.Autonomous.View.SwitchSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:processes-autonomous
+    , kategory:processes-autonomous-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 library processes-chief-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/processes/chief/tests
@@ -1870,6 +1915,13 @@ test-suite flows-upgrader-test
   main-is:        Main.hs
   build-depends:  kategory:flows-upgrader-tests
 
+test-suite processes-autonomous-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-autonomous-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-autonomous-tests
+
 test-suite processes-chief-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -1927,6 +1979,7 @@ test-suite unit-test
     , kategory:flows-engineer-tests
     , kategory:flows-tenx-tests
     , kategory:flows-upgrader-tests
+    , kategory:processes-autonomous-tests
     , kategory:processes-chief-tests
     , kategory:processes-handbacks-tests
     , kategory:processes-handover-tests
