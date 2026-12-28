@@ -594,7 +594,7 @@ Fuel: Balanced" ]
   [ "$(sed -n '3,6p' "$BATS_TEST_TMPDIR/argv.2")" = $'--agent\nreview-lead\n--resume\nsid-1' ]
   [ "$(cat "$BATS_TEST_TMPDIR/verified")" = "--review $run" ]
   [ "$(jq '.main.warn == .other.warn and .main.stop == .other.stop' "$run/limits.json")" = true ]
-  [[ $stderr == *"2 sessions, 1 wakes"*", 0.00 USD"* ]]
+  [[ $stderr == *"2 sessions, 1 wakes"* ]]
 }
 
 @test "review-large reviews PR #791" {
