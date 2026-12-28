@@ -373,7 +373,7 @@ import Processes.Handbacks.Logic.Handback qualified as Handback
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
     SelfResume (..),
-    SpawnRefusal,
+    SpawnRefusal (OffBrief),
     Successor (..),
     Tokens,
  )
@@ -2512,11 +2512,15 @@ spawnLogged ::
     SpawnReads ->
     LockedRun ->
     ([Envelope], Answer)
-spawnLogged steps harness hooked reads' (LockedRun stamp run) =
+spawnLogged steps harness hooked reads' locked@(LockedRun stamp run) =
     case verifierUnbriefed steps =<< spawned of
         {- Denied, so the lead spawns it again on its brief: a verifier
         run on the lead's own prompt lacks the sources it checks against. -}
-        Just refusal -> let denied = refusedHere refusal in ([], Denies denied denied)
+        Just refusal ->
+            let denied = refusedHere refusal
+                (logged, _) =
+                    spawnRefused hooked.role ((.toolCall) <$> spawned) OffBrief locked
+             in (logged, Denies denied denied)
         Nothing ->
             Says <$> case ( reviewerSpent run.state =<< slot
                           , reviewerUnplanned run.state.reviewers =<< slot
@@ -2611,8 +2615,8 @@ reviewerSpent state slot =
     Fold.ReviewerRefused <$> Reviewer.spent (Fold.fuelOf state) slot state.reviewers
 
 {- | A verifier spawned on a prompt the lead wrote itself, not its brief as
-printed, refused as it starts and never logged: the lead's own brief
-drops the gathered sources the verifier checks against.
+printed, refused as it starts and logged as 'OffBrief' in place of its span:
+the lead's own brief drops the gathered sources the verifier checks against.
 -}
 verifierUnbriefed :: Steps -> Spawn -> Maybe Fold.Refusal
 verifierUnbriefed steps spawn =
