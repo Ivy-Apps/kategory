@@ -2,9 +2,10 @@
 # own cabal package, not a kernel feature: `.claude/rules/languages.md` says why.
 #
 # The result is the installed `agent-context`; `passthru.tooling` its dev
-# shell, runners and checks (tools/haskell). Hand-written in cabal2nix's shape,
-# as the kernel's is (kernel/default.nix says why): every dependency in
-# agent-context.cabal is named here too.
+# shell, runners and checks (tools/haskell); `passthru.check` makes the check of
+# contexts.lock (check.nix). Hand-written in cabal2nix's shape, as the kernel's
+# is (kernel/default.nix says why): every dependency in agent-context.cabal is
+# named here too.
 {
   pkgs,
   # tools/haskell: the dev shell, runners and checks.
@@ -108,13 +109,20 @@ let
     # A fixed seed replays a red property the same on every machine.
     testFlags = [ "--seed=257" ];
   };
+  # The installed build skips the suites: `tooling.tests` runs them.
+  installed = lib.pipe unwrapped [
+    pkgs.haskell.lib.compose.dontCheck
+    (pkgs.haskell.lib.compose.setBuildTargets [ "exe:agent-context" ])
+    (pkgs.haskell.lib.compose.overrideCabal (_: {
+      passthru = {
+        inherit tooling;
+        check = import ./check.nix {
+          inherit pkgs;
+          agent-context = installed;
+        };
+      };
+    }))
+    pkgs.haskell.lib.compose.justStaticExecutables
+  ];
 in
-# The installed build skips the suites: `tooling.tests` runs them.
-lib.pipe unwrapped [
-  pkgs.haskell.lib.compose.dontCheck
-  (pkgs.haskell.lib.compose.setBuildTargets [ "exe:agent-context" ])
-  (pkgs.haskell.lib.compose.overrideCabal (_: {
-    passthru = { inherit tooling; };
-  }))
-  pkgs.haskell.lib.compose.justStaticExecutables
-]
+installed

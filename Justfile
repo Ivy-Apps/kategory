@@ -171,6 +171,25 @@ probe-agents-hooks *ARGS:
       *) nix run .#probe-agents-hooks -- "$@" ;;
     esac
 
+# The check `agent-context` compares contexts.lock with what the flavors install.
+# This prints what changed since the merge base with <ref> (origin/main) and the
+# diff of those texts, then writes the lock: see apps/agent-context/update.sh.
+#
+# Show what agents read changed, then write contexts.lock: `--update [--base <ref>]`
+[positional-arguments]
+agent-context *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "${1:-}" in
+      --update)
+        shift
+        check=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).agent-context"
+        nix run "$check.update" -- "$@" ;;
+      *)
+        echo "usage: just agent-context --update [--base <ref>]" >&2
+        exit 2 ;;
+    esac
+
 # In the shell-script-tests check's environment.
 #
 # Run one bats suite `n` times in a row, stopping at the first failure
