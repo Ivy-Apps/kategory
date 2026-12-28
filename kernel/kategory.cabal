@@ -461,9 +461,16 @@ library facts-requirements
   hs-source-dirs:  features/facts/requirements
   exposed-modules:
     Facts.Requirements.Api
+    Facts.Requirements.Data.Derived.Judged
+    Facts.Requirements.Data.Derived.State
     Facts.Requirements.Data.Stored.Codec
     Facts.Requirements.Data.Stored.Event
     Facts.Requirements.Data.Stored.Requirement
+    Facts.Requirements.Logic.Decide
+    Facts.Requirements.Logic.Evolve
+    Facts.Requirements.Logic.Grouping
+    Facts.Requirements.Logic.Judge
+    Facts.Requirements.View.Lines
 
   build-depends:
     , aeson
@@ -953,11 +960,16 @@ library facts-questions-testlib
 library facts-requirements-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/requirements/testlib
-  exposed-modules: Facts.Requirements.Testlib.RequirementGen
+  exposed-modules:
+    Facts.Requirements.Testlib.Edits
+    Facts.Requirements.Testlib.RequirementGen
+
   build-depends:
     , hedgehog
     , kategory:facts-requirements
+    , kategory:shared
     , kategory:shared-testlib
+    , text
 
 library facts-review-testlib
   import:          shared-properties, test-code
@@ -1452,21 +1464,23 @@ library facts-requirements-tests
   hs-source-dirs:     features/facts/requirements/tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsRequirementsSpecs
-  other-modules:      Facts.Requirements.Data.Stored.RequirementSpec
+  other-modules:
+    Facts.Requirements.Data.Derived.StateSpec
+    Facts.Requirements.Logic.DecideSpec
+    Facts.Requirements.Logic.EvolveSpec
+    Facts.Requirements.Logic.GroupingSpec
+    Facts.Requirements.Logic.JudgeSpec
+    Facts.Requirements.View.LinesSpec
+
   build-depends:
     , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:engine
     , kategory:facts-requirements
     , kategory:facts-requirements-testlib
-    , kategory:facts-workgraph-testlib
-    , kategory:run
-    , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
-    , text
 
 library facts-review-tests
   import:             shared-properties, test-code

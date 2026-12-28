@@ -127,7 +127,6 @@
 - kernel#engine-knows-no-feature#lib/engine-tests/Engine/Store/ReadSpec
 - kernel#facts-know-only-themselves#lib/facts-gaps-tests/Facts/Gaps/Data/Stored/GapSpec
 - kernel#facts-know-only-themselves#lib/facts-notes-tests/Facts/Notes/Data/Stored/StopgapSpec
-- kernel#facts-know-only-themselves#lib/facts-requirements-tests/Facts/Requirements/Data/Stored/RequirementSpec
 - kernel#facts-know-only-themselves#lib/facts-review-tests/Facts/Review/Logic/EvolveSpec
 - kernel#facts-know-only-themselves#lib/facts-review-tests/Facts/Review/Logic/LogSpec
 - kernel#facts-know-only-themselves#lib/facts-review-tests/Facts/Review/Logic/VerifiersSpec

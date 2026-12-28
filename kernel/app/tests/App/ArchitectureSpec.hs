@@ -409,11 +409,6 @@ liftedSpecs =
       ("facts-gaps-tests", ["run", "run-testlib"])
     , -- A stopgap is read off a folded run.
       ("facts-notes-tests", ["run", "run-testlib"])
-    , -- A requirement is judged in a run's log.
-
-        ( "facts-requirements-tests"
-        , ["facts-workgraph-testlib", "run", "run-testlib"]
-        )
     , -- The review's fold is tried on logged runs.
       ("facts-review-tests", ["run", "run-testlib"])
     , -- The usage view is read back through the log.
@@ -987,8 +982,12 @@ inLayer = \case
         , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
         , "Facts.Requirements.Api"
+        , "Facts.Requirements.Data.Derived.Judged"
+        , "Facts.Requirements.Data.Derived.State"
         , "Facts.Requirements.Data.Stored.Codec"
         , "Facts.Requirements.Data.Stored.Event"
+        , "Facts.Requirements.Logic."
+        , "Facts.Requirements.View.Lines"
         , "Facts.Review.Api"
         , "Facts.Review.Data.Stored.Codec"
         , "Facts.Review.Data.Stored.Event"

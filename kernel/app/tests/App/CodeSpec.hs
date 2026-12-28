@@ -38,7 +38,7 @@ import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Notes.Data.Stored.Instruction (InstructionKind (GoalInstruction))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Questions.Data.Stored.Question qualified as Ask
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (ReviewEvent (ShardPlanned))
 import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))
 import Facts.Review.Data.Stored.Finding (
@@ -97,6 +97,7 @@ import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RequirementId (Version (..))
+import Shared.Stored.RequirementId qualified as Requirement (RequirementId)
 import Shared.Stored.StepArtifact (
     EpicName,
     Label (..),
