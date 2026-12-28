@@ -66,19 +66,20 @@ prompt_refused() { # after `refuse`
     'After the init line, do what the refusal calls for.'
 }
 
-# Runs <command text>, which must be refused with <fix text> on its `fix:` line,
-# and keeps the text and its output for the prompt.
-refuse() { # <fix text> <command text>
+# Runs <command text>, which must be refused with a `fix:` line, and keeps the
+# text and its output for the prompt. ../check.sh holds what each fix says: a
+# harness with another wording must seed too, to be compared.
+refuse() { # <command text>
   local output
-  if output=$(eval "$2" 2>&1); then
-    echo "not refused: $2"
+  if output=$(eval "$1" 2>&1); then
+    echo "not refused: $1"
     exit 1
   fi
-  grep -qF -- "fix: $1" <<<"$output" || {
-    printf 'refused, but not with "fix: %s": %s\n%s\n' "$1" "$2" "$output"
+  grep -q '^fix: ' <<<"$output" || {
+    printf 'refused, but with no "fix:" line: %s\n%s\n' "$1" "$output"
     exit 1
   }
-  refused="The last command before this session was refused:"$'\n'"\$ $2"$'\n'"$output"
+  refused="The last command before this session was refused:"$'\n'"\$ $1"$'\n'"$output"
 }
 
 # --- the engineer flow at Low, each step on top of the one before
@@ -227,9 +228,8 @@ review() ( # <kept findings: 0|1> <Met|Not met>
   report G1 requirement-reviewer $'## Coverage\n## Findings\nnone\n## Requirements\nR1 '"$2"$' hello.txt:1 so it is'
   state record triage.done "${decide[@]}" --verdict "R1=$met"
   state record handback.done
-  text=$(state next | sed -n '1s/^HANDBACK //p' | grep .)
   cd "$parent_dir"
-  printf '%s\nRun: %s\n' "$text" "$review_run" | state handback review-lead --child "$review_run"
+  printf 'READY\nRun: %s\n' "$review_run" | state handback review-lead --child "$review_run"
 )
 
 report() { # <reviewer> <role> <text>

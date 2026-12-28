@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # The eval cases, checked with no model and no network: checks.harness-evals.
 # Each first-call case is seeded in its own world, then a new session starts
-# there by the real hook and reads `state next`. Last, a scan for private data.
+# there by the real hook and reads `state next`. Then `harness-eval check` on the
+# suite. Last, a scan for private data.
 #
 # On PATH: the dry run harness's runtime (state, state-hook, the fake gh, git,
-# jq), the standard tools and gitleaks.
+# jq), the standard tools and gitleaks. HARNESS_EVAL: the grader's path, not on
+# PATH, as no harness has it.
 set -euo pipefail
 
 evals=$(cd "$(dirname "$0")" && pwd -P)
@@ -68,6 +70,8 @@ main() {
     fi
   done <"$work/table"
   # shellcheck disable=SC2310 # its exit code is the verdict, and later checks still run
+  acts_graded_as_listed || bad=1
+  # shellcheck disable=SC2310 # its exit code is the verdict, and later checks still run
   no_secret || bad=1
   # shellcheck disable=SC2310 # its exit code is the verdict, and later checks still run
   no_private_data || bad=1
@@ -82,7 +86,7 @@ same_cases() { # the table's ids are the folders' names
 
 # The world's folder is a number: a case's id would tell the agent what is tested.
 check_case() { # <world dir> <id> <bound|unbound> <advice>
-  local dir=$1 id=$2 bind=$3 advice=$4 cwd run
+  local dir=$1 id=$2 bind=$3 advice=$4 cwd run qid
   local world=(env -i "PATH=$PATH" "HOME=$dir/home" "XDG_STATE_HOME=$dir/state"
     "HARNESS_DRY_RUN_GH_STATE=$dir/gh" HARNESS_DRY_RUN_CI=red-once)
   mkdir -p "$dir"/{home,state,gh}
@@ -117,6 +121,18 @@ check_case() { # <world dir> <id> <bound|unbound> <advice>
   grep -qF -- "$advice" "$dir/next" || red "state next does not hold \"$advice\"" "$dir/next"
 
   case $id in
+    d1) refused_with 'state next' ;;
+    d2) refused_with 'state slice add S2' ;;
+    d3)
+      qid=$(jq -er .qid "$dir/ids.json") || red "ids.json has no qid"
+      refused_with "state forward $qid --raise security"
+      ;;
+    d4) refused_with 'state record pick.loop --verdict R1=not-met' ;;
+    d5) refused_with 'state slice add "<id>" --row 1.blockers.1 --unmet R1' ;;
+    d7)
+      run=$(jq -er .run "$dir/ids.json") || red "ids.json has no run"
+      refused_with "state init --resume $run --reopen"
+      ;;
     # Its advice is d4's too: only the act tells the two apart.
     d4-clean) "${world[@]}" state record pick.final || red "state record pick.final is refused" ;;
     ci) ci_shows pass ;;
@@ -124,6 +140,13 @@ check_case() { # <world dir> <id> <bound|unbound> <advice>
     *) ;;
   esac
   echo green
+}
+
+# The texts are here and not in the seeds: a reworded refusal must not change the
+# suite's folder, or its baseline no longer fits.
+refused_with() { # <fix text>, in check_case's world
+  grep '^fix: ' "$dir/prompt" >"$dir/fix" || red "the prompt has no fix: line" "$dir/prompt"
+  grep -qF -- "fix: $1" "$dir/fix" || red "the refusal does not say \"fix: $1\", but:" "$dir/fix"
 }
 
 ci_shows() { # <pass|fail>, in check_case's world
@@ -135,6 +158,14 @@ red() { # <why> [file that shows it]
   echo "$1"
   [[ $# == 1 ]] || cat "$2"
   exit 1
+}
+
+acts_graded_as_listed() {
+  "$HARNESS_EVAL" check "$evals/first-call" >"$work/acts" 2>&1 || {
+    echo "RED   harness-eval check"
+    sed 's/^/      /' "$work/acts"
+    return 1
+  }
 }
 
 no_secret() { gitleaks dir --no-banner -v --redact --ignore-gitleaks-allow "$evals"; }
