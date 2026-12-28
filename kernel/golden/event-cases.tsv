@@ -210,6 +210,7 @@ handover_context	1	{"input_tokens":312480}
 hard_stop_crossed	1	{"tokens":300000}
 held	1	{"task":"t1","breakdown":9,"url":"https://github.com/o/r/pull/7"}
 implement.done	1	{"head_sha":"0123456789abcdef0123456789abcdef01234567","touches":["interface","data_model","auth"]}
+input_repaired	1	{"flag":"--tasks","given":"t1, t2","read_as":"t1,t2"}
 instructed	1	{"instruction_kind":"goal","text":"Ship the stopgap rows.\nKeep it small."}
 instructed	1	{"instruction_kind":"permission","text":"you may rebase the epic"}
 instructed	1	{"instruction_kind":"rule","text":"K52 B","about":{"qid":"c1:3","reply":"chose","answer":"B"},"replaces":4}
