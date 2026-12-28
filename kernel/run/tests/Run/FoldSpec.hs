@@ -3606,13 +3606,22 @@ userFacts = describe "the user's instructions and needs" $ do
                 (fmap (Map.keys . (.instructions)) . inChiefsRun)
                 [ [Instructed autonomous Nothing, Instructed autonomous Nothing]
                 , [Instructed autonomous Nothing, Instructed autonomous (Just 1)]
-                , [Instructed rule Nothing, Instructed autonomous Nothing, Instructed autonomous (Just 1)]
+                ,
+                    [ Instructed rule Nothing
+                    , Instructed autonomous Nothing
+                    , Instructed autonomous (Just 1)
+                    ]
                 ]
                 `shouldBe` [Right [2], Right [2], Right [3]]
 
         it "goes on when a goal, a scope or a permission names its line as replaced" $
             map
-                (\kind -> inChiefsRun [Instructed autonomous Nothing, Instructed goal {kind} (Just 1)])
+                ( \kind ->
+                    inChiefsRun
+                        [ Instructed autonomous Nothing
+                        , Instructed (Instruction kind (verbatim "stop it") Nothing) (Just 1)
+                        ]
+                )
                 [GoalInstruction, ScopeInstruction, PermissionInstruction]
                 `shouldBe` map
                     (\kind -> Left (NoActiveInstruction 1 kind []))
@@ -3620,7 +3629,10 @@ userFacts = describe "the user's instructions and needs" $ do
 
         it "is left out of what a wrong --replaces may name" $
             inChiefsRun
-                [Instructed goal Nothing, Instructed autonomous Nothing, Instructed rule (Just 9)]
+                [ Instructed goal Nothing
+                , Instructed autonomous Nothing
+                , Instructed rule (Just 9)
+                ]
                 `shouldBe` Left (NoActiveInstruction 9 RuleInstruction [1])
 
         it "is refused in a run that is not chief's" $
@@ -3805,7 +3817,8 @@ userFacts = describe "the user's instructions and needs" $ do
     modeAfterVoid n events = do
         let logged = chiefsLog events
         state <- replay g logged
-        appendTo g state logged (line (fromIntegral (length logged)) (Voided n "logged in error"))
+        let void' = line (fromIntegral (length logged)) (Voided n "logged in error")
+        appendTo g state logged void'
             <&> \case
                 Appended after -> autonomousNow after
                 AlreadyLogged -> autonomousNow state

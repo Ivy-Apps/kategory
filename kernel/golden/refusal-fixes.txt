@@ -241,6 +241,10 @@ unknown_item
   fix: state sql "select id, 'note' as item, topic as about, tier from notes where run_id = 'r7f2' union all select id, kind, coalesce(path, url), tier from artifacts where run_id = 'r7f2' order by id"  # it lists the run's notes and artifacts, each by its seq and tier
 roadmap_refused
   fix: state next
+not_chiefs_run
+  fix: state next
+revives_mode
+  fix: state next
 file_unreadable
   fix: # write it first, or name the file at its path, then run the command again
 unknown_event
@@ -334,6 +338,8 @@ unknown_gap
   fix: state next  # the run has no open gap
 no_active_instruction
   fix: state record instructed goal "<text>"  # if it replaces none
+no_active_instruction
+  fix: state next
 no_open_need
   fix: state next  # the run has no open need
 outside_run_tree
