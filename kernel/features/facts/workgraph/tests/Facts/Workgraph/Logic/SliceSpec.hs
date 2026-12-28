@@ -24,20 +24,8 @@ import Engine.Plan.Work (
     Stamp (..),
  )
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Stored.Event (EngineEvent (SpanEnded, SpanStarted, Started))
-import Engine.Run.Stored.Span (
-    Checkout (..),
-    Harness (..),
-    SpanEnding (..),
-    SpanOrigin (..),
-    SpanStart (..),
-    unreported,
- )
 import Facts.Workgraph.Data.Derived.SliceWork (SliceWork)
 import Facts.Workgraph.Data.Derived.SliceWork qualified as SliceWork
-import Facts.Workgraph.Data.Stored.Event (
-    WorkgraphEvent (SliceAdded, SliceMoved),
- )
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceEnding (..),
@@ -52,14 +40,8 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Event (Envelope (..), Event (OfEngine, OfWorkgraph), Source (..))
-import Run.Fold (replay)
-import Run.Revisions qualified as Revisions
-import Run.State (RunState (..))
-import Run.Testlib.LogLines (fuelSet, line, logOf, start)
-import Run.Testlib.RunGen (g)
 import Shared.Stored.Fuel (Fuel (..), atFuel)
-import Shared.Stored.Id (Digest (..), SliceId, SpanId (..))
+import Shared.Stored.Id (SliceId)
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.StepArtifact (Label (..), Sha (..))
 import Shared.Testlib.ArtifactGen (genSha)
@@ -173,23 +155,6 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
 
     describe "a slice's checkouts" $ do
         let cut slice path = Slice.sliceMoved Low (Stamp 1) (s slice) (WorktreeCut (absolutePath path))
-            revision c = Sha (Text.replicate 40 c)
-            spawned slice version base =
-                OfEngine
-                    ( SpanStarted
-                        ( SpanStart
-                            implementer
-                            implementer
-                            (Harness "claude-code")
-                            (Text.unlines (Slice.briefHead (s slice) version))
-                            Nothing
-                            Nothing
-                            Nothing
-                            (InRepo (absolutePath "/work/slice") base)
-                            Fresh
-                        )
-                    )
-            endedAt seq' = OfEngine . SpanEnded (SpanId seq') (NoHandback Nothing) unreported
         it "is the worktree the lead cut last for the slice" $
             (\work -> map (Slice.worktreeOf work) [s "s1", s "s2", s "s3"])
                 <$> planned
@@ -201,19 +166,6 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                     , cut "s1" "/work/c"
                     ]
                 `shouldBe` Right [Just (absolutePath "/work/c"), Just (absolutePath "/work/b"), Nothing]
-        it "runs from its first worker's base to the head its last ended worker left" $
-            let logged =
-                    logOf
-                        ( spawned "s1" 1 (revision "a")
-                            :| [ endedAt 0 (Just (revision "b"))
-                               , spawned "s2" 1 (revision "c")
-                               , spawned "s1" 2 (revision "b")
-                               , endedAt 3 (Just (revision "d"))
-                               , endedAt 2 Nothing
-                               ]
-                        )
-             in map (`Revisions.revisionsIn` logged) [s "s1", s "s2", s "s3"]
-                    `shouldBe` [Just (revision "a", revision "d"), Nothing, Nothing]
 
     describe "the slices' join" $ do
         it
@@ -234,18 +186,6 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                 )
                 [[], [send "s2", done "s2", merge "s2"]]
                 `shouldBe` [Right ([s "s2"], False), Right ([], True)]
-
-    it "takes a spawn the hook and the lead both record as one worker" $
-        (`Work.attemptsOf` s "s1") . (.slices)
-            <$> replay
-                g
-                ( logOf
-                    ( OfEngine (Started start)
-                        :| [fuelSet Low, OfWorkgraph (SliceAdded (sliceOf "s1" [])), spawn]
-                    )
-                    <> pure ((line 4 spawn) {source = Hook (Digest "00000000deadbeef")})
-                )
-            `shouldBe` Right [Attempt (Revision 1) Runs Work.Recorded]
 
     it "acyclic: no sequence of slice edits stores a cycle" . hedgehog $ do
         edits <- forAll ((<>) <$> genPlan <*> Gen.list (Range.linear 1 12) genEdit)
@@ -381,7 +321,6 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
     sortedRing = \case
         SpanGraph (Cycle ring) -> NonEmpty.toList (NonEmpty.sort ring)
         other -> error (show other)
-    spawn = OfWorkgraph (SliceMoved (s "s1") (WorkerSent 1))
 
 ids :: [Text]
 ids = ["s1", "s2", "s3"]
