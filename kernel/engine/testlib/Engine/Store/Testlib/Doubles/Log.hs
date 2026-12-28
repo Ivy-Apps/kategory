@@ -4,8 +4,8 @@ that start gives, and its parent, children and notes are read from that row alon
 Events for a run never started that do not start it throw, and so do events
 whose seqs do not follow the log's or whose hook digest the run holds
 already. Blobs are the store's, not a run's: one per key, the first kept.
-The lock is the single-threaded run itself. It checks no table's constraints,
-and runs no SQL: 'Reading' throws.
+The lock is the single-threaded run itself. It checks no projection
+table's constraints, and runs no SQL: 'Reading' throws.
 -}
 module Engine.Store.Testlib.Doubles.Log (
     Runs,

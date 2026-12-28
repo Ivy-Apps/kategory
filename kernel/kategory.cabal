@@ -652,6 +652,7 @@ library engine-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  engine/testlib
   exposed-modules:
+    Engine.Store.Testlib.Cells
     Engine.Store.Testlib.Doubles.Log
     Engine.Testlib.ChildGen
     Engine.Testlib.SpanGen
@@ -1275,6 +1276,7 @@ library facts-questions-tests
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-questions
     , kategory:facts-questions-testlib
     , kategory:shared
