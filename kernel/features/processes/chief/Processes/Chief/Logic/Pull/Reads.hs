@@ -41,13 +41,13 @@ module Processes.Chief.Logic.Pull.Reads (
     unloggedOn,
 ) where
 
-import Control.Applicative (asum, (<|>))
+import Control.Applicative ((<|>))
 import Control.Monad ((<=<))
 import Data.Aeson (decodeStrictText, withObject, (.:))
 import Data.Aeson.Types (parseMaybe)
 import Data.Char (isDigit)
 import Data.Function (on)
-import Data.List (find, sortOn)
+import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -235,7 +235,8 @@ call may block for 10 s, so the watch makes one at a time.
 nextCall ::
     (HasField "url" pr Url) => UTCTime -> [(owner, pr)] -> Pace -> Maybe Call
 nextCall now prs pace =
-    withinLimit now pace.limit AskLimit (dueQuery AskPulls now prs pace.polls)
+    withinLimit now pace.limit AskLimit . longestDue now $
+        queryCalls AskPulls prs pace.polls
 
 -- | The check of the limit when it is to be asked for, else this call unless the limit is spent.
 withinLimit :: UTCTime -> Limit -> call -> Maybe call -> Maybe call
@@ -245,21 +246,23 @@ withinLimit now limit askLimit call = case limit of
     SpentUntil _ -> call
     NotLimited -> call
 
--- | The query of these PRs that is due and waited longest, as this call.
-dueQuery ::
+{- | Of these calls, each with when it is due, the one due that waited longest:
+one never made (Nothing) first, else the earliest due, on a tie the first listed.
+-}
+longestDue :: UTCTime -> [(Maybe UTCTime, call)] -> Maybe call
+longestDue now = listToMaybe . map snd . sortOn fst . filter (all (<= now) . fst)
+
+-- | The queries of these PRs, each as this call, with when it is due.
+queryCalls ::
     (HasField "url" pr Url) =>
     (QueryKey -> Repo -> PullsQuery -> call) ->
-    UTCTime ->
     [(owner, pr)] ->
     Polls ->
-    Maybe call
-dueQuery call now prs polls =
-    listToMaybe . map snd . sortOn fst $
-        [ (dueAt, call key repo asked)
-        | (key, (repo, asked)) <- keyed polls prs
-        , let dueAt = (.due) <$> Map.lookup key polls.queries
-        , all (<= now) dueAt
-        ]
+    [(Maybe UTCTime, call)]
+queryCalls call prs polls =
+    [ ((.due) <$> Map.lookup key polls.queries, call key repo asked)
+    | (key, (repo, asked)) <- keyed polls prs
+    ]
 
 keyed ::
     (HasField "url" pr Url) =>
@@ -419,13 +422,14 @@ data TickCall pair
     | -- | Whether a branch holds the head of the PR below it.
       ReadAncestry pair
 
-{- | The one call of a tick, the first of these that is due: the check of the
-limit, a query for the runs' PRs, one for the items', the first ancestry read
-of those still to make. A spent limit holds back all of them: what a branch
-holds counts only beside a fresh reply.
+{- | The one call of a tick: the check of the limit when it is to be asked for,
+else the 'longestDue' of the queries for the runs' PRs, those for the items' and
+the ancestry reads still to make, listed in this order. A spent limit holds back
+all of them: what a branch holds counts only beside a fresh reply.
 
-Known gap: the order is strict, so runs with PRs in more repositories than a
-'pollGap' has ticks leave no tick for the items.
+So no list can fill every tick. The limit aside, a due call waits for those due
+with it, once each, and for those that came new since. New ancestry reads come
+only from a reply, so they cannot hold a query back for good.
 -}
 tickCall ::
     (HasField "url" ofRun Url, HasField "url" ofItem Url, Ord pair) =>
@@ -436,13 +440,10 @@ tickCall ::
     Paces pair ->
     Maybe (TickCall pair)
 tickCall now runs items pairs paces =
-    withinLimit now paces.limit CheckLimit . asum $
-        [ dueQuery (ReadPulls OfRuns) now runs paces.runs
-        , dueQuery (ReadPulls OfItems) now items paces.items
-        , ReadAncestry <$> find isDue pairs
-        ]
-  where
-    isDue pair = all ((<= now) . (.due)) (Map.lookup pair paces.unread)
+    withinLimit now paces.limit CheckLimit . longestDue now $
+        queryCalls (ReadPulls OfRuns) runs paces.runs
+            <> queryCalls (ReadPulls OfItems) items paces.items
+            <> [((.due) <$> Map.lookup pair paces.unread, ReadAncestry pair) | pair <- pairs]
 
 -- | What the query of this list told at this time, or why it told nothing.
 listAnswered ::
