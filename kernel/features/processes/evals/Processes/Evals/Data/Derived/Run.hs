@@ -34,8 +34,8 @@ data Run = Run
     , mainCommit :: Sha
     , model :: ModelId
     , client :: ClientVersion
-    , -- | Git's id of the folder of cases.
-      casesTree :: TreeId
+    , casesTree :: TreeId
+    -- ^ Git's id of the folder of cases.
     , graderVersion :: GraderVersion
     , cases :: Map CaseId CaseCounts
     , tokens :: Tokens
