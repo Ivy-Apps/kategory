@@ -411,7 +411,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                     , ["note", "--tier", "core", "--topic", "design", Text.replicate 48000 "n"]
                     , ["record", "gap", "--source", "harness", "--kind", "kernel"]
                         <> ["--severity", "blocker", "a", "gap"]
-                    , ["record", "task", "held", "t1", "https://github.com/o/r/pull/3#x"]
+                    , ["record", "held", "t1", "https://github.com/o/r/pull/3#x"]
                     , ["ask", "--kind", "Design", "which", "cache?"]
                     ]
                     (succeeds world)
