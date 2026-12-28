@@ -1132,7 +1132,7 @@ STATE_REFUSAL = re.compile(
 )
 
 # What `state` prints on stderr when optparse rejects argv (runCli in
-# kernel/app/App/Command.hs): its error line, a blank
+# kernel/shared/Shared/Console.hs): its error line, a blank
 # line, then the help of the command it reached, which opens with `Usage:` or,
 # at the top level, with the CLI's header first. `state-hook` is not matched.
 STATE_USAGE = re.compile(

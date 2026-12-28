@@ -2,7 +2,7 @@
 holds, each with its tier and its estimated cost in tokens, and the rules
 that read them: what is BIG, which span is still useful, and which core
 items push core over its soft budget. Pure, so the same log gives the same
-index; "Processes.Handover.View.Resume" prints it.
+index; "App.Resume" prints it.
 -}
 module Processes.Handover.View.Packet (
     Item (..),

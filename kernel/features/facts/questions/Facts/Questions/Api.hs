@@ -17,6 +17,7 @@ module Facts.Questions.Api (
     Decider (..),
     Proof (..),
     ProofSource (..),
+    proofSourceText,
 
     -- * Need
     Need (..),
@@ -104,3 +105,4 @@ import Facts.Questions.Data.Stored.Question (
     rulingLine,
     sendUp,
  )
+import Facts.Questions.View.Proof (proofSourceText)

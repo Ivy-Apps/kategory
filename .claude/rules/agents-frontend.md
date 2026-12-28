@@ -4,6 +4,7 @@ paths:
   - "adapters/agents.nix"
   - "kernel/*.nix"
   - "kernel/features/processes/hooks/**"
+  - "kernel/app/App/Route.hs"
 ---
 
 ## Agents frontend

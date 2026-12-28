@@ -5,7 +5,7 @@ import Engine.Graph.Effect (Eff (PickE), Handler (PickHandler))
 import Engine.Graph.Flow (Flow (..), Shape (..))
 import Engine.Graph.Stored.Step.Fuel (FuelStep (Fuel), Sing (Fuel))
 import Engine.Graph.Ty (TyOf (..))
-import Flows.Blocks.Logic.Block (
+import Flows.Blocks.Api (
     AgreeS,
     BuildS,
     DescribeS,

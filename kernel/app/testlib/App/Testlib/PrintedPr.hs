@@ -1,11 +1,12 @@
 -- | A pull request as gh prints it, which "App.Next" reads back.
 module App.Testlib.PrintedPr (printedPr) where
 
-import App.Next (PullRequest (..), Readiness (..))
+import App.Next (PullRequest (..))
 import Data.Aeson (encode, object, (.=))
 import Data.ByteString.Lazy qualified as LBS
 import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8)
+import Facts.Delivery.Api (Readiness (..))
 import Shared.Github.PrView (PrView (..))
 import Shared.Stored.StepArtifact (
     Branch (..),

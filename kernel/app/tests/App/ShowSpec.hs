@@ -52,6 +52,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handbacks.Logic.Handback (tokenWords)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
+import Processes.Hooks.Api (Begin (..), LeadSkill (..))
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
     FlagName (..),
@@ -59,7 +60,6 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
     SessionEndReason (..),
  )
-import Processes.Hooks.Logic.Hook (Begin (..), LeadSkill (..))
 import Run.Catalog (outcome)
 import Run.Event (
     Event (Observed, OfEngine, OfGap, OfNote, OfReview, OfWorkgraph, Took),
