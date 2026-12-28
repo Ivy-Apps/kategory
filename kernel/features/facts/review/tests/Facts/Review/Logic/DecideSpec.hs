@@ -1,4 +1,4 @@
--- | The checks made before a review's event is logged: its plan's shards, its reviewers and their caps.
+-- | The checks made before a review's event is logged: its plan's shards, its reviewers and their caps, its verdicts and their quotes.
 module Facts.Review.Logic.DecideSpec (spec) where
 
 import Data.Foldable (for_, toList)
@@ -13,6 +13,10 @@ import Engine.Plan.Work (Refusal (Unknown), SpanRefusal (..))
 import Engine.Plan.Work qualified as Work
 import Facts.Review.Data.Derived.ReviewLog (OrderedShard (..), ReviewLog (..))
 import Facts.Review.Data.Derived.Work (PastCap (..), SlotEdit (..))
+import Facts.Review.Data.Stored.Finding (
+    Decision (..),
+    Severity (..),
+ )
 import Facts.Review.Data.Stored.Reviewer (
     Depth (..),
     LockedReviewer (..),
@@ -30,12 +34,17 @@ import Facts.Review.Data.Stored.Slot (
  )
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Source (Change (..), DiffFile (..), Filter (..))
+import Facts.Review.Data.Stored.Verification (Evidence, Verification (..))
 import Facts.Review.Logic.Decide (
+    VerifyRefusal (..),
     deferrable,
     maxShardFiles,
     planHolds,
     plannable,
+    quoteRefusal,
+    renderRefusal,
     unassigned,
+    verdictRefusal,
  )
 import Facts.Review.Logic.Decide qualified as Decide
 import Facts.Review.Logic.Evolve (ReviewerRefusal (SpanRefused))
@@ -49,7 +58,20 @@ import Facts.Review.Logic.Log (
     toPlan,
  )
 import Facts.Review.Logic.Seed (Reach (..), shardsPerReviewer, slotReads)
-import Facts.Review.Testlib.Fixtures (diffFile, path)
+import Facts.Review.Testlib.FindingGen (
+    genCategory,
+    genDecision,
+    genEvidence,
+    genFixVerdict,
+    genPotential,
+    genReach,
+    genReason,
+    genSeverity,
+    genUnreachedProof,
+    genVerification,
+    potential,
+ )
+import Facts.Review.Testlib.Fixtures (diffFile, path, quoted)
 import Facts.Review.Testlib.Planted (
     allWhole,
     api,
@@ -82,7 +104,7 @@ import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (fromRight', shardId, titled)
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -443,6 +465,131 @@ spec = describe "Facts.Review.Logic.Decide" $ do
                 [planted [Locked Tests], Work.empty]
                 `shouldBe` [Just (SpanRefused (SpanGraph (Unknown (Slot tests api)))), Nothing]
 
+    describe "verdictRefusal" $ do
+        it "refuses a Proven Major or Blocker with no reach" . hedgehog $ do
+            severity <- forAll (Gen.element [Major, Blocker])
+            (kept, at, fix) <- forAll ((,,) <$> genKept <*> genEvidence <*> genFixVerdict)
+            verdictRefusal (Just kept) (Proven severity at Nothing fix)
+                === Just (NoReach severity)
+
+        it "takes a Proven finding with a reach, or a Minor or Nit one without"
+            . hedgehog
+            $ do
+                kept <- forAll genKept
+                verification <-
+                    forAll $
+                        Gen.choice [genReachedProof, genUnreachedProof (Gen.element [Nit, Minor])]
+                verdictRefusal (Just kept) verification === Nothing
+
+        it "refuses a Proven Potential finding with no reach, whatever its severity"
+            . hedgehog
+            $ do
+                kept <- forAll (Kept <$> genSeverity <*> genPotential)
+                (severity, at, fix) <-
+                    forAll ((,,) <$> genSeverity <*> genEvidence <*> genFixVerdict)
+                verdictRefusal (Just kept) (Proven severity at Nothing fix)
+                    === Just NoAssumption
+
+        it "takes a Proven Potential finding with a reach" . hedgehog $ do
+            kept <- forAll (Kept <$> genSeverity <*> genPotential)
+            verification <- forAll genReachedProof
+            verdictRefusal (Just kept) verification === Nothing
+
+        it "takes an Unproven or Disproven verdict on a kept finding" . hedgehog $ do
+            kept <- forAll genKept
+            verification <-
+                forAll $
+                    Gen.choice [Unproven <$> genReason, Disproven <$> genReason <*> genEvidence]
+            verdictRefusal (Just kept) verification === Nothing
+
+        it "refuses any verdict on a finding triage dropped or never decided" . hedgehog $ do
+            decision <- forAll (Gen.maybe (Gen.filter isDropped genDecision))
+            verification <- forAll genVerification
+            verdictRefusal decision verification === Just NotKept
+
+    describe "quoteRefusal" $ do
+        it "takes a quote cut from the evidence's line, spaces around it trimmed"
+            . hedgehog
+            $ do
+                fileLines <- forAll (genFileOf ['a' .. 'z'])
+                n <- forAll (genLineNumberIn fileLines)
+                slice <-
+                    forAll (Gen.filter (Text.any (/= ' ')) (genSliceOf (fileLines !! (n - 1))))
+                (before, after) <- forAll ((,) <$> genSpaces <*> genSpaces)
+                let cut = before <> slice <> after
+                quoteRefusal (evidenceAt (fromIntegral n) cut) fileLines === Nothing
+
+        it "refuses a quote not on the evidence's line" . hedgehog $ do
+            fileLines <- forAll (genFileOf ['a' .. 'm'])
+            n <- forAll (genLineNumberIn fileLines)
+            cut <- forAll ((<> "z") <$> genLineOf ['a' .. 'z'])
+            let at = evidenceAt (fromIntegral n) cut
+            quoteRefusal at fileLines === Just (QuoteNotAt at)
+
+        it "takes a line escaped as a JSON string body as a quote of that line"
+            . hedgehog
+            $ do
+                fileLines <- forAll (genFileOf "ab\\\"")
+                n <- forAll (genLineNumberIn fileLines)
+                let escaped = jsonStringBody (fileLines !! (n - 1))
+                quoteRefusal (evidenceAt (fromIntegral n) escaped) fileLines === Nothing
+
+        it "refuses a quote whose raw and unescaped forms are both off the line"
+            . hedgehog
+            $ do
+                fileLines <- forAll (genFileOf "ab\\\"")
+                n <- forAll (genLineNumberIn fileLines)
+                cut <- forAll ((<> "z") <$> genLineOf "ab\\\"z")
+                let at = evidenceAt (fromIntegral n) cut
+                quoteRefusal at fileLines === Just (QuoteNotAt at)
+
+        it "takes a quote whose double quotes a verifier escaped" $
+            quoteRefusal
+                (evidenceAt 1 "run: echo \\\"${{ github.event.comment.body }}\\\"")
+                ["        run: echo \"${{ github.event.comment.body }}\""]
+                `shouldBe` Nothing
+
+        it "takes a quote whose backslash a verifier escaped" $
+            quoteRefusal (evidenceAt 1 "split \"\\\\n\"") ["xs = split \"\\n\" s"]
+                `shouldBe` Nothing
+
+        it "refuses an escaped quote off the line, showing it raw" $ do
+            let at = evidenceAt 1 "echo \\\"x\\\""
+            fmap renderRefusal (quoteRefusal at ["echo \"y\""])
+                `shouldBe` Just "the quote `echo \\\"x\\\"` is not on src/a.hs:1"
+
+        it "refuses a line past the file's end" . hedgehog $ do
+            fileLines <- forAll (Gen.list (Range.linear 0 20) (genLineOf ['a' .. 'z']))
+            past <- forAll (Gen.int (Range.linear 1 5))
+            let at = evidenceAt (fromIntegral (length fileLines + past)) "a"
+            quoteRefusal at fileLines === Just (QuoteNotAt at)
+
+        it "takes a quote on a CRLF file's line" $
+            quoteRefusal (evidenceAt 1 "x = 1") ["let x = 1\r"] `shouldBe` Nothing
+
+        it "refuses a quote that stands only on another line" $ do
+            let at = evidenceAt 1 "x = 1"
+            quoteRefusal at ["let y = 2", "let x = 1"] `shouldBe` Just (QuoteNotAt at)
+
+        it "refuses a quote spanning two lines' text" $ do
+            let at = evidenceAt 1 "a b"
+            quoteRefusal at ["a", "b"] `shouldBe` Just (QuoteNotAt at)
+
+    describe "renderRefusal" $ do
+        it "names the place a quote is not at" $
+            renderRefusal (QuoteNotAt (evidenceAt 3 "  x = 1 "))
+                `shouldBe` "the quote `x = 1` is not on src/a.hs:3"
+
+        it "names the severity that needs a reach and an entry point's own reach" $
+            renderRefusal (NoReach Blocker)
+                `shouldBe` "a Proven Blocker needs a reach: the locations from an entry point to the flagged line. \
+                           \An entry point with no caller, such as a CLI or a script, is its own reach: \
+                           \the lines that read argv or main, or the workflow step or cron line that runs it"
+
+        it "names the file read for a missing file or base" $
+            map renderRefusal [FileAbsent (evidenceAt 3 "x"), NoBase (evidenceAt 3 "x")]
+                `shouldSatisfy` all (Text.isInfixOf "src/a.hs:3")
+
 -- | A checkout holding every path a shard ports from.
 onDisk :: Path -> Bool
 onDisk = const True
@@ -561,3 +708,52 @@ namedShards n = [Slot.Planned (shardId ("s" <> tshow k)) | k <- [1 .. n]]
 
 db :: ShardRef
 db = Slot.Planned (shardId "db")
+
+-- | A kept finding whose category is not Potential, which needs a reach only at Major or above.
+genKept :: Gen Decision
+genKept = Kept <$> genSeverity <*> Gen.filter (not . potential) genCategory
+
+-- | A Proven verdict with a reach.
+genReachedProof :: Gen Verification
+genReachedProof =
+    Proven <$> genSeverity <*> genEvidence <*> (Just <$> genReach) <*> genFixVerdict
+
+isDropped :: Decision -> Bool
+isDropped = \case
+    Kept _ _ -> False
+    Dropped _ -> True
+
+-- | The text as the body of a JSON string escapes it (RFC 8259 section 7), for the two characters it must.
+jsonStringBody :: Text -> Text
+jsonStringBody = Text.replace "\"" "\\\"" . Text.replace "\\" "\\\\"
+
+-- | A file's lines of these letters and spaces, at least one line.
+genFileOf :: [Char] -> Gen [Text]
+genFileOf = Gen.list (Range.linear 1 20) . genLineOf
+
+-- | The number of one of the file's lines, from 1.
+genLineNumberIn :: [Text] -> Gen Int
+genLineNumberIn fileLines = Gen.int (Range.linear 1 (length fileLines))
+
+-- | One line's text of these letters and spaces, at least one letter.
+genLineOf :: [Char] -> Gen Text
+genLineOf letters = do
+    letter <- Gen.element letters
+    rest <-
+        Gen.text (Range.linear 0 30) $
+            Gen.frequency [(4, Gen.element letters), (1, pure ' ')]
+    pure (Text.cons letter rest)
+
+-- | A part of the text, one character or more.
+genSliceOf :: Text -> Gen Text
+genSliceOf whole = do
+    start <- Gen.int (Range.linear 0 (Text.length whole - 1))
+    size <- Gen.int (Range.linear 1 (Text.length whole - start))
+    pure . Text.take size . Text.drop start $ whole
+
+genSpaces :: Gen Text
+genSpaces = Gen.text (Range.linear 0 3) (pure ' ')
+
+-- | Evidence in @src/a.hs@.
+evidenceAt :: Natural -> Text -> Evidence
+evidenceAt = quoted "src/a.hs"

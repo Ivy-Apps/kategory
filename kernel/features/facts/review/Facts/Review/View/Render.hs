@@ -276,7 +276,7 @@ postable view = case view.flow of
             { findings =
                 [ entry
                 | entry@(finding, decision) <- view.findings
-                , origin view.round finding.id /= ThisRound || not (dropsOutside decision)
+                , origin view.round finding.id /= RaisedThisRound || not (dropsOutside decision)
                 ]
             , discardedConcerns =
                 [ entry
@@ -518,7 +518,7 @@ anchor off the diff:
 -}
 anchored :: Hunks -> Round -> Finding FindingId -> Placement
 anchored hunks current finding = case origin current finding.id of
-    ThisRound -> maybe Summary (onDiffFile finding.location) (Map.lookup path hunks)
+    RaisedThisRound -> maybe Summary (onDiffFile finding.location) (Map.lookup path hunks)
     Earlier _ -> Summary
   where
     path = locationPath finding.location
@@ -786,7 +786,7 @@ priorityOf = \case
 
 verdictHeading :: Verdict -> Text
 verdictHeading = \case
-    Judged verdict -> "## " <> verdictEmoji verdict <> " " <> verdictTitle verdict
+    JudgedAs verdict -> "## " <> verdictEmoji verdict <> " " <> verdictTitle verdict
     Incomplete _ -> "## ❓ " <> incompleteTitle
 
 incompleteTitle :: Text
@@ -815,10 +815,10 @@ the kept findings' severities and the requirements' verdicts.
 -}
 impactOf :: Verdict -> [Severity] -> [Judgement] -> Text
 impactOf verdict severities judgements = case verdict of
-    Judged DontMerge ->
+    JudgedAs DontMerge ->
         counted (ofSeverity Blocker) "blocker" "blockers"
             <> " must be fixed before merge."
-    Judged ChangesNeeded ->
+    JudgedAs ChangesNeeded ->
         Text.intercalate
             ", and "
             ( [ counted (ofSeverity Major) "major finding" "major findings"
@@ -830,7 +830,7 @@ impactOf verdict severities judgements = case verdict of
                    ]
             )
             <> "."
-    Judged Mergeable -> case ofSeverity Minor + ofSeverity Nit of
+    JudgedAs Mergeable -> case ofSeverity Minor + ofSeverity Nit of
         0 -> "Nothing to change was found."
         optional ->
             "Nothing blocks merge: "
@@ -936,7 +936,7 @@ bullet pr posted kept =
 -- | Whether a kept finding is new this round or raised again.
 tagText :: Origin -> Text
 tagText = \case
-    ThisRound -> fateText New
+    RaisedThisRound -> fateText New
     Earlier _ -> fateText StillOpen
 
 {- | The finding's place in the PR's Files tab: GitHub anchors a file at the
@@ -1069,15 +1069,15 @@ incomplete review's reasons are 'shortfallList', above it.
 -}
 firedRule :: Verdict -> [Severity] -> Text
 firedRule verdict severities = case verdict of
-    Judged DontMerge ->
+    JudgedAs DontMerge ->
         provenCount DontMerge <> ". Any " <> means DontMerge
-    Judged ChangesNeeded ->
+    JudgedAs ChangesNeeded ->
         provenCount ChangesNeeded
             <> " and no "
             <> provenTrigger DontMerge
             <> ". A "
             <> means ChangesNeeded
-    Judged Mergeable ->
+    JudgedAs Mergeable ->
         "No " <> provenBlocking <> ". Unproven findings are listed but never count."
     Incomplete _ ->
         "No verdict: "
@@ -1099,9 +1099,9 @@ otherVerdicts :: Verdict -> Text
 otherVerdicts fired =
     "Other verdicts: "
         <> Text.unwords
-            ( [needs merge | merge <- reverse [minBound .. maxBound], Judged merge /= fired]
+            ( [needs merge | merge <- reverse [minBound .. maxBound], JudgedAs merge /= fired]
                 <> [ incompleteTitle <> " means " <> missingData <> "."
-                   | Judged _ <- [fired]
+                   | JudgedAs _ <- [fired]
                    ]
             )
   where
@@ -1173,7 +1173,7 @@ discarded current findings concerns =
         <> codeSpan (locationText finding.location)
         <> discardDetail discard
     | (finding, Dropped (Discarded discard)) <- findings
-    , origin current finding.id == ThisRound
+    , origin current finding.id == RaisedThisRound
     ]
         <> [ "- **"
                 <> discardLabel discard
@@ -1258,8 +1258,8 @@ data Fate = New | StillOpen | FixedSince | RefutedSince | DiscardedSince
 -- | None for a new finding the lead discarded: the Discarded section lists it.
 fateOf :: Origin -> Decision -> Maybe Fate
 fateOf raised decision = case (raised, decision) of
-    (ThisRound, Kept _ _) -> Just New
-    (ThisRound, Dropped _) -> Nothing
+    (RaisedThisRound, Kept _ _) -> Just New
+    (RaisedThisRound, Dropped _) -> Nothing
     (Earlier _, Kept _ _) -> Just StillOpen
     (Earlier _, Dropped Fixed) -> Just FixedSince
     (Earlier _, Dropped Refuted) -> Just RefutedSince
@@ -1365,7 +1365,10 @@ funnelLine current findings discardedConcerns verifications =
                         [tshow n <> " " <> bucketText bucket | (bucket, n) <- counts]
   where
     thisRound =
-        [entry | entry@(finding, _) <- findings, origin current finding.id == ThisRound]
+        [ entry
+        | entry@(finding, _) <- findings
+        , origin current finding.id == RaisedThisRound
+        ]
     buckets =
         [ maybe
             Unchecked

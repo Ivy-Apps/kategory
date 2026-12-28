@@ -30,7 +30,6 @@
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ReviewerSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/SizesSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/SliceSpec
-- kernel#a-feature-has-one-door#lib/app-tests/App/Shell/VerifySpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/WatchSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/ShellSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/ShowSpec

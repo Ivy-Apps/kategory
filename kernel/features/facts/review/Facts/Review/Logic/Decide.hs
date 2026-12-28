@@ -23,6 +23,12 @@ module Facts.Review.Logic.Decide (
     discards,
     falsePositives,
     triageRefusal,
+
+    -- * Verdicts
+    VerifyRefusal (..),
+    verdictRefusal,
+    quoteRefusal,
+    renderRefusal,
 ) where
 
 import Data.Either (rights)
@@ -33,6 +39,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
+import Data.Text (Text)
 import Engine.Plan.Work (
     AsSpan (..),
     Kind (..),
@@ -54,6 +61,7 @@ import Facts.Review.Data.Derived.Work (
 import Facts.Review.Data.Stored.Finding (
     Category (Requirement),
     ConcernId,
+    Confidence (..),
     Decision (..),
     Discard (..),
     DiscardReason (..),
@@ -62,9 +70,14 @@ import Facts.Review.Data.Stored.Finding (
     FindingId,
     LineCount (..),
     Location,
+    Severity,
     Undecided (..),
+    blocking,
+    categoryConfidence,
     dropsOutside,
     lineAt,
+    locationText,
+    severityText,
  )
 import Facts.Review.Data.Stored.Raise (RaisedIn (..))
 import Facts.Review.Data.Stored.Reviewer (
@@ -77,6 +90,10 @@ import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Source (Change (..), Diff (..), DiffFile (..))
+import Facts.Review.Data.Stored.Verification (
+    Evidence (..),
+    Verification (..),
+ )
 import Facts.Review.Logic.Evolve (ReviewerRefusal (..), kind, liveSlots)
 import Facts.Review.Logic.Log (
     ReadOf (..),
@@ -91,8 +108,9 @@ import Facts.Review.Logic.Log (
     toPlan,
  )
 import Facts.Review.Logic.Seed (plants, readings, shardsPerReviewer)
+import Facts.Review.Logic.Verification (evidenceLocation, quoteText, quotes)
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (FileAt (..), Line, Path)
+import Shared.Stored.FilePath (FileAt (..), Line, Path, pathText)
 import Shared.Stored.Fuel (Fuel, atFuel)
 import Shared.Stored.Id (newShardId, seamsShard)
 import Shared.Stored.RequirementId (RequirementId)
@@ -376,3 +394,80 @@ missingLine checked = case checked.file of
                 . LineCount
                 . fromIntegral
                 $ length ls
+
+-- | Why the kernel refuses one verdict.
+data VerifyRefusal
+    = -- | Triage did not keep the finding.
+      NotKept
+    | -- | A Proven Potential finding with no reach to the line that makes its assumption true.
+      NoAssumption
+    | -- | A Proven Major or Blocker with no reach.
+      NoReach Severity
+    | -- | The quote is not on that line.
+      QuoteNotAt Evidence
+    | -- | The file is not at head, nor at base when the diff deleted it.
+      FileAbsent Evidence
+    | -- | The diff deleted the file, and no base commit is known to read it at.
+      NoBase Evidence
+    deriving stock (Eq, Show)
+
+-- | The refusal a verdict meets from its finding's triage decision alone, before any file is read.
+verdictRefusal :: Maybe Decision -> Verification -> Maybe VerifyRefusal
+verdictRefusal decision verification = case decision of
+    Just (Kept _ category) -> reachRefusal category verification
+    Just (Dropped _) -> Just NotKept
+    Nothing -> Just NotKept
+
+{- | A Proven Potential finding must point at the line that makes its
+assumption true, and a Proven Major or Blocker must say how input reaches it.
+-}
+reachRefusal :: Category -> Verification -> Maybe VerifyRefusal
+reachRefusal category = \case
+    Proven severity _ Nothing _ -> case categoryConfidence category of
+        Just Potential -> Just NoAssumption
+        Just Confirmed -> severityReach severity
+        Nothing -> severityReach severity
+    Proven _ _ (Just _) _ -> Nothing
+    Unproven _ -> Nothing
+    Disproven _ _ -> Nothing
+  where
+    severityReach severity = case blocking severity of
+        Left _ -> Nothing
+        Right _ -> Just (NoReach severity)
+
+{- | Refused unless the quote is on the evidence's line among the file's
+lines ('quotes'). One line only; a line past the end holds no quote.
+-}
+quoteRefusal :: Evidence -> [Text] -> Maybe VerifyRefusal
+quoteRefusal evidence fileLines
+    | any (evidence.quote `quotes`) (lineAt evidence.line fileLines) = Nothing
+    | otherwise = Just (QuoteNotAt evidence)
+
+-- | One sentence a verifier reads to fix its verdict.
+renderRefusal :: VerifyRefusal -> Text
+renderRefusal = \case
+    NotKept -> "triage did not keep this finding, so it takes no verdict"
+    NoAssumption ->
+        "a Proven Potential finding needs a reach: the line that makes its assumption true, not the flagged line"
+    NoReach severity ->
+        "a Proven "
+            <> severityText severity
+            <> " needs a reach: the locations from an entry point to the flagged line. \
+               \An entry point with no caller, such as a CLI or a script, is its own reach: \
+               \the lines that read argv or main, or the workflow step or cron line that runs it"
+    QuoteNotAt evidence ->
+        "the quote `"
+            <> quoteText evidence.quote
+            <> "` is not on "
+            <> evidenceAt evidence
+    FileAbsent evidence ->
+        "no file " <> pathText evidence.path <> " to quote at " <> evidenceAt evidence
+    NoBase evidence ->
+        "the diff deleted "
+            <> pathText evidence.path
+            <> ", and no base commit is known to read "
+            <> evidenceAt evidence
+            <> " at"
+
+evidenceAt :: Evidence -> Text
+evidenceAt = locationText . evidenceLocation

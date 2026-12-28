@@ -1558,6 +1558,7 @@ library facts-review-tests
     Facts.Review.Logic.HandbackSpec
     Facts.Review.Logic.LogSpec
     Facts.Review.Logic.NoiseSpec
+    Facts.Review.Logic.PlaceSpec
     Facts.Review.Logic.PostSpec
     Facts.Review.Logic.RescoreSpec
     Facts.Review.Logic.SeedSpec

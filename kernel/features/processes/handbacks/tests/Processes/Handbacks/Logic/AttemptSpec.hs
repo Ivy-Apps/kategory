@@ -37,6 +37,7 @@ import Facts.Review.Api (
         FindingVerified,
         RequirementJudged
     ),
+    VerifyRefusal (..),
  )
 import Facts.Review.Data.Stored.Finding (
     Decision (Dropped),
@@ -75,7 +76,6 @@ import Facts.Review.Logic.Handback (
     renderBlockError,
  )
 import Facts.Review.Logic.Log (Remaining (..))
-import Facts.Review.Logic.Verification (VerifyRefusal (..))
 import Facts.Review.Testlib.Fixtures (
     blockerNoReach,
     blockerNoReachImproved,

@@ -1,4 +1,5 @@
 {-# LANGUAGE DerivingVia #-}
+{-# LANGUAGE PatternSynonyms #-}
 
 {- | A review's findings: where each sits, how bad it is, what the lead
 decided, and the merge verdict the kept ones give, or why the review gives none. Also the marker a posted
@@ -64,7 +65,6 @@ module Facts.Review.Data.Stored.Finding (
     Undecided (..),
     undecidedText,
     parseUndecided,
-    Origin (..),
     origin,
     Finding (..),
     lane,
@@ -106,7 +106,6 @@ module Facts.Review.Data.Stored.Finding (
     severityVerdict,
     judgementVerdict,
     mergeVerdict,
-    Verdict (..),
     verdictFrom,
     Shortfall (..),
     Coverage (..),
@@ -129,6 +128,10 @@ module Facts.Review.Data.Stored.Finding (
     TitleKey,
     titleKey,
     titleKeyText,
+
+    -- * For task owners: import these from their home, then drop them here
+    Origin (.., ThisRound),
+    Verdict (.., Judged),
 ) where
 
 import Control.Applicative ((<|>))
@@ -687,13 +690,19 @@ parseUndecided raw =
     OnFinding <$> parseFindingId raw <|> OnConcern <$> parseConcernId raw
 
 -- | Whether a finding was raised in the round under review or an earlier one.
-data Origin = ThisRound | Earlier Round
+data Origin = RaisedThisRound | Earlier Round
     deriving stock (Eq, Show)
+
+-- | The old name, which clashes with 'Facts.Review.Data.Stored.Raise.ThisRound' in the "Facts.Review.Api".
+pattern ThisRound :: Origin
+pattern ThisRound = RaisedThisRound
+
+{-# COMPLETE ThisRound, Earlier #-}
 
 -- | Derived from the id, so it cannot contradict it. The id's round is never past the current one.
 origin :: Round -> FindingId -> Origin
 origin current fid
-    | fid.round == current = ThisRound
+    | fid.round == current = RaisedThisRound
     | otherwise = Earlier fid.round
 
 {- | One problem a reviewer raised, with the severity the reviewer gave it.
@@ -1036,12 +1045,18 @@ mergeVerdict kept judged = foldMap severityVerdict kept <> foldMap judgementVerd
 none, with each way the review fell short of the data one needs. No data
 never reads as clean.
 -}
-data Verdict = Judged MergeVerdict | Incomplete (NonEmpty Shortfall)
+data Verdict = JudgedAs MergeVerdict | Incomplete (NonEmpty Shortfall)
     deriving stock (Eq, Show)
+
+-- | The old name, which clashes with the step's 'Facts.Review.Data.Stored.Step.Review.Judged' in the "Facts.Review.Api".
+pattern Judged :: MergeVerdict -> Verdict
+pattern Judged verdict = JudgedAs verdict
+
+{-# COMPLETE Judged, Incomplete #-}
 
 -- | Judged from the kept severities and the requirement verdicts while the review falls short in no way.
 verdictFrom :: [Shortfall] -> MergeVerdict -> Verdict
-verdictFrom shortfalls judged = maybe (Judged judged) Incomplete (nonEmpty shortfalls)
+verdictFrom shortfalls judged = maybe (JudgedAs judged) Incomplete (nonEmpty shortfalls)
 
 -- | A way a review falls short of the data a verdict needs.
 data Shortfall
