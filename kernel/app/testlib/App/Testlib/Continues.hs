@@ -69,6 +69,8 @@ continues =
     , "no_open_need"
     , "outside_run_tree"
     , "roadmap_refused"
+    , "not_chiefs_run"
+    , "revives_mode"
     , "no_edge"
     , "out_of_budget"
     , "strict_hatch"

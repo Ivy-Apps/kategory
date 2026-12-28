@@ -3540,14 +3540,14 @@ halt = Stop (Gave Blocked) "no way on"
 userFacts :: Spec
 userFacts = describe "the user's instructions and needs" $ do
     it "keeps every instruction in force, by its seq" . hedgehog $ do
-        told <- forAll (Gen.list (Range.linear 0 6) genInstruction)
+        told <- forAll (Gen.list (Range.linear 0 6) genRecorded)
         fmap (.instructions) (replayed (instructed told))
             === Right (Map.fromList (zip [1 ..] told))
 
     it "retires the replaced instruction, keeping the others" . hedgehog $ do
-        told <- forAll (Gen.list (Range.linear 1 6) genInstruction)
+        told <- forAll (Gen.list (Range.linear 1 6) genRecorded)
         old <- forAll (Gen.integral (Range.linear 1 (fromIntegral (length told))))
-        newer <- forAll genInstruction
+        newer <- forAll genRecorded
         before <- evalEither ((.instructions) <$> replayed (instructed told))
         after <-
             evalEither $
@@ -3600,6 +3600,57 @@ userFacts = describe "the user's instructions and needs" $ do
             ]
             `shouldBe` [Right Nothing, Right (Just 2), Right Nothing]
 
+    describe "the autonomous mode" $ do
+        it "ends its older line by a newer one, whatever the newer one replaces" $
+            map
+                (fmap (Map.keys . (.instructions)) . inChiefsRun)
+                [ [Instructed autonomous Nothing, Instructed autonomous Nothing]
+                , [Instructed autonomous Nothing, Instructed autonomous (Just 1)]
+                , [Instructed rule Nothing, Instructed autonomous Nothing, Instructed autonomous (Just 1)]
+                ]
+                `shouldBe` [Right [2], Right [2], Right [3]]
+
+        it "goes on when a goal, a scope or a permission names its line as replaced" $
+            map
+                (\kind -> inChiefsRun [Instructed autonomous Nothing, Instructed goal {kind} (Just 1)])
+                [GoalInstruction, ScopeInstruction, PermissionInstruction]
+                `shouldBe` map
+                    (\kind -> Left (NoActiveInstruction 1 kind []))
+                    [GoalInstruction, ScopeInstruction, PermissionInstruction]
+
+        it "is left out of what a wrong --replaces may name" $
+            inChiefsRun
+                [Instructed goal Nothing, Instructed autonomous Nothing, Instructed rule (Just 9)]
+                `shouldBe` Left (NoActiveInstruction 9 RuleInstruction [1])
+
+        it "is refused in a run that is not chief's" $
+            replayed [Instructed autonomous Nothing] `shouldBe` Left NotChiefsRun
+
+        it "is not turned on again by a void" $
+            map
+                (modeAfterVoid 2)
+                [ [Instructed autonomous Nothing, Instructed rule (Just 1)]
+                , [Instructed autonomous Nothing, Instructed autonomous Nothing]
+                ]
+                `shouldBe` [Left (RevivesMode 2 1), Left (RevivesMode 2 1)]
+
+        it "ends by a void of its own line, and outlives a void of another" $
+            map
+                (modeAfterVoid 1)
+                [ [Instructed autonomous Nothing]
+                , [Instructed goal Nothing, Instructed autonomous Nothing]
+                ]
+                `shouldBe` [Right Nothing, Right (Just 2)]
+
+        it "replays a logged void that turned it on again" $
+            autonomousNow
+                <$> inChiefsRun
+                    [ Instructed autonomous Nothing
+                    , Instructed rule (Just 1)
+                    , Voided 2 "logged in error"
+                    ]
+                `shouldBe` Right (Just 1)
+
     describe "the roadmap" $ do
         it "holds an item once it is added" $
             Roadmap.items . (.roadmap) <$> replayed [Roadmap Roadmap.added]
@@ -3608,6 +3659,12 @@ userFacts = describe "the user's instructions and needs" $ do
         it "refuses an event the roadmap does not take" $
             void (inChiefsRun [Roadmap Roadmap.added, Roadmap Roadmap.leftOpenThere])
                 `shouldBe` Left (RoadmapRefused (Roadmap.NoPr Roadmap.lower))
+
+        it "takes chief's own facts in chief's run alone" $
+            map
+                (void . replayed . (Roadmap Roadmap.added :) . pure . Roadmap)
+                [Roadmap.leftOpenThere, Roadmap.seenMerged]
+                `shouldBe` [Left NotChiefsRun, Left NotChiefsRun]
 
         it "takes no event after a stop" $
             void (replayed [Stopped halt, Roadmap Roadmap.added])
@@ -3684,7 +3741,7 @@ userFacts = describe "the user's instructions and needs" $ do
         . hedgehog
         $ do
             flow <- forAll (Gen.frequency [(2, pure (Leads Fleet)), (1, genRunFlow)])
-            told <- forAll (Gen.nonEmpty (Range.linear 1 6) genInstruction)
+            told <- forAll (Gen.nonEmpty (Range.linear 1 6) genRecorded)
             (n, instruction) <- forAll (Gen.element (NonEmpty.zip (1 :| [2 ..]) told))
             tier <- forAll (Gen.frequency [(1, pure Archive), (1, Gen.enumBounded)])
             let taken = (flow, instruction.kind, tier) == (Leads Fleet, GoalInstruction, Archive)
@@ -3742,6 +3799,17 @@ userFacts = describe "the user's instructions and needs" $ do
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
     autonomous = Instruction AutonomousInstruction (verbatim "decide for me") Nothing
     inChiefsRun = replayedAs (Leads Fleet)
+    -- The kinds any run takes: the mode's line is chief's alone.
+    genRecorded = Gen.filter ((/= AutonomousInstruction) . (.kind)) genInstruction
+    -- The mode's line in force once a new void of this seq is taken.
+    modeAfterVoid n events = do
+        let logged = chiefsLog events
+        state <- replay g logged
+        appendTo g state logged (line (fromIntegral (length logged)) (Voided n "logged in error"))
+            <&> \case
+                Appended after -> autonomousNow after
+                AlreadyLogged -> autonomousNow state
+    chiefsLog events = logOf (Started (startOfAny (Leads Fleet) (ByUser OwnPr)) :| events)
     warned = Note (RefusalCode "no_edge") "no edge" "state next"
     need = Need (titled "add the deploy key") Set.empty Nothing
     doc = Registry.Url Registry.Doc (uri "https://example.com/d")

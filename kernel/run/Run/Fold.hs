@@ -710,8 +710,9 @@ data Refusal
       SpanNotOpen SpanId
     | EpicRefused Epic.Refusal
     | {- | A @replaces@ naming a seq that logged no instruction in force: none,
-      or one replaced already. The seq, the new instruction's kind, and the
-      seqs of those in force.
+      one replaced already, or the autonomous mode's, which only a rule or a
+      newer mode line replaces. The seq, the new instruction's kind, and the
+      seqs of those in force but the mode's: a mistyped seq must not end it.
       -}
       NoActiveInstruction Natural InstructionKind [Natural]
     | {- | A need's @done@ naming a seq that logged no open need: none, or one
@@ -724,6 +725,12 @@ data Refusal
       -}
       UnknownItem RunId Natural Retierable
     | RoadmapRefused Roadmap.Refusal
+    | -- | The autonomous mode's line, or chief's own fact about a roadmap item, in a run that is not chief's.
+      NotChiefsRun
+    | {- | A void of this seq puts the autonomous mode's line at the second seq
+      back in force: only the user's own words turn the mode on.
+      -}
+      RevivesMode Natural Natural
     deriving stock (Eq, Show)
 
 -- | What a run's @retiered@ takes.
