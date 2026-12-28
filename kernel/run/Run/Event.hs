@@ -192,6 +192,7 @@ import Facts.Review.Data.Stored.Slot (Placed, Slot)
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Verification (Quote, Verification, VerifierGroup)
+import Facts.Roadmap.Api (RoadmapEvent)
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceMove (..),
@@ -534,6 +535,8 @@ data Event
       SelfResumed SelfResume
     | -- | What chief's run logs of its inbox: the fold takes it as a no-op ("Processes.Chief.Data.Stored.Event").
       Chief ChiefEvent
+    | -- | What the run logs of its roadmap ("Facts.Roadmap.Api").
+      Roadmap RoadmapEvent
     deriving stock (Eq, Show)
 
 -- | The event a step's outcome appends, at a step in no scope.
@@ -797,6 +800,7 @@ labelsOf = \case
     Observed _ -> mempty
     SelfResumed _ -> mempty
     Chief _ -> mempty
+    Roadmap _ -> mempty
 
 -- | Whether the event is what the harness saw ('Observed'): it changes nothing the run knows.
 isObservation :: Event -> Bool
@@ -879,13 +883,16 @@ isObservation = \case
     RequirementJudged {} -> False
     SelfResumed {} -> False
     Chief {} -> False
+    Roadmap {} -> False
 
--- | What an instruction sets: the run's goal, its scope, a rule to keep, or a permission.
+-- | What an instruction sets: the run's goal, its scope, a rule to keep, a permission, or the autonomous mode.
 data InstructionKind
     = GoalInstruction
     | ScopeInstruction
     | RuleInstruction
     | PermissionInstruction
+    | -- | Chief answers for the user while it is in force. Only chief's own command logs it.
+      AutonomousInstruction
     deriving stock (Bounded, Enum, Eq, Show)
 
 -- | The artifacts these lines log, each with its seq.

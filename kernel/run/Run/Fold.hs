@@ -76,6 +76,7 @@ module Run.Fold (
     fuelOf,
     verifiedOf,
     goalOf,
+    autonomousNow,
     unarchived,
     shape,
     onRound,
@@ -288,6 +289,8 @@ import Facts.Review.Logic.Seed (GroupCount (..), Tiered (..), lockedReviewers)
 import Facts.Review.Logic.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Roadmap.Api (Roadmap, RoadmapEvent (PrSeen))
+import Facts.Roadmap.Api qualified as Roadmap
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Data.Stored.Step.Build (BuildStep, Outcome (..))
@@ -500,6 +503,8 @@ data RunState = RunState
     -}
     , agreed :: Agreed
     -- ^ What the user confirmed of the plan round: the 10x's next round plans anew.
+    , roadmap :: Roadmap
+    -- ^ The items chief builds, in order, and how far each came: none before the first is added.
     }
     deriving stock (Eq, Show)
 
@@ -718,6 +723,7 @@ data Refusal
       What the run's retier takes says what to name instead.
       -}
       UnknownItem RunId Natural Retierable
+    | RoadmapRefused Roadmap.Refusal
     deriving stock (Eq, Show)
 
 -- | What a run's @retiered@ takes.
@@ -933,6 +939,7 @@ begin g envelope = case runStart envelope.event of
                 , corrections = Map.empty
                 , tiers = Map.empty
                 , agreed = NothingAgreed
+                , roadmap = Roadmap.emptyRoadmap
                 }
 
 -- | The run an event starts: a log's first line must start one.
@@ -1016,6 +1023,7 @@ runStart = \case
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
     Chief _ -> Nothing
+    Roadmap _ -> Nothing
 
 -- | The outcome an event records, in its scope: none for any other event.
 outcomeOf :: Event -> Maybe (ScopePath, AnyOutcome)
@@ -1098,6 +1106,7 @@ outcomeOf = \case
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
     Chief _ -> Nothing
+    Roadmap _ -> Nothing
 
 {- | The logged event that answers an effect ('Eff'), its handler's input. A
 run's live command and its replay append the same event, so one handler
@@ -1196,6 +1205,9 @@ applyArm g state n = \case
     SelfResumed _ -> Right state
     -- Logged only: a watch writes it beside the agent, so it clears no refusal the agent has yet to read.
     Chief _ -> Right state
+    -- The watch writes a sighting beside the agent too: it clears no refusal and joins nothing.
+    Roadmap event@(PrSeen {}) -> inRoadmap event
+    Roadmap event -> going (inRoadmap event)
     Started _ -> going (Left StartedTwice)
     Extended _ -> going (extended g state)
     Gapped gap -> going (Right state {gaps = state.gaps <> [(n, Tracked gap Gap.Open)]})
@@ -1339,6 +1351,11 @@ applyArm g state n = \case
     inReview change =
         (\review -> state {review})
             <$> Bifunctor.first ReviewRefused (change state.review)
+    inRoadmap event =
+        (\roadmap -> state {roadmap})
+            <$> Bifunctor.first
+                RoadmapRefused
+                (Roadmap.decide (EventRef state.run n) event state.roadmap)
     -- A task's event goes to the fan-out that holds the task, wherever the run is ('taskHolder').
     inTaskFan task change = do
         holder <- holderOf state task
@@ -3097,6 +3114,7 @@ reviewerRefused state = \case
     Observed _ -> Right ()
     SelfResumed _ -> Right ()
     Chief _ -> Right ()
+    Roadmap _ -> Right ()
 
 -- | The run's Fuel lets the agent, or the changed lines, skip the block.
 fuelSkips :: RunState -> PerFuel SkipWhen -> Bool
@@ -4011,6 +4029,11 @@ goalsOf state =
     [ (n, text)
     | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
     ]
+
+-- | The seq of the autonomous mode's line in force, the newest if several: none while the mode is off.
+autonomousNow :: RunState -> Maybe Natural
+autonomousNow state =
+    fst <$> Map.lookupMax (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
 
 -- | What this run's @retiered@ takes: only a fleet run outlives its goals.
 retierable :: RunState -> Retierable

@@ -165,6 +165,7 @@ import Facts.Review.Logic.Skip (filterName)
 import Facts.Review.Logic.TestCode (TestMarks (..))
 import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.View.Render (Hunk (..))
+import Facts.Roadmap.Api (roadmapEventData, roadmapEventDecoders)
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
@@ -697,6 +698,7 @@ eventData = \case
     Observed observation -> observationData observation
     SelfResumed step -> selfResumeData step
     Chief event -> chiefEventData event
+    Roadmap event -> roadmapEventData event
 
 eventOf :: Text -> Object -> Parser Event
 eventOf kind obj = case Map.lookup kind eventDecoderMap of
@@ -1288,6 +1290,7 @@ eventDecoders =
         , fmap (Chief . Chief.Acted) . actOf
         )
     ]
+        <> [(name, fmap Roadmap . decoder) | (name, decoder) <- roadmapEventDecoders]
 
 gapSeq :: Object -> Parser Natural
 gapSeq obj = obj .: "gap" >>= ijsonNatural
