@@ -137,7 +137,8 @@ out `seen`: the tell hides the item, and it comes back if nothing happens.
 - **Only the user can reopen its run:** leave the run closed. Start a fresh agent
   on the item.
 - **Its starts ran out, or its PR was closed:** the kernel shows the item as
-  failed. Log no park.
+  failed, and the watch wakes you with it. You cannot retry it yet: park it as
+  failed, so it stays quiet.
 - **Failed:** look at these after each merge or deploy. What stopped one has
   changed: `chief roadmap retry <item> --changed "<what>"`, then start it.
 - **Needs the user:** it stays parked until they say the step is done. Then

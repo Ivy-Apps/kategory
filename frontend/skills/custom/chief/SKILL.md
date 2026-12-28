@@ -67,8 +67,10 @@ In this order, in few turns:
    already messaged (Quiet).
 3. The user is needed: notify once.
 4. `chief seen <handle>` for each item you are about to show. Any other item not
-   settled this turn: `chief take <handle>`. A roadmap item needs neither: do
-   what it prints, or park it.
+   settled this turn: `chief take <handle>`. An item that says
+   `a roadmap item waits for you` needs neither: do what it prints. You cannot:
+   `chief roadmap park <item> --failed "<why>"`, or `--needs-user "<step>"` for
+   a step only the user can do.
 5. Start `chief watch` only when none runs, alone in a Bash call with
    `run_in_background: true, timeout: 7200000` and no `&`.
 6. Write your final text.
