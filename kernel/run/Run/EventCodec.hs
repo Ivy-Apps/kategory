@@ -12,11 +12,13 @@ module Run.EventCodec (
     UnknownEvent (..),
     decodeRow,
     dumpLine,
+    decoderOf,
     eventDecoders,
     outcomeParsers,
     taskStateKind,
 ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (when)
 import Data.Aeson (
     Object,
@@ -66,6 +68,7 @@ import Engine.Run.Stored.Principal (
     Op (..),
     Parent (..),
     Principal (..),
+    parentRun,
  )
 import Engine.Run.Stored.Span (
     AgentGone (..),
@@ -349,17 +352,12 @@ runRow e = case e of
         Just
             RunRow
                 { id = Field.encode Field.runId e.run
-                , parentRunId = Field.encode Field.runId <$> parentOf start.principal
+                , parentRunId = Field.encode Field.runId <$> parentRun start.principal
                 , flow = flowText (runFlowName start.flow)
                 , notesDir = Text.pack start.notes
                 , createdAt = Field.encode Field.time e.ts
                 }
     Envelope {} -> Nothing
-  where
-    parentOf = \case
-        ByRole parent _ _ -> Just parent.run
-        ByUser _ -> Nothing
-        ByCaller _ -> Nothing
 
 {- | What a row reads as. Total: every row is one of these, so dump, reports
 and SQL read any row, while an append refuses a run holding an 'Unknown'.
@@ -699,12 +697,17 @@ eventData = \case
     Chief event -> chiefEventData event
 
 eventOf :: Text -> Object -> Parser Event
-eventOf kind obj = case Map.lookup kind eventDecoderMap of
-    Just decoder -> decoder obj
-    Nothing -> case Map.lookup step outcomeParsers of
-        Just parser -> Took scope <$> parser obj
-        Nothing -> fail ("unknown event type " <> show kind)
+eventOf kind obj =
+    maybe (fail ("unknown event type " <> show kind)) ($ obj) (decoderOf kind)
+
+{- | The payload decoder of an event type by its name today, a step's with its
+scopes, such as @round/draft.done@; none for a type this kernel does not know.
+-}
+decoderOf :: Text -> Maybe (Object -> Parser Event)
+decoderOf kind =
+    Map.lookup kind eventDecoderMap <|> (inScope <$> Map.lookup step outcomeParsers)
   where
+    inScope parser = fmap (Took scope) . parser
     (scope, step) = unqualify kind
 
 eventDecoderMap :: Map Text (Object -> Parser Event)

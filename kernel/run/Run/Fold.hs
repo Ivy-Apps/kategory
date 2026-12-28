@@ -69,6 +69,7 @@ module Run.Fold (
     replay,
     replayLenient,
     unvoided,
+    outcomeUrl,
     runStart,
     fold,
     append,
@@ -354,7 +355,7 @@ import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Base,
     BreakdownTasks (..),
-    DraftPr,
+    DraftPr (..),
     EpicName,
     Judgement (..),
     NonBlank,
@@ -2891,6 +2892,20 @@ seedAt tiered state groups =
         tiered.tier
         tiered.facts
         (GroupCount (genericLength groups))
+
+-- | The PR an outcome drafts, or the issue it writes.
+outcomeUrl :: AnyOutcome -> Maybe Url
+outcomeUrl (AnyOutcome l (SomeOutcome _ _ o)) = case l of
+    BuildLayer -> (.url) <$> built o
+    TicketLayer -> ticketOf o
+    GatherLayer -> Nothing
+    PlanLayer -> Nothing
+    ReviewLayer -> Nothing
+    ReviewRunLayer -> Nothing
+    ShipLayer -> Nothing
+    FanLayer -> Nothing
+    PickLayer -> Nothing
+    FuelLayer -> Nothing
 
 -- | The draft PR a draft names.
 built :: Outcome (s :: BuildStep) l -> Maybe DraftPr

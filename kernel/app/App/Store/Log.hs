@@ -41,6 +41,7 @@ module App.Store.Log (
     gapsReport,
     terminalLines,
     usageReport,
+    search,
     sql,
     runLogIO,
     runLogWith,
@@ -53,6 +54,7 @@ module App.Store.Log (
 import App.Projections qualified as Registry
 import App.Relations (relations)
 import App.Reports qualified as Report
+import App.Search qualified as Search
 import Control.Exception (IOException, throw)
 import Data.Bifunctor (first)
 import Data.Containers.ListUtils (nubOrd)
@@ -201,6 +203,8 @@ data Log :: Effect where
     real store answers it, as 'Report'.
     -}
     ReportUsage :: Bounds -> Maybe RunId -> [Group] -> Log m Text
+    -- | The runs this query finds, best first. Only the real store answers it, as 'Report'.
+    Search :: Search.Query -> Log m Search.Found
     -- | One read-only SELECT's rows as TSV, or why it does not run. Only the real store answers it.
     Sql :: Text -> Log m (Either SqlRefusal Text)
 
@@ -442,6 +446,10 @@ gapsReport window repo format =
 usageReport :: (Log :> es) => Bounds -> Maybe RunId -> [Group] -> Eff es Text
 usageReport bounds run = send . ReportUsage bounds run
 
+-- | What @state show --find@ prints: the runs that hold these words, best first.
+search :: (Log :> es) => Search.Query -> Eff es Text
+search query = Search.foundText query <$> send (Search query)
+
 -- | One read-only SELECT's rows as TSV with a header, or why it does not run.
 sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
 sql = send . Sql
@@ -533,6 +541,14 @@ overRows upcasts = \case
             >>= orThrow . first (("a report's gaps: " <>) . Text.unpack) . GapsReport.reported
     ReportUsage bounds run groups ->
         send (Store.Reading (fmap tsv . usageOf bounds run groups))
+    Search query -> do
+        runs <- send (Store.Reading (\ro -> Search.inWindow upcasts ro query.window))
+        ranked <-
+            send (Store.Ranked query.words' (Search.docs query.chief runs.readable))
+        let (page, more) = Search.pageOf runs.readable ranked
+        whole <- traverse (send . Store.Rows . runIdText . (.run)) page
+        let hits = zipWith Search.hitOf page (map eventsIn whole)
+        pure Search.Found {hits, more, skipped = runs.skipped}
     Sql text ->
         send
             ( Store.Reading
@@ -545,6 +561,8 @@ overRows upcasts = \case
     logged (raw, stored) = (idIn raw, loggedOf upcasts stored)
     worktreeAt = Store.Worktree . Text.pack
     pathOf (Store.Worktree worktree) = Text.unpack worktree
+    -- None when a row of the run does not read.
+    eventsIn = either (const Nothing) (Just . (.events)) . loggedOf upcasts
     besideOf = \case
         PlacedAt worktree -> Store.InWorktree active (worktreeAt worktree)
         GapLinked root -> Store.Holding linkingType (map runIdText . linkedRoots root . map logged)

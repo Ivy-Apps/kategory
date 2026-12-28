@@ -26,6 +26,7 @@ module App.Reports (
     StoredOpen (..),
     openGaps,
     fixed,
+    readBack,
 ) where
 
 import Data.Aeson (FromJSON, eitherDecodeStrict)

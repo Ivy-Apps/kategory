@@ -15,7 +15,6 @@ import Facts.Questions.Data.Stored.Question (
     Basis (AnsweredBy),
     Kind (Design, Pick),
     Proposal (..),
-    replyWords,
  )
 import Facts.Questions.Testlib.QuestionGen (yesOn)
 import Hedgehog (Gen, assert, cover, forAll, (===))

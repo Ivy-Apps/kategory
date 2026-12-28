@@ -3,6 +3,7 @@ module Shared.Show (
     counted,
     spanText,
     firstLine,
+    clippedLine,
     onOneLine,
     jsonText,
     sqlLoad,
@@ -11,6 +12,8 @@ module Shared.Show (
 
 import Data.Aeson (Value, encode)
 import Data.ByteString.Lazy qualified as Lazy
+import Data.Foldable (find)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
@@ -32,6 +35,16 @@ spanText limit = case minutes `divMod` 60 of
 -- | A tool's output cut to its first line, for a one-line why.
 firstLine :: String -> Text
 firstLine = Text.strip . Text.takeWhile (/= '\n') . Text.pack
+
+{- | A text's first line that is not blank, stripped and cut to a width in
+characters. A cut line ends in @...@, past the width.
+-}
+clippedLine :: Int -> Text -> Text
+clippedLine width = cut . fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
+  where
+    cut line = case Text.splitAt width line of
+        (shown, "") -> shown
+        (shown, _) -> shown <> "..."
 
 {- | A text whole on one line: each run of blanks and line breaks is one
 space. 'Data.Char.isSpace' misses NEL, LINE SEPARATOR and PARAGRAPH SEPARATOR,

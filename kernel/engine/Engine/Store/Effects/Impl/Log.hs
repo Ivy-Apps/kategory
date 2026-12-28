@@ -14,6 +14,7 @@ import Engine.Store.Effects.Impl.Connection (
  )
 import Engine.Store.Effects.Impl.Events qualified as Store
 import Engine.Store.Effects.Impl.Projection (sqlData)
+import Engine.Store.Effects.Impl.Search qualified as Search
 import Engine.Store.Effects.Impl.Sql qualified as Sql
 import Engine.Store.Effects.Log
 import Engine.Store.Open (OpenRefusal)
@@ -53,6 +54,7 @@ onStore path op store = case op of
                     { select = \sql params -> Sql.select ro sql (map sqlData params)
                     , broken = throwIO . userError
                     }
+    Ranked words' docs -> Search.ranked words' docs
   where
     -- Local: a signature would name SQLite's connection, which only the store's modules may.
     besideRows = \case

@@ -14,7 +14,8 @@ Available commands:
   handback                 Record a role's hand-back, read from stdin
   next                     Print the next action, its facts and the step's task
   brief                    Print a role's brief, or a part of it
-  show                     Print where the run is and what it holds
+  show                     Print where the run is and what it holds; with
+                           --find, the past runs by words
   override                 Move the run to a state by hand, saying why
   void                     Void a line logged in error, by its seq, saying why
   move                     Move the run to another worktree; its notes stay

@@ -32,6 +32,7 @@ import Data.Bifunctor (first)
 import Data.Either (fromLeft, fromRight)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
 import Data.Set (Set)
@@ -49,6 +50,7 @@ import Engine.Run.Stored.Child (Stop (..), StopReason (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Store.Query (
+    Bounds (..),
     Group (..),
     Period (..),
     Range (..),
@@ -56,6 +58,7 @@ import Engine.Store.Query (
     Window (..),
     parseSince,
  )
+import Engine.Store.Search qualified as Search
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
@@ -220,6 +223,8 @@ spec = describe "App.Command" $ do
         helpOf argv = case parseCommand steps argv of
             Left said -> fromRight "not help" (usage "state" said)
             Right _ -> "not help"
+        -- Read on one line: optparse breaks the help at the terminal's width.
+        helpSays argv words' = words' `Text.isInfixOf` Text.unwords (Text.words (helpOf argv))
 
     describe "brief" $ do
         it "takes one step's section" $
@@ -1705,6 +1710,77 @@ spec = describe "App.Command" $ do
             map (\report -> sinceOf [report, "--since", "2026-12-01"]) ["runs", "gaps"]
                 `shouldBe` replicate 2 (Right (parseSince "2026-12-01T00:00:00Z"))
 
+    describe "a report's help" $ do
+        let says words' report = helpSays ["report", report, "--help"] words'
+        it "says a --since date is from the start of that UTC day, on every report" $
+            filter
+                (not . says "or a date, from the start of that UTC day")
+                ["runs", "steps", "signals", "gaps", "feedback", "waits", "usage"]
+                `shouldBe` []
+        it "says an --until date is that whole UTC day" $
+            "usage"
+                `shouldSatisfy` says "or a date for that whole UTC day, the end included"
+
+    describe "show --find" $ do
+        let searchOf argv =
+                parse ("show" : argv) >>= \case
+                    Search words' window -> Right (words', window)
+                    _ -> Left "not a search"
+            refused argv =
+                (\failure -> (failure.exit, failure.what, failure.fixes))
+                    <$> refusal ("show" : argv)
+        it "shows this run without it, as before" $
+            (parse ["show"] >>= \case OnRun ShowRun -> Right (); _ -> Left "not this run")
+                `shouldBe` Right ()
+        it "searches for the words, in the window whose ends are given" $
+            [ (NonEmpty.toList (fmap Search.wordText words'), window.since, window.until)
+            | argv <-
+                [ ["--find", " issues\troadmap "]
+                , ["--find", "issues", "--since", "2026-12-01", "--until", "2026-12-01"]
+                ]
+            , Right (words', window) <- [searchOf argv]
+            ]
+                `shouldBe` [ (["issues", "roadmap"], Nothing, Nothing)
+                           ,
+                               ( ["issues"]
+                               , parseSince "2026-12-01T00:00:00Z"
+                               , parseSince "2026-12-02T00:00:00Z"
+                               )
+                           ]
+        it "refuses --since or --until without it, with a search that runs" $
+            map (\option -> refused [option, "2026-12-01"]) ["--since", "--until"]
+                `shouldBe` [ Right
+                                ( BadInput
+                                , option <> " without --find"
+                                , pure ("state show --find \"issues roadmap\" " <> option <> " 2026-11-27")
+                                )
+                           | option <- ["--since", "--until"]
+                           ]
+        it "refuses a search with no word, exit 2" $
+            map (\words' -> refused ["--find", words']) ["", " \t\n", "\NUL"]
+                `shouldBe` replicate
+                    3
+                    ( Right
+                        ( BadInput
+                        , "--find with no word"
+                        , pure "state show --find \"issues roadmap\""
+                        )
+                    )
+        it "refuses a time that does not read, with a search that runs" $
+            refused ["--find", "issues", "--until", "yesterday"]
+                `shouldBe` Right
+                    ( BadInput
+                    , "--until yesterday"
+                    , pure "state show --find \"issues roadmap\" --until 2026-11-27T09:00:00Z"
+                    )
+        it "says in its help which part of a date's day each end takes" $
+            filter
+                (not . helpSays ["show", "--help"])
+                [ "or a date, from the start of that UTC day"
+                , "or a date for that whole UTC day, the end included"
+                ]
+                `shouldBe` []
+
     describe "help" $ do
         it "record's help lists every event the flow's arrows take from a lead" $
             -- An await's edges take no event, nor a fork of child runs', whose child's
@@ -1730,7 +1806,11 @@ spec = describe "App.Command" $ do
                 (take 3 . Text.lines . usageError "state" . parseCommand steps)
                 [["record", "gather.enough", "nope"], ["show", "nope"]]
                 `shouldBe` [ ["Invalid argument `nope'", "", "Usage: state record gather.enough"]
-                           , ["Invalid argument `nope'", "", "Usage: state show"]
+                           ,
+                               [ "Invalid argument `nope'"
+                               , ""
+                               , "Usage: state show [--find <words>] [--since <time>] [--until <time>]"
+                               ]
                            ]
 
         -- The text a reader sees, pinned whole.

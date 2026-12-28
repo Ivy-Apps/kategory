@@ -149,6 +149,7 @@ library engine
     Engine.Store.Effects.Impl.Log
     Engine.Store.Effects.Impl.Migration
     Engine.Store.Effects.Impl.Projection
+    Engine.Store.Effects.Impl.Search
     Engine.Store.Effects.Impl.Sql
     Engine.Store.Effects.Log
     Engine.Store.EventRow
@@ -160,6 +161,7 @@ library engine
     Engine.Store.Relation
     Engine.Store.Report
     Engine.Store.RunRow
+    Engine.Store.Search
     Engine.Store.Table
     Engine.Store.Tsv
     Engine.Store.Upcast
@@ -203,6 +205,8 @@ library joined-run
     App.RulesCheck.Faults
     App.RulesCheck.Samples
     App.RulesCheck.Shell
+    App.RunTexts
+    App.Search
     App.Shell
     App.Show
     App.SqlHelp
@@ -1015,6 +1019,7 @@ library engine-tests
     Engine.Store.QuerySpec
     Engine.Store.ReadSpec
     Engine.Store.ReportSpec
+    Engine.Store.SearchSpec
     Engine.Store.TsvSpec
 
   build-depends:
@@ -1140,6 +1145,8 @@ library app-tests
     App.RulesCheck.BookSpec
     App.RulesCheck.FaultsSpec
     App.RulesCheck.SamplesSpec
+    App.RunTextsSpec
+    App.SearchSpec
     App.Shell.ActSpec
     App.Shell.ActsSpec
     App.Shell.ArchiveSpec
@@ -1937,6 +1944,7 @@ test-suite state-e2e
     App.E2E.ResumeSpec
     App.E2E.ReviewerResumeSpec
     App.E2E.RulesCheckSpec
+    App.E2E.SearchSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
     App.E2E.TenXSpec

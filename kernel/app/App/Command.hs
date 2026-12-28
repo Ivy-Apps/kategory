@@ -166,6 +166,7 @@ import Engine.Run.Stored.Child (Child (..), Stop (..), StopReason)
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Query (
+    Bounds (..),
     Group,
     Range (..),
     Report (..),
@@ -177,6 +178,7 @@ import Engine.Store.Query (
     periodName,
     reportName,
  )
+import Engine.Store.Search qualified as Search
 import Facts.Feedback.Data.Stored.Feedback qualified as Feedback
 import Facts.Gaps.Data.Stored.Gap (GapChange, GapMove)
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
@@ -518,6 +520,8 @@ data Command
       if one is given, summed by these groups in this order, as TSV.
       -}
       ReportUsage Range (Maybe RunId) [Group]
+    | -- | The past runs active in this window that hold any of these words, best first.
+      Search (NonEmpty Search.Word) Bounds
     | {- | The report of the review run started last on this PR, in this
       format; its JSON on the head given, when the run stored none.
       -}
@@ -1028,8 +1032,8 @@ commandInfo steps scope argv =
                 )
             , sub
                 "show"
-                "Print where the run is and what it holds"
-                (pure (Right (OnRun ShowRun)))
+                "Print where the run is and what it holds; with --find, the past runs by words"
+                showOrSearch
             , freeText "override" "Move the run to a state by hand, saying why" $
                 (\target why -> Right (OnRun (Override (StateName target) why)))
                     <$> textArgument "<state>"
@@ -1406,6 +1410,39 @@ commandInfo steps scope argv =
             , sub "roles" "Print each role and its family" (pure (Right ListRoles))
             , sub "help" "Print this help" (pure (Right Help))
             ]
+    showOrSearch =
+        shownOf
+            <$> optional
+                ( textOption
+                    "find"
+                    "<words>"
+                    "list the past runs that hold any of these words, the best match first"
+                )
+            <*> optional
+                (sinceOption searchExample "with --find, only runs active at or after this time")
+            <*> optional
+                (untilOption searchExample "with --find, only runs active before this time")
+    shownOf words' since to = case (words', since, to) of
+        (Nothing, Nothing, Nothing) -> Right (OnRun ShowRun)
+        (Nothing, Just _, _) -> Left (lone "--since")
+        (Nothing, Nothing, Just _) -> Left (lone "--until")
+        (Just raw, _, _) ->
+            Search
+                <$> maybe (Left blankSearch) Right (Search.searchWords raw)
+                <*> (Bounds <$> sequenceA since <*> sequenceA to)
+    lone option =
+        Failure
+            BadInput
+            (option <> " without --find")
+            "it narrows a search over past runs, and state show alone prints this run"
+            (pure (searchExample <> " " <> option <> " 2026-11-27"))
+    blankSearch =
+        Failure
+            BadInput
+            "--find with no word"
+            "a search needs a word to look for"
+            (pure searchExample)
+    searchExample = "state show --find \"issues roadmap\""
     reportOf kind =
         sub
             (Text.unpack (reportName kind))
@@ -1414,7 +1451,10 @@ commandInfo steps scope argv =
     windowOf =
         (\since run -> Window <$> sequenceA since <*> traverse runId run)
             <$> optional
-                (sinceOption "runs" "only rows at or after this time, by each row's own time")
+                ( sinceOption
+                    "state report runs"
+                    "only rows at or after this time, by each row's own time"
+                )
             <*> runOption
     runOption =
         optional
@@ -1432,10 +1472,10 @@ commandInfo steps scope argv =
         )
             <$> optional
                 ( sinceOption
-                    "usage"
+                    "state report usage"
                     "only requests at or after this time, by each request's own time"
                 )
-            <*> optional (untilOption "usage" "only requests before this time")
+            <*> optional (untilOption "state report usage" "only requests before this time")
             <*> optional
                 ( textOption
                     "window"
@@ -1492,17 +1532,20 @@ commandInfo steps scope argv =
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
     -- Each end of a range with its own parser: a date is another time at each.
-    sinceOption = timeOption "since" parseSince
-    untilOption = timeOption "until" parseUntil
-    -- A time this report's option names, its fix that report's.
-    timeOption name parseTime report about =
+    sinceOption =
+        timeOption
+            "since"
+            "an RFC 3339 time, or a date, from the start of that UTC day"
+            parseSince
+    untilOption =
+        timeOption
+            "until"
+            "an RFC 3339 time, or a date for that whole UTC day, the end included"
+            parseUntil
+    -- The fix is this command with a time that reads.
+    timeOption name format parseTime command about =
         timeOf
-            <$> textOption
-                name
-                "<time>"
-                ( about
-                    <> "; an RFC 3339 time, or a date for that whole UTC day, the end included"
-                )
+            <$> textOption name "<time>" (about <> "; " <> format)
       where
         option = "--" <> Text.pack name
         timeOf raw =
@@ -1512,7 +1555,7 @@ commandInfo steps scope argv =
                         BadInput
                         (option <> " " <> raw)
                         "a time is a date, such as 2026-11-27, or an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
-                        (pure ("state report " <> report <> " " <> option <> " 2026-11-27T09:00:00Z"))
+                        (pure (command <> " " <> option <> " 2026-11-27T09:00:00Z"))
                     )
                 )
                 Right
@@ -3388,6 +3431,7 @@ hatchOf = \case
     Report {} -> Nothing
     ReportGaps {} -> Nothing
     ReportUsage {} -> Nothing
+    Search {} -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing
     Listen {} -> Nothing
