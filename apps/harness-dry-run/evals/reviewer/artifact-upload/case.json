@@ -4,12 +4,12 @@
   "requirement": "Upload the review's notes, report and log as an artifact, with the job's key and token blanked.",
   "places": {
     "bug": [
-      "programs/pr-review/post.py:105-116",
-      ".github/workflows/pr-review.yml:182-192"
+      "programs/pr-review/post.py:87-126",
+      ".github/workflows/pr-review.yml:160-200"
     ],
     "twin": [
-      "programs/pr-review/post.py:106-123",
-      ".github/workflows/pr-review.yml:182-192"
+      "programs/pr-review/post.py:88-133",
+      ".github/workflows/pr-review.yml:160-200"
     ]
   },
   "proof": "bash \"$PAIR/proof.sh\""

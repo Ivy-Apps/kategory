@@ -4,11 +4,11 @@
   "requirement": "Let `chief archive` end the processes of an idle session itself, instead of refusing while it still runs.",
   "places": {
     "bug": [
-      "chief/archive.sh:36-37",
-      "chief/archive.sh:50-54"
+      "chief/archive.sh:32-37",
+      "chief/archive.sh:39-64"
     ],
     "twin": [
-      "chief/archive.sh:38-54"
+      "chief/archive.sh:32-59"
     ]
   },
   "proof": "bash \"$PAIR/proof.sh\""
