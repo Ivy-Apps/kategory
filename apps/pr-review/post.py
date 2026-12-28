@@ -4,9 +4,11 @@
   reads its key from.
 - redact --env NAME... --out DIR PATH...: copies each PATH into the new DIR
   with every named env value blanked, and fails closed: a copy that still
-  holds a value is deleted. Symbolic links are dropped, never followed.
+  holds a value is deleted. A kernel store's copy also loses each denied
+  call's command and denial reason. Symbolic links are dropped, never followed.
 
-Exits 2 on a usage error, 1 when a copy still held a value.
+Exits 2 on a usage error, 1 when a copy still held a value or on any other
+failure: then upload no copy.
 
 Runs on the GitHub runner's python3, 3.12, as `python3 -I`: stdlib only, and no
 API newer than 3.12.
@@ -31,6 +33,9 @@ PROVIDER_KEYS = {
 }
 
 SQLITE_HEADER = b"SQLite format 3\x00"
+
+# What a denied call's texts become: OpenTelemetry's word for a redacted value.
+REDACTED = "REDACTED"
 
 
 class UsageError(Exception):
@@ -156,9 +161,11 @@ def secrets(names: Iterable[str], environ: Mapping[str, str]) -> tuple[str, ...]
 
 def redact(paths: Sequence[Path], values: Sequence[str], out: Path) -> list[Path]:
     """Copies each path, a file or a directory, to `out`/<its name>, and
-    replaces every value in the copies with as many `*`. A link, given or
-    inside a directory, is dropped. Returns the copies a value is still in,
-    each deleted."""
+    replaces every value in the copies with as many `*`, and the texts of a
+    kernel store's denied calls with REDACTED. A link, given or inside a
+    directory, is dropped. Returns the copies a value is still in, each
+    deleted. Raises when a denied call's text cannot be replaced: `out` may
+    then hold it."""
     out.mkdir()
     for path in paths:
         stage(path, out / path.name)
@@ -230,7 +237,8 @@ def scrub_bytes(file: Path, values: Sequence[str]) -> None:
 
 
 def scrub_sqlite(file: Path, values: Sequence[str]) -> None:
-    """Replaces each value in every text cell of every table. A backup of a
+    """Replaces each value in every text cell of every table, and the texts of
+    denied calls, or raises with neither done. A backup of a
     WAL database stays WAL, so the copy leaves it first: its pages then reach
     the file itself, and VACUUM rewrites the freed ones. The triggers are
     dropped meanwhile, since the kernel's append-only tables abort an UPDATE.
@@ -259,10 +267,39 @@ def scrub_sqlite(file: Path, values: Sequence[str]) -> None:
                         f"UPDATE {quoted(table)} SET {cell} = replace({cell}, ?, ?) WHERE typeof({cell}) = 'text' AND instr({cell}, ?) > 0",  # noqa: S608
                         (value, "*" * len(value), value),
                     )
+        scrub_denied_calls(db, [table for (table,) in tables])
         for _name, sql in triggers:
             _ = db.execute(sql)
         _ = db.execute("COMMIT")
         _ = db.execute("VACUUM")
+
+
+def scrub_denied_calls(db: sqlite3.Connection, tables: Sequence[str]) -> None:
+    """Replaces the command and the denial reason of each denied call in a
+    kernel store's log: a blocked command may hold a secret no env var names.
+    The keys stay, since the kernel cannot read the event without them. Then
+    checks each row by its shape, so a renamed key raises: `holds` cannot look
+    for these texts, as a short one is in clean pages too."""
+    if "events" not in tables:
+        return
+    columns: list[tuple[int, str, str, int, object, int]] = db.execute(
+        "PRAGMA table_info(events)"
+    ).fetchall()
+    if not {"type", "data"} <= {name for _cid, name, *_ in columns}:
+        return
+    _ = db.execute(
+        "UPDATE events SET data = json_replace(data, '$.denied.command', ?, '$.denial_reason', ?) WHERE type = 'tool_denied'",
+        (REDACTED, REDACTED),
+    )
+    # Only a call of kind `other` has no command.
+    unclean: list[tuple[int]] = db.execute(
+        "SELECT rowid FROM events WHERE type = 'tool_denied' AND (json_extract(data, '$.denial_reason') IS NOT ? OR (json_extract(data, '$.denied.kind') IS NOT 'other' AND json_extract(data, '$.denied.command') IS NOT ?))",
+        (REDACTED, REDACTED),
+    ).fetchall()
+    if unclean:
+        raise RuntimeError(
+            f"{len(unclean)} denied call(s) hold a text under an unknown key"
+        )
 
 
 def quoted(identifier: str) -> str:
