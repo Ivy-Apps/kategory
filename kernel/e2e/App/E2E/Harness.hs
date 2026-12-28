@@ -583,7 +583,11 @@ olderEvent = OlderEvent 2 "fuel" "{}"
 itemStarted :: Text -> OlderEvent
 itemStarted item =
     OlderEvent 1 "roadmap_item_building" $
-        "{\"item\":\"" <> item <> "\",\"session_id\":\"of-" <> item <> "\",\"bases\":[]}"
+        "{\"item\":\""
+            <> item
+            <> "\",\"session_id\":\"of-"
+            <> item
+            <> "\",\"bases\":[]}"
 
 -- | The watch saw the item's pull request, of this number, so.
 prSeen :: Text -> Int -> Text -> OlderEvent

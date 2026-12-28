@@ -150,7 +150,8 @@ chiefAndArchitect bin repo = do
 briefedAdd :: FilePath -> Repo -> IO (String -> String)
 briefedAdd bin repo = do
     brief <- storedBrief bin repo
-    pure (\item -> "add " <> item <> " --role engineer --brief " <> Text.unpack brief)
+    pure
+        (\item -> "add " <> item <> " --role engineer --brief " <> Text.unpack brief)
 
 -- | The @change@ that gives an item its draft pull request, of this number: without one, none is ready.
 drafted :: String -> Int -> String
