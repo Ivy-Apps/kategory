@@ -24,6 +24,19 @@ import Engine.Graph.Graph (Node (..), Place (..), placeName, places)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Lead))
+import Engine.Run.Stored.Event (
+    EngineEvent (
+        Extended,
+        Overridden,
+        Restarted,
+        SpanBound,
+        SpanEnded,
+        SpanStarted,
+        Started
+    ),
+    Start (..),
+ )
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf, genSaid)
 import Engine.Testlib.SpanGen (genAgentGone)
@@ -31,6 +44,7 @@ import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
@@ -42,16 +56,18 @@ import Facts.Questions.Data.Stored.Question (
     Route (..),
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask (deliver)
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..), Reviewer (..))
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (Whole))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot, placedSlot)
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Logic.Log (Shard (..), ShardScope (Whole))
 import Facts.Review.Logic.Seed (Tier (Code), Tiered (..))
 import Facts.Review.Logic.Seed qualified as Seed
 import Facts.Review.Testlib.Fixtures (path)
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -60,17 +76,11 @@ import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handover.Logic.Relay qualified as Relay
-import Run.Event hiding (Stopped)
-import Run.Event qualified as Event (Start (..))
-import Run.Fold (
-    RunState (..),
-    Triaging (..),
-    Worker (..),
-    WorkerNode (..),
-    replay,
- )
-import Run.Fold qualified as Fold
+import Run.Event
+import Run.Fold (Triaging (..), replay)
 import Run.Role (skipHere)
+import Run.State (RunState (..), Worker (..), WorkerNode (..))
+import Run.State qualified as State
 import Run.Testlib.EventGen (answeredHere, corrected, genStopgapEvent)
 import Run.Testlib.LogLines (fuelSet, logOf, start, started)
 import Run.Testlib.Outcomes (pickOf, runOf, skipOf)
@@ -103,6 +113,7 @@ import Run.Testlib.SpanLines (childSpawned)
 import Shared.Stored.FlowName (ReviewedFlow (..), flowText, ledFlow)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (epicNameText)
 import Shared.Stored.Text (OneLine)
 import Shared.Testlib.ArtifactGen (
@@ -303,11 +314,13 @@ spec = describe "App.Next" $ do
                     ( knobs Balanced
                         <> researched
                         <> [ stepTook ResearchHandedBack
-                           , SpanEnded
-                                (SpanId (fromIntegral (length (knobs Balanced <> researched))))
-                                (NoHandback Nothing)
-                                unreported
-                                Nothing
+                           , OfEngine
+                                ( SpanEnded
+                                    (SpanId (fromIntegral (length (knobs Balanced <> researched))))
+                                    (NoHandback Nothing)
+                                    unreported
+                                    Nothing
+                                )
                            ]
                     )
                 )
@@ -336,7 +349,7 @@ spec = describe "App.Next" $ do
                     , "state record gather.research"
                     , "state record extend <why>"
                     ]
-            next noFacts (runAt (onStuck <> [Extended "the user goes on"]))
+            next noFacts (runAt (onStuck <> [OfEngine (Extended "the user goes on")]))
                 `shouldBe` choosing
 
     it "names where a spawned step's outcomes lead, for the hook records them" $
@@ -437,7 +450,7 @@ spec = describe "App.Next" $ do
 
         it "still asks Confirm past the 20th question, and extend grants 20 more" $ do
             let atQuestion n = runAt (past 14 <> questioned n)
-                extended = questioned 20 <> [Extended "the user goes on"]
+                extended = questioned 20 <> [OfEngine (Extended "the user goes on")]
             ( next noFacts (atQuestion 19)
                 , next noFacts (atQuestion 20)
                 , foldMap
@@ -464,7 +477,7 @@ spec = describe "App.Next" $ do
                 noFacts
                 ( runAt
                     ( confirmAnswered (past 14 <> questioned 20) "questions"
-                        <> [Extended "the user asks questions first"]
+                        <> [OfEngine (Extended "the user asks questions first")]
                     )
                 )
                 `shouldBe` offering
@@ -690,7 +703,7 @@ spec = describe "App.Next" $ do
               , isNothing
                     ( due
                         noFacts {changedLines = Just changed}
-                        (runAt (knobs fuel)) {Fold.at = At place}
+                        (runAt (knobs fuel)) {State.at = At place}
                     )
               ]
                 `shouldBe` []
@@ -770,13 +783,13 @@ spec = describe "App.Next" $ do
             t2 = plainTask "t2" []
             heavy name = (plainTask name []) {heavy = True}
             asks = Question (QId (runId "c1") 1) Design (oneLine "which store?")
-            fromChild = Spawned (childOf "c1" "t1") : asksUp "c1" asks
+            fromChild = OfWorkgraph (Spawned (childOf "c1" "t1")) : asksUp "c1" asks
             nextIn tasks = next noFacts . tenXAt tasks
             -- What the run states of each task.
             taskLines tasks =
                 filter ("task " `Text.isPrefixOf`) . factLines tenXGraph noFacts . tenXAt tasks
         it "spawns the next free task" $
-            nextIn (t1 :| [t2]) [Spawned (childOf "c1" "t1")]
+            nextIn (t1 :| [t2]) [OfWorkgraph (Spawned (childOf "c1" "t1"))]
                 `shouldBe` engineerFor "t2"
         it "offers a 10x child at its fork, where the architect's offers none" $
             map
@@ -789,7 +802,7 @@ spec = describe "App.Next" $ do
             "has a child that ended unrecorded handed back first, one it holds finished never"
             $ [ next
                     noFacts {ended = [runId "c1"]}
-                    (tenXAt (t1 :| [t2]) (Spawned (childOf "c1" "t1") : said))
+                    (tenXAt (t1 :| [t2]) (OfWorkgraph (Spawned (childOf "c1" "t1")) : said))
               | said <-
                     [[], [childFinished "c1" "done"]]
               ]
@@ -797,35 +810,37 @@ spec = describe "App.Next" $ do
                            , offering ["state record task t1 review <url>"]
                            ]
         it "spawns a second heavy task while one runs" $
-            nextIn (heavy "t1" :| [heavy "t2"]) [Spawned (childOf "c1" "t1")]
+            nextIn (heavy "t1" :| [heavy "t2"]) [OfWorkgraph (Spawned (childOf "c1" "t1"))]
                 `shouldBe` engineerFor "t2"
         it "awaits a dependency's merge, not a park of its dependent" $ do
             let reviewed =
-                    [ Spawned (childOf "c1" "t1")
+                    [ OfWorkgraph (Spawned (childOf "c1" "t1"))
                     , childFinished "c1" "PR #1"
-                    , TaskMoved (refTo "t1") (InReview prUrl)
+                    , OfWorkgraph (TaskMoved (refTo "t1") (InReview prUrl))
                     ]
             map
                 (nextIn (t1 :| [plainTask "t2" ["t1"]]))
-                [reviewed, reviewed <> [TaskMoved (refTo "t1") (Merged prUrl)]]
+                [reviewed, reviewed <> [OfWorkgraph (TaskMoved (refTo "t1") (Merged prUrl))]]
                 `shouldBe` [ AwaitMerge ((TaskId "t1", Just prUrl) :| [])
                            , engineerFor "t2"
                            ]
         it "stops the run at merge once every task is parked" $
             nextIn
                 (t1 :| [t2])
-                [ TaskMoved (refTo "t1") (Parked "out of scope" Nothing)
-                , TaskMoved (refTo "t2") (Parked "not needed" Nothing)
+                [ OfWorkgraph (TaskMoved (refTo "t1") (Parked "out of scope" Nothing))
+                , OfWorkgraph (TaskMoved (refTo "t2") (Parked "not needed" Nothing))
                 ]
                 `shouldBe` offering ["state stop blocked \"all tasks parked\""]
         it "waits on the children while a task's dependencies run" $
-            nextIn (t1 :| [plainTask "t2" ["t1"]]) [Spawned (childOf "c1" "t1")]
+            nextIn
+                (t1 :| [plainTask "t2" ["t1"]])
+                [OfWorkgraph (Spawned (childOf "c1" "t1"))]
                 `shouldBe` AwaitChildren (TaskId "t1" :| [])
         it "spawns the next task once a spawn is recorded, never the same task twice" $
             map
                 (nextIn (t1 :| [t2]))
-                [ [Spawning (refTo "t1")]
-                , [Spawning (refTo "t1"), Spawning (refTo "t2")]
+                [ [OfWorkgraph (Spawning (refTo "t1"))]
+                , [OfWorkgraph (Spawning (refTo "t1")), OfWorkgraph (Spawning (refTo "t2"))]
                 ]
                 `shouldBe` [ engineerFor "t2"
                            , AwaitChildren (TaskId "t1" :| [TaskId "t2"])
@@ -836,35 +851,43 @@ spec = describe "App.Next" $ do
                 let asks2 = Question (QId (runId "c2") 1) Design (oneLine "which queue?")
                     both =
                         fromChild
-                            <> [RuledOn asks.qid ruling, Spawned (childOf "c2" "t2")]
+                            <> [ OfQuestion (RuledOn asks.qid ruling)
+                               , OfWorkgraph (Spawned (childOf "c2" "t2"))
+                               ]
                             <> asksUp "c2" asks2
-                            <> [RuledOn asks2.qid ruling]
+                            <> [OfQuestion (RuledOn asks2.qid ruling)]
                 map
                     (nextIn (t1 :| [t2]))
-                    [ both <> [Resumed (runId "c1") Nothing]
+                    [ both <> [OfWorkgraph (Resumed (runId "c1") Nothing)]
                     , both
-                        <> [Resumed (runId "c1") Nothing, Resumed (runId "c2") Nothing]
+                        <> [ OfWorkgraph (Resumed (runId "c1") Nothing)
+                           , OfWorkgraph (Resumed (runId "c2") Nothing)
+                           ]
                     ]
                     `shouldBe` [ Resume (runId "c2") "with the answer to c2:1: confirmed"
                                , AwaitChildren (TaskId "t1" :| [TaskId "t2"])
                                ]
         it "sends a child lost at a restart again, and waits on it once resumed" $ do
-            let lost = [Spawned (childOf "c1" "t1"), Restarted]
+            let lost = [OfWorkgraph (Spawned (childOf "c1" "t1")), OfEngine Restarted]
             map
                 (nextIn (t1 :| []))
-                [lost, lost <> [Resumed (runId "c1") Nothing]]
+                [lost, lost <> [OfWorkgraph (Resumed (runId "c1") Nothing)]]
                 `shouldBe` [ Resume (runId "c1") "lost at a restart: a fresh engineer with its spawn prompt"
                            , AwaitChildren (TaskId "t1" :| [])
                            ]
         it
             "sends a child whose agent is gone a fresh agent, saying why, and waits on it once resumed"
             $ do
-                let spawned = [Spawned (childOf "c1" "t1")]
+                let spawned = [OfWorkgraph (Spawned (childOf "c1" "t1"))]
                 map
                     (nextIn (t1 :| []))
-                    [ spawned <> [Gone (runId "c1") (HandoverBy User)]
-                    , spawned <> [Gone (runId "c1") (Released (oneLine "its session closed"))]
-                    , spawned <> [Gone (runId "c1") (HandoverBy User), Resumed (runId "c1") Nothing]
+                    [ spawned <> [OfWorkgraph (Gone (runId "c1") (HandoverBy User))]
+                    , spawned
+                        <> [OfWorkgraph (Gone (runId "c1") (Released (oneLine "its session closed")))]
+                    , spawned
+                        <> [ OfWorkgraph (Gone (runId "c1") (HandoverBy User))
+                           , OfWorkgraph (Resumed (runId "c1") Nothing)
+                           ]
                     ]
                     `shouldBe` [ Resume (runId "c1") "handed over (user): a fresh engineer with its spawn prompt"
                                , Resume
@@ -875,26 +898,28 @@ spec = describe "App.Next" $ do
         it "spawns a task added mid-run" $
             nextIn
                 (t1 :| [])
-                [Spawned (childOf "c1" "t1"), TaskAdded 1 (plainTask "fix" [])]
+                [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+                , OfWorkgraph (TaskAdded 1 (plainTask "fix" []))
+                ]
                 `shouldBe` engineerFor "fix"
         it "waits on CI no more once the child is resumed" $
             nextIn
                 (t1 :| [])
-                [ Spawned (childOf "c1" "t1")
+                [ OfWorkgraph (Spawned (childOf "c1" "t1"))
                 , handedBack "c1" (Awaits Ci (oneLine "https://pr/1"))
-                , Resumed (runId "c1") Nothing
+                , OfWorkgraph (Resumed (runId "c1") Nothing)
                 ]
                 `shouldBe` AwaitChildren (TaskId "t1" :| [])
         it "triages a child's stop before a retry, and retries once it is asked" $ do
             let stop = Stop Blocked "no access"
-                stopped = [Spawned (childOf "c1" "t1"), handedBack "c1" (Ended stop)]
+                stopped = [OfWorkgraph (Spawned (childOf "c1" "t1")), handedBack "c1" (Ended stop)]
                 triaged = Question (QId (runId "r7f2") 1) Stuck (oneLine "retry?")
             map
                 (nextIn (t1 :| []))
                 [ stopped
                 , stopped
                     <> [ askedFrom "c1" triaged
-                       , RuledOn triaged.qid ruling
+                       , OfQuestion (RuledOn triaged.qid ruling)
                        ]
                 ]
                 `shouldBe` [ TriageStop (runId "c1") (Just (TaskId "t1")) stop
@@ -904,11 +929,11 @@ spec = describe "App.Next" $ do
             let stop = Stop Blocked "no access"
                 triaged = Question (QId (runId "r7f2") 1) Stuck (oneLine "retry?")
                 twice =
-                    [ Spawned (childOf "c1" "t1")
+                    [ OfWorkgraph (Spawned (childOf "c1" "t1"))
                     , handedBack "c1" (Ended stop)
                     , askedFrom "c1" triaged
-                    , RuledOn triaged.qid ruling
-                    , Spawned (childOf "c2" "t1")
+                    , OfQuestion (RuledOn triaged.qid ruling)
+                    , OfWorkgraph (Spawned (childOf "c2" "t1"))
                     , handedBack "c2" (Ended stop)
                     ]
             nextIn (t1 :| []) twice
@@ -919,10 +944,10 @@ spec = describe "App.Next" $ do
         it "waits on the user's answer to a stopped child's question before a retry" $ do
             let stuckOn = Question (QId (runId "r7f2") 1) Stuck (oneLine "retry?")
                 forwarded =
-                    [ Spawned (childOf "c1" "t1")
+                    [ OfWorkgraph (Spawned (childOf "c1" "t1"))
                     , handedBack "c1" (Ended (Stop Blocked "no access"))
                     , askedFrom "c1" stuckOn
-                    , Forwarded stuckOn.qid TheUser
+                    , OfQuestion (Forwarded stuckOn.qid TheUser)
                     ]
             map
                 (nextIn (t1 :| []))
@@ -934,13 +959,13 @@ spec = describe "App.Next" $ do
             "waits on the merge loop at merge, and ends only once every task is merged or parked"
             $ do
                 let inReview =
-                        [ Spawned (childOf "c1" "t1")
+                        [ OfWorkgraph (Spawned (childOf "c1" "t1"))
                         , childFinished "c1" "PR #1"
-                        , TaskMoved (refTo "t1") (InReview prUrl)
+                        , OfWorkgraph (TaskMoved (refTo "t1") (InReview prUrl))
                         ]
                 map
                     (nextIn (t1 :| []))
-                    [inReview, inReview <> [TaskMoved (refTo "t1") (Merged prUrl)]]
+                    [inReview, inReview <> [OfWorkgraph (TaskMoved (refTo "t1") (Merged prUrl))]]
                     `shouldBe` [ AwaitMerge ((TaskId "t1", Just prUrl) :| [])
                                , offering ["state record merge.done <pr-url>", "state record merge.next_round"]
                                ]
@@ -948,17 +973,20 @@ spec = describe "App.Next" $ do
             "records and awaits the merge of a task ruled IMPORTANT, by its child or the run, like any other"
             $ do
                 let byChild =
-                        [ Spawned (childOf "c1" "t1")
+                        [ OfWorkgraph (Spawned (childOf "c1" "t1"))
                         , handedBack "c1" (Finished (oneLine "PR #1") Important)
                         ]
                     byRun =
                         fromChild
-                            <> [ RuledOn asks.qid ruling {weight = Important}
+                            <> [ OfQuestion (RuledOn asks.qid ruling {weight = Important})
                                , childFinished "c1" "PR #1"
                                ]
                 map
                     (nextIn (t1 :| []))
-                    [byChild, byRun, byChild <> [TaskMoved (refTo "t1") (InReview prUrl)]]
+                    [ byChild
+                    , byRun
+                    , byChild <> [OfWorkgraph (TaskMoved (refTo "t1") (InReview prUrl))]
+                    ]
                     `shouldBe` [ offering ["state record task t1 review <url>"]
                                , offering ["state record task t1 review <url>"]
                                , AwaitMerge ((TaskId "t1", Just prUrl) :| [])
@@ -976,57 +1004,61 @@ spec = describe "App.Next" $ do
                     task i = "t" <> i
                     back i =
                         [ childFinished ("c" <> i) "PR"
-                        , TaskMoved (refTo (task i)) (InReview (Url ("pr" <> i)))
+                        , OfWorkgraph (TaskMoved (refTo (task i)) (InReview (Url ("pr" <> i))))
                         ]
                 handBacks <- forAll (Gen.shuffle indices)
                 nextIn
                     (NonEmpty.fromList [plainTask (task i) [] | i <- indices])
-                    ([Spawned (childOf ("c" <> i) (task i)) | i <- indices] <> foldMap back handBacks)
+                    ( [OfWorkgraph (Spawned (childOf ("c" <> i) (task i))) | i <- indices]
+                        <> foldMap back handBacks
+                    )
                     === AwaitMerge
                         (NonEmpty.fromList [(TaskId (task i), Just (Url ("pr" <> i))) | i <- indices])
         it "spawns a task added at the merge" $ do
             let merged =
-                    [ Spawned (childOf "c1" "t1")
+                    [ OfWorkgraph (Spawned (childOf "c1" "t1"))
                     , childFinished "c1" "PR #1"
-                    , TaskMoved (refTo "t1") (Merged prUrl)
+                    , OfWorkgraph (TaskMoved (refTo "t1") (Merged prUrl))
                     ]
-            nextIn (t1 :| []) (merged <> [TaskAdded 1 (plainTask "fix" [])])
+            nextIn (t1 :| []) (merged <> [OfWorkgraph (TaskAdded 1 (plainTask "fix" []))])
                 `shouldBe` engineerFor "fix"
         it "resumes a ruled child while the user holds another child's question" $ do
             let asks2 = Question (QId (runId "c2") 1) Security (oneLine "token in env?")
                 forwarded =
                     fromChild
-                        <> [RuledOn asks.qid ruling, Spawned (childOf "c2" "t2")]
+                        <> [ OfQuestion (RuledOn asks.qid ruling)
+                           , OfWorkgraph (Spawned (childOf "c2" "t2"))
+                           ]
                         <> asksUp "c2" asks2
-                        <> [Forwarded asks2.qid TheUser]
+                        <> [OfQuestion (Forwarded asks2.qid TheUser)]
             map
                 (nextIn (t1 :| [t2]))
-                [forwarded, forwarded <> [Resumed (runId "c1") Nothing]]
+                [forwarded, forwarded <> [OfWorkgraph (Resumed (runId "c1") Nothing)]]
                 `shouldBe` [Resume (runId "c1") "with the answer to c1:1: confirmed", AwaitAnswer asks2]
         it "records a finished task's PR when the child's READY named none" $
             map
                 ( nextIn (t1 :| [t2])
-                    . ([Spawned (childOf "c1" "t1"), childFinished "c1" "done"] <>)
+                    . ([OfWorkgraph (Spawned (childOf "c1" "t1")), childFinished "c1" "done"] <>)
                 )
-                [[], [TaskMoved (refTo "t1") (InReview prUrl)]]
+                [[], [OfWorkgraph (TaskMoved (refTo "t1") (InReview prUrl))]]
                 `shouldBe` [ offering ["state record task t1 review <url>"]
                            , engineerFor "t2"
                            ]
         it "states a child's question no more once it is answered" $
-            taskLines (t1 :| []) (fromChild <> [RuledOn asks.qid ruling])
+            taskLines (t1 :| []) (fromChild <> [OfQuestion (RuledOn asks.qid ruling)])
                 `shouldBe` ["task t1: child c1 waits to resume, tries 1"]
         it "triages a child's question before anything else" $
             nextIn (t1 :| [t2]) fromChild
                 `shouldBe` Triage asks RulesOrForwards
         it "resumes a child with the ruling on its question" $
-            nextIn (t1 :| []) (fromChild <> [RuledOn asks.qid ruling])
+            nextIn (t1 :| []) (fromChild <> [OfQuestion (RuledOn asks.qid ruling)])
                 `shouldBe` Resume (runId "c1") "with the answer to c1:1: confirmed"
         it
             "resumes a child whose agent a restart lost as a fresh agent, with the answer"
             $ map
                 (nextIn (t1 :| []))
-                [ fromChild <> [Restarted, RuledOn asks.qid ruling]
-                , fromChild <> [RuledOn asks.qid ruling, Restarted]
+                [ fromChild <> [OfEngine Restarted, OfQuestion (RuledOn asks.qid ruling)]
+                , fromChild <> [OfQuestion (RuledOn asks.qid ruling), OfEngine Restarted]
                 ]
                 `shouldBe` replicate
                     2
@@ -1039,9 +1071,9 @@ spec = describe "App.Next" $ do
             $ nextIn
                 (t1 :| [])
                 ( fromChild
-                    <> [ RuledOn asks.qid ruling
-                       , Resumed (runId "c1") Nothing
-                       , Gone (runId "c1") (HandoverBy Context)
+                    <> [ OfQuestion (RuledOn asks.qid ruling)
+                       , OfWorkgraph (Resumed (runId "c1") Nothing)
+                       , OfWorkgraph (Gone (runId "c1") (HandoverBy Context))
                        ]
                 )
                 `shouldBe` Resume
@@ -1052,22 +1084,27 @@ spec = describe "App.Next" $ do
             nextIn
                 (t1 :| [])
                 ( fromChild
-                    <> [Restarted, RuledOn asks.qid ruling, Resumed (runId "c1") Nothing]
+                    <> [ OfEngine Restarted
+                       , OfQuestion (RuledOn asks.qid ruling)
+                       , OfWorkgraph (Resumed (runId "c1") Nothing)
+                       ]
                     <> asksUp "c1" asks2
-                    <> [RuledOn asks2.qid ruling]
+                    <> [OfQuestion (RuledOn asks2.qid ruling)]
                 )
                 `shouldBe` Resume (runId "c1") "with the answer to c1:2: confirmed"
         it "resumes a child with the answer that came down for its question" $
             nextIn
                 (t1 :| [])
                 ( fromChild
-                    <> [Forwarded asks.qid TheUser, answeredHere asks.qid (Chose "postgres") TheUser]
+                    <> [ OfQuestion (Forwarded asks.qid TheUser)
+                       , answeredHere asks.qid (Chose "postgres") TheUser
+                       ]
                 )
                 `shouldBe` Resume (runId "c1") "with the answer to c1:1: postgres"
         it "waits on the CI or merge a child handed back" $
             [ nextIn
                 (t1 :| [])
-                [ Spawned (childOf "c1" "t1")
+                [ OfWorkgraph (Spawned (childOf "c1" "t1"))
                 , handedBack "c1" (Awaits on (oneLine "https://pr/1"))
                 ]
             | on <- [Ci, Merge]
@@ -1076,12 +1113,14 @@ spec = describe "App.Next" $ do
         it "waits on CI with no PR known when the child handed up none" $
             nextIn
                 (t1 :| [])
-                [Spawned (childOf "c1" "t1"), handedBack "c1" (Awaits Ci (oneLine "the PR"))]
+                [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+                , handedBack "c1" (Awaits Ci (oneLine "the PR"))
+                ]
                 `shouldBe` AwaitOn (CiOn PrUnknown)
         it "waits on a finished task's CI, recording nothing" $ do
             let inCi =
-                    [ Spawned (childOf "c1" "t1")
-                    , TaskMoved (refTo "t1") (InCi prUrl)
+                    [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+                    , OfWorkgraph (TaskMoved (refTo "t1") (InCi prUrl))
                     , childFinished "c1" "PR #1"
                     ]
             (nextIn (t1 :| []) inCi, due noFacts (tenXAt (t1 :| []) inCi))
@@ -1089,16 +1128,16 @@ spec = describe "App.Next" $ do
         it "waits on the CI of every finished task's PR at once" $
             nextIn
                 (t1 :| [t2])
-                [ Spawned (childOf "c1" "t1")
-                , Spawned (childOf "c2" "t2")
-                , TaskMoved (refTo "t1") (InCi prUrl)
-                , TaskMoved (refTo "t2") (InCi (Url "https://pr/2"))
+                [ OfWorkgraph (Spawned (childOf "c1" "t1"))
+                , OfWorkgraph (Spawned (childOf "c2" "t2"))
+                , OfWorkgraph (TaskMoved (refTo "t1") (InCi prUrl))
+                , OfWorkgraph (TaskMoved (refTo "t2") (InCi (Url "https://pr/2")))
                 , childFinished "c1" "PR #1"
                 , childFinished "c2" "PR #2"
                 ]
                 `shouldBe` AwaitOn (CiOn (PrsKnown (prUrl :| [Url "https://pr/2"])))
         it "advises each other task's own action beside the most urgent, one per task" $ do
-            let ruled = fromChild <> [RuledOn asks.qid ruling]
+            let ruled = fromChild <> [OfQuestion (RuledOn asks.qid ruling)]
                 advice = advise steps tenXGraph noFacts (tenXAt (t1 :| [t2, plainTask "t3" []]) ruled)
             (advice.action, advice.more)
                 `shouldBe` ( Resume (runId "c1") "with the answer to c1:1: confirmed"
@@ -1111,7 +1150,9 @@ spec = describe "App.Next" $ do
             (advise steps tenXGraph noFacts (tenXAt (t1 :| [plainTask "t2" ["t1"]]) [])).more
                 `shouldBe` []
         it "states each task's child, PR and tries" $
-            taskLines (t1 :| [t2]) (fromChild <> [TaskMoved (refTo "t1") (InCi prUrl)])
+            taskLines
+                (t1 :| [t2])
+                (fromChild <> [OfWorkgraph (TaskMoved (refTo "t1") (InCi prUrl))])
                 `shouldBe` [ "task t1: child c1 asks c1:1, PR ci https://pr/1, tries 1"
                            , "task t2: not started, tries 0"
                            ]
@@ -1119,14 +1160,16 @@ spec = describe "App.Next" $ do
             taskLines
                 (t1 :| [])
                 ( fromChild
-                    <> [ RuledOn asks.qid ruling
-                       , Resumed (runId "c1") Nothing
-                       , Held (refTo "t1") (Url "https://pr/1#c")
+                    <> [ OfQuestion (RuledOn asks.qid ruling)
+                       , OfWorkgraph (Resumed (runId "c1") Nothing)
+                       , OfWorkgraph (Held (refTo "t1") (Url "https://pr/1#c"))
                        ]
                 )
                 `shouldBe` ["task t1: child c1 running, agent at work, tries 1, held https://pr/1#c"]
         it "states a child lost at a restart" $
-            taskLines (t1 :| []) [Spawned (childOf "c1" "t1"), Restarted]
+            taskLines
+                (t1 :| [])
+                [OfWorkgraph (Spawned (childOf "c1" "t1")), OfEngine Restarted]
                 `shouldBe` ["task t1: child c1 lost at a restart, tries 1"]
         it "show_says_a_child_lost_at_a_restart_exactly_where_next_resumes_it"
             . hedgehog
@@ -1168,10 +1211,13 @@ spec = describe "App.Next" $ do
                         , resumed == run'
                         , "a fresh engineer" `Text.isInfixOf` why
                         ]
-                events <- (<> [Spawned (childOf "c5" "t3")]) <$> forAll (genFanOutEvents tasks)
+                events <-
+                    (<> [OfWorkgraph (Spawned (childOf "c5" "t3"))])
+                        <$> forAll (genFanOutEvents tasks)
                 cause <- forAll genAgentGone
                 before <- evalEither (tenXReplay tasks events)
-                after <- evalEither (tenXReplay tasks (events <> [Gone gone cause]))
+                after <-
+                    evalEither (tenXReplay tasks (events <> [OfWorkgraph (Gone gone cause)]))
                 let standings =
                         [ (Set.member ref.task fan.atWork, Work.standing Task.kind fan c)
                         | fan <- Map.elems after.fans
@@ -1183,7 +1229,10 @@ spec = describe "App.Next" $ do
                 assert (not (null (freshFor gone after)))
                 resumed <-
                     evalEither
-                        (tenXReplay tasks (events <> [Gone gone cause, Resumed gone Nothing]))
+                        ( tenXReplay
+                            tasks
+                            (events <> [OfWorkgraph (Gone gone cause), OfWorkgraph (Resumed gone Nothing)])
+                        )
                 freshFor gone resumed === []
 
     describe "the reviewers' await" $ do
@@ -1220,14 +1269,19 @@ spec = describe "App.Next" $ do
             workerOf
                 continues
                 Balanced
-                (handedOver <> [continuation, ReviewerMoved apiHouseRules ReviewerStopped])
+                ( handedOver
+                    <> [continuation, OfReview (ReviewerMoved apiHouseRules ReviewerStopped)]
+                )
                 `shouldBe` reviewerSpawned
         it "spawns a successor where the resumed agent handed over again" $
             workerOf
                 continues
                 Balanced
                 ( handedOver
-                    <> [continuation, SpanBound (SpanId 9) (AgentId "a6"), handsOver (SpanId 9)]
+                    <> [ continuation
+                       , OfEngine (SpanBound (SpanId 9) (AgentId "a6"))
+                       , handsOver (SpanId 9)
+                       ]
                 )
                 `shouldBe` reviewerSpawned
         it "never resumes a reviewer's agent at Low, which leaves its files unread" $
@@ -1261,10 +1315,12 @@ spec = describe "App.Next" $ do
         it "has landed once the resumed agent handed back" $
             stepAt
                 0
-                (running <> [SpanBound (SpanId 9) (AgentId "a6"), handsOver (SpanId 9)])
+                ( running
+                    <> [OfEngine (SpanBound (SpanId 9) (AgentId "a6")), handsOver (SpanId 9)]
+                )
                 `shouldBe` Landed
         it "has landed once the kernel stopped waiting on the resume" $
-            stepAt 0 (running <> [ReviewerMoved apiHouseRules ReviewerStopped])
+            stepAt 0 (running <> [OfReview (ReviewerMoved apiHouseRules ReviewerStopped)])
                 `shouldBe` Landed
         it "awaits nothing where the interface continues no agent" $
             awaitStep
@@ -1372,8 +1428,8 @@ spec = describe "App.Next" $ do
                         replay
                             (flowGraph (ledFlow flow))
                             ( logOf
-                                ( Started began
-                                    :| Asked (Asking asked (StateName "gather") from) mempty
+                                ( OfEngine (Started began)
+                                    :| OfQuestion (Asked (Asking asked (StateName "gather") from) mempty)
                                     : events
                                 )
                             )
@@ -1387,8 +1443,8 @@ spec = describe "App.Next" $ do
                     "forwarded only"
                     (offered "state forward" && not (offered "state rule"))
                 (offered "state rule", offered "state forward")
-                    === ( taken (RuledOn asked.qid based)
-                        , taken (Forwarded asked.qid (Ask.deliver began.principal))
+                    === ( taken (OfQuestion (RuledOn asked.qid based))
+                        , taken (OfQuestion (Forwarded asked.qid (Ask.deliver began.principal)))
                         )
 
         it "asks the user a forwarded question, or hands it back to a parent run" $
@@ -1620,7 +1676,7 @@ spec = describe "App.Next" $ do
             "leaves a Design question bound for the user to the run once its plan is confirmed"
             $ byRow atImplement Design (oneLine "which store?")
                 `shouldBe` ( which
-                           , [Asked (Asking which slicesAwait Itself) mempty]
+                           , [OfQuestion (Asked (Asking which slicesAwait Itself) mempty)]
                            , "ANSWER yourself"
                            )
 
@@ -1652,9 +1708,11 @@ spec = describe "App.Next" $ do
             byRow atImplement Pick (oneLine "which rows?")
                 `shouldBe` ( whichRows
                            ,
-                               [ Asked
-                                    (Asking whichRows slicesAwait Itself)
-                                    mempty
+                               [ OfQuestion
+                                    ( Asked
+                                        (Asking whichRows slicesAwait Itself)
+                                        mempty
+                                    )
                                ]
                            , "ANSWER yourself"
                            )
@@ -1680,9 +1738,11 @@ spec = describe "App.Next" $ do
                 (ownAsk atImplement (QId run 1) ToUser Pick (oneLine "which rows?") mempty)
                 `shouldBe` Right
                     (
-                        [ Asked
-                            (Asking whichRows slicesAwait Itself)
-                            mempty
+                        [ OfQuestion
+                            ( Asked
+                                (Asking whichRows slicesAwait Itself)
+                                mempty
+                            )
                         ]
                     , "ANSWER yourself"
                     )
@@ -1736,22 +1796,24 @@ spec = describe "App.Next" $ do
     -- As init starts a 10x: at Max, given.
     tenXStarted =
         replayedOn tenXGraph . logOf $
-            Started start {Event.flow = Leads TenX} :| [fuelSet Max]
+            OfEngine (Started start {Event.flow = Leads TenX}) :| [fuelSet Max]
     gathering = StateName "gather"
     -- A researcher spawned, its span started: open in the ledger until it ends.
     researched =
         spawnedIn "gather"
-            <> [ SpanStarted
-                    ( SpanStart
-                        (AgentRole "researcher")
-                        (AgentRole "researcher")
-                        (Harness "claude-code")
-                        "research"
-                        Nothing
-                        Nothing
-                        Nothing
-                        NoRepo
-                        Fresh
+            <> [ OfEngine
+                    ( SpanStarted
+                        ( SpanStart
+                            (AgentRole "researcher")
+                            (AgentRole "researcher")
+                            (Harness "claude-code")
+                            "research"
+                            Nothing
+                            Nothing
+                            Nothing
+                            NoRepo
+                            Fresh
+                        )
                     )
                ]
     pickResearch = took "gather" "research"
@@ -1765,8 +1827,8 @@ spec = describe "App.Next" $ do
     goOn = Question (QId run 100) Stuck (oneLine "go on?")
     -- The run's question at this step, put to the user, who said yes.
     answeredYes question step =
-        [ Asked (Asking question step Itself) mempty
-        , Forwarded question.qid TheUser
+        [ OfQuestion (Asked (Asking question step Itself) mempty)
+        , OfQuestion (Forwarded question.qid TheUser)
         , answeredHere question.qid (Chose "yes") TheUser
         ]
     -- What @state next@ explains at the gather's pick.
@@ -1796,15 +1858,20 @@ spec = describe "App.Next" $ do
     stuckRounds one two = [picked one] <> fixed <> [picked two]
     -- Past its plan's confirm, the run rules on its own Stuck question.
     ruledStuck answer =
-        [ Asked (Asking goOn (StateName "fix") Itself) mempty
-        , RuledOn
-            goOn.qid
-            (Proposal (oneLine answer) (oneLine "why") (oneLine "cost") Nothing Routine)
+        [ OfQuestion (Asked (Asking goOn (StateName "fix") Itself) mempty)
+        , OfQuestion
+            ( RuledOn
+                goOn.qid
+                (Proposal (oneLine answer) (oneLine "why") (oneLine "cost") Nothing Routine)
+            )
         ]
     -- A question of the run's own sent up: asked, then forwarded at once.
     askedUp question step line above =
         ( question
-        , [Asked (Asking question step Itself) mempty, Forwarded question.qid above]
+        ,
+            [ OfQuestion (Asked (Asking question step Itself) mempty)
+            , OfQuestion (Forwarded question.qid above)
+            ]
         , line
         )
     -- The start of a lead whose interface can wait.
@@ -1841,7 +1908,7 @@ engineerFor :: Text -> Action
 engineerFor task = Spawn (AgentRole "engineer") (Just (ForTask (TaskId task)))
 
 handedBack :: Text -> Said -> Event
-handedBack child = HandedBack (runId child) Nothing
+handedBack child = OfWorkgraph . HandedBack (runId child) Nothing
 
 -- | The child finished as Routine, its line saying this.
 childFinished :: Text -> Text -> Event
@@ -1850,7 +1917,8 @@ childFinished child line = handedBack child (Finished (oneLine line) Routine)
 -- | The question asked at the fan-out in this child's name.
 askedFrom :: Text -> Question -> Event
 askedFrom child question =
-    Asked (Asking question (StateName "engineers") (ChildRun (runId child))) mempty
+    OfQuestion
+        (Asked (Asking question (StateName "engineers") (ChildRun (runId child))) mempty)
 
 -- | The child hands its question up, and the run asks it.
 asksUp :: Text -> Question -> [Event]
@@ -1864,7 +1932,7 @@ bareAdvice where' action = Advice action [] (where' :| []) Nothing [] [] "" Fals
 architectOf :: [Event] -> RunState
 architectOf events =
     replayedOn architectGraph . logOf $
-        Started start {Event.flow = Leads Architect} :| events
+        OfEngine (Started start {Event.flow = Leads Architect}) :| events
 
 -- | The notes file an architect run of 'start' names at its end.
 architectNotes :: FilePath
@@ -1907,11 +1975,14 @@ genFanOutEvents tasks = do
     task = Gen.element ["t1", "t2"]
     event =
         Gen.choice
-            [ Spawned <$> (childOf <$> child <*> task)
-            , pure Restarted
-            , Resumed . runId <$> child <*> pure Nothing
-            , HandedBack . runId <$> child <*> pure Nothing <*> genSaid
-            , TaskMoved . refTo <$> task <*> genTaskState
+            [ OfWorkgraph . Spawned <$> (childOf <$> child <*> task)
+            , pure (OfEngine Restarted)
+            , (\a b -> OfWorkgraph (Resumed a b)) . runId <$> child <*> pure Nothing
+            , (\a b c -> OfWorkgraph (HandedBack a b c)) . runId
+                <$> child
+                <*> pure Nothing
+                <*> genSaid
+            , (\a b -> OfWorkgraph (TaskMoved a b)) . refTo <$> task <*> genTaskState
             ]
     accepted kept e = either (const kept) (const (kept <> [e])) (tenXReplay tasks (kept <> [e]))
 
@@ -2005,13 +2076,15 @@ reviewersAt ops fuel events =
 reviewersLog :: Set.Set Op -> Fuel -> [Event] -> NonEmpty Envelope
 reviewersLog ops fuel events =
     logOf
-        ( Started
-            start
-                { Event.flow = Reviews Review (ReviewsFrom (Branch "main"))
-                , interface = ops
-                }
+        ( OfEngine
+            ( Started
+                start
+                    { Event.flow = Reviews Review (ReviewsFrom (Branch "main"))
+                    , interface = ops
+                    }
+            )
             :| [ fuelSet fuel
-               , Overridden (StateName "review_plan") "the sources are gathered"
+               , OfEngine (Overridden (StateName "review_plan") "the sources are gathered")
                ]
             <> events
         )
@@ -2032,20 +2105,22 @@ sent as span 6, bound to agent a6, which handed over with its files unread.
 -}
 handedOver :: [Event]
 handedOver =
-    [ ReviewerPlanted apiPlaced
-    , ShardPlanned
-        ( Shard
-            (shardId "api")
-            (titled "the API")
-            (titled "its handlers change together")
-            (path "src/Api.hs" :| [path "src/Ui.hs"])
-            []
-            []
-            Whole
+    [ OfReview (ReviewerPlanted apiPlaced)
+    , OfReview
+        ( ShardPlanned
+            ( Shard
+                (shardId "api")
+                (titled "the API")
+                (titled "its handlers change together")
+                (path "src/Api.hs" :| [path "src/Ui.hs"])
+                []
+                []
+                Whole
+            )
         )
     , stepTook (ReviewPlanDone (Tiered Code Seed.noFacts) [])
     , reviewerSpan Fresh
-    , SpanBound (SpanId 6) (AgentId "a6")
+    , OfEngine (SpanBound (SpanId 6) (AgentId "a6"))
     , handsOver (SpanId 6)
     ]
 
@@ -2056,27 +2131,31 @@ continuation = reviewerSpan (Continues (SpanId 6))
 -- | A span of the house-rules lane on shard api.
 reviewerSpan :: SpanOrigin -> Event
 reviewerSpan origin =
-    SpanStarted
-        ( SpanStart
-            (AgentRole "house-rules-reviewer")
-            (AgentRole "reviewer")
-            (Harness "claude-code")
-            "Review it.\nReviewer: house-rules@api\n"
-            Nothing
-            Nothing
-            Nothing
-            NoRepo
-            origin
+    OfEngine
+        ( SpanStarted
+            ( SpanStart
+                (AgentRole "house-rules-reviewer")
+                (AgentRole "reviewer")
+                (Harness "claude-code")
+                "Review it.\nReviewer: house-rules@api\n"
+                Nothing
+                Nothing
+                Nothing
+                NoRepo
+                origin
+            )
         )
 
 -- | This span handed over: its AWAIT.
 handsOver :: SpanId -> Event
 handsOver span' =
-    SpanEnded
-        span'
-        (WithHandback (Told AwaitWord) "AWAIT files left")
-        unreported
-        Nothing
+    OfEngine
+        ( SpanEnded
+            span'
+            (WithHandback (Told AwaitWord) "AWAIT files left")
+            unreported
+            Nothing
+        )
 
 -- | The fresh spawn of the house-rules lane on shard api, its first words.
 reviewerSpawned :: [Text]

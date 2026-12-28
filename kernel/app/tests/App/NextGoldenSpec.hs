@@ -41,6 +41,8 @@ import Engine.Graph.Graph (Node (..), OpenGraph, placeName, places)
 import Engine.Graph.Path (forkPasses, joinPasses)
 import Engine.Graph.Step (StateName (..), stateNameText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Op (Spawner), Principal (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
@@ -51,10 +53,13 @@ import Engine.Run.Stored.Span (
     unreported,
  )
 import Facts.Questions.Data.Stored.Question (Kind (..), Question (..))
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.BodyKind (
     BodyKind (CodeContext, PrBody, RepoRules, Risk, SimilarPrs),
  )
 import Facts.Review.Data.Stored.Finding (Severity (Major), atLine)
+import Facts.Review.Data.Stored.Raise (RaisedIn (ThisRound))
+import Facts.Review.Data.Stored.Raise qualified as Log (Raise (At))
 import Facts.Review.Data.Stored.Reviewer (
     Depth (..),
     LockedReviewer (..),
@@ -65,15 +70,11 @@ import Facts.Review.Data.Stored.Slot (
     placedSlot,
     wholeDiff,
  )
+import Facts.Review.Data.Stored.Source (Source (Body), SourceOrigin (Gathered))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Logic.Log (
-    RaisedIn (ThisRound),
-    Source (Body),
-    SourceOrigin (Gathered),
- )
-import Facts.Review.Logic.Log qualified as Log (Raise (At))
 import Facts.Review.Logic.Seed (DiffFacts (..), Tier (..), Tiered (..))
 import Facts.Review.Testlib.Fixtures (findingAt, line, path)
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceEnding (..),
@@ -89,16 +90,9 @@ import Processes.Handover.Logic.Relay (
  )
 import Processes.Hooks.Logic.Hook (Begin (..), flowSkill, leadSkillName)
 import Run.Catalog (outcome)
-import Run.Event (Event (..), Start (..))
-import Run.Event qualified as Event (Start (..))
-import Run.Fold (
-    Refusal,
-    RunState (..),
-    Triaging (..),
-    Worker (..),
-    WorkerNode (..),
-    replay,
- )
+import Run.Event (Event (..))
+import Run.Fold (Triaging (..), replay)
+import Run.State (Refusal, RunState (..), Worker (..), WorkerNode (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (
@@ -264,28 +258,35 @@ spec = describe "the advice at every state" $ do
             reviewGraph
             (Reviews Review (ReviewsFrom (Branch "main")))
             [ fuelSet Balanced
-            , ReviewGathered Gathered (Body PrBody "# Limit requests\n\nAdds a limiter.")
-            , ReviewGathered Gathered (Body RepoRules "CLAUDE.md\n")
-            , ReviewGathered
-                Gathered
-                (Body CodeContext "## researcher\n\nThe limiter wraps every handler.")
-            , ReviewGathered
-                Gathered
-                (Body Risk "## skeptic\n\nREADY\nA restart resets the count.")
-            , ReviewGathered Gathered (Body SimilarPrs "#12 Add a rate limit")
-            , Overridden (StateName "review_plan") "the sources are gathered"
-            , ReviewerPlanted (wholeDiff (Locked HouseRules))
-            , ReviewerPlanted (wholeDiff (Locked (Blockers Standard)))
-            , ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| [])))
+            , OfReview
+                (ReviewGathered Gathered (Body PrBody "# Limit requests\n\nAdds a limiter."))
+            , OfReview (ReviewGathered Gathered (Body RepoRules "CLAUDE.md\n"))
+            , OfReview
+                ( ReviewGathered
+                    Gathered
+                    (Body CodeContext "## researcher\n\nThe limiter wraps every handler.")
+                )
+            , OfReview
+                ( ReviewGathered
+                    Gathered
+                    (Body Risk "## skeptic\n\nREADY\nA restart resets the count.")
+                )
+            , OfReview (ReviewGathered Gathered (Body SimilarPrs "#12 Add a rate limit"))
+            , OfEngine (Overridden (StateName "review_plan") "the sources are gathered")
+            , OfReview (ReviewerPlanted (wholeDiff (Locked HouseRules)))
+            , OfReview (ReviewerPlanted (wholeDiff (Locked (Blockers Standard))))
+            , OfReview (ReviewerPlanted (wholeDiff (Grouped 1 (requirementId 1 :| []))))
             , Took
                 mempty
                 ( outcome
                     (ReviewPlanDone (Tiered Code (DiffFacts False False)) [])
                 )
             , -- Untriaged, so triage's advice lists every decision's form.
-              FindingRaised
-                (Log.At (ThisRound WholeDiff Nothing))
-                (findingAt "1.blockers.1" (atLine (path "src/Api.hs") (line 3)) Major)
+              OfReview
+                ( FindingRaised
+                    (Log.At (ThisRound WholeDiff Nothing))
+                    (findingAt "1.blockers.1" (atLine (path "src/Api.hs") (line 3)) Major)
+                )
             ]
     -- A fresh run of a flow its role leads, past its Fuel step.
     ledAt led fuel = ranIn (RunGen.flowGraph (ledFlow led)) (Leads led) [fuelSet fuel]
@@ -293,7 +294,7 @@ spec = describe "the advice at every state" $ do
 -- | The user's run of this flow after these events, started in @/work@.
 ranIn :: OpenGraph -> RunFlow -> [Event] -> RunState
 ranIn graph flow events =
-    replayedOn graph . logOf $ Started begun :| events
+    replayedOn graph . logOf $ OfEngine (Started begun) :| events
   where
     begun =
         Start
@@ -334,7 +335,8 @@ sliceScenes =
             <> sentDone "S1"
             <> [ merged "S1"
                , sent "S3" 1
-               , SliceChanged (Slice (sliceId "S3") [] (titled "build S3, then test it") Builds)
+               , OfWorkgraph
+                    (SliceChanged (Slice (sliceId "S3") [] (titled "build S3, then test it") Builds))
                ]
         )
     , Scene
@@ -352,7 +354,8 @@ sliceScenes =
         Max
         ( toImplement
             <> [ sent "S1" 1
-               , SliceChanged (Slice (sliceId "S1") [] (titled "build S1, then test it") Builds)
+               , OfWorkgraph
+                    (SliceChanged (Slice (sliceId "S1") [] (titled "build S1, then test it") Builds))
                , ended "S1" BriefDone
                ]
         )
@@ -391,40 +394,44 @@ sliceScenes =
     ]
   where
     fourDrawn =
-        [ SliceAdded (sliceOf "S1" [])
-        , SliceAdded (sliceOf "S2" ["S1"])
-        , SliceAdded (sliceOf "S3" [])
-        , SliceAdded (sliceOf "S4" ["S2", "S3"])
+        [ OfWorkgraph (SliceAdded (sliceOf "S1" []))
+        , OfWorkgraph (SliceAdded (sliceOf "S2" ["S1"]))
+        , OfWorkgraph (SliceAdded (sliceOf "S3" []))
+        , OfWorkgraph (SliceAdded (sliceOf "S4" ["S2", "S3"]))
         ]
     toImplement = fourDrawn <> [Took mempty (outcome SliceDone)]
-    dropAll = map (SliceDropped . sliceId) ["S4", "S2", "S3", "S1"]
-    sent slice version = SliceMoved (sliceId slice) (WorkerSent version)
-    ended slice ending = SliceMoved (sliceId slice) (WorkerEnded 1 ending Set.empty)
+    dropAll = map (OfWorkgraph . SliceDropped . sliceId) ["S4", "S2", "S3", "S1"]
+    sent slice version = OfWorkgraph (SliceMoved (sliceId slice) (WorkerSent version))
+    ended slice ending = OfWorkgraph (SliceMoved (sliceId slice) (WorkerEnded 1 ending Set.empty))
     sentDone slice = [sent slice 1, ended slice BriefDone]
     failed slice = ended slice BriefFailed
-    merged slice = SliceMoved (sliceId slice) (SliceMerged mergeSha Nothing)
+    merged slice = OfWorkgraph (SliceMoved (sliceId slice) (SliceMerged mergeSha Nothing))
     spanFor slice = implementerSpan ("Slice: " <> slice <> "\nBrief: v1\n\nBuild it.\n")
     implementerSpan brief =
-        SpanStarted
-            ( SpanStart
-                (AgentRole "implementer")
-                (AgentRole "implementer")
-                (Harness "claude-code")
-                brief
-                Nothing
-                Nothing
-                Nothing
-                NoRepo
-                Fresh
+        OfEngine
+            ( SpanStarted
+                ( SpanStart
+                    (AgentRole "implementer")
+                    (AgentRole "implementer")
+                    (Harness "claude-code")
+                    brief
+                    Nothing
+                    Nothing
+                    Nothing
+                    NoRepo
+                    Fresh
+                )
             )
     -- The span the events end with ends with no hand-back: its seq follows the start, the Fuel and 'toSlice'.
     endedSilently events =
         events
-            <> [ SpanEnded
-                    (SpanId (fromIntegral (1 + length toSlice + length events)))
-                    (NoHandback Nothing)
-                    unreported
-                    Nothing
+            <> [ OfEngine
+                    ( SpanEnded
+                        (SpanId (fromIntegral (1 + length toSlice + length events)))
+                        (NoHandback Nothing)
+                        unreported
+                        Nothing
+                    )
                ]
 
 {- | Each line 'deliver' prints for an action, under its arm's name, its
@@ -534,8 +541,8 @@ seededArm steps flow from fuel state =
         <$> replay
             graph
             ( logOf
-                ( Started from {Event.flow = Leads flow}
-                    :| [fuelSet fuel, Overridden state "the dry run seeds an arm"]
+                ( OfEngine (Started from {Event.flow = Leads flow})
+                    :| [fuelSet fuel, OfEngine (Overridden state "the dry run seeds an arm")]
                 )
             )
   where

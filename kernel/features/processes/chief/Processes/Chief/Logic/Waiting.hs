@@ -74,9 +74,17 @@ import Engine.Graph.Effect (Waiting (Merge))
 import Engine.Graph.Step (stepName)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Said (Awaits), Stop, StopCause)
+import Engine.Run.Stored.Event (
+    EngineEvent (Overridden, SessionStarted),
+    Session (..),
+    Start (..),
+ )
+import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, GapSourced))
 import Facts.Planning.Data.Stored.Step.Plan qualified as Plan (Sing (Confirm))
+import Facts.Questions.Api (QuestionEvent (Asked))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
+import Facts.Questions.Data.Stored.Decider (Decider (..))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
     Question (..),
@@ -110,30 +118,16 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (WakeArmed, WakeChecked),
     WakeDecision (..),
  )
-import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
+import Run.Claim (Claim (..), latestClaim)
 import Run.Event (
-    Decider (..),
     Envelope (..),
-    Event (
-        Asked,
-        Chief,
-        GapMoved,
-        GapSame,
-        GapSourced,
-        Observed,
-        Overridden,
-        Roadmap,
-        SessionStarted,
-        Took
-    ),
-    Session (..),
-    Start (..),
+    Event (Chief, Observed, OfEngine, OfGap, OfQuestion, Roadmap, Took),
     placeOf,
  )
-import Run.Fold (RunState (..), askedAt, pendingAt)
-import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity)
+import Run.State (RunState (..), askedAt, pendingAt)
+import Run.State qualified as State
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (FlowName)
 import Shared.Stored.Id (RunId, SessionId)
@@ -264,7 +258,7 @@ openQuestions lineage
             (openedAt lineage asking.question.qid)
             line.ts
         | line <- keptLines lineage
-        , Asked asking _ <- [line.event]
+        , OfQuestion (Asked asking _) <- [line.event]
         , Just (pending, due) <- [waitsOn lineage.state asking.question.qid]
         ]
     | otherwise = []
@@ -455,9 +449,9 @@ lastProgress lineage = maximum (map newest (everyRun lineage))
         -- An edit of the items is work, what chief or its watch logs of them is not.
         Roadmap event -> loggedBy (roadmapEventType event) == AnyRun
         -- What another run may write of a gap of this one.
-        GapMoved _ _ -> False
-        GapSourced _ _ -> False
-        GapSame _ _ -> False
+        OfGap (GapMoved _ _) -> False
+        OfGap (GapSourced _ _) -> False
+        OfGap (GapSame _ _) -> False
         event -> acts event
 
 {- | Whether its own wake started the last turn of the run's agent, after this
@@ -505,13 +499,13 @@ waitsForMerge = any (waits . (.state)) . everyRun
 unaskedConfirm :: Lineage -> Bool
 unaskedConfirm lineage =
     askedAt lineage.state == stepName Plan.Confirm
-        && null [() | Asked _ _ <- takeWhile (not . moved) newestFirst]
+        && null [() | OfQuestion (Asked _ _) <- takeWhile (not . moved) newestFirst]
   where
     newestFirst = map (.event) (reverse (keptLines lineage))
     -- Only these two events change the step: any other, a new one too, does not.
     moved = \case
         Took _ _ -> True
-        Overridden _ _ -> True
+        OfEngine (Overridden _ _) -> True
         _ -> False
 
 usersRoots :: [Member] -> [Lineage]
@@ -547,13 +541,13 @@ leadOf logged = lead <$> latestClaim logged
         [ transcript
         | line <- toList logged
         , line.seq == claim.seq
-        , SessionStarted bind <- [line.event]
+        , OfEngine (SessionStarted bind) <- [line.event]
         , Just transcript <- [bind.transcript]
         ]
 
 -- | How the run got over, none while it goes on.
 endingOf :: RunState -> Maybe Ending
-endingOf state = case Fold.standingOf state of
+endingOf state = case State.standingOf state of
     RunActive -> Nothing
     RunFinished -> Just EndFinished
     RunStopped stop -> Just (EndStopped stop)

@@ -37,15 +37,15 @@ import Engine.Graph.Flow (unqualify)
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Upcast (Upcasts (..), shipped, versionOf)
 import Hedgehog (footnote, forAll, (===))
-import Run.Event (Envelope (..))
-import Run.EventCodec (
+import Run.Codec (
     Decoded (Known),
     decodeRow,
-    eventDecoders,
+    eventNames,
     eventRow,
     outcomeParsers,
  )
-import Run.EventCodec qualified as Payload
+import Run.Codec qualified as Payload
+import Run.Event (Envelope (..))
 import Run.Testlib.EventGen (genEnvelope)
 import Shared.Testlib.Files (packageFiles)
 import System.FilePath (takeDirectory, takeExtension)
@@ -85,6 +85,13 @@ spec = describe "event payload corpus" $ do
         frozenCases
             >>= traverse_ (\r -> expectation (Live r.eventType r.schemaVersion) r.payload)
 
+    -- Text, not JSON, so the order of the keys is held too.
+    it "writes every frozen case at today's version back byte for byte" $
+        frozenCases
+            >>= traverse_
+                (\r -> known (decodeRow shipped r) $ \e -> caseLine e `shouldBe` rowLine r)
+                . filter atToday
+
     -- One generated event holds few of the shapes, so this takes many.
     beforeAll (foldMap writtenShapes <$> frozenCases)
         . modifyMaxSuccess (const 5000)
@@ -105,7 +112,7 @@ data Entry
 
 -- | Every name the kernel decodes: its own event types and the steps' outcomes.
 liveNames :: [Text]
-liveNames = map fst eventDecoders <> Map.keys outcomeParsers
+liveNames = eventNames <> Map.keys outcomeParsers
 
 catalogue :: [Entry]
 catalogue =
@@ -156,13 +163,13 @@ expectation entry payload = case entry of
         Payload.Retired _ -> pure ()
         other -> expectationFailure (show other)
   where
-    known :: Decoded -> (Envelope -> IO ()) -> IO ()
-    known decoded check = case decoded of
-        Known e -> check e
-        other -> expectationFailure (show other)
-
     json :: Text -> Maybe Value
     json = decodeStrictText
+
+known :: Decoded -> (Envelope -> IO ()) -> IO ()
+known decoded check = case decoded of
+    Known e -> check e
+    other -> expectationFailure (show other)
 
 -- | A row the CLI wrote, so its digest is NULL, of the type at the version.
 row :: Text -> Int64 -> Text -> EventRow
@@ -196,20 +203,23 @@ frozenCases = do
 
 -- | An event as its line in the frozen file.
 caseLine :: Envelope -> String
-caseLine e =
+caseLine = rowLine . eventRow
+
+rowLine :: EventRow -> String
+rowLine r =
     Text.unpack $
-        Text.intercalate
-            "\t"
-            [written.eventType, Text.pack (show written.schemaVersion), written.payload]
-  where
-    written = eventRow e
+        Text.intercalate "\t" [r.eventType, Text.pack (show r.schemaVersion), r.payload]
+
+-- | Whether the kernel still writes the row's type at the row's version.
+atToday :: EventRow -> Bool
+atToday r = r.schemaVersion == versionOf shipped r.eventType
 
 {- | The shapes a frozen case pins as written: an older version's case pins only
 that it reads.
 -}
 writtenShapes :: EventRow -> Set Text
 writtenShapes frozen = case decodeRow shipped frozen of
-    Known e | frozen.schemaVersion == versionOf shipped frozen.eventType -> shapes e
+    Known e | atToday frozen -> shapes e
     Known _ -> Set.empty
     Payload.Retired _ -> Set.empty
     Payload.Unknown _ -> Set.empty

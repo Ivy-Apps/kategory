@@ -8,8 +8,8 @@ The pattern, for a new observation:
 * a case here, its data in nominal types and closed SUMs, never a bare
   string for a kind;
 * its own wire type in 'observationType', version 1, and its payload in
-  "Run.EventCodec" ('Run.EventCodec.eventData', and its decoder in
-  'Run.EventCodec.eventDecoders');
+  "Run.Codec" ('Run.Codec.observationData', and its decoder in
+  'Run.Codec.observationReaders');
 * a generator in @run/testlib/Run/Testlib/ObservationGen.hs@ and a payload golden
   @golden/payload/<type>.json@ with one line per case of its unions;
 * its frozen fixture @golden/events/<type>/v1.json@, one payload, and its
@@ -49,7 +49,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Engine.Graph.Flow (AgentRole (..))
 import Facts.Review.Data.Stored.Finding (FindingId, findingIdText)
-import Facts.Review.Logic.Handback (Repair, repairCase, repairCaseText)
+import Facts.Review.Data.Stored.Repair (Repair, repairCase, repairCaseText)
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Data.Stored.Refusal (
     Refusal,

@@ -7,9 +7,6 @@ module Facts.Review.Logic.Log (
     ReviewLog (..),
     empty,
     Logged (..),
-    RaisedIn (..),
-    Raise (..),
-    raisedConcern,
     currentRound,
     Triage (..),
     Refusal (..),
@@ -73,25 +70,11 @@ module Facts.Review.Logic.Log (
     gatheredHunks,
     ShardRef (..),
     shardRefText,
-    Shard (..),
-    ShardScope (..),
     ReadOf (..),
-    SourceOrigin (..),
     researchOrigin,
-    sourceOriginText,
-    Source (..),
-    SourceKind (..),
-    sourceKind,
-    sourceKindText,
     BodyKind (..),
     bodyKindText,
-    Diff (..),
-    DiffFile (..),
     locationCode,
-    Change (..),
-    ChangeCase (..),
-    changeCase,
-    changeCaseText,
 ) where
 
 import Data.Either (partitionEithers, rights)
@@ -111,6 +94,7 @@ import Facts.Review.Data.Stored.BodyKind (
     bodyKindText,
     requiredAtGather,
  )
+import Facts.Review.Data.Stored.Cause (CauseId, Listing, Owner, noListing)
 import Facts.Review.Data.Stored.Finding (
     Category (Requirement),
     ConcernId (..),
@@ -121,8 +105,6 @@ import Facts.Review.Data.Stored.Finding (
     DropReason (..),
     Finding (..),
     FindingId (..),
-    FindingNo,
-    Line,
     LineCount (..),
     Location,
     Round,
@@ -139,7 +121,9 @@ import Facts.Review.Data.Stored.Finding (
     parseNewDecision,
     pathFromTop,
  )
+import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..), raisedConcern)
 import Facts.Review.Data.Stored.Reviewer (ReviewerId (..))
+import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (..))
 import Facts.Review.Data.Stored.Slot (
     ShardRef (..),
     Slot (..),
@@ -147,29 +131,30 @@ import Facts.Review.Data.Stored.Slot (
     slotReads,
     slotText,
  )
-import Facts.Review.Logic.Cause (CauseId, Listing, Owner, noListing)
+import Facts.Review.Data.Stored.Source (
+    Change (..),
+    Diff (..),
+    DiffFile (..),
+    Source (..),
+    SourceKind (..),
+    SourceOrigin (..),
+    TestMarks,
+    sourceKind,
+ )
+import Facts.Review.Data.Stored.Verification (Verification)
 import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Conversation (Association, Author, Conversation)
 import Facts.Review.Logic.Seed (Tiered, reachOf)
-import Facts.Review.Logic.Skip (Filter, Skip (..))
-import Facts.Review.Logic.TestCode (Code, TestMarks, codeIn)
-import Facts.Review.Logic.Verification (GroupStanding, Verification)
-import Facts.Review.View.Render (Hunk, Hunks, ReviewView (..), RunFacts)
+import Facts.Review.Logic.Skip (Skip (..))
+import Facts.Review.Logic.TestCode (Code, codeIn)
+import Facts.Review.Logic.Verification (GroupStanding)
+import Facts.Review.View.Render (Hunks, ReviewView (..), RunFacts)
 import Facts.Review.View.Render qualified as Render (Place (Outside), place)
-import Shared.Stored.FilePath (FileAt (..), Path, pathText)
+import Shared.Stored.FilePath (FileAt (..), Line, Path, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel)
-import Shared.Stored.Id (ShardId, SpanId, seamsShard, shardIdText)
-import Shared.Stored.LineCounts (Lines)
+import Shared.Stored.Id (ShardId, seamsShard, shardIdText)
 import Shared.Stored.RequirementId (RequirementId)
-import Shared.Stored.StepArtifact (
-    Branch,
-    Judgement,
-    NonBlank,
-    RunFlow (..),
-    Sha,
-    Url,
- )
+import Shared.Stored.StepArtifact (Judgement, NonBlank, RunFlow (..), Sha, Url)
 
 -- | A review run's log of its review: empty before its first review event.
 data ReviewLog = ReviewLog
@@ -226,28 +211,6 @@ data ConcernState = Open | RaisedAs (NonEmpty FindingId) | DroppedFor Discard
 -- | A finding as raised, where it was raised, and the lead's call on it.
 data Logged = Logged {finding :: Finding FindingId, place :: RaisedIn, triage :: Triage}
     deriving stock (Eq, Show)
-
-{- | Where a finding was raised: in a shard this round, or by an earlier
-round, the latest that posted it, as gather reads it back from the PR.
-This round's names the span of the reviewer's worker that raised it, as
-the writer knew it: none for one the lead raised from a concern, a
-hand-back piped in by hand or an older log. An earlier round's names no
-span of this run.
--}
-data RaisedIn = ThisRound ShardRef (Maybe SpanId) | PostedIn Round
-    deriving stock (Eq, Show)
-
-{- | Who raised a finding: a reviewer or an earlier round, where it says
-('RaisedIn'); or the lead, from the concern of this number that the
-finding's own reviewer left in its round. That concern's slot is its place,
-so no raise can name a place or a concern that contradicts the other.
--}
-data Raise = At RaisedIn | FromConcern FindingNo
-    deriving stock (Eq, Show)
-
--- | The concern a raise 'FromConcern' this number names, of the finding's round and reviewer.
-raisedConcern :: FindingId -> FindingNo -> ConcernId
-raisedConcern fid = ConcernId fid.round fid.reviewer
 
 -- | The latest call on a finding, the lead's or the kernel's drop ('outsideDiff'): a re-triage replaces it.
 data Triage = Untriaged | Triaged Decision
@@ -1184,34 +1147,6 @@ gatheredHunks log' =
 diffFiles :: ReviewLog -> [DiffFile]
 diffFiles = maybe [] (.files) . diffOf
 
-{- | A part of the diff the lead gives its own reviewers: the files they
-review and the files they read for context.
--}
-data Shard = Shard
-    { id :: ShardId
-    , title :: NonBlank
-    , why :: NonBlank
-    , assigned :: NonEmpty Path
-    , context :: [Path]
-    , ports :: [Path]
-    -- ^ The files or directories whose code the shard's moves or rewrites: the bug lanes check it keeps their inputs.
-    , scope :: ShardScope
-    }
-    deriving stock (Eq, Show)
-
-{- | What of a shard's code its reviewers judge: all of it, or only its
-tests, which the single lanes skip ("Facts.Review.Logic.Evolve.plants"), as
-tests hold none of their bugs. The lead judges a shard tests-only: one
-holding goldens, schemas, fixtures that encode behaviour, seed data or
-credential-like files is not, as the blockers lane's sweep would skip them.
--}
-data ShardScope = Whole | TestsOnly
-    deriving stock (Eq, Show, Enum, Bounded)
-
--- | Gathered by this run, or inherited from its parent engineer run.
-data SourceOrigin = Gathered | Inherited
-    deriving stock (Eq, Show, Enum, Bounded)
-
 {- | Where the review's code context came from: 'Inherited' only under an
 engineer run, whose gather writes it ("Run.Fold.gatherWrite"). A
 review that gathered none yet has research of its own to come.
@@ -1220,91 +1155,6 @@ researchOrigin :: ReviewLog -> SourceOrigin
 researchOrigin log' = case Map.lookup (BodyOf CodeContext) log'.sources of
     Just (origin, _) -> origin
     Nothing -> Gathered
-
-sourceOriginText :: SourceOrigin -> Text
-sourceOriginText = \case
-    Gathered -> "gathered"
-    Inherited -> "inherited"
-
-{- | What the reviewers read besides the code: the diff's index, a text of
-one kind, the PR's conversation as data, which stands for the
-'EarlierThreads' kind, or the PR's description with its author and their
-tie to the repository, which stands for the 'PrBody' kind. A log an older
-kernel wrote holds either kind as a text. A gather logs each required kind
-once and an optional one only when found ('gatherComplete').
--}
-data Source
-    = DiffIndex Diff
-    | Body BodyKind Text
-    | Conversation Conversation
-    | Description Author Association Text
-    deriving stock (Eq, Show)
-
-{- | The diff under review as gather read it: the ref it was read from,
-the commit it ends at, the latest round that posted on its PR, and its
-files.
--}
-data Diff = Diff
-    { base :: Maybe Branch
-    -- ^ As @ctx diff@ took it. None in a log an older kernel wrote, which did not log it.
-    , headSha :: Maybe Sha
-    -- ^ None in a log an older kernel wrote, which did not log it.
-    , lastPosted :: Maybe Round
-    -- ^ None before any round posted, and on a diff with no PR.
-    , files :: [DiffFile]
-    , lines :: Maybe Lines
-    {- ^ From the base to the head, as @git diff --numstat@ counts them. None
-    when git could not count them, and in a log an older kernel wrote.
-    -}
-    }
-    deriving stock (Eq, Show)
-
--- | A 'Source''s kind alone, without its files or text.
-data SourceKind = DiffIndexKind | BodyOf BodyKind
-    deriving stock (Eq, Ord, Show)
-
-{- | 'DiffIndexKind', then each 'BodyKind' in order, so 'parseByName' reads
-every kind. The same order as 'Ord''s.
--}
-instance Bounded SourceKind where
-    minBound = DiffIndexKind
-    maxBound = BodyOf maxBound
-
-instance Enum SourceKind where
-    fromEnum = \case
-        DiffIndexKind -> 0
-        BodyOf kind -> 1 + fromEnum kind
-    toEnum = \case
-        0 -> DiffIndexKind
-        n -> BodyOf (toEnum (n - 1))
-
-    -- The default runs past 'maxBound': it counts up 'Int's.
-    enumFrom from = enumFromTo from maxBound
-
-sourceKind :: Source -> SourceKind
-sourceKind = \case
-    DiffIndex _ -> DiffIndexKind
-    Body kind _ -> BodyOf kind
-    Conversation _ -> BodyOf EarlierThreads
-    Description {} -> BodyOf PrBody
-
--- | As the log's @source@ key spells it.
-sourceKindText :: SourceKind -> Text
-sourceKindText = \case
-    DiffIndexKind -> "diff_index"
-    BodyOf kind -> bodyKindText kind
-
-{- | A file of the diff: how it changed, the filter that marked it, if one
-did, what marks its test code, and its hunks.
--}
-data DiffFile = DiffFile
-    { path :: Path
-    , change :: Change
-    , filtered :: Maybe Filter
-    , marks :: TestMarks
-    , hunks :: [Hunk]
-    }
-    deriving stock (Eq, Show)
 
 {- | Whether a location is test code, by the marks gather read of its file in
 the diff. A path outside the diff has none: its path alone decides.
@@ -1315,36 +1165,3 @@ locationCode = codeIn . fileMarks
 -- | What marks each diff file's test code, by its path.
 fileMarks :: [DiffFile] -> Map Path TestMarks
 fileMarks files = Map.fromList [(file.path, file.marks) | file <- files]
-
--- | A file's change as @git diff --name-status@ tells it: a rename or copy from its source path.
-data Change = Added | Modified | Deleted | Renamed Path | Copied Path | TypeChanged
-    deriving stock (Eq, Show)
-
--- | A 'Change''s case alone, without its source path.
-data ChangeCase
-    = AddedCase
-    | ModifiedCase
-    | DeletedCase
-    | RenamedCase
-    | CopiedCase
-    | TypeChangedCase
-    deriving stock (Eq, Show, Enum, Bounded)
-
-changeCase :: Change -> ChangeCase
-changeCase = \case
-    Added -> AddedCase
-    Modified -> ModifiedCase
-    Deleted -> DeletedCase
-    Renamed _ -> RenamedCase
-    Copied _ -> CopiedCase
-    TypeChanged -> TypeChangedCase
-
--- | As the log's @status@ key spells it.
-changeCaseText :: ChangeCase -> Text
-changeCaseText = \case
-    AddedCase -> "added"
-    ModifiedCase -> "modified"
-    DeletedCase -> "deleted"
-    RenamedCase -> "renamed"
-    CopiedCase -> "copied"
-    TypeChangedCase -> "type_changed"

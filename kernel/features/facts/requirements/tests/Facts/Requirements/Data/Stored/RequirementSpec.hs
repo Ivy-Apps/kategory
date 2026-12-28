@@ -14,6 +14,8 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Engine.Run.Stored.Event (EngineEvent (..))
+import Facts.Requirements.Data.Stored.Event (RequirementEvent (..))
 import Facts.Requirements.Data.Stored.Requirement (
     Refusal (..),
     Requirement (..),
@@ -30,7 +32,8 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (Event (..))
-import Run.Fold (Refusal (RequirementRefused), RunState (..), replay)
+import Run.Fold (replay)
+import Run.State (Refusal (RequirementRefused), RunState (..))
 import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.Fuel (PerFuel (..), atFuel, monotone)
@@ -145,21 +148,21 @@ spec = describe "requirements" $ do
                 fmap (Requirement.markdown . (.requirements))
                     . replay g
                     . logOf
-                    . (Started start :|)
+                    . (OfEngine (Started start) :|)
         it "folds adds, changes and drops into the run's requirements" $
             markdownOf
-                [ RequirementAdded (r 1) (plan "a")
-                , RequirementAdded (r 2) (plan "b")
-                , RequirementChanged (r 2) (titled "b2")
-                , RequirementDropped (r 1)
+                [ OfRequirement (RequirementAdded (r 1) (plan "a"))
+                , OfRequirement (RequirementAdded (r 2) (plan "b"))
+                , OfRequirement (RequirementChanged (r 2) (titled "b2"))
+                , OfRequirement (RequirementDropped (r 1))
                 ]
                 `shouldBe` Right "- R2 (v2): b2\n"
 
         it "refuses a change of a dropped requirement" $
             markdownOf
-                [ RequirementAdded (r 1) (plan "a")
-                , RequirementDropped (r 1)
-                , RequirementChanged (r 1) (titled "b")
+                [ OfRequirement (RequirementAdded (r 1) (plan "a"))
+                , OfRequirement (RequirementDropped (r 1))
+                , OfRequirement (RequirementChanged (r 1) (titled "b"))
                 ]
                 `shouldBe` Left (RequirementRefused (Dropped (r 1)))
 

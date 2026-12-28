@@ -22,23 +22,25 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Question (Question (..), Reply, deliver)
-import Numeric.Natural (Natural)
-import Run.Event (
+import Engine.Run.Stored.Event (EngineEvent (Voided), Start (..))
+import Facts.Notes.Api (NoteEvent (Instructed))
+import Facts.Notes.Data.Stored.Instruction (
     About (..),
-    Decider (..),
-    Envelope (..),
-    Event (Answered, Asked, Instructed, Voided),
     Instruction (..),
     InstructionKind (RuleInstruction),
-    Start (..),
  )
-import Run.Fold (Refusal (AnsweredOtherwise), RunState (..), pendingAt)
+import Facts.Questions.Api (QuestionEvent (Answered, Asked))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Decider (Decider (..))
+import Facts.Questions.Data.Stored.Question (Question (..), deliver)
+import Numeric.Natural (Natural)
+import Run.Event (Envelope (..), Event (OfEngine, OfNote, OfQuestion))
 import Run.Fold qualified as Fold
+import Run.State (Refusal (AnsweredOtherwise), RunState (..), pendingAt)
 import Shared.List (lastMaybe)
 import Shared.Stored.Id (RunId)
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply)
 
 -- | A reply given to a question, who decided it, and the seq of its line.
 data Decided = Decided
@@ -91,7 +93,7 @@ askingOf :: (Foldable t) => t Envelope -> QId -> Maybe Asking
 askingOf logged qid =
     listToMaybe
         [ asking
-        | Asked asking _ <- map (.event) (toList logged)
+        | OfQuestion (Asked asking _) <- map (.event) (toList logged)
         , asking.question.qid == qid
         ]
 
@@ -111,7 +113,7 @@ askerBelow run logged qid@(QId asker _) = do
 answerIn :: Envelope -> [Decided]
 answerIn envelope =
     [ Decided qid reply decider envelope.seq
-    | Answered qid reply _ decider <- [envelope.event]
+    | OfQuestion (Answered qid reply _ decider) <- [envelope.event]
     ]
 
 {- | What a relayed answer logs. Abstract, so its fallback cannot be
@@ -167,7 +169,7 @@ toLog state logged qid reply decider = case decider of
             Logs []
         | Just chiefs <- find isChiefs decisions ->
             LogsElse
-                ( Voided chiefs.line "the user answered it, through chief"
+                ( OfEngine (Voided chiefs.line "the user answered it, through chief")
                     : overOlder verbatim <> [answer]
                 )
                 (said verbatim)
@@ -176,12 +178,14 @@ toLog state logged qid reply decider = case decider of
     open = isJust (pendingAt state qid)
     decisions = filter ((== qid) . (.qid)) (decided state logged)
     usersWord = lastMaybe (filter (not . isChiefs) decisions)
-    answer = Answered qid reply (deliver state.start.principal) decider
+    answer = OfQuestion (Answered qid reply (deliver state.start.principal) decider)
     overOlder verbatim = [said verbatim | isJust saidBefore]
     said verbatim =
-        Instructed
-            (Instruction RuleInstruction verbatim (Just (About qid reply)))
-            saidBefore
+        OfNote
+            ( Instructed
+                (Instruction RuleInstruction verbatim (Just (About qid reply)))
+                saidBefore
+            )
     -- The words in force on this question: the new ones retire them.
     saidBefore =
         listToMaybe
