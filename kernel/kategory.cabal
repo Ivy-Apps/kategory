@@ -632,6 +632,17 @@ library shared-testlib
     , text
     , time
 
+library engine-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  engine/testlib
+  exposed-modules: Engine.Store.Testlib.Doubles.Log
+  build-depends:
+    , aeson
+    , containers
+    , effectful
+    , kategory:engine
+    , text
+
 library run-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  run/testlib
@@ -704,11 +715,11 @@ library app-testlib
     , hedgehog
     , hspec
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-gaps
     , kategory:facts-questions
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:facts-usage
     , kategory:joined-run
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
@@ -1053,6 +1064,7 @@ library app-tests
     , hspec-hedgehog
     , kategory:app-testlib
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-feedback
     , kategory:facts-gaps
@@ -1236,6 +1248,7 @@ library facts-usage-tests
     , hspec-hedgehog
     , kategory:app-testlib
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-usage
     , kategory:facts-usage-testlib
     , kategory:joined-run

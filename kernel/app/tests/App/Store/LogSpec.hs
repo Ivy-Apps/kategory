@@ -19,7 +19,7 @@ import App.Store.Log (
     locked,
  )
 import App.Store.Log qualified as Log
-import App.Testlib.Doubles.Log (noRuns, runLogInMemory, written)
+import App.Testlib.Doubles.Log (runLogInMemory)
 import Control.Exception (IOException)
 import Control.Exception qualified as Exception
 import Control.Monad (replicateM_)
@@ -57,6 +57,7 @@ import Engine.Store.Effects.Log (Position (..))
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
+import Engine.Store.Testlib.Doubles.Log (noRuns, written)
 import Engine.Store.Upcast (Upcasts, shipped, versionOf)
 import Facts.Review.Logic.Log qualified as ReviewLog
 import Facts.Usage.Testlib.UsageGen (genUsageRow)
@@ -320,7 +321,7 @@ inMemory upcasts seeded byHand program =
         for_ byHand $ \write ->
             get
                 >>= either (throwIO . userError) put
-                    . written (runId (runOf write)) (Batch write [])
+                    . written (runOf write) (Batch write [])
         program
 
 -- | The run a write's rows belong to.

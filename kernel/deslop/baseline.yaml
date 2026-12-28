@@ -377,7 +377,6 @@
 - tests#a-double-is-of-its-own-effect#lib/app-testlib/App/Testlib/Doubles/Log
 - tests#a-double-knows-interface-and-data#lib/app-testlib/App/Testlib/Doubles/Log
 - tests#a-double-knows-interface-and-data#lib/processes-chief-testlib/Processes/Chief/Testlib/Doubles/Sessions
-- tests#an-effect-has-a-double#lib/engine/Engine/Store/Effects/Log
 - tests#only-effects-interpret#lib/app-testlib/App/Testlib/ChiefWorld
 - tests#only-effects-interpret#lib/app-testlib/App/Testlib/World
 - tests#only-effects-interpret#lib/app-tests/App/Shell/ActSpec
