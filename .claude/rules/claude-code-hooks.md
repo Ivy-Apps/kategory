@@ -48,9 +48,9 @@ is left to the owner.
 first request of every role, lead and flow skill, raw, as
 `<flavor>/<name>.json`: `hookContract.captures`. `probe-agents-hooks` names
 it, so CI builds it. Nix derives each flavor's names from `agents.manifest`
-and the flows' `leads`; one with no capture fails the build. A capture's `sent`, the
-hook lines and brief it expects, is written by hand in `capture.py`: change it
-with the kernel's text.
+and the flows' `leads`; one with no capture fails the build. A capture's
+`sent`, the hook lines and brief it expects, is written by hand in
+`capture.py`: change it with the kernel's text.
 
 ### `adapter`
 

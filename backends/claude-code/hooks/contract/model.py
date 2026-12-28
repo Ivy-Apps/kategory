@@ -3,9 +3,10 @@
 
 `serve` answers `POST /v1/messages` with one streamed turn
 (https://docs.anthropic.com/en/api/messages-streaming), the one its caller's
-function picks. The probe's is `reply`, which picks by who asks (the lead, a probe subagent or the compactor) and how many turns that
-conversation already holds. A request it has no turn for gets a 400 naming it,
-which `claude` reports and exits on, where a 500 would be retried until timeout.
+function picks. The probe's is `reply`, which picks by who asks (the lead, a
+probe subagent or the compactor) and how many turns that conversation already
+holds. A request it has no turn for gets a 400 naming it, which `claude`
+reports and exits on, where a 500 would be retried until timeout.
 The failing subagent gets a 400 on every request, so it ends in a StopFailure.
 A subagent lead resumes the subagent it spawned, which runs beside it.
 """
@@ -113,6 +114,19 @@ def bash(command: str) -> ToolUse:
     return ToolUse("Bash", {"command": command, "description": command})
 
 
+def spawn(subagent_type: str, description: str, prompt: str) -> ToolUse:
+    """A foreground spawn: the lead's next turn waits for the subagent's end."""
+    return ToolUse(
+        "Agent",
+        {
+            "subagent_type": subagent_type,
+            "description": description,
+            "prompt": prompt,
+            "run_in_background": False,
+        },
+    )
+
+
 # The two conversations, one turn per request. Each Bash call is one the
 # probe's settings allow, and the lead spawns in the foreground, so the run
 # needs no permission prompt and ends when the lead does.
@@ -122,33 +136,9 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
         bash("cd sub"),
         bash("pwd"),
         bash(FAILING_COMMAND),
-        ToolUse(
-            "Agent",
-            {
-                "subagent_type": SUBAGENT_TYPE,
-                "description": "Probe the subagent's hooks",
-                "prompt": "Run the probe.",
-                "run_in_background": False,
-            },
-        ),
-        ToolUse(
-            "Agent",
-            {
-                "subagent_type": FAILING_SUBAGENT_TYPE,
-                "description": "Probe a subagent's failure",
-                "prompt": "Fail on purpose.",
-                "run_in_background": False,
-            },
-        ),
-        ToolUse(
-            "Agent",
-            {
-                "subagent_type": SUBLEAD_TYPE,
-                "description": "Probe a subagent's resume",
-                "prompt": "Resume your subagent.",
-                "run_in_background": False,
-            },
-        ),
+        spawn(SUBAGENT_TYPE, "Probe the subagent's hooks", "Run the probe."),
+        spawn(FAILING_SUBAGENT_TYPE, "Probe a subagent's failure", "Fail on purpose."),
+        spawn(SUBLEAD_TYPE, "Probe a subagent's resume", "Resume your subagent."),
         Text("LEAD-DONE"),
     ),
     Speaker.SUBAGENT: (
@@ -160,15 +150,7 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
     # It waits for the resume inside its turn: one that ends its turn
     # orphans the resumed agent, whose report then reaches the lead.
     Speaker.SUBLEAD: (
-        ToolUse(
-            "Agent",
-            {
-                "subagent_type": RESUMED_TYPE,
-                "description": "Probe the resumed subagent",
-                "prompt": "Hand back, then resume.",
-                "run_in_background": False,
-            },
-        ),
+        spawn(RESUMED_TYPE, "Probe the resumed subagent", "Hand back, then resume."),
         ToolUse("SendMessage", {"to": RESUMED_AGENT, "message": "Resume the probe."}),
         bash(AWAIT_COMMAND),
         ToolUse("SubagentHandback", {"message": "PROBE-SUBLEAD-HANDBACK"}),
@@ -218,9 +200,7 @@ def reply(request: dict[str, Json]) -> Turn | Unscripted | Rejected:
         case (
             Speaker.LEAD | Speaker.SUBAGENT | Speaker.SUBLEAD | Speaker.RESUMED
         ) as who:
-            step = sum(
-                1 for message in messages(request) if message.get("role") == "assistant"
-            )
+            step = turns_taken(request)
             script = SCRIPTS[who]
             return (
                 addressed(script[step], request)
@@ -335,6 +315,11 @@ def last_user_text(request: dict[str, Json]) -> str:
     # Claude Code also sends `system` role messages, such as a hand-back notice.
     users = [message for message in messages(request) if message.get("role") == "user"]
     return text_of(users[-1].get("content")) if users else ""
+
+
+def turns_taken(request: dict[str, Json]) -> int:
+    """How many turns the model already gave this conversation."""
+    return sum(message.get("role") == "assistant" for message in messages(request))
 
 
 def messages(request: dict[str, Json]) -> list[dict[str, Json]]:

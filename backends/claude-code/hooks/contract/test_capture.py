@@ -194,6 +194,9 @@ def test_the_plain_lead_spawns_each_role_in_its_turn_then_ends() -> None:
             raise AssertionError(other)
 
 
-def test_a_spawned_role_spawns_nothing_and_its_spawn_is_allowed() -> None:
+def test_a_spawned_role_spawns_nothing() -> None:
     assert isinstance(answer([ENGINEER], child(ENGINEER)), Text)
+
+
+def test_a_roles_spawn_is_allowed() -> None:
     assert answer([ENGINEER], classifier(ENGINEER)) == ALLOW

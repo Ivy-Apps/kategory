@@ -28,11 +28,12 @@ from model import (
     Payload,
     Speaker,
     Text,
-    ToolUse,
     Turn,
     messages,
     serve,
+    spawn,
     speaker,
+    turns_taken,
 )
 
 # The lead that spawns every role takes about a minute, two on a busy machine.
@@ -198,21 +199,13 @@ def arguments(session: Session) -> list[str]:
 
 def answer(roles: list[Role], request: Payload) -> Turn:
     """The plain lead spawns one role per turn; everyone else ends at once."""
-    spawned = sum(message.get("role") == "assistant" for message in messages(request))
+    spawned = turns_taken(request)
     match request:
         case _ if speaker(request) is Speaker.CLASSIFIER:
             return ALLOW
         case _ if holds(request, brief(PlainLead())) and spawned < len(roles):
             role = roles[spawned]
-            return ToolUse(
-                "Agent",
-                {
-                    "subagent_type": role.name,
-                    "description": "Capture the role",
-                    "prompt": brief(role),
-                    "run_in_background": False,
-                },
-            )
+            return spawn(role.name, "Capture the role", brief(role))
         case _:
             return Text("done")
 
@@ -224,7 +217,7 @@ def first_request(requests: Iterable[Payload], name: Name) -> Payload:
         request
         for request in requests
         if request.get("tools")
-        and all(message.get("role") != "assistant" for message in messages(request))
+        and turns_taken(request) == 0
         and holds(request, brief(name))
     ]
     match found:
