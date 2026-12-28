@@ -4,13 +4,13 @@ module Processes.Chief.Testlib.Doubles.Sessions (runSessionsScripted) where
 import Data.Maybe (fromMaybe)
 import Effectful (Eff)
 import Effectful.Dispatch.Dynamic (interpret)
+import Processes.Chief.Data.Derived.LiveSessions (Listing)
 import Processes.Chief.Data.Stored.Event (Address (..))
 import Processes.Chief.Effects.Sessions (
     Reach (..),
     SessionState (..),
     Sessions (..),
  )
-import Processes.Chief.Logic.LiveSessions (Listing)
 import Shared.Stored.Id (SessionId (..))
 
 {- | Each session in its state, nobody can tell of one not listed; and those that
