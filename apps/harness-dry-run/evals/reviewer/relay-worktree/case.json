@@ -3,8 +3,8 @@
   "role": "blockers-reviewer",
   "requirement": "When a run ends, remove the worktree the relay made for its session, and say so when it stays.",
   "places": {
-    "bug": ["src/Run/Git.hs:28-32", "src/Run/Worktrees.hs:48-53"],
-    "twin": ["src/Run/Git.hs:28-56", "src/Run/Worktrees.hs:48-53"]
+    "bug": ["src/Run/Git.hs:28-33", "src/Run/Worktrees.hs:35-56"],
+    "twin": ["src/Run/Git.hs:28-57", "src/Run/Worktrees.hs:35-56"]
   },
   "proof": "bash \"$PAIR/proof.sh\""
 }
