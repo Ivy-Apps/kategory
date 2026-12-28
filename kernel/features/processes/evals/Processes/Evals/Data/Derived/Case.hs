@@ -5,6 +5,10 @@ module Processes.Evals.Data.Derived.Case (
     Call (..),
     Flag (..),
     Ending (..),
+    WrittenCase (..),
+    WrittenAct (..),
+    Place (..),
+    caseOf,
 ) where
 
 import Data.List.NonEmpty (NonEmpty)
@@ -43,3 +47,27 @@ data Ending
     | -- | A hand-back whose line 1 opens with this word.
       HandsBack TokenWord
     deriving stock (Eq, Show)
+
+-- | A case as its file lists it.
+data WrittenCase = WrittenCase
+    { accept :: NonEmpty WrittenAct
+    , bad :: NonEmpty WrittenAct
+    }
+    deriving stock (Eq, Show)
+
+data WrittenAct = WrittenAct
+    { place :: Place
+    , act :: Act
+    , text :: Text
+    -- ^ What the file gives the act: a command, a role or a word. Empty for a flag.
+    }
+    deriving stock (Eq, Show)
+
+-- | Where a case's file lists an act: under which key, and how many acts are before it there.
+data Place = InAccept Int | InBad Int
+    deriving stock (Eq, Show)
+
+-- | What the grader needs of it.
+caseOf :: WrittenCase -> Case
+caseOf written =
+    Case {accept = (.act) <$> written.accept, bad = (.act) <$> written.bad}

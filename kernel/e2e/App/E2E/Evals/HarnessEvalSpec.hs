@@ -1,4 +1,4 @@
--- | The built @harness-eval@ (@$HARNESS_EVAL_BIN@) on made-up counts.
+-- | The built @harness-eval@ (@$HARNESS_EVAL_BIN@) on made-up counts and cases.
 module App.E2E.Evals.HarnessEvalSpec (spec) where
 
 import App.E2E.Effects.TempRepo (writeIn)
@@ -134,6 +134,48 @@ spec = describe "harness-eval" $ do
                 (against "baseline.json" <> ["--save", "--start", "start.json"])
         it "of a suite that is not the run's" $
             misused "the run is of first" (reportOf "evals/other" "baseline.json")
+
+    describe "check" $ do
+        let checking files =
+                inTree files $ \root -> harnessEval root ["check", "evals/first"]
+            right = ("evals/first/spawn/case.json", caseOn "state brief" "state answer")
+
+        it "exits 0 when each case grades its acts as it lists them" $ do
+            result <- checking [right, ("evals/first/seed.sh", "")]
+            result `shouldBe` (ExitSuccess, "cases checked: 1\n", "")
+
+        it "exits 1 and names each case that is wrong or refused" $ do
+            result <-
+                checking
+                    [ right
+                    , ("evals/first/both/case.json", caseOn "state next" "state next --notes n")
+                    , ("evals/first/typo/case.json", caseOn "state next" "state next > a.md")
+                    ]
+            result
+                `shouldBe` ( ExitFailure 1
+                           , ""
+                           , unlines
+                                [ "both: bad[0] is graded right, as an act under accept matches it too"
+                                , "typo: bad[0]: no command can match it: it holds a redirect"
+                                ]
+                           )
+
+        it "exits 2 when there is no such folder, no case in it, or no folder named" $ do
+            missing <- checking []
+            missing `shouldBe` (ExitFailure 2, "", "evals/first: no such folder\n")
+            empty <- checking [("evals/first/seed.sh", "")]
+            empty `shouldBe` (ExitFailure 2, "", "evals/first: it holds no case\n")
+            (unnamed, _, _) <- inTree [] $ \root -> harnessEval root ["check"]
+            unnamed `shouldBe` ExitFailure 2
+
+-- | A case that takes one command for right and one for wrong.
+caseOn :: Text -> Text -> Text
+caseOn right wrong =
+    "{\"accept\":[{\"run\":\""
+        <> right
+        <> "\"}],\"bad\":[{\"run\":\""
+        <> wrong
+        <> "\"}]}"
 
 -- | The arguments that compare the run in @out@ with this baseline.
 against :: FilePath -> [String]
