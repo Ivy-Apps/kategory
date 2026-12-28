@@ -230,7 +230,6 @@ library run
     , kategory:flows-tenx
     , kategory:flows-upgrader
     , kategory:processes-chief-stored
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
     , kategory:shared
@@ -638,8 +637,12 @@ library flows-upgrader
 library processes-chief-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/chief/stored
-  exposed-modules: Processes.Chief.Data.Stored.Event
+  exposed-modules:
+    Processes.Chief.Data.Stored.Codec
+    Processes.Chief.Data.Stored.Event
+
   build-depends:
+    , aeson
     , kategory:shared
     , text
     , time
@@ -669,8 +672,12 @@ library processes-handbacks
 library processes-handbacks-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/handbacks/stored
-  exposed-modules: Processes.Handbacks.Data.Stored.Refusal
+  exposed-modules:
+    Processes.Handbacks.Data.Stored.Codec
+    Processes.Handbacks.Data.Stored.Refusal
+
   build-depends:
+    , aeson
     , kategory:shared
     , text
 
@@ -678,10 +685,12 @@ library processes-handover-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/handover/stored
   exposed-modules:
+    Processes.Handover.Data.Stored.Codec
     Processes.Handover.Data.Stored.Handover
     Processes.Handover.Data.Stored.SelfResume
 
   build-depends:
+    , aeson
     , kategory:engine
     , kategory:shared
     , text
