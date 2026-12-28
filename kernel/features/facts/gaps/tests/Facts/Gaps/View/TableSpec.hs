@@ -1,6 +1,7 @@
 module Facts.Gaps.View.TableSpec (spec) where
 
-import Facts.Gaps.Data.Stored.Gap (GapMove (..), GapStatus (..))
+import Facts.Gaps.Data.Derived.State (GapStatus (..))
+import Facts.Gaps.Data.Stored.Gap (GapMove (..))
 import Facts.Gaps.Testlib.GapGen (genGapMove)
 import Facts.Gaps.View.Table (statusCells, storedStatus)
 import Hedgehog (forAll, (===))

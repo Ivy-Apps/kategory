@@ -1,4 +1,4 @@
--- | Generators of a question, its asker, its reading, its ruling and its reply, and of a need.
+-- | Generators of a question, its asker, its reading, its ruling and its reply, and of a need; and one question with its rulings.
 module Facts.Questions.Testlib.QuestionGen (
     genQuestion,
     genReading,
@@ -9,33 +9,59 @@ module Facts.Questions.Testlib.QuestionGen (
     genAsker,
     genNeed,
     yesOn,
+    asking,
+    askedQid,
+    reversible,
+    based,
 ) where
 
 import Data.Set qualified as Set
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Weight (Weight (Routine))
+import Facts.Questions.Data.Derived.Ruling (Decision (..), Reading (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
-    Decision (..),
+    Kind,
     Proposal (..),
     Question (..),
-    Reading (..),
  )
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
 import Shared.Testlib.IdGen (genEventId, genQId, genRunId, genTaskRef)
 import Shared.Testlib.PathGen (genUri)
-import Shared.Testlib.Spelled (oneLine)
+import Shared.Testlib.Spelled (oneLine, runId)
 import Shared.Testlib.TextGen (genNonBlank, genOneLine, genText)
 
 -- | A routine ruling "yes", resting on this basis.
 yesOn :: Maybe Basis -> Proposal
 yesOn basis = Proposal (oneLine "yes") (oneLine "why") (oneLine "cost") basis Routine
+
+-- | The question 'askedQid' names, of this kind.
+asking :: Kind -> Question
+asking kind = Question askedQid kind (oneLine "a question")
+
+askedQid :: QId
+askedQid = QId (runId "r7f2") 3
+
+-- | A routine ruling with no basis.
+reversible :: Proposal
+reversible =
+    Proposal
+        (oneLine "yes")
+        (oneLine "reversible")
+        (oneLine "an hour")
+        Nothing
+        Routine
+
+-- | 'reversible', resting on an obvious reason.
+based :: Proposal
+based = reversible {basis = Just (Obvious (oneLine "the user named the key"))}
 
 genAbove :: Gen Above
 genAbove = Gen.choice [pure TheUser, ParentRun <$> genRunId, pure TheCaller]
