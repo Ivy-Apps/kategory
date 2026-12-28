@@ -672,6 +672,7 @@ library engine-testlib
     Engine.Store.Testlib.Cells
     Engine.Store.Testlib.Doubles.Log
     Engine.Testlib.ChildGen
+    Engine.Testlib.DecisionGen
     Engine.Testlib.SpanGen
 
   build-depends:
@@ -1017,6 +1018,7 @@ library engine-tests
     Engine.Graph.GraphSpec
     Engine.Graph.PathSpec
     Engine.Plan.WorkSpec
+    Engine.Run.Stored.DecisionSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec
     Engine.Store.PathSpec
@@ -1034,6 +1036,7 @@ library engine-tests
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-feedback
     , kategory:facts-gaps
@@ -1636,6 +1639,7 @@ library processes-hooks-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesHooksSpecs
   other-modules:
+    Processes.Hooks.Data.Stored.DenialSpec
     Processes.Hooks.Effects.ListenerSpec
     Processes.Hooks.Logic.BindingSpec
     Processes.Hooks.Logic.HookSpec
