@@ -1462,9 +1462,17 @@ commandInfo steps scope argv =
         (False, _) -> Right (DecisionsTable window)
         (True, Window Nothing (Just run)) -> Right (DecisionsBlock run)
         (True, Window Nothing Nothing) ->
-            Left (blockRefused "--pr without --run" "the block is of one run and every run below it")
+            Left
+                ( blockRefused
+                    "--pr without --run"
+                    "the block is of one run and every run below it"
+                )
         (True, Window (Just _) _) ->
-            Left (blockRefused "--pr with --since" "the block lists every decision of the run's tree")
+            Left
+                ( blockRefused
+                    "--pr with --since"
+                    "the block lists every decision of the run's tree"
+                )
     blockRefused what why =
         Failure BadInput what why (pure "state report decisions --run <run> --pr")
     usageReportOf =

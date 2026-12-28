@@ -460,9 +460,11 @@ spec = stateSpec $ \bin hookBin -> do
         it "reports what a lead decided, and prints it as the block of its PR" $ \repo -> do
             originNamed repo "alpha"
             run <- startedRun bin repo
-            _ <- called bin repo ["record", "decision", "Kept SQLite\nfor now", "--important"]
+            _ <-
+                called bin repo ["record", "decision", "Kept SQLite\nfor now", "--important"]
             table <- called bin repo ["report", "decisions"]
-            block <- called bin repo ["report", "decisions", "--run", Text.unpack run, "--pr"]
+            block <-
+                called bin repo ["report", "decisions", "--run", Text.unpack run, "--pr"]
             let cells = map (Text.splitOn "\t") table
             [(who, important, words') | [_, _, _, _, who, important, _, _, words'] <- cells]
                 `shouldBe` [("who", "important", "words"), ("lead", "1", "Kept SQLite\\nfor now")]

@@ -426,7 +426,12 @@ spec = describe "the store's read side" $ do
                 atStore
                     dir
                     ( writeLogs
-                        [ atOnce (balancedRun (runId name) start [leadDecided Routine "x", leadDecided Routine "y"])
+                        [ atOnce
+                            ( balancedRun
+                                (runId name)
+                                start
+                                [leadDecided Routine "x", leadDecided Routine "y"]
+                            )
                         | name <- ["b1", "a1"]
                         ]
                         >> decisionsIn everything
@@ -445,7 +450,10 @@ spec = describe "the store's read side" $ do
                            , "- Decided: v1 \x200B"
                            , "- 4 decisions are not shown here, as they concern security or another repository: see the run"
                            ]
-            [token | token <- ["quotetoken", "Foreign", "Moved", "Secret", "Lost"], token `Text.isInfixOf` printed]
+            [ token
+              | token <- ["quotetoken", "Foreign", "Moved", "Secret", "Lost"]
+              , token `Text.isInfixOf` printed
+              ]
                 `shouldBe` []
 
     modifyMaxSuccess (const 20) $
@@ -496,9 +504,11 @@ spec = describe "the store's read side" $ do
         , "DROP VIEW v_steps"
         , "BEGIN"
         ]
-    decisionsIn window =
-        map (\cells -> [cells !! 5, cells !! 0, cells !! 1, last cells]) . drop 1 . cellsOf
-            <$> Log.decisionsReport window
+    decisionsIn window = briefly . drop 1 . cellsOf <$> Log.decisionsReport window
+    briefly rows =
+        [ [weight, ofRun, seq', words']
+        | [ofRun, seq', _, _, _, weight, _, _, words'] <- rows
+        ]
     atOnce logged = fmap (\line -> line {ts = (NonEmpty.head logged).ts}) logged
     at = timeOf
     timeOf n = Field.encode Field.time (lineOf run n started).ts
@@ -574,7 +584,11 @@ withDecisions program =
                     , leadDecided Important "Kept it"
                     , asksWhich answered Design Itself
                     , Forwarded answered TheUser
-                    , Answered answered (Chose "v1") TheUser (provenBy "quotetoken" (InstructedLine 3))
+                    , Answered
+                        answered
+                        (Chose "v1")
+                        TheUser
+                        (provenBy "quotetoken" (InstructedLine 3))
                     ]
                 , below "b1" (Repo "o" "other") [leadDecided Routine "Foreign words"]
                 , below
