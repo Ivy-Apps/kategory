@@ -145,7 +145,7 @@ spec = describe "state report friction, from the store's rows" $ do
 
         it "prints no detail of a signal it does not list, nor selects it" . hedgehog $ do
             signal <-
-                forAll (Gen.element ["spawn_refused", "permission_denied", "a_new_one"])
+                forAll (Gen.element ["spawn_refused", "tool_denied", "permission_denied", "a_new_one"])
             code <- forAll (Gen.maybe (Gen.element codes))
             let text = friction since Nothing [group signal code 1 1 (Just "SECRET")] []
             assert (not ("SECRET" `Text.isInfixOf` text))

@@ -1,12 +1,21 @@
 -- | @state-hook denied@ over the test doubles: which run logs a blocked call, and how often.
 module App.Shell.DeniedSpec (spec) where
 
+import App.Store.Log (Log)
+import App.Store.Log qualified as Log
 import App.Testlib.World
 import Data.Aeson (Value (Null, String), object, (.=))
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as LBS
 import Data.IORef (IORef)
+import Data.List.NonEmpty (nonEmpty)
 import Data.Maybe (isJust)
 import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (UTCTime)
+import Effectful (Eff, (:>))
+import Engine.Store.Query (Bounds (..), Window (..), reportName)
+import Facts.Gaps.Logic.Report (Format (Json, Tsv))
 import Processes.Hooks.Data.Stored.Denial (
     Denial (..),
     DeniedCall (..),
@@ -16,7 +25,9 @@ import Processes.Hooks.Data.Stored.Denial (
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (CallDenied))
 import Run.Event (Envelope (..), Event (Observed))
+import Run.Testlib.Store.Fixtures (atStore, writeLogs)
 import Shared.Stored.Id (AgentId (..), Key (..), SessionId (..))
+import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -127,6 +138,74 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
         rows <- denials world
         map snd rows `shouldBe` [sleepBy Main "wait-guard"]
 
+    describe "of a call whose command and reason hold a secret" $ do
+        it "prints neither in any report, state show or the resume packet" $ \world -> do
+            leadStarted world ["--notes", "/notes", "--flow", "review", "--pr", prUrl]
+            sessionExported world
+            hookSucceeds world "denied" blockedSecret
+
+            printed <- (<>) <$> printedByShell world <*> printedByStore world
+
+            [name | (name, text) <- printed, Text.null text] `shouldBe` []
+            [name | (name, text) <- printed, "wait-guard" `Text.isInfixOf` text]
+                `shouldBe` ["show", "signals", "friction"]
+            [name | (name, text) <- printed, "SECRET" `Text.isInfixOf` text]
+                `shouldBe` []
+
+        it "covers every report the kernel has" $ \world -> do
+            _ <- boundRun world
+            listed <- commandsIn <$> called world ["report", "--help"]
+            byShell <- printedByShell world
+            byStore <- printedByStore world
+
+            [name | name <- listed, name `notElem` map fst (byShell <> byStore)]
+                `shouldBe` []
+
+{- | What each command that reads the log without SQL prints of the run, by
+name: a report's is its own. The review report's @--markdown@ is left out, as
+it prints nothing before the review finished.
+-}
+printedByShell :: IORef World -> IO [(Text, Text)]
+printedByShell world =
+    traverse
+        (traverse (fmap (Text.unlines . (.out)) . state world))
+        [ ("show", ["show"])
+        , ("resume", ["resume"])
+        , ("review", ["report", "review", "--pr", prUrl])
+        ,
+            ( "review"
+            , ["report", "review", "--pr", prUrl, "--json", "--sha", Text.replicate 40 "a"]
+            )
+        ]
+
+-- | What each report SQLite computes prints of the run, by its name: the world has no SQL, so its log goes to a real store.
+printedByStore :: IORef World -> IO [(Text, Text)]
+printedByStore world = do
+    now <- clockOf world
+    log' <- maybe (fail "no run logged") pure . nonEmpty =<< logged world
+    withSystemTempDirectory "state-denied" $ \dir ->
+        atStore dir (writeLogs [log'] >> storeReports now)
+
+storeReports :: (Log :> es) => UTCTime -> Eff es [(Text, Text)]
+storeReports now =
+    traverse sequenceA $
+        [(reportName kind, Log.report kind everything) | kind <- [minBound .. maxBound]]
+            <> [("gaps", Log.gapsReport everything Nothing format) | format <- [Tsv, Json]]
+            <> [ ("usage", Log.usageReport (Bounds Nothing Nothing) Nothing [minBound .. maxBound])
+               , ("friction", Log.frictionReport now Nothing)
+               ]
+  where
+    everything = Window Nothing Nothing
+
+-- | The commands a help text lists, each at an indent of two.
+commandsIn :: [Text] -> [Text]
+commandsIn help =
+    [ Text.takeWhile (/= ' ') command
+    | line <- drop 1 (dropWhile (/= "Available commands:") help)
+    , Just command <- [Text.stripPrefix "  " line]
+    , not (" " `Text.isPrefixOf` command)
+    ]
+
 -- | The worker @agentBound world "researcher" "a1"@ binds.
 researcher :: Value
 researcher = subagentOf "researcher" "a1"
@@ -153,6 +232,17 @@ blockedSleep agent =
         agent
         (String "toolu_sleep")
         (object ["type" .= String "shell", "command" .= String "sleep 60"])
+
+-- | The lead's shell call the guard blocked, a secret in its command and in the guard's reason.
+blockedSecret :: LBS.ByteString
+blockedSecret =
+    editedEvent
+        ( KeyMap.insert "reason" (String "not with SECRET-REASON")
+            . KeyMap.insert
+                "denied"
+                (object ["type" .= String "shell", "command" .= String "login SECRET-COMMAND"])
+        )
+        (blockedSleep Null "wait-guard")
 
 -- | This agent's spawn of that one, by the call 'spawnCall' names, blocked by this hook.
 blockedSpawn :: Value -> Text -> Text -> LBS.ByteString
