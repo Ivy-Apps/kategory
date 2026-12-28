@@ -90,6 +90,7 @@ let
     agentStop = [ ];
     agentError = [ ];
     sessionEnded = [ ];
+    toolDenied = [ ];
   };
   # When: the flavor runs them.
   hooked = hookSettings.withHooks adapter profileHooks flavorSettings;
@@ -231,6 +232,16 @@ let
       };
     }
     {
+      name = "a denied call adds one entry with no matcher to Claude's PermissionDenied";
+      actual =
+        (hookSettings.withHooks adapter {
+          toolDenied = [ (declared "denied" null) ];
+        } { }).hooks;
+      expected = {
+        PermissionDenied = [ { hooks = [ adapter ]; } ];
+      };
+    }
+    {
       name = "a hook after a tool adds one entry to a call that ran and one to a call that failed, on the same matcher";
       actual =
         (hookSettings.withHooks adapter {
@@ -293,6 +304,7 @@ let
         agentStop = [ ];
         agentError = [ ];
         sessionEnded = [ ];
+        toolDenied = [ ];
       } flavorSettings;
       expected = flavorSettings;
     }

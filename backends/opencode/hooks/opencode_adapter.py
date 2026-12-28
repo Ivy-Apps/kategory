@@ -168,6 +168,7 @@ from agent_hook import (
     Source,
     Spawned,
     Tool,
+    ToolDenied,
     Verdict,
     as_list,
     as_str,
@@ -387,6 +388,9 @@ def observe(manifest: Manifest, event: Event) -> Note:
             return Note()
         case SessionStart() | AfterTool() | AgentStart() | PromptExpansion():
             return dispatch_note(hooks, event, run_note_hook)
+        # No envelope parses to one: OpenCode has no hook for its own denials.
+        case ToolDenied():
+            return Note()
 
 
 def parse_tools(text: str) -> ToolNames:

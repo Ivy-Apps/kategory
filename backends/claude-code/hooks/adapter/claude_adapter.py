@@ -103,6 +103,7 @@ from agent_hook import (
     Succeeded,
     Tool,
     ToolCallEnded,
+    ToolDenied,
     ToolName,
     ToolShape,
     Verdict,
@@ -340,6 +341,9 @@ def answer(manifest: Manifest, event: Event | ToolFailed) -> JsonObject:
             return note_to_claude(
                 event, dispatch_note(hooks_for(manifest, event), event, run_note_hook)
             )
+        # Never `retry`, the one answer Claude takes here: the denial stands.
+        case ToolDenied():
+            return {}
 
 
 def parse_tools(text: str) -> ToolNames:
