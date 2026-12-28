@@ -27,6 +27,11 @@ import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback), SpanStart (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Table (Insert (..), Value (..))
+import Facts.Review.Data.Stored.Conversation qualified as Conversation (
+    Conversation (threads),
+    ReviewThread (file),
+    ThreadFile (AtPath),
+ )
 import Facts.Review.Data.Stored.Finding (
     Exposure (Stored),
     Finding (..),
@@ -38,14 +43,18 @@ import Facts.Review.Data.Stored.Finding (
     findingIdText,
     severityText,
  )
+import Facts.Review.Data.Stored.Raise qualified as Log (
+    Raise (..),
+    RaisedIn (..),
+ )
 import Facts.Review.Data.Stored.Reviewer (Reviewer (Grouped))
 import Facts.Review.Data.Stored.Slot (wholeDiff)
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Logic.Conversation qualified as Conversation (
-    Conversation (threads),
-    ReviewThread (file),
-    ThreadFile (AtPath),
+import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Source (..),
+    SourceOrigin (..),
  )
+import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
 import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Seed (
@@ -57,7 +66,6 @@ import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (plannedShard)
-import Facts.Review.View.Render (Hunk (..))
 import Processes.Hooks.Logic.Hook (spanEndedSource)
 import Run.Event (
     Envelope (..),

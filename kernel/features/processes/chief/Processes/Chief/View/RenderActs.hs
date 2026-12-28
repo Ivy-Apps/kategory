@@ -8,6 +8,7 @@ module Processes.Chief.View.RenderActs (
 
 import Data.Text (Text)
 import Data.Time (UTCTime)
+import Engine.Run.Stored.Event (AgentLaunch (..))
 import Facts.Questions.Data.Stored.Question (replyWords)
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (
@@ -15,16 +16,15 @@ import Processes.Chief.Data.Stored.Event (
     AnswerBy (..),
     AnswerGiven (..),
     Deed (..),
-    PlanFile (..),
     Receiver (..),
     Recipient (..),
     actCaseText,
  )
 import Processes.Chief.View.Acts (Row (..), newestShown)
 import Processes.Chief.View.Waiting (Column (..), cellsOf, described, of')
-import Run.Event (AgentLaunch (..))
 import Shared.Stored.Artifact (pathText)
 import Shared.Stored.Id (RunId, runIdText)
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (qidText)
 import Shared.Stored.StepArtifact (
     Sha,

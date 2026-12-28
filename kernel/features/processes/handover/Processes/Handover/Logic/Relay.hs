@@ -82,7 +82,6 @@ module Processes.Handover.Logic.Relay (
     contextLine,
 ) where
 
-import App.Record (failedCommand, failedHandback, goneCommand)
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import Data.Aeson (FromJSON (..), withObject, (.!=), (.:), (.:?))
@@ -99,6 +98,7 @@ import Data.Time (Day, defaultTimeLocale, formatTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Plan.Work (Work (..))
+import Engine.Run.Stored.Event (Session (..))
 import Engine.Run.Stored.Span (SpanStart (..), isSpawn)
 import Numeric.Natural (Natural, minusNaturalMaybe)
 import Processes.Handover.Data.Stored.SelfResume (
@@ -110,6 +110,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     Tokens (..),
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (WakeArmed))
+import Run.Commands (failedCommand, failedHandback, goneCommand)
 import Run.Event (
     Envelope (..),
     Event (
@@ -121,11 +122,10 @@ import Run.Event (
         SpanStarted,
         Spawning
     ),
-    Session (..),
  )
-import Run.Fold (RunState (..), Worker)
 import Run.Lifecycle (Standing (..))
 import Run.Role (leads)
+import Run.State (RunState (..), Worker)
 import Run.Strictness (Strictness)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (AbsPath)

@@ -30,7 +30,8 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (Event (..))
-import Run.Fold (Refusal (RequirementRefused), RunState (..), replay)
+import Run.Fold (replay)
+import Run.State (Refusal (RequirementRefused), RunState (..))
 import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.Fuel (PerFuel (..), atFuel, monotone)

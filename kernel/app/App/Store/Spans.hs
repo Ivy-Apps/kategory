@@ -46,7 +46,7 @@ import Engine.Store.Table (
  )
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (..))
-import Run.Fold (RunState)
+import Run.State (RunState)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.Id (AgentId (..), RunId, SpanId (..))
 import Shared.Stored.StepArtifact (Sha, shaText)

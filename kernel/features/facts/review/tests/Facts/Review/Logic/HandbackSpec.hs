@@ -27,12 +27,18 @@ import Facts.Review.Data.Stored.Finding (
     severityText,
     spanning,
  )
+import Facts.Review.Data.Stored.Repair (Repair (..))
+import Facts.Review.Data.Stored.Verification (
+    Evidence (..),
+    FixVerdict (..),
+    Reach (..),
+    Verification (..),
+ )
 import Facts.Review.Logic.Handback (
     BlockError (..),
     ExposureRead (..),
     ReadFinding,
     ReadVerdict (..),
-    Repair (..),
     ReviewBlock (..),
     Section (..),
     VerdictBlock (..),
@@ -52,14 +58,7 @@ import Facts.Review.Logic.Handback (
     renderVerdictLine,
     verdictRepairs,
  )
-import Facts.Review.Logic.Verification (
-    Evidence (..),
-    FixVerdict (..),
-    Quote (..),
-    Reach (..),
-    Verification (..),
-    quoteRefusal,
- )
+import Facts.Review.Logic.Verification (quoteRefusal)
 import Facts.Review.Testlib.FindingGen (
     genEvidence,
     genFinding,
@@ -87,6 +86,7 @@ import Hedgehog (Gen, forAll, tripping, (/==), (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Shared.Stored.FilePath (Path, pathText)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Judgement (..),

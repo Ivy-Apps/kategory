@@ -37,6 +37,8 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Engine.Run.Stored.Event (Session (..), Start)
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Weight (Weight (Important))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone, ReadyDone))
@@ -59,9 +61,9 @@ import Processes.Hooks.Data.Stored.Observation (
     SessionEndReason (EndedByChiefsClose, EndedByLogout),
  )
 import Run.Event hiding (Url)
-import Run.Event qualified as Event (Start (..), Url (..))
-import Run.Fold (RunState (..))
-import Run.Fold qualified as Fold (over)
+import Run.Event qualified as Event (Url (..))
+import Run.State (RunState (..))
+import Run.State qualified as State (over)
 import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
 import Run.Testlib.RunGen (flowGraph, replayedOn, tenXLog)
 import Shared.Stored.Artifact (
@@ -146,7 +148,7 @@ sessionEnd = Observed (SessionEnded EndedByLogout Nothing)
 -- | The run as chief closes it, dead: the end of the session that leads it, then a stop unless it was over.
 closedByChief :: Member -> Member
 closedByChief root
-    | Fold.over (rootOf root).state = ended
+    | State.over (rootOf root).state = ended
     | otherwise =
         logging
             (SessionId "chief")

@@ -30,10 +30,10 @@ import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
     Observation (..),
  )
-import Run.Codec (eventType)
 import Run.Event (
     Envelope (..),
     Event (Asked, HandedBack, Observed, Spawned, Spawning, TaskHead, WorktreeMoved),
+    eventType,
  )
 import Run.Role (leadOf)
 import Run.Table qualified as Table

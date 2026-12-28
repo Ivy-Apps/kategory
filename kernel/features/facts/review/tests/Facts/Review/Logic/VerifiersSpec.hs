@@ -20,7 +20,8 @@ import Facts.Review.Data.Stored.Finding (
     FindingId,
     Severity (..),
  )
-import Facts.Review.Logic.Verification (GroupStanding (..), VerifierGroup (..))
+import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
+import Facts.Review.Logic.Verification (GroupStanding (..))
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.Testlib.FindingGen (genCategory, genFindingId, genSeverity)
@@ -29,7 +30,8 @@ import Hedgehog (Gen, PropertyT, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Event (Event (Started, VerifierPlanted, VerifiersPastCap))
-import Run.Fold (RunState (..), replay)
+import Run.Fold (replay)
+import Run.State (RunState (..))
 import Run.Testlib.EditEvents (groupsPlanted, groupsReplanted)
 import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (g)
