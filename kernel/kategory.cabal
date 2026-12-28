@@ -437,6 +437,7 @@ library facts-review
     Facts.Review.Logic.Verifiers
     Facts.Review.View.Packet
     Facts.Review.View.Render
+    Facts.Review.View.SafeText
     Facts.Review.View.Table
 
   build-depends:
@@ -1344,6 +1345,7 @@ library facts-review-tests
     Facts.Review.Logic.VerifiersSpec
     Facts.Review.View.PacketSpec
     Facts.Review.View.RenderSpec
+    Facts.Review.View.SafeTextSpec
 
   build-depends:
     , aeson

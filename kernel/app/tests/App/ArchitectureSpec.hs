@@ -919,6 +919,7 @@ inLayer = \case
         , "Facts.Review.Logic.Verification"
         , "Facts.Review.View.Packet"
         , "Facts.Review.View.Render"
+        , "Facts.Review.View.SafeText"
         , "Shared.Stored.FilePath"
         , "Shared.Stored.GitTree"
         ]
