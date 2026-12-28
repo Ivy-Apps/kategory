@@ -70,6 +70,7 @@ library shared
     Shared.Effects.Impl.FileSystem
     Shared.Effects.Impl.Git
     Shared.Effects.Impl.Github
+    Shared.Effects.Impl.PrivateDirectory
     Shared.Effects.Impl.Random
     Shared.Effects.Random
     Shared.Github.GraphQl
@@ -1094,6 +1095,7 @@ library shared-tests
     Shared.Effects.FileSystemSpec
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
+    Shared.Effects.Impl.PrivateDirectorySpec
     Shared.Effects.RandomSpec
     Shared.ShellCommandSpec
     Shared.ShowSpec

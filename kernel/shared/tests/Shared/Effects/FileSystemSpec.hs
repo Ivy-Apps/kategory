@@ -2,14 +2,12 @@ module Shared.Effects.FileSystemSpec (spec) where
 
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (try)
-import Data.Foldable (traverse_)
 import Data.List (sort)
 import Effectful (Eff, IOE, liftIO, runEff)
 import Shared.Effects.FileSystem (
     RoFileSystem,
     WrFileSystem,
     createDirectory,
-    createPrivateDirectory,
     exists,
     inDirectory,
     listDirectory,
@@ -24,14 +22,12 @@ import Shared.Effects.Impl.FileSystem (
     procHere,
     runFileSystemIO,
  )
-import Shared.Testlib.Concurrently (allAtOnce, bothAtOnce)
-import Shared.Testlib.Files (modeOf)
+import Shared.Testlib.Concurrently (bothAtOnce)
 import System.Directory qualified as Directory
 import System.FilePath ((</>))
 import System.IO (hGetContents')
-import System.IO.Error (isAlreadyExistsError, isDoesNotExistError)
+import System.IO.Error (isDoesNotExistError)
 import System.IO.Temp (withSystemTempDirectory)
-import System.Posix.Files (setFileMode)
 import System.Posix.IO qualified as Posix
 import System.Process (
     CreateProcess (std_in),
@@ -66,42 +62,6 @@ spec = describe "Shared.Effects.FileSystem" $ around (withSystemTempDirectory "s
             createDirectory deep >> createDirectory deep >> writeText (deep </> "f") "x"
 
         onDisk (readText (deep </> "f")) `shouldReturn` Just "x"
-
-    describe "creating a private directory" $ do
-        it "creates it and its missing parents for the user only" $ \dir -> do
-            let parent = dir </> "a"
-                deep = parent </> "b"
-
-            onDisk $ createPrivateDirectory deep
-
-            traverse modeOf [parent, deep] `shouldReturn` [0o700, 0o700]
-
-        it "leaves the mode of one already there" $ \dir -> do
-            let shared = dir </> "shared"
-            onDisk $ createDirectory shared
-            setFileMode shared 0o755
-
-            onDisk $ createPrivateDirectory shared
-
-            modeOf shared `shouldReturn` 0o755
-
-        it "throws where a file holds the path" $ \dir -> do
-            let file = dir </> "file"
-            onDisk $ writeText file "x"
-
-            made <- try (onDisk $ createPrivateDirectory file)
-
-            either isAlreadyExistsError (const False) made `shouldBe` True
-
-        -- Many rounds, as one race may end without two creators meeting.
-        it "succeeds for every creator of the same one at once" $ \dir ->
-            traverse_
-                ( \n -> do
-                    let deep = dir </> show n </> "a" </> "b"
-                    _ <- allAtOnce (replicate 16 (onDisk $ createPrivateDirectory deep))
-                    modeOf deep `shouldReturn` 0o700
-                )
-                [1 .. 50 :: Int]
 
     it "replaces a file's text whole, leaving no temp file beside it" $ \dir -> do
         let file = dir </> "binding"

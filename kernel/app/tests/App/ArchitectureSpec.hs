@@ -1096,6 +1096,7 @@ inLayer = \case
         , "Shared.Effects.Impl.Console"
         , "Shared.Effects.Impl.Environment"
         , "Shared.Effects.Impl.FileSystem"
+        , "Shared.Effects.Impl.PrivateDirectory"
         , "Shared.Effects.Impl.Random"
         , "Shared.Effects.Random"
         ]

@@ -2,11 +2,10 @@
 module Shared.Effects.Impl.FileSystem (
     procHere,
     keepDescriptors,
-    createPrivateDirectory,
     runFileSystemIO,
 ) where
 
-import Control.Exception (bracket, bracketOnError, catch, catchJust, throwIO)
+import Control.Exception (bracket, bracketOnError, catchJust)
 import Control.Monad (guard, unless)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
@@ -24,6 +23,7 @@ import Shared.Effects.FileSystem (
     WorkDir (..),
     WrFileSystem (..),
  )
+import Shared.Effects.Impl.PrivateDirectory (createPrivateDirectory)
 import Shared.Stored.Artifact (Contents (..), absPath, absPathText)
 import System.Directory (
     createDirectoryIfMissing,
@@ -41,8 +41,7 @@ import System.IO.Error (
     isPermissionError,
     mkIOError,
  )
-import System.Posix.Directory qualified as Posix
-import System.Posix.Files (createLink, ownerModes)
+import System.Posix.Files (createLink)
 import System.Posix.IO (FdOption (CloseOnExec), setFdOption)
 import System.Process (CreateProcess (cwd), proc)
 import Text.Read (readMaybe)
@@ -137,19 +136,6 @@ written here = \case
     RemoveFile path -> orIfAbsent () (Directory.removeFile (here path))
     CreateDirectory path -> createDirectoryIfMissing True (here path)
     CreatePrivateDirectory path -> createPrivateDirectory (here path)
-
-{- | The directory and its missing parents, each created for the user only: the
-mode is @mkdir@'s own, so no one can enter before it is set. Those already
-there keep theirs, also one another process created first.
--}
-createPrivateDirectory :: FilePath -> IO ()
-createPrivateDirectory dir = do
-    found <- doesDirectoryExist dir
-    unless found $ do
-        createPrivateDirectory (takeDirectory dir)
-        Posix.createDirectory dir ownerModes `catch` \e -> do
-            created <- doesDirectoryExist dir
-            unless (isAlreadyExistsError e && created) (throwIO e)
 
 {- | Replace the file's text by a rename. The temp file is in the same
 directory, so the rename stays on one file system.
