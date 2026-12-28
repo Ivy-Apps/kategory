@@ -178,6 +178,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   A change meant to raise quality stays unless evals or the user's verdict show it worse without a good reason.
 - **Measure a change to prose** *(guide)*: the goal: evals compare a change with a baseline on main and measure task success, not only that the process ended.
   The goal: an agent runs them on demand, when it is not certain that a change helps, only for the parts it touches and on a cheap model.
+  What exists now: `nix run .#harness-dry-run -- eval first-call` measures a lead's first call.
   Evals are a tool for confidence, never a gate.
   A clear win should show, a neutral result is fine, and a drop larger than the noise needs a good reason.
 - **A cut never lowers quality** *(guide)*: a cut to tokens or time ships only when it is certain not to lower quality; an uncertain one is measured first.

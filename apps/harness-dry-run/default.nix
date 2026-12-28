@@ -3,6 +3,7 @@
 # login` logs it in once; `--detach` and `wait` run one past a tool call's
 # time limit. `harness-dry-run probe <flow> <fuel>` diffs the committed HEAD's
 # checks with main's stored runs, running main only when none are stored.
+# `harness-dry-run eval <suite>` compares its evals with main's baseline.
 # Linux only, like the factory that installs it.
 {
   pkgs,
@@ -10,6 +11,9 @@
   claude-code,
   # claude-kategory, overridable: the dry run's harness is it with the fake gh.
   kategory,
+  # The grader's path, as a string. For the cli and the evals check: no harness
+  # has it.
+  harnessEval,
 }:
 
 let
@@ -144,12 +148,14 @@ rec {
         (pkgs.lib.toShellVars {
           claude_bin = "${claude-code}/bin/claude";
           eval_tools = "${evalTools}";
+          harness_eval = harnessEval;
         })
       ]
       ++ map shellCheck.fragment [
         ./drive.sh
         ./wall.sh
         ./eval.sh
+        ./eval-suite.sh
         ./probe-store.sh
         ./probe.sh
         ./harness-dry-run.sh
@@ -174,10 +180,16 @@ rec {
 
   # The eval cases build their worlds and get the advice they expect, on the
   # harness's runtime with no model: see evals/check.sh.
-  evals = pkgs.runCommand "harness-evals-check" { nativeBuildInputs = [ pkgs.gitleaks ]; } ''
-    PATH=${harness.runtimePath}:$PATH bash ${./evals}/check.sh
-    touch "$out"
-  '';
+  evals =
+    pkgs.runCommand "harness-evals-check"
+      {
+        nativeBuildInputs = [ pkgs.gitleaks ];
+        HARNESS_EVAL = harnessEval;
+      }
+      ''
+        PATH=${harness.runtimePath}:$PATH bash ${./evals}/check.sh
+        touch "$out"
+      '';
 
   # What the wall around an eval turn hides: see wall.sh. Linux only. No CI job
   # builds it: see `not_in_ci` in the Justfile.

@@ -259,7 +259,7 @@ in
           # harness-dry-run.sh serialises runs with it.
           pkgs.flock
           # harness-dry-run.sh detaches a run with its setsid, and the fake
-          # bwrap of eval.bats dies with its caller by its setpriv.
+          # bwrap of the eval suites dies with its caller by its setpriv.
           pkgs.util-linux
           # probe-store.sh keeps the probe's runs in SQLite.
           pkgs.sqlite
@@ -272,6 +272,8 @@ in
         BATS_LIB_PATH = ../shell-check;
         # The bash writeShellApplication gives a program: eval.bats runs on it.
         RUNTIME_SHELL = pkgs.runtimeShell;
+        # The grader of the eval runs: eval-suite.bats runs the real one.
+        HARNESS_EVAL = state.harnessEval;
       }
       ''
         bats --recursive --formatter tap ${scriptSuites}

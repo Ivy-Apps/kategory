@@ -82,7 +82,7 @@ cleaned_up() {
   [ "$output" = "$stored" ]
 
   local file
-  for file in evals/first-call/case.json eval.sh wall.sh; do
+  for file in evals/first-call/case.json eval.sh eval-suite.sh wall.sh; do
     mkdir -p "$(dirname "$repo/apps/harness-dry-run/$file")"
     echo e1 >"$repo/apps/harness-dry-run/$file"
     git -C "$repo" add -A

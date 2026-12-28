@@ -13,36 +13,6 @@ setup() {
   fake_wall hides
 }
 
-# bwrap without its namespaces, which GitHub's runner refuses: the command runs
-# in --chdir's folder and dies with its caller, and so does all it started.
-# With $1 `hides`, a file named to the command is not there, as all files of
-# the machine; with `leaks` it is. eval-wall.bats and wall.bats have the real one.
-fake_wall() {
-  cat >"$BATS_TEST_TMPDIR/fake-bwrap" <<'EOF'
-wall=$1
-shift
-# The mount options, which bwrap reads to their end.
-mapfile -d '' -t _ <&3
-while [[ $1 != -- ]]; do
-  if [[ $1 == --chdir ]]; then cd "$2"; fi
-  shift
-done
-command=("$2")
-for arg in "${@:3}"; do
-  if [[ $wall == hides && -f $arg ]]; then arg=/hidden; fi
-  command+=("$arg")
-done
-# A process group of its own, so that one signal stops all of it. None is left
-# when the command ended with all it started.
-set -m
-trap 'kill -KILL -- "-$!" 2>/dev/null' EXIT
-trap 'exit 143' TERM
-"${command[@]}" 3<&- 4<&- &
-wait "$!"
-EOF
-  stub bwrap "exec '$(type -P setpriv)' --pdeathsig TERM '$BASH' '$BATS_TEST_TMPDIR/fake-bwrap' $1 \"\$@\""
-}
-
 # --- how a turn ends
 
 @test "a turn ends at its result line, copied as it came, its ids beside it and out of its world" {
@@ -51,7 +21,7 @@ EOF
   graded_as ended 3
 
   [ "$(sed -n 2p "$out/c/1/act.jsonl")" = '{"type":"assistant","message":{"content":[{"type":"text","text":"a  b"}]},"parent_tool_use_id":null}' ]
-  [ "$(jq .try "$out/c/1/act.ids.json")" = 1 ]
+  [ "$(jq -r .try "$out/c/1/act.ids.json")" = 1 ]
   [ ! -e "$(echo "$TMPDIR"/*)/ids.json" ]
   no_client_runs
 }
@@ -118,7 +88,7 @@ EOF
   limit=4 run --separate-stderr eval_run
 
   [ "$status" -eq 0 ]
-  [ "$(sort <<<"$output")" = "api-error/1/act service-error
+  [ "$(grep -v 'tried again' <<<"$output" | sort)" = "api-error/1/act service-error
 broken-off/1/act service-error
 error-line-last/1/act service-error
 no-line/1/act service-error
@@ -137,11 +107,23 @@ unclean/1/act service-error" ]
 
   run eval_run
 
-  [ "$output" = "c/1/act ended" ]
+  [ "$status" -eq 0 ]
   [ "$(jq -s length "$out/c/1/act.jsonl")" -eq 3 ]
-  [ "$(jq .try "$out/c/1/act.ids.json")" = 2 ]
+  [ "$(jq -r .try "$out/c/1/act.ids.json")" = 2 ]
   [ "$(cat "$BATS_TEST_TMPDIR/slept")" = 60 ]
   run ! ls "$TMPDIR"/*/still-dirty
+}
+
+@test "a service error says that its turn is tried again, before the wait" {
+  a_case c 'init' act.1
+  a_case c clean act.2
+  stub sleep 'echo "waits $*"'
+
+  run eval_run
+
+  [ "$output" = "c/1/act service-error, tried again in 60 s
+waits 60
+c/1/act ended" ] || fail "printed: $output"
 }
 
 # --- what a turn runs under
@@ -272,6 +254,21 @@ mv "$running/$me" .; clean'
   [ "$(jq -s length "$out"/c/8/act.jsonl)" -eq 3 ]
 }
 
+@test "every case has its first trial before any has its second" {
+  local case
+  # No turn ends before six are seeded, so the first six lines are the first six trials.
+  for case in a b c d e f; do
+    a_case "$case" "until mapfile -t seeded <'$BATS_TEST_TMPDIR/seeded'; [[ \${#seeded[@]} -ge 6 ]]; do sleep 0.05; done; clean"
+    echo "echo $case >>'$BATS_TEST_TMPDIR/seeded'" >"$suite/$case/seed"
+  done
+
+  run eval_run 2
+
+  [ "$status" -eq 0 ]
+  [ "$(head -n 6 "$BATS_TEST_TMPDIR/seeded" | sort | tr -d '\n')" = abcdef ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/seeded")" -eq 12 ]
+}
+
 @test "a failed seed ends the run with its stderr and leaves no trial running" {
   a_case a 'init; touch started; sleep 1000'
   a_case b clean
@@ -285,13 +282,45 @@ echo "the seed says why" >&2; exit 3' >"$suite/b/seed"
   wait_until no_client_runs
 }
 
+a_client_started() { [ -e "$(echo "$TMPDIR"/*/started)" ]; }
+
 @test "an interrupted run leaves no trial running" {
   a_case c 'init; touch started; sleep 1000'
   in_background eval_run
-  a_client_started() { [ -e "$(echo "$TMPDIR"/*/started)" ]; }
   wait_until a_client_started
 
   stop_background
 
   wait_until no_client_runs
+}
+
+@test "a second signal during the clean-up leaves no trial running and no scratch folder" {
+  a_case c 'init; touch started; sleep 1000'
+  # The clean-up holds at its first kill until the second signal is sent.
+  eval_run_held() {
+    export runner=$BASHPID
+    # shellcheck disable=SC2329 # the run's own shell calls it
+    kill() {
+      # The fake bwrap of the wall's check has it too, and must not hold.
+      if [[ $$ == "$runner" ]]; then
+        touch "$BATS_TEST_TMPDIR/cleaning"
+        wait_for "$BATS_TEST_TMPDIR/signalled"
+      fi
+      builtin kill "$@"
+    }
+    export -f kill
+    eval_run
+  }
+  in_background eval_run_held
+  local runner=${background[-1]}
+  wait_until a_client_started
+
+  kill "$runner"
+  wait_for "$BATS_TEST_TMPDIR/cleaning"
+  kill "$runner"
+  touch "$BATS_TEST_TMPDIR/signalled"
+
+  wait_until dead "$runner"
+  wait_until no_client_runs
+  run ! ls "$TMPDIR"/*/closure
 }

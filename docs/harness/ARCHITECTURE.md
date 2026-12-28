@@ -82,8 +82,9 @@ for ranks, layers and libraries, and what the code does not follow yet:
 | `Processes/` | what joins several facts: hand-backs, hooks, handover, chief, the poster | [`Hook.hs`][hook] |
 | `App/` | the command line, the effect shell, the next action, the record grammar, the Mermaid render | [`Command.hs`][command], [`Next.hs`][advice] |
 
-IO lives only in `App/`, mostly its effect shell [`App/Shell.hs`][shell], and in
-the effect modules (the base ones in [`Shared/Effects/`][effects]), built on
+IO lives only in `App/`, mostly its effect shell [`App/Shell.hs`][shell], in the
+mains under `kernel/app/mains/` (`harness-eval`'s reads and writes its files
+itself), and in the effect modules (the base ones in [`Shared/Effects/`][effects]), built on
 the [`effectful`](https://hackage.haskell.org/package/effectful) library. An
 effect is one file with its IO interpreter, such as `Clock`, `Git` or
 `Github`. The log's is `App/Store/Log.hs`, over the store's
