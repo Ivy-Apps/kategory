@@ -744,7 +744,7 @@ data Layer
       Protocol
     | -- | the effects every command shares, each with its real code in @Impl@
       Effects
-    | -- | the effects that speak the words of the commands
+    | -- | the effects that speak the words of the commands, and the workflows that name an effect
       CommandEffects
     | -- | the command line
       Commands
@@ -988,7 +988,10 @@ inLayer = \case
         , "Facts.Review.Data.Stored.ReviewerMove"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
-        , "Facts.Roadmap."
+        , "Facts.Roadmap.Api"
+        , "Facts.Roadmap.Data."
+        , "Facts.Roadmap.Logic."
+        , "Facts.Roadmap.View."
         , "Facts.Workgraph.Api"
         , "Facts.Workgraph.Data.Stored.Codec"
         , "Facts.Workgraph.Data.Stored.EpicMove"
@@ -1094,6 +1097,7 @@ inLayer = \case
     CommandEffects ->
         [ "Facts.Review.Effects.Ctx"
         , "Facts.Review.Effects.Impl.Ctx"
+        , "Facts.Roadmap.Workflows."
         , "Processes.Chief.Effects.Impl.Sessions"
         , "Processes.Chief.Effects.Sessions"
         , "Processes.Hooks.Effects.Impl.Listener"
