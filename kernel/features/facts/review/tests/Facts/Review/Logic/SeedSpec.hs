@@ -18,10 +18,10 @@ import Facts.Review.Logic.Seed (
     lockedReviewers,
     noFacts,
  )
+import Facts.Review.Testlib.ReviewerGen (genFacts, genTier)
 import Hedgehog (PropertyT, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Testlib.EventGen (genFacts, genTier)
 import Shared.Stored.Fuel (Fuel (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

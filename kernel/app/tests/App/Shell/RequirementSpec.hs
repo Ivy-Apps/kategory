@@ -12,7 +12,6 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Facts.Review.Data.Stored.Step.Review (Outcome (PickFinal))
-import Facts.Review.Testlib.FindingGen (requirementId)
 import Run.Event (Envelope (..), stepTook)
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (
@@ -20,6 +19,7 @@ import Shared.Stored.StepArtifact (
     Picks (..),
     VerdictKey (Keyed),
  )
+import Shared.Testlib.Spelled (requirementId)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldReturn)
 
 spec :: Spec

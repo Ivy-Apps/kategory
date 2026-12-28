@@ -128,7 +128,6 @@ import Run.Lifecycle (Standing (..))
 import Run.Role (leads)
 import Run.Strictness (Strictness)
 import Shared.List (lastMaybe)
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (FlowName (..), flowText)
 import Shared.Stored.Id (RunId, SessionId, TaskRef (..), runIdText)
@@ -143,6 +142,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Tier (tierChoice)
 import Shared.Stored.Trigger (Trigger (..))
+import Shared.Stored.Words (tshow)
 import System.FilePath (takeFileName)
 
 -- | What @state relay@ decides: a successor of this restart may start, it may not and why, or nothing waits to be relayed.

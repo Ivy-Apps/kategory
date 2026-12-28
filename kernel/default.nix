@@ -64,6 +64,7 @@ let
       UPGRADER_SCRUB_BIN = "upgrader-scrub";
       ADR_CHECK_BIN = "adr-check";
       HARNESS_EVAL_BIN = "harness-eval";
+      RULES_CHECK_BIN = "rules-check";
     };
   };
   # hspec-hedgehog seeds Hedgehog from hspec's seed: a fixed one makes a red
@@ -146,6 +147,7 @@ let
       unix,
       wai,
       warp,
+      yaml,
       zlib,
     }:
     mkDerivation {
@@ -199,6 +201,7 @@ let
         unix
         wai
         warp
+        yaml
         zlib
       ];
       executableHaskellDepends = [
@@ -278,9 +281,12 @@ let
     "upgrader-detect"
     "upgrader-scrub"
   ];
-  # Built for a flake check (`adr-refs`), never wrapped into $out/bin, so no
-  # profile's PATH has it.
-  checkBins = [ "adr-check" ];
+  # Built for this repo's checks only (`adr-refs`, the architecture rules),
+  # never wrapped into $out/bin, so no profile's PATH has them.
+  checkBins = [
+    "adr-check"
+    "rules-check"
+  ];
   # For the eval runner alone (`passthru.harnessEval`).
   evalBins = [ "harness-eval" ];
 in
@@ -296,6 +302,7 @@ pkgs.runCommand "state"
       reviewGoldens = ./golden/review;
       inherit shippedCode;
       adrCheck = lib.getExe' built "adr-check";
+      rulesCheck = lib.getExe' built "rules-check";
       harnessEval = lib.getExe' evalBuilt "harness-eval";
       # The dev shell, runners and checks (tools/haskell). Not `dev`:
       # stdenv takes a dependency's `dev` attribute as its dev output.

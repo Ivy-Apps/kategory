@@ -32,8 +32,8 @@ import Shared.Github.GraphQl (
     objectAt,
     optionalErrors,
  )
-import Shared.Show (tshow)
 import Shared.Stored.StepArtifact (PrAddress, Repo (..), named, parsePrAddress)
+import Shared.Stored.Words (tshow)
 
 -- * The query
 

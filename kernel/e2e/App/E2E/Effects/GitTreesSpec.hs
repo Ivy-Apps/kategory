@@ -13,21 +13,17 @@ import Effectful (Eff, IOE, runEff)
 import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Effects.FileSystem (
-    RoFileSystem,
-    WrFileSystem,
-    inDirectory,
-    runFileSystemIO,
- )
+import Shared.Effects.FileSystem (RoFileSystem, WrFileSystem, inDirectory)
 import Shared.Effects.Git (
     DiffShape (..),
     Git,
     Reapply (..),
     mergeTree,
-    runGitIO,
     treeDiff,
     treeOf,
  )
+import Shared.Effects.Impl.FileSystem (runFileSystemIO)
+import Shared.Effects.Impl.Git (runGitIO)
 import Shared.Stored.MergedTree (Merged (..), TreeId)
 import Shared.Stored.StepArtifact (Sha (..), shaText)
 import System.FilePath ((</>))

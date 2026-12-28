@@ -30,7 +30,6 @@ import Processes.Chief.Testlib.PullGen (
     says,
  )
 import Run.Event (Envelope (event), Event (Noted))
-import Run.Testlib.RunGen (plainTask)
 import Shared.Effects.Clock (Clock, sleep)
 import Shared.Effects.Git (DiffShape (..), Reapply (..))
 import Shared.Effects.Github (Gh (..))
@@ -39,6 +38,7 @@ import Shared.Stored.MergedTree (Merged (Clean), TreeId (..))
 import Shared.Stored.MergedTree qualified as Tree
 import Shared.Stored.StepArtifact (Branch (..), Sha (..), shaText)
 import Shared.Testlib.Doubles.Git (Trees (..))
+import Shared.Testlib.TaskFixtures (plainTask)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
     Spec,

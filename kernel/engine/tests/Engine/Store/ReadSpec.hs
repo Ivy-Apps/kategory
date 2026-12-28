@@ -26,6 +26,7 @@ import Facts.Gaps.Data.Stored.Gap (
     isOpen,
  )
 import Facts.Gaps.Logic.Report (Format (Tsv), ReportedGap (..))
+import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (evalIO, forAll, (===))
 import Run.Event (
     Envelope (..),
@@ -34,18 +35,7 @@ import Run.Event (
 import Run.Event qualified as Event (Start (..))
 import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
-import Run.Testlib.EventGen (
-    bareGap,
-    fuelSet,
-    lineOf,
-    oneLine,
-    run,
-    runId,
-    start,
-    started,
-    titled,
-    uri,
- )
+import Run.Testlib.LogLines (fuelSet, lineOf, start, started)
 import Run.Testlib.RunGen (g, genAccepted)
 import Run.Testlib.Store.Fixtures (
     asking,
@@ -59,6 +49,7 @@ import Shared.Stored.Field qualified as Field
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (EventRef (..), RunId)
 import Shared.Stored.StepArtifact (Repo (..))
+import Shared.Testlib.Spelled (oneLine, run, runId, titled, uri)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)

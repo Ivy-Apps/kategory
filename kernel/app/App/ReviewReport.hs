@@ -105,6 +105,7 @@ import Facts.Review.Logic.Post (
     postPlanPairs,
     reportVersion3,
  )
+import Facts.Review.Logic.Roles (skeptic)
 import Facts.Review.Logic.Verification (
     Dropped (..),
     Treatment (..),
@@ -135,11 +136,10 @@ import Facts.Review.View.Render (
     verdictOf,
     viewStage,
  )
-import Facts.Workgraph.Data.Stored.Step.Fan (skeptic)
 import Run.Event (Envelope (..), Start (..), spansOf)
 import Run.Fold (RunState (..), fuelOf, standingOf)
 import Run.Lifecycle (Standing (..), StatusCase (..), statusName)
-import Shared.Show (breaksLine, jsonText, tshow)
+import Shared.Show (jsonText)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel)
@@ -158,6 +158,7 @@ import Shared.Stored.StepArtifact (
     shaText,
     urlText,
  )
+import Shared.Stored.Words (breaksLine, tshow)
 
 data ReviewReport = ReviewReport
     { run :: RunId

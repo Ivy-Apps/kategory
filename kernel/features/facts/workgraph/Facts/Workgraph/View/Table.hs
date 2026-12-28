@@ -10,6 +10,8 @@ last state of the trace that holds that breakdown (#552 s9, D10).
 module Facts.Workgraph.View.Table (
     projection,
     rows,
+    Reading (..),
+    Line (..),
     BreakdownRow (..),
     EpicRow (..),
     TaskRow (..),
@@ -26,9 +28,7 @@ module Facts.Workgraph.View.Table (
     taskHoldInsert,
 ) where
 
-import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -37,6 +37,7 @@ import Data.Text qualified as Text
 import Engine.Graph.Flow (Name, nameText)
 import Engine.Plan.Work (ChildRun (..), Heard (..), Work (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (tokenWordName)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -56,14 +57,12 @@ import Engine.Store.Table (
     nullable,
     strictTable,
  )
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (Epic, epicBranch, epicPr, epicRepo)
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Task (Notes (..), TaskWork)
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
-import Run.Codec (tokenWordName)
-import Run.Event (Envelope (..), Event (..), TaskState (..))
-import Run.Fold (RunState (..), ScopedFan (..))
 import Shared.Stored.Id (RunId, TaskRef (..))
 import Shared.Stored.StepArtifact (
     Base (..),
@@ -90,26 +89,41 @@ projection =
             breakdowns :| [epics, tasks, taskDependencies, childRuns, taskHolds]
         }
 
--- | The run's rows in every table of this projection, from its trace.
-rows :: NonEmpty (Envelope, RunState) -> [Insert]
-rows trace =
-    [ breakdownInsert (BreakdownRow run seq' fan)
+-- | A line of the run's log this projection reads.
+data Line = SpawnedAt Child | HeldAt TaskRef Url
+    deriving stock (Eq, Show)
+
+-- | What the tables read of a run, given by who joins the facts.
+data Reading = Reading
+    { run :: RunId
+    , lines :: [(Natural, Line)]
+    -- ^ In log order, each with its seq.
+    , fans :: [(Name, TaskWork)]
+    -- ^ The fan-outs of each state of the trace, oldest state first.
+    , epics :: Map EpicName Epic
+    }
+
+-- | The run's rows in every table of this projection.
+rows :: Reading -> [Insert]
+rows reading =
+    [ breakdownInsert (BreakdownRow reading.run seq' fan)
     | (seq', (fan, _)) <- Map.toList listed
     ]
-        <> [epicInsert (EpicRow run name epic) | (name, epic) <- Map.toList final.epics]
+        <> [ epicInsert (EpicRow reading.run name epic)
+           | (name, epic) <- Map.toList reading.epics
+           ]
         <> map taskInsert taskRows
-        <> [ taskDependencyInsert (TaskDependencyRow run row.breakdown row.task.id after)
+        <> [ taskDependencyInsert
+                (TaskDependencyRow reading.run row.breakdown row.task.id after)
            | row <- taskRows
            , after <- row.task.deps
            ]
-        <> map childRunInsert (childRunRows trace)
-        <> map taskHoldInsert (taskHoldRows listed trace)
+        <> map childRunInsert (childRunRows reading.run reading.lines reading.fans)
+        <> map taskHoldInsert (taskHoldRows listed reading.run reading.lines)
   where
-    final = snd (NonEmpty.last trace)
-    run = final.run
-    listed = breakdownsIn trace
+    listed = breakdownsIn reading.fans
     taskRows =
-        [ taskRow run seq' fan task
+        [ taskRow reading.run seq' fan task
         | (seq', (_, fan)) <- Map.toList listed
         , task <- Work.nodesOf Task.kind fan
         ]
@@ -117,12 +131,11 @@ rows trace =
 {- | Each breakdown any state of the trace holds, by its seq: the fan-out it
 fills, and that fan-out in the last state holding it.
 -}
-breakdownsIn :: NonEmpty (Envelope, RunState) -> Map Natural (Name, TaskWork)
-breakdownsIn trace =
+breakdownsIn :: [(Name, TaskWork)] -> Map Natural (Name, TaskWork)
+breakdownsIn fans =
     Map.fromList
-        [ (listed.seq, (scoped.fan, fan))
-        | (_, state) <- toList trace
-        , (scoped, fan) <- Map.toList state.fans
+        [ (listed.seq, (name, fan))
+        | (name, fan) <- fans
         , Just listed <- [fan.breakdown]
         ]
 
@@ -269,21 +282,20 @@ data ChildRunRow = ChildRunRow
     deriving stock (Eq, Show)
 
 -- | Each child of every fan-out, as the last state holding it saw it.
-childRunRows :: NonEmpty (Envelope, RunState) -> [ChildRunRow]
-childRunRows trace =
+childRunRows ::
+    RunId -> [(Natural, Line)] -> [(Name, TaskWork)] -> [ChildRunRow]
+childRunRows run logged fans =
     [ ChildRunRow run seq' childRun.child (tokenOf childRun.said)
     | (seq', childRun) <- Map.elems children
     ]
   where
-    run = (snd (NonEmpty.head trace)).run
     spawnedAt =
         Map.fromList
-            [(child.run, e.seq) | (e, _) <- toList trace, Spawned child <- [e.event]]
+            [(child.run, n) | (n, SpawnedAt child) <- logged]
     children =
         Map.fromList
             [ (childRun.child.run, (seq', childRun))
-            | (_, state) <- toList trace
-            , fan <- Map.elems state.fans
+            | (_, fan) <- fans
             , childRun <- fan.children
             , Just seq' <- [Map.lookup childRun.child.run spawnedAt]
             ]
@@ -323,16 +335,15 @@ holdStatusName = \case
     HoldActed -> "acted"
 
 taskHoldRows ::
-    Map Natural (Name, TaskWork) -> NonEmpty (Envelope, RunState) -> [TaskHoldRow]
-taskHoldRows listed trace =
+    Map Natural (Name, TaskWork) -> RunId -> [(Natural, Line)] -> [TaskHoldRow]
+taskHoldRows listed run logged =
     [ TaskHoldRow
-        e.run
-        e.seq
+        run
+        n
         ref
         url
         (if stillHeld ref url then HoldOpen else HoldActed)
-    | (e, _) <- toList trace
-    , Held ref url <- [e.event]
+    | (n, HeldAt ref url) <- logged
     ]
   where
     stillHeld ref url =

@@ -86,7 +86,6 @@ import Facts.Review.Testlib.Fixtures (
 import Hedgehog (Gen, forAll, tripping, (/==), (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Testlib.EventGen (genRequirementId)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
@@ -95,6 +94,7 @@ import Shared.Stored.StepArtifact (
     knownNonBlank,
     nonBlankText,
  )
+import Shared.Testlib.IdGen (genRequirementId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

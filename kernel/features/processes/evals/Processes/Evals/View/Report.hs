@@ -33,8 +33,9 @@ import Processes.Evals.Data.Derived.Run (
     passes,
  )
 import Processes.Evals.Logic.Compare (oneErrorIn)
-import Shared.Show (counted, table, tshow)
+import Shared.Show (counted, table)
 import Shared.Stored.StepArtifact (shortSha)
+import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 
 {- | The report of a run whose transcripts lie in this folder, one folder a

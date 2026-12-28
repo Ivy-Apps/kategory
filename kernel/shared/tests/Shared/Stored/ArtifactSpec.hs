@@ -8,7 +8,6 @@ import Data.Text qualified as Text
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Testlib.EventGen (absolutePath, genAbsPath, genRepo)
 import Shared.Stored.Artifact (
     Artifact (File),
     Blob (..),
@@ -32,6 +31,9 @@ import Shared.Stored.Artifact (
     uriText,
  )
 import Shared.Stored.StepArtifact (Repo (..))
+import Shared.Testlib.PathGen (genAbsPath)
+import Shared.Testlib.Spelled (absolutePath)
+import Shared.Testlib.TaskGen (genRepo)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

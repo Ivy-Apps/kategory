@@ -40,9 +40,9 @@ import Processes.Chief.Testlib.PullGen (
     pull,
     says,
  )
-import Shared.Show (tshow)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (Branch (..), Sha (..), parsePrAddress)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)
 import Test.Hspec (Spec, beforeAll, describe, it, shouldBe)
 

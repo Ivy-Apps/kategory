@@ -11,8 +11,8 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Evals.Api
 import Processes.Evals.Testlib.RunGen (genRun)
-import Shared.Show (tshow)
 import Shared.Stored.StepArtifact (Sha (..))
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)

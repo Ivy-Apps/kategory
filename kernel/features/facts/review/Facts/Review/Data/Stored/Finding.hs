@@ -160,7 +160,6 @@ import Facts.Review.Data.Stored.Reviewer (
 import Facts.Review.Data.Stored.Slot (Slot)
 import Numeric.Natural (Natural)
 import Shared.List (lastMaybe)
-import Shared.Show (parsePositive, tshow)
 import Shared.Stored.Artifact (Sha256, sha256Of, sha256Text)
 import Shared.Stored.FilePath (FileAt (..), Path, parsePath, pathText)
 import Shared.Stored.Fuel (parseByName, parseByNameAnyCase)
@@ -173,6 +172,7 @@ import Shared.Stored.StepArtifact (
     parseSha,
     shaText,
  )
+import Shared.Stored.Words (parsePositive, tshow)
 
 -- | Ordered best to worst, like 'MergeVerdict', so the worst is the 'max'.
 data Severity = Nit | Minor | Major | Blocker

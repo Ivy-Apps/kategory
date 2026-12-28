@@ -64,8 +64,8 @@ import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Engine.Run.Stored.Span (ModelId, parseModelId)
 import GHC.Records (HasField (..))
 import Numeric.Natural (Natural)
-import Shared.Show (parseTimeText, timeText)
 import Shared.Stored.Id (AgentId (..), Key (..), SessionId (..), parseSessionId)
+import Shared.Stored.Words (parseTimeText, timeText)
 
 {- | A request's counts as one source reported them. Built only by
 'parseUsageRow': the output holds the reasoning the source carries, and every

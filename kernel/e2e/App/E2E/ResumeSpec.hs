@@ -12,9 +12,9 @@ import Data.List (sort)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Run.Testlib.RunGen (plainTask)
 import Shared.Stored.StepArtifact (Task (worktree), shellPath)
 import Shared.Testlib.Concurrently (bothAtOnce)
+import Shared.Testlib.TaskFixtures (plainTask)
 import System.Directory (
     createDirectory,
     emptyPermissions,

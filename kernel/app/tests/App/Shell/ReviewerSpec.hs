@@ -19,8 +19,8 @@ import Facts.Review.Data.Stored.Slot (
     Slot (..),
     wholeDiff,
  )
-import Facts.Review.Testlib.FindingGen (requirementId)
 import Run.Event (Event (ReviewerDropped, ReviewerPlanted))
+import Shared.Testlib.Spelled (requirementId)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldNotContain)
 
 spec :: Spec

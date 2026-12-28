@@ -10,10 +10,8 @@ module Facts.Feedback.View.Table (
     feedbackInsert,
 ) where
 
-import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
-import Engine.Graph.Step (stateNameText)
 import Engine.Store.Column (runIdValue)
 import Engine.Store.Projection (Projection (..), spellings)
 import Engine.Store.Table (
@@ -27,15 +25,7 @@ import Engine.Store.Table (
  )
 import Facts.Feedback.Data.Stored.Feedback (Sentiment, sentimentText)
 import Numeric.Natural (Natural)
-import Run.Event (Envelope (..), Event (..))
-import Run.Fold (RunState (..), nodeName, recordedPr)
 import Shared.Stored.Id (RunId)
-import Shared.Stored.StepArtifact (
-    DraftPr (..),
-    branchText,
-    nonBlankText,
-    urlText,
- )
 
 projection :: Projection
 projection =
@@ -45,23 +35,11 @@ projection =
         , tables = feedback :| []
         }
 
--- | The run's rows in this projection, from its trace.
-rows :: NonEmpty (Envelope, RunState) -> [Insert]
-rows trace =
-    [ feedbackInsert
-        ( FeedbackRow
-            { runId = e.run
-            , id = e.seq
-            , sentiment
-            , text = nonBlankText words'
-            , step = stateNameText (nodeName state.at)
-            , prUrl = urlText <$> recordedPr state
-            , headBranch = branchText . (.branch) <$> state.drafted
-            }
-        )
-    | (e, state) <- toList trace
-    , FedBack sentiment words' <- [e.event]
-    ]
+{- | The run's rows in this projection: one per feedback line, where the run
+stood at it given by who joins the facts.
+-}
+rows :: [FeedbackRow] -> [Insert]
+rows = map feedbackInsert
 
 -- | A feedback line, by its seq, and where the run stood at it.
 data FeedbackRow = FeedbackRow

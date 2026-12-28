@@ -14,13 +14,14 @@ import Engine.Graph.Flow (roleText)
 import Engine.Graph.Graph (placeName)
 import Engine.Graph.Step (stateNameText)
 import Run.Role (graphOf)
-import Run.Testlib.RunGen (plainTask, resumeTail)
+import Run.Testlib.RunGen (resumeTail)
 import Shared.List (lastMaybe)
 import Shared.Stored.FlowName (
     FlowName (ArchitectFlow, EngineerFlow, ReviewFlow, TenXFlow),
     flowText,
  )
 import Shared.Stored.StepArtifact (Task (worktree), shellPath)
+import Shared.Testlib.TaskFixtures (plainTask)
 import System.Directory (canonicalizePath, doesDirectoryExist)
 import System.FilePath ((</>))
 import Test.Hspec (
