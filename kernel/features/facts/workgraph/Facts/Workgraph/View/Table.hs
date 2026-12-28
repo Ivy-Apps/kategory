@@ -37,6 +37,7 @@ import Data.Text qualified as Text
 import Engine.Graph.Flow (Name, nameText)
 import Engine.Plan.Work (ChildRun (..), Heard (..), Work (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (tokenWordName)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -61,7 +62,6 @@ import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Task (Notes (..), TaskWork)
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
-import Run.Codec (tokenWordName)
 import Run.Event (Envelope (..), Event (..), TaskState (..))
 import Run.Fold (RunState (..), ScopedFan (..))
 import Shared.Stored.Id (RunId, TaskRef (..))

@@ -26,6 +26,7 @@ import Engine.Graph.Effect (Waiting (..))
 import Engine.Graph.Flow (AgentRole (..), scopePath, unqualify)
 import Engine.Graph.Step (StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
+import Engine.Run.Codec (tokenWordName)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -168,7 +169,6 @@ import Run.Codec (
     eventType,
     handoverReasonText,
     taskStateKind,
-    tokenWordName,
     waitingText,
  )
 import Run.Event (

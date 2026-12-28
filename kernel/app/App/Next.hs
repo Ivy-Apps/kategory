@@ -175,6 +175,7 @@ import Engine.Graph.Stored.Step.Fuel (Sing (Fuel))
 import Engine.Graph.Ty (TyOf (..), TyVal)
 import Engine.Plan.Work (ChildRun (..), Work (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -277,7 +278,6 @@ import Run.Codec (
     stopToken,
     taskStateArgs,
     taskStateName,
-    tokenWordText,
     waitingText,
  )
 import Run.Event (

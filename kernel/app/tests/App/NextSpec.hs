@@ -21,6 +21,7 @@ import Data.Time (UTCTime, addUTCTime)
 import Engine.Graph.Flow (scopePath)
 import Engine.Graph.Graph (Node (..), Place (..), placeName, places)
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Lead))
 import Engine.Run.Stored.Weight (Weight (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
@@ -52,7 +53,6 @@ import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handover.Logic.Relay qualified as Relay
-import Run.Codec (tokenWordText)
 import Run.Event hiding (Stopped)
 import Run.Event qualified as Event (Start (..))
 import Run.Fold (

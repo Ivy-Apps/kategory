@@ -58,6 +58,7 @@ import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
 import Engine.Graph.Flow (AgentRole (..), roleText, unqualify)
 import Engine.Graph.Step (StateName (..), eventText)
+import Engine.Run.Codec (tokenWordName)
 import Engine.Run.Stored.Child (Child (..), Said (..), Stop (..))
 import Engine.Run.Stored.Concern (Concern (..), concernItems)
 import Engine.Run.Stored.Principal (
@@ -203,7 +204,6 @@ import Run.Codec (
     responseOf,
     sliceEndingText,
     taskStateKind,
-    tokenWordName,
     waitingText,
     watchdogWaitData,
     watchdogWaitOf,

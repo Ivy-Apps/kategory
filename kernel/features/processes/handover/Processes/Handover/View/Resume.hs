@@ -65,6 +65,7 @@ import Engine.Plan.Work (
     latest,
  )
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (tokenWordName)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -128,7 +129,6 @@ import Run.Codec (
     instructionKindText,
     stopToken,
     taskStateKind,
-    tokenWordName,
  )
 import Run.Event (
     About (..),

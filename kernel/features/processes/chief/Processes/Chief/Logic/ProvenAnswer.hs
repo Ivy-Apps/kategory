@@ -41,6 +41,7 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..))
+import Engine.Run.LineOne (lineOneWord)
 import Engine.Run.Stored.Span (
     SpanEnding (..),
     SpanStart (..),
@@ -54,7 +55,7 @@ import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), everyRun, keptLines, unread)
 import Processes.Chief.Logic.RelayedAnswer (askingOf)
 import Processes.Chief.Logic.Waiting (Typed (..), TypedAnswer (..), wholeAnswer)
-import Processes.Handbacks.Logic.Handback (lineOneWord, tokenPayload)
+import Processes.Handbacks.Logic.Handback (tokenPayload)
 import Run.Caller (OwnRun (..), ownRun)
 import Run.Event (
     AgentLaunch (..),
