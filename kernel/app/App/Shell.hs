@@ -2998,9 +2998,8 @@ handbackRefused (LockedRun stamp run) handback own child refusal =
         LetThrough -> Says failure
         DenyOnce why -> Denies why failure
 
-{- | A store that is not this kernel's, or a newer kernel's, or with other
-projections than a refusing open allows, is bad input: the user moves,
-upgrades or restarts.
+{- | A store that is not this kernel's, or a newer kernel's, is bad input: the
+user moves the file or upgrades.
 -}
 refusalAware ::
     (Error OpenRefusal :> es) =>
@@ -3033,16 +3032,10 @@ refusalAware act = catchError act (\_ refusal -> pure (Left (refused refusal)))
                     <> ")"
                 )
                 (pure "upgrade state")
-        StaleProjections path ->
-            Failure
-                BadInput
-                (Text.pack path)
-                "projections differ from this state's, and this open rebuilds none"
-                (pure "restart the process with the state now installed: its open rebuilds them")
 
 {- | @state listener@ until it stops. Its start opens the store as every
-call does, migrating it and rebuilding stale projections; each batch's open
-after refuses instead ("Processes.Hooks.Effects.Listener"), and its refusal stops it here.
+call does, migrating it and rebuilding stale projections. Each batch's open
+after rebuilds none ("Processes.Hooks.Effects.Listener"), and its refusal stops it here.
 -}
 listenOn :: (Shell es) => Port -> Eff es (Either Failure Told)
 listenOn port = do

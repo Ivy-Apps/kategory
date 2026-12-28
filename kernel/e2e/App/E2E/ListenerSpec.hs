@@ -77,15 +77,24 @@ spec = stateSpec $ \bin _ -> describe "state listener" $ do
             code `shouldBe` ExitFailure 2
             err `shouldContain` "schema version 9999"
 
-    it "answers 503 and exits when a newer kernel's projections took the store" $ \repo ->
-        listening bin repo $ \port ended -> do
-            SQLite.withConnection
-                (storeOf repo)
-                (`SQLite.execute_` "UPDATE projection_versions SET version = version + 1")
-            posted port exported `shouldReturn` 503
-            (code, err) <- ended
-            code `shouldBe` ExitFailure 2
-            err `shouldContain` "projections differ"
+    it
+        "stores each request, rebuilding nothing, when another kernel's projections took the store"
+        $ \repo ->
+            listening bin repo $ \port _ -> do
+                SQLite.withConnection (storeOf repo) $ \conn ->
+                    for_
+                        [ "UPDATE projection_versions SET version = version + 1"
+                        , "DROP TABLE round_problems"
+                        ]
+                        (SQLite.execute_ conn)
+                others <- projectionsOf repo
+
+                posted port exported `shouldReturn` 200
+                posted port exported `shouldReturn` 200
+
+                -- Before any state command: its open rebuilds the projections.
+                projectionsOf repo `shouldReturn` others
+                stored bin repo `shouldReturn` ["req_011CVe2e\totel"]
 
     it "answers 413 to a plain body past the wire cap" $ \repo ->
         listening bin repo $ \port _ ->
@@ -187,6 +196,17 @@ stored :: FilePath -> Repo -> IO [Text]
 stored bin repo =
     drop 1 . (.out)
         <$> state bin repo ["sql", "SELECT request_id, source FROM usage"]
+
+-- | The store's projection versions and its tables, read raw: no open of the kernel's.
+projectionsOf :: Repo -> IO ([(Text, Int)], [Text])
+projectionsOf repo = SQLite.withConnection (storeOf repo) $ \conn ->
+    (,)
+        <$> SQLite.query_ conn "SELECT name, version FROM projection_versions ORDER BY name"
+        <*> ( map SQLite.fromOnly
+                <$> SQLite.query_
+                    conn
+                    "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name"
+            )
 
 -- | One api_request record, as Claude Code 2.1.348 exports it.
 exported :: ByteString

@@ -85,7 +85,7 @@ import Engine.Run.Stored.Span (ModelId (..), Usage (Usage))
 import Engine.Store.Batch (Batch (..), Write (..))
 import Engine.Store.Blob (BlobRow)
 import Engine.Store.BlobCodec (blobOf, blobRow)
-import Engine.Store.Effects.Impl.Connection (Durability, OnStale (RefuseStale))
+import Engine.Store.Effects.Impl.Connection (Durability, OnStale (LeaveStale))
 import Engine.Store.Effects.Impl.Log qualified as Impl
 import Engine.Store.Effects.Log (Position (..))
 import Engine.Store.Effects.Log qualified as Store
@@ -457,7 +457,7 @@ sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
 sql = send . Sql
 
 {- | The log in the run store the environment names ('runStore'), opened for
-each operation at this durability and keeping its projections as 'OnStale'
+each operation at this durability, its stale projections handled as 'OnStale'
 says, its rows read through the upcasts this kernel ships. A
 file that is not this kernel's store is an 'OpenRefusal'. A busy store is
 retried for up to 'patience'. A store error, such as a lock still held past
@@ -486,13 +486,15 @@ storePath =
   where
     noStore = userError "no run store: neither XDG_STATE_HOME nor HOME is an absolute path"
 
--- | The listener's append: a store another kernel replaced refuses it.
+{- | The listener's append. It writes no projection, so it leaves another
+kernel's alone. A newer kernel's schema refuses it.
+-}
 appendedIO :: Durability -> NonEmpty UsageRow -> IO (Either OpenRefusal ())
 appendedIO durability =
     runEff
         . runEnvironmentIO
         . runErrorNoCallStack
-        . runLogIO RefuseStale durability
+        . runLogIO LeaveStale durability
         . appendUsage
 
 -- | Each operation as one of the store's, its rows read through these upcasts.

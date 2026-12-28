@@ -2290,11 +2290,6 @@ spec = describe "state over the doubles" $ do
                     , "/s.db - schema version 9, newer than this state (2)"
                     , "upgrade state"
                     )
-                ,
-                    ( StaleProjections "/s.db"
-                    , "/s.db - projections differ from this state's, and this open rebuilds none"
-                    , "restart the process with the state now installed: its open rebuilds them"
-                    )
                 ]
                 $ \(why, said, fix) -> do
                     it ("is refused by a command, exit 2 with its fix: " <> show why) $ \world -> do
