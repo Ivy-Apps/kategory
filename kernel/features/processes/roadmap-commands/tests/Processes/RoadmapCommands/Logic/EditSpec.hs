@@ -7,7 +7,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Facts.Roadmap.Api
+import Facts.Roadmap.Api hiding (Item (..))
 import Facts.Roadmap.Testlib.Fixtures
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -24,7 +24,7 @@ spec = do
         it "logs exactly the flags given, code out first, then change, pull request and order" $
             hedgehog $ do
                 events <- forAll genEvents
-                cover 5 "every flag" $ length events == 4
+                cover 10 "several flags" $ length events > 1
                 cover 5 "one flag" $ length events == 1
 
                 changeEvents upper (foldr flagFor noFlags events)

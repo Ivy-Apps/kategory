@@ -85,15 +85,15 @@ reading flag texts@(text :| _) = case flag of
     ItemName -> written itemIdText <$> readItem roadmap text
     NewItemName -> written itemIdText <$> readNewItem text
     TookOutFlag -> written itemIdText <$> readTookOut roadmap text
-    AfterFlag -> needsWritten <$> readAfter roadmap texts
+    AfterFlag -> written needsText <$> readAfter roadmap texts
     RoleFlag -> written roleText <$> readRole text
     UntilFlag -> written untilText <$> readUntil text
     IssueFlag -> written urlText <$> readIssue text
     PrFlag -> written (urlText . prUrl) <$> readPr text
     BriefFlag -> written eventRefText <$> readBrief text
-  where
-    written toText read' = (toText read'.value, repairLine <$> read'.repair)
-    needsWritten = written needsText
+
+written :: (a -> Text) -> Repaired a -> (Text, Maybe Text)
+written toText read' = (toText read'.value, repairLine <$> read'.repair)
 
 needsText :: Set ItemId -> Text
 needsText needs = case toList needs of
@@ -105,8 +105,7 @@ genCanonical = \case
     ItemName -> genKnown
     NewItemName -> Gen.element ["search", "Ci-speed", "h\228ndover"]
     TookOutFlag -> genKnown
-    AfterFlag ->
-        Gen.element ["none", "a", "a,b", "App,a,app,b"]
+    AfterFlag -> Gen.element ["none", "a", "a,b", "App,a,app,b"]
     RoleFlag -> roleText <$> Gen.enumBounded
     UntilFlag -> untilText <$> Gen.enumBounded
     IssueFlag -> do
