@@ -9,8 +9,8 @@
 assemble_cli() {
   {
     printf '#!%s\nset -euo pipefail\n' "$BASH"
-    cat "$BATS_TEST_DIRNAME/drive.sh" "$BATS_TEST_DIRNAME/probe-store.sh" \
-      "$BATS_TEST_DIRNAME/probe.sh" "$BATS_TEST_DIRNAME/harness-dry-run.sh"
+    cat "$BATS_TEST_DIRNAME/drive.sh" "$BATS_TEST_DIRNAME/wall.sh" \
+      "$BATS_TEST_DIRNAME/probe-store.sh" "$BATS_TEST_DIRNAME/probe.sh" "$BATS_TEST_DIRNAME/harness-dry-run.sh"
   } >"$BATS_TEST_TMPDIR/harness-dry-run"
   chmod +x "$BATS_TEST_TMPDIR/harness-dry-run"
 }

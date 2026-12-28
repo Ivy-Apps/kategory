@@ -262,6 +262,8 @@ in
           pkgs.util-linux
           # probe-store.sh keeps the probe's runs in SQLite.
           pkgs.sqlite
+          # wall.bats runs the real bubblewrap.
+          pkgs.bubblewrap
           state
           # fourmolu-fixpoint.bats runs the real fourmolu.
           tools.fourmolu

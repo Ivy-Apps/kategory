@@ -69,6 +69,25 @@ let
     ];
     text = shellCheck.fragment ./verify.sh;
   };
+
+  # The programs an eval turn finds in /bin behind its wall, beside the
+  # harness's own runtime: see wall.sh.
+  evalTools = pkgs.buildEnv {
+    name = "harness-dry-run-eval-tools";
+    pathsToLink = [ "/bin" ];
+    paths = [
+      pkgs.bash
+      pkgs.coreutils
+      pkgs.diffutils
+      pkgs.findutils
+      pkgs.gawk
+      pkgs.git
+      pkgs.gnugrep
+      pkgs.gnused
+      pkgs.sqlite
+      pkgs.which
+    ];
+  };
 in
 rec {
   inherit
@@ -93,14 +112,24 @@ rec {
       # On the world's PATH, which is this one.
       relay
       verify
-    ];
-    text = ''
-      ${pkgs.lib.toShellVars { claude_bin = "${claude-code}/bin/claude"; }}
-      ${shellCheck.fragment ./drive.sh}
-      ${shellCheck.fragment ./probe-store.sh}
-      ${shellCheck.fragment ./probe.sh}
-      ${shellCheck.fragment ./harness-dry-run.sh}
-    '';
+    ]
+    # An eval turn's wall: see wall.sh.
+    ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.bubblewrap ];
+    text = pkgs.lib.concatStringsSep "\n" (
+      [
+        (pkgs.lib.toShellVars {
+          claude_bin = "${claude-code}/bin/claude";
+          eval_tools = "${evalTools}";
+        })
+      ]
+      ++ map shellCheck.fragment [
+        ./drive.sh
+        ./wall.sh
+        ./probe-store.sh
+        ./probe.sh
+        ./harness-dry-run.sh
+      ]
+    );
   };
 
   # The gh that the harness's PATH finds first is the fake, its lead's sleeper
