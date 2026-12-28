@@ -72,14 +72,10 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Processes.Handover.View.Packet (
-    Cost (..),
-    Item (..),
-    ItemRef (..),
-    Span (..),
- )
-import Processes.Handover.View.Packet qualified as Packet
-import Processes.Handover.View.Resume (itemLoad, loadedItems)
+import Processes.Handover.View.Load (ItemRef (..), Span (..), itemLoad)
+import Processes.Handover.View.Load qualified as Load
+import Processes.Handover.View.Packet (Cost (..), Item (..))
+import Processes.Handover.View.Resume (loadedItems)
 import Processes.Hooks.Logic.Hook (Called (..))
 import Run.Event (Event (SpanEnded))
 import Run.EventCodec (Decoded (..), decodeRow, eventRow)
@@ -144,7 +140,7 @@ loadedSpec = describe "loadedItems" $ do
                 === [[item | item.tier /= Core, sized item] | item <- items]
   where
     indexed = [noteItem, planItem, coreItem]
-    noteItem = Item (NoteItem 2 (Packet.Note "traps" "t")) Useful (Sized (Tokens 1)) []
+    noteItem = Item (NoteItem 2 (Load.Note "traps" "t")) Useful (Sized (Tokens 1)) []
     planItem = fileItem 3 "/w/plan.md" Plan Useful
     coreItem = fileItem 4 "/w/core.md" Plan Core
     sized item = case item.cost of
@@ -175,7 +171,7 @@ genItems = do
   where
     note n tier tokens =
         Item
-            (NoteItem n (Packet.Note "a \"topic\"" "$text`"))
+            (NoteItem n (Load.Note "a \"topic\"" "$text`"))
             tier
             (Sized (Tokens tokens))
             []

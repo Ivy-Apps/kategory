@@ -42,7 +42,6 @@ import App.Command (
     failureText,
     initLineOf,
     parseCommand,
-    pathWord,
  )
 import App.Record (Recording (NeedDone), commented, resumeInit)
 import Control.Monad (guard)
@@ -64,6 +63,7 @@ import Run.Table (Steps)
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
+import Shared.Stored.StepArtifact (pathWord)
 import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 

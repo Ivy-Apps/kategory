@@ -38,7 +38,6 @@ module App.Command (
     optparseText,
     failureText,
     initFix,
-    pathWord,
     resumeInit,
     reopenInit,
     rerunWith,
@@ -425,6 +424,7 @@ import Shared.Stored.StepArtifact (
     parseSha,
     planName,
     prUrlRule,
+    quotedWord,
     runFlowName,
     shaRule,
     shellPath,
@@ -777,16 +777,6 @@ notesInit role =
     "state init --notes \"/tmp/"
         <> Text.intercalate "-" (role : map slotName [OwnerSlot, RepoSlot, SlugSlot])
         <> "/\""
-
--- | A path as a shell line reads it back: bare when it can be, else single-quoted.
-pathWord :: FilePath -> Text
-pathWord path = case shellPath path of
-    Just _ -> Text.pack path
-    Nothing -> quotedWord (Text.pack path)
-
--- | Text as one word of a POSIX shell line: single-quoted, each quote in it escaped.
-quotedWord :: Text -> Text
-quotedWord text = "'" <> Text.replace "'" "'\\''" text <> "'"
 
 -- | The 10x lead's @state init@ line, run in the run directory its skill names.
 tenXInitFix :: Text
