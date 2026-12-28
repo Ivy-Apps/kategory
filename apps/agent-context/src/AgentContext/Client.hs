@@ -12,19 +12,28 @@ module AgentContext.Client (
     listing,
     description,
     DescriptionRefusal (..),
+    isManualOnly,
+    listTool,
+    Start (..),
+    grantedTools,
+    ownTools,
     preloadsExactly,
     clientMasks,
 ) where
 
-import AgentContext.Lock (SkillId (..))
+import AgentContext.Lock (RoleId (..), SkillId (..))
 import Control.Applicative (asum)
 import Control.Monad (guard)
+import Data.Aeson (Value (..), decodeStrictText)
 import Data.Char (isHexDigit, isLower, isSpace, isUpper)
 import Data.Char qualified as Char
 import Data.List (find, tails)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 
@@ -76,22 +85,31 @@ skillDirLine = "Base directory for this skill: "
 
 -- | A name in one of a client's lists.
 data Listed
-    = -- | An entry of a table: a role's name, or a step's.
-      ListedEntry Text
+    = -- | With the tools its file grants.
+      ListedRole RoleId [Text]
     | ListedSkill SkillId
     deriving stock (Eq, Show)
 
 -- | A description as the client's list writes it.
 listing :: Client -> Listed -> Text -> Text
 listing client listed about = case (client, listed) of
-    (ClaudeCode, ListedEntry name) -> item name about
-    (OpenCode, ListedEntry name) -> item name about
+    (ClaudeCode, ListedRole role tools) ->
+        item role.text about <> " (Tools: " <> Text.intercalate ", " tools <> ")"
+    (OpenCode, ListedRole role _) -> item role.text about
     -- It escapes no @&@.
     (ClaudeCode, ListedSkill skill) ->
         item skill.text . Text.replace "<" "&lt;" . Text.replace ">" "&gt;" $ about
     (OpenCode, ListedSkill _) -> "<description>" <> about <> "</description>"
   where
     item name shown = "- " <> name <> ": " <> shown
+
+-- | The tool a list is for. A client sends the list to who has the tool.
+listTool :: Client -> Listed -> Text
+listTool client listed = case (client, listed) of
+    (ClaudeCode, ListedRole _ _) -> "Agent"
+    (ClaudeCode, ListedSkill _) -> "Skill"
+    (OpenCode, ListedRole _ _) -> "subagent"
+    (OpenCode, ListedSkill _) -> "skill"
 
 -- | Why a skill's description is refused.
 data DescriptionRefusal = NoDescription | NotOnePlainLine
@@ -112,6 +130,44 @@ description text = case found of
         , Just value <- [Text.stripPrefix "description:" line]
         ]
     goesOn = any (Text.any isSpace . Text.take 1) . find (not . Text.null . Text.strip)
+
+-- | Whether only a person can start the skill, so no client lists it.
+isManualOnly :: Text -> Bool
+isManualOnly = elem "disable-model-invocation: true" . foldMap fst . frontmatter
+
+-- | How a role's session starts.
+data Start = Spawned | AsRoot
+    deriving stock (Eq, Show)
+
+{- | The tools a role's installed file grants. Only the one line our backend
+writes is read: @tools:@ on Claude Code, @permission:@ on OpenCode.
+
+OpenCode gives a GPT model @patch@ instead of @edit@ and @write@. The captures
+run on no such model.
+-}
+grantedTools :: Client -> Text -> Maybe [Text]
+grantedTools client file = case client of
+    ClaudeCode -> Text.splitOn ", " <$> valueOf "tools: "
+    OpenCode -> foldMap toolsOf . allowed <$> (decodeStrictText =<< valueOf "permission: ")
+  where
+    valueOf key =
+        case mapMaybe (Text.stripPrefix key) (foldMap fst (frontmatter file)) of
+            [value] | not (Text.null value) -> Just value
+            _ -> Nothing
+    allowed :: Map Text Value -> [Text]
+    allowed = Map.keys . Map.filter (/= String "deny") . (`Map.withoutKeys` noTools)
+    noTools = Set.fromList ["*", "external_directory"]
+    toolsOf = \case
+        "edit" -> ["edit", "write"]
+        tool -> [tool]
+
+-- | The tools a client gives a role on top of those its file grants.
+ownTools :: Client -> Start -> [Text]
+ownTools client start = case (client, start) of
+    (ClaudeCode, Spawned) -> ["SubagentHandback"]
+    (ClaudeCode, AsRoot) -> ["DeferredToolPlaceholder"]
+    (OpenCode, Spawned) -> []
+    (OpenCode, AsRoot) -> []
 
 -- | Whether YAML reads the line's value as it is written.
 isPlain :: Text -> Bool

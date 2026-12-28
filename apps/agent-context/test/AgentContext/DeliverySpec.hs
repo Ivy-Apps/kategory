@@ -10,6 +10,7 @@ import AgentContext.Testlib (config, dirAt, name, skill)
 import Data.Aeson (Value (..), encode, object, toJSON, (.=))
 import Data.Either (isLeft)
 import Data.Foldable (for_)
+import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -27,9 +28,9 @@ spec = do
         for_ ["claude", "oc"] $ \flavor ->
             it ("loses no byte of a request to " <> Text.unpack flavor) $ hedgehog $ do
                 system <- forAll genBlocks
-                messages <- forAll genBlocks
+                messages <- map (Message "user") <$> forAll genBlocks
                 schema <- forAll genSchema
-                let tools = [Tool "Runs" schema]
+                let tools = [Tool "Run" "Runs" schema]
                     capture = (request flavor "role/r" system) {messages, tools}
                     dir = if flavor == "oc" then dirAt config else sourceDir
                 result <- evalEither (split manifest capture)
@@ -37,7 +38,9 @@ spec = do
                 cover 20 "holds a text of ours" $
                     any (any ((/= Delivery.Client) . (.owner))) result.blocks
                 map (foldMap (.text)) result.blocks
-                    === map (canonical dir Nothing) (system <> messages <> ["Runs", json schema])
+                    === map
+                        (canonical dir Nothing)
+                        (system <> map (.text) messages <> ["Runs", json schema])
 
         it "finds a foreign and a doubled text at any place, whatever is around it" $
             hedgehog $ do
@@ -51,9 +54,9 @@ spec = do
                 capture <-
                     forAll . Gen.element $
                         [ whole {system = held <> [block]}
-                        , whole {messages = [block]}
-                        , whole {tools = [Tool block (object [])]}
-                        , whole {tools = [Tool "Runs" (object ["a" .= [block]])]}
+                        , whole {messages = [Message "user" block]}
+                        , whole {tools = readWith block (object [])}
+                        , whole {tools = readWith "Runs" (object ["a" .= [block]])}
                         ]
                 problems <- evalEither (problemsOf capture)
                 annotateShow problems
@@ -64,9 +67,10 @@ spec = do
                 ( request
                     "claude"
                     "role/r"
-                    ["Hi\n# Role\nr\n\n# Agent\na\nstate: go", "- r: Does r"]
+                    ["Hi\n# Role\nr\n\n# Agent\na\nstate: go", "- r: Does r (Tools: Read)"]
                 )
-                    { messages = ["do it"]
+                    { messages = [Message "user" "do it"]
+                    , tools = []
                     , sent = [Sent Kernel "state: go", Sent Brief "do it"]
                     }
                 `shouldBe` Right
@@ -78,14 +82,14 @@ spec = do
                         , Part Delivery.Client "\n"
                         , Part (SentBy Kernel) "state: go"
                         ]
-                    , [Part (Ours (Key "roles.nix")) "- r: Does r"]
+                    , [Part (Ours (Key "roles.nix")) "- r: Does r (Tools: Read)"]
                     , [Part (SentBy Brief) "do it"]
                     ]
 
         it "reads a tool's description, and its schema with sorted keys and no spaces" $
             blocksOf
                 (request "claude" "role/r" [])
-                    { tools = [Tool "Runs" (object ["b" .= True, "a" .= [1 :: Int, 2]])]
+                    { tools = [Tool "Run" "Runs" (object ["b" .= True, "a" .= [1 :: Int, 2]])]
                     }
                 `shouldBe` Right
                     [ [Part Delivery.Client "Runs"]
@@ -95,7 +99,7 @@ spec = do
         it "gives a text in a schema its owner, as the schema spells it" $
             blocksOf
                 (request "claude" "role/r" [])
-                    { tools = [Tool "Runs" (object ["a" .= ("\"Hi\"\n# Role\nr" :: Text)])]
+                    { tools = [Tool "Run" "Runs" (object ["a" .= ("\"Hi\"\n# Role\nr" :: Text)])]
                     }
                 `shouldBe` Right
                     [ [Part Delivery.Client "Runs"]
@@ -127,16 +131,10 @@ spec = do
                 )
             , ("finds half a held text again", held <> ["r"], [ForeignLines role "r" 0])
             , ("leaves a line with no letter or digit", held <> ["---"], [])
-            , ("passes a description once", held <> ["- r: Does r"], [])
             ,
-                ( "finds a role's description twice"
-                , held <> ["- r: Does r\n- r: Does r"]
-                , [ArrivedTimes 2 1 (Entry (Key "roles.nix") "r")]
-                )
-            ,
-                ( "finds a skill's description twice"
-                , held <> ["- qa: Runs QA", "- qa: Runs QA"]
-                , [ArrivedTimes 2 1 (DescriptionIn (Key "qa/SKILL.md"))]
+                ( "finds a text twice in one block"
+                , drop 1 held <> ["# Agent\na\n# Agent\na"]
+                , [TwiceInBlock agent]
                 )
             ,
                 ( "finds a table's text outside its list"
@@ -148,16 +146,77 @@ spec = do
                 it what $
                     problemsOf (request "claude" "role/r" blocks) `shouldBe` Right expected
 
+        for_ [minBound .. maxBound] $ \client -> do
+            it
+                ("wants a list's line once from who has its tool, else never, on " <> show client)
+                $ hedgehog
+                $ do
+                    (listTool', line, what) <- forAll . Gen.element $ listsOn client
+                    hasTool <- forAll Gen.bool
+                    copies <- forAll (Gen.int (Range.linear 0 3))
+                    let wanted = if hasTool then 1 else 0
+                        lead = request (flavorOn client) (leadOn client) []
+                        capture =
+                            lead
+                                { messages = replicate copies (Message "user" ("List:\n" <> line <> "\n"))
+                                , tools = [Tool listTool' "Runs" (object []) | hasTool]
+                                }
+                    cover 10 "lost" (hasTool && copies == 0)
+                    cover 10 "with no tool" (not hasTool && copies > 0)
+                    problems <- evalEither (problemsOf capture)
+                    filter (isAbout what) problems
+                        === [ if copies == 0 then Lost what else ArrivedTimes copies wanted what
+                            | copies /= wanted
+                            ]
+
+            it
+                ( "names each dropped and each added tool of a role, in any order, on "
+                    <> show client
+                )
+                $ hedgehog
+                $ do
+                    let whole = request (flavorOn client) "role/r" held
+                    dropped <- forAll (Gen.subsequence (map (.name) whole.tools))
+                    added <- forAll (Gen.subsequence ["Nuke", "Zap"])
+                    let kept = filter ((`notElem` dropped) . (.name)) whole.tools
+                    tools <-
+                        forAll . Gen.shuffle $ kept <> [Tool name' "" (object []) | name' <- added]
+                    problems <- evalEither (problemsOf whole {tools})
+                    sortOn show problems
+                        === sortOn show (map LostTool dropped <> map ForeignTool added)
+
+        it "wants no description of a skill only a person starts" $
+            problemsOf
+                (request "claude" "lead/plain" leadTexts)
+                    { tools = [Tool "Skill" "" (object [])]
+                    , messages = [Message "user" "- qa: Runs QA\n- old: Is old"]
+                    }
+                `shouldBe` Right [ArrivedTimes 1 0 (DescriptionIn (Key "old/SKILL.md"))]
+
+        it "finds a role's line with other tools" $
+            problemsOf
+                (request "claude" "lead/plain" leadTexts)
+                    { tools = [Tool "Agent" "" (object [])]
+                    , messages = [Message "user" "- r: Does r (Tools: Bash)"]
+                    }
+                `shouldBe` Right
+                    [Lost (Entry (Key "roles.nix") "r"), ForeignText (Entry (Key "roles.nix") "r")]
+
+        it "wants the tools of a role run as the root session" $
+            problemsOf
+                (request "claude" "lead/r" (held <> ["Does r", "Does s"])) {tools = []}
+                `shouldBe` Right [LostTool "Read", LostTool "DeferredToolPlaceholder"]
+
         it "finds one line of a foreign text in a schema" $
             problemsOf
                 (request "claude" "role/r" held)
-                    { tools = [Tool "Runs" (object ["a" .= ("see\n# Other" :: Text)])]
+                    { tools = readWith "Runs" (object ["a" .= ("see\n# Other" :: Text)])
                     }
                 `shouldBe` Right [ForeignLines other "# Other" 0]
 
         it "takes a text that holds another first" $
             problemsOf
-                (request "claude" "lead/plain" ["# Agent\na", "# Lead\nl\n# Agent\na"])
+                (request "claude" "lead/plain" leadTexts)
                 `shouldBe` Right []
 
         it "wants each entry of a table the name holds" $
@@ -190,7 +249,7 @@ spec = do
                 it what $
                     problemsOf
                         (request "claude" "role/r" held)
-                            { messages
+                            { messages = map (Message "user") messages
                             , sent = [Sent Brief "go", Sent Brief "go"]
                             }
                         `shouldBe` Right expected
@@ -198,7 +257,8 @@ spec = do
         it "counts a brief apart from the longer sent line that holds it" $
             problemsOf
                 (request "claude" "role/r" held)
-                    { messages = ["CAPTURE-BRIEF-r", "ARGUMENTS: CAPTURE-BRIEF-r"]
+                    { messages =
+                        map (Message "user") ["CAPTURE-BRIEF-r", "ARGUMENTS: CAPTURE-BRIEF-r"]
                     , sent =
                         [ Sent Brief "CAPTURE-BRIEF-r"
                         , Sent Brief "ARGUMENTS: CAPTURE-BRIEF-r"
@@ -232,7 +292,11 @@ spec = do
 
         it "knows a skill in OpenCode's config dir" $
             problemsOf
-                (request "oc" "skill/qa" ["Test `$ARGUMENTS` in " <> config <> "/skills/qa/x"])
+                ( request
+                    "oc"
+                    "skill/qa"
+                    (leadTexts <> ["Test `$ARGUMENTS` in " <> config <> "/skills/qa/x"])
+                )
                 `shouldBe` Right []
 
         for_
@@ -252,6 +316,17 @@ spec = do
                     problemsOf (request flavor who [])
                         `shouldBe` Left (NotInstalled (Flavor flavor) (name who))
 
+        it "refuses a role's file whose tools it cannot read" $
+            let bare install = install {files = map unread install.files}
+                unread Installed {path, holds} = Installed {path, holds, file = "Body."}
+             in fmap
+                    (.problems)
+                    ( split
+                        manifest {installed = bare <$> manifest.installed}
+                        (request "claude" "role/r" held)
+                    )
+                    `shouldBe` Left (NoToolsIn "role/r")
+
         it "refuses a skill whose description it cannot read" $
             let quoted = Map.insert (Key "qa/SKILL.md") (skillText "'Runs QA'") manifest.texts
              in fmap
@@ -268,8 +343,8 @@ spec = do
                 \ \"sent\": [{\"owner\": \"kernel\", \"text\": \"d\"}]}"
                 `shouldBe` Right
                     (request "claude" "role/r" ["a"])
-                        { messages = ["b"]
-                        , tools = [Tool "c" (object [])]
+                        { messages = [Message "user" "b"]
+                        , tools = [Tool "t" "c" (object [])]
                         , sent = [Sent Kernel "d"]
                         }
 
@@ -281,13 +356,51 @@ spec = do
   where
     blocksOf = fmap (.blocks) . split manifest
     problemsOf = fmap (.problems) . split manifest
+    agent = Whole (Key "agent.md")
     role = Whole (Key "role.md")
     other = Whole (Key "other.md")
+
+-- | Each list's tool, one line of it, and what the line is.
+listsOn :: Client -> [(Text, Text, What)]
+listsOn = \case
+    ClaudeCode ->
+        [ ("Agent", "- r: Does r (Tools: Read)", roleLine)
+        , ("Skill", "- qa: Runs QA", skillLine)
+        ]
+    OpenCode ->
+        [ ("subagent", "- r: Does r", roleLine)
+        , ("skill", "<description>Runs QA</description>", skillLine)
+        ]
+  where
+    roleLine = Entry (Key "roles.nix") "r"
+    skillLine = DescriptionIn (Key "qa/SKILL.md")
+
+isAbout :: What -> Problem -> Bool
+isAbout what = (`elem` [Lost what, TwiceInBlock what, ForeignText what] <> counts)
+  where
+    counts = [ArrivedTimes copies wanted what | copies <- [0 .. 9], wanted <- [0, 1]]
+
+flavorOn, leadOn :: Client -> Text
+flavorOn = \case
+    ClaudeCode -> "claude"
+    OpenCode -> "oc"
+leadOn = \case
+    ClaudeCode -> "lead/plain"
+    OpenCode -> "lead/headless"
+
+-- | What @lead/plain@ holds.
+leadTexts :: [Text]
+leadTexts = ["# Agent\na", "# Lead\nl\n# Agent\na"]
 
 -- | What @role/r@ holds.
 held :: [Text]
 held = ["# Agent\na", "# Role\nr\n"]
 
+-- | The tools of @role/r@ on Claude Code, with words in the first.
+readWith :: Text -> Value -> [Tool]
+readWith about schema = [Tool "Read" about schema, Tool "SubagentHandback" "" (object [])]
+
+-- | With the tools a role's file grants, and none for another name.
 request :: Text -> Text -> [Text] -> Capture
 request flavor who system =
     Capture
@@ -295,9 +408,15 @@ request flavor who system =
         , name = name who
         , system
         , messages = []
-        , tools = []
+        , tools = [Tool tool "" (object []) | tool <- granted]
         , sent = []
         }
+  where
+    granted = case (flavor, who) of
+        ("claude", "role/r") -> ["Read", "SubagentHandback"]
+        ("claude", "lead/r") -> ["Read", "DeferredToolPlaceholder"]
+        ("oc", "role/r") -> ["edit", "write"]
+        _ -> [] :: [Text]
 
 -- | Blocks of whole texts, bits of them and what an install rewrites.
 genBlocks :: Gen [Text]
@@ -308,7 +427,8 @@ genBlock = Text.concat <$> Gen.list (Range.linear 0 6) piece
   where
     piece =
         Gen.choice
-            [ Gen.element (["# Lead\nl\n# Agent\na", "- r: Does r", "- qa: Runs QA"] <> held)
+            [ Gen.element
+                (["# Lead\nl\n# Agent\na", "- r: Does r (Tools: Read)", "- qa: Runs QA"] <> held)
             , Gen.element ["\n", " ", "# ", "a", "r", "- ", "~/.claude/x", config <> "/x"]
             , clientText
             ]
@@ -343,28 +463,57 @@ manifest =
                     , SourceText Table "{\"r\": \"Does r\", \"s\": \"Does s\"}"
                     )
                 , (Key "qa/SKILL.md", skillText "Runs QA")
+                ,
+                    ( Key "old/SKILL.md"
+                    , SourceText
+                        (SkillFile (skill "old"))
+                        "---\ndescription: Is old\ndisable-model-invocation: true\n---\n\nOld.\n"
+                    )
                 ]
         , contexts =
             Map.fromList
                 [ (name "role/r", [Key "agent.md", Key "role.md"])
                 , (name "lead/r", [Key "roles.nix"])
                 , (name "lead/plain", [Key "agent.md", Key "lead.md"])
+                , (name "lead/headless", [Key "agent.md", Key "lead.md"])
                 , (name "skill/qa", [Key "qa/SKILL.md"])
+                , (name "skill/old", [Key "old/SKILL.md"])
                 ]
         , installed =
             Map.fromList
                 [
                     ( Flavor "claude"
-                    , install sourceDir ClaudeCode ["lead/plain", "role/r", "skill/qa"]
+                    , install
+                        sourceDir
+                        ClaudeCode
+                        ["lead/plain", "role/r", "skill/qa", "skill/old"]
                     )
-                , (Flavor "oc", install (dirAt config) OpenCode ["role/r", "skill/qa"])
+                ,
+                    ( Flavor "oc"
+                    , install (dirAt config) OpenCode ["lead/headless", "role/r", "skill/qa"]
+                    )
                 ]
         }
   where
     install dir client names =
-        Install {configDir = dir, everyAgent = [], client, files = map installed names}
-    installed who =
-        Installed {path = Text.unpack who, holds = InContext (name who), file = ""}
+        Install
+            { configDir = dir
+            , everyAgent = []
+            , client
+            , files = map (installed client) names
+            }
+    installed client who =
+        Installed
+            { path = Text.unpack who
+            , holds = InContext (name who)
+            , file = grants client
+            }
+    grants client =
+        "---\n"
+            <> case client of
+                ClaudeCode -> "tools: Read"
+                OpenCode -> "permission: {\"*\":\"deny\",\"edit\":\"allow\"}"
+            <> "\n---\n"
 
 skillText :: Text -> SourceText Text
 skillText about =

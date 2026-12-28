@@ -62,7 +62,10 @@ spec = do
     describe "listing" $ do
         for_ clients $ \client ->
             it ("gives a role's description as it is on " <> show client) $
-                listing client (ListedEntry "qa") "a <b> & c" `shouldBe` "- qa: a <b> & c"
+                listing client (ListedRole (Testlib.role "qa") ["Read", "Bash"]) "a <b> & c"
+                    `shouldBe` case client of
+                        ClaudeCode -> "- qa: a <b> & c (Tools: Read, Bash)"
+                        OpenCode -> "- qa: a <b> & c"
 
         it "escapes a skill's angle brackets, and no more, on Claude Code" $
             listing ClaudeCode (ListedSkill (Testlib.skill "x")) "D <b> & \"q\" > x"
@@ -97,6 +100,46 @@ spec = do
         it "finds none outside the frontmatter" $
             for_ [skill "description: a", "description: a", "---\ndescription: a\n"] $
                 \text -> description text `shouldBe` Left NoDescription
+
+    describe "isManualOnly"
+        $ for_
+            [ (described ["disable-model-invocation: true"], True)
+            , (described ["disable-model-invocation: false"], False)
+            , (described [], False)
+            , (skill "disable-model-invocation: true", False)
+            ]
+        $ \(text, expected) ->
+            it ("is " <> show expected <> " for " <> show text) $
+                isManualOnly text `shouldBe` expected
+
+    describe "grantedTools" $ do
+        it "reads the tools of a Claude Code role, in order" $ hedgehog $ do
+            tools <-
+                forAll . Gen.list (Range.linear 1 5) $ Gen.element ["Read", "Bash", "mcp__a__b"]
+            grantedTools ClaudeCode (described ["tools: " <> Text.intercalate ", " tools])
+                === Just tools
+
+        it "reads what an OpenCode role is not denied, and write with edit" $
+            grantedTools
+                OpenCode
+                ( described
+                    [ "permission: {\"*\":\"deny\",\"edit\":\"allow\",\"external_directory\":{\"/a\":\"allow\"},\
+                      \\"glob\":\"deny\",\"read\":{\"*\":\"allow\",\"*.env\":\"ask\"},\"shell\":\"ask\"}"
+                    ]
+                )
+                `shouldBe` Just ["edit", "write", "read", "shell"]
+
+        for_
+            [ (ClaudeCode, [])
+            , (ClaudeCode, ["tools:", "  - Read"])
+            , (ClaudeCode, ["tools: Read", "tools: Bash"])
+            , (OpenCode, [])
+            , (OpenCode, ["permission: allow"])
+            , (OpenCode, ["permission:", "  read: allow"])
+            ]
+            $ \(client, front) ->
+                it ("reads none on " <> show client <> " from " <> show front) $
+                    grantedTools client (described front) `shouldBe` Nothing
 
     describe "preloadsExactly" $ do
         it "takes the same skills in the same order only" $ hedgehog $ do
