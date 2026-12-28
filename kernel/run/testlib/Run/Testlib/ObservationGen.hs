@@ -66,6 +66,7 @@ genObservation =
             <$> genAgentRole
             <*> Review.genFindingId
             <*> genRepair
+        , InputRepaired <$> genText <*> genText <*> genText
         ]
 
 -- | Any hand-back refusal, of every case.

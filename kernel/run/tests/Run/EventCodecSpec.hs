@@ -2288,6 +2288,7 @@ eventGoldens =
                     (PlaceUnread "src/a.ts:x")
                 )
            ]
+    , Observed (InputRepaired "--tasks" "t1, t2" "t1,t2") :| []
     , SelfResumed (HardStopCrossed (Tokens 300000)) :| []
     , SelfResumed (DrainStarted (Tokens 400123)) :| []
     , SelfResumed (SpawnRefused (Just (AgentRole "engineer")) Draining)
