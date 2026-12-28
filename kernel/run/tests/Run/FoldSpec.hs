@@ -4104,8 +4104,9 @@ userFacts = describe "the user's instructions and needs" $ do
     replayed = replayRun g
     instructed told = [OfNote (Instructed i Nothing) | i <- told]
     -- The same for a run of this flow: no event here moves the graph.
-    replayedAs flow events =
-        replay g . logOf $ OfEngine (Started (startOfAny flow (ByUser OwnPr))) :| events
+    replayedAs flow = replay g . logAs flow
+    logAs flow events =
+        logOf (OfEngine (Started (startOfAny flow (ByUser OwnPr))) :| events)
     goal = Instruction GoalInstruction (verbatim "ship it") Nothing
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
     autonomous = Instruction AutonomousInstruction (verbatim "decide for me") Nothing
@@ -4153,8 +4154,7 @@ userFacts = describe "the user's instructions and needs" $ do
     modeLines :: RunState -> [Natural]
     modeLines state =
         Map.keys (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
-    chiefsLog events =
-        logOf (OfEngine (Started (startOfAny (Leads Fleet) (ByUser OwnPr))) :| events)
+    chiefsLog = logAs (Leads Fleet)
     warned = Note (RefusalCode "no_edge") "no edge" "state next"
     need = Need (titled "add the deploy key") Set.empty Nothing
     doc = Registry.Url Registry.Doc (uri "https://example.com/d")
