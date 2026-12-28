@@ -40,20 +40,21 @@ main = do
     -- Flushed here: a lock cut short by a full disk must not exit 0.
     exitWith =<< (run <* hFlush stdout) `catch` failed
   where
-    run = join (customExecParser (prefs showHelpOnEmpty) cli)
+    -- The help text ends the parser with an exit code, and is flushed too.
+    run = join (customExecParser (prefs showHelpOnEmpty) cli) `catch` pure
 
-{- | GHC exits 1 on an exception, which here means a difference. An interrupt and
-an exit code already chosen pass on.
+{- | GHC exits 1 on an exception, which here means a difference. An interrupt
+passes on.
 -}
 failed :: SomeException -> IO ExitCode
 failed e@(SomeException inner)
     | Just (SomeAsyncException _) <- fromException e = throwIO e
-    | Just code <- fromException e = throwIO (code :: ExitCode)
     | otherwise = refused (Text.pack (displayException inner))
 
 refused :: Text -> IO a
 refused why = do
-    Text.hPutStrLn stderr ("agent-context: " <> why)
+    -- The exit code holds even when the reason cannot be written.
+    _ <- tryIOError (Text.hPutStrLn stderr ("agent-context: " <> why))
     exitWith (ExitFailure 2)
 
 cli :: ParserInfo (IO ExitCode)

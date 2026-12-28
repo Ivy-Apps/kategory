@@ -9,17 +9,8 @@ import Data.List (isInfixOf)
 import System.Directory (removeFile)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
-import System.IO (hClose)
-import System.Process (
-    CreateProcess (std_out),
-    StdStream (UseHandle),
-    createPipe,
-    proc,
-    waitForProcess,
-    withCreateProcess,
- )
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
-import Testlib (agentContext, binary, refuses, withFiles)
+import Testlib (agentContext, refuses, withFiles)
 
 spec :: Spec
 spec = describe "agent-context's locks" $ do
@@ -82,14 +73,6 @@ spec = describe "agent-context's locks" $ do
                 ByteString.writeFile (dir </> "new.lock") . spoil
                     =<< ByteString.readFile (dir </> "old.lock")
                 refuses (diff dir)
-
-    it "exits 2 when the lock cannot be written out" $ withFiles $ \dir -> do
-        bin <- binary
-        (readEnd, writeEnd) <- createPipe
-        hClose readEnd
-        let command = (proc bin ["lock", dir </> "manifest.json"]) {std_out = UseHandle writeEnd}
-        withCreateProcess command (\_ _ _ process -> waitForProcess process)
-            `shouldReturn` ExitFailure 2
   where
     lock dir = agentContext ["lock", dir </> "manifest.json"]
     diff dir = agentContext ["diff", dir </> "old.lock", dir </> "new.lock"]

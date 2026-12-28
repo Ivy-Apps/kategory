@@ -12,9 +12,10 @@ module AgentContext.Report (
 
 import AgentContext.Lock
 import AgentContext.Section (SectionName (..))
+import Data.Bifunctor (bimap)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List (sort, sortOn)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -40,7 +41,7 @@ data Way = Lost | Gained
 data Readers
     = -- | In order, each once.
       ReadBy (NonEmpty Reader)
-    | -- | No reader of either lock gets the text.
+    | -- | No context or flavor of either lock holds the text.
       OnDemand
     deriving stock (Eq, Ord, Show)
 
@@ -76,23 +77,43 @@ report old new =
            | (flavor, (before, after)) <- shared old.flavors new.flavors
            , (way, name) <- onlyIn (namesIn before) (namesIn after)
            ]
-        <> [ Reaches change (ReadBy reached)
-           | (change, reached) <- Map.toList byChange
-           ]
-        <> map (`Reaches` OnDemand) (changes (unheld old) (unheld new))
+        <> map (uncurry Reaches) (sortOn ((== OnDemand) . snd) (Map.toList byChange))
   where
     names lock = Map.keysSet lock.contexts
     flavors lock = Map.keysSet lock.flavors
     byChange =
-        Map.fromListWith
-            (flip (<>))
-            [ (change, reader :| [])
-            | (reader, (before, after)) <- shared (readers old) (readers new)
+        fmap readersFrom . Map.fromListWith (<>) $
+            [ (change, Set.singleton reader)
+            | (reader, (before, after)) <- held
             , change <- changes (textsOf old before) (textsOf new after)
             ]
-    -- A text held on one side only is a line of its reader already.
-    unheld lock = Map.toList (Map.withoutKeys lock.texts held)
-    held = foldMap (foldMap Set.fromList . readers) [old, new]
+                <> [ (change, foldMap holders (keysOf change))
+                   | change <- changes (uncompared old) (uncompared new)
+                   ]
+    held = shared (readers old) (readers new)
+    uncompared lock = Map.toList (Map.withoutKeys lock.texts compared)
+    compared = foldMap (uncurry comparedBy . bimap Set.fromList Set.fromList . snd) held
+    -- A text of one lock only is a line of a reader that had or gets it. One in
+    -- both is compared only by a reader that holds it on both sides.
+    comparedBy before after =
+        Set.intersection before after
+            <> Set.difference (before <> after) inBoth
+    inBoth = Map.keysSet (Map.intersection old.texts new.texts)
+    holders key =
+        foldMap (Map.keysSet . Map.filter (key `elem`) . readers) [old, new]
+
+readersFrom :: Set Reader -> Readers
+readersFrom = maybe OnDemand ReadBy . nonEmpty . Set.toList
+
+-- | The texts a change names. A new order of texts names none.
+keysOf :: Change -> [Key]
+keysOf = \case
+    WholeText _ key -> [key]
+    OneSection _ place _ -> [place.key]
+    Edited place _ _ -> [place.key]
+    Moved from to -> [from.key, to.key]
+    SectionOrder key -> [key]
+    TextOrder -> []
 
 namesIn :: Set Item -> Set Name
 namesIn items = Set.fromList [name | Reads name <- Set.toList items]

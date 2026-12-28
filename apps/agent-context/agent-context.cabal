@@ -46,6 +46,10 @@ executable agent-context
   import:         shared-properties
   hs-source-dirs: app
   main-is:        Main.hs
+
+  -- No ticker: its timer takes the descriptor of a closed stdout or stderr, and
+  -- a write to that hangs. This one thread needs no time slices.
+  ghc-options:    -with-rtsopts=-V0
   build-depends:
     , agent-context
     , bytestring
