@@ -34,64 +34,34 @@ import Data.Aeson.Encoding (
     pairs,
     unsafeToEncoding,
  )
-import Data.Aeson.Key qualified as Aeson (Key)
 import Data.Aeson.Types (Parser, Series, parseEither)
 import Data.Bifunctor (first)
 import Data.Foldable (toList)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
-import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
-import Engine.Graph.Flow (AgentRole (..), roleText, unqualify)
+import Engine.Graph.Flow (AgentRole (..), unqualify)
 import Engine.Graph.Step (StateName (..), eventText)
 import Engine.Run.Codec (
-    causeText,
+    engineEventData,
+    engineEventReaders,
     handoverReasonText,
-    modelData,
-    modelOf,
-    reasonText,
-    responseData,
-    responseOf,
-    toldData,
-    toldOf,
-    waitingText,
     weightData,
     weightOf,
  )
-import Engine.Run.Stored.Child (Child (..), Said (..), Stop (..))
 import Engine.Run.Stored.Event (
-    AgentLaunch (..),
     EngineEvent (..),
-    Note (..),
-    RefusalCode (..),
-    Session (..),
     Start (..),
  )
-import Engine.Run.Stored.Principal (
-    ChildTask (..),
-    Link (..),
-    Op (..),
-    Parent (..),
-    Principal (..),
- )
-import Engine.Run.Stored.Span (
-    AgentGone (..),
-    Checkout (..),
-    Harness (..),
-    SpanEnding (..),
-    SpanOrigin (..),
-    SpanStart (..),
-    parseHarness,
- )
+import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Upcast (
@@ -145,15 +115,7 @@ import Facts.Review.Api (
     threadOwner,
  )
 import Facts.Review.Data.Stored.Finding qualified as Review
-import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateKind)
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
-import Facts.Workgraph.Data.Stored.Slice (
-    Slice (..),
-    SliceJob (..),
-    SliceMove (..),
- )
-import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
+import Facts.Workgraph.Api (workgraphEventData, workgraphEventReaders)
 import Processes.Chief.Data.Stored.Event qualified as Chief
 import Processes.Handbacks.Data.Stored.Refusal (
     RefusalCase (..),
@@ -200,18 +162,12 @@ import Shared.Stored.Artifact (
  )
 import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
 import Shared.Stored.Codec (
-    bothOrNeither,
-    breakdownSeqOf,
-    childOf,
     childTaskRefOf,
-    headShaAt,
     headShaIn,
     ijsonNatural,
     labelsData,
     labelsOf,
     lineKeyAt,
-    linesData,
-    linesOf,
     nonBlankAt,
     oneLineAt,
     pathNamed,
@@ -221,16 +177,11 @@ import Shared.Stored.Codec (
     qidOf,
     replyData,
     replyOf,
-    repoData,
-    repoOf,
     requirementIdAt,
     requirementIdData,
-    reviewsData,
-    runFlowOf,
     runIdOf,
     sessionAt,
     spanIdOf,
-    taskOf,
     taskRefData,
     taskRefOf,
     tierData,
@@ -241,55 +192,34 @@ import Shared.Stored.Codec (
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.FilePath qualified as Review (lineNumber)
 import Shared.Stored.FlowName (flowText)
-import Shared.Stored.Fuel (Area, parseByName)
+import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.IJson (ijsonOf, ijsonValue)
 import Shared.Stored.Id (
     AgentId (..),
     Digest,
     Key (..),
-    SliceId,
     SpanId (..),
     eventIdText,
     eventRefText,
     parseEventId,
     parseEventRef,
-    parseSliceId,
     runIdText,
-    sliceIdText,
  )
-import Shared.Stored.LineCounts (LineCounts (..))
 import Shared.Stored.PlanFile qualified as Chief (PlanFile (..))
-import Shared.Stored.Problem (Problem (..))
-import Shared.Stored.QId (qidText)
 import Shared.Stored.Quote qualified as Verification (Quote (..))
 import Shared.Stored.StepArtifact (
-    Branch (..),
-    Check (..),
-    EpicName,
-    Label (..),
-    TaskId (..),
     Url (..),
-    areaName,
     named,
     parseRepo,
-    planData,
-    planOf,
     repoText,
     runFlowName,
-    shapeData,
-    shapeOf,
     tag,
     tagged,
-    taskEncoding,
-    taskIdText,
     unknownCase,
-    urlData,
-    urlOf,
     urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (oneLineText, parseVerbatim, verbatimText)
-import Shared.Stored.Trigger (Trigger (..), parseTrigger, triggerText)
 
 eventRow :: Envelope -> EventRow
 eventRow e =
@@ -492,663 +422,6 @@ under the qualified name, @security/review.rows@.
 -}
 outcomeParsers :: Map Text (Object -> Parser AnyOutcome)
 outcomeParsers = Map.fromList (map (first eventText) (outcomeDecoders <> drawnDecoders))
-
-engineEventData :: EngineEvent -> Series
-engineEventData = \case
-    Started start ->
-        "flow" .= flowText (runFlowName start.flow)
-            <> "notes_dir" .= start.notes
-            <> "worktree" .= absPathText start.worktree
-            <> repoData start.repo
-            <> foldMap (("deadline" .=) . Field.encode Field.time) start.deadline
-            <> reviewsData start.flow
-            <> pair "principal" (principalEncoding start.principal)
-            <> "interface" .= map opText (Set.toList start.interface)
-    Extended why -> "reason" .= why
-    Stopped stop -> stopData causeText stop
-    Reopened why -> "reason" .= why
-    Overridden (StateName to) why -> "to" .= to <> "reason" .= why
-    Refused note ->
-        "code" .= note.code.codeText <> "message" .= note.message <> "fix" .= note.fix
-    Restarted -> mempty
-    WorkerHandedBack (AgentRole role) line -> "role" .= role <> "line" .= oneLineText line
-    AgentEnded agent -> "agent" .= agent.agentIdText
-    Voided n why -> "seq" .= n <> "reason" .= why
-    WorktreeMoved worktree repo -> "worktree" .= absPathText worktree <> repoData repo
-    SessionStarted session ->
-        "harness" .= (\(Harness name) -> name) session.harness
-            <> foldMap (("transcript_path" .=) . absPathText) session.transcript
-            <> foldMap (("launch_dir" .=) . absPathText) session.launchDir
-            <> "source" .= triggerText session.trigger
-            <> modelData session.model
-            <> case session.trigger of
-                ByInit agent -> foldMap (("agent" .=) . (.agentIdText)) agent
-                ByHarness _ -> mempty
-    -- The family only when it is not the role itself, as a line without it reads.
-    SpanStarted start ->
-        "agent_role" .= roleText start.role
-            <> ( if start.family == start.role
-                    then mempty
-                    else "agent_family" .= roleText start.family
-               )
-            <> "harness" .= (\(Harness name) -> name) start.harness
-            <> "brief" .= start.brief
-            <> foldMap (("parent_span" .=) . (.spanSeq)) start.parent
-            <> modelData start.model
-            <> foldMap (\(StateName step) -> "step" .= step) start.step
-            <> checkoutData start.checkout
-            <> originData start.origin
-    SpanEnded ended ending response head' ->
-        "span" .= ended.spanSeq
-            <> endingData ending
-            <> responseData response
-            <> foldMap (("head_revision" .=) . Field.encode Field.sha) head'
-    SpanBound bound agent -> "span" .= bound.spanSeq <> "agent" .= agent.agentIdText
-    Launched launch ->
-        "repo" .= repoText launch.repo
-            <> "worktree" .= absPathText launch.worktree
-            <> "branch" .= Artifact.branchText launch.branch
-            <> "title" .= Artifact.nonBlankText launch.title
-            <> "session_id" .= Field.encode Field.session launch.session
-
-engineEventReaders :: [(Text, Object -> Parser EngineEvent)]
-engineEventReaders =
-    [ ("started", fmap Started . startOf)
-    , ("extend", \obj -> Extended <$> obj .: "reason")
-    , ("stop", fmap Stopped . stopOf causeText)
-    , ("reopened", \obj -> Reopened <$> obj .: "reason")
-    ,
-        ( "overridden"
-        , \obj ->
-            Overridden . StateName
-                <$> obj .: "to"
-                <*> obj .: "reason"
-        )
-    , {- The required @code@ changes v1 in place, against the rule that a new
-      required key bumps the version: no store with the older shape shipped
-      (kernel-v2.db is the epic's only), so no reader meets a row without it.
-      -}
-
-        ( "refused"
-        , \obj ->
-            Refused
-                <$> (Note . RefusalCode <$> obj .: "code" <*> obj .: "message" <*> obj .: "fix")
-        )
-    , ("restarted", \_ -> pure Restarted)
-    ,
-        ( "worker_handed_back"
-        , \obj ->
-            WorkerHandedBack . AgentRole
-                <$> obj .: "role"
-                <*> oneLineAt "line" obj
-        )
-    , ("agent_ended", \obj -> AgentEnded . AgentId <$> obj .: "agent")
-    ,
-        ( "voided"
-        , \obj ->
-            Voided
-                <$> (obj .: "seq" >>= ijsonNatural)
-                <*> obj .: "reason"
-        )
-    ,
-        ( "worktree_moved"
-        , \obj ->
-            WorktreeMoved
-                <$> (obj .: "worktree" >>= pathOf)
-                <*> repoOf obj
-        )
-    ,
-        ( "session_started"
-        , \obj ->
-            SessionStarted
-                <$> ( Session
-                        <$> (obj .: "harness" >>= named "harness" parseHarness)
-                        <*> (obj .:? "transcript_path" >>= traverse pathOf)
-                        <*> (obj .:? "launch_dir" >>= traverse pathOf)
-                        <*> ( obj .:? "agent"
-                                >>= \agent -> obj .: "source" >>= named "source" (parseTrigger (AgentId <$> agent))
-                            )
-                        <*> modelOf obj
-                    )
-        )
-    , -- A line without a family, as every line before families, is its role's own.
-
-        ( "span_started"
-        , \obj -> do
-            role <- AgentRole <$> obj .: "agent_role"
-            family <- maybe role AgentRole <$> obj .:? "agent_family"
-            SpanStarted
-                <$> ( SpanStart role family
-                        <$> (obj .: "harness" >>= named "harness" parseHarness)
-                        <*> obj .: "brief"
-                        <*> (obj .:? "parent_span" >>= traverse spanIdOf)
-                        <*> modelOf obj
-                        <*> (fmap StateName <$> obj .:? "step")
-                        <*> checkoutOf obj
-                        <*> (maybe Fresh Continues <$> (obj .:? "continues" >>= traverse spanIdOf))
-                    )
-        )
-    ,
-        ( "span_ended"
-        , \obj ->
-            SpanEnded
-                <$> (obj .: "span" >>= spanIdOf)
-                <*> endingOf obj
-                <*> responseOf obj
-                <*> ( obj .:? "head_revision"
-                        >>= traverse (named "head revision" (Field.decode Field.sha))
-                    )
-        )
-    ,
-        ( "span_bound"
-        , \obj ->
-            SpanBound
-                <$> (obj .: "span" >>= spanIdOf)
-                <*> (AgentId <$> obj .: "agent")
-        )
-    ,
-        ( "launched"
-        , \obj ->
-            Launched
-                <$> ( AgentLaunch
-                        <$> (obj .: "repo" >>= named "repo" parseRepo)
-                        <*> (obj .: "worktree" >>= pathOf)
-                        <*> (Branch <$> obj .: "branch")
-                        <*> nonBlankAt "title" obj
-                        <*> sessionAt obj
-                    )
-        )
-    ]
-
-{- | How a span ended, as OpenTelemetry's status and the kernel's token: only
-@ok@ with a token ('toldData') and the hand-back, or @error@ with its type
-and neither.
-Any other pair is refused, so a wrong row reads as 'Unknown'. A closing
-message is an optional @final_message@ beside the @error@: a reader that
-knows no such key still reads no hand-back (Must-Ignore, RFC 7493).
--}
-endingData :: SpanEnding -> Series
-endingData = \case
-    WithHandback told handback ->
-        "status_code" .= ("ok" :: Text)
-            <> toldData told
-            <> "handback" .= handback
-    NoHandback message ->
-        "status_code" .= ("error" :: Text)
-            <> "error_type" .= ("no_handback" :: Text)
-            <> foldMap ("final_message" .=) message
-
-endingOf :: Object -> Parser SpanEnding
-endingOf obj =
-    obj .: "status_code" >>= \case
-        "ok" ->
-            absent "error_type"
-                *> absent "final_message"
-                *> (WithHandback <$> toldOf obj <*> obj .: "handback")
-        "error" ->
-            absent "handback_token"
-                *> absent "handback_error"
-                *> absent "handback"
-                *> ( obj .: "error_type" >>= \case
-                        "no_handback" -> NoHandback <$> obj .:? "final_message"
-                        other -> unknownCase "error type" other
-                   )
-        other -> unknownCase "status code" other
-  where
-    absent :: Aeson.Key -> Parser ()
-    absent key =
-        (obj .:? key :: Parser (Maybe Value)) >>= \case
-            Nothing -> pure ()
-            Just _ -> fail (show key <> " has no place beside this status_code")
-
--- | A stop, and a child's hand-back that ended so: its reason, as spelled, and its detail.
-stopData :: (reason -> Text) -> Stop reason -> Series
-stopData spell stop = "reason" .= spell stop.reason <> "detail" .= stop.why
-
-stopOf ::
-    (Bounded reason, Enum reason) =>
-    (reason -> Text) -> Object -> Parser (Stop reason)
-stopOf spell obj =
-    Stop
-        <$> (obj .: "reason" >>= named "stop reason" (parseByName spell))
-        <*> obj .: "detail"
-
-{- | Where a span's subagent works: @worktree@ and @base_revision@ both, or
-neither for one in no repository.
--}
-checkoutData :: Checkout -> Series
-checkoutData = \case
-    NoRepo -> mempty
-    InRepo worktree base ->
-        "worktree" .= absPathText worktree
-            <> "base_revision" .= Field.encode Field.sha base
-
-{- | How a span began: a spawn writes no key, a continuation @continues@,
-the span it continues, as an OpenTelemetry span Link points at a causally
-related span. A new optional key, so no version bump (ADR 0023). That is
-safe only because the hook logs every continuation's 'SpanBound' right after
-it: an older kernel, which would read the key away and take the
-continuation for a new worker, reads @span_bound@ as unknown and refuses
-to append to or resume the log.
--}
-originData :: SpanOrigin -> Series
-originData = \case
-    Fresh -> mempty
-    Continues continued -> "continues" .= continued.spanSeq
-
-checkoutOf :: Object -> Parser Checkout
-checkoutOf obj =
-    (,) <$> obj .:? "worktree" <*> obj .:? "base_revision"
-        >>= bothOrNeither "worktree" "base_revision"
-        >>= \case
-            Just (worktree, base) ->
-                InRepo
-                    <$> pathOf worktree
-                    <*> named "base revision" (Field.decode Field.sha) base
-            Nothing -> pure NoRepo
-
--- | The event is the union: @kind: tasked@ names the child's task, @untasked@ none.
-spawnedData :: Child -> Series
-spawnedData child = case child.task of
-    Tasked ref -> tag "tasked" <> common <> taskRefData ref
-    Untasked -> tag "untasked" <> common
-  where
-    common = "child" .= runIdText child.run <> "worktree" .= child.worktree
-
-spawnedOf :: Object -> Parser Child
-spawnedOf obj =
-    Child
-        <$> childOf obj
-        <*> ( obj .: "kind" >>= \case
-                "tasked" -> Tasked <$> taskRefOf obj
-                "untasked" -> pure Untasked
-                other -> unknownCase "spawned kind" other
-            )
-        <*> obj .: "worktree"
-
--- | The event is the union, by what ended the child's agent: each kind its own key.
-goneData :: AgentGone -> Series
-goneData = \case
-    HandoverBy reason -> tag "handed_over" <> "handover" .= handoverReasonText reason
-    Released why -> tag "released" <> "why" .= oneLineText why
-
-goneOf :: Object -> Parser AgentGone
-goneOf obj =
-    obj .: "kind" >>= \case
-        "handed_over" ->
-            HandoverBy
-                <$> (obj .: "handover" >>= named "handover reason" (parseByName handoverReasonText))
-        "released" -> Released <$> oneLineAt "why" obj
-        other -> unknownCase "gone kind" other
-
--- | The event is the union, by how the child's hand-back ended its work.
-saidData :: Said -> Series
-saidData = \case
-    Finished summary weight -> tag "finished" <> "summary" .= oneLineText summary <> weightData weight
-    AsksUp qid -> tag "asks_up" <> "qid" .= qidText qid
-    Awaits on summary -> tag "awaits" <> "on" .= waitingText on <> "summary" .= oneLineText summary
-    Ended stop -> tag "ended" <> stopData reasonText stop
-
-saidOf :: Object -> Parser Said
-saidOf obj =
-    obj .: "kind" >>= \case
-        "finished" -> Finished <$> oneLineAt "summary" obj <*> weightOf obj
-        "asks_up" -> AsksUp <$> qidOf obj
-        "awaits" ->
-            Awaits
-                <$> (obj .: "on" >>= named "awaited" (parseByName waitingText))
-                <*> oneLineAt "summary" obj
-        "ended" -> Ended <$> stopOf reasonText obj
-        other -> unknownCase "hand-back kind" other
-
-startOf :: Object -> Parser Start
-startOf obj = do
-    flow <- obj .: "flow" >>= named "flow" (parseByName flowText) >>= runFlowOf obj
-    Start flow
-        <$> obj .: "notes_dir"
-        <*> (obj .: "principal" >>= principalOf)
-        <*> ( Set.fromList
-                <$> (obj .: "interface" >>= traverse (named "operation" (parseByName opText)))
-            )
-        <*> (obj .: "worktree" >>= pathOf)
-        <*> repoOf obj
-        <*> (obj .:? "deadline" >>= traverse (named "time" (Field.decode Field.time)))
-
--- | Who started the run, and for a parent run how it links the child and settles its plan.
-principalEncoding :: Principal -> Encoding
-principalEncoding =
-    pairs . \case
-        ByUser shape -> tag "user" <> shapeData shape
-        ByRole parent shape plan ->
-            tag "parent_run"
-                <> "run" .= runIdText parent.run
-                <> pair "link" (linkEncoding parent.link)
-                <> shapeData shape
-                <> planData plan
-        ByCaller shape -> tag "caller" <> shapeData shape
-
-principalOf :: Value -> Parser Principal
-principalOf = tagged "principal" $ \obj -> \case
-    "user" -> ByUser <$> shapeOf obj
-    "parent_run" ->
-        ByRole
-            <$> (Parent <$> (obj .: "run" >>= runIdOf) <*> (obj .: "link" >>= linkOf))
-            <*> shapeOf obj
-            <*> planOf obj
-    "caller" -> ByCaller <$> shapeOf obj
-    other -> unknownCase "principal" other
-
--- | A fan-out's child names its task, or says it has none; a direct child is direct.
-linkEncoding :: Link -> Encoding
-linkEncoding =
-    pairs . \case
-        InFan (Tasked task) -> tag "task" <> "task" .= taskIdText task
-        InFan Untasked -> tag "untasked"
-        Direct -> tag "direct"
-
-linkOf :: Value -> Parser Link
-linkOf = tagged "link" $ \obj -> \case
-    "task" -> InFan . Tasked <$> taskOf obj
-    "untasked" -> pure (InFan Untasked)
-    "direct" -> pure Direct
-    other -> unknownCase "link" other
-
-opText :: Op -> Text
-opText = \case
-    AskUser -> "ask_user"
-    Await -> "await"
-    Notify -> "notify"
-    Hooks -> "hooks"
-    Background -> "background"
-    Spawner -> "spawner"
-    Continuer -> "continuer"
-
-workgraphEventData :: WorkgraphEvent -> Series
-workgraphEventData = \case
-    Spawned child -> spawnedData child
-    Spawning ref -> taskRefData ref
-    Resumed child ref -> "child" .= runIdText child <> foldMap taskRefData ref
-    Gone child cause -> "child" .= runIdText child <> goneData cause
-    HandedBack child ref said -> "child" .= runIdText child <> foldMap taskRefData ref <> saidData said
-    TaskMoved ref moved -> taskRefData ref <> pair "state" (taskStateEncoding moved)
-    Held ref url -> taskRefData ref <> urlData url
-    ActedOn ref url -> taskRefData ref <> urlData url
-    TaskAdded n task -> "breakdown" .= n <> pair "task" (taskEncoding task)
-    TaskChanged n task -> "breakdown" .= n <> pair "task" (taskEncoding task)
-    TaskDropped ref -> taskRefData ref
-    EpicMoved epic move ->
-        "epic" .= Artifact.epicNameText epic <> case move of
-            Opens repo branch -> "repo" .= repoText repo <> "branch" .= Artifact.branchText branch
-            Readies pr -> "pr_url" .= urlText pr
-            Merges -> mempty
-    TaskHead ref sha -> taskRefData ref <> "head_sha" .= Field.encode Field.sha sha
-    TaskBaseChanged ref base reason deps ->
-        taskRefData ref
-            <> Artifact.baseData base
-            <> "reason" .= Artifact.nonBlankText reason
-            <> depsData deps
-    SliceAdded slice -> sliceData slice
-    SliceChanged slice -> sliceData slice
-    SliceDropped slice -> "slice" .= sliceIdText slice
-    SliceMoved slice move ->
-        "slice" .= sliceIdText slice <> case move of
-            WorkerSent version -> "version" .= version
-            WorkerStopped -> mempty
-            WorkerEnded version ending touches ->
-                "version" .= version
-                    <> "ending" .= sliceEndingText ending
-                    <> touchedData touches
-            SliceMerged sha counted ->
-                "head_sha" .= Field.encode Field.sha sha <> foldMap lineCountsData counted
-            WorktreeCut worktree -> "worktree" .= absPathText worktree
-
-workgraphEventReaders :: [(Text, Object -> Parser WorkgraphEvent)]
-workgraphEventReaders =
-    [ {- The required @breakdown@ beside a task, through @task_added@, changes v1
-      in place, as @refused@'s @code@ does: no store with the older shape shipped.
-      -}
-      ("spawned", fmap Spawned . spawnedOf)
-    , ("spawning", fmap Spawning . taskRefOf)
-    ,
-        ( "resumed"
-        , \obj -> Resumed <$> childOf obj <*> childTaskRefOf obj
-        )
-    ,
-        ( "gone"
-        , \obj -> Gone <$> childOf obj <*> goneOf obj
-        )
-    ,
-        ( "handed_back"
-        , \obj ->
-            HandedBack
-                <$> childOf obj
-                <*> childTaskRefOf obj
-                <*> saidOf obj
-        )
-    ,
-        ( "task"
-        , \obj ->
-            TaskMoved
-                <$> taskRefOf obj
-                <*> (obj .: "state" >>= taskStateOf)
-        )
-    ,
-        ( "held"
-        , \obj -> Held <$> taskRefOf obj <*> urlOf obj
-        )
-    ,
-        ( "acted"
-        , \obj -> ActedOn <$> taskRefOf obj <*> urlOf obj
-        )
-    ,
-        ( "task_added"
-        , \obj ->
-            TaskAdded
-                <$> breakdownSeqOf obj
-                <*> (obj .: "task" >>= Artifact.taskOf)
-        )
-    ,
-        ( "task_changed"
-        , \obj ->
-            TaskChanged
-                <$> breakdownSeqOf obj
-                <*> (obj .: "task" >>= Artifact.taskOf)
-        )
-    , ("task_dropped", fmap TaskDropped . taskRefOf)
-    ,
-        ( "epic_opened"
-        , \obj ->
-            EpicMoved
-                <$> epicOf obj
-                <*> ( Opens
-                        <$> (obj .: "repo" >>= named "repo" parseRepo)
-                        <*> (Branch <$> obj .: "branch")
-                    )
-        )
-    ,
-        ( "epic_ready"
-        , \obj ->
-            EpicMoved
-                <$> epicOf obj
-                <*> (Readies . Url <$> obj .: "pr_url")
-        )
-    ,
-        ( "epic_merged"
-        , \obj -> EpicMoved <$> epicOf obj <*> pure Merges
-        )
-    ,
-        ( "task_head"
-        , \obj ->
-            TaskHead
-                <$> taskRefOf obj
-                <*> headShaAt obj
-        )
-    ,
-        ( "task_base_changed"
-        , \obj ->
-            TaskBaseChanged
-                <$> taskRefOf obj
-                <*> (obj .: "base" >>= Artifact.baseOf)
-                <*> (obj .: "reason" >>= named "reason" Artifact.parseNonBlank)
-                <*> (maybe DepsKept (DepsSet . Set.fromList . map TaskId) <$> obj .:? "deps")
-        )
-    , ("slice_added", fmap SliceAdded . sliceOf)
-    , ("slice_changed", fmap SliceChanged . sliceOf)
-    , ("slice_dropped", fmap SliceDropped . sliceIdAt)
-    ,
-        ( "slice_spawned"
-        , \obj ->
-            SliceMoved
-                <$> sliceIdAt obj
-                <*> (WorkerSent <$> (obj .: "version" >>= ijsonNatural))
-        )
-    ,
-        ( "slice_stopped"
-        , \obj ->
-            SliceMoved <$> sliceIdAt obj <*> pure WorkerStopped
-        )
-    ,
-        ( "slice_handed_back"
-        , \obj ->
-            SliceMoved
-                <$> sliceIdAt obj
-                <*> ( WorkerEnded
-                        <$> (obj .: "version" >>= ijsonNatural)
-                        <*> (obj .: "ending" >>= named "slice ending" (parseByName sliceEndingText))
-                        <*> touchedOf obj
-                    )
-        )
-    ,
-        ( "slice_merged"
-        , \obj ->
-            SliceMoved
-                <$> sliceIdAt obj
-                <*> ( SliceMerged
-                        <$> headShaAt obj
-                        <*> lineCountsIn obj
-                    )
-        )
-    ,
-        ( "slice_worktree"
-        , \obj ->
-            SliceMoved
-                <$> sliceIdAt obj
-                <*> (WorktreeCut <$> (obj .: "worktree" >>= pathOf))
-        )
-    ]
-
-epicOf :: Object -> Parser EpicName
-epicOf obj = obj .: "epic" >>= named "epic name" Artifact.parseEpicName
-
-{- | Kept dependencies write no key, so a row from before the key reads as
-kept; set ones write the list, @[]@ for none, never null (decision 2).
--}
-depsData :: DepsEdit -> Series
-depsData = \case
-    DepsKept -> mempty
-    DepsSet deps -> "deps" .= map taskIdText (Set.toList deps)
-
-{- | The areas a slice's worker touched: none writes no @touches@ key, so a
-row from before the key reads as none.
--}
-touchedData :: Set Area -> Series
-touchedData touches
-    | Set.null touches = mempty
-    | otherwise = "touches" .= map areaName (Set.toList touches)
-
-touchedOf :: Object -> Parser (Set Area)
-touchedOf obj =
-    maybe Set.empty Set.fromList
-        <$> (obj .:? "touches" >>= traverse (traverse (named "area" (parseByName areaName))))
-
-{- | A slice, flat: its id under @slice@, as every slice event names it. A
-build slice writes no @rows@ key, so a row from before the key reads as one.
--}
-sliceData :: Slice -> Series
-sliceData slice =
-    "slice" .= sliceIdText slice.id
-        <> "deps" .= map sliceIdText slice.deps
-        <> "brief" .= Artifact.nonBlankText slice.brief
-        <> case slice.job of
-            Builds -> mempty
-            Fixes problems -> pair "rows" (list problemEncoding (toList problems))
-
-sliceOf :: Object -> Parser Slice
-sliceOf obj =
-    Slice
-        <$> sliceIdAt obj
-        <*> (obj .: "deps" >>= traverse sliceIdNamed)
-        <*> nonBlankAt "brief" obj
-        <*> (obj .:? "rows" >>= maybe (pure Builds) sliceJobOf)
-
-sliceJobOf :: [Value] -> Parser SliceJob
-sliceJobOf raw =
-    traverse problemOf raw
-        >>= maybe (fail "a fix slice fixes one problem at least") (pure . Fixes)
-            . NonEmpty.nonEmpty
-
-{- | A problem is the union by @kind@: a review row by its label, or a
-requirement unmet, its verdict key under @key@. A failing check is written as
-@failing@ but never read: a fix slice fixes what a review pick names.
--}
-problemEncoding :: Problem -> Encoding
-problemEncoding =
-    pairs . \case
-        Row (Label label) -> tag "row" <> "label" .= label
-        Unmet key -> tag "unmet" <> pair "key" (pairs (Artifact.verdictKeyData key))
-        Failing (Check check) -> tag "failing" <> "check" .= check
-
-problemOf :: Value -> Parser Problem
-problemOf = tagged "problem" $ \obj -> \case
-    "row" -> Row . Label <$> obj .: "label"
-    "unmet" -> Unmet <$> (obj .: "key" >>= withObject "verdict key" Artifact.verdictKeyOf)
-    "failing" ->
-        fail
-            "a fix slice fixes review rows and unmet requirements, never a failing check"
-    other -> unknownCase "problem" other
-
-sliceIdAt :: Object -> Parser SliceId
-sliceIdAt obj = obj .: "slice" >>= sliceIdNamed
-
-sliceIdNamed :: Text -> Parser SliceId
-sliceIdNamed = either (fail . Text.unpack) pure . parseSliceId
-
--- | A diff's @files@ and its lines ('linesData').
-lineCountsData :: LineCounts -> Series
-lineCountsData counted = "files" .= counted.files <> linesData counted.lines
-
--- | @files@ and both line counts, or none of them where no count is known.
-lineCountsIn :: Object -> Parser (Maybe LineCounts)
-lineCountsIn obj =
-    (,) <$> obj .:? "files" <*> linesOf obj
-        >>= bothOrNeither "files" "lines added and removed"
-        >>= traverse (\(files, counted) -> (`LineCounts` counted) <$> ijsonNatural files)
-
-taskStateEncoding :: TaskState -> Encoding
-taskStateEncoding moved =
-    pairs . (tag (taskStateKind moved) <>) $ case moved of
-        InCi url -> prUrl url
-        InReview url -> prUrl url
-        Merged url -> prUrl url
-        Kept url -> prUrl url
-        Round url -> prUrl url
-        Parked why pr -> "reason" .= why <> foldMap prUrl pr
-        Delivered url -> prUrl url
-  where
-    prUrl url = "pr_url" .= urlText url
-
-taskStateOf :: Value -> Parser TaskState
-taskStateOf = tagged "task state" $ \obj -> \case
-    "in_ci" -> InCi <$> prUrlOf obj
-    "in_review" -> InReview <$> prUrlOf obj
-    "merged" -> Merged <$> prUrlOf obj
-    "kept" -> Kept <$> prUrlOf obj
-    "round" -> Round <$> prUrlOf obj
-    "parked" -> Parked <$> obj .: "reason" <*> (fmap Url <$> obj .:? "pr_url")
-    "delivered" -> Delivered <$> prUrlOf obj
-    other -> unknownCase "task state" other
-  where
-    prUrlOf obj = Url <$> obj .: "pr_url"
 
 questionEventData :: QuestionEvent -> Series
 questionEventData = \case
