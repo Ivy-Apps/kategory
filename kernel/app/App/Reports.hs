@@ -9,6 +9,8 @@ Only the waits report's rest time and a run's tree, by "Engine.Store.Report", an
 each gap's cluster status, by "Facts.Gaps.Logic.Report", are computed outside SQL,
 from rows read back here.
 
+"App.Friction" ranks and prints the rows 'signalGroups' and 'hookOnly' read.
+
 The open gaps @state record gap@ compares a new gap with, and the spans'
 tokens @state report review@ sums, are read back here too.
 -}
@@ -25,9 +27,13 @@ module App.Reports (
     spanTotals,
     StoredOpen (..),
     openGaps,
+    signalGroups,
+    hookOnly,
 ) where
 
+import App.Friction (HookOnly, SignalGroup, newestFirst)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
+import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -361,6 +367,52 @@ openGaps open ro =
         , "WHERE gaps.status IN (SELECT value FROM json_each(?1))"
         ]
         [SqlText (jsonText open)]
+
+{- | The rows of @v_signals@ at or after this time by signal and code, each
+group once and in no order: "App.Friction" ranks them. The newest detail is by
+the order of the cases it prints a query for.
+-}
+signalGroups :: (Monad n) => Reader n -> Text -> n [SignalGroup]
+signalGroups ro since =
+    readBack
+        ro
+        [ "WITH cases AS ("
+        , "  SELECT run_id, signal, code, time, detail,"
+        , "    row_number() OVER (PARTITION BY signal, code ORDER BY "
+            <> newestFirst
+            <> ") AS age"
+        , "  FROM v_signals WHERE time >= ?1)"
+        , "SELECT json_group_array(json_object("
+        , "  'signal', signal,"
+        , "  'code', code,"
+        , "  'runs', runs,"
+        , "  'times', times,"
+        , "  'lastSeen', last_seen,"
+        , "  'detail', detail))"
+        , "FROM ("
+        , "  SELECT signal, code, count(DISTINCT run_id) AS runs, count(*) AS times, max(time) AS last_seen,"
+        , "    max(CASE age WHEN 1 THEN detail END) AS detail"
+        , "  FROM cases GROUP BY signal, code)"
+        ]
+        [SqlText since]
+
+{- | The requests in this span of time a hook stored and the listener did not,
+if any. It reads the @usage@ table, as @v_usage@ costs ten times as much.
+-}
+hookOnly :: (Monad n) => Reader n -> Text -> Text -> n (Maybe HookOnly)
+hookOnly ro since before =
+    listToMaybe
+        <$> readBack
+            ro
+            [ "SELECT json_group_array(json_object('requests', requests, 'newest', newest))"
+            , "FROM ("
+            , "  SELECT count(*) AS requests, max(time) AS newest FROM usage AS hook"
+            , "  WHERE source = 'hook' AND time >= ?1 AND time < ?2 AND NOT EXISTS ("
+            , "    SELECT 1 FROM usage AS otel"
+            , "    WHERE otel.request_id = hook.request_id AND otel.source = 'otel')"
+            , "  HAVING count(*) > 0)"
+            ]
+            [SqlText since, SqlText before]
 
 {- | Rows read back for Haskell: the statement selects one JSON array of
 them, which decodes to these. A statement or JSON the code does not match

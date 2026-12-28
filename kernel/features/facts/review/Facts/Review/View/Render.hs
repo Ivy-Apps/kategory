@@ -486,7 +486,7 @@ placesShown :: Int
 placesShown = 20
 
 {- | The bytes a group's listed places take at most: half the sixth of a body
-'textCap' leaves for headers, links and markers, so the comment stays within
+'capped' leaves for headers, links and markers, so the comment stays within
 'bodyLimit' whatever its paths.
 -}
 placesCap :: Int

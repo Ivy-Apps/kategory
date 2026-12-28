@@ -206,6 +206,7 @@ import Run.Testlib.Store.Fixtures (
     fileRef,
     opened,
     raw,
+    refusedRun,
     shippedProjections,
     stopgapPool,
  )
@@ -889,6 +890,21 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
                                        , Just ("the research is in" :: Text)
                                        )
                                    , (17, "stop", Just "blocked", Just "out of options")
+                                   ]
+
+            it
+                "v_signals: a refused hand-back, a refused spawn and an agent error, each with its code, never the hand-back"
+                $ viewedOf
+                    (refusedRun run)
+                    "SELECT seq, signal, code, detail FROM v_signals ORDER BY seq"
+                    `shouldReturn` [
+                                       ( 3 :: Int
+                                       , "handback_refused" :: Text
+                                       , Just ("why" :: Text)
+                                       , Just ("the run stopped" :: Text)
+                                       )
+                                   , (4, "spawn_refused", Just "draining", Just "draining")
+                                   , (5, "agent_error", Just "rate_limited", Just "You've hit\nyour limit")
                                    ]
 
             it

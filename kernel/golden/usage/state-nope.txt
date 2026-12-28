@@ -68,7 +68,8 @@ Available commands:
                            duplicates
   retier                   Move a note, an artifact or a fleet run's goal, by
                            its seq, to another tier
-  report                   Print a fixed report as TSV, or a PR's review
+  report                   Print a fixed report as TSV, what slowed agents down,
+                           or a PR's review
   sql                      Run one read-only SELECT on the run store, as TSV
   listener                 Serve OTLP/HTTP JSON logs on 127.0.0.1, storing each
                            model request as a usage row

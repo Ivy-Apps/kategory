@@ -12,11 +12,14 @@ module Run.Testlib.Store.Fixtures (
     appendedAll,
     shippedProjections,
     contextRun,
+    balancedRun,
+    refusedRun,
     fileRef,
     asking,
     stopgapPool,
     cellsOf,
     column,
+    rowsUnder,
 ) where
 
 import App.Store.Log (Log, locked, projected, runLogWith)
@@ -75,6 +78,15 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Handbacks.Data.Stored.Refusal (Refusal (Why))
+import Processes.Handover.Data.Stored.SelfResume (
+    SelfResume (SpawnRefused),
+    SpawnRefusal (Draining),
+ )
+import Processes.Hooks.Data.Stored.Observation (
+    ErrorKind (RateLimited),
+    Observation (AgentErrored, HandbackRefused),
+ )
 import Run.Event (
     Envelope (..),
     Event (
@@ -94,6 +106,7 @@ import Run.Event (
         QuestionParked,
         Retiered,
         RuledOn,
+        SelfResumed,
         SessionStarted,
         SpanBound,
         SpanEnded,
@@ -109,7 +122,7 @@ import Run.EventCodec (eventRow, runRow)
 import Run.Fold (RunState (..), Worker (..))
 import Run.Fold qualified as Fold
 import Run.Testlib.EventGen (genDecider)
-import Run.Testlib.LogLines (fuelSet, line, started)
+import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
 import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genRunLabels)
@@ -125,6 +138,7 @@ import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (
     AgentId (..),
     EventRef (..),
+    Key (Main),
     RunId,
     SessionId (..),
     SpanId (..),
@@ -420,6 +434,35 @@ contextRun =
             NoRepo
             Fresh
 
+-- | A run's log: its start, its Fuel Balanced, then these events from seq 3 on.
+balancedRun :: RunId -> Event.Start -> [Event] -> NonEmpty Envelope
+balancedRun ofRun how events =
+    NonEmpty.zipWith
+        (lineOf ofRun)
+        (1 :| [2 ..])
+        (Event.Started how :| fuelSet Balanced : events)
+
+{- | A run whose log shows the agents' own friction: a hand-back refused at
+seq 3, a spawn refused at seq 4 and an agent's error at seq 5, its text of two
+lines.
+-}
+refusedRun :: RunId -> NonEmpty Envelope
+refusedRun ofRun =
+    balancedRun
+        ofRun
+        start
+        [ Observed
+            ( HandbackRefused
+                Main
+                (AgentRole "implementer")
+                Nothing
+                (Why "the run stopped")
+                "READY the hand-back as sent"
+            )
+        , SelfResumed (SpawnRefused Nothing Draining)
+        , Observed (AgentErrored Main RateLimited "You've hit\nyour limit")
+        ]
+
 -- | The file the fixtures' plan artifact registers.
 fileRef :: FileRef
 fileRef = FileRef (absolutePath "/w/plan.md") (sha256Of "plan") (Size 4)
@@ -457,3 +500,14 @@ column :: Text -> Text -> [Text]
 column name table = case cellsOf table of
     header : rows -> [cell | row <- rows, (h, cell) <- zip header row, h == name]
     [] -> []
+
+{- | The rows, split into cells, of the table whose header line starts so, in
+a text of several tables. A blank line ends a table.
+-}
+rowsUnder :: Text -> Text -> [[Text]]
+rowsUnder header =
+    map (Text.splitOn "\t")
+        . drop 1
+        . takeWhile (not . Text.null)
+        . dropWhile (not . (header `Text.isPrefixOf`))
+        . Text.lines
