@@ -4979,13 +4979,18 @@ notHeldByRoadmap pr members head' roadmap item = do
         orStop
             . Bifunctor.first
                 (mergeFailed url . ("what its branch holds could not be read: " <>))
-            =<< MergeGuard.mergeGuard branchHolds roadmap item
+            =<< MergeGuard.mergeGuard (branchHoldsIn pr.repo members head') roadmap item
     for_ held $ throwError . mergeHeld url (Roadmap.finalHeads roadmap item)
   where
     url = Artifact.prUrl pr
-    branchHolds lower = runExceptT $ do
-        top <- ExceptT (standingWorktree pr.repo members)
-        ExceptT (gitIn top (MergeGuard.branchHolds head' lower))
+
+-- | 'MergeGuard.branchHolds', the branch's head first, in a worktree of the repository that still stands.
+branchHoldsIn ::
+    (Git :> es, RoFileSystem :> es) =>
+    Repo -> [Member] -> Artifact.Sha -> Artifact.Sha -> Eff es (Either Text Roadmap.Holds)
+branchHoldsIn repo members head' lower = runExceptT $ do
+    top <- ExceptT (standingWorktree repo members)
+    ExceptT (gitIn top (MergeGuard.branchHolds head' lower))
 
 {- | Chief's judgement of the change since the approval, noted if there is one: a
 change it did not judge ends the merge.
