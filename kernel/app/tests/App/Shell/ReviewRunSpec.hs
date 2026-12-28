@@ -71,11 +71,7 @@ import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (plannedShard)
 import Processes.Hooks.Logic.Hook (spanEndedSource)
-import Run.Event (
-    Envelope (..),
-    Event (OfEngine, OfReview),
-    stepTook,
- )
+import Run.Event (Envelope (..), Event (OfEngine, OfReview), stepTook)
 import Run.Table qualified as Table
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.Id (SpanId (..))
@@ -2966,7 +2962,7 @@ groupedReviewers = [("a0", "house-rules"), ("a1", "blockers"), ("a2", "G1")]
 
 -- | This finding raised so in the log by hand, with no hand-back.
 raisedAt :: IORef World -> Log.RaisedIn -> Finding FindingId -> IO ()
-raisedAt world raisedIn = editLog world . appendEvent . (OfReview . FindingRaised (Log.At raisedIn))
+raisedAt world raisedIn = editLog world . appendEvent . OfReview . FindingRaised (Log.At raisedIn)
 
 -- | 'raisedAt' this round, by a reviewer of the whole diff.
 raisedThisRound :: IORef World -> Finding FindingId -> IO ()

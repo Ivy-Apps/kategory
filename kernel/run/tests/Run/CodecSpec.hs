@@ -77,15 +77,14 @@ import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Upcast (shipped)
 import Engine.Testlib.SpanGen (genResponse)
-import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
-import Facts.Feedback.Api (FeedbackEvent (..))
-import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
-import Facts.Gaps.Api (GapEvent (..))
-import Facts.Gaps.Data.Stored.Gap (
+import Facts.Delivery.Api (Outcome (..))
+import Facts.Feedback.Api (FeedbackEvent (..), Sentiment (..))
+import Facts.Gaps.Api (
     Closure (..),
     Evidence (..),
     Gap (..),
     GapArea (..),
+    GapEvent (..),
     GapKind (Kernel),
     GapMove (..),
     Severity (..),
@@ -93,94 +92,77 @@ import Facts.Gaps.Data.Stored.Gap (
     gapSourceText,
     severityText,
  )
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap, gapText)
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     About (..),
     Instruction (..),
     InstructionKind (..),
+    NoteEvent (..),
+    StopgapAt (..),
  )
-import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
-import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Codec (questionKindName)
-import Facts.Questions.Data.Stored.Decider (
+import Facts.Planning.Api (Outcome (..))
+import Facts.Questions.Api (
+    Above (..),
+    Asker (..),
+    Asking (..),
+    Basis (..),
     Decider (..),
+    Kind (..),
+    Need (..),
     Proof (..),
     ProofSource (..),
- )
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (
-    Above (..),
-    Basis (..),
-    Kind (..),
     Proposal (..),
     Question (..),
+    QuestionEvent (..),
+    questionKindName,
  )
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.Cause qualified as Cause (
+import Facts.Review.Api (
+    AttrState (..),
+    Filter (..),
+    Hunk (..),
+    Lane (..),
+    Location (..),
+    Outcome (..),
+    Placed (..),
+    Repair (..),
+    ReviewEvent (..),
+    Reviewer (..),
+    ReviewerId (..),
+    ReviewerMove (..),
+    Slot (..),
+    TestMarks (..),
+    Tier (..),
+    Tiered (..),
+    atLine,
+    categoryCaseText,
+    changeCaseText,
+    confidenceText,
+    dropReasonCaseText,
+    noFacts,
+    noMarks,
+    render,
+    repairCaseText,
+    severityName,
+    sourceKindText,
+    sourceOriginText,
+ )
+import Facts.Review.Api qualified as Cause (
     LaneSlot (..),
     Listing (..),
     Owner (..),
  )
-import Facts.Review.Data.Stored.Conversation qualified as Conversation (
+import Facts.Review.Api qualified as Conversation (
     Association (..),
     Author (..),
     BotComment (..),
-    Conversation (..),
     Reason (..),
     Visibility (..),
  )
-import Facts.Review.Data.Stored.Finding (
-    Location (..),
-    atLine,
-    categoryCaseText,
-    confidenceText,
-    dropReasonCaseText,
-    severityName,
- )
-import Facts.Review.Data.Stored.Finding qualified as Review
-import Facts.Review.Data.Stored.Raise qualified as Log (
-    Raise (..),
-    RaisedIn (..),
- )
-import Facts.Review.Data.Stored.Repair (Repair (..), repairCaseText)
-import Facts.Review.Data.Stored.Reviewer (
-    Lane (..),
-    LockedReviewer (..),
-    Reviewer (..),
-    ReviewerId (..),
- )
-import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Shard qualified as Log (
-    Shard (..),
-    ShardScope (..),
- )
-import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
-import Facts.Review.Data.Stored.Source (
-    AttrState (..),
-    Filter (..),
-    Hunk (..),
-    TestMarks (..),
-    changeCaseText,
-    sourceKindText,
-    sourceOriginText,
- )
-import Facts.Review.Data.Stored.Source qualified as Log (
-    Change (..),
-    Diff (..),
-    DiffFile (..),
-    Source (..),
-    SourceOrigin (..),
- )
-import Facts.Review.Data.Stored.Step.Review (Outcome (..))
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
-import Facts.Review.Data.Stored.Verification qualified as Verification (
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as Verification (
     FixVerdict (..),
     Reach (..),
     Verification (..),
@@ -188,26 +170,27 @@ import Facts.Review.Data.Stored.Verification qualified as Verification (
     fixVerdictCaseText,
     verificationCaseText,
  )
-import Facts.Review.Logic.Conversation (render)
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Seed (Tier (..), Tiered (..), noFacts)
-import Facts.Review.Logic.TestCode (noMarks)
+import Facts.Review.Data.Stored.Conversation qualified as Conversation (
+    Conversation (..),
+ )
+import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..))
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genTier)
 import Facts.Review.Testlib.ShardGen (genShard, plannedShard)
-import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
-import Facts.Workgraph.Data.Stored.Slice (
+import Facts.Workgraph.Api (
+    DepsEdit (..),
+    EpicMove (..),
+    Outcome (..),
     Slice (..),
     SliceJob (..),
     SliceMove (..),
+    TaskState (..),
+    WorkgraphEvent (..),
+    engineers,
+    taskStateKind,
  )
-import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
-import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), engineers)
-import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (
     Gen,
