@@ -552,7 +552,7 @@ spec = stateSpec $ \bin hookBin -> do
             ( refused.code
                 , map
                     ( Text.isPrefixOf
-                        "state record: no event bogus - the events are gap, instructed, user_needed, research.spawned, "
+                        "state record: no event bogus - the events are gap, instructed, decision, user_needed, research.spawned, "
                     )
                     (take 1 refused.err)
                 , drop 1 refused.err
