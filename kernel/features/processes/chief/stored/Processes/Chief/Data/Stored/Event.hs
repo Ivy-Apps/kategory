@@ -19,6 +19,10 @@ module Processes.Chief.Data.Stored.Event (
     actItems,
     Mark (..),
     Deed (..),
+    MergeFacts (..),
+    MergeRecord (..),
+    MergedAs (..),
+    MergeMode (..),
     AnswerGiven (..),
     AnswerBy (..),
     PlanFile (..),
@@ -39,6 +43,8 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime)
 import Facts.Questions.Data.Stored.Question (Reply)
+import Facts.Roadmap.Data.Stored.Item (ItemId)
+import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (AbsPath, Sha256)
 import Shared.Stored.Id (Digest, EventRef, RunId, SessionId)
 import Shared.Stored.QId (QId)
@@ -105,13 +111,40 @@ data Deed
       Answered AnswerGiven
     | -- | It sent a message, which may not have arrived.
       Told Receiver Verbatim
-    | -- | It merged the PR at this head.
-      Merged Url Sha
+    | {- | It merged the PR, whose head this was: never the commit the merge made
+      on main, GitHub's @merge_commit_sha@.
+      -}
+      Merged Url Sha MergeFacts
     | -- | It archived the agent: the run, and the session it ended.
       Archived RunId SessionId
     | -- | It started this new session for a dead agent's run, which may never bind.
       Revived RunId SessionId
     | IssueClosed Url
+    deriving stock (Eq, Show)
+
+-- | What the log holds of why a merge was right.
+data MergeFacts
+    = -- | A line from before merges told more.
+      NotRecorded
+    | Recorded MergeRecord
+    deriving stock (Eq, Show)
+
+data MergeRecord = MergeRecord
+    { approved :: Sha
+    -- ^ The head that was approved. Main may have been taken in since.
+    , mergedAs :: MergedAs
+    , mode :: MergeMode
+    }
+    deriving stock (Eq, Show)
+
+data MergedAs = OutsideRoadmap | AsItem ItemId
+    deriving stock (Eq, Show)
+
+-- | Who decided the merge.
+data MergeMode
+    = WithUser
+    | -- | Chief, by the autonomous line in force: its number in chief's run.
+      Autonomous Natural
     deriving stock (Eq, Show)
 
 -- | An answer as chief gave it, to read later: the one that counts is at its line.
@@ -171,7 +204,7 @@ actCase = \case
     Did deed _ -> case deed of
         Answered _ -> AnsweredCase
         Told _ _ -> ToldCase
-        Merged _ _ -> MergedCase
+        Merged {} -> MergedCase
         Archived _ _ -> ArchivedCase
         Revived _ _ -> RevivedCase
         IssueClosed _ -> IssueClosedCase
