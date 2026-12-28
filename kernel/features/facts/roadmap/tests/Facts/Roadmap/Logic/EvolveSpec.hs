@@ -5,19 +5,17 @@ import Data.Foldable (for_)
 import Data.Graph (SCC (..), stronglyConnComp)
 import Data.List (delete)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api
+import Facts.Roadmap.Testlib.Fixtures
 import Facts.Roadmap.Testlib.RoadmapGen (genItemId, genRoadmapEvent, genSeen)
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Numeric.Natural (Natural)
-import Shared.Stored.Id (EventRef (..), RunId, SessionId (..), parseRunId)
-import Shared.Stored.StepArtifact (Sha (..), Url (..), knownNonBlank)
-import Shared.Stored.Text (parseVerbatim)
+import Shared.Stored.Id (EventRef (..), SessionId (..))
+import Shared.Stored.StepArtifact (knownNonBlank)
 import Shared.Testlib.ArtifactGen (genSha)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
@@ -250,67 +248,8 @@ expectUnderway = \case
     Unmerged underway -> underway
     Landed landing -> error ("an unmerged item expected: " <> show landing)
 
--- Events of the lower item.
-
-added, prSet, leftOpenThere, needsUser, failed, userDid, changed :: RoadmapEvent
-added = ItemAdded (itemOf lower)
-prSet = ItemPrSet lower url
-leftOpenThere = PrLeftOpen lower sha (knownNonBlank "a flaky check")
-needsUser = ItemParked lower userStep
-failed = ItemParked lower failure
-userDid =
-    ItemReleased
-        lower
-        (UserDid (fromMaybe (error "verbatim") (parseVerbatim "done")))
-changed = ItemReleased lower (Changed (knownNonBlank "a new brief"))
-
-seenAs :: Seen -> RoadmapEvent
-seenAs = PrSeen lower url sha
-
 start :: Text -> RoadmapEvent
 start name = ItemBuilding lower (SessionId name) Set.empty
 
 startOf :: Text -> Reached -> Start
 startOf name = Start (SessionId name) Set.empty
-
-userStep, failure :: Park
-userStep = NeedsUser (knownNonBlank "log in")
-failure = Failed (knownNonBlank "the build broke")
-
-itemOf :: ItemId -> Item
-itemOf = itemWith Engineer []
-
-itemWith :: Role -> [ItemId] -> ItemId -> Item
-itemWith role needs name =
-    Item
-        { id = name
-        , issues = []
-        , brief = at 0
-        , role
-        , after = Set.fromList needs
-        , until = UntilLive
-        , pr = Nothing
-        , source = AddedHere
-        }
-
-lower, upper, other :: ItemId
-lower = itemId "lower"
-upper = itemId "upper"
-other = itemId "other"
-
-itemId :: Text -> ItemId
-itemId = either (error . show) id . newItemId
-
-url, otherUrl :: Url
-url = Url "https://github.com/acme/widgets/pull/1"
-otherUrl = Url "https://github.com/acme/widgets/pull/2"
-
-sha, otherSha :: Sha
-sha = Sha "0123456789abcdef0123456789abcdef01234567"
-otherSha = Sha "89abcdef0123456789abcdef0123456789abcdef"
-
-at :: Natural -> EventRef
-at = EventRef (runId "20261228-000000-aaaa")
-
-runId :: Text -> RunId
-runId = fromMaybe (error "a run id") . parseRunId
