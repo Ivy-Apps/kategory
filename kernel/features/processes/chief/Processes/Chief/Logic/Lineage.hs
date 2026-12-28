@@ -55,7 +55,9 @@ import Engine.Graph.Graph (OpenGraph)
 import Engine.Plan.Work (ChildRun (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopCause (..))
+import Engine.Run.Stored.Event (Session (..), Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..), principalShape)
+import Facts.Questions.Data.Stored.Decider (Decider (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (fixer)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (Epic, epicPr)
@@ -68,22 +70,21 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (SessionEnded),
     SessionEndReason (..),
  )
-import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
-import Processes.Hooks.Logic.Hook qualified as Hook (claims)
+import Run.Claim (Claim (..), latestClaim)
+import Run.Claim qualified as Claim (claims)
 import Run.Event (
-    Decider (..),
     Envelope (..),
     Event (..),
-    Session (..),
     Source (Cli),
-    Start (..),
     artifactsOf,
     isObservation,
  )
-import Run.Fold (ChildId (..), Open (..), RunState (..))
+import Run.Fold (ChildId (..), Open (..))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Effect (..), Standing (..), effectOf)
 import Run.Role (graphOf)
+import Run.State (RunState (..))
+import Run.State qualified as State
 import Run.Table (ciFixer)
 import Run.Wake (sinceArmed)
 import Shared.List (lastMaybe)
@@ -131,7 +132,7 @@ leadersOf :: Lineage -> Set SessionId
 leadersOf lineage =
     Set.fromList $
         toList (NonEmpty.head lineage.logged).session
-            <> map (.session) (Hook.claims lineage.logged)
+            <> map (.session) (Claim.claims lineage.logged)
 
 {- | A run goes on when it is unfinished, unless a run above it is over and the
 same session led both.
@@ -144,7 +145,7 @@ runsGoingOn :: [Lineage] -> [Lineage]
 runsGoingOn roots =
     [ run
     | run <- runs
-    , not (Fold.over run.state)
+    , not (State.over run.state)
     , run.state.run `Set.notMember` leftBehind
     ]
   where
@@ -153,7 +154,7 @@ runsGoingOn roots =
         Set.fromList
             [ run.state.run
             | above <- runs
-            , Fold.over above.state
+            , State.over above.state
             , run <- drop 1 (everyRun above)
             , any (`Set.member` leadersOf above) (leaderOf run.logged)
             ]
@@ -247,7 +248,7 @@ data Bearing
 bearing :: RunState -> PrClaim -> Bearing
 bearing state = \case
     PrWorking
-        | Fold.over state -> LeftIt
+        | State.over state -> LeftIt
         | otherwise -> AtIt
     PrReady -> Said
     PrSetAside -> Said
@@ -322,7 +323,7 @@ flowGraph = graphOf . runFlowName
 
 -- | Whether the run is not over.
 isActive :: RunState -> Bool
-isActive = not . Fold.over
+isActive = not . State.over
 
 {- | The seq of the line by which the lead leads the run, which tells one from the
 next: the newest start of a session that leads it, however it started, or its
@@ -436,7 +437,7 @@ dropped claim = PrSetAside <> claim
 -- | What the run itself recorded of its PRs, the strongest first.
 ownPrs :: RunState -> [(Url, PrClaim)]
 ownPrs state =
-    [(url, handedOver) | url <- roundPr <> toList (Fold.recordedPrUrl state)]
+    [(url, handedOver) | url <- roundPr <> toList (State.recordedPrUrl state)]
         <> [ (url, taskClaim status)
            | plan <- plansOf state
            , task <- Work.nodesOf Task.kind plan
@@ -496,7 +497,7 @@ registeredPrs lineage =
     | (_, Artifact.Url Pr uri) <- artifactsOf (keptLines lineage)
     ]
   where
-    claim = case Fold.standingOf lineage.state of
+    claim = case State.standingOf lineage.state of
         RunFinished -> PrReady
         RunActive -> PrWorking
         RunStopped _ -> PrWorking
@@ -531,7 +532,7 @@ run's lead is a subagent, which its parent's 'OpenChild' holds.
 atWork :: Lineage -> [AtWork]
 atWork root
     | any ended (latestClaim root.logged) = []
-    | not (Fold.over root.state) && any inTurn (leadLines root.logged) =
+    | not (State.over root.state) && any inTurn (leadLines root.logged) =
         Turn : openIn root
     | otherwise = openIn root
   where

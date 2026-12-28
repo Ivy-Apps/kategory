@@ -69,7 +69,6 @@ module App.Next (
 
 import App.Record (
     Option (..),
-    Slot (..),
     Starts (..),
     capRecords,
     causeOwnerCommand,
@@ -79,23 +78,17 @@ import App.Record (
     concernRaiseCommand,
     decisionUsage,
     extendOption,
-    failedCommand,
-    failedHandback,
     fillWith,
     fixSliceAddUsage,
-    forwardCommand,
     goes,
-    goneCommand,
     recordCommand,
     recordOption,
     shardAddUsage,
     shardDeferUsage,
     shardDropUsage,
     sliceAddUsage,
-    slotName,
     spawnChildOption,
     stopOption,
-    voidCommand,
  )
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
@@ -175,7 +168,14 @@ import Engine.Graph.Stored.Step.Fuel (Sing (Fuel))
 import Engine.Graph.Ty (TyOf (..), TyVal)
 import Engine.Plan.Work (ChildRun (..), Work (..))
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (tokenWordText)
+import Engine.Run.Codec (
+    handoverReasonText,
+    reasonText,
+    stopText,
+    stopToken,
+    tokenWordText,
+    waitingText,
+ )
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -184,6 +184,7 @@ import Engine.Run.Stored.Child (
     StopReason,
  )
 import Engine.Run.Stored.Concern (concernItems)
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (
     AgentGone (..),
@@ -220,25 +221,33 @@ import Facts.Questions.Data.Stored.Question (
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
 import Facts.Review.Data.Stored.BodyKind (Reader (PlanLead))
+import Facts.Review.Data.Stored.Cause qualified as Cause (
+    CauseId,
+    Listing (..),
+    Owner (..),
+    causeIdText,
+    laneSlotOf,
+ )
 import Facts.Review.Data.Stored.Finding (
     FindingId,
     concernIdText,
     findingIdText,
  )
 import Facts.Review.Data.Stored.ReviewerMove qualified as ReviewerMove
+import Facts.Review.Data.Stored.Shard (Shard (..))
 import Facts.Review.Data.Stored.Slot (placedSlot, slotText)
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Step.Review (Sing (ReReview))
 import Facts.Review.Data.Stored.Step.ReviewRun (
     Sing (ReviewGroup, ReviewPlanS, TriageS, Verify),
  )
+import Facts.Review.Data.Stored.Verification (VerifierGroup)
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Handback (renderFinding)
 import Facts.Review.Logic.Log (ReviewLog)
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.View.Packet (
@@ -247,6 +256,7 @@ import Facts.Review.View.Packet (
     readerSources,
     resumeMessage,
  )
+import Facts.Workgraph.Data.Stored.Codec (taskStateArgs, taskStateName)
 import Facts.Workgraph.Data.Stored.Slice (Slice (..))
 import Facts.Workgraph.Data.Stored.Step.Build (
     Outcome (..),
@@ -281,55 +291,57 @@ import Processes.Handover.Logic.Relay (childLeadRoom)
 import Processes.Handover.Logic.Relay qualified as Relay
 import Run.Catalog (AnyOutcome (..), AnyStep (..), shownEdges, stepNamed)
 import Run.Catalog qualified as Catalog
-import Run.Codec (
-    handoverReasonText,
-    reasonText,
-    stopText,
-    stopToken,
-    taskStateArgs,
-    taskStateName,
-    waitingText,
+import Run.Commands (
+    Slot (..),
+    failedCommand,
+    failedHandback,
+    forwardCommand,
+    goneCommand,
+    slotName,
+    voidCommand,
  )
-import Run.Event (Envelope (..), Event (Asked, Forwarded), RunLabel, Start (..))
+import Run.Event (Envelope (..), Event (Asked, Forwarded))
 import Run.Event qualified as Event
 import Run.Fold (
-    Answer (..),
     Budget (..),
-    RunState (..),
-    ScopedFan (..),
     Stuck (..),
     Triaging (..),
-    Worker (..),
-    WorkerNode (..),
-    askedAt,
-    askingChildren,
     awaitedBy,
     awaitedOpen,
     budgets,
     childFlowAt,
+    ledger,
+    onRound,
+    researchRespawnCap,
+    researchSpentText,
+    stuck,
+    stuckExits,
+    triaging,
+    upward,
+    usedUp,
+ )
+import Run.Role (RoleDef (..), SkipHere (..), fuelTakes, isPick, skipHere)
+import Run.Role qualified as Role
+import Run.State (
+    Answer (..),
+    RunState (..),
+    ScopedFan (..),
+    Worker (..),
+    WorkerNode (..),
+    askedAt,
+    askingChildren,
     correction,
     currentFan,
     fanAt,
     fanIn,
     fuelOf,
     given,
-    ledger,
-    onRound,
     planSettled,
     recordedPr,
-    researchRespawnCap,
-    researchSpentText,
     rungOf,
     shape,
-    stuck,
-    stuckExits,
-    triaging,
-    upward,
-    usedUp,
     verifiedOf,
  )
-import Run.Role (RoleDef (..), SkipHere (..), fuelTakes, isPick, skipHere)
-import Run.Role qualified as Role
 import Run.Strictness (Spawning (..), Strictness (..), spawning, strictness)
 import Run.Table (
     Row (notifies, runner, task),
@@ -363,7 +375,9 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.Reply qualified as Ask (Reply (..))
 import Shared.Stored.RequirementId (requirementIdText)
+import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
     Branch (..),
     DraftPr (..),

@@ -23,7 +23,7 @@ import Engine.Run.Stored.Child (
  )
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Weight (Weight (..))
-import Facts.Review.Logic.Verification (VerifierGroup (..))
+import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.Testlib.FindingGen (genFindingId)
 import Facts.Workgraph.Logic.Task qualified as Task

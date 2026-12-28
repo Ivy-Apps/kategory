@@ -7,8 +7,15 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (Note (..), RefusalCode (..), Start)
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Questions.Data.Stored.Asking (Asker (..))
+import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Kind (Pick),
@@ -50,15 +57,13 @@ import Processes.Hooks.Data.Stored.Observation (
     Quiet (..),
  )
 import Run.Event hiding (Resumed, Url)
-import Run.Event qualified as Event (
-    Start (..),
- )
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Run.Testlib.EventGen (actOn, asksAt, provenBy, ruleAbout)
 import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead)
 import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, verbatim)

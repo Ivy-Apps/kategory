@@ -17,14 +17,12 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
 import Engine.Store.Effects.Log (Position (..))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (
-    Above (TheUser),
-    Kind (Pick),
-    Reply (Chose),
- )
+import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
+import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Hedgehog (Gen, annotateShow, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -49,12 +47,8 @@ import Processes.Chief.Testlib.PullGen (
     says,
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (at)
-import Run.Event (
-    Decider (UserSaid),
-    Envelope (..),
-    Event (Chief, Forwarded, Started),
- )
-import Run.Event qualified as Event (Event (Answered), Start (..))
+import Run.Event (Envelope (..), Event (Chief, Forwarded, Started))
+import Run.Event qualified as Event (Event (Answered))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf)
 import Run.Testlib.LogLines qualified as LogLines (start)
@@ -63,6 +57,7 @@ import Shared.Effects.Console (Console (Out))
 import Shared.Effects.Github (RateLimit (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))
 import Shared.Testlib.Spelled (runId, verbatim)

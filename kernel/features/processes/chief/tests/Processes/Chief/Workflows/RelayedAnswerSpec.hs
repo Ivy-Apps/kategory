@@ -5,12 +5,9 @@ import App.Command (Failure)
 import Data.Either (isRight)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
+import Engine.Run.Stored.Event (Start (..))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (
-    Above (TheUser),
-    Kind (Design),
-    Reply (Chose),
- )
+import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Design))
 import Hedgehog (Gen, cover, evalMaybe, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -19,11 +16,12 @@ import Processes.Chief.Logic.Lineage (Member (..))
 import Processes.Chief.Logic.Waiting (Typed, typedQuestion)
 import Processes.Chief.Testlib.LineageGen (engineerFrom, holding)
 import Processes.Chief.Workflows.RelayedAnswer (Relay (..), resolve)
-import Run.Event (Event (Forwarded), Start (..))
+import Run.Event (Event (Forwarded))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (start)
 import Shared.Stored.Id (RunId)
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Repo (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (runId)

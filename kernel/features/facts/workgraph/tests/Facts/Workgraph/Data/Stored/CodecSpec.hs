@@ -1,5 +1,5 @@
 -- | A task, and a legacy breakdown's tasks, read as the log spells them.
-module Run.CodecSpec (spec) where
+module Facts.Workgraph.Data.Stored.CodecSpec (spec) where
 
 import Control.Monad (void)
 import Data.Aeson (Value, eitherDecodeStrictText)
@@ -10,12 +10,16 @@ import Data.Foldable (fold, for_)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Workgraph.Data.Stored.Codec (
+    prStates,
+    taskStateArgs,
+    taskStateName,
+ )
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Codec (prStates, taskStateArgs, taskStateName)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (newSliceId, sliceIdText)
 import Shared.Stored.StepArtifact (

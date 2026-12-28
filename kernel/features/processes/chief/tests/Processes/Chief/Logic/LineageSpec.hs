@@ -7,6 +7,8 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (Session (..))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (DraftDone))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
@@ -44,12 +46,9 @@ import Processes.Hooks.Data.Stored.Observation (
     WakeReason (Silent),
  )
 import Run.Event hiding (Resumed, Url)
-import Run.Event qualified as Event (
-    Start (..),
-    Url (..),
- )
+import Run.Event qualified as Event (Url (..))
 import Run.Fold (ChildId (..), Open (..))
-import Run.Fold qualified as Fold (RunState (run), over)
+import Run.State qualified as State (RunState (run), over)
 import Run.Testlib.EventGen (genEvent)
 import Run.Testlib.LogLines (fuelSet, inSession, line, start)
 import Run.Testlib.RunGen (spawnPrompt)
@@ -481,13 +480,13 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
             root <- rootOf <$> forAll genTree
             again <- forAll (Gen.subsequence (everyRun root))
             let alone = Set.fromList (goingOn [Read root])
-                unfinished = [run' | run' <- everyRun root, not (Fold.over run'.state)]
+                unfinished = [run' | run' <- everyRun root, not (State.over run'.state)]
             cover 5 "a run left behind" (length unfinished > Set.size alone)
             cover 5 "a run going on below one over" $
                 or
                     [ nameOf run' `Set.member` alone
                     | above <- everyRun root
-                    , Fold.over above.state
+                    , State.over above.state
                     , run' <- drop 1 (everyRun above)
                     ]
             Set.fromList (goingOn (map Read (again <> [root]))) === alone

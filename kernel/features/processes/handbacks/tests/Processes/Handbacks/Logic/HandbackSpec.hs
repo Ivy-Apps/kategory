@@ -11,6 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..), scopePath)
 import Engine.Graph.Step (StateName (..))
+import Engine.Run.Codec (parseStopLine)
 import Engine.Run.Stored.Child (Said (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf)
@@ -45,7 +46,6 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handbacks.Logic.Handback
 import Run.Catalog (outcome)
-import Run.Codec (parseStopLine)
 import Run.Event (
     Event (
         Asked,

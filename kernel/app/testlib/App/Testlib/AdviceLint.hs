@@ -22,8 +22,8 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (unqualify)
-import Run.Event (Start)
-import Run.Fold (RunState (..))
+import Engine.Run.Stored.Event (Start)
+import Run.State (RunState (..))
 
 -- | A line of the advice and what is wrong with it.
 data Violation = Violation {line :: Text, problem :: Problem}
