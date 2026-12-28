@@ -14,8 +14,8 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
  )
 import Run.Event (Event (Observed))
-import Shared.Show (tshow)
 import Shared.Stored.Id (Key (..))
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 

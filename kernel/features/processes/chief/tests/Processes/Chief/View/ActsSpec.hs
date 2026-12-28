@@ -23,9 +23,9 @@ import Run.Testlib.EventGen (
     lineOf,
     runId,
  )
-import Shared.Show (tshow)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (Url (..))
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.ArtifactGen (genSha)
 import Test.Hspec (Spec, describe, it)
 import Test.Hspec.Hedgehog (hedgehog)

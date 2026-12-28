@@ -117,7 +117,6 @@ import Run.Role (
  )
 import Run.Role qualified as Role
 import Run.Table (Row (runner), Runner (..), Steps, row)
-import Shared.Show (tshow)
 import Shared.Stored.FlowName (FlowName (..), flowText)
 import Shared.Stored.Fuel (
     Fuel (..),
@@ -133,6 +132,7 @@ import Shared.Stored.Fuel (
     unreadFiles,
  )
 import Shared.Stored.StepArtifact (areaText)
+import Shared.Stored.Words (tshow)
 
 {- | The flow's states in the term's order: who runs each, and where each of
 its outcomes goes. An optional block's skip is a state of its own, the

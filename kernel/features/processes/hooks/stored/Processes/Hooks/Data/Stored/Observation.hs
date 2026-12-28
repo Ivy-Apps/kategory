@@ -57,9 +57,9 @@ import Processes.Handbacks.Data.Stored.Refusal (
     refusalCaseText,
  )
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Shared.Show (timeText, tshow)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
+import Shared.Stored.Words (timeText, tshow)
 
 data Observation
     = {- | An agent's request failed for good, of this kind, with the

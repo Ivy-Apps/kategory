@@ -88,12 +88,12 @@ import Facts.Workgraph.Data.Stored.Slice (
  )
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
 import Numeric.Natural (Natural)
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (SliceId, SpanId, parseSliceId, sliceIdText)
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.StepArtifact (Label (..), Sha)
+import Shared.Stored.Words (tshow)
 
 {- | Its notes are each slice's worktree, as the lead last cut it
 ('WorktreeCut').

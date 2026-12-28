@@ -86,7 +86,6 @@ import Run.EventCodec (Decoded (..), decodeRow, eventRow)
 import Run.Testlib.EventGen (absolutePath, uri)
 import Run.Testlib.EventGen qualified as EventGen
 import Run.Testlib.RunGen (loadSteps, plainTask)
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileKind (..),
@@ -97,6 +96,7 @@ import Shared.Stored.Artifact (
  )
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Tier (Tier (..), tierText)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)
 import Test.Hspec (
     Spec,

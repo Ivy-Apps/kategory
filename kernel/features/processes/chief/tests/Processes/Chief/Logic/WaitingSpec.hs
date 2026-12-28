@@ -69,9 +69,9 @@ import Run.Testlib.EventGen (
     verbatim,
  )
 import Run.Testlib.RunGen (childLead, leadSpawn, refTo)
-import Shared.Show (tshow)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

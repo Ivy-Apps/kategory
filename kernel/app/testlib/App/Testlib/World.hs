@@ -341,7 +341,6 @@ import Shared.Effects.Git (Git, Since (..))
 import Shared.Effects.Github (RateLimit (..))
 import Shared.Github.GraphQl (GraphQl)
 import Shared.Github.PrView (PrView (..))
-import Shared.Show (tshow)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (FlowName (TenXFlow))
 import Shared.Stored.Id (RunId, SessionId (..), parseRunId, runIdText)
@@ -355,6 +354,7 @@ import Shared.Stored.StepArtifact (
     Url (..),
     parseRepo,
  )
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Clock (runClockFake)
 import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)

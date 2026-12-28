@@ -14,8 +14,8 @@ import Processes.Chief.Logic.Pull (
     WhyNoApprover (..),
     lastTouched,
  )
-import Shared.Show (timeText)
 import Shared.Stored.StepArtifact (shortSha)
+import Shared.Stored.Words (timeText)
 
 -- | The state's name, and what it leaves out.
 pullStateText :: PullState -> Text

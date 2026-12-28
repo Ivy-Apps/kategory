@@ -149,7 +149,6 @@ import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
 import Numeric.Natural (Natural)
-import Shared.Show (breaksLine, parsePositive, tshow)
 import Shared.Stored.FlowName (
     FlowName,
     LedFlow,
@@ -168,6 +167,7 @@ import Shared.Stored.RequirementId (
     parseRequirementId,
     requirementIdText,
  )
+import Shared.Stored.Words (breaksLine, parsePositive, tshow)
 import System.FilePath (isAbsolute)
 
 -- | The draft PR, synced from GitHub.

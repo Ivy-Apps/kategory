@@ -201,7 +201,7 @@ import Run.Table (
     securityReferences,
     stepsRunBy,
  )
-import Shared.Show (breaksLine, jsonText, timeText, tshow)
+import Shared.Show (jsonText)
 import Shared.Stored.Artifact (AbsPath, absPathText, uriText)
 import Shared.Stored.FilePath (pathText)
 import Shared.Stored.FlowName (
@@ -247,6 +247,7 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Text (oneLineText, verbatimText)
+import Shared.Stored.Words (breaksLine, timeText, tshow)
 
 {- | Where the run is and what it carries: step, mode, rounds, tasks,
 the tasks of each breakdown a later one replaced, questions, rulings, the

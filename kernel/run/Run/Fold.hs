@@ -328,7 +328,6 @@ import Run.Event (
 import Run.Event qualified as Event
 import Run.Lifecycle (Barred (..), Standing (..), effectOf, transition)
 import Run.Role qualified as Role
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (Uri)
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.FlowName qualified as FlowName
@@ -374,6 +373,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Text (OneLine, Verbatim, oneLineText)
 import Shared.Stored.Tier (Tier (Archive))
+import Shared.Stored.Words (tshow)
 
 data RunState = RunState
     { run :: RunId

@@ -162,7 +162,7 @@ import Run.Fold (
 import Run.Lifecycle (Standing (..))
 import Run.Table (Steps)
 import Shared.List (lastMaybe)
-import Shared.Show (jsonText, sqlLoad, sqlText, timeText, tshow)
+import Shared.Show (jsonText, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     Artifact (..),
     Blob (..),
@@ -201,6 +201,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Text (Verbatim, oneLineText, verbatimText)
 import Shared.Stored.Tier (Tier (..), tierFlag, tierPriority, tierText)
+import Shared.Stored.Words (timeText, tshow)
 import System.FilePath (takeFileName)
 
 {- | A run's log as the packet reads it. The shell cuts the log at

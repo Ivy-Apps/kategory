@@ -75,9 +75,9 @@ import Shared.Github.Rest (
     RestResult (..),
     headers,
  )
-import Shared.Show (tshow)
 import Shared.Stored.HttpStatus (HttpStatus, parseHttpStatus)
 import Shared.Stored.Login (Login (..))
+import Shared.Stored.Words (tshow)
 
 -- | The pull request: the lines its diff touches, and what was posted on it, oldest first.
 data PullRequest = PullRequest

@@ -78,7 +78,6 @@ import Processes.Hooks.Data.Stored.Observation (
     watchdogWait,
  )
 import Run.Event (Event (..), InstructionKind (..), tookEvent)
-import Shared.Show (parseTimeText, timeText)
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.IJson (maxIJsonInteger)
@@ -93,6 +92,7 @@ import Shared.Stored.StepArtifact (
     topicText,
     urlText,
  )
+import Shared.Stored.Words (parseTimeText, timeText)
 
 eventType :: Event -> Text
 eventType = \case

@@ -168,7 +168,7 @@ import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
 import Run.Strictness (Strictness (..), byHand)
 import Shared.List (lastMaybe)
-import Shared.Show (spanText, tshow)
+import Shared.Show (spanText)
 import Shared.Stored.Artifact (FileKind, parseUri, uriRule)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (FlowName (..))
@@ -214,6 +214,7 @@ import Shared.Stored.StepArtifact (
     shellWord,
  )
 import Shared.Stored.Text (flattened, parseVerbatim)
+import Shared.Stored.Words (tshow)
 
 {- | An event to record. Most carry the commit the worktree is at, which only
 the shell can read. A plan's event names its file: the shell registers it

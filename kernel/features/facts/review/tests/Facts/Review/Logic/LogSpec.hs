@@ -149,11 +149,11 @@ import Run.Testlib.EventGen (
     splitPlan,
     titled,
  )
-import Shared.Show (tshow)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.StepArtifact (Judgement (..), NonBlank, Sha (..))
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

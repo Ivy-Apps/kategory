@@ -848,6 +848,7 @@ inLayer = \case
         , "Shared.Show"
         , "Shared.Stored.FlowName"
         , "Shared.Stored.Fuel"
+        , "Shared.Stored.Words"
         ]
     Steps ->
         [ "Engine.Graph.Stored."

@@ -81,7 +81,7 @@ import Effectful (
 import Effectful.Dispatch.Dynamic (interpret, send)
 import Numeric.Natural (Natural)
 import Shared.Effects.FileSystem (RoFileSystem, exists, procHere, resolved)
-import Shared.Show (firstLine, tshow)
+import Shared.Show (firstLine)
 import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.FilePath (FileAt (..), Path)
@@ -95,6 +95,7 @@ import Shared.Stored.GitTree (
 import Shared.Stored.LineCounts (LineCounts, lineCountsOf)
 import Shared.Stored.MergedTree (Merged (..), TreeId (..))
 import Shared.Stored.StepArtifact (Branch (..), Sha (..), shaText)
+import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (..))
 import System.IO (hSetBinaryMode)
 import System.Process (

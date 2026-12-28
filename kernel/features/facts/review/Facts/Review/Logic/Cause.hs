@@ -34,8 +34,8 @@ import Facts.Review.Data.Stored.Reviewer (Lane, ReviewerId (..))
 import Facts.Review.Data.Stored.Slot (ShardRef, Slot (..))
 import Facts.Review.Logic.Handback (numberedHeader)
 import Numeric.Natural (Natural)
-import Shared.Show (parsePositive, tshow)
 import Shared.Stored.StepArtifact (NonBlank, parseNonBlank)
+import Shared.Stored.Words (parsePositive, tshow)
 
 {- | @C<n>@, n from 1: a listing's ids are C1..Cm in order ('causes'); one
 parsed from a command may name none of them.

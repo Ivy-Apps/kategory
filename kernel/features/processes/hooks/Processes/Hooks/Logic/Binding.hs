@@ -62,7 +62,6 @@ import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Engine.Run.Stored.Span (Model)
 import Engine.Store.Path (stateHome)
 import Run.Codec (modelData, modelOf)
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (pathComponent)
 import Shared.Stored.Id (
     AgentId (..),
@@ -73,6 +72,7 @@ import Shared.Stored.Id (
     parseRunId,
     runIdText,
  )
+import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 import Text.Read (readMaybe)
 

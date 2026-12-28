@@ -58,10 +58,10 @@ import Run.Testlib.EventGen (
     tasksOf,
  )
 import Run.Testlib.RunGen (plainTask)
-import Shared.Show (tshow)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.ArtifactGen (genSha)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

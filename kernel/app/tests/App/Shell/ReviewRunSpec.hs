@@ -74,9 +74,9 @@ import Run.Event (
 import Run.Table qualified as Table
 import Run.Testlib.EventGen (plannedShard, shardId)
 import Run.Testlib.RunGen (loadSteps)
-import Shared.Show (tshow)
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.StepArtifact (Sha (..), shaText)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.FileSystem (Disk (..))
 import Shared.Testlib.Golden (golden)
 import System.FilePath ((</>))

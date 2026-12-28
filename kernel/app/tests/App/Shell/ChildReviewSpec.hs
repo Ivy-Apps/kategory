@@ -33,7 +33,6 @@ import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.View.Render (Hunk (..))
 import Run.Event (Envelope (..), Event (SpanEnded), stepTook)
-import Shared.Show (tshow)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.RequirementId (Version (..))
@@ -44,6 +43,7 @@ import Shared.Stored.StepArtifact (
     Picks (..),
     VerdictKey (Keyed),
  )
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.FileSystem (Disk (..))
 import Test.Hspec (
     Expectation,

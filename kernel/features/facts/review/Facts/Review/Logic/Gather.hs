@@ -132,7 +132,7 @@ import Shared.Github.GraphQl (
     optionalErrors,
     repoVariables,
  )
-import Shared.Show (onOneLine, tshow)
+import Shared.Show (onOneLine)
 import Shared.Stored.FilePath (parsePath)
 import Shared.Stored.StepArtifact (
     PrAddress (..),
@@ -145,6 +145,7 @@ import Shared.Stored.StepArtifact (
     shaText,
     shortSha,
  )
+import Shared.Stored.Words (tshow)
 
 -- * Queries
 

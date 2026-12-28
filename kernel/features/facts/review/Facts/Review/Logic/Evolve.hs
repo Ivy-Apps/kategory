@@ -116,10 +116,10 @@ import Facts.Review.Logic.Log (
 import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Review.Logic.Seed (Reach (..), Tier (..), shardsPerReviewer)
 import Numeric.Natural (Natural)
-import Shared.Show (tshow)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (SpanId, newShardId, seamsShard)
 import Shared.Stored.RequirementId (RequirementId)
+import Shared.Stored.Words (tshow)
 
 -- | No status is recorded of a slot: its lifecycle is its workers'.
 type ReviewerWork = Work Slot Placed Void ()

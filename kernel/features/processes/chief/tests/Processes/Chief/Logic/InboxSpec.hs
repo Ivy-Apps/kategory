@@ -131,7 +131,6 @@ import Run.Testlib.RunGen (
     refTo,
     tenXLog,
  )
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (FileKind (Plan))
 import Shared.Stored.FlowName (
     FlowName (EngineerFlow, TenXFlow),
@@ -156,6 +155,7 @@ import Shared.Stored.Trigger (
     StartSource (Clear, Compact, Resumed, Startup),
     Trigger (..),
  )
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 

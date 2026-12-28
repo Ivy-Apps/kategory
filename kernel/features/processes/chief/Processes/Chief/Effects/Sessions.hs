@@ -47,9 +47,10 @@ import Processes.Chief.Logic.LiveSessions (
  )
 import Shared.Effects.Environment (Environment, lookupEnv)
 import Shared.Effects.FileSystem (RoFileSystem, procHere)
-import Shared.Show (firstLine, tshow)
+import Shared.Show (firstLine)
 import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.Id (SessionId (..), parseSessionId)
+import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (..))
 import System.Process (readCreateProcessWithExitCode)
 

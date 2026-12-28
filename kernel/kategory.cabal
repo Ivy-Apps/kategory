@@ -90,6 +90,7 @@ library shared
     Shared.Stored.Text
     Shared.Stored.Tier
     Shared.Stored.Trigger
+    Shared.Stored.Words
 
   build-depends:
     , aeson
@@ -851,6 +852,7 @@ library shared-tests
     Shared.Stored.IJsonSpec
     Shared.Stored.LineCountsSpec
     Shared.Stored.StepArtifactSpec
+    Shared.Stored.WordsSpec
 
   build-depends:
     , aeson

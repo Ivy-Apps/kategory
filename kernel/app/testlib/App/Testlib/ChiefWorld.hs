@@ -75,10 +75,10 @@ import Processes.Chief.View.Inbox (handleText)
 import Run.Event (Envelope (..), Event (Chief, Forwarded), Source (Cli))
 import Run.Testlib.EventGen (asksText, verbatim)
 import Shared.Effects.Clock (Clock (..), now)
-import Shared.Show (tshow)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Sha)
+import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode)
 
 -- | A fleet run session @s1@ leads, and a finished run of session @s2@, idle, that handed over an approved PR.

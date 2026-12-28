@@ -578,7 +578,7 @@ import Shared.Github.Rest (
     RestResponse (..),
     RestResult (..),
  )
-import Shared.Show (hexText, jsonText, onOneLine, tshow)
+import Shared.Show (jsonText, onOneLine)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -674,6 +674,7 @@ import Shared.Stored.Text (
  )
 import Shared.Stored.Tier (Tier (..), tierChoice)
 import Shared.Stored.Trigger (StartSource (..))
+import Shared.Stored.Words (hexText, tshow)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath (equalFilePath, takeDirectory, takeFileName, (</>))
 import System.IO (stderr)
@@ -10808,7 +10809,7 @@ newSession = Event.newSessionId <$> randomBytes 16
 -- | Short and random: eight hex digits from the kernel's entropy.
 newRunId :: (Random :> es) => Eff es RunId
 newRunId = do
-    hex <- hexText <$> randomBytes 4
+    hex <- hexText . BS.unpack <$> randomBytes 4
     maybe (throwIO (userError "a hex run id did not parse")) pure (parseRunId hex)
 
 {- | A run holding a row this state cannot read, as a newer state wrote it:

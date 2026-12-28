@@ -90,10 +90,10 @@ import Run.Testlib.EventGen (
     start,
  )
 import Run.Testlib.RunGen (g)
-import Shared.Show (tshow)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.RequirementId (RequirementId)
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

@@ -42,7 +42,6 @@ import Shared.Github.Rest (
     RestResult (..),
     headers,
  )
-import Shared.Show (tshow)
 import Shared.Stored.HttpStatus (parseHttpStatus)
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -52,6 +51,7 @@ import Shared.Stored.StepArtifact (
     repoText,
     shaText,
  )
+import Shared.Stored.Words (tshow)
 
 {- | GitHub holding this PR view, read in a worktree on this branch, or on a
 detached HEAD for 'Nothing'. A branch read on a detached HEAD fails as gh

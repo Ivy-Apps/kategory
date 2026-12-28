@@ -34,10 +34,10 @@ import Run.Testlib.EventGen (
     yesOn,
  )
 import Run.Testlib.RunGen (childLead, g, happyPath, loadSteps, runUnder)
-import Shared.Show (breaksLine)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Words (breaksLine)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

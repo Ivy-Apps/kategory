@@ -16,8 +16,8 @@ import Run.Testlib.EventGen (
     oneLine,
     runId,
  )
-import Shared.Show (breaksLine)
 import Shared.Stored.StepArtifact (PlanCall (..), Shape (..), TaskId (..))
+import Shared.Stored.Words (breaksLine)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

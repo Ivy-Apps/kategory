@@ -80,10 +80,10 @@ import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Review.Logic.Verification (GroupStanding (..), VerifierGroup (..))
 import GHC.Generics (Generic, Generically (..))
 import Numeric.Natural (Natural)
-import Shared.Show (parsePositive, tshow)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (SpanId)
 import Shared.Stored.StepArtifact (NonBlank)
+import Shared.Stored.Words (parsePositive, tshow)
 
 -- | No status is recorded of a group; the notes are 'VerifierNotes'.
 type VerifierWork = Work VerifierGroup VerifyGroup Void VerifierNotes

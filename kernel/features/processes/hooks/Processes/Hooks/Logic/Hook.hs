@@ -248,7 +248,6 @@ import Run.Fold (
  )
 import Run.Role (drawnOutcomes, leads)
 import Run.Table (Steps, agentRoles, checker, familyOf, stepsRunBy)
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Id (
@@ -266,6 +265,7 @@ import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (Branch, DraftPr (..))
 import Shared.Stored.Text (OneLine, Verbatim, oneLineText, parseVerbatim)
 import Shared.Stored.Trigger (StartSource (..), Trigger (..), startSourceName)
+import Shared.Stored.Words (tshow)
 import System.FilePath (normalise, (</>))
 
 data HookName

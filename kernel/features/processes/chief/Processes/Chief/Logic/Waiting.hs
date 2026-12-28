@@ -132,13 +132,13 @@ import Run.Fold (RunState (..), askedAt, pendingAt)
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity)
-import Shared.Show (parsePositive, tshow)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (FlowName)
 import Shared.Stored.Id (RunId, SessionId)
 import Shared.Stored.QId (QId (..), parseQId, qidText)
 import Shared.Stored.StepArtifact (Repo (..), runFlowName, sameRepo)
 import Shared.Stored.Text (Verbatim, parseVerbatim)
+import Shared.Stored.Words (parsePositive, tshow)
 
 {- | What a user types to name an open question: the first letter of its
 repo's name and its 'QId''s number, @K52@. Short, so two open questions can

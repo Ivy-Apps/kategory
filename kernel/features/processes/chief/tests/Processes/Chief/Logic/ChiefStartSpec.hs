@@ -60,7 +60,6 @@ import Run.Testlib.EventGen (
     titled,
     verbatim,
  )
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (Engineer))
 import Shared.Stored.Fuel (Fuel (..))
@@ -79,6 +78,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Trigger (Trigger (..))
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

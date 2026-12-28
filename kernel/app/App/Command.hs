@@ -336,7 +336,7 @@ import Run.Strictness (
  )
 import Run.Strictness qualified as Strictness
 import Run.Table (Steps, agentRoles, families, familyOf)
-import Shared.Show (parsePositive, spanText, sqlLoad, sqlText, tshow)
+import Shared.Show (spanText, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     AbsPath,
     FileKind,
@@ -435,6 +435,7 @@ import Shared.Stored.Text (
     verbatimText,
  )
 import Shared.Stored.Tier (Tier, tierChoice, tierMeaning, tierText)
+import Shared.Stored.Words (parsePositive, tshow)
 import System.FilePath (dropTrailingPathSeparator, normalise)
 import Text.Read (readMaybe)
 

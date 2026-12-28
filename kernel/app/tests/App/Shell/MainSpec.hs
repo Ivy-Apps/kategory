@@ -47,7 +47,6 @@ import Run.Testlib.RunGen (
     taskAddArgs,
  )
 import Shared.Github.PrView (PrView (..))
-import Shared.Show (timeText, tshow)
 import Shared.Stored.FlowName (FlowName (EngineerFlow, TenXFlow))
 import Shared.Stored.Fuel (Fuel (Balanced, Max))
 import Shared.Stored.Id (Key (..), SessionId (..), TaskRef (..), numberedText)
@@ -61,6 +60,7 @@ import Shared.Stored.StepArtifact (
     TaskId (..),
     shellPath,
  )
+import Shared.Stored.Words (timeText, tshow)
 import System.FilePath ((</>))
 import Test.Hspec (
     Spec,

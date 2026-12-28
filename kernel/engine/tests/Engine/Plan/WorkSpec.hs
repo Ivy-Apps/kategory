@@ -39,12 +39,12 @@ import Run.Testlib.EventGen (
     oneLine,
     runId,
  )
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (absPath, absPathText)
 import Shared.Stored.Fuel (Fuel (..), PerFuel (..), always, atFuel)
 import Shared.Stored.Id (RunId, TaskRef (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (TaskId (..), Url (..))
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.ArtifactGen (genSha)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

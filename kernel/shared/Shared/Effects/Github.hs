@@ -67,9 +67,10 @@ import Shared.Github.Rest (
     header,
     headers,
  )
-import Shared.Show (firstLine, tshow)
+import Shared.Show (firstLine)
 import Shared.Stored.HttpStatus (HttpStatus, parseHttpStatus)
 import Shared.Stored.StepArtifact (Sha, Url, shaText, urlText)
+import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (..))
 import System.Process (readCreateProcessWithExitCode)
 import System.Timeout (timeout)

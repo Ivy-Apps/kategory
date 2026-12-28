@@ -266,7 +266,6 @@ import Run.Fold (Worker (..), WorkerNode (OnNoNode))
 import Run.Lifecycle (Standing (..))
 import Run.Role (drawnOutcomes)
 import Run.Testlib.FlowGen (genScopePath)
-import Shared.Show (breaksLine)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (File),
@@ -304,6 +303,7 @@ import Shared.Stored.StepArtifact (
 import Shared.Stored.Text (OneLine, parseOneLine)
 import Shared.Stored.Tier qualified as RunTier
 import Shared.Stored.Trigger (Trigger (..))
+import Shared.Stored.Words (breaksLine)
 import Shared.Testlib.ArtifactGen (genEpicName, genHex, genSha)
 
 genEnvelope :: Gen Envelope

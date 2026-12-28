@@ -70,13 +70,13 @@ import Run.Testlib.RunGen (
     roundTask,
     spawnPrompt,
  )
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (Artifact (Url), UrlKind (Pr), parseUri)
 import Shared.Stored.FlowName (ReviewedFlow (Review))
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.StepArtifact (urlText)
 import Shared.Stored.Tier (Tier (Useful))
 import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

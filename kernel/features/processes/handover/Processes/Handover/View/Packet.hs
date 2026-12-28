@@ -52,7 +52,6 @@ import Run.Event (
     spansOf,
  )
 import Shared.List (lastMaybe)
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -65,6 +64,7 @@ import Shared.Stored.Artifact (
  )
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Tier (Tier (..))
+import Shared.Stored.Words (tshow)
 
 -- | One thing a fresh agent may load: its tier, its cost and its digests.
 data Item = Item

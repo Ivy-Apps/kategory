@@ -339,7 +339,7 @@ import Run.Table (
     row,
  )
 import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
-import Shared.Show (firstLine, tshow)
+import Shared.Show (firstLine)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (PrReview))
 import Shared.Stored.Fuel (
@@ -388,6 +388,7 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Text (OneLine, oneLineText)
+import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 
 {- | What GitHub, git and the children's logs say, read by the shell before

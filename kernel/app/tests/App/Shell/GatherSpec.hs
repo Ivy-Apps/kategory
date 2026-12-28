@@ -46,7 +46,6 @@ import Run.Fold (RunState (..), replay)
 import Run.Fold qualified as Fold
 import Run.Testlib.EventGen (logOf, start, started)
 import Shared.Effects.Git (Git (ListBlobs))
-import Shared.Show (tshow)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.GitTree (BlobId (..))
@@ -60,6 +59,7 @@ import Shared.Stored.StepArtifact (
     parseRepo,
     shaText,
  )
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec

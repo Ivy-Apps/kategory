@@ -74,8 +74,8 @@ import Processes.Poster.Logic.Ledger (
     partsCap,
  )
 import Processes.Poster.Logic.Wait (Deadline (..))
-import Shared.Show (tshow)
 import Shared.Stored.StepArtifact (Repo (..), Sha, parseSha)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.GithubFake (
     Anchor (..),
     Comment (anchor, body),
