@@ -2,6 +2,7 @@
 0.31.2 with GitHub's extensions.
 -}
 module Facts.Review.View.SafeText (
+    decisionText,
     codeSpan,
     longestBacktickRun,
     reviewerText,
@@ -14,12 +15,74 @@ module Facts.Review.View.SafeText (
     pingless,
 ) where
 
-import Data.Char (toLower)
+import Data.Char (isAlphaNum, isAscii, toLower)
+import Data.Function (on)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Review.Logic.Post (bodyBytes, bodyLimit, prefixWithin)
 import Shared.Stored.StepArtifact (NonBlank, nonBlankText, parseNonBlank)
+import Shared.Stored.Text (Verbatim, flattened, oneLineText, verbatimText)
 import Shared.Stored.Words (tshow)
+
+{- | An agent's words as one line of a PR's decision list. They ping no one,
+open no HTML, load no image, break no bold around them and close no issue,
+yet @#12@ still links. Not for reading back: it has no inverse.
+
+The caller's contract: one 'decisionText' per block, such as a list item. It
+stands after a fixed label and is the last thing in the block but for a
+closing @**@. The label stands inside the bold: @**IMPORTANT: \<words\>**@.
+Never in a table cell, which a @|@ in the words would split.
+
+It disarms characters and parses no Markdown (GFM 0.29):
+
+- The cut comes first, so it splits no escape, and a keyword it leaves at the
+  end is still broken.
+- A zero-width space follows each character that could start a mention, a
+  character reference (§6.2), raw HTML (§6.10), a backslash escape (§6.1) or
+  an image (§6.7).
+- @*@ becomes its look-alike U+2217 and not @\\*@: the autolink of a bare URL
+  (§6.9) takes the backslash in, and the star is live again.
+- The end is a space, which ends a bare URL, then a zero-width space, as a
+  closing @**@ may not follow whitespace (§6.4).
+-}
+decisionText :: Verbatim -> Text
+decisionText =
+    (<> Text.pack [' ', zeroWidthSpace])
+        . keywordless
+        . Text.replace "*" "\x2217"
+        . spacedAfter (['<', '\\', '!'] <> spaced)
+        . capped
+        . oneLineText
+        . flattened
+        . verbatimText
+
+{- | No whole closing keyword left: a zero-width space follows its first letter.
+One inside a longer word stays, so @acme\/bugfix#12@ still links.
+-}
+keywordless :: Text -> Text
+keywordless = foldMap broken . Text.groupBy ((==) `on` inWord)
+  where
+    inWord c = isAscii c && isAlphaNum c
+    broken run
+        | Text.toLower run `elem` closingKeywords =
+            Text.take 1 run <> Text.singleton zeroWidthSpace <> Text.drop 1 run
+        | otherwise = run
+
+{- | The words GitHub closes an issue on, before its number:
+https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
+-}
+closingKeywords :: [Text]
+closingKeywords =
+    [ "close"
+    , "closes"
+    , "closed"
+    , "fix"
+    , "fixes"
+    , "fixed"
+    , "resolve"
+    , "resolves"
+    , "resolved"
+    ]
 
 {- | One line of text in a code span, shown as written (CommonMark 0.31.2
 §6.1): a path, or a quote of any line. The fence is one backtick longer than
@@ -145,10 +208,13 @@ address with an at sign or @&@ no longer links, and a copied name holds the
 space.
 -}
 pingless :: Text -> Text
-pingless =
+pingless = spacedAfter spaced
+
+-- | A zero-width space after each of the characters.
+spacedAfter :: [Char] -> Text -> Text
+spacedAfter chars =
     Text.concatMap
-        ( \c -> if c `elem` spaced then Text.pack [c, zeroWidthSpace] else Text.singleton c
-        )
+        (\c -> if c `elem` chars then Text.pack [c, zeroWidthSpace] else Text.singleton c)
 
 -- | 'pingless' undone: the space after each character it spaced, and only that.
 unpingless :: Text -> Text

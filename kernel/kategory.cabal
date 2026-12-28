@@ -408,6 +408,7 @@ library facts-review
   import:          shared-properties
   hs-source-dirs:  features/facts/review
   exposed-modules:
+    Facts.Review.Api
     Facts.Review.Data.Stored.BodyKind
     Facts.Review.Data.Stored.Finding
     Facts.Review.Data.Stored.Reviewer
