@@ -602,8 +602,8 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             decidedLines world >>= (`shouldBe` [])
 
         it
-            "lists the important ones first, then the newest, ten in all, then counts the rest" $
-            \world -> do
+            "lists the important ones first, then the newest, ten in all, then counts the rest"
+            $ \world -> do
                 _ <- startedRun world
                 at <- decisionsAt world
                 for_ [1 :: Int .. 12] $ \i ->
