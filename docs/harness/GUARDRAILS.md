@@ -248,7 +248,7 @@ Nine state hooks, each `state-hook <name>`
 | `state-context` | after every tool | records a lead's context crossing its warn limit and its hard stop (`AGENT_CONTEXT_LIMITS`, [the limits](#guards); chief has its own): from the warn limit its run drains for a self-resume; at the hard stop the lead is told again to hand over and relay. Under a `state` call, and at a crossing before its notice, the lead sees `context 189k · handover 300k · room 111k` below its warn limit and `context 310k · draining · hard stop 600k` at or past it | `crossings` | best effort |
 
 `state-route` is the only state hook that denies a call outright
-([`Route.hs`](../../kernel/features/processes/hooks/Processes/Hooks/Logic/Route.hs));
+([`Route.hs`](../../kernel/app/App/Route.hs));
 `state-handback` only denies a token-less line 1 once. `state-route` denies:
 
 - a subagent's `state init` with no `--parent`;

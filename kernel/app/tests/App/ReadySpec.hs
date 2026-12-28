@@ -13,7 +13,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (SpawnRefusal (..))
-import Processes.Hooks.Logic.Hook (Origin (..))
+import Processes.Hooks.Api (Origin (..))
 import Run.Strictness (Spawning (..))
 import Shared.Testlib.IdGen (genSliceId, genTaskId)
 import Shared.Testlib.Spelled (sliceId)

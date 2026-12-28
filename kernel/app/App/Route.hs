@@ -50,7 +50,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Maybe (catMaybes, fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Processes.Hooks.Logic.Hook (
+import Processes.Hooks.Api (
     Agent (..),
     Caller (..),
     Gate (..),

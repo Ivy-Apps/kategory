@@ -431,6 +431,8 @@ import Processes.Handbacks.Logic.Handback (
     typeHandback,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handover.Api (ContextLimits, utf8Bytes)
+import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
@@ -439,38 +441,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     Successor (..),
     Tokens,
  )
-import Processes.Handover.Logic.Relay (ContextLimits)
-import Processes.Handover.Logic.Relay qualified as Relay
-import Processes.Handover.View.Packet qualified as Packet
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
-import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
-import Processes.Hooks.Effects.Listener (Ended (..), Listener)
-import Processes.Hooks.Effects.Listener qualified as Listener
-import Processes.Hooks.Logic.Binding (
-    Lookup (..),
-    Slot,
-    SpanLink (..),
-    bindingFile,
-    bindingIn,
-    goalFile,
-    leadFile,
-    ledFile,
-    modelFile,
-    modelIn,
-    renderBinding,
-    renderModel,
-    renderSpanLink,
-    resolve,
-    sessionDir,
-    slotOf,
-    slottedAgents,
-    spanFile,
-    spanLinkIn,
-    stashFile,
-    stopFile,
-    storeRoot,
- )
-import Processes.Hooks.Logic.Hook (
+import Processes.Hooks.Api (
     Bind (..),
     Call (..),
     Called (..),
@@ -482,53 +453,79 @@ import Processes.Hooks.Logic.Hook (
     HookName (..),
     Job (..),
     LeadSkill (..),
+    Lookup (..),
     ParentChild (..),
     Reply (..),
     Requests (..),
+    Slot,
+    SpanLink (..),
     Spawn (..),
     ToolCallId,
     Want (..),
     aboutKnown,
     aboutRun,
+    bindingFile,
+    bindingIn,
     callOf,
     delivery,
     drainOf,
     encodeReply,
     flowSkill,
     followedAt,
+    goalFile,
     handbackRefusedSource,
     handbackVerdict,
     hookName,
     hookSources,
     initSession,
     keyOf,
+    leadFile,
     leadSkill,
     leadSkillName,
+    ledFile,
     loggedAlready,
+    modelFile,
+    modelIn,
     observedSource,
     offAdvice,
     parseHookEvent,
+    renderBinding,
+    renderModel,
+    renderSpanLink,
     replyOf,
+    resolve,
     restartOf,
     resumePrompt,
     runsNoStep,
     selfResumeSource,
+    sessionDir,
     sessionOf,
     silent,
     sliceSentSource,
     sliceStoppedSource,
+    slotOf,
+    slottedAgents,
     spanContinuedSource,
     spanEndedSource,
+    spanFile,
+    spanLinkIn,
     spanOfCall,
     spanReplacedSource,
     spanStartOf,
     spanStartedSource,
     spawnedAt,
+    stashFile,
+    stopFile,
+    storeRoot,
     toldOf,
     wantRun,
     wants,
  )
-import Processes.Hooks.Logic.Hook qualified as Hook
+import Processes.Hooks.Api qualified as Hook
+import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
+import Processes.Hooks.Effects.Listener (Ended (..), Listener)
+import Processes.Hooks.Effects.Listener qualified as Listener
 import Processes.Hooks.Workflows.Listener (Port, portText)
 import Processes.Poster.Logic.Ledger (PrNumber, capPlan)
 import Processes.Poster.Logic.Ledger qualified as Ledger
@@ -7787,7 +7784,7 @@ packetInput beside rows state logged =
                 | (n, file) <- Resume.coreFiles state logged
                 , Just blob <- [Map.lookup file.ref.sha256 beside.blobs]
                 ]
-        , logBytes = Packet.utf8Bytes (dumpText rows)
+        , logBytes = utf8Bytes (dumpText rows)
         }
 
 -- | The run the session is bound to, else the worktree's run, if any.

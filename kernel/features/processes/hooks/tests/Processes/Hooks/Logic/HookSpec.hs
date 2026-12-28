@@ -61,7 +61,7 @@ import Processes.Handbacks.Data.Stored.Refusal (
     RefusalCase (..),
  )
 import Processes.Handbacks.Logic.Handback (tokenWords)
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     SelfResume (DrainFinished),
     Tokens (..),
  )

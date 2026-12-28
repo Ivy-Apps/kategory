@@ -673,7 +673,6 @@ library processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
     , kategory:processes-handover
-    , kategory:processes-handover-stored
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:run
@@ -733,6 +732,7 @@ library processes-handover
   import:          shared-properties
   hs-source-dirs:  features/processes/handover
   exposed-modules:
+    Processes.Handover.Api
     Processes.Handover.Logic.Relay
     Processes.Handover.View.Packet
 
@@ -769,6 +769,7 @@ library processes-hooks
   import:          shared-properties
   hs-source-dirs:  features/processes/hooks
   exposed-modules:
+    Processes.Hooks.Api
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
@@ -793,7 +794,6 @@ library processes-hooks
     , kategory:processes-handbacks
     , kategory:processes-handbacks-stored
     , kategory:processes-handover
-    , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:shared
@@ -1812,7 +1812,6 @@ library processes-chief-tests
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:processes-handover
-    , kategory:processes-handover-stored
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:run
@@ -1914,7 +1913,7 @@ library processes-hooks-tests
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
     , kategory:processes-handbacks-stored
-    , kategory:processes-handover-stored
+    , kategory:processes-handover
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:run

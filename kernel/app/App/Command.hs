@@ -280,15 +280,15 @@ import Processes.Chief.Logic.Waiting qualified as Waiting
 import Processes.Chief.View.Inbox qualified as Inbox (help)
 import Processes.Chief.View.Open qualified as Open (help)
 import Processes.Chief.View.RenderActs qualified as Acts (help)
-import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Processes.Handover.Logic.Relay (
+import Processes.Handover.Api (
     EndWait,
     endWaitName,
     parseTitle,
     titleRule,
     titleText,
  )
-import Processes.Hooks.Logic.Hook (HookName, hookName, hookPurpose)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Hooks.Api (HookName, hookName, hookPurpose)
 import Processes.Hooks.Workflows.Listener (
     Port,
     defaultPort,

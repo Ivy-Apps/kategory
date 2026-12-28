@@ -209,12 +209,14 @@ import Processes.Handbacks.Data.Stored.Refusal (
     RefusalCase (..),
  )
 import Processes.Handbacks.Logic.Handback (refusalText)
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
+    AtWork (..),
+    Drain (..),
     SelfResume,
     Tokens (..),
+    childLeadTasks,
     selfResumeType,
  )
-import Processes.Handover.Logic.Relay (AtWork (..), Drain (..), childLeadTasks)
 import Processes.Hooks.Data.Stored.Codec (watchdogWaitOf)
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind,
