@@ -13,7 +13,7 @@ module Facts.Roadmap.Data.Derived.Standing (
 
 import Data.List.NonEmpty (NonEmpty)
 import Data.Set (Set)
-import Facts.Roadmap.Data.Stored.Event (Why)
+import Facts.Roadmap.Data.Stored.Event (Obstacle)
 import Facts.Roadmap.Data.Stored.Item (ItemId)
 import Shared.Stored.StepArtifact (NonBlank)
 
@@ -76,8 +76,7 @@ data Review
       Checking
     | -- | Chief left it open at the head it has now, and why.
       OpenAsLeft NonBlank
-    | -- | Never 'Facts.Roadmap.Data.Stored.Event.LacksHeadOf': that is 'Held'.
-      MergeBlocked Why
+    | MergeBlocked Obstacle
     deriving stock (Eq, Show)
 
 -- | The engineer of an item with a pull request.

@@ -82,10 +82,18 @@ spec = describe "where each item stands" $ do
 
     describe "of an item on the one it needs, as issue 272's table says" $ do
         for_
-            [ ("from main, once that merged", [seenAs Merged], onMain)
+            [ ("from main, once that merged", [seenMerged], onMain)
             , ("not yet, while chief can merge that", [seenAs CanMerge], waits)
-            , ("on its branch, without an approval", [seenAs (Cannot NotApproved)], onLower)
-            , ("on its branch, where that conflicts", [seenAs (Cannot Conflicting)], onLower)
+            ,
+                ( "on its branch, without an approval"
+                , [seenAs (Cannot (HasObstacle NotApproved))]
+                , onLower
+                )
+            ,
+                ( "on its branch, where that conflicts"
+                , [seenAs (Cannot (HasObstacle Conflicting))]
+                , onLower
+                )
             ,
                 ( "on its branch, where chief left that open"
                 , [seenAs CanMerge, leftOpenThere]
@@ -93,7 +101,7 @@ spec = describe "where each item stands" $ do
                 )
             ,
                 ( "not yet, where that has a new head since it was left open"
-                , [leftOpenThere, PrSeen lower url otherSha CanMerge]
+                , [leftOpenThere, PrSeen lower url otherSha (SeenUnmerged CanMerge)]
                 , waits
                 )
             , ("on its branch, while one below that is open", belowOpen, onLower)
@@ -107,7 +115,7 @@ spec = describe "where each item stands" $ do
             , ("not yet, before that is started", [], waits)
             ,
                 ( "not yet, while that is parked"
-                , [seenAs (Cannot NotApproved), needsUser]
+                , [seenAs (Cannot (HasObstacle NotApproved)), needsUser]
                 , waits
                 )
             , ("not yet, once that is closed", [seenAs Closed], waits)
@@ -118,11 +126,11 @@ spec = describe "where each item stands" $ do
                     standsAs upper [] (pair <> events) `shouldBe` Right (Just expected)
 
         for_
-            [ ("in review", [seenAs (Cannot NotApproved)], waits)
-            , ("only merged", [seenAs Merged], waits)
-            , ("deploying", [seenAs Merged, DeployRequested lower], waits)
-            , ("parked at its deploy", [seenAs Merged, failed], waits)
-            , ("live", [seenAs Merged, DeployLive lower], onMain)
+            [ ("in review", [seenAs (Cannot (HasObstacle NotApproved))], waits)
+            , ("only merged", [seenMerged], waits)
+            , ("deploying", [seenMerged, DeployRequested lower], waits)
+            , ("parked at its deploy", [seenMerged, failed], waits)
+            , ("live", [seenMerged, DeployLive lower], onMain)
             ]
             $ \(name, events, expected) ->
                 it ("starts from main once a deploy item is live: it is " <> name) $
@@ -136,7 +144,7 @@ spec = describe "where each item stands" $ do
                            , needing [lower, other] upper
                            , seenAs notApproved
                            ]
-                otherSeen = PrSeen other thirdUrl sha
+                otherSeen = PrSeen other thirdUrl sha . SeenUnmerged
             standsAs upper [] (both <> [otherSeen notApproved])
                 `shouldBe` Right (Just waitsForOther)
             standsAs upper [] (both <> [endsAtMerge other, otherSeen notApproved])
@@ -144,11 +152,11 @@ spec = describe "where each item stands" $ do
 
     describe "of the first rule that fits" $ do
         it "1: a merged item is done, or its deploy is due, asked for, live or parked" $ do
-            alone [endsAtMerge lower, seenAs Merged] `shouldBe` Right (Just Done)
-            alone [seenAs Merged] `shouldBe` Right (Just DeployDue)
-            alone [seenAs Merged, DeployRequested lower] `shouldBe` Right (Just Deploying)
-            alone [seenAs Merged, DeployLive lower] `shouldBe` Right (Just Done)
-            alone [seenAs Merged, DeployRequested lower, failed]
+            alone [endsAtMerge lower, seenMerged] `shouldBe` Right (Just Done)
+            alone [seenMerged] `shouldBe` Right (Just DeployDue)
+            alone [seenMerged, DeployRequested lower] `shouldBe` Right (Just Deploying)
+            alone [seenMerged, DeployLive lower] `shouldBe` Right (Just Done)
+            alone [seenMerged, DeployRequested lower, failed]
                 `shouldBe` Right (Just brokeDown)
 
         it "2: an item is parked by chief, and else by its closed pull request" $ do
@@ -179,7 +187,7 @@ spec = describe "where each item stands" $ do
                 `shouldBe` Right (Just (Held (MergeHeld (NeedsNotMerged (pure lower))) onNothingNew))
             stackedThen [upperSeen CanMerge]
                 `shouldBe` Right (Just (Held (MergeHeld (NeedsNotMerged (pure lower))) onNothingNew))
-            stackedThen [upperSeen lacksLower, seenAs Merged]
+            stackedThen [upperSeen lacksLower, seenMerged]
                 `shouldBe` Right (Just (Held (MergeHeld (LacksHeads (pure lower))) onNothingNew))
 
         it "5: one whose checks still run is in review, its engineer gone or not" $ do
@@ -225,7 +233,7 @@ spec = describe "where each item stands" $ do
         it "8: code taken out is built on again only from main" $ do
             stackedThen [takenOut]
                 `shouldBe` Right (Just (Building (Idle (WaitsFor (pure lower)))))
-            stackedThen [takenOut, seenAs Merged]
+            stackedThen [takenOut, seenMerged]
                 `shouldBe` Right (Just (Building onNothingNew))
 
         it "9: one never started is ready, or waits for the items it names" $ do
@@ -246,13 +254,13 @@ spec = describe "where each item stands" $ do
         , building "one" lower [other]
         , seenAs CanMerge
         ]
-    belowClosed = belowOpen <> [PrSeen other thirdUrl sha Closed]
+    belowClosed = belowOpen <> [PrSeen other thirdUrl sha (SeenUnmerged Closed)]
     onLowerBranch = pair <> [seenAs notApproved, building "one" upper [lower]]
     stackedThen events = standsAs upper [("one", RunOver)] (onLowerBranch <> events)
     alone events = standsAs lower [] (single <> events)
-    upperSeen = PrSeen upper otherUrl sha
+    upperSeen = PrSeen upper otherUrl sha . SeenUnmerged
     checking = Unfinished ChecksRunning
-    notApproved = Cannot NotApproved
+    notApproved = Cannot (HasObstacle NotApproved)
     onMain = Ready Set.empty
     onLower = Ready (Set.singleton lower)
     waits = Waiting (pure lower)

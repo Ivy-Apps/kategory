@@ -36,7 +36,7 @@ import Data.Void (Void, absurd)
 import Engine.Plan.Work (Work)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Principal (ChildTask (Untasked))
-import Facts.Roadmap.Data.Stored.Event (Park, Seen (Closed))
+import Facts.Roadmap.Data.Stored.Event (Park, UnmergedPr (Closed))
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..))
 import GHC.Generics (Generic, Generically (..))
 import Shared.Stored.Id (EventRef, SessionId)
@@ -92,8 +92,8 @@ data Start = Start
 data Reached = NoFinishedPr | FinishedPr
     deriving stock (Eq, Ord, Show)
 
--- | What the watch saw, at this head. Never 'Facts.Roadmap.Data.Stored.Event.Merged': that makes the item 'Landed'.
-data Sighting = Sighting {head :: Sha, seen :: Seen}
+-- | What the watch saw, at this head.
+data Sighting = Sighting {head :: Sha, seen :: UnmergedPr}
     deriving stock (Eq, Show)
 
 -- | The head chief left the finished pull request open at, and why.

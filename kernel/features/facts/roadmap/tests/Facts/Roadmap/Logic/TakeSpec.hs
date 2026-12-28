@@ -62,8 +62,9 @@ spec = describe "what a run takes of another run's roadmap" $ do
                 let edited = do
                         taken <- take theirs mine
                         let changes = [ItemChanged item change | Edited item change <- taken.differences]
-                        once <- first ItemGraph (joinedBy taken mine)
-                        same <- first ItemGraph (foldM (flip (evolve (at 2000))) once changes)
+                        once <- first (NotAdded . ItemGraph) (joinedBy taken mine)
+                        same <-
+                            first (NotAdded . ItemGraph) (foldM (flip (evolve (at 2000))) once changes)
                         Right (changes, same)
                     asThere = Map.fromList [(item.id, item) | item <- items theirs]
                     fields item = (item.issues, item.brief, item.role, item.until)
@@ -200,11 +201,11 @@ spec = describe "what a run takes of another run's roadmap" $ do
     describe "of what it refuses" $ do
         it "refuses an id that another item has here" $
             take (inRun "first" [added]) (inRun "mine" [added])
-                `shouldBe` Left (ItemGraph (Work.Exists lower))
+                `shouldBe` Left (NotAdded (ItemGraph (Work.Exists lower)))
 
         it "refuses an id that another item had here before its drop" $
             take (inRun "first" [added]) (inRun "mine" [added, ItemDropped lower])
-                `shouldBe` Left (ItemGraph (Work.Dropped lower))
+                `shouldBe` Left (NotAdded (ItemGraph (Work.Dropped lower)))
 
         it "refuses new items started there, and names them all" $
             take
@@ -221,14 +222,14 @@ spec = describe "what a run takes of another run's roadmap" $ do
                 `shouldBe` Left (StartedThere (lower :| [other]))
 
         it "refuses a new item merged there" $
-            take (inRun "first" [added, prSet, seenAs Merged]) emptyRoadmap
+            take (inRun "first" [added, prSet, seenMerged]) emptyRoadmap
                 `shouldBe` Left (StartedThere (pure lower))
 
         it "refuses a new item whose pull request another item has here" $
             take
                 (inRun "first" [added, prSet])
                 (inRun "mine" [ItemAdded (itemOf other) {pr = Just url}])
-                `shouldBe` Left (PrOfAnother lower url other)
+                `shouldBe` Left (NotAdded (PrOfAnother lower url other))
   where
     addedFromFirst = ItemAdded (itemOf lower) {source = TakenFrom (line "first" 0)}
     adding theirs mine = (.adds) <$> take theirs mine

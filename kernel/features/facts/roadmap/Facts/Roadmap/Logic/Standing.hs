@@ -14,7 +14,7 @@ import Facts.Roadmap.Data.Derived.Standing
 import Facts.Roadmap.Data.Stored.Event (
     Park (..),
     Pending (..),
-    Seen (..),
+    UnmergedPr (..),
     Why (..),
  )
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..))
@@ -80,9 +80,9 @@ ofUnmerged ended roadmap item underway base =
         CanMerge -> Just (finished sighting MergeFirst)
         Cannot (LacksHeadOf lowers) ->
             Just (finished sighting (heldBy (MergeHeld (LacksHeads lowers))))
-        Cannot why -> Just (leftOpenOr sighting (inReview (MergeBlocked why)))
+        Cannot (HasObstacle obstacle) ->
+            Just (leftOpenOr sighting (inReview (MergeBlocked obstacle)))
         Closed -> Nothing
-        Merged -> Nothing
     finished sighting free =
         leftOpenOr sighting $
             maybe

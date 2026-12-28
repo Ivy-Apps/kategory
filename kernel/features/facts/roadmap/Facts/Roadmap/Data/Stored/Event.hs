@@ -5,8 +5,10 @@ module Facts.Roadmap.Data.Stored.Event (
     RoadmapEvent (..),
     Change (..),
     Seen (..),
+    UnmergedPr (..),
     Pending (..),
     Why (..),
+    Obstacle (..),
     Park (..),
     Release (..),
     RoadmapEventType (..),
@@ -54,11 +56,13 @@ data Change = Change
     deriving stock (Eq, Show)
 
 -- | A pull request as the watch saw it.
-data Seen
+data Seen = Merged | SeenUnmerged UnmergedPr
+    deriving stock (Eq, Show)
+
+data UnmergedPr
     = Unfinished Pending
     | CanMerge
     | Cannot Why
-    | Merged
     | Closed
     deriving stock (Eq, Show)
 
@@ -72,6 +76,13 @@ data Pending
 
 -- | Why a finished pull request cannot merge now.
 data Why
+    = -- | Its branch lacks the final head of these items.
+      LacksHeadOf (NonEmpty ItemId)
+    | HasObstacle Obstacle
+    deriving stock (Eq, Show)
+
+-- | What keeps a pull request from its merge, whatever the other items do.
+data Obstacle
     = NotApproved
     | ChangesRequested
     | Commented
@@ -80,9 +91,7 @@ data Why
     | -- | Its base is not main.
       OtherBase
     | AgentAtWork
-    | -- | Its branch lacks the final head of these items.
-      LacksHeadOf (NonEmpty ItemId)
-    deriving stock (Eq, Show)
+    deriving stock (Bounded, Enum, Eq, Show)
 
 data Park
     = -- | Only the user can do this step.

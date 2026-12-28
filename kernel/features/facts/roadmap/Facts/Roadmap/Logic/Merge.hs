@@ -18,7 +18,11 @@ import Data.Set qualified as Set
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Derived.Standing (HeldWhy (..))
-import Facts.Roadmap.Data.Stored.Event (Seen (..), Why (..))
+import Facts.Roadmap.Data.Stored.Event (
+    Seen (..),
+    UnmergedPr (..),
+    Why (..),
+ )
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId)
 import Shared.Stored.StepArtifact (Sha)
 
@@ -44,11 +48,12 @@ logged 'CanMerge' never outlives the merge of a lower item.
 -}
 sighted :: (Sha -> Holds) -> Roadmap -> ItemId -> Seen -> Seen
 sighted branch roadmap item = \case
-    CanMerge -> maybe CanMerge (Cannot . LacksHeadOf) (someOf lacked)
-    Unfinished pending -> Unfinished pending
-    Cannot why -> Cannot why
     Merged -> Merged
-    Closed -> Closed
+    SeenUnmerged pr -> SeenUnmerged $ case pr of
+        CanMerge -> maybe CanMerge (Cannot . LacksHeadOf) (someOf lacked)
+        Unfinished pending -> Unfinished pending
+        Cannot why -> Cannot why
+        Closed -> Closed
   where
     lacked =
         lackedHeads branch roadmap item <> unmerged roadmap (basesOf roadmap item)

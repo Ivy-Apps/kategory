@@ -121,25 +121,19 @@ prSeen url head' seen item = \case
 withSeen :: Sha -> Seen -> Underway -> Progress
 withSeen head' seen underway = case seen of
     Merged -> Landed Landing {head = head', park = Nothing, deploy = NotRequested}
-    Unfinished _ -> open
-    CanMerge -> open
-    Cannot _ -> open
-    Closed -> open
-  where
-    open =
+    SeenUnmerged pr ->
         Unmerged
             underway
-                { sighting = Just (Sighting head' seen)
-                , starts = onLatest (reaching (reachedBy seen)) underway.starts
+                { sighting = Just (Sighting head' pr)
+                , starts = onLatest (reaching (reachedBy pr)) underway.starts
                 }
 
 -- | What a pull request seen so is to the start working on it.
-reachedBy :: Seen -> Reached
+reachedBy :: UnmergedPr -> Reached
 reachedBy = \case
     Unfinished _ -> NoFinishedPr
     CanMerge -> FinishedPr
     Cannot _ -> FinishedPr
-    Merged -> FinishedPr
     Closed -> NoFinishedPr
 
 -- | A finished pull request once reached stays so.
