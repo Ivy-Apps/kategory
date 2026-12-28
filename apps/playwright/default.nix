@@ -154,16 +154,6 @@ let
     mkdir -p "$out/bin"
     ln -s ${pkgs.coreutils}/bin/timeout "$out/bin/timeout"
   '';
-in
-{
-  inherit env typescript;
-
-  # checks.playwright and checks.qa.
-  check = import ./check.nix { inherit pkgs; };
-  checkQa = import ./qa-check.nix { inherit pkgs; };
-
-  # The compiled scripts checks.qa runs under `qa-node`.
-  qaCheckScripts = compiled.check;
 
   qa = pkgs.symlinkJoin {
     name = "qa-runtime";
@@ -176,5 +166,15 @@ in
       timeout
       pkgs.ffmpeg-headless
     ];
+  };
+in
+{
+  inherit env typescript qa;
+
+  # checks.playwright and checks.qa.
+  check = import ./check.nix { inherit pkgs env; };
+  checkQa = import ./qa-check.nix {
+    inherit pkgs qa;
+    scripts = compiled.check;
   };
 }

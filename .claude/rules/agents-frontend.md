@@ -12,9 +12,8 @@ paths:
 compiler. It names no vendor, no host and no `$HOME` path, and installs
 nothing.** Why, and how a backend consumes it: `docs/adr/0011-agent-compiler.md`.
 
-Nothing in `frontend` may reach a backend, even through another folder: it
-imports only itself, `docs/`, `.claude/skills/` and the `default.nix` of
-`kernel/` or a tool (Deslop `the-frontend-knows-no-backend`).
+Nothing in `frontend` may reach a backend, even through another folder. Deslop's
+`the-frontend-knows-no-backend` lists all it may import.
 `adapters/agents.nix` is its only adapter: it injects `playwright`'s `qa`, the
 host's `secrets` and any `flake = false` skill source as `externalSrcs`.
 It also passes `profiles = { local, factory }`, the caller's profile lists:

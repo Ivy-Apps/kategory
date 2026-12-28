@@ -2,11 +2,9 @@
 # own. From an empty directory with nothing else set, node must resolve
 # `require('playwright')` through NODE_PATH and find Chromium under
 # PLAYWRIGHT_BROWSERS_PATH, and on Linux launch it headless and render a page.
-{ pkgs }:
+{ pkgs, env }:
 
 let
-  playwright = import ./. { inherit pkgs; };
-
   script = pkgs.writeText "playwright-check.js" ''
     const fs = require('fs');
     const { chromium } = require('playwright');
@@ -31,7 +29,7 @@ in
 pkgs.runCommand "playwright-check"
   {
     nativeBuildInputs = [ pkgs.nodejs ];
-    env = playwright.env // {
+    env = env // {
       LAUNCH = if pkgs.stdenv.isLinux then "1" else "0";
     };
   }

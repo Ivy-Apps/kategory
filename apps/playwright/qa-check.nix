@@ -13,14 +13,16 @@
 # /etc/fonts, and Chromium without a font gives an element holding only text
 # an empty box, which Playwright reports as hidden; the check gets DejaVu, as
 # a host has its own fonts.
-{ pkgs }:
+{
+  pkgs,
+  qa,
+  # The compiled `qa-check*` scripts, run under `qa-node`.
+  scripts,
+}:
 
-let
-  playwright = import ./. { inherit pkgs; };
-in
 pkgs.runCommand "qa-check"
   {
-    nativeBuildInputs = [ playwright.qa ];
+    nativeBuildInputs = [ qa ];
     FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts.minimal ]; };
   }
   ''
@@ -29,7 +31,7 @@ pkgs.runCommand "qa-check"
     cd "$TMPDIR/work"
     # The build bounds the run; the deadline is tested inside it.
     export QA_NODE_TIMEOUT=0
-    qa-node ${playwright.qaCheckScripts}/qa-check.js "$TMPDIR/work"
-    qa-node ${playwright.qaCheckScripts}/qa-check-tools.js "$TMPDIR/work"
+    qa-node ${scripts}/qa-check.js "$TMPDIR/work"
+    qa-node ${scripts}/qa-check-tools.js "$TMPDIR/work"
     touch "$out"
   ''
