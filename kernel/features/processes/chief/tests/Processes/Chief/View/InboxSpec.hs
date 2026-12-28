@@ -162,7 +162,8 @@ planConfirm = QuestionItem (openQuestion (QId run 4) Nothing) (ChiefOnPlan planF
 
 -- | The same of another run, while the autonomous mode is on.
 planInMode :: Item
-planInMode = QuestionItem (openQuestion (QId run 5) Nothing) (ChiefInMode 41 (Just planFile))
+planInMode =
+    QuestionItem (openQuestion (QId run 5) Nothing) (ChiefInMode 41 (Just planFile))
 
 planFile :: AbsPath
 planFile = absolutePath "/w/plan.md"

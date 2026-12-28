@@ -179,7 +179,11 @@ and one of the autonomous mode's line than a question that waits at all.
 -}
 prove :: Evidence unread -> QId -> Picked -> Quote -> Either Refusal Proven
 prove evidence qid picked quote =
-    case grantedLine (autonomousNow evidence.chief.state) instructions evidence.searched quote of
+    case grantedLine
+        (autonomousNow evidence.chief.state)
+        instructions
+        evidence.searched
+        quote of
         Just (grant, n, line) -> do
             asking <- case grant of
                 OpenOnly -> openQuestion evidence.root.state qid

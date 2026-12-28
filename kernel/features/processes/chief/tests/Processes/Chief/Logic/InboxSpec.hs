@@ -428,7 +428,10 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                     , asksWhich question Ask.Confirm Itself
                     , Forwarded question TheUser
                     ]
-                modeOn = Instructed (Instruction AutonomousInstruction (verbatim "go on") Nothing) Nothing
+                modeOn =
+                    Instructed
+                        (Instruction AutonomousInstruction (verbatim "go on") Nothing)
+                        Nothing
                 modeOff =
                     Instructed (Instruction RuleInstruction (verbatim "I am back") Nothing) (Just 2)
                 chiefs = led (runId "c1") start {Event.flow = Leads Fleet} . map (chief',)
@@ -1052,11 +1055,13 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                 )
                 === [if prints < 2 then actOf (kindOf item) else ShowUser]
 
-        it "keeps a question chief's own while the autonomous mode is on, however often printed" $ do
-            let item = QuestionItem (openQuestion question Nothing) (ChiefInMode 2 Nothing)
-                printed n = replicate n (by chief' (ItemsShown (pure (shownAs item))))
-            [map (.todo) (openAt (at 9) chief' (printed n) [item]) | n <- [0, 1, 2, 5]]
-                `shouldBe` replicate 4 [AnswerInMode]
+        it
+            "keeps a question chief's own while the autonomous mode is on, however often printed"
+            $ do
+                let item = QuestionItem (openQuestion question Nothing) (ChiefInMode 2 Nothing)
+                    printed n = replicate n (by chief' (ItemsShown (pure (shownAs item))))
+                [map (.todo) (openAt (at 9) chief' (printed n) [item]) | n <- [0, 1, 2, 5]]
+                    `shouldBe` replicate 4 [AnswerInMode]
 
     describe "keyOf" $ do
         it

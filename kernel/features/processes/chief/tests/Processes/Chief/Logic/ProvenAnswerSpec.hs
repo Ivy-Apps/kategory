@@ -257,7 +257,8 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                     Gen.choice [pure Confirm, Gen.element [Pick, Design, Scope, Security, Stuck]]
             let source = sourceIn scene
             cover 2 "a plan's confirm" (source /= InstructedLine (saidAt scene))
-            permitted (evidenceIn scene [saying PermissionInstruction] [Forwarded qid TheUser])
+            permitted
+                (evidenceIn scene [saying PermissionInstruction] [Forwarded qid TheUser])
                 === Right (Proven (Event.Proof (runId "f1") source smallPlans Nothing) permission)
 
         it "is found whatever else the user said in the same words, until revoked"
@@ -428,7 +429,10 @@ evidenceIn scene said waits =
         { chief = launching scene.session (scene.opinions <> said)
         , root =
             holding scene.below . rootFrom start {Event.flow = Leads scene.flow} $
-                scene.planLogged <> [asksWhich qid scene.kind scene.from] <> scene.raised <> waits
+                scene.planLogged
+                    <> [asksWhich qid scene.kind scene.from]
+                    <> scene.raised
+                    <> waits
         , startedThere = scene.ownRuns
         , searched = InstructedLines
         , plan = scene.planNow

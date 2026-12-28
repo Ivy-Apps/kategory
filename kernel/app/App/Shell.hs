@@ -5384,7 +5384,11 @@ writtenAtRoot decider relay stamp run = case landed of
   where
     qid = relay.question.qid
     landed =
-        RelayedAnswer.takesUsers (RelayedAnswer.reachOf decider) run.state run.logged qid
+        RelayedAnswer.takesUsers
+            (RelayedAnswer.reachOf decider)
+            run.state
+            run.logged
+            qid
             *> relayedInto decider relay stamp run
 
 -- | What was recorded, then this, and why each other answer was not.
