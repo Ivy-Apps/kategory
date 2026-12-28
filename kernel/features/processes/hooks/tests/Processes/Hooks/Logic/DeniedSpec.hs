@@ -5,8 +5,8 @@ import Data.Text (Text)
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.Hooks.Data.Stored.Denial (
-    DeniedCall (..),
     Denial (..),
+    DeniedCall (..),
     Denier (..),
     GuardName (..),
     ToolName (..),
@@ -20,14 +20,17 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "denialRun" $ do
-    it "logs any denial but the kernel's own in the caller's run, else its session's" $ hedgehog $ do
-        denial <- forAll genDenial
-        lead <- forAll Gen.bool
-        bound <- forAll genBound
-        cover 10 "own run" (bound == OwnRun own)
-        cover 10 "session's run" (bound == SessionRun session)
+    it
+        "logs any denial but the kernel's own in the caller's run, else its session's"
+        $ hedgehog
+        $ do
+            denial <- forAll genDenial
+            lead <- forAll Gen.bool
+            bound <- forAll genBound
+            cover 10 "own run" (bound == OwnRun own)
+            cover 10 "session's run" (bound == SessionRun session)
 
-        denialRun lead bound denial === runOf bound
+            denialRun lead bound denial === runOf bound
 
     it "logs no denial of a hand-back or by the spawn hook, which logged it" $ hedgehog $ do
         hook <- forAll (Gen.element ["state-handback", "state-spawn"])
@@ -45,15 +48,30 @@ spec = describe "denialRun" $ do
 
         denialRun lead bound (calling (ShellCall command) denial) === runOf bound
 
-    describe "of another call the route hook denies" $
-        for_
-            [ ("skips a lead's in its own run, a spawn logged as refused", True, OwnRun own, Nothing)
+    describe "of another call the route hook denies"
+        $ for_
+            [
+                ( "skips a lead's in its own run, a spawn logged as refused"
+                , True
+                , OwnRun own
+                , Nothing
+                )
             , ("logs a worker's in its own run", False, OwnRun own, Just own)
-            , ("logs an unbound lead's in its session's run", True, SessionRun session, Just session)
-            , ("logs an unbound worker's in its session's run", False, SessionRun session, Just session)
+            ,
+                ( "logs an unbound lead's in its session's run"
+                , True
+                , SessionRun session
+                , Just session
+                )
+            ,
+                ( "logs an unbound worker's in its session's run"
+                , False
+                , SessionRun session
+                , Just session
+                )
             ]
-            $ \(name, lead, bound, logs) ->
-                it name $ denialRun lead bound routedSpawn `shouldBe` logs
+        $ \(name, lead, bound, logs) ->
+            it name $ denialRun lead bound routedSpawn `shouldBe` logs
   where
     own = runId "0a1b2c3d"
     session = runId "5e6f7a8b"
@@ -63,7 +81,12 @@ spec = describe "denialRun" $ do
         SessionRun run -> Just run
         Nowhere -> Nothing
     routedSpawn =
-        Denial Main Nothing (OtherCall (ToolName "Task")) (Guard (GuardName "state-route")) "held"
+        Denial
+            Main
+            Nothing
+            (OtherCall (ToolName "Task"))
+            (Guard (GuardName "state-route"))
+            "held"
 
 -- | The denial, made by this hook.
 by :: Text -> Denial -> Denial

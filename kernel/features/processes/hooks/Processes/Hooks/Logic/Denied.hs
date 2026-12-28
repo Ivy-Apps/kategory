@@ -6,8 +6,8 @@ module Processes.Hooks.Logic.Denied (
 
 import Control.Monad (guard)
 import Processes.Hooks.Data.Stored.Denial (
-    DeniedCall (..),
     Denial (..),
+    DeniedCall (..),
     Denier (..),
     GuardName (..),
  )

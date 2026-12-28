@@ -884,7 +884,13 @@ spec = describe "the hooks" $ do
             wants
                 steps
                 DeniedHook
-                (ToolDenied (called (Just reviewLead)) (Just spawnCall) (ShellCall "sleep 60") (Reviewer NoVerdict) "no")
+                ( ToolDenied
+                    (called (Just reviewLead))
+                    (Just spawnCall)
+                    (ShellCall "sleep 60")
+                    (Reviewer NoVerdict)
+                    "no"
+                )
                 `shouldBe` Right
                     ( Just . Records $
                         Denial
@@ -1593,7 +1599,11 @@ undeclaredAt =
         )
     , ("sent", ["sessionStart", "beforeTool"] <> agentEvents)
     , ("context", ["sessionStart", "beforeTool"] <> agentEvents)
-    , ("denied", ["sessionStart", "beforeTool", "afterTool"] <> filter (/= "toolDenied") agentEvents)
+    ,
+        ( "denied"
+        , ["sessionStart", "beforeTool", "afterTool"]
+            <> filter (/= "toolDenied") agentEvents
+        )
     ]
   where
     agentEvents =
@@ -2100,13 +2110,12 @@ hookIds =
         )
     ,
         ( "blocked call, by each of its blockers"
-        ,
-            [ observedSource
+        , [ observedSource
                 lead
                 (Just call)
                 (CallDenied (Denial Main (Just call) (ShellCall "sleep 60") denier "no"))
-            | denier <- [Guard (GuardName "wait-guard"), Reviewer (Denied Nothing)]
-            ]
+          | denier <- [Guard (GuardName "wait-guard"), Reviewer (Denied Nothing)]
+          ]
         , ["533b84184efd6b99", "98d7f4061a7898cb"]
         )
     , ("chief's message sent", [chiefSentSource lead call], ["f189d01659506059"])

@@ -8,8 +8,8 @@ import Data.IORef (IORef)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Processes.Hooks.Data.Stored.Denial (
-    DeniedCall (..),
     Denial (..),
+    DeniedCall (..),
     Denier (..),
     GuardName (..),
     ToolCallId (..),
@@ -70,7 +70,8 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
     it "adds no denial to a verifier's spawn off its brief, logged as refused" $ \world -> do
         _ <- boundRun world
 
-        refused <- hook world "spawn" (spawnedWith "verifier" "a1" "Verifier: 1\nCheck it.\n")
+        refused <-
+            hook world "spawn" (spawnedWith "verifier" "a1" "Verifier: 1\nCheck it.\n")
         hookSucceeds world "denied" (blockedSpawn Null "a1" "state-spawn")
 
         denialOf refused `shouldSatisfy` isJust
@@ -79,7 +80,8 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
     it "adds no denial to a refused hand-back" $ \world -> do
         sliceBound world
 
-        refused <- hook world "handback" (handedBackBy "implementer" "a1" "Done, all green.\n")
+        refused <-
+            hook world "handback" (handedBackBy "implementer" "a1" "Done, all green.\n")
         hookSucceeds world "denied" (blockedHandback (subagentOf "implementer" "a1"))
 
         denialOf refused `shouldSatisfy` isJust
@@ -89,7 +91,10 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
         it "logs a nested agent's block in its session's run" $ \world -> do
             _ <- boundRun world
 
-            hookSucceeds world "denied" (blockedSleep (subagentOf "Explore" "a7") "wait-guard")
+            hookSucceeds
+                world
+                "denied"
+                (blockedSleep (subagentOf "Explore" "a7") "wait-guard")
 
             rows <- denials world
             map snd rows `shouldBe` [sleepBy (AgentKey (AgentId "a7")) "wait-guard"]
@@ -97,16 +102,21 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
         it "logs a nested lead's spawn before its init in its session's run" $ \world -> do
             _ <- boundRun world
 
-            hookSucceeds world "denied" (blockedSpawn (subagentOf "engineer" "a7") "a8" "state-route")
+            hookSucceeds
+                world
+                "denied"
+                (blockedSpawn (subagentOf "engineer" "a7") "a8" "state-route")
 
             refusalsAndDenials world >>= (`shouldBe` ["tool_denied"])
 
-    it "logs nothing for a session bound to no run, though one stands in its worktree" $ \world -> do
-        _ <- startedRun world
+    it
+        "logs nothing for a session bound to no run, though one stands in its worktree"
+        $ \world -> do
+            _ <- startedRun world
 
-        hookSucceeds world "denied" (blockedSleep Null "wait-guard")
+            hookSucceeds world "denied" (blockedSleep Null "wait-guard")
 
-        denials world >>= (`shouldBe` [])
+            denials world >>= (`shouldBe` [])
 
     it "logs in a run that stopped" $ \world -> do
         _ <- boundRun world
@@ -114,7 +124,8 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
 
         hookSucceeds world "denied" (blockedSleep Null "wait-guard")
 
-        length <$> denials world >>= (`shouldBe` 1)
+        rows <- denials world
+        map snd rows `shouldBe` [sleepBy Main "wait-guard"]
 
 -- | The worker @agentBound world "researcher" "a1"@ binds.
 researcher :: Value
@@ -124,17 +135,24 @@ researcher = subagentOf "researcher" "a1"
 denials :: IORef World -> IO [(Maybe SessionId, Denial)]
 denials world = do
     envelopes <- logged world
-    pure [(line.session, denial) | line@Envelope {event = Observed (CallDenied denial)} <- envelopes]
+    pure
+        [ (line.session, denial)
+        | line@Envelope {event = Observed (CallDenied denial)} <- envelopes
+        ]
 
 -- | The run's refused spawns and hand-backs, and its denials, by event name.
 refusalsAndDenials :: IORef World -> IO [Text]
 refusalsAndDenials =
-    fmap (filter (`elem` ["spawn_refused", "handback_refused", "tool_denied"])) . loggedEvents
+    fmap (filter (`elem` ["spawn_refused", "handback_refused", "tool_denied"]))
+        . loggedEvents
 
 -- | This agent's (the lead: 'Null') @sleep 60@, blocked by this hook.
 blockedSleep :: Value -> Text -> LBS.ByteString
 blockedSleep agent =
-    blocked agent (String "toolu_sleep") (object ["type" .= String "shell", "command" .= String "sleep 60"])
+    blocked
+        agent
+        (String "toolu_sleep")
+        (object ["type" .= String "shell", "command" .= String "sleep 60"])
 
 -- | This agent's spawn of that one, by the call 'spawnCall' names, blocked by this hook.
 blockedSpawn :: Value -> Text -> Text -> LBS.ByteString

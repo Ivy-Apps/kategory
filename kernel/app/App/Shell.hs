@@ -387,7 +387,11 @@ import Processes.Handover.View.Resume (
     missingOf,
  )
 import Processes.Handover.View.Resume qualified as Resume
-import Processes.Hooks.Data.Stored.Denial (Denial (..), ToolCallId, ToolName (..))
+import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
+    ToolCallId,
+    ToolName (..),
+ )
 import Processes.Hooks.Data.Stored.Observation qualified as Observation
 import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
 import Processes.Hooks.Effects.Listener (Ended (..), Listener)
