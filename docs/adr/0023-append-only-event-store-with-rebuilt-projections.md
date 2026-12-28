@@ -105,7 +105,8 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   type's version and adds one total upcaster. A renamed type adds an
   alias. Upcasting runs at read time only: a stored event never changes.
   A new type or a bump adds its fixture under the kernel's
-  `golden/events/<type>/v<N>.json`; an old fixture never changes.
+  `golden/events/<type>/v<N>.json`; an old fixture never changes. More
+  payloads of a version sit in `golden/events/<type>/v<N>/<case>.json`.
   `golden/event-cases.tsv` beside them freezes every shape the kernel
   writes, one case per line. It is append-only: a new shape or a bump adds
   its lines, an old line never changes, and `kernel-accept` never touches it.
