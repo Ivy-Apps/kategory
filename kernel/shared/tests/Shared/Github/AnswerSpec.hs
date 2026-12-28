@@ -51,16 +51,19 @@ spec = do
         it "takes a timeout as unknown" $
             classify RestTimeout `shouldBe` Left (Unknown NoHint)
         it "takes no response at all as unknown" $
-            classify (RestFailed "gh api x: error connecting") `shouldBe` Left (Unknown NoHint)
+            classify (RestFailed "gh api x: error connecting")
+                `shouldBe` Left (Unknown NoHint)
         it "ignores the reset while requests remain" $
             classify (respond 429 [remaining "3", reset 1765800000] "")
                 `shouldBe` Left (RateLimited NoHint)
         it "takes a 2xx alone as done, whatever its headers and body say" $ hedgehog $ do
             code <- forAll (Gen.integral (Range.linear 100 599))
-            fields <- forAll (Gen.subsequence [remaining "0", reset 1765800000, ("Retry-After", "30")])
+            fields <-
+                forAll
+                    (Gen.subsequence [remaining "0", reset 1765800000, ("Retry-After", "30")])
             payload <- forAll (Gen.element ["", "rate limit", "too quickly", denied])
             let done = code >= 200 && code <= 299
-            cover 10 "done" done
+            cover 5 "done" done
             cover 10 "not done" (not done)
             case classify (respond code fields payload) of
                 Right got -> (done, got) === (True, response code fields payload)

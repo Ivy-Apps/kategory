@@ -84,4 +84,5 @@ stays within 'maxServerWait'.
 -}
 backoff :: Natural -> Fraction -> NominalDiffTime
 backoff attempt share =
-    leastWait + delay Backoff {base = 60, cap = maxServerWait - leastWait} attempt share
+    leastWait
+        + delay Backoff {base = 60, cap = maxServerWait - leastWait} attempt share
