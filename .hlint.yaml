@@ -1,5 +1,5 @@
 # The hlint rules of every Haskell package here. The lint runners and checks
-# (programs/haskell) pass this file, and the language and extensions they read
+# (tools/haskell) pass this file, and the language and extensions they read
 # from each package's .cabal file, since hlint does not read one.
 # Every hint fails CI, so a rule with one false positive does not belong here.
 - ignore: {name: "Use <&>"}

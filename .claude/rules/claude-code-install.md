@@ -1,8 +1,8 @@
 ---
 paths:
-  - "programs/claude-code/link/**"
-  - "programs/claude-code/load/**"
-  - "programs/skills-link/**"
+  - "backends/claude-code/link/**"
+  - "backends/claude-code/load/**"
+  - "backends/claude-code/skills-link/**"
   - "modules/home/claude*"
   - "modules/home/factory/claude-factory.nix"
 ---
@@ -34,13 +34,13 @@ each launch wipes and relinks it from the flavor's farm, so switching flavors
 never leaves a stale skill. Prototype in a project's `.claude/skills/` instead.
 The factory is the exception: its sessions never pass through a wrapper, so a
 home activation relinks the farm too, under `~/.claude/.factory.lock`, and both
-update the directory in place (`programs/skills-link`), one atomic rename per
+update the directory in place (`backends/claude-code/skills-link`), one atomic rename per
 link. Never replace the directory: deleting one empties it under a session that
 has it open, and Claude Code keeps its own `synced/` there.
 
 The factory's Remote Control units run the unwrapped binary, so
 `modules/home/factory/claude-factory.nix` installs the factory flavor's
-`runtime` too (listed in `programs/agents/profiles/base/profile.nix`).
+`runtime` too (listed in `frontend/profiles/base/profile.nix`).
 
 ### Subagent files
 

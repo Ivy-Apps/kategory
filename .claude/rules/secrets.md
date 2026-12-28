@@ -1,11 +1,11 @@
 ---
 paths:
-  - "programs/claude-code/default.nix"
-  - "programs/claude-code/codegen/settings.nix"
-  - "programs/claude-code/codegen/profile.nix"
-  - "programs/claude-code/link/**"
-  - "programs/claude-code/load/**"
-  - "programs/agents/hooks/guards/secret-guard/**"
+  - "backends/claude-code/default.nix"
+  - "backends/claude-code/codegen/settings.nix"
+  - "backends/claude-code/codegen/profile.nix"
+  - "backends/claude-code/link/**"
+  - "backends/claude-code/load/**"
+  - "frontend/hooks/guards/secret-guard/**"
 ---
 
 ## Secrets
@@ -22,7 +22,7 @@ where it is absent - never assume every host has every secret, and never add
 a placeholder value to make a build pass.
 
 `programs/` takes the map as a plain parameter and stays host-agnostic: it
-gates on what it was handed, it never looks a host up. `programs/agents`
+gates on what it was handed, it never looks a host up. `frontend`
 (`lib/mcp.nix`) is the worked example - catalog entries name the secrets they
 need (`env.FIGMA_API_KEY = "figma-token"`), unavailable entries are dropped
 before any flavor sees them, and names are validated against the full catalog

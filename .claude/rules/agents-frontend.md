@@ -1,6 +1,6 @@
 ---
 paths:
-  - "programs/agents/**"
+  - "frontend/**"
   - "adapters/agents.nix"
   - "kernel/*.nix"
   - "kernel/features/processes/hooks/**"
@@ -8,11 +8,11 @@ paths:
 
 ## Agents frontend
 
-**`programs/agents/` is the source language and the frontend of the agent
+**`frontend/` is the source language and the frontend of the agent
 compiler. It names no vendor, no host and no `$HOME` path, and installs
 nothing.** Why, and how a backend consumes it: `docs/adr/0011-agent-compiler.md`.
 
-Nothing in `programs/agents` may reach `programs/claude-code`, `opencode` or
+Nothing in `frontend` may reach `backends/claude-code`, `opencode` or
 `codex`, even through another program (Deslop `agents-name-no-vendor`).
 `adapters/agents.nix` is its only adapter: it injects `playwright`'s `qa`, the
 host's `secrets` and any `flake = false` skill source as `externalSrcs`.

@@ -551,10 +551,10 @@ work graph a fork schedules).
 [fold-file]: ../../kernel/run/Run/Fold.hs
 [lifecycle]: ../../kernel/run/Run/Lifecycle.hs
 [fold]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L486
-[derive]: ../../programs/agents/lib/derive.nix
+[derive]: ../../frontend/lib/derive.nix
 [part]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L311
 [glue]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L337
 [whole]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Graph.hs#L193
 [graphspec]: ../../kernel/engine/tests/Engine/Graph/GraphSpec.hs
 [store]: ../../kernel/engine/Engine/Store/Effects/Impl/Events.hs
-[configcheck]: ../../programs/claude-code/config-check.nix
+[configcheck]: ../../backends/claude-code/config-check.nix

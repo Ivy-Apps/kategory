@@ -13,10 +13,10 @@ adapters/       - bind flake inputs to host-agnostic programs and modules (agent
 kernel/         - the Haskell `state` kernel, its own Cabal package
 modules/        - Home Manager modules a host imports (state-listener)
 programs/       - reusable, host-agnostic program configs
-programs/agents/- agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
-programs/olog/  - `olog`, its own Haskell package: checks and draws ologs
-programs/tech-checks/ - `<tech>-<kind>` checks, treefmt
-programs/shell-check/ - `writeShellApplication` and its rules
+frontend/- agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
+apps/olog/  - `olog`, its own Haskell package: checks and draws ologs
+tools/tech-checks/ - `<tech>-<kind>` checks, treefmt
+tools/shell-check/ - `writeShellApplication` and its rules
 shells/         - dev shells (default for repo recipes)
 deslop/         - the architecture rules `deslop check .` enforces, and their baseline; the kernel's: `kernel/deslop/`
 docs/           - harness docs (docs/harness/) and ADRs (docs/adr/)
@@ -42,7 +42,7 @@ Effect scripts never branch on prior state or on run order. Details:
 
 Imports flow one way: `flake.nix` -> `lib/`, `shells/` and `adapters/` ->
 `modules/` and `programs/`, with `modules/` -> `programs/` and
-`programs/agents/` -> `kernel/`. `just check` enforces it with
+`frontend/` -> `kernel/`. `just check` enforces it with
 [Deslop](https://github.com/Ivy-Apps/deslop) against `deslop/rules/architecture.yaml`,
 and the kernel's own layers against `kernel/deslop/rules/`;
 see `docs/adr/0008-deslop-enforces-the-architecture.md`.
@@ -67,9 +67,9 @@ see `docs/adr/0008-deslop-enforces-the-architecture.md`.
    `.#checks.x86_64-linux.claude-config` (size ceilings: `just skill-budget`)
    and `.#checks.x86_64-linux.typos`.
 2. A `programs/<x>` or `kernel/` edit: build that program's check - `claude-code`, `claude-config`,
-   `python-tests` and `shell-embedded` for `programs/claude-code`,
+   `python-tests` and `shell-embedded` for `backends/claude-code`,
    `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
-   and `just tech ts` for `programs/playwright`,
+   and `just tech ts` for `apps/playwright`,
    `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
    A `modules/<x>` edit builds its check the same way (`<name>-module`).
    An added, moved or re-pointed import: `nix develop -c just architecture`.
@@ -82,7 +82,7 @@ see `docs/adr/0008-deslop-enforces-the-architecture.md`.
 7. `nix develop -c just quick-check` before handing back mid-work: lint,
    architecture, format and every `checks` derivation for this system.
 8. `nix develop -c just check` once on the final state, run as the Checks
-   rules in `programs/agents/instructions/lead.md` say. Never after a
+   rules in `frontend/instructions/lead.md` say. Never after a
    docs-only edit or behind a chained build, lint or test.
 
 ## Dependency Updates
@@ -101,14 +101,14 @@ Details: `.claude/rules/secrets.md`.
 
 ## Agent Configuration
 
-**`programs/agents/` is the vendor-free frontend; each agent's own program is a
+**`frontend/` is the vendor-free frontend; each agent's own program is a
 thin backend.**
 
 **The logic ladder: pure Haskell >> impure Haskell >> hooks >> prose**
 (`.claude/rules/agents-logic-ladder.md`).
 
 Before any kernel edit read `.claude/rules/kernel-architecture.md`: ranks, layers, how to add a feature.
-Before any agent design read `programs/agents/VISION.md`.
+Before any agent design read `frontend/VISION.md`.
 Details: `.claude/rules/agents-*.md` and `claude-code-*.md`, each loaded only
 under its folder; why: `docs/adr/0011-agent-compiler.md`.
 

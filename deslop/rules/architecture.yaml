@@ -30,21 +30,21 @@ rules:
 
   - id: agents-name-no-vendor
     description: The agent frontend is vendor-agnostic, so it never reaches an agent backend, even through another program.
-    target: "programs/agents/**"
+    target: "frontend/**"
     forbids:
-      - import: "programs/claude-code/**"
+      - import: "backends/claude-code/**"
         transitive: true
-      - import: "programs/opencode/**"
+      - import: "backends/opencode/**"
         transitive: true
       - import: "programs/codex/**"
         transitive: true
-    fix: Keep the vendor-agnostic data in programs/agents, and let the backend import it and translate it to its own format.
+    fix: Keep the vendor-agnostic data in frontend, and let the backend import it and translate it to its own format.
 
   - id: roles-climb-the-ladder
     description: A role reads only its own folder and any shared/ at or above it, never another role.
-    target: "programs/agents/roles/**"
+    target: "frontend/roles/**"
     forbids:
-      - import: "programs/agents/roles/**"
+      - import: "frontend/roles/**"
     allows:
       - import: "{{TARGET_DIR}}/**"
       - import: "{{TARGET_DIR}}/..*/shared/**"

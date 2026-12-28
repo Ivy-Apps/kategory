@@ -1,17 +1,17 @@
 ---
 paths:
-  - "programs/pr-review/**"
+  - "apps/pr-review/**"
   - "kernel/**/review/**"
   - "kernel/app/**/ReviewReport*"
   - "kernel/app/**/ReviewReport/**"
-  - "programs/agents/roles/review-lead/**"
-  - "programs/agents/roles/verifier/**"
-  - "programs/agents/roles/reviewer/**"
-  - "programs/agents/roles/*-reviewer/**"
-  - "programs/agents/roles/shared/bar.md"
-  - "programs/agents/roles/shared/blockers.md"
-  - "programs/agents/roles/shared/regressions.md"
-  - "programs/agents/skills/custom/deep-security/**"
+  - "frontend/roles/review-lead/**"
+  - "frontend/roles/verifier/**"
+  - "frontend/roles/reviewer/**"
+  - "frontend/roles/*-reviewer/**"
+  - "frontend/roles/shared/bar.md"
+  - "frontend/roles/shared/blockers.md"
+  - "frontend/roles/shared/regressions.md"
+  - "frontend/skills/custom/deep-security/**"
 ---
 
 ## PR review: precision over recall
@@ -33,6 +33,6 @@ accepted. A false one costs the developers' trust.
   [Total parsing of model output](agents-kernel.md#total-parsing-of-model-output)
   says.
 - **Untrusted text is fenced** as data, never instructions, as
-  `programs/agents/roles/shared/bar.md` says.
+  `frontend/roles/shared/bar.md` says.
 - **No regression** in time, cost or false positives. Measure a change
   before and after on real PRs.

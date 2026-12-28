@@ -64,7 +64,7 @@ tech NAME:
 
 # Builds every check no technology in check.yml's matrix takes, so a technology
 # missing there lands here. `_beyond-checks` comes last: with `--no-build` Nix
-# writes no `builtins.toFile`, and the guards in programs/agents/lib/passes read
+# writes no `builtins.toFile`, and the guards in frontend/lib/passes read
 # theirs back, so on an empty store the evaluation fails until a build wrote them.
 [private]
 _rest: && _beyond-checks
@@ -123,8 +123,8 @@ _build-checks pattern leave_out="":
     }
     echo "All good (${#checks[@]})"
 
-# The ceilings, in tokens (ceil(bytes / 4)), live in programs/agents/budget.json
-# and programs/claude-code/budget/budget.json. Above one, checks.claude-config
+# The ceilings, in tokens (ceil(bytes / 4)), live in frontend/budget.json
+# and backends/claude-code/budget/budget.json. Above one, checks.claude-config
 # and this recipe fail, naming each OVER row; `shared` is what every role loads.
 #
 # Print instruction, skill listing and per-agent sizes against their ceilings
@@ -147,7 +147,7 @@ mutation:
     nix run .#mutation -- full
 
 # Builds the flake checks `probe-agents-hooks` and `probe-opencode-hooks` (Linux
-# only), see probe.py and programs/opencode/probe-hooks.py.
+# only), see probe.py and backends/opencode/probe-hooks.py.
 # Run it after a Claude Code or any agent update; `--update` rewrites the snapshot
 # from the check's run, `--live` runs the live probe on haiku with your login (live.py).
 #
@@ -158,10 +158,10 @@ probe-agents-hooks *ARGS:
     set -euo pipefail
     checks=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem)"
     check="$checks.probe-agents-hooks"
-    snapshot=programs/claude-code/hooks/contract/snapshot.json
+    snapshot=backends/claude-code/hooks/contract/snapshot.json
     case "$*" in
       "")
-        # OpenCode's probe too: see programs/opencode/probe-hooks.py.
+        # OpenCode's probe too: see backends/opencode/probe-hooks.py.
         nix build --no-link --print-out-paths "$check" "$checks.probe-opencode-hooks" | xargs cat ;;
       --update)
         observed=$(nix build --no-link --print-out-paths "$check.observed")

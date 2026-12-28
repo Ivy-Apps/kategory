@@ -1,100 +1,100 @@
-- architecture#agents-name-no-vendor#programs/agents/hooks/guards/default.nix#unresolved#builtins.readFile
+- architecture#agents-name-no-vendor#frontend/hooks/guards/default.nix#unresolved#builtins.readFile
   file
-- architecture#agents-name-no-vendor#programs/agents/lib/role.nix#unresolved#builtins.readDir
+- architecture#agents-name-no-vendor#frontend/lib/role.nix#unresolved#builtins.readDir
   dir
-- architecture#agents-name-no-vendor#programs/agents/lib/role.nix#unresolved#dir +
+- architecture#agents-name-no-vendor#frontend/lib/role.nix#unresolved#dir +
   "/${name}/role.nix"
-- architecture#agents-name-no-vendor#programs/agents/lib/role.nix#unresolved#file
+- architecture#agents-name-no-vendor#frontend/lib/role.nix#unresolved#file
   + "/role.md"
-- architecture#agents-name-no-vendor#programs/agents/roles/default.nix#unresolved#import
+- architecture#agents-name-no-vendor#frontend/roles/default.nix#unresolved#import
   file
-- architecture#agents-name-no-vendor#programs/agents/skills/lib.nix#unresolved#builtins.readDir
+- architecture#agents-name-no-vendor#frontend/skills/lib.nix#unresolved#builtins.readDir
   dir
-- architecture#agents-name-no-vendor#programs/agents/skills/lib.nix#unresolved#dir
+- architecture#agents-name-no-vendor#frontend/skills/lib.nix#unresolved#dir
   + "/${name}"
-- architecture#agents-name-no-vendor#programs/agents/skills/lib.nix#unresolved#source.src
+- architecture#agents-name-no-vendor#frontend/skills/lib.nix#unresolved#source.src
   + "/${root}"
-- architecture#agents-name-no-vendor#programs/agents/skills/lib.nix#unresolved#sub
+- architecture#agents-name-no-vendor#frontend/skills/lib.nix#unresolved#sub
   + "/SKILL.md"
-- architecture#lib-is-private-to-the-flake#programs/agents/hooks/guards/default.nix#unresolved#builtins.readFile
+- architecture#lib-is-private-to-the-flake#frontend/hooks/guards/default.nix#unresolved#builtins.readFile
   file
-- architecture#lib-is-private-to-the-flake#programs/agents/lib/role.nix#unresolved#builtins.readDir
+- architecture#lib-is-private-to-the-flake#frontend/lib/role.nix#unresolved#builtins.readDir
   dir
-- architecture#lib-is-private-to-the-flake#programs/agents/lib/role.nix#unresolved#dir
+- architecture#lib-is-private-to-the-flake#frontend/lib/role.nix#unresolved#dir
   + "/${name}/role.nix"
-- architecture#lib-is-private-to-the-flake#programs/agents/lib/role.nix#unresolved#file
+- architecture#lib-is-private-to-the-flake#frontend/lib/role.nix#unresolved#file
   + "/role.md"
-- architecture#lib-is-private-to-the-flake#programs/agents/roles/default.nix#unresolved#import
+- architecture#lib-is-private-to-the-flake#frontend/roles/default.nix#unresolved#import
   file
-- architecture#lib-is-private-to-the-flake#programs/agents/skills/lib.nix#unresolved#builtins.readDir
+- architecture#lib-is-private-to-the-flake#frontend/skills/lib.nix#unresolved#builtins.readDir
   dir
-- architecture#lib-is-private-to-the-flake#programs/agents/skills/lib.nix#unresolved#dir
+- architecture#lib-is-private-to-the-flake#frontend/skills/lib.nix#unresolved#dir
   + "/${name}"
-- architecture#lib-is-private-to-the-flake#programs/agents/skills/lib.nix#unresolved#source.src
+- architecture#lib-is-private-to-the-flake#frontend/skills/lib.nix#unresolved#source.src
   + "/${root}"
-- architecture#lib-is-private-to-the-flake#programs/agents/skills/lib.nix#unresolved#sub
+- architecture#lib-is-private-to-the-flake#frontend/skills/lib.nix#unresolved#sub
   + "/SKILL.md"
-- architecture#lib-is-private-to-the-flake#programs/shell-check/default.nix#unresolved#builtins.readFile
+- architecture#lib-is-private-to-the-flake#tools/shell-check/default.nix#unresolved#builtins.readFile
   script
-- architecture#nothing-imports-the-flake#programs/agents/hooks/guards/default.nix#unresolved#builtins.readFile
+- architecture#nothing-imports-the-flake#frontend/hooks/guards/default.nix#unresolved#builtins.readFile
   file
-- architecture#nothing-imports-the-flake#programs/agents/lib/role.nix#unresolved#builtins.readDir
+- architecture#nothing-imports-the-flake#frontend/lib/role.nix#unresolved#builtins.readDir
   dir
-- architecture#nothing-imports-the-flake#programs/agents/lib/role.nix#unresolved#dir
+- architecture#nothing-imports-the-flake#frontend/lib/role.nix#unresolved#dir
   + "/${name}/role.nix"
-- architecture#nothing-imports-the-flake#programs/agents/lib/role.nix#unresolved#file
+- architecture#nothing-imports-the-flake#frontend/lib/role.nix#unresolved#file
   + "/role.md"
-- architecture#nothing-imports-the-flake#programs/agents/roles/default.nix#unresolved#import
+- architecture#nothing-imports-the-flake#frontend/roles/default.nix#unresolved#import
   file
-- architecture#nothing-imports-the-flake#programs/agents/skills/lib.nix#unresolved#builtins.readDir
+- architecture#nothing-imports-the-flake#frontend/skills/lib.nix#unresolved#builtins.readDir
   dir
-- architecture#nothing-imports-the-flake#programs/agents/skills/lib.nix#unresolved#dir
+- architecture#nothing-imports-the-flake#frontend/skills/lib.nix#unresolved#dir
   + "/${name}"
-- architecture#nothing-imports-the-flake#programs/agents/skills/lib.nix#unresolved#source.src
+- architecture#nothing-imports-the-flake#frontend/skills/lib.nix#unresolved#source.src
   + "/${root}"
-- architecture#nothing-imports-the-flake#programs/agents/skills/lib.nix#unresolved#sub
+- architecture#nothing-imports-the-flake#frontend/skills/lib.nix#unresolved#sub
   + "/SKILL.md"
-- architecture#nothing-imports-the-flake#programs/shell-check/default.nix#unresolved#builtins.readFile
+- architecture#nothing-imports-the-flake#tools/shell-check/default.nix#unresolved#builtins.readFile
   script
-- architecture#programs-are-host-agnostic#programs/agents/hooks/guards/default.nix#unresolved#builtins.readFile
+- architecture#programs-are-host-agnostic#frontend/hooks/guards/default.nix#unresolved#builtins.readFile
   file
-- architecture#programs-are-host-agnostic#programs/agents/lib/role.nix#unresolved#builtins.readDir
+- architecture#programs-are-host-agnostic#frontend/lib/role.nix#unresolved#builtins.readDir
   dir
-- architecture#programs-are-host-agnostic#programs/agents/lib/role.nix#unresolved#dir
+- architecture#programs-are-host-agnostic#frontend/lib/role.nix#unresolved#dir
   + "/${name}/role.nix"
-- architecture#programs-are-host-agnostic#programs/agents/lib/role.nix#unresolved#file
+- architecture#programs-are-host-agnostic#frontend/lib/role.nix#unresolved#file
   + "/role.md"
-- architecture#programs-are-host-agnostic#programs/agents/roles/default.nix#unresolved#import
+- architecture#programs-are-host-agnostic#frontend/roles/default.nix#unresolved#import
   file
-- architecture#programs-are-host-agnostic#programs/agents/skills/lib.nix#unresolved#builtins.readDir
+- architecture#programs-are-host-agnostic#frontend/skills/lib.nix#unresolved#builtins.readDir
   dir
-- architecture#programs-are-host-agnostic#programs/agents/skills/lib.nix#unresolved#dir
+- architecture#programs-are-host-agnostic#frontend/skills/lib.nix#unresolved#dir
   + "/${name}"
-- architecture#programs-are-host-agnostic#programs/agents/skills/lib.nix#unresolved#source.src
+- architecture#programs-are-host-agnostic#frontend/skills/lib.nix#unresolved#source.src
   + "/${root}"
-- architecture#programs-are-host-agnostic#programs/agents/skills/lib.nix#unresolved#sub
+- architecture#programs-are-host-agnostic#frontend/skills/lib.nix#unresolved#sub
   + "/SKILL.md"
-- architecture#programs-are-host-agnostic#programs/shell-check/default.nix#unresolved#builtins.readFile
+- architecture#programs-are-host-agnostic#tools/shell-check/default.nix#unresolved#builtins.readFile
   script
-- architecture#programs-are-isolated#programs/agents/hooks/guards/default.nix#unresolved#builtins.readFile
+- architecture#programs-are-isolated#frontend/hooks/guards/default.nix#unresolved#builtins.readFile
   file
-- architecture#programs-are-isolated#programs/agents/lib/role.nix#unresolved#builtins.readDir
+- architecture#programs-are-isolated#frontend/lib/role.nix#unresolved#builtins.readDir
   dir
-- architecture#programs-are-isolated#programs/agents/lib/role.nix#unresolved#dir +
+- architecture#programs-are-isolated#frontend/lib/role.nix#unresolved#dir +
   "/${name}/role.nix"
-- architecture#programs-are-isolated#programs/agents/lib/role.nix#unresolved#file
+- architecture#programs-are-isolated#frontend/lib/role.nix#unresolved#file
   + "/role.md"
-- architecture#programs-are-isolated#programs/agents/roles/default.nix#unresolved#import
+- architecture#programs-are-isolated#frontend/roles/default.nix#unresolved#import
   file
-- architecture#programs-are-isolated#programs/agents/skills/lib.nix#unresolved#builtins.readDir
+- architecture#programs-are-isolated#frontend/skills/lib.nix#unresolved#builtins.readDir
   dir
-- architecture#programs-are-isolated#programs/agents/skills/lib.nix#unresolved#dir
+- architecture#programs-are-isolated#frontend/skills/lib.nix#unresolved#dir
   + "/${name}"
-- architecture#programs-are-isolated#programs/agents/skills/lib.nix#unresolved#source.src
+- architecture#programs-are-isolated#frontend/skills/lib.nix#unresolved#source.src
   + "/${root}"
-- architecture#programs-are-isolated#programs/agents/skills/lib.nix#unresolved#sub
+- architecture#programs-are-isolated#frontend/skills/lib.nix#unresolved#sub
   + "/SKILL.md"
-- architecture#programs-are-isolated#programs/shell-check/default.nix#unresolved#builtins.readFile
+- architecture#programs-are-isolated#tools/shell-check/default.nix#unresolved#builtins.readFile
   script
-- architecture#roles-climb-the-ladder#programs/agents/roles/default.nix#unresolved#import
+- architecture#roles-climb-the-ladder#frontend/roles/default.nix#unresolved#import
   file
