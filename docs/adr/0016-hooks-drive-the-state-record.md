@@ -83,7 +83,11 @@ flowchart LR
   binding is recorded once it exists. No hook rewrites the spawn's input. Only the main session
   falls back to its cwd. Every reply names its run: `run <id>: ...`.
 - **Idempotent records.** A hook record is keyed on a hash of its run,
-  agent and message, so a hook that fires twice appends once (ADR 0014).
+  agent, role and message, so a hook that fires twice appends once (ADR 0014).
+  A hand-back's `Gap:` or `Decided:` line is keyed on its run, agent, role,
+  event type and line, so a retry logs it once. A line piped with no agent id
+  equals the same role's same line from any agent. A gap's area is not
+  compared, as the run may have moved on.
 - **A vendor-free hook layer.** `programs/agents/hooks/` declares hooks
   with the Nix module system (`hooks.<name> = { on; tools; command;
   order; }`, events and tools from `vocabulary.json`). A hook is a program

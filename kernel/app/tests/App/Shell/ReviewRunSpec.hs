@@ -71,11 +71,7 @@ import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (plannedShard)
 import Processes.Hooks.Logic.Hook (spanEndedSource)
-import Run.Event (
-    Envelope (..),
-    Event (OfEngine, OfReview),
-    stepTook,
- )
+import Run.Event (Envelope (..), Event (OfEngine, OfReview), stepTook)
 import Run.Table qualified as Table
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.Id (SpanId (..))
@@ -1260,8 +1256,12 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             _ <- handsBackAs world "reviewer" "a2" ("READY\nOk.\n" <> gapLine)
             rows <- logRows world
 
-            map (payloadAt "text") (ofType "gap" rows)
-                `shouldBe` replicate 2 (Just (Aeson.String "the diff tool truncates"))
+            [(payloadAt "text" row, payloadAt "area" row) | row <- ofType "gap" rows]
+                `shouldBe` replicate
+                    2
+                    ( Just (Aeson.String "the diff tool truncates")
+                    , Just (Aeson.String "review_group")
+                    )
 
         it
             "logs no gap for a reviewer's sourceless Gap line, by the hook or by hand, and prints its fix"
@@ -1946,13 +1946,17 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 succeeded
                     =<< stateIn
                         world
-                        (encodeUtf8 (verdictsOf [proven major]))
+                        ( encodeUtf8
+                            (verdictsOf [proven major] <> "\nGap: harness tool papercut slow grep\n")
+                        )
                         ["handback", "verifier", "--verifier", "1"]
             rows <- logRows world
             advised <- called world ["next"]
 
             map (payloadAt "finding") (ofType "verified" rows)
                 `shouldBe` [Just (Aeson.String "1.blockers.1")]
+            map (payloadAt "text") (ofType "gap" rows)
+                `shouldBe` [Just (Aeson.String "slow grep")]
             take 1 advised `shouldBe` [handbackAdvice]
 
         it
@@ -1975,11 +1979,14 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             spawnVerifier world "v1" "1"
             strictHatchRefused
                 world
-                (encodeUtf8 (verdictsOf [proven major]))
+                ( encodeUtf8
+                    (verdictsOf [proven major] <> "\nGap: harness tool papercut slow grep\n")
+                )
                 ["handback", "verifier", "--verifier", "1"]
                 "a hand-back given by hand"
                 lostHandback
             count "verified" world `shouldReturn` 0
+            count "gap" world `shouldReturn` 0
 
     describe "a review's risk loop" $ do
         it
@@ -2966,7 +2973,7 @@ groupedReviewers = [("a0", "house-rules"), ("a1", "blockers"), ("a2", "G1")]
 
 -- | This finding raised so in the log by hand, with no hand-back.
 raisedAt :: IORef World -> Log.RaisedIn -> Finding FindingId -> IO ()
-raisedAt world raisedIn = editLog world . appendEvent . (OfReview . FindingRaised (Log.At raisedIn))
+raisedAt world raisedIn = editLog world . appendEvent . OfReview . FindingRaised (Log.At raisedIn)
 
 -- | 'raisedAt' this round, by a reviewer of the whole diff.
 raisedThisRound :: IORef World -> Finding FindingId -> IO ()

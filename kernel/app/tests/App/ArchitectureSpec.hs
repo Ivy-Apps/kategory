@@ -424,10 +424,7 @@ liftedSpecs =
     , -- The usage view is read back through the log.
       ("facts-usage-tests", ["app-testlib", "joined-app", "run", "run-testlib"])
     , -- Tasks and slices are read off a folded run.
-
-        ( "facts-workgraph-tests"
-        , ["facts-questions", "processes-handbacks", "run", "run-testlib"]
-        )
+      ("facts-workgraph-tests", ["run", "run-testlib"])
     , -- The blocks are tried in the engineer's flow and the step table.
       ("flows-blocks-tests", ["flows-engineer", "run"])
     , -- The flow is walked with the events' generator.
@@ -886,6 +883,7 @@ inLayer = \case
         ]
     Steps ->
         [ "Engine.Graph.Stored.Step."
+        , "Facts.Delivery.Api"
         , "Facts.Delivery.Data.Stored.Step.Ship"
         , "Facts.Planning."
         , "Facts.Requirements.Data.Stored.Requirement"
@@ -910,10 +908,15 @@ inLayer = \case
         [ "Engine.Graph.Combinator"
         , "Engine.Run.Rung"
         , "Facts.Review.Logic.Roles"
+        , "Flows.Architect.Api"
         , "Flows.Architect.Logic.Flow"
+        , "Flows.Blocks.Api"
         , "Flows.Blocks.Logic.Block"
+        , "Flows.Chief.Api"
         , "Flows.Chief.Logic.Flow"
+        , "Flows.Engineer.Api"
         , "Flows.Engineer.Logic.Flow"
+        , "Flows.Tenx.Api"
         , "Flows.Tenx.Logic.Flow"
         , "Flows.Upgrader.Logic.Flow"
         , "Run.Role"
@@ -962,6 +965,7 @@ inLayer = \case
         , "Engine.Plan.Work"
         , "Engine.Run.Codec"
         , "Engine.Run.Deadline"
+        , "Engine.Run.DecidedLine"
         , "Engine.Run.Stored.Child"
         , "Engine.Run.Stored.Decision"
         , "Engine.Run.Stored.Event"
@@ -969,6 +973,7 @@ inLayer = \case
         , "Engine.Run.Stored.Span"
         , "Engine.Run.Stored.Weight"
         , "Facts.Feedback.Api"
+        , "Facts.Feedback.Data.Stored.Codec"
         , "Facts.Feedback.Data.Stored.Event"
         , "Facts.Feedback.Data.Stored.Feedback"
         , "Facts.Gaps.Api"
@@ -977,6 +982,7 @@ inLayer = \case
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
         , "Facts.Notes.Api"
+        , "Facts.Notes.Data.Stored.Codec"
         , "Facts.Notes.Data.Stored.Event"
         , "Facts.Notes.Data.Stored.Instruction"
         , "Facts.Notes.Data.Stored.Stopgap"
@@ -989,8 +995,10 @@ inLayer = \case
         , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
         , "Facts.Requirements.Api"
+        , "Facts.Requirements.Data.Stored.Codec"
         , "Facts.Requirements.Data.Stored.Event"
         , "Facts.Review.Api"
+        , "Facts.Review.Data.Stored.Codec"
         , "Facts.Review.Data.Stored.Event"
         , "Facts.Review.Data.Stored.ReviewerMove"
         , "Facts.Review.Logic.Evolve"
@@ -1001,8 +1009,11 @@ inLayer = \case
         , "Facts.Workgraph.Data.Stored.Event"
         , "Facts.Workgraph.Data.Stored.Slice"
         , "Facts.Workgraph.Logic."
+        , "Processes.Chief.Data.Stored.Codec"
         , "Processes.Chief.Data.Stored.Event"
+        , "Processes.Handbacks.Data.Stored.Codec"
         , "Processes.Handbacks.Data.Stored.Refusal"
+        , "Processes.Handover.Data.Stored.Codec"
         , "Processes.Handover.Data.Stored.Handover"
         , "Processes.Handover.Data.Stored.SelfResume"
         , "Processes.Hooks.Data.Stored.Codec"
@@ -1074,6 +1085,7 @@ inLayer = \case
         , "App.Ready"
         , "App.Record"
         , "App.Recorded"
+        , "Facts.Usage.Api"
         , "Facts.Usage.Data.Stored.Usage"
         , "Processes.Chief.Logic."
         , "Processes.Chief.View.Acts"
@@ -1134,6 +1146,7 @@ inLayer = \case
         [ "App.Cli"
         , "App.RulesCheck."
         , "App.Upgrader.Shell"
+        , "Flows.Upgrader.Api"
         , "Flows.Upgrader.Logic.Adr"
         , "Flows.Upgrader.Logic.Detect"
         , "Flows.Upgrader.Logic.Detect."

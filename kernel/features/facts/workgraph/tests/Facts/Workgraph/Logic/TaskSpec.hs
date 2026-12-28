@@ -11,6 +11,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
+import Engine.Graph.Effect (Waiting (..))
 import Engine.Plan.Work (
     ChildRefusal (..),
     ChildRun (..),
@@ -26,9 +27,20 @@ import Engine.Plan.Work (
     triaged,
  )
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Child (
+    Child (..),
+    Said (..),
+    Stop (..),
+    StopCause (..),
+    StopReason (..),
+ )
+import Engine.Run.Stored.Principal (ChildTask (..))
+import Engine.Run.Stored.Span (
+    AgentGone (..),
+    HandoverReason (..),
+ )
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (genSaid)
-import Facts.Questions.Data.Stored.Question (handback)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Task hiding (
     Refusal,
@@ -44,11 +56,23 @@ import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Handbacks.Logic.Handback (Handback (..), parseHandback)
-import Run.Event
 import Run.Lifecycle (Barred, Effect (..), Standing (..), transition)
 import Shared.Stored.Fuel (Fuel (..))
+import Shared.Stored.Id (RunId, TaskRef (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.StepArtifact (
+    Base (..),
+    BreakdownError (..),
+    Sha (..),
+    Shape (..),
+    Task (..),
+    TaskId (..),
+    Tasks,
+    Url (..),
+    breakdown,
+    builtOn,
+    tasksInOrder,
+ )
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.ArtifactGen (genSha)
@@ -481,38 +505,6 @@ spec = describe "Facts.Workgraph.Logic.Task" $ do
             mergesAwaited <$> delivered `shouldBe` Right []
         it "names its PR" $
             (`pullRequest` t1) <$> delivered `shouldBe` Right (Just (Url "pr"))
-
-    describe "a task whose child ruled IMPORTANT" $ do
-        let finishedAs weight =
-                applied
-                    [ c1Spawned
-                    , handedBack c1 (Finished (oneLine "https://pr/1") weight)
-                    , moved 3 t1 (InReview (Url "https://pr/1"))
-                    ]
-        it "is ruled important only when its child's READY carried such a ruling" $
-            map (fmap (`ruledImportant` t1) . finishedAs) [Routine, Important]
-                `shouldBe` [Right False, Right True]
-        it "merges like any other, and its round closes" $
-            (finishedAs Important >>= moved 4 t1 (Merged (Url "https://pr/1")) >>= closed)
-                `shouldBe` Right ()
-        it
-            "makes its run's READY important to the run above, naming the task and its PR"
-            $ map
-                ( fmap
-                    ( \fan ->
-                        (.important)
-                            <$> parseHandback
-                                (handback "READY done" (runId "sub") (importantLines fan) [])
-                    )
-                    . finishedAs
-                )
-                [Routine, Important]
-                `shouldBe` [ Right (Right [])
-                           , Right
-                                ( Right
-                                    ["task t1 https://pr/1: a ruling on its work is IMPORTANT: bold in its PR body"]
-                                )
-                           ]
 
     describe "a base change" $ do
         it "replaces the task's base, and only its" $

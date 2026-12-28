@@ -205,14 +205,16 @@ watch_limits() {
     case $(limits_for "${at_work:-0}" "${drain_started:-0}") in
       low)
         if ! $lowered; then
-          write_limits "$forced_warn_tokens" "$unreachable_tokens"
+          # Message first: a reader that saw the file may end the run, which kills the watcher.
           echo "harness-dry-run: a child is at work: main's warn limit is now $forced_warn_tokens" >&2
+          write_limits "$forced_warn_tokens" "$unreachable_tokens"
           lowered=true
         fi
         ;;
       unreachable)
-        write_limits "$unreachable_tokens" "$unreachable_tokens"
+        # Message first: a reader that saw the file may end the run, which kills the watcher.
         echo "harness-dry-run: the drain started: main's limits are out of reach again" >&2
+        write_limits "$unreachable_tokens" "$unreachable_tokens"
         return
         ;;
       keep) ;;

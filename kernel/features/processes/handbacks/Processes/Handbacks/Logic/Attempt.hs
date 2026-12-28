@@ -34,8 +34,20 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Continuer))
 import Engine.Run.Stored.Span (TokenWord (..), Told (..))
-import Facts.Gaps.Data.Stored.Gap (GapArea)
 import Facts.Review.Api (
+    Decision (Dropped),
+    Discard (..),
+    DiscardReason (OutsideDiff),
+    DropReason (Discarded),
+    Finding (..),
+    FindingId,
+    Hunks,
+    Location,
+    Placed (..),
+    Raise (..),
+    RaisedIn (..),
+    Repair,
+    ReviewBlock (..),
     ReviewEvent (
         FileReviewed,
         FindingRaised,
@@ -43,29 +55,16 @@ import Facts.Review.Api (
         FindingVerified,
         RequirementJudged
     ),
- )
-import Facts.Review.Data.Stored.Finding (
-    Decision (Dropped),
-    Discard (..),
-    DiscardReason (OutsideDiff),
-    DropReason (Discarded),
-    Finding (..),
-    FindingId,
-    Location,
-    findingIdText,
- )
-import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
-import Facts.Review.Data.Stored.Repair (Repair)
-import Facts.Review.Data.Stored.Reviewer (Reviewer (..))
-import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
-import Facts.Review.Data.Stored.Verification (Verification)
-import Facts.Review.Logic.DiffLines (Sections, sourcePlace)
-import Facts.Review.Logic.Evolve (ReviewerWork)
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Handback (
-    ReviewBlock (..),
+    ReviewLog,
+    Reviewer (..),
+    ReviewerWork,
+    Sections,
+    Slot (..),
     VerdictBlock (..),
     VerdictError (..),
+    Verification,
+    VerifyRefusal,
+    findingIdText,
     foundFinding,
     foundRepairs,
     movedTo,
@@ -73,25 +72,22 @@ import Facts.Review.Logic.Handback (
     parseBlock,
     parseVerdicts,
     renderBlockError,
+    renderRefusal,
+    sourcePlace,
     verdictRepairs,
  )
-import Facts.Review.Logic.Log (ReviewLog)
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Verification (VerifyRefusal, renderRefusal)
-import Facts.Review.View.Render (Hunks)
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as Roles
 import Processes.Handbacks.Logic.Handback (
     lineOneWord,
-    messageGaps,
     parseHandback,
     proseLines,
     refusalText,
     tokenPayload,
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRepaired))
-import Run.Event (
-    Event (Observed, OfReview),
- )
+import Run.Event (Event (Observed, OfReview))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Fuel (Fuel, UnreadFiles, atFuel, unreadFiles)
 import Shared.Stored.Fuel qualified as Fuel
@@ -125,7 +121,7 @@ data AttemptCtx = AttemptCtx
 this review at its Fuel: none for a slot the plan lacks, whose end the work
 graph refuses or ignores. A level that leaves unread files unread
 ('unreadFiles') never hands over: a @READY@ stays @READY@, and the files
-stay in the review's unread list ('Log.uncovered').
+stay in the review's unread list ('Facts.Review.Logic.Log.uncovered').
 -}
 attemptCtx ::
     RunFlow ->
@@ -203,8 +199,7 @@ data Settled = Accepted [Event] TokenWord (Maybe Concern) | Refused NonBlank
     deriving stock (Eq, Show)
 
 {- | The attempt a hand-back of this text settles, given why the run refuses
-events, if it does, and the gaps its @Gap:@ lines log, met here by this
-worker, however it settles. Under any token its block is taken as far as it
+events, if it does. Under any token its block is taken as far as it
 reads ('parseBlock'), and what does not read, a trailer among it, is its
 concern; a hand-back that is not @READY@ did not finish, so a section or a
 verdict it left out is none. A @READY@, or no token, ends @AWAIT@, handing
@@ -214,14 +209,12 @@ hand-back whose events the run refuses, so its span still ends.
 -}
 settleAttempt ::
     AttemptCtx ->
-    GapArea ->
     AgentRole ->
     ([Event] -> Maybe Text) ->
     Text ->
-    ([Event], Settled)
-settleAttempt ctx here agent refusal message =
-    ( messageGaps here agent message
-    , maybe
+    Settled
+settleAttempt ctx agent refusal message =
+    maybe
         ( Accepted
             events
             told
@@ -229,7 +222,6 @@ settleAttempt ctx here agent refusal message =
         )
         (Refused . knownNonBlank)
         (refusal events)
-    )
   where
     said = fromMaybe ReadyWord (lineOneWord message)
     (written, errors) =
