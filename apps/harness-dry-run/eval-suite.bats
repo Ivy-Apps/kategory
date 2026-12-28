@@ -365,7 +365,7 @@ no_turn_runs() { ! pgrep -f "$BATS_TEST_TMPDIR/harness\."; }
 
     stopped_by "${signal%:*}" "${signal#*:}"
 
-    no_turn_runs || fail "a turn runs on after $signal"
+    wait_until no_turn_runs
     rm -r "${TMPDIR:?}"/*
   done
 }

@@ -76,7 +76,9 @@ done
 # when the command ended with all it started.
 set -m
 trap 'kill -KILL -- "-$!" 2>/dev/null' EXIT
-trap 'exit 143' TERM
+# TERM comes twice, from the runner and by setpriv: the second one must not cut
+# the EXIT trap short.
+trap 'trap "" TERM; exit 143' TERM
 "${command[@]}" 3<&- 4<&- &
 wait "$!"
 EOF
@@ -93,12 +95,12 @@ printf '%s\n' "$@" >argv
 init() { echo '{"type":"system","subtype":"init","model":"claude-haiku-5-5","claude_code_version":"2.1.357"}'; }
 text() { echo '{"type":"assistant","message":{"content":[{"type":"text","text":"a  b"}]},"parent_tool_use_id":null}'; }
 call() { echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]},"parent_tool_use_id":null}'; }
-runs() { printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"%s"}}]},"parent_tool_use_id":null}\n' "$1"; }
+runs() { printf '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":3,"cache_read_input_tokens":7,"cache_creation_input_tokens":2},"content":[{"type":"tool_use","name":"Bash","input":{"command":"%s"}}]},"parent_tool_use_id":null}\n' "$1"; }
 two_calls() { echo '{"type":"assistant","message":{"content":[{"type":"tool_use"},{"type":"tool_use"}]},"parent_tool_use_id":null}'; }
 subagent_call() { echo '{"type":"assistant","message":{"content":[{"type":"tool_use"}]},"parent_tool_use_id":"toolu_1"}'; }
 api_retry() { echo '{"type":"system","subtype":"api_retry","error":"overloaded"}'; }
 lead_error() { printf '{"type":"assistant","message":{"content":[{"type":"text"}]},"parent_tool_use_id":null,"error":"%s"}\n' "$1"; }
-result() { printf '{"type":"result","subtype":"%s","is_error":%s}\n' "$1" "$2"; }
+result() { printf '{"type":"result","subtype":"%s","is_error":%s,"usage":{"output_tokens":5}}\n' "$1" "$2"; }
 clean() { init; text; result success false; }
 eval "${@: -6:1}"
 EOF
