@@ -170,7 +170,11 @@ spec = describe "kernel architecture" $ do
         judges <-
             named
                 kernel
-                ["App.RulesCheck.Alive", "App.RulesCheck.Book", "App.RulesCheck.Faults"]
+                [ "App.RulesCheck.Alive"
+                , "App.RulesCheck.Book"
+                , "App.RulesCheck.Faults"
+                , "App.RulesCheck.Samples"
+                ]
         let decisions =
                 Map.keys (Map.filter (not . doesIO . (.layer)) (Map.withoutKeys kernel shells))
                     <> Set.toList judges

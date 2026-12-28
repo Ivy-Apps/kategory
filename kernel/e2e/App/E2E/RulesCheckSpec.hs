@@ -4,10 +4,13 @@ both together.
 -}
 module App.E2E.RulesCheckSpec (spec) where
 
-import App.E2E.Effects.TempRepo (gitIn, inTree)
-import Data.List (isInfixOf, isPrefixOf)
+import App.E2E.Effects.TempRepo (commitIn, gitIn, inTree)
+import Data.Foldable (for_)
+import Data.List (isInfixOf, isPrefixOf, isSuffixOf)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Shared.Stored.StepArtifact (Sha (..))
 import System.Directory (
     getPermissions,
     removeFile,
@@ -23,7 +26,8 @@ import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 spec :: Spec
 spec = describe "rules-check" $ do
     bin <- runIO (getEnv "RULES_CHECK_BIN")
-    let run = runWith bin
+    path <- runIO (getEnv "PATH")
+    let run command root = runWith bin path [command, root] root
     describe "faults" $ do
         it "exits 0 in silence when each planted fault turns its rule red" $ do
             result <- inTree (ruleSet "../kernel/x.nix") (run "faults")
@@ -71,24 +75,83 @@ spec = describe "rules-check" $ do
             (exit, out, _) <- inTree modules (run "alive")
             (exit, out) `shouldBe` (ExitFailure 2, "")
 
+    describe "samples" $ do
+        -- The base's samples stand in another folder than HEAD's.
+        let sampled path' base new = inTree [] $ \root -> do
+                _ <- gitIn root ["init", "--quiet"]
+                Sha sha <- commitIn root (golden "old/" "{\"a\":1}\n" "") "base"
+                _ <- gitIn root ["rm", "-r", "--quiet", "old"]
+                _ <- commitIn root new "head"
+                runWith bin path' ["samples", fromMaybe (Text.unpack sha) base] root
+            samples = sampled path Nothing
+            changed =
+                "rules-check: security/pick.final v1: a sample was changed or deleted, \
+                \0 of 1 left: {\"a\":1}\n"
+        it "exits 0 in silence when each sample stands unchanged in a moved folder" $ do
+            result <- samples (golden "new/" "{\"a\":1}\n" "")
+            result `shouldBe` (ExitSuccess, "", "")
+        it "exits 1 and names a changed sample" $ do
+            result <- samples (golden "new/" "{\"a\":2}\n" "")
+            result `shouldBe` (ExitFailure 1, changed, "")
+        it "exits 1 and names a deleted sample" $ do
+            result <- samples (("new/golden/events/b/v1.json", "1") : withoutSample "")
+            result `shouldBe` (ExitFailure 1, changed, "")
+        it "exits 0 and names the version when CHANGELOG.md marks it DROPPED" $ do
+            result <-
+                samples . (("new/golden/events/b/v1.json", "1") :) . withoutSample $
+                    "\n## [security/pick.final v1] - 2026-12-28 [DROPPED]\n\nNo row holds it.\n"
+            result
+                `shouldBe` ( ExitSuccess
+                           , "rules-check: security/pick.final v1: skipped, \
+                             \CHANGELOG.md marks it DROPPED\n"
+                           , ""
+                           )
+        it "exits 2 when HEAD has no CHANGELOG.md" $ do
+            (exit, out, err) <-
+                samples
+                    (filter (not . ("CHANGELOG.md" `isSuffixOf`) . fst) (golden "new/" "1" ""))
+            (exit, out) `shouldBe` (ExitFailure 2, "")
+            err `shouldSatisfy` ("there is no golden/CHANGELOG.md" `isInfixOf`)
+        it "exits 2 on a BASE that is no commit, or an option" $
+            for_ ["no-such-commit", "--all", ""] $ \base -> do
+                (exit, out, _) <- sampled path (Just base) (golden "new/" "1" "")
+                (base, exit, out) `shouldBe` (base, ExitFailure 2, "")
+        it "exits 2 when git is missing" $ do
+            (exit, out, err) <- sampled "" Nothing (golden "new/" "{\"a\":1}\n" "")
+            (exit, out) `shouldBe` (ExitFailure 2, "")
+            err `shouldSatisfy` ("git" `isInfixOf`)
+
     it "prints its usage and exits 2 on another command" $ do
         result <- inTree [] (run "prove")
         result
-            `shouldBe` (ExitFailure 2, "", "usage: rules-check (faults | alive) DIR\n")
+            `shouldBe` (ExitFailure 2, "", "usage: rules-check (faults | alive) DIR | samples BASE\n")
   where
     inRepo files act = inTree files $ \root -> gitIn root ["init", "--quiet"] *> act root
     modules = ("lib/a.nix", "[ ]") : ("kernel/x.nix", "{ }") : ruleSet ""
     broken = ("deslop/rules/b.yaml", "rules: [] # does-not-load\n")
 
-runWith :: FilePath -> String -> FilePath -> IO (ExitCode, String, String)
-runWith bin command root = inTree [("deslop", fakeDeslop)] $ \tools -> do
+-- | A golden folder below the prefix: one sample of its own, and its CHANGELOG's entries.
+golden :: FilePath -> String -> String -> [(FilePath, String)]
+golden prefix sample entries =
+    [ (prefix <> "golden/events/security/pick.final/v1.json", sample)
+    , (prefix <> "golden/event-cases.tsv", "type\tversion\tpayload\na\t1\t{}\n")
+    , (prefix <> "golden/CHANGELOG.md", "# Dropped event samples\n" <> entries)
+    ]
+
+withoutSample :: String -> [(FilePath, String)]
+withoutSample = drop 1 . golden "new/" ""
+
+-- | Runs the program in this directory, with the fake @deslop@ before this PATH.
+runWith ::
+    FilePath -> String -> [String] -> FilePath -> IO (ExitCode, String, String)
+runWith bin path args root = inTree [("deslop", fakeDeslop)] $ \tools -> do
     let fake = tools </> "deslop"
     setPermissions fake . setOwnerExecutable True =<< getPermissions fake
     env <- getEnvironment
-    path <- getEnv "PATH"
     readCreateProcessWithExitCode
-        (proc bin [command, root])
-            { env =
+        (proc bin args)
+            { cwd = Just root
+            , env =
                 Just $
                     ("PATH", tools <> ":" <> path)
                         : ("GIT_CEILING_DIRECTORIES", root </> "..")
