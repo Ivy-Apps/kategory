@@ -45,8 +45,8 @@ import GHC.Clock (getMonotonicTime)
 import Numeric.Natural (Natural)
 import Shared.Backoff (Backoff (..), Fraction, delay, fractionOf)
 import Shared.Effects.Impl.Clock (sleepIO)
+import Shared.Effects.Impl.PrivateDirectory (createPrivateDirectory)
 import Shared.Effects.Impl.Random (randomBytesIO)
-import System.Directory (createDirectoryIfMissing)
 import System.FilePath (takeDirectory)
 import System.IO (hPutStrLn, stderr)
 
@@ -100,7 +100,8 @@ gives a hook before it kills it.
 patience :: Bound
 patience = Bound 30
 
-{- | The store at this path, created with its directory if absent, open for
+{- | The store at this path, created if absent, as is its
+directory, for the user only as a line may hold a secret, open for
 one action, keeping these projections as 'OnStale' says; or why the file
 there is not opened.
 A busy store (SQLite's BUSY: another writer kept the lock past 'busyWait')
@@ -123,7 +124,7 @@ withStore ::
     (Store -> IO a) ->
     IO (Either OpenRefusal a)
 withStore bound onStale durability path projections act = do
-    createDirectoryIfMissing True (takeDirectory path)
+    createPrivateDirectory (takeDirectory path)
     start <- getMonotonicTime
     let attempt n =
             try (opened onStale durability path projections act) >>= \case

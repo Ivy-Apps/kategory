@@ -6,12 +6,13 @@ module App.E2E.HooksSpec (spec) where
 import App.E2E.Drive
 import App.E2E.Harness
 import App.Testlib.World (ready)
-import Data.Aeson (Value (Null), object, (.=))
+import Data.Aeson (Value (Null, String), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Run.Testlib.RunGen (resumeTail)
+import Shared.Testlib.Files (modeOf)
 import System.Directory (canonicalizePath)
 import System.Environment (getEnv)
 import System.FilePath ((</>))
@@ -23,6 +24,21 @@ spec = stateSpec $ \bin hookBin -> do
         it "are silent in a worktree with no run" $ \repo -> do
             said <- hook hookBin repo "resume" (sessionStart repo)
             (said.code, said.out) `shouldBe` (0, [])
+
+        -- The first to write there on a new machine: a session starts before its run.
+        it "create the state folder for the user only, keeping a session's model" $ \repo -> do
+            _ <-
+                hooked hookBin repo "resume" $
+                    hookEvent
+                        repo
+                        Null
+                        [ "event" .= String "sessionStart"
+                        , "source" .= String "startup"
+                        , "request_model" .= String "claude-opus-5-5"
+                        ]
+
+            let home = repo.root </> ".local" </> "state"
+            traverse modeOf [home, home </> "state"] `shouldReturn` [0o700, 0o700]
 
         it "tell a resumed session where its run stands" $ \repo -> do
             _ <- drive bin repo [Record ["fuel.set", "balanced"]]

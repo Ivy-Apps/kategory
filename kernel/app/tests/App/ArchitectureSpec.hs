@@ -374,8 +374,8 @@ untested =
     , "features/processes/chief/stored"
     , "features/processes/handbacks/stored"
     , "features/processes/handover/stored"
-    , "features/processes-hooks"
     , "features/processes/hooks/stored"
+    , "features/processes-hooks"
     ]
 
 {- | The test libraries that build on code above their feature, each with what
@@ -1096,6 +1096,7 @@ inLayer = \case
         , "Shared.Effects.Impl.Console"
         , "Shared.Effects.Impl.Environment"
         , "Shared.Effects.Impl.FileSystem"
+        , "Shared.Effects.Impl.PrivateDirectory"
         , "Shared.Effects.Impl.Random"
         , "Shared.Effects.Random"
         ]

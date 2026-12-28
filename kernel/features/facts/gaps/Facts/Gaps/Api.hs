@@ -7,6 +7,7 @@ module Facts.Gaps.Api (
     gapEventData,
     gapEventReaders,
     Gap (..),
+    Format (..),
     ReportedGap (..),
     ClusterStatus (..),
     Closure (..),
@@ -19,4 +20,4 @@ import Facts.Gaps.Data.Stored.Codec (gapEventData, gapEventReaders)
 import Facts.Gaps.Data.Stored.Event (GapEvent (..), gapEventType)
 import Facts.Gaps.Data.Stored.Gap (Closure (..), Gap (..), isOpen, severityText)
 import Facts.Gaps.Logic.Cluster (ClusterStatus (..), rootStatus)
-import Facts.Gaps.Logic.Report (ReportedGap (..))
+import Facts.Gaps.Logic.Report (Format (..), ReportedGap (..))
