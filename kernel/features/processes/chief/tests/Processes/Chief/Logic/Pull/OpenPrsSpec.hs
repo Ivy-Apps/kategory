@@ -17,9 +17,11 @@ import Processes.Chief.Logic.Pull (Outcome (..))
 import Processes.Chief.Logic.Pull.OpenPrs
 import Processes.Chief.Testlib.OpenPrsReply
 import Processes.Chief.Testlib.PullGen (api, web)
-import Run.Testlib.EventGen (genJson, genRepo, genText)
 import Shared.Github.GraphQl (GraphQl (..), Variable (..))
 import Shared.Stored.StepArtifact (PrAddress (..), Repo (..))
+import Shared.Testlib.JsonGen (genJson)
+import Shared.Testlib.TaskGen (genRepo)
+import Shared.Testlib.TextGen (genText)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

@@ -2,11 +2,14 @@
 module Run.LifecycleSpec (spec) where
 
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Testlib.ChildGen (genStop)
+import Facts.Gaps.Testlib.GapGen (genGap)
 import Hedgehog (Gen, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Run.Event (Event (..))
 import Run.Lifecycle
-import Run.Testlib.EventGen (genEvent, genGap, genStanding, genStop)
+import Run.Testlib.EventGen (genEvent)
+import Run.Testlib.SessionGen (genStanding)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

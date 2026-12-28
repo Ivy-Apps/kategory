@@ -18,6 +18,7 @@ module Facts.Review.Logic.Verifiers (
     kind,
     minorBatch,
     verifyGroups,
+    GroupEdit (..),
     planting,
     replanting,
     planted,
@@ -75,18 +76,14 @@ import Facts.Review.Data.Stored.Finding (
     Severity (Minor),
     blocking,
  )
-import Facts.Review.Logic.Verification (
-    GroupStanding (..),
-    VerifierGroup (..),
- )
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
+import Facts.Review.Logic.Roles qualified as Roles
+import Facts.Review.Logic.Verification (GroupStanding (..), VerifierGroup (..))
 import GHC.Generics (Generic, Generically (..))
 import Numeric.Natural (Natural)
-import Run.Event (Event (VerifierPlanted, VerifiersPastCap))
-import Shared.Show (parsePositive, tshow)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (SpanId)
 import Shared.Stored.StepArtifact (NonBlank)
+import Shared.Stored.Words (parsePositive, tshow)
 
 -- | No status is recorded of a group; the notes are 'VerifierNotes'.
 type VerifierWork = Work VerifierGroup VerifyGroup Void VerifierNotes
@@ -113,7 +110,7 @@ kind :: Kind AsSpan VerifierGroup VerifyGroup Void
 kind =
     Kind
         { noun = "verifier"
-        , workers = Set.singleton Fan.verifier
+        , workers = Set.singleton Roles.verifier
         , runsAs =
             AsSpan
                 { respawns = MaxAttempts 2
@@ -132,6 +129,12 @@ kind =
         , releases = OnDoneOrDrop
         , seed = []
         }
+
+-- | An edit of the verifier groups, which the run logs as an event.
+data GroupEdit
+    = PlantGroup VerifierGroup (NonEmpty FindingId)
+    | LeavePastCap (NonEmpty FindingId)
+    deriving stock (Eq, Show)
 
 -- | The most findings that cannot block on their own one verifier checks.
 minorBatch :: Int
@@ -167,10 +170,10 @@ counting the groups planted before, numbered past them, then the findings
 of the rest as past the cap. The cap is checked here, as the events are
 recorded, never in the fold, so a log replays whatever today's caps.
 -}
-planting :: Fuel -> Map FindingId Decision -> VerifierWork -> [Event]
+planting :: Fuel -> Map FindingId Decision -> VerifierWork -> [GroupEdit]
 planting fuel decisions work =
     plants work within
-        <> [ VerifiersPastCap past
+        <> [ LeavePastCap past
            | Just past <- [NonEmpty.nonEmpty (foldMap toList beyond)]
            ]
   where
@@ -195,7 +198,7 @@ replanting ::
     VerifierWork ->
     -- | After it.
     VerifierWork ->
-    [Event]
+    [GroupEdit]
 replanting fuel decisions verified before after =
     plants
         after
@@ -213,9 +216,9 @@ replanting fuel decisions verified before after =
             ]
 
 -- | The events that plant these groups, numbered past every group the work planted.
-plants :: VerifierWork -> [NonEmpty FindingId] -> [Event]
+plants :: VerifierWork -> [NonEmpty FindingId] -> [GroupEdit]
 plants work groups =
-    [ VerifierPlanted (VerifierGroup n) findings
+    [ PlantGroup (VerifierGroup n) findings
     | (n, findings) <- zip [next ..] groups
     ]
   where

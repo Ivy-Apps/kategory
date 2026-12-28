@@ -29,11 +29,11 @@ import Processes.Chief.Testlib.InboxGen
 import Processes.Chief.Testlib.LineageGen
 import Processes.Chief.View.Inbox (help, wake)
 import Processes.Hooks.Data.Stored.Observation (ErrorKind (RateLimited))
-import Run.Testlib.EventGen (absolutePath, run)
 import Shared.Stored.Artifact (AbsPath, sha256Of)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (absolutePath, run)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (cover, forAll, hedgehog, (===))
 

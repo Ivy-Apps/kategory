@@ -20,7 +20,6 @@ import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Numeric.Natural (Natural)
-import Shared.Show (parseTimeText, timeText)
 import Shared.Stored.Artifact (Sha256, parseSha256, sha256Text)
 import Shared.Stored.Id (
     Digest (..),
@@ -31,6 +30,7 @@ import Shared.Stored.Id (
     runIdText,
  )
 import Shared.Stored.StepArtifact (Sha (..), lowerHex, parseSha)
+import Shared.Stored.Words (parseTimeText, timeText)
 
 -- | A column's text and its parser, which takes exactly the text it writes.
 data Codec a = Codec (a -> Text) (Text -> Maybe a)

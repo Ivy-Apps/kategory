@@ -22,12 +22,11 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (Question (..), Reply, deliver)
 import Numeric.Natural (Natural)
 import Run.Event (
     About (..),
-    Asker (..),
-    Asking (..),
     Decider (..),
     Envelope (..),
     Event (Answered, Asked, Instructed, Voided),

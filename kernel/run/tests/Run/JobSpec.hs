@@ -12,8 +12,8 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Fold (Worker (..), WorkerNode (..))
 import Run.Job
-import Run.Testlib.EventGen (sliceId)
 import Shared.Stored.Id (SpanId (..))
+import Shared.Testlib.Spelled (sliceId)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

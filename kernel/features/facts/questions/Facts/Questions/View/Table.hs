@@ -7,6 +7,8 @@ of the trace, and keyed by that line's seq.
 module Facts.Questions.View.Table (
     projection,
     rows,
+    Reading (..),
+    Line (..),
     QuestionRow (..),
     Standing (..),
     RulingRow (..),
@@ -21,9 +23,7 @@ module Facts.Questions.View.Table (
     userNeedBlockInsert,
 ) where
 
-import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -41,6 +41,10 @@ import Engine.Store.Table (
     nullable,
     strictTable,
  )
+import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Codec (questionKindName)
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
@@ -50,16 +54,6 @@ import Facts.Questions.Data.Stored.Question (
     Reply (..),
  )
 import Numeric.Natural (Natural)
-import Run.Event (
-    Asker (..),
-    Asking (..),
-    Envelope (..),
-    Event (..),
-    Need (..),
-    Source (..),
- )
-import Run.EventCodec (questionKindName)
-import Run.Fold (Pending (..), RunState (..), Waits (..))
 import Shared.Stored.Artifact (uriText)
 import Shared.Stored.Id (
     Digest,
@@ -80,30 +74,44 @@ projection =
         , tables = questions :| [rulings, answers, userNeeds, userNeedBlocks]
         }
 
--- | The run's rows in every table of this projection, from its trace.
-rows :: NonEmpty (Envelope, RunState) -> [Insert]
-rows trace =
-    map questionInsert (questionRows trace)
-        <> map rulingInsert (rulingRows asked trace)
-        <> map answerInsert (answerRows asked trace)
-        <> [userNeedInsert (UserNeedRow final.run seq' need) | (seq', need) <- needs]
-        <> [ userNeedBlockInsert (UserNeedBlockRow final.run seq' task)
+-- | A line of the run's log this projection reads.
+data Line
+    = AskedAt Asking
+    | RuledAt QId Proposal
+    | AnsweredAt QId Reply Above
+    deriving stock (Eq, Show)
+
+-- | What the tables read of a run, given by who joins the facts.
+data Reading = Reading
+    { run :: RunId
+    , lines :: [(Natural, Line)]
+    -- ^ In log order, each with its seq.
+    , hooked :: Map Digest Natural
+    -- ^ The seq of each line a hook wrote, by its digest: a ruling may rest on any.
+    , pending :: [Pending]
+    -- ^ The pending questions of each state of the trace, oldest state first.
+    , needs :: Map Natural Need
+    }
+
+-- | The run's rows in every table of this projection.
+rows :: Reading -> [Insert]
+rows reading =
+    map questionInsert (questionRows reading.run reading.lines reading.pending)
+        <> map rulingInsert (rulingRows asked reading.hooked reading.run reading.lines)
+        <> map answerInsert (answerRows asked reading.run reading.lines)
+        <> [userNeedInsert (UserNeedRow reading.run seq' need) | (seq', need) <- needs]
+        <> [ userNeedBlockInsert (UserNeedBlockRow reading.run seq' task)
            | (seq', need) <- needs
            , task <- Set.toList need.blocks
            ]
   where
-    final = snd (NonEmpty.last trace)
-    needs = Map.toList final.needs
-    asked = askedAt trace
+    needs = Map.toList reading.needs
+    asked = askedAt reading.lines
 
 -- | The seq of each question's @asked@ line in this run: its row's id.
-askedAt :: NonEmpty (Envelope, RunState) -> Map QId Natural
-askedAt trace =
-    Map.fromList
-        [ (asking.question.qid, e.seq)
-        | (e, _) <- toList trace
-        , Asked asking _ <- [e.event]
-        ]
+askedAt :: [(Natural, Line)] -> Map QId Natural
+askedAt logged =
+    Map.fromList [(asking.question.qid, n) | (n, AskedAt asking) <- logged]
 
 {- | A question as it reached the run, by the seq of its @asked@ line: the
 kind it stands at, which a retag raises, and where it stands.
@@ -154,28 +162,24 @@ questionStatus = \case
 last state's of the trace that held it pending: the state its @asked@ line
 left holds it, so that state stands in when no later one does.
 -}
-questionRows :: NonEmpty (Envelope, RunState) -> [QuestionRow]
-questionRows trace =
+questionRows :: RunId -> [(Natural, Line)] -> [Pending] -> [QuestionRow]
+questionRows run logged held =
     [ QuestionRow
-        e.run
-        e.seq
+        run
+        n
         asking
         last'.asking.question.kind
         (standing qid last'.waits)
-    | (e, _) <- toList trace
-    , Asked asking _ <- [e.event]
+    | (n, AskedAt asking) <- logged
     , let qid = asking.question.qid
           last' = Map.findWithDefault (Pending asking ForTriage) qid pending
     ]
   where
     pending =
         Map.fromList
-            [ (p.asking.question.qid, p)
-            | (_, state) <- toList trace
-            , p <- state.pending
-            ]
-    ruled = Set.fromList [qid | (e, _) <- toList trace, RuledOn qid _ <- [e.event]]
-    answered = Set.fromList [qid | (e, _) <- toList trace, Answered qid _ _ _ <- [e.event]]
+            [(p.asking.question.qid, p) | p <- held]
+    ruled = Set.fromList [qid | (_, RuledAt qid _) <- logged]
+    answered = Set.fromList [qid | (_, AnsweredAt qid _ _) <- logged]
     standing qid waits
         | Set.member qid ruled = Ruled
         | Set.member qid answered = Answered'
@@ -219,25 +223,24 @@ basisKindName = \case
     ObviousBasis -> "obvious"
 
 -- | Each @ruled@ line of the trace, on the question its @asked@ line names.
-rulingRows :: Map QId Natural -> NonEmpty (Envelope, RunState) -> [RulingRow]
-rulingRows asked trace =
+rulingRows ::
+    Map QId Natural ->
+    Map Digest Natural ->
+    RunId ->
+    [(Natural, Line)] ->
+    [RulingRow]
+rulingRows asked hooked run logged =
     [ RulingRow
-        e.run
+        run
         question
         proposal.answer
         proposal.why
         proposal.cost
         (basisOf proposal.basis)
-    | (e, _) <- toList trace
-    , RuledOn qid proposal <- [e.event]
+    | (_, RuledAt qid proposal) <- logged
     , Just question <- [Map.lookup qid asked]
     ]
   where
-    hooked :: Map Digest Natural
-    hooked =
-        Map.fromList
-            [(digest, e.seq) | (e, _) <- toList trace, Hook digest <- [e.source]]
-    run = (snd (NonEmpty.head trace)).run
     basisOf = \case
         Nothing -> NoBasis
         Just (AnsweredBy (Numbered on seq')) -> OnEvent (Just (EventRef on seq'))
@@ -268,11 +271,10 @@ answererKindName = \case
 {- | Each @answered@ line of the trace: the fold takes one per question, and
 the trace drops a repeat.
 -}
-answerRows :: Map QId Natural -> NonEmpty (Envelope, RunState) -> [AnswerRow]
-answerRows asked trace =
-    [ AnswerRow e.run question reply by
-    | (e, _) <- toList trace
-    , Answered qid reply by _ <- [e.event]
+answerRows :: Map QId Natural -> RunId -> [(Natural, Line)] -> [AnswerRow]
+answerRows asked run logged =
+    [ AnswerRow run question reply by
+    | (_, AnsweredAt qid reply by) <- logged
     , Just question <- [Map.lookup qid asked]
     ]
 

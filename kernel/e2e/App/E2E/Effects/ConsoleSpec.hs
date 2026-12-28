@@ -3,7 +3,8 @@ module App.E2E.Effects.ConsoleSpec (spec) where
 import Control.Exception (bracket)
 import Effectful (runEff)
 import GHC.IO.Handle (hDuplicate, hDuplicateTo)
-import Shared.Effects.Console (out, runConsoleIO)
+import Shared.Effects.Console (out)
+import Shared.Effects.Impl.Console (runConsoleIO)
 import System.Directory (getFileSize)
 import System.IO (
     BufferMode (BlockBuffering),

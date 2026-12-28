@@ -5,8 +5,6 @@ are 0 and it holds no schema object. 'migrate' applies the rest, each once, in
 order, under @BEGIN IMMEDIATE@.
 -}
 module Engine.Store.Effects.Impl.Migration (
-    OpenRefusal (..),
-    Foreign (..),
     applicationId,
     latest,
     check,
@@ -32,39 +30,24 @@ import Database.SQLite.Simple qualified as Simple
 import Database.SQLite3 (Error (ErrorNotADatabase), exec)
 import Engine.Store.Blob qualified as Blob
 import Engine.Store.EventRow qualified as Event
+import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Engine.Store.RunRow qualified as Run
 import Engine.Store.Table (Table (..))
-import Facts.Usage.View.Row qualified as Usage
-
-{- | Why a file is not opened as the store: it is another application's, or
-no SQLite database at all, or a newer kernel's schema; or, at an open that
-refuses stale projections, its projections are not this kernel's. Nothing
-is written to it first, bar the migrations an older schema is due.
--}
-data OpenRefusal
-    = NotAStateStore FilePath Foreign
-    | -- | The file's schema version, and the latest this kernel knows.
-      NewerSchema FilePath Int Int
-    | -- | The projections' DDL or versions differ from this kernel's.
-      StaleProjections FilePath
-    deriving stock (Eq, Show)
-
-data Foreign = ApplicationId Int64 | NotSQLite
-    deriving stock (Eq, Show)
 
 -- | The bytes @KRNL@: the first migration sets it, and open refuses a file without it.
 applicationId :: Int64
 applicationId = 1263685196
 
 -- | The schema version this kernel writes: the count of its migrations.
-latest :: Int
-latest = length migrations
+latest :: [(Table, [Text])] -> Int
+latest = length . migrations
 
 {- | How many migrations the file at this path applied (0 when it is new),
 or why it is not opened. Reads only.
 -}
-check :: FilePath -> Connection -> IO (Either OpenRefusal Int)
-check path conn = catch (verdict <$> header) notADatabase
+check ::
+    [(Table, [Text])] -> FilePath -> Connection -> IO (Either OpenRefusal Int)
+check kept path conn = catch (verdict <$> header) notADatabase
   where
     header =
         (,,)
@@ -75,8 +58,8 @@ check path conn = catch (verdict <$> header) notADatabase
         (0, 0, 0) -> Right 0
         (app, applied, _)
             | app /= applicationId -> Left (NotAStateStore path (ApplicationId app))
-            | fromIntegral applied > latest ->
-                Left (NewerSchema path (fromIntegral applied) latest)
+            | fromIntegral applied > latest kept ->
+                Left (NewerSchema path (fromIntegral applied) (latest kept))
             | otherwise -> Right (fromIntegral applied)
     notADatabase = \case
         SQLError {sqlError = ErrorNotADatabase} -> pure (Left (NotAStateStore path NotSQLite))
@@ -89,15 +72,17 @@ check path conn = catch (verdict <$> header) notADatabase
 {- | Brings the schema to 'latest' from the migrations the file applied, or
 refuses it as 'check' does.
 -}
-migrate :: FilePath -> Connection -> IO (Either OpenRefusal ())
-migrate path conn = fromMaybe (Right ()) <$> dueUnderLock conn (due <$> check path conn)
+migrate ::
+    [(Table, [Text])] -> FilePath -> Connection -> IO (Either OpenRefusal ())
+migrate kept path conn = fromMaybe (Right ()) <$> dueUnderLock conn (due <$> check kept path conn)
   where
     due = \case
         Left refusal -> Just (pure (Left refusal))
         Right applied
-            | applied == latest -> Nothing
+            | applied == latest kept -> Nothing
             | otherwise ->
-                Just (Right () <$ for_ (drop applied (zip [1 :: Int ..] migrations)) apply)
+                Just
+                    (Right () <$ for_ (drop applied (zip [1 :: Int ..] (migrations kept))) apply)
     apply (n, script) = do
         exec (Simple.connectionHandle conn) script
         -- A pragma takes no bound parameter; n is a number this module made.
@@ -119,8 +104,8 @@ dueUnderLock conn due =
 table and view is a projection, made and dropped by
 "Engine.Store.Effects.Impl.Projection".
 -}
-permanent :: [Text]
-permanent = [t.name | (t, _) <- entities]
+permanent :: [(Table, [Text])] -> [Text]
+permanent kept = [t.name | (t, _) <- entities <> kept]
 
 -- | The store's facts, each table with its append-only triggers.
 entities :: [(Table, [Text])]
@@ -128,7 +113,6 @@ entities =
     [ (Run.table, Run.triggers)
     , (Event.table, Event.triggers)
     , (Blob.table, Blob.triggers)
-    , (Usage.table, Usage.triggers)
     ]
 
 {- | The migrations, oldest first, each one script; never edit one that
@@ -138,8 +122,8 @@ shipped.
    #552's Appendix A has them, and the application id.
 2. @usage@: one model request's token counts per source, append-only.
 -}
-migrations :: [Text]
-migrations = [v1, v2]
+migrations :: [(Table, [Text])] -> [Text]
+migrations kept = [v1, v2 kept]
 
 {- | Shipped, so frozen: the script it ran, literally. The entities' DDL
 now holds more than it made.
@@ -250,15 +234,17 @@ v1 =
         , "PRAGMA application_id = 1263685196;"
         ]
 
-{- | The @usage@ table and its index, then its triggers. Its text derives
-from the entity's DDL, as it has not shipped yet: before the first change
-to that DDL, freeze it here (copy the script it makes, literally) and make
-the change a new migration. Otherwise a new store would get the new schema
-under version 2 while an old store kept the old one.
+{- | Every kept table with its indexes, then its triggers: @usage@, the only
+one. It has shipped, yet its text derives from 'Engine.Store.Projection.kept'.
+So any change of a kept table's DDL, indexes, triggers or order, and any
+further kept table, needs a new migration: first freeze here, literally, the
+script this makes today. Otherwise a new store would get the new schema under
+version 2 while an old store kept the old one.
 -}
-v2 :: Text
-v2 =
+v2 :: [(Table, [Text])] -> Text
+v2 kept =
     Text.unlines
         [ statement <> ";"
-        | statement <- Usage.table.ddl : Usage.table.indexes <> Usage.triggers
+        | (table, triggers) <- kept
+        , statement <- table.ddl : table.indexes <> triggers
         ]

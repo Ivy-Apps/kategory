@@ -31,8 +31,8 @@ import Facts.Usage.Testlib.UsageGen (genRaw, genReported)
 import Hedgehog (Gen, assert, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Show (timeText)
 import Shared.Stored.Id (AgentId (..), Key (..), SessionId (..))
+import Shared.Stored.Words (timeText)
 import System.Timeout (timeout)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

@@ -10,7 +10,7 @@ The pattern, for a new observation:
 * its own wire type in 'observationType', version 1, and its payload in
   "Run.EventCodec" ('Run.EventCodec.eventData', and its decoder in
   'Run.EventCodec.eventDecoders');
-* a generator in @run/testlib/Run/Testlib/EventGen.hs@ and a payload golden
+* a generator in @run/testlib/Run/Testlib/ObservationGen.hs@ and a payload golden
   @golden/payload/<type>.json@ with one line per case of its unions;
 * its frozen fixture @golden/events/<type>/v1.json@, one payload, and its
   lines in @golden/event-cases.tsv@, one per shape, which
@@ -57,9 +57,9 @@ import Processes.Handbacks.Data.Stored.Refusal (
     refusalCaseText,
  )
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Shared.Show (timeText, tshow)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
+import Shared.Stored.Words (timeText, tshow)
 
 data Observation
     = {- | An agent's request failed for good, of this kind, with the

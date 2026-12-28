@@ -10,7 +10,7 @@ import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Shared.Effects.Github (parseIncluded)
+import Shared.Effects.Impl.Github (parseIncluded)
 import Shared.Github.Rest (RestResponse (..), header)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode))
 import Test.Hspec (Spec, describe, it, shouldBe)

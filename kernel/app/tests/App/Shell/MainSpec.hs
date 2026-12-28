@@ -18,9 +18,10 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
-import Engine.Store.Effects.Impl.Migration (Foreign (..), OpenRefusal (..))
 import Engine.Store.EventRow (EventRow (..))
+import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Sing (SimplifyPR))
+import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Hedgehog (cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -31,23 +32,13 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Run.Codec (eventType)
 import Run.Event (
-    Asking (..),
     Envelope (..),
     Event (Asked, HandedBack, Observed, Spawned, Spawning, TaskHead, WorktreeMoved),
  )
 import Run.Role (leadOf)
 import Run.Table qualified as Table
-import Run.Testlib.EventGen (absolutePath, epicNamed)
-import Run.Testlib.RunGen (
-    loadSteps,
-    plainTask,
-    refinedTranscript,
-    resumeTail,
-    roundTask,
-    taskAddArgs,
- )
+import Run.Testlib.RunGen (loadSteps, refinedTranscript, resumeTail)
 import Shared.Github.PrView (PrView (..))
-import Shared.Show (timeText, tshow)
 import Shared.Stored.FlowName (FlowName (EngineerFlow, TenXFlow))
 import Shared.Stored.Fuel (Fuel (Balanced, Max))
 import Shared.Stored.Id (Key (..), SessionId (..), TaskRef (..), numberedText)
@@ -61,6 +52,9 @@ import Shared.Stored.StepArtifact (
     TaskId (..),
     shellPath,
  )
+import Shared.Stored.Words (timeText, tshow)
+import Shared.Testlib.Spelled (absolutePath, epicNamed)
+import Shared.Testlib.TaskFixtures (plainTask, roundTask, taskAddArgs)
 import System.FilePath ((</>))
 import Test.Hspec (
     Spec,

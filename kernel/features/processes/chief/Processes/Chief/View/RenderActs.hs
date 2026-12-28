@@ -23,7 +23,6 @@ import Processes.Chief.Data.Stored.Event (
 import Processes.Chief.View.Acts (Row (..), newestShown)
 import Processes.Chief.View.Waiting (Column (..), cellsOf, described, of')
 import Run.Event (AgentLaunch (..))
-import Shared.Show (timeText, tshow)
 import Shared.Stored.Artifact (pathText)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.QId (qidText)
@@ -36,6 +35,7 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Text (Verbatim, oneLineText, verbatimText)
+import Shared.Stored.Words (timeText, tshow)
 
 -- | A line's cells.
 row :: Row -> [Maybe Text]

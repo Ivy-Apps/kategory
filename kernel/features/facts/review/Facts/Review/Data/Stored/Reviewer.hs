@@ -31,9 +31,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..))
 import Numeric.Natural (Natural)
-import Shared.Show (parsePositive, tshow)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.RequirementId (RequirementId, requirementIdText)
+import Shared.Stored.Words (parsePositive, tshow)
 
 -- | A reviewer node: seeded by the kernel's rule, or one requirement group's.
 data Reviewer

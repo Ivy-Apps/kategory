@@ -9,7 +9,9 @@ import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Stall
-import Run.Testlib.EventGen (genRunId, genText, runId)
+import Shared.Testlib.IdGen (genRunId)
+import Shared.Testlib.Spelled (runId)
+import Shared.Testlib.TextGen (genText)
 import System.Environment (getEnv)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
