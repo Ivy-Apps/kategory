@@ -17,7 +17,13 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Roadmap.Api
-import Shared.Stored.Id (EventRef, RunId, SessionId (..), eventRefText, runIdText)
+import Shared.Stored.Id (
+    EventRef,
+    RunId,
+    SessionId (..),
+    eventRefText,
+    runIdText,
+ )
 import Shared.Stored.StepArtifact (PrAddress, Url, prUrl, shellWord, urlText)
 
 data RoadmapCommand
@@ -138,5 +144,5 @@ blank :: Text -> Text
 blank name = "\"" <> name <> "\""
 
 -- | Items as prose names them.
-names :: Foldable list => list ItemId -> Text
+names :: (Foldable list) => list ItemId -> Text
 names = Text.intercalate ", " . map itemIdText . toList

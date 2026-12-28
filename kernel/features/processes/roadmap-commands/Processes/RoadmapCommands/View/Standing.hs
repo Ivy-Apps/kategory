@@ -26,7 +26,8 @@ not done with its next step. Beside the roadmap it takes how its sessions ended
 ('Processes.RoadmapCommands.Logic.Ended.endedStarts'), those that opened no run,
 and the line that switched the autonomous mode on, if it is on.
 -}
-hubLines :: Roadmap -> Map SessionId Ended -> Set SessionId -> Maybe Natural -> [Text]
+hubLines ::
+    Roadmap -> Map SessionId Ended -> Set SessionId -> Maybe Natural -> [Text]
 hubLines roadmap ended noRun mode =
     foldMap (const ["mode: autonomous", "  read references/autonomous.md"]) mode
         <> [ "roadmap: " <> Text.intercalate ", " (map counted (reverse groups))
@@ -58,9 +59,12 @@ listLines roadmap ended noRun = case wordedItems roadmap ended noRun of
                     <> foldMap (pure . ("pull request: " <>) . urlText . prUrl) item.pr
                 )
 
-wordedItems :: Roadmap -> Map SessionId Ended -> Set SessionId -> [(Item, Words)]
+wordedItems ::
+    Roadmap -> Map SessionId Ended -> Set SessionId -> [(Item, Words)]
 wordedItems roadmap ended noRun =
-    [ (item, worded roadmap (unproven ended noRun (progressOf roadmap item.id)) item stands)
+    [ ( item
+      , worded roadmap (unproven ended noRun (progressOf roadmap item.id)) item stands
+      )
     | (item, stands) <- standings ended roadmap
     ]
 
@@ -194,7 +198,8 @@ parkedWords roadmap item = \case
         Unmerged underway ->
             retry : startAnew (isNothing item.pr || seenClosed underway) item.id
         Landed landing -> case landing.deploy of
-            Live -> ["it is live, only the park is left: " <> onRoadmap (RetryAsChanged item.id)]
+            Live ->
+                ["it is live, only the park is left: " <> onRoadmap (RetryAsChanged item.id)]
             NotRequested -> deployAgain
             Requested -> deployAgain
   where
@@ -209,7 +214,8 @@ failureText :: Failure -> Text
 failureText = \case
     SaidFailed why -> onOneLine (parkText (Failed why))
     ClosedUnmerged -> "failed: its pull request was closed without a merge"
-    OutOfStarts -> "failed: too many starts ended with no finished pull request, a change gives one more"
+    OutOfStarts ->
+        "failed: too many starts ended with no finished pull request, a change gives one more"
 
 -- | After a retry. One that also takes the item off its closed pull request leaves it without a draft.
 startAnew :: Bool -> ItemId -> [Text]
@@ -222,7 +228,9 @@ heldWords roadmap item = \case
     NeedsNotMerged lowers -> ("merges after " <> names lowers, nothingNow)
     LacksHeads lowers ->
         ( "its branch lacks the final head of " <> names lowers
-        , "its agent merges in " <> Text.intercalate ", " (map headOf (NonEmpty.toList lowers)) <> ", then main"
+        , "its agent merges in "
+            <> Text.intercalate ", " (map headOf (NonEmpty.toList lowers))
+            <> ", then main"
         )
   where
     headOf lower =
@@ -250,7 +258,11 @@ waysOut roadmap item closed =
         InheritedBase _ -> needs
     wayOut base needs = case base of
         DirectBase lower ->
-            ("build " <> itemIdText lower <> " again: " <> onRoadmap (NonEmpty.head (retries lower)))
+            ( "build "
+                <> itemIdText lower
+                <> " again: "
+                <> onRoadmap (NonEmpty.head (retries lower))
+            )
                 : map (("then " <>) . onRoadmap) (NonEmpty.tail (retries lower))
                     <> startAnew True lower
                     <> [ "or its agent takes the code of "

@@ -35,10 +35,23 @@ spec = describe "how the roadmap reads" $ do
             ,
                 ( "one left open"
                 , single <> [seenAs CanMerge, leftOpenThere]
-                , ["in review: lower", "  left open at this head: a flaky check", noAgent, nothingNow]
+                ,
+                    [ "in review: lower"
+                    , "  left open at this head: a flaky check"
+                    , noAgent
+                    , nothingNow
+                    ]
                 )
-            , ("one not approved", blockedBy NotApproved, reviewed "it is not approved" "leave it open")
-            , ("one GitHub blocks", blockedBy Blocked, reviewed "GitHub blocks its merge" "leave it open")
+            ,
+                ( "one not approved"
+                , blockedBy NotApproved
+                , reviewed "it is not approved" "leave it open"
+                )
+            ,
+                ( "one GitHub blocks"
+                , blockedBy Blocked
+                , reviewed "GitHub blocks its merge" "leave it open"
+                )
             ,
                 ( "one asked to change"
                 , blockedBy ChangesRequested
@@ -72,7 +85,11 @@ spec = describe "how the roadmap reads" $ do
             ,
                 ( "one without a draft"
                 , [added]
-                , ["no draft PR: lower", "  " <> openDraft "lower", "  then state next says whether it can start"]
+                ,
+                    [ "no draft PR: lower"
+                    , "  " <> openDraft "lower"
+                    , "  then state next says whether it can start"
+                    ]
                 )
             ,
                 ( "one that waits for the user"
@@ -86,7 +103,12 @@ spec = describe "how the roadmap reads" $ do
             ,
                 ( "one that failed"
                 , single <> [failed]
-                , ["parked: lower", "  failed: the build broke", retryLower, "  then start it: " <> start "lower"]
+                ,
+                    [ "parked: lower"
+                    , "  failed: the build broke"
+                    , retryLower
+                    , "  then start it: " <> start "lower"
+                    ]
                 )
             ,
                 ( "one that failed after its merge"
@@ -140,14 +162,28 @@ spec = describe "how the roadmap reads" $ do
                     ]
                 )
             , ("nothing of one that is live", single <> [seenMerged, DeployLive lower], [])
-            , ("one being built", single <> [building "one" lower []], ["building: lower", nothingNow])
+            ,
+                ( "one being built"
+                , single <> [building "one" lower []]
+                , ["building: lower", nothingNow]
+                )
             ]
             $ \(name, events, lines') ->
                 it ("words " <> name) $ drop 1 (hub [] events) `shouldBe` lines'
 
         for_
-            [ ("a ready item on a branch", [], onLower, ["ready: upper", "  on the branches of lower", "  " <> start "upper"])
-            , ("one that waits", [], pair, ["waiting: upper", "  waits for lower", nothingNow])
+            [
+                ( "a ready item on a branch"
+                , []
+                , onLower
+                , ["ready: upper", "  on the branches of lower", "  " <> start "upper"]
+                )
+            ,
+                ( "one that waits"
+                , []
+                , pair
+                , ["waiting: upper", "  waits for lower", nothingNow]
+                )
             ,
                 ( "a stopped one"
                 , over
@@ -163,13 +199,13 @@ spec = describe "how the roadmap reads" $ do
             ,
                 ( "one that merges later"
                 , over
-                , onLower <> [building "one" upper [lower], upperSeen]
+                , onLower <> [building "one" upper [lower], upperSeenAs CanMerge]
                 , ["held: upper", "  merges after lower", noAgent, nothingNow]
                 )
             ,
                 ( "one without a final head"
                 , over
-                , onLower <> [building "one" upper [lower], upperSeen, seenMerged]
+                , onLower <> [building "one" upper [lower], seenMerged, upperSeenAs lacksLower]
                 ,
                     [ "held: upper"
                     , "  its branch lacks the final head of lower"
@@ -225,7 +261,8 @@ spec = describe "how the roadmap reads" $ do
                 (hub over (onLower <> [building "one" upper [lower], seenAs Closed, needsUser]))
                 `shouldBe` ["  build lower again: chief roadmap retry lower --user-did \"<answer>\""]
 
-        it "does not call a start building that opened no run, and says what proves it dead" $
+        it
+            "does not call a start building that opened no run, and says what proves it dead" $
             drop 1 (hub [("one", NoRunMaybeAlive)] (single <> [building "one" lower []]))
                 `shouldBe` [ "started: lower"
                            , "  its agent opened no run yet"
@@ -255,10 +292,19 @@ spec = describe "how the roadmap reads" $ do
                            , "  then start it: " <> start "lower"
                            ]
 
-        it "counts the items, and puts a merge before a start that the roadmap has first" $
+        it
+            "counts the items, and puts a merge before a start that the roadmap has first" $
             filter
                 (not . Text.isPrefixOf " ")
-                (hub [] [ItemAdded (itemOf other), ItemPrSet other otherPr, added, prSet, seenAs CanMerge])
+                ( hub
+                    []
+                    [ ItemAdded (itemOf other)
+                    , ItemPrSet other otherPr
+                    , added
+                    , prSet
+                    , seenAs CanMerge
+                    ]
+                )
                 `shouldBe` ["roadmap: 1 ready, 1 merge first", "merge first: lower", "ready: other"]
 
         it "names the mode and its guide only while the mode is on" $ do
@@ -266,20 +312,22 @@ spec = describe "how the roadmap reads" $ do
                 `shouldBe` ["mode: autonomous", "  read references/autonomous.md"]
             hubLines emptyRoadmap Map.empty Set.empty Nothing `shouldBe` []
 
-        it "shows each live item that is not done once, in the roadmap's order in its group" $
+        it
+            "shows each live item that is not done once, in the roadmap's order in its group" $
             hedgehog $ do
                 roadmap <- (.roadmap) <$> forAll genAccepted
                 starts <- forAll genStarts
                 let headings =
                         [ (status, Text.drop 2 item)
-                        | line <- drop 1 (hubLines roadmap (endedStarts starts) (withNoRun starts) Nothing)
+                        | line <-
+                            drop 1 (hubLines roadmap (endedStarts starts) (withNoRun starts) Nothing)
                         , not (" " `Text.isPrefixOf` line)
                         , let (status, item) = Text.breakOn ": " line
                         ]
                     open =
                         [ itemIdText item.id
-                        | item <- items roadmap
-                        , not (isDone item.until (progressOf roadmap item.id))
+                        | (item, stands) <- standings (endedStarts starts) roadmap
+                        , stands /= Done
                         ]
                     groups = nub (map fst headings)
                 cover 10 "two items in one group" $ length groups < length headings
@@ -294,7 +342,8 @@ spec = describe "how the roadmap reads" $ do
                         ]
 
     describe "as the list for the user" $ do
-        it "gives the items in order, with status, needs and pull request, and no command" $
+        it
+            "gives the items in order, with status, needs and pull request, and no command" $
             list (pair <> [seenAs Closed])
                 `shouldBe` [ "lower: parked"
                            , "  failed: its pull request was closed without a merge"
@@ -307,28 +356,37 @@ spec = describe "how the roadmap reads" $ do
 
         it "tells a live item from a merged one" $ do
             list (single <> [seenMerged, DeployLive lower])
-                `shouldBe` ["lower: merged", "  it is live", "  pull request: https://github.com/acme/widgets/pull/1"]
+                `shouldBe` [ "lower: merged"
+                           , "  it is live"
+                           , "  pull request: https://github.com/acme/widgets/pull/1"
+                           ]
             list (single <> [endsAtMerge lower, seenMerged])
                 `shouldBe` ["lower: merged", "  pull request: https://github.com/acme/widgets/pull/1"]
 
-        it "says that there are no items" $ list [] `shouldBe` ["the roadmap has no items"]
+        it "says that there are no items" $
+            list [] `shouldBe` ["the roadmap has no items"]
   where
     single = [added, prSet]
     pair = single <> [endsAtMerge lower, addedUpper, ItemPrSet upper otherPr]
     onLower = pair <> [seenAs (Cannot (HasObstacle NotApproved))]
-    upperSeen = PrSeen upper otherPr sha (SeenUnmerged CanMerge)
+    upperSeenAs = PrSeen upper otherPr sha . SeenUnmerged
     blockedBy obstacle = single <> [seenAs (Cannot (HasObstacle obstacle))]
     reviewed fact next = ["in review: lower", "  " <> fact, noAgent, "  " <> next]
     over = [("one", OwnRunOver)]
     noAgent = "  no agent started for it is at work"
     nothingNow = "  nothing to do now"
     ended = "  its agent ended, and the work is not finished"
-    retryLower = "  once what stopped it changed: chief roadmap retry lower --changed \"<why>\""
+    retryLower =
+        "  once what stopped it changed: chief roadmap retry lower --changed \"<why>\""
     start item = "chief start item " <> item <> " --fuel \"<fuel>\""
     openDraft item = "chief roadmap draft " <> item <> " --repo \"<owner>/<repo>\""
     closed base = "  " <> base <> " was closed without a merge, and its code is in the branch"
     rebuild base =
-        [ "  build " <> base <> " again: chief roadmap retry " <> base <> " --changed \"<why>\""
+        [ "  build "
+            <> base
+            <> " again: chief roadmap retry "
+            <> base
+            <> " --changed \"<why>\""
         , "  then open a new draft: " <> openDraft base
         , "  then start it: " <> start base
         ]
@@ -364,4 +422,7 @@ genStarts =
     Map.mapMaybe id
         <$> traverse
             (const (Gen.maybe Gen.enumBounded))
-            (Map.fromSet id (Set.fromList (map SessionId ["session-1", "session-2", "session-3"])))
+            ( Map.fromSet
+                id
+                (Set.fromList (map SessionId ["session-1", "session-2", "session-3"]))
+            )
