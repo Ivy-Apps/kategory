@@ -3,6 +3,7 @@ module Facts.Usage.Api (
     CacheWrite (..),
     EnvelopeError,
     OtlpUsage (..),
+    Raw (..),
     Reported (..),
     Sender (..),
     Source (..),
@@ -18,16 +19,17 @@ module Facts.Usage.Api (
     requestIdText,
 ) where
 
+import Facts.Usage.Data.Stored.Codec (decodeOtlpLogs)
 import Facts.Usage.Data.Stored.Usage (
     CacheWrite (..),
     EnvelopeError,
     OtlpUsage (..),
+    Raw (..),
     Reported (..),
     Sender (..),
     Source (..),
     UsageRow,
     cacheWriteTokens,
-    decodeOtlpLogs,
     effortText,
     envelopeErrorText,
     inputTokens,

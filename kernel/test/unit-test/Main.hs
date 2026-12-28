@@ -12,6 +12,7 @@ import AppSpecs qualified
 import EngineSpecs qualified
 import FactsGapsSpecs qualified
 import FactsNotesSpecs qualified
+import FactsPlanningSpecs qualified
 import FactsQuestionsSpecs qualified
 import FactsRequirementsSpecs qualified
 import FactsReviewSpecs qualified
@@ -37,6 +38,7 @@ main = hspec spec
 spec :: Spec
 spec =
     unitHook $ do
+        FactsPlanningSpecs.spec
         AppSpecs.spec
         EngineSpecs.spec
         FactsGapsSpecs.spec

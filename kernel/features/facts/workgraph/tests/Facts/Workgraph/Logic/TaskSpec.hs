@@ -10,7 +10,6 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
-import Data.Text qualified as Text
 import Engine.Graph.Effect (Waiting (..))
 import Engine.Plan.Work (
     ChildRefusal (..),
@@ -31,7 +30,6 @@ import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
     Stop (..),
-    StopCause (..),
     StopReason (..),
  )
 import Engine.Run.Stored.Principal (ChildTask (..))
@@ -41,7 +39,6 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (genSaid)
-import Facts.Questions.Api (handback)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Task hiding (
     Refusal,
@@ -53,14 +50,19 @@ import Facts.Workgraph.Logic.Task hiding (
  )
 import Facts.Workgraph.Logic.Task qualified as Task
 import Facts.Workgraph.Testlib.SliceGen (genDepsEdit, genTaskState)
+import Facts.Workgraph.Testlib.TaskWorks (
+    childFor,
+    fresh,
+    oneTask,
+    ruledInReview,
+    t1,
+ )
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Handbacks.Logic.Handback (Handback (..), parseHandback)
-import Run.Lifecycle (Barred, Effect (..), Standing (..), transition)
 import Shared.Stored.Fuel (Fuel (..))
-import Shared.Stored.Id (RunId, TaskRef (..))
+import Shared.Stored.Id (RunId)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (
     Base (..),
@@ -241,21 +243,6 @@ spec = describe "Facts.Workgraph.Logic.Task" $ do
             `shouldBe` [ Left (WorkRefused (UnknownChild (runId "c9") []))
                        , Left (WorkRefused (ChildOver c1))
                        ]
-
-    it
-        "agrees: the lead sees each child live exactly while the child's own log stands active"
-        . hedgehog
-        $ do
-            steps <- forAll (Gen.list (Range.linear 1 24) genPaired)
-            let trail =
-                    scanl
-                        (\(now, _) (n, step) -> taken now (paired n now step))
-                        (pairedStart, Nothing)
-                        (zip [2 ..] steps)
-                reopens = [verdicts | (_, Just verdicts@(LeadReopens _, _, _)) <- trail]
-            cover 10 "a child reopened" (any (\(_, lead, child) -> lead && child) reopens)
-            cover 5 "a reopen the lead refused" (any (\(_, lead, _) -> not lead) reopens)
-            foldMap (disagreeing . fst) trail === []
 
     describe "a stopped child reopened" $ do
         let stopped =
@@ -509,36 +496,12 @@ spec = describe "Facts.Workgraph.Logic.Task" $ do
             (`pullRequest` t1) <$> delivered `shouldBe` Right (Just (Url "pr"))
 
     describe "a task whose child ruled IMPORTANT" $ do
-        let finishedAs weight =
-                applied
-                    [ c1Spawned
-                    , handedBack c1 (Finished (oneLine "https://pr/1") weight)
-                    , moved 3 t1 (InReview (Url "https://pr/1"))
-                    ]
         it "is ruled important only when its child's READY carried such a ruling" $
-            map (fmap (`ruledImportant` t1) . finishedAs) [Routine, Important]
+            map (fmap (`ruledImportant` t1) . ruledInReview) [Routine, Important]
                 `shouldBe` [Right False, Right True]
         it "merges like any other, and its round closes" $
-            (finishedAs Important >>= moved 4 t1 (Merged (Url "https://pr/1")) >>= closed)
+            (ruledInReview Important >>= moved 4 t1 (Merged (Url "https://pr/1")) >>= closed)
                 `shouldBe` Right ()
-        it
-            "makes its run's READY important to the run above, naming the task and its PR"
-            $ map
-                ( fmap
-                    ( \fan ->
-                        (.important)
-                            <$> parseHandback
-                                (handback "READY done" (runId "sub") (importantLines fan) [])
-                    )
-                    . finishedAs
-                )
-                [Routine, Important]
-                `shouldBe` [ Right (Right [])
-                           , Right
-                                ( Right
-                                    ["task t1 https://pr/1: a ruling on its work is IMPORTANT: bold in its PR body"]
-                                )
-                           ]
 
     describe "a base change" $ do
         it "replaces the task's base, and only its" $
@@ -743,24 +706,12 @@ spec = describe "Facts.Workgraph.Logic.Task" $ do
     twoTasks = fresh (tasksOf (plainTask "t1" [] :| [plainTask "t2" ["t1"]]))
     independent = fresh (tasksOf (plainTask "t1" [] :| [plainTask "t2" []]))
 
-t1, t2 :: TaskId
-t1 = TaskId "t1"
+t2 :: TaskId
 t2 = TaskId "t2"
 
 c1, c2 :: RunId
 c1 = runId "c1"
 c2 = runId "c2"
-
--- | A fan-out of @t1@ alone.
-oneTask :: TaskWork
-oneTask = fresh (tasksOf (plainTask "t1" [] :| []))
-
-childFor :: Text.Text -> TaskId -> Child
-childFor child taskId = Child (runId child) (Tasked (TaskRef taskId 1)) "worktree"
-
--- | A breakdown's fan-out, logged at seq 1: a first breakdown has no agent at work to refuse it.
-fresh :: Tasks -> TaskWork
-fresh tasks = either (error . show) id (broken 1 tasks Work.empty)
 
 -- | The fan-out after these changes in order, each kept only where it is accepted.
 whereTaken ::
@@ -913,79 +864,6 @@ genWork = do
     pickChild i fan = case fan.children of
         [] -> runId "none"
         children -> (children !! (i `mod` length children)).child.run
-
--- | A step that writes both a lead's log and its child's, by the child's index among the lead's.
-data Paired = LeadSpawns | ChildStops Int | LeadTriages Int | LeadReopens Int
-    deriving stock (Show)
-
-genPaired :: Gen Paired
-genPaired =
-    Gen.frequency
-        [ (1, pure LeadSpawns)
-        , (3, ChildStops <$> child)
-        , (2, LeadTriages <$> child)
-        , (3, LeadReopens <$> child)
-        ]
-  where
-    child = Gen.int (Range.linear 0 3)
-
--- | The lead's fan-out of one task, and each child's standing in its own log.
-type Pair = (TaskWork, [(RunId, Standing)])
-
-pairedStart :: Pair
-pairedStart = (oneTask, [])
-
-{- | The step's verdicts, the lead's then the child's, and the pair after it:
-a step either side refuses is taken by neither, as a command folds both
-before it writes either.
--}
-paired ::
-    Natural ->
-    Pair ->
-    Paired ->
-    (Paired, Either Task.Refusal TaskWork, Either Barred Pair)
-paired n (fan, kids) step = case step of
-    LeadSpawns ->
-        let run = runId ("c" <> tshow n)
-         in ( step
-            , spawned n [] (childFor ("c" <> tshow n) t1) fan
-            , Right (fan, kids <> [(run, RunActive)])
-            )
-    ChildStops i ->
-        on
-            i
-            (\run -> handedBack run (Ended stop) fan)
-            (transition (Stops (Gave <$> stop)))
-    LeadTriages i -> on i (\run -> Right (triaged run fan)) Right
-    LeadReopens i -> on i (\run -> resumed n run fan) (transition Reopens)
-  where
-    stop = Stop Replan "the lead died"
-    on i lead child = case drop (i `mod` max 1 (length kids)) kids of
-        (run, standing) : _ ->
-            ( step
-            , lead run
-            , (\after -> (fan, [(r, if r == run then after else s) | (r, s) <- kids]))
-                <$> child standing
-            )
-        [] ->
-            (step, Left (WorkRefused (UnknownChild (runId "none") [])), Right (fan, kids))
-
--- | The pair after a step both sides take, and whether each took it.
-taken ::
-    Pair ->
-    (Paired, Either Task.Refusal TaskWork, Either Barred Pair) ->
-    (Pair, Maybe (Paired, Bool, Bool))
-taken now (step, lead, child) = case (lead, child) of
-    (Right fan, Right (_, kids)) -> ((fan, kids), Just (step, True, True))
-    _ -> (now, Just (step, isRight lead, isRight child))
-
--- | Each child the lead sees live while its log stands stopped, or the other way.
-disagreeing :: Pair -> [RunId]
-disagreeing (fan, kids) =
-    [ run
-    | (run, standing) <- kids
-    , (run `elem` map (.child.run) (running fan)) /= (standing == RunActive)
-    ]
 
 -- | A seq later than every one 'genWork' logs, for the events a test adds after it.
 afterGenWork :: Natural

@@ -94,7 +94,7 @@ module Run.Fold (
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (foldM, mfilter, void, when)
+import Control.Monad (foldM, guard, mfilter, void, when)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Foldable (for_, maximumBy, toList, traverse_)
 import Data.Functor ((<&>))
@@ -199,10 +199,13 @@ import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Api qualified as Note
 import Facts.Planning.Api (
     Correction,
-    GatherStep,
     Outcome (..),
     PlanStep,
     TicketStep,
+    correctedBy,
+    notesDone,
+    spawnOf,
+    ticketOf,
  )
 import Facts.Questions.Api (
     Above,
@@ -248,23 +251,30 @@ import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Workgraph.Api (
     Awaited (..),
-    BuildStep,
-    FanStep,
-    Outcome (..),
     SliceMove (..),
     SliceWork,
     TaskState (Delivered, InCi, InReview, Kept, Merged, Parked),
     TaskWork,
     WorkgraphEvent (..),
     awaitedNamed,
+    basesOf,
     breakdownName,
+    built,
+    drawsSlices,
+    endsWork,
+    epicMoved,
+    fanOutcome,
     mergeName,
+    sliceAdded,
+    sliceChanged,
+    sliceDropped,
+    sliceMoved,
+    startsRound,
  )
+import Facts.Workgraph.Api qualified as Epic
+import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Api qualified as TaskState
-import Facts.Workgraph.Data.Stored.Slice qualified as Slice
-import Facts.Workgraph.Logic.Epic qualified as Epic
-import Facts.Workgraph.Logic.Slice qualified as Slice
 import Flows.Blocks.Api (deriskName, gatherName)
 import Numeric.Natural (Natural)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..), stepNamed)
@@ -320,7 +330,6 @@ import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Base,
-    BreakdownTasks (..),
     Commit (..),
     DraftPr,
     Judgement (..),
@@ -334,7 +343,7 @@ import Shared.Stored.StepArtifact (
     Url,
     VerdictKey (..),
  )
-import Shared.Stored.StepArtifact qualified as Event (Label (..), taskList)
+import Shared.Stored.StepArtifact qualified as Event (Label (..))
 import Shared.Stored.Text (OneLine)
 import Shared.Stored.Words (tshow)
 
@@ -932,7 +941,7 @@ applyArm g state n = \case
     OfWorkgraph (EpicMoved epic move) ->
         going
             ( (\epics -> state {epics})
-                <$> Bifunctor.first EpicRefused (Epic.moved epic move state.epics)
+                <$> Bifunctor.first EpicRefused (epicMoved epic move state.epics)
             )
     OfWorkgraph (TaskHead ref sha) -> going (inTaskFan ref.task (Task.headed ref.task sha))
     OfWorkgraph (TaskBaseChanged ref base _ deps) ->
@@ -949,13 +958,13 @@ applyArm g state n = \case
     OfNote event@StopgapSet {} -> inNotes n event state
     OfNote event@(StopgapUnset _ _) -> inNotes n event state
     -- A slice's event is taken at any step: the lead plans and edits slices as it goes.
-    OfWorkgraph (SliceAdded slice) -> going (inSlices (Slice.added (fuelOf state) n slice))
-    OfWorkgraph (SliceChanged slice) -> going (inSlices (Slice.changed slice))
-    OfWorkgraph (SliceDropped slice) -> going (inSlices (Slice.dropped slice))
+    OfWorkgraph (SliceAdded slice) -> going (inSlices (sliceAdded (fuelOf state) n slice))
+    OfWorkgraph (SliceChanged slice) -> going (inSlices (sliceChanged slice))
+    OfWorkgraph (SliceDropped slice) -> going (inSlices (sliceDropped slice))
     OfWorkgraph (SliceMoved slice move) ->
         going
             ( (\moved -> moved {endedUnreported = Map.delete slice moved.endedUnreported})
-                <$> inSlices (Slice.moved (fuelOf state) (Stamp n) slice move)
+                <$> inSlices (sliceMoved (fuelOf state) (Stamp n) slice move)
             )
     -- A requirement's event is taken at any step, as a slice's is.
     OfRequirement (RequirementAdded rid requirement) -> going (inRequirements (Requirement.added rid requirement))
@@ -1675,7 +1684,8 @@ outcomeAllowed state scope effect = do
     traverse_ (skipped state scope) effect.skip
     epicsOf effect.bases state
     when effect.ends $ Bifunctor.first EpicRefused (Epic.allMerged state.epics)
-    traverse_ (sliced state.slices) effect.slicing
+    when (effect.slicing && null (Work.nodesOf Slice.sliceKind state.slices)) $
+        Left NoSlice
     -- The risk loop is a review's gather's last: its notes end the gather.
     when (effect.notesOf == Just riskLoop) $
         Bifunctor.first ReviewRefused (Log.gatherComplete state.review)
@@ -1789,8 +1799,8 @@ data Effect = Effect
     -- ^ The user's correction the next plan round is for.
     , staged :: Maybe Agreed
     -- ^ The plan round or brief confirmed, or a new round begun.
-    , slicing :: Maybe Slicing
-    -- ^ What the outcome needs of the engineer's slices.
+    , slicing :: Bool
+    -- ^ The outcome needs a live slice in the engineer's plan.
     , judged :: Maybe (Set VerdictKey)
     -- ^ What a pick's or a triage's verdicts judge, which must cover the live requirements.
     , touched :: Maybe (Set Area)
@@ -1819,12 +1829,6 @@ the hand-back.
 -}
 data Settling = Triages (Map VerdictKey Judgement) | HandingBack (Maybe NonBlank)
 
-{- | @slice@ is done once the plan holds a live slice. The slices' await
-needs no outcome: it is left by itself once every live slice is settled
-('awaitedOpen').
--}
-data Slicing = Drawn
-
 -- | Why a block may be skipped: a level that skips it, or a round on an existing PR, which keeps it.
 data Skipping = ByLevel Name (PerFuel SkipWhen) | ByShape
 
@@ -1839,7 +1843,7 @@ effects n scope (AnyOutcome l (SomeOutcome _ _ o)) = case l of
         let loop = loopOf scope
          in none {spawnsIn = loop <* spawnOf o, notesOf = loop <* notesDone o}
     PlanLayer -> none {corrected = correctedBy o, staged = stagedBy o}
-    BuildLayer -> none {draft = built o, slicing = slicingOf o}
+    BuildLayer -> none {draft = built o, slicing = drawsSlices o}
     ReviewLayer ->
         none
             { problems = reviewProblems o
@@ -1858,9 +1862,9 @@ effects n scope (AnyOutcome l (SomeOutcome _ _ o)) = case l of
     TicketLayer -> none {written = ticketOf o, staged = briefed o}
     FanLayer ->
         none
-            { fanned = fanOutcome n scope o
+            { fanned = fanOutcome n (ScopedFan scope) o
             , bases = basesOf o
-            , staged = replans o
+            , staged = NothingAgreed <$ guard (startsRound o)
             , ends = endsWork o
             }
     PickLayer -> none
@@ -1879,7 +1883,7 @@ effects n scope (AnyOutcome l (SomeOutcome _ _ o)) = case l of
             , ends = False
             , corrected = Nothing
             , staged = Nothing
-            , slicing = Nothing
+            , slicing = False
             , judged = Nothing
             , touched = Nothing
             , reviewing = Nothing
@@ -2015,21 +2019,6 @@ reviewed requirements state =
     whole = Set.fromList live
     live = map fst (Requirement.live requirements)
 
--- | The correction an @adjust@ records.
-correctedBy :: Outcome (s :: PlanStep) l -> Maybe Correction
-correctedBy = \case
-    AdjustDone c -> Just c
-    PlanDone _ -> Nothing
-    SimplifyPlanDone -> Nothing
-    GeneralizePlanDone -> Nothing
-    StandardsPlanDone -> Nothing
-    AlignPlanDone -> Nothing
-    PresentDone -> Nothing
-    ConfirmConfirmed -> Nothing
-    ConfirmAdjusted -> Nothing
-    ConfirmQuestions -> Nothing
-    AdoptDone -> Nothing
-
 {- | A @confirm.confirmed@ confirms the plan round. The architect's
 @adopt.done@ hands a confirmed design back to its talk: the talk is open
 again, while a child forked before stays bound, so 'BriefAgreed', never
@@ -2088,32 +2077,6 @@ briefed = \case
     DocWritten _ -> Nothing
     ReviewCodeSpawned -> Nothing
     ReviewCodeHandedBack -> Nothing
-
--- | The ticket written or edited.
-ticketOf :: Outcome (s :: TicketStep) l -> Maybe Url
-ticketOf = \case
-    TicketWritten url -> Just url
-    ExplainDone -> Nothing
-    DocWritten _ -> Nothing
-    BriefWritten _ -> Nothing
-    ReviewCodeSpawned -> Nothing
-    ReviewCodeHandedBack -> Nothing
-
--- | What a build step's outcome needs of the slices.
-slicingOf :: Outcome (s :: BuildStep) l -> Maybe Slicing
-slicingOf = \case
-    SliceDone -> Just Drawn
-    ImplementSliceDone -> Nothing
-    ImplementDone _ -> Nothing
-    DraftDone _ -> Nothing
-    RefactorDone _ -> Nothing
-
--- | The slices hold what the outcome needs, or why not.
-sliced :: SliceWork -> Slicing -> Either Refusal ()
-sliced slices = \case
-    Drawn -> case Work.nodesOf Slice.kind slices of
-        [] -> Left NoSlice
-        _ : _ -> Right ()
 
 {- | The reviewers a @review_plan.done@ plants in its own write, before it,
 so the reviewers' await it leads to waits on them: at the run's first
@@ -2453,32 +2416,6 @@ standingRoles logged = map (.role) . filter (not . missed) . researchersIn logge
 missed :: Researcher -> Bool
 missed researcher = any (not . qualifies . snd) researcher.ended
 
--- | The spawn of a research loop's researcher.
-spawnOf :: Outcome (s :: GatherStep) l -> Maybe ()
-spawnOf = \case
-    ResearchSpawned -> Just ()
-    ResearchHandedBack -> Nothing
-    InterviewAsked -> Nothing
-    DeriskResearchSpawned -> Just ()
-    DeriskResearchHandedBack -> Nothing
-    DeriskInterviewAsked -> Nothing
-    DiscussAsked -> Nothing
-    NotesDone -> Nothing
-    DetectDone -> Nothing
-
--- | The merge of a research loop's notes.
-notesDone :: Outcome (s :: GatherStep) l -> Maybe ()
-notesDone = \case
-    NotesDone -> Just ()
-    ResearchSpawned -> Nothing
-    ResearchHandedBack -> Nothing
-    InterviewAsked -> Nothing
-    DeriskResearchSpawned -> Nothing
-    DeriskResearchHandedBack -> Nothing
-    DeriskInterviewAsked -> Nothing
-    DiscussAsked -> Nothing
-    DetectDone -> Nothing
-
 {- | A @review_plan.done@'s plants, and the most shards a fresh plan of its
 lanes and groups may have within the cap ('Reviewer.shardsFit'), which a
 refusal past the cap tells.
@@ -2511,62 +2448,6 @@ seedAt tiered state groups =
         tiered.tier
         tiered.facts
         (GroupCount (genericLength groups))
-
--- | The draft PR a draft names.
-built :: Outcome (s :: BuildStep) l -> Maybe DraftPr
-built = \case
-    DraftDone pr -> Just pr
-    SliceDone -> Nothing
-    ImplementSliceDone -> Nothing
-    ImplementDone _ -> Nothing
-    RefactorDone _ -> Nothing
-
-{- | A breakdown, logged at seq @n@, closes its fan-out's drafted plan; a
-legacy one listing its tasks sets them, each under an id no breakdown of
-the run names. Its end is checked as it is written ('leaves').
--}
-fanOutcome ::
-    Natural ->
-    ScopePath ->
-    Outcome (s :: FanStep) l ->
-    Map ScopedFan TaskWork ->
-    Either Task.Refusal (Map ScopedFan TaskWork)
-fanOutcome n scope outcome fans = case outcome of
-    BreakdownDone fan made ->
-        (\closed -> Map.insert (here fan) closed fans) <$> case made of
-            TasksAdded -> Task.agreed (fanIn fans (here fan))
-            TasksListed tasks ->
-                traverse_ (Task.unnamed (Map.elems fans) . (.id)) (Event.taskList tasks)
-                    >> Task.broken n tasks (fanIn fans (here fan))
-    MergeDone fan _ -> fans <$ Task.closed (fanIn fans (here fan))
-    MergeNextRound fan -> fans <$ Task.closed (fanIn fans (here fan))
-  where
-    here = ScopedFan scope
-
--- | The 10x's next round agrees on its plan anew.
-replans :: Outcome (s :: FanStep) l -> Maybe Agreed
-replans = \case
-    MergeNextRound _ -> Just NothingAgreed
-    BreakdownDone _ _ -> Nothing
-    MergeDone _ _ -> Nothing
-
-{- | The run's work ends: @merge.done@. A next round goes on, its epics
-still open for it.
--}
-endsWork :: Outcome (s :: FanStep) l -> Bool
-endsWork = \case
-    MergeDone _ _ -> True
-    MergeNextRound _ -> False
-    BreakdownDone _ _ -> False
-
--- | The bases a breakdown's tasks name.
-basesOf :: Outcome (s :: FanStep) l -> [Base]
-basesOf = \case
-    BreakdownDone _ made -> case made of
-        TasksAdded -> []
-        TasksListed tasks -> map (.base) (Event.taskList tasks)
-    MergeDone _ _ -> []
-    MergeNextRound _ -> []
 
 {- | Every epic these bases name is one the run opened, at any stage
 ('Epic.opened'): a task never builds on an epic before its @epic_opened@.
@@ -2927,7 +2808,7 @@ unworked state scope = \case
     Slices ->
         idle
             [slice | OnSlice slice <- spanNodes]
-            (Work.unsettled Slice.kind state.slices)
+            (Work.unsettled Slice.sliceKind state.slices)
     Reviewers ->
         idle
             [reviewer | OnReviewer reviewer <- spanNodes]
@@ -3398,7 +3279,7 @@ jobChanged state event =
         [ slice
         | OfWorkgraph (SliceChanged slice) <- [event]
         , not (null (Work.attemptsOf state.slices slice.id))
-        , Just old <- [Work.lookupNode Slice.kind state.slices slice.id]
+        , Just old <- [Work.lookupNode Slice.sliceKind state.slices slice.id]
         , Slice.roleOf old.job /= Slice.roleOf slice.job
         ]
 
