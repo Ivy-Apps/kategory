@@ -130,7 +130,9 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 )
             , ("in draft", onPull InDraft)
             , ("closed", onPull ClosedUnmerged)
-            , ("into another branch", onPull (BasedOn (Branch "epic/x")))
+            , ("into another branch", onPull (BasedOn (Branch "epic/x") OpenThere))
+            , ("draft into another branch", onPull (BasedOn (Branch "epic/x") DraftThere))
+            , ("over on another branch", onPull (BasedOn (Branch "epic/x") OverThere))
             , ("GitHub does not show", noPullShown)
             ]
             $ \(name, changed') -> it ("of a PR " <> name) $ \world -> do

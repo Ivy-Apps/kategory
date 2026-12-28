@@ -21,7 +21,8 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
         it "is closed when closed unmerged" $
             stateOf (pull ClosedUnmerged) `shouldBe` Closed
         it "is another base's when it does not go to the default branch" $
-            stateOf (pull (BasedOn (Branch "epic/x"))) `shouldBe` OtherBase
+            [stateOf (pull (BasedOn (Branch "epic/x") there)) | there <- [minBound ..]]
+                `shouldBe` map OtherBase [OpenThere, DraftThere, OverThere]
         it "is a draft" $
             stateOf (pull InDraft) `shouldBe` Draft
         it "is conflicting before anything else of an open PR" $
@@ -322,7 +323,7 @@ weakened =
         )
     , ("merged", atStage (MergedAt (at 0)))
     , ("closed", atStage ClosedUnmerged)
-    , ("other base", atStage (BasedOn (Branch "epic/x")))
+    , ("other base", atStage (BasedOn (Branch "epic/x") OpenThere))
     , ("draft", atStage InDraft)
     , ("behind main", onPull (\green -> green {mergeability = Barred BehindMain}))
     , ("a rule", onPull (\green -> green {mergeability = Barred ByRule}))

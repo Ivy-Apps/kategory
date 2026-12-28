@@ -175,28 +175,53 @@ repoFacts viewer repo = do
 
 {- | A PR's facts, as far as its stage asks: a merged PR's merge state always
 reads @UNKNOWN@, and its long list of checks is nobody's concern. On another
-base nothing else is: a merge into an epic's branch is not one into main.
+base nothing else is: a merge into an epic's branch is not one into main. One
+up for merge whose merge state GitHub has not computed gives @unknown@.
 -}
-pullFacts :: Branch -> Object -> Parser PullFacts
-pullFacts main pull = do
+pullFacts :: Parser PullAnswer -> Branch -> Object -> Parser PullAnswer
+pullFacts unknown main pull = do
     head' <- shaAt "headRefOid" pull
     base <- Branch <$> pull .: "baseRefName"
-    PullFacts head'
-        <$> if base == main then pull .: "state" >>= stage else pure (BasedOn base)
-  where
-    stage = \case
-        "MERGED" -> MergedAt <$> pull .: "mergedAt"
-        "CLOSED" -> pure ClosedUnmerged
-        "OPEN" ->
-            pull .: "isDraft" >>= \case
-                True -> pure InDraft
-                False -> UpForMerge <$> openFacts pull
+    let told = Told . PullFacts head'
+        stage = \case
+            "MERGED" -> told . MergedAt <$> pull .: "mergedAt"
+            "CLOSED" -> pure (told ClosedUnmerged)
+            "OPEN" ->
+                pull .: "isDraft" >>= \case
+                    True -> pure (told InDraft)
+                    False ->
+                        pull .: "mergeStateStatus" >>= \case
+                            "UNKNOWN" -> unknown
+                            state ->
+                                told . UpForMerge
+                                    <$> (openFacts pull =<< mergeabilityOf state)
+            other -> unknownCase "PR state" other
+    if base == main
+        then pull .: "state" >>= stage
+        else told . BasedOn base <$> elsewhere pull
+
+elsewhere :: Object -> Parser Elsewhere
+elsewhere pull =
+    pull .: "state" >>= \case
+        "MERGED" -> pure OverThere
+        "CLOSED" -> pure OverThere
+        "OPEN" -> (\draft -> if draft then DraftThere else OpenThere) <$> pull .: "isDraft"
         other -> unknownCase "PR state" other
 
-openFacts :: Object -> Parser OpenFacts
-openFacts pull = do
+-- | GitHub's word on whether an open PR merges, once it has computed it.
+mergeabilityOf :: Text -> Parser Mergeability
+mergeabilityOf = \case
+    "CLEAN" -> pure Mergeable
+    "UNSTABLE" -> pure Mergeable
+    "HAS_HOOKS" -> pure Mergeable
+    "DIRTY" -> pure Conflicted
+    "BEHIND" -> pure (Barred BehindMain)
+    "BLOCKED" -> pure (Barred ByRule)
+    other -> unknownCase "merge state" other
+
+openFacts :: Object -> Mergeability -> Parser OpenFacts
+openFacts pull mergeability = do
     branch <- Branch <$> pull .: "headRefName"
-    mergeability <- pull .: "mergeStateStatus" >>= mergeabilityOf
     checks <- rollup pull
     opinions <-
         catMaybes <$> (pull .: "latestOpinionatedReviews" >>= wholePage opinion)

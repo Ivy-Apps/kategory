@@ -25,7 +25,7 @@ stateName :: PullState -> Text
 stateName = \case
     Merged _ -> "merged"
     Closed -> "closed"
-    OtherBase -> "other_base"
+    OtherBase _ -> "other_base"
     Draft -> "draft"
     Conflicting -> "conflicting"
     Red _ -> "red"

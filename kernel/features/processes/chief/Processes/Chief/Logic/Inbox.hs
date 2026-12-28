@@ -709,7 +709,7 @@ phaseOf = \case
     Closed -> ClosedPhase
     ChecksRunning -> ChecksOpen
     CheckMissing _ -> ChecksOpen
-    OtherBase -> StillOpen
+    OtherBase _ -> StillOpen
     Draft -> StillOpen
     Conflicting -> StillOpen
     Red _ -> StillOpen

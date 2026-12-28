@@ -20,6 +20,16 @@ module Processes.Chief.Logic.Pull.Reads (
     nowAndBefore,
     failingSince,
 
+    -- * The reads of a watch that has a roadmap too
+    Paces (ofRuns, ofItems),
+    freshPaces,
+    PullList (..),
+    TickCall (..),
+    tickCall,
+    listAnswered,
+    limitToldBoth,
+    ancestryFailed,
+
     -- * Who may be at work
     holdInLogs,
     leadsOf,

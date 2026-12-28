@@ -99,12 +99,29 @@ spec = describe "Processes.Chief.Logic.Pull.Query" $ do
             $ map
                 (stageWith . (("mergeStateStatus" .= t "UNKNOWN") :))
                 [["state" .= t "CLOSED"], ["isDraft" .= True], ["baseRefName" .= t "epic/x"]]
-                `shouldBe` [Right ClosedUnmerged, Right InDraft, Right (BasedOn (Branch "epic/x"))]
-        it "reads a PR on another base as that, merged, closed or a draft" $
+                `shouldBe` [ Right ClosedUnmerged
+                           , Right InDraft
+                           , Right (BasedOn (Branch "epic/x") OpenThere)
+                           ]
+        it "reads a PR on another base as that, and whether it is over or a draft there" $
             map
                 (stageWith . (["baseRefName" .= t "epic/x", "mergedAt" .= at 300] <>))
                 [["state" .= t "MERGED"], ["state" .= t "CLOSED"], ["isDraft" .= True]]
-                `shouldBe` replicate 3 (Right (BasedOn (Branch "epic/x")))
+                `shouldBe` map
+                    (Right . BasedOn (Branch "epic/x"))
+                    [OverThere, OverThere, DraftThere]
+        it "tells of an unknown merge state for that item's PR alone, and refuses today's list whole" $ do
+            let told parse =
+                    parse
+                        (7 :| [9])
+                        ( reply "query Pulls {}" agent [] $
+                            repository someRules [("p7", inMergeState "UNKNOWN"), ("p9", mergedPull)]
+                        )
+                mergedPull = with ["state" .= t "MERGED", "mergedAt" .= at 300]
+            fmap answersOf (told parseItemPulls)
+                `shouldBe` Right [(7, NotToldYet), (9, Told (PullGen.pull (MergedAt (at 300))))]
+            told parsePulls
+                `shouldBe` Left "Error in $: GitHub has not computed yet whether the PR merges"
         it "reads a dismissed review as no opinion" $
             fmap
                 opinionsOf

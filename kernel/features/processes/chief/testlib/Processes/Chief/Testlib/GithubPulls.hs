@@ -197,7 +197,8 @@ pullJson pull =
         ("headRefOid" .= shaText pull.head) : itsState : case pull.stage of
             MergedAt at -> [mainBase, "mergedAt" .= at]
             ClosedUnmerged -> [mainBase]
-            BasedOn base -> ["baseRefName" .= branchText base, "isDraft" .= False]
+            BasedOn base there ->
+                ["baseRefName" .= branchText base, "isDraft" .= (there == DraftThere)]
             InDraft -> [mainBase, "isDraft" .= True]
             UpForMerge open -> mainBase : "isDraft" .= False : openPairs open
   where
@@ -242,7 +243,9 @@ stateText :: Stage -> Text
 stateText = \case
     MergedAt _ -> "MERGED"
     ClosedUnmerged -> "CLOSED"
-    BasedOn _ -> "OPEN"
+    BasedOn _ OverThere -> "CLOSED"
+    BasedOn _ OpenThere -> "OPEN"
+    BasedOn _ DraftThere -> "OPEN"
     InDraft -> "OPEN"
     UpForMerge _ -> "OPEN"
 
