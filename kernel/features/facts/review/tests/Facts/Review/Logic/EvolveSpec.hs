@@ -56,6 +56,7 @@ import Facts.Review.Data.Stored.Slot (
  )
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Source (SourceOrigin (..))
+import Facts.Review.Data.Stored.Tier (Tier (..))
 import Facts.Review.Logic.Evolve (
     Duty (..),
     Lifecycle (Done, Planned, Running),
@@ -68,9 +69,9 @@ import Facts.Review.Logic.Log (OrderedShard (..))
 import Facts.Review.Logic.Seed (
     GroupCount (..),
     Reach (..),
-    Tier (..),
     lockedReviewers,
     shardsPerReviewer,
+    slotReads,
  )
 import Facts.Review.Testlib.ReviewerGen (genFacts, genReviewer, genTier)
 import Facts.Review.Testlib.ShardGen (genShardRef)
@@ -255,7 +256,7 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                             slotsPlanted (allWhole shards) locked [] Work.empty
                         ]
                     readsOf lane =
-                        [ toList (Slot.slotReads (shardsPerReviewer lane) order p.shard)
+                        [ toList (slotReads (shardsPerReviewer lane) order p.shard)
                         | p <- placed
                         , reviewerId p.reviewer == LaneId lane
                         ]

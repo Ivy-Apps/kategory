@@ -491,6 +491,7 @@ library facts-review
     Facts.Review.Data.Stored.Source
     Facts.Review.Data.Stored.Step.Review
     Facts.Review.Data.Stored.Step.ReviewRun
+    Facts.Review.Data.Stored.Tier
     Facts.Review.Data.Stored.Verification
     Facts.Review.Effects.Ctx
     Facts.Review.Effects.Impl.Ctx
@@ -501,6 +502,7 @@ library facts-review
     Facts.Review.Logic.DiffLines
     Facts.Review.Logic.Evolve
     Facts.Review.Logic.Fence
+    Facts.Review.Logic.Fingerprint
     Facts.Review.Logic.Gather
     Facts.Review.Logic.Handback
     Facts.Review.Logic.Log
@@ -1484,6 +1486,7 @@ library facts-review-tests
     Facts.Review.Logic.ConversationSpec
     Facts.Review.Logic.DiffLinesSpec
     Facts.Review.Logic.EvolveSpec
+    Facts.Review.Logic.FingerprintSpec
     Facts.Review.Logic.GatherSpec
     Facts.Review.Logic.HandbackSpec
     Facts.Review.Logic.LogSpec

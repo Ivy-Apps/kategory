@@ -91,9 +91,7 @@ import Facts.Review.Data.Stored.Reviewer (
     LockedReviewer,
     Reviewer (..),
     ReviewerId (..),
-    groupRole,
     laneOf,
-    laneRole,
     laneText,
     originText,
     spawnable,
@@ -105,14 +103,14 @@ import Facts.Review.Data.Stored.Slot (
     Slot (..),
     parseSlot,
     placedSlot,
-    readings,
     slotText,
  )
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Source (SourceOrigin (..))
+import Facts.Review.Data.Stored.Tier (Tier (..))
 import Facts.Review.Logic.Log (OrderedShard (..))
 import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Seed (Reach (..), Tier (..), shardsPerReviewer)
+import Facts.Review.Logic.Seed (Reach (..), readings, shardsPerReviewer)
 import Numeric.Natural (Natural)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (SpanId, newShardId, seamsShard)
@@ -127,8 +125,8 @@ reviewer for a group. Each is in the kind's worker's family.
 -}
 roleOf :: ReviewerId -> AgentRole
 roleOf = \case
-    LaneId lane -> laneRole lane
-    GroupId _ -> groupRole
+    LaneId lane -> Roles.laneRole lane
+    GroupId _ -> Roles.groupRole
 
 {- | A slot per node, as a span. Its caps by Fuel: live slots per plan
 ('pastCap'). At every Fuel: 4 workers in all, the first included, and at
