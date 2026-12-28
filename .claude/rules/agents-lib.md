@@ -12,9 +12,10 @@ paths:
   What only a subagent needs (asking its caller, hand-back, its context
   budget) is in `roles/shared/common.md`, the base profile's `forRole`, so a
   lead never reads it.
-  `lead.md`, `topics/checks.md`, `topics/fuel.md`, `topics/fuel-lead.md`,
-  `topics/glossary.md` and `topics/state-lead.md` are for the agent leading a
-  session. `checks.md` (the one Checks block) is also in the roles that run
+  The agent leading a session gets `lead.md` and the `engineer` role's topics
+  (`topics` in `default.nix`): the engineering fragments, `checks.md`,
+  `fuel.md`, `fuel-lead.md`, `glossary.md` and `state-lead.md`.
+  `checks.md` (the one Checks block) is also in the roles that run
   checks: the builders (`shared/building.md`'s roles), `checker`, `spike`,
   `qa-runner`, `engineer` and `review-lead`. `fuel.md` is also in the roles
   with Fuel rows (`fuelSkills` in `default.nix`): `engineer`, `researcher`,
@@ -24,10 +25,16 @@ paths:
   in the leads, `engineer` and `review-lead`, and in no worker: a worker's
   own prose defines the terms it uses (`shared/building.md` defines Slice).
   Plain committed markdown.
-- `topics/engineering.md` - the coding style and engineering principles, in
-  the lead and every role that writes, reviews or researches code (all but
-  `checker`). Its `@tests@` becomes the store path of
-  `topics/engineering/tests.md` through `replaceVars`.
+- The engineering instructions are four fragments in `topics/`, and
+  `flows/steps.nix` nests them into sets. `apps/agent-context/contexts.lock`
+  says who gets each.
+  - `engineering.md` - simplicity, principles, asking, claims, reading code.
+  - `path-rules.md` - read a range with Read, so path rules load. It has no
+    heading: it is the last bullet of `engineering.md`'s Reading code.
+  - `structure.md` - structuring code.
+  - `coding.md` - domain modeling, coding style, testing, finishing a diff. Its
+    `@tests@` becomes the store path of `topics/engineering/tests.md` through
+    `replaceVars`.
 - `topics/fuel.md` holds no rows: the kernel is the only place a Fuel
   changes a step. A lead's rows (engineer, 10x, architect, upgrader, fleet) are
   printed by `state next` and `state resume` at its run's Fuel. A worker's

@@ -150,7 +150,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   Context is chosen by ROI: a built-in for a tool or a platform the task never touches costs tokens and gives nothing.
   Instructions are small fragments that compose, so a role is built from the pieces its job needs.
   Split a fragment when two roles need different parts of it, never ahead of that.
-  The goal: every role that writes or reviews code gets the code rules, and the researcher, which only finds facts, does not.
+  Every role that writes or reviews code gets the code rules, and the researcher, which only finds facts, does not.
   The goal: the kernel adds a reference itself when it can tell it is needed, logs what agents load, and we trim by that.
   The goal: a committed snapshot pins the exact context the build gives each role and lead.
   A change to it is then a visible diff, never an accident, and one command prints the full text for a person to read.
