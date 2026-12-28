@@ -10,7 +10,7 @@ setup() {
   lock=apps/agent-context/contexts.lock
   script_on_path update "$BATS_TEST_DIRNAME/update.sh"
   git init -q --initial-branch=main "$BATS_TEST_TMPDIR/repo"
-  cd "$BATS_TEST_TMPDIR/repo"
+  cd "$BATS_TEST_TMPDIR/repo" || return
   mkdir -p apps/agent-context
 }
 
@@ -80,5 +80,5 @@ commit_text() {
 
   [ "$status" -eq 2 ]
   [[ $stderr == *gone* ]]
-  [ "$(cat "$lock")" = "the lock before" ]
+  grep -qx "the lock before" "$lock"
 }

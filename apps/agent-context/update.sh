@@ -50,6 +50,7 @@ keys=$(jq -r '.texts | keys[]' "${locks[@]}")
 mapfile -t texts <<<"$keys"
 git --no-pager --literal-pathspecs diff --no-ext-diff "$fork" -- "${texts[@]}"
 
-# Not cp, which would give it the store file's read-only mode.
+# Not cp, which gives a lock that does not exist yet the store file's read-only
+# mode.
 cat "$built" >"$lock"
 echo "agent-context: wrote $lock"
