@@ -6,6 +6,7 @@ module App.E2E.HooksSpec (spec) where
 import App.E2E.Drive
 import App.E2E.Harness
 import App.Testlib.World (ready)
+import Control.Applicative ((<|>))
 import Data.Aeson (Value (Null, String), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (for_)
@@ -46,7 +47,7 @@ spec = stateSpec $ \bin hookBin -> do
             implementerBound bin hookBin repo
             let noted = "Gap: setup tool papercut slow grep\nDecided: kept SQLite\n"
                 linesLogged =
-                    map (\(kind, payload) -> (kind, field "text" payload))
+                    map (\(kind, payload) -> (kind, field "text" payload <|> field "words" payload))
                         <$> (eventsOf ["gap", "decision"] repo =<< runOf bin repo)
                 once = [("gap", Just (String "slow grep")), ("decision", Just (String "kept SQLite"))]
             _ <-
