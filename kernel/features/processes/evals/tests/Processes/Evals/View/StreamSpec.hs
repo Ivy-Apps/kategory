@@ -121,11 +121,13 @@ spec = describe "readTranscript" $ do
         it "counts a message once, however many lines it takes" . hedgehog $ do
             id' <- forAll genId
             spent <- forAll (usage <$> genCount <*> genCount <*> genCount <*> genCount)
-            before <- forAll genStream
-            let once = started : spends id' spent : before
-                again = started : spends id' spent : spends id' spent : before
+            others <- forAll (Gen.list (Range.constant 0 8) genMessage)
+            let one = spends id' spent
+                opened = transcriptOf . ([started, one] <>)
+            repeated <- forAll (spliced (pure one) others)
 
-            transcriptOf again === transcriptOf once
+            cover 30 "a repeat past another" (one `elem` dropWhile (== one) repeated)
+            opened repeated === opened others
   where
     -- Lines that would each change the transcript, were they read.
     later =
@@ -339,12 +341,19 @@ genStream = do
 genLine :: Gen Value
 genLine =
     Gen.frequency
-        [ (8, message <$> genId <*> pure [] <*> genUsage <*> (pure <$> genBlock))
-        , (1, failed <$> genId <*> (pure <$> genBlock))
+        [ (9, genMessage)
         ,
             ( 1
             , Gen.element [started, finished 7, ended "error_max_turns" ["is_error" .= True]]
             )
+        ]
+
+-- | A line of the turn that neither starts nor ends one.
+genMessage :: Gen Value
+genMessage =
+    Gen.frequency
+        [ (8, message <$> genId <*> pure [] <*> genUsage <*> (pure <$> genBlock))
+        , (1, failed <$> genId <*> (pure <$> genBlock))
         ]
   where
     genUsage = do

@@ -239,12 +239,18 @@ writes = any wrote . shellSteps cwd
 wrote :: Step -> Bool
 wrote = \case
     Ran command -> command.wroteFile
-    _ -> False
+    UnreadState -> False
+    Spawned _ -> False
+    Edited -> False
+    Messaged -> False
 
 isRan :: Step -> Bool
 isRan = \case
     Ran _ -> True
-    _ -> False
+    UnreadState -> False
+    Spawned _ -> False
+    Edited -> False
+    Messaged -> False
 
 -- | Text of the pieces a shell reader trips on, and of any character.
 genShellText :: Gen Text

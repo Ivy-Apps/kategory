@@ -40,8 +40,9 @@ readTranscript cwd stream =
     Transcript
         { steps = concat [steps | Called steps <- blocks]
         , final = case unsnoc blocks of
-            Just (_, Wrote text) | end.clean -> Just text
-            _ -> Nothing
+            Just (_, Wrote text) -> if end.clean then Just text else Nothing
+            Just (_, Called _) -> Nothing
+            Nothing -> Nothing
         , session = listToMaybe [session | Started (Just session) <- take 1 fromStart]
         , tokens =
             -- Each line of a message repeats the usage of the whole message.
