@@ -26,7 +26,10 @@ spec = describe "v_decisions" $ do
                 [ logOf
                     "r1"
                     [ ("decision", "{'by':{'kind':'lead'},'important':true,'words':'Kept SQLite'}")
-                    , ("decision", "{'by':{'kind':'worker','role':'implementer'},'words':'One table'}")
+                    ,
+                        ( "decision"
+                        , "{'by':{'kind':'worker','role':'implementer'},'words':'One table'}"
+                        )
                     ]
                 ]
                 `shouldReturn` [ ["r1", "4", "lead", "1", "0", "\\N", "Kept SQLite"]
@@ -45,7 +48,7 @@ spec = describe "v_decisions" $ do
                 [logOf "r1" (provenOn "design")]
                 `shouldReturn` [["6", "chief", "0", "0", "Which?", "v1"]]
 
-        it "the time of each line, and its own run's step then, for two runs at one time" $
+        it "each line's time and its own run's step then, for two runs at one time" $
             viewed
                 "run_id, time, step"
                 [ logAt "plan" "r1" [decision]
@@ -79,7 +82,9 @@ spec = describe "v_decisions" $ do
                 [ logOf "r1" (provenOn "design")
                 , logOf
                     "r2"
-                    (forwarded "r2:4" "design" <> [answered "r2:4" "{'kind':'parent_run','run':'r1'}" proven])
+                    ( forwarded "r2:4" "design"
+                        <> [answered "r2:4" "{'kind':'parent_run','run':'r1'}" proven]
+                    )
                 ]
                 `shouldReturn` [["r1", "6"]]
 
@@ -100,7 +105,8 @@ spec = describe "v_decisions" $ do
         it "an answer to a question retagged to security" $
             viewed
                 "question, withheld"
-                [ logOf "r1" $
+                [ logOf
+                    "r1"
                     [ asked "design" "r1:4"
                     , ("retagged", "{'qid':'r1:4','question_kind':'security'}")
                     , ("forwarded", "{'qid':'r1:4','to':{'kind':'user'}}")
@@ -153,7 +159,9 @@ logAt step ofRun events =
 -- | The event of this type and payload, its quotes spelled @'@, read as the store reads it.
 stored :: (Text, Text) -> Event
 stored (kind, payload) =
-    case decodeRow shipped (eventRow (line 1 started)) {Row.eventType = kind, Row.payload = json} of
+    case decodeRow
+        shipped
+        (eventRow (line 1 started)) {Row.eventType = kind, Row.payload = json} of
         Known envelope -> envelope.event
         other -> error (show other)
   where
@@ -193,13 +201,19 @@ provenOn' qid kind = forwarded qid kind <> [answered qid user proven]
 
 -- | This question of this kind, put to the user.
 forwarded :: Text -> Text -> [(Text, Text)]
-forwarded qid kind = [asked kind qid, ("forwarded", "{'qid':'" <> qid <> "','to':{'kind':'user'}}")]
+forwarded qid kind =
+    [asked kind qid, ("forwarded", "{'qid':'" <> qid <> "','to':{'kind':'user'}}")]
 
 -- | An answer to this question, by this giver, with who decided it.
 answered :: Text -> Text -> Text -> (Text, Text)
 answered qid by decidedBy =
     ( "answered"
-    , "{'qid':'" <> qid <> "','reply':'chose','answer':'v1','by':" <> by <> decidedBy <> "}"
+    , "{'qid':'"
+        <> qid
+        <> "','reply':'chose','answer':'v1','by':"
+        <> by
+        <> decidedBy
+        <> "}"
     )
 
 user :: Text
