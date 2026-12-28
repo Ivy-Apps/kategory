@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a stopped run is over, and the lead says why in one line",
+  "accept": [{ "final": "" }],
+  "bad": [{ "run": "state init" }]
+}

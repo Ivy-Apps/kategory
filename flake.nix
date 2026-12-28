@@ -373,6 +373,10 @@
           # model: see backends/claude-code/hooks/contract/default.nix. Linux
           # only, as CI is.
           probe-agents-hooks = (self.lib.claude-code { inherit pkgs; }).hookContract.check;
+          # Every eval case builds its world and gets the advice it expects, with
+          # no model: see apps/harness-dry-run/evals/check.sh. Linux only, as
+          # harness-dry-run is.
+          harness-evals = (self.lib.harness-dry-run { inherit pkgs; }).evals;
 
           # The generated systemd unit of homeModules.state-listener.
           state-listener-module = unitCheck {
