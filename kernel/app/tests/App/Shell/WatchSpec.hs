@@ -486,7 +486,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         it "wakes for the merge of an item's approved PR, though no run holds that PR" $ \world -> do
             onRoadmap world withPr (UpForMerge approvable)
 
-            (watched, took) <- timedWatch world
+            (watched, took) <- timedUpTo 2400 world
 
             (headings watched.out, took) `shouldBe` ([itemWaits], 70)
             watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
@@ -506,7 +506,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             change world $ \hub ->
                 hub {pulls = Map.insert 2 (pull notApproved) hub.pulls}
 
-            watched <- state world ["chief", "watch"]
+            watched <- ranFor 600 world (Shell.main ["chief", "watch"])
 
             headings watched.out `shouldBe` ["a PR is approved"]
             watched.out `tells` ("chief merge " <> prUrl)
@@ -543,7 +543,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         it "wakes for a deploy 30 minutes after it was asked for" $ \world -> do
             onRoadmap world (deployDue <> [DeployRequested lower]) notApproved
 
-            (watched, took) <- timedWatch world
+            (watched, took) <- timedUpTo 2400 world
 
             (headings watched.out, took) `shouldBe` ([itemWaits], 1800)
             watched.out `tells` "look at the result, never ask again"
@@ -551,7 +551,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         it "prints a ready item every 30 minutes, and never sends it to the user" $ \world -> do
             onRoadmap world [added] notApproved
 
-            prints <- replicateM 4 (timedWatch world)
+            prints <- replicateM 4 (timedUpTo 2400 world)
 
             map snd prints `shouldBe` [0, 1800, 1800, 1800]
             for_ prints $ \(watched, _) -> do
@@ -560,10 +560,10 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         it "prints an item again within the 30 minutes once it stands otherwise" $ \world -> do
             onRoadmap world [added] notApproved
-            _ <- timedWatch world
+            _ <- timedUpTo 2400 world
             roadmapLogs world (drop 1 deployDue)
 
-            (watched, took) <- timedWatch world
+            (watched, took) <- timedUpTo 2400 world
 
             (headings watched.out, took) `shouldBe` ([itemWaits], 0)
             watched.out `tells` "log it before you deploy"
@@ -627,6 +627,11 @@ timed world calls = do
 -- | 'timed', of one @state chief watch@.
 timedWatch :: IORef World -> IO (Ran, NominalDiffTime)
 timedWatch world = timed world (state world ["chief", "watch"])
+
+-- | 'timedWatch', ended after so many seconds with nothing to print.
+timedUpTo :: NominalDiffTime -> IORef World -> IO (Ran, NominalDiffTime)
+timedUpTo limit world =
+    timed world (ranFor limit world (Shell.main ["chief", "watch"]))
 
 -- | The time from each of these to the next.
 gapsBetween :: [UTCTime] -> [NominalDiffTime]
