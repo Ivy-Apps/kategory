@@ -1,7 +1,8 @@
-{- | What an item's merge waits for. The hub, the watch and the merge guard
-all ask here, so they give one answer.
+{- | Which item a pull request is, and what an item's merge waits for. The hub,
+the watch and the merge guard all ask here, so they give one answer.
 -}
 module Facts.Roadmap.Logic.Merge (
+    itemOfPr,
     Holds (..),
     mergeHeld,
     sighted,
@@ -12,6 +13,7 @@ module Facts.Roadmap.Logic.Merge (
 ) where
 
 import Control.Applicative ((<|>))
+import Data.Foldable (find)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -25,8 +27,12 @@ import Facts.Roadmap.Data.Stored.Event (
     UnmergedPr (..),
     Why (..),
  )
-import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId)
-import Shared.Stored.StepArtifact (Sha)
+import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, samePr)
+import Shared.Stored.StepArtifact (PrAddress, Sha)
+
+-- | The live item of this pull request. One in no item is outside the roadmap, which holds nothing of it.
+itemOfPr :: PrAddress -> Roadmap -> Maybe ItemId
+itemOfPr pr = fmap (.id) . find (any (samePr pr) . (.pr)) . items
 
 -- | Whether the item's branch holds a commit. A read that failed is no answer: it is an error before this.
 data Holds = Holds | Lacks

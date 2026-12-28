@@ -3,27 +3,22 @@ for it: whether a branch holds the final head of an item it was built on. The
 rule itself is 'mergeHeld'.
 -}
 module Facts.Roadmap.Workflows.MergeGuard (
-    itemOfPr,
     mergeGuard,
     branchHolds,
 ) where
 
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE)
-import Data.Foldable (find, for_, toList)
+import Data.Foldable (for_, toList)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Effectful (Eff, (:>))
-import Facts.Roadmap.Data.Derived.Roadmap (Roadmap, items)
+import Facts.Roadmap.Data.Derived.Roadmap (Roadmap)
 import Facts.Roadmap.Data.Derived.Standing (HeldWhy)
-import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, samePr)
+import Facts.Roadmap.Data.Stored.Item (ItemId)
 import Facts.Roadmap.Logic.Merge (Holds (..), finalHeads, mergeHeld)
 import Shared.Effects.Git (Fetch (ShaOnOrigin), Git, fetchCommit, mergeBase)
-import Shared.Stored.StepArtifact (Branch (..), PrAddress, Sha, shaText)
-
--- | The live item of this pull request. One in no item is outside the roadmap, which holds nothing of it.
-itemOfPr :: PrAddress -> Roadmap -> Maybe ItemId
-itemOfPr pr = fmap (.id) . find (any (samePr pr) . (.pr)) . items
+import Shared.Stored.StepArtifact (Branch (..), Sha, shaText)
 
 {- | Why the item must not merge now, if it must not, or why that could not be
 read. The first argument reads whether its branch holds a commit. It is asked

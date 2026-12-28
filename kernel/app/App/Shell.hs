@@ -4842,7 +4842,7 @@ chiefMerge pr judged = runErrorNoCallStack $ do
                 -- Without the lock: a log that cannot be written stops no merge.
                 (_, chief) <-
                     orStop (replayed (NonEmpty.head runs.chiefLog).run runs.chiefLog)
-                let item = MergeGuard.itemOfPr pr chief.roadmap
+                let item = Roadmap.itemOfPr pr chief.roadmap
                 for_ item $
                     notHeldByRoadmap pr (membersOf runs) mergeable.commits.head chief.roadmap
                 change <-
