@@ -17,14 +17,15 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
+import Engine.Run.Stored.Event (EngineEvent (Started))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
 import Engine.Store.Effects.Log (Position (..))
+import Facts.Questions.Api (QuestionEvent (Forwarded))
+import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (
-    Above (TheUser),
-    Kind (Pick),
-    Reply (Chose),
- )
+import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
+import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Hedgehog (Gen, annotateShow, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -49,12 +50,8 @@ import Processes.Chief.Testlib.PullGen (
     says,
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (at)
-import Run.Event (
-    Decider (UserSaid),
-    Envelope (..),
-    Event (Chief, Forwarded, Started),
- )
-import Run.Event qualified as Event (Event (Answered), Start (..))
+import Run.Event (Envelope (..), Event (Chief, OfEngine, OfQuestion))
+import Run.Event qualified as Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf)
 import Run.Testlib.LogLines qualified as LogLines (start)
@@ -63,6 +60,7 @@ import Shared.Effects.Console (Console (Out))
 import Shared.Effects.Github (RateLimit (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))
 import Shared.Testlib.Spelled (runId, verbatim)
@@ -573,7 +571,9 @@ answersIn asker = appendsIn asker $ \line ->
     [answeredA (QId asker (line - 2))]
 
 answeredA :: QId -> Event
-answeredA qid = Event.Answered qid (Chose "A") TheUser (UserSaid (verbatim "K2 A"))
+answeredA qid =
+    Event.OfQuestion
+        (Event.Answered qid (Chose "A") TheUser (UserSaid (verbatim "K2 A")))
 
 {- | At this tick, the root run of this name, or its child run of this one, logs
 something. A run that is not there yet begins then, a child's root before it.
@@ -611,7 +611,7 @@ logsAs does qid = case does of
     Asks -> asks
     AsksAndHears -> asks <> [answeredA qid]
   where
-    asks = [asksWhich qid Pick Itself, Forwarded qid TheUser]
+    asks = [asksWhich qid Pick Itself, OfQuestion (Forwarded qid TheUser)]
 
 begins :: (Clock :> es, Log :> es) => RunId -> Principal -> Eff es ()
 begins run' principal = do
@@ -620,7 +620,7 @@ begins run' principal = do
         ( [ (inSession (SessionId "gone") (lineOf run' seq' event)) {ts}
           | null (foldMap (.events) before')
           , (seq', event) <-
-                [ (1, Started LogLines.start {Event.principal = principal})
+                [ (1, OfEngine (Started LogLines.start {Event.principal = principal}))
                 , (2, LineageGen.sessionBy (ByInit Nothing))
                 ]
           ]

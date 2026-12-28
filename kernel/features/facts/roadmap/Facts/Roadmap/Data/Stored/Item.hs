@@ -17,7 +17,8 @@ module Facts.Roadmap.Data.Stored.Item (
 
 import Data.Set (Set)
 import Data.Text (Text)
-import Shared.Stored.Id (EventRef, newPlanWord, planWord)
+import Shared.Stored.Id (EventRef)
+import Shared.Stored.ItemId (ItemId, itemIdText, newItemId, parseItemId)
 import Shared.Stored.StepArtifact (PrAddress (..), Url, sameRepo)
 
 data Item = Item
@@ -34,21 +35,6 @@ data Item = Item
     , source :: Source
     }
     deriving stock (Eq, Show)
-
-{- | An item by the id its author gives it. Built by 'newItemId' from a
-command's input, or by 'parseItemId' from the log.
--}
-newtype ItemId = ItemId Text
-    deriving stock (Eq, Ord, Show)
-
-itemIdText :: ItemId -> Text
-itemIdText (ItemId item) = item
-
-newItemId :: Text -> Either Text ItemId
-newItemId = fmap ItemId . newPlanWord "item"
-
-parseItemId :: Text -> Either Text ItemId
-parseItemId = fmap ItemId . planWord "item"
 
 -- | The lead that builds the item.
 data Role = Engineer | TenXEngineer

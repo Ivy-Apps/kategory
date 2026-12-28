@@ -19,6 +19,14 @@ module Run.Lifecycle (
 
 import Data.Text (Text)
 import Engine.Run.Stored.Child (Stop, StopCause)
+import Engine.Run.Stored.Event (EngineEvent (..))
+import Facts.Feedback.Api (FeedbackEvent (..))
+import Facts.Gaps.Api (GapEvent (..))
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Requirements.Api (RequirementEvent (..))
+import Facts.Review.Api (ReviewEvent (..))
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Run.Event (Event (..))
 
 -- | Where a run stands: it goes on, it stopped, or it left its flow.
@@ -67,85 +75,86 @@ agent ended with no hand-back.
 -}
 effectOf :: Event -> Effect
 effectOf = \case
-    Refused _ -> Logs
-    FedBack _ _ -> Logs
+    OfEngine (Refused _) -> Logs
+    OfFeedback (FedBack _ _) -> Logs
     Observed _ -> Logs
     SelfResumed _ -> Logs
-    Gapped _ -> Logs
-    GapMoved _ _ -> Logs
-    GapSourced _ _ -> Logs
-    GapSame _ _ -> Logs
-    UserNeededDone _ _ -> Logs
-    Voided _ _ -> Logs
-    Answered {} -> Logs
-    Noted {} -> Logs
-    ArtifactLogged {} -> Logs
-    Retiered _ _ -> Logs
-    SessionStarted _ -> Logs
-    Restarted -> Logs
-    SpanStarted _ -> Logs
-    SpanEnded {} -> Logs
-    SpanBound {} -> Logs
-    AgentEnded _ -> Logs
-    Stopped stop -> Stops stop
-    Reopened _ -> Reopens
-    Started _ -> Works
-    Extended _ -> Works
+    OfGap (Gapped _) -> Logs
+    OfGap (GapMoved _ _) -> Logs
+    OfGap (GapSourced _ _) -> Logs
+    OfGap (GapSame _ _) -> Logs
+    OfQuestion (UserNeededDone _ _) -> Logs
+    OfEngine (Voided _ _) -> Logs
+    OfQuestion Answered {} -> Logs
+    OfNote Noted {} -> Logs
+    OfNote ArtifactLogged {} -> Logs
+    OfNote (Retiered _ _) -> Logs
+    OfEngine (SessionStarted _) -> Logs
+    OfEngine Restarted -> Logs
+    OfEngine (SpanStarted _) -> Logs
+    OfEngine SpanEnded {} -> Logs
+    OfEngine SpanBound {} -> Logs
+    OfEngine (AgentEnded _) -> Logs
+    OfEngine (Stopped stop) -> Stops stop
+    OfEngine (Reopened _) -> Reopens
+    OfEngine (Started _) -> Works
+    OfEngine (Extended _) -> Works
     Took _ _ -> Works
-    Overridden _ _ -> Works
-    Asked _ _ -> Works
-    RetaggedSecurity _ -> Works
-    RuledOn _ _ -> Works
-    Forwarded _ _ -> Works
-    QuestionParked _ _ -> Works
-    Spawning _ -> Works
-    Spawned _ -> Works
-    Resumed _ _ -> Works
-    Gone _ _ -> Works
-    HandedBack {} -> Works
-    TaskMoved _ _ -> Works
-    Held _ _ -> Works
-    ActedOn _ _ -> Works
-    TaskAdded _ _ -> Works
-    TaskChanged _ _ -> Works
-    TaskDropped _ -> Works
-    WorkerHandedBack _ _ -> Works
-    WorktreeMoved _ _ -> Works
+    OfEngine (Overridden _ _) -> Works
+    OfQuestion (Asked _ _) -> Works
+    OfQuestion (RetaggedSecurity _) -> Works
+    OfQuestion (RuledOn _ _) -> Works
+    OfQuestion (Forwarded _ _) -> Works
+    OfQuestion (QuestionParked _ _) -> Works
+    OfWorkgraph (Spawning _) -> Works
+    OfWorkgraph (Spawned _) -> Works
+    OfWorkgraph (Resumed _ _) -> Works
+    OfWorkgraph (Gone _ _) -> Works
+    OfWorkgraph HandedBack {} -> Works
+    OfWorkgraph (TaskMoved _ _) -> Works
+    OfWorkgraph (Held _ _) -> Works
+    OfWorkgraph (ActedOn _ _) -> Works
+    OfWorkgraph (TaskAdded _ _) -> Works
+    OfWorkgraph (TaskChanged _ _) -> Works
+    OfWorkgraph (TaskDropped _) -> Works
+    OfEngine (WorkerHandedBack _ _) -> Works
+    OfEngine (WorktreeMoved _ _) -> Works
     HandedOver _ -> Works
-    EpicMoved _ _ -> Works
-    TaskHead _ _ -> Works
-    TaskBaseChanged {} -> Works
-    Instructed _ _ -> Works
-    Launched _ -> Works
-    UserNeeded _ -> Works
-    StopgapSet {} -> Works
-    StopgapUnset _ _ -> Works
-    SliceAdded _ -> Works
-    SliceChanged _ -> Works
-    SliceDropped _ -> Works
-    SliceMoved _ _ -> Works
-    RequirementAdded _ _ -> Works
-    RequirementChanged _ _ -> Works
-    RequirementDropped _ -> Works
-    ReviewerPlanted _ -> Works
-    ReviewerDropped _ -> Works
-    ReviewerMoved _ _ -> Works
-    ReviewGathered _ _ -> Works
-    CausesListed _ -> Works
-    CauseOwned _ _ -> Works
-    ShardPlanned _ -> Works
-    ShardDropped _ -> Works
-    FileDeferred _ _ -> Works
-    FileReviewed {} -> Works
-    FindingRaised {} -> Works
-    FindingTriaged _ _ -> Works
-    FindingVerified _ _ -> Works
-    VerifierPlanted _ _ -> Works
-    VerifiersPastCap _ -> Works
-    ConcernDropped _ _ -> Works
-    RequirementJudged {} -> Works
+    OfWorkgraph (EpicMoved _ _) -> Works
+    OfWorkgraph (TaskHead _ _) -> Works
+    OfWorkgraph TaskBaseChanged {} -> Works
+    OfNote (Instructed _ _) -> Works
+    OfEngine (Launched _) -> Works
+    OfQuestion (UserNeeded _) -> Works
+    OfNote StopgapSet {} -> Works
+    OfNote (StopgapUnset _ _) -> Works
+    OfWorkgraph (SliceAdded _) -> Works
+    OfWorkgraph (SliceChanged _) -> Works
+    OfWorkgraph (SliceDropped _) -> Works
+    OfWorkgraph (SliceMoved _ _) -> Works
+    OfRequirement (RequirementAdded _ _) -> Works
+    OfRequirement (RequirementChanged _ _) -> Works
+    OfRequirement (RequirementDropped _) -> Works
+    OfReview (ReviewerPlanted _) -> Works
+    OfReview (ReviewerDropped _) -> Works
+    OfReview (ReviewerMoved _ _) -> Works
+    OfReview (ReviewGathered _ _) -> Works
+    OfReview (CausesListed _) -> Works
+    OfReview (CauseOwned _ _) -> Works
+    OfReview (ShardPlanned _) -> Works
+    OfReview (ShardDropped _) -> Works
+    OfReview (FileDeferred _ _) -> Works
+    OfReview FileReviewed {} -> Works
+    OfReview FindingRaised {} -> Works
+    OfReview (FindingTriaged _ _) -> Works
+    OfReview (FindingVerified _ _) -> Works
+    OfReview (VerifierPlanted _ _) -> Works
+    OfReview (VerifiersPastCap _) -> Works
+    OfReview (ConcernDropped _ _) -> Works
+    OfReview RequirementJudged {} -> Works
     -- Only a live run is chief's.
     Chief _ -> Works
+    Roadmap _ -> Works
 
 -- | The standing an effect leaves, or why the run takes it no more.
 transition :: Effect -> Standing -> Either Barred Standing
