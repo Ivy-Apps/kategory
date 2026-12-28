@@ -25,6 +25,7 @@ spec = describe "the wake of a roadmap item" $ do
             , ("whose engineer is gone, to go on alone", Building onMain, ["building"])
             , ("whose engineer is gone, to go on with a branch", Building (Idle (OnBranchesOf (Set.singleton other))), ["building", "other"])
             , ("that lacks a final head, with no engineer", lacksHeads (pure lower) onMain, ["lacks_heads", "lower"])
+            , ("that lacks a final head, whose next start must wait", lacksHeads (pure lower) (Idle (WaitsFor (pure other))), ["lacks_heads", "lower"])
             ]
             $ \(name, standing, key) ->
                 it name $
