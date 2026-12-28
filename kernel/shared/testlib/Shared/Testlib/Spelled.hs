@@ -13,6 +13,7 @@ module Shared.Testlib.Spelled (
     run,
     absolutePath,
     uri,
+    httpStatus,
     ijson,
     sliceId,
     shardId,
@@ -28,6 +29,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (AbsPath, Uri, absPath, parseUri)
+import Shared.Stored.HttpStatus (HttpStatus, parseHttpStatus)
 import Shared.Stored.IJson (IJson, parseIJson)
 import Shared.Stored.Id (
     RunId,
@@ -133,6 +135,10 @@ ijson raw =
 -- | A URL the test spells, which must be an absolute URI.
 uri :: Text -> Uri
 uri = spelled "not a URI" parseUri
+
+-- | A status code the test spells, which must be one of HTTP.
+httpStatus :: Natural -> HttpStatus
+httpStatus = spelled "not an HTTP status" parseHttpStatus
 
 run :: RunId
 run = runId "r7f2"
