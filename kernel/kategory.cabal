@@ -133,6 +133,7 @@ library engine
     Engine.Graph.Ty
     Engine.Plan.Work
     Engine.Run.Codec
+    Engine.Run.LineOne
     Engine.Run.Rung
     Engine.Run.Stored.Child
     Engine.Run.Stored.Concern
@@ -1042,6 +1043,7 @@ library engine-tests
     Engine.Graph.GraphSpec
     Engine.Graph.PathSpec
     Engine.Plan.WorkSpec
+    Engine.Run.LineOneSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec
     Engine.Store.PathSpec

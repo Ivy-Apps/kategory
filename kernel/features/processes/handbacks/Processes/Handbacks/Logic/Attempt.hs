@@ -31,6 +31,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole)
 import Engine.Plan.Work qualified as Work
+import Engine.Run.LineOne (lineOneWord)
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Continuer))
 import Engine.Run.Stored.Span (TokenWord (..), Told (..))
@@ -74,7 +75,6 @@ import Facts.Review.Logic.Verification (
  )
 import Facts.Review.View.Render (Hunks)
 import Processes.Handbacks.Logic.Handback (
-    lineOneWord,
     messageGaps,
     parseHandback,
     proseLines,
