@@ -218,8 +218,8 @@ To read every run at once, and never to decide (`state next`, `show`,
 The `v_` views are the read API:
 
 - `v_steps`: each step visit, its length and the agent time in it.
-- `v_signals`: each refusal, stop, override, void, extension and stuck
-  question.
+- `v_signals`: each refusal, refused hand-back, refused spawn, agent error,
+  stop, override, void, extension and stuck question, with its code.
 - `v_sessions`: each harness session of a run, with the lead's
   `request_model` and `provider_name` from its `session_started`.
 - `v_spans`: each subagent span with its `conversation_id`

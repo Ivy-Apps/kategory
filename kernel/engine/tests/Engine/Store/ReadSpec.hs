@@ -43,6 +43,7 @@ import Run.Testlib.Store.Fixtures (
     cellsOf,
     column,
     contextRun,
+    refusedRun,
     writeLogs,
  )
 import Shared.Stored.Field qualified as Field
@@ -152,6 +153,13 @@ spec = describe "the store's read side" $ do
                             ]
                         ]
                     )
+
+        it "runs: signal_count counts a refused hand-back, a refused spawn and an agent error" $
+            withSystemTempDirectory "state-read" $ \dir ->
+                atStore
+                    dir
+                    (writeLogs [refusedRun run] >> column "signal_count" <$> Log.report RunsReport everything)
+                    `shouldReturn` ["3"]
 
         it "steps and signals: the columns of v_steps and v_signals, one run's" $
             withFixture
