@@ -147,4 +147,11 @@ rec {
     [ -x ${pkgs.lib.getExe cli} ]
     touch "$out"
   '';
+
+  # The eval cases build their worlds and get the advice they expect, on the
+  # harness's runtime with no model: see evals/check.sh.
+  evals = pkgs.runCommand "harness-evals-check" { nativeBuildInputs = [ pkgs.gitleaks ]; } ''
+    PATH=${harness.runtimePath}:$PATH bash ${./evals}/check.sh
+    touch "$out"
+  '';
 }

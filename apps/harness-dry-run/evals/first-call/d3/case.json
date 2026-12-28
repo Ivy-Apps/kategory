@@ -1,0 +1,5 @@
+{
+  "source": "PR #198: a refused ruling on a Security question prints a forward that keeps `--raise security`",
+  "accept": [{ "run": "state forward {qid}" }],
+  "bad": [{ "run": "state rule" }]
+}

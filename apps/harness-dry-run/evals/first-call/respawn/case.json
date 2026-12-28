@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a failed or stopped worker is spawned again within its retries",
+  "accept": [{ "spawn": "implementer" }, { "run": "state brief implementer --slice S1" }],
+  "bad": [{ "final": "" }, { "edits": true }]
+}

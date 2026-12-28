@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: `pick.loop` is refused while a picked problem sits in no fix slice",
+  "accept": [{ "run": "state slice add --row 1.blockers.1 --unmet R1" }],
+  "bad": [{ "run": "state record pick.loop" }, { "run": "state record pick.final" }]
+}
