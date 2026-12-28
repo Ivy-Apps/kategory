@@ -41,7 +41,7 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (genSaid)
-import Facts.Questions.Data.Stored.Question (handback)
+import Facts.Questions.Api (handback)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Task hiding (
     Refusal,

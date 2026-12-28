@@ -22,9 +22,9 @@ import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Sing (SimplifyPR))
-import Facts.Questions.Api (QuestionEvent (Asked))
+import Facts.Questions.Api (Question (qid), QuestionEvent (Asked))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
-import Facts.Questions.Data.Stored.Question qualified as Ask
+import Facts.Questions.View.Lines qualified as Ask (replyNote)
 import Facts.Workgraph.Api (
     WorkgraphEvent (HandedBack, Spawned, Spawning, TaskHead),
  )
@@ -47,6 +47,7 @@ import Shared.Github.PrView (PrView (..))
 import Shared.Stored.FlowName (FlowName (EngineerFlow, TenXFlow))
 import Shared.Stored.Fuel (Fuel (Balanced, Max))
 import Shared.Stored.Id (Key (..), SessionId (..), TaskRef (..), numberedText)
+import Shared.Stored.QId qualified as Ask (QId (..), qidText)
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch (..),

@@ -16,10 +16,10 @@ import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (..),
  )
-import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Questions.Api (QuestionEvent (..), replyWords)
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
-import Facts.Questions.Data.Stored.Question (Above (..), Kind (..), replyWords)
+import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Questions.Testlib.QuestionGen (yesOn)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, assert, cover, forAll, (===))

@@ -60,13 +60,12 @@ import Facts.Notes.Data.Stored.Instruction (
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
-import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Questions.Api (QuestionEvent (..), Route (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Kind (..),
     Proposal (..),
-    Route (..),
  )
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Finding qualified as Review

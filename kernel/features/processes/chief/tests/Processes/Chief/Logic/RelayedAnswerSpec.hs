@@ -20,7 +20,7 @@ import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (..),
  )
-import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Questions.Api (QuestionEvent (..), replyWords)
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
 import Facts.Questions.Data.Stored.Question (
@@ -28,7 +28,6 @@ import Facts.Questions.Data.Stored.Question (
     Basis (AnsweredBy),
     Kind (Design, Pick),
     Proposal (..),
-    replyWords,
  )
 import Facts.Questions.Testlib.QuestionGen (yesOn)
 import Hedgehog (Gen, assert, cover, forAll, (===))

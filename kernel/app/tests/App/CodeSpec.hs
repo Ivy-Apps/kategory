@@ -36,8 +36,8 @@ import Engine.Store.Query (SqlRefusal (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
 import Facts.Notes.Data.Stored.Instruction (InstructionKind (GoalInstruction))
+import Facts.Questions.Api qualified as Ask
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
-import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (ReviewEvent (ShardPlanned))
 import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))

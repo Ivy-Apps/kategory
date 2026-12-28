@@ -696,11 +696,14 @@ flowModules =
     , "Shared.Stored.Fuel"
     ]
 
--- | The modules that define or re-export 'Engine.Run.Stored.Principal.Principal' and 'Engine.Run.Stored.Principal.Op'.
+{- | The modules that define or re-export 'Engine.Run.Stored.Principal.Principal'
+and 'Engine.Run.Stored.Principal.Op', and every module on who answers a run's
+questions.
+-}
 environmentModules :: [String]
 environmentModules =
     [ "Engine.Run.Stored.Principal"
-    , "Facts.Questions.Data.Stored.Question"
+    , "Facts.Questions."
     , "Run.Event"
     ]
 
@@ -977,13 +980,15 @@ inLayer = \case
         , "Facts.Notes.Data.Stored.Stopgap"
         , "Facts.Notes.Logic."
         , "Facts.Questions.Api"
-        , "Facts.Questions.Data.Derived.Pending"
+        , "Facts.Questions.Data.Derived."
         , "Facts.Questions.Data.Stored.Asking"
         , "Facts.Questions.Data.Stored.Codec"
         , "Facts.Questions.Data.Stored.Decider"
         , "Facts.Questions.Data.Stored.Event"
         , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
+        , "Facts.Questions.Logic."
+        , "Facts.Questions.View.Lines"
         , "Facts.Requirements.Api"
         , "Facts.Requirements.Data.Derived.Judged"
         , "Facts.Requirements.Data.Derived.State"

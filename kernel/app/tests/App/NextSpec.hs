@@ -72,7 +72,12 @@ import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
-import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Questions.Api (
+    QuestionEvent (..),
+    Refusal (MustAnswer),
+    Route (..),
+ )
+import Facts.Questions.Api qualified as Ask (deliver)
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
@@ -80,10 +85,7 @@ import Facts.Questions.Data.Stored.Question (
     Kind (..),
     Proposal (..),
     Question (..),
-    Refusal (MustAnswer),
-    Route (..),
  )
-import Facts.Questions.Data.Stored.Question qualified as Ask (deliver)
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..), Reviewer (..))
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))

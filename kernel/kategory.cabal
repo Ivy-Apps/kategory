@@ -452,12 +452,18 @@ library facts-questions
   exposed-modules:
     Facts.Questions.Api
     Facts.Questions.Data.Derived.Pending
+    Facts.Questions.Data.Derived.Routing
+    Facts.Questions.Data.Derived.Ruling
     Facts.Questions.Data.Stored.Asking
     Facts.Questions.Data.Stored.Codec
     Facts.Questions.Data.Stored.Decider
     Facts.Questions.Data.Stored.Event
     Facts.Questions.Data.Stored.Need
     Facts.Questions.Data.Stored.Question
+    Facts.Questions.Logic.Authority
+    Facts.Questions.Logic.Route
+    Facts.Questions.Logic.Triage
+    Facts.Questions.View.Lines
     Facts.Questions.View.Table
 
   build-depends:
@@ -1471,6 +1477,10 @@ library facts-questions-tests
   exposed-modules:    FactsQuestionsSpecs
   other-modules:
     Facts.Questions.Data.Stored.QuestionSpec
+    Facts.Questions.Logic.AuthoritySpec
+    Facts.Questions.Logic.RouteSpec
+    Facts.Questions.Logic.TriageSpec
+    Facts.Questions.View.LinesSpec
     Facts.Questions.View.TableSpec
 
   build-depends:

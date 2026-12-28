@@ -231,7 +231,6 @@
 - kernel#stored-is-closed#lib/engine/Engine/Run/Stored/Span
 - kernel#stored-is-closed#lib/facts-gaps/Facts/Gaps/Data/Stored/Gap
 - kernel#stored-is-closed#lib/facts-questions/Facts/Questions/Data/Stored/Asking
-- kernel#stored-is-closed#lib/facts-questions/Facts/Questions/Data/Stored/Question
 - kernel#stored-is-closed#lib/facts-review/Facts/Review/Data/Stored/Finding
 - kernel#stored-is-closed#lib/facts-review/Facts/Review/Data/Stored/Reviewer
 - kernel#stored-is-closed#lib/facts-review/Facts/Review/Data/Stored/Slot
