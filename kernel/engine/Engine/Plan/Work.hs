@@ -3,7 +3,8 @@ edges between them, the status each node's records join to, and the
 workers sent to each. A plan is a finite poset: a chain is the case of
 @:>@, an antichain the case of @parallel@, and this the general one.
 
-* The graph is a fold of its edits ('edit'): add, change, drop and depend.
+* The graph is a fold of its edits ('edit'): add, change, drop, depend and
+  move first.
   A cycle, an unknown node, a duplicate or a dropped node's id is refused,
   so the graph stays acyclic and an id is never reused: a dropped node
   leaves a tombstone.
@@ -17,7 +18,8 @@ workers sent to each. A plan is a finite poset: a chain is the case of
 
 What varies by kind (the 10x's task, "Facts.Workgraph.Logic.Task") is a 'Kind'
 value. A kind's worker runs as a child run, whose @spawned@ names its node,
-or as a span of the lead's session ('AsSpan'):
+or as a span of the lead's session ('AsSpan'). A kind whose work is done
+outside the graph has no worker: its runner is @()@.
 
 * A span node's brief has versions: a change to it once a worker was sent
   makes the next ('versionOf'), and its status is recorded at that version.
@@ -67,6 +69,7 @@ module Engine.Plan.Work (
     edit,
     dropChild,
     dropSpan,
+    dropNode,
     replace,
 
     -- * Status
@@ -160,7 +163,7 @@ import Data.Either (isRight)
 import Data.Foldable (for_, toList, traverse_)
 import Data.Graph (SCC (..), stronglyConnComp)
 import Data.List (find, genericLength)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -187,8 +190,8 @@ import Shared.Stored.Id (RunId, SpanId)
 import Shared.Stored.QId (QId)
 
 {- | What one kind of work is: its nodes' shape, its statuses' meaning and
-its caps. @w@ is how its worker runs ('AsSpan' or 'AsChildRun'), @i@ a
-node's id, @a@ a node, @s@ a status.
+its caps. @w@ is how its worker runs ('AsSpan', 'AsChildRun', or @()@ for a
+kind with none), @i@ a node's id, @a@ a node, @s@ a status.
 -}
 data Kind w i a s = Kind
     { noun :: Text
@@ -357,8 +360,9 @@ asWork :: (Monoid n) => Replaced i a s n -> Work i a s n
 asWork (Replaced listed dropped marks children notes) =
     empty {breakdown = Just listed, dropped, marks, children, notes}
 
-{- | The plan's nodes, dropped ones too, in the order they were added, and the
-seq of the event that started it: each node's events name it beside the node.
+{- | The plan's nodes, dropped ones too, in the order they were added but for
+those moved 'First', and the seq of the event that started it: each node's
+events name it beside the node.
 -}
 data Breakdown a = Breakdown {seq :: Natural, nodes :: NonEmpty a}
     deriving stock (Eq, Show)
@@ -556,13 +560,16 @@ data Edit i a
     | Change a
     | -- | The node waits on these nodes from here on, and on no other.
       Depend i [i]
+    | -- | The node moves before every other, whatever it waits on.
+      First i
     deriving stock (Eq, Show)
 
 {- | The plan edited, or the edit refused: every node it builds on is a live
 node, none comes to build on itself, and a node added takes an id never
 used. A change to a span node a worker was sent to makes its brief's next
 version; one that changes nothing makes none. A drop is the runner's
-('dropChild', 'dropSpan'): what keeps a node from leaving depends on it.
+('dropChild', 'dropSpan', 'dropNode'): what keeps a node from leaving
+depends on it.
 -}
 edit ::
     (Ord i, Eq a) =>
@@ -580,11 +587,18 @@ edit kind change work = case change of
         found <- known kind (kind.key node) work
         rebriefed found node <$> changed node
     Depend node deps -> known kind node work >>= changed . kind.withAfter deps
+    First node -> do
+        found <- known kind node work
+        Right work {breakdown = movedFirst found <$> work.breakdown}
   where
     unknownIn node = filter (isNothing . lookupNode kind work) (refs kind node)
     appended n node = case work.breakdown of
         Just listed -> listed {nodes = listed.nodes <> pure node}
         Nothing -> Breakdown n (pure node)
+    movedFirst found listed =
+        listed
+            { nodes = found :| NonEmpty.filter ((/= kind.key found) . kind.key) listed.nodes
+            }
     changed node =
         let edited = withNode node
          in case (unknownIn node, cycleIn kind (nodesOf kind edited)) of
@@ -632,6 +646,14 @@ dropSpan kind node work = withdrawn SpanGraph unstopped kind node work
     unstopped = case spanning work node of
         True -> Left (Unstopped node)
         False -> Right ()
+
+{- | The node of a kind with no worker leaves the plan, as 'dropChild' drops
+one: only the plan's own refusals keep it.
+-}
+dropNode ::
+    (Ord i) =>
+    Kind () i a s -> i -> Work i a s n -> Either (Refusal i) (Work i a s n)
+dropNode = withdrawn id (Right ())
 
 {- | The node dropped, or why not: @idleNow@ is the runner's refusal of a
 live node's drop, met before a live node building on it is.

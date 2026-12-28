@@ -30,7 +30,7 @@ records --join-->    status s
   |---|---|
   | `noun` | what one node is called: `task`, `slice`, `reviewer` |
   | `workers` | the roles sent to a node |
-  | `runsAs` | `AsChildRun {retries}` (a child run per worker, task) or `AsSpan {respawns, perPlan, inFlight}` (a subagent span, slice and reviewer) |
+  | `runsAs` | `AsChildRun {retries}` (a child run per worker, task) or `AsSpan {respawns, perPlan, inFlight}` (a subagent span, slice and reviewer), or `()` for a kind with no worker |
   | `key`, `after`, `buildsOn`, `withAfter` | a node's id, the nodes it waits on, the ones it builds on without waiting |
   | `childNode` | the node a child run took |
   | `settles` | when a status ends the await, as a `Settling` |
@@ -54,12 +54,13 @@ records --join-->    status s
   | `Open` | never: the lead still has work on it | a round |
   | `Awaited` | never; no new worker is sent while its latest one is finished | in CI |
 
-- **The graph is a fold of its edits.** `Edit` is `Add`, `Change` or
-  `Depend`; `edit` returns the new graph or a `Refusal`. A cycle
+- **The graph is a fold of its edits.** `Edit` is `Add`, `Change`,
+  `Depend` or `First`, which moves a node to the front; `edit` returns the
+  new graph or a `Refusal`. A cycle
   (`Data.Graph` SCCs), an unknown node, a duplicate id or a dropped id is
   refused, and each refusal prints `fix:` with the command to run. A drop
-  is the runner's (`dropChild`, `dropSpan`), since what keeps a node from
-  leaving depends on how its worker runs. Each edit rides an event of its
+  is the runner's (`dropChild`, `dropSpan`, `dropNode`), since
+  what keeps a node from leaving depends on how its worker runs. Each edit rides an event of its
   kind, such as `task_added`, `task_changed`, `task_base_changed`,
   `task_dropped` and the `slice_*`, `reviewer_*` and `shard_*` ones.
 - **Tombstones.** A dropped node's id stays in `dropped`, so it is never
@@ -84,7 +85,8 @@ Each is a hedgehog property in
 | Law | Rule |
 |---|---|
 | Replay | edits fold to the nodes and refusals a plain model of nodes, edges and tombstones gives; records joined in any order give one status |
-| Idempotent | a record joined twice equals it joined once |
+| Idempotent | a record joined twice equals it joined once; so does a node moved first |
+| Moved first | the node leads, and the others keep their order |
 | Ready | a live node is ready exactly when it may start and each node it waits on enables |
 | Join | the await ends exactly when every live node is settled |
 | Antichain | with no edges, every live node that may start is ready at once, as `parallel` |
