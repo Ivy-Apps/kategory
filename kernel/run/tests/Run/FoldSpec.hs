@@ -135,6 +135,7 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Cause
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Review
+import Facts.Review.Data.Stored.Reviewer (LockedReviewer (Regressions))
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Testlib.FindingGen (
     genDecision,
@@ -402,15 +403,12 @@ spec = describe "Run.Fold" $ do
             reviewed [OfReview (FindingTriaged fid (Review.Kept Review.Minor Review.Other))]
                 `shouldBe` Left (ReviewRefused (Log.UnknownFinding fid))
         it "refuses a drop of a locked reviewer" $
-            reviewed
-                [ OfReview (ReviewerPlanted (wholeDiff (Review.Locked Review.Regressions)))
-                , OfReview
-                    (ReviewerDropped (Slot (Review.LaneId Review.RegressionsLane) WholeDiff))
-                ]
-                `shouldBe` Left
-                    ( ReviewerRefused
-                        (Reviewer.KeptLocked (Slot (Review.LaneId Review.RegressionsLane) WholeDiff))
-                    )
+            let slot = Slot (Review.LaneId Review.RegressionsLane) WholeDiff
+             in reviewed
+                    [ OfReview (ReviewerPlanted (wholeDiff (Review.Locked Regressions)))
+                    , OfReview (ReviewerDropped slot)
+                    ]
+                    `shouldBe` Left (ReviewerRefused (Reviewer.KeptLocked slot))
         it "refuses another finding under a raised finding's id" $
             reviewed
                 [raised, raisedAt (Review.atLine (Review.path "src/Main.hs") (Review.line 3))]
