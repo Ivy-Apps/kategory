@@ -25,7 +25,8 @@ import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Step (EventName, Outcome, SomeOutcome (..))
+import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Step (EventName, Outcome, SomeOutcome (..), StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
 import Engine.Graph.Stored.Step.Pick qualified as Pick
 import Engine.Run.Stored.Event (EngineEvent (..), Note (..), RefusalCode (..))
@@ -37,32 +38,29 @@ import Engine.Testlib.SpanGen (
     genSpanStart,
     genTold,
  )
-import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
+import Facts.Delivery.Api (Outcome (..))
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Testlib.GapGen (genGap, genGapMove)
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     About (..),
     Instruction (..),
     InstructionKind (..),
+    NoteEvent (..),
  )
 import Facts.Notes.Testlib.StopgapGen (genStopgapAt)
-import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Plan (
-    Correction,
-    Outcome (..),
-    parseCorrection,
- )
-import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Decider (
+import Facts.Planning.Api (Correction, Outcome (..), parseCorrection)
+import Facts.Questions.Api (
+    Above (..),
+    Asker (..),
+    Asking (..),
     Decider (..),
+    Kind,
     Proof (..),
     ProofSource (..),
+    Question (..),
+    QuestionEvent (..),
  )
-import Facts.Questions.Data.Stored.Question (Above (..), Kind, Question (..))
 import Facts.Questions.Testlib.QuestionGen (
     genAbove,
     genAsker,
@@ -73,21 +71,22 @@ import Facts.Questions.Testlib.QuestionGen (
  )
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Requirements.Testlib.RequirementGen (genRequirement)
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Step.Review (Outcome (..))
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
-import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
-import Facts.Review.Logic.Seed (Tier (..), Tiered (..), noFacts)
+import Facts.Review.Api (
+    Outcome (..),
+    ReviewEvent (..),
+    ReviewerMove (..),
+    Tier (..),
+    Tiered (..),
+    VerifierGroup (..),
+    noFacts,
+ )
 import Facts.Review.Testlib.CauseGen (genCauseId, genListing, genOwner)
 import Facts.Review.Testlib.FindingGen qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genSlot, genTier)
 import Facts.Review.Testlib.ShardGen (genRaise, genShard, genShardRef)
 import Facts.Review.Testlib.SourceGen (genSource)
 import Facts.Roadmap.Testlib.RoadmapGen (genRoadmapEvent)
-import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
-import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), fanOuts)
+import Facts.Workgraph.Api (Outcome (..), WorkgraphEvent (..), fanOuts)
 import Facts.Workgraph.Testlib.EpicGen (genEpicMove)
 import Facts.Workgraph.Testlib.SliceGen (
     genDepsEdit,
@@ -112,12 +111,34 @@ import Run.Testlib.SessionGen (
     genSession,
     genStart,
  )
+import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Fuel (Fuel (..))
-import Shared.Stored.Id (EventRef (..))
+import Shared.Stored.Id (
+    AgentId (..),
+    EventRef (..),
+    SessionId (..),
+    SpanId (..),
+    parseSessionId,
+ )
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.StepArtifact (nonBlankText)
+import Shared.Stored.StepArtifact (
+    Base (..),
+    Branch (..),
+    BreakdownTasks (..),
+    Check (..),
+    Commit (..),
+    DraftPr (..),
+    Picks (..),
+    PlanCall (..),
+    Sha (..),
+    Shape (..),
+    Task (..),
+    TaskId (..),
+    Url (..),
+    nonBlankText,
+ )
 import Shared.Testlib.ArtifactGen (genEpicName, genSha)
 import Shared.Testlib.IdGen (
     genDigest,
@@ -165,119 +186,153 @@ genEvent =
         , Took <$> genScopePath <*> (Gen.element templates >>= like)
         , OfEngine . Stopped <$> genStop
         , OfEngine . Reopened <$> genText
-        , (\a b -> OfEngine (Overridden a b)) . StateName <$> genText <*> genText
+        , OfEngine <$> (Overridden . StateName <$> genText <*> genText)
         , OfEngine . Refused
             <$> (Note . RefusalCode <$> genText <*> genText <*> genText)
-        , (\a b -> OfQuestion (Asked a b))
-            <$> (Asking <$> genQuestion <*> (StateName <$> genText) <*> genAsker)
-            <*> genRunLabels
+        , OfQuestion
+            <$> ( Asked
+                    <$> (Asking <$> genQuestion <*> (StateName <$> genText) <*> genAsker)
+                    <*> genRunLabels
+                )
         , OfQuestion . RetaggedSecurity <$> genQId
-        , (\a b -> OfQuestion (RuledOn a b)) <$> genQId <*> genProposal
-        , (\a b -> OfQuestion (Forwarded a b)) <$> genQId <*> genAbove
-        , (\a b c d -> OfQuestion (Answered a b c d))
-            <$> genQId
-            <*> genReply
-            <*> genAbove
-            <*> genDecider
-        , (\a b -> OfQuestion (QuestionParked a b)) <$> genQId <*> genOneLine
+        , OfQuestion <$> (RuledOn <$> genQId <*> genProposal)
+        , OfQuestion <$> (Forwarded <$> genQId <*> genAbove)
+        , OfQuestion
+            <$> ( Answered
+                    <$> genQId
+                    <*> genReply
+                    <*> genAbove
+                    <*> genDecider
+                )
+        , OfQuestion <$> (QuestionParked <$> genQId <*> genOneLine)
         , OfWorkgraph . Spawning <$> genTaskRef
         , OfWorkgraph . Spawned <$> genChild
-        , (\a b -> OfWorkgraph (Resumed a b)) <$> genRunId <*> Gen.maybe genTaskRef
-        , (\a b -> OfWorkgraph (Gone a b)) <$> genRunId <*> genAgentGone
-        , (\a b c -> OfWorkgraph (HandedBack a b c))
-            <$> genRunId
-            <*> Gen.maybe genTaskRef
-            <*> genSaid
-        , (\a b -> OfWorkgraph (TaskMoved a b)) <$> genTaskRef <*> genTaskState
-        , (\a b -> OfWorkgraph (Held a b)) <$> genTaskRef <*> (Url <$> genText)
-        , (\a b -> OfWorkgraph (ActedOn a b)) <$> genTaskRef <*> (Url <$> genText)
-        , (\a b -> OfWorkgraph (TaskAdded a b))
-            <$> genSeq
-            <*> (genTaskNumber >>= genTaskAt)
-        , (\a b -> OfWorkgraph (TaskChanged a b))
-            <$> genSeq
-            <*> (genTaskNumber >>= genTaskAt)
+        , OfWorkgraph <$> (Resumed <$> genRunId <*> Gen.maybe genTaskRef)
+        , OfWorkgraph <$> (Gone <$> genRunId <*> genAgentGone)
+        , OfWorkgraph
+            <$> ( HandedBack
+                    <$> genRunId
+                    <*> Gen.maybe genTaskRef
+                    <*> genSaid
+                )
+        , OfWorkgraph <$> (TaskMoved <$> genTaskRef <*> genTaskState)
+        , OfWorkgraph <$> (Held <$> genTaskRef <*> (Url <$> genText))
+        , OfWorkgraph <$> (ActedOn <$> genTaskRef <*> (Url <$> genText))
+        , OfWorkgraph
+            <$> ( TaskAdded
+                    <$> genSeq
+                    <*> (genTaskNumber >>= genTaskAt)
+                )
+        , OfWorkgraph
+            <$> ( TaskChanged
+                    <$> genSeq
+                    <*> (genTaskNumber >>= genTaskAt)
+                )
         , pure (OfEngine Restarted)
-        , (\a b -> OfEngine (WorkerHandedBack a b)) . AgentRole <$> genText <*> genOneLine
+        , OfEngine <$> (WorkerHandedBack . AgentRole <$> genText <*> genOneLine)
         , OfEngine . AgentEnded . AgentId <$> genText
-        , (\a b -> OfEngine (Voided a b)) <$> genIJsonNatural <*> genText
-        , (\a b -> OfEngine (WorktreeMoved a b)) <$> genAbsPath <*> Gen.maybe genRepo
+        , OfEngine <$> (Voided <$> genIJsonNatural <*> genText)
+        , OfEngine <$> (WorktreeMoved <$> genAbsPath <*> Gen.maybe genRepo)
         , genItem
-        , (\a b -> OfNote (Retiered a b)) <$> genIJsonNatural <*> Gen.enumBounded
+        , OfNote <$> (Retiered <$> genIJsonNatural <*> Gen.enumBounded)
         , HandedOver <$> genHandover
         , OfEngine . SessionStarted <$> genSession
-        , (\a b -> OfGap (GapMoved a b)) <$> genIJsonNatural <*> genGapMove
-        , (\a b -> OfGap (GapSourced a b)) <$> genIJsonNatural <*> Gen.enumBounded
-        , (\a b -> OfGap (GapSame a b)) <$> genIJsonNatural <*> genEventRef
+        , OfGap <$> (GapMoved <$> genIJsonNatural <*> genGapMove)
+        , OfGap <$> (GapSourced <$> genIJsonNatural <*> Gen.enumBounded)
+        , OfGap <$> (GapSame <$> genIJsonNatural <*> genEventRef)
         , OfEngine . SpanStarted <$> genSpanStart
-        , (\a b c d -> OfEngine (SpanEnded a b c d)) . SpanId
-            <$> genIJsonNatural
-            <*> genSpanEnding
-            <*> genResponse
-            <*> Gen.maybe genSha
-        , (\a b -> OfEngine (SpanBound a b)) . SpanId
-            <$> genIJsonNatural
-            <*> (AgentId <$> genText)
-        , (\a b -> OfWorkgraph (EpicMoved a b)) <$> genEpicName <*> genEpicMove
-        , (\a b -> OfWorkgraph (TaskHead a b)) <$> genTaskRef <*> genSha
+        , OfEngine
+            <$> ( SpanEnded . SpanId
+                    <$> genIJsonNatural
+                    <*> genSpanEnding
+                    <*> genResponse
+                    <*> Gen.maybe genSha
+                )
+        , OfEngine
+            <$> ( SpanBound . SpanId
+                    <$> genIJsonNatural
+                    <*> (AgentId <$> genText)
+                )
+        , OfWorkgraph <$> (EpicMoved <$> genEpicName <*> genEpicMove)
+        , OfWorkgraph <$> (TaskHead <$> genTaskRef <*> genSha)
         , OfWorkgraph . TaskDropped <$> genTaskRef
-        , (\a b c d -> OfWorkgraph (TaskBaseChanged a b c d))
-            <$> genTaskRef
-            <*> (genTaskNumber >>= genBaseAt)
-            <*> genNonBlank
-            <*> genDepsEdit
-        , (\a b -> OfNote (Instructed a b)) <$> genInstruction <*> Gen.maybe genSeq
+        , OfWorkgraph
+            <$> ( TaskBaseChanged
+                    <$> genTaskRef
+                    <*> (genTaskNumber >>= genBaseAt)
+                    <*> genNonBlank
+                    <*> genDepsEdit
+                )
+        , OfNote <$> (Instructed <$> genInstruction <*> Gen.maybe genSeq)
         , OfEngine . Launched <$> genAgentLaunch
         , OfQuestion . UserNeeded <$> genNeed
-        , (\a b -> OfQuestion (UserNeededDone a b)) <$> genSeq <*> Gen.maybe genNonBlank
+        , OfQuestion <$> (UserNeededDone <$> genSeq <*> Gen.maybe genNonBlank)
         , genStopgapEvent
         , OfWorkgraph . SliceAdded <$> genSlice
         , OfWorkgraph . SliceChanged <$> genSlice
         , OfWorkgraph . SliceDropped <$> genSliceId
-        , (\a b -> OfWorkgraph (SliceMoved a b)) <$> genSliceId <*> genSliceMove
-        , (\a b -> OfRequirement (RequirementAdded a b))
-            <$> genRequirementId
-            <*> genRequirement
-        , (\a b -> OfRequirement (RequirementChanged a b))
-            <$> genRequirementId
-            <*> genNonBlank
+        , OfWorkgraph <$> (SliceMoved <$> genSliceId <*> genSliceMove)
+        , OfRequirement
+            <$> ( RequirementAdded
+                    <$> genRequirementId
+                    <*> genRequirement
+                )
+        , OfRequirement
+            <$> ( RequirementChanged
+                    <$> genRequirementId
+                    <*> genNonBlank
+                )
         , OfRequirement . RequirementDropped <$> genRequirementId
-        , (\a b -> OfFeedback (FedBack a b)) <$> Gen.enumBounded <*> genNonBlank
+        , OfFeedback <$> (FedBack <$> Gen.enumBounded <*> genNonBlank)
         , OfReview . ReviewerPlanted <$> genPlaced
         , OfReview . ReviewerDropped <$> genSlot
-        , (\a b -> OfReview (ReviewerMoved a b)) <$> genSlot <*> genReviewerMove
-        , (\a b -> OfReview (ReviewGathered a b)) <$> Gen.enumBounded <*> genSource
+        , OfReview <$> (ReviewerMoved <$> genSlot <*> genReviewerMove)
+        , OfReview <$> (ReviewGathered <$> Gen.enumBounded <*> genSource)
         , OfReview . CausesListed <$> genListing
-        , (\a b -> OfReview (CauseOwned a b)) <$> genCauseId <*> genOwner
+        , OfReview <$> (CauseOwned <$> genCauseId <*> genOwner)
         , OfReview . ShardPlanned <$> genShard
         , OfReview . ShardDropped <$> genShardId
-        , (\a b -> OfReview (FileDeferred a b)) <$> Review.genPath <*> genNonBlank
-        , (\a b c -> OfReview (FileReviewed a b c))
-            <$> Review.genReviewerId
-            <*> genShardRef
-            <*> Review.genPath
-        , (\a b -> OfReview (FindingRaised a b))
-            <$> genRaise
-            <*> Review.genFinding Review.genFindingId Review.genLocation
-        , (\a b -> OfReview (FindingTriaged a b))
-            <$> Review.genFindingId
-            <*> Review.genDecision
-        , (\a b -> OfReview (FindingVerified a b))
-            <$> Review.genFindingId
-            <*> Review.genVerification
-        , (\a b -> OfReview (VerifierPlanted a b)) . VerifierGroup
-            <$> Gen.integral (Range.linear 1 60)
-            <*> Gen.nonEmpty (Range.linear 1 25) Review.genFindingId
+        , OfReview <$> (FileDeferred <$> Review.genPath <*> genNonBlank)
+        , OfReview
+            <$> ( FileReviewed
+                    <$> Review.genReviewerId
+                    <*> genShardRef
+                    <*> Review.genPath
+                )
+        , OfReview
+            <$> ( FindingRaised
+                    <$> genRaise
+                    <*> Review.genFinding Review.genFindingId Review.genLocation
+                )
+        , OfReview
+            <$> ( FindingTriaged
+                    <$> Review.genFindingId
+                    <*> Review.genDecision
+                )
+        , OfReview
+            <$> ( FindingVerified
+                    <$> Review.genFindingId
+                    <*> Review.genVerification
+                )
+        , OfReview
+            <$> ( VerifierPlanted . VerifierGroup
+                    <$> Gen.integral (Range.linear 1 60)
+                    <*> Gen.nonEmpty (Range.linear 1 25) Review.genFindingId
+                )
         , OfReview . VerifiersPastCap
             <$> Gen.nonEmpty (Range.linear 1 25) Review.genFindingId
-        , (\a b -> OfReview (ConcernDropped a b))
-            <$> Review.genConcernId
-            <*> Review.genDiscard
-        , (\a b c d -> OfReview (RequirementJudged a b c d))
-            <$> genSlot
-            <*> genRequirementId
-            <*> Gen.enumBounded
-            <*> genNonBlank
+        , OfReview
+            <$> ( ConcernDropped
+                    <$> Review.genConcernId
+                    <*> Review.genDiscard
+                )
+        , OfReview
+            <$> ( RequirementJudged
+                    <$> genSlot
+                    <*> genRequirementId
+                    <*> Gen.enumBounded
+                    <*> genNonBlank
+                )
         , Observed <$> genObservation
         , SelfResumed <$> genSelfResume
         , Chief
@@ -301,17 +356,21 @@ genReviewerMove =
 genItem :: Gen Event
 genItem =
     Gen.choice
-        [ (\a b c d e -> OfNote (ArtifactLogged a b c d e))
-            <$> genArtifact
-            <*> Gen.maybe genIJsonNatural
-            <*> Gen.maybe (SpanId <$> genIJsonNatural)
-            <*> genRunLabels
-            <*> Gen.enumBounded
-        , (\a b c d -> OfNote (Noted a b c d))
-            <$> genText
-            <*> genText
-            <*> genRunLabels
-            <*> Gen.enumBounded
+        [ OfNote
+            <$> ( ArtifactLogged
+                    <$> genArtifact
+                    <*> Gen.maybe genIJsonNatural
+                    <*> Gen.maybe (SpanId <$> genIJsonNatural)
+                    <*> genRunLabels
+                    <*> Gen.enumBounded
+                )
+        , OfNote
+            <$> ( Noted
+                    <$> genText
+                    <*> genText
+                    <*> genRunLabels
+                    <*> Gen.enumBounded
+                )
         ]
 
 -- | One act of this case on these items, its own data fixed.
@@ -410,11 +469,13 @@ genProofSource =
 genStopgapEvent :: Gen Event
 genStopgapEvent =
     Gen.choice
-        [ (\a b c -> OfNote (StopgapSet a b c))
-            <$> genStopgapAt
-            <*> genIJson
-            <*> genNonBlank
-        , (\a b -> OfNote (StopgapUnset a b)) <$> genStopgapAt <*> genNonBlank
+        [ OfNote
+            <$> ( StopgapSet
+                    <$> genStopgapAt
+                    <*> genIJson
+                    <*> genNonBlank
+                )
+        , OfNote <$> (StopgapUnset <$> genStopgapAt <*> genNonBlank)
         ]
 
 -- | A user's correction of a test's plan, which is one line and not blank.

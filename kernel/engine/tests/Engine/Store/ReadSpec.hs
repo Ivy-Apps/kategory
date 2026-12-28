@@ -32,10 +32,7 @@ import Facts.Gaps.Data.Stored.Gap (
 import Facts.Gaps.Logic.Report (Format (Tsv), ReportedGap (..))
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (evalIO, forAll, (===))
-import Run.Event (
-    Envelope (..),
-    Event (OfEngine, OfFeedback, OfGap),
- )
+import Run.Event (Envelope (..), Event (OfEngine, OfFeedback, OfGap))
 import Run.Fold qualified as Fold
 import Run.State (RunState (..))
 import Run.Testlib.LogLines (fuelSet, lineOf, start, started)

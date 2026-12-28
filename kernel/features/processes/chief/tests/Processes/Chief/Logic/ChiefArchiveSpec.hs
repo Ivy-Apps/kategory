@@ -16,9 +16,19 @@ import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Step (StateName (..))
+import Engine.Run.Stored.Child (
+    Stop (..),
+    StopCause (..),
+    StopReason (..),
+ )
 import Engine.Run.Stored.Event (AgentLaunch, EngineEvent (..), Session (..))
 import Engine.Run.Stored.Event qualified as AgentLaunch (AgentLaunch (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
+import Engine.Run.Stored.Span (
+    Harness (..),
+ )
 import Facts.Questions.Data.Derived.Pending (Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (Kind (Pick), Question (..))
@@ -45,8 +55,7 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (WakeArmed),
     Quiet (..),
  )
-import Run.Event hiding (Url)
-import Run.Event qualified as Event (Url (..))
+import Run.Event
 import Run.Lifecycle (Standing (..))
 import Run.Testlib.EventGen (asksAt)
 import Run.Testlib.LogLines (fuelSet, inSession, start)
@@ -54,8 +63,15 @@ import Run.Testlib.RunGen (childLead, spawnPrompt)
 import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (childSpawned, leadSpawn)
 import Shared.Stored.Artifact (AbsPath)
+import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Fuel (Fuel (Balanced))
+import Shared.Stored.Id (RunId, SessionId (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.StepArtifact (
+    RunFlow (..),
+    Sha (..),
+ )
+import Shared.Stored.StepArtifact qualified as Event (Url (..))
 import Shared.Stored.Trigger (Trigger (..))
 import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, titled)
 import Shared.Testlib.TaskFixtures (refTo, sha)

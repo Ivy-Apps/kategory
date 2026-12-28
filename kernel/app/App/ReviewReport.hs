@@ -46,26 +46,50 @@ import Data.Time (diffUTCTime)
 import Engine.Graph.Flow (AgentRole)
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (Model (..), SpanStart (..), Usage (..), isSpawn)
-import Facts.Review.Data.Stored.Finding (
+import Facts.Review.Api (
+    Capped (..),
     Category (..),
     Decision (..),
     Discard (..),
     DiscardReason (..),
     DropReason (..),
+    Dropped (..),
+    FileComment (..),
     Finding (..),
     FindingId,
+    Hunks,
+    InlineComment (..),
+    Kept (..),
     Location (..),
     MergeVerdict (..),
     NonBlocking (..),
-    Origin (..),
+    PartFile (..),
+    PartInline (..),
+    Placement (..),
+    PostPart,
+    PostPlan (..),
+    Posting (..),
     Progress (..),
+    ReviewPart (..),
+    ReviewView (..),
+    ReviewerId,
     Round,
+    RunFacts (..),
     Severity (..),
+    ShardRef (..),
     Shortfall (..),
+    Slot (..),
+    Spender (..),
+    Spent (..),
     Stage,
     Stated,
-    Verdict (..),
+    Tokens (..),
+    Treatment (..),
+    Unverdicted (..),
+    VerificationCase (..),
+    aspectText,
     blocking,
+    capSourceName,
     categoryCase,
     categoryCaseText,
     confidenceText,
@@ -76,67 +100,34 @@ import Facts.Review.Data.Stored.Finding (
     findingIdText,
     fingerprint,
     fingerprintText,
+    keptFinding,
     lane,
     linesEnd,
     linesStart,
+    markdownText,
     origin,
-    roundText,
-    severityName,
-    statedName,
- )
-import Facts.Review.Data.Stored.Reviewer (
-    ReviewerId,
-    aspectText,
-    reviewerIdText,
-    ruleText,
- )
-import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
-import Facts.Review.Data.Stored.Verification (
-    VerificationCase (..),
-    verificationCaseText,
- )
-import Facts.Review.Logic.Clamp (Capped (..), capSourceName)
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Post (
-    PartFile (..),
-    PartInline (..),
-    PostPart,
-    PostPlan (..),
     parseBody,
+    placement,
     postPart,
     postPlanPairs,
     reportVersion3,
- )
-import Facts.Review.Logic.Roles (skeptic)
-import Facts.Review.Logic.Verification (
-    Dropped (..),
-    Treatment (..),
-    Unverdicted (..),
-    shownSeverity,
- )
-import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Review.View.Render (
-    FileComment (..),
-    Hunks,
-    InlineComment (..),
-    Kept (..),
-    Placement (..),
-    Posting (..),
-    ReviewPart (..),
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
-    keptFinding,
-    markdownText,
-    placement,
     reviewParts,
+    reviewerIdText,
+    roundText,
+    ruleText,
+    severityName,
     shortfallsOf,
+    shownSeverity,
+    skeptic,
+    statedName,
     verdictOf,
+    verificationCaseText,
     viewStage,
  )
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as Verifier
+import Facts.Review.Data.Stored.Finding (Origin (..), Verdict (..))
 import Run.Event (Envelope (..), spansOf)
 import Run.Lifecycle (Standing (..), StatusCase (..), statusName)
 import Run.State (RunState (..), fuelOf, standingOf)

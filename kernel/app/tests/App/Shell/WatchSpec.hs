@@ -22,11 +22,14 @@ import Engine.Run.Stored.Event (EngineEvent (Started))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
 import Engine.Store.Effects.Log (Position (..))
-import Facts.Questions.Api (QuestionEvent (Forwarded))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (Itself),
+    Decider (UserSaid),
+    Kind (Pick),
+    QuestionEvent (Forwarded),
+ )
 import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Facts.Roadmap.Api (
     Obstacle (..),
     RoadmapEvent (DeployRequested, ItemPrSet, PrSeen),
@@ -63,7 +66,6 @@ import Processes.Chief.Testlib.PullGen (
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (at)
 import Run.Event (Envelope (..), Event (Chief, OfEngine, OfQuestion, Roadmap))
-import Run.Event qualified as Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf)
 import Run.Testlib.LogLines qualified as LogLines (start)
@@ -751,7 +753,7 @@ answersIn asker = appendsIn asker $ \line ->
 
 answeredA :: QId -> Event
 answeredA qid =
-    Event.OfQuestion
+    OfQuestion
         (Event.Answered qid (Chose "A") TheUser (UserSaid (verbatim "K2 A")))
 
 {- | At this tick, the root run of this name, or its child run of this one, logs

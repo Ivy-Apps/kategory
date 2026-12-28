@@ -25,13 +25,14 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
-import Facts.Review.Data.Stored.Finding (Marker, renderMarker)
-import Facts.Review.Logic.Post (
+import Facts.Review.Api (
     Body,
+    Marker,
     PartFile (..),
     PartInline (..),
     PostPlan (..),
     bodyText,
+    renderMarker,
     withLine,
  )
 import Processes.Poster.Logic.Ledger (
