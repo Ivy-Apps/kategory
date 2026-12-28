@@ -2,10 +2,10 @@
 paths:
   - "**/*.hs"
   - "**/*.cabal"
-  - "programs/haskell/**"
+  - "tools/haskell/**"
 ---
 
-## Haskell (`programs/haskell`, the kernel in `kernel`, `olog` in `programs/olog`)
+## Haskell (`tools/haskell`, the kernel in `kernel`, `olog` in `apps/olog`)
 
 Check ladder, fastest first. Stop at the rung that covers the edit:
 
@@ -125,7 +125,7 @@ tooling = haskell.mkPackage {
 Then wire it in `flake.nix` like `kernelDev`: `tooling.apps` into `apps`,
 `tooling.shell` as `devShells.foo` (the quick runners enter it), and
 `tooling.tests.<key>` as one check per suite, `tooling.lint` and
-`linkFarmFromDrvs` of `tooling.scripts` into `programs/tech-checks/haskell.nix`.
+`linkFarmFromDrvs` of `tooling.scripts` into `tools/tech-checks/haskell.nix`.
 The kernel's are `haskell-tests` (`tooling.tests.test`, `unit-test`) and
 `haskell-e2e` (`tooling.tests.e2e`). Both run from the same build, which
 compiles every suite once, the feature suites too. `haskell-tests` runs its

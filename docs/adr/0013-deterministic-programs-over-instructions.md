@@ -22,7 +22,7 @@ many times. But a program can also get in the way of an agent.
 - **Claims are measured first.** A program that saves tokens is built only
   when session data shows a net saving over its complexity and risk. A rule
   for correctness follows the vision's principle
-  [Text first, code once understood](../../programs/agents/VISION.md#principles).
+  [Text first, code once understood](../../frontend/VISION.md#principles).
 
 ## Consequences
 

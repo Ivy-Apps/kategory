@@ -9,7 +9,7 @@
 
 What keeps a run from looping forever, deciding what it should not, or
 wasting its context. The vision's principle
-[Text first, code once understood](../../programs/agents/VISION.md#principles)
+[Text first, code once understood](../../frontend/VISION.md#principles)
 says when a rule belongs in code. It then sits on the strongest layer that can
 hold it: the logic ladder
 ([ADR 0013](../adr/0013-deterministic-programs-over-instructions.md),
@@ -134,19 +134,19 @@ A higher Fuel never allows less than a lower one
   render, or a lead's file holds a table
   ([`rendered.nix`](../../kernel/rendered.nix)).
 - No skill, role or instruction may repeat a Fuel row: the
-  [`modes`](../../programs/agents/lib/passes/modes.nix) pass fails the build.
+  [`modes`](../../frontend/lib/passes/modes.nix) pass fails the build.
 
 ### One owner per rule
 
 - Each rule lives in one file, found by its fingerprint phrases: the
-  [`owned`](../../programs/agents/lib/passes/owned.nix) pass fails the build
+  [`owned`](../../frontend/lib/passes/owned.nix) pass fails the build
   when a phrase shows up in another skill, role, instruction or profile file.
 - A rule with no owner bans its phrases, kernel code included: `delegated`
   (#360's law Principal-blind).
 - Restatements a later task rewrites sit on an allowlist with that task's id.
   An entry whose phrase left its file fails too, so each task drops its own.
 - The harness's terms live in one
-  [`glossary`](../../programs/agents/instructions/topics/glossary.md); its
+  [`glossary`](../../frontend/instructions/topics/glossary.md); its
   pass fails when a seed term has no entry.
 
 ## The stuck rule
@@ -290,24 +290,24 @@ its workers: its hooks alone record them
 
 | Guard | When | Denies |
 |---|---|---|
-| [secret](../../programs/agents/hooks/guards/secret-guard/secret-guard.py) | before a shell call, on a host with secret files | a command that names a secret file or its directory, expands a secret variable, or runs `printenv`/`env` inside a substitution |
-| [read](../../programs/agents/hooks/guards/read-guard/read-guard.py) | before a shell call or a read | `cat` or `git show` over the read limit to the screen, or an unlimited read of a text file over it; skills and instruction files are exempt. Also, in a role that may edit or names no role, a `sed -n`, `head` or `tail` of a git-tracked file to the screen: the hint gives the Read call, since Edit needs a Read |
-| [wait](../../programs/agents/hooks/guards/wait-guard/wait-guard.py) | before a shell or delegate call | a foreground sleep of 10 s or more, a sleep loop, `tail -f`; in a subagent also CI watches, a status read repeated word for word and a spawn whose `run_in_background` is not `false`. A `--help` or `-h` call reads no CI. In a role that may edit or names no role, also a bare full `nix run .#kernel-test` or `just kernel test` with no pattern, backgrounded or not: the hint names `kernel-quick-test` with a pattern |
-| [context](../../programs/agents/hooks/guards/context-guard/context-guard.py) | after every tool | nothing: it only tells the agent its context size |
+| [secret](../../frontend/hooks/guards/secret-guard/secret-guard.py) | before a shell call, on a host with secret files | a command that names a secret file or its directory, expands a secret variable, or runs `printenv`/`env` inside a substitution |
+| [read](../../frontend/hooks/guards/read-guard/read-guard.py) | before a shell call or a read | `cat` or `git show` over the read limit to the screen, or an unlimited read of a text file over it; skills and instruction files are exempt. Also, in a role that may edit or names no role, a `sed -n`, `head` or `tail` of a git-tracked file to the screen: the hint gives the Read call, since Edit needs a Read |
+| [wait](../../frontend/hooks/guards/wait-guard/wait-guard.py) | before a shell or delegate call | a foreground sleep of 10 s or more, a sleep loop, `tail -f`; in a subagent also CI watches, a status read repeated word for word and a spawn whose `run_in_background` is not `false`. A `--help` or `-h` call reads no CI. In a role that may edit or names no role, also a bare full `nix run .#kernel-test` or `just kernel test` with no pattern, backgrounded or not: the hint names `kernel-quick-test` with a pattern |
+| [context](../../frontend/hooks/guards/context-guard/context-guard.py) | after every tool | nothing: it only tells the agent its context size |
 
 Guards stop common accidents before a tool runs
-([`guards/hooks.nix`](../../programs/agents/hooks/guards/hooks.nix)).
+([`guards/hooks.nix`](../../frontend/hooks/guards/hooks.nix)).
 When several deny, each reason is told, in the order above.
 
 The limits (the read limit, the check hand-back size, the long-check
 minutes) live once in
-[`limits.nix`](../../programs/agents/hooks/guards/limits.nix). The scripts get
-them as placeholders, and the [`owned`](../../programs/agents/lib/passes/owned.nix)
+[`limits.nix`](../../frontend/hooks/guards/limits.nix). The scripts get
+them as placeholders, and the [`owned`](../../frontend/lib/passes/owned.nix)
 pass fails the build when `agent.md` or `engineering.md` stops naming them.
 
 The context guard speaks at the warn limit, at the stop limit, then every
 10k tokens past it. Its limits are
-[`hooks/context.json`](../../programs/agents/hooks/context.json), which
+[`hooks/context.json`](../../frontend/hooks/context.json), which
 `state-context` reads too. `AGENT_CONTEXT_LIMITS` in the session's
 environment names another file of that shape for both, such as a
 test-sized one for a probe.

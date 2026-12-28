@@ -6,7 +6,7 @@
 # table, on PATH beside `ctx`, and the upgrader's `upgrader-detect` and
 # `upgrader-scrub`.
 # `passthru.hooks` is the hook module the base profile lists (hooks.nix);
-# `passthru.tooling` its dev shell, runners and checks (programs/haskell).
+# `passthru.tooling` its dev shell, runners and checks (tools/haskell).
 #
 # Hand-written in cabal2nix's shape rather than callCabal2nix, which imports from
 # a derivation, off on hosts and in CI (ADR 0009). So every dependency in
@@ -14,18 +14,18 @@
 # suites compile in one build of `tooling`, and its `tests` run the unit and
 # e2e ones, the `haskell-tests` and `haskell-e2e` checks: the binaries the
 # wrapper installs skip them, so a profile never waits on them.
-# `steps` is the flows' step table as JSON (programs/agents/flows), which the
+# `steps` is the flows' step table as JSON (frontend/flows), which the
 # suite holds equal to the kernel's steps. `roles` is each role's family as
-# JSON (programs/agents/roles), baked into the wrapper as the table is, so a
+# JSON (frontend/roles), baked into the wrapper as the table is, so a
 # hook, a sandbox or a bare `env -i state` reads it with no caller's help.
-# `vocabulary` is the hook contract's names (programs/agents/hooks/vocabulary.json),
+# `vocabulary` is the hook contract's names (frontend/hooks/vocabulary.json),
 # which the suite holds the hook's enums to. `stall.json` is how long a run may
 # log no event before its stall report names it and a sleeper wakes its lead:
 # the suite holds the kernel's `stallAfter` equal to it, and `passthru.stall`
 # hands it to the wake hook.
 {
   pkgs,
-  # programs/haskell: the dev shell, runners and lint check.
+  # tools/haskell: the dev shell, runners and lint check.
   haskell,
   steps,
   roles,
@@ -33,7 +33,7 @@
   # hooks/context.json, the context limits the context guard reads too:
   # AGENT_CONTEXT_LIMITS's default, so a session's own value overrides both.
   contextLimits,
-  # programs/agents/ctx: the branch diff a review gathers.
+  # frontend/ctx: the branch diff a review gathers.
   ctx,
   # skills/custom/upgrader: the suite holds each detector stack to its
   # reference table there, and each table to its stack.
@@ -97,7 +97,7 @@ let
   filesIn = dirs: lib.fileset.unions (map (dir: ./. + "/${dir}") dirs);
   # The installed code and its cabal file, no spec, testlib or fixture: `built`
   # compiles it, so a test-only edit does not rebuild the binaries, and
-  # `passthru.shippedCode` is what programs/agents/default.nix reads.
+  # `passthru.shippedCode` is what frontend/default.nix reads.
   shippedCode = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.difference (lib.fileset.union ./kategory.cabal (filesIn codeDirs)) (
@@ -273,7 +273,7 @@ pkgs.runCommand "state"
       reviewGoldens = ./golden/review;
       inherit shippedCode;
       adrCheck = lib.getExe' built "adr-check";
-      # The dev shell, runners and checks (programs/haskell). Not `dev`:
+      # The dev shell, runners and checks (tools/haskell). Not `dev`:
       # stdenv takes a dependency's `dev` attribute as its dev output.
       tooling = haskell.mkPackage {
         name = "kernel";

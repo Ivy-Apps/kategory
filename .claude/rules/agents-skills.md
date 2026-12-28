@@ -1,6 +1,6 @@
 ---
 paths:
-  - "programs/agents/skills/**"
+  - "frontend/skills/**"
 ---
 
 ## Agents: skills

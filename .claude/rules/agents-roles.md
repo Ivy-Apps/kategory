@@ -1,6 +1,6 @@
 ---
 paths:
-  - "programs/agents/roles/**"
+  - "frontend/roles/**"
 ---
 
 ## Agents: roles

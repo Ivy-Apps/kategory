@@ -1,4 +1,4 @@
-{- | The poster against @programs/pr-review/post.py@, which it replaces: the
+{- | The poster against @apps/pr-review/post.py@, which it replaces: the
 first create-review payload each makes for the same review.
 
 @golden/poster/post-py-first-payload.json@ is post.py's

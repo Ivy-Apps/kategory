@@ -1,18 +1,16 @@
 ---
 paths:
-  - "programs/agents/**"
+  - "frontend/**"
   - "kernel/**"
   - "adapters/agents.nix"
-  - "programs/claude-code/**"
-  - "programs/opencode/**"
-  - "programs/codex/**"
+  - "backends/**"
   - "adapters/claude-code.nix"
 ---
 
 ## The logic ladder
 
 First, the vision's principle "Text first, code once understood"
-(`programs/agents/VISION.md`): text or code?
+(`frontend/VISION.md`): text or code?
 
 **A rule that belongs in code lives on the first rung that can hold it: pure
 Haskell (the kernel's no-IO modules) >> impure Haskell (the kernel's effect
