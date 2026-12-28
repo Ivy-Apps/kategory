@@ -50,6 +50,8 @@ data Refusal
       NotMerged ItemId
     | -- | No deploy at all: it is done once merged.
       EndsAtMerge ItemId
+    | -- | Only of a take: these items were started or merged in the other run, so an engineer there has them.
+      StartedThere (NonEmpty ItemId)
     deriving stock (Eq, Show)
 
 -- | The roadmap after the event logged at this line, or why the event may not be logged.
@@ -100,10 +102,8 @@ keepsBases roadmap item underway needs = do
 
 mayDrop :: Item -> Underway -> Either Refusal ()
 mayDrop item underway =
-    when (wasStarted && not (seenClosed underway)) $
+    when (everStarted underway && not (seenClosed underway)) $
         traverse_ (Left . AlreadyStarted item.id) item.pr
-  where
-    wasStarted = not (null (allStarts underway.starts))
 
 maySetPr :: Roadmap -> Url -> Item -> Underway -> Either Refusal ()
 maySetPr roadmap url item underway = do

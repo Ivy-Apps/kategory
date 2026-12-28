@@ -21,6 +21,7 @@ module Facts.Roadmap.Data.Derived.Roadmap (
     progressOf,
     untouched,
     allStarts,
+    everStarted,
     bases,
     isDone,
     hasMerged,
@@ -162,6 +163,9 @@ allStarts :: Starts -> [Start]
 allStarts = \case
     NeverChanged starts -> starts
     SinceChange since before -> since <> before
+
+everStarted :: Underway -> Bool
+everStarted = not . null . allStarts . (.starts)
 
 -- | The items whose code is in the item's branch: those any start built on, but for those taken out.
 bases :: Underway -> Set ItemId

@@ -1,0 +1,126 @@
+{- | How a run takes the items of another run's roadmap. Taking again brings
+only what is new: an item is the same one where both roadmaps have it from the
+same line of the log.
+-}
+module Facts.Roadmap.Logic.Take (take, Taken (..), Difference (..)) where
+
+import Control.Monad (foldM_, guard)
+import Data.Foldable (traverse_)
+import Data.List (find, partition, unfoldr)
+import Data.List.NonEmpty (nonEmpty)
+import Data.Map.Strict qualified as Map
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Engine.Plan.Work qualified as Work
+import Facts.Roadmap.Data.Derived.Roadmap
+import Facts.Roadmap.Data.Stored.Event (Change (..), RoadmapEvent (ItemAdded))
+import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Source (..))
+import Facts.Roadmap.Logic.Decide (Refusal (..), decide)
+import Shared.Stored.Id (EventRef)
+import Prelude hiding (take)
+
+data Taken = Taken
+    { adds :: [Item]
+    -- ^ The items to add here, each after those it needs.
+    , differences :: [Difference]
+    }
+    deriving stock (Eq, Show)
+
+-- | What a take leaves as it is here, though the other roadmap has it otherwise.
+data Difference
+    = -- | The change that makes the item here as it is there.
+      Edited ItemId Change
+    | DroppedThere ItemId
+    | -- | The first item is added without its need of the second, which was dropped here.
+      LinkLeftOut ItemId ItemId
+    deriving stock (Eq, Show)
+
+-- | What the second roadmap takes of the first one, all of it or nothing.
+take :: Roadmap -> Roadmap -> Either Refusal Taken
+take theirs mine = do
+    foldM_ joining mine new
+    traverse_ (Left . StartedThere) . nonEmpty . filter (begunIn theirs) $
+        map (.item.id) new
+    Right
+        Taken
+            { adds = map (.item) new
+            , differences = edits <> dropsThere <> linksLeftOut
+            }
+  where
+    (here, fresh) = partition (isSame . (.item.id)) (offersOf theirs mine)
+    new = needsFirst fresh
+    joining roadmap offer = decide offer.origin (ItemAdded offer.item) roadmap
+    isSame item = originIn theirs item == originIn mine item
+
+    edits =
+        [ Edited found.id change
+        | offer <- here
+        , Just found <- [Work.lookupNode kind mine offer.item.id]
+        , Just change <- [changeTo found offer.item]
+        ]
+    dropsThere =
+        [ DroppedThere item.id
+        | item <- items mine
+        , item.id `Set.member` theirs.dropped
+        , isSame item.id
+        ]
+    linksLeftOut =
+        [ LinkLeftOut offer.item.id need | offer <- new, need <- Set.toList offer.leftOut
+        ]
+
+-- | A live item of the other roadmap, as it would join this one.
+data Offer = Offer
+    { origin :: EventRef
+    , item :: Item
+    , leftOut :: Set ItemId
+    -- ^ The items it needs there that were dropped here.
+    }
+
+offersOf :: Roadmap -> Roadmap -> [Offer]
+offersOf theirs mine =
+    [ Offer
+        { origin
+        , item =
+            item
+                { after = item.after `Set.difference` mine.dropped
+                , source = TakenFrom origin
+                }
+        , leftOut = item.after `Set.intersection` mine.dropped
+        }
+    | item <- items theirs
+    , Just origin <- [originIn theirs item.id]
+    ]
+
+-- | The line that first added the item, dropped or not, or nothing for an id never added.
+originIn :: Roadmap -> ItemId -> Maybe EventRef
+originIn roadmap item = Map.lookup item roadmap.notes.origins
+
+-- | Again and again the first one that needs none of those left. A roadmap has no cycle, so none stays behind.
+needsFirst :: [Offer] -> [Offer]
+needsFirst = unfoldr $ \left -> do
+    let ids = Set.fromList (map (.item.id) left)
+    next <- find (Set.disjoint ids . (.item.after)) left
+    Just (next, filter ((/= next.item.id) . (.item.id)) left)
+
+{- | Whether an engineer worked on it. A merged item no longer holds its starts,
+so it counts as started: added here, it would look ready for a first one.
+-}
+begunIn :: Roadmap -> ItemId -> Bool
+begunIn roadmap item = case progressOf roadmap item of
+    Unmerged underway -> everStarted underway
+    Landed _ -> True
+
+-- | The fields a change can set that the second item has otherwise, or nothing where they are all the same.
+changeTo :: Item -> Item -> Maybe Change
+changeTo from to = change <$ guard (change /= Change Nothing Nothing Nothing Nothing Nothing)
+  where
+    change =
+        Change
+            { issues = differing (.issues)
+            , brief = differing (.brief)
+            , role = differing (.role)
+            , after = differing (.after)
+            , until = differing (.until)
+            }
+    differing :: (Eq a) => (Item -> a) -> Maybe a
+    differing field = field to <$ guard (field from /= field to)

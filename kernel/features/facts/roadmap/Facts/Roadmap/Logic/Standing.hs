@@ -58,7 +58,7 @@ ofUnmerged ended roadmap item underway base =
         , ofPullRequest =<< underway.sighting
         , failure OutOfStarts <$ guard (outOfStarts ended underway.starts)
         , NoDraftPr <$ guard (isNothing item.pr)
-        , Building worker <$ guard (not (null starts))
+        , Building worker <$ guard (everStarted underway)
         ]
   where
     starts = allStarts underway.starts
