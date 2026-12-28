@@ -84,7 +84,14 @@ spec = stateSpec $ \bin hookBin -> do
         $ \repo -> do
             _ <- goalRun bin repo
             let steps = ["step-" <> Text.replicate 1000 (tshow n) | n <- [1 .. 9 :: Int]]
-                note n = ["note", "--tier", "core", "--topic", "t" <> show n, Text.unpack (Text.unwords steps)]
+                note n =
+                    [ "note"
+                    , "--tier"
+                    , "core"
+                    , "--topic"
+                    , "t" <> show n
+                    , Text.unpack (Text.unwords steps)
+                    ]
             for_ [1 .. 5 :: Int] (called bin repo . note)
 
             printed <- pagesFrom bin repo ["resume"]
@@ -95,7 +102,7 @@ spec = stateSpec $ \bin hookBin -> do
                 `shouldBe` [length printed]
             length printed `shouldSatisfy` (> 1)
             -- Two lines are around a page's body: its number, and the next command or that it is the last.
-            let joined = Text.concat (concatMap (init . drop 1) printed)
+            let joined = Text.concat (foldMap (init . drop 1) printed)
             map (`Text.count` joined) steps `shouldBe` (5 <$ steps)
 
     it "resumes a moved run at its new worktree" $ \repo -> do
@@ -501,7 +508,7 @@ pagesFrom :: FilePath -> Repo -> [String] -> IO [[Text]]
 pagesFrom bin repo argv = do
     page <- called bin repo argv
     (page :) <$> case Text.words <$> drop (length page - 1) page of
-        [("state" : next)] -> pagesFrom bin repo (map Text.unpack next)
+        ["state" : next] -> pagesFrom bin repo (map Text.unpack next)
         _ -> pure []
 
 -- | The registration of this file as useful notes.

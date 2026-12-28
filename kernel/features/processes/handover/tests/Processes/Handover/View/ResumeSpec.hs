@@ -1248,7 +1248,9 @@ wholePacket world run =
 longRun :: IORef World -> IO Text
 longRun world = do
     run <- startedIn world ["--goal", "ship the packet"]
-    succeeds world ["note", "--tier", "core", "--topic", "long", Text.replicate 60000 "n"]
+    succeeds
+        world
+        ["note", "--tier", "core", "--topic", "long", Text.replicate 60000 "n"]
     pure run
 
 -- | The lines from the first one that starts so.

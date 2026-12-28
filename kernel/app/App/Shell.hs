@@ -372,7 +372,12 @@ import Processes.Handbacks.Logic.Handback (
     typeHandback,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
-import Processes.Handover.Api (Cursor (..), PageNo (..), resumeCommand, resumePage)
+import Processes.Handover.Api (
+    Cursor (..),
+    PageNo (..),
+    resumeCommand,
+    resumePage,
+ )
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
     SelfResume (..),
@@ -7656,12 +7661,14 @@ resumeInput ::
     (Shell es) =>
     RunId -> Maybe Natural -> Eff es (Either Failure (Natural, Resume.Input))
 resumeInput run point = runExceptT $ do
-    stored <- ExceptT (Bifunctor.first (unreadRefusal run) <$> Log.readUntil run point)
+    stored <-
+        ExceptT (Bifunctor.first (unreadRefusal run) <$> Log.readUntil run point)
     logged <- except (maybe (Left (noSuchRun run)) Right (nonEmpty stored.events))
     except . traverse_ (Left . pastLogEnd run stored.rows) $
         Monad.mfilter (> stored.rows) point
     (_, state) <-
-        except (Bifunctor.first (maybe id (cutUnreplayed run) point) (replayed run logged))
+        except
+            (Bifunctor.first (maybe id (cutUnreplayed run) point) (replayed run logged))
     beside <- lift (besideOf state logged)
     -- Cut here too: a line logged since the first read is none of this packet's.
     rows <- genericTake stored.rows <$> lift (Log.rows run)
@@ -10472,7 +10479,13 @@ takeOverRun run reopen here = do
         files <- lift (restored loaded)
         (_, input) <- ExceptT (resumeInput run Nothing)
         pure
-            (runLines "resumed" run <> files <> cd <> Resume.packet input <> renderBinding run <> "\n")
+            ( runLines "resumed" run
+                <> files
+                <> cd
+                <> Resume.packet input
+                <> renderBinding run
+                <> "\n"
+            )
     ownGone path =
         Failure
             BadInput

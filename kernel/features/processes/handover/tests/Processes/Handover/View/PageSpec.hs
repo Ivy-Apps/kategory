@@ -129,27 +129,27 @@ spec = do
                     `shouldBe` [Before (PageNo 2), Before (PageNo 3), Last]
                 fmap placeOf (pages (Bytes 0) (rowsUnder "rows:" 1 :| [])) `shouldBe` Only :| []
 
-    describe "resumePage" $
-        it
+    describe "resumePage"
+        $ it
             "leads from page 1 to every page by the command under each one, and only the last says it is the last"
             . hedgehog
-            $ do
-                run <- forAll genRunId
-                at <- forAll genPositive
-                copies <- forAll (Gen.int (Range.constant 1 40))
-                sections <- stimes copies <$> forAll genSections
-                let printedAt cursor = resumePage run cursor sections
-                    printed = followed run printedAt Cursor {page = PageNo 1, at}
-                    total = genericLength printed
-                    linesOf = map Text.lines printed
-                cover 5 "one page" (total == 1)
-                cover 20 "three pages or more" (total >= 3)
-                printedAt Cursor {page = PageNo (total + 1), at} === Left (PageNo total)
-                concatMap (filter ("page " `Text.isPrefixOf`) . take 1) linesOf
-                    === ["page " <> tshow n <> " of " <> tshow total | total > 1, n <- [1 .. total]]
-                [n | (n, text) <- zip [1 ..] linesOf, "this is the last page" `elem` text]
-                    === [total | total > 1]
-                for_ printed $ \text -> diff (utf8Bytes text) (<=) 25_000
+        $ do
+            run <- forAll genRunId
+            at <- forAll genPositive
+            copies <- forAll (Gen.int (Range.constant 1 40))
+            sections <- stimes copies <$> forAll genSections
+            let printedAt cursor = resumePage run cursor sections
+                printed = followed run printedAt Cursor {page = PageNo 1, at}
+                total = genericLength printed
+                linesOf = map Text.lines printed
+            cover 5 "one page" (total == 1)
+            cover 20 "three pages or more" (total >= 3)
+            printedAt Cursor {page = PageNo (total + 1), at} === Left (PageNo total)
+            foldMap (filter ("page " `Text.isPrefixOf`) . take 1) linesOf
+                === ["page " <> tshow n <> " of " <> tshow total | total > 1, n <- [1 .. total]]
+            [n | (n, text) <- zip [1 ..] linesOf, "this is the last page" `elem` text]
+                === [total | total > 1]
+            for_ printed $ \text -> diff (utf8Bytes text) (<=) 25_000
 
     describe "parseCursor" $ do
         it "reads back every cursor's text" . hedgehog $ do
