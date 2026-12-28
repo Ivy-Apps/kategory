@@ -9,6 +9,13 @@ import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
 spec = describe "what holds a merge" $ do
+    describe "the item of a pull request" $ do
+        it "is found in any letter case of its repo" $
+            (itemOfPr onePrInCapitals <$> decided stacked) `shouldBe` Right (Just lower)
+
+        it "is none for a pull request no item has" $
+            (itemOfPr otherPr <$> decided stacked) `shouldBe` Right Nothing
+
     describe "of the merge guard" $ do
         it "names the needed items that did not merge, in the branch or not" $ do
             held Holds stacked `shouldBe` Right (Just (NeedsNotMerged (pure lower)))

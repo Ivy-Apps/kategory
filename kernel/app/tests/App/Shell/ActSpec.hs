@@ -28,7 +28,10 @@ import Processes.Chief.Data.Stored.Event (
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (
     Deed (Merged),
-    MergeFacts (NotRecorded),
+    MergeFacts (Recorded),
+    MergeMode (WithUser),
+    MergeRecord (..),
+    MergedAs (OutsideRoadmap),
  )
 import Processes.Chief.Effects.Sessions (SessionState (CannotTell, Dead, Idle))
 import Processes.Chief.Logic.LiveSessions (Activity (Resting))
@@ -437,7 +440,12 @@ spec = before newWorld . describe "chief's acts" $ do
                     _ <- printed world
                     pure
                         ( ["merge", prUrl]
-                        , ChiefEvent.Merged (Url prUrl) approvedSha ChiefEvent.NotRecorded
+                        , ChiefEvent.Merged (Url prUrl) approvedSha . ChiefEvent.Recorded $
+                            ChiefEvent.MergeRecord
+                                { approved = approvedSha
+                                , mergedAs = ChiefEvent.OutsideRoadmap
+                                , mode = ChiefEvent.WithUser
+                                }
                         )
                 )
             ,
