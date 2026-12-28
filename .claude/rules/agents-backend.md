@@ -48,3 +48,25 @@ A backend is `backends/<vendor>/`, imported only by `adapters/<vendor>.nix`:
   running session.
 - Adding a backend changes nothing in `frontend`: see
   `docs/adr/0011-agent-compiler.md`.
+
+### Delivery
+
+`checks.claude-delivery` and `checks.opencode-delivery` (Linux only) prove
+that each client sends exactly the text we built. Each reads one captured
+request per name, taken from the real client against a scripted model.
+
+- **Our text.** One lost, doubled, foreign or meant for another role fails, as
+  does a missing role or skill description or tool. Fix the cause: no record
+  accepts it. Names a client cannot start and known deviations are data in the
+  backend's `default.nix`, each with its reason. A stale one fails too.
+- **The client's own text**, tools included, is pinned as fingerprints, one
+  file per flavor: `backends/claude-code/hooks/contract/records/<flavor>.lock`
+  and `backends/opencode/records/<flavor>.lock`. After a client update, read
+  what the check names, then run `just probe-agents-hooks --update`. It writes
+  the records of both clients, and refuses while our text is wrong.
+- **A value that varies** by day or machine gets a mask tied to its line, in
+  `clientMasks` (`apps/agent-context/src/AgentContext/Client.hs`).
+- **Print.** `just agent-context <name>` prints the whole request, each part
+  marked with its owner: `role/researcher`, `lead/plain`, `skill/<name>`. It
+  works while a check is red. It shows the first flavor that has the name,
+  Claude Code first.
