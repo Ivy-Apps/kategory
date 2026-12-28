@@ -38,13 +38,16 @@ paths:
 
 - `instructions.nix` - the instructions monoid. `mkFragment { layer; file; }` is
   one file at a layer: `agent < context < role < topic`; an unknown layer
-  throws. `mkInstructions { forAll; forLead; forRole; }` holds three ordered
+  throws. A file Nix generates also names its `source`, the committed file it
+  is made from. `mkInstructions { forAll; forLead; forRole; }` holds three ordered
   sets, `append` concatenates each keeping the first occurrence, `empty` is its
   identity. `renderLead` gives the lead `forAll` and `forLead`, `renderRole` a
   role `forAll`, `forRole` and its own fragments, both sorted stably by layer.
   `renderLeadBeside` gives the lead's render minus what a role's render holds,
   for a root session running as a role that leads a flow; `default.nix`'s
-  `renderLeadByRole` keys it by every such role.
+  `renderLeadByRole` keys it by every such role. `ordered` gives the same
+  three as fragments, for the manifest. `roleStart` is what a role starts
+  with: its texts, then the skills it preloads.
   `default.nix`'s `holds` check holds the law per file of its table: a role's
   render holds the file once if the role is a holder, else never, the
   lead's render once iff the row says so, and a lead role's render with its
@@ -95,6 +98,11 @@ paths:
 - `targets.nix` - what a setup places under `$HOME`, target path to store
   path. Backends combine parts with its `fold` only; one target claimed by
   two sources throws.
+- `manifest.nix` - which texts exist, which agent gets which, and which files
+  each flavor installs, as one value of strings. A backend tags each file it
+  installs with a `holds` value. A row without one, a text whose source is
+  outside the repo, or two values for one flavor, name, text or installed
+  path throws.
 - `throws.nix` - for a check: whether forcing a value all the way throws.
 - `mcp.nix` - MCP without a wire format: `mkLocal`, `mkRemote`, `selectServers`
   (an unknown name throws), `availableServers` (a server whose secret the host
