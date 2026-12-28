@@ -4,6 +4,8 @@ import Data.Foldable (traverse_)
 import Data.List (intersect)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Engine.Run.Stored.Event (EngineEvent (SessionStarted), Session (Session))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Span (Harness (..))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -28,9 +30,8 @@ import Processes.Chief.Testlib.LineageGen (
     stopped,
  )
 import Processes.Handover.Data.Stored.SelfResume (SelfResume (Revived))
-import Run.Event (Event (SelfResumed, SessionStarted), Session (Session))
-import Run.Event qualified as Event (Start (..))
-import Run.Fold (RunState (..))
+import Run.Event (Event (OfEngine, SelfResumed))
+import Run.State (RunState (..))
 import Run.Testlib.LogLines (start)
 import Run.Testlib.RunGen (childLead)
 import Shared.Stored.FlowName (LedFlow (..))
@@ -388,13 +389,15 @@ bindAt = startedBy (ByInit Nothing)
 
 startedBy :: Trigger -> Maybe FilePath -> Event
 startedBy trigger transcript =
-    SessionStarted
-        ( Session
-            (Harness "claude-code")
-            (absolutePath <$> transcript)
-            Nothing
-            trigger
-            Nothing
+    OfEngine
+        ( SessionStarted
+            ( Session
+                (Harness "claude-code")
+                (absolutePath <$> transcript)
+                Nothing
+                trigger
+                Nothing
+            )
         )
 
 -- | Those of these runs as chief closes them.

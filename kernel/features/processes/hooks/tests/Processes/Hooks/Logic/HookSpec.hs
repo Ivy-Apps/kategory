@@ -30,6 +30,10 @@ import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (Node (..), OpenGraph (..), Place (..))
 import Engine.Graph.Step (StateName (..), stepName)
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (
+    EngineEvent (Restarted, SpanEnded, SpanStarted, Stopped, Voided),
+    Session (..),
+ )
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -47,6 +51,7 @@ import Engine.Testlib.ChildGen (childOf)
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Usage.Data.Stored.Usage (Reported (..))
 import Facts.Usage.Data.Stored.Usage qualified as Usage
+import Facts.Workgraph.Api (WorkgraphEvent (Spawned))
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..), Sing (Refactor))
 import Hedgehog (evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -71,21 +76,11 @@ import Processes.Hooks.Logic.Binding (SpanLink (..), slotOf)
 import Processes.Hooks.Logic.Hook
 import Run.Event (
     Envelope (..),
-    Event (
-        Observed,
-        Restarted,
-        SpanEnded,
-        SpanStarted,
-        Spawned,
-        Stopped,
-        Took,
-        Voided
-    ),
-    Session (..),
+    Event (Observed, OfEngine, OfWorkgraph, Took),
     Source (..),
     stepTook,
  )
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Run.Table (Steps, agentRoles)
 import Run.Testlib.LogLines (fuelSet, inSession, line, logOf, started)
 import Run.Testlib.ObservationGen (aWait)
@@ -1164,7 +1159,7 @@ spec = describe "the hooks" $ do
                 `shouldBe` False
 
         it "is silent on a stopped run" $
-            let stop = Stopped (Stop (Gave Blocked) "no access")
+            let stop = OfEngine (Stopped (Stop (Gave Blocked) "no access"))
              in silent (Just (Branch "feat")) Nothing (logOf (started :| [stop])) (runAt [stop])
                     `shouldBe` True
 
@@ -1178,7 +1173,7 @@ spec = describe "the hooks" $ do
             silent
                 (Just (Branch "other"))
                 Nothing
-                (logOf (started :| [drafted, Voided 1 "wrong branch"]))
+                (logOf (started :| [drafted, OfEngine (Voided 1 "wrong branch")]))
                 (runAt [])
                 `shouldBe` False
 
@@ -1307,10 +1302,10 @@ spec = describe "the hooks" $ do
                 LetThrough -> expectationFailure "a first hand-back with no token is let through"
 
     describe "a session start" $ do
-        let childAtWork = tenXAt (plainTask "t1" [] :| []) [Spawned (childOf "c1" "t1")]
+        let childAtWork = tenXAt (plainTask "t1" [] :| []) [OfWorkgraph (Spawned (childOf "c1" "t1"))]
         it "records a restart when a fresh or resumed session lost an agent at work" $
             map (\source -> restartOf steps source childAtWork) [Startup, Resumed]
-                `shouldBe` [Just Restarted, Just Restarted]
+                `shouldBe` [Just (OfEngine Restarted), Just (OfEngine Restarted)]
 
         it "records nothing after a compaction or a clear, which keep the agents" $
             map (\source -> restartOf steps source childAtWork) [Compact, Clear]
@@ -1331,9 +1326,15 @@ spec = describe "the hooks" $ do
                             NoRepo
                             Fresh
                 map
-                    (restartOf steps Startup . runAt . pure . SpanStarted . spanOf . AgentRole)
+                    ( restartOf steps Startup
+                        . runAt
+                        . pure
+                        . (OfEngine . SpanStarted)
+                        . spanOf
+                        . AgentRole
+                    )
                     ["fixer", "Explore"]
-                    `shouldBe` [Just Restarted, Nothing]
+                    `shouldBe` [Just (OfEngine Restarted), Nothing]
 
         it "records nothing on a run with no agent at work" $
             map (\source -> restartOf steps source (runAt [])) [Startup, Resumed]
@@ -1470,11 +1471,13 @@ fanOf steps role =
     openedAt =
         [fuelSet Balanced]
             <> spawnedIn "gather"
-            <> [SpanStarted spawn, Took mempty (pickOf "gather" "enough")]
+            <> [OfEngine (SpanStarted spawn), Took mempty (pickOf "gather" "enough")]
     opened = runAt openedAt
     closed =
         runAt
-            (openedAt <> [SpanEnded (SpanId 4) (NoHandback Nothing) unreported Nothing])
+            ( openedAt
+                <> [OfEngine (SpanEnded (SpanId 4) (NoHandback Nothing) unreported Nothing)]
+            )
 
 -- | A call of session @s@ at @/w@ by this agent, the lead (started as no role) none, in Claude Code.
 called :: Maybe Agent -> Call

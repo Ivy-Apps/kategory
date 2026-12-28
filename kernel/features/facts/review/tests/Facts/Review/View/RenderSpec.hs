@@ -26,7 +26,6 @@ import Facts.Review.Data.Stored.Finding (
     Exposure (..),
     Finding (..),
     FindingId (..),
-    Line,
     Lines,
     Location (..),
     Marker (..),
@@ -41,7 +40,6 @@ import Facts.Review.Data.Stored.Finding (
     categoryCase,
     categoryConfidence,
     enoughCoverage,
-    lineNumber,
     linesEnd,
     linesStart,
     linesText,
@@ -60,17 +58,21 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
-import Facts.Review.Logic.Noise (AttrState (..))
-import Facts.Review.Logic.Post (bodyBytes, bodyLimit, commentsPerReview)
-import Facts.Review.Logic.Skip (Filter (..), Skip (..))
-import Facts.Review.Logic.TestCode (TestMarks (..))
-import Facts.Review.Logic.Verification (
+import Facts.Review.Data.Stored.Source (
+    AttrState (..),
+    Filter (..),
+    Hunk (..),
+    TestMarks (..),
+ )
+import Facts.Review.Data.Stored.Verification (
     Evidence,
     FixVerdict (..),
-    GroupStanding (PastCap, Settled),
     Reach (..),
     Verification (..),
  )
+import Facts.Review.Logic.Post (bodyBytes, bodyLimit, commentsPerReview)
+import Facts.Review.Logic.Skip (Skip (..))
+import Facts.Review.Logic.Verification (GroupStanding (PastCap, Settled))
 import Facts.Review.Testlib.FindingGen (
     genCategory,
     genDecision,
@@ -102,7 +104,6 @@ import Facts.Review.View.Render (
     Comment (..),
     FileComment (..),
     Fold (..),
-    Hunk (..),
     Hunks,
     InlineComment (..),
     Item (..),
@@ -141,7 +142,7 @@ import Hedgehog.Range qualified as Range
 import Network.URI (unEscapeString)
 import Numeric (readDec, readHex)
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Path, parsePath, pathText)
+import Shared.Stored.FilePath (Line, Path, lineNumber, parsePath, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (seamsShard)

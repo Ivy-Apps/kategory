@@ -51,7 +51,6 @@ import Facts.Questions.Data.Stored.Question (
     Kind,
     Proposal (..),
     Question (..),
-    Reply (..),
  )
 import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (uriText)
@@ -63,6 +62,7 @@ import Shared.Stored.Id (
     TaskRef (..),
  )
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (nonBlankText, taskIdText)
 import Shared.Stored.Text (OneLine, oneLineText)
 

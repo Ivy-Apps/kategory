@@ -12,7 +12,7 @@ import App.Next (
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 
 {- | The advice as @state next@ prints it, less what only a live run adds: the
 events it records, its refusals and its unsynced PR notes.

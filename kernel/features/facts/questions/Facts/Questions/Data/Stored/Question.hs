@@ -67,7 +67,6 @@ module Facts.Questions.Data.Stored.Question (
     ask,
     Route (..),
     route,
-    Reply (..),
     replyText,
     replyWords,
     otherNote,
@@ -99,6 +98,7 @@ import GHC.Records (HasField (..))
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (EventId, RunId, eventIdText, runIdText)
 import Shared.Stored.QId (QId (..), parseQId, qidText)
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.Text (
     OneLine,
     Verbatim,
@@ -422,12 +422,6 @@ deliver = \case
     ByUser _ -> TheUser
     ByRole parent _ _ -> ParentRun parent.run
     ByCaller _ -> TheCaller
-
-{- | An answer from above: one of the options the question offered, or a
-reply that is none of them, which may be a new request.
--}
-data Reply = Chose Text | Other Text
-    deriving stock (Eq, Show)
 
 -- | The reply's text, marked with what it asks of the run that reads it, if anything ('otherNote').
 replyText :: Kind -> Reply -> Text

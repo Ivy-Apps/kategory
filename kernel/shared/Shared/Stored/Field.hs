@@ -1,6 +1,6 @@
 {- | The store's column codecs: each column type's text, as the DDL's CHECK
 constraints hold it, and its strict parser, so @decode c (encode c x) == Just x@. Pure:
-the store ("Engine.Store.Effects.Impl.Events") binds the text, "Run.EventCodec" maps
+the store ("Engine.Store.Effects.Impl.Events") binds the text, "Run.Codec" maps
 an envelope through these. The domain types stay in @State/@.
 -}
 module Shared.Stored.Field (
