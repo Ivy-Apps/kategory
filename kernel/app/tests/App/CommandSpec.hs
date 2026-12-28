@@ -1761,6 +1761,10 @@ spec = describe "App.Command" $ do
             golden
                 "usage/state-chief-roadmap-help.txt"
                 (helpOf ["chief", "roadmap", "--help"])
+        it "of state chief roadmap draft" $
+            golden
+                "usage/state-chief-roadmap-draft-help.txt"
+                (helpOf ["chief", "roadmap", "draft", "--help"])
         it "of state chief roadmap park" $
             golden
                 "usage/state-chief-roadmap-park-help.txt"

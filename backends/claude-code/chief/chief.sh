@@ -36,6 +36,8 @@
 # time.
 # chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
 # as approved.
+# chief roadmap draft <item> --repo <owner/name>: opens the item's empty draft PR
+# and sets it on the item. Run again, it makes only what is missing.
 # chief roadmap <act> <item> ...: logs in chief's run what chief did about an
 # item of its roadmap: park, retry, leave-open or deploy.
 # chief seen <handle>...: these items the watch printed wake chief no more.
@@ -90,6 +92,7 @@ usage() {
   echo "       chief acts"
   echo "       chief watch"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
+  echo "       chief roadmap draft <item> --repo <owner/name>"
   echo "       chief roadmap park|retry|leave-open|deploy <item> ... (chief roadmap --help lists each one)"
   echo "       chief seen <handle>..."
   echo "       chief take <handle>"

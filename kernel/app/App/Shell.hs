@@ -3543,9 +3543,9 @@ draftRefused repo again = \case
             BadInput
             ("branch " <> Artifact.branchText branch)
             "it holds other work than the item's empty commit, and has no open pull request"
-            (takenBy branch closed :| [again `commented` "once the pull request is open"])
+            (openedFrom branch closed :| [again `commented` "once the pull request is open"])
   where
-    takenBy branch = \case
+    openedFrom branch = \case
         Just pr ->
             ("gh pr reopen " <> urlText (Artifact.prUrl pr))
                 `commented` "only if that work is the item's"
