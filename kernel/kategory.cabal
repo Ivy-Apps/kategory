@@ -77,6 +77,7 @@ library shared
     Shared.Github.Rest
     Shared.Json
     Shared.List
+    Shared.ShellCommand
     Shared.Show
     Shared.Stored.Artifact
     Shared.Stored.Field
@@ -973,6 +974,7 @@ library shared-tests
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
     Shared.Effects.RandomSpec
+    Shared.ShellCommandSpec
     Shared.ShowSpec
     Shared.Stored.ArtifactSpec
     Shared.Stored.FieldSpec
