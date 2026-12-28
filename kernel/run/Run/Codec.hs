@@ -532,8 +532,9 @@ eventOf kind obj = case Map.lookup kind readerByType of
   where
     (scope, step) = unqualify kind
 
-{- | Every kernel event type, as often as an owner's reader list names it: once,
-as 'readerByType' keeps the last of a repeat. Outcomes are 'outcomeParsers'.
+{- | Every kernel event type, each to be named once: a repeat stands here
+twice, where 'readerByType' keeps the last in silence. Outcomes are
+'outcomeParsers'.
 -}
 eventNames :: [Text]
 eventNames = map fst eventReaders
@@ -571,8 +572,6 @@ under the qualified name, @security/review.rows@.
 -}
 outcomeParsers :: Map Text (Object -> Parser AnyOutcome)
 outcomeParsers = Map.fromList (map (first eventText) (outcomeDecoders <> drawnDecoders))
-
--- Engine
 
 engineEventData :: EngineEvent -> Series
 engineEventData = \case
@@ -944,8 +943,6 @@ opText = \case
     Spawner -> "spawner"
     Continuer -> "continuer"
 
--- Workgraph
-
 workgraphEventData :: WorkgraphEvent -> Series
 workgraphEventData = \case
     Spawned child -> spawnedData child
@@ -1233,8 +1230,6 @@ taskStateOf = tagged "task state" $ \obj -> \case
   where
     prUrlOf obj = Url <$> obj .: "pr_url"
 
--- Questions
-
 questionEventData :: QuestionEvent -> Series
 questionEventData = \case
     Asked Asking {question, step = StateName step, from} labels ->
@@ -1459,8 +1454,6 @@ basisOf = tagged "basis" $ \obj -> \case
     "obvious" -> Just . Obvious <$> oneLineAt "reason" obj
     other -> unknownCase "basis" other
 
--- Requirements
-
 requirementEventData :: RequirementEvent -> Series
 requirementEventData = \case
     RequirementAdded rid requirement ->
@@ -1497,8 +1490,6 @@ requirementEventReaders =
         , fmap RequirementDropped . requirementIdAt
         )
     ]
-
--- Notes
 
 noteEventData :: NoteEvent -> Series
 noteEventData = \case
@@ -1651,8 +1642,6 @@ aboutEncoding about = pairs (qidData about.question <> replyData about.reply)
 aboutOf :: Value -> Parser About
 aboutOf = withObject "about" $ \obj -> About <$> qidOf obj <*> replyOf obj
 
--- Feedback
-
 feedbackEventData :: FeedbackEvent -> Series
 feedbackEventData = \case
     FedBack sentiment text ->
@@ -1671,8 +1660,6 @@ feedbackEventReaders =
                 <*> nonBlankAt "text" obj
         )
     ]
-
--- Review
 
 reviewEventData :: ReviewEvent -> Series
 reviewEventData = \case
@@ -2567,8 +2554,6 @@ conversationOf = withObject "conversation" $ \obj ->
                 Conversation.Comment {author, association, createdAt, body, visibility}
             )
 
--- Chief
-
 -- | A line of chief's inbox ('Processes.Chief.Data.Stored.Event').
 chiefEventData :: Chief.ChiefEvent -> Series
 chiefEventData = \case
@@ -2578,10 +2563,7 @@ chiefEventData = \case
 chiefEventReaders :: [(Text, Object -> Parser Chief.ChiefEvent)]
 chiefEventReaders =
     [ ("items_shown", fmap Chief.ItemsShown . shownAt)
-    ,
-        ( "chief_acted"
-        , fmap Chief.Acted . actOf
-        )
+    , ("chief_acted", fmap Chief.Acted . actOf)
     ]
 
 -- | An act: its name under @act@, its items under @items@, a deed's own data beside them.
@@ -2684,8 +2666,6 @@ shownAt obj = obj .: "items" >>= traverse shown
             <*> (item .:? "run" >>= traverse (named "run id" (Field.decode Field.runId)))
             <*> (fmap Url <$> item .:? "pr_url")
 
--- Hooks
-
 {- | An observation's payload: the main agent is the one with no @agent@
 key, as a hook names no id for it.
 -}
@@ -2786,8 +2766,6 @@ observationReaders =
         )
     ]
 
--- Hand-backs
-
 {- | Why a hand-back was refused: its stable code as OpenTelemetry's
 @error.type@, and the case's own fields.
 -}
@@ -2816,8 +2794,6 @@ handbackRefusalOf obj =
                 <*> (obj .:? "run" >>= traverse runIdOf)
         WhyCase -> HandbackRefusal.Why <$> obj .: "detail"
 
--- Hand-over
-
 handoverData :: Handover -> Series
 handoverData handover =
     "reason" .= handoverReasonText handover.reason
@@ -2829,11 +2805,10 @@ handoverReaders =
     [
         ( "handover"
         , \obj ->
-            ( Handover
+            Handover
                 <$> (obj .: "reason" >>= named "handover reason" (parseByName handoverReasonText))
                 <*> verbatimAt "summary" obj
                 <*> (obj .: "next_steps" >>= traverse (named "verbatim words" parseVerbatim))
-            )
         )
     ]
 

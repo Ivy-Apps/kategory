@@ -61,16 +61,16 @@
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/FlowGen
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/RunGen
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/Store/Fixtures
-- kernel#a-feature-has-one-door#lib/run-tests/Run/EventCodecSpec
+- kernel#a-feature-has-one-door#lib/run-tests/Run/CodecSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/FoldSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/InlineSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/RoleSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/TableSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/WakeSpec
 - kernel#a-feature-has-one-door#lib/run/Run/Catalog
+- kernel#a-feature-has-one-door#lib/run/Run/Codec
 - kernel#a-feature-has-one-door#lib/run/Run/Edits
 - kernel#a-feature-has-one-door#lib/run/Run/Event
-- kernel#a-feature-has-one-door#lib/run/Run/EventCodec
 - kernel#a-feature-has-one-door#lib/run/Run/Fold
 - kernel#a-feature-has-one-door#lib/run/Run/Job
 - kernel#a-feature-has-one-door#lib/run/Run/Revisions
@@ -152,7 +152,6 @@
 - kernel#a-feature-is-its-own-library#lib/processes-handbacks/Processes/Handbacks/Logic/Attempt
 - kernel#a-feature-is-its-own-library#lib/processes-handbacks/Processes/Handbacks/Logic/Handback
 - kernel#a-stored-event-has-a-codec#lib/facts-feedback/Facts/Feedback/Data/Stored/Event
-- kernel#a-stored-event-has-a-codec#lib/facts-gaps/Facts/Gaps/Data/Stored/Event
 - kernel#a-stored-event-has-a-codec#lib/facts-notes/Facts/Notes/Data/Stored/Event
 - kernel#a-stored-event-has-a-codec#lib/facts-requirements/Facts/Requirements/Data/Stored/Event
 - kernel#a-stored-event-has-a-codec#lib/facts-review/Facts/Review/Data/Stored/Event
