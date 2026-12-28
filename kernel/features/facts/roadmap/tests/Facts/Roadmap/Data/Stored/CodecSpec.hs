@@ -18,7 +18,7 @@ import Data.Text.Lazy.Encoding (decodeUtf8, encodeUtf8)
 import Facts.Roadmap.Data.Stored.Codec
 import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item
-import Facts.Roadmap.Testlib.Fixtures (itemId, itemOf, sha, url)
+import Facts.Roadmap.Testlib.Fixtures (itemId, itemOf, onePr, sha)
 import Facts.Roadmap.Testlib.RoadmapGen (genRoadmapEvent)
 import Hedgehog (cover, forAll, (===))
 import Shared.Stored.StepArtifact (prUrlRule)
@@ -50,9 +50,9 @@ spec = describe "a roadmap event's payload" $ do
 
     it "fails on a URL of no GitHub pull request, and says what one is"
         $ for_
-            [ ItemAdded (itemOf item) {pr = Just url}
-            , ItemPrSet item url
-            , PrSeen item url sha Merged
+            [ ItemAdded (itemOf item) {pr = Just onePr}
+            , ItemPrSet item onePr
+            , PrSeen item onePr sha Merged
             ]
         $ \event ->
             read_ (typeOf event) (KeyMap.insert "pr_url" issue (payload event))
@@ -74,7 +74,7 @@ spec = describe "a roadmap event's payload" $ do
     describe "of a sighting, is written byte for byte as" $
         for_ seenTexts $ \(seen, text) ->
             it (Lazy.unpack text) $
-                written (PrSeen item url sha seen)
+                written (PrSeen item onePr sha seen)
                     `shouldBe` "{\"item\":\"log\",\"pr_url\":\"https://github.com/acme/widgets/pull/1\",\"head_sha\":\"0123456789abcdef0123456789abcdef01234567\",\"seen\":"
                         <> text
                         <> "}"

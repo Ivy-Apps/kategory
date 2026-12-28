@@ -6,15 +6,18 @@ park, a release and a deploy still move its progress.
 module Facts.Roadmap.Logic.Evolve (evolve) where
 
 import Control.Monad (mfilter)
+import Data.Function (applyWhen)
+import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Engine.Plan.Work (Work (notes))
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Source (..))
-import Shared.Stored.Id (EventRef (..))
+import Shared.Stored.Id (EventRef (..), SessionId)
 import Shared.Stored.StepArtifact (PrAddress, Sha)
 
 -- | The roadmap after the event logged at this line.
@@ -30,9 +33,10 @@ evolve line = \case
         onUnderway item $ \underway ->
             underway {takenOut = Set.insert lower underway.takenOut}
     ItemBuilding item session onto ->
-        onUnderway item $ \underway ->
-            let reached = maybe NoFinishedPr (reachedBy . (.seen)) underway.sighting
-             in underway {starts = started Start {session, onto, reached} underway.starts}
+        \roadmap ->
+            -- A branch it was once under can hold the item's own code: that is no base of its own.
+            let inherited = Set.delete item (inheritedFrom roadmap onto)
+             in onUnderway item (startedOn session onto inherited) roadmap
     PrSeen item pr head' seen -> onItem item (prSeen pr head' seen)
     PrLeftOpen item head' why ->
         onUnderway item $ \underway -> underway {leftOpen = Just (LeftOpen head' why)}
@@ -104,8 +108,10 @@ changedBy change item =
 
 prSet :: PrAddress -> Item -> Progress -> (Item, Progress)
 prSet pr item = \case
-    Unmerged underway | item.pr /= Just pr -> withPr (Just pr) item underway
-    progress -> (item, progress)
+    Unmerged underway
+        | item.pr /= Just pr -> withPr (Just pr) item underway
+        | otherwise -> (item, Unmerged underway)
+    Landed landing -> (item, Landed landing)
 
 -- | The item on another pull request, or on none: what was seen of the old one goes.
 withPr :: Maybe PrAddress -> Item -> Underway -> (Item, Progress)
@@ -115,8 +121,10 @@ withPr pr item underway =
 -- | A sighting of a pull request the item does not have now, or of a merged item, changes nothing.
 prSeen :: PrAddress -> Sha -> Seen -> Item -> Progress -> (Item, Progress)
 prSeen pr head' seen item = \case
-    Unmerged underway | item.pr == Just pr -> (item, withSeen head' seen underway)
-    progress -> (item, progress)
+    Unmerged underway
+        | item.pr == Just pr -> (item, withSeen head' seen underway)
+        | otherwise -> (item, Unmerged underway)
+    Landed landing -> (item, Landed landing)
 
 withSeen :: Sha -> Seen -> Underway -> Progress
 withSeen head' seen underway = case seen of
@@ -140,10 +148,47 @@ reachedBy = \case
 reaching :: Reached -> Start -> Start
 reaching now start = start {reached = max now start.reached}
 
+startedOn :: SessionId -> Set ItemId -> Set ItemId -> Underway -> Underway
+startedOn session onto inherited underway =
+    grown {sighting = lacking new <$> underway.sighting}
+  where
+    grown = underway {starts = started start underway.starts}
+    new = bases grown `Set.difference` bases underway
+    start = Start {session, onto, inherited, reached}
+    reached = maybe NoFinishedPr (reachedBy . (.seen)) underway.sighting
+
+{- | The pull request was seen before its branch held the code of these items,
+so it can no longer merge on that word: their final heads are asked for.
+-}
+lacking :: Set ItemId -> Sighting -> Sighting
+lacking new sighting = maybe sighting without (nonEmpty (Set.toList new))
+  where
+    without lowers = case sighting.seen of
+        CanMerge -> sighting {seen = Cannot (LacksHeadOf lowers)}
+        Cannot _ -> sighting
+        Unfinished _ -> sighting
+        Closed -> sighting
+
+-- | A session starts an item once: logged again, before a change or after it, it adds its bases to that start.
 started :: Start -> Starts -> Starts
 started start = \case
-    NeverChanged starts -> NeverChanged (start : starts)
-    SinceChange since before -> SinceChange (start : since) before
+    NeverChanged starts
+        | any same starts -> NeverChanged (map adding starts)
+        | otherwise -> NeverChanged (start : starts)
+    SinceChange since before
+        | any same (since <> before) ->
+            SinceChange (map adding since) (map adding before)
+        | otherwise -> SinceChange (start : since) before
+  where
+    same logged = logged.session == start.session
+    adding logged = applyWhen (same logged) (onMore start) logged
+
+onMore :: Start -> Start -> Start
+onMore again start =
+    start
+        { onto = start.onto <> again.onto
+        , inherited = start.inherited <> again.inherited
+        }
 
 onLatest :: (Start -> Start) -> Starts -> Starts
 onLatest move = \case
@@ -189,9 +234,9 @@ endedBy release park = case (release, park) of
     (Changed _, Failed _) -> True
 
 retried :: Item -> Underway -> (Item, Progress)
-retried item underway = case (.seen) <$> underway.sighting of
-    Just Closed -> withPr Nothing item counted
-    _ -> (item, Unmerged counted)
+retried item underway
+    | seenClosed underway = withPr Nothing item counted
+    | otherwise = (item, Unmerged counted)
   where
     counted = underway {starts = SinceChange [] (allStarts underway.starts)}
 

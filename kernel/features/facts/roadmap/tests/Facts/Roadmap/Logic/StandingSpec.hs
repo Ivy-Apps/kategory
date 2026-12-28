@@ -17,6 +17,7 @@ import Facts.Roadmap.Testlib.RoadmapGen (
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Shared.Stored.Id (SessionId (..))
+import Shared.Stored.StepArtifact (PrAddress (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
@@ -56,6 +57,37 @@ spec = describe "where each item stands" $ do
                   , not (hasMerged roadmap need)
                   ]
                     === []
+
+        it "is to merge first only where nothing holds its merge" $
+            hedgehog $ do
+                roadmap <- forAll genWatched
+                let first = [item.id | (item, MergeFirst) <- standings Map.empty roadmap]
+                    restacked =
+                        [ item.id
+                        | item <- items roadmap
+                        , Unmerged underway <- [progressOf roadmap item.id]
+                        , any (hasMerged roadmap) (bases underway)
+                        ]
+                cover 4 "an item is to merge first" $ not (null first)
+                cover 3 "an open item is on a merged one" $ not (null restacked)
+
+                [ (item, why)
+                  | item <- first
+                  , Just why <- [mergeHeld (const Lacks) roadmap item]
+                  ]
+                    === []
+
+        it "names for a start only branches the log then takes" $
+            hedgehog $ do
+                (ended, roadmap) <- forAll genEndedRoadmap
+                let starts =
+                        [ (onto, decide (at 200) (building "next" item.id (Set.toList onto)) roadmap)
+                        | (item, stands) <- standings ended roadmap
+                        , Just onto <- [nextBase stands]
+                        ]
+                cover 8 "a start on a branch" $ any (not . Set.null . fst) starts
+
+                [why | (_, Left why) <- starts] === []
 
         it "is never ready, nor waiting for its first start, once started" $
             hedgehog $ do
@@ -101,7 +133,7 @@ spec = describe "where each item stands" $ do
                 )
             ,
                 ( "not yet, where that has a new head since it was left open"
-                , [leftOpenThere, PrSeen lower url otherSha (SeenUnmerged CanMerge)]
+                , [leftOpenThere, PrSeen lower onePr otherSha (SeenUnmerged CanMerge)]
                 , waits
                 )
             , ("on its branch, while one below that is open", belowOpen, onLower)
@@ -140,11 +172,11 @@ spec = describe "where each item stands" $ do
             let both =
                     pair
                         <> [ ItemAdded (itemOf other)
-                           , ItemPrSet other thirdUrl
+                           , ItemPrSet other thirdPr
                            , needing [lower, other] upper
                            , seenAs notApproved
                            ]
-                otherSeen = PrSeen other thirdUrl sha . SeenUnmerged
+                otherSeen = PrSeen other thirdPr sha . SeenUnmerged
             standsAs upper [] (both <> [otherSeen notApproved])
                 `shouldBe` Right (Just waitsForOther)
             standsAs upper [] (both <> [endsAtMerge other, otherSeen notApproved])
@@ -169,7 +201,7 @@ spec = describe "where each item stands" $ do
         it
             "3: an item on a closed one is held and names it, finished or not, until that changes"
             $ do
-                let heldByClose = Right (Just (Held (BaseClosed (pure lower)) onNothingNew))
+                let heldByClose = Right (Just (Held (BaseClosed (pure (DirectBase lower))) onNothingNew))
                 stackedThen [seenAs Closed] `shouldBe` heldByClose
                 stackedThen [seenAs Closed, needsUser] `shouldBe` heldByClose
                 stackedThen [upperSeen notApproved, seenAs Closed] `shouldBe` heldByClose
@@ -177,6 +209,79 @@ spec = describe "where each item stands" $ do
                     `shouldBe` Right (Just (Building onNothingNew))
                 stackedThen [seenAs Closed, takenOut]
                     `shouldBe` Right (Just (Building (Idle (WaitsFor (pure lower)))))
+
+        it
+            "3: an item is held by a closed one under its base, until its own branch is rid of it"
+            $ do
+                let closedBelow = chained <> [takenOutOf other, needing [] other, seenAs Closed]
+                    otherMerged = PrSeen other otherPr sha Merged
+                    over = standsAs upper [("three", RunOver)]
+                    heldByInherited =
+                        Right (Just (Held (BaseClosed (pure (InheritedBase lower))) onNothingNew))
+
+                over closedBelow `shouldBe` heldByInherited
+                over (closedBelow <> [otherMerged]) `shouldBe` heldByInherited
+                over (closedBelow <> [otherMerged, takenOut])
+                    `shouldBe` Right (Just (Building onNothingNew))
+
+        it "3: an item is not ready on one that a closed item still holds" $ do
+            let fourth = itemId "fourth"
+                inReview =
+                    chained
+                        <> [ takenOutOf other
+                           , seenAs Closed
+                           , PrSeen upper thirdPr sha (SeenUnmerged notApproved)
+                           , ItemAdded (itemWith Engineer [upper] fourth)
+                           , ItemPrSet fourth onePr {number = 4}
+                           ]
+
+            standsAs fourth [] inReview `shouldBe` Right (Just (Waiting (pure upper)))
+            standsAs fourth [] (inReview <> [takenOut])
+                `shouldBe` Right (Just (Ready (Set.singleton upper)))
+
+        it "3: a closed one under its base that it needs too has a link to drop" $
+            standsAs
+                upper
+                [("three", RunOver)]
+                (chained <> [needing [lower, other] upper, seenAs Closed])
+                `shouldBe` Right (Just (Held (BaseClosed (pure (DirectBase lower))) onNothingNew))
+
+        it
+            "4: a finished one is held by an open item under its base, though its base merged"
+            $ do
+                standsAs
+                    upper
+                    [("three", RunOver)]
+                    ( chained
+                        <> [ PrSeen upper thirdPr sha (SeenUnmerged lacksLower)
+                           , PrSeen other otherPr sha Merged
+                           ]
+                    )
+                    `shouldBe` Right (Just (Held (MergeHeld (NeedsNotMerged (pure lower))) onNothingNew))
+
+        it
+            "4: one chief could merge is held once it starts on another, after that merged too"
+            $ standsAs
+                upper
+                [("one", RunOver)]
+                ( single
+                    <> [ endsAtMerge lower
+                       , ItemAdded (itemOf upper)
+                       , ItemPrSet upper otherPr
+                       , upperSeen CanMerge
+                       , needing [lower] upper
+                       , seenAs notApproved
+                       , building "one" upper [lower]
+                       , seenMerged
+                       ]
+                )
+                `shouldBe` Right (Just (Held (MergeHeld (LacksHeads (pure lower))) onNothingNew))
+
+        it "4: one in review stays so while the item it is on is open" $ do
+            stackedThen [upperSeen notApproved]
+                `shouldBe` Right (Just (InReview (MergeBlocked NotApproved) onNothingNew))
+            stackedThen [upperSeen lacksLower, PrLeftOpen upper sha flakyCheck]
+                `shouldBe` Right (Just leftOpenIdle)
 
         it "4: a finished one is in review, held, or to merge first" $ do
             alone [seenAs CanMerge] `shouldBe` Right (Just MergeFirst)
@@ -236,6 +341,18 @@ spec = describe "where each item stands" $ do
             stackedThen [takenOut, seenMerged]
                 `shouldBe` Right (Just (Building onNothingNew))
 
+        it
+            "8: the next engineer waits for a branch that would bring back code taken out"
+            $ standsAs
+                upper
+                [("three", NeverRan)]
+                (chained <> [takenOut, PrSeen other otherPr sha (SeenUnmerged notApproved)])
+                `shouldBe` Right (Just (Building (Idle (WaitsFor (pure other)))))
+
+        it "8: the branch of a start that never ran is still to build on" $
+            standsAs upper [("one", NeverRan)] onLowerBranch
+                `shouldBe` Right (Just (Building (Idle (OnBranchesOf (Set.singleton lower)))))
+
         it "9: one never started is ready, or waits for the items it names" $ do
             alone [] `shouldBe` Right (Just onMain)
             standsAs upper [] pair `shouldBe` Right (Just waits)
@@ -246,19 +363,19 @@ spec = describe "where each item stands" $ do
     single = [added, prSet]
     livePair = single <> needsLower
     pair = single <> [endsAtMerge lower] <> needsLower
-    needsLower = [addedUpper, ItemPrSet upper otherUrl]
+    needsLower = [addedUpper, ItemPrSet upper otherPr]
     belowOpen =
         [ ItemAdded (itemOf other)
-        , ItemPrSet other thirdUrl
+        , ItemPrSet other thirdPr
         , needing [other] lower
         , building "one" lower [other]
         , seenAs CanMerge
         ]
-    belowClosed = belowOpen <> [PrSeen other thirdUrl sha (SeenUnmerged Closed)]
+    belowClosed = belowOpen <> [PrSeen other thirdPr sha (SeenUnmerged Closed)]
     onLowerBranch = pair <> [seenAs notApproved, building "one" upper [lower]]
     stackedThen events = standsAs upper [("one", RunOver)] (onLowerBranch <> events)
     alone events = standsAs lower [] (single <> events)
-    upperSeen = PrSeen upper otherUrl sha . SeenUnmerged
+    upperSeen = PrSeen upper otherPr sha . SeenUnmerged
     checking = Unfinished ChecksRunning
     notApproved = Cannot (HasObstacle NotApproved)
     onMain = Ready Set.empty
@@ -285,7 +402,7 @@ genEndedRoadmap = do
     begin <-
         foldMap
             genSeenItem
-            [(lower, url, []), (other, otherUrl, [lower]), (upper, thirdUrl, [other])]
+            [(lower, onePr, []), (other, otherPr, [lower]), (upper, thirdPr, [other])]
     roadmap <- (.roadmap) <$> genAcceptedAfter 30 begin
     ended <-
         traverse (const (Gen.maybe Gen.enumBounded)) (Map.fromSet id (sessions roadmap))
@@ -302,6 +419,30 @@ genEndedRoadmap = do
     sessions roadmap =
         Set.fromList
             [start.session | item <- items roadmap, start <- startsOf roadmap item.id]
+
+{- | A roadmap whose every sighting is logged as the watch logs it, where no
+branch ever holds a final head. Its first two items can be stacked late.
+-}
+genWatched :: Gen Roadmap
+genWatched = do
+    accepted <- genAcceptedAfter 40 begin
+    pure . foldl watching emptyRoadmap $ zip [0 ..] accepted.events
+  where
+    begin =
+        [ added
+        , endsAtMerge lower
+        , prSet
+        , addedUpper
+        , endsAtMerge upper
+        , ItemPrSet upper otherPr
+        , PrSeen upper otherPr sha (SeenUnmerged CanMerge)
+        ]
+    watching roadmap (n, event) =
+        either (error . show) id (decide (at n) (watched roadmap event) roadmap)
+    watched roadmap = \case
+        PrSeen item pr head' seen ->
+            PrSeen item pr head' (sighted (const Lacks) roadmap item seen)
+        event -> event
 
 startsOf :: Roadmap -> ItemId -> [Start]
 startsOf roadmap item = case progressOf roadmap item of
@@ -325,12 +466,31 @@ isFirstStart = \case
     NoDraftPr -> False
     Building _ -> False
 
+-- | The branches the item's next start builds on, where it may have one now.
+nextBase :: Standing -> Maybe (Set ItemId)
+nextBase = \case
+    Ready onto -> Just onto
+    Held _ worker -> idleOn worker
+    InReview _ worker -> idleOn worker
+    Building worker -> idleOn worker
+    Waiting _ -> Nothing
+    Done -> Nothing
+    Deploying -> Nothing
+    DeployDue -> Nothing
+    Parked _ -> Nothing
+    MergeFirst -> Nothing
+    NoDraftPr -> Nothing
+  where
+    idleOn = \case
+        Idle (OnBranchesOf onto) -> Just onto
+        Idle (WaitsFor _) -> Nothing
+        AtWork -> Nothing
+
 byId :: [(Item, Standing)] -> Map ItemId Standing
 byId listed = Map.fromList [(item.id, stands) | (item, stands) <- listed]
 
 changedFrom :: Map ItemId Standing -> Map ItemId Standing -> Set ItemId
-changedFrom before now =
-    Map.keysSet (Map.filter id (Map.intersectionWith (/=) before now))
+changedFrom before = Map.keysSet . Map.filter id . Map.intersectionWith (/=) before
 
 -- | The item, and every one that needs it, directly or through others.
 thoseNeeding :: Roadmap -> ItemId -> Set ItemId

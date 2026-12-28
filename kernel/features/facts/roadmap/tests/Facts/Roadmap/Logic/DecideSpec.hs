@@ -1,15 +1,21 @@
 module Facts.Roadmap.Logic.DecideSpec (spec) where
 
+import Data.Either (isRight)
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing)
+import Data.Set (Set)
 import Data.Set qualified as Set
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api hiding (take)
 import Facts.Roadmap.Testlib.Fixtures
-import Facts.Roadmap.Testlib.RoadmapGen (Accepted (..), genAccepted)
+import Facts.Roadmap.Testlib.RoadmapGen (
+    Accepted (..),
+    genAccepted,
+    genAcceptedAfter,
+ )
 import Hedgehog (cover, diff, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -41,13 +47,26 @@ spec = describe "what may be logged of a roadmap" $ do
             hedgehog $ do
                 roadmap <- (.roadmap) <$> forAll genAccepted
                 let onBranches =
-                        [ (bases underway, item.after)
+                        [ (directBases underway, item.after)
                         | (item, Unmerged underway) <- progresses roadmap
                         ]
                 cover 10 "an item on the branch of another" $
                     any (not . Set.null . fst) onBranches
 
                 filter (not . uncurry Set.isSubsetOf) onBranches === []
+
+        it "takes the code of every open base out, dropped or under another one too" $
+            hedgehog $ do
+                roadmap <- (.roadmap) <$> forAll (genAcceptedAfter 40 chained)
+                let taken =
+                        [ (base `Set.member` item.after, decide (at 200) (outOf item.id base) roadmap)
+                        | (item, Unmerged underway) <- progresses roadmap
+                        , base <- Set.toList (bases underway)
+                        , not (hasMerged roadmap base)
+                        ]
+                cover 20 "a base it does not need" $ any (not . fst) taken
+
+                [why | (_, Left why) <- taken] === []
 
         it "accepts only what the fold then reads back the same" $
             hedgehog $ do
@@ -118,7 +137,7 @@ spec = describe "what may be logged of a roadmap" $ do
                 [ needing [] lower
                 , ItemDropped lower
                 , ItemMovedFirst lower
-                , ItemPrSet lower otherUrl
+                , ItemPrSet lower otherPr
                 , CodeTakenOut lower other (knownNonBlank "rebased")
                 , building "one" lower []
                 , leftOpenThere
@@ -138,6 +157,13 @@ spec = describe "what may be logged of a roadmap" $ do
         it "refuses the branch of an item whose code was taken out" $
             (stacked <> [takenOut], building "one" upper [lower])
                 `refusedAs` BaseTakenOut upper (pure lower)
+
+        it "refuses a branch that would bring back code taken out of its own" $ do
+            (chained <> [takenOut], building "four" upper [other])
+                `refusedAs` BaseTakenOut upper (pure lower)
+            isRight
+                (decided (chained <> [takenOut, takenOutOf other, building "four" upper [other]]))
+                `shouldBe` True
 
     describe "of the needs" $ do
         it "refuses to drop one whose code is in the branch, no needs at all included" $
@@ -159,6 +185,14 @@ spec = describe "what may be logged of a roadmap" $ do
         it "drops one once its code was taken out" $
             needsAfter [takenOut, needing [] upper] `shouldBe` Right [[], []]
 
+        it "keeps it so after a logged change" $
+            (stacked <> [ItemReleased upper (Changed flakyCheck)], needing [] upper)
+                `refusedAs` CodeInBranch upper (pure lower)
+
+        it "asks for no link to an item under the branch it was built on" $
+            (map (.id) . items <$> decided (chained <> [needing [other] upper]))
+                `shouldBe` Right [lower, other, upper]
+
         it "never drops one that merged with its code in the branch" $
             (stackedOnMerged, needing [] upper)
                 `refusedAs` BaseMerged upper (pure lower)
@@ -168,32 +202,48 @@ spec = describe "what may be logged of a roadmap" $ do
             ([added, addedUpper], takenOut) `refusedAs` NotABase upper lower
             (stacked <> [takenOut], takenOut) `refusedAs` NotABase upper lower
 
+        it
+            "takes one under the branch it was built on, once, though that was dropped since"
+            $ do
+                let droppedBelow =
+                        chained
+                            <> [takenOutOf other, needing [] other, seenAs Closed, ItemDropped lower]
+
+                (chained <> [takenOut], takenOut) `refusedAs` NotABase upper lower
+                (droppedBelow <> [takenOut], takenOut)
+                    `refusedAs` ItemGraph (Work.Dropped lower)
+
         it "refuses an item that merged" $
             (stackedOnMerged, takenOut) `refusedAs` BaseMerged upper (pure lower)
 
     describe "of a pull request" $ do
         it "refuses the one another item has" $
-            ([added, prSet, addedUpper], ItemPrSet upper url)
-                `refusedAs` PrOfAnother upper url lower
+            ([added, prSet, addedUpper], ItemPrSet upper onePr)
+                `refusedAs` PrOfAnother upper onePr lower
 
         it "refuses to add an item with the one another item has" $
-            ([added, prSet], ItemAdded (itemOf upper) {pr = Just url})
-                `refusedAs` PrOfAnother upper url lower
+            ([added, prSet], ItemAdded (itemOf upper) {pr = Just onePr})
+                `refusedAs` PrOfAnother upper onePr lower
 
         it "takes the one it has already, and that of a dropped item" $ do
-            prsAfter [added, prSet, prSet] `shouldBe` Right [Just url]
+            prsAfter [added, prSet, prSet] `shouldBe` Right [Just onePr]
             prsAfter
-                [added, prSet, ItemDropped lower, ItemAdded (itemOf other), ItemPrSet other url]
-                `shouldBe` Right [Just url]
+                [ added
+                , prSet
+                , ItemDropped lower
+                , ItemAdded (itemOf other)
+                , ItemPrSet other onePr
+                ]
+                `shouldBe` Right [Just onePr]
 
         it "refuses to leave one open on an item that has none" $
             ([added], leftOpenThere) `refusedAs` NoPr lower
 
         it "refuses another while its own is closed, until something changed" $ do
-            ([added, prSet, seenAs Closed], ItemPrSet lower otherUrl)
-                `refusedAs` PrClosed lower url
-            prsAfter [added, prSet, seenAs Closed, changed, ItemPrSet lower otherUrl]
-                `shouldBe` Right [Just otherUrl]
+            ([added, prSet, seenAs Closed], ItemPrSet lower otherPr)
+                `refusedAs` PrClosed lower onePr
+            prsAfter [added, prSet, seenAs Closed, changed, ItemPrSet lower otherPr]
+                `shouldBe` Right [Just otherPr]
 
     describe "of a drop" $ do
         it "refuses an item another one needs" $
@@ -203,7 +253,7 @@ spec = describe "what may be logged of a roadmap" $ do
         it "refuses a started item while its pull request is open, seen or not" $
             for_ [[], [seenAs CanMerge]] $ \sightings ->
                 ([added, prSet, building "one" lower []] <> sightings, ItemDropped lower)
-                    `refusedAs` AlreadyStarted lower url
+                    `refusedAs` AlreadyStarted lower onePr
 
         it "takes a started item with no pull request" $
             prsAfter [added, building "one" lower [], ItemDropped lower] `shouldBe` Right []
@@ -278,6 +328,7 @@ spec = describe "what may be logged of a roadmap" $ do
     stackedOnMerged = stacked <> [seenMerged]
     merged = [added, prSet, seenMerged]
     mergedAtEnd = [added, endsAtMerge lower, prSet, seenMerged]
+    outOf item base = CodeTakenOut item base flakyCheck
     stepOpen = UserStepOpen lower loggingIn
     anotherStep = ItemParked lower (NeedsUser (knownNonBlank "pay the bill"))
     needsAfter events = map (Set.toList . (.after)) . items <$> decided (stacked <> events)
@@ -299,6 +350,10 @@ roadmapsOf :: [RoadmapEvent] -> [Roadmap]
 roadmapsOf = scanl logging emptyRoadmap . zip [0 ..]
   where
     logging roadmap (n, event) = either (error . show) id (decide (at n) event roadmap)
+
+directBases :: Underway -> Set ItemId
+directBases underway =
+    foldMap (.onto) (allStarts underway.starts) `Set.difference` underway.takenOut
 
 progresses :: Roadmap -> [(Item, Progress)]
 progresses roadmap = [(item, progressOf roadmap item.id) | item <- items roadmap]

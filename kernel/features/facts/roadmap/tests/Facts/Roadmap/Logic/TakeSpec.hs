@@ -261,8 +261,8 @@ spec = describe "what a run takes of another run's roadmap" $ do
         it "refuses a new item whose pull request another item has here" $
             take
                 (inRun "first" [added, prSet])
-                (inRun "mine" [ItemAdded (itemOf other) {pr = Just url}])
-                `shouldBe` Left (NotAdded (PrOfAnother lower url other))
+                (inRun "mine" [ItemAdded (itemOf other) {pr = Just onePr}])
+                `shouldBe` Left (NotAdded (PrOfAnother lower onePr other))
   where
     addedFromFirst = ItemAdded (itemOf lower) {source = TakenFrom (line "first" 0)}
     adding theirs mine = (.adds) <$> take theirs mine

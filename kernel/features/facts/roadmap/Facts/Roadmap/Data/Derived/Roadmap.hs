@@ -23,9 +23,14 @@ module Facts.Roadmap.Data.Derived.Roadmap (
     allStarts,
     everStarted,
     bases,
+    basesFrom,
+    basesOf,
+    inheritedFrom,
+    broughtBack,
     openPark,
     isDone,
     hasMerged,
+    notMerged,
     seenClosed,
 ) where
 
@@ -85,6 +90,8 @@ data Start = Start
     { session :: SessionId
     , onto :: Set ItemId
     -- ^ The open items whose branches it built on.
+    , inherited :: Set ItemId
+    -- ^ The unmerged items whose code those branches held then: it came along, so the item need not need them.
     , reached :: Reached
     }
     deriving stock (Eq, Show)
@@ -168,10 +175,32 @@ allStarts = \case
 everStarted :: Underway -> Bool
 everStarted = not . null . allStarts . (.starts)
 
--- | The items whose code is in the item's branch: those any start built on, but for those taken out.
+-- | The items whose code is in the item's branch: those any start built on or inherited, but for those taken out.
 bases :: Underway -> Set ItemId
-bases underway =
-    foldMap (.onto) (allStarts underway.starts) `Set.difference` underway.takenOut
+bases = basesFrom (const True)
+
+-- | The same of these starts alone.
+basesFrom :: (Start -> Bool) -> Underway -> Set ItemId
+basesFrom counts underway =
+    foldMap codeOf (filter counts (allStarts underway.starts))
+        `Set.difference` underway.takenOut
+  where
+    codeOf start = start.onto <> start.inherited
+
+-- | None once it merged: its code is in main then.
+basesOf :: Roadmap -> ItemId -> Set ItemId
+basesOf roadmap item = case progressOf roadmap item of
+    Unmerged underway -> bases underway
+    Landed _ -> Set.empty
+
+-- | The unmerged items whose code comes along with the branches of these.
+inheritedFrom :: Roadmap -> Set ItemId -> Set ItemId
+inheritedFrom roadmap = notMerged roadmap . foldMap (basesOf roadmap)
+
+-- | The items whose code was taken out of the item's branch, and that a start on the branches of these would bring back.
+broughtBack :: Roadmap -> Underway -> Set ItemId -> Set ItemId
+broughtBack roadmap underway onto =
+    underway.takenOut `Set.intersection` (onto <> inheritedFrom roadmap onto)
 
 openPark :: Progress -> Maybe Park
 openPark = \case
@@ -190,6 +219,9 @@ hasMerged :: Roadmap -> ItemId -> Bool
 hasMerged roadmap item = case progressOf roadmap item of
     Unmerged _ -> False
     Landed _ -> True
+
+notMerged :: Roadmap -> Set ItemId -> Set ItemId
+notMerged roadmap = Set.filter (not . hasMerged roadmap)
 
 -- | Its pull request was closed without a merge, and nothing changed since.
 seenClosed :: Underway -> Bool

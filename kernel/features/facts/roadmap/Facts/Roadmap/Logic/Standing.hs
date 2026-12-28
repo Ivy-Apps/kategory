@@ -32,7 +32,7 @@ standings ended roadmap = found
         Landed landing -> ofLanded item.until landing
         Unmerged underway ->
             let needs = [need | need@(other, _) <- found, other.id `Set.member` item.after]
-             in ofUnmerged ended roadmap item underway (baseOf roadmap underway needs)
+             in ofUnmerged ended roadmap item underway (baseOf ended roadmap underway needs)
 
 -- | One item's, or nothing for an id the roadmap does not have.
 standing :: Map SessionId Ended -> Roadmap -> ItemId -> Maybe Standing
@@ -68,7 +68,7 @@ ofUnmerged ended roadmap item underway base =
 
     -- Closed is what counts, also where chief parked the lower item too.
     closedBases =
-        [ lower
+        [ if lower `Set.member` item.after then DirectBase lower else InheritedBase lower
         | lower <- Set.toList (bases underway)
         , Unmerged below <- [progressOf roadmap lower]
         , seenClosed below
@@ -79,16 +79,16 @@ ofUnmerged ended roadmap item underway base =
         Unfinished ChecksRunning -> Just (inReview Checking)
         CanMerge -> Just (finished sighting MergeFirst)
         Cannot (LacksHeadOf lowers) ->
-            Just (finished sighting (heldBy (MergeHeld (LacksHeads lowers))))
+            Just . finished sighting . heldBy . MergeHeld . LacksHeads $ lowers
         Cannot (HasObstacle obstacle) ->
-            Just (leftOpenOr sighting (inReview (MergeBlocked obstacle)))
+            Just . leftOpenOr sighting . inReview . MergeBlocked $ obstacle
         Closed -> Nothing
     finished sighting free =
         leftOpenOr sighting $
             maybe
                 free
                 (heldBy . MergeHeld . NeedsNotMerged)
-                (unmergedNeeds roadmap item.after)
+                (unmergedNeeds roadmap item)
     leftOpenOr sighting otherwise' = case underway.leftOpen of
         Just left | left.head == sighting.head -> inReview (OpenAsLeft left.why)
         _ -> otherwise'
@@ -118,9 +118,13 @@ outOfStarts ended = \case
     counts start =
         start.reached == NoFinishedPr && Map.lookup start.session ended == Just RunOver
 
--- | What a start builds on, a first one and a later one alike, over the items it needs.
-baseOf :: Roadmap -> Underway -> [(Item, Standing)] -> Base
-baseOf roadmap underway needs =
+{- | What a start builds on, a first one and a later one alike, over the items
+it needs. A start that never ran merged in nothing, so its bases are still to
+build on.
+-}
+baseOf ::
+    Map SessionId Ended -> Roadmap -> Underway -> [(Item, Standing)] -> Base
+baseOf ended roadmap underway needs =
     maybe (OnBranchesOf (those OnBranch)) WaitsFor . nonEmpty . Set.toList $
         those Waits
   where
@@ -130,9 +134,12 @@ baseOf roadmap underway needs =
     needOf other stands
         | isDone other.until (progressOf roadmap other.id) = Met
         | other.until == UntilLive = Waits
-        | other.id `Set.member` underway.takenOut = Waits
-        | other.id `Set.member` bases underway = Met
+        | other.id `Set.member` inBranch = Met
+        | bringsBack other.id = Waits
         | otherwise = openNeed stands
+    inBranch = basesFrom ran underway
+    ran start = Map.lookup start.session ended /= Just NeverRan
+    bringsBack = not . Set.null . broughtBack roadmap underway . Set.singleton
 
 -- | What an item asks of a start that needs it.
 data Need
