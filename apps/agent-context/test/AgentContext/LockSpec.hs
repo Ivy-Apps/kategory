@@ -52,6 +52,10 @@ spec = do
             parseWith "\"b.md\": []" "\"c.md\": []"
                 `shouldBe` Left (KeyWithoutText (name "role/skeptic") (Key "b.md"))
 
+        it "refuses a context that lists a text twice" $
+            parseWith "\"b.md\",\n      \"a.md\"" "\"b.md\",\n      \"b.md\""
+                `shouldBe` Left (KeyTwice (name "role/skeptic") (Key "b.md"))
+
         it "refuses a flavor name with no context" $
             parseWith "\"b.md\",\n      \"lead/plain\"" "\"b.md\",\n      \"lead/x\""
                 `shouldBe` Left (NameWithoutContext (Flavor "opencode") (name "lead/x"))

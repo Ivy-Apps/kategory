@@ -43,6 +43,7 @@ three inputs, none of them in our texts:
 * An HTML block. A heading inside @\<pre\>@, a comment or right after a tag's
   line cuts here.
 * A lone CR, which ends no line here.
+* A byte order mark, which hides a heading on the first line.
 -}
 split :: Text -> [Section]
 split =

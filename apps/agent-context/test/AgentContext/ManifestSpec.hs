@@ -4,7 +4,7 @@ import AgentContext.Canonical (StorePath (..))
 import AgentContext.Lock hiding (Refusal, parse)
 import AgentContext.Manifest
 import AgentContext.Section (SectionName (..))
-import AgentContext.Testlib (config, name, replaced)
+import AgentContext.Testlib (config, name, replaced, skill)
 import Data.ByteString (ByteString)
 import Data.Foldable (for_)
 import Data.Map.Strict (Map)
@@ -21,16 +21,70 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = do
-    describe "parse"
-        $ for_
+    describe "parse" $ do
+        for_
             [ ("kind", "\"table\"", "\"picture\"")
             , ("way to preload", "\"message\"", "\"mail\"")
             , ("config dir", "\"~/.claude\"", "\"claude\"")
             , ("name", "\"skill/qa\": [", "\"tool/qa\": [")
             ]
-        $ \(what, from, to) ->
-            it ("refuses a " <> what <> " it does not know") $
-                parsed (replaced from to manifestJson) `shouldSatisfy` notAManifest
+            $ \(what, from, to) ->
+                it ("refuses a " <> what <> " it does not know") $
+                    parsed (replaced from to manifestJson) `shouldSatisfy` notAManifest
+
+        for_
+            [
+                ( "an installed file of both a context and a text"
+                , "\"claude/role.md\": {"
+                , "\"claude/role.md\": {\"text\": \"role.md\", "
+                )
+            , ("a skill's file in no folder", "\"skills/qa/SKILL.md\"", "\"SKILL.md\"")
+            ]
+            $ \(what, from, to) ->
+                it ("refuses " <> what) $
+                    parsed (replaced from to manifestJson) `shouldSatisfy` notAManifest
+
+        for_
+            [
+                ( "a context of a text that is not there"
+                , "\"lead/plain\": [\"agent.md\""
+                , "\"lead/plain\": [\"gone.md\""
+                , LockRefused (KeyWithoutText (name "lead/plain") (Key "gone.md"))
+                )
+            ,
+                ( "a context that lists a text twice"
+                , "\"role/r\": ["
+                , "\"role/r\": [\"role.md\", "
+                , LockRefused (KeyTwice (name "role/r") (Key "role.md"))
+                )
+            ,
+                ( "a skill that holds another's file"
+                , "\"skill/qa\""
+                , "\"skill/t\""
+                , HoldsOtherSkill (skill "t") (Key "skills/qa/SKILL.md")
+                )
+            ,
+                ( "a file of a text that is not there"
+                , "\"claude/qa/ref.md\": {\"text\": \"skills/qa/ref.md\"}"
+                , "\"claude/qa/ref.md\": {\"text\": \"gone.md\"}"
+                , HoldsNoText (Flavor "claude") "claude/qa/ref.md"
+                )
+            ,
+                ( "a text for every agent that no file installs"
+                , "{\"text\": \"glossary.nix\"}"
+                , "{\"text\": \"agent.md\"}"
+                , EveryAgentNotInstalled (Flavor "oc") (Key "glossary.nix")
+                )
+            ,
+                ( "a skill in a flavor with no lead"
+                , "\"claude/lead.md\": {\"context\": \"lead/plain\"}"
+                , "\"claude/lead.md\": {\"context\": \"role/r\"}"
+                , SkillNeedsOneLead (Flavor "claude") (skill "qa")
+                )
+            ]
+            $ \(what, from, to, why) ->
+                it ("refuses " <> what) $
+                    parsed (replaced from to manifestJson) `shouldBe` Left why
 
     describe "build" $ do
         it "finds nothing wrong with what each client installs" $
@@ -85,12 +139,39 @@ spec = do
                     Left (NotATable (Key "steps.nix") _) -> True
                     _ -> False
 
-        it "refuses a file of a text that is not there" $ do
-            let holding = "{\"text\": \"skills/qa/ref.md\"}"
-                gone = parsed (replaced holding "{\"text\": \"gone.md\"}" manifestJson)
+        it "gives the same lock when only the hash of a store path differs" $ do
+            let lockWith path =
+                    fst <$> built (Map.union (naming path) files) Map.empty
+                naming path =
+                    Map.fromList
+                        [ ("glossary.md", "Read " <> path <> ".\n")
+                        , ("steps.json", "{\"a\": \"read " <> path <> ".\"}")
+                        ]
 
-            (gone >>= \manifest -> build (contentOf files <$> manifest) Map.empty)
-                `shouldBe` Left (HoldsNoText (Flavor "claude") "claude/qa/ref.md")
+            ((==) <$> lockWith secrets <*> lockWith rebuilt) `shouldBe` Right True
+
+        for_
+            [ ("passes a skill's file of two texts", (<> "\n# Agent\na\n"), [])
+            ,
+                ( "finds such a file that lost its SKILL.md"
+                , const "# Agent\na\n"
+                , [Just "claude/qa/SKILL.md"]
+                )
+            ]
+            $ \(what, onClaude, expected) ->
+                it what $ do
+                    let json =
+                            replaced
+                                "\"skill/qa\": [\"skills/qa/SKILL.md\"]"
+                                "\"skill/qa\": [\"skills/qa/SKILL.md\", \"agent.md\"]"
+                                manifestJson
+                        contents =
+                            Map.adjust onClaude "claude/qa/SKILL.md"
+                                . Map.adjust (<> "\n# Agent\na\n") "oc/skills/qa/SKILL.md"
+                                $ files
+
+                    fmap (map fileOf . snd) (builtFrom json contents Map.empty)
+                        `shouldBe` Right expected
 
         it "lists a flavor's names and what all its agents get" $
             Map.lookup (Flavor "oc") . (.flavors) . fst
@@ -122,6 +203,21 @@ spec = do
         it "is found when it cannot be read" $
             withContent (Left "gone")
                 `shouldBe` Right [Unreadable (StorePath secrets) place "gone"]
+
+        it "is found when only an installed file names it" $ do
+            let reading path = "see " <> path <> "\n"
+                contents =
+                    Map.insert "claude/qa/ref.md" (reading rebuilt)
+                        . Map.insert "oc/skills/qa/ref.md" (reading secrets)
+                        . Map.insert "ref.md" (reading secrets)
+                        $ files
+
+            fmap snd (built contents (Map.singleton (StorePath rebuilt) (Right "other\n")))
+                `shouldBe` Right
+                    [ NoSuchText
+                        (StorePath rebuilt)
+                        (InInstalled (Flavor "claude") "claude/qa/ref.md")
+                    ]
 
     describe "held"
         $ for_
@@ -158,8 +254,15 @@ built ::
     Map FilePath Text ->
     Map StorePath (Either Text ByteString) ->
     Either Refusal (Lock, [Finding])
-built contents stores = do
-    manifest <- fmap (contentOf contents) <$> parsed manifestJson
+built = builtFrom manifestJson
+
+builtFrom ::
+    Text ->
+    Map FilePath Text ->
+    Map StorePath (Either Text ByteString) ->
+    Either Refusal (Lock, [Finding])
+builtFrom json contents stores = do
+    manifest <- fmap (contentOf contents) <$> parsed json
     build manifest (Map.intersectionWith (,) (storePathsNamed manifest) stores)
 
 parsed :: Text -> Either Refusal (Manifest FilePath)
@@ -171,6 +274,10 @@ contentOf contents path =
 
 secrets :: Text
 secrets = "/nix/store/" <> Text.replicate 32 "b" <> "-secrets.md"
+
+-- | The same file name under another hash.
+rebuilt :: Text
+rebuilt = "/nix/store/" <> Text.replicate 32 "c" <> "-secrets.md"
 
 -- | Two flavors: Claude Code under the home, and OpenCode, headless, in the store.
 manifestJson :: Text
@@ -199,6 +306,7 @@ manifestJson =
         , "  \"oc\": {\"configDir\": \""
             <> config
             <> "\", \"everyAgent\": [\"glossary.nix\"], \"preloads\": \"file\", \"files\": {"
+        , "    \"oc/glossary.md\": {\"text\": \"glossary.nix\"},"
         , "    \"oc/lead.md\": {\"context\": \"lead/headless\"},"
         , "    \"oc/role.md\": {\"context\": \"role/r\"},"
         , "    \"oc/skills/qa/SKILL.md\": {\"context\": \"skill/qa\"},"
@@ -223,6 +331,7 @@ files =
             )
         , ("claude/qa/SKILL.md", skillIn "${CLAUDE_SKILL_DIR}")
         , ("claude/qa/ref.md", "see ${CLAUDE_SKILL_DIR}/x\n")
+        , ("oc/glossary.md", "Bash is bash.\n")
         , ("oc/lead.md", "# Lead\nl\n")
         ,
             ( "oc/role.md"

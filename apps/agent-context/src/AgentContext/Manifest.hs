@@ -8,6 +8,7 @@ module AgentContext.Manifest (
     Manifest (..),
     SourceText (..),
     Kind (..),
+    skillOf,
     Install (..),
     Installed (..),
     Holds (..),
@@ -28,29 +29,29 @@ import AgentContext.Client (Client (..), withoutFrontmatter)
 import AgentContext.Lock hiding (Refusal, parse, refusalText)
 import AgentContext.Lock qualified as Lock
 import AgentContext.Section (Section (..), SectionName (..), split)
-import Control.Applicative ((<|>))
-import Control.Monad ((>=>))
 import Data.Aeson (
-    FromJSON (..),
     eitherDecodeStrict,
     withObject,
-    withText,
     (.:),
+    (.:?),
  )
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Containers.ListUtils (nubOrd)
+import Data.Foldable (traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 
--- | Over each file's path first, then over its text.
+{- | Over each file's path first, then over its text. 'parse' gives only one
+whose keys and names are all there: see 'refusals'.
+-}
 data Manifest file = Manifest
     { texts :: Map Key (SourceText file)
     , contexts :: Map Name [Key]
@@ -60,19 +61,25 @@ data Manifest file = Manifest
 
 data SourceText file = SourceText
     { kind :: Kind
-    , skill :: Maybe Text
-    -- ^ The folder name of the skill whose file it is.
     , file :: file
     }
     deriving stock (Eq, Foldable, Functor, Show, Traversable)
 
 data Kind
-    = Markdown
+    = -- | With the skill in whose folder it is, if any.
+      Markdown (Maybe SkillId)
     | -- | A @SKILL.md@.
-      SkillFile
+      SkillFile SkillId
     | -- | A flat JSON of name -> text.
       Table
     deriving stock (Eq, Show)
+
+-- | The skill whose file a text is.
+skillOf :: Kind -> Maybe SkillId
+skillOf = \case
+    Markdown skill -> skill
+    SkillFile skill -> Just skill
+    Table -> Nothing
 
 data Install file = Install
     { configDir :: ConfigDir
@@ -93,16 +100,20 @@ data Holds = InContext Name | OneText Key
     deriving stock (Eq, Show)
 
 parse :: ByteString -> Either Refusal (Manifest FilePath)
-parse =
-    first (NotAManifest . Text.pack) . (eitherDecodeStrict >=> parseEither manifest)
+parse bytes = do
+    manifest <-
+        first (NotAManifest . Text.pack) $
+            eitherDecodeStrict bytes >>= parseEither manifestIn
+    traverse_ Left (refusals manifest)
+    pure manifest
   where
-    manifest = withObject "manifest" $ \o ->
+    manifestIn = withObject "manifest" $ \o ->
         Manifest . withSkills
-            <$> (traverse sourceText =<< o .: "texts")
+            <$> (Map.traverseWithKey sourceText =<< o .: "texts")
             <*> o .: "contexts"
             <*> (traverse install =<< o .: "installed")
-    sourceText = withObject "text" $ \o ->
-        SourceText <$> o .: "kind" <*> pure Nothing <*> o .: "file"
+    sourceText key = withObject "text" $ \o ->
+        SourceText <$> (kindIn key =<< o .: "kind") <*> o .: "file"
     install = withObject "flavor" $ \o ->
         Install
             <$> (dirIn =<< o .: "configDir")
@@ -113,15 +124,26 @@ parse =
         holds <- holdsIn value
         pure Installed {path, holds, file = path}
     holdsIn = withObject "installed file" $ \o ->
-        (InContext <$> o .: "context") <|> (OneText <$> o .: "text")
+        ((,) <$> o .:? "context" <*> o .:? "text") >>= \case
+            (Just name, Nothing) -> pure (InContext name)
+            (Nothing, Just key) -> pure (OneText key)
+            (Just _, Just _) -> fail "an installed file with a context and a text"
+            (Nothing, Nothing) -> fail "an installed file with no context and no text"
     dirIn dir = maybe (fail ("no config dir: " <> show dir)) pure (configDir dir)
 
-instance FromJSON Kind where
-    parseJSON = withText "kind" $ \case
-        "markdown" -> pure Markdown
-        "skill" -> pure SkillFile
-        "table" -> pure Table
-        other -> fail ("no such kind: " <> show other)
+-- | 'withSkills' gives a Markdown text its skill.
+kindIn :: Key -> Text -> Parser Kind
+kindIn key = \case
+    "markdown" -> pure (Markdown Nothing)
+    "skill" ->
+        maybe (fail ("a skill's file in no folder: " <> show key)) (pure . SkillFile) $
+            skillId (snd (Text.breakOnEnd "/" (Text.dropEnd 1 (folderOf key))))
+    "table" -> pure Table
+    other -> fail ("no such kind: " <> show other)
+
+-- | With the slash at its end.
+folderOf :: Key -> Text
+folderOf (Key key) = fst (Text.breakOnEnd "/" key)
 
 -- | Claude Code sends a role's skills as messages, OpenCode in the role's file.
 clientIn :: Text -> Parser Client
@@ -132,18 +154,56 @@ clientIn = \case
 
 -- | A file belongs to the skill whose @SKILL.md@ is in a folder above it.
 withSkills :: Map Key (SourceText file) -> Map Key (SourceText file)
-withSkills texts = Map.mapWithKey (\key source -> source {skill = skillOf key}) texts
+withSkills texts = Map.mapWithKey owned texts
   where
-    skillOf (Key key) =
-        listToMaybe
-            [ snd (Text.breakOnEnd "/" (Text.dropEnd 1 folder))
-            | folder <- folders
-            , folder `Text.isPrefixOf` key
-            ]
+    owned key source = case source.kind of
+        Markdown _ -> source {kind = Markdown (above key)}
+        SkillFile _ -> source
+        Table -> source
+    above (Key key) =
+        listToMaybe [skill | (folder, skill) <- folders, folder `Text.isPrefixOf` key]
     folders =
-        [ fst (Text.breakOnEnd "/" key)
-        | (Key key, SourceText {kind = SkillFile}) <- Map.toList texts
+        [ (folderOf key, skill)
+        | (key, SourceText {kind = SkillFile skill}) <- Map.toList texts
         ]
+
+{- | What a manifest names and lacks, or pairs wrongly. The lock's own rules on
+its references are the manifest's too.
+-}
+refusals :: Manifest file -> [Refusal]
+refusals manifest =
+    either (pure . LockRefused) (const []) lock
+        <> [ HoldsNoText flavor installed.path
+           | (flavor, install) <- flavors
+           , installed <- install.files
+           , OneText key <- [installed.holds]
+           , Map.notMember key manifest.texts
+           ]
+        <> [ EveryAgentNotInstalled flavor key
+           | (flavor, install) <- flavors
+           , key <- install.everyAgent
+           , OneText key `notElem` map (.holds) install.files
+           ]
+        <> [ SkillNeedsOneLead flavor skill
+           | (flavor, install) <- flavors
+           , length (leadsIn install) /= 1
+           , InContext (Skill skill) <- map (.holds) install.files
+           ]
+        <> [ HoldsOtherSkill skill key
+           | (Skill skill, keys) <- Map.toList manifest.contexts
+           , key <- keys
+           , Just SourceText {kind = SkillFile other} <- [Map.lookup key manifest.texts]
+           , other /= skill
+           ]
+  where
+    lock =
+        mkLock ([] <$ manifest.texts) manifest.contexts (itemsOf <$> manifest.installed)
+    flavors = Map.toList manifest.installed
+
+-- | The leads whose sessions a flavor starts, each once.
+leadsIn :: Install file -> [Name]
+leadsIn install =
+    nubOrd [Lead mode | InContext (Lead mode) <- map (.holds) install.files]
 
 {- | All texts a session or a subagent of this name holds in a flavor, each
 once. Nothing when a context it needs is not there.
@@ -155,7 +215,7 @@ held contexts install name =
   where
     startsWith = case name of
         -- A person types a skill in a lead's session.
-        Skill _ -> [Lead mode | InContext (Lead mode) <- map (.holds) install.files]
+        Skill _ -> leadsIn install
         RoleAsRoot _ role -> [Role role]
         Role _ -> []
         Lead _ -> []
@@ -192,11 +252,9 @@ build manifest stores = do
     lock <-
         first LockRefused $
             mkLock rows manifest.contexts (itemsOf <$> manifest.installed)
-    unlike <-
-        concat
-            <$> traverse (uncurry (notItsTexts manifest)) (Map.toList manifest.installed)
     pure (lock, unlike <> foldMap badPath (Map.toList stores))
   where
+    unlike = foldMap (uncurry (notItsTexts manifest)) (Map.toList manifest.installed)
     badPath (path, (place, content)) = case content of
         Left why -> [Unreadable path place why]
         Right bytes -> [NoSuchText path place | Set.notMember bytes ours]
@@ -206,8 +264,8 @@ build manifest stores = do
 rowsOf :: Key -> SourceText Text -> Either Refusal [Row]
 rowsOf key source = case source.kind of
     Table -> map entry . Map.toAscList <$> entries key source
-    Markdown -> Right sections
-    SkillFile -> Right sections
+    Markdown _ -> Right sections
+    SkillFile _ -> Right sections
   where
     sections = map rowOf (split (canonicalSource source))
     entry (name, text) =
@@ -224,43 +282,51 @@ itemsOf install =
         [Reads name | InContext name <- map (.holds) install.files]
             <> map EveryAgent install.everyAgent
 
-notItsTexts ::
-    Manifest Text -> Flavor -> Install Text -> Either Refusal [Finding]
-notItsTexts manifest flavor install = concat <$> traverse check install.files
-  where
-    check installed = case isItsTexts manifest install installed of
-        Nothing -> Left (HoldsNoText flavor installed.path)
-        Just True -> Right []
-        Just False -> Right [NotItsTexts flavor installed.path installed.holds]
+notItsTexts :: Manifest Text -> Flavor -> Install Text -> [Finding]
+notItsTexts manifest flavor install =
+    [ NotItsTexts flavor installed.path installed.holds
+    | installed <- install.files
+    , not (isItsTexts manifest install installed)
+    ]
 
 {- | A skill's file and a text installed alone are compared whole, frontmatter
 included. A lead's or a role's file is our texts with one blank line between,
-under a frontmatter the backend writes. Nothing when a text is not there.
+under a frontmatter the backend writes.
 -}
-isItsTexts :: Manifest Text -> Install Text -> Installed Text -> Maybe Bool
+isItsTexts :: Manifest Text -> Install Text -> Installed Text -> Bool
 isItsTexts manifest install installed = case installed.holds of
-    OneText key -> isWhole <$> Map.lookup key manifest.texts
-    InContext name -> do
-        keys <- Map.lookup name manifest.contexts
-        sources <- traverse (`Map.lookup` manifest.texts) keys
-        pure $ case (name, sources) of
-            (Skill _, [source]) -> isWhole source
-            _ -> joined sources == trimmed (withoutFrontmatter (canonicalFile Nothing))
+    OneText key -> any isWhole (Map.lookup key manifest.texts)
+    InContext name -> case name of
+        Skill skill -> wholeTexts name == canonicalFile (Just skill)
+        Lead _ -> isJoined name
+        RoleAsRoot _ _ -> isJoined name
+        Role _ -> isJoined name
   where
-    isWhole source = canonicalFile source.skill == canonicalSource source
-    canonicalFile skill = canonical install.configDir skill installed.file
-    joined = Text.intercalate "\n\n" . map (trimmed . body) . filter inFile
-    inFile source = case install.client of
-        ClaudeCode -> source.kind /= SkillFile
-        OpenCode -> True
-    body source = case source.kind of
-        SkillFile -> withoutFrontmatter (canonicalSource source)
-        Markdown -> canonicalSource source
-        Table -> canonicalSource source
+    isWhole source = canonicalFile (skillOf source.kind) == canonicalSource source
+    canonicalFile skill = canonical install.configDir (nameOf skill) installed.file
+    -- Each text ends its last line, so one more newline is a blank line.
+    wholeTexts = Text.intercalate "\n" . map canonicalSource . sourcesOf
+    isJoined name =
+        Text.intercalate "\n\n" (mapMaybe (fmap trimmed . inFile) (sourcesOf name))
+            == trimmed (withoutFrontmatter (canonicalFile Nothing))
+    -- 'parse' has seen that each is there.
+    sourcesOf name =
+        mapMaybe (`Map.lookup` manifest.texts) $
+            Map.findWithDefault [] name manifest.contexts
+    inFile source = case source.kind of
+        Markdown _ -> Just (canonicalSource source)
+        Table -> Just (canonicalSource source)
+        SkillFile _ -> case install.client of
+            ClaudeCode -> Nothing
+            OpenCode -> Just (withoutFrontmatter (canonicalSource source))
     trimmed = Text.dropAround (== '\n')
 
 canonicalSource :: SourceText Text -> Text
-canonicalSource source = canonical sourceDir source.skill source.file
+canonicalSource source =
+    canonical sourceDir (nameOf (skillOf source.kind)) source.file
+
+nameOf :: Maybe SkillId -> Maybe Text
+nameOf = fmap (.text)
 
 data Finding
     = NotItsTexts Flavor FilePath Holds
@@ -293,8 +359,13 @@ data Refusal
     = -- | With the JSON reader's words.
       NotAManifest Text
     | NotATable Key Text
-    | -- | An installed file of a text or a context that is not there.
+    | -- | An installed file of a text that is not there.
       HoldsNoText Flavor FilePath
+    | EveryAgentNotInstalled Flavor Key
+    | -- | A skill is typed in a lead's session, so its flavor installs one lead.
+      SkillNeedsOneLead Flavor SkillId
+    | -- | The context of a skill holds the @SKILL.md@ of another.
+      HoldsOtherSkill SkillId Key
     | LockRefused Lock.Refusal
     deriving stock (Eq, Show)
 
@@ -304,4 +375,16 @@ refusalText = \case
     NotATable (Key key) why -> key <> " is no table of texts: " <> why
     HoldsNoText flavor path ->
         placeText (InInstalled flavor path) <> " holds a text that is not there"
+    EveryAgentNotInstalled flavor (Key key) ->
+        flavorText flavor
+            <> " gives every agent "
+            <> key
+            <> ", but installs no file of it"
+    SkillNeedsOneLead flavor skill ->
+        flavorText flavor
+            <> " installs "
+            <> nameText (Skill skill)
+            <> ", but not exactly one of lead/plain and lead/headless"
+    HoldsOtherSkill skill (Key key) ->
+        nameText (Skill skill) <> " holds " <> key <> ", the file of another skill"
     LockRefused refusal -> Lock.refusalText refusal

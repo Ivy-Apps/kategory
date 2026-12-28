@@ -32,6 +32,7 @@ import AgentContext.Lock (
     Flavor (..),
     Key (..),
     Name (..),
+    SkillId (..),
     flavorText,
     nameText,
     sectionText,
@@ -43,6 +44,7 @@ import AgentContext.Manifest (
     Kind (..),
     Manifest (..),
     SourceText (..),
+    skillOf,
  )
 import AgentContext.Manifest qualified as Manifest
 import AgentContext.Section (SectionName (..))
@@ -284,16 +286,15 @@ knownIn ::
     SourceText Text ->
     Either Refusal [Known]
 knownIn install capture held key source = case source.kind of
-    Markdown -> Right [whole Client.OtherText Nothing]
-    SkillFile -> do
+    Markdown _ -> Right [whole Client.OtherText Nothing]
+    SkillFile skill -> do
         about <- first (BadDescription key) (description source.file)
-        let dir =
-                flip skillDirIn (foldMap (foldMap toList) (received capture)) =<< source.skill
+        let dir = skillDirIn skill.text (foldMap (foldMap toList) (received capture))
             briefs = [sent.text | sent <- capture.sent, sent.owner == Brief]
-            line skill = listing install.client (ListedSkill skill) about
+            line = listing install.client (ListedSkill skill.text) about
         pure
             [ whole Client.SkillFile {dir, briefs} $
-                atMostOnce (DescriptionIn key) . line <$> source.skill
+                Just (atMostOnce (DescriptionIn key) line)
             ]
     Table -> map entry . Map.toList <$> first BadManifest (Manifest.entries key source)
   where
@@ -315,7 +316,7 @@ knownIn install capture held key source = case source.kind of
             }
     atMostOnce what line = Claim {what, times = AtMostOnce, forms = [spell line]}
     isHeld = Set.member key held
-    spell = canonical install.configDir source.skill
+    spell = canonical install.configDir ((.text) <$> skillOf source.kind)
 
 longestFirst :: [Claim] -> [(What, Text)]
 longestFirst claims =

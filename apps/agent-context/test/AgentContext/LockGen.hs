@@ -4,6 +4,7 @@ module AgentContext.LockGen (genLock, genLockPair, lockOf) where
 import AgentContext.Lock
 import AgentContext.Section
 import AgentContext.Testlib (name)
+import Control.Monad ((<=<))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
@@ -101,9 +102,7 @@ genRows = Gen.list (Range.constant 0 4) $ do
     pure Row {section, bytes, hash}
 
 genKeys :: Map Key [Row] -> Gen [Key]
-genKeys texts
-    | Map.null texts = pure []
-    | otherwise = Gen.list (Range.constant 0 4) (Gen.element (Map.keys texts))
+genKeys = Gen.shuffle <=< Gen.subsequence . Map.keys
 
 genFlavors :: Map Key [Row] -> Map Name [Key] -> Gen (Map Flavor (Set Item))
 genFlavors texts contexts =
