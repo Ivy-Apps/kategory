@@ -117,7 +117,7 @@ import Processes.Chief.Logic.Waiting (readyPrs)
 import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (SuccessorLaunched),
  )
-import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
+import Run.Claim (Claim (..), latestClaim)
 import Run.Codec (reasonText, stopText)
 import Run.Commands (
     Slot (WhySlot),

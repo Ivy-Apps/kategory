@@ -456,7 +456,6 @@ import Processes.Hooks.Logic.Hook (
     hookSources,
     initSession,
     keyOf,
-    latestClaim,
     leadSkill,
     leadSkillName,
     loggedAlready,
@@ -513,6 +512,7 @@ import Processes.Poster.Workflows.GitHub (
 import Processes.Poster.Workflows.Step qualified as Step
 import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
+import Run.Claim (Claim (..), latestClaim)
 import Run.Codec (eventType, stopText)
 import Run.Codec qualified as Codec
 import Run.Commands (

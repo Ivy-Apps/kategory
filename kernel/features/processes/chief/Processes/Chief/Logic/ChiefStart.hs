@@ -83,14 +83,9 @@ import Processes.Chief.Logic.Lineage qualified as Lineage (unread)
 import Processes.Chief.Logic.Waiting (repoOf)
 import Processes.Handover.Data.Stored.SelfResume qualified as SelfResume
 import Processes.Handover.Logic.Relay (Title, engineerDir, titleText)
-import Processes.Hooks.Logic.Hook (
-    Claim (..),
-    flowSkill,
-    latestClaim,
-    leadSkillName,
-    resumePrompt,
- )
+import Processes.Hooks.Logic.Hook (flowSkill, leadSkillName, resumePrompt)
 import Run.Caller (OwnRun (..))
+import Run.Claim (Claim (..), latestClaim)
 import Run.Event (Envelope (..), Event (SelfResumed), placeOf)
 import Run.Fold (RunState (..), standingOf)
 import Run.Fold qualified as Fold

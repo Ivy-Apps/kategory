@@ -55,10 +55,10 @@ import Data.Text qualified as Text
 import Processes.Hooks.Logic.Hook (
     Agent (..),
     Caller (..),
-    Claim (..),
     Gate (..),
     LeadSkill (..),
  )
+import Run.Claim (Claim (..))
 import Run.Commands (commented, resumeInit)
 import Run.Role (leads, ledBy)
 import Run.Table (Steps)

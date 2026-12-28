@@ -70,8 +70,8 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (SessionEnded),
     SessionEndReason (..),
  )
-import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
-import Processes.Hooks.Logic.Hook qualified as Hook (claims)
+import Run.Claim (Claim (..), latestClaim)
+import Run.Claim qualified as Claim (claims)
 import Run.Event (
     Envelope (..),
     Event (..),
@@ -130,7 +130,7 @@ leadersOf :: Lineage -> Set SessionId
 leadersOf lineage =
     Set.fromList $
         toList (NonEmpty.head lineage.logged).session
-            <> map (.session) (Hook.claims lineage.logged)
+            <> map (.session) (Claim.claims lineage.logged)
 
 {- | A run goes on when it is unfinished, unless a run above it is over and the
 same session led both.
