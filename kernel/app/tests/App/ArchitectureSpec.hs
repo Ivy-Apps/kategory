@@ -694,7 +694,9 @@ environmentModules =
 cut where a law cuts finer. 'mayReach' holds the walls between them.
 -}
 data Layer
-    = -- | the category, and the words every module may use
+    = -- | how saved values are spelled: neither domain nor data, so the store may reach it
+      Words
+    | -- | the category, and the words every module but the store's may use
       Core
     | -- | the steps, and small stored types a flow or a run names
       Steps
@@ -738,10 +740,11 @@ Deslop's baseline lets its module through.
 -}
 mayReach :: Layer -> [Layer]
 mayReach = \case
-    Core -> []
-    Steps -> [Core]
-    FlowTerms -> [Core, Steps]
-    RunId -> [Core, Steps, FlowTerms]
+    Words -> []
+    Core -> [Words]
+    Steps -> [Words, Core]
+    FlowTerms -> [Words, Core, Steps]
+    RunId -> [Words, Core, Steps, FlowTerms]
     Review -> flows
     RunLog -> Review : flows
     Rows -> Payload : run
@@ -755,7 +758,7 @@ mayReach = \case
     Commands -> allButUpgrader
     Upgrader -> []
   where
-    flows = [Core, Steps, FlowTerms, RunId]
+    flows = [Words, Core, Steps, FlowTerms, RunId]
     run = Review : RunLog : flows
     allButUpgrader = filter (/= Upgrader) layers
 
@@ -775,6 +778,7 @@ inLayers passes kernel = filter (any (passes . (.layer)) . (`Map.lookup` kernel)
 
 isDomain :: Layer -> Bool
 isDomain = \case
+    Words -> False
     Core -> True
     Steps -> True
     FlowTerms -> True
@@ -794,6 +798,7 @@ isDomain = \case
 
 isData :: Layer -> Bool
 isData = \case
+    Words -> False
     Core -> False
     Steps -> False
     FlowTerms -> False
@@ -814,6 +819,7 @@ isData = \case
 -- | The layers that may do IO.
 doesIO :: Layer -> Bool
 doesIO = \case
+    Words -> False
     Core -> False
     Steps -> False
     FlowTerms -> False
@@ -834,6 +840,7 @@ doesIO = \case
 -- | A layer's modules, as 'matches' reads them.
 inLayer :: Layer -> [String]
 inLayer = \case
+    Words -> ["Shared.Stored.Words"]
     Core ->
         [ "Engine.Graph.Compact"
         , "Engine.Graph.Effect"
@@ -848,7 +855,6 @@ inLayer = \case
         , "Shared.Show"
         , "Shared.Stored.FlowName"
         , "Shared.Stored.Fuel"
-        , "Shared.Stored.Words"
         ]
     Steps ->
         [ "Engine.Graph.Stored."

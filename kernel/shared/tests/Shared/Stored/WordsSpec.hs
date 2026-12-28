@@ -1,6 +1,6 @@
 module Shared.Stored.WordsSpec (spec) where
 
-import Control.Monad (guard)
+import Control.Monad (guard, replicateM)
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -24,8 +24,9 @@ spec :: Spec
 spec =
     describe "Shared.Stored.Words" $ do
         describe "hexText" $ do
-            it "prints lowercase digits, a small byte zero padded" $
-                hexText [0, 15, 171, 255] `shouldBe` "000fabff"
+            it "prints every byte as two lowercase digits, a small one zero padded" $
+                hexText [minBound .. maxBound]
+                    `shouldBe` Text.pack (concat (replicateM 2 (['0' .. '9'] <> ['a' .. 'f'])))
 
             it "prints two digits a byte, which read back as the bytes" . hedgehog $ do
                 bytes <- forAll (Gen.list (Range.linear 0 40) (Gen.word8 Range.constantBounded))
