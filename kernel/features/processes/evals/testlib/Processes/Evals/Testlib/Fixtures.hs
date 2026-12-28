@@ -8,7 +8,6 @@ import Numeric.Natural (Natural)
 import Processes.Evals.Api (
     CaseCounts (..),
     CaseId (..),
-    CaseResult (..),
     ClientVersion (..),
     GraderVersion (..),
     Run (..),
@@ -27,12 +26,12 @@ ofSix = firstCalls . zip (map tshow [1 :: Int ..])
 firstCalls :: [(Text, Natural)] -> Run
 firstCalls passed =
     ofCases
-        [ (name, FirstCall CaseCounts {pass, fail = 6 - pass, error = 0})
+        [ (name, CaseCounts {pass, fail = 6 - pass, error = 0})
         | (name, pass) <- passed
         ]
 
-ofCases :: [(Text, CaseResult)] -> Run
-ofCases results =
+ofCases :: [(Text, CaseCounts)] -> Run
+ofCases cases =
     Run
         { suite = SuiteName "first"
         , mainCommit = Sha "9a8b7c6d5e4f"
@@ -40,6 +39,6 @@ ofCases results =
         , client = ClientVersion "2.1.357"
         , casesTree = TreeId "5d6e7f8"
         , graderVersion = GraderVersion 1
-        , cases = Map.fromList [(CaseId name, result) | (name, result) <- results]
+        , cases = Map.fromList [(CaseId name, counts) | (name, counts) <- cases]
         , tokens = Tokens {input = 0, cacheRead = 0, cacheWrite = 0, output = 0}
         }

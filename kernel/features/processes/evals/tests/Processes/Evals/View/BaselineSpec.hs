@@ -1,15 +1,16 @@
 module Processes.Evals.View.BaselineSpec (spec) where
 
+import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Span (ModelId (..))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Evals.Api
 import Processes.Evals.Testlib.RunGen (genRun)
+import Shared.Show (tshow)
 import Shared.Stored.StepArtifact (Sha (..))
 import Shared.Testlib.Golden (golden)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -51,29 +52,21 @@ spec = do
         it "refuses a case that is there twice" $
             refusal [firstCall 1 0 0, firstCall 2 0 0] `shouldBe` Left (RepeatedCase spawn)
 
-        it "refuses a pair with more passes than bugs found" $
-            refusal [pairWith [role, tally "found" 1, tally "quiet" 2]]
-                `shouldBe` Left (PassOverHits spawn)
-
-        it "refuses a pair with more passes than quiet twins" $
-            refusal [pairWith [role, tally "found" 2, tally "quiet" 1]]
-                `shouldBe` Left (PassOverHits spawn)
-
-        it "refuses a case with only some of a pair's fields" $
-            map
-                (refusal . pure . pairWith)
-                [ [role]
-                , [tally "found" 2]
-                , [tally "quiet" 2]
-                , [role, tally "found" 2]
-                , [role, tally "quiet" 2]
-                , [tally "found" 2, tally "quiet" 2]
-                ]
-                `shouldBe` replicate 6 (Left (PartialPair spawn))
-
         it "refuses a commit that is no full sha" $
             why (Text.replace commit "1a2b3c4" (documentOf [firstCall 1 0 0]))
                 `shouldSatisfy` ("mainCommit is not a full commit sha" `Text.isInfixOf`)
+
+        for_
+            [("an empty", ""), ("a short", "89abcde"), ("an uppercase", Text.toUpper tree)]
+            $ \(kind, id') ->
+                it ("refuses " <> kind <> " id of the tree of cases") $
+                    why (Text.replace tree id' (documentOf [firstCall 1 0 0]))
+                        `shouldSatisfy` ("casesTree is not a full git tree id" `Text.isInfixOf`)
+
+        it "refuses more cache tokens than input tokens" $
+            decodeRun
+                (Text.replace "\"input\":3" "\"input\":1" (documentOf [firstCall 1 0 0]))
+                `shouldBe` Left CacheOverInput
 
     describe "badRunText" $
         it "names the case and what is wrong with it" $
@@ -82,38 +75,33 @@ spec = do
                 [ NoCases
                 , RepeatedCase spawn
                 , NoTrial spawn
-                , PartialPair spawn
-                , PassOverHits spawn
+                , CacheOverInput
                 ]
                 `shouldBe` [ "it has no cases"
                            , "case \"spawn\" is there more than once"
                            , "case \"spawn\" has no trial"
-                           , "case \"spawn\" has only some of role, found and quiet"
-                           , "case \"spawn\" has more passes than hits in found or quiet"
+                           , "it has more cache tokens than input tokens"
                            ]
   where
     spawn = CaseId "spawn"
     refusal = decodeRun . documentOf
     why = either badRunText (const "") . decodeRun
 
--- | A first call and a pair, given out of order, one id with a quote in it.
+-- | Three cases given out of order, one id with a quote in it.
 mixedRun :: Run
 mixedRun =
     Run
-        { suite = SuiteName "reviewer"
+        { suite = SuiteName "first"
         , mainCommit = Sha commit
         , model = ModelId "claude-haiku-5-5"
         , client = ClientVersion "2.1.357"
-        , casesTree = TreeId "89abcdef0123456789abcdef0123456789abcdef"
+        , casesTree = TreeId tree
         , graderVersion = GraderVersion 1
         , cases =
             Map.fromList
-                [ (CaseId "spawn", FirstCall (CaseCounts 5 1 0))
-                ,
-                    ( CaseId "r9"
-                    , Pair (AgentRole "blockers-reviewer") (Tally 4 1) (Tally 3 2) (CaseCounts 2 3 1)
-                    )
-                , (CaseId "a \"quoted\" id", FirstCall (CaseCounts 0 6 0))
+                [ (CaseId "spawn", CaseCounts 5 1 0)
+                , (CaseId "ci-child", CaseCounts 2 3 1)
+                , (CaseId "a \"quoted\" id", CaseCounts 0 6 0)
                 ]
         , tokens =
             Tokens
@@ -127,6 +115,9 @@ mixedRun =
 commit :: Text
 commit = "0123456789abcdef0123456789abcdef01234567"
 
+tree :: Text
+tree = "89abcdef0123456789abcdef0123456789abcdef"
+
 -- | The run under names of any characters, the ones JSON escapes often among them.
 renamed :: Run -> Gen Run
 renamed run = do
@@ -134,9 +125,7 @@ renamed run = do
     client <- ClientVersion <$> name
     cases <-
         Map.fromList
-            <$> traverse
-                (\result -> (,) . CaseId <$> name <*> withRole result)
-                (Map.elems run.cases)
+            <$> traverse (\counts -> (,counts) . CaseId <$> name) (Map.elems run.cases)
     pure run {suite, client, cases}
   where
     name =
@@ -145,9 +134,6 @@ renamed run = do
             ( Gen.choice
                 [Gen.unicode, Gen.element ['"', '\\', '/', '\n', '\r', '\t', '\0', '\x2028']]
             )
-    withRole = \case
-        FirstCall counts -> pure (FirstCall counts)
-        Pair _ found quiet counts -> (\role' -> Pair (AgentRole role') found quiet counts) <$> name
 
 -- * Documents by hand
 
@@ -155,36 +141,22 @@ documentOf :: [Text] -> Text
 documentOf cases =
     "{\"suite\":\"first\",\"mainCommit\":\""
         <> commit
-        <> "\",\"model\":\"claude-haiku-5-5\",\"client\":\"2.1.357\",\"casesTree\":\"89ab\",\"graderVersion\":1,\"cases\":["
+        <> "\",\"model\":\"claude-haiku-5-5\",\"client\":\"2.1.357\",\"casesTree\":\""
+        <> tree
+        <> "\",\"graderVersion\":1,\"cases\":["
         <> Text.intercalate "," cases
         <> "],\"tokens\":{\"input\":3,\"cacheRead\":1,\"cacheWrite\":1,\"output\":1}}"
 
 firstCall :: Int -> Int -> Int -> Text
-firstCall passed failed broken = caseWith passed failed broken []
-
--- | Two passes of two trials, and these of a pair's fields.
-pairWith :: [Text] -> Text
-pairWith = caseWith 2 0 0
-
-caseWith :: Int -> Int -> Int -> [Text] -> Text
-caseWith passed failed broken more =
+firstCall passed failed broken =
     "{"
         <> Text.intercalate
             ","
-            ( [ "\"id\":\"spawn\""
-              , count "pass" passed
-              , count "fail" failed
-              , count "error" broken
-              ]
-                <> more
-            )
+            [ "\"id\":\"spawn\""
+            , count "pass" passed
+            , count "fail" failed
+            , count "error" broken
+            ]
         <> "}"
-
-role :: Text
-role = "\"role\":\"blockers-reviewer\""
-
-tally :: Text -> Int -> Text
-tally key hits = "\"" <> key <> "\":{" <> count "hits" hits <> ",\"misses\":0}"
-
-count :: Text -> Int -> Text
-count key n = "\"" <> key <> "\":" <> Text.pack (show n)
+  where
+    count key n = "\"" <> key <> "\":" <> tshow n

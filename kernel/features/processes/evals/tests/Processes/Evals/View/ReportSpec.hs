@@ -3,26 +3,24 @@ module Processes.Evals.View.ReportSpec (spec) where
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Span (ModelId (..))
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Numeric.Natural (Natural)
 import Processes.Evals.Api (
     CaseCounts (..),
-    CaseResult (..),
     ClientVersion (..),
     GraderVersion (..),
     Outcome (..),
     Run (..),
     Runs (..),
-    Tally (..),
     TreeId (..),
     outcome,
     report,
  )
 import Processes.Evals.Testlib.Fixtures (firstCalls, ofCases, ofSix)
 import Processes.Evals.Testlib.RunGen (genRerun, genRun)
+import Shared.List (lastMaybe)
 import Shared.Stored.StepArtifact (Sha (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -53,11 +51,12 @@ spec = describe "report" $ do
                        ]
 
     it "gives the size and the margin of a change that is not significant" $
-        lastOf
+        lastMaybe
             ( ofSix (replicate 19 4 <> replicate 11 5)
                 `against` [asBaseline (ofSix (replicate 8 4 <> replicate 22 5))]
             )
-            `shouldBe` "no significant change seen: 142 to 131 of 180, 6 points down, give or take 10; a loss in a few cases can hide"
+            `shouldBe` Just
+                "no significant change seen: 142 to 131 of 180, 6 points down, give or take 10; a loss in a few cases can hide"
 
     it "says when no case moved" $
         firstCalls [("spawn", 4)] `against` [baseline [("spawn", 4)]]
@@ -90,62 +89,27 @@ spec = describe "report" $ do
                        , "no significant change seen: no case was graded on both sides"
                        ]
 
-    describe "of a pair suite" $ do
-        let blockers = Pair (AgentRole "blockers-reviewer")
-            regressions = Pair (AgentRole "regressions-reviewer")
-            good role = role (Tally 6 0) (Tally 5 1) (CaseCounts 5 1 0)
-            silent role = role (Tally 0 6) (Tally 6 0) (CaseCounts 0 6 0)
-            before =
-                ofCases
-                    [("n1", good blockers), ("n2", good regressions), ("r9", good blockers)]
-            after =
-                ofCases
-                    [("n1", silent blockers), ("n2", good regressions), ("r9", silent blockers)]
-            withBaseline =
-                [ sameModel
-                , "moved:"
-                , "  n1  5/6 to 0/6  /tmp/run/n1"
-                , "  r9  5/6 to 0/6  /tmp/run/r9"
-                , "blockers-reviewer: found 12/12 to 0/12, quiet 10/12 to 12/12"
-                , "regressions-reviewer: found 6/6 to 6/6, quiet 5/6 to 5/6"
-                , "passes: 15 of 18 to 5 of 18, 56 points down"
-                ]
-
-        it "sums what each role found and stayed quiet on" $
-            after `against` [asBaseline before]
-                `shouldBe` withBaseline
-                    <> ["significant change: worse than the baseline of 1a2b3c4 on these cases"]
-
-        it "leaves a turn that never ended on one side out of its role's rate" $
-            roleLinesOf
-                ( ofCases [("n1", blockers (Tally 0 1) (Tally 6 0) (CaseCounts 0 6 0))]
-                    `against` [ asBaseline $
-                                    ofCases [("n1", blockers (Tally 0 0) (Tally 3 3) (CaseCounts 0 6 0))]
-                              ]
-                )
-                `shouldBe` ["blockers-reviewer: found not compared, quiet 3/6 to 6/6"]
-
-        it "shows both comparisons when the start confirms the change" $
-            after `against` [asBaseline before, asStart before]
-                `shouldBe` withBaseline
-                    <> ["against the branch's start 5e6f7a8:"]
-                    <> drop 1 withBaseline
-                    <> [ "confirmed: worse than the baseline of 1a2b3c4 and the branch's start 5e6f7a8 on these cases"
-                       ]
-
-    describe "of a change the branch's start does not confirm" $ do
+    describe "of a change held against the branch's start too" $ do
         let now = firstCalls [("done", 3), ("spawn", 3)]
             higher = firstCalls [("done", 6), ("spawn", 6)]
             lower = firstCalls [("done", 0), ("spawn", 0)]
-            notConfirmed =
-                "not confirmed: worse than the baseline of 1a2b3c4, not confirmed against the branch's start 5e6f7a8"
-            withBaseline =
-                [ sameModel
-                , "moved:"
+            againstHigher =
+                [ "moved:"
                 , "  done   6/6 to 3/6  /tmp/run/done"
                 , "  spawn  6/6 to 3/6  /tmp/run/spawn"
                 , "passes: 12 of 12 to 6 of 12, 50 points down"
                 ]
+            notConfirmed =
+                "not confirmed: worse than the baseline of 1a2b3c4, not confirmed against the branch's start 5e6f7a8"
+            withBaseline = sameModel : againstHigher
+
+        it "shows both comparisons when the start confirms the change" $
+            now `against` [asBaseline higher, asStart higher]
+                `shouldBe` withBaseline
+                    <> ["against the branch's start 5e6f7a8:"]
+                    <> againstHigher
+                    <> [ "confirmed: worse than the baseline of 1a2b3c4 and the branch's start 5e6f7a8 on these cases"
+                       ]
 
         it "shows both comparisons when the start shows no change" $
             now `against` [asBaseline higher, asStart now]
@@ -186,19 +150,21 @@ spec = describe "report" $ do
 
         it "names what differs or broke" $
             map
-                (\(now, before) -> lastOf (now `against` [asBaseline before]))
+                (\(now, before) -> lastMaybe (now `against` [asBaseline before]))
                 [ (run, run {casesTree = TreeId "other"})
                 , (run, run {graderVersion = GraderVersion 2})
                 , (run, run {model = ModelId "claude-opus-5-6"})
                 , (broken, run)
                 , (run, broken)
                 ]
-                `shouldBe` [ "cannot compare: the cases are not those of the baseline"
-                           , "cannot compare: the grader version is 1, but 2 for the baseline"
-                           , "cannot compare: the model is claude-haiku-5-5, but claude-opus-5-6 for the baseline"
-                           , "cannot compare: 1 of 6 trials of this run ended in an error, more than one in ten"
-                           , "cannot compare: 1 of 6 trials of the baseline ended in an error, more than one in ten"
-                           ]
+                `shouldBe` map
+                    Just
+                    [ "cannot compare: the cases are not those of the baseline"
+                    , "cannot compare: the grader version is 1, but 2 for the baseline"
+                    , "cannot compare: the model is claude-haiku-5-5, but claude-opus-5-6 for the baseline"
+                    , "cannot compare: 1 of 6 trials of this run ended in an error, more than 1 in 10"
+                    , "cannot compare: 1 of 6 trials of the baseline ended in an error, more than 1 in 10"
+                    ]
 
     it "asks for a second run exactly when the change is significant" . hedgehog $ do
         now <- forAll genRun
@@ -231,12 +197,6 @@ against now earlier =
 reported :: Runs -> [Text]
 reported runs = Text.lines (report "/tmp/run" runs (outcome runs))
 
-lastOf :: [Text] -> Text
-lastOf = Text.concat . take 1 . reverse
-
-roleLinesOf :: [Text] -> [Text]
-roleLinesOf = filter ("-reviewer: " `Text.isInfixOf`)
-
 baseline :: [(Text, Natural)] -> Run
 baseline = asBaseline . firstCalls
 
@@ -246,5 +206,5 @@ asBaseline run = run {mainCommit = Sha "1a2b3c4d5e6f", client = ClientVersion "2
 asStart :: Run -> Run
 asStart run = run {mainCommit = Sha "5e6f7a8b9c0d"}
 
-calls :: Natural -> Natural -> Natural -> CaseResult
-calls pass fail' error' = FirstCall (CaseCounts pass fail' error')
+calls :: Natural -> Natural -> Natural -> CaseCounts
+calls = CaseCounts

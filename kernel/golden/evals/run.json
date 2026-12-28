@@ -1,5 +1,5 @@
 {
-  "suite":"reviewer",
+  "suite":"first",
   "mainCommit":"0123456789abcdef0123456789abcdef01234567",
   "model":"claude-haiku-5-5",
   "client":"2.1.357",
@@ -7,7 +7,7 @@
   "graderVersion":1,
   "cases":[
     {"id":"a \"quoted\" id","pass":0,"fail":6,"error":0},
-    {"id":"r9","pass":2,"fail":3,"error":1,"role":"blockers-reviewer","found":{"hits":4,"misses":1},"quiet":{"hits":3,"misses":2}},
+    {"id":"ci-child","pass":2,"fail":3,"error":1},
     {"id":"spawn","pass":5,"fail":1,"error":0}
   ],
   "tokens":{"input":1200000,"cacheRead":900000,"cacheWrite":200000,"output":45000}

@@ -9,7 +9,6 @@ import Numeric.Natural (Natural)
 import Processes.Evals.Api (
     CaseCounts (..),
     CaseId (..),
-    CaseResult (..),
     ClientVersion (..),
     Direction (..),
     Doubt (..),
@@ -67,6 +66,12 @@ spec = do
         it "calls a case of six trials that falls by 5 worse" $
             judge (ofSix [6, 6]) (ofSix [1, 6]) `shouldBe` Right (Changed Worse)
 
+        it "calls a loss worse though unequal trials make the share of all passes rise" $
+            judge
+                (ofCases [("done", CaseCounts 6 0 0), ("spawn", CaseCounts 0 40 0)])
+                (ofCases [("done", CaseCounts 8 32 0), ("spawn", CaseCounts 0 6 0)])
+                `shouldBe` Right (Changed Worse)
+
     describe "comparable" $ do
         it "refuses a run with no baseline" . hedgehog $ do
             run <- forAll genRun
@@ -82,7 +87,7 @@ spec = do
                         [ run {suite = SuiteName "other"}
                         , run {casesTree = TreeId "other"}
                         , run
-                            { cases = Map.insert (CaseId "other") (FirstCall (CaseCounts 1 0 0)) run.cases
+                            { cases = Map.insert (CaseId "other") (CaseCounts 1 0 0) run.cases
                             }
                         , run {cases = Map.deleteMin run.cases}
                         ]
@@ -178,6 +183,6 @@ swapped = \case
 sixth :: Gen Natural
 sixth = Gen.integral (Range.linear 0 6)
 
--- | A run of one first call with these counts.
+-- | A run of one case with these counts.
 ofCounts :: CaseCounts -> Run
-ofCounts counts = ofCases [("spawn", FirstCall counts)]
+ofCounts counts = ofCases [("spawn", counts)]

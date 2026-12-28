@@ -10,8 +10,6 @@ module Processes.Evals.Data.Derived.Run (
     TreeId (..),
     GraderVersion (..),
     CaseId (..),
-    CaseResult (..),
-    countsOf,
     CaseCounts (..),
     trials,
     passes,
@@ -22,7 +20,6 @@ module Processes.Evals.Data.Derived.Run (
 
 import Data.Map.Strict (Map)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole)
 import Engine.Run.Stored.Span (ModelId)
 import Numeric.Natural (Natural)
 import Shared.Stored.StepArtifact (Sha)
@@ -38,7 +35,7 @@ data Run = Run
     , client :: ClientVersion
     , casesTree :: TreeId
     , graderVersion :: GraderVersion
-    , cases :: Map CaseId CaseResult
+    , cases :: Map CaseId CaseCounts
     , tokens :: Tokens
     }
     deriving stock (Eq, Show)
@@ -61,20 +58,6 @@ newtype GraderVersion = GraderVersion Natural
 
 newtype CaseId = CaseId Text
     deriving stock (Eq, Ord, Show)
-
-data CaseResult
-    = FirstCall CaseCounts
-    | {- | A bug and its fixed twin, judged by one role: the bugs it found, the
-      twins it stayed quiet on, and the trials that did both. Each tally has its
-      own count of turns, as one turn of a trial can break while the other ends.
-      -}
-      Pair AgentRole Tally Tally CaseCounts
-    deriving stock (Eq, Show)
-
-countsOf :: CaseResult -> CaseCounts
-countsOf = \case
-    FirstCall counts -> counts
-    Pair _ _ _ counts -> counts
 
 -- | A case's trials by how they ended. An error is a trial that broke, so it says nothing of the agent.
 data CaseCounts = CaseCounts {pass :: Natural, fail :: Natural, error :: Natural}

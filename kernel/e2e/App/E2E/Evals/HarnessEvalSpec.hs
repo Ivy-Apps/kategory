@@ -95,7 +95,7 @@ spec = describe "harness-eval" $ do
             result <- harnessEval root (against "baseline.json" <> ["--save"])
             result
                 `shouldBe` ( ExitFailure 3
-                           , "not saved: 1 of 6 trials of this run ended in an error, more than one in ten\n"
+                           , "not saved: 1 of 6 trials of this run ended in an error, more than 1 in 10\n"
                            , ""
                            )
             after <- ByteString.readFile (root </> "baseline.json")
@@ -133,7 +133,7 @@ spec = describe "harness-eval" $ do
                 "--start"
                 (against "baseline.json" <> ["--save", "--start", "start.json"])
         it "of a suite that is not the run's" $
-            misused "the run is of first" (reportOf "evals/reviewer" "baseline.json")
+            misused "the run is of first" (reportOf "evals/other" "baseline.json")
 
 -- | The arguments that compare the run in @out@ with this baseline.
 against :: FilePath -> [String]

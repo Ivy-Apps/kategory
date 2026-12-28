@@ -3,7 +3,7 @@ module Processes.Evals.Testlib.RunGen (genRun, genRerun) where
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Engine.Graph.Flow (AgentRole (..))
+import Data.Set (Set)
 import Engine.Run.Stored.Span (ModelId (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
@@ -12,61 +12,47 @@ import Numeric.Natural (Natural)
 import Processes.Evals.Api (
     CaseCounts (..),
     CaseId (..),
-    CaseResult (..),
     ClientVersion (..),
     GraderVersion (..),
     Run (..),
     SuiteName (..),
-    Tally (..),
     Tokens (..),
     TreeId (..),
     trials,
  )
 import Shared.Testlib.ArtifactGen (genHex, genSha)
 
-{- | A run of 1 to 12 cases, all first calls or all pairs, each with at least
-one trial. At most one trial in ten broke.
--}
+-- | A run of 1 to 12 cases, each with at least one trial. At most one trial in ten broke.
 genRun :: Gen Run
 genRun = do
     ids <- Gen.set (Range.linear 1 12) genCaseId
-    genRole <- Gen.element [pure Nothing, Just <$> role]
-    roles <- sequenceA (Map.fromSet (const genRole) ids)
-    Run
-        <$> Gen.element [SuiteName "first", SuiteName "reviewer"]
-        <*> genSha
+    Run (SuiteName "first")
+        <$> genSha
         <*> Gen.element [ModelId "claude-haiku-5-5", ModelId "claude-opus-5-6"]
         <*> Gen.element [ClientVersion "2.1.350", ClientVersion "2.1.357"]
         <*> (TreeId <$> genHex 40)
         <*> (GraderVersion <$> Gen.integral (Range.linear 1 9))
-        <*> genCases roles
+        <*> genCases ids
         <*> genTokens
-  where
-    role = Gen.element [AgentRole "blockers-reviewer", AgentRole "tests-reviewer"]
 
 -- | The same cases on the same grader and model, counted anew: comparable with the run.
 genRerun :: Run -> Gen Run
 genRerun run = do
-    cases <- genCases (Map.map roleOf run.cases)
+    cases <- genCases (Map.keysSet run.cases)
     tokens <- genTokens
     pure run {cases, tokens}
-  where
-    roleOf = \case
-        FirstCall _ -> Nothing
-        Pair role _ _ _ -> Just role
 
-{- | Counts for each case: a pair for one with a role, else a first call. A run
-does badly, well or anyhow as a whole, so two of them often differ clearly.
+{- | Counts for each case. A run does badly, well or anyhow as a whole, so two of
+them often differ clearly.
 -}
-genCases :: Map CaseId (Maybe AgentRole) -> Gen (Map CaseId CaseResult)
-genCases roles = do
+genCases :: Set CaseId -> Gen (Map CaseId CaseCounts)
+genCases ids = do
     genPasses <-
         Gen.element [upTo . (`div` 4), upTo, \n -> (n -) <$> upTo (n `div` 4)]
-    graded <- traverse (const (genGraded genPasses)) roles
+    graded <- sequenceA (Map.fromSet (const (genGraded genPasses)) ids)
     broken <- upTo (sum (Map.map trials graded) `div` 10)
-    hit <- take (fromIntegral broken) <$> Gen.shuffle (Map.keys roles)
-    sequenceA
-        (Map.intersectionWith genResult roles (foldr (Map.adjust breakOne) graded hit))
+    hit <- take (fromIntegral broken) <$> Gen.shuffle (Map.keys graded)
+    pure (foldr (Map.adjust breakOne) graded hit)
 
 genGraded :: (Natural -> Gen Natural) -> Gen CaseCounts
 genGraded genPasses = do
@@ -79,18 +65,6 @@ breakOne :: CaseCounts -> CaseCounts
 breakOne counts
     | counts.fail > 0 = counts {fail = counts.fail - 1, error = counts.error + 1}
     | otherwise = counts {pass = counts.pass - 1, error = counts.error + 1}
-
-genResult :: Maybe AgentRole -> CaseCounts -> Gen CaseResult
-genResult role counts = case role of
-    Nothing -> pure (FirstCall counts)
-    Just named -> Pair named <$> turns <*> turns <*> pure counts
-  where
-    -- A passed trial did both; any other may have done one of the two, or broken there.
-    turns = do
-        lucky <- upTo rest
-        misses <- upTo (rest - lucky)
-        pure Tally {hits = counts.pass + lucky, misses}
-    rest = counts.fail + counts.error
 
 genCaseId :: Gen CaseId
 genCaseId =

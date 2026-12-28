@@ -17,13 +17,11 @@ import Data.Aeson (
     toJSON,
     withObject,
     (.:),
-    (.:!),
  )
 import Data.Aeson.Types (
     JSONPathElement (Index, Key),
     Parser,
     explicitParseField,
-    explicitParseFieldMaybe',
     parseEither,
     (<?>),
  )
@@ -33,7 +31,6 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..), roleText)
 import Engine.Run.Stored.Span (ModelId (..), parseModelId)
 import Processes.Evals.Data.Derived.Run
 import Shared.List (repeated)
@@ -75,10 +72,8 @@ data BadRun
     | NoCases
     | RepeatedCase CaseId
     | NoTrial CaseId
-    | -- | Only some of the fields that make a case a pair.
-      PartialPair CaseId
-    | -- | A trial passes only when it did both, so no pair has more passes than found or quiet.
-      PassOverHits CaseId
+    | -- | More tokens from the cache than @input@, which already holds them.
+      CacheOverInput
     deriving stock (Eq, Show)
 
 decodeRun :: Text -> Either BadRun Run
@@ -87,7 +82,10 @@ decodeRun raw = do
         first
             (Malformed . Text.pack)
             (eitherDecodeStrictText raw >>= parseEither (withObject "run" runOf))
-    withCases <$> casesOf rows
+    run <- withCases <$> casesOf rows
+    when (run.tokens.cacheRead + run.tokens.cacheWrite > run.tokens.input) $
+        Left CacheOverInput
+    pure run
 
 badRunText :: BadRun -> Text
 badRunText = \case
@@ -95,33 +93,20 @@ badRunText = \case
     NoCases -> "it has no cases"
     RepeatedCase case' -> named case' <> " is there more than once"
     NoTrial case' -> named case' <> " has no trial"
-    PartialPair case' -> named case' <> " has only some of role, found and quiet"
-    PassOverHits case' -> named case' <> " has more passes than hits in found or quiet"
+    CacheOverInput -> "it has more cache tokens than input tokens"
   where
     named (CaseId name) = "case " <> jsonText (toJSON name)
 
 -- * Writing
 
-caseLine :: (CaseId, CaseResult) -> Text
-caseLine (CaseId name, result) =
-    object $
+caseLine :: (CaseId, CaseCounts) -> Text
+caseLine (CaseId name, counts) =
+    object
         [ member "id" name
         , member "pass" counts.pass
         , member "fail" counts.fail
         , member "error" counts.error
         ]
-            <> case result of
-                FirstCall _ -> []
-                Pair role found quiet _ ->
-                    [ member "role" (roleText role)
-                    , nested "found" (tallyMembers found)
-                    , nested "quiet" (tallyMembers quiet)
-                    ]
-  where
-    counts = countsOf result
-
-tallyMembers :: Tally -> [Text]
-tallyMembers tally = [member "hits" tally.hits, member "misses" tally.misses]
 
 -- | @input@ already holds both cache counts, so the four never add up to a total.
 tokenMembers :: Tokens -> [Text]
@@ -144,17 +129,8 @@ object members = "{" <> Text.intercalate "," members <> "}"
 
 -- * Reading
 
--- | A line of @cases@ as written, before its fields are held against each other.
-data Row = Row
-    { caseId :: CaseId
-    , counts :: CaseCounts
-    , role :: Maybe AgentRole
-    , found :: Maybe Tally
-    , quiet :: Maybe Tally
-    }
-
 -- | The rows, and the run they belong to once they are read as cases.
-runOf :: Object -> Parser ([Row], Map CaseId CaseResult -> Run)
+runOf :: Object -> Parser ([(CaseId, CaseCounts)], Map CaseId CaseCounts -> Run)
 runOf obj = do
     suite <- SuiteName <$> obj .: "suite"
     mainCommit <-
@@ -162,11 +138,14 @@ runOf obj = do
             >>= maybe (fail ("mainCommit is not " <> Text.unpack shaRule)) pure . parseSha
     model <- obj .: "model" >>= maybe (fail "model is empty") pure . parseModelId
     client <- ClientVersion <$> obj .: "client"
-    casesTree <- TreeId <$> obj .: "casesTree"
+    casesTree <-
+        obj .: "casesTree"
+            >>= maybe (fail "casesTree is not a full git tree id") (pure . TreeId . shaText)
+                . parseSha
     graderVersion <- GraderVersion <$> obj .: "graderVersion"
     rows <- obj .: "cases" >>= zipWithM rowAt [0 ..]
     tokens <- explicitParseField tokensOf obj "tokens"
-    let withCases results =
+    let withCases cases =
             Run
                 { suite
                 , mainCommit
@@ -174,7 +153,7 @@ runOf obj = do
                 , client
                 , casesTree
                 , graderVersion
-                , cases = results
+                , cases
                 , tokens
                 }
     pure (rows, withCases)
@@ -182,17 +161,11 @@ runOf obj = do
     -- So a refusal says which case it is about.
     rowAt at value = rowOf value <?> Index at <?> Key "cases"
 
-rowOf :: Value -> Parser Row
+rowOf :: Value -> Parser (CaseId, CaseCounts)
 rowOf = withObject "case" $ \obj ->
-    Row . CaseId
+    (,) . CaseId
         <$> obj .: "id"
         <*> (CaseCounts <$> obj .: "pass" <*> obj .: "fail" <*> obj .: "error")
-        <*> (fmap AgentRole <$> obj .:! "role")
-        <*> explicitParseFieldMaybe' tallyOf obj "found"
-        <*> explicitParseFieldMaybe' tallyOf obj "quiet"
-
-tallyOf :: Value -> Parser Tally
-tallyOf = withObject "tally" $ \obj -> Tally <$> obj .: "hits" <*> obj .: "misses"
 
 tokensOf :: Value -> Parser Tokens
 tokensOf = withObject "tokens" $ \obj ->
@@ -202,18 +175,9 @@ tokensOf = withObject "tokens" $ \obj ->
         <*> obj .: "cacheWrite"
         <*> obj .: "output"
 
-casesOf :: [Row] -> Either BadRun (Map CaseId CaseResult)
+casesOf :: [(CaseId, CaseCounts)] -> Either BadRun (Map CaseId CaseCounts)
 casesOf rows = do
     when (null rows) (Left NoCases)
-    traverse_ (Left . RepeatedCase) (repeated (map (.caseId) rows))
-    Map.fromList <$> traverse (\row -> (row.caseId,) <$> resultOf row) rows
-
-resultOf :: Row -> Either BadRun CaseResult
-resultOf row = do
-    when (trials row.counts == 0) (Left (NoTrial row.caseId))
-    case (row.role, row.found, row.quiet) of
-        (Nothing, Nothing, Nothing) -> Right (FirstCall row.counts)
-        (Just role, Just found, Just quiet)
-            | row.counts.pass > min found.hits quiet.hits -> Left (PassOverHits row.caseId)
-            | otherwise -> Right (Pair role found quiet row.counts)
-        _ -> Left (PartialPair row.caseId)
+    traverse_ (Left . RepeatedCase) (repeated (map fst rows))
+    traverse_ (Left . NoTrial) [case' | (case', counts) <- rows, trials counts == 0]
+    pure (Map.fromList rows)

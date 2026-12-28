@@ -13,7 +13,6 @@ import Data.Ord (Down (..))
 import Data.Ratio ((%))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole, roleText)
 import Engine.Run.Stored.Span (ModelId (..))
 import GHC.Generics (Generic, Generically (..))
 import Processes.Evals.Data.Derived.Outcome (
@@ -25,16 +24,15 @@ import Processes.Evals.Data.Derived.Outcome (
  )
 import Processes.Evals.Data.Derived.Run (
     CaseId (..),
-    CaseResult (..),
     ClientVersion (..),
     GraderVersion (..),
     Run (..),
     Runs (..),
     Tally (..),
     asked,
-    countsOf,
     passes,
  )
+import Processes.Evals.Logic.Compare (oneErrorIn)
 import Shared.Show (counted, table, tshow)
 import Shared.Stored.StepArtifact (shortSha)
 import System.FilePath ((</>))
@@ -58,7 +56,7 @@ report out runs outcome =
         Confirmed _ -> withBaseline <> withStart
     withBaseline = foldMap (comparison out runs.now) runs.baseline
     withStart =
-        ("against " <> startOf runs <> ":")
+        ("against " <> startOf runs.start <> ":")
             : foldMap (comparison out runs.now) runs.start
 
 modelLine :: Runs -> Text
@@ -77,7 +75,6 @@ comparison :: FilePath -> Run -> Run -> [Text]
 comparison out now before =
     movedLines out (Map.mapMaybe id changes)
         <> notComparedLines (Map.keys (Map.filter isNothing changes))
-        <> roleLines (Map.intersectionWith (,) before.cases now.cases)
         <> ["passes: " <> maybe noneGraded sizeText (total changes)]
   where
     changes = passChanges before now
@@ -87,10 +84,9 @@ comparison out now before =
 movedLines :: FilePath -> Map CaseId Change -> [Text]
 movedLines out changes = case Map.toList (Map.filter ((/= 0) . shift) changes) of
     [] -> ["moved: none"]
-    moved ->
-        "moved:"
-            : map ("  " <>) (table (map row (sortOn (Down . abs . shift . snd) moved)))
+    moved -> "moved:" : rows moved
   where
+    rows = map ("  " <>) . table . map row . sortOn (Down . abs . shift . snd)
     row (CaseId name, change) =
         [name, slashText change, Text.pack (out </> Text.unpack name)]
 
@@ -102,30 +98,6 @@ notComparedLines = \case
             <> Text.intercalate ", " [name | CaseId name <- ids]
         ]
 
--- | How often each role found the bug, and stayed quiet on the fixed twin.
-roleLines :: Map CaseId (CaseResult, CaseResult) -> [Text]
-roleLines = map line . Map.toList . Map.fromListWith (<>) . foldMap rates
-  where
-    line (role, rate) =
-        roleText role
-            <> ": found "
-            <> rateText rate.found
-            <> ", quiet "
-            <> rateText rate.quiet
-    rateText = maybe "not compared" slashText
-
-rates :: (CaseResult, CaseResult) -> [(AgentRole, Rates)]
-rates = \case
-    (Pair _ found quiet _, Pair role foundNow quietNow _) ->
-        [ (role, Rates {found = changeOf found foundNow, quiet = changeOf quiet quietNow})
-        ]
-    (FirstCall _, _) -> []
-    (_, FirstCall _) -> []
-
-data Rates = Rates {found :: Maybe Change, quiet :: Maybe Change}
-    deriving stock (Generic)
-    deriving (Semigroup) via Generically Rates
-
 -- | The last line, whose opening words the runner reads.
 verdictLine :: Runs -> Outcome -> Text
 verdictLine runs = \case
@@ -136,15 +108,19 @@ verdictLine runs = \case
     Significant direction ->
         "significant change: " <> than direction <> " on these cases"
     Confirmed direction ->
-        "confirmed: " <> than direction <> " and " <> startOf runs <> " on these cases"
+        "confirmed: "
+            <> than direction
+            <> " and "
+            <> startOf runs.start
+            <> " on these cases"
     Unconfirmed direction doubt ->
         "not confirmed: "
             <> than direction
             <> ", not confirmed against "
-            <> startOf runs
+            <> startOf runs.start
             <> doubtText doubt
   where
-    than direction = directionText direction <> " than " <> baselineOf runs
+    than direction = directionText direction <> " than " <> baselineOf runs.baseline
     directionText = \case
         Worse -> "worse"
         Better -> "better"
@@ -154,15 +130,14 @@ verdictLine runs = \case
         StartShowsNone -> ""
         StartShowsOpposite -> ""
 
-baselineOf :: Runs -> Text
-baselineOf runs = "the baseline" <> foldMap commit runs.baseline
-  where
-    commit run = " of " <> shortSha run.mainCommit
+baselineOf :: Maybe Run -> Text
+baselineOf baseline = "the baseline" <> commitAfter " of " baseline
 
-startOf :: Runs -> Text
-startOf runs = "the branch's start" <> foldMap commit runs.start
-  where
-    commit run = " " <> shortSha run.mainCommit
+startOf :: Maybe Run -> Text
+startOf start = "the branch's start" <> commitAfter " " start
+
+commitAfter :: Text -> Maybe Run -> Text
+commitAfter link = foldMap ((link <>) . shortSha . (.mainCommit))
 
 -- | Why two runs cannot be compared, with the words for the earlier one.
 reasonText :: Text -> Reason -> Text
@@ -178,7 +153,8 @@ reasonText earlier = \case
             <> counted (fromIntegral all') "trial" "trials"
             <> " of "
             <> sideText side
-            <> " ended in an error, more than one in ten"
+            <> " ended in an error, more than 1 in "
+            <> tshow oneErrorIn
   where
     differs what before now =
         "the " <> what <> " is " <> now <> ", but " <> before <> " for " <> earlier
@@ -201,9 +177,7 @@ changeOf before now
 
 -- | Each case's passes, or nothing for one that a side did not grade.
 passChanges :: Run -> Run -> Map CaseId (Maybe Change)
-passChanges before now = Map.intersectionWith (changeOf `on` graded) before.cases now.cases
-  where
-    graded = passes . countsOf
+passChanges before now = Map.intersectionWith (changeOf `on` passes) before.cases now.cases
 
 -- | Over the cases graded on both sides, so a case that broke on one moves no points.
 total :: Map CaseId (Maybe Change) -> Maybe Change

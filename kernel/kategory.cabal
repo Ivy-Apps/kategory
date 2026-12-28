@@ -1170,6 +1170,7 @@ library processes-evals-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesEvalsSpecs
   other-modules:
+    Processes.Evals.Data.Derived.RunSpec
     Processes.Evals.Logic.CompareSpec
     Processes.Evals.Logic.ExactTestSpec
     Processes.Evals.View.BaselineSpec

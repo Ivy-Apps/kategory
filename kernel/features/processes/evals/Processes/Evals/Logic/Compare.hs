@@ -5,12 +5,14 @@ module Processes.Evals.Logic.Compare (
     comparable,
     verdict,
     savable,
+    oneErrorIn,
 ) where
 
 import Control.Monad (when)
 import Data.Foldable (toList)
 import Data.Map.Strict qualified as Map
 import Data.Ratio ((%))
+import Numeric.Natural (Natural)
 import Processes.Evals.Data.Derived.Outcome (
     Direction (..),
     Doubt (..),
@@ -23,7 +25,6 @@ import Processes.Evals.Data.Derived.Run (
     CaseCounts (..),
     Run (..),
     Runs (..),
-    countsOf,
     passes,
     trials,
  )
@@ -67,7 +68,7 @@ comparable earlier now = do
   where
     measured run = (run.suite, run.casesTree, Map.keysSet run.cases)
     stratum before after =
-        Stratum {baseline = passes (countsOf before), now = passes (countsOf after)}
+        Stratum {baseline = passes before, now = passes after}
 
 {- | Significant at p of 1 in 20 or less. The test's own sum gives the
 direction, never the points: cases with unequal trials can make those differ.
@@ -84,10 +85,14 @@ verdict (Comparable strata)
 savable :: Run -> Either Reason Run
 savable run = run <$ fewErrors Now run
 
--- | Refuses a run with more than one trial in ten in error.
+-- | Refuses a run with more than one trial in 'oneErrorIn' in error.
 fewErrors :: Side -> Run -> Either Reason ()
-fewErrors side run = when (errors * 10 > total) $ Left (TooManyErrors side errors total)
+fewErrors side run = when (errors * oneErrorIn > total) $ Left (TooManyErrors side errors total)
   where
-    counts = map countsOf (toList run.cases)
+    counts = toList run.cases
     errors = sum (map (.error) counts)
     total = sum (map trials counts)
+
+-- | One trial in this many may end in an error, no more.
+oneErrorIn :: Natural
+oneErrorIn = 10
