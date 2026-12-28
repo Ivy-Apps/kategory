@@ -12,7 +12,9 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
-import Facts.Roadmap.Api
+import Facts.Roadmap.Data.Stored.Codec
+import Facts.Roadmap.Data.Stored.Event
+import Facts.Roadmap.Data.Stored.Item
 import Facts.Roadmap.Testlib.RoadmapGen (genRoadmapEvent)
 import Hedgehog (cover, forAll, (===))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)

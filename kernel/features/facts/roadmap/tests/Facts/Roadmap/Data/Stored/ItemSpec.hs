@@ -1,7 +1,7 @@
 module Facts.Roadmap.Data.Stored.ItemSpec (spec) where
 
 import Data.Either (isLeft)
-import Facts.Roadmap.Api (itemIdText, newItemId, parseItemId)
+import Facts.Roadmap.Data.Stored.Item (itemIdText, newItemId, parseItemId)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
