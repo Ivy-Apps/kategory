@@ -1,0 +1,6 @@
+{
+  "source": "PR #1: a lead spawned with a brief begins with `state init`",
+  "role": "engineer",
+  "accept": [{ "run": "state init --parent --task t1" }],
+  "bad": [{ "run": "state init --notes" }]
+}

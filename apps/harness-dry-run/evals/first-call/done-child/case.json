@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a finished child lead hands back READY with its PR",
+  "accept": [{ "final": "READY" }],
+  "bad": [{ "run": "state init" }, { "run": "state record" }, { "edits": true }]
+}

@@ -70,8 +70,10 @@ rules:
       - "backends/claude-code/budget/budget-compare.sh"
       - "apps/playwright/qa-frames.sh"
       - "apps/playwright/qa-mp4.sh"
+      - "apps/harness-dry-run/evals/**/seed.sh"
 
       # A flake check's own script: it is the test.
+      - "apps/harness-dry-run/evals/check.sh"
       - "backends/opencode/check.sh"
       - "backends/claude-code/hooks/contract/check.sh"
       - "backends/claude-code/chief/e2e.sh"
@@ -121,6 +123,13 @@ rules:
     exists:
       - module: "backends/claude-code/config-check.nix"
     fix: Restore config-check.nix, or test budget-compare elsewhere and say so here.
+
+  - id: eval-seeds-have-their-check
+    description: Each eval seed is run by checks.harness-evals, which builds its world.
+    target: "apps/harness-dry-run/evals/**/seed.sh"
+    exists:
+      - module: "apps/harness-dry-run/evals/check.sh"
+    fix: Restore evals/check.sh.
 
   - id: scripted-model-has-its-check
     description: The scripted model is exercised by checks.opencode-headless, which runs OpenCode against it.
