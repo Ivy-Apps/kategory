@@ -7,12 +7,10 @@ module Processes.Chief.Logic.LiveSessions (
     tellOf,
 ) where
 
-import Data.List (isPrefixOf)
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Shared.Stored.Artifact (AbsPath, absPathText)
+import Shared.Stored.Artifact (AbsPath, isBelow)
 import Shared.Stored.Id (SessionId)
-import System.FilePath (splitDirectories)
 
 -- | What the program could tell. Only a 'Whole' one proves that a session does not run.
 data Listing
@@ -58,12 +56,3 @@ another setup or harness, whose transcript lies elsewhere, or that has none.
 -}
 tellOf :: LiveSessions -> Maybe AbsPath -> Bool
 tellOf live = any (`isBelow` live.root)
-
-{- | By their names alone: a path that reaches the directory through a symlink
-is not below it here.
--}
-isBelow :: AbsPath -> AbsPath -> Bool
-isBelow path dir =
-    ".." `notElem` parts && splitDirectories (absPathText dir) `isPrefixOf` parts
-  where
-    parts = splitDirectories (absPathText path)
