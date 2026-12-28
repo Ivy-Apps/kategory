@@ -204,10 +204,10 @@ import Run.Testlib.Store.Fixtures (
     appendedAll,
     asking,
     contextRun,
-    refusedRun,
     fileRef,
     opened,
     raw,
+    refusedRun,
     shippedProjections,
     stopgapPool,
  )

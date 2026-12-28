@@ -101,10 +101,10 @@ import Run.Event (
         Noted,
         Observed,
         Overridden,
-        SelfResumed,
         QuestionParked,
         Retiered,
         RuledOn,
+        SelfResumed,
         SessionStarted,
         SpanBound,
         SpanEnded,
@@ -135,8 +135,8 @@ import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (
     AgentId (..),
-    Key (Main),
     EventRef (..),
+    Key (Main),
     RunId,
     SessionId (..),
     SpanId (..),
