@@ -189,11 +189,12 @@ start() {
 
   local planned
   # A refusal's exit and words are the kernel's. A process git leaves behind
-  # must not keep the lock, so the kernel does not get it.
-  planned=$(state chief start "$@" 9>&-) || exit
+  # must not keep the lock, so the kernel does not get it. Without the sessions
+  # program no session is provably gone (in_kernel).
+  planned=$(CHIEF_SESSIONS=$sessions_program state chief start "$@" 9>&-) || exit
   check_planned "$planned"
 
-  local session title worktree prompt item kind run repo branch tmux_name platform
+  local session title worktree prompt item kind run repo branch building tmux_name platform
   session=$(jq -r .session <<<"$planned")
   title=$(jq -r .title <<<"$planned")
   worktree=$(jq -r .worktree <<<"$planned")
@@ -214,7 +215,8 @@ start() {
       repo=$(jq -r .case.repo <<<"$planned")
       branch=$(jq -r .case.branch <<<"$planned")
       tmux_name=$(launch_name "$session")
-      record_launch "$repo" "$worktree" "$branch" "$title" "$session"
+      building=$(jq -c .case.roadmap <<<"$planned")
+      record_launch "$repo" "$worktree" "$branch" "$title" "$session" "$building"
       ;;
     *)
       echo "chief: a start of kind $kind, which check_planned lets through and start does not know" >&2
@@ -279,12 +281,17 @@ check_planned() {
     def text: type == "string" and length > 0;
     def id: type == "string" and test("\\A[A-Za-z0-9_-]+\\z");
     def ids: type == "array" and all(id);
+    def item: type == "string" and test("\\A[^\\s,]+\\z");
     (.session | id) and (.title | text)
       and (.worktree | text) and (.prompt | text)
       and (.dead | ids) and (.tmux_gone | ids)
       and (.item | . == null or id)
       and (.case
-        | (.kind == "launch" and (.repo | text) and (.branch | text))
+        | (.kind == "launch" and (.repo | text) and (.branch | text)
+            and has("roadmap")
+            and (.roadmap | . == null
+              or (type == "object" and (.item | item)
+                and (.bases | type == "array" and all(item)))))
           or (.kind == "revive" and (.run | id)))
   ' <<<"$1" >/dev/null || {
     echo "chief: state chief start printed no start this chief can read, so nothing was started" >&2
@@ -329,10 +336,17 @@ launch_name() {
   printf 'chief-%s\n' "${1:0:8}"
 }
 
-# record_launch <repo> <worktree> <branch> <title> <session id>
+# record_launch <repo> <worktree> <branch> <title> <session id> <roadmap item and
+# its bases, as check_planned lets them through, or null>
 record_launch() {
+  local flags
+  local -a building=()
+  flags=$(jq -r 'values | "--roadmap-item=\(.item)", "--base=\(.bases[])"' <<<"$6")
+  if [ -n "$flags" ]; then
+    mapfile -t building <<<"$flags"
+  fi
   state chief launched --repo "$1" --worktree "$2" --branch "$3" \
-    --title "$4" --session "$5" >&2
+    --title "$4" --session "$5" "${building[@]}" >&2
 }
 
 # record_revive <run> <session id> <item, empty for none>: the session runs, so a record that fails is

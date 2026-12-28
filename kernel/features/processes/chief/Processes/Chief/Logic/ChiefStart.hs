@@ -6,6 +6,9 @@ places the worktree; the launcher starts the session.
 module Processes.Chief.Logic.ChiefStart (
     Starting (..),
     Case (..),
+    Building (..),
+    buildingEvent,
+    buildingOf,
     startingJson,
     Ask (..),
     NewAgent (..),
@@ -63,7 +66,8 @@ import Data.ByteString qualified as ByteString
 import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (maybeToList)
+import Data.Maybe (listToMaybe, maybeToList)
+import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -71,6 +75,7 @@ import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason)
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Facts.Review.Api (repoNamed)
+import Facts.Roadmap.Api (RoadmapEvent (ItemBuilding))
 import Facts.Workgraph.Api (OpenEpic (..))
 import Facts.Workgraph.Logic.Epic qualified as Epic (Epic (..))
 import Processes.Chief.Data.Stored.Event (Handle, ItemKey (..))
@@ -88,7 +93,7 @@ import Processes.Handover.Logic.Relay (Title, engineerDir, titleText)
 import Processes.Hooks.Logic.Hook (flowSkill, leadSkillName, resumePrompt)
 import Run.Caller (OwnRun (..))
 import Run.Claim (Claim (..), latestClaim)
-import Run.Event (Envelope (..), Event (SelfResumed), placeOf)
+import Run.Event (Envelope (..), Event (Roadmap, SelfResumed), placeOf)
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Place (claudeWorktreeIn)
@@ -146,13 +151,26 @@ data Starting = Starting
 -- | What the launcher does for the start beside starting it.
 data Case
     = -- | A new session on this branch of the repository, which the launcher records as launched.
-      Launch Repo Branch
+      Launch Repo Branch (Maybe Building)
     | {- | A new session that takes this run over. The run logs it itself, and
       the launcher waits until each of these tmux sessions, the run's
       successors that never took it over, is gone.
       -}
       TakesOver RunId [NonBlank]
     deriving stock (Eq, Show)
+
+-- | The roadmap item a new session builds, and the items whose branches it builds on.
+data Building = Building {item :: ItemId, bases :: Set ItemId}
+    deriving stock (Eq, Show)
+
+buildingEvent :: SessionId -> Building -> Event
+buildingEvent session building = Roadmap (ItemBuilding building.item session building.bases)
+
+-- | What these events say the session was launched to build, if it is an item.
+buildingOf :: SessionId -> [Event] -> Maybe Building
+buildingOf session logged =
+    listToMaybe
+        [Building item bases | Roadmap (ItemBuilding item by bases) <- logged, by == session]
 
 -- | The start as the launcher reads it (@backends/claude-code/chief/chief.sh@), every key always there.
 startingJson :: Starting -> Value
@@ -169,18 +187,24 @@ startingJson start =
         ]
   where
     (tmuxGone, caseJson) = case start.kind of
-        Launch repo branch ->
+        Launch repo branch building ->
             ( []
             , object
                 [ "kind" .= ("launch" :: Text)
                 , "repo" .= repoText repo
                 , "branch" .= branchText branch
+                , "roadmap" .= (buildingJson <$> building)
                 ]
             )
         TakesOver run successors ->
             ( map nonBlankText successors
             , object ["kind" .= ("revive" :: Text), "run" .= runIdText run]
             )
+    buildingJson building =
+        object
+            [ "item" .= itemIdText building.item
+            , "bases" .= map itemIdText (toList building.bases)
+            ]
 
 -- | What chief says of every agent it starts for work.
 data Ask = Ask

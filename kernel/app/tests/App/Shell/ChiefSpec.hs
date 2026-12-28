@@ -189,9 +189,41 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                            ,
                                [ "state dump "
                                     <> run
-                                    <> "  # its launched line: repeat those facts, or name the session launched now"
+                                    <> "  # its launched line, and its roadmap_item_building line if it has one: repeat those facts, or name the session launched now"
                                ]
                            )
+
+        it "logs the start of the roadmap item it builds with the launch, the same again none" $ \world -> do
+            _ <- chiefWithItems world
+            before' <- loggedEvents world
+
+            succeeds world (buildingUpper ["lower"])
+            succeeds world (buildingUpper ["lower"])
+
+            gained <- loggedEvents world `gainedSince` before'
+            gained `shouldBe` ["launched", "roadmap_item_building"]
+
+        it "logs neither where the roadmap refuses the item's start" $ \world -> do
+            _ <- chiefWithItems world
+
+            (said, _) <- loggingNothing world $ refusal world "" (buildingUpper ["other"])
+
+            Text.isInfixOf "upper" said `shouldBe` True
+
+        for_
+            [ ("another item", launchOf "main work" <> ["--roadmap-item", "lower"])
+            , ("other bases", buildingUpper [])
+            , ("no item", launchOf "main work")
+            ]
+            $ \(other, again) ->
+                it ("refuses a session launched for an item again with " <> other <> ", logging nothing") $ \world -> do
+                    run <- chiefWithItems world
+                    succeeds world (buildingUpper ["lower"])
+
+                    (said, _) <- loggingNothing world $ refusal world "" again
+
+                    said
+                        `shouldBe` ("state chief: session s9 - run " <> run <> " logged its launch with other facts")
 
         it "refuses chief's own session as the launched one, logging nothing" $ \world -> do
             _ <- chiefOf world
@@ -206,15 +238,16 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                                ]
                            )
 
-        it "logs the launch as the refusal of chief's own session says to" $ \world -> do
-            _ <- chiefOf world
+        it "logs the launch and its item as the refusal of chief's own session says to" $ \world -> do
+            _ <- chiefWithItems world
             before' <- loggedEvents world
-            (_, fixes) <- refusal world "" ownLaunch
+            (_, fixes) <-
+                refusal world "" (replacing "--session" "s1" (buildingUpper ["lower"]))
 
             for_ fixes (ranAsWritten world)
 
             gained <- loggedEvents world `gainedSince` before'
-            gained `shouldBe` ["launched"]
+            gained `shouldBe` ["launched", "roadmap_item_building"]
 
         it "refuses what check refuses, logging nothing" $ \world -> do
             run <- chiefOf world
@@ -264,6 +297,12 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
                 , "--title fix it; - a title is one line, not blank, with no - at its start and no ; at its end"
                 )
             , ("--session", "", "--session - a session's id is not empty")
+            ,
+                ( "--roadmap-item"
+                , "a b"
+                , "--roadmap-item a b - a item id is one word with no comma"
+                )
+            , ("--base", "a,b", "--base a,b - a item id is one word with no comma")
             ]
             $ \(option, bad, said) ->
                 it ("refuses " <> Text.unpack option <> " " <> show bad <> ", logging nothing") $ \world -> do
@@ -271,19 +310,25 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 
                     ran <-
                         loggingNothing world . state world . replacing option bad $
-                            launchOf "main work"
+                            buildingUpper ["lower"]
 
                     ran
                         `shouldRefuseWith` ( Text.lines ("state chief: " <> said)
                                                 <> ["fix: state chief launched --help"]
                                            )
 
-        it "prints its own usage on a bad call" $ \world -> do
+        it "prints its own usage on a bad call, as on a base of no item" $ \world -> do
             bad <-
-                traverse (state world) [["chief"], ["chief", "nope"], ["chief", "launched"]]
+                traverse
+                    (state world)
+                    [ ["chief"]
+                    , ["chief", "nope"]
+                    , ["chief", "launched"]
+                    , launchOf "main work" <> ["--base", "lower"]
+                    ]
 
             [(ran.code, any ("Usage: state chief" `Text.isPrefixOf`) ran.err) | ran <- bad]
-                `shouldBe` replicate 3 (2, True)
+                `shouldBe` replicate 4 (2, True)
 
         it "is left out of state help" $ \world -> do
             help <- called world ["help"]
@@ -300,6 +345,21 @@ spec = describe "state chief over the doubles" $ before newWorld $ do
 -- | How @state chief check@ refuses this session.
 checkRefusal :: IORef World -> IO (Text, [Text])
 checkRefusal world = refusal world "" ["chief", "check"]
+
+-- | Chief's run, its id, with the items @lower@, @other@ and @upper@, which needs @lower@.
+chiefWithItems :: IORef World -> IO Text
+chiefWithItems world = do
+    run <- chiefOf world
+    brief <- briefStored world "/work" notes run
+    for_ ["lower", "other"] $ \item -> succeeds world (adding item brief)
+    run <$ succeeds world (adding "upper" brief <> ["--after", "lower"])
+
+-- | The launch of an agent that builds @upper@ on the branches of these items.
+buildingUpper :: [Text] -> [Text]
+buildingUpper bases =
+    launchOf "main work"
+        <> ["--roadmap-item", "upper"]
+        <> foldMap (\base -> ["--base", base]) bases
 
 closeCall :: [Text]
 closeCall =

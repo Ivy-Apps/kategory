@@ -6,6 +6,7 @@ import Data.Either (isLeft, isRight)
 import Data.Foldable (for_)
 import Data.List (unsnoc)
 import Data.Maybe (fromJust)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
@@ -93,12 +94,34 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                     , "case" .= object kind
                     ]
         it "writes a launch with every key of the launcher's contract" $
-            startingJson (starting (Launch repo branch))
+            startingJson (starting (Launch repo branch Nothing))
                 `shouldBe` contract
                     []
                     [ "kind" .= ("launch" :: Text)
                     , "repo" .= ("acme/widget" :: Text)
                     , "branch" .= ("fix/a" :: Text)
+                    , "roadmap" .= Null
+                    ]
+
+        it "names the roadmap item a launch builds, and its bases" $
+            startingJson
+                ( starting
+                    ( Launch
+                        repo
+                        branch
+                        (Just (Building (itemId "upper") (Set.fromList [itemId "other", itemId "lower"])))
+                    )
+                )
+                `shouldBe` contract
+                    []
+                    [ "kind" .= ("launch" :: Text)
+                    , "repo" .= ("acme/widget" :: Text)
+                    , "branch" .= ("fix/a" :: Text)
+                    , "roadmap"
+                        .= object
+                            [ "item" .= ("upper" :: Text)
+                            , "bases" .= ["lower" :: Text, "other"]
+                            ]
                     ]
 
         it "names a revive's run and the successors that never took it over" $
