@@ -599,6 +599,7 @@ library processes-chief-stored
   exposed-modules: Processes.Chief.Data.Stored.Event
   build-depends:
     , kategory:facts-questions
+    , kategory:facts-roadmap
     , kategory:shared
     , text
     , time

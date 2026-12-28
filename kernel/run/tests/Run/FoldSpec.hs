@@ -109,7 +109,13 @@ import Facts.Review.Testlib.FindingGen (
  )
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.SourceGen (genSource, genSourceOf)
-import Facts.Roadmap.Api qualified as Roadmap (Refusal (NoPr), items)
+import Facts.Roadmap.Api qualified as Roadmap (
+    Refusal (NoPr),
+    Writer (AnyRun),
+    items,
+    loggedBy,
+    roadmapEventType,
+ )
 import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
     added,
     addedUpper,
@@ -117,6 +123,10 @@ import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
     leftOpenThere,
     lower,
     seenMerged,
+ )
+import Facts.Roadmap.Testlib.RoadmapGen qualified as Roadmap (
+    Accepted (..),
+    genAccepted,
  )
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
@@ -3540,14 +3550,14 @@ halt = Stop (Gave Blocked) "no way on"
 userFacts :: Spec
 userFacts = describe "the user's instructions and needs" $ do
     it "keeps every instruction in force, by its seq" . hedgehog $ do
-        told <- forAll (Gen.list (Range.linear 0 6) genInstruction)
+        told <- forAll (Gen.list (Range.linear 0 6) genRecorded)
         fmap (.instructions) (replayed (instructed told))
             === Right (Map.fromList (zip [1 ..] told))
 
     it "retires the replaced instruction, keeping the others" . hedgehog $ do
-        told <- forAll (Gen.list (Range.linear 1 6) genInstruction)
+        told <- forAll (Gen.list (Range.linear 1 6) genRecorded)
         old <- forAll (Gen.integral (Range.linear 1 (fromIntegral (length told))))
-        newer <- forAll genInstruction
+        newer <- forAll genRecorded
         before <- evalEither ((.instructions) <$> replayed (instructed told))
         after <-
             evalEither $
@@ -3600,6 +3610,106 @@ userFacts = describe "the user's instructions and needs" $ do
             ]
             `shouldBe` [Right Nothing, Right (Just 2), Right Nothing]
 
+    describe "the autonomous mode" $ do
+        it "ends its older line by a newer one, whatever the newer one replaces" $
+            map
+                (fmap (Map.keys . (.instructions)) . inChiefsRun)
+                [ [Instructed autonomous Nothing, Instructed autonomous Nothing]
+                , [Instructed autonomous Nothing, Instructed autonomous (Just 1)]
+                ,
+                    [ Instructed rule Nothing
+                    , Instructed autonomous Nothing
+                    , Instructed autonomous (Just 1)
+                    ]
+                ]
+                `shouldBe` [Right [2], Right [2], Right [3]]
+
+        it "goes on when a goal, a scope or a permission names its line as replaced" $
+            map
+                ( \kind ->
+                    inChiefsRun
+                        [ Instructed autonomous Nothing
+                        , Instructed (Instruction kind (verbatim "stop it") Nothing) (Just 1)
+                        ]
+                )
+                [GoalInstruction, ScopeInstruction, PermissionInstruction]
+                `shouldBe` map
+                    (\kind -> Left (NoActiveInstruction 1 kind []))
+                    [GoalInstruction, ScopeInstruction, PermissionInstruction]
+
+        it "is left out of what a wrong --replaces may name" $
+            inChiefsRun
+                [ Instructed goal Nothing
+                , Instructed autonomous Nothing
+                , Instructed rule (Just 9)
+                ]
+                `shouldBe` Left (NoActiveInstruction 9 RuleInstruction [1])
+
+        it "is refused in a run that is not chief's" $
+            replayed [Instructed autonomous Nothing] `shouldBe` Left NotChiefsRun
+
+        it "is not turned on again by a void" $
+            map
+                (modeAfterVoid 2)
+                [ [Instructed autonomous Nothing, Instructed rule (Just 1)]
+                , [Instructed autonomous Nothing, Instructed autonomous Nothing]
+                ]
+                `shouldBe` [Left (RevivesMode 2 1), Left (RevivesMode 2 1)]
+
+        it "ends by a void of its own line, and outlives a void of another" $
+            map
+                (modeAfterVoid 1)
+                [ [Instructed autonomous Nothing]
+                , [Instructed goal Nothing, Instructed autonomous Nothing]
+                ]
+                `shouldBe` [Right Nothing, Right (Just 2)]
+
+        it "replays a logged void that turned it on again" $
+            autonomousNow
+                <$> inChiefsRun
+                    [ Instructed autonomous Nothing
+                    , Instructed rule (Just 1)
+                    , Voided 2 "logged in error"
+                    ]
+                `shouldBe` Right (Just 1)
+
+        it
+            "one_mode_line: whatever instructions and voids chief's run is given, at most one mode line is in force"
+            . hedgehog
+            $ do
+                begun <- evalEither (replay g (chiefsLog []))
+                tried <- forAll (genTelling begun)
+                let states = [after | (_, _, Right after) <- attempts begun tried]
+                cover 20 "a newer mode line" $
+                    or
+                        [ isJust (autonomousNow before)
+                        | (before, Instructed told _, Right _) <- attempts begun tried
+                        , told.kind == AutonomousInstruction
+                        ]
+                filter ((> 1) . length) (map modeLines states) === []
+
+        it
+            "no_void_turns_it_on: after a void the mode's line in force is the one before, or none"
+            . hedgehog
+            $ do
+                begun <- evalEither (replay g (chiefsLog []))
+                tried <- forAll (genTelling begun)
+                let voids =
+                        [ (before, n, taken)
+                        | (before, Voided n _, taken) <- attempts begun tried
+                        ]
+                    refusedOf kind =
+                        or
+                            [ ((.kind) <$> Map.lookup n before.instructions) == Just kind
+                            | (before, n, Left (RevivesMode _ _)) <- voids
+                            ]
+                cover 5 "a void of the rule that ended it" (refusedOf RuleInstruction)
+                cover 5 "a void of its newer line" (refusedOf AutonomousInstruction)
+                cover 20 "a void taken" (or [True | (_, _, Right _) <- voids])
+                for_ voids $ \(before, _, taken) ->
+                    for_ taken $ \after ->
+                        assert (autonomousNow after `elem` [autonomousNow before, Nothing])
+
     describe "the roadmap" $ do
         it "holds an item once it is added" $
             Roadmap.items . (.roadmap) <$> replayed [Roadmap Roadmap.added]
@@ -3608,6 +3718,27 @@ userFacts = describe "the user's instructions and needs" $ do
         it "refuses an event the roadmap does not take" $
             void (inChiefsRun [Roadmap Roadmap.added, Roadmap Roadmap.leftOpenThere])
                 `shouldBe` Left (RoadmapRefused (Roadmap.NoPr Roadmap.lower))
+
+        it "takes chief's own facts in chief's run alone" $
+            map
+                (void . replayed . (Roadmap Roadmap.added :) . pure . Roadmap)
+                [Roadmap.leftOpenThere, Roadmap.seenMerged]
+                `shouldBe` [Left NotChiefsRun, Left NotChiefsRun]
+
+        it
+            "chiefs_facts_in_chiefs_run: a roadmap chief's run takes whole, another run takes up to chief's first own fact"
+            . hedgehog
+            $ do
+                most <- forAll (Gen.int (Range.linear 1 12))
+                events <- forAll (take most . (.events) <$> Roadmap.genAccepted)
+                flow <- forAll (Gen.filter (/= Leads Fleet) genRunFlow)
+                let anyRuns event = Roadmap.loggedBy (Roadmap.roadmapEventType event) == Roadmap.AnyRun
+                    edits = all anyRuns events
+                cover 5 "edits alone" (edits && not (null events))
+                cover 20 "a fact of chief's own" (not edits)
+                void (inChiefsRun (map Roadmap events)) === Right ()
+                void (replayedAs flow (map Roadmap events))
+                    === if edits then Right () else Left NotChiefsRun
 
         it "takes no event after a stop" $
             void (replayed [Stopped halt, Roadmap Roadmap.added])
@@ -3684,7 +3815,7 @@ userFacts = describe "the user's instructions and needs" $ do
         . hedgehog
         $ do
             flow <- forAll (Gen.frequency [(2, pure (Leads Fleet)), (1, genRunFlow)])
-            told <- forAll (Gen.nonEmpty (Range.linear 1 6) genInstruction)
+            told <- forAll (Gen.nonEmpty (Range.linear 1 6) genRecorded)
             (n, instruction) <- forAll (Gen.element (NonEmpty.zip (1 :| [2 ..]) told))
             tier <- forAll (Gen.frequency [(1, pure Archive), (1, Gen.enumBounded)])
             let taken = (flow, instruction.kind, tier) == (Leads Fleet, GoalInstruction, Archive)
@@ -3742,6 +3873,51 @@ userFacts = describe "the user's instructions and needs" $ do
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
     autonomous = Instruction AutonomousInstruction (verbatim "decide for me") Nothing
     inChiefsRun = replayedAs (Leads Fleet)
+    -- The kinds any run takes: the mode's line is chief's alone.
+    genRecorded = Gen.filter ((/= AutonomousInstruction) . (.kind)) genInstruction
+    -- The mode's line in force once a new void of this seq is taken.
+    modeAfterVoid n events = do
+        let logged = chiefsLog events
+        state <- replay g logged
+        autonomousNow <$> takenNext (state, logged) (Voided n "logged in error")
+    -- The run once its log takes this event as its next line.
+    takenNext (state, logged) event =
+        appendTo g state logged (nextLine logged event) <&> \case
+            Appended after -> after
+            AlreadyLogged -> state
+    nextLine logged = line (fromIntegral (length logged))
+    -- Each event given in turn to the run, with the run before it and what came of it.
+    attempts begun events =
+        [ (fst before, event, takenNext before event)
+        | (before, event) <- zip (scanl advanced (begun, chiefsLog []) events) events
+        ]
+    -- The run and its log after the event: as they were where it is refused.
+    advanced before@(_, logged) event =
+        either
+            (const before)
+            (,logged <> pure (nextLine logged event))
+            (takenNext before event)
+    -- Instructions and voids for chief's run, most naming a line in force, the newest first of all.
+    genTelling begun = do
+        tries <- Gen.int (Range.linear 1 30)
+        reverse . fst <$> foldM told ([], (begun, chiefsLog [])) (replicate tries ())
+      where
+        told (events, now) () = do
+            event <- genTellingNow (Map.keys (fst now).instructions)
+            pure (event : events, advanced now event)
+    genTellingNow inForce =
+        Gen.choice
+            [ Instructed autonomous <$> replaces
+            , Instructed <$> Gen.element [goal, rule] <*> replaces
+            , (`Voided` "logged in error") <$> maybe (pure 1) genNamed (nonEmpty inForce)
+            ]
+      where
+        replaces = Gen.choice [pure Nothing, traverse genNamed (nonEmpty inForce)]
+        genNamed seqs = Gen.frequency [(2, pure (NonEmpty.last seqs)), (1, Gen.element seqs)]
+    modeLines :: RunState -> [Natural]
+    modeLines state =
+        Map.keys (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
+    chiefsLog events = logOf (Started (startOfAny (Leads Fleet) (ByUser OwnPr)) :| events)
     warned = Note (RefusalCode "no_edge") "no edge" "state next"
     need = Need (titled "add the deploy key") Set.empty Nothing
     doc = Registry.Url Registry.Doc (uri "https://example.com/d")

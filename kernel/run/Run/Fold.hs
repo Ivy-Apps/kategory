@@ -134,7 +134,7 @@ module Run.Fold (
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (foldM, mfilter, void, when)
+import Control.Monad (foldM, mfilter, unless, void, when)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Foldable (for_, maximumBy, toList, traverse_)
 import Data.Functor ((<&>))
@@ -289,7 +289,7 @@ import Facts.Review.Logic.Seed (GroupCount (..), Tiered (..), lockedReviewers)
 import Facts.Review.Logic.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Roadmap.Api (Roadmap, RoadmapEvent (PrSeen))
+import Facts.Roadmap.Api (Roadmap, Writer (..), loggedBy, roadmapEventType)
 import Facts.Roadmap.Api qualified as Roadmap
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
@@ -710,8 +710,9 @@ data Refusal
       SpanNotOpen SpanId
     | EpicRefused Epic.Refusal
     | {- | A @replaces@ naming a seq that logged no instruction in force: none,
-      or one replaced already. The seq, the new instruction's kind, and the
-      seqs of those in force.
+      one replaced already, or the autonomous mode's, which only a rule or a
+      newer mode line replaces. The seq, the new instruction's kind, and the
+      seqs of those in force but the mode's: a mistyped seq must not end it.
       -}
       NoActiveInstruction Natural InstructionKind [Natural]
     | {- | A need's @done@ naming a seq that logged no open need: none, or one
@@ -724,6 +725,12 @@ data Refusal
       -}
       UnknownItem RunId Natural Retierable
     | RoadmapRefused Roadmap.Refusal
+    | -- | The autonomous mode's line, or chief's own fact about a roadmap item, in a run that is not chief's.
+      NotChiefsRun
+    | {- | A void of this seq puts the autonomous mode's line at the second seq
+      back in force: only the user's own words turn the mode on.
+      -}
+      RevivesMode Natural Natural
     deriving stock (Eq, Show)
 
 -- | What a run's @retiered@ takes.
@@ -841,7 +848,8 @@ unvoided logged = partition (\envelope -> Set.notMember envelope.seq voided) log
 
 {- | One more line to the log the state replays. A void is no step of the
 fold, so the log is replayed with it: it must name a line the replay keeps,
-and the log without that line must still replay.
+the log without that line must still replay, and no line of the autonomous
+mode may come back in force by it. A replay takes a logged void as it is.
 -}
 appendTo ::
     OpenGraph -> RunState -> NonEmpty Envelope -> Envelope -> Either Refusal Append
@@ -852,9 +860,11 @@ appendTo g state logged envelope
     voiding n
         | n `notElem` map (.seq) (fst (unvoided (NonEmpty.toList logged))) =
             Left (NotVoidable n)
-        | otherwise =
-            Appended
-                <$> Bifunctor.first (VoidBreaks n) (replayTo g (logged <> pure envelope))
+        | otherwise = do
+            after <- Bifunctor.first (VoidBreaks n) (replayTo g (logged <> pure envelope))
+            case autonomousNow after of
+                Just mode | Just mode /= autonomousNow state -> Left (RevivesMode n mode)
+                _ -> Right (Appended after)
 
 -- | The log's events after a state: @fold (a <> b) = fold a >=> fold b@.
 fold :: OpenGraph -> RunState -> [Envelope] -> Either Refusal RunState
@@ -1205,9 +1215,11 @@ applyArm g state n = \case
     SelfResumed _ -> Right state
     -- Logged only: a watch writes it beside the agent, so it clears no refusal the agent has yet to read.
     Chief _ -> Right state
-    -- The watch writes a sighting beside the agent too: it clears no refusal and joins nothing.
-    Roadmap event@(PrSeen {}) -> inRoadmap event
-    Roadmap event -> going (inRoadmap event)
+    Roadmap event -> case loggedBy (roadmapEventType event) of
+        AnyRun -> going (inRoadmap event)
+        ChiefsAgent -> going (ledByChief state >> inRoadmap event)
+        -- The watch writes a sighting beside the agent too: it clears no refusal and joins nothing.
+        ChiefsWatch -> ledByChief state >> inRoadmap event
     Started _ -> going (Left StartedTwice)
     Extended _ -> going (extended g state)
     Gapped gap -> going (Right state {gaps = state.gaps <> [(n, Tracked gap Gap.Open)]})
@@ -1582,20 +1594,43 @@ reviewerReported reviewer told state =
 reviewerEnded :: Slot -> Maybe NonBlank -> RunState -> RunState
 reviewerEnded reviewer why state = state {review = Log.handedBack reviewer why state.review}
 
--- | The instruction in force from its seq on, in place of the one it replaces.
+{- | The instruction in force from its seq on, in place of the one it replaces.
+A line of the autonomous mode ends the mode's older one too, so at most one is
+in force and one line always turns the mode off.
+-}
 instructed ::
     Natural -> Instruction -> Maybe Natural -> RunState -> Either Refusal RunState
-instructed n instruction replaces state = case replaces of
-    Nothing -> Right state {instructions = Map.insert n instruction state.instructions}
-    Just old
-        | Map.member old state.instructions ->
-            Right
-                state
-                    { instructions = Map.insert n instruction (Map.delete old state.instructions)
-                    , tiers = Map.delete old state.tiers
-                    }
-        | otherwise ->
-            Left (NoActiveInstruction old instruction.kind (Map.keys state.instructions))
+instructed n instruction replaces state = do
+    when setsMode (ledByChief state)
+    for_ replaces $ \old ->
+        unless
+            (Map.member old replaceable)
+            (Left (NoActiveInstruction old instruction.kind (Map.keys besidesMode)))
+    Right
+        state
+            { instructions =
+                Map.insert n instruction (Map.withoutKeys state.instructions ended)
+            , tiers = Map.withoutKeys state.tiers ended
+            }
+  where
+    setsMode = instruction.kind == AutonomousInstruction
+    ended =
+        Set.fromList
+            (toList replaces <> [mode | setsMode, mode <- toList (autonomousNow state)])
+    besidesMode = Map.filter ((/= AutonomousInstruction) . (.kind)) state.instructions
+    replaceable = case instruction.kind of
+        AutonomousInstruction -> state.instructions
+        -- What turns the mode off: the user's rule in its place.
+        RuleInstruction -> state.instructions
+        GoalInstruction -> besidesMode
+        ScopeInstruction -> besidesMode
+        PermissionInstruction -> besidesMode
+
+-- | Refuses what only chief's own run logs in any other run.
+ledByChief :: RunState -> Either Refusal ()
+ledByChief state
+    | leadsFleet state = Right ()
+    | otherwise = Left NotChiefsRun
 
 retieredTo :: Tier -> Natural -> RunState -> Either Refusal RunState
 retieredTo tier target state
@@ -4030,7 +4065,7 @@ goalsOf state =
     | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
     ]
 
--- | The seq of the autonomous mode's line in force, the newest if several: none while the mode is off.
+-- | The seq of the autonomous mode's one line in force ('instructed'): none while the mode is off.
 autonomousNow :: RunState -> Maybe Natural
 autonomousNow state =
     fst
@@ -4040,9 +4075,12 @@ autonomousNow state =
 -- | What this run's @retiered@ takes: only a fleet run outlives its goals.
 retierable :: RunState -> Retierable
 retierable state
-    | state.start.flow == Leads Fleet =
-        GoalsToo (map fst (goalsOf (unarchived state)))
+    | leadsFleet state = GoalsToo (map fst (goalsOf (unarchived state)))
     | otherwise = NotesAndArtifacts
+
+-- | The run is chief's own.
+leadsFleet :: RunState -> Bool
+leadsFleet state = state.start.flow == Leads Fleet
 
 -- | The run without the instructions it archived: only a fleet run's goal can be.
 unarchived :: RunState -> RunState

@@ -165,7 +165,12 @@ import Facts.Review.Logic.Skip (filterName)
 import Facts.Review.Logic.TestCode (TestMarks (..))
 import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.View.Render (Hunk (..))
-import Facts.Roadmap.Api (roadmapEventData, roadmapEventDecoders)
+import Facts.Roadmap.Api (
+    itemIdText,
+    parseItemId,
+    roadmapEventData,
+    roadmapEventDecoders,
+ )
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
@@ -1575,7 +1580,10 @@ deedData = \case
             <> "line" .= eventRefText given.line
             <> pair "by" (answerByEncoding given.by)
     Chief.Told to text -> receiverData to <> "text" .= verbatimText text
-    Chief.Merged url sha -> "pr_url" .= urlText url <> "sha" .= Field.encode Field.sha sha
+    Chief.Merged url sha facts ->
+        "pr_url" .= urlText url
+            <> "sha" .= Field.encode Field.sha sha
+            <> mergeFactsData facts
     Chief.Archived run session -> runSessionData run session
     Chief.Revived run session -> runSessionData run session
     Chief.IssueClosed url -> "issue_url" .= urlText url
@@ -1607,6 +1615,7 @@ actOf obj =
                 ( Chief.Merged
                     <$> url "pr_url"
                     <*> (obj .: "sha" >>= named "sha" (Field.decode Field.sha))
+                    <*> mergeFactsOf obj
                 )
         Chief.ArchivedCase -> did (Chief.Archived <$> run <*> session)
         Chief.RevivedCase -> did (Chief.Revived <$> run <*> session)
@@ -1634,6 +1643,47 @@ actOf obj =
         "proof" -> pure Chief.ChiefsProof
         "plan_permission" -> Chief.PlanPermission <$> planFileAt "path" "sha256" by
         other -> unknownCase "answer's giver" other
+
+{- | What a merge recorded: @approved_sha@ and @mode@ both, or neither for a
+line that recorded nothing. New optional keys, so no version bump (ADR 0023).
+-}
+mergeFactsData :: Chief.MergeFacts -> Series
+mergeFactsData = \case
+    Chief.NotRecorded -> mempty
+    Chief.Recorded record ->
+        "approved_sha" .= Field.encode Field.sha record.approved
+            <> pair "mode" (pairs (modeData record.mode))
+            <> mergedAsData record.mergedAs
+  where
+    modeData = \case
+        Chief.WithUser -> tag "with_user"
+        Chief.Autonomous line -> tag "autonomous" <> "seq" .= line
+    mergedAsData = \case
+        Chief.OutsideRoadmap -> mempty
+        Chief.AsItem item -> "roadmap_item" .= itemIdText item
+
+-- | A @roadmap_item@ with no record beside it is refused, else the item would be lost.
+mergeFactsOf :: Object -> Parser Chief.MergeFacts
+mergeFactsOf obj = do
+    item <- obj .:? "roadmap_item" >>= traverse itemIdOf
+    recorded <-
+        (,) <$> obj .:? "approved_sha" <*> obj .:? "mode"
+            >>= bothOrNeither "approved_sha" "mode"
+    case (recorded, item) of
+        (Just (approved, mode), _) ->
+            fmap Chief.Recorded $
+                Chief.MergeRecord
+                    <$> named "approved sha" (Field.decode Field.sha) approved
+                    <*> pure (maybe Chief.OutsideRoadmap Chief.AsItem item)
+                    <*> modeOf mode
+        (Nothing, Nothing) -> pure Chief.NotRecorded
+        (Nothing, Just _) -> fail "roadmap_item with no approved_sha and mode"
+  where
+    itemIdOf = either (fail . Text.unpack) pure . parseItemId
+    modeOf = tagged "merge mode" $ \mode -> \case
+        "with_user" -> pure Chief.WithUser
+        "autonomous" -> Chief.Autonomous <$> (mode .: "seq" >>= ijsonNatural)
+        other -> unknownCase "merge mode" other
 
 planFileAt :: Aeson.Key -> Aeson.Key -> Object -> Parser Chief.PlanFile
 planFileAt path sha obj =
