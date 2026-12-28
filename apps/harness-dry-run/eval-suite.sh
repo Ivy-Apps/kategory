@@ -106,14 +106,14 @@ need_committed() {
 # grader's `comparable` (kernel/, Processes.Evals.Logic.Compare), as its answer
 # is certain now and would else come after all turns.
 need_baseline() {
-  local measured
+  local measured save_one="nix run .#harness-dry-run -- eval $3 --save"
   if [[ ! -f $1 ]]; then
-    echo "harness-dry-run: no baseline yet at $1. On main, run: nix run .#harness-dry-run -- eval $3 --save" >&2
+    echo "harness-dry-run: no baseline yet at $1. On main, run: $save_one" >&2
     exit 3
   fi
   measured=$(jq -r .casesTree "$1") || exit 1
   if [[ $measured != "$2" ]]; then
-    echo "harness-dry-run: cannot compare: the baseline $1 was made on other cases ($measured, now $2). Save a new one on main: nix run .#harness-dry-run -- eval $3 --save" >&2
+    echo "harness-dry-run: cannot compare: the baseline $1 was made on other cases ($measured, now $2). Save a new one on main: $save_one" >&2
     exit 3
   fi
 }
