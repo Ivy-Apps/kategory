@@ -122,7 +122,7 @@ checkAlive dir = do
         traverse_
             (copyBelow dir root)
             (filter (notElem "deslop" . splitDirectories) files)
-        writeBelow root "deslop/rules/alive.yaml" (Yaml.encode (askingBook asked))
+        writeBelow root "deslop/rules/alive.yaml" . Yaml.encode . askingBook $ asked
     pure (aliveProblems asked run)
 
 checkSamples :: String -> IO [Text]
@@ -144,17 +144,24 @@ checkSamples base = do
   where
     goldenAt commit = do
         files <- git "." ["ls-tree", "-r", "-z", "--full-tree", commit] ""
-        blobsOf =<< parsed commit (goldenIn (map treeFile (nulSeparated files)))
+        let ids = goldenIn . map treeFile . nulSeparated $ files
+        blobsOf =<< parsed commit ids
     -- @mode type id\<TAB>path@. No --format: git quotes a path in one, despite -z.
     treeFile entry =
         let (object, path) = Char8.break (== '\t') entry
-         in (decodeUtf8Lenient (ByteString.drop 1 path), Char8.takeWhileEnd (/= ' ') object)
+         in ( decodeUtf8Lenient (ByteString.drop 1 path)
+            , BlobId (Char8.takeWhileEnd (/= ' ') object)
+            )
     parsed commit = either (refused . ((commit <> ": ") <>) . Text.unpack) pure
 
+-- | The name git gives a blob, in hex.
+newtype BlobId = BlobId {hex :: ByteString}
+
 -- | Each blob in place of its id, read by one git: a commit holds hundreds.
-blobsOf :: (Traversable t) => t ByteString -> IO (t ByteString)
+blobsOf :: (Traversable t) => t BlobId -> IO (t ByteString)
 blobsOf ids = do
-    out <- git "." ["cat-file", "--batch=%(objectsize)"] (foldMap (<> "\n") ids)
+    out <-
+        git "." ["cat-file", "--batch=%(objectsize)"] (foldMap ((<> "\n") . (.hex)) ids)
     maybe (refused "git cat-file: a blob is missing") pure $
         evalStateT (traverse (const (StateT nextBlob)) ids) out
 
@@ -234,5 +241,5 @@ copyBelow from to path = writeBelow to path =<< ByteString.readFile (from </> pa
 
 writeBelow :: FilePath -> FilePath -> ByteString -> IO ()
 writeBelow root path bytes = do
-    createDirectoryIfMissing True (takeDirectory (root </> path))
+    createDirectoryIfMissing True . takeDirectory $ root </> path
     ByteString.writeFile (root </> path) bytes

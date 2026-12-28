@@ -35,7 +35,7 @@ spec = do
         it "name a rule with no fault" . hedgehog $ do
             rules <- forAll genRules
             runs <- forAll (genRuns rules)
-            bare <- forAll (Gen.element (Set.toList rules))
+            bare <- forAll . Gen.element . Set.toList $ rules
             cover 5 "it was the only rule" (Set.size rules == 1)
             let problems =
                     faultProblems (Set.toList rules) green (filter ((/= bare) . (.rule) . fst) runs)
@@ -45,7 +45,7 @@ spec = do
         it "name a fault with no rule" . hedgehog $ do
             rules <- forAll genRules
             runs <- forAll (genRuns rules)
-            gone <- forAll (Gen.element (Set.toList rules))
+            gone <- forAll . Gen.element . Set.toList $ rules
             faultProblems (Set.toList (Set.delete gone rules)) green runs
                 === ["there is no rule" | Set.size rules == 1]
                     <> [gone.text <> " has a planted fault and is no rule"]
@@ -53,10 +53,10 @@ spec = do
         it "name a fault its rule stays green on, though another rule is red" . hedgehog $ do
             rules <- forAll genRules
             runs <- forAll (genRuns rules)
-            blind <- forAll (Gen.element (Set.toList rules))
+            blind <- forAll . Gen.element . Set.toList $ rules
             others <- forAll (Gen.subset rules)
             let red = Set.delete blind others
-            cover 20 "another rule is red" (not (Set.null red))
+            cover 20 "another rule is red" . not . Set.null $ red
             faultProblems (Set.toList rules) green ((faultOf blind, redOn red) : runs)
                 === [blind.text <> " stayed green on + a.nix"]
 
@@ -64,15 +64,15 @@ spec = do
             faultProblems
                 [rule]
                 green
-                [(faultOf rule, Checked [] (Set.singleton (Unresolved rule)))]
+                [(faultOf rule, Checked [] unresolved)]
                 `shouldBe` ["a stayed green on + a.nix"]
 
         it "name an id that several rules use, once" . hedgehog $ do
             rules <- forAll genRules
             runs <- forAll (genRuns rules)
-            shared <- forAll (Gen.element (Set.toList rules))
-            more <- forAll (Gen.int (Range.linear 1 3))
-            ids <- forAll (Gen.shuffle (replicate more shared <> Set.toList rules))
+            shared <- forAll . Gen.element . Set.toList $ rules
+            more <- forAll . Gen.int $ Range.linear 1 3
+            ids <- forAll . Gen.shuffle $ replicate more shared <> Set.toList rules
             faultProblems ids green runs
                 === [shared.text <> " is the id of more than one rule"]
 
@@ -86,7 +86,7 @@ spec = do
                 )
                 [ Checked ["WARNING: x"] Set.empty
                 , redOn (Set.singleton rule)
-                , Checked [] (Set.singleton (Unresolved rule))
+                , Checked [] unresolved
                 , NotLoaded "why"
                 ]
                 `shouldBe` [ ["the unplanted tree warns: WARNING: x"]
@@ -136,6 +136,7 @@ spec = do
             `shouldSatisfy` isLeft
   where
     rule = RuleId "a"
+    unresolved = Set.singleton (Unresolved rule)
     decoded :: (FromJSON a) => Text -> Either String a
     decoded = eitherDecodeStrictText
     files make = do

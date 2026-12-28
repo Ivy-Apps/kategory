@@ -27,12 +27,13 @@ spec = describe "the live patterns of a rule set" $ do
 
     it "name each rule whose target or forbidden pattern matches nothing" . hedgehog $ do
         rules <- forAll genRules
-        dead <- forAll (Gen.element (Set.toList (patternsOf rules)))
+        dead <- forAll . Gen.element . Set.toList . patternsOf $ rules
         let targeting = [rule | rule <- rules, rule.target == dead]
             forbidding = [rule | rule <- rules, dead `elem` rule.forbids]
-        cover 20 "a target" (not (null targeting))
-        cover 20 "a forbidden pattern" (not (null forbidding))
-        Set.fromList (problemsAmong (Set.delete dead (patternsOf rules)) rules)
+            live = Set.delete dead (patternsOf rules)
+        cover 20 "a target" . not . null $ targeting
+        cover 20 "a forbidden pattern" . not . null $ forbidding
+        Set.fromList (problemsAmong live rules)
             === Set.fromList
                 ( [ rule.id.text <> ": target " <> dead.text <> " names no module"
                   | rule <- targeting
