@@ -465,6 +465,7 @@ are the current test names.
 | Blob key | a blob's key is the SHA-256 of its content, so one content is one blob | `Shared/Stored/ArtifactSpec.hs` "keys a blob by the digest of its content"; `LogSpec` "keeps one blob per content, however often a decision carries it", over the store and the double, and "throws on a stored blob whose content does not hash to its key" |
 | Snapshot | every snapshotted file artifact has its blob, and no other does | `ArtifactSpec` "keeps the blob of every file it calls snapshotted, and of no other"; `LogSpec` "stores a decision's blobs with its events, read back by their keys" |
 | Re-snapshot idempotent | re-snapshotting over the newest artifacts, the disk unchanged, adds nothing | `ArtifactSpec` "adds nothing when run again over the newest artifacts, the disk unchanged" |
+| Pages | a packet's page bodies, joined, are the packet; each page is at most 25,000 bytes, its first and last line included; no page has room for the first line of the next | `Processes/Handover/View/PageSpec.hs`, over any sections |
 
 ### Prof
 

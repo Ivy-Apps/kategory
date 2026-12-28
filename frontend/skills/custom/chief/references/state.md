@@ -73,5 +73,5 @@ for the details.
 | Command | What it gives |
 |---|---|
 | `state report runs --run <run>` | One row: status, counts, tokens, open gaps. No goal and no plan. |
-| `state resume <run>` | All that a fresh agent needs to go on. Large: about 50 KB for a 10x. Use the query above first. |
+| `state resume <run>` | All that a fresh agent needs to go on, one page of up to 25 KB per call. Page 1 opens with the last handover, where the run stands and its open questions. A 10x takes several pages. Use the query above first. |
 | `state report --help` | The other reports: steps, waits, signals, gaps, usage. |
