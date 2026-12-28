@@ -166,9 +166,7 @@ withoutNewline bytes = fromMaybe bytes (Char8.stripSuffix "\n" bytes)
 -}
 droppedVersions :: Text -> Either Text (Set EventVersion)
 droppedVersions changelog = do
-    entries <- traverse entry (sections (Text.lines changelog))
-    let versions = map fst entries
-        days = map snd entries
+    (versions, days) <- unzip <$> traverse entry (sections (Text.lines changelog))
     traverse_ (Left . listedTwice) (versions \\ nubOrd versions)
     unless (and (zipWith (>=) days (drop 1 days))) $
         Left "CHANGELOG.md does not list the newest version first"

@@ -52,7 +52,6 @@ import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Text.IO qualified as TextIO
 import Data.Yaml qualified as Yaml
 import System.Directory (
-    copyFile,
     createDirectoryIfMissing,
     doesFileExist,
     listDirectory,
@@ -108,27 +107,23 @@ checkFaults dir = do
     pure (faultProblems (Set.fromList (map (.id) rules)) clean runs)
   where
     checkTree :: Map TreePath Text -> IO DeslopRun
-    checkTree files = inTempTree $ \root -> do
+    checkTree files = deslopOn $ \root -> do
         for_ (Map.toList files) $ \(path, text) ->
             writeBelow root path.toFilePath (encodeUtf8 text)
         config <- filterM (doesFileExist . (dir </>)) ["deslop/nix.yaml"]
         books <- ruleFiles dir
         traverse_ (copyBelow dir root) (config <> books)
-        deslop root
 
 checkAlive :: FilePath -> IO [Text]
 checkAlive dir = do
     asked <- questions <$> readRules dir
     files <- filterM (doesFileExist . (dir </>)) =<< listedFiles dir
-    aliveProblems asked
-        <$> inTempTree
-            ( \root -> do
-                traverse_
-                    (copyBelow dir root)
-                    (filter (notElem "deslop" . splitDirectories) files)
-                writeBelow root "deslop/rules/alive.yaml" (Yaml.encode (askingBook asked))
-                deslop root
-            )
+    run <- deslopOn $ \root -> do
+        traverse_
+            (copyBelow dir root)
+            (filter (notElem "deslop" . splitDirectories) files)
+        writeBelow root "deslop/rules/alive.yaml" (Yaml.encode (askingBook asked))
+    pure (aliveProblems asked run)
 
 checkSamples :: String -> IO [Text]
 checkSamples base = do
@@ -236,18 +231,15 @@ git dir args input = do
 refused :: String -> IO a
 refused = ioError . userError
 
-deslop :: FilePath -> IO DeslopRun
-deslop root = do
+-- | Deslop's run on a temp tree that FILL writes.
+deslopOn :: (FilePath -> IO ()) -> IO DeslopRun
+deslopOn fill = withSystemTempDirectory "rules-check" $ \root -> do
+    fill root
     (_, out, err) <- readProcessBytes (proc "deslop" ["check", root]) ""
     pure (parseRun (decodeUtf8Lenient out) (decodeUtf8Lenient err))
 
-inTempTree :: (FilePath -> IO a) -> IO a
-inTempTree = withSystemTempDirectory "rules-check"
-
 copyBelow :: FilePath -> FilePath -> FilePath -> IO ()
-copyBelow from to path = do
-    createDirectoryIfMissing True (takeDirectory (to </> path))
-    copyFile (from </> path) (to </> path)
+copyBelow from to path = writeBelow to path =<< ByteString.readFile (from </> path)
 
 writeBelow :: FilePath -> FilePath -> ByteString -> IO ()
 writeBelow root path bytes = do

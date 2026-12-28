@@ -4,8 +4,6 @@ that keeps every rule, so a rule that went blind shows.
 module App.RulesCheck.Faults (
     FaultSet (..),
     Fault (..),
-    Change (..),
-    Content (..),
     TreePath (toFilePath),
     unplanted,
     planted,

@@ -201,12 +201,7 @@ treeIn root tree =
         Char8.intercalate "\t" [encodeUtf8 name, Char8.pack (show version), payload]
 
 samplesOf :: Tree -> [Sample]
-samplesOf tree =
-    [(versionOf path, payload) | (path, payload) <- Map.toList tree.files]
-        <> map rowSample tree.rows
-
-rowSample :: (Text, Int, ByteString) -> Sample
-rowSample (name, version, payload) = (versioned name version, payload)
+samplesOf = map fst . cuts
 
 -- | Each sample with the tree that lacks it alone.
 cuts :: Tree -> [(Sample, Tree)]
@@ -214,8 +209,8 @@ cuts tree =
     [ ((versionOf path, payload), tree {files = Map.delete path tree.files})
     | (path, payload) <- Map.toList tree.files
     ]
-        <> [ (rowSample row, tree {rows = before <> after})
-           | (n, row) <- zip [0 ..] tree.rows
+        <> [ ((versioned name version, payload), tree {rows = before <> after})
+           | (n, (name, version, payload)) <- zip [0 ..] tree.rows
            , let (before, after) = drop 1 <$> splitAt n tree.rows
            ]
 

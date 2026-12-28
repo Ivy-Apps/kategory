@@ -82,35 +82,17 @@ spec = do
     describe "a planted tree" $ do
         it "writes imports as the file's language does, and a text as it is" $
             files unplanted
-                `shouldBe` Right
-                    [ ("app/state/Main.hs", "module Main where\n")
-                    ,
-                        ( "features/gaps/Facts/Gaps/Api.hs"
-                        , "module Facts.Gaps.Api where\nimport Data.Text\n"
-                        )
-                    , ("lib/a.nix", "[ ./b.nix ../c ]\n")
-                    , ("x.cabal", "name: x\n")
-                    ]
+                `shouldBe` Right [mainFile, apiFile, ("lib/a.nix", "[ ./b.nix ../c ]\n"), cabalFile]
         it "swaps, adds and removes files" $
             [files (`planted` fault) | Right fault <- map decoded [swap, removal]]
                 `shouldBe` [ Right
-                                [ ("app/state/Main.hs", "module Main where\n")
-                                ,
-                                    ( "features/gaps/Facts/Gaps/Api.hs"
-                                    , "module Facts.Gaps.Api where\nimport Data.Text\n"
-                                    )
+                                [ mainFile
+                                , apiFile
                                 , ("lib/a.nix", "[  ]\n")
                                 , ("lib/b.nix", "{ }")
-                                , ("x.cabal", "name: x\n")
+                                , cabalFile
                                 ]
-                           , Right
-                                [ ("app/state/Main.hs", "module Main where\n")
-                                ,
-                                    ( "features/gaps/Facts/Gaps/Api.hs"
-                                    , "module Facts.Gaps.Api where\nimport Data.Text\n"
-                                    )
-                                , ("x.cabal", "name: x\n")
-                                ]
+                           , Right [mainFile, apiFile, cabalFile]
                            ]
 
     it "refuses a fault that adds and removes, does neither, or leaves the tree" $
@@ -124,25 +106,26 @@ spec = do
             `shouldSatisfy` all isLeft
 
     it "refuses a fault that removes a file the tree lacks" $
-        parseEither
-            (parseJSON @FaultSet)
-            ( object
-                [ "tree" .= tree
-                , "faults" .= [object ["rule" .= text "a", "remove" .= text "gone"]]
-                ]
-            )
+        faultSet [object ["rule" .= ("a" :: Text), "remove" .= ("gone" :: Text)]]
             `shouldSatisfy` isLeft
   where
     rule = RuleId "a"
     decoded :: (FromJSON a) => Text -> Either String a
     decoded = eitherDecodeStrictText
     files make = do
-        set <-
-            parseEither parseJSON (object ["tree" .= tree, "faults" .= ([] :: [Value])])
+        set <- faultSet []
         pure [(path.toFilePath, content) | (path, content) <- Map.toList (make set)]
     swap = "{\"rule\": \"a\", \"add\": {\"lib/a.nix\": [], \"lib/b.nix\": \"{ }\"}}"
     removal = "{\"rule\": \"a\", \"remove\": \"lib/a.nix\"}"
-    text = id :: Text -> Text
+    mainFile = ("app/state/Main.hs", "module Main where\n")
+    apiFile =
+        ( "features/gaps/Facts/Gaps/Api.hs"
+        , "module Facts.Gaps.Api where\nimport Data.Text\n"
+        )
+    cabalFile = ("x.cabal", "name: x\n")
+
+faultSet :: [Value] -> Either String FaultSet
+faultSet faults = parseEither parseJSON (object ["tree" .= tree, "faults" .= faults])
 
 tree :: Value
 tree =
@@ -173,9 +156,8 @@ genRuns :: Set RuleId -> Gen [(Fault, DeslopRun)]
 genRuns rules = do
     again <- Gen.subset rules
     order <- Gen.shuffle (Set.toList rules <> Set.toList again)
-    traverse
-        ( \rule ->
-            (\others -> (faultOf rule, Checked [] (Set.insert rule others)))
-                <$> Gen.subset rules
-        )
-        order
+    traverse run order
+  where
+    run rule = do
+        others <- Gen.subset rules
+        pure (faultOf rule, Checked [] (Set.insert rule others))

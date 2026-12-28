@@ -25,17 +25,13 @@ one of a package, such as @Effectful@, names none here. A ban's target matches
 nothing by design, so it is not asked.
 -}
 questions :: [Rule] -> [Question]
-questions rules = zipWith number [0 :: Int ..] (foldMap asked rules)
+questions rules = zipWith numbered [0 :: Int ..] (foldMap asked rules)
   where
-    number n ask = ask (RuleId ("r" <> Text.pack (show n)))
+    numbered n (about, place, pattern) =
+        Question {asker = RuleId ("r" <> Text.pack (show n)), about, place, pattern}
     asked rule =
-        [ \asker -> Question {asker, about = rule, place = Target, pattern = rule.target}
-        | not (isBan rule)
-        ]
-            <> [ \asker -> Question {asker, about = rule, place = Forbidden, pattern}
-               | pattern <- rule.forbids
-               , isOurs pattern
-               ]
+        [(rule, Target, rule.target) | not (isBan rule)]
+            <> [(rule, Forbidden, pattern) | pattern <- rule.forbids, isOurs pattern]
     isOurs pattern = isWild (firstPart pattern) || Set.member (firstPart pattern) ourFolders
     ourFolders =
         Set.fromList

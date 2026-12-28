@@ -5,18 +5,14 @@ both together.
 module App.E2E.RulesCheckSpec (spec) where
 
 import App.E2E.Effects.TempRepo (commitIn, gitIn, inTree)
+import App.E2E.Harness (writeExecutable)
 import Data.Foldable (for_)
 import Data.List (isInfixOf, isPrefixOf, isSuffixOf)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Shared.Stored.StepArtifact (Sha (..))
-import System.Directory (
-    getPermissions,
-    removeFile,
-    setOwnerExecutable,
-    setPermissions,
- )
+import System.Directory (removeFile)
 import System.Environment (getEnv, getEnvironment)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -94,11 +90,11 @@ spec = describe "rules-check" $ do
             result <- samples (golden "new/" "{\"a\":2}\n" "")
             result `shouldBe` (ExitFailure 1, changed, "")
         it "exits 1 and names a deleted sample" $ do
-            result <- samples (("new/golden/events/b/v1.json", "1") : withoutSample "")
+            result <- samples (withoutSample "")
             result `shouldBe` (ExitFailure 1, changed, "")
         it "exits 0 and names the version when CHANGELOG.md marks it DROPPED" $ do
             result <-
-                samples . (("new/golden/events/b/v1.json", "1") :) . withoutSample $
+                samples . withoutSample $
                     "\n## [security/pick.final v1] - 2026-12-28 [DROPPED]\n\nNo row holds it.\n"
             result
                 `shouldBe` ( ExitSuccess
@@ -138,15 +134,16 @@ golden prefix sample entries =
     , (prefix <> "golden/CHANGELOG.md", "# Dropped event samples\n" <> entries)
     ]
 
+-- | HEAD's golden folder with another sample in the place of the base's.
 withoutSample :: String -> [(FilePath, String)]
-withoutSample = drop 1 . golden "new/" ""
+withoutSample entries =
+    ("new/golden/events/b/v1.json", "1") : drop 1 (golden "new/" "" entries)
 
 -- | Runs the program in this directory, with the fake @deslop@ before this PATH.
 runWith ::
     FilePath -> String -> [String] -> FilePath -> IO (ExitCode, String, String)
-runWith bin path args root = inTree [("deslop", fakeDeslop)] $ \tools -> do
-    let fake = tools </> "deslop"
-    setPermissions fake . setOwnerExecutable True =<< getPermissions fake
+runWith bin path args root = inTree [] $ \tools -> do
+    writeExecutable (tools </> "deslop") fakeDeslop
     env <- getEnvironment
     readCreateProcessWithExitCode
         (proc bin args)
@@ -186,9 +183,9 @@ stderr behind a colour, and no verdict for a book that does not load. It knows
 the rule of 'ruleSet', and a book that wants a module that is not there, where a
 target is a folder.
 -}
-fakeDeslop :: Text
+fakeDeslop :: String
 fakeDeslop =
-    Text.unlines
+    unlines
         [ "#!/bin/sh"
         , "cd \"$2\" || exit 1"
         , "printf '\\033[94;1mChecking project: x\\n\\033[0m'"
