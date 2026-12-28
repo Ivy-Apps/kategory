@@ -100,10 +100,9 @@ gives a hook before it kills it.
 patience :: Bound
 patience = Bound 30
 
-{- | The store at this path, created if absent, as is its
-directory, for the user only as a line may hold a secret, open for
-one action, keeping these projections as 'OnStale' says; or why the file
-there is not opened.
+{- | The store at this path, created if absent, open for one action, keeping
+these projections as 'OnStale' says; or why the file there is not opened.
+A missing directory is created for the user only, as a line may hold a secret.
 A busy store (SQLite's BUSY: another writer kept the lock past 'busyWait')
 reruns the whole open and action after a jittered backoff, until the bound
 is spent; each retry tells stderr. Any other SQLite error, or BUSY past the

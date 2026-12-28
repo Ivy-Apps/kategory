@@ -238,10 +238,10 @@ def scrub_bytes(file: Path, values: Sequence[str]) -> None:
 
 def scrub_sqlite(file: Path, values: Sequence[str]) -> None:
     """Replaces each value in every text cell of every table, and the texts of
-    denied calls, or raises with neither done. A backup of a
-    WAL database stays WAL, so the copy leaves it first: its pages then reach
-    the file itself, and VACUUM rewrites the freed ones. The triggers are
-    dropped meanwhile, since the kernel's append-only tables abort an UPDATE.
+    denied calls, or raises with neither done. A backup of a WAL database
+    stays WAL, so the copy leaves it first: its pages then reach the file
+    itself, and VACUUM rewrites the freed ones. The triggers are dropped
+    meanwhile, since the kernel's append-only tables abort an UPDATE.
     A value in a blob, a number or the schema is left for `holds`."""
     with closing(sqlite3.connect(file, isolation_level=None)) as db:
         _ = db.execute("PRAGMA journal_mode=DELETE")
@@ -255,10 +255,7 @@ def scrub_sqlite(file: Path, values: Sequence[str]) -> None:
         for name, _sql in triggers:
             _ = db.execute(f"DROP TRIGGER {quoted(name)}")
         for (table,) in tables:
-            columns: list[tuple[int, str, str, int, object, int]] = db.execute(
-                f"PRAGMA table_info({quoted(table)})"
-            ).fetchall()
-            for _cid, column, *_ in columns:
+            for column in columns(db, table):
                 cell = quoted(column)
                 for value in values:
                     _ = db.execute(
@@ -267,25 +264,20 @@ def scrub_sqlite(file: Path, values: Sequence[str]) -> None:
                         f"UPDATE {quoted(table)} SET {cell} = replace({cell}, ?, ?) WHERE typeof({cell}) = 'text' AND instr({cell}, ?) > 0",  # noqa: S608
                         (value, "*" * len(value), value),
                     )
-        scrub_denied_calls(db, [table for (table,) in tables])
+        scrub_denied_calls(db)
         for _name, sql in triggers:
             _ = db.execute(sql)
         _ = db.execute("COMMIT")
         _ = db.execute("VACUUM")
 
 
-def scrub_denied_calls(db: sqlite3.Connection, tables: Sequence[str]) -> None:
+def scrub_denied_calls(db: sqlite3.Connection) -> None:
     """Replaces the command and the denial reason of each denied call in a
     kernel store's log: a blocked command may hold a secret no env var names.
     The keys stay, since the kernel cannot read the event without them. Then
     checks each row by its shape, so a renamed key raises: `holds` cannot look
     for these texts, as a short one is in clean pages too."""
-    if "events" not in tables:
-        return
-    columns: list[tuple[int, str, str, int, object, int]] = db.execute(
-        "PRAGMA table_info(events)"
-    ).fetchall()
-    if not {"type", "data"} <= {name for _cid, name, *_ in columns}:
+    if not {"type", "data"} <= set(columns(db, "events")):
         return
     _ = db.execute(
         "UPDATE events SET data = json_replace(data, '$.denied.command', ?, '$.denial_reason', ?) WHERE type = 'tool_denied'",
@@ -300,6 +292,14 @@ def scrub_denied_calls(db: sqlite3.Connection, tables: Sequence[str]) -> None:
         raise RuntimeError(
             f"{len(unclean)} denied call(s) hold a text under an unknown key"
         )
+
+
+def columns(db: sqlite3.Connection, table: str) -> list[str]:
+    """The table's column names, none when there is no such table."""
+    rows: list[tuple[int, str, str, int, object, int]] = db.execute(
+        f"PRAGMA table_info({quoted(table)})"
+    ).fetchall()
+    return [name for _cid, name, *_ in rows]
 
 
 def quoted(identifier: str) -> str:
@@ -327,10 +327,7 @@ def cells_hold_any(file: Path, values: Sequence[str]) -> bool:
             "SELECT name FROM sqlite_master WHERE type = 'table' UNION ALL SELECT 'sqlite_master'"
         ).fetchall()
         for (table,) in tables:
-            columns: list[tuple[int, str, str, int, object, int]] = db.execute(
-                f"PRAGMA table_info({quoted(table)})"
-            ).fetchall()
-            for _cid, column, *_ in columns:
+            for column in columns(db, table):
                 cell = quoted(column)
                 for value in values:
                     # Identifiers from the file's own schema, quoted; the value is bound.

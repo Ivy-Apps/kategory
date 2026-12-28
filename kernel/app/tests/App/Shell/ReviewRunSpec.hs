@@ -1613,20 +1613,33 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             take 1 advised `shouldBe` ["RUN wait for each verifier"]
 
         it
-            "refuses a verifier spawn whose prompt lacks the kernel's brief, naming the line that prints it, and logs the refusal once though its hook fires twice"
+            "refuses a verifier spawn whose prompt lacks the kernel's brief, naming the line that prints it"
             $ \world -> do
                 atVerifying [major] world
-                planned <- loggedEvents world
-                let offBrief = hook world "spawn" (spawnedWith "verifier" "v1" "Verifier: 1\nCheck it.\n")
-                    toldBrief =
-                        fmap ("fix: state brief verifier --verifier 1" `Text.isInfixOf`) . denialOf
-                first' <- offBrief
-                once <- loggedEvents world `gainedSince` planned
-                again <- offBrief
-                twice <- loggedEvents world `gainedSince` planned
+                before' <- count "span_started" world
+                started <-
+                    hook world "spawn" (spawnedWith "verifier" "v1" "Verifier: 1\nCheck it.\n")
+                after' <- count "span_started" world
 
-                map toldBrief [first', again] `shouldBe` [Just True, Just True]
-                (once, twice) `shouldBe` (["spawn_refused"], ["spawn_refused"])
+                ( fmap
+                        ("fix: state brief verifier --verifier 1" `Text.isInfixOf`)
+                        (denialOf started)
+                    , after'
+                    )
+                    `shouldBe` (Just True, before')
+
+        it "logs a verifier spawn off its brief once, though its hook fires twice" $ \world -> do
+            atVerifying [major] world
+            planned <- loggedEvents world
+            let offBrief = hook world "spawn" (spawnedWith "verifier" "v1" "Verifier: 1\nCheck it.\n")
+
+            first' <- offBrief
+            once <- loggedEvents world `gainedSince` planned
+            again <- offBrief
+            twice <- loggedEvents world `gainedSince` planned
+
+            denialOf again `shouldBe` denialOf first'
+            (once, twice) `shouldBe` (["spawn_refused"], ["spawn_refused"])
 
         it "admits a verifier spawn whose prompt is its brief as printed" $ \world -> do
             atVerifying [major] world

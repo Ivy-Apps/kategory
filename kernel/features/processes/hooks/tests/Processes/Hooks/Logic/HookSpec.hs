@@ -2111,8 +2111,8 @@ reasonOf = \case
 type Vocabulary = Map Text [Text]
 
 {- | Each hook record's ids for fixed inputs, taken from main at 92817757, but
-the blocked call's, which came later. The logs hold ids made this way, so a red row is a bug in the code, never a digest
-to update.
+the blocked call's, which came later. The logs hold ids made this way, so a red
+row is a bug in the code, never a digest to update.
 -}
 hookIds :: [(String, [Source], [Text])]
 hookIds =
