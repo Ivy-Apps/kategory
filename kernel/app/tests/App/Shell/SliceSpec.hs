@@ -13,6 +13,9 @@ import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Engine.Graph.Step (SomeOutcome (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (FixDone), Sing (Fix))
+import Facts.Workgraph.Api (
+    WorkgraphEvent (SliceAdded, SliceChanged, SliceMoved),
+ )
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
@@ -21,7 +24,7 @@ import Facts.Workgraph.Data.Stored.Slice (
 import Run.Catalog (AnyOutcome (..), Layer (ReviewLayer))
 import Run.Event (
     Envelope (..),
-    Event (SliceAdded, SliceChanged, SliceMoved, Took),
+    Event (OfWorkgraph, Took),
  )
 import Shared.Stored.Fuel (Area (..))
 import Shared.Stored.Problem (Problem (..))
@@ -435,7 +438,9 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                 <> range
                                 <> "': unknown revision or path not in the working tree."
                            ]
-            [counted | SliceMoved _ (SliceMerged _ counted) <- map (.event) events]
+            [ counted
+              | OfWorkgraph (SliceMoved _ (SliceMerged _ counted)) <- map (.event) events
+              ]
                 `shouldBe` [Nothing]
 
     describe "a fix round's slices at the pick" $ do
@@ -673,6 +678,7 @@ atSliceStep = Record ["fuel.set", "balanced"] : toSliceStep
 slicesLogged :: [Envelope] -> [Slice]
 slicesLogged events =
     concat
-        [ [s | SliceAdded s <- [e.event]] <> [s | SliceChanged s <- [e.event]]
+        [ [s | OfWorkgraph (SliceAdded s) <- [e.event]]
+            <> [s | OfWorkgraph (SliceChanged s) <- [e.event]]
         | e <- events
         ]

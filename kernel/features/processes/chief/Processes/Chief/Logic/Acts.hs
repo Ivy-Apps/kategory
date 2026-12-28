@@ -15,6 +15,11 @@ import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Facts.Questions.Data.Stored.Asking (Asking (..))
+import Facts.Questions.Data.Stored.Decider (
+    Decider (..),
+    Proof (..),
+    ProofSource (..),
+ )
 import Facts.Questions.Data.Stored.Question (Question (..))
 import Processes.Chief.Data.Stored.Event (
     Act (Did),
@@ -36,15 +41,8 @@ import Processes.Chief.Logic.RelayedAnswer (
     askingOf,
     newestDecided,
  )
-import Run.Event (
-    Decider (..),
-    Envelope (..),
-    Event (Chief),
-    Proof (..),
-    ProofSource (..),
-    Source (Cli),
- )
-import Run.Fold (RunState (..))
+import Run.Event (Envelope (..), Event (Chief), Source (Cli))
+import Run.State (RunState (..))
 import Shared.Stored.Id (EventRef (..), RunId)
 import Shared.Stored.QId (QId)
 import Shared.Stored.Text (Verbatim, verbatimText)
@@ -85,7 +83,7 @@ sameDeed new held = case new of
         (run, text) `elem` [(run', text') | Told (LeadOf run' _) text' <- [held]]
     Told (SentTo _) _ -> same
     Answered _ -> same
-    Merged _ _ -> same
+    Merged {} -> same
     Archived _ _ -> same
     Revived _ _ -> same
   where

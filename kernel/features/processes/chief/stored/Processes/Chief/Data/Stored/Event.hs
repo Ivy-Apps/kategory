@@ -19,9 +19,12 @@ module Processes.Chief.Data.Stored.Event (
     actItems,
     Mark (..),
     Deed (..),
+    MergeFacts (..),
+    MergeRecord (..),
+    MergedAs (..),
+    MergeMode (..),
     AnswerGiven (..),
     AnswerBy (..),
-    PlanFile (..),
     Receiver (..),
     Recipient (..),
     Address (..),
@@ -38,10 +41,12 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime)
-import Facts.Questions.Data.Stored.Question (Reply)
-import Shared.Stored.Artifact (AbsPath, Sha256)
+import Numeric.Natural (Natural)
 import Shared.Stored.Id (Digest, EventRef, RunId, SessionId)
+import Shared.Stored.ItemId (ItemId)
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId)
+import Shared.Stored.Reply (Reply)
 import Shared.Stored.StepArtifact (NonBlank, Sha, Url)
 import Shared.Stored.Text (OneLine, Verbatim)
 
@@ -105,13 +110,40 @@ data Deed
       Answered AnswerGiven
     | -- | It sent a message, which may not have arrived.
       Told Receiver Verbatim
-    | -- | It merged the PR at this head.
-      Merged Url Sha
+    | {- | It merged the PR, whose head this was: never the commit the merge made
+      on main, GitHub's @merge_commit_sha@.
+      -}
+      Merged Url Sha MergeFacts
     | -- | It archived the agent: the run, and the session it ended.
       Archived RunId SessionId
     | -- | It started this new session for a dead agent's run, which may never bind.
       Revived RunId SessionId
     | IssueClosed Url
+    deriving stock (Eq, Show)
+
+-- | What the log holds of why a merge was right.
+data MergeFacts
+    = -- | A line from before merges told more.
+      NotRecorded
+    | Recorded MergeRecord
+    deriving stock (Eq, Show)
+
+data MergeRecord = MergeRecord
+    { approved :: Sha
+    -- ^ The head that was approved. Main may have been taken in since.
+    , mergedAs :: MergedAs
+    , mode :: MergeMode
+    }
+    deriving stock (Eq, Show)
+
+data MergedAs = OutsideRoadmap | AsItem ItemId
+    deriving stock (Eq, Show)
+
+-- | Who decided the merge.
+data MergeMode
+    = WithUser
+    | -- | Chief, by the autonomous line in force: its number in chief's run.
+      Autonomous Natural
     deriving stock (Eq, Show)
 
 -- | An answer as chief gave it, to read later: the one that counts is at its line.
@@ -130,10 +162,6 @@ data AnswerBy
     | ChiefsProof
     | -- | A permission of the user's that covers this plan.
       PlanPermission PlanFile
-    deriving stock (Eq, Show)
-
--- | A plan as it was read once: its path and what it held.
-data PlanFile = PlanFile {path :: AbsPath, sha256 :: Sha256}
     deriving stock (Eq, Show)
 
 -- | Whom a message went to.
@@ -171,7 +199,7 @@ actCase = \case
     Did deed _ -> case deed of
         Answered _ -> AnsweredCase
         Told _ _ -> ToldCase
-        Merged _ _ -> MergedCase
+        Merged {} -> MergedCase
         Archived _ _ -> ArchivedCase
         Revived _ _ -> RevivedCase
         IssueClosed _ -> IssueClosedCase

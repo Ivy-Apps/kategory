@@ -14,16 +14,18 @@ import Facts.Review.Data.Stored.Finding (
     Stage (..),
     categoryConfidence,
  )
+import Facts.Review.Data.Stored.Verification (
+    Evidence,
+    Reach,
+    Verification (..),
+ )
 import Facts.Review.Logic.TestCode (Code (..))
 import Facts.Review.Logic.Verification (
     Checking (..),
-    Evidence,
     GroupStanding (..),
     Proof (..),
-    Reach,
     Treatment (..),
     Unchecked (..),
-    Verification (..),
     VerifyRefusal (..),
     checking,
     countedSeverity,

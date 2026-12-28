@@ -23,10 +23,14 @@ import Engine.Plan.Work (
     SpanRefusal (..),
  )
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Event (EngineEvent (Started))
 import Engine.Run.Stored.Span (
     SpanEnding (..),
     TokenWord (AwaitWord),
     Told (..),
+ )
+import Facts.Review.Data.Stored.Event (
+    ReviewEvent (ReviewerDropped, ReviewerPlanted),
  )
 import Facts.Review.Data.Stored.Reviewer (
     Depth (..),
@@ -40,6 +44,7 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (
     Placed (..),
     ShardRef (WholeDiff),
@@ -50,6 +55,7 @@ import Facts.Review.Data.Stored.Slot (
     wholeDiff,
  )
 import Facts.Review.Data.Stored.Slot qualified as Slot
+import Facts.Review.Data.Stored.Source (SourceOrigin (..))
 import Facts.Review.Logic.Evolve (
     Duty (..),
     Lifecycle (Done, Planned, Running),
@@ -58,11 +64,7 @@ import Facts.Review.Logic.Evolve (
     ReviewerWork,
  )
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log (
-    OrderedShard (..),
-    ShardScope (..),
-    SourceOrigin (..),
- )
+import Facts.Review.Logic.Log (OrderedShard (..))
 import Facts.Review.Logic.Seed (
     GroupCount (..),
     Reach (..),
@@ -76,9 +78,10 @@ import Hedgehog (Gen, PropertyT, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Event (Event (ReviewerDropped, ReviewerPlanted, Started))
-import Run.Fold (Refusal (ReviewerRefused), RunState (..), replay)
-import Run.Fold qualified as Fold
+import Run.Event (Event (OfEngine, OfReview))
+import Run.Fold (replay)
+import Run.State (Refusal (ReviewerRefused), RunState (..))
+import Run.State qualified as State
 import Run.Testlib.EditEvents (slotsPastCap, slotsPlanted)
 import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (g)
@@ -208,16 +211,16 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
             "plants a single lane on every shard and groups on seams"
             $ let shards = allWhole (api :| [ui, seams])
                in slotsPlanted shards [DataModel] [r 1 :| []] Work.empty
-                    `shouldBe` [ ReviewerPlanted (Placed (Locked DataModel) api)
-                               , ReviewerPlanted (Placed (Locked DataModel) ui)
-                               , ReviewerPlanted (Placed (Locked DataModel) seams)
-                               , ReviewerPlanted (Placed (group 1 [1]) seams)
+                    `shouldBe` [ OfReview (ReviewerPlanted (Placed (Locked DataModel) api))
+                               , OfReview (ReviewerPlanted (Placed (Locked DataModel) ui))
+                               , OfReview (ReviewerPlanted (Placed (Locked DataModel) seams))
+                               , OfReview (ReviewerPlanted (Placed (group 1 [1]) seams))
                                ]
 
         it "plants groups on seams alone, wherever it sits" $
             let shards = allWhole (seams :| [api, ui])
              in [ placed.shard
-                | ReviewerPlanted placed@Placed {reviewer = Grouped _ _} <-
+                | OfReview (ReviewerPlanted placed@Placed {reviewer = Grouped _ _}) <-
                     slotsPlanted shards [Tests] [r 1 :| [], r 2 :| []] Work.empty
                 ]
                     `shouldBe` [seams, seams]
@@ -226,13 +229,13 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
             "plants a paired lane on the first of two shards, seams and an odd last alone"
             $ let shards = allWhole (api :| [ui, db, seams])
                in slotsPlanted shards [HouseRules, DataModel] [] Work.empty
-                    `shouldBe` [ ReviewerPlanted (Placed (Locked HouseRules) api)
-                               , ReviewerPlanted (Placed (Locked DataModel) api)
-                               , ReviewerPlanted (Placed (Locked DataModel) ui)
-                               , ReviewerPlanted (Placed (Locked HouseRules) db)
-                               , ReviewerPlanted (Placed (Locked DataModel) db)
-                               , ReviewerPlanted (Placed (Locked HouseRules) seams)
-                               , ReviewerPlanted (Placed (Locked DataModel) seams)
+                    `shouldBe` [ OfReview (ReviewerPlanted (Placed (Locked HouseRules) api))
+                               , OfReview (ReviewerPlanted (Placed (Locked DataModel) api))
+                               , OfReview (ReviewerPlanted (Placed (Locked DataModel) ui))
+                               , OfReview (ReviewerPlanted (Placed (Locked HouseRules) db))
+                               , OfReview (ReviewerPlanted (Placed (Locked DataModel) db))
+                               , OfReview (ReviewerPlanted (Placed (Locked HouseRules) seams))
+                               , OfReview (ReviewerPlanted (Placed (Locked DataModel) seams))
                                ]
 
         it
@@ -248,7 +251,7 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                     order = toList shards
                     placed =
                         [ p
-                        | ReviewerPlanted p <-
+                        | OfReview (ReviewerPlanted p) <-
                             slotsPlanted (allWhole shards) locked [] Work.empty
                         ]
                     readsOf lane =
@@ -281,7 +284,7 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                     testsOnly = [shard | (shard, TestsOnly) <- zip named scopes]
                     slotsOf scopes' =
                         [ (p.reviewer, p.shard)
-                        | ReviewerPlanted p <-
+                        | OfReview (ReviewerPlanted p) <-
                             slotsPlanted
                                 (OrderedShard seams Whole :| zipWith OrderedShard named scopes')
                                 locked
@@ -300,8 +303,8 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
             let shards = allWhole (api :| [seams])
                 held = planting [Placed (Locked Tests) api, Placed (group 1 [1]) seams]
              in slotsPlanted shards [] [r 2 :| []] held
-                    `shouldBe` [ ReviewerDropped (Slot (GroupId 1) seams)
-                               , ReviewerPlanted (Placed (group 2 [2]) seams)
+                    `shouldBe` [ OfReview (ReviewerDropped (Slot (GroupId 1) seams))
+                               , OfReview (ReviewerPlanted (Placed (group 2 [2]) seams))
                                ]
 
         it
@@ -488,7 +491,7 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                 []
                 (planted [Locked Regressions])
                 `shouldBe` map
-                    (ReviewerPlanted . wholeDiff . Locked)
+                    (OfReview . ReviewerPlanted . wholeDiff . Locked)
                     [Blockers Deep, Tests]
 
         it
@@ -500,9 +503,9 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                 ( fromRight'
                     (Reviewer.dropped (gid 2) (planted [Locked Tests, group 1 [1], group 2 [2]]))
                 )
-                `shouldBe` [ ReviewerDropped g1
-                           , ReviewerPlanted (wholeDiff (Grouped 3 (r 1 :| [])))
-                           , ReviewerPlanted (wholeDiff (Grouped 4 (r 2 :| [r 3])))
+                `shouldBe` [ OfReview (ReviewerDropped g1)
+                           , OfReview (ReviewerPlanted (wholeDiff (Grouped 3 (r 1 :| []))))
+                           , OfReview (ReviewerPlanted (wholeDiff (Grouped 4 (r 2 :| [r 3]))))
                            ]
 
     describe "a reviewer's lifecycle" $ do
@@ -569,22 +572,23 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
         it "folds plants and drops into the run's reviewers" $
             map placedSlot . Work.nodesOf Reviewer.kind
                 <$> replayed
-                    [ ReviewerPlanted (wholeDiff (Locked (Blockers Deep)))
-                    , ReviewerPlanted (wholeDiff (group 1 [1]))
-                    , ReviewerPlanted (wholeDiff (group 2 [2]))
-                    , ReviewerDropped g1
+                    [ OfReview (ReviewerPlanted (wholeDiff (Locked (Blockers Deep))))
+                    , OfReview (ReviewerPlanted (wholeDiff (group 1 [1])))
+                    , OfReview (ReviewerPlanted (wholeDiff (group 2 [2])))
+                    , OfReview (ReviewerDropped g1)
                     ]
                 `shouldBe` Right [whole BlockersLane, gid 2]
 
         it "replays an older log planted past today's cap" $
             length . Work.nodesOf Reviewer.kind
-                <$> replayed [ReviewerPlanted (wholeDiff (group n [1])) | n <- [1 .. 100]]
+                <$> replayed
+                    [OfReview (ReviewerPlanted (wholeDiff (group n [1]))) | n <- [1 .. 100]]
                 `shouldBe` Right 100
 
         it "refuses a drop of a locked reviewer" $
             replayed
-                [ ReviewerPlanted (wholeDiff (Locked Regressions))
-                , ReviewerDropped (whole RegressionsLane)
+                [ OfReview (ReviewerPlanted (wholeDiff (Locked Regressions)))
+                , OfReview (ReviewerDropped (whole RegressionsLane))
                 ]
                 `shouldBe` Left (ReviewerRefused (KeptLocked (whole RegressionsLane)))
 
@@ -676,8 +680,8 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                 === ([], [], [])
 
 -- | The reviewers of a run that starts, then logs these events.
-replayed :: [Event] -> Either Fold.Refusal ReviewerWork
-replayed = fmap (.reviewers) . replay g . logOf . (Started start :|)
+replayed :: [Event] -> Either State.Refusal ReviewerWork
+replayed = fmap (.reviewers) . replay g . logOf . (OfEngine (Started start) :|)
 
 -- | How many workers were sent to the slot, its continuations not counted.
 sentTo :: ReviewerWork -> Slot -> Int
@@ -840,8 +844,8 @@ operated fuel n op work = case op of
   where
     spanned = first SpanRefused
     eventOf now = \case
-        ReviewerPlanted placed -> Reviewer.planted n placed now
-        ReviewerDropped reviewer -> Reviewer.dropped reviewer now
+        OfReview (ReviewerPlanted placed) -> Reviewer.planted n placed now
+        OfReview (ReviewerDropped reviewer) -> Reviewer.dropped reviewer now
         other -> error ("a regroup logs reviewers' events only: " <> show other)
 
 -- | The span of the slot's last continuation.
@@ -930,7 +934,7 @@ soloGroups n = [r k :| [] | k <- [1 .. n]]
 
 -- | The events planting groups 1 to @n@ on the whole diff.
 plants :: Natural -> [Event]
-plants = map (ReviewerPlanted . wholeDiff) . groupsTo
+plants = map (OfReview . ReviewerPlanted . wholeDiff) . groupsTo
 
 -- | The few slots 'genOp' draws: two lanes and two groups, on the whole diff first, then two shards.
 slots :: [Slot]

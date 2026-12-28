@@ -1,6 +1,7 @@
 -- | What chief did, from its log, through "Processes.Chief.View.Acts".
 module Processes.Chief.View.ActsSpec (spec) where
 
+import Engine.Run.Stored.Event (EngineEvent (Launched))
 import Engine.Store.Upcast (shipped)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -10,10 +11,11 @@ import Processes.Chief.Data.Stored.Event (
     Act (..),
     ChiefEvent (Acted),
     Deed (Merged),
+    MergeFacts (NotRecorded),
  )
 import Processes.Chief.View.Acts
-import Run.Event (Envelope (..), Event (Chief, Launched))
-import Run.EventCodec (Decoded (..), decodeRow, eventRow)
+import Run.Codec (Decoded (..), decodeRow, eventRow)
+import Run.Event (Envelope (..), Event (Chief, OfEngine))
 import Run.Testlib.ChiefGen (genDeed, genMark)
 import Run.Testlib.EventGen (genEvent)
 import Run.Testlib.LogLines (lineOf)
@@ -40,7 +42,7 @@ spec = describe "Processes.Chief.View.Acts" $ do
     it "lists the newest line first, whatever their times" . hedgehog $ do
         logged <- forAll (Gen.shuffle =<< mergesInOrder)
         cover 20 "a clock that stepped back" (steppedBack logged)
-        [url | DeedRow _ (Merged (Url url) _) <- actsDone logged]
+        [url | DeedRow _ (Merged (Url url) _ _) <- actsDone logged]
             === map tshow (reverse [1 .. length logged])
 
     it "is moved by no line but a deed or a launch" . hedgehog $ do
@@ -82,9 +84,9 @@ genLog most event =
 mergesInOrder :: Gen [Envelope]
 mergesInOrder = do
     count <- Gen.integral (Range.linear 0 20)
-    traverse
-        (\n -> lineAt n . Chief . Acted . (`Did` []) . Merged (Url (tshow n)) =<< genSha)
-        (take count [1 ..])
+    traverse (\n -> lineAt n . merged n =<< genSha) (take count [1 ..])
+  where
+    merged n sha = Chief (Acted (Did (Merged (Url (tshow n)) sha NotRecorded) []))
 
 lineAt :: Natural -> Event -> Gen Envelope
 lineAt n event = (\ts -> (lineOf (runId "f1") n event) {ts}) <$> genTime
@@ -93,7 +95,7 @@ genDone :: Gen Event
 genDone =
     Gen.choice
         [ Chief . Acted . uncurry Did <$> genDeed
-        , pure (Launched (launchIn (SessionId "s2")))
+        , pure (OfEngine (Launched (launchIn (SessionId "s2"))))
         ]
 
 -- | Half of them chief's own marks.
@@ -106,5 +108,5 @@ genOther =
   where
     done = \case
         Chief (Acted (Did _ _)) -> True
-        Launched _ -> True
+        OfEngine (Launched _) -> True
         _ -> False

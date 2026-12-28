@@ -12,13 +12,17 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
+import Engine.Run.Stored.Event (EngineEvent (Started))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Store.Query (
     Report (..),
     SqlRefusal (..),
     Window (..),
     parseBound,
  )
+import Facts.Feedback.Api (FeedbackEvent (FedBack))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (Negative))
+import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, Gapped))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
     GapMove (..),
@@ -30,11 +34,10 @@ import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (evalIO, forAll, (===))
 import Run.Event (
     Envelope (..),
-    Event (FedBack, GapMoved, GapSame, Gapped, Started),
+    Event (OfEngine, OfFeedback, OfGap),
  )
-import Run.Event qualified as Event (Start (..))
-import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
+import Run.State (RunState (..))
 import Run.Testlib.LogLines (fuelSet, lineOf, start, started)
 import Run.Testlib.RunGen (g, genAccepted)
 import Run.Testlib.Store.Fixtures (
@@ -372,10 +375,10 @@ gapRun =
         (1 :| [2 ..])
         ( started
             :| [ fuelSet Balanced
-               , Gapped (bareGap "slow")
-               , Gapped (bareGap "done")
-               , GapMoved 4 (Close (WontFix (oneLine "not now")))
-               , FedBack Negative (titled "too slow")
+               , OfGap (Gapped (bareGap "slow"))
+               , OfGap (Gapped (bareGap "done"))
+               , OfGap (GapMoved 4 (Close (WontFix (oneLine "not now"))))
+               , OfFeedback (FedBack Negative (titled "too slow"))
                ]
         )
 
@@ -391,15 +394,17 @@ withLinked program =
                 [ gapsOf
                     rootRunId
                     (start {Event.repo = Just rootRepo})
-                    [Gapped (bareGap "root"), GapMoved 3 (Close (Fixed (uri fixUrl)))]
+                    [ OfGap (Gapped (bareGap "root"))
+                    , OfGap (GapMoved 3 (Close (Fixed (uri fixUrl))))
+                    ]
                 , gapsOf
                     memberRunId
                     start
-                    [ Gapped (bareGap "dup")
-                    , Gapped (bareGap "dup of dup")
-                    , Gapped (bareGap "own")
-                    , GapSame 3 (EventRef rootRunId 3)
-                    , GapSame 4 (EventRef memberRunId 3)
+                    [ OfGap (Gapped (bareGap "dup"))
+                    , OfGap (Gapped (bareGap "dup of dup"))
+                    , OfGap (Gapped (bareGap "own"))
+                    , OfGap (GapSame 3 (EventRef rootRunId 3))
+                    , OfGap (GapSame 4 (EventRef memberRunId 3))
                     ]
                 ]
                 >> program
@@ -409,7 +414,7 @@ withLinked program =
         NonEmpty.zipWith
             (lineOf runOf)
             (1 :| [2 ..])
-            (Started how :| fuelSet Balanced : events)
+            (OfEngine (Started how) :| fuelSet Balanced : events)
 
 rootRunId, memberRunId :: RunId
 rootRunId = runId "rt1"

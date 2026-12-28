@@ -16,9 +16,13 @@ import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (AgentLaunch, EngineEvent (..), Session (..))
+import Engine.Run.Stored.Event qualified as AgentLaunch (AgentLaunch (..))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Facts.Questions.Data.Derived.Pending (Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (Kind (Pick), Question (..))
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Hedgehog (Gen, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -42,8 +46,7 @@ import Processes.Hooks.Data.Stored.Observation (
     Quiet (..),
  )
 import Run.Event hiding (Url)
-import Run.Event qualified as AgentLaunch (AgentLaunch (..))
-import Run.Event qualified as Event (Start (..), Url (..))
+import Run.Event qualified as Event (Url (..))
 import Run.Lifecycle (Standing (..))
 import Run.Testlib.EventGen (asksAt)
 import Run.Testlib.LogLines (fuelSet, inSession, start)
@@ -520,8 +523,8 @@ worldOf settled handed ending bads =
                     ( [ bind
                       , spawned
                       , saidReady two
-                      , TaskMoved (refTo "t1") (InCi working)
-                      , TaskMoved (refTo "t2") (Parked "later" (Just setAside))
+                      , OfWorkgraph (TaskMoved (refTo "t1") (InCi working))
+                      , OfWorkgraph (TaskMoved (refTo "t2") (Parked "later" (Just setAside)))
                       ]
                         <> ending
                     )
@@ -642,13 +645,15 @@ transcribedTo file = startedUnder "claude-code" (Just file) Nothing
 -- | The session as this harness starts it, with this transcript and launch directory.
 startedUnder :: Text -> Maybe FilePath -> Maybe FilePath -> Event
 startedUnder harness transcript dir =
-    SessionStarted
-        ( Session
-            (Harness harness)
-            (absolutePath <$> transcript)
-            (absolutePath <$> dir)
-            (ByInit Nothing)
-            Nothing
+    OfEngine
+        ( SessionStarted
+            ( Session
+                (Harness harness)
+                (absolutePath <$> transcript)
+                (absolutePath <$> dir)
+                (ByInit Nothing)
+                Nothing
+            )
         )
 
 -- | The lead ends its turn.
@@ -656,7 +661,7 @@ armed :: Event
 armed = Observed (WakeArmed (Quiet 1800))
 
 reopened :: Event
-reopened = Reopened "go on"
+reopened = OfEngine (Reopened "go on")
 
 handover :: Event
 handover =

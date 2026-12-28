@@ -17,8 +17,9 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 import Engine.Graph.Flow (AgentRole)
+import Facts.Roadmap.Api (Writer (..), loggedBy, roadmapEventType)
 import Numeric.Natural (Natural)
-import Run.Event (Envelope (..), isObservation)
+import Run.Event (Envelope (..), Event (Roadmap), isObservation)
 import Shared.Stored.Id (RunId)
 
 {- | How long a run, span or child run may log no event before the report
@@ -29,20 +30,28 @@ stallAfter :: NominalDiffTime
 stallAfter = 30 * 60
 
 {- | When the run last did something: its newest line that is not an
-observation, as an observation changes nothing the run knows. A log opens
-with its start, never an observation, so one is always found.
+observation, as an observation changes nothing the run knows, nor of chief's
+watch, which logs beside an idle agent. A log opens with its start, neither of
+them, so one is always found.
 -}
 lastActivity :: NonEmpty Envelope -> UTCTime
 lastActivity logged =
     maybe
         (NonEmpty.head logged).ts
         (.ts)
-        (find (not . isObservation . (.event)) (NonEmpty.reverse logged))
+        (find (active . (.event)) (NonEmpty.reverse logged))
+  where
+    active = \case
+        Roadmap event -> case loggedBy (roadmapEventType event) of
+            AnyRun -> True
+            ChiefsAgent -> True
+            ChiefsWatch -> False
+        event -> not (isObservation event)
 
 -- | What a live run's log and its running children's logs say of when each last logged.
 data Activity = Activity
     { lastEvent :: UTCTime
-    -- ^ The run's newest line that is not an observation ('lastActivity').
+    -- ^ The run's newest line of its agent ('lastActivity').
     , spans :: [OpenSpan]
     -- ^ Each span the run opened and has not ended.
     , children :: [(RunId, UTCTime)]

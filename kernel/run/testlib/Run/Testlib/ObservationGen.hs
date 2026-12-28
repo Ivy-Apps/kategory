@@ -27,6 +27,8 @@ import Processes.Handover.Data.Stored.SelfResume (
     Tokens (..),
  )
 import Processes.Hooks.Data.Stored.Observation (
+    FlagName (..),
+    InputRepair (..),
     Observation (..),
     Quiet (..),
     WakeDecision (..),
@@ -66,6 +68,7 @@ genObservation =
             <$> genAgentRole
             <*> Review.genFindingId
             <*> genRepair
+        , InputRepaired <$> (InputRepair . FlagName <$> genText <*> genText <*> genText)
         ]
 
 -- | Any hand-back refusal, of every case.

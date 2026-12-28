@@ -34,6 +34,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Graph.Flow (AgentRole (..))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -77,6 +78,13 @@ import Facts.Review.Data.Stored.Finding (
  )
 import Facts.Review.Data.Stored.Reviewer (Lane (..), ReviewerId (..))
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
+import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Data.Stored.Verification (
+    Evidence (..),
+    FixVerdict (..),
+    Reason (..),
+    Verification (..),
+ )
 import Facts.Review.Logic.Clamp (Capped (..), capSourceName)
 import Facts.Review.Logic.Post (
     PartInline (..),
@@ -88,16 +96,11 @@ import Facts.Review.Logic.Post (
  )
 import Facts.Review.Logic.Verification (
     Dropped (..),
-    Evidence (..),
-    FixVerdict (..),
     GroupStanding (..),
     Proof (..),
-    Quote (..),
-    Reason (..),
     Treatment (..),
     Unchecked (..),
     Unverdicted (..),
-    Verification (..),
  )
 import Facts.Review.Testlib.FindingGen (
     genFinishedShortfall,
@@ -117,7 +120,6 @@ import Facts.Review.Testlib.Fixtures (
     text,
  )
 import Facts.Review.View.Render (
-    Hunk (..),
     Placement (..),
     Posting (..),
     ReviewView (..),
@@ -135,6 +137,7 @@ import Shared.Show (jsonText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..), parseRunId)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.StepArtifact (parseSha)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)
@@ -908,14 +911,15 @@ spec = describe "App.ReviewReport" $ do
                 , standings = Map.singleton unchecked.id PastCap
                 }
     reviewer = AgentRole "reviewer"
-    spawned role brief model = SpanStarted (spanStart role brief model Fresh)
+    spawned role brief model = OfEngine (SpanStarted (spanStart role brief model Fresh))
     -- The pre-mortem's skeptic joins the researchers' fan, as the flow's table lists it.
     skepticSpawned =
         let start = spanStart (AgentRole "skeptic") "Risk: the cache" Nothing Fresh
-         in SpanStarted start {family = AgentRole "researcher"}
+         in OfEngine (SpanStarted start {family = AgentRole "researcher"})
     -- A reviewer resumed in place, continuing the span at this seq.
     continued span' brief model =
-        SpanStarted (spanStart reviewer brief model (Continues (SpanId span')))
+        OfEngine
+            (SpanStarted (spanStart reviewer brief model (Continues (SpanId span'))))
     spanStart role brief model =
         SpanStart
             role
@@ -929,11 +933,13 @@ spec = describe "App.ReviewReport" $ do
     ended = endedWith noTokens
     -- The span's end, reporting these tokens.
     endedWith usage span' =
-        SpanEnded
-            (SpanId span')
-            (WithHandback (Told ReadyWord) "READY")
-            (Response usage Nothing)
-            Nothing
+        OfEngine
+            ( SpanEnded
+                (SpanId span')
+                (WithHandback (Told ReadyWord) "READY")
+                (Response usage Nothing)
+                Nothing
+            )
     counts input output = noTokens {inputTokens = Just input, outputTokens = Just output}
     -- Each span's tokens, as the store derives them, by the span's seq.
     totals = Map.mapKeys SpanId . Map.fromList
