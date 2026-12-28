@@ -2,7 +2,8 @@ module Shared.Effects.RandomSpec (spec) where
 
 import Data.ByteString qualified as BS
 import Effectful (runEff)
-import Shared.Effects.Random (randomBytes, runRandomIO)
+import Shared.Effects.Impl.Random (runRandomIO)
+import Shared.Effects.Random (randomBytes)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec

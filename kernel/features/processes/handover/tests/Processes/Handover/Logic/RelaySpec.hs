@@ -12,6 +12,7 @@ import Data.Text qualified as Text
 import Data.Time (Day, fromGregorian)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Span (Harness (..), SpanOrigin (..))
+import Engine.Testlib.ChildGen (genStop)
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -28,25 +29,11 @@ import Processes.Handover.Logic.Relay
 import Processes.Hooks.Data.Stored.Observation (Observation (..), Quiet (..))
 import Run.Event (Envelope (..), Event (..), Handover (..), Session (..))
 import Run.Lifecycle (Standing (..))
-import Run.Testlib.EventGen (
-    absolutePath,
-    genAbsPath,
-    genEnvelope,
-    genEvent,
-    genSelfResume,
-    genStanding,
-    genStop,
-    genTaskId,
-    genTaskRef,
-    genText,
-    genVerbatim,
-    genWorker,
-    inSession,
-    line,
-    runId,
-    titled,
- )
-import Run.Testlib.RunGen (leadSpan, leadSpawn)
+import Run.Testlib.EventGen (genEnvelope, genEvent)
+import Run.Testlib.LogLines (inSession, line)
+import Run.Testlib.ObservationGen (genSelfResume)
+import Run.Testlib.SessionGen (genStanding, genWorker)
+import Run.Testlib.SpanLines (leadSpan, leadSpawn)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (FlowName (..), flowText)
 import Shared.Stored.Id (SessionId (..), SpanId (..), TaskRef (..))
@@ -60,6 +47,10 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Trigger (Trigger (..))
 import Shared.Stored.Trigger qualified as Trigger
+import Shared.Testlib.IdGen (genTaskId, genTaskRef)
+import Shared.Testlib.PathGen (genAbsPath)
+import Shared.Testlib.Spelled (absolutePath, runId, titled)
+import Shared.Testlib.TextGen (genText, genVerbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 import Text.Read (readMaybe)

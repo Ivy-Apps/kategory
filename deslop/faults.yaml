@@ -50,8 +50,8 @@ faults:
   - {rule: a-shell-uses-only-entry-points, add: {shells/default.nix: [../frontend/profiles]}}
   - {rule: lib-knows-only-inputs, add: {lib/default.nix: [../flake.nix]}}
   - {rule: the-flake-goes-through-adapters, add: {flake.nix: [./backends/claude-code]}}
-  - {rule: the-flake-goes-through-adapters, add: {flake.nix: [./apps/olog/check.nix]}}
-  - {rule: the-flake-goes-through-adapters, add: {flake.nix: [./tools/typos/other.nix]}}
+  - {rule: the-flake-goes-through-adapters, add: {flake.nix: [./apps/olog/check.nix], apps/olog/check.nix: []}}
+  - {rule: the-flake-goes-through-adapters, add: {flake.nix: [./tools/typos/other.nix], tools/typos/other.nix: []}}
   - {rule: the-flake-and-lib-are-private, add: {docs/x.nix: [../lib]}}
   - {rule: the-flake-and-lib-are-private, add: {.github/y.nix: [../flake.nix]}}
   - {rule: the-flake-and-lib-are-private, add: {tools/loose.nix: [../lib]}}

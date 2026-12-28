@@ -10,17 +10,12 @@ import Data.Foldable (fold, for_)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
+import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Codec (
-    prStates,
-    taskStateArgs,
-    taskStateName,
- )
-import Run.Event (TaskState (..))
-import Run.Testlib.EventGen (epicNamed, genTaskState, replacing, titled)
-import Run.Testlib.RunGen (breakdownJson, plainTask, roundTask, taskJson)
+import Run.Codec (prStates, taskStateArgs, taskStateName)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (newSliceId, sliceIdText)
 import Shared.Stored.StepArtifact (
@@ -41,6 +36,13 @@ import Shared.Stored.StepArtifact (
     taskOf,
  )
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
+import Shared.Testlib.Spelled (epicNamed, replacing, titled)
+import Shared.Testlib.TaskFixtures (
+    breakdownJson,
+    plainTask,
+    roundTask,
+    taskJson,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

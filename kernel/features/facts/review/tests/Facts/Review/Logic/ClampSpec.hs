@@ -17,16 +17,12 @@ import Facts.Review.Logic.Clamp (
     clamp,
  )
 import Facts.Review.Logic.TestCode (Code (..))
-import Facts.Review.Testlib.FindingGen (
-    genCategory,
-    genSeverity,
-    genStated,
-    requirementId,
- )
+import Facts.Review.Testlib.FindingGen (genCategory, genSeverity, genStated)
 import Facts.Review.Testlib.Fixtures (path)
 import Hedgehog (Gen, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Shared.Testlib.Spelled (requirementId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

@@ -15,8 +15,8 @@ import Processes.Evals.Api (
     Tokens (..),
     TreeId (..),
  )
-import Shared.Show (tshow)
 import Shared.Stored.StepArtifact (Sha (..))
+import Shared.Stored.Words (tshow)
 
 -- | 'firstCalls' under the names 1, 2 and so on.
 ofSix :: [Natural] -> Run

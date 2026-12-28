@@ -69,6 +69,13 @@ import Processes.Poster.Testlib.Fixtures (
     start,
     stoppedNotes,
  )
+import Processes.Poster.Testlib.GithubFake (
+    Fault (..),
+    Limited (..),
+    PullRequest,
+    Refusal (..),
+    runGitHubFake,
+ )
 import Processes.Poster.Workflows.GitHub (
     Listing (..),
     Write (..),
@@ -83,16 +90,9 @@ import Shared.Effects.Clock (Clock, now, sleep)
 import Shared.Effects.Github (Gh, restList, restPost)
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Github.Rest qualified as Rest
-import Shared.Show (tshow)
 import Shared.Stored.HttpStatus (parseHttpStatus)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Clock (runClockFake)
-import Shared.Testlib.GithubFake (
-    Fault (..),
-    Limited (..),
-    PullRequest,
-    Refusal (..),
-    runGitHubFake,
- )
 import Test.Hspec (
     Spec,
     describe,

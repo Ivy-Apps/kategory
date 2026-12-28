@@ -89,7 +89,6 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Shared.Github.GraphQl (ErrorType (..), GraphQl (..), Variable (..))
-import Shared.Show (tshow)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.StepArtifact (
     PrAddress (..),
@@ -99,6 +98,7 @@ import Shared.Stored.StepArtifact (
     parseSha,
     prAddress,
  )
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Expectation, Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

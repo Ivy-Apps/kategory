@@ -39,7 +39,6 @@ import Processes.Chief.Testlib.PullReply
 import Shared.Effects.Clock (Clock, now)
 import Shared.Effects.Github (Gh (..), GhOutage (..), RateLimit (..))
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
-import Shared.Show (tshow)
 import Shared.Stored.StepArtifact (
     PrAddress (..),
     Repo (..),
@@ -49,6 +48,7 @@ import Shared.Stored.StepArtifact (
     repoKey,
     shaText,
  )
+import Shared.Stored.Words (tshow)
 import Text.Read (readMaybe)
 
 data GitHub = GitHub

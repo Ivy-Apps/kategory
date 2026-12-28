@@ -20,9 +20,10 @@ import Processes.Chief.Logic.ChiefStart (
     promptText,
  )
 import Run.Event (Instruction (..), InstructionKind (PermissionInstruction))
-import Run.Testlib.EventGen (genInstruction, runId, verbatim)
+import Run.Testlib.EventGen (genInstruction)
 import Shared.Stored.Id (EventRef (..), SessionId (..))
 import Shared.Stored.Text (verbatimText)
+import Shared.Testlib.Spelled (runId, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

@@ -41,7 +41,6 @@ import Facts.Review.Data.Stored.Reviewer (
 import Facts.Review.Data.Stored.Reviewer qualified as Locked
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..), placedSlot)
 import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log (
     Change (..),
     Diff (..),
@@ -109,6 +108,7 @@ import Facts.Review.Logic.Seed (
  )
 import Facts.Review.Logic.Skip (Filter (..), Skip (..))
 import Facts.Review.Logic.TestCode (noMarks)
+import Facts.Review.Testlib.CauseGen (causeId, genOwner)
 import Facts.Review.Testlib.FindingGen (
     genCategory,
     genDecision,
@@ -132,28 +132,21 @@ import Facts.Review.Testlib.Fixtures (
     round',
     text,
  )
+import Facts.Review.Testlib.ShardGen (Split (..), genSplitRef, splitPlan)
+import Facts.Review.Testlib.SourceGen (genDiffFile)
 import Facts.Review.View.Render (Hunk (..), ReviewView (..))
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Event (Event (ReviewerPlanted))
-import Run.Testlib.EventGen (
-    Split (..),
-    causeId,
-    fromRight',
-    genDiffFile,
-    genNonBlank,
-    genOwner,
-    genSplitRef,
-    shardId,
-    splitPlan,
-    titled,
- )
-import Shared.Show (tshow)
+import Run.Testlib.EditEvents (slotsPlanted)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.StepArtifact (Judgement (..), NonBlank, Sha (..))
+import Shared.Stored.Words (tshow)
+import Shared.Testlib.Spelled (fromRight', shardId, titled)
+import Shared.Testlib.TextGen (genNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -295,7 +288,7 @@ spec = describe "Facts.Review.Logic.Log" $ do
                     slots =
                         [ placedSlot placed
                         | ReviewerPlanted placed <-
-                            Reviewer.planting (shardOrder log') [lockedOf lane] [] Work.empty
+                            slotsPlanted (shardOrder log') [lockedOf lane] [] Work.empty
                         ]
                     lefts = [files | slot <- slots, Remaining files <- [remaining slot log']]
                 cover 10 "a paired lane" (shardsPerReviewer lane == Paired)

@@ -25,8 +25,8 @@ module Processes.Handover.Data.Stored.SelfResume (
 import Data.Text (Text)
 import Engine.Graph.Flow (AgentRole (..))
 import Numeric.Natural (Natural)
-import Shared.Show (tshow)
 import Shared.Stored.StepArtifact (NonBlank, nonBlankText)
+import Shared.Stored.Words (tshow)
 
 data SelfResume
     = {- | The lead's context crossed its hard stop, past its warn limit: it is

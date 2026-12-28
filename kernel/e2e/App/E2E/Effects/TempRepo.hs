@@ -1,14 +1,15 @@
 -- | Files and git on a temp repo, for the specs that run a real binary on one.
-module App.E2E.Effects.TempRepo (gitIn, commitIn, headIn, writeIn) where
+module App.E2E.Effects.TempRepo (gitIn, commitIn, headIn, inTree, writeIn) where
 
 import Data.ByteString qualified as ByteString
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Shared.Stored.StepArtifact (Sha (..))
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath (takeDirectory, (</>))
+import System.IO.Temp (withSystemTempDirectory)
 import System.Process qualified as Process
 
 -- | Git's stdout, run in the directory; a failure throws.
@@ -42,6 +43,11 @@ commitIn dir files message = do
 
 headIn :: FilePath -> IO Sha
 headIn dir = Sha . Text.strip . Text.pack <$> gitIn dir ["rev-parse", "HEAD"]
+
+-- | The action on a temp directory holding these files, by path and content.
+inTree :: [(FilePath, Text)] -> (FilePath -> IO a) -> IO a
+inTree files act = withSystemTempDirectory "e2e-tree" $ \root ->
+    traverse_ (writeIn root) files *> act root
 
 -- | The file at the path below the directory, its parents made, as UTF-8.
 writeIn :: FilePath -> (FilePath, Text) -> IO ()

@@ -32,8 +32,8 @@ import Engine.Graph.Meter (Limit (..))
 import Engine.Graph.Step (stepName)
 import Facts.Planning.Data.Stored.Step.Gather (Sing (DeriskResearch))
 import Facts.Review.Logic.Evolve qualified as Reviewer
+import Facts.Review.Logic.Roles (skeptic)
 import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Workgraph.Data.Stored.Step.Fan (skeptic)
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (SpawnRefusal (..))
@@ -47,12 +47,7 @@ import Run.Fold (
     respawnsLeft,
     standingRoles,
  )
-import Run.Strictness (
-    Spawning (..),
-    Strictness (..),
-    spawning,
-    strictness,
- )
+import Run.Strictness (Spawning (..), Strictness (..), spawning, strictness)
 
 -- | One spawn of the ready list.
 data Listed
