@@ -1,0 +1,80 @@
+diff --git a/relay/relay.sh b/relay/relay.sh
+new file mode 100755
+index 0000000..334603c
+--- /dev/null
++++ b/relay/relay.sh
+@@ -0,0 +1,43 @@
++#!/usr/bin/env bash
++# claude-relay <run> <restart> <prompt>: the session that takes a run on after
++# its lead's context handover. The predecessor runs it as `state next` says, in
++# the run's worktree, from its Bash tool.
++#
++#   ask     `state relay successor`: the kernel's go, logged as successor_launched,
++#           and the successor's dir, where the run's lead was launched
++#   trust   the successor's dir, or fail with the line to resume by hand
++#
++# Two dirs: the run's worktree (pwd), where every `state` call finds the run,
++# and the successor's dir, which the kernel names.
++set -euo pipefail
++
++# shellcheck source=relay/trust.sh
++source "$(dirname "${BASH_SOURCE[0]}")/trust.sh"
++
++relay() {
++  if [ $# -ne 3 ]; then
++    echo "usage: claude-relay <run> <restart> <prompt>" >&2
++    exit 2
++  fi
++  local run=$1 restart=$2 prompt=$3 run_dir successor_dir asked name tmux_name
++  run_dir=$(pwd -P)
++  name="${run_dir##*/} · restart $restart"
++  tmux_name="claude-relay-$run-$restart"
++
++  # Exit 2 with what and why when the kernel refuses, as it prints them.
++  asked=$(state relay successor --session-name "$name" --tmux-session "$tmux_name") || exit
++  printf '%s\n' "$asked"
++  successor_dir=$(sed -n 's/^successor dir: //p' <<<"$asked")
++  : "${successor_dir:?claude-relay: state relay successor named no successor dir}"
++
++  # shellcheck disable=SC2310 # a predicate
++  if ! trusted "$successor_dir"; then
++    echo "claude-relay: $successor_dir is not trusted, so a successor would wait on Claude Code's trust dialog" >&2
++    echo "fix: start Claude Code once in $successor_dir and trust it, then resume there with: $prompt" >&2
++    exit 2
++  fi
++
++  echo "claude-relay: resume in a fresh session in $successor_dir with: $prompt"
++}
++
++relay "$@"
+diff --git a/relay/trust.sh b/relay/trust.sh
+new file mode 100644
+index 0000000..af8612d
+--- /dev/null
++++ b/relay/trust.sh
+@@ -0,0 +1,25 @@
++# shellcheck shell=bash
++# Claude Code's record of the folder trust dialog, in its .claude.json
++# (CLAUDE_CONFIG_DIR's, else $HOME's): projects.<dir>.hasTrustDialogAccepted.
++# Without it a session started under tmux waits on the dialog forever.
++
++claude_json() {
++  printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json"
++}
++
++# trusted <dir>: whether Claude Code trusts <dir>: its own record or any
++# parent folder's accepted the dialog. No directory (a failed lookup) is not
++# trusted; a relative one is walked up to ".".
++trusted() {
++  local dir=$1 config
++  local -a up=()
++  [ -n "$dir" ] || return 1
++  config=$(claude_json)
++  while [ "$dir" != / ] && [ "$dir" != . ]; do
++    up+=("$dir")
++    dir=$(dirname "$dir")
++  done
++  [ -f "$config" ] &&
++    jq -e '. as $root | any($ARGS.positional[]; $root.projects[.].hasTrustDialogAccepted == true)' \
++      "$config" --args "${up[@]}" >/dev/null
++}
