@@ -44,24 +44,22 @@ import Facts.Review.Data.Stored.Finding (
     Finding (..),
     FindingId,
     FindingNo,
-    Line,
     Location,
     Round,
     Severity,
     Stated (..),
     findingNoFrom,
-    lineFrom,
     parseConcernId,
     parseFindingId,
     roundFrom,
  )
-import Facts.Review.Logic.Log (Change, DiffFile (..))
-import Facts.Review.Logic.Skip (Filter)
+import Facts.Review.Data.Stored.Source (Change, DiffFile (..), Filter, Hunk)
+import Facts.Review.Data.Stored.Verification (Evidence (..), Reason (..))
 import Facts.Review.Logic.TestCode (noMarks)
-import Facts.Review.Logic.Verification (Evidence (..), Quote (..), Reason (..))
-import Facts.Review.View.Render (Hunk, RunFacts (..))
+import Facts.Review.View.Render (RunFacts (..))
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Path, parsePath)
+import Shared.Stored.FilePath (Line, Path, lineFrom, parsePath)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.RequirementId (RequirementId, parseRequirementId)
 import Shared.Stored.StepArtifact (NonBlank, Url (..), knownNonBlank)
 

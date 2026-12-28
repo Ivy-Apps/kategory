@@ -6,6 +6,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Engine.Graph.Flow (scopePath)
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Upcast (shipped, versionOf)
 import Hedgehog (cover, forAll, (===))
@@ -13,15 +14,25 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Event
 import Run.EventCodec (eventRow)
-import Run.Testlib.EventGen (drafted, genEvent, ticketWritten, userAnswered)
+import Run.Testlib.EventGen (
+    drafted,
+    genEvent,
+    goalTold,
+    ruleTold,
+    ticketWritten,
+    told,
+    userAnswered,
+    userSaid,
+ )
 import Run.Testlib.FlowGen (genScopePath)
-import Run.Testlib.LogLines (line, logOf, noted, start, started, told)
+import Run.Testlib.LogLines (line, logOf, noted, start, started)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (ReviewedFlow (PrReview))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (urlText)
 import Shared.Stored.Tier (Tier (Useful))
-import Shared.Testlib.Spelled (absolutePath, run, runId, uri, verbatim)
+import Shared.Testlib.Spelled (absolutePath, run, runId, uri)
 import Shared.Testlib.TaskFixtures (ticketUrl)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -52,7 +63,7 @@ spec = describe "App.RunTexts" $ do
             let texts =
                     runTexts . toLines $
                         started
-                            :| [told GoalInstruction "first", told GoalInstruction "second", Voided 2 "a slip"]
+                            :| [goalTold "first", goalTold "second", Voided 2 "a slip"]
             (texts.goal, texts.instructions) `shouldBe` (Just "first", [])
 
         it "gives the PR of a draft inside a scope" $
@@ -110,11 +121,11 @@ spec = describe "App.RunTexts" $ do
             ]
     everyText =
         Started start {principal = ByRole (Parent parent Direct) OwnPr ChildConfirms}
-            :| [ told GoalInstruction "the first goal"
-               , told RuleInstruction "a rule"
-               , told GoalInstruction "the goal"
-               , userAnswered (QId run 1) (Chose "a choice") (UserSaid (verbatim "my words"))
-               , userAnswered (QId run 2) (Other "my own") InAgentSession
+            :| [ goalTold "the first goal"
+               , ruleTold "a rule"
+               , goalTold "the goal"
+               , userSaid (QId run 1) (Chose "a choice") "my words"
+               , userAnswered (QId run 2) (Other "my own")
                , noted "a note"
                , registered (Artifact.File file)
                , registered (Artifact.Url Artifact.Doc (uri "https://example.com/doc"))

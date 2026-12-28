@@ -13,6 +13,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Store.Effects.Impl.Sql qualified as Sql
 import Engine.Store.Effects.Log (Reader (..))
 import Engine.Store.Query (
@@ -38,9 +39,8 @@ import Run.Event (
     Envelope (..),
     Event (FedBack, GapMoved, GapSame, Gapped, Started),
  )
-import Run.Event qualified as Event (Start (..))
-import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
+import Run.State (RunState (..))
 import Run.Testlib.LogLines (fuelSet, lineOf, start, started)
 import Run.Testlib.Projected (relationsHeld)
 import Run.Testlib.RunGen (g, genAccepted)

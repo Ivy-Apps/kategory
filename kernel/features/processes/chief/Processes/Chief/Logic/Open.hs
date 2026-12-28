@@ -60,7 +60,7 @@ import Processes.Chief.Logic.Waiting (
     usersPrs,
     usersRoots,
  )
-import Run.Fold (RunState (..), askedAt)
+import Run.State (RunState (..), askedAt)
 import Shared.Stored.Id (RunId, SessionId)
 import Shared.Stored.StepArtifact (
     PrAddress (..),

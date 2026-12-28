@@ -40,6 +40,7 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (
     Placed (..),
     ShardRef (WholeDiff),
@@ -50,6 +51,7 @@ import Facts.Review.Data.Stored.Slot (
     wholeDiff,
  )
 import Facts.Review.Data.Stored.Slot qualified as Slot
+import Facts.Review.Data.Stored.Source (SourceOrigin (..))
 import Facts.Review.Logic.Evolve (
     Duty (..),
     Lifecycle (Done, Planned, Running),
@@ -58,11 +60,7 @@ import Facts.Review.Logic.Evolve (
     ReviewerWork,
  )
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log (
-    OrderedShard (..),
-    ShardScope (..),
-    SourceOrigin (..),
- )
+import Facts.Review.Logic.Log (OrderedShard (..))
 import Facts.Review.Logic.Seed (
     GroupCount (..),
     Reach (..),
@@ -77,8 +75,9 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (Event (ReviewerDropped, ReviewerPlanted, Started))
-import Run.Fold (Refusal (ReviewerRefused), RunState (..), replay)
-import Run.Fold qualified as Fold
+import Run.Fold (replay)
+import Run.State (Refusal (ReviewerRefused), RunState (..))
+import Run.State qualified as State
 import Run.Testlib.EditEvents (slotsPastCap, slotsPlanted)
 import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (g)
@@ -676,7 +675,7 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                 === ([], [], [])
 
 -- | The reviewers of a run that starts, then logs these events.
-replayed :: [Event] -> Either Fold.Refusal ReviewerWork
+replayed :: [Event] -> Either State.Refusal ReviewerWork
 replayed = fmap (.reviewers) . replay g . logOf . (Started start :|)
 
 -- | How many workers were sent to the slot, its continuations not counted.

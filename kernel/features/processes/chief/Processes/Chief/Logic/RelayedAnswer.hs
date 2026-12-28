@@ -22,23 +22,23 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Question (Question (..), Reply, deliver)
-import Numeric.Natural (Natural)
-import Run.Event (
+import Engine.Run.Stored.Event (Start (..))
+import Facts.Notes.Data.Stored.Instruction (
     About (..),
-    Decider (..),
-    Envelope (..),
-    Event (Answered, Asked, Instructed, Voided),
     Instruction (..),
     InstructionKind (RuleInstruction),
-    Start (..),
  )
-import Run.Fold (Refusal (AnsweredOtherwise), RunState (..), pendingAt)
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Decider (Decider (..))
+import Facts.Questions.Data.Stored.Question (Question (..), deliver)
+import Numeric.Natural (Natural)
+import Run.Event (Envelope (..), Event (Answered, Asked, Instructed, Voided))
 import Run.Fold qualified as Fold
+import Run.State (Refusal (AnsweredOtherwise), RunState (..), pendingAt)
 import Shared.List (lastMaybe)
 import Shared.Stored.Id (RunId)
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply)
 
 -- | A reply given to a question, who decided it, and the seq of its line.
 data Decided = Decided

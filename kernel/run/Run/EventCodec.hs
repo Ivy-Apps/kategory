@@ -59,9 +59,26 @@ import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
 import Engine.Graph.Flow (AgentRole (..), roleText, unqualify)
 import Engine.Graph.Step (StateName (..), eventText)
-import Engine.Run.Codec (tokenWordName)
+import Engine.Run.Codec (
+    causeText,
+    handoverReasonText,
+    modelData,
+    modelOf,
+    reasonText,
+    responseData,
+    responseOf,
+    tokenWordName,
+    waitingText,
+ )
 import Engine.Run.Stored.Child (Child (..), Said (..), Stop (..))
 import Engine.Run.Stored.Concern (Concern (..), concernItems)
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    Note (..),
+    RefusalCode (..),
+    Session (..),
+    Start (..),
+ )
 import Engine.Run.Stored.Principal (
     ChildTask (..),
     Link (..),
@@ -107,6 +124,12 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Notes.Data.Stored.Instruction (
+    About (..),
+    Instruction (..),
+    InstructionKind (RuleInstruction),
+    instructionKindText,
+ )
 import Facts.Notes.Data.Stored.Stopgap (
     StopgapAt (..),
     parseStopgapKey,
@@ -114,6 +137,11 @@ import Facts.Notes.Data.Stored.Stopgap (
  )
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Codec (questionKindName)
+import Facts.Questions.Data.Stored.Decider (
+    Decider (..),
+    Proof (..),
+    ProofSource (..),
+ )
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
@@ -121,10 +149,43 @@ import Facts.Questions.Data.Stored.Question (
     Kind (..),
     Proposal (..),
     Question (..),
-    Reply (..),
  )
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Data.Stored.Cause qualified as Cause (
+    Listing (..),
+    Owner (..),
+    causeIdText,
+    laneSlot,
+    laneSlotOf,
+    parseCauseId,
+ )
+import Facts.Review.Data.Stored.Conversation qualified as Conversation (
+    Anchor (..),
+    Association (..),
+    Author (..),
+    BotComment (..),
+    Comment (..),
+    Conversation (..),
+    Entry (..),
+    EntryKind (..),
+    Reason (..),
+    ReviewThread (..),
+    ThreadFile (..),
+    Trusted,
+    Visibility (..),
+    associationOf,
+    associationText,
+    trusted,
+    trustedValue,
+ )
 import Facts.Review.Data.Stored.Finding qualified as Review
+import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..), raisedConcern)
+import Facts.Review.Data.Stored.Repair (
+    Repair (..),
+    RepairCase (..),
+    repairCase,
+    repairCaseText,
+ )
 import Facts.Review.Data.Stored.Reviewer (
     Depth,
     Lane (..),
@@ -137,44 +198,50 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard (Shard (..))
+import Facts.Review.Data.Stored.Shard qualified as Log (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), ShardRef (..), Slot (..))
-import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Conversation qualified as Conversation
-import Facts.Review.Logic.Gather (threadOwner)
-import Facts.Review.Logic.Handback (
-    Repair (..),
-    RepairCase (..),
-    repairCase,
-    repairCaseText,
- )
-import Facts.Review.Logic.Log (
+import Facts.Review.Data.Stored.Source (
     Change (..),
     ChangeCase (..),
     DiffFile (..),
-    Raise (..),
-    RaisedIn (..),
-    Shard (..),
+    Hunk (..),
     SourceKind (..),
+    TestMarks (..),
     changeCase,
     changeCaseText,
-    raisedConcern,
+    filterName,
     sourceKind,
     sourceKindText,
     sourceOriginText,
  )
+import Facts.Review.Data.Stored.Source qualified as Log (Diff (..), Source (..))
+import Facts.Review.Data.Stored.Source qualified as Noise (AttrState (..))
+import Facts.Review.Data.Stored.Verification qualified as Verification (
+    Evidence (..),
+    FixVerdict (..),
+    FixVerdictCase (..),
+    Reach (..),
+    Reason (..),
+    Verification (..),
+    VerificationCase (..),
+    VerifierGroup (..),
+    fixVerdictCase,
+    fixVerdictCaseText,
+    verificationCase,
+    verificationCaseText,
+ )
+import Facts.Review.Logic.Conversation qualified as Conversation
+import Facts.Review.Logic.Gather (threadOwner)
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Noise qualified as Noise
-import Facts.Review.Logic.Skip (filterName)
-import Facts.Review.Logic.TestCode (TestMarks (..))
-import Facts.Review.Logic.Verification qualified as Verification
-import Facts.Review.View.Render (Hunk (..))
+import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateKind)
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
     SliceMove (..),
  )
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
-import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event qualified as Chief
 import Processes.Handbacks.Data.Stored.Refusal (
@@ -183,6 +250,7 @@ import Processes.Handbacks.Data.Stored.Refusal (
     refusalCaseText,
  )
 import Processes.Handbacks.Data.Stored.Refusal qualified as HandbackRefusal
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),
     SelfResume (..),
@@ -191,6 +259,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     relayRefusalText,
     spawnRefusalText,
  )
+import Processes.Hooks.Data.Stored.Codec (watchdogWaitData, watchdogWaitOf)
 import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
     Quiet (..),
@@ -203,43 +272,7 @@ import Processes.Hooks.Data.Stored.Observation (
     wakeReasonText,
  )
 import Run.Catalog (AnyOutcome, outcomeData, outcomeDecoders)
-import Run.Codec (
-    causeText,
-    eventType,
-    handoverReasonText,
-    ijsonNatural,
-    instructionKindText,
-    modelData,
-    modelOf,
-    reasonText,
-    responseData,
-    responseOf,
-    sliceEndingText,
-    taskStateKind,
-    waitingText,
-    watchdogWaitData,
-    watchdogWaitOf,
- )
-import Run.Event (
-    About (..),
-    AgentLaunch (..),
-    Decider (..),
-    Envelope (..),
-    Event (..),
-    Handover (..),
-    Instruction (..),
-    InstructionKind (RuleInstruction),
-    Note (..),
-    Proof (..),
-    ProofSource (..),
-    RefusalCode (..),
-    RunLabel,
-    Session (..),
-    Source (..),
-    Start (..),
-    parseRunLabel,
-    runLabelText,
- )
+import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.Role (drawnDecoders)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -258,7 +291,9 @@ import Shared.Stored.Artifact (
     urlKindText,
  )
 import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
+import Shared.Stored.Codec (ijsonNatural)
 import Shared.Stored.Field qualified as Field
+import Shared.Stored.FilePath qualified as Review (Line, lineFrom, lineNumber)
 import Shared.Stored.FlowName (FlowName, flowKind, flowText)
 import Shared.Stored.Fuel (Area, parseByName)
 import Shared.Stored.IJson (ijsonOf, ijsonValue)
@@ -284,8 +319,12 @@ import Shared.Stored.Id (
     sliceIdText,
  )
 import Shared.Stored.LineCounts (LineCounts (..), Lines (..))
+import Shared.Stored.PlanFile qualified as Chief (PlanFile (..))
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId, parseQId, qidText)
+import Shared.Stored.Quote qualified as Verification (Quote (..))
+import Shared.Stored.Reply (Reply (..))
+import Shared.Stored.RunLabel (RunLabel, parseRunLabel, runLabelText)
 import Shared.Stored.StepArtifact (
     Branch (..),
     Check (..),

@@ -11,12 +11,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (Day, fromGregorian)
 import Engine.Graph.Flow (AgentRole (..))
+import Engine.Run.Stored.Event (Session (..))
 import Engine.Run.Stored.Span (Harness (..), SpanOrigin (..))
 import Engine.Testlib.ChildGen (genStop)
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),
     RelayRefusal (..),
@@ -27,7 +29,7 @@ import Processes.Handover.Data.Stored.SelfResume (
  )
 import Processes.Handover.Logic.Relay
 import Processes.Hooks.Data.Stored.Observation (Observation (..), Quiet (..))
-import Run.Event (Envelope (..), Event (..), Handover (..), Session (..))
+import Run.Event (Envelope (..), Event (..))
 import Run.Lifecycle (Standing (..))
 import Run.Testlib.EventGen (genEnvelope, genEvent)
 import Run.Testlib.LogLines (inSession, line)

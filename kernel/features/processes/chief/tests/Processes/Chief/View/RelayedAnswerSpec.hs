@@ -9,14 +9,19 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (Start (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Questions.Data.Stored.Asking (Asker (..))
-import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
+import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
+import Facts.Questions.Data.Stored.Question (Above (..), Kind (..), replyWords)
 import Facts.Questions.Testlib.QuestionGen (yesOn)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Handover.View.Resume qualified as Resume
 import Run.Event
 import Run.Table (Steps)
@@ -25,7 +30,9 @@ import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (childLead, g, happyPath, loadSteps, runUnder)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Fuel (Fuel (Balanced))
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.Words (breaksLine)
 import Shared.Testlib.Spelled (absolutePath, run, runId, verbatim)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)

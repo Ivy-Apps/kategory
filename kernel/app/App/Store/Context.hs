@@ -30,6 +30,7 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Codec (handoverReasonText)
 import Engine.Store.Column (runIdValue)
 import Engine.Store.Projection (Projection (..), enumIn, enumLiteral, spellings)
 import Engine.Store.Table (
@@ -49,16 +50,9 @@ import Facts.Notes.Data.Stored.Stopgap (
     stopgapKeyText,
  )
 import Numeric.Natural (Natural)
-import Run.Codec (handoverReasonText)
-import Run.Event (
-    Envelope (..),
-    Event (..),
-    Handover (..),
-    RunLabel,
-    labelsOf,
-    runLabelText,
- )
-import Run.Fold (RunState (..))
+import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Run.Event (Envelope (..), Event (..), labelsOf)
+import Run.State (RunState (..))
 import Shared.Json (jsonText)
 import Shared.Stored.Artifact (
     Artifact (..),
@@ -73,6 +67,7 @@ import Shared.Stored.Artifact (
  )
 import Shared.Stored.IJson (ijsonValue)
 import Shared.Stored.Id (RunId, SpanId (..), TaskRef (..))
+import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (nonBlankText, taskIdText)
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Tier (Tier, tierText)

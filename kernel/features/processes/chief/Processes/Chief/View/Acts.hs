@@ -10,9 +10,10 @@ module Processes.Chief.View.Acts (
 import Data.List (genericLength, genericSplitAt, sortOn)
 import Data.Ord (Down (..))
 import Data.Time (UTCTime)
+import Engine.Run.Stored.Event (AgentLaunch)
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (Act (..), ChiefEvent (..), Deed)
-import Run.Event (AgentLaunch, Envelope (..), Event (Chief, Launched))
+import Run.Event (Envelope (..), Event (Chief, Launched))
 
 data Row
     = DeedRow UTCTime Deed

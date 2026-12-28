@@ -240,7 +240,7 @@ module App.Testlib.World (
 ) where
 
 import App.Next (PullRequest (..), Readiness (..))
-import App.Record (Slot, fillWith)
+import App.Record (fillWith)
 import App.Shell qualified as Shell
 import App.Store.Log qualified as RunLog
 import App.Testlib.Doubles.Log (runLogInMemory)
@@ -283,6 +283,7 @@ import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Effectful.State.Static.Local (runState)
 import Engine.Graph.Flow (AgentRole (..), roleText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -301,7 +302,19 @@ import Engine.Store.Testlib.Doubles.Log (
     withAccess,
  )
 import Engine.Store.Upcast (shipped)
+import Facts.Review.Data.Stored.Conversation qualified as Conversation (
+    Conversation (..),
+ )
 import Facts.Review.Data.Stored.Slot qualified as Review
+import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Diff (..),
+    Source (..),
+    SourceKind (..),
+    SourceOrigin (..),
+    sourceKind,
+    sourceKindText,
+ )
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Conversation qualified as Conversation
 import Facts.Review.Logic.Evolve qualified as Reviewer
@@ -309,7 +322,6 @@ import Facts.Review.Logic.Gather (DiffFolder (..), gatherQuery)
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
-import Facts.Review.View.Render (Hunk (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Effects.Sessions (SessionState)
 import Processes.Chief.Logic.Lineage (leaderOf)
@@ -330,8 +342,8 @@ import Processes.Hooks.Data.Stored.Observation (
     SessionEndReason (EndedByChiefsClose),
  )
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
-import Run.Codec (eventType)
-import Run.Event (Envelope (..), Event (..), Source (..), Start (..))
+import Run.Commands (Slot)
+import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.Event qualified as Task (Task (flow))
 import Run.EventCodec (Decoded (..), decodeRow, eventRow)
 import Shared.Effects.Clock (Clock (..))

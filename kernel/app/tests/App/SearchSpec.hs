@@ -10,11 +10,12 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
+import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Engine.Store.Query (Bounds (..), parseSince)
 import Engine.Store.Search (searchWords)
 import Run.Event
-import Run.Testlib.EventGen (drafted)
-import Run.Testlib.LogLines (inSession, noted, told)
+import Run.Testlib.EventGen (drafted, goalTold, ruleTold)
+import Run.Testlib.LogLines (inSession, noted)
 import Run.Testlib.Store.Fixtures (atStore, cellsOf, raw, writeLogs)
 import Shared.Stored.FlowName (ReviewedFlow (PrReview))
 import Shared.Stored.Words (tshow)
@@ -360,8 +361,7 @@ spec = describe "App.Search" $ do
             "The new page asks for a name and a new password."
         , logOn "dark" user Nothing . onDay $
             goal "Let the user pick a theme"
-                :| [ told
-                        RuleInstruction
+                :| [ ruleTold
                         "The contrast of the buttons is too low in dark mode, fix that too"
                    , noted "The theme is kept per device."
                    ]
@@ -400,7 +400,7 @@ spec = describe "App.Search" $ do
         "Refresh the OAuth token before it expires, so a long build is not logged out"
     engineerRun name aim said = logOn name user Nothing (onDay (goal aim :| [noted said]))
     zebra = noted "zebra"
-    goal = told GoalInstruction
+    goal = goalTold
     stopped = Stopped (Stop (Gave Blocked) "out of options")
     draft = DraftPr (Url "https://github.com/o/r/pull/1") (Branch "main") (Branch "work")
     readyLine = "or search every stored text: state sql \"" <> readySql <> "\"\n"

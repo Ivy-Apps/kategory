@@ -39,15 +39,7 @@ import Engine.Graph.Flow (AgentRole)
 import Engine.Run.Stored.Span (SpanEnding (..), SpanStart (..))
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Run.Event (
-    Envelope (..),
-    Event (..),
-    RunLabel,
-    artifactsOf,
-    lastEnd,
-    parseRunLabel,
-    spansOf,
- )
+import Run.Event (Envelope (..), Event (..), artifactsOf, lastEnd, spansOf)
 import Shared.List (lastMaybe)
 import Shared.Show (utf8Bytes)
 import Shared.Stored.Artifact (
@@ -61,6 +53,7 @@ import Shared.Stored.Artifact (
     newest,
  )
 import Shared.Stored.Id (SpanId (..))
+import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Words (tshow)
 
