@@ -4772,30 +4772,54 @@ chiefMerge pr judged = runErrorNoCallStack $ do
             ChiefMerge.Refuse why -> throwError . mergeRefused url . mergeRefusedText $ why
             ChiefMerge.AlreadyMerged head' -> pure (mergedLine url head')
             ChiefMerge.MayMerge mergeable -> do
-                notHeldByRoadmap pr (membersOf runs) mergeable.commits.head
+                -- Without the lock: a log that cannot be written stops no merge.
+                (_, chief) <-
+                    orStop (replayed (NonEmpty.head runs.chiefLog).run runs.chiefLog)
+                let item = MergeGuard.itemOfPr pr chief.roadmap
+                for_ item $
+                    notHeldByRoadmap pr (membersOf runs) mergeable.commits.head chief.roadmap
                 change <-
                     orStop
                         . Bifunctor.first (mergeFailed url . ("its change could not be read: " <>))
                         =<< changeSince pr.repo (membersOf runs) now'.mainHeads mergeable.commits
                 changeJudged pr judged mergeable change
                 -- The keys as the watch showed them: once merged, GitHub tells another state.
-                mergeNow url runs held mergeable (foldMap (Inbox.pullKeys . (.read)) now'.pulls)
+                mergeNow
+                    url
+                    runs
+                    held
+                    mergeable
+                    (mergeRecord mergeable.commits.approved item (Fold.autonomousNow chief))
+                    (foldMap (Inbox.pullKeys . (.read)) now'.pulls)
 
-{- | A PR of chief's roadmap that the roadmap holds at this head ends the merge,
-and so does one it cannot tell of. Any other PR passes.
+-- | Why the merge is right: the head approved, the PR's item if it has one, and the mode's line if it is on.
+mergeRecord ::
+    Artifact.Sha -> Maybe Roadmap.ItemId -> Maybe Natural -> ChiefEvent.MergeRecord
+mergeRecord approved item mode =
+    ChiefEvent.MergeRecord
+        { approved
+        , mergedAs = maybe ChiefEvent.OutsideRoadmap ChiefEvent.AsItem item
+        , mode = maybe ChiefEvent.WithUser ChiefEvent.Autonomous mode
+        }
+
+{- | A PR of this item that the roadmap holds at this head ends the merge, and so
+does one it cannot tell of.
 -}
 notHeldByRoadmap ::
     (Error Failure :> es, Shell es) =>
-    PrAddress -> [Member] -> Artifact.Sha -> Eff es ()
-notHeldByRoadmap pr members head' = do
-    roadmap <- orStop =<< onChiefLog (\_ run _ -> ([], Right run.state.roadmap))
-    for_ (MergeGuard.itemOfPr pr roadmap) $ \item -> do
-        held <-
-            orStop
-                . Bifunctor.first
-                    (mergeFailed url . ("what its branch holds could not be read: " <>))
-                =<< MergeGuard.mergeGuard branchHolds roadmap item
-        for_ held $ throwError . mergeHeld url (Roadmap.finalHeads roadmap item)
+    PrAddress ->
+    [Member] ->
+    Artifact.Sha ->
+    Roadmap.Roadmap ->
+    Roadmap.ItemId ->
+    Eff es ()
+notHeldByRoadmap pr members head' roadmap item = do
+    held <-
+        orStop
+            . Bifunctor.first
+                (mergeFailed url . ("what its branch holds could not be read: " <>))
+            =<< MergeGuard.mergeGuard branchHolds roadmap item
+    for_ held $ throwError . mergeHeld url (Roadmap.finalHeads roadmap item)
   where
     url = Artifact.prUrl pr
     branchHolds lower = runExceptT $ do
@@ -4822,15 +4846,16 @@ mergeNow ::
     Runs ->
     (Lineage, HeldPr) ->
     Mergeable ->
+    ChiefEvent.MergeRecord ->
     [ItemKey] ->
     Eff es Text
-mergeNow url runs held mergeable approved = do
+mergeNow url runs held mergeable why approved = do
     gh <- Gh.prMerge (snd held).url head'
     after' <- heldPullNow url runs held
     case ChiefMerge.landed head' (foundIn after') of
         ChiefMerge.Landed ->
             (wordsText mergeable.words <> mergedLine url head')
-                <$ noteActed (ChiefEvent.Merged url head' ChiefEvent.NotRecorded) approved
+                <$ noteActed (ChiefEvent.Merged url head' (ChiefEvent.Recorded why)) approved
         ChiefMerge.LandedOther other ->
             throwError . mergeFailed url $
                 "it merged at another head, " <> Artifact.shaText other
