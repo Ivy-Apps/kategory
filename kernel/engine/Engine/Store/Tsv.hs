@@ -20,12 +20,10 @@ module Engine.Store.Tsv (
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Char (isControl)
-import Data.Function (applyWhen)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Data.Word (Word8)
-import Numeric (showHex)
+import Shared.Stored.Words (hexText)
 
 -- | A query's result: its column names, and its rows in order.
 data Result = Result {header :: [Text], rows :: [[Cell]]}
@@ -54,7 +52,9 @@ terminalLines = Text.concatMap visible . Text.concat . map (tsvLine . map (maybe
     visible c
         | isControl c && c `notElem` ['\t', '\n'] =
             Text.concat
-                ["\\x" <> hex byte | byte <- ByteString.unpack (encodeUtf8 (Text.singleton c))]
+                [ "\\x" <> hexText [byte]
+                | byte <- ByteString.unpack (encodeUtf8 (Text.singleton c))
+                ]
         | otherwise = Text.singleton c
 
 tsvLine :: [Cell] -> Text
@@ -64,10 +64,7 @@ cell :: Cell -> Text
 cell = \case
     Null -> "\\N"
     Text text -> Text.concatMap escaped text
-    Blob bytes -> "\\\\x" <> Text.concat (map hex (ByteString.unpack bytes))
-
-hex :: Word8 -> Text
-hex byte = Text.pack . applyWhen (byte < 16) ('0' :) $ showHex byte ""
+    Blob bytes -> "\\\\x" <> hexText (ByteString.unpack bytes)
 
 escaped :: Char -> Text
 escaped = \case

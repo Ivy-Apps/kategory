@@ -25,7 +25,7 @@ import Engine.Graph.Step (
     StateName (..),
  )
 import Facts.Review.Data.Stored.Reviewer (groupRole, laneRole, spawnable)
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
+import Facts.Review.Logic.Roles qualified as Roles
 import Run.Catalog (AnyStep (..), stepNamed)
 import Run.Table (
     Row (..),
@@ -77,11 +77,11 @@ spec = describe "Run.Table" $ do
             steps <- loadSteps
             for_ (filter spawnable [minBound .. maxBound]) $ \lane ->
                 (laneRole lane, lookup (laneRole lane) (families steps))
-                    `shouldBe` (laneRole lane, Just Fan.reviewer)
+                    `shouldBe` (laneRole lane, Just Roles.reviewer)
 
         it "lists the requirement group's role in the reviewer family" $ do
             steps <- loadSteps
-            lookup groupRole (families steps) `shouldBe` Just Fan.reviewer
+            lookup groupRole (families steps) `shouldBe` Just Roles.reviewer
 
         it "puts a role the list lacks, a harness's own agent, in its own family" $ do
             steps <- loadSteps

@@ -31,7 +31,6 @@ import Facts.Review.Testlib.Fixtures (path)
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Show (tshow)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.GitTree (
     BlobId (..),
@@ -41,6 +40,7 @@ import Shared.Stored.GitTree (
     parseListing,
     pathspec,
  )
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)
 import Test.Hspec (describe, it, runIO, shouldBe)
 import Test.Hspec qualified as Hspec

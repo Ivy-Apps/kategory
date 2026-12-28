@@ -181,6 +181,8 @@ import Facts.Gaps.Data.Stored.Gap (GapChange, GapMove)
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Gaps.Logic.Report qualified as Gaps
+import Facts.Questions.Data.Derived.Pending qualified as Asked (Pending (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
@@ -206,11 +208,13 @@ import Facts.Review.Data.Stored.Finding (
     pathFromTop,
     undecidedText,
  )
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (parseSlot, slotText)
 import Facts.Review.Data.Stored.Slot qualified as Review
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Review.Logic.Seed (
     GroupCount (..),
     TierRefusal (..),
@@ -221,7 +225,12 @@ import Facts.Review.Logic.Seed (
  )
 import Facts.Review.Logic.Verification (Quote (..), VerifierGroup)
 import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (Slice, id, job),
+    SliceJob (..),
+    SliceMove (..),
+ )
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (Kept))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Slice qualified as Slice
@@ -286,8 +295,6 @@ import Run.Codec (handoverReasonText, reasonText, stopText)
 import Run.Codec qualified as Codec
 import Run.Event (
     AgentLaunch (AgentLaunch),
-    Asker (..),
-    Asking (..),
     Event (
         CauseOwned,
         FedBack,
@@ -305,15 +312,9 @@ import Run.Event (
     ),
     Handover (..),
     Note (..),
-    Problem,
     RefusalCode (..),
-    ReviewerMove (..),
     RunLabel,
-    Slice (Slice),
-    SliceJob (..),
-    SliceMove (..),
     Start (flow),
-    TaskState (Kept),
     parseRunLabel,
  )
 import Run.Event qualified as Event
@@ -337,7 +338,7 @@ import Run.Strictness (
  )
 import Run.Strictness qualified as Strictness
 import Run.Table (Steps, agentRoles, families, familyOf)
-import Shared.Show (parsePositive, spanText, sqlLoad, sqlText, tshow)
+import Shared.Show (spanText, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     AbsPath,
     FileKind,
@@ -389,6 +390,8 @@ import Shared.Stored.Id (
     shardIdText,
     sliceIdText,
  )
+import Shared.Stored.Problem (Problem)
+import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, parseQId, qidText)
 import Shared.Stored.StepArtifact (
     Base,
@@ -434,6 +437,7 @@ import Shared.Stored.Text (
     verbatimText,
  )
 import Shared.Stored.Tier (Tier, tierChoice, tierMeaning, tierText)
+import Shared.Stored.Words (parsePositive, tshow)
 import System.FilePath (dropTrailingPathSeparator, normalise)
 import Text.Read (readMaybe)
 
@@ -4000,14 +4004,14 @@ jobProblems = \case
 -- | The @--row@ and @--unmet@ flags that name these problems to a fix slice.
 problemFlags :: [Problem] -> [Text]
 problemFlags = foldMap $ \case
-    Event.Row (Label label) -> ["--row", Artifact.shellWord label]
-    Event.Unmet (Artifact.Keyed rid _) -> ["--unmet", Requirement.requirementIdText rid]
+    Problem.Row (Label label) -> ["--row", Artifact.shellWord label]
+    Problem.Unmet (Artifact.Keyed rid _) -> ["--unmet", Requirement.requirementIdText rid]
     -- A legacy verdict or a failing check: no pick picks one, no fix slice holds one.
-    Event.Unmet (Artifact.Legacy _) -> []
-    Event.Failing _ -> []
+    Problem.Unmet (Artifact.Legacy _) -> []
+    Problem.Failing _ -> []
 
 problemsText :: (Foldable t) => t Problem -> Text
-problemsText = Text.intercalate ", " . map Event.problemText . toList
+problemsText = Text.intercalate ", " . map Problem.problemText . toList
 
 {- | A refusal of the fold, as the reader acts on it: what, why, and the
 commands to run instead, from the edges out of where the run is that the
@@ -4337,7 +4341,7 @@ explain g strict fuel at = \case
         refused
             ("verifier " <> Verifier.groupText group)
             "its prompt is not its brief: spawn it again with the whole output of this line as its prompt, as printed"
-            (briefCommand Fan.verifier (OfVerifier group))
+            (briefCommand Roles.verifier (OfVerifier group))
     -- No command writes a review event yet: its steps' writers fix what they log.
     ReviewRefused refusal -> case refusal of
         Log.UnknownFinding fid ->

@@ -13,7 +13,7 @@ module App.Recorded (
 import Data.Text (Text)
 import Engine.Graph.Step (StateName, stateNameText)
 import Numeric.Natural (Natural)
-import Shared.Show (tshow)
+import Shared.Stored.Words (tshow)
 
 -- | One event written: its number, its name and where it left the run.
 data Moved = Moved {seq :: Natural, event :: Text, reached :: StateName}

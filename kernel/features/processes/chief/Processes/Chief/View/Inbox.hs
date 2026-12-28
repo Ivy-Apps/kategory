@@ -42,13 +42,14 @@ import Processes.Chief.Logic.Waiting (
  )
 import Processes.Chief.View.PullState (pullStateText, whyText)
 import Run.Codec (stopText)
-import Shared.Show (onOneLine, timeText)
+import Shared.Show (onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.Id (Digest (..), SessionId (..), runIdText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (repoText, shaText, urlText)
 import Shared.Stored.Text (oneLineText)
+import Shared.Stored.Words (timeText)
 
 {- | With the plans of 'Processes.Chief.Logic.Inbox.plansIn' as read just now: one that
 is not among them could not be read.

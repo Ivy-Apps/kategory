@@ -57,6 +57,7 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopCause (..))
 import Engine.Run.Stored.Principal (ChildTask (..), principalShape)
 import Facts.Workgraph.Data.Stored.Step.Fan (fixer)
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (Epic, epicPr)
 import Facts.Workgraph.Logic.Epic qualified as Epic (Epic (..))
 import Facts.Workgraph.Logic.Task (TaskWork)
@@ -76,7 +77,6 @@ import Run.Event (
     Session (..),
     Source (Cli),
     Start (..),
-    TaskState (..),
     artifactsOf,
     isObservation,
  )

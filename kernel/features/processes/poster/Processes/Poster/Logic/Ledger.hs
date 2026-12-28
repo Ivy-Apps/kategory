@@ -63,9 +63,10 @@ import Facts.Review.Logic.Post (
     withLine,
  )
 import Numeric.Natural (Natural)
-import Shared.Show (counted, parsePositive, tshow)
+import Shared.Show (counted)
 import Shared.Stored.Login (Login (..))
 import Shared.Stored.StepArtifact (Sha)
+import Shared.Stored.Words (parsePositive, tshow)
 
 -- | A pull request's number in its repository, from 1.
 newtype PrNumber = PrNumber Natural

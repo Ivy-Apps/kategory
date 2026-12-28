@@ -61,12 +61,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, diffUTCTime)
 import Engine.Graph.Flow (AgentRole (..), Runner (..), qualifyEvent, roleText)
-import Engine.Graph.Graph (
-    Edge (..),
-    Node (..),
-    OpenGraph (..),
-    Place (..),
- )
+import Engine.Graph.Graph (Edge (..), Node (..), OpenGraph (..), Place (..))
 import Engine.Graph.Step (
     EventName (..),
     SomeStep (..),
@@ -99,6 +94,8 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (
     Question (..),
     byWeight,
@@ -118,10 +115,7 @@ import Facts.Review.Data.Stored.Finding (
     locationText,
  )
 import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Reviewer (
-    ReviewerId (..),
-    originText,
- )
+import Facts.Review.Data.Stored.Reviewer (ReviewerId (..), originText)
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..), slotText)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Fence (fenced)
@@ -130,6 +124,7 @@ import Facts.Review.Logic.Seed (Tiered (..))
 import Facts.Review.Logic.Verification (VerifierGroup, quoteText)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.View.Packet (packet, readerSources, verifierText)
+import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceJob (..))
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
 import Facts.Workgraph.Logic.Epic (
     Epic,
@@ -166,8 +161,6 @@ import Processes.Hooks.Logic.Hook (
 import Run.Catalog (AnyStep (..))
 import Run.Codec (stopText)
 import Run.Event (
-    Asker (..),
-    Asking (..),
     Decider (..),
     Envelope (..),
     Event (Observed, SelfResumed),
@@ -175,19 +168,14 @@ import Run.Event (
     Proof (..),
     ProofSource (..),
     RunLabel,
-    Slice (..),
-    SliceJob (..),
     Start (..),
     labelsOf,
-    problemText,
     runLabelText,
  )
 import Run.Fold (
     Answer (..),
     Holder (..),
-    Pending (..),
     RunState (..),
-    Waits (..),
     askedAt,
     fanAt,
     fanIn,
@@ -213,7 +201,7 @@ import Run.Table (
     securityReferences,
     stepsRunBy,
  )
-import Shared.Show (breaksLine, jsonText, timeText, tshow)
+import Shared.Show (jsonText)
 import Shared.Stored.Artifact (AbsPath, absPathText, uriText)
 import Shared.Stored.FilePath (pathText)
 import Shared.Stored.FlowName (
@@ -233,6 +221,7 @@ import Shared.Stored.Id (
     numberedText,
     runIdText,
  )
+import Shared.Stored.Problem (problemText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (
     Base (..),
@@ -258,6 +247,7 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Text (oneLineText, verbatimText)
+import Shared.Stored.Words (breaksLine, timeText, tshow)
 
 {- | Where the run is and what it carries: step, mode, rounds, tasks,
 the tasks of each breakdown a later one replaced, questions, rulings, the

@@ -8,7 +8,7 @@ import Data.Foldable (for_)
 import Data.Text qualified as Text
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
 import Run.Event (Envelope (..), Event (FedBack))
-import Run.Testlib.EventGen (titled)
+import Shared.Testlib.Spelled (titled)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec

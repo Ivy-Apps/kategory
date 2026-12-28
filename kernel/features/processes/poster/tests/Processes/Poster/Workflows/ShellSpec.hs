@@ -42,13 +42,7 @@ import Processes.Poster.Testlib.Fixtures (
     planOf,
     start,
  )
-import Shared.Stored.StepArtifact (Sha, parseSha, shaText)
-import Shared.Testlib.Doubles.Clock (runClockFake)
-import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
-import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
-import Shared.Testlib.Doubles.FileSystem (Disk (..), runFileSystemInMemory)
-import Shared.Testlib.Doubles.Random (runRandomFixed)
-import Shared.Testlib.GithubFake (
+import Processes.Poster.Testlib.GithubFake (
     Comment (..),
     Crashed (..),
     Fault (..),
@@ -59,6 +53,12 @@ import Shared.Testlib.GithubFake (
     ReviewState (..),
     runGitHubFake,
  )
+import Shared.Stored.StepArtifact (Sha, parseSha, shaText)
+import Shared.Testlib.Doubles.Clock (runClockFake)
+import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
+import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
+import Shared.Testlib.Doubles.FileSystem (Disk (..), runFileSystemInMemory)
+import Shared.Testlib.Doubles.Random (runRandomFixed)
 import System.Exit (ExitCode (..))
 import Test.Hspec (Expectation, Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)

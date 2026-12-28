@@ -4,7 +4,7 @@ the store's queries read it, to order events across runs.
 What a row means is "Run.EventCodec"'s. Beside it the table's DDL, its
 append-only triggers and its row's 'Insert'.
 -}
-module Engine.Store.EventRow (EventRow (..), table, triggers, eventInsert) where
+module Engine.Store.EventRow (EventRow (..), placingTypes, table, triggers, eventInsert) where
 
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -34,6 +34,12 @@ data EventRow = EventRow
     -- ^ The column @data@: one JSON object.
     }
     deriving stock (Eq, Show)
+
+{- | The event types that place a run at a worktree: its start, then each
+move. A run's latest is the one that placed it where it is now.
+-}
+placingTypes :: [Text]
+placingTypes = ["started", "worktree_moved"]
 
 table :: Table
 table =

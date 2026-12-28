@@ -26,6 +26,7 @@ import Engine.Graph.Effect (Waiting (..))
 import Engine.Graph.Flow (AgentRole (..), scopePath, unqualify)
 import Engine.Graph.Step (StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
+import Engine.Run.Codec (tokenWordName)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -63,6 +64,7 @@ import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Upcast (shipped)
+import Engine.Testlib.SpanGen (genResponse)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
 import Facts.Gaps.Data.Stored.Gap (
@@ -78,10 +80,15 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Testlib.GapGen (bareGap, gapText)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
+import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Codec (questionKindName)
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
@@ -105,6 +112,7 @@ import Facts.Review.Data.Stored.Reviewer (
     Reviewer (..),
     ReviewerId (..),
  )
+import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
@@ -119,13 +127,22 @@ import Facts.Review.Logic.Seed (Tier (..), Tiered (..), noFacts)
 import Facts.Review.Logic.Skip (Filter (..))
 import Facts.Review.Logic.TestCode (TestMarks (..), noMarks)
 import Facts.Review.Logic.Verification qualified as Verification
+import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
-import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures qualified as Review
+import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genTier)
+import Facts.Review.Testlib.ShardGen (genShard, plannedShard)
 import Facts.Review.View.Render (Hunk (..))
+import Facts.Workgraph.Data.Stored.Slice (
+    Slice (..),
+    SliceJob (..),
+    SliceMove (..),
+ )
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), engineers)
+import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
+import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (
     Gen,
     LabelName,
@@ -168,34 +185,23 @@ import Run.Codec (
     eventType,
     handoverReasonText,
     taskStateKind,
-    tokenWordName,
     waitingText,
  )
 import Run.Event (
     About (..),
-    Asker (..),
-    Asking (..),
     Decider (..),
-    DepsEdit (..),
     Envelope (..),
     Event (..),
     Handover (..),
     Instruction (..),
     InstructionKind (..),
-    Need (..),
     Note (..),
-    Problem (..),
     Proof (..),
     ProofSource (..),
     RefusalCode (..),
-    ReviewerMove (..),
     Session (..),
-    Slice (..),
-    SliceJob (..),
-    SliceMove (..),
     Source (..),
     Start (..),
-    TaskState (..),
     labelsOf,
     stepTook,
     tookIn,
@@ -207,54 +213,24 @@ import Run.EventCodec (
     decodeRow,
     dumpLine,
     eventRow,
-    questionKindName,
     runRow,
  )
 import Run.Testlib.EventGen (
-    aWait,
-    absolutePath,
     actOn,
     answeredHere,
-    bareGap,
-    causeId,
     corrected,
-    epicNamed,
-    gapText,
     genDecider,
     genEnvelope,
-    genFacts,
     genInstruction,
     genItem,
-    genJson,
-    genObject,
-    genPlaced,
-    genResponse,
-    genShard,
-    genStart,
-    genTaskState,
-    genText,
-    genTier,
-    ijson,
-    launchIn,
-    line,
-    listedOf,
-    oneLine,
-    plannedShard,
     provenBy,
-    replacing,
-    runId,
-    runLabels,
-    shardId,
-    sliceId,
-    stopgapKey,
-    titled,
-    unlabelled,
-    untiered,
-    uri,
-    verbatim,
  )
+import Run.Testlib.LogLines (line, unlabelled, untiered)
+import Run.Testlib.ObservationGen (aWait)
+import Run.Testlib.Outcomes (pickOf)
 import Run.Testlib.Payload.Fixtures (retiring)
-import Run.Testlib.RunGen (pickOf, plainTask, securityScope)
+import Run.Testlib.RunGen (securityScope)
+import Run.Testlib.SessionGen (genStart, launchIn, runLabels)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -288,6 +264,7 @@ import Shared.Stored.Id (
     parseSliceId,
  )
 import Shared.Stored.LineCounts (LineCounts (..), Lines (..))
+import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (
@@ -320,6 +297,24 @@ import Shared.Stored.Tier (Tier (Archive, Core, Useful))
 import Shared.Stored.Trigger (StartSource (Startup), Trigger (..))
 import Shared.Stored.Trigger qualified as Trigger
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.JsonGen (genJson, genObject)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    epicNamed,
+    ijson,
+    listedOf,
+    oneLine,
+    replacing,
+    requirementId,
+    runId,
+    shardId,
+    sliceId,
+    titled,
+    uri,
+    verbatim,
+ )
+import Shared.Testlib.TaskFixtures (plainTask)
+import Shared.Testlib.TextGen (genText)
 import Test.Hspec (
     Expectation,
     HasCallStack,

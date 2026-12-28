@@ -2,8 +2,8 @@
 API an agent queries with @state sql@. Each is its @CREATE VIEW@ statement
 exactly as SQLite stores it in @sqlite_schema.sql@, comments kept and no
 @;@, so the open that checks the projections' DDL checks the views too, and
-a changed view is made anew by the same rebuild. View text is DDL: it lives
-beside the tables' DDL in "Engine.Store.Projection", and the store only runs it.
+a changed view is made anew by the same rebuild. View text is DDL, as the
+tables' beside their rows functions is, and the store only runs it.
 -}
 module App.Views (views) where
 
@@ -222,7 +222,8 @@ steps =
         ]
 
 {- | A slice's size is the slice_merged line's, read from its workers'
-commits as the lead recorded the merge ('Run.Event.SliceMerged').
+commits as the lead recorded the merge
+('Facts.Workgraph.Data.Stored.Slice.SliceMerged').
 -}
 sliceMerges :: Text
 sliceMerges =

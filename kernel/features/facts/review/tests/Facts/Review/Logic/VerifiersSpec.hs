@@ -30,12 +30,13 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Event (Event (Started, VerifierPlanted, VerifiersPastCap))
 import Run.Fold (RunState (..), replay)
-import Run.Testlib.EventGen (logOf, start)
+import Run.Testlib.EditEvents (groupsPlanted, groupsReplanted)
+import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (g)
-import Shared.Show (tshow)
 import Shared.Stored.Fuel (Fuel (..), atFuel, monotone)
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.StepArtifact (knownNonBlank)
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -82,7 +83,7 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
             $ do
                 fuel <- forAll Gen.enumBounded
                 decisions <- forAll genDecisions
-                let events = Verifier.planting fuel decisions Work.empty
+                let events = groupsPlanted fuel decisions Work.empty
                     planted = [findings | VerifierPlanted _ findings <- events]
                     past = concat [toList findings | VerifiersPastCap findings <- events]
                 assert
@@ -99,8 +100,8 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
 
         it
             "plants again only the findings no group took, numbered past the groups before"
-            $ let first = Verifier.planting Max (keeping [(Blocker, 1)]) Work.empty
-                  again = Verifier.planting Max (keeping [(Blocker, 1), (Major, 2)]) (folded first)
+            $ let first = groupsPlanted Max (keeping [(Blocker, 1)]) Work.empty
+                  again = groupsPlanted Max (keeping [(Blocker, 1), (Major, 2)]) (folded first)
                in again `shouldBe` [VerifierPlanted (VerifierGroup 2) (fid 2 :| [])]
 
     describe "caps" $
@@ -176,7 +177,7 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
 
         it "plants nothing past the cap" $
             uncurry
-                (Verifier.replanting Low blockerAndMajors Set.empty)
+                (groupsReplanted Low blockerAndMajors Set.empty)
                 (spendsLast 1 (folded planting9))
                 `shouldBe` []
 
@@ -189,13 +190,13 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
                 verified <- forAll (Set.fromList . map fid <$> Gen.subsequence [1 .. 12])
                 ops <- forAll (Gen.list (Range.linear 0 60) genSpanOp)
                 let decisions = keeping (zip severities [1 ..])
-                    replants = Verifier.replanting fuel decisions verified
+                    replants = groupsReplanted fuel decisions verified
                     -- Each op as the fold takes it, then the plants it brings, as the shell writes them.
                     run before op =
                         let after = step op before
                             planted = folded' after (replants before after)
                          in (planted, (before, after, planted))
-                    start' = folded (Verifier.planting fuel decisions Work.empty)
+                    start' = folded (groupsPlanted fuel decisions Work.empty)
                     trace = snd (mapAccumL run start' ops)
                 cover
                     5
@@ -257,7 +258,7 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
 
 -- | One Blocker and eight Majors at Low: the ninth group is past the cap of 8.
 planting9 :: [Event]
-planting9 = Verifier.planting Low blockerAndMajors Work.empty
+planting9 = groupsPlanted Low blockerAndMajors Work.empty
 
 blockerAndMajors :: Map FindingId Decision
 blockerAndMajors = keeping ((Blocker, 1) : [(Major, n) | n <- [2 .. 9]])
@@ -267,12 +268,12 @@ threeKept :: Map FindingId Decision
 threeKept = keeping [(Blocker, 1), (Major, 2), (Minor, 3)]
 
 atThree :: VerifierWork
-atThree = folded (Verifier.planting Max threeKept Work.empty)
+atThree = folded (groupsPlanted Max threeKept Work.empty)
 
 -- | The plants again of 'threeKept' at Max as the work moved from the first to the second.
 replantingThree :: Set FindingId -> (VerifierWork, VerifierWork) -> [Event]
 replantingThree verified (before, after) =
-    Verifier.replanting Max threeKept verified before after
+    groupsReplanted Max threeKept verified before after
 
 -- | The work after the move, with the plants it brings, no finding having a verdict.
 replanted :: (VerifierWork, VerifierWork) -> VerifierWork

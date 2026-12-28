@@ -21,7 +21,9 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Effectful (Eff, (:>))
+import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
+import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -43,25 +45,18 @@ import Run.Event hiding (Url)
 import Run.Event qualified as Event (Start (..))
 import Run.Fold qualified as Fold
 import Run.Stall (lastActivity)
-import Run.Testlib.EventGen (
-    asksWhich,
-    fuelSet,
-    genObservation,
-    inSession,
-    launchIn,
-    lineOf,
-    runId,
-    sliceId,
-    sliceOf,
-    start,
-    verbatim,
- )
-import Run.Testlib.RunGen (flowGraph, plainTask, tenXLog)
+import Run.Testlib.EventGen (asksWhich)
+import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
+import Run.Testlib.ObservationGen (genObservation)
+import Run.Testlib.RunGen (flowGraph, tenXLog)
+import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.Store.Fixtures (atStore, cellsOf, column, writeLogs)
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
 import Shared.Stored.Trigger (Trigger (ByInit))
+import Shared.Testlib.Spelled (runId, sliceId, verbatim)
+import Shared.Testlib.TaskFixtures (plainTask)
 import System.Directory (doesFileExist, listDirectory)
 import System.Environment (getEnv)
 import System.FilePath (takeExtension, (</>))

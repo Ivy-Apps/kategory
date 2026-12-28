@@ -19,14 +19,14 @@ import App.Store.Log (
     locked,
  )
 import App.Store.Log qualified as Log
-import App.Testlib.Doubles.Log (noRuns, runLogInMemory, written)
+import App.Testlib.Doubles.Log (runLogInMemory)
 import Control.Exception (IOException)
 import Control.Exception qualified as Exception
 import Control.Monad (replicateM_)
 import Data.ByteString (ByteString)
 import Data.Either (fromRight, isLeft)
 import Data.Foldable (for_, traverse_)
-import Data.List (isPrefixOf)
+import Data.List (isInfixOf, isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text qualified as Text
@@ -42,6 +42,9 @@ import Engine.Run.Stored.Principal (
     Parent (..),
     Principal (..),
  )
+import Engine.Store.Batch (Batch (..), Write (Append))
+import Engine.Store.Batch qualified as Batch (Write (Start))
+import Engine.Store.Blob (BlobRow (..), blobInsert)
 import Engine.Store.Effects.Impl.Connection (
     Bound (..),
     Durability (Full),
@@ -49,11 +52,12 @@ import Engine.Store.Effects.Impl.Connection (
     patience,
     withStore,
  )
-import Engine.Store.Effects.Impl.Events (Batch (..), Write (Append))
 import Engine.Store.Effects.Impl.Events qualified as Store
+import Engine.Store.Effects.Log (Position (..))
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
+import Engine.Store.Testlib.Doubles.Log (noRuns, written)
 import Engine.Store.Upcast (Upcasts, shipped, versionOf)
 import Facts.Review.Logic.Log qualified as ReviewLog
 import Facts.Usage.Testlib.UsageGen (genUsageRow)
@@ -72,17 +76,11 @@ import Run.Event (
 import Run.EventCodec (eventRow, runRow)
 import Run.Fold (Append (..), append, replay)
 import Run.Fold qualified as Fold
-import Run.Testlib.EventGen (
-    absolutePath,
-    genEnvelope,
-    genStart,
-    genTime,
-    inSession,
-    runId,
-    sessionBegun,
- )
+import Run.Testlib.EventGen (genEnvelope)
+import Run.Testlib.LogLines (inSession)
 import Run.Testlib.Payload.Fixtures (retiring)
 import Run.Testlib.RunGen (g)
+import Run.Testlib.SessionGen (genStart, sessionBegun)
 import Run.Testlib.Store.Fixtures (atStore, atStoreWith, record)
 import Shared.Stored.Artifact (Blob (..), blobKey, sha256Of, sha256Text)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
@@ -103,6 +101,8 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Trigger (StartSource (..), Trigger (..))
 import Shared.Testlib.Concurrently (bothAtOnce)
+import Shared.Testlib.IdGen (genTime)
+import Shared.Testlib.Spelled (absolutePath, runId)
 import System.FilePath ((</>))
 import System.IO.Error (ioeGetErrorString)
 import System.IO.Temp (withSystemTempDirectory)
@@ -161,6 +161,30 @@ spec = describe "App.Store.Log" $ do
                     atStore dir (Log.appendUsage (request :| []) >> Log.appendUsage (request :| []))
                     storeRows dir "SELECT count(*) FROM usage" ()
                 stored === [SQLite.Only (1 :: Int)]
+
+        it "stores no row of a kept batch when a later one breaks a CHECK" $
+            withSystemTempDirectory "state-store" $ \dir -> do
+                let path = dir </> "state" </> "kernel-v2.db"
+                    row digit sizeBytes =
+                        blobInsert
+                            BlobRow
+                                { sha256 = Text.replicate 64 digit
+                                , sizeBytes
+                                , content = "the plan"
+                                }
+                    good = row "a" 8
+                    missized = row "b" 9
+                    keeping store = Store.keep store (good :| [missized])
+                atStore dir Log.open
+
+                failed <-
+                    Exception.try @IOException
+                        (withStore patience Refresh Full path (Log.projected shipped) keeping)
+
+                either (Just . ioeGetErrorString) (const Nothing) failed
+                    `shouldSatisfy` any ("blobs_size_bytes_matches_content" `isInfixOf`)
+                storeRows dir "SELECT count(*) FROM blobs" ()
+                    `shouldReturn` [SQLite.Only (0 :: Int)]
 
         it "throws on a stored blob whose content does not hash to its key" $
             withSystemTempDirectory "state-store" $ \dir -> do
@@ -293,14 +317,14 @@ inMemory upcasts seeded byHand program =
         for_ byHand $ \write ->
             get
                 >>= either (throwIO . userError) put
-                    . written (runId (runOf write)) (Batch write [])
+                    . written (runOf write) (Batch write [])
         program
 
 -- | The run a write's rows belong to.
 runOf :: Write -> Text.Text
 runOf = \case
     Append (row :| _) -> row.runId
-    Store.Start _ (row :| _) -> row.runId
+    Batch.Start _ (row :| _) -> row.runId
 
 contract :: Backend -> Spec
 contract on = do
@@ -426,7 +450,7 @@ contract on = do
                         , movedBy (line other)
                         , movedBy (line grandchild)
                         , movedBy (line child *> line top)
-                        , Log.rootsMovedSince (Log.Position 0)
+                        , Log.rootsMovedSince (Position 0)
                         ]
                     )
 
@@ -530,7 +554,7 @@ contract on = do
             on
                 shipped
                 [started top]
-                [ Store.Start index (unknownStart :| [])
+                [ Batch.Start index (unknownStart :| [])
                 | Just index <- [runRow (childOf top child)]
                 ]
                 (children top)

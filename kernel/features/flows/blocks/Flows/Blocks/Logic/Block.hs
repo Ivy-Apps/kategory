@@ -82,6 +82,7 @@ import Facts.Review.Data.Stored.Step.ReviewRun (
     Sing (..),
     riskLoop,
  )
+import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Workgraph.Data.Stored.Step.Build (BuildStep (..), Sing (..))
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
 import GHC.TypeLits (Symbol)
@@ -229,9 +230,9 @@ prReview =
             :> Do Verified
             :> Do HandBack
   where
-    reviewers = Group Fan.reviewAgents (Agents Fan.reviewer)
+    reviewers = Group Fan.reviewAgents (Agents Roles.reviewer)
     -- The run's verifiers: the await waits on its planted groups too ('Fan.awaitedNamed').
-    verifiers = Group Fan.verifiers (Agents Fan.verifier)
+    verifiers = Group Fan.verifiers (Agents Roles.verifier)
 
 type PrReviewS =
     HandleS
@@ -271,7 +272,7 @@ reviewCore =
         :> Do HandBack
   where
     -- The run's reviewers: the await waits on them too ('Fan.awaitedNamed').
-    reviewers = Group Fan.reviewAgents (Agents Fan.reviewer)
+    reviewers = Group Fan.reviewAgents (Agents Roles.reviewer)
 
 type ReviewCoreS =
     LoopS
