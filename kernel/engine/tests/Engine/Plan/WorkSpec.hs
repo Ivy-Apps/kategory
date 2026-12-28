@@ -191,6 +191,41 @@ spec = describe "Engine.Plan.Work" $ do
             both <> third === one <> (other <> third)
             (none <> one, one <> none) === (one, one)
 
+    it "moved first: the node leads, and the others keep their order" . hedgehog $ do
+        (graph, node) <- forAll genLive
+        moved <- evalEither (edit items (First node) graph)
+        let (chosen, others) = partition ((== node) . (.id)) (nodesOf items graph)
+        cover 10 "from behind another" (take 1 (nodesOf items graph) /= chosen)
+        cover 10 "several others" (length others > 1)
+        nodesOf items moved === chosen <> others
+
+    it "idempotent: a node moved first twice equals it moved once" . hedgehog $ do
+        (graph, node) <- forAll genLive
+        once <- evalEither (edit items (First node) graph)
+        edit items (First node) once === Right once
+
+    describe "a node moved first" $ do
+        it "is refused when the plan never had it" $
+            applied [added 1 [], Edit (First 9)] `shouldBe` Left (ChildGraph (Unknown 9))
+        it "is refused once dropped" $
+            applied [added 1 [], Drop 1, Edit (First 1)]
+                `shouldBe` Left (ChildGraph (Dropped 1))
+
+    describe "a dropped node of a kind with no worker" $ do
+        let two = applied [added 1 [], added 2 [1]]
+            dropOf node = (>>= first ChildGraph . dropNode workerless node)
+        it "leaves the plan, its id a tombstone" $
+            ( map (.id) . nodesOf workerless <$> dropOf 2 two
+            , dropOf 2 two >>= operated (added 2 [])
+            )
+                `shouldBe` (Right [1], Left (ChildGraph (Dropped 2)))
+        it "holds a second drop already" $
+            dropOf 2 (dropOf 2 two) `shouldBe` dropOf 2 two
+        it "is refused while a live node builds on it" $
+            dropOf 1 two `shouldBe` Left (ChildGraph (Needed 1 (2 :| [])))
+        it "is refused when the plan never had it" $
+            dropOf 9 two `shouldBe` Left (ChildGraph (Unknown 9))
+
     describe "a dropped node" $ do
         let dropped1 = applied [added 1 [], added 2 [], Drop 1]
         it "leaves the plan, its id a tombstone" $
@@ -438,6 +473,10 @@ spanItems =
             , inFlight = Unbounded
             }
 
+-- | The test kind with no worker.
+workerless :: Kind () Int Item Status
+workerless = itemsAs ()
+
 spanRetries :: PerFuel Natural
 spanRetries = PerFuel 0 1 2
 
@@ -542,9 +581,16 @@ genEdits = do
                 , (2, Edit . Change <$> (Item <$> genId <*> Gen.subsequence ids))
                 , (2, Drop <$> genId)
                 , (2, Edit <$> (Depend <$> genId <*> Gen.subsequence ids))
+                , (2, Edit . First <$> genId)
                 ]
             )
     pure (plan <> more)
+
+-- | A graph the edits make, and one of its live nodes.
+genLive :: Gen (Items, Int)
+genLive = do
+    graph <- Gen.filter (not . null . nodesOf items) (built <$> genEdits)
+    (graph,) <$> Gen.element (map (.id) (nodesOf items graph))
 
 -- | An edit of the plan, or a drop of a node: the drop is the runner's.
 data Op = Edit (Edit Int Item) | Drop Int
@@ -589,7 +635,8 @@ data Model = Model {live :: [Item], tombs :: [Int]}
 
 {- | The edit's rules on the model, with no worker ever at work: a node is
 added under a fresh id after the nodes it names, changed only while live and
-into no cycle, and dropped once no live node names it.
+into no cycle, moved first only while live, and dropped once no live node
+names it.
 -}
 modelEdit :: Model -> Op -> Either Refused Model
 modelEdit model = \case
@@ -599,6 +646,10 @@ modelEdit model = \case
         | otherwise -> model {live = model.live <> [item]} <$ named item.deps
     Edit (Change item) -> changed item
     Edit (Depend node deps) -> changed (Item node deps)
+    Edit (First node) -> do
+        alive node
+        let (chosen, others) = partition ((== node) . (.id)) model.live
+        Right model {live = chosen <> others}
     Drop node
         | node `elem` model.tombs -> Right model
         | node `notElem` liveIds -> Left (graph (Unknown node))
@@ -615,13 +666,15 @@ modelEdit model = \case
                     { live = filter ((/= node) . (.id)) model.live
                     , tombs = node : model.tombs
                     }
-    changed item
-        | item.id `elem` model.tombs = Left (graph (Dropped item.id))
-        | item.id `notElem` liveIds = Left (graph (Unknown item.id))
-        | otherwise = do
-            named item.deps
-            let next = [if other.id == item.id then item else other | other <- model.live]
-            if acyclic next then Right model {live = next} else Left Cyclic
+    alive node
+        | node `elem` model.tombs = Left (graph (Dropped node))
+        | node `notElem` liveIds = Left (graph (Unknown node))
+        | otherwise = Right ()
+    changed item = do
+        alive item.id
+        named item.deps
+        let next = [if other.id == item.id then item else other | other <- model.live]
+        if acyclic next then Right model {live = next} else Left Cyclic
 
 -- | Records of any node and revision, each stamped by a distinct seq, as each event is.
 genRecords :: Gen [(Int, (Int, Revision, Status))]
@@ -741,6 +794,7 @@ edgeless = \case
     Edit (Add n item) -> Edit (Add n item {deps = []})
     Edit (Change item) -> Edit (Change item {deps = []})
     Edit (Depend node _) -> Edit (Depend node [])
+    Edit (First node) -> Edit (First node)
     Drop node -> Drop node
 
 {- | No node builds on itself: Kahn's order, taking a node once no node left

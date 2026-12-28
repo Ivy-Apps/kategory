@@ -452,6 +452,29 @@ library facts-review
     , text
     , time
 
+library facts-roadmap
+  import:          shared-properties
+  hs-source-dirs:  features/facts/roadmap
+  exposed-modules:
+    Facts.Roadmap.Api
+    Facts.Roadmap.Data.Derived.Roadmap
+    Facts.Roadmap.Data.Derived.Standing
+    Facts.Roadmap.Data.Stored.Codec
+    Facts.Roadmap.Data.Stored.Event
+    Facts.Roadmap.Data.Stored.Item
+    Facts.Roadmap.Logic.Decide
+    Facts.Roadmap.Logic.Evolve
+    Facts.Roadmap.Logic.Merge
+    Facts.Roadmap.Logic.Standing
+    Facts.Roadmap.Logic.Take
+
+  build-depends:
+    , aeson
+    , containers
+    , kategory:engine
+    , kategory:shared
+    , text
+
 library facts-usage
   import:          shared-properties
   hs-source-dirs:  features/facts/usage
@@ -837,6 +860,21 @@ library facts-review-testlib
     , kategory:shared-testlib
     , text
     , time
+
+library facts-roadmap-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/roadmap/testlib
+  exposed-modules:
+    Facts.Roadmap.Testlib.Fixtures
+    Facts.Roadmap.Testlib.RoadmapGen
+
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:facts-roadmap
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
 
 library facts-usage-testlib
   import:          shared-properties, test-code
@@ -1364,6 +1402,33 @@ library facts-review-tests
     , text
     , time
 
+library facts-roadmap-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/roadmap/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsRoadmapSpecs
+  other-modules:
+    Facts.Roadmap.Data.Stored.CodecSpec
+    Facts.Roadmap.Data.Stored.ItemSpec
+    Facts.Roadmap.Logic.DecideSpec
+    Facts.Roadmap.Logic.EvolveSpec
+    Facts.Roadmap.Logic.MergeSpec
+    Facts.Roadmap.Logic.StandingSpec
+    Facts.Roadmap.Logic.TakeSpec
+
+  build-depends:
+    , aeson
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:engine
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 library facts-usage-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/facts/usage/tests
@@ -1754,6 +1819,13 @@ test-suite facts-review-test
   main-is:        Main.hs
   build-depends:  kategory:facts-review-tests
 
+test-suite facts-roadmap-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-roadmap-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-roadmap-tests
+
 test-suite facts-usage-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -1846,6 +1918,7 @@ test-suite unit-test
     , kategory:facts-questions-tests
     , kategory:facts-requirements-tests
     , kategory:facts-review-tests
+    , kategory:facts-roadmap-tests
     , kategory:facts-usage-tests
     , kategory:facts-workgraph-tests
     , kategory:flows-blocks-tests

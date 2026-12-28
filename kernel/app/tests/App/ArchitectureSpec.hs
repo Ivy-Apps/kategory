@@ -254,6 +254,7 @@ data Library
     | Questions
     | Requirements
     | ReviewFacts
+    | Roadmap
     | Usage
     | Workgraph
     | Architect
@@ -287,6 +288,7 @@ featureDirs = \case
     Questions -> ["features/facts/questions"]
     Requirements -> ["features/facts/requirements"]
     ReviewFacts -> ["features/facts/review"]
+    Roadmap -> ["features/facts/roadmap"]
     Usage -> ["features/facts/usage"]
     Workgraph -> ["features/facts/workgraph"]
     Architect -> ["features/flows/architect"]
@@ -325,6 +327,7 @@ allowed =
         Questions -> core
         Requirements -> core
         ReviewFacts -> core
+        Roadmap -> core
         Usage -> core
         Workgraph -> core
         Blocks -> inBlocks
@@ -941,6 +944,7 @@ inLayer = \case
         , "Facts.Review.Data.Stored.ReviewerMove"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
+        , "Facts.Roadmap."
         , "Facts.Workgraph.Data.Stored.Slice"
         , "Facts.Workgraph.Logic."
         , "Processes.Chief.Data.Stored.Event"
