@@ -347,12 +347,20 @@ library facts-gaps
   hs-source-dirs:  features/facts/gaps
   exposed-modules:
     Facts.Gaps.Api
+    Facts.Gaps.Data.Derived.Cluster
+    Facts.Gaps.Data.Derived.Draft
+    Facts.Gaps.Data.Derived.Report
+    Facts.Gaps.Data.Derived.State
     Facts.Gaps.Data.Stored.Codec
     Facts.Gaps.Data.Stored.Event
     Facts.Gaps.Data.Stored.Gap
     Facts.Gaps.Logic.Cluster
+    Facts.Gaps.Logic.Decide
+    Facts.Gaps.Logic.Evolve
+    Facts.Gaps.Logic.Line
     Facts.Gaps.Logic.Report
     Facts.Gaps.Logic.Similar
+    Facts.Gaps.Logic.Status
     Facts.Gaps.View.Report
     Facts.Gaps.View.Table
 
@@ -368,10 +376,13 @@ library facts-notes
   hs-source-dirs:  features/facts/notes
   exposed-modules:
     Facts.Notes.Api
+    Facts.Notes.Data.Derived.State
     Facts.Notes.Data.Stored.Codec
     Facts.Notes.Data.Stored.Event
     Facts.Notes.Data.Stored.Instruction
     Facts.Notes.Data.Stored.Stopgap
+    Facts.Notes.Logic.Decide
+    Facts.Notes.Logic.Evolve
 
   build-depends:
     , aeson
@@ -401,12 +412,21 @@ library facts-questions
   exposed-modules:
     Facts.Questions.Api
     Facts.Questions.Data.Derived.Pending
+    Facts.Questions.Data.Derived.Routing
+    Facts.Questions.Data.Derived.Ruling
+    Facts.Questions.Data.Derived.State
     Facts.Questions.Data.Stored.Asking
     Facts.Questions.Data.Stored.Codec
     Facts.Questions.Data.Stored.Decider
     Facts.Questions.Data.Stored.Event
     Facts.Questions.Data.Stored.Need
     Facts.Questions.Data.Stored.Question
+    Facts.Questions.Logic.Authority
+    Facts.Questions.Logic.Decide
+    Facts.Questions.Logic.Evolve
+    Facts.Questions.Logic.Route
+    Facts.Questions.Logic.Triage
+    Facts.Questions.View.Lines
     Facts.Questions.View.Proof
     Facts.Questions.View.Table
 
@@ -422,9 +442,16 @@ library facts-requirements
   hs-source-dirs:  features/facts/requirements
   exposed-modules:
     Facts.Requirements.Api
+    Facts.Requirements.Data.Derived.Judged
+    Facts.Requirements.Data.Derived.State
     Facts.Requirements.Data.Stored.Codec
     Facts.Requirements.Data.Stored.Event
     Facts.Requirements.Data.Stored.Requirement
+    Facts.Requirements.Logic.Decide
+    Facts.Requirements.Logic.Evolve
+    Facts.Requirements.Logic.Grouping
+    Facts.Requirements.Logic.Judge
+    Facts.Requirements.View.Lines
 
   build-depends:
     , aeson
@@ -1047,19 +1074,27 @@ library app-testlib
 library facts-gaps-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/gaps/testlib
-  exposed-modules: Facts.Gaps.Testlib.GapGen
+  exposed-modules:
+    Facts.Gaps.Testlib.GapGen
+    Facts.Gaps.Testlib.GapsGen
+
   build-depends:
     , hedgehog
     , kategory:engine
     , kategory:facts-gaps
+    , kategory:shared
     , kategory:shared-testlib
     , text
 
 library facts-notes-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/notes/testlib
-  exposed-modules: Facts.Notes.Testlib.StopgapGen
+  exposed-modules:
+    Facts.Notes.Testlib.NotesGen
+    Facts.Notes.Testlib.StopgapGen
+
   build-depends:
+    , containers
     , hedgehog
     , kategory:facts-notes
     , kategory:shared-testlib
@@ -1068,7 +1103,10 @@ library facts-notes-testlib
 library facts-questions-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/questions/testlib
-  exposed-modules: Facts.Questions.Testlib.QuestionGen
+  exposed-modules:
+    Facts.Questions.Testlib.QuestionGen
+    Facts.Questions.Testlib.QuestionsGen
+
   build-depends:
     , containers
     , hedgehog
@@ -1080,11 +1118,16 @@ library facts-questions-testlib
 library facts-requirements-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/requirements/testlib
-  exposed-modules: Facts.Requirements.Testlib.RequirementGen
+  exposed-modules:
+    Facts.Requirements.Testlib.Edits
+    Facts.Requirements.Testlib.RequirementGen
+
   build-depends:
     , hedgehog
     , kategory:facts-requirements
+    , kategory:shared
     , kategory:shared-testlib
+    , text
 
 library facts-review-testlib
   import:          shared-properties, test-code
@@ -1539,8 +1582,12 @@ library facts-gaps-tests
   other-modules:
     Facts.Gaps.Data.Stored.GapSpec
     Facts.Gaps.Logic.ClusterSpec
+    Facts.Gaps.Logic.DecideSpec
+    Facts.Gaps.Logic.EvolveSpec
+    Facts.Gaps.Logic.LineSpec
     Facts.Gaps.Logic.ReportSpec
     Facts.Gaps.Logic.SimilarSpec
+    Facts.Gaps.Logic.StatusSpec
     Facts.Gaps.View.ReportSpec
     Facts.Gaps.View.TableSpec
 
@@ -1566,7 +1613,11 @@ library facts-notes-tests
   hs-source-dirs:     features/facts/notes/tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsNotesSpecs
-  other-modules:      Facts.Notes.Data.Stored.StopgapSpec
+  other-modules:
+    Facts.Notes.Data.Stored.StopgapSpec
+    Facts.Notes.Logic.DecideSpec
+    Facts.Notes.Logic.EvolveSpec
+
   build-depends:
     , containers
     , hedgehog
@@ -1599,6 +1650,12 @@ library facts-questions-tests
   exposed-modules:    FactsQuestionsSpecs
   other-modules:
     Facts.Questions.Data.Stored.QuestionSpec
+    Facts.Questions.Logic.AuthoritySpec
+    Facts.Questions.Logic.DecideSpec
+    Facts.Questions.Logic.EvolveSpec
+    Facts.Questions.Logic.RouteSpec
+    Facts.Questions.Logic.TriageSpec
+    Facts.Questions.View.LinesSpec
     Facts.Questions.View.TableSpec
 
   build-depends:
@@ -1619,21 +1676,23 @@ library facts-requirements-tests
   hs-source-dirs:     features/facts/requirements/tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsRequirementsSpecs
-  other-modules:      Facts.Requirements.Data.Stored.RequirementSpec
+  other-modules:
+    Facts.Requirements.Data.Derived.StateSpec
+    Facts.Requirements.Logic.DecideSpec
+    Facts.Requirements.Logic.EvolveSpec
+    Facts.Requirements.Logic.GroupingSpec
+    Facts.Requirements.Logic.JudgeSpec
+    Facts.Requirements.View.LinesSpec
+
   build-depends:
     , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:engine
     , kategory:facts-requirements
     , kategory:facts-requirements-testlib
-    , kategory:facts-workgraph-testlib
-    , kategory:run
-    , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
-    , text
 
 library facts-review-tests
   import:             shared-properties, test-code

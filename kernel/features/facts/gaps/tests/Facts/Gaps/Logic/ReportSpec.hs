@@ -1,20 +1,16 @@
 module Facts.Gaps.Logic.ReportSpec (spec) where
 
 import Data.Text (Text)
+import Facts.Gaps.Data.Derived.Cluster (ClusterStatus (..))
+import Facts.Gaps.Data.Derived.Report (LoggedGap (..), ReportedGap (..))
+import Facts.Gaps.Data.Derived.State (GapStatus (..))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
     GapKind (..),
     GapSource (..),
-    GapStatus (..),
     Severity (..),
  )
-import Facts.Gaps.Logic.Cluster (ClusterStatus (..))
-import Facts.Gaps.Logic.Report (
-    LoggedGap (..),
-    ReportedGap (..),
-    ofRepo,
-    reported,
- )
+import Facts.Gaps.Logic.Report (ofRepo, reported)
 import Shared.Stored.Id (EventRef (..))
 import Shared.Stored.StepArtifact (Repo (..))
 import Shared.Testlib.Spelled (runId, uri)

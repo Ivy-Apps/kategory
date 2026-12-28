@@ -9,16 +9,12 @@ module Facts.Notes.Data.Stored.Stopgap (
     stopgapKeyText,
     stopgapKeyRule,
     StopgapAt (..),
-    Stopgap (..),
 ) where
 
 import Data.Char (isAsciiLower, isDigit)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Numeric.Natural (Natural)
-import Shared.Stored.IJson (IJson)
 import Shared.Stored.Id (TaskRef)
-import Shared.Stored.StepArtifact (NonBlank)
 
 {- | A key after OpenTelemetry's attribute naming: lowercase Latin letters,
 digits, @_@ and @.@ as the namespace delimiter; it starts with a letter,
@@ -50,13 +46,7 @@ stopgapKeyRule =
     "a key as OpenTelemetry names attributes: lowercase letters, digits, _ and ., starting with a letter, ending with a letter or digit, no two of _ and . in a row"
 
 {- | Where a stopgap lives: the run's when it names no task, else the task's.
-Its newest value is the one in force ("Run.Fold").
+Its newest value is the one in force ("Facts.Notes.Logic.Evolve").
 -}
 data StopgapAt = StopgapAt {scope :: Maybe TaskRef, key :: StopgapKey}
     deriving stock (Eq, Ord, Show)
-
-{- | A stopgap in force: the seq of the @stopgap_set@ line that set it, its
-value and why it was set. The seq is the store's row id (#552 s9, D2).
--}
-data Stopgap = Stopgap {seq :: Natural, value :: IJson, reason :: NonBlank}
-    deriving stock (Eq, Show)
