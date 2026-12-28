@@ -54,7 +54,7 @@ import Control.Monad qualified as Monad
 import Data.Aeson.Key qualified as Key
 import Data.Bifunctor qualified as Bifunctor
 import Data.Char (ord)
-import Data.Either (partitionEithers)
+import Data.Either (partitionEithers, rights)
 import Data.Foldable (find, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -97,7 +97,7 @@ import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
-    InstructionKind (AutonomousInstruction),
+    InstructionKind (..),
     instructionKindText,
  )
 import Facts.Notes.Data.Stored.Stopgap (
@@ -678,8 +678,9 @@ instructed =
             []
             [Flag "replaces" (slotName SeqSlot) Optional]
         $ \a -> case a.positional of
-            raw : words'@(_ : _) -> do
-                kind <- recordedKind raw
+            raw : words' -> do
+                kind <-
+                    maybe (Left (noKind raw)) recordedKind (parseByName instructionKindText raw)
                 Bifunctor.first Misshaped $ do
                     text <-
                         maybe
@@ -688,20 +689,24 @@ instructed =
                             (parseVerbatim (Text.unwords words'))
                     replaces <- traverse seqOf (option "replaces" a)
                     Right (Plain (OfNote (Instructed (Instruction kind text Nothing) replaces)))
-            _ -> Left (Misshaped "the instruction's kind, then the user's words")
+            [] -> Left (Misshaped "the instruction's kind, then the user's words")
   where
-    recordedKind raw = case lookup raw recordedKinds of
-        Just kind -> Right kind
-        Nothing
-            | raw == instructionKindText AutonomousInstruction ->
-                Left
-                    ( LoggedBy
-                        "only chief's own command switches the autonomous mode"
-                        "chief autonomous on '<the user's words>'"
-                    )
-            | otherwise ->
-                Left
-                    (Misshaped ("no instruction kind " <> raw <> ": one of " <> recordedKindChoices))
+    noKind raw =
+        Misshaped ("no instruction kind " <> raw <> ": one of " <> recordedKindChoices)
+
+-- | This kind, where @state record instructed@ takes it, else the command that logs it.
+recordedKind :: InstructionKind -> Either Misuse InstructionKind
+recordedKind kind = case kind of
+    GoalInstruction -> Right kind
+    ScopeInstruction -> Right kind
+    RuleInstruction -> Right kind
+    PermissionInstruction -> Right kind
+    AutonomousInstruction ->
+        Left
+            ( LoggedBy
+                "only chief's own command switches the autonomous mode"
+                "chief autonomous on '<the user's words>'"
+            )
 
 -- | The user's yes to one more interview round, and why.
 extend :: Recordable
@@ -1200,19 +1205,11 @@ draftOf words' a = do
         (Nothing, Just uri) -> Right (OfUrl uri)
         (Nothing, Nothing) -> Left (raw <> " is no <run>:<seq>, nor " <> uriRule)
 
--- | The kinds @state record instructed@ takes, as its usage offers them.
+-- | The kinds @state record instructed@ takes ('recordedKind'), as its usage offers them.
 recordedKindChoices :: Text
-recordedKindChoices = Text.intercalate "|" (map fst recordedKinds)
-
-{- | The instruction kinds a lead records, each by its name: all but the
-autonomous mode, which only chief's own command switches.
--}
-recordedKinds :: [(Text, InstructionKind)]
-recordedKinds =
-    [ (instructionKindText kind, kind)
-    | kind <- [minBound .. maxBound]
-    , kind /= AutonomousInstruction
-    ]
+recordedKindChoices =
+    Text.intercalate "|" . map instructionKindText . rights . map recordedKind $
+        [minBound ..]
 
 -- | The value @--source@ takes on a gap.
 gapSourceUsage :: Text

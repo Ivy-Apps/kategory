@@ -30,7 +30,7 @@ import App.Testlib.World (saysAll)
 import Control.Monad ((>=>))
 import Data.Bifunctor (first)
 import Data.Either (fromLeft, fromRight)
-import Data.Foldable (toList)
+import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
@@ -623,14 +623,17 @@ spec = describe "App.Command" $ do
                            , "four is no seq: a line's number in the log"
                            ]
 
-        it "refuses to record the autonomous mode, and names chief's own command for it" $
-            fmap
-                (\failure -> (failure.why, failure.fixes))
-                (refusal ["record", "instructed", "autonomous", "go on"])
-                `shouldBe` Right
-                    ( "only chief's own command switches the autonomous mode"
-                    , pure "chief autonomous on '<the user's words>'"
-                    )
+        it
+            "refuses to record the autonomous mode, with words or none, and names chief's own command for it"
+            $ for_ [["go on"], []]
+            $ \given ->
+                fmap
+                    (\failure -> (failure.why, failure.fixes))
+                    (refusal (["record", "instructed", "autonomous"] <> given))
+                    `shouldBe` Right
+                        ( "only chief's own command switches the autonomous mode"
+                        , pure "chief autonomous on '<the user's words>'"
+                        )
 
         it
             "records a need naming the tasks it blocks, a repeat once, by their breakdown"

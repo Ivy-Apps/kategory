@@ -315,6 +315,16 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             ]
                 `shouldBe` [(name, False, [QId run 2]) | (name, _) <- working]
 
+    describe "lastProgress" $
+        it "is the last edit of the roadmap, past chief's park and its watch's sighting" $
+            map
+                (lastProgress . rootOf . led "f1" start {Event.flow = Leads Fleet} . map Roadmap)
+                [ [Roadmap.added]
+                , [Roadmap.added, Roadmap.needsUser]
+                , [Roadmap.added, Roadmap.seenMerged]
+                ]
+                `shouldBe` [at 2, at 2, at 2]
+
     describe "splitAnswers" $ do
         it "gives each question its own answer, by a code or a full id" $
             map

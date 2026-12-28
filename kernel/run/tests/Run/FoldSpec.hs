@@ -145,11 +145,16 @@ import Facts.Review.Testlib.FindingGen (
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.SourceGen (genSource, genSourceOf)
 import Facts.Roadmap.Api qualified as Roadmap (
+    Item (..),
     Refusal (NoPr),
+    Source (TakenFrom),
+    Taken (..),
     Writer (AnyRun),
+    emptyRoadmap,
     items,
     loggedBy,
     roadmapEventType,
+    take,
  )
 import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
     added,
@@ -291,6 +296,7 @@ import Run.Testlib.SpanLines (agentBegan, childSpawned)
 import Run.Testlib.Store.Fixtures qualified as Fixtures
 import Shared.Stored.Artifact qualified as Registry
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
+import Shared.Stored.Id (EventRef (EventRef))
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (..))
@@ -3918,6 +3924,13 @@ userFacts = describe "the user's instructions and needs" $ do
             Roadmap.items . (.roadmap) <$> replayed [Roadmap Roadmap.added]
                 `shouldBe` Right [Roadmap.itemOf Roadmap.lower]
 
+        it "tells a run that takes an item which line of which run added it" $
+            fmap (map (.source) . (.adds))
+                . (`Roadmap.take` Roadmap.emptyRoadmap)
+                . (.roadmap)
+                <$> replayed [Roadmap Roadmap.added]
+                `shouldBe` Right (Right [Roadmap.TakenFrom (EventRef run 1)])
+
         it "refuses an event the roadmap does not take" $
             void (inChiefsRun [Roadmap Roadmap.added, Roadmap Roadmap.leftOpenThere])
                 `shouldBe` Left (RoadmapRefused (Roadmap.NoPr Roadmap.lower))
@@ -4091,8 +4104,9 @@ userFacts = describe "the user's instructions and needs" $ do
     replayed = replayRun g
     instructed told = [OfNote (Instructed i Nothing) | i <- told]
     -- The same for a run of this flow: no event here moves the graph.
-    replayedAs flow events =
-        replay g . logOf $ OfEngine (Started (startOfAny flow (ByUser OwnPr))) :| events
+    replayedAs flow = replay g . logAs flow
+    logAs flow events =
+        logOf (OfEngine (Started (startOfAny flow (ByUser OwnPr))) :| events)
     goal = Instruction GoalInstruction (verbatim "ship it") Nothing
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
     autonomous = Instruction AutonomousInstruction (verbatim "decide for me") Nothing
@@ -4106,10 +4120,7 @@ userFacts = describe "the user's instructions and needs" $ do
         autonomousNow
             <$> takenNext (state, logged) (OfEngine (Voided n "logged in error"))
     -- The run once its log takes this event as its next line.
-    takenNext (state, logged) event =
-        appendTo g state logged (nextLine logged event) <&> \case
-            Appended after -> after
-            AlreadyLogged -> state
+    takenNext (state, logged) event = appendAll g logged state [nextLine logged event]
     nextLine logged = line (fromIntegral (length logged))
     -- Each event given in turn to the run, with the run before it and what came of it.
     attempts begun events =
@@ -4124,7 +4135,7 @@ userFacts = describe "the user's instructions and needs" $ do
             (takenNext before event)
     -- Instructions and voids for chief's run, most naming a line in force, the newest first of all.
     genTelling begun = do
-        tries <- Gen.int (Range.linear 1 30)
+        tries <- Gen.int (Range.linear 1 90)
         reverse . fst <$> foldM told ([], (begun, chiefsLog [])) (replicate tries ())
       where
         told (events, now) () = do
@@ -4143,8 +4154,7 @@ userFacts = describe "the user's instructions and needs" $ do
     modeLines :: RunState -> [Natural]
     modeLines state =
         Map.keys (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
-    chiefsLog events =
-        logOf (OfEngine (Started (startOfAny (Leads Fleet) (ByUser OwnPr))) :| events)
+    chiefsLog = logAs (Leads Fleet)
     warned = Note (RefusalCode "no_edge") "no edge" "state next"
     need = Need (titled "add the deploy key") Set.empty Nothing
     doc = Registry.Url Registry.Doc (uri "https://example.com/d")

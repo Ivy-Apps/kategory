@@ -222,8 +222,8 @@ import Facts.Review.Logic.Conversation qualified as Conversation
 import Facts.Review.Logic.Gather (threadOwner)
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Roadmap.Api (
+    itemIdNamed,
     itemIdText,
-    parseItemId,
     roadmapEventData,
     roadmapEventDecoders,
  )
@@ -255,6 +255,8 @@ import Processes.Handover.Data.Stored.SelfResume (
  )
 import Processes.Hooks.Data.Stored.Codec (watchdogWaitData, watchdogWaitOf)
 import Processes.Hooks.Data.Stored.Observation (
+    FlagName (..),
+    InputRepair (..),
     Observation (..),
     Quiet (..),
     WakeDecision (..),
@@ -2678,7 +2680,7 @@ mergeFactsData = \case
 -- | A @roadmap_item@ with no record beside it is refused, else the item would be lost.
 mergeFactsOf :: Object -> Parser Chief.MergeFacts
 mergeFactsOf obj = do
-    item <- obj .:? "roadmap_item" >>= traverse itemIdOf
+    item <- obj .:? "roadmap_item" >>= traverse itemIdNamed
     recorded <-
         (,) <$> obj .:? "approved_sha" <*> obj .:? "mode"
             >>= bothOrNeither "approved_sha" "mode"
@@ -2692,7 +2694,6 @@ mergeFactsOf obj = do
         (Nothing, Nothing) -> pure Chief.NotRecorded
         (Nothing, Just _) -> fail "roadmap_item with no approved_sha and mode"
   where
-    itemIdOf = either (fail . Text.unpack) pure . parseItemId
     modeOf = tagged "merge mode" $ \mode -> \case
         "with_user" -> pure Chief.WithUser
         "autonomous" -> Chief.Autonomous <$> (mode .: "seq" >>= ijsonNatural)
@@ -2746,8 +2747,10 @@ observationData = \case
             <> "handback" .= handback
     HandbackRepaired (AgentRole role) finding repair ->
         "role" .= role <> findingIdData finding <> repairData repair
-    InputRepaired flag given readAs ->
-        "flag" .= flag <> "given" .= given <> "read_as" .= readAs
+    InputRepaired repair ->
+        "flag" .= repair.flag.flagNameText
+            <> "given" .= repair.given
+            <> "read_as" .= repair.readAs
   where
     agentData = \case
         Main -> mempty
@@ -2822,10 +2825,11 @@ observationReaders =
     ,
         ( "input_repaired"
         , \obj ->
-            InputRepaired
-                <$> obj .: "flag"
-                <*> obj .: "given"
-                <*> obj .: "read_as"
+            fmap InputRepaired $
+                InputRepair . FlagName
+                    <$> obj .: "flag"
+                    <*> obj .: "given"
+                    <*> obj .: "read_as"
         )
     ]
 

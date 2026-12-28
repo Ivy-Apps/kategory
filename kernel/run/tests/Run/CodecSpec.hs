@@ -197,6 +197,35 @@ import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genTier)
 import Facts.Review.Testlib.ShardGen (genShard, plannedShard)
+import Facts.Roadmap.Api qualified as Roadmap (
+    Change (..),
+    Item (..),
+    RoadmapEvent (..),
+    Role (..),
+    Seen (..),
+    Source (..),
+    UnmergedPr (..),
+    Until (..),
+    Why (..),
+ )
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
+    building,
+    changed,
+    failed,
+    itemOf,
+    itemWith,
+    leftOpenThere,
+    lower,
+    needsUser,
+    onePr,
+    other,
+    otherSha,
+    prSet,
+    sha,
+    takenOut,
+    upper,
+    userDid,
+ )
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
@@ -238,6 +267,8 @@ import Processes.Handover.Data.Stored.SelfResume (
  )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
+    FlagName (..),
+    InputRepair (..),
     Observation (..),
     Quiet (..),
     SessionEndReason (..),
@@ -595,6 +626,9 @@ spec = describe "Run.EventCodec" $ do
         $ \events ->
             let name = Text.unpack (eventType (NonEmpty.head events))
              in it name $ golden ("payload/" <> name <> ".json") (payloads events)
+
+    it "writes a merge's record as its golden pins, one per case of its unions" $
+        golden "payload/chief_acted-merged.json" (payloads recordedMerges)
 
     describe "writes each step outcome's payload shape as its golden pins" $
         for_ outcomeGoldens $ \(shape, outcomes) ->
@@ -1914,7 +1948,8 @@ payloads events =
         <> "\n]\n"
 
 {- | An event of each type but a step's outcome, in each case of the unions
-it holds: its golden is @payload/<type>.json@.
+it holds, but a merge's record ('recordedMerges'): its golden is
+@payload/<type>.json@.
 -}
 eventGoldens :: [NonEmpty Event]
 eventGoldens =
@@ -2534,7 +2569,11 @@ eventGoldens =
                     (PlaceUnread "src/a.ts:x")
                 )
            ]
-    , Observed (InputRepaired "--tasks" "t1, t2" "t1,t2") :| []
+    , Observed
+        ( InputRepaired
+            InputRepair {flag = FlagName "--tasks", given = "t1, t2", readAs = "t1,t2"}
+        )
+        :| []
     , SelfResumed (HardStopCrossed (Tokens 300000)) :| []
     , SelfResumed (DrainStarted (Tokens 400123)) :| []
     , SelfResumed (SpawnRefused (Just (AgentRole "engineer")) Draining)
@@ -2903,6 +2942,7 @@ eventGoldens =
            | judgement <- [NotMet, Unverified]
            ]
     ]
+        <> map (fmap Roadmap) roadmapGoldens
   where
     raisedAt fid location = Review.findingAt fid location Review.Blocker
     -- Each discard reason, the false positive's with a note.
@@ -2929,6 +2969,96 @@ eventGoldens =
     ruled basis =
         (OfQuestion . RuledOn qid)
             . Proposal (oneLine "v2") (oneLine "the docs say so") (oneLine "an hour") basis
+
+-- | The roadmap's part of 'eventGoldens'.
+roadmapGoldens :: [NonEmpty Roadmap.RoadmapEvent]
+roadmapGoldens =
+    [ Roadmap.ItemAdded
+        ( Roadmap.itemWith
+            Roadmap.TenXEngineer
+            [Roadmap.lower, Roadmap.other]
+            Roadmap.upper
+        )
+            { Roadmap.issues = [issue]
+            , Roadmap.pr = Just Roadmap.onePr
+            , Roadmap.source = Roadmap.TakenFrom (EventRef (runId "a1") 9)
+            }
+        :| [ Roadmap.ItemAdded
+                (Roadmap.itemOf Roadmap.lower)
+                    { Roadmap.until = Roadmap.UntilMerged
+                    , Roadmap.source = Roadmap.AddedHere
+                    }
+           ]
+    , Roadmap.ItemChanged
+        Roadmap.upper
+        ( Roadmap.Change
+            (Just [issue])
+            (Just (EventRef (runId "r7f2") 14))
+            (Just Roadmap.TenXEngineer)
+            (Just (Set.fromList [Roadmap.lower, Roadmap.other]))
+            (Just Roadmap.UntilLive)
+        )
+        :| [ Roadmap.ItemChanged
+                Roadmap.upper
+                ( Roadmap.Change
+                    (Just [])
+                    Nothing
+                    (Just Roadmap.Engineer)
+                    (Just Set.empty)
+                    (Just Roadmap.UntilMerged)
+                )
+           ]
+    , Roadmap.ItemDropped Roadmap.lower :| []
+    , Roadmap.ItemMovedFirst Roadmap.lower :| []
+    , Roadmap.prSet :| []
+    , Roadmap.takenOut :| []
+    , Roadmap.building "s1" Roadmap.upper [Roadmap.lower, Roadmap.other]
+        :| [Roadmap.building "s1" Roadmap.lower []]
+    , Roadmap.PrSeen Roadmap.lower Roadmap.onePr Roadmap.sha
+        <$> Roadmap.Merged
+            :| map
+                Roadmap.SeenUnmerged
+                ( map Roadmap.Unfinished [minBound ..]
+                    <> [ Roadmap.CanMerge
+                       , Roadmap.Closed
+                       , Roadmap.Cannot
+                            (Roadmap.LacksHeadOf (Roadmap.lower :| [Roadmap.other]))
+                       ]
+                    <> map (Roadmap.Cannot . Roadmap.HasObstacle) [minBound ..]
+                )
+    , Roadmap.leftOpenThere :| []
+    , Roadmap.needsUser :| [Roadmap.failed]
+    , Roadmap.userDid :| [Roadmap.changed]
+    , Roadmap.DeployRequested Roadmap.lower :| []
+    , Roadmap.DeployLive Roadmap.lower :| []
+    ]
+  where
+    issue = Url "https://github.com/acme/widgets/issues/272"
+
+{- | A merge with a record of why it was right, in each case of the record's
+unions. The golden is apart from @payload/chief_acted.json@, which holds the
+acts from before merges told more.
+-}
+recordedMerges :: NonEmpty Event
+recordedMerges =
+    merged (Chief.AsItem Roadmap.lower) Chief.WithUser
+        :| [merged Chief.OutsideRoadmap (Chief.Autonomous 12)]
+  where
+    merged mergedAs mode =
+        Chief . Chief.Acted $
+            Chief.Did
+                ( Chief.Merged
+                    (Url "https://github.com/acme/widgets/pull/1")
+                    Roadmap.sha
+                    ( Chief.Recorded
+                        Chief.MergeRecord
+                            { Chief.approved = Roadmap.otherSha
+                            , Chief.mergedAs
+                            , Chief.mode
+                            }
+                    )
+                )
+                [inboxItem "0123456789abcdef"]
 
 {- | A step outcome of each payload shape, named by the shape: its golden
 is @payload/outcome-<shape>.json@. Outcomes of one shape write the same keys.
