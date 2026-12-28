@@ -17,12 +17,8 @@ spec = stateSpec $ \bin hookBin -> describe "chief's hub" $ do
     it "names each ready item with its base, the same after a handover" $ \repo -> do
         (run, brief) <- chiefsRun bin hookBin repo
         for_
-            [ ("done", ["--pr", prOf 1])
-            , ("lower", ["--pr", prOf 2])
-            , ("upper", ["--after", "lower", "--pr", prOf 3])
-            , ("solo", ["--pr", prOf 4])
-            ]
-            (uncurry (added bin repo brief))
+            [("done", 1, []), ("lower", 2, []), ("upper", 3, ["--after", "lower"]), ("solo", 4, [])]
+            (added bin repo brief)
         for_
             [ started "done"
             , seen "done" 1 "{\"kind\":\"merged\"}"
@@ -42,7 +38,7 @@ spec = stateSpec $ \bin hookBin -> describe "chief's hub" $ do
 
     it "tells a fresh session that a deploy was asked for already" $ \repo -> do
         (run, brief) <- chiefsRun bin hookBin repo
-        added bin repo brief "site" ["--pr", prOf 1, "--until", "live"]
+        added bin repo brief ("site", 1, ["--until", "live"])
         for_
             [started "site", seen "site" 1 "{\"kind\":\"merged\"}"]
             (logged bin repo run)
@@ -59,7 +55,7 @@ spec = stateSpec $ \bin hookBin -> describe "chief's hub" $ do
 
     it "names the guide only while the autonomous mode is on" $ \repo -> do
         (run, brief) <- chiefsRun bin hookBin repo
-        added bin repo brief "solo" []
+        added bin repo brief ("solo", 1, [])
 
         off <- called bin (session "s1" repo) ["next"]
         logged bin repo run $
@@ -89,11 +85,14 @@ chiefsRun bin hookBin repo = do
     stored <- logLines bin repo
     pure (run, run <> ":" <> Text.pack (show stored))
 
--- | This item added to the roadmap with this brief and these flags.
-added :: FilePath -> Repo -> Text -> Text -> [String] -> IO ()
-added bin repo brief item flags =
-    void $
-        called bin (session "s1" repo) (map Text.unpack (adding item brief) <> flags)
+-- | This item added to the roadmap with this brief and these flags, its pull request of this number set.
+added :: FilePath -> Repo -> Text -> (Text, Int, [String]) -> IO ()
+added bin repo brief (item, number, flags) =
+    for_
+        [ map Text.unpack (adding item brief) <> flags
+        , ["roadmap", "change", Text.unpack item, "--pr", prOf number]
+        ]
+        (void . called bin (session "s1" repo))
 
 -- | The run handed over and resumed by this session: what its @state next@ prints.
 handedOverTo :: String -> FilePath -> FilePath -> Repo -> Text -> IO [Text]
