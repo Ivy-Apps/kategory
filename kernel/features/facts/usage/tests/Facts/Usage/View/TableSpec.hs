@@ -48,6 +48,7 @@ import Run.Testlib.Store.Fixtures (
     record,
     writeLogs,
  )
+import Shared.Show (tshow)
 import Shared.Stored.Id (AgentId (..), SessionId (..), SpanId (..), runIdText)
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))
@@ -219,18 +220,15 @@ spec = describe "v_usage" $ do
             "gives a root lead's row the step of its run's last visit begun by the row's time"
             . hedgehog
         $ do
-            moves <-
-                forAll . Gen.list (Range.linear 0 6) $
-                    (,)
-                        <$> Gen.int (Range.linear 0 2)
-                        <*> Gen.element ["research", "plan", "review"]
+            gaps <- forAll (Gen.list (Range.constant 2 6) (Gen.int (Range.constant 0 2)))
             times <-
-                forAll (Gen.list (Range.linear 1 8) (Gen.int (Range.linearFrom 0 (-3) 12)))
-            let entered = scanl1 (+) (map fst moves)
+                forAll (Gen.list (Range.constant 4 8) (Gen.int (Range.constant (-3) 12)))
+            -- The steps take turns: a move to the step the run is at starts no visit.
+            let entered = scanl1 (+) gaps
                 events =
                     begin first 0 (ByUser OwnPr)
                         : [ line first n (fromIntegral at) (movedTo step)
-                          | (n, at, (_, step)) <- zip3 [2 ..] entered moves
+                          | (n, at, step) <- zip3 [2 ..] entered (cycle ["plan", "review"])
                           ]
                 rows = leadsAt times
             (view, visits) <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
@@ -238,9 +236,12 @@ spec = describe "v_usage" $ do
                 (,) <$> viewAt dir rows <*> visitsIn dir
             let begunBy at = [visit | visit@(enteredAt, _) <- visits, enteredAt <= at]
                 chosen = map (unsnoc . begunBy . (.time)) rows
+                laterToCome at = any ((> at) . fst) visits
+                betweenVisits row = not (null (begunBy row.time)) && laterToCome row.time
                 sharesInstant (earlier, (enteredAt, _)) = enteredAt `elem` map fst earlier
             cover 10 "two visits share the chosen instant" (any (any sharesInstant) chosen)
-            cover 10 "before the first visit" (any null chosen)
+            cover 10 "before the first visit" (any (< 0) times)
+            cover 10 "between two visits" (any betweenVisits rows)
             zip (column "request_id" view) (column "step" view)
                 === zip (map (.requestId) rows) (map (maybe "\\N" (snd . snd)) chosen)
 
@@ -640,7 +641,7 @@ runsColumns dir window names =
 -- | Requests r1, r2 and on of session s1's lead, each this many seconds after 'epoch'.
 leadsAt :: [Int] -> [Raw]
 leadsAt times =
-    [ lead ("r" <> Text.pack (show i)) "s1" (fromIntegral at) (Hook Nothing Nothing)
+    [ lead ("r" <> tshow i) "s1" (fromIntegral at) (Hook Nothing Nothing)
     | (i, at) <- zip [1 :: Int ..] times
     ]
 
