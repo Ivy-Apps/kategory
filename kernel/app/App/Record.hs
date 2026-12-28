@@ -80,8 +80,8 @@ import Engine.Graph.Step (EventName (..), builtEvent, eventText, stateNameText)
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (AgentGone (..))
-import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..), Sing (..))
-import Facts.Gaps.Data.Stored.Gap (
+import Facts.Delivery.Api (Outcome (..), Sing (..))
+import Facts.Gaps.Api (
     Evidence (..),
     GapArea (..),
     GapDraft (..),
@@ -92,28 +92,19 @@ import Facts.Gaps.Data.Stored.Gap (
     parseGapText,
     severityText,
  )
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Gaps.Api qualified as Gap
+import Facts.Notes.Api (
     Instruction (..),
-    instructionKindText,
- )
-import Facts.Notes.Data.Stored.Stopgap (
+    NoteEvent (..),
     StopgapAt (..),
+    instructionKindText,
     parseStopgapKey,
     stopgapKeyRule,
  )
-import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Plan (
-    Outcome (..),
-    Sing (..),
-    parseCorrection,
- )
-import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..), Sing (..))
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Facts.Review.Data.Stored.Finding (
+import Facts.Planning.Api (Outcome (..), Sing (..), parseCorrection)
+import Facts.Questions.Api (Need (..), QuestionEvent (..))
+import Facts.Requirements.Api qualified as Requirement
+import Facts.Review.Api (
     CategoryCase (..),
     ConcernId,
     DecisionCase (..),
@@ -121,6 +112,9 @@ import Facts.Review.Data.Stored.Finding (
     DropReason,
     DropReasonCase (..),
     FindingId,
+    Outcome (..),
+    Sing (..),
+    TierRefusal (..),
     Undecided (..),
     categoryCaseText,
     concernIdText,
@@ -128,27 +122,26 @@ import Facts.Review.Data.Stored.Finding (
     decisionCaseText,
     discarding,
     dropReasonCaseText,
+    factSwitches,
     parseConfidence,
     parseSeverity,
     parseUndecided,
     severityName,
-    undecidedText,
- )
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Step.Review (Outcome (..), Sing (..))
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..), Sing (..))
-import Facts.Review.Logic.Seed (
-    TierRefusal (..),
-    factSwitches,
     tierChoices,
     tieredBy,
+    undecidedText,
  )
-import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Codec (prStates)
-import Facts.Workgraph.Data.Stored.Slice (Slice, SliceMove)
-import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..), Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), Sing (..), fanOuts)
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
+import Facts.Review.Api qualified as Finding
+import Facts.Workgraph.Api (
+    Outcome (..),
+    Sing (..),
+    Slice,
+    SliceMove,
+    TaskState (..),
+    WorkgraphEvent (..),
+    fanOuts,
+    prStates,
+ )
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
@@ -167,7 +160,7 @@ import Run.Strictness (Strictness (..), byHand)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (FileKind, parseUri, uriRule)
 import Shared.Stored.Artifact qualified as Artifact
-import Shared.Stored.FilePath qualified as Finding (parseLine)
+import Shared.Stored.FilePath qualified as Finding (parseLine, parsePath)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Fuel (Area, choices, parseByName, parseFuel)
 import Shared.Stored.IJson (IJsonRefusal (..), ijsonCap, parseIJson)
@@ -183,6 +176,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.Problem (Problem)
 import Shared.Stored.RequirementId (RequirementId)
+import Shared.Stored.RequirementId qualified as Requirement (parseRequirementId)
 import Shared.Stored.StepArtifact (
     Branch (..),
     BreakdownTasks (..),
@@ -673,7 +667,7 @@ extend =
             "<why>"
             [WhySlot]
             []
-            (fmap (Plain . (OfEngine . Extended)) . because . (.positional))
+            (fmap (Plain . OfEngine . Extended) . because . (.positional))
         )
 
 {- | An event of the run, not of a step, as @fuel@ or @task@: no scope
@@ -934,7 +928,7 @@ recordables =
            , named "gone" "<child run> <why>" $ \case
                 child : why@(_ : _) -> do
                     run <- childRun child
-                    Plain . (OfWorkgraph . Gone run) . Released
+                    Plain . OfWorkgraph . Gone run . Released
                         <$> asOneLine "why its agent is gone" (Text.unwords why)
                 _ -> Left "the child run whose agent is gone, and why"
            ]

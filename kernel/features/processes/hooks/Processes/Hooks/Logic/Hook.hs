@@ -190,14 +190,14 @@ import Engine.Run.Stored.Span (
     noTokens,
     parseHarness,
  )
-import Facts.Planning.Data.Stored.Step.Gather qualified as Gather
-import Facts.Planning.Data.Stored.Step.Ticket qualified as Ticket
-import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Usage.Data.Stored.Usage (Reported (..))
-import Facts.Usage.Data.Stored.Usage qualified as Usage
-import Facts.Workgraph.Data.Stored.Step.Build (Outcome (DraftDone))
-import Facts.Workgraph.Data.Stored.Step.Build qualified as Build
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
+import Facts.Planning.Api qualified as Gather
+import Facts.Planning.Api qualified as Ticket
+import Facts.Review.Api qualified as Roles
+import Facts.Usage.Api (Reported (..))
+import Facts.Usage.Api qualified as Usage
+import Facts.Workgraph.Api (Outcome (DraftDone))
+import Facts.Workgraph.Api qualified as Build
+import Facts.Workgraph.Api qualified as Fan
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import GHC.Records (HasField (..))
 import Numeric.Natural (Natural)
@@ -1586,7 +1586,7 @@ agentReturnedSource :: RunId -> AgentId -> Source
 agentReturnedSource parent agent =
     hookId [runIdText parent, agent.agentIdText, "agent_returned"]
 
--- | The id of an agent's 'Run.Event.SpanBound' to a span: logged once per span and agent.
+-- | The id of an agent's 'Engine.Run.Stored.Event.SpanBound' to a span: logged once per span and agent.
 spanBoundSource :: SpanLink -> AgentId -> Source
 spanBoundSource link agent =
     hookId

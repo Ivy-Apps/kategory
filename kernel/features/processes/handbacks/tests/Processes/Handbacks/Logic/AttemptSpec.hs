@@ -118,9 +118,7 @@ import Processes.Handbacks.Logic.Attempt (
     verdictsOf,
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRepaired))
-import Run.Event (
-    Event (Observed, OfGap, OfReview),
- )
+import Run.Event (Event (Observed, OfGap, OfReview))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (Low), atFuel, unreadFiles)

@@ -23,8 +23,14 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Finding (linesEnd, linesStart, rangeEnd)
-import Facts.Review.Logic.Post (PartFile (..), PartInline (..), bodyText)
+import Facts.Review.Api (
+    PartFile (..),
+    PartInline (..),
+    bodyText,
+    linesEnd,
+    linesStart,
+    rangeEnd,
+ )
 import Processes.Poster.Logic.Ledger (Posted (..), PrNumber, prNumberText)
 import Shared.Github.Rest (ApiPath (..))
 import Shared.Stored.FilePath (lineNumber, pathText)

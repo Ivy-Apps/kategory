@@ -23,7 +23,7 @@ module Processes.Chief.View.Waiting (
 
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Questions.Data.Stored.Question (Question (..), kindName)
+import Facts.Questions.Api (Question (..), kindName)
 import Processes.Chief.Logic.Waiting (
     Due (..),
     Ending (..),
