@@ -11,7 +11,11 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Engine.Plan.Work (AsSpan (..), Ending (..), Kind (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Event (EngineEvent (Started))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback), Told (Rejected))
+import Facts.Review.Data.Stored.Event (
+    ReviewEvent (VerifierPlanted, VerifiersPastCap),
+ )
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     Confidence (..),
@@ -29,7 +33,7 @@ import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, PropertyT, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Event (Event (Started, VerifierPlanted, VerifiersPastCap))
+import Run.Event (Event (OfEngine, OfReview))
 import Run.Fold (replay)
 import Run.State (RunState (..))
 import Run.Testlib.EditEvents (groupsPlanted, groupsReplanted)
@@ -86,17 +90,17 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
                 fuel <- forAll Gen.enumBounded
                 decisions <- forAll genDecisions
                 let events = groupsPlanted fuel decisions Work.empty
-                    planted = [findings | VerifierPlanted _ findings <- events]
-                    past = concat [toList findings | VerifiersPastCap findings <- events]
+                    planted = [findings | OfReview (VerifierPlanted _ findings) <- events]
+                    past = concat [toList findings | OfReview (VerifiersPastCap findings) <- events]
                 assert
                     (length planted <= fromIntegral (atFuel fuel Verifier.kind.runsAs.perPlan))
                 sort (foldMap toList planted <> past) === sort (map fst (keptOf decisions))
-                [n | VerifierPlanted (VerifierGroup n) _ <- events]
+                [n | OfReview (VerifierPlanted (VerifierGroup n) _) <- events]
                     === [1 .. fromIntegral (length planted)]
 
         it "past 8 groups at Low, logs the rest as past the cap" $
-            ( length [() | VerifierPlanted _ _ <- planting9]
-            , [findings | VerifiersPastCap findings <- planting9]
+            ( length [() | OfReview (VerifierPlanted _ _) <- planting9]
+            , [findings | OfReview (VerifiersPastCap findings) <- planting9]
             )
                 `shouldBe` (8, [fid 9 :| []])
 
@@ -104,7 +108,7 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
             "plants again only the findings no group took, numbered past the groups before"
             $ let first = groupsPlanted Max (keeping [(Blocker, 1)]) Work.empty
                   again = groupsPlanted Max (keeping [(Blocker, 1), (Major, 2)]) (folded first)
-               in again `shouldBe` [VerifierPlanted (VerifierGroup 2) (fid 2 :| [])]
+               in again `shouldBe` [OfReview (VerifierPlanted (VerifierGroup 2) (fid 2 :| []))]
 
     describe "caps" $
         it "law: each cap is monotone in Fuel" $
@@ -156,18 +160,18 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
         it
             "plants a Blocker its spent group left with no verdict again, past the groups"
             $ replantingThree Set.empty (spendsLast 1 atThree)
-                `shouldBe` [VerifierPlanted (VerifierGroup 4) (fid 1 :| [])]
+                `shouldBe` [OfReview (VerifierPlanted (VerifierGroup 4) (fid 1 :| []))]
 
         it "plants a Major so too" $
             replantingThree Set.empty (spendsLast 2 atThree)
-                `shouldBe` [VerifierPlanted (VerifierGroup 4) (fid 2 :| [])]
+                `shouldBe` [OfReview (VerifierPlanted (VerifierGroup 4) (fid 2 :| []))]
 
         it "plants no finding that has a verdict" $
             replantingThree (Set.singleton (fid 1)) (spendsLast 1 atThree) `shouldBe` []
 
         it "plants a Minor its spent batch left with no verdict again, in a fresh batch" $
             replantingThree Set.empty (spendsLast 3 atThree)
-                `shouldBe` [VerifierPlanted (VerifierGroup 4) (fid 3 :| [])]
+                `shouldBe` [OfReview (VerifierPlanted (VerifierGroup 4) (fid 3 :| []))]
 
         it "plants nothing for a group that settled before the event" $
             let (_, spent) = spendsLast 1 atThree
@@ -206,7 +210,7 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
                     (any (\(_, after, planted) -> after /= planted) trace)
                 for_ trace $ \(before, after, planted) -> do
                     [ finding
-                      | VerifierPlanted _ findings <- replants before after
+                      | OfReview (VerifierPlanted _ findings) <- replants before after
                       , finding <- toList findings
                       , Set.member finding verified
                             || severityIn decisions finding < Just Minor
@@ -250,9 +254,9 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
                 <$> replay
                     g
                     ( logOf
-                        ( Started start
-                            :| [ VerifierPlanted (VerifierGroup 1) (fid 1 :| [])
-                               , VerifiersPastCap (fid 2 :| [])
+                        ( OfEngine (Started start)
+                            :| [ OfReview (VerifierPlanted (VerifierGroup 1) (fid 1 :| []))
+                               , OfReview (VerifiersPastCap (fid 2 :| []))
                                ]
                         )
                     )
@@ -392,8 +396,8 @@ folded' :: VerifierWork -> [Event] -> VerifierWork
 folded' = foldl take'
   where
     take' work = \case
-        VerifierPlanted group findings -> Verifier.planted 0 group findings work
-        VerifiersPastCap findings -> Verifier.pastCapped findings work
+        OfReview (VerifierPlanted group findings) -> Verifier.planted 0 group findings work
+        OfReview (VerifiersPastCap findings) -> Verifier.pastCapped findings work
         _ -> work
 
 genDecisions :: Gen (Map FindingId Decision)

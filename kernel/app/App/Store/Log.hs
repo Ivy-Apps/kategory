@@ -102,6 +102,7 @@ import Engine.Store.Query (
 import Engine.Store.Refused (Refused (..))
 import Engine.Store.Tsv (Result, terminalLines, tsv)
 import Engine.Store.Upcast (Upcasts, shipped)
+import Facts.Gaps.Api (GapEvent (GapSame))
 import Facts.Gaps.Data.Stored.Gap (gapSourceText, linkingType, parseGapText)
 import Facts.Gaps.Logic.Report (Format, ReportedGap, ofRepo)
 import Facts.Gaps.Logic.Similar (OpenRoot (..))
@@ -120,7 +121,7 @@ import Facts.Usage.Data.Stored.Usage (
  )
 import Facts.Usage.View.Row qualified as Usage
 import Numeric.Natural (Natural)
-import Run.Event (Envelope (..), Event (GapSame))
+import Run.Event (Envelope (..), Event (OfGap))
 import Run.EventCodec (
     Decoded (..),
     RetiredEvent (..),
@@ -302,7 +303,7 @@ linkedRoots root holding =
         root
             : [ named.run
               | (_, Right logged) <- holding
-              , Envelope {event = GapSame _ named} <- logged.events
+              , Envelope {event = OfGap (GapSame _ named)} <- logged.events
               ]
   where
     given = Set.fromList (map fst holding)

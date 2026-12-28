@@ -59,6 +59,7 @@ import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Traversable (for)
 import Engine.Graph.Flow (AgentRole (..))
+import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
 import Engine.Run.Stored.Span (
     SpanEnding (..),
     TokenWord (..),
@@ -81,7 +82,7 @@ import Processes.Handover.View.Packet (
 import Processes.Handover.View.Packet qualified as Packet
 import Processes.Handover.View.Resume (itemLoad, loadedItems)
 import Processes.Hooks.Logic.Hook (Called (..))
-import Run.Event (Event (SpanEnded))
+import Run.Event (Event (OfEngine))
 import Run.EventCodec (Decoded (..), decodeRow, eventRow)
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.Artifact (
@@ -978,11 +979,13 @@ researched world = do
     editLog world (appendEvent (ended started) . appendSpan "researcher")
   where
     ended started =
-        SpanEnded
-            started
-            (WithHandback (Told ReadyWord) "found the cause")
-            unreported
-            Nothing
+        OfEngine
+            ( SpanEnded
+                started
+                (WithHandback (Told ReadyWord) "found the cause")
+                unreported
+                Nothing
+            )
 
 {- | A run with digests of a core plan, a useful log and an archived one:
 one fresh, one re-snapshotted at the handover and still fresh, one stale, as

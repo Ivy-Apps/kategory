@@ -21,14 +21,17 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Effectful (Eff, (:>))
-import Engine.Run.Stored.Event (AgentLaunch (..), Start)
+import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start)
 import Engine.Run.Stored.Event qualified as Event (Start (..))
+import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (..),
  )
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -285,7 +288,7 @@ kernelMarks = do
         Caller.ownRun session . catMaybes
             <$> (traverse Log.firstEvent =<< Log.ofSession session)
     flowOf logged = case (NonEmpty.head logged).event of
-        Started from -> Just (runFlowName from.flow)
+        OfEngine (Started from) -> Just (runFlowName from.flow)
         _ -> Nothing
 
 onStore :: [NonEmpty Envelope] -> (forall es. (Log :> es) => Eff es a) -> IO a
@@ -299,7 +302,7 @@ runBy name from session later =
     NonEmpty.zipWith
         (\n (by, event) -> inSession (SessionId by) (lineOf (runId name) n event))
         (1 :| [2 ..])
-        ((session, Started from) :| later)
+        ((session, OfEngine (Started from)) :| later)
 
 -- | 'runBy' whose every line is of the session it started in.
 runIn :: Text -> Start -> Text -> [Event] -> NonEmpty Envelope
@@ -316,17 +319,17 @@ childOf parent =
 
 -- | The user's goal, and the seq of the one it replaces.
 goal :: Text -> Maybe Natural -> Event
-goal text = Instructed (Instruction GoalInstruction (verbatim text) Nothing)
+goal text = OfNote . Instructed (Instruction GoalInstruction (verbatim text) Nothing)
 
 launching :: Text -> Event
-launching = Launched . launchIn . SessionId
+launching = OfEngine . Launched . launchIn . SessionId
 
 -- | The run stopped, then went on in this other session.
 revivedIn :: Text -> Text -> [(Text, Event)]
 revivedIn old new =
     [ (old, sessionBy (ByInit Nothing))
     , (old, stopped)
-    , (new, Reopened "go on")
+    , (new, OfEngine (Reopened "go on"))
     , (new, sessionBy (ByInit Nothing))
     ]
 
@@ -339,13 +342,13 @@ seeds =
         ( map
             launching
             ["s-mine", "s-voided", "s-revived", "s-tenx", "s-unread", "s-finished"]
-            <> [Voided 3 "a slip"]
+            <> [OfEngine (Voided 3 "a slip")]
         )
     , runIn
         "mine"
         start
         "s-mine"
-        [asksWhich asked Pick Itself, Forwarded asked TheUser]
+        [asksWhich asked Pick Itself, OfQuestion (Forwarded asked TheUser)]
     , -- Only the first run a launched session starts is the one chief launched.
       runIn "mine-again" start "s-mine" []
     , runIn
@@ -356,11 +359,11 @@ seeds =
         , goal "Fix the sign-up" Nothing
         , goal "Fix the login" (Just 3)
         , goal "Fix the logout" Nothing
-        , Voided 5 "a slip"
-        , Overridden (StateName "slice") "the plan is agreed"
-        , SliceAdded (sliceOf "s1" [])
-        , SliceAdded (sliceOf "s2" [])
-        , SliceDropped (sliceId "s2")
+        , OfEngine (Voided 5 "a slip")
+        , OfEngine (Overridden (StateName "slice") "the plan is agreed")
+        , OfWorkgraph (SliceAdded (sliceOf "s1" []))
+        , OfWorkgraph (SliceAdded (sliceOf "s2" []))
+        , OfWorkgraph (SliceDropped (sliceId "s2"))
         ]
     , runIn "voided" start "s-voided" []
     , runBy "revived" start "s-revived" (revivedIn "s-revived" "s-new")
@@ -422,7 +425,7 @@ withoutSessionStarts :: NonEmpty Envelope -> NonEmpty Envelope
 withoutSessionStarts (first :| rest) = first :| filter (not . starts . (.event)) rest
   where
     starts = \case
-        SessionStarted _ -> True
+        OfEngine (SessionStarted _) -> True
         _ -> False
 
 nameOf :: Int -> Text
@@ -439,7 +442,7 @@ logOfMade n = \case
     Chief' launched ->
         fleet (nameOf n) $
             map (launching . fst) launched
-                <> [Voided seq' "a slip" | (seq', (_, Taken)) <- zip [2 ..] launched]
+                <> [OfEngine (Voided seq' "a slip") | (seq', (_, Taken)) <- zip [2 ..] launched]
   where
     principal = \case
         AUser -> ByUser OwnPr

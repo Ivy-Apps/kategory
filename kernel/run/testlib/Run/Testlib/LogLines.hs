@@ -19,7 +19,9 @@ import Data.Text (Text)
 import Data.Time (UTCTime (..), addUTCTime)
 import Data.Time.Calendar (Day (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Questions.Api (QuestionEvent (..))
 import Numeric.Natural (Natural)
 import Run.Catalog (outcome)
 import Run.Event
@@ -30,16 +32,16 @@ import Shared.Testlib.Spelled (absolutePath, run)
 -- | The event with no labels, as a log written before labels holds it.
 unlabelled :: Event -> Event
 unlabelled = \case
-    Asked asking' _ -> Asked asking' mempty
-    ArtifactLogged artifact from by _ tier -> ArtifactLogged artifact from by mempty tier
-    Noted topic text _ tier -> Noted topic text mempty tier
+    OfQuestion (Asked asking' _) -> OfQuestion (Asked asking' mempty)
+    OfNote (ArtifactLogged artifact from by _ tier) -> OfNote (ArtifactLogged artifact from by mempty tier)
+    OfNote (Noted topic text _ tier) -> OfNote (Noted topic text mempty tier)
     other -> other
 
 -- | The event at the tier a log written before tiers reads it at.
 untiered :: Event -> Event
 untiered = \case
-    ArtifactLogged artifact from by labels _ -> ArtifactLogged artifact from by labels RunTier.Useful
-    Noted topic text labels _ -> Noted topic text labels RunTier.Useful
+    OfNote (ArtifactLogged artifact from by labels _) -> OfNote (ArtifactLogged artifact from by labels RunTier.Useful)
+    OfNote (Noted topic text labels _) -> OfNote (Noted topic text labels RunTier.Useful)
     other -> other
 
 -- | A user's engineer run, in a session that can ask the user.
@@ -55,7 +57,7 @@ start =
         Nothing
 
 started :: Event
-started = Started start
+started = OfEngine (Started start)
 
 -- | A Fuel step's event, as a root's or a request's records it: the run's level from here on.
 fuelSet :: Fuel -> Event

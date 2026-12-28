@@ -75,13 +75,14 @@ import Engine.Graph.Graph qualified as Graph
 import Engine.Graph.Path (awaitDone, landing, unrecorded)
 import Engine.Graph.Step (EventName (..), stateNameText)
 import Engine.Graph.Ty (NotSum, TyOf (..))
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Slice (SliceEnding (..), SliceMove (..))
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..), Sing (Refactor))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), engineers)
@@ -212,12 +213,12 @@ tenXReplay tasks = replay tenXGraph . tenXLog tasks
 
 -- | The log 'tenXReplay' replays.
 tenXLog :: NonEmpty Task -> [Event] -> NonEmpty Envelope
-tenXLog tasks events = logOf (Started tenXStart :| toFanOut <> events)
+tenXLog tasks events = logOf (OfEngine (Started tenXStart) :| toFanOut <> events)
   where
     tenXStart = start {Event.flow = Leads TenX}
     toFanOut =
         [ fuelSet Balanced
-        , Overridden (StateName "breakdown") "the plan is agreed"
+        , OfEngine (Overridden (StateName "breakdown") "the plan is agreed")
         , stepTook (BreakdownDone engineers (listedOf tasks))
         ]
 
@@ -274,11 +275,11 @@ from @slice@ past the slices' await, which the merge leaves, and its join.
 -}
 oneSliceMerged :: [Event]
 oneSliceMerged =
-    [ SliceAdded (sliceOf "s1" [])
+    [ OfWorkgraph (SliceAdded (sliceOf "s1" []))
     , Took mempty (outcome SliceDone)
-    , SliceMoved (sliceId "s1") (WorkerSent 1)
-    , SliceMoved (sliceId "s1") (WorkerEnded 1 BriefDone Set.empty)
-    , SliceMoved (sliceId "s1") (SliceMerged mergeSha Nothing)
+    , OfWorkgraph (SliceMoved (sliceId "s1") (WorkerSent 1))
+    , OfWorkgraph (SliceMoved (sliceId "s1") (WorkerEnded 1 BriefDone Set.empty))
+    , OfWorkgraph (SliceMoved (sliceId "s1") (SliceMerged mergeSha Nothing))
     ]
 
 -- | A plan's refine passes run, then its presentation: from @plan@'s done to @confirm@.
@@ -377,17 +378,17 @@ genAcceptedOn own on = do
     a slice drawn at the one, merged at the other. A second is refused.
     -}
     sliced place = case placeName place of
-        StateName "slice" -> [(5, pure [SliceAdded (sliceOf "s1" [])])]
+        StateName "slice" -> [(5, pure [OfWorkgraph (SliceAdded (sliceOf "s1" []))])]
         StateName "implementers" -> [(5, pure oneMerged)]
         _ -> []
-    oneMerged = [e | e@(SliceMoved _ _) <- oneSliceMerged]
+    oneMerged = [e | e@(OfWorkgraph (SliceMoved _ _)) <- oneSliceMerged]
     {- Past a fork of child runs, such as the engineer's review: a child's
     spawn and hand-back would name a run the store lacks, which a property
     storing the log refuses, so an override moves the run to where the
     await's done lands.
     -}
     pastChildRuns place =
-        [ (5, pure [Overridden (placeName after) "past the child runs"])
+        [ (5, pure [OfEngine (Overridden (placeName after) "past the child runs")])
         | Just after <- [childRunsLanding on place]
         ]
     -- The edge is named in the place's scope; the outcome is its step's own.
@@ -447,7 +448,7 @@ runAt = runUnder start
 
 -- | 'runAt' for a run started so.
 runUnder :: Start -> [Event] -> RunState
-runUnder from events = replayedOn g . logOf $ Started from :| events
+runUnder from events = replayedOn g . logOf $ OfEngine (Started from) :| events
 
 -- | The run after this log on this graph; it must be one the fold accepts.
 replayedOn :: OpenGraph -> NonEmpty Envelope -> RunState

@@ -16,6 +16,7 @@ import Data.Traversable (for)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
+import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Processes.Chief.Data.Stored.Event (
     ActCase (..),
     AnswerBy (UsersWords),
@@ -32,7 +33,7 @@ import Processes.Chief.Logic.Pull (Outcome (Failed), Stage (InDraft))
 import Processes.Chief.Testlib.LineageGen (live)
 import Processes.Chief.Testlib.PullGen (approvedSha, blocked, check)
 import Run.Event (Envelope (..), Event (Chief))
-import Run.Event qualified as Event (Event (Answered))
+import Run.Event qualified as Event (Event (OfQuestion))
 import Shared.Stored.Id (Digest (..), EventRef (..), SessionId (..), runIdText)
 import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Url (..))
@@ -476,7 +477,7 @@ spec = before newWorld . describe "chief's acts" $ do
                                     , by = UsersWords
                                     }
                            | row <- stored
-                           , Event.Answered qid _ _ _ <- [row.event]
+                           , Event.OfQuestion (Event.Answered qid _ _ _) <- [row.event]
                            ]
                     <> [toldS2 asker (Text.intercalate "\n" (drop 1 (dropWhile (/= "text:") sent)))]
 

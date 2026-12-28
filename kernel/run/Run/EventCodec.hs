@@ -72,6 +72,7 @@ import Engine.Run.Stored.Child (Child (..), Said (..), Stop (..))
 import Engine.Run.Stored.Concern (Concern (..), concernItems)
 import Engine.Run.Stored.Event (
     AgentLaunch (..),
+    EngineEvent (..),
     Note (..),
     RefusalCode (..),
     Session (..),
@@ -105,7 +106,9 @@ import Engine.Store.Upcast (
     upcastFrom,
     versionOf,
  )
+import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Feedback.Data.Stored.Feedback (sentimentText)
+import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
     Evidence (..),
@@ -121,6 +124,7 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
@@ -132,6 +136,7 @@ import Facts.Notes.Data.Stored.Stopgap (
     parseStopgapKey,
     stopgapKeyText,
  )
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Codec (questionKindName)
 import Facts.Questions.Data.Stored.Decider (
@@ -147,7 +152,9 @@ import Facts.Questions.Data.Stored.Question (
     Proposal (..),
     Question (..),
  )
+import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Cause qualified as Cause (
     Listing (..),
     Owner (..),
@@ -231,6 +238,7 @@ import Facts.Review.Data.Stored.Verification qualified as Verification (
 import Facts.Review.Logic.Conversation qualified as Conversation
 import Facts.Review.Logic.Gather (threadOwner)
 import Facts.Review.Logic.Log qualified as Log
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateKind)
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (
@@ -384,7 +392,7 @@ function of it, so the index cannot say what the log does not.
 -}
 runRow :: Envelope -> Maybe RunRow
 runRow e = case e of
-    Envelope {seq = 1, event = Started start} ->
+    Envelope {seq = 1, event = OfEngine (Started start)} ->
         Just
             RunRow
                 { id = Field.encode Field.runId e.run
@@ -501,7 +509,7 @@ decodePayload upcasts kind version raw =
 
 eventData :: Event -> Series
 eventData = \case
-    Started start ->
+    OfEngine (Started start) ->
         "flow" .= flowText (runFlowName start.flow)
             <> "notes_dir" .= start.notes
             <> "worktree" .= absPathText start.worktree
@@ -510,8 +518,8 @@ eventData = \case
             <> reviewsData start.flow
             <> pair "principal" (principalEncoding start.principal)
             <> "interface" .= map opText (Set.toList start.interface)
-    Extended why -> "reason" .= why
-    Gapped gap ->
+    OfEngine (Extended why) -> "reason" .= why
+    OfGap (Gapped gap) ->
         "source" .= gapSourceText gap.source
             <> "gap_kind" .= gapKindText gap.kind
             <> "severity" .= severityText gap.severity
@@ -520,12 +528,12 @@ eventData = \case
             <> "reporter" .= roleText gap.reporter
             <> pair "evidence" (list evidenceEncoding gap.evidence)
     Took _ outcome -> outcomeData outcome
-    Stopped stop -> stopData causeText stop
-    Reopened why -> "reason" .= why
-    Overridden (StateName to) why -> "to" .= to <> "reason" .= why
-    Refused note ->
+    OfEngine (Stopped stop) -> stopData causeText stop
+    OfEngine (Reopened why) -> "reason" .= why
+    OfEngine (Overridden (StateName to) why) -> "to" .= to <> "reason" .= why
+    OfEngine (Refused note) ->
         "code" .= note.code.codeText <> "message" .= note.message <> "fix" .= note.fix
-    Asked Asking {question, step = StateName step, from} labels ->
+    OfQuestion (Asked Asking {question, step = StateName step, from} labels) ->
         qidData question.qid
             <> "question_kind" .= questionKindName question.kind
             <> "question" .= oneLineText question.text
@@ -533,52 +541,52 @@ eventData = \case
             <> pair "from" (askerEncoding from)
             <> labelsData labels
     -- #360 writes the kind, though it is only ever Security.
-    RetaggedSecurity qid -> qidData qid <> "question_kind" .= questionKindName Security
-    RuledOn qid proposal ->
+    OfQuestion (RetaggedSecurity qid) -> qidData qid <> "question_kind" .= questionKindName Security
+    OfQuestion (RuledOn qid proposal) ->
         qidData qid
             <> "answer" .= oneLineText proposal.answer
             <> "reason" .= oneLineText proposal.why
             <> "cost" .= oneLineText proposal.cost
             <> pair "basis" (basisEncoding proposal.basis)
             <> weightData proposal.weight
-    Forwarded qid to -> qidData qid <> pair "to" (partyEncoding to)
-    Answered qid reply by decider ->
+    OfQuestion (Forwarded qid to) -> qidData qid <> pair "to" (partyEncoding to)
+    OfQuestion (Answered qid reply by decider) ->
         qidData qid
             <> replyData reply
             <> pair "by" (partyEncoding by)
             <> deciderData decider
-    QuestionParked qid why -> qidData qid <> "reason" .= oneLineText why
-    Spawned child -> spawnedData child
-    Spawning ref -> taskRefData ref
-    Resumed child ref -> "child" .= runIdText child <> foldMap taskRefData ref
-    Gone child cause -> "child" .= runIdText child <> goneData cause
-    HandedBack child ref said -> "child" .= runIdText child <> foldMap taskRefData ref <> saidData said
-    TaskMoved ref moved -> taskRefData ref <> pair "state" (taskStateEncoding moved)
-    Held ref url -> taskRefData ref <> urlData url
-    ActedOn ref url -> taskRefData ref <> urlData url
-    TaskAdded n task -> "breakdown" .= n <> pair "task" (taskEncoding task)
-    TaskChanged n task -> "breakdown" .= n <> pair "task" (taskEncoding task)
-    TaskDropped ref -> taskRefData ref
-    Restarted -> mempty
-    WorkerHandedBack (AgentRole role) line -> "role" .= role <> "line" .= oneLineText line
-    AgentEnded agent -> "agent" .= agent.agentIdText
-    Voided n why -> "seq" .= n <> "reason" .= why
-    WorktreeMoved worktree repo -> "worktree" .= absPathText worktree <> repoData repo
-    ArtifactLogged artifact from by labels tier ->
+    OfQuestion (QuestionParked qid why) -> qidData qid <> "reason" .= oneLineText why
+    OfWorkgraph (Spawned child) -> spawnedData child
+    OfWorkgraph (Spawning ref) -> taskRefData ref
+    OfWorkgraph (Resumed child ref) -> "child" .= runIdText child <> foldMap taskRefData ref
+    OfWorkgraph (Gone child cause) -> "child" .= runIdText child <> goneData cause
+    OfWorkgraph (HandedBack child ref said) -> "child" .= runIdText child <> foldMap taskRefData ref <> saidData said
+    OfWorkgraph (TaskMoved ref moved) -> taskRefData ref <> pair "state" (taskStateEncoding moved)
+    OfWorkgraph (Held ref url) -> taskRefData ref <> urlData url
+    OfWorkgraph (ActedOn ref url) -> taskRefData ref <> urlData url
+    OfWorkgraph (TaskAdded n task) -> "breakdown" .= n <> pair "task" (taskEncoding task)
+    OfWorkgraph (TaskChanged n task) -> "breakdown" .= n <> pair "task" (taskEncoding task)
+    OfWorkgraph (TaskDropped ref) -> taskRefData ref
+    OfEngine Restarted -> mempty
+    OfEngine (WorkerHandedBack (AgentRole role) line) -> "role" .= role <> "line" .= oneLineText line
+    OfEngine (AgentEnded agent) -> "agent" .= agent.agentIdText
+    OfEngine (Voided n why) -> "seq" .= n <> "reason" .= why
+    OfEngine (WorktreeMoved worktree repo) -> "worktree" .= absPathText worktree <> repoData repo
+    OfNote (ArtifactLogged artifact from by labels tier) ->
         artifactData artifact
             <> foldMap ("derived_from" .=) from
             <> foldMap (("span" .=) . (.spanSeq)) by
             <> labelsData labels
             <> tierData tier
-    Noted topic text labels tier ->
+    OfNote (Noted topic text labels tier) ->
         "topic" .= topic <> "text" .= text <> labelsData labels <> tierData tier
     -- The target is its line's seq in this run, as a void names its line.
-    Retiered n tier -> "target" .= n <> tierData tier
+    OfNote (Retiered n tier) -> "target" .= n <> tierData tier
     HandedOver handover ->
         "reason" .= handoverReasonText handover.reason
             <> "summary" .= verbatimText handover.summary
             <> "next_steps" .= fmap verbatimText handover.next
-    SessionStarted session ->
+    OfEngine (SessionStarted session) ->
         "harness" .= (\(Harness name) -> name) session.harness
             <> foldMap (("transcript_path" .=) . absPathText) session.transcript
             <> foldMap (("launch_dir" .=) . absPathText) session.launchDir
@@ -588,15 +596,15 @@ eventData = \case
                 ByInit agent -> foldMap (("agent" .=) . (.agentIdText)) agent
                 ByHarness _ -> mempty
     -- The gap is its line's seq in this run, as a void names its line.
-    GapMoved n move ->
+    OfGap (GapMoved n move) ->
         "gap" .= n <> case move of
             Propose pr -> "pr_url" .= uriText pr
             Close (Fixed pr) -> "pr_url" .= uriText pr
             Close (WontFix why) -> "reason" .= oneLineText why
-    GapSourced n source -> "gap" .= n <> "source" .= gapSourceText source
-    GapSame n root -> "gap" .= n <> "root" .= eventRefText root
+    OfGap (GapSourced n source) -> "gap" .= n <> "source" .= gapSourceText source
+    OfGap (GapSame n root) -> "gap" .= n <> "root" .= eventRefText root
     -- The family only when it is not the role itself, as a line without it reads.
-    SpanStarted start ->
+    OfEngine (SpanStarted start) ->
         "agent_role" .= roleText start.role
             <> ( if start.family == start.role
                     then mempty
@@ -609,48 +617,48 @@ eventData = \case
             <> foldMap (\(StateName step) -> "step" .= step) start.step
             <> checkoutData start.checkout
             <> originData start.origin
-    SpanEnded ended ending response head' ->
+    OfEngine (SpanEnded ended ending response head') ->
         "span" .= ended.spanSeq
             <> endingData ending
             <> responseData response
             <> foldMap (("head_revision" .=) . Field.encode Field.sha) head'
-    SpanBound bound agent -> "span" .= bound.spanSeq <> "agent" .= agent.agentIdText
-    EpicMoved epic move ->
+    OfEngine (SpanBound bound agent) -> "span" .= bound.spanSeq <> "agent" .= agent.agentIdText
+    OfWorkgraph (EpicMoved epic move) ->
         "epic" .= Artifact.epicNameText epic <> case move of
             Opens repo branch -> "repo" .= repoText repo <> "branch" .= Artifact.branchText branch
             Readies pr -> "pr_url" .= urlText pr
             Merges -> mempty
-    TaskHead ref sha -> taskRefData ref <> "head_sha" .= Field.encode Field.sha sha
-    TaskBaseChanged ref base reason deps ->
+    OfWorkgraph (TaskHead ref sha) -> taskRefData ref <> "head_sha" .= Field.encode Field.sha sha
+    OfWorkgraph (TaskBaseChanged ref base reason deps) ->
         taskRefData ref
             <> Artifact.baseData base
             <> "reason" .= Artifact.nonBlankText reason
             <> depsData deps
-    Instructed instruction replaces ->
+    OfNote (Instructed instruction replaces) ->
         "instruction_kind" .= instructionKindText instruction.kind
             <> "text" .= verbatimText instruction.text
             <> foldMap (pair "about" . aboutEncoding) instruction.about
             <> foldMap ("replaces" .=) replaces
-    Launched launch ->
+    OfEngine (Launched launch) ->
         "repo" .= repoText launch.repo
             <> "worktree" .= absPathText launch.worktree
             <> "branch" .= Artifact.branchText launch.branch
             <> "title" .= Artifact.nonBlankText launch.title
             <> "session_id" .= Field.encode Field.session launch.session
-    UserNeeded need ->
+    OfQuestion (UserNeeded need) ->
         "text" .= Artifact.nonBlankText need.text
             <> pair "blocks" (list (pairs . taskRefData) (Set.toList need.blocks))
             <> foldMap (("url" .=) . uriText) need.url
-    UserNeededDone n note -> "need" .= n <> foldMap (("note" .=) . Artifact.nonBlankText) note
-    StopgapSet at value reason ->
+    OfQuestion (UserNeededDone n note) -> "need" .= n <> foldMap (("note" .=) . Artifact.nonBlankText) note
+    OfNote (StopgapSet at value reason) ->
         stopgapAtData at
             <> "value" .= ijsonValue value
             <> "reason" .= Artifact.nonBlankText reason
-    StopgapUnset at reason -> stopgapAtData at <> "reason" .= Artifact.nonBlankText reason
-    SliceAdded slice -> sliceData slice
-    SliceChanged slice -> sliceData slice
-    SliceDropped slice -> "slice" .= sliceIdText slice
-    SliceMoved slice move ->
+    OfNote (StopgapUnset at reason) -> stopgapAtData at <> "reason" .= Artifact.nonBlankText reason
+    OfWorkgraph (SliceAdded slice) -> sliceData slice
+    OfWorkgraph (SliceChanged slice) -> sliceData slice
+    OfWorkgraph (SliceDropped slice) -> "slice" .= sliceIdText slice
+    OfWorkgraph (SliceMoved slice move) ->
         "slice" .= sliceIdText slice <> case move of
             WorkerSent version -> "version" .= version
             WorkerStopped -> mempty
@@ -661,35 +669,35 @@ eventData = \case
             SliceMerged sha counted ->
                 "head_sha" .= Field.encode Field.sha sha <> foldMap lineCountsData counted
             WorktreeCut worktree -> "worktree" .= absPathText worktree
-    RequirementAdded rid requirement ->
+    OfRequirement (RequirementAdded rid requirement) ->
         requirementIdData rid
             <> "source" .= Requirement.sourceText requirement.source
             <> "text" .= Artifact.nonBlankText requirement.text
-    RequirementChanged rid text ->
+    OfRequirement (RequirementChanged rid text) ->
         requirementIdData rid <> "text" .= Artifact.nonBlankText text
-    RequirementDropped rid -> requirementIdData rid
-    FedBack sentiment text ->
+    OfRequirement (RequirementDropped rid) -> requirementIdData rid
+    OfFeedback (FedBack sentiment text) ->
         "sentiment" .= sentimentText sentiment <> "text" .= Artifact.nonBlankText text
-    ReviewerPlanted placed ->
+    OfReview (ReviewerPlanted placed) ->
         reviewerData placed.reviewer <> shardRefData placed.shard
-    ReviewerDropped slot -> slotData slot
-    ReviewerMoved slot move ->
+    OfReview (ReviewerDropped slot) -> slotData slot
+    OfReview (ReviewerMoved slot move) ->
         slotData slot <> case move of
             ReviewerSent -> mempty
             ReviewerHandedBack told handback -> toldData told <> foldMap ("handback" .=) handback
             ReviewerStopped -> mempty
-    ReviewGathered origin source ->
+    OfReview (ReviewGathered origin source) ->
         "source" .= sourceKindText (sourceKind source)
             <> "origin" .= sourceOriginText origin
             <> sourceData source
-    CausesListed listed ->
+    OfReview (CausesListed listed) ->
         "causes" .= map Artifact.nonBlankText listed.titles
             <> "silent" .= listed.silent
-    CauseOwned cause owner ->
+    OfReview (CauseOwned cause owner) ->
         "cause" .= Cause.causeIdText cause <> case owner of
             Cause.OwnedBy lane -> slotData (Cause.laneSlotOf lane)
             Cause.Settled why -> "settled" .= Artifact.nonBlankText why
-    ShardPlanned shard ->
+    OfReview (ShardPlanned shard) ->
         "shard" .= shardIdText shard.id
             <> "title" .= Artifact.nonBlankText shard.title
             <> "why" .= Artifact.nonBlankText shard.why
@@ -700,12 +708,12 @@ eventData = \case
                 [] -> mempty
                 ports -> "ports" .= map Review.pathText ports
             <> shardScopeData shard.scope
-    ShardDropped shard -> "shard" .= shardIdText shard
-    FileDeferred path reason ->
+    OfReview (ShardDropped shard) -> "shard" .= shardIdText shard
+    OfReview (FileDeferred path reason) ->
         "path" .= Review.pathText path <> "reason" .= Artifact.nonBlankText reason
-    FileReviewed reviewer shard path ->
+    OfReview (FileReviewed reviewer shard path) ->
         reviewerIdData reviewer <> shardRefData shard <> "path" .= Review.pathText path
-    FindingRaised raise finding ->
+    OfReview (FindingRaised raise finding) ->
         findingIdData finding.id
             <> raiseData finding.id raise
             <> locationData finding.location
@@ -714,21 +722,21 @@ eventData = \case
             <> "why" .= Artifact.nonBlankText finding.why
             <> "fix" .= Artifact.nonBlankText finding.fix
             <> exposureData finding.exposure
-    FindingTriaged fid decision ->
+    OfReview (FindingTriaged fid decision) ->
         findingIdData fid
             <> "decision" .= Review.decisionCaseText (Review.decisionCase decision)
             <> case decision of
                 Review.Kept severity category ->
                     "severity" .= Review.severityName severity <> categoryData category
                 Review.Dropped reason -> dropReasonData reason
-    FindingVerified fid verification -> findingIdData fid <> verificationData verification
-    VerifierPlanted (Verification.VerifierGroup n) findings ->
+    OfReview (FindingVerified fid verification) -> findingIdData fid <> verificationData verification
+    OfReview (VerifierPlanted (Verification.VerifierGroup n) findings) ->
         "group" .= n <> findingIdsData findings
-    VerifiersPastCap findings -> findingIdsData findings
-    ConcernDropped cid discard ->
+    OfReview (VerifiersPastCap findings) -> findingIdsData findings
+    OfReview (ConcernDropped cid discard) ->
         "concern" .= Review.concernIdText cid
             <> dropReasonData (Review.Discarded discard)
-    RequirementJudged slot rid judgement reason ->
+    OfReview (RequirementJudged slot rid judgement reason) ->
         slotData slot
             <> requirementIdData rid
             <> "judgement" .= Artifact.judgementName judgement
@@ -754,14 +762,17 @@ eventDecoderMap = Map.fromList eventDecoders
 -}
 eventDecoders :: [(Text, Object -> Parser Event)]
 eventDecoders =
-    [ ("started", fmap Started . startOf)
-    , ("extend", \obj -> Extended <$> obj .: "reason")
-    , ("gap", fmap Gapped . gapOf)
-    , ("stop", fmap Stopped . stopOf causeText)
-    , ("reopened", \obj -> Reopened <$> obj .: "reason")
+    [ ("started", fmap (OfEngine . Started) . startOf)
+    , ("extend", \obj -> OfEngine . Extended <$> obj .: "reason")
+    , ("gap", fmap (OfGap . Gapped) . gapOf)
+    , ("stop", fmap (OfEngine . Stopped) . stopOf causeText)
+    , ("reopened", \obj -> OfEngine . Reopened <$> obj .: "reason")
     ,
         ( "overridden"
-        , \obj -> Overridden . StateName <$> obj .: "to" <*> obj .: "reason"
+        , \obj ->
+            (\a b -> OfEngine (Overridden a b)) . StateName
+                <$> obj .: "to"
+                <*> obj .: "reason"
         )
     , {- The required @code@ changes v1 in place, against the rule that a new
       required key bumps the version: no store with the older shape shipped
@@ -770,18 +781,24 @@ eventDecoders =
 
         ( "refused"
         , \obj ->
-            Refused
+            OfEngine . Refused
                 <$> (Note . RefusalCode <$> obj .: "code" <*> obj .: "message" <*> obj .: "fix")
         )
-    , ("asked", \obj -> Asked <$> askingOf obj <*> labelsOf obj)
+    ,
+        ( "asked"
+        , \obj -> (\a b -> OfQuestion (Asked a b)) <$> askingOf obj <*> labelsOf obj
+        )
     ,
         ( "retagged"
-        , \obj -> RetaggedSecurity <$> qidOf obj <* (obj .: "question_kind" >>= security)
+        , \obj ->
+            OfQuestion . RetaggedSecurity
+                <$> qidOf obj
+                <* (obj .: "question_kind" >>= security)
         )
     ,
         ( "ruled"
         , \obj ->
-            RuledOn
+            (\a b -> OfQuestion (RuledOn a b))
                 <$> qidOf obj
                 <*> ( Proposal
                         <$> oneLineAt "answer" obj
@@ -791,61 +808,105 @@ eventDecoders =
                         <*> weightOf obj
                     )
         )
-    , ("forwarded", \obj -> Forwarded <$> qidOf obj <*> (obj .: "to" >>= partyOf))
+    ,
+        ( "forwarded"
+        , \obj ->
+            (\a b -> OfQuestion (Forwarded a b)) <$> qidOf obj <*> (obj .: "to" >>= partyOf)
+        )
     ,
         ( "answered"
         , \obj ->
-            Answered
+            (\a b c d -> OfQuestion (Answered a b c d))
                 <$> qidOf obj
                 <*> replyOf obj
                 <*> (obj .: "by" >>= partyOf)
                 <*> deciderOf obj
         )
-    , ("parked", \obj -> QuestionParked <$> qidOf obj <*> oneLineAt "reason" obj)
+    ,
+        ( "parked"
+        , \obj ->
+            (\a b -> OfQuestion (QuestionParked a b))
+                <$> qidOf obj
+                <*> oneLineAt "reason" obj
+        )
     , {- The required @breakdown@ beside a task, through @task_added@, changes v1
       in place, as @refused@'s @code@ does: no store with the older shape shipped.
       -}
-      ("spawned", fmap Spawned . spawnedOf)
-    , ("spawning", fmap Spawning . taskRefOf)
-    , ("resumed", \obj -> Resumed <$> childOf obj <*> childTaskRefOf obj)
-    , ("gone", \obj -> Gone <$> childOf obj <*> goneOf obj)
+      ("spawned", fmap (OfWorkgraph . Spawned) . spawnedOf)
+    , ("spawning", fmap (OfWorkgraph . Spawning) . taskRefOf)
+    ,
+        ( "resumed"
+        , \obj -> (\a b -> OfWorkgraph (Resumed a b)) <$> childOf obj <*> childTaskRefOf obj
+        )
+    ,
+        ( "gone"
+        , \obj -> (\a b -> OfWorkgraph (Gone a b)) <$> childOf obj <*> goneOf obj
+        )
     ,
         ( "handed_back"
-        , \obj -> HandedBack <$> childOf obj <*> childTaskRefOf obj <*> saidOf obj
+        , \obj ->
+            (\a b c -> OfWorkgraph (HandedBack a b c))
+                <$> childOf obj
+                <*> childTaskRefOf obj
+                <*> saidOf obj
         )
     ,
         ( "task"
-        , \obj -> TaskMoved <$> taskRefOf obj <*> (obj .: "state" >>= taskStateOf)
+        , \obj ->
+            (\a b -> OfWorkgraph (TaskMoved a b))
+                <$> taskRefOf obj
+                <*> (obj .: "state" >>= taskStateOf)
         )
-    , ("held", \obj -> Held <$> taskRefOf obj <*> urlOf obj)
-    , ("acted", \obj -> ActedOn <$> taskRefOf obj <*> urlOf obj)
+    ,
+        ( "held"
+        , \obj -> (\a b -> OfWorkgraph (Held a b)) <$> taskRefOf obj <*> urlOf obj
+        )
+    ,
+        ( "acted"
+        , \obj -> (\a b -> OfWorkgraph (ActedOn a b)) <$> taskRefOf obj <*> urlOf obj
+        )
     ,
         ( "task_added"
-        , \obj -> TaskAdded <$> breakdownSeqOf obj <*> (obj .: "task" >>= Artifact.taskOf)
+        , \obj ->
+            (\a b -> OfWorkgraph (TaskAdded a b))
+                <$> breakdownSeqOf obj
+                <*> (obj .: "task" >>= Artifact.taskOf)
         )
     ,
         ( "task_changed"
-        , \obj -> TaskChanged <$> breakdownSeqOf obj <*> (obj .: "task" >>= Artifact.taskOf)
+        , \obj ->
+            (\a b -> OfWorkgraph (TaskChanged a b))
+                <$> breakdownSeqOf obj
+                <*> (obj .: "task" >>= Artifact.taskOf)
         )
-    , ("task_dropped", fmap TaskDropped . taskRefOf)
-    , ("restarted", \_ -> pure Restarted)
+    , ("task_dropped", fmap (OfWorkgraph . TaskDropped) . taskRefOf)
+    , ("restarted", \_ -> pure (OfEngine Restarted))
     ,
         ( "worker_handed_back"
-        , \obj -> WorkerHandedBack . AgentRole <$> obj .: "role" <*> oneLineAt "line" obj
+        , \obj ->
+            (\a b -> OfEngine (WorkerHandedBack a b)) . AgentRole
+                <$> obj .: "role"
+                <*> oneLineAt "line" obj
         )
-    , ("agent_ended", \obj -> AgentEnded . AgentId <$> obj .: "agent")
+    , ("agent_ended", \obj -> OfEngine . AgentEnded . AgentId <$> obj .: "agent")
     ,
         ( "voided"
-        , \obj -> Voided <$> (obj .: "seq" >>= ijsonNatural) <*> obj .: "reason"
+        , \obj ->
+            (\a b -> OfEngine (Voided a b))
+                <$> (obj .: "seq" >>= ijsonNatural)
+                <*> obj .: "reason"
         )
     ,
         ( "worktree_moved"
-        , \obj -> WorktreeMoved <$> (obj .: "worktree" >>= pathOf) <*> repoOf obj
+        , \obj ->
+            (\a b -> OfEngine (WorktreeMoved a b))
+                <$> (obj .: "worktree" >>= pathOf)
+                <*> repoOf obj
         )
     ,
         ( "artifact"
         , \obj ->
-            ArtifactLogged
+            (\a b c d e -> OfNote (ArtifactLogged a b c d e))
                 <$> artifactOf obj
                 <*> (obj .:? "derived_from" >>= traverse ijsonNatural)
                 <*> (obj .:? "span" >>= traverse spanIdOf)
@@ -854,12 +915,17 @@ eventDecoders =
         )
     ,
         ( "note"
-        , \obj -> Noted <$> obj .: "topic" <*> obj .: "text" <*> labelsOf obj <*> tierOf obj
+        , \obj ->
+            (\a b c d -> OfNote (Noted a b c d))
+                <$> obj .: "topic"
+                <*> obj .: "text"
+                <*> labelsOf obj
+                <*> tierOf obj
         )
     ,
         ( "retiered"
         , \obj ->
-            Retiered
+            (\a b -> OfNote (Retiered a b))
                 <$> (obj .: "target" >>= ijsonNatural)
                 <*> (obj .: "tier" >>= tierNamed)
         )
@@ -876,7 +942,7 @@ eventDecoders =
     ,
         ( "session_started"
         , \obj ->
-            SessionStarted
+            OfEngine . SessionStarted
                 <$> ( Session
                         <$> (obj .: "harness" >>= named "harness" parseHarness)
                         <*> (obj .:? "transcript_path" >>= traverse pathOf)
@@ -889,21 +955,31 @@ eventDecoders =
         )
     ,
         ( "gap_fix_proposed"
-        , \obj -> GapMoved <$> gapSeq obj <*> (Propose <$> prUri obj)
+        , \obj -> (\a b -> OfGap (GapMoved a b)) <$> gapSeq obj <*> (Propose <$> prUri obj)
         )
-    , ("gap_fixed", \obj -> GapMoved <$> gapSeq obj <*> (Close . Fixed <$> prUri obj))
+    ,
+        ( "gap_fixed"
+        , \obj ->
+            (\a b -> OfGap (GapMoved a b)) <$> gapSeq obj <*> (Close . Fixed <$> prUri obj)
+        )
     ,
         ( "gap_wont_fix"
-        , \obj -> GapMoved <$> gapSeq obj <*> (Close . WontFix <$> oneLineAt "reason" obj)
+        , \obj ->
+            (\a b -> OfGap (GapMoved a b))
+                <$> gapSeq obj
+                <*> (Close . WontFix <$> oneLineAt "reason" obj)
         )
     ,
         ( "gap_sourced"
-        , \obj -> GapSourced <$> gapSeq obj <*> (obj .: "source" >>= gapSourceOf)
+        , \obj ->
+            (\a b -> OfGap (GapSourced a b))
+                <$> gapSeq obj
+                <*> (obj .: "source" >>= gapSourceOf)
         )
     ,
         ( "gap_same"
         , \obj ->
-            GapSame
+            (\a b -> OfGap (GapSame a b))
                 <$> gapSeq obj
                 <*> (obj .: "root" >>= named "root, <run>:<seq>" parseEventRef)
         )
@@ -913,7 +989,7 @@ eventDecoders =
         , \obj -> do
             role <- AgentRole <$> obj .: "agent_role"
             family <- maybe role AgentRole <$> obj .:? "agent_family"
-            SpanStarted
+            OfEngine . SpanStarted
                 <$> ( SpanStart role family
                         <$> (obj .: "harness" >>= named "harness" parseHarness)
                         <*> obj .: "brief"
@@ -927,7 +1003,7 @@ eventDecoders =
     ,
         ( "span_ended"
         , \obj ->
-            SpanEnded
+            (\a b c d -> OfEngine (SpanEnded a b c d))
                 <$> (obj .: "span" >>= spanIdOf)
                 <*> endingOf obj
                 <*> responseOf obj
@@ -937,12 +1013,15 @@ eventDecoders =
         )
     ,
         ( "span_bound"
-        , \obj -> SpanBound <$> (obj .: "span" >>= spanIdOf) <*> (AgentId <$> obj .: "agent")
+        , \obj ->
+            (\a b -> OfEngine (SpanBound a b))
+                <$> (obj .: "span" >>= spanIdOf)
+                <*> (AgentId <$> obj .: "agent")
         )
     ,
         ( "epic_opened"
         , \obj ->
-            EpicMoved
+            (\a b -> OfWorkgraph (EpicMoved a b))
                 <$> epicOf obj
                 <*> ( Opens
                         <$> (obj .: "repo" >>= named "repo" parseRepo)
@@ -951,20 +1030,26 @@ eventDecoders =
         )
     ,
         ( "epic_ready"
-        , \obj -> EpicMoved <$> epicOf obj <*> (Readies . Url <$> obj .: "pr_url")
+        , \obj ->
+            (\a b -> OfWorkgraph (EpicMoved a b))
+                <$> epicOf obj
+                <*> (Readies . Url <$> obj .: "pr_url")
         )
-    , ("epic_merged", \obj -> EpicMoved <$> epicOf obj <*> pure Merges)
+    ,
+        ( "epic_merged"
+        , \obj -> (\a b -> OfWorkgraph (EpicMoved a b)) <$> epicOf obj <*> pure Merges
+        )
     ,
         ( "task_head"
         , \obj ->
-            TaskHead
+            (\a b -> OfWorkgraph (TaskHead a b))
                 <$> taskRefOf obj
                 <*> headShaAt obj
         )
     ,
         ( "task_base_changed"
         , \obj ->
-            TaskBaseChanged
+            (\a b c d -> OfWorkgraph (TaskBaseChanged a b c d))
                 <$> taskRefOf obj
                 <*> (obj .: "base" >>= Artifact.baseOf)
                 <*> (obj .: "reason" >>= named "reason" Artifact.parseNonBlank)
@@ -973,14 +1058,14 @@ eventDecoders =
     ,
         ( "instructed"
         , \obj ->
-            Instructed
+            (\a b -> OfNote (Instructed a b))
                 <$> instructionOf obj
                 <*> (obj .:? "replaces" >>= traverse ijsonNatural)
         )
     ,
         ( "launched"
         , \obj ->
-            Launched
+            OfEngine . Launched
                 <$> ( AgentLaunch
                         <$> (obj .: "repo" >>= named "repo" parseRepo)
                         <*> (obj .: "worktree" >>= pathOf)
@@ -992,7 +1077,7 @@ eventDecoders =
     ,
         ( "user_needed"
         , \obj ->
-            UserNeeded
+            OfQuestion . UserNeeded
                 <$> ( Need
                         <$> nonBlankAt "text" obj
                         <*> (Set.fromList <$> (obj .: "blocks" >>= traverse (withObject "block" taskRefOf)))
@@ -1002,37 +1087,44 @@ eventDecoders =
     ,
         ( "user_needed_done"
         , \obj ->
-            UserNeededDone
+            (\a b -> OfQuestion (UserNeededDone a b))
                 <$> (obj .: "need" >>= ijsonNatural)
                 <*> (obj .:? "note" >>= traverse (named "note" Artifact.parseNonBlank))
         )
     ,
         ( "stopgap_set"
         , \obj ->
-            StopgapSet
+            (\a b c -> OfNote (StopgapSet a b c))
                 <$> stopgapAtOf obj
                 <*> (obj .: "value" >>= either (fail . show) pure . ijsonOf)
                 <*> nonBlankAt "reason" obj
         )
     ,
         ( "stopgap_unset"
-        , \obj -> StopgapUnset <$> stopgapAtOf obj <*> nonBlankAt "reason" obj
+        , \obj ->
+            (\a b -> OfNote (StopgapUnset a b))
+                <$> stopgapAtOf obj
+                <*> nonBlankAt "reason" obj
         )
-    , ("slice_added", fmap SliceAdded . sliceOf)
-    , ("slice_changed", fmap SliceChanged . sliceOf)
-    , ("slice_dropped", fmap SliceDropped . sliceIdAt)
+    , ("slice_added", fmap (OfWorkgraph . SliceAdded) . sliceOf)
+    , ("slice_changed", fmap (OfWorkgraph . SliceChanged) . sliceOf)
+    , ("slice_dropped", fmap (OfWorkgraph . SliceDropped) . sliceIdAt)
     ,
         ( "slice_spawned"
         , \obj ->
-            SliceMoved
+            (\a b -> OfWorkgraph (SliceMoved a b))
                 <$> sliceIdAt obj
                 <*> (WorkerSent <$> (obj .: "version" >>= ijsonNatural))
         )
-    , ("slice_stopped", \obj -> SliceMoved <$> sliceIdAt obj <*> pure WorkerStopped)
+    ,
+        ( "slice_stopped"
+        , \obj ->
+            (\a b -> OfWorkgraph (SliceMoved a b)) <$> sliceIdAt obj <*> pure WorkerStopped
+        )
     ,
         ( "slice_handed_back"
         , \obj ->
-            SliceMoved
+            (\a b -> OfWorkgraph (SliceMoved a b))
                 <$> sliceIdAt obj
                 <*> ( WorkerEnded
                         <$> (obj .: "version" >>= ijsonNatural)
@@ -1043,7 +1135,7 @@ eventDecoders =
     ,
         ( "slice_merged"
         , \obj ->
-            SliceMoved
+            (\a b -> OfWorkgraph (SliceMoved a b))
                 <$> sliceIdAt obj
                 <*> ( SliceMerged
                         <$> headShaAt obj
@@ -1053,14 +1145,14 @@ eventDecoders =
     ,
         ( "slice_worktree"
         , \obj ->
-            SliceMoved
+            (\a b -> OfWorkgraph (SliceMoved a b))
                 <$> sliceIdAt obj
                 <*> (WorktreeCut <$> (obj .: "worktree" >>= pathOf))
         )
     ,
         ( "requirement_added"
         , \obj ->
-            RequirementAdded
+            (\a b -> OfRequirement (RequirementAdded a b))
                 <$> requirementIdAt obj
                 <*> ( Requirement.Requirement
                         <$> ( obj .: "source"
@@ -1071,16 +1163,22 @@ eventDecoders =
         )
     ,
         ( "requirement_changed"
-        , \obj -> RequirementChanged <$> requirementIdAt obj <*> nonBlankAt "text" obj
+        , \obj ->
+            (\a b -> OfRequirement (RequirementChanged a b))
+                <$> requirementIdAt obj
+                <*> nonBlankAt "text" obj
         )
-    , ("requirement_dropped", fmap RequirementDropped . requirementIdAt)
+    ,
+        ( "requirement_dropped"
+        , fmap (OfRequirement . RequirementDropped) . requirementIdAt
+        )
     , {- The @feedback@ shape changes v1 in place, as @refused@'s @code@ does:
       no store with the older shape shipped.
       -}
 
         ( "feedback"
         , \obj ->
-            FedBack
+            (\a b -> OfFeedback (FedBack a b))
                 <$> (obj .: "sentiment" >>= named "sentiment" (parseByName sentimentText))
                 <*> nonBlankAt "text" obj
         )
@@ -1090,33 +1188,37 @@ eventDecoders =
 
         ( "reviewer_planted"
         , \obj ->
-            ReviewerPlanted
+            OfReview . ReviewerPlanted
                 <$> (Placed <$> reviewerOf obj <*> shardRefAt obj)
         )
-    , ("reviewer_dropped", fmap ReviewerDropped . slotAt)
-    , ("reviewer_spawned", \obj -> ReviewerMoved <$> slotAt obj <*> pure ReviewerSent)
+    , ("reviewer_dropped", fmap (OfReview . ReviewerDropped) . slotAt)
+    ,
+        ( "reviewer_spawned"
+        , \obj -> (\a b -> OfReview (ReviewerMoved a b)) <$> slotAt obj <*> pure ReviewerSent
+        )
     ,
         ( "reviewer_stopped"
-        , \obj -> ReviewerMoved <$> slotAt obj <*> pure ReviewerStopped
+        , \obj ->
+            (\a b -> OfReview (ReviewerMoved a b)) <$> slotAt obj <*> pure ReviewerStopped
         )
     ,
         ( "reviewer_handed_back"
         , \obj ->
-            ReviewerMoved
+            (\a b -> OfReview (ReviewerMoved a b))
                 <$> slotAt obj
                 <*> (ReviewerHandedBack <$> toldOf obj <*> obj .:? "handback")
         )
     ,
         ( "gathered"
         , \obj ->
-            ReviewGathered
+            (\a b -> OfReview (ReviewGathered a b))
                 <$> (obj .: "origin" >>= named "source origin" (parseByName sourceOriginText))
                 <*> sourceOf obj
         )
     ,
         ( "causes_listed"
         , \obj ->
-            CausesListed
+            OfReview . CausesListed
                 <$> ( Cause.Listing
                         <$> (obj .: "causes" >>= traverse (named "cause title" Artifact.parseNonBlank))
                         <*> obj .: "silent"
@@ -1125,7 +1227,7 @@ eventDecoders =
     ,
         ( "cause_owned"
         , \obj ->
-            CauseOwned
+            (\a b -> OfReview (CauseOwned a b))
                 <$> (obj .: "cause" >>= named "cause id, C<n>" Cause.parseCauseId)
                 <*> ( obj .:? "settled" >>= \case
                         Just why -> Cause.Settled <$> named "settled why" Artifact.parseNonBlank why
@@ -1141,7 +1243,7 @@ eventDecoders =
 
         ( "shard"
         , \obj ->
-            ShardPlanned
+            OfReview . ShardPlanned
                 <$> ( Shard
                         <$> (obj .: "shard" >>= shardIdNamed)
                         <*> nonBlankAt "title" obj
@@ -1152,15 +1254,21 @@ eventDecoders =
                         <*> shardScopeOf obj
                     )
         )
-    , ("shard_dropped", \obj -> ShardDropped <$> (obj .: "shard" >>= shardIdNamed))
+    ,
+        ( "shard_dropped"
+        , \obj -> OfReview . ShardDropped <$> (obj .: "shard" >>= shardIdNamed)
+        )
     ,
         ( "file_deferred"
-        , \obj -> FileDeferred <$> (obj .: "path" >>= pathNamed) <*> nonBlankAt "reason" obj
+        , \obj ->
+            (\a b -> OfReview (FileDeferred a b))
+                <$> (obj .: "path" >>= pathNamed)
+                <*> nonBlankAt "reason" obj
         )
     ,
         ( "file_reviewed"
         , \obj ->
-            FileReviewed
+            (\a b c -> OfReview (FileReviewed a b c))
                 <$> reviewerIdAt obj
                 <*> shardRefAt obj
                 <*> (obj .: "path" >>= pathNamed)
@@ -1177,12 +1285,14 @@ eventDecoders =
                     <*> nonBlankAt "why" obj
                     <*> nonBlankAt "fix" obj
                     <*> exposureAt obj
-            FindingRaised <$> raiseAt finding.id obj <*> pure finding
+            (\a b -> OfReview (FindingRaised a b))
+                <$> raiseAt finding.id obj
+                <*> pure finding
         )
     ,
         ( "concern_dropped"
         , \obj ->
-            ConcernDropped
+            (\a b -> OfReview (ConcernDropped a b))
                 <$> (obj .: "concern" >>= concernIdNamed)
                 <*> ( dropReasonAt obj >>= \case
                         Review.Discarded discard -> pure discard
@@ -1193,26 +1303,32 @@ eventDecoders =
     ,
         ( "triaged"
         , \obj ->
-            FindingTriaged
+            (\a b -> OfReview (FindingTriaged a b))
                 <$> findingIdAt obj
                 <*> ( obj .: "decision" >>= named "decision" (parseByName Review.decisionCaseText) >>= \case
                         Review.KeptCase -> Review.Kept <$> findingSeverityAt obj <*> categoryAt obj
                         Review.DroppedCase -> Review.Dropped <$> dropReasonAt obj
                     )
         )
-    , ("verified", \obj -> FindingVerified <$> findingIdAt obj <*> verificationAt obj)
+    ,
+        ( "verified"
+        , \obj ->
+            (\a b -> OfReview (FindingVerified a b))
+                <$> findingIdAt obj
+                <*> verificationAt obj
+        )
     ,
         ( "verifier_planted"
         , \obj ->
-            VerifierPlanted
+            (\a b -> OfReview (VerifierPlanted a b))
                 <$> (obj .: "group" >>= verifierGroupOf)
                 <*> findingIdsAt obj
         )
-    , ("verifiers_past_cap", fmap VerifiersPastCap . findingIdsAt)
+    , ("verifiers_past_cap", fmap (OfReview . VerifiersPastCap) . findingIdsAt)
     ,
         ( "requirement_judged"
         , \obj ->
-            RequirementJudged
+            (\a b c d -> OfReview (RequirementJudged a b c d))
                 <$> slotAt obj
                 <*> requirementIdAt obj
                 <*> (obj .: "judgement" >>= named "judgement" (parseByName Artifact.judgementName))

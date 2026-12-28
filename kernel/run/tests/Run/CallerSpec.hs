@@ -11,14 +11,14 @@ import Engine.Run.Stored.Child (
     StopCause (Gave),
     StopReason (Blocked),
  )
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (Started, Stopped), Start (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
 import Engine.Testlib.ChildGen (genStop)
 import Hedgehog (Gen, annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Caller
-import Run.Event (Envelope (..), Event (Started, Stopped))
+import Run.Event (Envelope (..), Event (OfEngine))
 import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
 import Run.Testlib.RunGen (enoughIn, fleetGraph, replayedOn)
 import Run.Testlib.SessionGen (sessionBegun)
@@ -179,7 +179,10 @@ breaking stop other agent passing = \case
         )
     TheUser -> (Just mine, passing {by = child}, NotUsers passing.run)
     TheStop ->
-        (Just mine, passing {after = [Stopped stop]}, RunOver passing.run (Halted stop))
+        ( Just mine
+        , passing {after = [OfEngine (Stopped stop)]}
+        , RunOver passing.run (Halted stop)
+        )
     TheEnd -> (Just mine, passing {after = finish}, RunOver passing.run Finished)
     TheBind -> (Just mine, passing {begins = []}, Unbound passing.run)
     TheLeader ->
@@ -226,7 +229,7 @@ fleet logged = replayed (replayedOn fleetGraph lines') lines'
             (&)
             (0 :| [1 ..])
             ( inSession mine
-                . at (Started start {flow = logged.ofFlow, principal = logged.by})
+                . at (OfEngine (Started start {flow = logged.ofFlow, principal = logged.by}))
                 :| [ inSession session . at (sessionBegun trigger)
                    | (session, trigger) <- logged.begins
                    ]
@@ -242,7 +245,7 @@ unread = unreadable "seq 9"
 -- | A run's first event, in this session, for this principal.
 begun :: RunId -> SessionId -> Principal -> Either Text.Text Envelope
 begun run session principal =
-    Right (inSession session (lineOf run 1 (Started start {principal})))
+    Right (inSession session (lineOf run 1 (OfEngine (Started start {principal}))))
 
 -- | A fleet run's way from its start to its end.
 finish :: [Event]
@@ -274,7 +277,7 @@ genRefused = do
                 , run {by = child}
                 , run {begins = []}
                 , run {after = finish}
-                , run {after = [Stopped (Stop (Gave Blocked) "why")]}
+                , run {after = [OfEngine (Stopped (Stop (Gave Blocked) "why"))]}
                 , thenBound theirs Nothing run
                 , thenBound mine (Just (AgentId "a1")) run
                 ]
