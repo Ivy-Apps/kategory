@@ -3505,6 +3505,7 @@ eventHatch = \case
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
     Event.Chief {} -> Nothing
+    Event.Roadmap {} -> Nothing
 
 -- | A refusal as the log keeps it, for @next@ and @show@ to warn of.
 refusedNote :: OpenGraph -> Strictness -> Fuel -> Node -> CommandRefusal -> Note
@@ -4708,6 +4709,7 @@ explain g strict fuel at = \case
                     <> " order by id"
                 )
                 `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+    RoadmapRefused _ -> refused "the roadmap event" "the roadmap does not take it" goOn
   where
     refused what why fix = Failure BadInput what why (pure fix)
     choose = Failure BadInput
@@ -5279,6 +5281,7 @@ refusalCode =
             NoActiveInstruction {} -> "no_active_instruction"
             NoOpenNeed {} -> "no_open_need"
             UnknownItem {} -> "unknown_item"
+            RoadmapRefused _ -> "roadmap_refused"
         FileUnreadable {} -> "file_unreadable"
         UnknownEvent {} -> "unknown_event"
         OutsideRunTree {} -> "outside_run_tree"

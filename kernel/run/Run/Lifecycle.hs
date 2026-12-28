@@ -146,6 +146,7 @@ effectOf = \case
     RequirementJudged {} -> Works
     -- Only a live run is chief's.
     Chief _ -> Works
+    Roadmap _ -> Works
 
 -- | The standing an effect leaves, or why the run takes it no more.
 transition :: Effect -> Standing -> Either Barred Standing

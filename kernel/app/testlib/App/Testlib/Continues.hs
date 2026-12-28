@@ -9,7 +9,7 @@ reviewer's id gets it too: the refusal holds only the id given, and @next@
 names the run's own. So does a review event's that no command writes yet:
 a shard, a read or a finding, and a concern's raise or drop, which a
 concern no hand-back left or one settled refuses; a triage's decisions are refused with
-their own fix. A gap or need to close gets it only when the run has
+their own fix. A roadmap event's refusal gets it whatever the roadmap refused. A gap or need to close gets it only when the run has
 none open; an event refused, only at a state that records none; a void,
 only of the run's started line.
 -}
@@ -68,6 +68,7 @@ continues =
     , "unknown_gap"
     , "no_open_need"
     , "outside_run_tree"
+    , "roadmap_refused"
     , "no_edge"
     , "out_of_budget"
     , "strict_hatch"
