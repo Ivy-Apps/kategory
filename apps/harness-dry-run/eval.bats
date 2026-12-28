@@ -285,7 +285,7 @@ other text" ]
   [ "$status" -eq 1 ]
   [ "$stderr" = "harness-dry-run: no eval suite nope" ]
 
-  mkdir "$out"
+  mkdir -p "$out"
   touch "$out/meta.json"
   run --separate-stderr eval_run first-call
   [ "$status" -eq 1 ]
