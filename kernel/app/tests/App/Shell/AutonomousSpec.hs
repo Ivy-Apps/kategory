@@ -17,10 +17,10 @@ import Run.Event (
     Start (..),
  )
 import Run.Fold (Append (..), RunState, append)
-import Run.Role (RunFlow (Leads))
+import Shared.Stored.StepArtifact (RunFlow (Leads))
 import Run.Testlib.LogLines (line, logOf, start)
 import Run.Testlib.RunGen (fleetGraph, replayedOn)
-import Shared.Stored.FlowName (FlowName (Fleet))
+import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Text (Verbatim)
 import Shared.Testlib.TextGen (genVerbatim)
 import Test.Hspec (Spec, describe, it)
