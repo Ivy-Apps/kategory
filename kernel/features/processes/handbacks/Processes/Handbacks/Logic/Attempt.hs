@@ -45,13 +45,15 @@ import Facts.Review.Data.Stored.Finding (
     Location,
     findingIdText,
  )
+import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
+import Facts.Review.Data.Stored.Repair (Repair)
 import Facts.Review.Data.Stored.Reviewer (Reviewer (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
+import Facts.Review.Data.Stored.Verification (Verification)
 import Facts.Review.Logic.DiffLines (Sections, sourcePlace)
 import Facts.Review.Logic.Evolve (ReviewerWork)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Handback (
-    Repair,
     ReviewBlock (..),
     VerdictBlock (..),
     VerdictError (..),
@@ -64,14 +66,10 @@ import Facts.Review.Logic.Handback (
     renderBlockError,
     verdictRepairs,
  )
-import Facts.Review.Logic.Log (Raise (..), RaisedIn (..), ReviewLog)
+import Facts.Review.Logic.Log (ReviewLog)
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Verification (
-    Verification,
-    VerifyRefusal,
-    renderRefusal,
- )
+import Facts.Review.Logic.Verification (VerifyRefusal, renderRefusal)
 import Facts.Review.View.Render (Hunks)
 import Processes.Handbacks.Logic.Handback (
     lineOneWord,

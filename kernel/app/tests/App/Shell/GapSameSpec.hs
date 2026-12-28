@@ -11,12 +11,8 @@ import Data.IORef (IORef)
 import Data.List (unsnoc)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Run.Event (
-    Envelope (..),
-    Event (GapMoved, GapSame, Refused),
-    Note (..),
-    RefusalCode (..),
- )
+import Engine.Run.Stored.Event (Note (..), RefusalCode (..))
+import Run.Event (Envelope (..), Event (GapMoved, GapSame, Refused))
 import Shared.Stored.Id (EventRef (..), eventRefText)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 

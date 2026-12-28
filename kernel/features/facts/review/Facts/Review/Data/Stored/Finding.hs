@@ -32,11 +32,6 @@ module Facts.Review.Data.Stored.Finding (
     findingNoPast,
     findingNoText,
     parseFindingNo,
-    Line,
-    lineFrom,
-    lineNumber,
-    lineText,
-    parseLine,
     Path,
     pathText,
     parsePath,
@@ -161,7 +156,16 @@ import Facts.Review.Data.Stored.Slot (Slot)
 import Numeric.Natural (Natural)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (Sha256, sha256Of, sha256Text)
-import Shared.Stored.FilePath (FileAt (..), Path, parsePath, pathText)
+import Shared.Stored.FilePath (
+    FileAt (..),
+    Line,
+    Path,
+    lineNumber,
+    lineText,
+    parseLine,
+    parsePath,
+    pathText,
+ )
 import Shared.Stored.Fuel (parseByName, parseByNameAnyCase)
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
@@ -172,7 +176,7 @@ import Shared.Stored.StepArtifact (
     parseSha,
     shaText,
  )
-import Shared.Stored.Words (parsePositive, tshow)
+import Shared.Stored.Words (parsePositive, positive, tshow)
 
 -- | Ordered best to worst, like 'MergeVerdict', so the worst is the 'max'.
 data Severity = Nit | Minor | Major | Blocker
@@ -306,30 +310,6 @@ findingNosPast taken = map FindingNo [highest ..]
 findingNoPast :: [FindingNo] -> FindingNo
 findingNoPast taken = FindingNo (1 + maximum (0 : [n | FindingNo n <- taken]))
 
-{- | A line of a file, from 1, as a unified diff's @+start@ counts it. A
-finding's line is on the diff's new (right) side; a verdict's evidence may
-sit on the base side, in a file the diff deleted.
--}
-newtype Line = Line Natural
-    deriving stock (Eq, Ord, Show)
-
-lineFrom :: Natural -> Maybe Line
-lineFrom = fmap Line . positive
-
-lineNumber :: Line -> Natural
-lineNumber (Line n) = n
-
-lineText :: Line -> Text
-lineText = tshow . lineNumber
-
-parseLine :: Text -> Maybe Line
-parseLine = fmap Line . parsePositive
-
-positive :: Natural -> Maybe Natural
-positive n
-    | n > 0 = Just n
-    | otherwise = Nothing
-
 {- | A path an agent types, relative to the repository's root. Refused with an
 empty segment (a leading @/@ or @//@), a @.@ or a @..@ one, or what
 'parsePath' refuses.
@@ -347,7 +327,7 @@ newtype LineCount = LineCount Natural
 counts in 'Natural', as an 'Int' would wrap a line past 2^64 to a small one.
 -}
 lineAt :: Line -> [Text] -> Maybe Text
-lineAt (Line line) = listToMaybe . genericDrop (line - 1)
+lineAt line = listToMaybe . genericDrop (lineNumber line - 1)
 
 {- | The lines from a start to an end, both in: one line when the two are the
 same, as a SARIF region and a GitHub review comment's optional @start_line@

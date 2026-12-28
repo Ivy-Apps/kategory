@@ -11,13 +11,14 @@ import Engine.Run.Stored.Child (
     StopCause (Gave),
     StopReason (Blocked),
  )
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
 import Engine.Testlib.ChildGen (genStop)
 import Hedgehog (Gen, annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Caller
-import Run.Event (Envelope (..), Event (Started, Stopped), Start (..))
+import Run.Event (Envelope (..), Event (Started, Stopped))
 import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
 import Run.Testlib.RunGen (enoughIn, fleetGraph, replayedOn)
 import Run.Testlib.SessionGen (sessionBegun)

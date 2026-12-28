@@ -16,7 +16,7 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.View.Packet
-import Run.Event (Envelope (..), Event (..), RunLabel, Source (..))
+import Run.Event (Envelope (..), Event (..), Source (..))
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),
@@ -27,6 +27,7 @@ import Shared.Stored.Artifact (
     sizeOf,
  )
 import Shared.Stored.Id (SpanId (..))
+import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Testlib.Spelled (absolutePath, run, uri)
 import Test.Hspec (Spec, describe, it, shouldBe)

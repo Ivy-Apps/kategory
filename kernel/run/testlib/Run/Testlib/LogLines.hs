@@ -19,6 +19,7 @@ import Data.Text (Text)
 import Data.Time (UTCTime (..), addUTCTime)
 import Data.Time.Calendar (Day (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
+import Engine.Run.Stored.Event (Start (..))
 import Numeric.Natural (Natural)
 import Run.Catalog (outcome)
 import Run.Event

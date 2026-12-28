@@ -18,8 +18,8 @@ module Run.Strictness (
 
 import Data.Set qualified as Set
 import Engine.Graph.Step (OutcomeName, handedBackOutcome, spawnedOutcome)
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Principal (Op (Spawner), Principal (..))
-import Run.Event (Start (..))
 import Shared.Stored.StepArtifact (RunFlow (..))
 
 data Strictness = Lenient | Strict

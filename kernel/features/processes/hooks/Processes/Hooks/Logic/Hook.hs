@@ -59,9 +59,6 @@ module Processes.Hooks.Logic.Hook (
     Opened (..),
     sessionOf,
     initSession,
-    Claim (..),
-    claims,
-    latestClaim,
     awaitsTakeOver,
     parseHookEvent,
     Job (..),
@@ -180,6 +177,8 @@ import Engine.Graph.Step (
     stepName,
  )
 import Engine.Plan.Work (Kind (..))
+import Engine.Run.Codec (modelOf, responseModelOf)
+import Engine.Run.Stored.Event (Session (..))
 import Engine.Run.Stored.Span (
     Checkout,
     Harness,
@@ -215,6 +214,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     selfResumeType,
  )
 import Processes.Handover.Logic.Relay (AtWork (..), Drain (..), childLeadTasks)
+import Processes.Hooks.Data.Stored.Codec (watchdogWaitOf)
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind,
     Observation (HandbackRefused),
@@ -227,28 +227,20 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Processes.Hooks.Logic.Binding (Slot, SpanLink (..), bindingIn)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
-import Run.Codec (ijsonNatural, modelOf, responseModelOf, watchdogWaitOf)
+import Run.Claim (Claim (..), latestClaim)
 import Run.Event (
     Envelope (..),
-    Event (HandedOver, Observed, Restarted, SessionStarted, Took),
-    Session (..),
+    Event (HandedOver, Observed, Restarted, Took),
     Source (..),
     tookEvent,
     tookIn,
  )
-import Run.Fold (
-    Open (..),
-    RunState (..),
-    Worker (..),
-    forks,
-    leadsChildRuns,
-    ledger,
-    over,
-    unvoided,
- )
+import Run.Fold (Open (..), forks, leadsChildRuns, ledger, unvoided)
 import Run.Role (drawnOutcomes, leads)
+import Run.State (RunState (..), Worker (..), over)
 import Run.Table (Steps, agentRoles, checker, familyOf, stepsRunBy)
 import Shared.Stored.Artifact (AbsPath, absPath)
+import Shared.Stored.Codec (ijsonNatural)
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Id (
     AgentId (..),
@@ -490,32 +482,6 @@ initSession call model logged = do
             , trigger = ByInit (call.agent >>= (.agentId))
             , model
             }
-
-{- | A bind of a session to the run ('initSession'): the session, the seq and
-time that logged it, and the subagent that made it, none when the session's
-lead did. A session that only started in the run's worktree, unbound, claims
-nothing.
--}
-data Claim = Claim
-    { session :: SessionId
-    , seq :: Natural
-    , ts :: UTCTime
-    , agent :: Maybe AgentId
-    }
-    deriving stock (Eq, Show)
-
--- | The run's latest bind: the session that leads the run now, if any did bind.
-latestClaim :: (Foldable t) => t Envelope -> Maybe Claim
-latestClaim = listToMaybe . reverse . claims
-
--- | The run's binds, oldest first.
-claims :: (Foldable t) => t Envelope -> [Claim]
-claims logged =
-    [ Claim {session, seq = envelope.seq, ts = envelope.ts, agent}
-    | envelope <- Foldable.toList logged
-    , SessionStarted Session {trigger = ByInit agent} <- [envelope.event]
-    , Just session <- [envelope.session]
-    ]
 
 {- | Whether the caller must take the run over before it drives it: the
 session that bound the run last handed it over since, so the run waits for
