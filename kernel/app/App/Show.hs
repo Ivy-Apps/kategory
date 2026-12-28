@@ -146,6 +146,7 @@ import Processes.Chief.Logic.RelayedAnswer (
     replacedBefore,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handover.Api (sectionLines, titled)
 import Processes.Handover.Data.Stored.SelfResume (selfResumeLine)
 import Processes.Handover.Logic.Relay (engineerDir)
 import Processes.Hooks.Data.Stored.Observation (
@@ -387,9 +388,7 @@ labelled logged =
 
 -- | A titled section, its items indented under it; none when it has no items.
 section :: Text -> [Text] -> [Text]
-section title = \case
-    [] -> []
-    items -> title : map ("  " <>) items
+section title = foldMap sectionLines . titled title
 
 {- | A forwarded question and the answer that came down, and who decided it
 when chief relayed it.

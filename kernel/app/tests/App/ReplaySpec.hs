@@ -54,7 +54,6 @@ import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.Testlib.Fixtures (findingId, prUrl, text)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Facts.Workgraph.View.Table qualified as Tasks
-import Processes.Handover.View.Packet (utf8Bytes)
 import Processes.Handover.View.Resume qualified as Resume
 import Run.Codec qualified as Codec
 import Run.Event (Envelope (..), Event (FindingVerified), stepTook)
@@ -77,7 +76,7 @@ import Run.Testlib.RunGen (
     reviewGraph,
     tenXGraph,
  )
-import Shared.Show (jsonText)
+import Shared.Show (jsonText, utf8Bytes)
 import Shared.Stored.Fuel (Fuel (Max))
 import Shared.Stored.StepArtifact (Picks (..))
 import Shared.Testlib.Golden (golden)

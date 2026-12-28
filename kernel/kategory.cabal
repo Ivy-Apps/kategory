@@ -248,9 +248,12 @@ library joined-run
     Processes.Chief.Workflows.RelayedAnswer
     Processes.Handbacks.Logic.Attempt
     Processes.Handbacks.Logic.Handback
+    Processes.Handover.Api
     Processes.Handover.Logic.Relay
     Processes.Handover.View.Packet
+    Processes.Handover.View.Page
     Processes.Handover.View.Resume
+    Processes.Handover.View.Section
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
@@ -1610,7 +1613,9 @@ library processes-handover-tests
   other-modules:
     Processes.Handover.Logic.RelaySpec
     Processes.Handover.View.PacketSpec
+    Processes.Handover.View.PageSpec
     Processes.Handover.View.ResumeSpec
+    Processes.Handover.View.SectionSpec
 
   build-depends:
     , containers

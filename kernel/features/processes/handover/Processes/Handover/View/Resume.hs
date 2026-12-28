@@ -120,6 +120,7 @@ import Processes.Handover.View.Packet (
     tokensText,
  )
 import Processes.Handover.View.Packet qualified as Packet
+import Processes.Handover.View.Section (blocked, sectionLines)
 import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
     observationType,
@@ -1223,13 +1224,9 @@ newestOnes load items = case splitAt (length items - sinceCap) items of
 sinceCap :: Int
 sinceCap = 15
 
-{- | A titled text in full: on the title's line when it is one line, else
-each of its lines indented under the title.
--}
+-- | The lines of a 'blocked' text.
 block :: Text -> Text -> [Text]
-block title text = case Text.lines text of
-    [one] -> [title <> " " <> one]
-    many -> title : map (\line -> if Text.null line then line else "  " <> line) many
+block title = foldMap sectionLines . blocked title
 
 {- | At most 'cap' items, newest first as given, then how many more and the
 command that lists them all (Appendix E's inline caps).

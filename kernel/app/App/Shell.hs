@@ -382,7 +382,6 @@ import Processes.Handover.Data.Stored.SelfResume (
  )
 import Processes.Handover.Logic.Relay (ContextLimits)
 import Processes.Handover.Logic.Relay qualified as Relay
-import Processes.Handover.View.Packet qualified as Packet
 import Processes.Handover.View.Resume (
     Missing (..),
     keptOf,
@@ -584,7 +583,7 @@ import Shared.Github.Rest (
     RestResponse (..),
     RestResult (..),
  )
-import Shared.Show (jsonText, onOneLine)
+import Shared.Show (jsonText, onOneLine, utf8Bytes)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -7695,7 +7694,7 @@ packetInput beside rows state logged =
                 | (n, file) <- Resume.coreFiles state logged
                 , Just blob <- [Map.lookup file.ref.sha256 beside.blobs]
                 ]
-        , logBytes = Packet.utf8Bytes (dumpText rows)
+        , logBytes = utf8Bytes (dumpText rows)
         }
 
 -- | The run the session is bound to, else the worktree's run, if any.

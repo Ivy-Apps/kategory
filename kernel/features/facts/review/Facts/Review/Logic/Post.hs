@@ -12,7 +12,6 @@ module Facts.Review.Logic.Post (
     parseBody,
     bodyText,
     withLine,
-    prefixWithin,
     PostPlan (..),
     PostPart,
     postPart,
@@ -37,7 +36,6 @@ import Data.Aeson (Object, Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson qualified as Aeson
 import Data.Aeson.Types (Pair, Parser, parseEither)
 import Data.ByteString (ByteString)
-import Data.ByteString qualified as ByteString
 import Data.Char (isSpace)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
@@ -45,7 +43,6 @@ import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (mapAccumL)
 import Facts.Review.Data.Stored.Finding (
     Lines,
@@ -67,6 +64,7 @@ import Facts.Review.Data.Stored.Finding (
     spanning,
     stageName,
  )
+import Shared.Show (prefixWithin, utf8Bytes)
 import Shared.Stored.FilePath (Path, parsePath, pathText)
 import Shared.Stored.StepArtifact (
     Sha,
@@ -88,7 +86,7 @@ bodyLimit :: Int
 bodyLimit = 60000
 
 bodyBytes :: Text -> Int
-bodyBytes = ByteString.length . encodeUtf8
+bodyBytes = fromIntegral . utf8Bytes
 
 -- | The most inline comments one posted review carries, the adopted poster number.
 commentsPerReview :: Int
@@ -117,20 +115,6 @@ withLine :: Body -> Text -> Body
 withLine (Body text) line = Body (prefixWithin (bodyLimit - bodyBytes after) text <> after)
   where
     after = "\n\n" <> line
-
--- | The longest start of a text within so many UTF-8 bytes, cut on a character.
-prefixWithin :: Int -> Text -> Text
-prefixWithin limit raw =
-    Text.pack
-        ( map
-            snd
-            ( takeWhile
-                ((<= limit) . fst)
-                (zip (scanl1 (+) (map charBytes (Text.unpack raw))) (Text.unpack raw))
-            )
-        )
-  where
-    charBytes = bodyBytes . Text.singleton
 
 -- | One round's review as the poster posts it, in parts, first to last.
 data PostPlan = PostPlan
