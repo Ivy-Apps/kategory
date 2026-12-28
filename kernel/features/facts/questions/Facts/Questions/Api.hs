@@ -56,6 +56,18 @@ module Facts.Questions.Api (
     -- * Pending
     Pending (..),
     Waits (..),
+
+    -- * The run's questions
+    EventRefusal (..),
+    Grounds (..),
+    Questions (..),
+    Row (..),
+    decide,
+    evolve,
+    evolveNeeds,
+    forTriage,
+    forwardedAsking,
+    fromAbove,
 ) where
 
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
@@ -71,6 +83,12 @@ import Facts.Questions.Data.Derived.Ruling (
     Reading (..),
     Refusal (..),
     Ruling,
+ )
+import Facts.Questions.Data.Derived.State (
+    EventRefusal (..),
+    Grounds (..),
+    Questions (..),
+    Row (..),
  )
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Codec (
@@ -95,6 +113,13 @@ import Facts.Questions.Data.Stored.Question (
     parseKind,
  )
 import Facts.Questions.Logic.Authority (authority)
+import Facts.Questions.Logic.Decide (
+    decide,
+    forTriage,
+    forwardedAsking,
+    fromAbove,
+ )
+import Facts.Questions.Logic.Evolve (evolve, evolveNeeds)
 import Facts.Questions.Logic.Route (deliver, route, sendUp)
 import Facts.Questions.Logic.Triage (pass, passOn, rule)
 import Facts.Questions.View.Lines (

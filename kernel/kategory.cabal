@@ -454,6 +454,7 @@ library facts-questions
     Facts.Questions.Data.Derived.Pending
     Facts.Questions.Data.Derived.Routing
     Facts.Questions.Data.Derived.Ruling
+    Facts.Questions.Data.Derived.State
     Facts.Questions.Data.Stored.Asking
     Facts.Questions.Data.Stored.Codec
     Facts.Questions.Data.Stored.Decider
@@ -461,6 +462,8 @@ library facts-questions
     Facts.Questions.Data.Stored.Need
     Facts.Questions.Data.Stored.Question
     Facts.Questions.Logic.Authority
+    Facts.Questions.Logic.Decide
+    Facts.Questions.Logic.Evolve
     Facts.Questions.Logic.Route
     Facts.Questions.Logic.Triage
     Facts.Questions.View.Lines
@@ -973,7 +976,10 @@ library facts-notes-testlib
 library facts-questions-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/questions/testlib
-  exposed-modules: Facts.Questions.Testlib.QuestionGen
+  exposed-modules:
+    Facts.Questions.Testlib.QuestionGen
+    Facts.Questions.Testlib.QuestionsGen
+
   build-depends:
     , containers
     , hedgehog
@@ -1478,6 +1484,8 @@ library facts-questions-tests
   other-modules:
     Facts.Questions.Data.Stored.QuestionSpec
     Facts.Questions.Logic.AuthoritySpec
+    Facts.Questions.Logic.DecideSpec
+    Facts.Questions.Logic.EvolveSpec
     Facts.Questions.Logic.RouteSpec
     Facts.Questions.Logic.TriageSpec
     Facts.Questions.View.LinesSpec

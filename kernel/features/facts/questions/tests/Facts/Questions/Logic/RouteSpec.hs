@@ -26,7 +26,8 @@ import Facts.Questions.Testlib.QuestionGen (
     genAbove,
     genQuestion,
  )
-import Hedgehog (Gen, cover, forAll, (===))
+import Facts.Questions.Testlib.QuestionsGen (genPrincipal)
+import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Shared.Stored.StepArtifact (PlanCall (..), Shape (..), TaskId (..))
 import Shared.Testlib.Spelled (runId)
@@ -108,11 +109,3 @@ spec = describe "Facts.Questions.Logic.Route" $ do
                 `shouldBe` Left (MustAnswer askedQid Lead Fact)
   where
     upFrom stage principal = sendUp stage (deliver principal)
-
-genPrincipal :: Gen Principal
-genPrincipal =
-    Gen.element
-        [ ByUser OwnPr
-        , ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
-        , ByCaller OwnPr
-        ]

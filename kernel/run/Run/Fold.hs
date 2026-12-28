@@ -6,7 +6,7 @@ it (law Bounded).
 
 A question stays pending until this run rules on it or the answer comes down
 after a forward: a stop freezes it, for a reopen. Each is checked against the
-run's own row of 'Facts.Questions.Data.Stored.Question.authority', the row of the role its flow runs.
+run's own row of 'Facts.Questions.Logic.Authority.authority', the row of the role its flow runs.
 -}
 module Run.Fold (
     trace,
@@ -208,15 +208,13 @@ import Facts.Questions.Api (
     Above,
     Asker (..),
     Asking (..),
-    Basis (..),
     Decider,
-    Kind (Security),
+    Kind,
     Pending (..),
     PlanStage (..),
     Proposal (..),
     Question (..),
     QuestionEvent (..),
-    Waits (..),
     deliver,
  )
 import Facts.Questions.Api qualified as Ask
@@ -298,7 +296,7 @@ import Run.State (
     nodeSlice,
     openGaps,
     openNeeds,
-    pendingId,
+    pendingAt,
     rungOf,
     shape,
     standingOf,
@@ -310,7 +308,6 @@ import Shared.Stored.FlowName qualified as FlowName
 import Shared.Stored.Fuel (Area, Fuel (..), PerFuel, SkipWhen (..), atFuel)
 import Shared.Stored.Id (
     AgentId (..),
-    EventId (..),
     EventRef (..),
     RunId,
     SliceId,
@@ -531,7 +528,10 @@ append g state envelope
     -- and still decided by whom the first line names.
     | OfQuestion (Answered qid answer by _) <- envelope.event
     , Just answer == heldAnswer state qid =
-        AlreadyLogged <$ fromAbove state.start.principal qid by
+        AlreadyLogged
+            <$ Bifunctor.first
+                (questionRefusal state)
+                (Ask.fromAbove state.start.principal qid by)
     -- The PR proposed already, proposed again, or the link made already made again: a retry, logged once.
     | OfGap event@(GapMoved _ _) <- envelope.event
     , holds event =
@@ -939,11 +939,9 @@ applyArm g state n = \case
         going
             (epicsOf [base] state >> inTaskFan ref.task (Task.rebased ref.task base deps))
     OfNote event@(Instructed _ _) -> going (inNotes n event state)
-    OfQuestion (UserNeeded need) -> going (Right state {needs = Map.insert n need state.needs})
+    OfQuestion event@(UserNeeded _) -> going (inNeeds n event state)
     -- The user may do it after the run stopped or finished: taken in any state, as a gap's fix is.
-    OfQuestion (UserNeededDone target _) -> case Map.lookup target state.needs of
-        Just _ -> Right state {needs = Map.delete target state.needs, refused = Nothing}
-        Nothing -> Left (NoOpenNeed target (openNeeds state))
+    OfQuestion event@(UserNeededDone _ _) -> unrefused <$> inNeeds n event state
     -- A tier may move after the run stopped or finished: taken in any state, as a gap's fix is.
     OfNote event@(Retiered _ _) -> unrefused <$> inNotes n event state
     {- No refusal is cleared and nothing joins: what the run decides never
@@ -2780,22 +2778,18 @@ atFan g at event = case at of
 interview's, spends the step's meter. Asking whether to go on spends none.
 -}
 asked :: OpenGraph -> RunState -> Asking -> Either Refusal RunState
-asked g state asking
-    | Set.member qid state.everAsked = Left (AskedTwice qid)
-    | otherwise = do
-        meters <- if spends then spend g state RecordedAsk else Right state.meters
-        Right
-            state
-                { pending = state.pending <> [Pending asking ForTriage]
-                , everAsked = Set.insert qid state.everAsked
-                , meters
-                , askedHere =
-                    if spends && any usedUp (spentByAsk g state {meters})
-                        then []
-                        else state.askedHere <> [asking.question]
-                }
+asked g state asking = do
+    after <- inQuestions Nothing (Asked asking Set.empty) state
+    meters <- if spends then spend g state RecordedAsk else Right state.meters
+    Right
+        after
+            { meters
+            , askedHere =
+                if spends && any usedUp (spentByAsk g state {meters})
+                    then []
+                    else state.askedHere <> [asking.question]
+            }
   where
-    qid = asking.question.qid
     spends = case asking.from of
         Itself -> not (goesOn asking.question.kind)
         Subagent _ -> False
@@ -3037,29 +3031,77 @@ heldIn g place node = case (innermost g place, node) of
 
 -- | A question in triage raised to 'Security'.
 retagged :: RunState -> QId -> Either Refusal RunState
-retagged state qid = do
-    question <- (.question) <$> forTriage qid state.pending
-    let raised pending =
-            pending
-                { asking = pending.asking {question = Question qid Security question.text}
-                }
-    Right state {pending = adjust qid raised state.pending}
+retagged state qid = inQuestions (Just qid) (RetaggedSecurity qid) state
 
 ruledOn :: RunState -> QId -> Proposal -> Either Refusal RunState
 ruledOn state qid proposal = do
-    asking <- forTriage qid state.pending
-    knownBasis state.run state.seen qid proposal.basis
-    let rung = rungOf state
-        ruled = Ask.rule (upward state asking.from) rung
-    ruling <- Bifunctor.first NotAllowed $ case triaging state asking of
-        RulesOrForwards -> ruled asking.question.kind asking.question proposal
-        RulesOnly -> ruled asking.question.kind asking.question proposal
-        ForwardsOnly -> Left (Ask.MayNotRule qid rung asking.question.kind)
-    Right
-        (weighed asking.from proposal.weight state)
-            { pending = close qid state.pending
-            , rulings = state.rulings <> [ruling]
+    asking <- forTriage state qid
+    weighed asking.from proposal.weight
+        <$> inQuestions (Just qid) (RuledOn qid proposal) state
+
+{- | The run with its questions after the event, or why it is refused. The id
+is of the question the event is on, none when it is no pending one's.
+-}
+inQuestions ::
+    Maybe QId -> QuestionEvent -> RunState -> Either Refusal RunState
+inQuestions on event state =
+    state
+        { pending = after.pending
+        , everAsked = after.everAsked
+        , rulings = after.rulings
+        }
+        <$ judged on event state
+  where
+    after = Ask.evolve (questionsOf state) event
+
+-- | The run with its needs after the event of this seq, or why it is refused.
+inNeeds :: Natural -> QuestionEvent -> RunState -> Either Refusal RunState
+inNeeds n event state =
+    state {needs = Ask.evolveNeeds state.needs n event}
+        <$ judged Nothing event state
+
+-- | The questions' own judgement of the event, on what the run knows of the question it is on.
+judged :: Maybe QId -> QuestionEvent -> RunState -> Either Refusal ()
+judged on event state =
+    Bifunctor.first (questionRefusal state) $
+        Ask.decide grounds (questionsOf state) event
+  where
+    grounds =
+        Ask.Grounds
+            { run = state.run
+            , seen = state.seen
+            , rung = rungOf state
+            , principal = state.start.principal
+            , held = heldAnswer state =<< on
+            , row = rowOf . (.asking) <$> (pendingAt state =<< on)
+            , needs = state.needs
             }
+    rowOf asking =
+        Ask.Row
+            { up = upward state asking.from
+            , forwardsOnly = triaging state asking == ForwardsOnly
+            }
+
+questionsOf :: RunState -> Ask.Questions
+questionsOf state = Ask.Questions state.pending state.everAsked state.rulings
+
+questionRefusal :: RunState -> Ask.EventRefusal -> Refusal
+questionRefusal state = \case
+    Ask.AskedTwice qid -> AskedTwice qid
+    Ask.NotPending qid -> NotPending qid
+    Ask.AlreadyForwarded qid -> AlreadyForwarded qid
+    Ask.NotForwarded qid -> NotForwarded qid
+    Ask.IsParked qid -> IsParked qid
+    Ask.AnsweredOtherwise qid earlier -> AnsweredOtherwise qid earlier
+    Ask.NotAllowed refusal -> NotAllowed refusal
+    Ask.NotAbove qid named -> NotAbove qid named
+    Ask.UnknownBasis qid event -> UnknownBasis qid event
+    Ask.NoOpenNeed target -> NoOpenNeed target (openNeeds state)
+
+-- | The question this run has yet to rule on or forward.
+forTriage :: RunState -> QId -> Either Refusal Asking
+forTriage state qid =
+    Bifunctor.first (questionRefusal state) (Ask.forTriage qid state.pending)
 
 {- | A ruling on a child's question weighs on its task
 ('Facts.Workgraph.Logic.Task.ruledImportant').
@@ -3070,23 +3112,6 @@ weighed from weight state = case from of
     ChildRun child -> state {fans = Map.map (Work.weighed child weight) state.fans}
     Itself -> state
     Subagent _ -> state
-
-{- | A basis naming a line names one the run logged: a hook's line by its
-digest, the run's own by its seq. Another run's line is not checked: its
-log is not read here.
--}
-knownBasis :: RunId -> Set EventId -> QId -> Maybe Basis -> Either Refusal ()
-knownBasis run seen qid = \case
-    Just (AnsweredBy event@(Hashed _)) -> logged event
-    Just (AnsweredBy event@(Numbered on _))
-        | on == run -> logged event
-        | otherwise -> Right ()
-    Just (Obvious _) -> Right ()
-    Nothing -> Right ()
-  where
-    logged event
-        | Set.member event seen = Right ()
-        | otherwise = Left (UnknownBasis qid event)
 
 -- | What the run may do with a question in triage.
 data Triaging = RulesOrForwards | RulesOnly | ForwardsOnly
@@ -3151,7 +3176,7 @@ rule still replays.
 -}
 forwardRefused :: RunState -> QId -> Either Refusal ()
 forwardRefused state qid = do
-    asking <- forTriage qid state.pending
+    asking <- forTriage state qid
     void . Bifunctor.first NotAllowed $
         Ask.pass
             (upward state asking.from)
@@ -3160,72 +3185,27 @@ forwardRefused state qid = do
             asking.question
 
 forwarded :: RunState -> QId -> Above -> Either Refusal RunState
-forwarded state qid to = do
-    asking <- forTriage qid state.pending
-    void . Bifunctor.first NotAllowed $
-        Ask.passOn (rungOf state) asking.question.kind asking.question
-    fromAbove state.start.principal qid to
-    Right
-        state
-            { pending = adjust qid (\pending -> pending {waits = ForAnswer}) state.pending
-            }
+forwarded state qid to = inQuestions (Just qid) (Forwarded qid to) state
 
 -- | 'append' takes the answer the run holds again as no news; another is refused.
 answered ::
     RunState -> QId -> Reply -> Above -> Decider -> Either Refusal RunState
-answered state qid reply by decider = case heldAnswer state qid of
-    Just earlier -> Left (AnsweredOtherwise qid earlier)
-    Nothing -> firstAnswer state qid reply by decider
-
--- | Only a forwarded question is answered from above: a parked one was forwarded before it was parked ('parked').
-firstAnswer ::
-    RunState -> QId -> Reply -> Above -> Decider -> Either Refusal RunState
-firstAnswer state qid reply by decider = do
-    asking <- forwardedAsking qid state.pending
-    fromAbove state.start.principal qid by
+answered state qid reply by decider = do
+    after <- inQuestions (Just qid) (Answered qid reply by decider) state
+    asking <-
+        Bifunctor.first
+            (questionRefusal state)
+            (Ask.forwardedAsking qid state.pending)
     Right
-        state
-            { pending = close qid state.pending
-            , answers = state.answers <> [Answer asking.question reply asking.step decider]
+        after
+            { answers = state.answers <> [Answer asking.question reply asking.step decider]
             }
 
 {- | A forwarded question parked, or parked again with another reason: it
-stays open. One still in triage is refused like its answer, so a park never
-lets a kind the run must answer itself be answered from above ('Ask.pass').
+stays open.
 -}
 parked :: RunState -> QId -> OneLine -> Either Refusal RunState
-parked state qid why = do
-    _ <- forwardedAsking qid state.pending
-    Right
-        state
-            { pending = adjust qid (\pending -> pending {waits = ForLater why}) state.pending
-            }
-
--- | The question this run forwarded, parked or not, for its answer to come down.
-forwardedAsking :: QId -> [Pending] -> Either Refusal Asking
-forwardedAsking qid pending =
-    pendingOf qid pending >>= \open -> case open.waits of
-        ForTriage -> Left (NotForwarded qid)
-        ForAnswer -> Right open.asking
-        ForLater _ -> Right open.asking
-
--- | The question this run has yet to rule on or forward.
-forTriage :: QId -> [Pending] -> Either Refusal Asking
-forTriage qid pending =
-    pendingOf qid pending >>= \open -> case open.waits of
-        ForTriage -> Right open.asking
-        ForAnswer -> Left (AlreadyForwarded qid)
-        ForLater _ -> Left (IsParked qid)
-
-pendingOf :: QId -> [Pending] -> Either Refusal Pending
-pendingOf qid = maybe (Left (NotPending qid)) Right . find ((== qid) . pendingId)
-
-adjust :: QId -> (Pending -> Pending) -> [Pending] -> [Pending]
-adjust qid change =
-    map (\pending -> if pendingId pending == qid then change pending else pending)
-
-close :: QId -> [Pending] -> [Pending]
-close qid = filter ((/= qid) . pendingId)
+parked state qid why = inQuestions (Just qid) (QuestionParked qid why) state
 
 {- | A parked task's children wait on no answer: the questions they asked
 leave the pending ones, as no child of it will read an answer.
@@ -3238,12 +3218,6 @@ unaskedBy fan task state = state {pending = filter (not . byChild . (.asking.fro
         ChildRun run -> run `elem` children
         Itself -> False
         Subagent _ -> False
-
--- | Questions go up to, and answers come down from, whoever started the run.
-fromAbove :: Principal -> QId -> Above -> Either Refusal ()
-fromAbove principal qid named
-    | named == deliver principal = Right ()
-    | otherwise = Left (NotAbove qid named)
 
 overridden ::
     OpenGraph -> Natural -> RunState -> StateName -> Either Refusal RunState
