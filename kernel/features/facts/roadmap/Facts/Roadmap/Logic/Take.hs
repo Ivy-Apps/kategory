@@ -10,6 +10,7 @@ import Data.Foldable (traverse_)
 import Data.List (find, partition, unfoldr)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Engine.Plan.Work qualified as Work
@@ -43,7 +44,7 @@ data Difference
     deriving stock (Eq, Show)
 
 data TakeRefusal
-    = -- | These items were started or merged in the other run, so an engineer there has them.
+    = -- | These items were started or merged in the other run, or their pull request was left open there: they are that run's to finish.
       StartedThere (NonEmpty ItemId)
     | -- | The add of an item may not be logged here.
       NotAdded Refusal
@@ -121,12 +122,14 @@ needsFirst = unfoldr $ \left -> do
     next <- find (Set.disjoint ids . (.item.after)) left
     Just (next, filter ((/= next.item.id) . (.item.id)) left)
 
-{- | Whether an engineer worked on it. A merged item no longer holds its starts,
-so it counts as started: added here, it would look ready for a first one.
+{- | Whether the item is that run's to finish. One left open is, never started
+there too: a take does not bring the reason here. A merged item no longer holds
+its starts, so it counts as started: added here, it would look ready for a first
+one.
 -}
 begunIn :: Roadmap -> ItemId -> Bool
 begunIn roadmap item = case progressOf roadmap item of
-    Unmerged underway -> everStarted underway
+    Unmerged underway -> everStarted underway || isJust underway.leftOpen
     Landed _ -> True
 
 -- | The fields a change can set that the second item has otherwise, or nothing where they are all the same.

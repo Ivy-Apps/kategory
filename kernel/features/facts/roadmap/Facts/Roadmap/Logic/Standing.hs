@@ -9,6 +9,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
+import Engine.Plan.Work (Work (dropped))
 import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Derived.Standing
 import Facts.Roadmap.Data.Stored.Event (
@@ -18,7 +19,7 @@ import Facts.Roadmap.Data.Stored.Event (
     Why (..),
  )
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..))
-import Facts.Roadmap.Logic.Merge (unmergedNeeds)
+import Facts.Roadmap.Logic.Merge (someOf, unmergedNeeds)
 import Shared.Stored.Id (SessionId)
 
 -- | The live items in the roadmap's order. A session with no end here is at work.
@@ -66,12 +67,13 @@ ofUnmerged ended roadmap item underway base =
     heldBy hold = Held hold worker
     inReview review = InReview review worker
 
-    -- Closed is what counts, also where chief parked the lower item too.
+    -- Closed is what counts, also where chief parked the lower item too. One
+    -- dropped since is as good as closed: it never merges.
     closedBases =
         [ if lower `Set.member` item.after then DirectBase lower else InheritedBase lower
         | lower <- Set.toList (bases underway)
         , Unmerged below <- [progressOf roadmap lower]
-        , seenClosed below
+        , seenClosed below || lower `Set.member` roadmap.dropped
         ]
 
     ofPullRequest sighting = case sighting.seen of
@@ -125,8 +127,7 @@ build on.
 baseOf ::
     Map SessionId Ended -> Roadmap -> Underway -> [(Item, Standing)] -> Base
 baseOf ended roadmap underway needs =
-    maybe (OnBranchesOf (those OnBranch)) WaitsFor . nonEmpty . Set.toList $
-        those Waits
+    maybe (OnBranchesOf (those OnBranch)) WaitsFor . someOf $ those Waits
   where
     those :: Need -> Set ItemId
     those need =

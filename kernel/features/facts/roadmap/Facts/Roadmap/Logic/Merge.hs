@@ -7,6 +7,7 @@ module Facts.Roadmap.Logic.Merge (
     sighted,
     finalHeads,
     unmergedNeeds,
+    someOf,
 ) where
 
 import Control.Applicative ((<|>))
@@ -74,5 +75,6 @@ lackedHeads :: (Sha -> Holds) -> Roadmap -> ItemId -> Set ItemId
 lackedHeads branch roadmap =
     Map.keysSet . Map.filter ((== Lacks) . branch) . finalHeads roadmap
 
+-- | These items, or nothing where there is none.
 someOf :: Set ItemId -> Maybe (NonEmpty ItemId)
 someOf = nonEmpty . Set.toList

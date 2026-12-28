@@ -18,7 +18,7 @@ import Facts.Roadmap.Testlib.Fixtures (at)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Stored.Id (EventRef (..), SessionId (..), parseRunId)
+import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (
     NonBlank,
     PrAddress (..),
@@ -28,6 +28,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Text (Verbatim, parseVerbatim)
 import Shared.Testlib.ArtifactGen (genSha)
+import Shared.Testlib.IdGen (genEventRef)
 
 -- | Accepted events, oldest first, and their roadmap: each was logged 'at' its place in the list.
 data Accepted = Accepted {events :: [RoadmapEvent], roadmap :: Roadmap}
@@ -179,12 +180,6 @@ genIssues =
 genPrAddress :: Gen PrAddress
 genPrAddress =
     PrAddress (Repo "acme" "widgets") <$> Gen.integral (Range.constant 1 9)
-
-genEventRef :: Gen EventRef
-genEventRef =
-    EventRef
-        <$> Gen.mapMaybe parseRunId (Gen.text (Range.linear 1 8) Gen.unicode)
-        <*> Gen.integral (Range.linear 0 100000)
 
 genSessionId :: Gen SessionId
 genSessionId = SessionId <$> Gen.element ["session-1", "session-2", "session-3"]

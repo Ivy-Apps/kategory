@@ -4,10 +4,10 @@ run no longer reads. To loosen one is safe.
 -}
 module Facts.Roadmap.Logic.Decide (decide, Refusal (..)) where
 
-import Control.Monad (void, when)
+import Control.Monad (unless, void, when)
 import Data.Bifunctor (first)
 import Data.Foldable (traverse_)
-import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -16,6 +16,7 @@ import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..))
 import Facts.Roadmap.Logic.Evolve (evolve)
+import Facts.Roadmap.Logic.Merge (someOf)
 import Shared.Stored.Id (EventRef)
 import Shared.Stored.StepArtifact (NonBlank, PrAddress)
 
@@ -69,7 +70,9 @@ allowed event roadmap = case event of
     ItemChanged item change -> do
         (found, underway) <- unmerged item
         traverse_ (keepsBases roadmap found underway) change.after
-    ItemDropped item -> unmerged item >>= uncurry mayDrop
+        traverse_ (closesNoWait roadmap found) change.after
+    ItemDropped item ->
+        unless (item `Set.member` roadmap.dropped) $ unmerged item >>= uncurry mayDrop
     ItemMovedFirst item -> void (unmerged item)
     ItemPrSet item pr -> unmerged item >>= uncurry (maySetPr roadmap pr)
     CodeTakenOut item lower _ -> do
@@ -108,6 +111,19 @@ keepsBases roadmap item underway needs = do
     (merged, open) =
         Set.partition (hasMerged roadmap) $
             bases underway `Set.intersection` (item.after `Set.difference` needs)
+
+{- | None of the new needs has this item's code in its branch: each would wait for
+the merge of the other. The graph cannot see it, as an inherited base is no link.
+-}
+closesNoWait :: Roadmap -> Item -> Set ItemId -> Either Refusal ()
+closesNoWait roadmap item needs =
+    traverse_
+        (\need -> Left (ItemGraph (Work.Cycle (item.id :| [need]))))
+        [ need.id
+        | need <- items roadmap
+        , need.id `Set.member` (needs `Set.difference` item.after)
+        , item.id `Set.member` basesOf roadmap need.id
+        ]
 
 mayDrop :: Item -> Underway -> Either Refusal ()
 mayDrop item underway =
@@ -166,4 +182,4 @@ noUserStep item progress = case openPark progress of
     Nothing -> Right ()
 
 refuseAny :: (NonEmpty ItemId -> Refusal) -> Set ItemId -> Either Refusal ()
-refuseAny why = traverse_ (Left . why) . nonEmpty . Set.toList
+refuseAny why = traverse_ (Left . why) . someOf

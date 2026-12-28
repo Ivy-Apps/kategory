@@ -7,7 +7,6 @@ module Facts.Roadmap.Logic.Evolve (evolve) where
 
 import Control.Monad (mfilter)
 import Data.Function (applyWhen)
-import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Set (Set)
@@ -17,6 +16,7 @@ import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Source (..))
+import Facts.Roadmap.Logic.Merge (someOf)
 import Shared.Stored.Id (EventRef (..), SessionId)
 import Shared.Stored.StepArtifact (PrAddress, Sha)
 
@@ -161,7 +161,7 @@ startedOn session onto inherited underway =
 so it can no longer merge on that word: their final heads are asked for.
 -}
 lacking :: Set ItemId -> Sighting -> Sighting
-lacking new sighting = maybe sighting without (nonEmpty (Set.toList new))
+lacking new sighting = maybe sighting without (someOf new)
   where
     without lowers = case sighting.seen of
         CanMerge -> sighting {seen = Cannot (LacksHeadOf lowers)}

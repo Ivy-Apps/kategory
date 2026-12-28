@@ -106,6 +106,11 @@ unknownWords =
         , "roadmap_item_released"
         , KeyMap.fromList ["release" .= kindOf mystery]
         )
+    ,
+        ( "a source"
+        , "roadmap_item_added"
+        , KeyMap.insert "source" (kindOf mystery) (payload (ItemAdded (itemOf item)))
+        )
     ]
   where
     mystery = text "mystery"

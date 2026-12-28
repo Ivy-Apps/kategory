@@ -146,6 +146,12 @@ spec = describe "where each item stands" $ do
             , ("not yet, while the checks of that run", [seenAs checking], waits)
             , ("not yet, before that is started", [], waits)
             ,
+                ( "not yet, while that waits for another itself"
+                , [ItemAdded (itemOf other), needing [other] lower]
+                , waits
+                )
+            , ("not yet, while that has no pull request", [seenAs Closed, changed], waits)
+            ,
                 ( "not yet, while that is parked"
                 , [seenAs (Cannot (HasObstacle NotApproved)), needsUser]
                 , waits
@@ -199,6 +205,14 @@ spec = describe "where each item stands" $ do
                 `shouldBe` Right (Just (Parked (ByFailure ClosedUnmerged)))
 
         it
+            "2: a park counts before its own closed pull request, and both before a closed base"
+            $ do
+                stackedThen [seenAs Closed, upperSeen Closed]
+                    `shouldBe` Right (Just (Parked (ByFailure ClosedUnmerged)))
+                stackedThen [seenAs Closed, ItemParked upper userStep, upperSeen Closed]
+                    `shouldBe` Right (Just (Parked (ByUserStep loggingIn)))
+
+        it
             "3: an item on a closed one is held and names it, finished or not, until that changes"
             $ do
                 let heldByClose = Right (Just (Held (BaseClosed (pure (DirectBase lower))) onNothingNew))
@@ -213,20 +227,32 @@ spec = describe "where each item stands" $ do
         it
             "3: an item is held by a closed one under its base, until its own branch is rid of it"
             $ do
-                let closedBelow = chained <> [takenOutOf other, needing [] other, seenAs Closed]
-                    otherMerged = PrSeen other otherPr sha Merged
-                    over = standsAs upper [("three", RunOver)]
-                    heldByInherited =
-                        Right (Just (Held (BaseClosed (pure (InheritedBase lower))) onNothingNew))
+                let over = standsAs upper [("three", RunOver)]
 
                 over closedBelow `shouldBe` heldByInherited
                 over (closedBelow <> [otherMerged]) `shouldBe` heldByInherited
                 over (closedBelow <> [otherMerged, takenOut])
                     `shouldBe` Right (Just (Building onNothingNew))
 
+        it
+            "3: a dropped one under its base holds it as a closed one does, changed or not"
+            $ for_ [[], [changed]]
+            $ \before -> do
+                let dropped =
+                        closedBelow
+                            <> before
+                            <> [ItemDropped lower, PrSeen upper thirdPr sha (SeenUnmerged lacksLower)]
+                    needsUpper =
+                        [ ItemAdded (itemWith Engineer [upper] fourth)
+                        , ItemPrSet fourth onePr {number = 4}
+                        ]
+
+                standsAs upper [("three", RunOver)] dropped `shouldBe` heldByInherited
+                standsAs fourth [] (dropped <> needsUpper)
+                    `shouldBe` Right (Just (Waiting (pure upper)))
+
         it "3: an item is not ready on one that a closed item still holds" $ do
-            let fourth = itemId "fourth"
-                inReview =
+            let inReview =
                     chained
                         <> [ takenOutOf other
                            , seenAs Closed
@@ -254,7 +280,7 @@ spec = describe "where each item stands" $ do
                     [("three", RunOver)]
                     ( chained
                         <> [ PrSeen upper thirdPr sha (SeenUnmerged lacksLower)
-                           , PrSeen other otherPr sha Merged
+                           , otherMerged
                            ]
                     )
                     `shouldBe` Right (Just (Held (MergeHeld (NeedsNotMerged (pure lower))) onNothingNew))
@@ -287,7 +313,8 @@ spec = describe "where each item stands" $ do
             alone [seenAs CanMerge] `shouldBe` Right (Just MergeFirst)
             alone [seenAs notApproved]
                 `shouldBe` Right (Just (InReview (MergeBlocked NotApproved) onNothingNew))
-            alone [seenAs CanMerge, leftOpenThere] `shouldBe` Right (Just leftOpenIdle)
+            for_ [CanMerge, notApproved] $ \seen ->
+                alone [seenAs seen, leftOpenThere] `shouldBe` Right (Just leftOpenIdle)
             stackedThen [upperSeen lacksLower]
                 `shouldBe` Right (Just (Held (MergeHeld (NeedsNotMerged (pure lower))) onNothingNew))
             stackedThen [upperSeen CanMerge]
@@ -306,8 +333,11 @@ spec = describe "where each item stands" $ do
 
         it "6: it is out of starts after three that ended with no finished pull request" $ do
             let three = [building name lower [] | name <- ["one", "two", "three"]]
-                after ends = standsAs lower (zip ["one", "two", "three"] ends) . (single <>)
+                ended = standsAs lower . zip ["one", "two", "three"]
+                after ends = ended ends . (single <>)
             after [RunOver, RunOver, RunOver] three `shouldBe` Right (Just outOfStarts)
+            ended [RunOver, RunOver, RunOver] (added : three)
+                `shouldBe` Right (Just outOfStarts)
             after [RunOver, RunOver] three `shouldBe` Right (Just (Building AtWork))
             after [RunOver, RunOver, NeverRan] three
                 `shouldBe` Right (Just (Building onNothingNew))
@@ -342,12 +372,24 @@ spec = describe "where each item stands" $ do
                 `shouldBe` Right (Just (Building onNothingNew))
 
         it
-            "8: the next engineer waits for a branch that would bring back code taken out"
+            "8: the next engineer waits for a branch that would bring back code taken out, unless its own holds that branch"
+            $ do
+                let after end =
+                        standsAs
+                            upper
+                            [("three", end)]
+                            (chained <> [takenOut, PrSeen other otherPr sha (SeenUnmerged notApproved)])
+
+                after NeverRan `shouldBe` Right (Just (Building (Idle (WaitsFor (pure other)))))
+                after RunOver `shouldBe` Right (Just (Building onNothingNew))
+
+        it
+            "8: the next engineer waits for a deploy item, though its branch holds that one's code"
             $ standsAs
                 upper
-                [("three", NeverRan)]
-                (chained <> [takenOut, PrSeen other otherPr sha (SeenUnmerged notApproved)])
-                `shouldBe` Right (Just (Building (Idle (WaitsFor (pure other)))))
+                [("one", RunOver)]
+                (livePair <> [seenAs notApproved, building "one" upper [lower]])
+                `shouldBe` Right (Just (Building (Idle (WaitsFor (pure lower)))))
 
         it "8: the branch of a start that never ran is still to build on" $
             standsAs upper [("one", NeverRan)] onLowerBranch
@@ -372,6 +414,10 @@ spec = describe "where each item stands" $ do
         , seenAs CanMerge
         ]
     belowClosed = belowOpen <> [PrSeen other thirdPr sha (SeenUnmerged Closed)]
+    -- The upper item's branch still holds the closed lower one, the other's no more.
+    closedBelow = chained <> [takenOutOf other, needing [] other, seenAs Closed]
+    heldByInherited =
+        Right (Just (Held (BaseClosed (pure (InheritedBase lower))) onNothingNew))
     onLowerBranch = pair <> [seenAs notApproved, building "one" upper [lower]]
     stackedThen events = standsAs upper [("one", RunOver)] (onLowerBranch <> events)
     alone events = standsAs lower [] (single <> events)
@@ -442,7 +488,18 @@ genWatched = do
     watched roadmap = \case
         PrSeen item pr head' seen ->
             PrSeen item pr head' (sighted (const Lacks) roadmap item seen)
-        event -> event
+        event@(ItemAdded _) -> event
+        event@(ItemChanged _ _) -> event
+        event@(ItemDropped _) -> event
+        event@(ItemMovedFirst _) -> event
+        event@(ItemPrSet _ _) -> event
+        event@CodeTakenOut {} -> event
+        event@ItemBuilding {} -> event
+        event@PrLeftOpen {} -> event
+        event@(ItemParked _ _) -> event
+        event@(ItemReleased _ _) -> event
+        event@(DeployRequested _) -> event
+        event@(DeployLive _) -> event
 
 startsOf :: Roadmap -> ItemId -> [Start]
 startsOf roadmap item = case progressOf roadmap item of
