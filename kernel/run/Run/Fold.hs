@@ -191,7 +191,7 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Run.Stored.Span qualified as Event (Told (..))
 import Engine.Run.Stored.Weight qualified as Ask (Weight)
-import Facts.Delivery.Api (Outcome (..), ShipStep, Sing (Ready))
+import Facts.Delivery.Api (Sing (Ready), keepsPr, shipped)
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..), GapSource, Tracked (..))
 import Facts.Gaps.Api qualified as Gap
@@ -1888,7 +1888,7 @@ effects n scope (AnyOutcome l (SomeOutcome _ _ o)) = case l of
             }
     ShipLayer ->
         let (found, url) = shipped o
-         in none {problems = found, pr = url, skip = keeps o}
+         in none {problems = found, pr = url, skip = ByShape <$ guard (keepsPr o)}
     TicketLayer -> none {written = ticketOf o, staged = briefed o}
     FanLayer ->
         none
@@ -2081,20 +2081,6 @@ skipOutcome = \case
     Skipping (Skip name skipWhen) -> Just (ByLevel name skipWhen)
     LevelSet _ -> Nothing
     Running _ -> Nothing
-
--- | A @ready@ that leaves the PR as it is.
-keeps :: Outcome (s :: ShipStep) l -> Maybe Skipping
-keeps = \case
-    ReadySkipped _ -> Just ByShape
-    ReadyDone _ -> Nothing
-    DescribeDone _ -> Nothing
-    VisualDone _ -> Nothing
-    SimplifyPrDone _ -> Nothing
-    AwaitCiGreen _ -> Nothing
-    AwaitCiDeferred -> Nothing
-    AwaitCiRed _ _ -> Nothing
-    FixPrDone _ -> Nothing
-    GapsDone -> Nothing
 
 {- | A @brief.written@ settles the architect's prompt: a child spawned on
 it is bound by it, with no second confirm.
@@ -3399,20 +3385,6 @@ pickedProblems :: Picks -> Set Problem
 pickedProblems picks =
     Set.map Row picks.rows
         <> Set.map Unmet (Map.keysSet (Map.filter (== NotMet) picks.verdicts))
-
--- | A red CI's failing checks, and the PR a ready, or a skipped one, leaves.
-shipped :: Outcome (s :: ShipStep) l -> (Set Problem, Maybe Url)
-shipped = \case
-    AwaitCiRed _ failing -> (Set.fromList (map Failing (NonEmpty.toList failing)), Nothing)
-    ReadyDone url -> (Set.empty, Just url)
-    ReadySkipped url -> (Set.empty, Just url)
-    DescribeDone _ -> (Set.empty, Nothing)
-    VisualDone _ -> (Set.empty, Nothing)
-    SimplifyPrDone _ -> (Set.empty, Nothing)
-    AwaitCiGreen _ -> (Set.empty, Nothing)
-    AwaitCiDeferred -> (Set.empty, Nothing)
-    FixPrDone _ -> (Set.empty, Nothing)
-    GapsDone -> (Set.empty, Nothing)
 
 -- | What this run's @retiered@ takes: only a fleet run outlives its goals.
 retierable :: RunState -> Retierable

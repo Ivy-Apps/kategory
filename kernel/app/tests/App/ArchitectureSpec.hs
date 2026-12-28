@@ -361,8 +361,7 @@ of its process or of @run@.
 -}
 untested :: [FilePath]
 untested =
-    [ "features/facts/delivery"
-    , "features/facts/feedback"
+    [ "features/facts/feedback"
     , "features/flows/architect"
     , "features/flows/chief"
     , "features/flows/review"
@@ -873,6 +872,7 @@ inLayer = \case
         , "Facts.Delivery.Api"
         , "Facts.Delivery.Data.Derived.Readiness"
         , "Facts.Delivery.Data.Stored.Step.Ship"
+        , "Facts.Delivery.Logic.Evolve"
         , "Facts.Planning."
         , "Facts.Requirements.Data.Stored.Requirement"
         , "Facts.Review.Data.Stored.BodyKind"

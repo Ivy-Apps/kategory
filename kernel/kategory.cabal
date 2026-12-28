@@ -320,9 +320,11 @@ library facts-delivery
     Facts.Delivery.Api
     Facts.Delivery.Data.Derived.Readiness
     Facts.Delivery.Data.Stored.Step.Ship
+    Facts.Delivery.Logic.Evolve
 
   build-depends:
     , aeson
+    , containers
     , kategory:engine
     , kategory:shared
 
@@ -1531,6 +1533,22 @@ library app-tests
     , text
     , time
 
+library facts-delivery-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/delivery/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsDeliverySpecs
+  other-modules:      Facts.Delivery.Logic.EvolveSpec
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:engine
+    , kategory:facts-delivery
+    , kategory:shared
+    , kategory:shared-testlib
+
 library facts-gaps-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/facts/gaps/tests
@@ -2026,6 +2044,13 @@ test-suite app-test
   main-is:        Main.hs
   build-depends:  kategory:app-tests
 
+test-suite facts-delivery-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-delivery-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-delivery-tests
+
 test-suite facts-gaps-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -2155,6 +2180,7 @@ test-suite unit-test
   build-depends:
     , kategory:app-tests
     , kategory:engine-tests
+    , kategory:facts-delivery-tests
     , kategory:facts-gaps-tests
     , kategory:facts-notes-tests
     , kategory:facts-planning-tests
