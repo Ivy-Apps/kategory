@@ -9,6 +9,9 @@ These rules hold for every role.
   decision back to your caller in your report, unless your brief says to stop.
   Finish the work the decision does not block rather than guessing: your
   caller can ask the user, and a guess nobody saw is hard to undo.
+- Decided something for the user? Add a line `Decided: <words>` below line 1 of
+  your hand-back, `Decided IMPORTANT: <words>` if risky or hard to undo.
+  Never an unfixed security hole: tell that in prose.
 - Wait for every agent you spawned before you finish. Ending your turn is
   your hand-back, and an agent still running then has no owner.
 - In a `state` run your brief comes as `state:` context at your start, or
