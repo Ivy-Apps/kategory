@@ -2,7 +2,7 @@ module AgentContext.DeliverySpec (spec) where
 
 import AgentContext.Canonical (canonical, sourceDir)
 import AgentContext.Client (Client (..), DescriptionRefusal (..))
-import AgentContext.Delivery hiding (Owner (Client))
+import AgentContext.Delivery hiding (Owner (Client), Request (..))
 import AgentContext.Delivery qualified as Delivery (Owner (..))
 import AgentContext.Expected (Deviation (..))
 import AgentContext.Lock (Flavor (..), Key (..))
@@ -10,7 +10,7 @@ import AgentContext.Manifest hiding (Refusal (..), held, parse, refusalText)
 import AgentContext.Testlib (config, dirAt, name, skill)
 import Data.Aeson (Value (..), encode, object, toJSON, (.=))
 import Data.Either (isLeft)
-import Data.Foldable (for_)
+import Data.Foldable (for_, toList)
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -38,8 +38,8 @@ spec = do
                 result <- evalEither (split manifest mempty capture)
                 annotateShow result
                 cover 20 "holds a text of ours" $
-                    any (any ((/= Delivery.Client) . (.owner))) result.blocks
-                map (foldMap (.text)) result.blocks
+                    any (any ((/= Delivery.Client) . (.owner))) result.request
+                map (foldMap (.text)) (toList result.request)
                     === map
                         (canonical dir Nothing)
                         (system <> map (.text) messages <> ["Runs", json schema])
@@ -412,7 +412,7 @@ spec = do
                 \ \"messages\": [], \"tools\": [], \"sent\": [{\"owner\": \"me\", \"text\": \"d\"}]}"
                 `shouldSatisfy` isLeft
   where
-    blocksOf = fmap (.blocks) . split manifest mempty
+    blocksOf = fmap (toList . (.request)) . split manifest mempty
     problemsOf = fmap (.problems) . split manifest mempty
     problemsWith receives lacks capture =
         (.problems)

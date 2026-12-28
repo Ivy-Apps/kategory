@@ -33,6 +33,8 @@ library
     AgentContext.Expected
     AgentContext.Lock
     AgentContext.Manifest
+    AgentContext.Print
+    AgentContext.Record
     AgentContext.Report
     AgentContext.Section
 
@@ -75,6 +77,8 @@ test-suite agent-context-test
     AgentContext.LockGen
     AgentContext.LockSpec
     AgentContext.ManifestSpec
+    AgentContext.PrintSpec
+    AgentContext.RecordSpec
     AgentContext.ReportSpec
     AgentContext.SectionSpec
     AgentContext.Testlib
@@ -101,6 +105,7 @@ test-suite agent-context-e2e
   main-is:            Main.hs
   other-modules:
     LockSpec
+    RecordSpec
     SplitSpec
     Testlib
     UsageSpec

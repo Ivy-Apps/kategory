@@ -236,17 +236,17 @@ varying =
         , " - Primary working directory: /build/plain/project"
         , " - Primary working directory: <dir>"
         )
-    , (ClaudeCode, " - OS Version: Linux 6.18.65", " - OS Version: <os>")
+    , (ClaudeCode, " - OS Version: Linux 6.18.65", " - OS Version: Linux <release>")
     , (ClaudeCode, "Today's date is 2026-12-28.", "Today's date is <date>.")
     ,
         ( ClaudeCode
         , "Contents of /build/plain/home/.claude-kategory/CLAUDE.md (user's private global instructions for all projects):"
-        , "Contents of <dir>/CLAUDE.md (user's private global instructions for all projects):"
+        , "Contents of <dir>/.claude-kategory/CLAUDE.md (user's private global instructions for all projects):"
         )
     ,
         ( ClaudeCode
         , "Base directory for this skill: /build/plain/home/.claude-kategory/skills/engineer"
-        , "Base directory for this skill: <dir>/skills/engineer"
+        , "Base directory for this skill: <dir>/.claude-kategory/skills/engineer"
         )
     , (OpenCode, "Today's date: Mon Dec 28 2026", "Today's date: <date>")
     ,
@@ -261,22 +261,15 @@ varying =
         )
     ,
         ( OpenCode
-        , "Instructions from: " <> config <> "/AGENTS.md"
-        , "Instructions from: <dir>/AGENTS.md"
+        , "Prefer /tmp/run/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access."
+        , "Prefer <tmp>/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access."
         )
     ,
         ( OpenCode
-        , "Base directory for this skill: " <> config <> "/skills/pr-description"
-        , "Base directory for this skill: <dir>/skills/pr-description"
-        )
-    ,
-        ( OpenCode
-        , "<file>" <> config <> "/skills/upgrader/references/a.md</file>"
-        , "<file><dir>/skills/upgrader/references/a.md</file>"
+        , "The current year is 2026. Use this year when searching for recent information or current events."
+        , "The current year is <year>. Use this year when searching for recent information or current events."
         )
     ]
-  where
-    config = "/nix/store/a1iby7a0lw6g6r69i1i7w8jn4fd9xm50-opencode-kategory-config"
 
 -- | Lines that must show a change, or are no line of the client.
 fixed :: [(Client, Text)]
@@ -298,5 +291,9 @@ fixed =
     , (ClaudeCode, "Today's date is 2026-12-28. Use it.")
     , (ClaudeCode, "Say: Today's date is 2026-12-28.")
     , (ClaudeCode, "Today's date is unknown.")
+    , (ClaudeCode, " - OS Version: Darwin 25.1.0")
+    , (ClaudeCode, " - OS Version: Linux 6.18.65 on a VM")
     , (OpenCode, "Today's date: see `Mon Dec 28 2026`")
+    , (OpenCode, "Prefer /tmp/run/opencode over other tools.")
+    , (OpenCode, "The current year is 2026. Use it.")
     ]

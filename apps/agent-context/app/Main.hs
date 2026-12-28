@@ -10,6 +10,8 @@ import AgentContext.Lock (Lock)
 import AgentContext.Lock qualified as Lock
 import AgentContext.Manifest (Manifest)
 import AgentContext.Manifest qualified as Manifest
+import AgentContext.Print qualified as Print
+import AgentContext.Record qualified as Record
 import AgentContext.Report (render, report)
 import Control.Exception (
     SomeAsyncException (..),
@@ -23,7 +25,8 @@ import Control.Monad (join)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (traverse_)
-import Data.List.NonEmpty (nonEmpty)
+import Data.List.NonEmpty (NonEmpty, nonEmpty, some1)
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -85,6 +88,15 @@ commands =
                 \ captured request, each that has no place there, and each name\
                 \ with no capture. EXPECTED says where a client may differ"
                 (split <$> file "MANIFEST" <*> file "EXPECTED" <*> some (file "CAPTURE"))
+            <> subcommand
+                "record"
+                "Print the lock of the client's own texts and tools in one\
+                \ flavor's captured requests"
+                (record <$> file "MANIFEST" <*> some1 (file "CAPTURE"))
+            <> subcommand
+                "print"
+                "Print a captured request whole, each part under its owner"
+                (print' <$> file "MANIFEST" <*> file "CAPTURE")
         )
   where
     file = strArgument . metavar
@@ -130,20 +142,42 @@ split manifestFile expectedFile files = do
             <> map Expected.problemText (Expected.nameProblems expected manifest names)
   where
     problemsIn manifest deviations file = do
-        bytes <- ByteString.readFile file
-        orRefuse file . first Delivery.refusalText $ do
-            capture <- Delivery.parse bytes
-            result <- Delivery.split manifest deviations capture
-            pure
-                ( (capture.flavor, Set.singleton capture.name)
-                , map (Delivery.problemText capture.flavor capture.name) result.problems
-                )
+        (capture, result) <- readSplit manifest deviations file
+        pure
+            ( (capture.flavor, Set.singleton capture.name)
+            , map (Delivery.problemText capture.flavor capture.name) result.problems
+            )
+
+record :: FilePath -> NonEmpty FilePath -> IO ExitCode
+record manifestFile files = do
+    manifest <- readManifest manifestFile
+    built <- Record.build <$> traverse (readSplit manifest mempty) files
+    ByteString.putStr . Lock.write
+        =<< either (refused . Record.refusalText) pure built
+    pure ExitSuccess
+
+print' :: FilePath -> FilePath -> IO ExitCode
+print' manifestFile file = do
+    manifest <- readManifest manifestFile
+    Text.putStr . uncurry Print.render =<< readSplit manifest mempty file
+    pure ExitSuccess
 
 -- | Prints a line each, and gives the exit code for them.
 found :: Handle -> [Text] -> IO ExitCode
 found handle ls = do
     traverse_ (Text.hPutStrLn handle) ls
     pure (if null ls then ExitSuccess else ExitFailure 1)
+
+readSplit ::
+    Manifest Text ->
+    Map Lock.Name Expected.Deviation ->
+    FilePath ->
+    IO (Delivery.Capture, Delivery.Split)
+readSplit manifest deviations file = do
+    bytes <- ByteString.readFile file
+    orRefuse file . first Delivery.refusalText $ do
+        capture <- Delivery.parse bytes
+        (capture,) <$> Delivery.split manifest deviations capture
 
 -- | The manifest with every file it names read.
 readManifest :: FilePath -> IO (Manifest Text)

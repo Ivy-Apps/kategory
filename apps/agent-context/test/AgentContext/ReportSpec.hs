@@ -5,6 +5,7 @@ import AgentContext.Lock hiding (Provides (..))
 import AgentContext.LockGen (genLockPair, lockOf, provides)
 import AgentContext.Report
 import AgentContext.Section
+import AgentContext.Testlib (goldenOf)
 import Data.List (sort)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict qualified as Map
@@ -16,7 +17,6 @@ import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Test.Hspec (Spec, describe, it, shouldBe)
-import Test.Hspec.Golden (Golden (..), defaultGolden)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -257,10 +257,4 @@ edit key change = map (\(at, value) -> (at, if at == key then change value else 
 golden :: String -> Text -> Spec
 golden name output =
     it name $
-        (defaultGolden name (Text.unpack output))
-            { goldenFile = path
-            , actualFile = Just (path <> ".actual")
-            , failFirstTime = True
-            }
-  where
-    path = "test/golden/report-" <> name <> ".txt"
+        goldenOf ("report-" <> name) output
