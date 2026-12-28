@@ -10,6 +10,7 @@ from model import (
     ALLOW,
     AWAIT_COMMAND,
     BLOCK,
+    BLOCKED_COMMAND,
     FAILING_COMMAND,
     FAILING_SUBAGENT_MARKER,
     HANDBACK_MESSAGE,
@@ -87,8 +88,14 @@ def test_the_lead_runs_a_command_that_fails_before_it_spawns() -> None:
     )
 
 
+def test_the_lead_then_makes_a_call_the_classifier_blocks() -> None:
+    assert reply(conversation(LEAD_SYSTEM, 4)) == ToolUse(
+        "Bash", {"command": BLOCKED_COMMAND, "description": BLOCKED_COMMAND}
+    )
+
+
 def test_the_lead_spawns_its_subagent_in_the_foreground() -> None:
-    match reply(conversation(LEAD_SYSTEM, 4)):
+    match reply(conversation(LEAD_SYSTEM, 5)):
         case ToolUse("Agent", {"subagent_type": "probe", "run_in_background": False}):
             pass
         case other:
@@ -96,7 +103,7 @@ def test_the_lead_spawns_its_subagent_in_the_foreground() -> None:
 
 
 def test_the_lead_then_spawns_the_failing_subagent_in_the_foreground() -> None:
-    match reply(conversation(LEAD_SYSTEM, 5)):
+    match reply(conversation(LEAD_SYSTEM, 6)):
         case ToolUse(
             "Agent", {"subagent_type": "probe-failing", "run_in_background": False}
         ):
@@ -106,7 +113,7 @@ def test_the_lead_then_spawns_the_failing_subagent_in_the_foreground() -> None:
 
 
 def test_the_lead_then_spawns_the_subagent_lead_in_the_foreground() -> None:
-    match reply(conversation(LEAD_SYSTEM, 6)):
+    match reply(conversation(LEAD_SYSTEM, 7)):
         case ToolUse(
             "Agent", {"subagent_type": "probe-sublead", "run_in_background": False}
         ):
@@ -116,11 +123,11 @@ def test_the_lead_then_spawns_the_subagent_lead_in_the_foreground() -> None:
 
 
 def test_the_lead_ends_in_text_after_the_spawns() -> None:
-    assert reply(conversation(LEAD_SYSTEM, 7)) == Text("LEAD-DONE")
+    assert reply(conversation(LEAD_SYSTEM, 8)) == Text("LEAD-DONE")
 
 
 def test_a_request_past_the_script_names_its_speaker_and_turn() -> None:
-    assert reply(conversation(LEAD_SYSTEM, 8)) == Unscripted(Speaker.LEAD, 8)
+    assert reply(conversation(LEAD_SYSTEM, 9)) == Unscripted(Speaker.LEAD, 9)
 
 
 def test_the_subagent_lead_resumes_the_agent_its_spawn_result_names() -> None:
@@ -181,8 +188,11 @@ def test_the_failing_subagent_is_rejected_at_every_turn(turns: int) -> None:
     assert isinstance(reply(conversation(FAILING_SUBAGENT_SYSTEM, turns)), Rejected)
 
 
-def test_the_subagent_ends_by_handing_back() -> None:
-    match reply(conversation(SUBAGENT_SYSTEM, 3)):
+def test_the_subagent_makes_a_call_the_classifier_blocks_then_hands_back() -> None:
+    assert reply(conversation(SUBAGENT_SYSTEM, 3)) == ToolUse(
+        "Bash", {"command": BLOCKED_COMMAND, "description": BLOCKED_COMMAND}
+    )
+    match reply(conversation(SUBAGENT_SYSTEM, 4)):
         case ToolUse("SubagentHandback", {"message": str()}):
             pass
         case other:
@@ -238,6 +248,12 @@ def test_the_classifier_blocks_a_call_no_script_issued_and_names_it(
     request = classifier(judged)
 
     assert (reply(request), seen(request).blocked) == (BLOCK, json.dumps(judged))
+
+
+def test_the_classifier_blocks_the_scripted_blocked_call_as_an_expected_one() -> None:
+    request = classifier({"Bash": BLOCKED_COMMAND})
+
+    assert (reply(request), seen(request).blocked) == (BLOCK, None)
 
 
 def test_a_summary_request_is_the_compactor_even_with_a_system_note_last() -> None:
