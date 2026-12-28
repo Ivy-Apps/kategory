@@ -304,6 +304,7 @@ library joined-run
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-watch
     , kategory:shared
     , network
     , optparse-applicative
@@ -972,9 +973,12 @@ library processes-chief-testlib
     , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-questions
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:joined-run
     , kategory:processes-chief-stored
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-watch
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1628,6 +1632,8 @@ library processes-chief-tests
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:joined-run

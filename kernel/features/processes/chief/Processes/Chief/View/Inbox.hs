@@ -11,6 +11,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Questions.Data.Stored.Question (Question (..), kindName)
+import Facts.Roadmap.Api (Standing (MergeFirst), itemIdText)
 import Processes.Chief.Data.Stored.Event (ItemKey (..), PlanFile (..))
 import Processes.Chief.Logic.Inbox (
     Answerer (..),
@@ -41,6 +42,7 @@ import Processes.Chief.Logic.Waiting (
     questionCode,
  )
 import Processes.Chief.View.PullState (pullStateText, whyText)
+import Processes.RoadmapWatch.Api (Wake (..))
 import Run.Codec (stopText)
 import Shared.Show (onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)
@@ -111,6 +113,7 @@ actText plans showing = case showing.todo of
             <> ", or start a fix, then "
             <> seen
     Merge -> fromMaybe show' offer.merge
+    NextStep -> todoText NextStep
     LeaveAlone -> todoText LeaveAlone
   where
     offer = uncurry (offerOf plans) (NonEmpty.head showing.items)
@@ -168,6 +171,7 @@ offerOf plans key item = case item of
         plain {tell = tellLine run handle (answerMessage relayed.question.qid)}
     QuietLead _ _ -> plain
     ErroredItem {} -> plain
+    RoadmapItem {} -> plain
     MainRed _ _ -> plain
     PrNotFound _ -> plain
     ApproverMissing _ -> plain
@@ -270,6 +274,13 @@ factsOf plans = \case
                ]
     PullItem row _ _ -> pull row
     SlowCheck row _ _ -> pull row
+    RoadmapItem due pr next ->
+        ["roadmap item: " <> itemIdText due.item]
+            <> foldMap (\url -> ["pr: " <> urlText url]) pr
+            <> [ "before the merge: read the approver's words on the PR"
+               | due.standing == MergeFirst
+               ]
+            <> ["next step: " <> next]
     MainRed repo head' -> ["repo: " <> repoText repo, "head: " <> shaText head']
     PrNotFound url -> ["pr: " <> urlText url]
     ApproverMissing why -> ["why: " <> whyText why]

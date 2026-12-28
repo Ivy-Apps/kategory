@@ -5072,6 +5072,7 @@ openNow at runs listing prs pace = do
                 , unreadRoots = unreadRootsOf runs
                 , listing
                 , github = gitHub latest
+                , roadmap = Inbox.RoadmapNow [] mempty
                 }
     pure . Inbox.openAt at runs.chief (keptOf runs.chiefLog) $
         Inbox.itemsToldTwice at facts (gitHub before)

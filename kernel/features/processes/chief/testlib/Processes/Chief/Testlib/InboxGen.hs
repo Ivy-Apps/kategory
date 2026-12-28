@@ -1,8 +1,11 @@
 -- | Items of chief's inbox, for the specs of it and of what a watch prints.
-module Processes.Chief.Testlib.InboxGen (samples, r1, agent, row) where
+module Processes.Chief.Testlib.InboxGen (samples, mergeFirst, r1, agent, row) where
 
+import Data.Maybe (fromMaybe)
 import Data.Time (UTCTime)
 import Engine.Graph.Step (StateName (..))
+import Facts.Roadmap.Api (Standing (MergeFirst, NoDraftPr))
+import Facts.Roadmap.Testlib.Fixtures (lower)
 import Processes.Chief.Logic.Inbox (
     Answerer (..),
     Item (..),
@@ -29,6 +32,7 @@ import Processes.Chief.Logic.Waiting (
 import Processes.Chief.Testlib.LineageGen
 import Processes.Chief.Testlib.PullGen (headSha)
 import Processes.Hooks.Data.Stored.Observation (ErrorKind (RateLimited))
+import Processes.RoadmapWatch.Api (Wake, wakeOf)
 import Shared.Stored.FlowName (FlowName (EngineerFlow))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Repo (..))
@@ -67,6 +71,8 @@ samples =
         <> [ SlowCheck (row ChecksRunning) (Idle Nothing) OnChiefsWord
            , MainRed (Repo "acme" "api") headSha
            , PrNotFound one
+           , mergeFirst
+           , RoadmapItem (waiting NoDraftPr) Nothing "open its draft PR"
            , ApproverMissing NotNamed
            , SessionsUnread (at 3) "why"
            , GitHubUnread (at 3) "why"
@@ -74,6 +80,17 @@ samples =
   where
     asked = openQuestion (QId run 3) Nothing
     since3 activity = agent activity (Just (at 3))
+
+-- | The lower item of the roadmap's fixtures, its PR the next to merge.
+mergeFirst :: Item
+mergeFirst = RoadmapItem (waiting MergeFirst) (Just one) "chief merge it"
+
+-- | The wake of the lower item when it stands so.
+waiting :: Standing -> Wake
+waiting standing =
+    fromMaybe
+        (error ("no wake for " <> show standing))
+        (wakeOf (at 3) (at 3) mempty lower standing)
 
 r1 :: Root
 r1 = Root (runId "r1") EngineerFlow Nothing
