@@ -55,36 +55,25 @@ case "$1" in
     ;;
 
   check)
-    differs=false
-    for record in "$built"/*.lock; do
-      flavor=$(basename "$record" .lock)
-      if [ ! -e "$records/$flavor.lock" ]; then
-        say "$flavor is captured, but has no records/$flavor.lock."
-        differs=true
-        continue
-      fi
-      code=0
-      agent-context diff "$records/$flavor.lock" "$record" >&2 || code=$?
-      case $code in
-        0) ;;
-        1)
-          say "the CLIENT's own text or tools changed in $flavor, as the report above says."
-          differs=true
-          ;;
-        *) exit "$code" ;;
-      esac
-    done
-    for record in "$records"/*; do
-      if [ ! -e "$built/${record##*/}" ]; then
-        say "records/${record##*/} is the record of no captured flavor."
-        differs=true
-      fi
-    done
-    if "$differs"; then
-      echo "Our text arrived as built. Read each report: do our instructions still fit" >&2
-      echo "the client? Then \`just probe-agents-hooks --update\` writes the records." >&2
-      exit 1
-    fi
+    code=0
+    agent-context drift "$client-delivery" "$records" "$built" >&2 || code=$?
+    case $code in
+      0) ;;
+      1)
+        cat >&2 <<'EOF'
+Our text arrived as built. A record moves for two reasons, also at once:
+- This branch added, renamed or removed a role or skill. Its rows say "new start
+  context", "start context gone", or that its name is gained or lost. Equal
+  requests are recorded once, under the first name that has them, so other rows
+  say "moved to" that name.
+- The CLIENT's own text or tools changed: every other row, and all of them if
+  this branch did none of that. Do our instructions still fit the client?
+Then `just probe-agents-hooks --update` writes the records.
+EOF
+        exit 1
+        ;;
+      *) exit "$code" ;;
+    esac
     find_captures "$captures"
     echo "$client-delivery: ${#captured[@]} requests PASS" | tee "$out"
     ;;

@@ -68,6 +68,8 @@ let
         base
         bytestring
         containers
+        directory
+        filepath
         optparse-applicative
         text
       ];

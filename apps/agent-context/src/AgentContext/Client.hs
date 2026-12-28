@@ -13,6 +13,7 @@ module AgentContext.Client (
     description,
     DescriptionRefusal (..),
     isManualOnly,
+    ToolName (..),
     listTool,
     Start (..),
     grantedTools,
@@ -24,7 +25,7 @@ module AgentContext.Client (
 import AgentContext.Lock (RoleId (..), SkillId (..))
 import Control.Applicative (asum)
 import Control.Monad (guard)
-import Data.Aeson (Value (..), decodeStrictText)
+import Data.Aeson (FromJSON, Value (..), decodeStrictText)
 import Data.Char (isHexDigit, isLower, isSpace, isUpper)
 import Data.Char qualified as Char
 import Data.List (find, tails)
@@ -83,10 +84,15 @@ skillDirIn skill blocks =
 skillDirLine :: Text
 skillDirLine = "Base directory for this skill: "
 
+-- | A tool, as its client names it.
+newtype ToolName = ToolName {text :: Text}
+    deriving stock (Eq, Ord, Show)
+    deriving newtype (FromJSON)
+
 -- | A name in one of a client's lists.
 data Listed
     = -- | With the tools its file grants.
-      ListedRole RoleId [Text]
+      ListedRole RoleId [ToolName]
     | ListedSkill SkillId
     deriving stock (Eq, Show)
 
@@ -94,7 +100,10 @@ data Listed
 listing :: Client -> Listed -> Text -> Text
 listing client listed about = case (client, listed) of
     (ClaudeCode, ListedRole role tools) ->
-        item role.text about <> " (Tools: " <> Text.intercalate ", " tools <> ")"
+        item role.text about
+            <> " (Tools: "
+            <> Text.intercalate ", " (map (.text) tools)
+            <> ")"
     (OpenCode, ListedRole role _) -> item role.text about
     -- It escapes no @&@.
     (ClaudeCode, ListedSkill skill) ->
@@ -104,8 +113,8 @@ listing client listed about = case (client, listed) of
     item name shown = "- " <> name <> ": " <> shown
 
 -- | The tool a list is for. A client sends the list to who has the tool.
-listTool :: Client -> Listed -> Text
-listTool client listed = case (client, listed) of
+listTool :: Client -> Listed -> ToolName
+listTool client listed = ToolName $ case (client, listed) of
     (ClaudeCode, ListedRole _ _) -> "Agent"
     (ClaudeCode, ListedSkill _) -> "Skill"
     (OpenCode, ListedRole _ _) -> "subagent"
@@ -145,9 +154,9 @@ writes is read: @tools:@ on Claude Code, @permission:@ on OpenCode.
 OpenCode gives a GPT model @patch@ instead of @edit@ and @write@. The captures
 run on no such model.
 -}
-grantedTools :: Client -> Text -> Maybe [Text]
+grantedTools :: Client -> Text -> Maybe [ToolName]
 grantedTools client file = case client of
-    ClaudeCode -> Text.splitOn ", " <$> valueOf "tools: "
+    ClaudeCode -> map ToolName . Text.splitOn ", " <$> valueOf "tools: "
     OpenCode -> foldMap toolsOf . allowed <$> (decodeStrictText =<< valueOf "permission: ")
   where
     valueOf key =
@@ -158,14 +167,14 @@ grantedTools client file = case client of
     allowed = Map.keys . Map.filter (/= String "deny") . (`Map.withoutKeys` noTools)
     noTools = Set.fromList ["*", "external_directory"]
     toolsOf = \case
-        "edit" -> ["edit", "write"]
-        tool -> [tool]
+        "edit" -> [ToolName "edit", ToolName "write"]
+        tool -> [ToolName tool]
 
 -- | The tools a client gives a role on top of those its file grants.
-ownTools :: Client -> Start -> [Text]
+ownTools :: Client -> Start -> [ToolName]
 ownTools client start = case (client, start) of
-    (ClaudeCode, Spawned) -> ["SubagentHandback"]
-    (ClaudeCode, AsRoot) -> ["DeferredToolPlaceholder"]
+    (ClaudeCode, Spawned) -> [ToolName "SubagentHandback"]
+    (ClaudeCode, AsRoot) -> [ToolName "DeferredToolPlaceholder"]
     (OpenCode, Spawned) -> []
     (OpenCode, AsRoot) -> []
 

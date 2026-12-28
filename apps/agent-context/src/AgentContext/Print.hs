@@ -1,6 +1,7 @@
 -- | A captured request for a person to read.
 module AgentContext.Print (render) where
 
+import AgentContext.Client (ToolName (..))
 import AgentContext.Delivery (
     Capture (..),
     Owner (..),
@@ -28,8 +29,8 @@ render capture result =
         | (place, (kind, parts)) <- zip [1 :: Int ..] result.request.texts
         ]
     ofTool tool =
-        [ ("tool " <> tool.name <> " description", tool.description)
-        , ("tool " <> tool.name <> " schema", tool.schema)
+        [ ("tool " <> tool.name.text <> " description", tool.description)
+        , ("tool " <> tool.name.text <> " schema", tool.schema)
         ]
 
 block :: Text -> [Part] -> [Text]

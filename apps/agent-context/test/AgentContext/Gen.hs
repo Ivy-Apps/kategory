@@ -1,6 +1,7 @@
 -- | Generators of Markdown and of split requests for the specs.
 module AgentContext.Gen (genLines, genSections, genRequest) where
 
+import AgentContext.Client (ToolName (..))
 import AgentContext.Delivery (
     Owner (..),
     Part (..),
@@ -44,7 +45,8 @@ genRequest = do
         Gen.list (Range.linear 0 3) $
             (,) <$> Gen.element ["system", "user message"] <*> genParts
     names <- Gen.subsequence ["Bash", "Read"]
-    tools <- traverse (\name -> ToolBlocks name <$> genParts <*> genParts) names
+    tools <-
+        traverse (\name -> ToolBlocks (ToolName name) <$> genParts <*> genParts) names
     pure Request {texts, tools}
 
 genParts :: Gen [Part]

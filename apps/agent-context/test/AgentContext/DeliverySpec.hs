@@ -1,7 +1,7 @@
 module AgentContext.DeliverySpec (spec) where
 
 import AgentContext.Canonical (canonical, sourceDir)
-import AgentContext.Client (Client (..), DescriptionRefusal (..))
+import AgentContext.Client (Client (..), DescriptionRefusal (..), ToolName (..))
 import AgentContext.Delivery hiding (Owner (Client), Request (..))
 import AgentContext.Delivery qualified as Delivery (Owner (..))
 import AgentContext.Expected (Deviation (..))
@@ -32,7 +32,7 @@ spec = do
                 system <- forAll genBlocks
                 messages <- map (Message "user") <$> forAll genBlocks
                 schema <- forAll genSchema
-                let tools = [Tool "Run" "Runs" schema]
+                let tools = [Tool (ToolName "Run") "Runs" schema]
                     capture = (request flavor "role/r" system) {messages, tools}
                     dir = if flavor == "oc" then dirAt config else sourceDir
                 result <- evalEither (split manifest mempty capture)
@@ -91,7 +91,8 @@ spec = do
         it "reads a tool's description, and its schema with sorted keys and no spaces" $
             blocksOf
                 (request "claude" "role/r" [])
-                    { tools = [Tool "Run" "Runs" (object ["b" .= True, "a" .= [1 :: Int, 2]])]
+                    { tools =
+                        [Tool (ToolName "Run") "Runs" (object ["b" .= True, "a" .= [1 :: Int, 2]])]
                     }
                 `shouldBe` Right
                     [ [Part Delivery.Client "Runs"]
@@ -101,7 +102,8 @@ spec = do
         it "gives a text in a schema its owner, as the schema spells it" $
             blocksOf
                 (request "claude" "role/r" [])
-                    { tools = [Tool "Run" "Runs" (object ["a" .= ("\"Hi\"\n# Role\nr" :: Text)])]
+                    { tools =
+                        [Tool (ToolName "Run") "Runs" (object ["a" .= ("\"Hi\"\n# Role\nr" :: Text)])]
                     }
                 `shouldBe` Right
                     [ [Part Delivery.Client "Runs"]
@@ -179,7 +181,7 @@ spec = do
                 $ do
                     let whole = request (flavorOn client) "role/r" held
                     dropped <- forAll (Gen.subsequence (map (.name) whole.tools))
-                    added <- forAll (Gen.subsequence ["Nuke", "Zap"])
+                    added <- forAll (Gen.subsequence (map ToolName ["Nuke", "Zap"]))
                     let kept = filter ((`notElem` dropped) . (.name)) whole.tools
                     tools <-
                         forAll . Gen.shuffle $ kept <> [Tool name' "" (object []) | name' <- added]
@@ -190,7 +192,7 @@ spec = do
         it "wants no description of a skill only a person starts" $
             problemsOf
                 (request "claude" "lead/plain" leadTexts)
-                    { tools = [Tool "Skill" "" (object [])]
+                    { tools = [Tool (ToolName "Skill") "" (object [])]
                     , messages = [Message "user" "- qa: Runs QA\n- old: Is old"]
                     }
                 `shouldBe` Right [ArrivedTimes 1 0 (DescriptionIn (Key "old/SKILL.md"))]
@@ -198,7 +200,7 @@ spec = do
         it "finds a role's line with other tools" $
             problemsOf
                 (request "claude" "lead/plain" leadTexts)
-                    { tools = [Tool "Agent" "" (object [])]
+                    { tools = [Tool (ToolName "Agent") "" (object [])]
                     , messages = [Message "user" "- r: Does r (Tools: Bash)"]
                     }
                 `shouldBe` Right
@@ -207,7 +209,7 @@ spec = do
         it "wants the tools of a role run as the root session" $
             problemsOf
                 (request "claude" "lead/r" (held <> ["Does r", "Does s"])) {tools = []}
-                `shouldBe` Right [LostTool "Read", LostTool "DeferredToolPlaceholder"]
+                `shouldBe` Right (map (LostTool . ToolName) ["Read", "DeferredToolPlaceholder"])
 
         it "finds one line of a foreign text in a schema" $
             problemsOf
@@ -348,9 +350,16 @@ spec = do
                 [name "lead/plain"]
                 [Key "roles.nix"]
                 (request "claude" "lead/plain" leadTexts)
-                    { tools = [Tool "Agent" "" (object [])]
+                    { tools = [Tool (ToolName "Agent") "" (object [])]
                     }
                 `shouldBe` Right []
+
+        it "finds a text wanted twice that arrives twice in one block" $
+            problemsWith
+                [name "role/r", name "role/r"]
+                []
+                (request "claude" "role/r" ["# Agent\na\n# Agent\na", "# Role\nr", "# Role\nr"])
+                `shouldBe` Right [TwiceInBlock agent]
 
         it "refuses a deviation that receives a name the manifest lacks" $
             problemsWith [name "role/gone"] [] (request "claude" "role/r" held)
@@ -402,7 +411,7 @@ spec = do
                 `shouldBe` Right
                     (request "claude" "role/r" ["a"])
                         { messages = [Message "user" "b"]
-                        , tools = [Tool "t" "c" (object [])]
+                        , tools = [Tool (ToolName "t") "c" (object [])]
                         , sent = [Sent Kernel "d"]
                         }
 
@@ -425,15 +434,15 @@ spec = do
     other = Whole (Key "other.md")
 
 -- | Each list's tool, one line of it, and what the line is.
-listsOn :: Client -> [(Text, Text, What)]
+listsOn :: Client -> [(ToolName, Text, What)]
 listsOn = \case
     ClaudeCode ->
-        [ ("Agent", "- r: Does r (Tools: Read)", roleLine)
-        , ("Skill", "- qa: Runs QA", skillLine)
+        [ (ToolName "Agent", "- r: Does r (Tools: Read)", roleLine)
+        , (ToolName "Skill", "- qa: Runs QA", skillLine)
         ]
     OpenCode ->
-        [ ("subagent", "- r: Does r", roleLine)
-        , ("skill", "<description>Runs QA</description>", skillLine)
+        [ (ToolName "subagent", "- r: Does r", roleLine)
+        , (ToolName "skill", "<description>Runs QA</description>", skillLine)
         ]
   where
     roleLine = Entry (Key "roles.nix") "r"
@@ -468,7 +477,10 @@ held = ["# Agent\na", "# Role\nr\n"]
 
 -- | The tools of @role/r@ on Claude Code, with words in the first.
 readWith :: Text -> Value -> [Tool]
-readWith about schema = [Tool "Read" about schema, Tool "SubagentHandback" "" (object [])]
+readWith about schema =
+    [ Tool (ToolName "Read") about schema
+    , Tool (ToolName "SubagentHandback") "" (object [])
+    ]
 
 -- | With the tools a role's file grants, and none for another name.
 request :: Text -> Text -> [Text] -> Capture
@@ -478,7 +490,7 @@ request flavor who system =
         , name = name who
         , system
         , messages = []
-        , tools = [Tool tool "" (object []) | tool <- granted]
+        , tools = [Tool (ToolName tool) "" (object []) | tool <- granted]
         , sent = []
         }
   where

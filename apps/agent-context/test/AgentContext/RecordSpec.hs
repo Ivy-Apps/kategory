@@ -223,7 +223,7 @@ with request tools = Request {texts = request.texts, tools}
 tool :: Text -> Text -> ToolBlocks [Part]
 tool who about =
     ToolBlocks
-        { name = who
+        { name = Client.ToolName who
         , description = [client about]
         , schema = [client "{\"a\":1}"]
         }

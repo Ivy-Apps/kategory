@@ -62,7 +62,10 @@ spec = do
     describe "listing" $ do
         for_ clients $ \client ->
             it ("gives a role's description as it is on " <> show client) $
-                listing client (ListedRole (Testlib.role "qa") ["Read", "Bash"]) "a <b> & c"
+                listing
+                    client
+                    (ListedRole (Testlib.role "qa") (map ToolName ["Read", "Bash"]))
+                    "a <b> & c"
                     `shouldBe` case client of
                         ClaudeCode -> "- qa: a <b> & c (Tools: Read, Bash)"
                         OpenCode -> "- qa: a <b> & c"
@@ -117,7 +120,7 @@ spec = do
             tools <-
                 forAll . Gen.list (Range.linear 1 5) $ Gen.element ["Read", "Bash", "mcp__a__b"]
             grantedTools ClaudeCode (described ["tools: " <> Text.intercalate ", " tools])
-                === Just tools
+                === Just (map ToolName tools)
 
         it "reads what an OpenCode role is not denied, and write with edit" $
             grantedTools
@@ -127,7 +130,7 @@ spec = do
                       \\"glob\":\"deny\",\"read\":{\"*\":\"allow\",\"*.env\":\"ask\"},\"shell\":\"ask\"}"
                     ]
                 )
-                `shouldBe` Just ["edit", "write", "read", "shell"]
+                `shouldBe` Just (map ToolName ["edit", "write", "read", "shell"])
 
         for_
             [ (ClaudeCode, [])

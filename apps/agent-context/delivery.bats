@@ -48,7 +48,7 @@ commit_record() {
   [ "$(<out)" = "claude-delivery: 1 requests PASS" ]
 }
 
-@test "a new word of the client fails the check, which names the flavor and the update" {
+@test "a new word of the client fails the check, which names the flavor, both causes and the update" {
   commit_record
   capture "You are a kind agent." "$(<role.md)"
   rm -r "$built"
@@ -57,7 +57,9 @@ commit_record() {
   out=$PWD/out run delivery check
 
   [ "$status" -eq 1 ]
-  [[ $output == *"the CLIENT's own text or tools changed in local"* ]]
+  [[ $output == *"claude-delivery: the record of local changed"* ]]
+  [[ $output == *"added, renamed or removed a role or skill"* ]]
+  [[ $output == *"The CLIENT's own text or tools"* ]]
   [[ $output == *"just probe-agents-hooks --update"* ]]
   [ ! -e out ]
 }

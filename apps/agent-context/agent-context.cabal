@@ -30,6 +30,7 @@ library
     AgentContext.Canonical
     AgentContext.Client
     AgentContext.Delivery
+    AgentContext.Drift
     AgentContext.Expected
     AgentContext.Lock
     AgentContext.Manifest
@@ -57,6 +58,8 @@ executable agent-context
     , agent-context
     , bytestring
     , containers
+    , directory
+    , filepath
     , optparse-applicative
     , text
 
@@ -72,6 +75,7 @@ test-suite agent-context-test
     AgentContext.CanonicalSpec
     AgentContext.ClientSpec
     AgentContext.DeliverySpec
+    AgentContext.DriftSpec
     AgentContext.ExpectedSpec
     AgentContext.Gen
     AgentContext.LockGen
@@ -104,6 +108,7 @@ test-suite agent-context-e2e
   hs-source-dirs:     e2e
   main-is:            Main.hs
   other-modules:
+    DriftSpec
     LockSpec
     RecordSpec
     SplitSpec

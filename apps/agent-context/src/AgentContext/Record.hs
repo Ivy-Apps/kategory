@@ -8,7 +8,7 @@ module AgentContext.Record (
     refusalText,
 ) where
 
-import AgentContext.Client (Client, clientMasks)
+import AgentContext.Client (Client, ToolName (..), clientMasks)
 import AgentContext.Delivery (
     Capture (..),
     Owner (..),
@@ -45,7 +45,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 
 -- | A name's rows: those of its texts, then of each tool, by the tool's name.
-data Shape = Shape {texts :: [Row], tools :: [(Text, [Row])]}
+data Shape = Shape {texts :: [Row], tools :: [(ToolName, [Row])]}
 
 {- | The record of one flavor. A shape several names have is there once, keyed by
 the first of them, and so is a tool. The order of the captures does not matter.
@@ -73,7 +73,7 @@ build captures@((one, _) :| others) = do
     shapeKeys = firstOf [(shape.texts, Key (nameText name)) | (name, shape) <- shapes]
     toolKeys =
         firstOf
-            [ (tool, Key (nameText name <> " tool " <> fst tool))
+            [ (tool, Key (nameText name <> " tool " <> (fst tool).text))
             | (name, shape) <- shapes
             , tool <- shape.tools
             ]

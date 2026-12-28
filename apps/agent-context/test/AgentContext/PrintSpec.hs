@@ -1,6 +1,6 @@
 module AgentContext.PrintSpec (spec) where
 
-import AgentContext.Client (Client (..))
+import AgentContext.Client (Client (..), ToolName (..))
 import AgentContext.Delivery (
     Owner (Ours, SentBy),
     Part (..),
@@ -65,7 +65,7 @@ whole =
             ]
         , tools =
             [ ToolBlocks
-                { name = "Read"
+                { name = ToolName "Read"
                 , description = [Part Delivery.Client "Reads a file."]
                 , schema = [Part Delivery.Client "{\"type\":\"object\"}"]
                 }

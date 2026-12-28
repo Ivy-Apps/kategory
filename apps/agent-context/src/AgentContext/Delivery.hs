@@ -27,6 +27,7 @@ import AgentContext.Client (
     DescriptionRefusal (..),
     Listed (..),
     Start (..),
+    ToolName (..),
     description,
     expand,
     grantedTools,
@@ -107,7 +108,7 @@ data Capture = Capture
 data Message = Message {role :: Text, text :: Text}
     deriving stock (Eq, Show)
 
-data Tool = Tool {name :: Text, description :: Text, schema :: Value}
+data Tool = Tool {name :: ToolName, description :: Text, schema :: Value}
     deriving stock (Eq, Show)
 
 data Sent = Sent {owner :: Sender, text :: Text}
@@ -165,7 +166,7 @@ data Request block = Request
     }
     deriving stock (Eq, Foldable, Functor, Show)
 
-data ToolBlocks block = ToolBlocks {name :: Text, description :: block, schema :: block}
+data ToolBlocks block = ToolBlocks {name :: ToolName, description :: block, schema :: block}
     deriving stock (Eq, Foldable, Functor, Show)
 
 data Part = Part {owner :: Owner, text :: Text}
@@ -190,10 +191,10 @@ data Problem
       ArrivedTimes Int Int What
     | -- | A text of ours. Copies that are wanted come in a block each.
       TwiceInBlock What
-    | -- | By its name. The role's file grants it.
-      LostTool Text
-    | -- | By its name. Neither the role's file nor 'ownTools' names it.
-      ForeignTool Text
+    | -- | The role's file grants it.
+      LostTool ToolName
+    | -- | Neither the role's file nor 'ownTools' names it.
+      ForeignTool ToolName
     | -- | A text the name does not hold, or one more copy with other blanks.
       ForeignText What
     | {- | The text whose lines are left over, the first of them and how many
@@ -291,7 +292,7 @@ isOf :: Key -> Claim -> Bool
 isOf key claim = ownerOf claim.what == Ours key
 
 -- | The roles a flavor installs, each with the tools its file grants.
-rolesIn :: Install Text -> Either Refusal (Map RoleId [Text])
+rolesIn :: Install Text -> Either Refusal (Map RoleId [ToolName])
 rolesIn install =
     Map.fromList
         <$> sequenceA
@@ -304,7 +305,7 @@ rolesIn install =
 the tools of a session that runs no role. The order is the client's.
 -}
 toolProblems ::
-    Client.Client -> Map RoleId [Text] -> Capture -> Either Refusal [Problem]
+    Client.Client -> Map RoleId [ToolName] -> Capture -> Either Refusal [Problem]
 toolProblems client roles capture = case capture.name of
     Role role -> unlike Spawned role
     RoleAsRoot _ role -> unlike AsRoot role
@@ -379,7 +380,7 @@ partsIn = foldMap fold
 
 knownIn ::
     Install Text ->
-    Map RoleId [Text] ->
+    Map RoleId [ToolName] ->
     Capture ->
     Map Key Int ->
     Key ->
@@ -540,8 +541,8 @@ problemText (Flavor flavor) name problem =
                 <> " times, not "
                 <> Text.show wanted
         TwiceInBlock what -> whatText what <> " arrived more than once in one block"
-        LostTool tool -> "lost the tool " <> tool
-        ForeignTool tool -> "foreign tool " <> tool
+        LostTool tool -> "lost the tool " <> tool.text
+        ForeignTool tool -> "foreign tool " <> tool.text
         ForeignText what -> "foreign text " <> whatText what
         ForeignLines what line more ->
             "foreign line of " <> whatText what <> ": " <> line <> case more of

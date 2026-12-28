@@ -5,6 +5,7 @@ module Main (main) where
 
 import AgentContext.Canonical (StorePath (..))
 import AgentContext.Delivery qualified as Delivery
+import AgentContext.Drift (driftText, match)
 import AgentContext.Expected qualified as Expected
 import AgentContext.Lock (Lock)
 import AgentContext.Lock qualified as Lock
@@ -13,6 +14,7 @@ import AgentContext.Manifest qualified as Manifest
 import AgentContext.Print qualified as Print
 import AgentContext.Record qualified as Record
 import AgentContext.Report (render, report)
+import Control.Arrow ((&&&))
 import Control.Exception (
     SomeAsyncException (..),
     SomeException (..),
@@ -34,7 +36,9 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Data.Text.IO qualified as Text
 import Options.Applicative
+import System.Directory (listDirectory)
 import System.Exit (ExitCode (..), exitWith)
+import System.FilePath ((</>))
 import System.IO (Handle, hFlush, hSetEncoding, stderr, stdout, utf8)
 import System.IO.Error (tryIOError)
 
@@ -94,6 +98,15 @@ commands =
                 \ flavor's captured requests"
                 (record <$> file "MANIFEST" <*> some1 (file "CAPTURE"))
             <> subcommand
+                "drift"
+                "Print how the committed records of a client differ from the ones\
+                \ built now, a file per flavor in each dir, in the name of CHECK"
+                ( drift
+                    <$> strArgument (metavar "CHECK")
+                    <*> file "COMMITTED_DIR"
+                    <*> file "BUILT_DIR"
+                )
+            <> subcommand
                 "print"
                 "Print a captured request whole, each part under its owner"
                 (print' <$> file "MANIFEST" <*> file "CAPTURE")
@@ -118,13 +131,28 @@ lock file = do
 
 diff :: FilePath -> FilePath -> IO ExitCode
 diff oldFile newFile = do
+    (old, new) <- readLocks oldFile newFile
+    case nonEmpty (report old new) of
+        Nothing -> pure ExitSuccess
+        Just entries -> ExitFailure 1 <$ Text.putStr (render entries)
+
+drift :: Text -> FilePath -> FilePath -> IO ExitCode
+drift check committedDir builtDir = do
+    files <- match <$> filesIn committedDir <*> filesIn builtDir
+    records <- traverse (traverse (uncurry readLocks)) files
+    found stdout . Map.elems . Map.mapMaybeWithKey (driftText check) $ records
+  where
+    -- By name, with the path.
+    filesIn dir = Map.fromList . map (id &&& (dir </>)) <$> listDirectory dir
+
+-- | The old lock and the new one. An empty old file has no texts.
+readLocks :: FilePath -> FilePath -> IO (Lock, Lock)
+readLocks oldFile newFile = do
     oldBytes <- ByteString.readFile oldFile
     old <-
         if ByteString.null oldBytes then pure Lock.empty else lockIn oldFile oldBytes
     new <- lockIn newFile =<< ByteString.readFile newFile
-    case nonEmpty (report old new) of
-        Nothing -> pure ExitSuccess
-        Just entries -> ExitFailure 1 <$ Text.putStr (render entries)
+    pure (old, new)
   where
     lockIn :: FilePath -> ByteString.ByteString -> IO Lock
     lockIn file = orRefuse file . first Lock.refusalText . Lock.parse
