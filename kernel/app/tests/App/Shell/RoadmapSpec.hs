@@ -54,7 +54,7 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
         brief <- briefedIn chiefOf world
         for_ ["lower", "upper"] $ \item -> succeeds world (adding item brief)
         succeeds world ["roadmap", "change", "lower", "--pr", prUrl]
-        editLog world (appendEvent (Roadmap (building "s9" lower [])))
+        logsHere world (building "s9" lower [])
         inWork <- lineOf "lower" <$> called world ["roadmap"]
 
         succeeds world ["roadmap", "change", "upper", "--first"]

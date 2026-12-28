@@ -308,9 +308,9 @@ spec = describe "how the roadmap reads" $ do
                 `shouldBe` ["roadmap: 1 ready, 1 merge first", "merge first: lower", "ready: other"]
 
         it "names the mode and its guide only while the mode is on" $ do
-            hubLines emptyRoadmap Map.empty Set.empty (Just 7)
+            hubLines emptyRoadmap Map.empty (Just 7)
                 `shouldBe` ["mode: autonomous", "  read references/autonomous.md"]
-            hubLines emptyRoadmap Map.empty Set.empty Nothing `shouldBe` []
+            hubLines emptyRoadmap Map.empty Nothing `shouldBe` []
 
         it
             "shows each live item that is not done once, in the roadmap's order in its group"
@@ -320,8 +320,7 @@ spec = describe "how the roadmap reads" $ do
                 starts <- forAll genStarts
                 let headings =
                         [ (status, Text.drop 2 item)
-                        | line <-
-                            drop 1 (hubLines roadmap (endedStarts starts) (withNoRun starts) Nothing)
+                        | line <- drop 1 (hubLines roadmap starts Nothing)
                         , not (" " `Text.isPrefixOf` line)
                         , let (status, item) = Text.breakOn ": " line
                         ]
@@ -401,12 +400,12 @@ spec = describe "how the roadmap reads" $ do
 
 -- | The hub of the roadmap of these events with the mode off, its sessions known so.
 hub :: [(Text, StartSession)] -> [RoadmapEvent] -> [Text]
-hub known events = hubLines (roadmapOf events) (endedStarts starts) (withNoRun starts) Nothing
+hub known events = hubLines (roadmapOf events) starts Nothing
   where
     starts = Map.fromList [(SessionId name, start) | (name, start) <- known]
 
 list :: [RoadmapEvent] -> [Text]
-list events = listLines (roadmapOf events) Map.empty Set.empty
+list events = listLines (roadmapOf events) Map.empty
 
 roadmapOf :: [RoadmapEvent] -> Roadmap
 roadmapOf = either (error . show) id . decided

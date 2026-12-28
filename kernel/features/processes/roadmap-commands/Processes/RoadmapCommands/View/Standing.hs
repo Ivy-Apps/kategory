@@ -14,6 +14,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Roadmap.Api
 import Numeric.Natural (Natural)
+import Processes.RoadmapCommands.Logic.Ended
 import Processes.RoadmapCommands.View.Command
 import Processes.RoadmapCommands.View.Taken (parkText)
 import Shared.Show (onOneLine)
@@ -22,20 +23,20 @@ import Shared.Stored.StepArtifact (nonBlankText, prUrl, shaText, urlText)
 import Shared.Stored.Words (tshow)
 
 {- | Chief's hub: the mode, how many items stand where, and each item that is
-not done with its next step. Beside the roadmap it takes how its sessions ended
-('Processes.RoadmapCommands.Logic.Ended.endedStarts'), those that opened no run,
-and the line that switched the autonomous mode on, if it is on.
+not done with its next step. Beside the roadmap it takes what is known of the
+sessions of its starts, and the line that switched the autonomous mode on, if it
+is on.
 -}
 hubLines ::
-    Roadmap -> Map SessionId Ended -> Set SessionId -> Maybe Natural -> [Text]
-hubLines roadmap ended noRun mode =
+    Roadmap -> Map SessionId StartSession -> Maybe Natural -> [Text]
+hubLines roadmap starts mode =
     foldMap (const ["mode: autonomous", "  read references/autonomous.md"]) mode
         <> [ "roadmap: " <> Text.intercalate ", " (map counted (reverse groups))
            | not (null groups)
            ]
         <> foldMap (foldMap itemLines) groups
   where
-    groups = groupAllWith ((.status) . snd) (wordedItems roadmap ended noRun)
+    groups = groupAllWith ((.status) . snd) (wordedItems roadmap starts)
     counted group =
         tshow (length group) <> " " <> statusText (snd (NonEmpty.head group)).status
     itemLines (item, words') = case words'.status of
@@ -45,8 +46,8 @@ hubLines roadmap ended noRun mode =
                 : map indented (words'.facts <> words'.next)
 
 -- | The roadmap in its order, for a user to read: no command, as only chief acts on them.
-listLines :: Roadmap -> Map SessionId Ended -> Set SessionId -> [Text]
-listLines roadmap ended noRun = case wordedItems roadmap ended noRun of
+listLines :: Roadmap -> Map SessionId StartSession -> [Text]
+listLines roadmap starts = case wordedItems roadmap starts of
     [] -> ["the roadmap has no items"]
     worded' -> foldMap itemLines worded'
   where
@@ -59,14 +60,19 @@ listLines roadmap ended noRun = case wordedItems roadmap ended noRun of
                     <> foldMap (pure . ("pull request: " <>) . urlText . prUrl) item.pr
                 )
 
-wordedItems ::
-    Roadmap -> Map SessionId Ended -> Set SessionId -> [(Item, Words)]
-wordedItems roadmap ended noRun =
+wordedItems :: Roadmap -> Map SessionId StartSession -> [(Item, Words)]
+wordedItems roadmap starts =
     [ ( item
-      , worded roadmap (unproven ended noRun (progressOf roadmap item.id)) item stands
+      , worded
+            roadmap
+            (unproven ended (withNoRun starts) (progressOf roadmap item.id))
+            item
+            stands
       )
     | (item, stands) <- standings ended roadmap
     ]
+  where
+    ended = endedStarts starts
 
 {- | The sessions that may have died unseen, where no other one is at work: none
 opened a run, and none is proven dead.
@@ -265,17 +271,13 @@ waysOut roadmap item closed =
             )
                 : map (("then " <>) . onRoadmap) (NonEmpty.tail (retries lower))
                     <> startAnew True lower
-                    <> [ "or its agent takes the code of "
-                            <> itemIdText lower
-                            <> " out, then: "
-                            <> onRoadmap (ChangeItem item.id (TookOut lower :| [AfterAll (Known needs)]))
-                       ]
-        InheritedBase lower ->
-            [ "its agent takes the code of "
-                <> itemIdText lower
-                <> " out, then: "
-                <> onRoadmap (ChangeItem item.id (pure (TookOut lower)))
-            ]
+                    <> ["or " <> codeOut lower [AfterAll (Known needs)]]
+        InheritedBase lower -> [codeOut lower []]
+    codeOut lower flags =
+        "its agent takes the code of "
+            <> itemIdText lower
+            <> " out, then: "
+            <> onRoadmap (ChangeItem item.id (TookOut lower :| flags))
     -- No change is taken while a step of the user is open.
     retries lower = case openPark (progressOf roadmap lower) of
         Just (NeedsUser _) -> RetryAsUserDid lower :| [RetryAsChanged lower]
