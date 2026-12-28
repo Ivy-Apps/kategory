@@ -10,6 +10,8 @@ module AgentContext.Delivery (
     parse,
     Split (..),
     split,
+    Request (..),
+    ToolBlocks (..),
     Part (..),
     Owner (..),
     Problem (..),
@@ -142,14 +144,25 @@ instance FromJSON Sender where
         other -> fail ("no such owner: " <> show other)
 
 data Split = Split
-    { blocks :: [[Part]]
-    {- ^ The parts of each block, which join to its canonical text. In order:
-    the system texts, the messages, then each tool's description and schema.
-    A part in a schema's string has the string's escapes.
+    { client :: Client.Client
+    , request :: Request [Part]
+    {- ^ The parts of each block, which join to its canonical text. A part in a
+    schema's string has the string's escapes.
     -}
     , problems :: [Problem]
     }
     deriving stock (Eq, Show)
+
+-- | The blocks of a request, in order.
+data Request block = Request
+    { texts :: [(Text, block)]
+    -- ^ The system texts, then the messages, each with the kind of block it is.
+    , tools :: [ToolBlocks block]
+    }
+    deriving stock (Eq, Foldable, Functor, Show)
+
+data ToolBlocks block = ToolBlocks {name :: Text, description :: block, schema :: block}
+    deriving stock (Eq, Foldable, Functor, Show)
 
 data Part = Part {owner :: Owner, text :: Text}
     deriving stock (Eq, Show)
@@ -231,18 +244,19 @@ split manifest capture = do
                         Map.toList . Map.fromListWith (+) $
                             [((sent.owner, sent.text), 1) | sent <- capture.sent]
                    ]
-        (blocks, arrivals) =
+        (request, arrivals) =
             mapAccumL
                 claimed
-                (map (map (fmap (pure . Part Client . spell))) (received capture))
+                (map (fmap (pure . Part Client . spell)) <$> received capture)
                 (longestFirst claims)
     pure
         Split
-            { blocks = map written blocks
+            { client = install.client
+            , request = written <$> request
             , problems =
                 miscounted claims (Map.fromListWith (zipWith (+)) arrivals)
                     <> badTools
-                    <> foreignIn known (foldMap partsIn blocks)
+                    <> foreignIn known (foldMap partsIn request)
             }
 
 {- | Whether an agent of this name can start in a flavor. A role runs as the root
@@ -294,12 +308,23 @@ data Piece a
       InString a
     deriving stock (Foldable, Functor)
 
--- | Each block of a request.
-received :: Capture -> [[Piece Text]]
+received :: Capture -> Request [Piece Text]
 received capture =
-    map (pure . Plain) (capture.system <> map (.text) capture.messages)
-        <> concat
-            [[[Plain tool.description], jsonPieces tool.schema] | tool <- capture.tools]
+    Request
+        { texts =
+            map (("system",) . plain) capture.system
+                <> [(message.role <> " message", plain message.text) | message <- capture.messages]
+        , tools =
+            [ ToolBlocks
+                { name = tool.name
+                , description = plain tool.description
+                , schema = jsonPieces tool.schema
+                }
+            | tool <- capture.tools
+            ]
+        }
+  where
+    plain = pure . Plain
 
 {- | As aeson writes it: no spaces, and an object's keys sorted. A key stays in
 its quotes: a field's name may be a line of ours by chance.
@@ -395,11 +420,14 @@ longestFirst claims =
 {- | Gives each copy of a form in the client's parts its owner, and counts them
 in each block.
 -}
-claimed :: [[Piece [Part]]] -> (What, Text) -> ([[Piece [Part]]], (What, [Int]))
-claimed blocks (what, form) =
-    (map (map (fmap (foldMap claimIn))) blocks, (what, copies))
+claimed ::
+    Request [Piece [Part]] ->
+    (What, Text) ->
+    (Request [Piece [Part]], (What, [Int]))
+claimed request (what, form) =
+    (map (fmap (foldMap claimIn)) <$> request, (what, copies))
   where
-    copies = map (sum . map (Text.count form) . places) blocks
+    copies = map (sum . map (Text.count form) . places) (toList request)
     places = filter (form `fitsIn`) . clientTexts . partsIn
     claimIn part = case part.owner of
         Client | not (form `fitsIn` part.text) -> [part]

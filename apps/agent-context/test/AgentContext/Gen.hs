@@ -1,6 +1,14 @@
--- | Generators of Markdown for the specs.
-module AgentContext.Gen (genLines, genSections) where
+-- | Generators of Markdown and of split requests for the specs.
+module AgentContext.Gen (genLines, genSections, genRequest) where
 
+import AgentContext.Delivery (
+    Owner (..),
+    Part (..),
+    Request (..),
+    Sender (..),
+    ToolBlocks (..),
+ )
+import AgentContext.Lock (Key (..))
 import AgentContext.Section (Section (..), SectionName (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -28,6 +36,26 @@ genSections = do
     start <- Gen.maybe (Section (SectionName "(start)") <$> genBody 1)
     headed <- Gen.list (Range.linear 0 6) genHeaded
     pure (foldr (:) headed start)
+
+-- | With no tool twice.
+genRequest :: Gen (Request [Part])
+genRequest = do
+    texts <-
+        Gen.list (Range.linear 0 3) $
+            (,) <$> Gen.element ["system", "user message"] <*> genParts
+    names <- Gen.subsequence ["Bash", "Read"]
+    tools <- traverse (\name -> ToolBlocks name <$> genParts <*> genParts) names
+    pure Request {texts, tools}
+
+genParts :: Gen [Part]
+genParts = Gen.list (Range.linear 0 5) (Part <$> genOwner <*> genLines)
+  where
+    genOwner =
+        Gen.frequency
+            [ (3, pure Client)
+            , (2, Ours . Key <$> Gen.element ["a.md", "b.md"])
+            , (1, SentBy <$> Gen.element [Kernel, Brief])
+            ]
 
 genHeaded :: Gen Section
 genHeaded = do

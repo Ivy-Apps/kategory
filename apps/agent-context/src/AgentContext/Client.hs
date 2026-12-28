@@ -238,26 +238,33 @@ masks = \case
         , Mask "<system-reminder id=\"" reminderId "\">"
         , Mask "</system-reminder id=\"" reminderId "\">"
         , Mask " - Primary working directory: " anyDir ""
-        , Mask " - OS Version: " (named "<os>" (not . Text.null)) ""
+        , Mask " - OS Version: Linux " (named "<release>" isWord) ""
         , Mask "Today's date is " (named "<date>" (shaped "0000-00-00")) "."
         , Mask
             "Contents of "
-            anyDir
+            inConfigDir
             "/CLAUDE.md (user's private global instructions for all projects):"
-        , skillDir
+        , Mask skillDirLine inConfigDir ""
         ]
     OpenCode ->
         [ Mask "Today's date: " (named "<date>" (shaped "Aaa Aaa 00 0000")) ""
         , Mask "  Working directory: " anyDir ""
         , Mask "  Workspace root folder: " anyDir ""
-        , Mask "Instructions from: " anyDir "/AGENTS.md"
-        , skillDir
-        , Mask "<file>" dirOfSkill "</file>"
+        , Mask
+            "Prefer "
+            (named "<tmp>" ("/" `Text.isPrefixOf`))
+            "/opencode over generic system temporary directories such as /tmp;\
+            \ it is pre-created and approved for external access."
+        , -- In the description of @websearch@.
+          Mask
+            "The current year is "
+            (named "<year>" (shaped "0000"))
+            ". Use this year when searching for recent information or current events."
         ]
   where
-    skillDir = Mask skillDirLine dirOfSkill ""
     reminderId = named "<id>" (isHex 16)
     anyDir = named "<dir>" (not . Text.null)
+    isWord value = not (Text.null value || Text.any isSpace value)
 
 -- | The placeholder, for a value that passes the test.
 named :: Text -> (Text -> Bool) -> Text -> Maybe Text
@@ -275,11 +282,14 @@ buildOfVersion value = case Text.splitOn "." version of
   where
     (version, rest) = Text.breakOn ";" value
 
--- | Keeps which skill it is, and the path in it.
-dirOfSkill :: Text -> Maybe Text
-dirOfSkill path = "<dir>" <> inDir <$ guard (not (Text.null dir || Text.null inDir))
+{- | A config dir, or a skill in it. The config dir keeps its own name, as another
+one is a change.
+-}
+inConfigDir :: Text -> Maybe Text
+inConfigDir path = "<dir>/" <> name <> inDir <$ guard (not (Text.null home || Text.null name))
   where
     (dir, inDir) = Text.breakOn "/skills/" path
+    (home, name) = Text.breakOnEnd "/" dir
 
 isHex :: Int -> Text -> Bool
 isHex size text = Text.length text == size && Text.all isHexDigit text

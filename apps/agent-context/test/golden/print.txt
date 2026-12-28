@@ -1,0 +1,25 @@
+role/r, flavor claude
+==== system 1: client
+You are an agent.
+
+==== system 2: ours agent.md
+# Agent
+a
+==== system 2: client
+
+
+
+==== system 2: ours role.md
+# Role
+r
+==== user message 3: kernel
+state: go
+==== user message 3: client
+
+
+==== user message 4: brief
+Do it
+==== tool Read description: client
+Reads a file.
+==== tool Read schema: client
+{"type":"object"}
