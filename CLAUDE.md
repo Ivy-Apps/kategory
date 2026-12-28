@@ -88,7 +88,8 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 2. An edit in `frontend/`, `backends/`, `apps/`, `tools/` or `kernel/`: build that
    part's checks - `claude-code`, `claude-config`,
    `python-tests` and `shell-embedded` for `backends/claude-code`,
-   `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
+   `shell-script-tests` for a `.bats` suite, `eval-wall` for `wall.sh`, `eval.sh`
+   and their `*wall.bats` (Linux only, not in CI), `playwright`, `qa` (Linux only)
    and `just tech ts` for `apps/playwright`,
    `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
    A `modules/<x>` edit builds its check the same way (`<name>-module`).
@@ -101,7 +102,7 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 6. A harness behaviour change: `nix run .#harness-dry-run -- probe <flow> <fuel>`
    compares the branch with main's stored baseline; never rerun main by hand.
 7. `nix develop -c just quick-check` before handing back mid-work: lint,
-   architecture, format and every `checks` derivation for this system.
+   architecture, format and every `checks` derivation for this system but `eval-wall`.
 8. `nix develop -c just check` once on the final state, run as the Checks
    rules in `frontend/instructions/lead.md` say. Never after a
    docs-only edit or behind a chained build, lint or test.

@@ -66,7 +66,7 @@ cleaned_up() {
   [ -z "$(ls -A "$TMPDIR")" ] || fail "left in TMPDIR: $(ls -A "$TMPDIR")"
 }
 
-@test "B1: the key is the same for the same inputs, from a subdirectory too; a dry-run file splits it, a probe file or a suite does not" {
+@test "B1: the key is the same for the same inputs, from a subdirectory too; a dry-run file splits it, a probe file, an eval file or a suite does not" {
   harness_dry_run probe-base happy Max "$base"
   run -0 --separate-stderr harness_dry_run probe-export happy Max "$base"
   local stored=$output
@@ -80,6 +80,16 @@ cleaned_up() {
   commit_change apps/harness-dry-run/verify.bats t2
   run -0 --separate-stderr harness_dry_run probe-export happy Max HEAD
   [ "$output" = "$stored" ]
+
+  local file
+  for file in evals/first-call/case.json eval.sh wall.sh; do
+    mkdir -p "$(dirname "$repo/apps/harness-dry-run/$file")"
+    echo e1 >"$repo/apps/harness-dry-run/$file"
+    git -C "$repo" add -A
+    git -C "$repo" commit -q -m "add $file"
+    run --separate-stderr harness_dry_run probe-export happy Max HEAD
+    [ "$output" = "$stored" ] || fail "$file splits the key: $stderr"
+  done
 
   commit_change apps/harness-dry-run/verify.sh v2
   run -2 --separate-stderr harness_dry_run probe-export happy Max HEAD
@@ -153,7 +163,7 @@ cleaned_up() {
 @test "a new failure exits 1 with only the diff on stdout and the sides' output on stderr" {
   local head
   head=$(commit_change apps/harness-dry-run/verify.sh v2)
-  printf 'side says hi\nPASS a\nFAIL b expected x got y\n' >"$BATS_TEST_TMPDIR/out.$head"
+  printf 'side says hi\nPASS a\nFAIL b\n' >"$BATS_TEST_TMPDIR/out.$head"
 
   run -1 --separate-stderr harness_dry_run probe happy Max
 
