@@ -634,11 +634,16 @@ library processes-roadmap-commands
   exposed-modules:
     Processes.RoadmapCommands.Api
     Processes.RoadmapCommands.Logic.Ended
+    Processes.RoadmapCommands.View.Command
+    Processes.RoadmapCommands.View.Refusal
+    Processes.RoadmapCommands.View.Taken
 
   build-depends:
     , containers
+    , kategory:engine
     , kategory:facts-roadmap
     , kategory:shared
+    , text
 
 -- Test helpers other parts reuse: one library per folder's `testlib/`, and
 -- `testlib` for those of every part.
@@ -1775,15 +1780,24 @@ library processes-roadmap-commands-tests
   hs-source-dirs:     features/processes/roadmap-commands/tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesRoadmapCommandsSpecs
-  other-modules:      Processes.RoadmapCommands.Logic.EndedSpec
+  other-modules:
+    Processes.RoadmapCommands.Logic.EndedSpec
+    Processes.RoadmapCommands.View.CommandSpec
+    Processes.RoadmapCommands.View.RefusalSpec
+    Processes.RoadmapCommands.View.TakenSpec
+
   build-depends:
     , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:engine
     , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:processes-roadmap-commands
     , kategory:shared
+    , kategory:shared-testlib
+    , text
 
 -- One folder's unit specs alone, from its gate: `<folder>-test`, its Main
 -- `test/<suite>/Main.hs`.
