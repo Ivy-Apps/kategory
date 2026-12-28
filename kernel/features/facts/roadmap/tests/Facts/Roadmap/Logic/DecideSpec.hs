@@ -172,11 +172,15 @@ spec = describe "what may be logged of a roadmap" $ do
             ([added, addedUpper], ItemDropped lower)
                 `refusedAs` ItemGraph (Work.Needed lower (pure upper))
 
-        it "refuses a started item until its pull request is closed" $ do
-            ([added, building lower []], ItemDropped lower)
-                `refusedAs` AlreadyStarted lower Nothing
-            ([added, prSet, building lower [], seenAs CanMerge], ItemDropped lower)
-                `refusedAs` AlreadyStarted lower (Just url)
+        it "refuses a started item while its pull request is open, seen or not" $
+            for_ [[], [seenAs CanMerge]] $ \sightings ->
+                ([added, prSet, building lower []] <> sightings, ItemDropped lower)
+                    `refusedAs` AlreadyStarted lower url
+
+        it "takes a started item with no pull request" $
+            prsAfter [added, building lower [], ItemDropped lower] `shouldBe` Right []
+
+        it "takes a started item whose pull request was seen closed" $
             prsAfter [added, prSet, building lower [], seenAs Closed, ItemDropped lower]
                 `shouldBe` Right []
 
