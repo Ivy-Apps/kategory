@@ -1,16 +1,78 @@
--- | Generators of roadmap items and events, one event apart from the next.
-module Facts.Roadmap.Testlib.RoadmapGen (genItemId, genItem, genRoadmapEvent, genSeen) where
+-- | Generators of roadmap items, of single events, and of whole roadmaps the kernel accepts.
+module Facts.Roadmap.Testlib.RoadmapGen (
+    genItemId,
+    genItem,
+    genRoadmapEvent,
+    genSeen,
+    Accepted (..),
+    genAccepted,
+) where
 
+import Control.Monad (foldM)
+import Data.List (genericLength)
 import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Facts.Roadmap.Api
+import Facts.Roadmap.Testlib.Fixtures (at)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Shared.Show (tshow)
 import Shared.Stored.Id (EventRef (..), SessionId (..), parseRunId)
 import Shared.Stored.StepArtifact (NonBlank, Url (..), parseNonBlank)
 import Shared.Stored.Text (Verbatim, parseVerbatim)
 import Shared.Testlib.ArtifactGen (genSha)
+
+-- | Accepted events, oldest first, and their roadmap: each was logged 'at' its place in the list.
+data Accepted = Accepted {events :: [RoadmapEvent], roadmap :: Roadmap}
+    deriving stock (Show)
+
+{- | Events drawn at random, each on the roadmap so far, and kept when 'decide'
+accepts them.
+-}
+genAccepted :: Gen Accepted
+genAccepted = do
+    tries <- Gen.int (Range.constant 0 100)
+    foldM (const . next) (Accepted [] emptyRoadmap) (replicate tries ())
+  where
+    next accepted = do
+        event <- genNextEvent accepted.roadmap
+        pure
+            . either (const accepted) (Accepted (accepted.events <> [event]))
+            $ decide (at (genericLength accepted.events)) event accepted.roadmap
+
+-- | Mostly an event that fits an item the roadmap has, else any at all.
+genNextEvent :: Roadmap -> Gen RoadmapEvent
+genNextEvent roadmap = case items roadmap of
+    [] -> genAdd
+    live ->
+        Gen.frequency
+            [(2, genAdd), (1, genRoadmapEvent), (12, Gen.element live >>= fitting)]
+  where
+    genAdd = ItemAdded <$> genItemNeeding (Gen.subset ids)
+    ids = Set.fromList (map (.id) (items roadmap))
+    fitting item = genEventOf item (progressOf roadmap item.id)
+
+genEventOf :: Item -> Progress -> Gen RoadmapEvent
+genEventOf item progress =
+    Gen.frequency $
+        [ (1, ItemChanged item.id <$> genChange)
+        , (1, pure (ItemDropped item.id))
+        , (1, pure (ItemMovedFirst item.id))
+        , (2, ItemPrSet item.id <$> genPrUrl)
+        , (4, ItemBuilding item.id <$> genSessionId <*> Gen.subset item.after)
+        , (1, PrLeftOpen item.id <$> genSha <*> genNonBlank)
+        , (2, ItemParked item.id <$> genPark)
+        , (1, ItemReleased item.id <$> genRelease)
+        , (3, Gen.element [DeployRequested item.id, DeployLive item.id])
+        ]
+            <> [(6, PrSeen item.id own <$> genSha <*> genRarelyMerged) | Just own <- [item.pr]]
+            <> [ (10, CodeTakenOut item.id <$> Gen.element lowers <*> genNonBlank)
+               | Unmerged underway <- [progress]
+               , let lowers = Set.toList (bases underway)
+               , not (null lowers)
+               ]
 
 -- | Few ids, so that items need and name each other.
 genItemId :: Gen ItemId
@@ -22,13 +84,16 @@ genItemId =
         )
 
 genItem :: Gen Item
-genItem =
+genItem = genItemNeeding genItemIds
+
+genItemNeeding :: Gen (Set ItemId) -> Gen Item
+genItemNeeding genNeeds =
     Item
         <$> genItemId
         <*> genIssues
         <*> genEventRef
         <*> Gen.enumBounded
-        <*> genItemIds
+        <*> genNeeds
         <*> Gen.enumBounded
         <*> Gen.maybe genPrUrl
         <*> Gen.choice [pure AddedHere, TakenFrom <$> genEventRef]
@@ -62,11 +127,18 @@ genChange =
 
 genSeen :: Gen Seen
 genSeen =
+    Gen.frequency [(4, genUnmerged), (1, pure Merged)]
+
+-- | A merge is final, so few of them leave more to happen to an item.
+genRarelyMerged :: Gen Seen
+genRarelyMerged = Gen.frequency [(7, genUnmerged), (1, pure Merged)]
+
+genUnmerged :: Gen Seen
+genUnmerged =
     Gen.choice
         [ Unfinished <$> Gen.enumBounded
         , pure CanMerge
         , Cannot <$> genWhy
-        , pure Merged
         , pure Closed
         ]
 
@@ -102,7 +174,8 @@ genIssues =
 
 genPrUrl :: Gen Url
 genPrUrl =
-    Url <$> Gen.element [repo <> "/pull/1", repo <> "/pull/2", repo <> "/pull/276"]
+    (\number -> Url (repo <> "/pull/" <> tshow number))
+        <$> Gen.int (Range.constant 1 9)
 
 repo :: Text
 repo = "https://github.com/acme/widgets"

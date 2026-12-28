@@ -382,6 +382,7 @@ library facts-roadmap
     Facts.Roadmap.Data.Stored.Codec
     Facts.Roadmap.Data.Stored.Event
     Facts.Roadmap.Data.Stored.Item
+    Facts.Roadmap.Logic.Decide
     Facts.Roadmap.Logic.Evolve
 
   build-depends:
@@ -545,7 +546,10 @@ library facts-review-testlib
 library facts-roadmap-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/roadmap/testlib
-  exposed-modules: Facts.Roadmap.Testlib.RoadmapGen
+  exposed-modules:
+    Facts.Roadmap.Testlib.Fixtures
+    Facts.Roadmap.Testlib.RoadmapGen
+
   build-depends:
     , containers
     , hedgehog
@@ -995,6 +999,7 @@ library facts-roadmap-tests
   other-modules:
     Facts.Roadmap.Data.Stored.CodecSpec
     Facts.Roadmap.Data.Stored.ItemSpec
+    Facts.Roadmap.Logic.DecideSpec
     Facts.Roadmap.Logic.EvolveSpec
 
   build-depends:
