@@ -26,9 +26,15 @@ common shared-properties
 library
   import:          shared-properties
   hs-source-dirs:  src
-  exposed-modules: AgentContext.Section
+  exposed-modules:
+    AgentContext.Lock
+    AgentContext.Report
+    AgentContext.Section
+
   build-depends:
+    , aeson
     , bytestring
+    , containers
     , cryptohash-sha256
     , text
 
@@ -48,13 +54,19 @@ test-suite agent-context-test
   main-is:            Main.hs
   other-modules:
     AgentContext.Gen
+    AgentContext.LockGen
+    AgentContext.LockSpec
+    AgentContext.ReportSpec
     AgentContext.SectionSpec
     Specs
 
   build-depends:
     , agent-context
+    , bytestring
+    , containers
     , hedgehog
     , hspec
+    , hspec-golden
     , hspec-hedgehog
     , text
 
