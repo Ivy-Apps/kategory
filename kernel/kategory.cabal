@@ -1008,10 +1008,12 @@ library facts-workgraph-testlib
   exposed-modules:
     Facts.Workgraph.Testlib.EpicGen
     Facts.Workgraph.Testlib.SliceGen
+    Facts.Workgraph.Testlib.TaskWorks
 
   build-depends:
     , containers
     , hedgehog
+    , kategory:engine
     , kategory:facts-workgraph
     , kategory:shared
     , kategory:shared-testlib
@@ -1232,6 +1234,7 @@ library run-tests
     Run.StrictnessSpec
     Run.TableSpec
     Run.WakeSpec
+    Run.WorkgraphSpec
 
   build-depends:
     , aeson
@@ -1583,12 +1586,8 @@ library facts-workgraph-tests
     , hspec-hedgehog
     , kategory:engine
     , kategory:engine-testlib
-    , kategory:facts-questions
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
-    , kategory:processes-handbacks
-    , kategory:run
-    , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
     , text
@@ -1738,6 +1737,7 @@ library processes-handbacks-tests
   other-modules:
     Processes.Handbacks.Logic.AttemptSpec
     Processes.Handbacks.Logic.HandbackSpec
+    Processes.Handbacks.Logic.ImportantSpec
 
   build-depends:
     , containers

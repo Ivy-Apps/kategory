@@ -415,11 +415,6 @@ liftedSpecs =
         )
     , -- The review's fold is tried on logged runs.
       ("facts-review-tests", ["run", "run-testlib"])
-    , -- Tasks and slices are read off a folded run.
-
-        ( "facts-workgraph-tests"
-        , ["facts-questions", "processes-handbacks", "run", "run-testlib"]
-        )
     , -- The blocks are tried in the engineer's flow and the step table.
       ("flows-blocks-tests", ["flows-engineer", "run"])
     , -- The flow is walked with the events' generator.
