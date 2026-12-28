@@ -33,14 +33,14 @@ architecture: _quiet && _prelude-io-fault
 _quiet:
     #!/usr/bin/env bash
     set -euo pipefail
-    quoted() { sed 's/\r/\\r/g; s/##\[/##\\[/g; s/^/| /'; }
-    out=$(deslop check . 2>&1 | quoted) || { printf '%s\n' "$out" >&2; exit 1; }
+    quoted='s/\r/\\r/g; s/##\[/##\\[/g; s/^/| /'
+    out=$(deslop check . 2>&1 | sed "$quoted") || { printf '%s\n' "$out" >&2; exit 1; }
     printf '%s\n' "$out"
     [[ $out == *Checked* && $out != *WARNING* ]] || {
       echo "ERROR: deslop check . must check the modules and warn of nothing." >&2
       exit 1
     }
-    accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml | quoted)
+    accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml | sed "$quoted")
     [[ -z $accepted ]] || {
       printf 'ERROR: deslop/baseline.yaml may accept only a path Deslop cannot resolve. Fix these:\n%s\n' "$accepted" >&2
       exit 1
