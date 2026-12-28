@@ -3,6 +3,7 @@
 # The wall under the real bubblewrap: what a command inside can read and write.
 
 load ../../tools/shell-check/test_helper
+load probe-test-helper
 
 setup() {
   # shellcheck source=apps/harness-dry-run/wall.sh
@@ -18,16 +19,9 @@ setup() {
   echo "other text" >"$skills/other/SKILL.md"
 
   eval_tools="$BATS_TEST_TMPDIR/tools"
-  mkdir -p "$eval_tools/bin"
-  # Resolved, as a link on the way to the store is not mounted.
-  ln -s "$(readlink -f "/proc/$$/exe")" "$eval_tools/bin/bash"
-  local name
-  for name in cat ls touch; do ln -s "$(readlink -f "$(command -v "$name")")" "$eval_tools/bin/$name"; done
-
-  # The programs above with the libraries they load: cat's maps, then bash's.
   closure="$BATS_TEST_TMPDIR/closure"
-  cat /proc/self/maps "/proc/$$/maps" | grep -o '/nix/store/[^/]*' | sort -u >"$closure"
-  printf '%s\n' "$eval_tools" "$skills" >>"$closure"
+  make_eval_tools cat ls touch >"$closure"
+  echo "$skills" >>"$closure"
   hidden="$BATS_TEST_TMPDIR/hidden"
   : >"$hidden"
 }

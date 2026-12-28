@@ -114,31 +114,6 @@ wait_run() {
   exit 1
 }
 
-# The run dir, fresh unless `--detach` made it, its home's ~/.claude-kategory
-# pointing at $config, so link.sh and the relocated prose find the config dir
-# unchanged. $1 is the world's PATH.
-make_world() {
-  run=${HARNESS_DRY_RUN_DIR:-$(mktemp -d)}
-  mkdir -p "$run/home" "$run/state" "$run/gh"
-  ln -s "$config" "$run/home/.claude-kategory"
-  # Everything else the caller's environment holds stays out: GH_TOKEN,
-  # GITHUB_TOKEN, CLAUDE_CONFIG_DIR and the real HOME above all.
-  world=(
-    "PATH=$1"
-    "TERM=${TERM:-dumb}"
-    "HOME=$run/home"
-    "XDG_CONFIG_HOME=$run/home/.config"
-    "XDG_CACHE_HOME=$run/home/.cache"
-    "XDG_DATA_HOME=$run/home/.local/share"
-    "XDG_STATE_HOME=$run/state"
-    "HARNESS_DRY_RUN_GH_STATE=$run/gh"
-  )
-}
-
-in_world() {
-  env -i "${world[@]}" "$@"
-}
-
 # A repo at $1 whose one commit on main holds the CLAUDE.md function $3 prints,
 # tracking the bare $run/origin.git as remote URL $2, under the world's own git
 # identity: a push lands in the run dir, never on GitHub. Not `git clone` of
@@ -393,7 +368,8 @@ case "$#:${1-}" in
   1:login)
     if $detached; then usage; fi
     lock_config
-    make_world "$PATH"
+    run=${HARNESS_DRY_RUN_DIR:-$(mktemp -d)}
+    make_world "$run" "$PATH"
     echo "harness-dry-run: type /login, then /exit. The login is saved in $config" >&2
     cd "$run/home" || exit
     in_world "CLAUDE_CONFIG_DIR=$config" "$claude_bin" 9>&-
@@ -431,7 +407,9 @@ harness=$(nix build --no-link --print-out-paths "$toplevel#harness-dry-run-harne
 # The harness's own runtime, its kernel among it, goes ahead: the driver, the
 # relay launcher and verify all run the `state` of the harness under test.
 runtime_path=$(nix eval --raw "$toplevel#harness-dry-run-harness.runtimePath")
-make_world "$runtime_path:$PATH"
+# Fresh unless `--detach` made it.
+run=${HARNESS_DRY_RUN_DIR:-$(mktemp -d)}
+make_world "$run" "$runtime_path:$PATH"
 case $flow in
   10x | 10x-unhappy)
     world_git_config "$toy_ssh_url"
@@ -449,8 +427,7 @@ case $flow in
     ;;
 esac
 world+=(
-  CLAUDE_CODE_SUBAGENT_MODEL=haiku
-  CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1
+  "${haiku_subagents[@]}"
   CLAUDE_CODE_EFFORT_LEVEL=low
   AGENT_RELAY=harness-dry-run-relay
   "AGENT_CONTEXT_LIMITS=$run/limits.json"

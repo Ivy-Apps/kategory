@@ -125,6 +125,7 @@ rec {
       ++ map shellCheck.fragment [
         ./drive.sh
         ./wall.sh
+        ./eval.sh
         ./probe-store.sh
         ./probe.sh
         ./harness-dry-run.sh
