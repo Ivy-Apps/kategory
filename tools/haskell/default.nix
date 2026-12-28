@@ -144,8 +144,9 @@ in
       testFlags ? [ ],
     }:
     let
-      # `root` from the repository root, where the runners enter it.
-      dir = lib.removePrefix "${toString ../..}/" (toString root);
+      # `root` from the repository root, where the runners enter it. By a root
+      # file, as Deslop reads `../..` as an import of the whole repository.
+      dir = lib.removePrefix "${toString (dirOf ../../.hlint.yaml)}/" (toString root);
       inherit (components) testSuites;
       unitSuites = components.unitSuites or { };
       libraries = components.libraries or [ ];

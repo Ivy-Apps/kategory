@@ -452,6 +452,32 @@ rec {
     withListener = hookSettings.withListener (lib.getExe listener);
   };
 
+  # checks.claude-code: the codegen's unit tests, on synthetic input.
+  checkUnit = import ./check.nix { inherit pkgs lib; };
+
+  # checks.kategory: claude-kategory's files and settings.
+  checkKategory = import ./kategory/check.nix {
+    inherit pkgs;
+    claude-kategory = kategory;
+  };
+
+  # checks.probe-agents-hooks and its `--live` runner: see hooks/contract.
+  hookContract =
+    let
+      contract = import ./hooks/contract { inherit pkgs claude-code; };
+    in
+    {
+      check = contract.check {
+        inherit (agents.hooks) vocabulary;
+        inherit (agents) state;
+      };
+      inherit (contract) runner;
+    };
+
+  # The wrapper's fragment list, which load.bats reads, for
+  # `shell-script-tests`.
+  fragments = ./link/fragments;
+
   # The adapter running a profile's hooks and the tool table it reads, for
   # `python-tests` to run.
   hookAdapter = { inherit (claudeHookAdapter) bin toolsFile; };

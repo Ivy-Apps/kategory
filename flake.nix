@@ -72,7 +72,7 @@
       homeModules.state-listener = import ./adapters/state-listener.nix { root = self; };
 
       # `nix fmt` - treefmt, the one door to every formatter.
-      formatter = lib.forAllSystems (pkgs: import ./tools/tech-checks/formatter.nix { inherit pkgs; });
+      formatter = lib.forAllSystems (pkgs: (import ./tools/tech-checks { inherit pkgs; }).formatter);
 
       # `nix flake check` validates every installed SKILL.md - frontmatter
       # present, name matches the directory, description within the Agent Skills
@@ -114,7 +114,7 @@
 
           # The ~/.claude.json MCP structure and the secret file guard, against
           # synthetic servers and secret paths.
-          claude-code = import ./backends/claude-code/check.nix { inherit pkgs; };
+          claude-code = (self.lib.claude-code { inherit pkgs; }).checkUnit;
 
           # The real Claude Code configuration: no catalog skill hidden, and
           # every measured size under its committed ceiling.
@@ -127,7 +127,7 @@
           # That the Playwright environment given to agent sessions resolves
           # `require('playwright')` from an empty directory and finds Chromium,
           # which on Linux it also launches headless.
-          playwright = import ./apps/playwright/check.nix { inherit pkgs; };
+          playwright = (import ./apps/playwright { inherit pkgs; }).check;
 
           # Spell check. Pinned to the locked nixpkgs deliberately: typos' dictionary
           # is its product and grows with every release, so a floating version could
@@ -200,7 +200,7 @@
 
           # Static analysis of .github/: pinned actions, token permissions,
           # credential persistence. Offline, against `.github/zizmor.yml`.
-          zizmor = import ./tools/zizmor/check.nix {
+          zizmor = import ./tools/zizmor {
             inherit pkgs;
             src = self;
           };
@@ -247,10 +247,7 @@
         # claude-kategory builds and guards both logins: see
         # kategory/check.nix. Where `llm-agents` has a Claude Code.
         // pkgs.lib.optionalAttrs (self.packages.${pkgs.stdenv.hostPlatform.system} ? claude-kategory) {
-          kategory = import ./backends/claude-code/kategory/check.nix {
-            inherit pkgs;
-            inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) claude-kategory;
-          };
+          kategory = (self.lib.claude-code { inherit pkgs; }).checkKategory;
           # harness-dry-run-harness's own PATH finds the fake gh first.
           harness-dry-run =
             (import ./adapters/harness-dry-run.nix {
@@ -378,25 +375,11 @@
         # session browser shared by probe processes with redacted capture.
         # Linux only, as the Darwin sandbox cannot launch Chromium.
         // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
-          qa = import ./apps/playwright/qa-check.nix { inherit pkgs; };
+          qa = (import ./apps/playwright { inherit pkgs; }).checkQa;
           # The pinned Claude Code's hook contract, offline against a scripted
           # model: see backends/claude-code/hooks/contract/default.nix. Linux
           # only, as CI is.
-          probe-agents-hooks =
-            let
-              agents = import ./adapters/agents.nix {
-                inherit inputs pkgs;
-                root = self;
-              };
-            in
-            (import ./backends/claude-code/hooks/contract {
-              inherit pkgs;
-              inherit (inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}) claude-code;
-            }).check
-              {
-                inherit (agents.hooks) vocabulary;
-                inherit (agents) state;
-              };
+          probe-agents-hooks = (self.lib.claude-code { inherit pkgs; }).hookContract.check;
 
           # The generated systemd unit of homeModules.state-listener.
           state-listener-module = unitCheck {
@@ -411,25 +394,24 @@
             ];
           };
         }
-        // import ./tools/tech-checks {
-          inherit pkgs;
+        // (import ./tools/tech-checks { inherit pkgs; }).checks {
           root = ./.;
           # The skill whose samples test_blocks.py checks, then the TypeScript
           # files mutation-targets.toml names, which test_mutation_diff.py checks
           # exist. Read from the table so the two cannot drift. The table is
-          # optional: a repo with no TypeScript has none. Built here, as Deslop
-          # reads an interpolated path in a program as an import of every file.
-          extraFiles = [
-            ./frontend/skills/custom/presenting/SKILL.md
-          ]
-          ++ (
-            let
-              typescript = (pkgs.lib.importTOML ./mutation-targets.toml).typescript or null;
-            in
-            if typescript == null then
-              [ ]
-            else
-              map (file: ./. + "/${typescript.root}/${file}") (typescript.files ++ [ "package.json" ])
+          # optional: a repo with no TypeScript has none. These are data for a
+          # test, not imports, so they are strings: Deslop does not see them.
+          extraFiles = map (pkgs.lib.path.append ./.) (
+            [ "frontend/skills/custom/presenting/SKILL.md" ]
+            ++ (
+              let
+                typescript = (pkgs.lib.importTOML ./mutation-targets.toml).typescript or null;
+              in
+              if typescript == null then
+                [ ]
+              else
+                map (file: "${typescript.root}/${file}") (typescript.files ++ [ "package.json" ])
+            )
           );
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
@@ -447,12 +429,9 @@
               qa-sepolia-key = "/run/secrets/qa-sepolia-key";
             };
           };
-          # Only its fake gh, which needs no Claude Code.
-          fakeGh =
-            (import ./adapters/harness-dry-run.nix {
-              inherit inputs pkgs;
-              root = self;
-            }).gh;
+          # Off Linux only its fake gh is read, which needs no Claude Code.
+          harnessDryRun = self.lib.harness-dry-run { inherit pkgs; };
+          inherit (import ./apps/playwright { inherit pkgs; }) typescript;
           inherit
             (import ./adapters/agents.nix {
               inherit inputs pkgs;
@@ -515,11 +494,7 @@
         # `just probe-agents-hooks --live` runs it, see its default.nix. Not on
         # x86_64-darwin: `llm-agents` has no package there.
         // pkgs.lib.optionalAttrs (inputs.llm-agents.packages ? ${system}) {
-          probe-agents-hooks =
-            (import ./backends/claude-code/hooks/contract {
-              inherit pkgs;
-              inherit (inputs.llm-agents.packages.${system}) claude-code;
-            }).runner;
+          probe-agents-hooks = (self.lib.claude-code { inherit pkgs; }).hookContract.runner;
           # The factory's harness in ~/.claude-kategory, for anyone with Nix:
           # `nix profile add "github:Ivy-Apps/kategory#claude-kategory"`.
           claude-kategory =
@@ -574,7 +549,7 @@
       devShells = lib.forAllSystems (
         pkgs:
         let
-          default = import ./shells/default.nix { inherit pkgs inputs; };
+          default = import ./shells { inherit pkgs inputs vale-house; };
           inherit
             (import ./adapters/agents.nix {
               inherit inputs pkgs;
@@ -582,6 +557,7 @@
             })
             kernelDev
             state
+            vale-house
             ;
         in
         {

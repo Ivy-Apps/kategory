@@ -1,6 +1,8 @@
 {
   pkgs,
   claude,
+  # The dry run's scripts (apps/harness-dry-run), for shell-embedded.
+  harnessDryRun,
   # The installed `state`: the harness-dry-run suites write a real run store.
   state,
   # The repository checked, from its flake.nix (`./.`). A path literal, not
@@ -22,11 +24,6 @@ let
   tools = import ./tools.nix { inherit pkgs; };
 
   typos = import ../typos { inherit pkgs; };
-  harnessDryRun = import ../../apps/harness-dry-run {
-    inherit pkgs;
-    inherit (claude) kategory;
-    claude-code = claude.factory.unwrapped;
-  };
   keyedJsonUpdate = import ../keyed-json { inherit pkgs; };
 
   # Same text and same shellcheck phase, without building what the text names:

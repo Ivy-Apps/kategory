@@ -158,6 +158,10 @@ in
 {
   inherit env typescript;
 
+  # checks.playwright and checks.qa.
+  check = import ./check.nix { inherit pkgs; };
+  checkQa = import ./qa-check.nix { inherit pkgs; };
+
   # The compiled scripts checks.qa runs under `qa-node`.
   qaCheckScripts = compiled.check;
 

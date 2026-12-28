@@ -102,9 +102,9 @@ let
     type = "command";
     asyncRewake = true;
   };
-  # A copy of frontend/lib/throws.nix: a program reaches another only
-  # through its entry point (deslop programs-are-isolated), and one line is not
-  # worth exposing from agents' default.nix.
+  # A copy of frontend/lib/throws.nix: a backend is handed the frontend and
+  # never imports it (deslop a-backend-knows-only-itself), and one line is not
+  # worth exposing from frontend/default.nix.
   throws = value: !(builtins.tryEval (builtins.deepSeq value value)).success;
 
   cases = [

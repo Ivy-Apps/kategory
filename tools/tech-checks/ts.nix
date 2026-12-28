@@ -4,10 +4,11 @@
   pkgs,
   # The repository checked, from its flake.nix (`./.`).
   root,
+  # apps/playwright's `typescript`: its sources and locked dependencies.
+  typescript,
 }:
 let
   inherit (pkgs) lib;
-  inherit (import ../../apps/playwright { inherit pkgs; }) typescript;
   tools = import ./tools.nix { inherit pkgs; };
 
   lintSource = lib.fileset.toSource {

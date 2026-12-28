@@ -512,9 +512,10 @@ in
   # The skill catalog. Agent-agnostic because SKILL.md is a shared format.
   inherit skills;
 
-  # The `ctx` and `state` commands, the ones the base profile's runtime puts on
-  # PATH. The home profile installs `state` too, for any shell.
-  inherit ctx state;
+  # The `ctx`, `state` and `vale-house` commands, the ones the base profile's
+  # runtime puts on PATH. The home profile installs `state` too, for any shell,
+  # and the dev shell `vale-house`.
+  inherit ctx state vale-house;
 
   # The kernel's dev shell, runners and checks, its test suite's among them:
   # tools/haskell's mkPackage. The haskell tech checks build them.
