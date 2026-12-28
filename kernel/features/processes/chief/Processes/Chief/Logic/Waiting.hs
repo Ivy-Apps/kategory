@@ -82,6 +82,7 @@ import Facts.Questions.Data.Stored.Question (
     Question (..),
     deliver,
  )
+import Facts.Roadmap.Api (Writer (AnyRun), loggedBy, roadmapEventType)
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Lineage (
@@ -451,8 +452,8 @@ lastProgress lineage = maximum (map newest (everyRun lineage))
     goesOn = \case
         -- What chief did about other agents.
         Chief _ -> False
-        -- What chief did about its items, or what its watch saw of their pull requests.
-        Roadmap _ -> False
+        -- An edit of the items is work, what chief or its watch logs of them is not.
+        Roadmap event -> loggedBy (roadmapEventType event) == AnyRun
         -- What another run may write of a gap of this one.
         GapMoved _ _ -> False
         GapSourced _ _ -> False

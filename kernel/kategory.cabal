@@ -470,6 +470,7 @@ library facts-roadmap
     Facts.Roadmap.Logic.Merge
     Facts.Roadmap.Logic.Standing
     Facts.Roadmap.Logic.Take
+    Facts.Roadmap.Logic.Writer
 
   build-depends:
     , aeson
@@ -595,6 +596,7 @@ library processes-chief-stored
   exposed-modules: Processes.Chief.Data.Stored.Event
   build-depends:
     , kategory:facts-questions
+    , kategory:facts-roadmap
     , kategory:shared
     , text
     , time
@@ -753,6 +755,7 @@ library run-testlib
     , kategory:facts-requirements-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:flows-architect
@@ -1154,6 +1157,8 @@ library run-tests
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:flows-architect
@@ -1440,6 +1445,7 @@ library facts-roadmap-tests
     Facts.Roadmap.Logic.MergeSpec
     Facts.Roadmap.Logic.StandingSpec
     Facts.Roadmap.Logic.TakeSpec
+    Facts.Roadmap.Logic.WriterSpec
 
   build-depends:
     , aeson

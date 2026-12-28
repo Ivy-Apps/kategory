@@ -65,7 +65,14 @@ records --join-->    status s
   is the runner's (`dropChild`, `dropSpan`, `dropNode`), since
   what keeps a node from leaving depends on how its worker runs. Each edit rides an event of its
   kind, such as `task_added`, `task_changed`, `task_base_changed`,
-  `task_dropped` and the `slice_*`, `reviewer_*` and `shard_*` ones.
+  `task_dropped` and the `slice_*`, `reviewer_*` and `shard_*` ones. The
+  roadmap's are `item_added`, `item_changed`, `item_dropped` and
+  `item_moved_first`.
+- **Any run edits the roadmap, chief alone reports on it.** Any run may log
+  the item edits and an item's PR. What chief did about an item, such as
+  parked it or left its PR open, and what its watch saw of a PR, are logged
+  in chief's own run alone. `loggedBy` in `Facts/Roadmap/Logic/Writer.hs`
+  names the writer of each event, and the run's fold refuses the others.
 - **Tombstones.** A dropped node's id stays in `dropped`, so it is never
   reused. A node is not dropped while a worker is at work on it or a live
   node builds on it.

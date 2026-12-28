@@ -14,6 +14,11 @@ import Facts.Questions.Data.Stored.Question (
     Kind (Pick),
     Question (..),
  )
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
+    added,
+    needsUser,
+    seenMerged,
+ )
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (Merged))
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -369,6 +374,8 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             ( "chief's act on another agent"
             , by' Cli (Chief (Chief.Acted (actOn inboxItems Chief.ToldCase)))
             )
+        , ("chief's park of an item", by' Cli (Roadmap Roadmap.needsUser))
+        , ("a sighting of chief's watch", by' Cli (Roadmap Roadmap.seenMerged))
         , ("a reopen", by' Cli (Reopened "go on"))
         ,
             ( "chief's close, then a reopen"
@@ -393,6 +400,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
     working =
         [ ("an outcome", by' Cli outcome)
         , ("a note", by' Cli note)
+        , ("an edit of the roadmap", by' Cli (Roadmap Roadmap.added))
         , ("a hand-back recorded", by' Cli (saidReady one))
         , ("an answer in its session", by' Cli (answerOf (QId run 3) InAgentSession))
         , ("a spawn, which a hook logs", by' hook span')

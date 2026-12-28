@@ -106,6 +106,10 @@ data Observation
       only after this repair: its id names the raise, and so its span.
       -}
       HandbackRepaired AgentRole FindingId Repair
+    | {- | A command read this flag's value in another form than it was typed:
+      the flag, the text it was given, and the form it was read as.
+      -}
+      InputRepaired Text Text Text
     deriving stock (Eq, Show)
 
 -- | An observation's event type, as the log and @state sql@'s @events.type@ spell it.
@@ -121,6 +125,7 @@ observationType = \case
     ItemLoaded _ _ -> "item_loaded"
     HandbackRefused {} -> "handback_refused"
     HandbackRepaired {} -> "handback_repaired"
+    InputRepaired {} -> "input_repaired"
 
 -- | An observation as @state show@ lists it: one line.
 observationLine :: Observation -> Text
@@ -175,6 +180,8 @@ observationLine = \case
             <> findingIdText finding
             <> "): "
             <> repairCaseText (repairCase repair)
+    InputRepaired flag given readAs ->
+        "input repaired: " <> flag <> " " <> tshow given <> " read as " <> tshow readAs
   where
     agentKeyText = \case
         Main -> "main agent"

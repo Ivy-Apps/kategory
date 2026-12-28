@@ -46,7 +46,7 @@ row = \case
             ChiefsProof -> answered at given chiefsProof
             PlanPermission plan -> Just planKind : cellsOf planColumns (at, (given, plan))
         Told to text -> did ToldCase toldColumns (at, (to, text))
-        Merged pr sha -> did MergedCase mergedColumns (at, (pr, sha))
+        Merged pr sha _ -> did MergedCase mergedColumns (at, (pr, sha))
         Archived run _ -> did ArchivedCase runColumns (at, run)
         Revived run _ -> did RevivedCase runColumns (at, run)
         IssueClosed issue -> did IssueClosedCase issueColumns (at, issue)
