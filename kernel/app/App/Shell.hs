@@ -8915,8 +8915,8 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
                     (Work.known Slice.kind slice state.slices)
                 )
     MovesSlice slice move ->
-        Right
-            (OfWorkgraph (SliceMoved slice (move (Slice.liveVersion state.slices slice))))
+        Right . OfWorkgraph . SliceMoved slice . move $
+            Slice.liveVersion state.slices slice
     AddsRequirement requirement ->
         Right
             ( OfRequirement

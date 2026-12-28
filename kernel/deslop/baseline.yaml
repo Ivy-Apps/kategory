@@ -17,7 +17,6 @@
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ChiefSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ChiefStartSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ChildReviewSpec
-- kernel#a-feature-has-one-door#lib/app-tests/App/Shell/ContextSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/FeedbackSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/GatherSpec
 - kernel#a-feature-has-one-door#lib/app-tests/App/Shell/HookSpec

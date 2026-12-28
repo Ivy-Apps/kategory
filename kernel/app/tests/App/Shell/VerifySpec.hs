@@ -8,21 +8,20 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Finding (
+import Facts.Review.Api (
     Category (..),
+    Change (..),
     Confidence (..),
     Decision (..),
+    DiffFile (..),
     DropReason (..),
-    FindingId,
-    Severity (..),
-    atLine,
- )
-import Facts.Review.Data.Stored.Source (Change (..), DiffFile (..))
-import Facts.Review.Data.Stored.Verification (
     Evidence (..),
+    FindingId,
     FixVerdict (..),
     Reach (..),
+    Severity (..),
     Verification (..),
+    atLine,
  )
 import Facts.Review.Logic.Verification (VerifyRefusal (..))
 import Facts.Review.Testlib.Fixtures (diffFile, findingId, path, quoted, reason)

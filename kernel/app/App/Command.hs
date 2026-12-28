@@ -2373,7 +2373,8 @@ commandInfo steps scope argv =
             "spawned"
             "A worker was sent to the reviewer: when the spawn hook missed it"
             $ fmap
-                ( \reviewer -> OnRun (Record (Plain (OfReview (ReviewerMoved reviewer ReviewerSent))))
+                ( \reviewer ->
+                    OnRun . Record . Plain . OfReview $ ReviewerMoved reviewer ReviewerSent
                 )
                 . slotOf
                 <$> textArgument "<id>"
