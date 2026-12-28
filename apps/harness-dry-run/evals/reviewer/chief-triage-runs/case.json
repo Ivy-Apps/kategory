@@ -1,0 +1,10 @@
+{
+  "source": "#227 f8f56e075, fixed by 33bf4736, main programs/agents/skills/custom/chief/references/triage.md:19",
+  "role": "regressions-reviewer",
+  "requirement": "Let the chief skill read who is at work from `chief open`, so only an agent at work holds an issue, and close dead runs unasked.",
+  "places": {
+    "bug": ["skills/chief/references/triage.md:17-21"],
+    "twin": ["skills/chief/references/triage.md:17-22"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

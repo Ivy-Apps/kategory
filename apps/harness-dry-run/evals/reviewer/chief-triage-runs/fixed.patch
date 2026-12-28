@@ -1,0 +1,84 @@
+diff --git a/docs/chief-acts.md b/docs/chief-acts.md
+index 75e5c4c..f2b6a79 100644
+--- a/docs/chief-acts.md
++++ b/docs/chief-acts.md
+@@ -5,11 +5,14 @@ manages the others.
+ 
+ | Act | What the code checks | What chief judges |
+ |---|---|---|
+-| End a session | its runs are over, nothing asks, no PR is open, no work is only local | that no work is left for it |
++| End a live session | its runs are over, nothing asks, no PR is open, no work is only local | that no work is left for it |
++| Close a dead run | its session is gone, it was quiet for 24 hours | nothing: it closes each one |
+ | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
+ 
+ - **A finished session is ended by default** once its PR is merged. A run
+-  that stopped early is shown to the user instead.
++  that stopped early, its session still open, is shown to the user instead.
++- **A dead run is closed without asking**, open questions included, so it never
++  comes back to a list. Closing deletes nothing.
+ - **Chief never closes alone** an issue about security or data loss, or one
+-  that an open PR or an active run names. A P0 or P1 closes only when it is
++  that an open PR or an agent at work names. A P0 or P1 closes only when it is
+   fixed on main.
+diff --git a/skills/chief/SKILL.md b/skills/chief/SKILL.md
+index c997e66..83bef19 100644
+--- a/skills/chief/SKILL.md
++++ b/skills/chief/SKILL.md
+@@ -22,16 +22,25 @@ Before triage, or closing issues, read
+ 
+ ## "What's open?"
+ 
+-Run `state report waiting` and `chief sessions waits`, each in its own Bash
+-call. Show each question with its code. An agent that only `waits` prints asked
+-without `state ask`. It has no code: name its session, and the user answers
+-there.
++Run `chief open <owner/name>...`, alone, and nothing else. The repos are the
++ones an `instructed` rule names: no such rule, ask the user once and log it.
++
++- Show each question with its code. An `asks:` cell is a question with no code:
++  name its session, and the user answers there.
++- Exit 1: say what the `error` row could not read. The other rows hold.
+ 
+ This list may hold many questions in one turn. Your own questions stay one per
+ turn, in plain text. Never use `state ask` for them: an open question in your
+ run stops your timer.
+ 
++## Dead runs
++
++A dead run's session is gone. Run `chief archive --dead` at a start, after a
++resume, and whenever the first count of a `dead` row in `chief open` is above 0.
++Ask nobody first: it closes only runs quiet for 24 h and deletes nothing. Tell
++the user in one line what it closed.
++
+ ## What you decide alone
+ 
+-- Closing an issue and an archive.
++- Closing an issue and an archive, also of dead runs.
+ - Unsure: ask the user.
+diff --git a/skills/chief/references/triage.md b/skills/chief/references/triage.md
+index 46d069d..bca3364 100644
+--- a/skills/chief/references/triage.md
++++ b/skills/chief/references/triage.md
+@@ -14,17 +14,18 @@
+ 3. Before you close an issue, look for a run that names it:
+ 
+    ```bash
+-   state sql "SELECT run_id, substr(data, 1, 300) AS words FROM events WHERE type IN ('instructed', 'ticket.written', 'task_added') AND (data GLOB '*#<n>[^0-9]*' OR data GLOB '*issues/<n>[^0-9]*')"
++   state sql "SELECT coalesce(g.parent_run_id, p.parent_run_id, r.parent_run_id, r.id) AS root, r.id AS run_id, substr(e.data, 1, 300) AS words FROM events e JOIN runs r ON r.id = e.run_id LEFT JOIN runs p ON p.id = r.parent_run_id LEFT JOIN runs g ON g.id = p.parent_run_id WHERE e.type IN ('instructed', 'ticket.written', 'task_added') AND (e.data GLOB '*#<n>[^0-9]*' OR e.data GLOB '*issues/<n>[^0-9]*')"
+    ```
+ 
+-   Only a run that `state report runs` shows as `active` counts, not your own,
+-   and only when it means this repo.
++   `chief open` lists a child run under its `root`. Only a `root` with an
++   `agent` row there counts, its step not `finished` or `stopped`, and only when
++   the words mean this repo.
+ 4. Settle each issue. An `ask` row wins over a `close` row:
+ 
+ | Issue | Do |
+ |---|---|
+ | about security or data loss | ask |
+-| an open PR or an active run names it | ask |
++| an open PR or such a run names it | ask |
+ | you are unsure | ask |
+ | P0 or P1 | close only when fixed on main, else ask |
+ | fixed on main | close, `--reason completed` |
