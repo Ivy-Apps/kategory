@@ -32,16 +32,16 @@ import Engine.Run.Stored.Span qualified as Event (
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
-import Facts.Gaps.Api (GapEvent (Gapped))
-import Facts.Gaps.Data.Derived.Draft (GapLine (..))
-import Facts.Gaps.Data.Stored.Gap (
+import Facts.Gaps.Api (
     Gap (..),
     GapArea (..),
-    GapKind (Process, Tool),
+    GapEvent (Gapped),
     GapSource (Code),
     Severity (Blocker, Papercut),
  )
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Api qualified as Gap
+import Facts.Gaps.Data.Derived.Draft (GapLine (..))
+import Facts.Gaps.Data.Stored.Gap (GapKind (Process, Tool))
 import Facts.Gaps.Testlib.GapGen (gapText, genGapLine)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
