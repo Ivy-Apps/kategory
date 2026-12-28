@@ -113,15 +113,9 @@ def main(argv: list[str]) -> int:
             print(__doc__, file=sys.stderr)
             return 2
     for flavor_name, flavor in flavors.items():
-        roles = [Role(role) for role in flavor["roles"]]
-        sessions: list[Session] = [
-            PlainLead(),
-            *(Lead(role) for role in flavor["leads"]),
-            *(Skill(skill) for skill in flavor["skills"]),
-        ]
         log = Path.cwd() / f"{flavor_name}.jsonl"
-        requests = run(Path.cwd(), log, flavor, roles, sessions)
-        for name in (*roles, *sessions):
+        requests = run(Path.cwd(), log, flavor)
+        for name in (*roles_of(flavor), *sessions_of(flavor)):
             file = Path(out) / flavor_name / f"{label(name)}.json"
             file.parent.mkdir(parents=True, exist_ok=True)
             shown = capture(flavor_name, name, first_request(requests, name))
@@ -129,14 +123,12 @@ def main(argv: list[str]) -> int:
     return 0
 
 
-def run(
-    work: Path, log: Path, flavor: Flavor, roles: list[Role], sessions: list[Session]
-) -> list[Payload]:
+def run(work: Path, log: Path, flavor: Flavor) -> list[Payload]:
     """Every request the flavor's sessions sent. All sessions of all flavors
     share one home and one project path, so neither's name reaches a text."""
     home, project = work / "home", work / "project"
     make_repo(project)
-    server = serve(log, partial(answer, roles))
+    server = serve(log, partial(answer, roles_of(flavor)))
     env = {
         **offline_env(server.server_port, home),
         # Outside the home, which is emptied while claude-kategory's detached
@@ -145,13 +137,25 @@ def run(
         "KATEGORY_WAKE": "off",
     }
     try:
-        for session in sessions:
+        for session in sessions_of(flavor):
             make_home(home, flavor["links"])
             argv = [flavor["program"], *AUTO_MODE_RUN, *arguments(session)]
             _ = claude(argv, project, env, TIMEOUT_SECONDS)
     finally:
         server.shutdown()
     return read_jsonl(log)
+
+
+def roles_of(flavor: Flavor) -> list[Role]:
+    return [Role(role) for role in flavor["roles"]]
+
+
+def sessions_of(flavor: Flavor) -> list[Session]:
+    return [
+        PlainLead(),
+        *(Lead(role) for role in flavor["leads"]),
+        *(Skill(skill) for skill in flavor["skills"]),
+    ]
 
 
 def make_repo(project: Path) -> None:
