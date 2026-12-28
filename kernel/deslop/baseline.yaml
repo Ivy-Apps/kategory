@@ -132,7 +132,6 @@
 - kernel#facts-know-only-themselves#lib/facts-review-tests/Facts/Review/Logic/LogSpec
 - kernel#facts-know-only-themselves#lib/facts-review-tests/Facts/Review/Logic/VerifiersSpec
 - kernel#facts-know-only-themselves#lib/facts-review-tests/Facts/Review/View/PacketSpec
-- kernel#facts-know-only-themselves#lib/facts-usage-tests/Facts/Usage/View/TableSpec
 - kernel#facts-know-only-themselves#lib/facts-workgraph-tests/Facts/Workgraph/Logic/SliceSpec
 - kernel#facts-know-only-themselves#lib/facts-workgraph-tests/Facts/Workgraph/Logic/TaskSpec
 - kernel#flows-know-no-run#lib/flows-architect/Flows/Architect/Logic/Flow
@@ -151,7 +150,6 @@
 - kernel#io-lives-in-effects-impl#lib/joined-app/Processes/Hooks/Workflows/Listener
 - kernel#json-in-codec-and-view#lib/facts-review/Facts/Review/Logic/Gather
 - kernel#json-in-codec-and-view#lib/facts-review/Facts/Review/Logic/Post
-- kernel#json-in-codec-and-view#lib/facts-usage/Facts/Usage/Data/Stored/Usage
 - kernel#json-in-codec-and-view#lib/flows-upgrader/Flows/Upgrader/Logic/Detect
 - kernel#json-in-codec-and-view#lib/flows-upgrader/Flows/Upgrader/Logic/Scrub
 - kernel#json-in-codec-and-view#lib/flows-upgrader/Flows/Upgrader/Logic/Scrub/Gitleaks
@@ -236,7 +234,6 @@
 - kernel#stored-is-closed#lib/facts-review/Facts/Review/Data/Stored/Finding
 - kernel#stored-is-closed#lib/facts-review/Facts/Review/Data/Stored/Reviewer
 - kernel#stored-is-closed#lib/facts-review/Facts/Review/Data/Stored/Slot
-- kernel#stored-is-closed#lib/facts-usage/Facts/Usage/Data/Stored/Usage
 - kernel#stored-is-closed#lib/processes-handover-stored/Processes/Handover/Data/Stored/SelfResume
 - kernel#stored-is-closed#lib/processes-hooks-stored/Processes/Hooks/Data/Stored/Observation
 - kernel#stored-is-closed#lib/shared/Shared/Stored/Artifact
