@@ -1,12 +1,12 @@
 module Processes.Chief.View.RenderActsSpec (spec) where
 
-import Processes.Chief.Testlib.HelpColumns (linesUnlikeHelp)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (AgentLaunch (..))
 import Engine.Store.Tsv (terminalLines)
 import Processes.Chief.Data.Stored.Event
+import Processes.Chief.Testlib.HelpColumns (linesUnlikeHelp)
 import Processes.Chief.Testlib.LineageGen (at)
 import Processes.Chief.View.Acts (Row (..))
 import Processes.Chief.View.RenderActs
