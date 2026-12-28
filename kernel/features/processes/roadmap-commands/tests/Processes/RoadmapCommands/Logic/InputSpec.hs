@@ -10,7 +10,7 @@ import Facts.Roadmap.Testlib.Fixtures (at, decided, itemId, itemOf)
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.RoadmapCommands.Api
+import Processes.RoadmapCommands.Logic.Input
 import Shared.Repaired (Repaired (..), repairLine)
 import Shared.Stored.Id (eventRefText)
 import Shared.Stored.StepArtifact (PrAddress (..), prUrl, repoText, urlText)

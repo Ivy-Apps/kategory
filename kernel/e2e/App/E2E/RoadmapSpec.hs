@@ -108,11 +108,7 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
             , drafted "ui" 2
             , drafted "docs" 3
             ]
-        loggedByHand bin repo run $
-            OlderEvent
-                1
-                "roadmap_item_building"
-                "{\"item\":\"api\",\"session_id\":\"s9\",\"bases\":[]}"
+        appendLast bin repo run (itemStarted "api")
         statuses
             <$> listed repo
             `shouldReturn` ["api: started", "ui: waiting", "docs: waiting", "old: no draft PR"]
@@ -128,10 +124,7 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
             <$> listed repo
             `shouldReturn` ["docs: ready", "api: started", "ui: waiting", "cli: ready"]
 
-        loggedByHand bin repo run . OlderEvent 1 "roadmap_pr_seen" $
-            "{\"item\":\"api\",\"pr_url\":\""
-                <> Text.pack (pullUrl 1)
-                <> "\",\"head_sha\":\"0123456789abcdef0123456789abcdef01234567\",\"seen\":{\"kind\":\"merged\"}}"
+        appendLast bin repo run (prSeen "api" 1 "{\"kind\":\"merged\"}")
         statuses
             <$> listed repo
             `shouldReturn` ["docs: ready", "api: merged", "ui: ready", "cli: ready"]
@@ -140,7 +133,7 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
         _ <- flowRun bin repo "architect"
         brief <- storedBrief bin repo
 
-        printed <- roadmap repo ("add log --role 10x --brief " <> brief)
+        printed <- roadmap repo ("add log --role 10x --brief " <> Text.unpack brief)
 
         printed `shouldContain` ["read --role 10x as 10x-engineer"]
 
@@ -157,33 +150,12 @@ chiefAndArchitect bin repo = do
 briefedAdd :: FilePath -> Repo -> IO (String -> String)
 briefedAdd bin repo = do
     brief <- storedBrief bin repo
-    pure (\item -> "add " <> item <> " --role engineer --brief " <> brief)
+    pure
+        (\item -> "add " <> item <> " --role engineer --brief " <> Text.unpack brief)
 
 -- | The @change@ that gives an item its draft pull request, of this number: without one, none is ready.
 drafted :: String -> Int -> String
 drafted item number = "change " <> item <> " --pr " <> pullUrl number
-
-pullUrl :: Int -> String
-pullUrl number = "https://github.com/o/r/pull/" <> show number
-
--- | A brief the worktree's run stored, as its log line names it.
-storedBrief :: FilePath -> Repo -> IO String
-storedBrief bin repo = do
-    writeFile (repo.work </> "brief.md") "the brief\n"
-    _ <-
-        called
-            bin
-            repo
-            ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
-    run <- runOf bin repo
-    line <- logLines bin repo
-    pure (Text.unpack run <> ":" <> show line)
-
--- | This event after the last line of the worktree's run, as chief logs it of its start or its watch.
-loggedByHand :: FilePath -> Repo -> Text -> OlderEvent -> IO ()
-loggedByHand bin repo run event = do
-    lines' <- logLines bin repo
-    appendByHand repo run (lines' + 1) event
 
 -- | Where each item of a listing stands, in its order: the lines that are not indented.
 statuses :: [Text] -> [Text]
