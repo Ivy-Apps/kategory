@@ -190,6 +190,7 @@ library joined-run
   exposed-modules:
     App.Cli
     App.Command
+    App.Decisions
     App.Friction
     App.Friction.Window
     App.Next
@@ -1142,6 +1143,7 @@ library app-tests
     App.CategoryLawsSpec
     App.CodeSpec
     App.CommandSpec
+    App.DecisionsSpec
     App.FrictionSpec
     App.NextGoldenSpec
     App.NextSpec

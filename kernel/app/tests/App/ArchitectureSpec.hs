@@ -973,7 +973,8 @@ inLayer = \case
         , "Shared.Stored.Trigger"
         ]
     Rows ->
-        [ "App.Friction"
+        [ "App.Decisions"
+        , "App.Friction"
         , "App.Projections"
         , "App.Store.Context"
         , "App.Store.Runs"
