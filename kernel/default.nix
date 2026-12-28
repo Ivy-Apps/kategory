@@ -96,14 +96,21 @@ let
     "e2e"
   ];
   filesIn = dirs: lib.fileset.unions (map (dir: ./. + "/${dir}") dirs);
-  # The installed code and its cabal file, no spec, testlib or fixture: `built`
-  # compiles it, so a test-only edit does not rebuild the binaries, and
-  # `passthru.shippedCode` is what frontend/default.nix reads.
+  # All code and its cabal file, no spec, testlib or fixture, so a test-only
+  # edit does not rebuild the binaries.
+  codeFiles = lib.fileset.difference (lib.fileset.union ./kategory.cabal (filesIn codeDirs)) (
+    filesIn (cabalNames " *hs-source-dirs: *([a-z/]+/(testlib|tests)) *")
+  );
+  # The code the harness installs: `built` compiles it, and
+  # `passthru.shippedCode` is what frontend/default.nix scans. The eval code is
+  # left out: an edit to it would move the harness's store path, and so drop
+  # the stored probe runs. kategory.cabal still names it, so an edit there does.
   shippedCode = lib.fileset.toSource {
     root = ./.;
-    fileset = lib.fileset.difference (lib.fileset.union ./kategory.cabal (filesIn codeDirs)) (
-      filesIn (cabalNames " *hs-source-dirs: *([a-z/]+/(testlib|tests)) *")
-    );
+    fileset = lib.fileset.difference codeFiles (filesIn [
+      "features/processes/evals"
+      "app/mains/harness-eval"
+    ]);
   };
   # Through callPackage, not haskellPackages.mkDerivation directly:
   # justStaticExecutables overrides the `mkDerivation` argument.
@@ -233,15 +240,22 @@ let
       mainProgram = "state";
     };
   unwrapped = pkgs.haskellPackages.callPackage package { };
-  # The executables the wrapper installs and the libraries they link, no testlib.
-  built = lib.pipe unwrapped [
-    (pkgs.haskell.lib.compose.overrideSrc { src = shippedCode; })
-    pkgs.haskell.lib.compose.dontCheck
-    (pkgs.haskell.lib.compose.setBuildTargets (
-      map (bin: "exe:${bin}") (stateBins ++ upgraderBins ++ checkBins)
-    ))
-    pkgs.haskell.lib.compose.justStaticExecutables
-  ];
+  # Only the executables `bins` and the libraries they link, no testlib.
+  buildBins =
+    src: bins:
+    lib.pipe unwrapped [
+      (pkgs.haskell.lib.compose.overrideSrc { inherit src; })
+      pkgs.haskell.lib.compose.dontCheck
+      (pkgs.haskell.lib.compose.setBuildTargets (map (bin: "exe:${bin}") bins))
+      pkgs.haskell.lib.compose.justStaticExecutables
+    ];
+  built = buildBins shippedCode (stateBins ++ upgraderBins ++ checkBins);
+  # Apart from `built`, which the wrappers point at, so the harness closure
+  # never holds it.
+  evalBuilt = buildBins (lib.fileset.toSource {
+    root = ./.;
+    fileset = codeFiles;
+  }) evalBins;
   # They run the session's own git, gh and ctx, the ones the agent already
   # works with: the gh on PATH is the one logged in, so these only fill in
   # for none.
@@ -264,12 +278,11 @@ let
     "upgrader-detect"
     "upgrader-scrub"
   ];
-  # Built for a flake check (`adr-refs`) and for the eval runner, never wrapped
-  # into $out/bin, so no profile's PATH has them.
-  checkBins = [
-    "adr-check"
-    "harness-eval"
-  ];
+  # Built for a flake check (`adr-refs`), never wrapped into $out/bin, so no
+  # profile's PATH has it.
+  checkBins = [ "adr-check" ];
+  # For the eval runner alone (`passthru.harnessEval`).
+  evalBins = [ "harness-eval" ];
 in
 pkgs.runCommand "state"
   {
@@ -283,6 +296,7 @@ pkgs.runCommand "state"
       reviewGoldens = ./golden/review;
       inherit shippedCode;
       adrCheck = lib.getExe' built "adr-check";
+      harnessEval = lib.getExe' evalBuilt "harness-eval";
       # The dev shell, runners and checks (tools/haskell). Not `dev`:
       # stdenv takes a dependency's `dev` attribute as its dev output.
       tooling = haskell.mkPackage {
@@ -300,7 +314,7 @@ pkgs.runCommand "state"
           };
           # Each folder's runner kernel-test-<name>.
           unitSuites = lib.genAttrs specFolders (folder: "${folder}-test");
-          executables = stateBins ++ upgraderBins ++ checkBins;
+          executables = stateBins ++ upgraderBins ++ checkBins ++ evalBins;
         };
         inherit testEnv testFlags;
       };
