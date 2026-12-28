@@ -26,8 +26,8 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "the PR's block of decisions" $ do
     it
-        "lists the important lines first, then the routine ones, then counts the hidden" $
-        block
+        "lists the important lines first, then the routine ones, then counts the hidden"
+        $ block
             lead
             (Map.fromList [(lead, app), (child, lib)])
             [ said lead Important "Kept SQLite, a server adds a service"
@@ -73,8 +73,8 @@ spec = describe "the PR's block of decisions" $ do
             `shouldBe` ["- Decided: a \x200B", "- Decided: b \x200B"]
 
     it
-        "only counts the words of a lead that names no repo when its tree works in two" $
-        items
+        "only counts the words of a lead that names no repo when its tree works in two"
+        $ items
             ( block
                 lead
                 (Map.fromList [(child, app), (runId "r3", lib)])
@@ -97,21 +97,22 @@ spec = describe "the PR's block of decisions" $ do
     describe "for any words, runs and repos" $ do
         it
             "holds one pair of markers, each alone on its line, around one collapsed block"
-            . hedgehog $ do
-            Tree {repos, rows} <- forAll genTree
-            let text = block lead repos rows
-                (opening, rest) = splitAt 3 (Text.lines text)
-                closing = drop (length rest - 3) rest
-            annotate (Text.unpack text)
-            opening
-                === [ "<!-- decisions r1 start: printed by the kernel, an edit inside is lost -->"
-                    , ""
-                    , "<details><summary>Decided without you ("
-                        <> tshow (length rows)
-                        <> ")</summary>"
-                    ]
-            closing === ["</details>", "", "<!-- decisions r1 end -->"]
-            map (`Text.count` text) ["<!--", "<details", "</details"] === [2, 1, 1]
+            . hedgehog
+            $ do
+                Tree {repos, rows} <- forAll genTree
+                let text = block lead repos rows
+                    (opening, rest) = splitAt 3 (Text.lines text)
+                    closing = drop (length rest - 3) rest
+                annotate (Text.unpack text)
+                opening
+                    === [ "<!-- decisions r1 start: printed by the kernel, an edit inside is lost -->"
+                        , ""
+                        , "<details><summary>Decided without you ("
+                            <> tshow (length rows)
+                            <> ")</summary>"
+                        ]
+                closing === ["</details>", "", "<!-- decisions r1 end -->"]
+                map (`Text.count` text) ["<!--", "<details", "</details"] === [2, 1, 1]
 
         it "never prints the words of a withheld line or of another repo's" . hedgehog $ do
             tree <- forAll genTree
@@ -135,15 +136,16 @@ spec = describe "the PR's block of decisions" $ do
 
         it
             "holds each important line it may show, whatever the size, in the order given"
-            . hedgehog $ do
-            tree <- forAll genTree
-            let important = [row | row <- shownOf tree, row.weight == Important]
-                text = block lead tree.repos tree.rows
-                printed = filter ("- **IMPORTANT: " `Text.isPrefixOf`) (items text)
-            cover 5 "past the budget by themselves" $
-                bodyBytes (block lead tree.repos important) > 30000
-            mapMaybe (fmap tokenIn . Text.stripPrefix "- **IMPORTANT: ") printed
-                === mapMaybe tokenOf important
+            . hedgehog
+            $ do
+                tree <- forAll genTree
+                let important = [row | row <- shownOf tree, row.weight == Important]
+                    text = block lead tree.repos tree.rows
+                    printed = filter ("- **IMPORTANT: " `Text.isPrefixOf`) (items text)
+                cover 5 "past the budget by themselves" $
+                    bodyBytes (block lead tree.repos important) > 30000
+                mapMaybe (fmap tokenIn . Text.stripPrefix "- **IMPORTANT: ") printed
+                    === mapMaybe tokenOf important
 
         it "stays within 30,000 bytes when its important lines do" . hedgehog $ do
             tree <- forAll genTree
