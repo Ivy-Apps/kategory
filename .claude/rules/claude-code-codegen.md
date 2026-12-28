@@ -1,11 +1,11 @@
 ---
 paths:
-  - "programs/claude-code/default.nix"
-  - "programs/claude-code/check.nix"
-  - "programs/claude-code/config-check.nix"
-  - "programs/claude-code/codegen/**"
-  - "programs/claude-code/budget/**"
-  - "programs/claude-code/statusline/**"
+  - "backends/claude-code/default.nix"
+  - "backends/claude-code/check.nix"
+  - "backends/claude-code/config-check.nix"
+  - "backends/claude-code/codegen/**"
+  - "backends/claude-code/budget/**"
+  - "backends/claude-code/statusline/**"
 ---
 
 ## Claude Code backend: flavors, codegen and budget
@@ -65,7 +65,7 @@ built-ins the harness never uses. These are measured choices: none was used.
   keeps `"$defaults"` and adds Researcher Spawns, its tool list taken from the
   role, and Harness Work.
 
-`programs/claude-code/context-cuts.jq` lists each of these values by hand.
+`backends/claude-code/context-cuts.jq` lists each of these values by hand.
 `checks.claude-config` runs it on claude-factory's settings and
 `checks.kategory` on claude-kategory's. `checks.claude-config` also fails if a
 catalog skill lands on the hidden list.
@@ -93,8 +93,8 @@ the last refactor), so flows spawn roles freely.
 - `checks.claude-config` holds the renders to known fields only, a `tools` list
   with no MCP, every preload in `base`, the factory section in the factory's
   render alone, and each role under its ceiling. A new documented field goes in
-  its list and in `programs/agents/lib/role.nix`.
-- The session analyzer `programs/agents/analyze/analyze.py` names a role's
+  its list and in `frontend/lib/role.nix`.
+- The session analyzer `backends/claude-code/analyze/analyze.py` names a role's
   loop step from its agent type, so a spawn site that names a role needs no
   matching brief.
 

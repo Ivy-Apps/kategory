@@ -326,7 +326,7 @@ jobs:
         with:
           repository: ${{ needs.gate.outputs.repo }}
           ref: ${{ needs.gate.outputs.sha }}
-          sparse-checkout: programs/pr-review
+          sparse-checkout: apps/pr-review
           persist-credentials: false
 
       # One key serves both models, so their providers must match.
@@ -336,7 +336,7 @@ jobs:
           LEAD_MODEL: ${{ inputs.lead-model }}
           WORKER_MODEL: ${{ inputs.worker-model }}
         run: |
-          var="$(python3 -I programs/pr-review/post.py provider-env --lead "$LEAD_MODEL" --worker "$WORKER_MODEL")"
+          var="$(python3 -I apps/pr-review/post.py provider-env --lead "$LEAD_MODEL" --worker "$WORKER_MODEL")"
           echo "var=$var" >>"$GITHUB_OUTPUT"
 
       # The whole history: the review diffs against a merge base and reads
@@ -623,7 +623,7 @@ jobs:
         with:
           repository: ${{ needs.gate.outputs.repo }}
           ref: ${{ needs.gate.outputs.sha }}
-          sparse-checkout: programs/pr-review
+          sparse-checkout: apps/pr-review
           persist-credentials: false
 
       # Fail closed: a file that still holds a key or a token is deleted and
@@ -651,7 +651,7 @@ jobs:
             echo '::notice::The review left nothing to upload.'
             exit 0
           fi
-          /usr/bin/python3 -I programs/pr-review/post.py redact --env API_KEY --env GH_TOKEN --env CACHIX_AUTH_TOKEN \
+          /usr/bin/python3 -I apps/pr-review/post.py redact --env API_KEY --env GH_TOKEN --env CACHIX_AUTH_TOKEN \
             --out "$RUNNER_TEMP/pr-review-artifact" "${found[@]}"
 
       - id: upload
@@ -686,7 +686,7 @@ jobs:
               found+=("$path")
             fi
           done
-          /usr/bin/python3 -I programs/pr-review/post.py redact --env API_KEY --env GH_TOKEN --env CACHIX_AUTH_TOKEN \
+          /usr/bin/python3 -I apps/pr-review/post.py redact --env API_KEY --env GH_TOKEN --env CACHIX_AUTH_TOKEN \
             --out "$RUNNER_TEMP/pr-review-debug-artifact" "${found[@]}"
           if [ "$PRIVATE" != true ]; then
             {

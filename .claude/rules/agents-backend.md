@@ -1,8 +1,6 @@
 ---
 paths:
-  - "programs/claude-code/**"
-  - "programs/opencode/**"
-  - "programs/codex/**"
+  - "backends/**"
   - "adapters/claude-code.nix"
   - "adapters/opencode.nix"
 ---
@@ -11,9 +9,9 @@ paths:
 
 **A backend only translates the frontend's output into its vendor's format and
 installs it. Catalogs, selection, secret gating, validation, ordering, dedup
-and the agnostic budget live in `programs/agents`
+and the agnostic budget live in `frontend`
 (`.claude/rules/agents-frontend.md`).** Why: `docs/adr/0011-agent-compiler.md`.
-Two backends today: Claude Code and OpenCode (`programs/opencode`).
+Two backends today: Claude Code and OpenCode (`backends/opencode`).
 OpenCode reads its config dir from the store, so it has no `link/` or `load/`.
 Its hooks: `plugin/kategory.js`, an OpenCode 2 plugin (`Plugin.define`), keeps
 only the memory across calls (sessions, shell history) and reads each stop's
@@ -23,7 +21,7 @@ every mapping to the neutral contract, as `claude_adapter.py` does for Claude
 Code: tool names, `STATE_SESSION`, and the usage rows from those messages. The
 gaps are listed in the plugin's header and docs/KATEGORY.md.
 
-A backend is `programs/<vendor>/`, imported only by `adapters/<vendor>.nix`:
+A backend is `backends/<vendor>/`, imported only by `adapters/<vendor>.nix`:
 
 | Part | Pure | Owns | Must not |
 |---|---|---|---|
@@ -35,7 +33,7 @@ A backend is `programs/<vendor>/`, imported only by `adapters/<vendor>.nix`:
 
 - A flavor folds its profiles with `agents.fold`, which already ran the dedup
   guard and narrowed MCP servers and secret files to this host's `secrets`.
-- The `claude-factory` flavor is `factory` in `programs/claude-code`,
+- The `claude-factory` flavor is `factory` in `backends/claude-code`,
   deliberately outside `packages`: only a caller that picks it by name
   installs it, with its own `factory` profiles.
 - **Honest backend.** A field the vendor cannot honour throws, or degrades in a
@@ -48,5 +46,5 @@ A backend is `programs/<vendor>/`, imported only by `adapters/<vendor>.nix`:
   Nix owns, leave the rest untouched, idempotent.
 - `When` is `Live | NextSession | Restart`: when a changed file reaches a
   running session.
-- Adding a backend changes nothing in `programs/agents`: see
+- Adding a backend changes nothing in `frontend`: see
   `docs/adr/0011-agent-compiler.md`.

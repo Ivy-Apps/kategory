@@ -1,7 +1,7 @@
 ---
 paths:
-  - "programs/agents/instructions/**"
-  - "programs/agents/lib/**"
+  - "frontend/instructions/**"
+  - "frontend/lib/**"
 ---
 
 ## Agents: instructions and laws

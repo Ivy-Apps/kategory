@@ -283,7 +283,7 @@ SPAWN implementer background: yes
 `state-route` hook denies a `state` call aimed at another worktree. The lead
 once ran `state record` from outside the worktree, and the hook denied it.
 A denied call never reaches the kernel, so the log holds no line for it.
-The denial reads in this form ([`Route.hs`](../../programs/agents/kernel/cli/State/Cli/Route.hs)):
+The denial reads in this form ([`Route.hs`](../../kernel/features/processes/hooks/Processes/Hooks/Logic/Route.hs)):
 
 ```text
 state record: <dir> is in no git worktree - this agent is bound to run 9387cd01 at <worktree>
@@ -291,7 +291,7 @@ fix: cd <worktree> && state record ...
 ```
 
 Read: [GUARDRAILS: hooks](GUARDRAILS.md#hooks),
-[VISION: scope](../../programs/agents/VISION.md#scope) (the
+[VISION: scope](../../frontend/VISION.md#scope) (the
 escape hatch),
 [ADR 0014](../adr/0014-pure-core-event-sourced-flow.md) (override is the
 one event the graph does not decide).
@@ -399,6 +399,9 @@ Described from the flow; this step had not run when this page was written.
 - Red: `await_ci.red` goes to `fix_pr`; a `ci-fixer` fixes CI and the run
   waits again.
 - Green: `await_ci.green` goes to `ready`. The lead marks the PR ready.
+- A PR into an epic's branch does not wait: `state next` records
+  `await_ci.deferred` by itself and goes to `ready`. The CI of the epic's
+  own PR decides. If GitHub shows no PR, the base `draft.done` logged counts.
 - Since #622, `ready.done` goes to `gaps`. The lead logs each gap the run
   hit but never logged, and fixes each gap's source. Then `gaps.done` ends
   the run, and `state next` prints `DONE <url>`.

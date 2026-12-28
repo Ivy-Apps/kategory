@@ -24,12 +24,15 @@ pull request. One `nix run`, nothing to clone.
 ```
 flake.nix       - outputs: packages, apps, devShells, checks
 lib/            - flake helpers (systems, binary caches)
-adapters/       - bind flake inputs to programs
-programs/
-  agents/       - vendor-free agent config: instructions, skills, roles, the state kernel
+adapters/       - bind flake inputs to the parts below
+kernel/         - the `state` kernel, in Haskell
+frontend/       - vendor-free agent config: instructions, skills, roles
+backends/
   claude-code/  - the Claude Code build (claude-kategory)
   opencode/     - the OpenCode build (opencode-kategory)
-  tech-checks/  - per-language lint, format and test checks
+apps/           - products beside the harness, such as `olog` and `qa`
+tools/          - checks and build helpers for any project
+modules/        - Home Manager modules a host imports
 shells/         - dev shells
 deslop/         - architecture rules
 docs/           - harness docs and ADRs

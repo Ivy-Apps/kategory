@@ -22,10 +22,10 @@ flowchart LR
 ```
 
 - **Hooks write every record a tool call gives.** The state hooks are
-  `programs/agents/kernel/hooks.nix`, each running `state-hook <name>`:
+  `kernel/hooks.nix`, each running `state-hook <name>`:
   `resume`, `spawn`, `handback`, `bind`, `route`, `begin`, `stop` and
   `context`. What each records, on which event, is the table at the top of
-  `State.Protocol.Hook`, the one source. Each does nothing for an agent
+  `Processes.Hooks.Logic.Hook`, the one source. Each does nothing for an agent
   bound to no run, or for a run that is over. They inject `state` context
   where it is used.
 - **What stays manual** is what only the model decides: the Fuel, a step's
@@ -44,7 +44,7 @@ flowchart LR
     alone; a lead's write before its
     `state init` (an edit, a commit, a push, a PR opened or merged, a
     spawn); a spawn its run holds back while it drains for a handover
-    (`State.Protocol.Relay`).
+    (`Processes.Handover.Logic.Relay`).
   - `spawn`: in a run whose spawner starts its spawns, a spawn its ready
     list does not admit, logged as `spawn_refused` in the same write.
   - `handback`: a worker's hand-back whose line 1 opens with no token, once

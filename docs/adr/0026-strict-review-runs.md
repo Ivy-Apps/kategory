@@ -17,7 +17,7 @@ child review of a lead                principal ByRole  -->  Lenient  (every fal
 ## Decision
 
 - **Strict is derived, not a flag.** `strictness :: Start -> Strictness`
-  ([`Strictness.hs`](../../programs/agents/kernel/run/State/Run/Strictness.hs))
+  ([`Strictness.hs`](../../kernel/run/Run/Strictness.hs))
   is `Strict` when the flow is a review (`review` or `pr-review`) and the
   principal is `ByUser`.
   ByRole and ByCaller review runs, and every lead's run, are `Lenient`.
@@ -41,7 +41,7 @@ child review of a lead                principal ByRole  -->  Lenient  (every fal
   hand-back, such as findings, verdicts and Exposure words, still parses
   totally: a format slip never refuses a finding. A place with a slip,
   `path:12:5` or `path (line 12)`, still gives its line, logged as a repair.
-  So does a line that counts `ctx diff`'s `diff` file (`State.Review.DiffLines`).
+  So does a line that counts `ctx diff`'s `diff` file (`Facts.Review.Logic.DiffLines`).
   One whose line stays unreadable is the whole file, logged as a repair too,
   which a `pr-review` run drops as outside the diff (ADR 0025).
 - **Bounded respawn.** A reviewer slot runs 4 attempts (1 + 3 respawns),
@@ -62,17 +62,17 @@ child review of a lead                principal ByRole  -->  Lenient  (every fal
 
 ### Laws
 
-Test paths are under `programs/agents/kernel/`.
+Test paths are under `kernel/`.
 
 | Law | Rule | Test |
 |---|---|---|
-| No dead ends | every refusal a strict run can hit has a fix line with no hatch | `test/cli/State/Cli/CodeSpec.hs` |
-| Hatches | each hatch is refused in a strict run with a legal fix line | `test/cli/State/Cli/Shell/ReviewRunSpec.hs` |
-| Lenient children | a child review keeps every hatch | `test/cli/State/Cli/Shell/ChildReviewSpec.hs` |
-| Spawner | only a strict run with a `Spawner` interface spawns by the spawner | `test/run/State/Run/StrictnessSpec.hs` |
-| Replay | strict rules are command refusals; the fold replays old logs | `test/cli/State/Run/ReplaySpec.hs` |
-| Bounded respawn | a slot is spawned at most 4 times, its attempt count never drops and Failed is final | `test/run/State/Run/Work/ReviewerSpec.hs` |
-| Continuation | a continued attempt follows a sent one, never another continued one | `test/run/State/Run/Work/ReviewerSpec.hs` |
+| No dead ends | every refusal a strict run can hit has a fix line with no hatch | `app/tests/App/CodeSpec.hs` |
+| Hatches | each hatch is refused in a strict run with a legal fix line | `app/tests/App/Shell/ReviewRunSpec.hs` |
+| Lenient children | a child review keeps every hatch | `app/tests/App/Shell/ChildReviewSpec.hs` |
+| Spawner | only a strict run with a `Spawner` interface spawns by the spawner | `run/tests/Run/StrictnessSpec.hs` |
+| Replay | strict rules are command refusals; the fold replays old logs | `app/tests/App/ReplaySpec.hs` |
+| Bounded respawn | a slot is spawned at most 4 times, its attempt count never drops and Failed is final | `features/facts/review/tests/Facts/Review/Logic/EvolveSpec.hs` |
+| Continuation | a continued attempt follows a sent one, never another continued one | `features/facts/review/tests/Facts/Review/Logic/EvolveSpec.hs` |
 | Gather | a 4th gather respawn is refused and the run stops; a loop with facts never stops | `ReviewRunSpec.hs` |
 
 ## Consequences

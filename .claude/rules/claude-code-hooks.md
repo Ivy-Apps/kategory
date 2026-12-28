@@ -1,7 +1,7 @@
 ---
 paths:
-  - "programs/claude-code/hooks/**"
-  - "programs/claude-code/wake/**"
+  - "backends/claude-code/hooks/**"
+  - "backends/claude-code/wake/**"
 ---
 
 ## Claude Code backend: hooks

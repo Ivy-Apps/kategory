@@ -1,1 +1,1 @@
-../../programs/agents/skills/custom/chief/VISION.md
+../../frontend/skills/custom/chief/VISION.md

@@ -3,7 +3,7 @@
   pkgs,
   inputs,
   lib ? pkgs.lib,
-  # `{ local, factory }` profile lists: see programs/agents. No OpenCode
+  # `{ local, factory }` profile lists: see frontend. No OpenCode
   # flavor reads `factory`.
   profiles ? { },
 }:
@@ -19,13 +19,13 @@ let
       ;
   };
 in
-import "${root}/programs/opencode" {
+import "${root}/backends/opencode" {
   inherit pkgs lib agents;
   inherit (inputs.llm-agents-opencode.packages.${pkgs.stdenv.hostPlatform.system}) opencode;
   dryRunGh = (import "${root}/adapters/harness-dry-run.nix" { inherit root pkgs inputs; }).gh;
   # The pr-review workflow's loop, for checks.opencode-headless's resume.
   inherit
-    (import "${root}/programs/pr-review" {
+    (import "${root}/apps/pr-review" {
       inherit pkgs;
       inherit (agents) state;
     })
