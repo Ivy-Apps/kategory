@@ -108,7 +108,7 @@ description text = case found of
   where
     found =
         [ (Text.strip value, next)
-        | line : next <- tails (foldMap fst (frontmatter text))
+        | line : next <- frontmatterTails text
         , Just value <- [Text.stripPrefix "description:" line]
         ]
     goesOn = any (Text.any isSpace . Text.take 1) . find (not . Text.null . Text.strip)
@@ -132,13 +132,17 @@ preloadsExactly skills text = found == expected
     expected = ["skills:" | not (null skills)] <> map (("  - " <>) . (.text)) skills
     found =
         [ line
-        | key : next <- tails (foldMap fst (frontmatter text))
+        | key : next <- frontmatterTails text
         , isSkills key
         , line <- key : takeWhile (not . startsKey) next
         ]
     -- However YAML lets the key be spelled.
     isSkills = (== "skills") . Text.dropAround (`Text.elem` " \"'") . fst . Text.breakOn ":"
     startsKey = Text.any Char.isAlpha . Text.take 1
+
+-- | Each line of the frontmatter with the lines after it.
+frontmatterTails :: Text -> [[Text]]
+frontmatterTails = tails . foldMap fst . frontmatter
 
 withoutFrontmatter :: Text -> Text
 withoutFrontmatter text = maybe text snd (frontmatter text)

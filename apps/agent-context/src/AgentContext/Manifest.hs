@@ -254,8 +254,10 @@ build manifest stores = do
             mkLock rows manifest.contexts (provides <$> manifest.installed)
     pure (lock, unlike <> foldMap badPath (Map.toList stores))
   where
-    unlike = foldMap (uncurry unlikeIn) (Map.toList manifest.installed)
-    unlikeIn = notItsTexts manifest <> notItsSkills manifest
+    unlike =
+        Map.foldMapWithKey
+            (notItsTexts manifest <> notItsSkills manifest)
+            manifest.installed
     badPath (path, (place, content)) = case content of
         Left why -> [Unreadable path place why]
         Right bytes -> [NoSuchText path place | Set.notMember bytes ours]

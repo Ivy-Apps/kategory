@@ -34,7 +34,7 @@ let
       pkgs.jq
     ];
     text = ''
-      ${lib.toShellVars { built = "${built}"; }}
+      ${lib.toShellVars { inherit built; }}
       ${shellCheck.fragment ./update.sh}
     '';
   };

@@ -121,12 +121,12 @@ spec = do
                         `shouldBe` Right [Just path]
 
         for_
-            [ ("passes a role's skills in their order", ["qa", "log"], True)
-            , ("finds a lost skill", ["qa"], False)
-            , ("finds an extra skill", ["qa", "log", "tour"], False)
-            , ("finds reordered skills", ["log", "qa"], False)
+            [ ("passes a role's skills in their order", ["qa", "log"], [])
+            , ("finds a lost skill", ["qa"], [notItsSkills])
+            , ("finds an extra skill", ["qa", "log", "tour"], [notItsSkills])
+            , ("finds reordered skills", ["log", "qa"], [notItsSkills])
             ]
-            $ \(what, listed, passes) ->
+            $ \(what, listed, found) ->
                 it (what <> " in a role's frontmatter on Claude Code") $ do
                     let json =
                             replaced
@@ -145,14 +145,7 @@ spec = do
                                 $ files
 
                     snd <$> builtFrom json contents Map.empty
-                        `shouldBe` Right
-                            [ NotItsSkills
-                                (Flavor "claude")
-                                "claude/role.md"
-                                (role "r")
-                                [skill "qa", skill "log"]
-                            | not passes
-                            ]
+                        `shouldBe` Right found
 
         it "takes a lead's texts in their order only" $ hedgehog $ do
             let ours = ["# Agent\na", "# Lead\nl"]
@@ -289,6 +282,12 @@ spec = do
                 (heldBy flavor who <$> parsed manifestJson)
                     `shouldBe` Right (Just (map Key keys))
   where
+    notItsSkills =
+        NotItsSkills
+            (Flavor "claude")
+            "claude/role.md"
+            (role "r")
+            [skill "qa", skill "log"]
     heldBy flavor who manifest = do
         install <- Map.lookup (Flavor flavor) manifest.installed
         held manifest.contexts install (name who)
