@@ -19,12 +19,12 @@ import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Task (Refusal, broken, handedBack, moved, spawned)
 import Shared.Stored.Id (TaskRef (..))
 import Shared.Stored.StepArtifact (TaskId (..), Tasks, Url (..))
-import Shared.Testlib.Spelled (oneLine, runId, tasksOf)
+import Shared.Testlib.Spelled (fromRight', oneLine, runId, tasksOf)
 import Shared.Testlib.TaskFixtures (plainTask)
 
 -- | A breakdown's fan-out, logged at seq 1: a first breakdown has no agent at work to refuse it.
 fresh :: Tasks -> TaskWork
-fresh tasks = either (error . show) id (broken 1 tasks Work.empty)
+fresh tasks = fromRight' $ broken 1 tasks Work.empty
 
 -- | A fan-out of @t1@ alone.
 oneTask :: TaskWork

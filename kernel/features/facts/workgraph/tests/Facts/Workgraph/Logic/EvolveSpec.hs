@@ -8,6 +8,7 @@ import Data.Text (Text)
 import Engine.Graph.Flow (Name)
 import Engine.Plan.Work qualified as Work
 import Facts.Workgraph.Api
+import Facts.Workgraph.Testlib.TaskWorks (fresh)
 import Hedgehog (Gen, annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -18,7 +19,7 @@ import Shared.Stored.StepArtifact (
     TaskId (..),
     Url (..),
  )
-import Shared.Testlib.Spelled (epicNamed, fromRight', listedOf, tasksOf)
+import Shared.Testlib.Spelled (epicNamed, listedOf, tasksOf)
 import Shared.Testlib.TaskFixtures (plainTask)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -94,5 +95,4 @@ genFans =
 
 -- | A fan-out whose breakdown, at seq 1, lists this one task.
 breaking :: Text -> TaskWork
-breaking name =
-    fromRight' $ broken 1 (tasksOf (plainTask name [] :| [])) Work.empty
+breaking name = fresh (tasksOf (plainTask name [] :| []))
