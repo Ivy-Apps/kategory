@@ -222,8 +222,8 @@ import Facts.Review.Logic.Conversation qualified as Conversation
 import Facts.Review.Logic.Gather (threadOwner)
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Roadmap.Api (
+    itemIdNamed,
     itemIdText,
-    parseItemId,
     roadmapEventData,
     roadmapEventDecoders,
  )
@@ -2678,7 +2678,7 @@ mergeFactsData = \case
 -- | A @roadmap_item@ with no record beside it is refused, else the item would be lost.
 mergeFactsOf :: Object -> Parser Chief.MergeFacts
 mergeFactsOf obj = do
-    item <- obj .:? "roadmap_item" >>= traverse itemIdOf
+    item <- obj .:? "roadmap_item" >>= traverse itemIdNamed
     recorded <-
         (,) <$> obj .:? "approved_sha" <*> obj .:? "mode"
             >>= bothOrNeither "approved_sha" "mode"
@@ -2692,7 +2692,6 @@ mergeFactsOf obj = do
         (Nothing, Nothing) -> pure Chief.NotRecorded
         (Nothing, Just _) -> fail "roadmap_item with no approved_sha and mode"
   where
-    itemIdOf = either (fail . Text.unpack) pure . parseItemId
     modeOf = tagged "merge mode" $ \mode -> \case
         "with_user" -> pure Chief.WithUser
         "autonomous" -> Chief.Autonomous <$> (mode .: "seq" >>= ijsonNatural)

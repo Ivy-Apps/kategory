@@ -690,18 +690,17 @@ instructed =
                     Right (Plain (OfNote (Instructed (Instruction kind text Nothing) replaces)))
             _ -> Left (Misshaped "the instruction's kind, then the user's words")
   where
-    recordedKind raw = case lookup raw recordedKinds of
+    recordedKind raw = case parseByName instructionKindText raw of
+        Just AutonomousInstruction ->
+            Left
+                ( LoggedBy
+                    "only chief's own command switches the autonomous mode"
+                    "chief autonomous on '<the user's words>'"
+                )
         Just kind -> Right kind
-        Nothing
-            | raw == instructionKindText AutonomousInstruction ->
-                Left
-                    ( LoggedBy
-                        "only chief's own command switches the autonomous mode"
-                        "chief autonomous on '<the user's words>'"
-                    )
-            | otherwise ->
-                Left
-                    (Misshaped ("no instruction kind " <> raw <> ": one of " <> recordedKindChoices))
+        Nothing ->
+            Left
+                (Misshaped ("no instruction kind " <> raw <> ": one of " <> recordedKindChoices))
 
 -- | The user's yes to one more interview round, and why.
 extend :: Recordable
@@ -1200,19 +1199,17 @@ draftOf words' a = do
         (Nothing, Just uri) -> Right (OfUrl uri)
         (Nothing, Nothing) -> Left (raw <> " is no <run>:<seq>, nor " <> uriRule)
 
--- | The kinds @state record instructed@ takes, as its usage offers them.
-recordedKindChoices :: Text
-recordedKindChoices = Text.intercalate "|" (map fst recordedKinds)
-
-{- | The instruction kinds a lead records, each by its name: all but the
-autonomous mode, which only chief's own command switches.
+{- | The kinds @state record instructed@ takes, as its usage offers them: all
+but the autonomous mode, which only chief's own command switches.
 -}
-recordedKinds :: [(Text, InstructionKind)]
-recordedKinds =
-    [ (instructionKindText kind, kind)
-    | kind <- [minBound .. maxBound]
-    , kind /= AutonomousInstruction
-    ]
+recordedKindChoices :: Text
+recordedKindChoices =
+    Text.intercalate
+        "|"
+        [ instructionKindText kind
+        | kind <- [minBound .. maxBound]
+        , kind /= AutonomousInstruction
+        ]
 
 -- | The value @--source@ takes on a gap.
 gapSourceUsage :: Text
