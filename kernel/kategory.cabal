@@ -579,10 +579,13 @@ library processes-evals
   hs-source-dirs:  features/processes/evals
   exposed-modules:
     Processes.Evals.Api
+    Processes.Evals.Data.Derived.Case
     Processes.Evals.Data.Derived.Outcome
     Processes.Evals.Data.Derived.Run
+    Processes.Evals.Data.Derived.Transcript
     Processes.Evals.Logic.Compare
     Processes.Evals.Logic.ExactTest
+    Processes.Evals.Logic.Grade
     Processes.Evals.View.Baseline
     Processes.Evals.View.Report
 
@@ -952,6 +955,7 @@ library processes-evals-testlib
   exposed-modules:
     Processes.Evals.Testlib.Fixtures
     Processes.Evals.Testlib.RunGen
+    Processes.Evals.Testlib.Turns
 
   build-depends:
     , containers
@@ -1604,6 +1608,7 @@ library processes-evals-tests
     Processes.Evals.Data.Derived.RunSpec
     Processes.Evals.Logic.CompareSpec
     Processes.Evals.Logic.ExactTestSpec
+    Processes.Evals.Logic.GradeSpec
     Processes.Evals.View.BaselineSpec
     Processes.Evals.View.ReportSpec
 
