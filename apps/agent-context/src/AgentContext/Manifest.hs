@@ -182,6 +182,10 @@ refusals manifest =
            , length (leadsIn install) /= 1
            , InContext (Skill skill) <- map (.holds) install.files
            ]
+        <> [ RootWithoutRole mode role
+           | RoleAsRoot mode role <- Map.keys manifest.contexts
+           , Map.notMember (Role role) manifest.contexts
+           ]
         <> [ HoldsOtherSkill skill key
            | (Skill skill, keys) <- Map.toList manifest.contexts
            , key <- keys
@@ -259,7 +263,7 @@ build manifest stores = do
 
 rowsOf :: Key -> SourceText Text -> Either Refusal [Row]
 rowsOf key source = case source.kind of
-    Table -> map entry . Map.toAscList <$> entries key source
+    Table -> map entry . Map.toAscList <$> entries key source.file
     Markdown _ -> Right sections
     SkillFile _ -> Right sections
   where
@@ -268,9 +272,9 @@ rowsOf key source = case source.kind of
         rowOf Section {name = SectionName name, text = canonical sourceDir Nothing text}
 
 -- | The texts of a table, by name.
-entries :: Key -> SourceText Text -> Either Refusal (Map Text Text)
-entries key source =
-    first (NotATable key . Text.pack) (eitherDecodeStrict (encodeUtf8 source.file))
+entries :: Key -> Text -> Either Refusal (Map Text Text)
+entries key file =
+    first (NotATable key . Text.pack) (eitherDecodeStrict (encodeUtf8 file))
 
 provides :: Install file -> Provides
 provides install =
@@ -303,7 +307,7 @@ isItsTexts manifest install installed = case installed.holds of
         Role _ -> isJoined name
   where
     isWhole source = canonicalFile (skillOf source.kind) == canonicalSource source
-    canonicalFile skill = canonical install.configDir (nameOf skill) installed.file
+    canonicalFile skill = canonical install.configDir skill installed.file
     -- Each text ends its last line, so one more newline is a blank line.
     wholeTexts = Text.intercalate "\n" . map canonicalSource . sourcesOf
     isJoined name =
@@ -322,11 +326,7 @@ isItsTexts manifest install installed = case installed.holds of
     trimmed = Text.dropAround (== '\n')
 
 canonicalSource :: SourceText Text -> Text
-canonicalSource source =
-    canonical sourceDir (nameOf (skillOf source.kind)) source.file
-
-nameOf :: Maybe SkillId -> Maybe Text
-nameOf = fmap (.text)
+canonicalSource source = canonical sourceDir (skillOf source.kind) source.file
 
 data Finding
     = NotItsTexts Flavor FilePath Holds
@@ -362,6 +362,8 @@ data Refusal
     | EveryAgentNotInstalled Flavor Key
     | -- | A skill is typed in a lead's session, so its flavor installs one lead.
       SkillNeedsOneLead Flavor SkillId
+    | -- | A role run as the root session holds the role's texts too.
+      RootWithoutRole Mode RoleId
     | -- | The context of a skill holds the @SKILL.md@ of another.
       HoldsOtherSkill SkillId Key
     | LockRefused Lock.Refusal
@@ -381,6 +383,11 @@ refusalText = \case
             <> " installs "
             <> nameText (Skill skill)
             <> ", but not exactly one of lead/plain and lead/headless"
+    RootWithoutRole mode role ->
+        nameText (RoleAsRoot mode role)
+            <> " has a context, but "
+            <> nameText (Role role)
+            <> " has none"
     HoldsOtherSkill skill (Key key) ->
         nameText (Skill skill) <> " holds " <> key <> ", the file of another skill"
     LockRefused refusal -> Lock.refusalText refusal

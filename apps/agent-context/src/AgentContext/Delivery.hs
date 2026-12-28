@@ -32,7 +32,6 @@ import AgentContext.Lock (
     Flavor (..),
     Key (..),
     Name (..),
-    SkillId (..),
     flavorText,
     nameText,
     sectionText,
@@ -64,7 +63,7 @@ import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Char (isAlphaNum)
 import Data.Containers.ListUtils (nubOrd)
-import Data.Foldable (fold, toList, traverse_)
+import Data.Foldable (fold, toList)
 import Data.List (intercalate, intersperse, mapAccumL, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -192,7 +191,6 @@ split manifest capture = do
             Manifest.held manifest.contexts install capture.name
     unless (installs install capture.name) $
         Left (NotInstalled capture.flavor capture.name)
-    traverse_ (Left . NoText) (Set.difference held (Map.keysSet manifest.texts))
     known <-
         concat
             <$> traverse (uncurry (knownIn install capture held)) (Map.toList manifest.texts)
@@ -289,14 +287,15 @@ knownIn install capture held key source = case source.kind of
     Markdown _ -> Right [whole Client.OtherText Nothing]
     SkillFile skill -> do
         about <- first (BadDescription key) (description source.file)
-        let dir = skillDirIn skill.text (foldMap (foldMap toList) (received capture))
+        let dir = skillDirIn skill (foldMap (foldMap toList) (received capture))
             briefs = [sent.text | sent <- capture.sent, sent.owner == Brief]
-            line = listing install.client (ListedSkill skill.text) about
+            line = listing install.client (ListedSkill skill) about
         pure
             [ whole Client.SkillFile {dir, briefs} $
                 Just (atMostOnce (DescriptionIn key) line)
             ]
-    Table -> map entry . Map.toList <$> first BadManifest (Manifest.entries key source)
+    Table ->
+        map entry . Map.toList <$> first BadManifest (Manifest.entries key source.file)
   where
     whole kind = known (Whole key) kind source.file
     entry (name, text) =
@@ -304,7 +303,7 @@ knownIn install capture held key source = case source.kind of
             if isHeld
                 then Nothing
                 else Just (atMostOnce (Entry key name) (roleLine name text))
-    roleLine = listing install.client . ListedRole
+    roleLine = listing install.client . ListedEntry
     known what kind text listed =
         Known
             { what
@@ -316,7 +315,7 @@ knownIn install capture held key source = case source.kind of
             }
     atMostOnce what line = Claim {what, times = AtMostOnce, forms = [spell line]}
     isHeld = Set.member key held
-    spell = canonical install.configDir ((.text) <$> skillOf source.kind)
+    spell = canonical install.configDir (skillOf source.kind)
 
 longestFirst :: [Claim] -> [(What, Text)]
 longestFirst claims =
@@ -433,8 +432,6 @@ data Refusal
     | NoSuchFlavor Flavor
     | NoSuchName Name
     | NotInstalled Flavor Name
-    | -- | The name holds a text that is not there.
-      NoText Key
     | BadDescription Key DescriptionRefusal
     | BadManifest Manifest.Refusal
     deriving stock (Eq, Show)
@@ -446,7 +443,6 @@ refusalText = \case
     NoSuchName name -> "the manifest has no context for " <> nameText name
     NotInstalled flavor name ->
         flavorText flavor <> " does not install " <> nameText name
-    NoText (Key key) -> "the manifest has no text " <> key
     BadDescription (Key key) NoDescription -> key <> " has no description"
     BadDescription (Key key) NotOnePlainLine ->
         "the description in " <> key <> " is not one plain line"

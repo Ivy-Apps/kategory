@@ -2,6 +2,7 @@ module AgentContext.ClientSpec (spec) where
 
 import AgentContext.Canonical (canonical, sourceDir)
 import AgentContext.Client
+import AgentContext.Testlib qualified as Testlib
 import Data.Foldable (for_, toList)
 import Data.List (nub)
 import Data.Text (Text)
@@ -61,14 +62,14 @@ spec = do
     describe "listing" $ do
         for_ clients $ \client ->
             it ("gives a role's description as it is on " <> show client) $
-                listing client (ListedRole "qa") "a <b> & c" `shouldBe` "- qa: a <b> & c"
+                listing client (ListedEntry "qa") "a <b> & c" `shouldBe` "- qa: a <b> & c"
 
         it "escapes a skill's angle brackets, and no more, on Claude Code" $
-            listing ClaudeCode (ListedSkill "x") "D <b> & \"q\" > x"
+            listing ClaudeCode (ListedSkill (Testlib.skill "x")) "D <b> & \"q\" > x"
                 `shouldBe` "- x: D &lt;b&gt; & \"q\" &gt; x"
 
         it "tags a skill's description on OpenCode" $
-            listing OpenCode (ListedSkill "x") "Idea > Plan"
+            listing OpenCode (ListedSkill (Testlib.skill "x")) "Idea > Plan"
                 `shouldBe` "<description>Idea > Plan</description>"
 
     describe "description" $ do

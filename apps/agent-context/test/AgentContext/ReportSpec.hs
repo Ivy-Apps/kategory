@@ -5,8 +5,6 @@ import AgentContext.Lock hiding (Provides (..))
 import AgentContext.LockGen (genLockPair, lockOf, provides)
 import AgentContext.Report
 import AgentContext.Section
-import Data.Bifunctor (bimap)
-import Data.Containers.ListUtils (nubOrd)
 import Data.List (sort)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict qualified as Map
@@ -36,7 +34,7 @@ spec = do
             sort (report new old) === sort (map mirrored (report old new))
 
         it "names each text that changed, not only as lost or gained" $ hedgehog $ do
-            (old, new) <- forAll (bimap readOnce readOnce <$> genLockPair)
+            (old, new) <- forAll genLockPair
             let changed =
                     Map.keysSet . Map.filter id $
                         Map.intersectionWith (/=) old.texts new.texts
@@ -184,10 +182,6 @@ partlyNamed = \case
     WholeFlavor _ _ -> Set.empty
     Listed {} -> Set.empty
     InstalledFile {} -> Set.empty
-
--- | No context reads a text twice, as in a real lock.
-readOnce :: Lock -> Lock
-readOnce lock = lock {contexts = nubOrd <$> lock.contexts}
 
 -- | What the same change is, seen from the other side.
 mirrored :: Entry -> Entry

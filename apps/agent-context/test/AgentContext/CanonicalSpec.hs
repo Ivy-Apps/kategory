@@ -1,7 +1,7 @@
 module AgentContext.CanonicalSpec (spec) where
 
 import AgentContext.Canonical
-import AgentContext.Testlib (dirAt)
+import AgentContext.Testlib (dirAt, skill)
 import Data.Foldable (for_)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
@@ -26,23 +26,23 @@ spec = do
                     source <- forAll (genText sourcePieces)
                     let installed = relocate install source
                     cover 20 "is rewritten" (installed /= source)
-                    canonical install.dir (Just "a") installed
-                        === canonical sourceDir (Just "a") source
+                    canonical install.dir (Just (skill "a")) installed
+                        === canonical sourceDir (Just (skill "a")) source
 
     for_ (sourceDir : map (.dir) installs) $ \dir ->
         describe ("canonical for " <> show dir) $ do
             it "twice equals once" $ hedgehog $ do
                 text <- forAll (genText anyPieces)
-                skill <- forAll (Gen.element [Nothing, Just "a"])
-                let once = canonical dir skill text
+                owner <- forAll (Gen.element [Nothing, Just (skill "a")])
+                let once = canonical dir owner text
                 cover 20 "changes the text" (once /= text)
-                canonical dir skill once === once
+                canonical dir owner once === once
 
             it "leaves no hash that storePaths finds" $ hedgehog $ do
                 text <- forAll (genText anyPieces)
                 cover 20 "names a store path" $
                     not (null (storePaths sourceDir text))
-                storePaths sourceDir (canonical dir (Just "a") text) === []
+                storePaths sourceDir (canonical dir (Just (skill "a")) text) === []
 
     describe "canonical" $ do
         it "masks a store path's hash and keeps its name" $

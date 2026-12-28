@@ -238,7 +238,6 @@ spec = do
         for_
             [ ("a flavor", request "gone" "role/r" held, NoSuchFlavor (Flavor "gone"))
             , ("a name", request "claude" "role/gone" held, NoSuchName (name "role/gone"))
-            , ("a held text", request "claude" "role/lost" held, NoText (Key "gone.md"))
             ]
             $ \(what, capture, why) ->
                 it ("refuses " <> what <> " the manifest lacks") $
@@ -348,7 +347,6 @@ manifest =
         , contexts =
             Map.fromList
                 [ (name "role/r", [Key "agent.md", Key "role.md"])
-                , (name "role/lost", [Key "gone.md"])
                 , (name "lead/r", [Key "roles.nix"])
                 , (name "lead/plain", [Key "agent.md", Key "lead.md"])
                 , (name "skill/qa", [Key "qa/SKILL.md"])
@@ -357,7 +355,7 @@ manifest =
             Map.fromList
                 [
                     ( Flavor "claude"
-                    , install sourceDir ClaudeCode ["lead/plain", "role/r", "role/lost", "skill/qa"]
+                    , install sourceDir ClaudeCode ["lead/plain", "role/r", "skill/qa"]
                     )
                 , (Flavor "oc", install (dirAt config) OpenCode ["role/r", "skill/qa"])
                 ]

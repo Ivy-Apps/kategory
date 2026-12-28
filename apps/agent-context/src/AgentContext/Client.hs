@@ -15,6 +15,7 @@ module AgentContext.Client (
     clientMasks,
 ) where
 
+import AgentContext.Lock (SkillId (..))
 import Control.Applicative (asum)
 import Control.Monad (guard)
 import Data.Char (isHexDigit, isLower, isSpace, isUpper)
@@ -64,26 +65,29 @@ expand client source text = case source of
     noArguments = ""
 
 -- | Where the blocks of a raw request say a skill is.
-skillDirIn :: Text -> [Text] -> Maybe Text
+skillDirIn :: SkillId -> [Text] -> Maybe Text
 skillDirIn skill blocks =
-    find ((== skill) . snd . Text.breakOnEnd "/") $
+    find ((== skill.text) . snd . Text.breakOnEnd "/") $
         foldMap (mapMaybe (Text.stripPrefix skillDirLine) . Text.lines) blocks
 
 skillDirLine :: Text
 skillDirLine = "Base directory for this skill: "
 
 -- | A name in one of a client's lists.
-data Listed = ListedRole Text | ListedSkill Text
+data Listed
+    = -- | An entry of a table: a role's name, or a step's.
+      ListedEntry Text
+    | ListedSkill SkillId
     deriving stock (Eq, Show)
 
 -- | A description as the client's list writes it.
 listing :: Client -> Listed -> Text -> Text
 listing client listed about = case (client, listed) of
-    (ClaudeCode, ListedRole name) -> item name about
-    (OpenCode, ListedRole name) -> item name about
+    (ClaudeCode, ListedEntry name) -> item name about
+    (OpenCode, ListedEntry name) -> item name about
     -- It escapes no @&@.
-    (ClaudeCode, ListedSkill name) ->
-        item name . Text.replace "<" "&lt;" . Text.replace ">" "&gt;" $ about
+    (ClaudeCode, ListedSkill skill) ->
+        item skill.text . Text.replace "<" "&lt;" . Text.replace ">" "&gt;" $ about
     (OpenCode, ListedSkill _) -> "<description>" <> about <> "</description>"
   where
     item name shown = "- " <> name <> ": " <> shown
