@@ -5,11 +5,8 @@ import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (
-    Above (TheUser),
-    Kind (Pick),
-    Reply (Chose),
- )
+import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
+import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -48,11 +45,12 @@ import Processes.Chief.Testlib.LineageGen (
     stoppedShort,
  )
 import Processes.Chief.Testlib.PullGen (api, web)
-import Run.Event (Decider (UserSaid), Event (Forwarded, QuestionParked))
+import Run.Event (Event (Forwarded, QuestionParked))
 import Run.Event qualified as Event (Event (Answered))
 import Run.Testlib.EventGen (asksWhich)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (PrAddress (..), Repo (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (oneLine, run, runId, verbatim)

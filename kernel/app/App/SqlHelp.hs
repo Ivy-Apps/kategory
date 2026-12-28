@@ -1,10 +1,10 @@
 -- | What a @state sql@ query that names no column or table of the store is told.
 module App.SqlHelp (relationLines, relationFix) where
 
-import App.Record (commented)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Store.Relation (Relation (..))
+import Run.Commands (commented)
 
 -- | One line per relation: its name, then its columns.
 relationLines :: [Relation] -> Text

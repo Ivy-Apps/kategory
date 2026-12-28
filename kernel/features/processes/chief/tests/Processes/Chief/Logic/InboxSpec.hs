@@ -18,19 +18,23 @@ import Engine.Run.Stored.Child (
     Stop (..),
     StopCause (ClosedByChief),
  )
+import Engine.Run.Stored.Event (Session (..))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Principal (ByCaller))
 import Engine.Run.Stored.Span (HandoverReason (Context), Harness (..))
 import Facts.Gaps.Data.Stored.Gap (Closure (WontFix), GapMove (Close))
 import Facts.Gaps.Testlib.GapGen (bareGap)
+import Facts.Notes.Data.Stored.Instruction (
+    About (..),
+    Instruction (..),
+    InstructionKind (RuleInstruction),
+ )
 import Facts.Questions.Data.Stored.Asking (
     Asker (ChildRun, Itself),
     Asking (question),
  )
-import Facts.Questions.Data.Stored.Question (
-    Above (TheUser),
-    Question (qid),
-    Reply (Chose),
- )
+import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
+import Facts.Questions.Data.Stored.Question (Above (TheUser), Question (qid))
 import Facts.Questions.Data.Stored.Question qualified as Ask (
     Kind (Confirm, Design, Fact, Pick, Scope, Security),
  )
@@ -72,6 +76,7 @@ import Processes.Chief.Logic.Waiting (
 import Processes.Chief.Testlib.InboxGen
 import Processes.Chief.Testlib.LineageGen
 import Processes.Chief.Testlib.PullGen (headSha)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (RateLimited),
     Observation (AgentErrored, WakeArmed, WakeChecked),
@@ -80,8 +85,6 @@ import Processes.Hooks.Data.Stored.Observation (
     WakeReason (Silent),
  )
 import Run.Event (
-    About (..),
-    Decider (UserSaid),
     Envelope (..),
     Event (
         Asked,
@@ -104,12 +107,8 @@ import Run.Event (
         TaskMoved,
         Voided
     ),
-    Handover (..),
-    Instruction (..),
-    InstructionKind (RuleInstruction),
-    Session (..),
  )
-import Run.Event qualified as Event (Event (Answered), Start (..), Waiting (..))
+import Run.Event qualified as Event (Event (Answered), Waiting (..))
 import Run.Fold (replay)
 import Run.Testlib.EventGen (actOn, asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf, start)
@@ -129,6 +128,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.Login (Login (..))
 import Shared.Stored.QId (QId (..), qidText)
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (
     RunFlow (Leads),
     Shape (OwnPr),

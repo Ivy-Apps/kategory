@@ -74,9 +74,11 @@ import Engine.Graph.Effect (Waiting (Merge))
 import Engine.Graph.Step (stepName)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Said (Awaits), Stop, StopCause)
+import Engine.Run.Stored.Event (Session (..), Start (..))
 import Facts.Planning.Data.Stored.Step.Plan qualified as Plan (Sing (Confirm))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
+import Facts.Questions.Data.Stored.Decider (Decider (..))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
     Question (..),
@@ -109,9 +111,8 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (WakeArmed, WakeChecked),
     WakeDecision (..),
  )
-import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
+import Run.Claim (Claim (..), latestClaim)
 import Run.Event (
-    Decider (..),
     Envelope (..),
     Event (
         Asked,
@@ -124,14 +125,12 @@ import Run.Event (
         SessionStarted,
         Took
     ),
-    Session (..),
-    Start (..),
     placeOf,
  )
-import Run.Fold (RunState (..), askedAt, pendingAt)
-import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity)
+import Run.State (RunState (..), askedAt, pendingAt)
+import Run.State qualified as State
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (FlowName)
 import Shared.Stored.Id (RunId, SessionId)
@@ -549,7 +548,7 @@ leadOf logged = lead <$> latestClaim logged
 
 -- | How the run got over, none while it goes on.
 endingOf :: RunState -> Maybe Ending
-endingOf state = case Fold.standingOf state of
+endingOf state = case State.standingOf state of
     RunActive -> Nothing
     RunFinished -> Just EndFinished
     RunStopped stop -> Just (EndStopped stop)

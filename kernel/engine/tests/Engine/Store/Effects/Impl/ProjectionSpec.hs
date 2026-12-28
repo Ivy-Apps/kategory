@@ -58,6 +58,7 @@ import Engine.Run.Stored.Child (
     StopCause (..),
     StopReason (..),
  )
+import Engine.Run.Stored.Event qualified as Started (Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
@@ -92,6 +93,10 @@ import Facts.Gaps.Data.Stored.Gap (Evidence (..), Gap (..), Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Gaps.View.Table (GapRow (..), evidenceInserts, gapInsert)
+import Facts.Notes.Data.Stored.Instruction qualified as Event (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Notes.Data.Stored.Stopgap (Stopgap (..), StopgapAt (..))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Data.Derived.Pending (Waits (..))
@@ -103,7 +108,6 @@ import Facts.Questions.Data.Stored.Question (
     Kind (..),
     Proposal (..),
     Question (..),
-    Reply (..),
  )
 import Facts.Questions.View.Table (
     AnswerRow (..),
@@ -120,17 +124,27 @@ import Facts.Questions.View.Table (
     userNeedInsert,
  )
 import Facts.Review.Data.Stored.Finding qualified as Review
+import Facts.Review.Data.Stored.Raise qualified as Log (
+    Raise (..),
+    RaisedIn (..),
+ )
 import Facts.Review.Data.Stored.Reviewer (Lane (BlockersLane), ReviewerId (..))
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Diff (..),
+    Source (..),
+    SourceOrigin (..),
+ )
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.FindingGen qualified as FindingGen
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genSplitRef, plannedShard, splitPlan)
 import Facts.Review.View.Table (fileReviewedInsert, findingInsert)
+import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (SliceMerged))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (
-    EpicMove (..),
     MergedEpic (..),
     OpenEpic (..),
     ReadyEpic (..),
@@ -158,7 +172,6 @@ import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Codec (taskStateKind)
 import Run.Event (
     Envelope (..),
     Event (
@@ -186,19 +199,18 @@ import Run.Event (
         TaskMoved,
         UserNeeded
     ),
-    Handover (..),
     Source (..),
     stepTook,
  )
 import Run.Event qualified as Event
-import Run.Event qualified as Started (Start (..))
-import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
 import Run.Role (graphOf)
+import Run.State (RunState (..))
 import Run.Testlib.EventGen (answeredHere)
 import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
 import Run.Testlib.Projected (Row, inserted, projectionRows)
 import Run.Testlib.RunGen (g, genAccepted, happyPath, toSlice)
+import Run.Testlib.SessionGen (handoverOf)
 import Run.Testlib.Store.Fixtures (
     appended,
     appendedAll,
@@ -228,6 +240,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.LineCounts (LineCounts (LineCounts), Lines (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch (..),
@@ -453,7 +466,7 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
                             ( HandoverRow
                                 run
                                 1
-                                (Handover reason (verbatim "s") (verbatim "a" :| [verbatim "b"]))
+                                (handoverOf reason ("a" :| ["b"]))
                             )
                         )
                 traverse_ (written . stopgapInsert) stopgapRows
@@ -1511,7 +1524,7 @@ refusals =
             Core
     aNote = NoteRow run 1 "traps" "cold cache" Archive
     handover1 reason = case handoverInserts
-        (HandoverRow run 1 (Handover reason (verbatim "s") (verbatim "a" :| []))) of
+        (HandoverRow run 1 (handoverOf reason ("a" :| []))) of
         row : _ -> row
         [] -> error "a hand-over is a row"
     runStopgap =

@@ -14,7 +14,8 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (Event (..))
-import Run.Fold (Append (..), Refusal (..), RunState (..), append, replay)
+import Run.Fold (Append (..), append, replay)
+import Run.State (Refusal (..), RunState (..))
 import Run.Testlib.LogLines (line, logOf, started)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.Artifact (Uri)

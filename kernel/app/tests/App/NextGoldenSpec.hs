@@ -41,6 +41,8 @@ import Engine.Graph.Graph (Node (..), OpenGraph, placeName, places)
 import Engine.Graph.Path (forkPasses, joinPasses)
 import Engine.Graph.Step (StateName (..), stateNameText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Op (Spawner), Principal (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
@@ -55,6 +57,8 @@ import Facts.Review.Data.Stored.BodyKind (
     BodyKind (CodeContext, PrBody, RepoRules, Risk, SimilarPrs),
  )
 import Facts.Review.Data.Stored.Finding (Severity (Major), atLine)
+import Facts.Review.Data.Stored.Raise (RaisedIn (ThisRound))
+import Facts.Review.Data.Stored.Raise qualified as Log (Raise (At))
 import Facts.Review.Data.Stored.Reviewer (
     Depth (..),
     LockedReviewer (..),
@@ -65,13 +69,8 @@ import Facts.Review.Data.Stored.Slot (
     placedSlot,
     wholeDiff,
  )
+import Facts.Review.Data.Stored.Source (Source (Body), SourceOrigin (Gathered))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Logic.Log (
-    RaisedIn (ThisRound),
-    Source (Body),
-    SourceOrigin (Gathered),
- )
-import Facts.Review.Logic.Log qualified as Log (Raise (At))
 import Facts.Review.Logic.Seed (DiffFacts (..), Tier (..), Tiered (..))
 import Facts.Review.Testlib.Fixtures (findingAt, line, path)
 import Facts.Workgraph.Data.Stored.Slice (
@@ -89,16 +88,9 @@ import Processes.Handover.Logic.Relay (
  )
 import Processes.Hooks.Logic.Hook (Begin (..), flowSkill, leadSkillName)
 import Run.Catalog (outcome)
-import Run.Event (Event (..), Start (..))
-import Run.Event qualified as Event (Start (..))
-import Run.Fold (
-    Refusal,
-    RunState (..),
-    Triaging (..),
-    Worker (..),
-    WorkerNode (..),
-    replay,
- )
+import Run.Event (Event (..))
+import Run.Fold (Triaging (..), replay)
+import Run.State (Refusal, RunState (..), Worker (..), WorkerNode (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (

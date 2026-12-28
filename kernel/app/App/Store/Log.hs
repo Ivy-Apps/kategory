@@ -106,7 +106,7 @@ import Engine.Store.Refused (Refused (..))
 import Engine.Store.Relation (namesUnknown)
 import Engine.Store.Tsv (Result, terminalLines, tsv)
 import Engine.Store.Upcast (Upcasts, shipped)
-import Facts.Gaps.Data.Stored.Gap (gapSourceText, parseGapText)
+import Facts.Gaps.Data.Stored.Gap (gapSourceText, linkingType, parseGapText)
 import Facts.Gaps.Logic.Report (Format, ReportedGap, ofRepo)
 import Facts.Gaps.Logic.Similar (OpenRoot (..))
 import Facts.Gaps.View.Report qualified as GapsReport
@@ -124,7 +124,6 @@ import Facts.Usage.Data.Stored.Usage (
  )
 import Facts.Usage.View.Row qualified as Usage
 import Numeric.Natural (Natural)
-import Run.Codec (linkingType)
 import Run.Event (Envelope (..), Event (GapSame))
 import Run.EventCodec (
     Decoded (..),

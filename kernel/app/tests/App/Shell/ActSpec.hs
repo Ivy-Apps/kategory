@@ -16,7 +16,6 @@ import Data.Traversable (for)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
-import Facts.Questions.Data.Stored.Question (Reply (Chose))
 import Processes.Chief.Data.Stored.Event (
     ActCase (..),
     AnswerBy (UsersWords),
@@ -35,6 +34,7 @@ import Processes.Chief.Testlib.PullGen (approvedSha, blocked, check)
 import Run.Event (Envelope (..), Event (Chief))
 import Run.Event qualified as Event (Event (Answered))
 import Shared.Stored.Id (Digest (..), EventRef (..), SessionId (..), runIdText)
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Url (..))
 import Shared.Testlib.Spelled (oneLine, runId)
 import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)

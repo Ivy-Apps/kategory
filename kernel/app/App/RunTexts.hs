@@ -23,6 +23,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (unqualify)
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Principal (parentRun, principalShape)
 import Engine.Store.Upcast (Upcasts (..), typeOf, upcastFrom)
 import Run.Event
@@ -61,15 +62,13 @@ runTexts :: [Envelope] -> RunTexts
 runTexts logged =
     RunTexts
         { origin = originOf <$> listToMaybe [start | Started start <- events]
-        , goal = snd <$> newestGoal
+        , goal = verbatimText . snd <$> newestGoal
         , instructions =
-            [ verbatimText instruction.text
-            | (n, instruction) <- instructed
+            [ verbatimText said
+            | (n, said) <- instructionsOf kept
             , Just n /= (fst <$> newestGoal)
             ]
-        , answers =
-            concat
-                [replyWords reply : saidBy decider | Answered _ reply _ decider <- events]
+        , answers = answerTexts events
         , notes = [TopicNote topic text | Noted topic text _ _ <- events]
         , links = nubOrd (foldMap linksIn events)
         , files =
@@ -87,23 +86,7 @@ runTexts logged =
             , repo = snd (placeOf start kept)
             , parent = parentRun start.principal
             }
-    instructed =
-        [ (line.seq, instruction) | line <- kept, Instructed instruction _ <- [line.event]
-        ]
-    newestGoal =
-        snd
-            <$> unsnoc
-                [ (n, verbatimText instruction.text)
-                | (n, instruction) <- instructed
-                , instruction.kind == GoalInstruction
-                ]
-
--- | The user's own words, when chief relayed the answer.
-saidBy :: Decider -> [Text]
-saidBy = \case
-    InAgentSession -> []
-    UserSaid words' -> [verbatimText words']
-    ByProof _ -> []
+    newestGoal = snd <$> unsnoc (goalsOf kept)
 
 -- | The URLs a line names: the PR it reviews or goes on with, what a step wrote, a registered one.
 linksIn :: Event -> [Text]
