@@ -25,12 +25,12 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (OpenGraph)
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (Started), Start (..))
 import Hedgehog (cover, discard, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.Handover.Logic.Relay qualified as Relay
 import Processes.Hooks.Logic.Hook qualified as Hook
-import Run.Event (Event (Started))
+import Run.Event (Event (OfEngine))
 import Run.Fold (leadsChildRuns, replay)
 import Run.State (RunState (..), Worker (..), WorkerNode (..))
 import Run.Testlib.LogLines (logOf, start)
@@ -59,7 +59,8 @@ spec = describe "the advice lint" $ do
             (who, from) <- forAllWith (Text.unpack . fst) (Gen.element principals)
             events <- forAll (genAcceptedOn [] flow)
             run <-
-                either (const discard) pure . replay flow . logOf $ Started from :| events
+                either (const discard) pure . replay flow . logOf $
+                    OfEngine (Started from) :| events
             handing <-
                 forAll (Gen.element [Nothing, Just Relay.Drains, Just Relay.HandedOn])
             ending <- forAll (Gen.element endings)

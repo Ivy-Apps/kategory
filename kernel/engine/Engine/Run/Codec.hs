@@ -18,16 +18,22 @@ module Engine.Run.Codec (
     responseModelOf,
     modelData,
     modelOf,
+    toldData,
+    toldOf,
+    weightData,
+    weightOf,
 ) where
 
-import Data.Aeson (Object, (.:?), (.=))
+import Data.Aeson (Object, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, Series)
+import Data.Functor ((<&>))
 import Data.List (sortOn)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Effect (Waiting (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason (..))
+import Engine.Run.Stored.Concern (Concern (..), concernItems)
 import Engine.Run.Stored.Span (
     HandoverReason (..),
     Model (..),
@@ -35,11 +41,15 @@ import Engine.Run.Stored.Span (
     Provider (..),
     Response (..),
     TokenWord (..),
+    Told (..),
     Usage (..),
     namedModel,
     parseModelId,
  )
+import Engine.Run.Stored.Weight (Weight (..))
 import Shared.Stored.Codec (ijsonNatural)
+import Shared.Stored.Fuel (parseByName)
+import Shared.Stored.StepArtifact (named, nonBlankText, parseNonBlank)
 
 -- | A stop as a person reads it: its reason, then why.
 stopText :: Stop StopCause -> Text
@@ -74,7 +84,7 @@ waitingText = \case
 
 {- | A stop on the wire (#360): its hand-back token, and the prefix its why
 takes there: the hand-back's spelling of a stop. The log's is
-"Run.EventCodec"'s @reason@ and @detail@. Chief closes only runs that no
+"Run.Codec"'s @reason@ and @detail@. Chief closes only runs that no
 other run waits on, so nobody is handed its close: it reads there as blocked.
 -}
 stopToken :: StopCause -> (TokenWord, Text)
@@ -194,3 +204,66 @@ modelOf obj = do
         Right model -> pure model
         Left (Provider alone) ->
             fail ("provider_name " <> show (alone :: Text) <> " names no request_model")
+
+{- | A hand-back as its end event tells it: the token, beside it what the
+kernel did not read as @handback_concern@, or in an older log the finding
+bullets it dropped as @handback_dropped@, either not empty, and for a
+rejected one @failed@ with the reason as @handback_error@. An event logged
+before the kernel rejected or dropped any has none of these and reads as
+told. At most one of the three keys: @handback_error@ is refused beside any
+token but @failed@, so a ready hand-back never carries an error.
+-}
+toldData :: Told -> Series
+toldData = \case
+    Told word -> "handback_token" .= tokenWordName word
+    Concerned word concern ->
+        "handback_token" .= tokenWordName word
+            <> "handback_concern" .= concernItems concern
+    Trimmed word dropped ->
+        "handback_token" .= tokenWordName word <> "handback_dropped" .= dropped
+    Rejected reason ->
+        "handback_token" .= tokenWordName FailedWord
+            <> "handback_error" .= nonBlankText reason
+
+toldOf :: Object -> Parser Told
+toldOf obj = do
+    word <-
+        obj .: "handback_token" >>= named "handback token" (parseByName tokenWordName)
+    concern <- obj .:? "handback_concern"
+    dropped <- obj .:? "handback_dropped"
+    error' <- obj .:? "handback_error"
+    case (concern, dropped, error') of
+        (Nothing, Nothing, Nothing) -> pure (Told word)
+        (Just items, Nothing, Nothing) -> pure (Concerned word (Concern items))
+        (Nothing, Just bullets, Nothing) -> pure (Trimmed word bullets)
+        (Nothing, Nothing, Just reason) -> rejected word reason
+        _ ->
+            fail
+                "at most one of \"handback_concern\", \"handback_dropped\" and \"handback_error\""
+  where
+    rejected word reason = case word of
+        FailedWord -> Rejected <$> named "handback error" parseNonBlank reason
+        ReadyWord -> besideToken word
+        NeedsDecisionWord -> besideToken word
+        AwaitWord -> besideToken word
+        BlockedWord -> besideToken word
+    besideToken word =
+        fail
+            ( "\"handback_error\" has no place beside the handback token "
+                <> show (tokenWordName word)
+            )
+
+{- | Only an 'Important' weight writes its key: a payload without one, as
+every one before weights came, is 'Routine'.
+-}
+weightData :: Weight -> Series
+weightData = \case
+    Routine -> mempty
+    Important -> "important" .= True
+
+weightOf :: Object -> Parser Weight
+weightOf obj =
+    obj .:? "important" <&> \case
+        Just True -> Important
+        Just False -> Routine
+        Nothing -> Routine

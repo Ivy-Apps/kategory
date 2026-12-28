@@ -178,7 +178,7 @@ import Engine.Graph.Step (
  )
 import Engine.Plan.Work (Kind (..))
 import Engine.Run.Codec (modelOf, responseModelOf)
-import Engine.Run.Stored.Event (Session (..))
+import Engine.Run.Stored.Event (EngineEvent (Restarted), Session (..))
 import Engine.Run.Stored.Span (
     Checkout,
     Harness,
@@ -230,7 +230,7 @@ import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
 import Run.Claim (Claim (..), latestClaim)
 import Run.Event (
     Envelope (..),
-    Event (HandedOver, Observed, Restarted, Took),
+    Event (HandedOver, Observed, OfEngine, Took),
     Source (..),
     tookEvent,
     tookIn,
@@ -1438,7 +1438,7 @@ restartOf steps source state = case source of
   where
     lost = case drainOf steps state of
         Drained -> Nothing
-        Busy _ -> Just Restarted
+        Busy _ -> Just (OfEngine Restarted)
 
 -- | The agents the run's lead sent that are at work: a step's workers, then the child leads of its fan-outs.
 drainOf :: Steps -> RunState -> Drain

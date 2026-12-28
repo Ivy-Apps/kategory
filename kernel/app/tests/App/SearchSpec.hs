@@ -10,7 +10,11 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
-import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    EngineEvent (..),
+    Start (..),
+ )
 import Engine.Store.Query (Bounds (..), parseSince)
 import Engine.Store.Search (searchWords)
 import Run.Event
@@ -217,7 +221,7 @@ spec = describe "App.Search" $ do
                         "r1"
                         user
                         Nothing
-                        (onDay (Overridden (StateName "plan") "a Zebra by hand" :| []))
+                        (onDay (OfEngine (Overridden (StateName "plan") "a Zebra by hand") :| []))
                     ]
             (found, rows) <- withSystemTempDirectory "state-search" $ \dir -> do
                 atStore dir (writeLogs logs)
@@ -261,7 +265,7 @@ spec = describe "App.Search" $ do
         NonEmpty.zipWith
             (\n (on, event) -> Envelope Cli n (day' on) (runId name) Nothing Nothing event)
             (1 :| [2 ..])
-            ((day, Started (begin flow principal repo)) `NonEmpty.cons` lines')
+            ((day, OfEngine (Started (begin flow principal repo))) `NonEmpty.cons` lines')
     begin flow principal repo =
         Start
             flow
@@ -280,7 +284,7 @@ spec = describe "App.Search" $ do
     ownRun name events =
         inSession session <$> logOn name user Nothing (onDay events)
     launching name day title =
-        logWith (Leads Fleet) name user Nothing . pure . (day,) . Launched $
+        logWith (Leads Fleet) name user Nothing . pure . (day,) . OfEngine . Launched $
             AgentLaunch
                 (Repo "o" "r")
                 (absolutePath "/launched")
@@ -305,7 +309,7 @@ spec = describe "App.Search" $ do
         , logOn "mislogged" user Nothing . onDay $
             goal "Print the size of each package after a release"
                 :| [ noted "flaky listener port"
-                   , Voided 3 "a note of another run"
+                   , OfEngine (Voided 3 "a note of another run")
                    , noted "The sizes go in the release notes."
                    ]
         , logWith (Leads Fleet) "fleet" user Nothing . onDay $
@@ -401,7 +405,7 @@ spec = describe "App.Search" $ do
     engineerRun name aim said = logOn name user Nothing (onDay (goal aim :| [noted said]))
     zebra = noted "zebra"
     goal = goalTold
-    stopped = Stopped (Stop (Gave Blocked) "out of options")
+    stopped = OfEngine (Stopped (Stop (Gave Blocked) "out of options"))
     draft = DraftPr (Url "https://github.com/o/r/pull/1") (Branch "main") (Branch "work")
     readyLine = "or search every stored text: state sql \"" <> readySql <> "\"\n"
 

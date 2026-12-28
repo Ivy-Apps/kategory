@@ -11,9 +11,10 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (Day, fromGregorian)
 import Engine.Graph.Flow (AgentRole (..))
-import Engine.Run.Stored.Event (Session (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Session (..))
 import Engine.Run.Stored.Span (Harness (..), SpanOrigin (..))
 import Engine.Testlib.ChildGen (genStop)
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -233,11 +234,12 @@ spec = describe "Processes.Handover.Logic.Relay" $ do
                 origin (a <> b) === (origin a <|> origin b)
 
         it "keeps where the run's lead was first launched over a resumed session's" $
-            origin [startedIn (Just repo), Restarted, startedIn (Just tenX)]
+            origin [startedIn (Just repo), OfEngine Restarted, startedIn (Just tenX)]
                 `shouldBe` Just repo
 
         it "names none for a run whose sessions name no launch dir" $
-            origin [startedIn Nothing, Restarted, startedIn Nothing] `shouldBe` Nothing
+            origin [startedIn Nothing, OfEngine Restarted, startedIn Nothing]
+                `shouldBe` Nothing
 
     describe "draining" $ do
         it "drains from a drain_started until the next handover" . hedgehog $ do
@@ -318,7 +320,7 @@ spec = describe "Processes.Handover.Logic.Relay" $ do
                 spawnedSince <- forAll (Gen.int (Range.linear 0 4))
                 task <- forAll genTaskRef
                 role <- forAll genOtherRole
-                let records = map Spawning
+                let records = map (OfWorkgraph . Spawning)
                     spawns n = replicate n (leadSpawn role)
                     logged =
                         events
@@ -334,7 +336,8 @@ spec = describe "Processes.Handover.Logic.Relay" $ do
         it "still owes a spawn after a researcher's spawn: it pays no debt" . hedgehog $ do
             events <- forAll genLog
             task <- forAll genTaskRef
-            owedIn (events <> [Spawning task, drainStarted, leadSpawn researcher])
+            owedIn
+                (events <> [OfWorkgraph (Spawning task), drainStarted, leadSpawn researcher])
                 === Owes (task.task :| [])
 
         it "still owes a spawn after a continuation of the lead's span: it is no spawn"
@@ -344,13 +347,15 @@ spec = describe "Processes.Handover.Logic.Relay" $ do
                 task <- forAll genTaskRef
                 role <- forAll genOtherRole
                 let continuation = leadSpan (Continues (SpanId 1)) role
-                owedIn (events <> [Spawning task, drainStarted, continuation])
+                owedIn (events <> [OfWorkgraph (Spawning task), drainStarted, continuation])
                     === Owes (task.task :| [])
 
         it "owes nothing once a restart freed the tasks" . hedgehog $ do
             events <- forAll genLog
             task <- forAll genTaskRef
-            owedIn (events <> [Spawning task, Restarted, drainStarted]) === OwesNone
+            owedIn
+                (events <> [OfWorkgraph (Spawning task), OfEngine Restarted, drainStarted])
+                === OwesNone
 
     describe "the 10x cap" $ do
         it "refuses a child lead past 10 at work, and no other role" . hedgehog $ do
@@ -595,8 +600,10 @@ shown said = fromMaybe (ShownOther said) $ case Text.words said of
 -- | A Claude Code session started by @state init@, launched here.
 startedIn :: Maybe AbsPath -> Event
 startedIn dir =
-    SessionStarted
-        (Session (Harness "claude-code") Nothing dir (ByInit Nothing) Nothing)
+    OfEngine
+        ( SessionStarted
+            (Session (Harness "claude-code") Nothing dir (ByInit Nothing) Nothing)
+        )
 
 repo :: AbsPath
 repo = absolutePath "/home/u/repo"
@@ -617,7 +624,7 @@ genLog = do
             ( Gen.frequency
                 [ (2, genHandover)
                 , (3, SelfResumed <$> genSelfResume)
-                , (1, pure Restarted)
+                , (1, pure (OfEngine Restarted))
                 ]
             )
 
@@ -681,13 +688,15 @@ resumedSession :: Envelope
 resumedSession = (line 1 resumed) {session = Just predecessor}
   where
     resumed =
-        SessionStarted
-            ( Session
-                (Harness "claude-code")
-                Nothing
-                Nothing
-                (ByHarness Trigger.Resumed)
-                Nothing
+        OfEngine
+            ( SessionStarted
+                ( Session
+                    (Harness "claude-code")
+                    Nothing
+                    Nothing
+                    (ByHarness Trigger.Resumed)
+                    Nothing
+                )
             )
 
 -- | This session's turn ended: its Stop hook armed the wake.
@@ -722,7 +731,7 @@ genUnrelated = Gen.filter (not . related . (.event)) genEnvelope
     related event =
         not . null $
             [() | SelfResumed (SuccessorLaunched _) <- [event]]
-                <> [() | SessionStarted Session {trigger = ByInit _} <- [event]]
+                <> [() | OfEngine (SessionStarted Session {trigger = ByInit _}) <- [event]]
                 <> [() | Observed (WakeArmed _) <- [event]]
 
 -- | A dir as init logs it, with no slash at its end.

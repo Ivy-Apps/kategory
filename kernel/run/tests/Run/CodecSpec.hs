@@ -1,7 +1,7 @@
 {- | An envelope as an @events@ row and back, the @runs@ row of a run's
 first event, and the payload's JSON: its bytes, its laws and its spellings.
 -}
-module Run.EventCodecSpec (spec) where
+module Run.CodecSpec (spec) where
 
 import Data.Aeson (Object, Value (..), encode, toJSON, withObject, (.:))
 import Data.Aeson qualified as Aeson
@@ -41,6 +41,7 @@ import Engine.Run.Stored.Child (
  )
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Event (
+    EngineEvent (..),
     Note (..),
     RefusalCode (..),
     Session (..),
@@ -77,7 +78,9 @@ import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Upcast (shipped)
 import Engine.Testlib.SpanGen (genResponse)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
+import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
+import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
     Evidence (..),
@@ -92,6 +95,7 @@ import Facts.Gaps.Data.Stored.Gap (
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap, gapText)
+import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
@@ -102,6 +106,7 @@ import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Codec (questionKindName)
 import Facts.Questions.Data.Stored.Decider (
@@ -117,6 +122,7 @@ import Facts.Questions.Data.Stored.Question (
     Proposal (..),
     Question (..),
  )
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Cause qualified as Cause (
     LaneSlot (..),
     Listing (..),
@@ -191,6 +197,7 @@ import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genTier)
 import Facts.Review.Testlib.ShardGen (genShard, plannedShard)
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (
@@ -240,6 +247,15 @@ import Processes.Hooks.Data.Stored.Observation (
     sessionEndReasonText,
  )
 import Run.Catalog (AnyOutcome, outcome)
+import Run.Codec (
+    Decoded (..),
+    RetiredEvent (..),
+    UnknownEvent (..),
+    decodeRow,
+    dumpLine,
+    eventRow,
+    runRow,
+ )
 import Run.Event (
     Envelope (..),
     Event (..),
@@ -248,15 +264,6 @@ import Run.Event (
     labelsOf,
     stepTook,
     tookIn,
- )
-import Run.EventCodec (
-    Decoded (..),
-    RetiredEvent (..),
-    UnknownEvent (..),
-    decodeRow,
-    dumpLine,
-    eventRow,
-    runRow,
  )
 import Run.Testlib.EventGen (
     actOn,
@@ -400,7 +407,9 @@ spec = describe "Run.EventCodec" $ do
                 cover 10 "pr-review" (reviewed == PrReview)
                 let flow = Reviews reviewed (ReviewsFrom (Branch "main"))
                 tripping
-                    e {event = Started (Start flow notes principal interface dir repo began)}
+                    e
+                        { event = OfEngine (Started (Start flow notes principal interface dir repo began))
+                        }
                     eventRow
                     (known . decodeRow shipped)
 
@@ -492,7 +501,8 @@ spec = describe "Run.EventCodec" $ do
                 cover 5 "chief, on a repo file" $ case decider of
                     ByProof Proof {foundIn = RepoFile {}} -> True
                     _ -> False
-                let answeredBy who = e {event = Answered (QId (runId "c1") 3) (Chose "A") TheUser who}
+                let answeredBy who =
+                        e {event = OfQuestion (Answered (QId (runId "c1") 3) (Chose "A") TheUser who)}
                     inSession' = answeredBy InAgentSession
                     row = eventRow (answeredBy decider)
                 tripping (answeredBy decider) eventRow (known . decodeRow shipped)
@@ -509,7 +519,7 @@ spec = describe "Run.EventCodec" $ do
                 instruction <- forAll genInstruction
                 cover 20 "about a question" (isJust instruction.about)
                 cover 20 "about none" (null instruction.about)
-                let told i = e {event = Instructed i (Just 4)}
+                let told i = e {event = OfNote (Instructed i (Just 4))}
                     plain = told (Instruction instruction.kind instruction.text Nothing)
                     row = eventRow (told instruction)
                 tripping (told instruction) eventRow (known . decodeRow shipped)
@@ -540,7 +550,7 @@ spec = describe "Run.EventCodec" $ do
             it (Text.unpack spelled) $
                 eventOf
                     (stored "stop" ("{\"reason\":\"" <> spelled <> "\",\"detail\":\"why\"}"))
-                    `shouldBe` Right (Stopped (Stop (Gave reason) "why"))
+                    `shouldBe` Right (OfEngine (Stopped (Stop (Gave reason) "why")))
 
     it
         "reads a child's hand-back that chief's close ended as unknown: nothing writes one"
@@ -553,13 +563,15 @@ spec = describe "Run.EventCodec" $ do
             readsAsUnknown . eventRow $
                 refused
                     { event =
-                        Instructed
-                            ( Instruction
-                                kind
-                                (verbatim "K52 B")
-                                (Just (About (QId (runId "c1") 3) (Chose "B")))
+                        OfNote
+                            ( Instructed
+                                ( Instruction
+                                    kind
+                                    (verbatim "K52 B")
+                                    (Just (About (QId (runId "c1") 3) (Chose "B")))
+                                )
+                                Nothing
                             )
-                            Nothing
                     }
 
     it "decode_is_total: any row decodes, its type and data kept when not known"
@@ -635,7 +647,7 @@ spec = describe "Run.EventCodec" $ do
     describe "span_ended" $ do
         let ended =
                 eventRow
-                    (line 2 (SpanEnded (SpanId 1) (NoHandback Nothing) unreported Nothing))
+                    (line 2 (OfEngine (SpanEnded (SpanId 1) (NoHandback Nothing) unreported Nothing)))
             endedAs payload = eventOf ended {Row.payload = payload}
         it
             "reads only ok with a token and its hand-back, or error with its type and neither"
@@ -672,22 +684,26 @@ spec = describe "Run.EventCodec" $ do
             endedAs
                 "{\"span\":1,\"status_code\":\"ok\",\"handback_token\":\"failed\",\"handback\":\"FAILED x\"}"
                 `shouldBe` Right
-                    ( SpanEnded
-                        (SpanId 1)
-                        (WithHandback (Told FailedWord) "FAILED x")
-                        unreported
-                        Nothing
+                    ( OfEngine
+                        ( SpanEnded
+                            (SpanId 1)
+                            (WithHandback (Told FailedWord) "FAILED x")
+                            unreported
+                            Nothing
+                        )
                     )
         it
             "reads handback_error beside failed as the kernel's rejection, with its reason"
             $ endedAs
                 "{\"span\":1,\"status_code\":\"ok\",\"handback_token\":\"failed\",\"handback_error\":\"no Coverage\",\"handback\":\"READY\"}"
                 `shouldBe` Right
-                    ( SpanEnded
-                        (SpanId 1)
-                        (WithHandback (Rejected (titled "no Coverage")) "READY")
-                        unreported
-                        Nothing
+                    ( OfEngine
+                        ( SpanEnded
+                            (SpanId 1)
+                            (WithHandback (Rejected (titled "no Coverage")) "READY")
+                            unreported
+                            Nothing
+                        )
                     )
         it "refuses handback_error beside any token but failed, or beside no hand-back" $
             map
@@ -708,7 +724,9 @@ spec = describe "Run.EventCodec" $ do
                 ]
                 `shouldSatisfy` \case
                     [ Right
-                            (SpanEnded _ (WithHandback (Trimmed ReadyWord ("F2 :3" :| [])) "READY") _ _)
+                            ( OfEngine
+                                    (SpanEnded _ (WithHandback (Trimmed ReadyWord ("F2 :3" :| [])) "READY") _ _)
+                                )
                         , Left _
                         , Left _
                         ] -> True
@@ -724,14 +742,16 @@ spec = describe "Run.EventCodec" $ do
                 ]
                 `shouldSatisfy` \case
                     [ Right
-                            ( SpanEnded
-                                    _
-                                    ( WithHandback
-                                            (Concerned BlockedWord (Concern ("No `## Coverage` section." :| [])))
-                                            "BLOCKED"
+                            ( OfEngine
+                                    ( SpanEnded
+                                            _
+                                            ( WithHandback
+                                                    (Concerned BlockedWord (Concern ("No `## Coverage` section." :| [])))
+                                                    "BLOCKED"
+                                                )
+                                            _
+                                            _
                                         )
-                                    _
-                                    _
                                 )
                         , Left _
                         , Left _
@@ -749,8 +769,10 @@ spec = describe "Run.EventCodec" $ do
                 ]
                 `shouldSatisfy` \case
                     [ Right
-                            (SpanEnded _ _ Response {responseModel = Just (ModelId "claude-opus-4-5")} _)
-                        , Right (SpanEnded _ _ Response {responseModel = Nothing} _)
+                            ( OfEngine
+                                    (SpanEnded _ _ Response {responseModel = Just (ModelId "claude-opus-4-5")} _)
+                                )
+                        , Right (OfEngine (SpanEnded _ _ Response {responseModel = Nothing} _))
                         , Left _
                         ] -> True
                     _ -> False
@@ -765,8 +787,10 @@ spec = describe "Run.EventCodec" $ do
                 ]
                 `shouldSatisfy` \case
                     [ Right
-                            (SpanEnded _ _ _ (Just (Sha "0123456789abcdef0123456789abcdef01234567")))
-                        , Right (SpanEnded _ _ _ Nothing)
+                            ( OfEngine
+                                    (SpanEnded _ _ _ (Just (Sha "0123456789abcdef0123456789abcdef01234567")))
+                                )
+                        , Right (OfEngine (SpanEnded _ _ _ Nothing))
                         , Left _
                         ] -> True
                     _ -> False
@@ -776,11 +800,13 @@ spec = describe "Run.EventCodec" $ do
             $ endedAs
                 "{\"span\":1,\"status_code\":\"error\",\"error_type\":\"no_handback\",\"input_tokens\":1200,\"context_peak_tokens\":900}"
                 `shouldBe` Right
-                    ( SpanEnded
-                        (SpanId 1)
-                        (NoHandback Nothing)
-                        (Response (Usage (Just 1200) Nothing Nothing Nothing (Just 900)) Nothing)
-                        Nothing
+                    ( OfEngine
+                        ( SpanEnded
+                            (SpanId 1)
+                            (NoHandback Nothing)
+                            (Response (Usage (Just 1200) Nothing Nothing Nothing (Just 900)) Nothing)
+                            Nothing
+                        )
                     )
 
         it "a_count_or_model_not_reported_is_left_out_never_0" . hedgehog $ do
@@ -798,7 +824,9 @@ spec = describe "Run.EventCodec" $ do
                         ]
                     ]
             case payloadValue
-                (eventRow (line 2 (SpanEnded (SpanId 1) (NoHandback Nothing) response Nothing))).payload of
+                ( eventRow
+                    (line 2 (OfEngine (SpanEnded (SpanId 1) (NoHandback Nothing) response Nothing)))
+                ).payload of
                 Object obj ->
                     Set.fromList (map Key.toText (KeyMap.keys obj))
                         === Set.fromList (["span", "status_code", "error_type"] <> counts)
@@ -808,17 +836,19 @@ spec = describe "Run.EventCodec" $ do
 
     describe "span_started" $ do
         let spawnedIn step checkout =
-                SpanStarted
-                    ( SpanStart
-                        (AgentRole "implementer")
-                        (AgentRole "implementer")
-                        (Harness "claude-code")
-                        "build"
-                        Nothing
-                        Nothing
-                        step
-                        checkout
-                        Fresh
+                OfEngine
+                    ( SpanStarted
+                        ( SpanStart
+                            (AgentRole "implementer")
+                            (AgentRole "implementer")
+                            (Harness "claude-code")
+                            "build"
+                            Nothing
+                            Nothing
+                            step
+                            checkout
+                            Fresh
+                        )
                     )
             spawnedAt step = spawnedIn step NoRepo
             startedAs payload =
@@ -867,7 +897,7 @@ spec = describe "Run.EventCodec" $ do
                     Review.Blocker
             range = Review.spanning (Review.line 42) (Review.line 44)
             ranged = raised {Review.location = AtLines (Review.path "src/Main.hs") range}
-            thisRound = FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing))
+            thisRound = OfReview . FindingRaised (Log.At (Log.ThisRound Log.WholeDiff Nothing))
             row = eventRow (line 2 (thisRound raised))
             decoded payload = eventOf row {Row.payload = payload}
             fields =
@@ -888,9 +918,11 @@ spec = describe "Run.EventCodec" $ do
         it "reads the span of the reviewer that raised a finding this round" $
             decoded ("{" <> fields <> ",\"shard\":\"api\",\"span\":5}")
                 `shouldBe` Right
-                    ( FindingRaised
-                        (Log.At (Log.ThisRound (Log.Planned (shardId "api")) (Just (SpanId 5))))
-                        raised
+                    ( OfReview
+                        ( FindingRaised
+                            (Log.At (Log.ThisRound (Log.Planned (shardId "api")) (Just (SpanId 5))))
+                            raised
+                        )
                     )
         it "refuses a span beside a posted round or a concern" $
             map
@@ -906,7 +938,9 @@ spec = describe "Run.EventCodec" $ do
                 [ "{" <> fields <> ",\"from_concern\":\"1.blockers.c2\"}"
                 , "{" <> fields <> ",\"shard\":\"api\",\"from_concern\":\"1.blockers.c2\"}"
                 ]
-                `shouldBe` replicate 2 (Right (FindingRaised (Log.FromConcern (Review.no 2)) raised))
+                `shouldBe` replicate
+                    2
+                    (Right (OfReview (FindingRaised (Log.FromConcern (Review.no 2)) raised)))
         it
             "refuses a concern of another round or reviewer than the finding's, or beside a posted round"
             $ map
@@ -918,7 +952,8 @@ spec = describe "Run.EventCodec" $ do
                 `shouldBe` [False, False, False]
         it "reads a posted finding's round" $
             decoded ("{" <> fields <> ",\"posted\":3}")
-                `shouldBe` Right (FindingRaised (Log.At (Log.PostedIn (Review.round' 3))) raised)
+                `shouldBe` Right
+                    (OfReview (FindingRaised (Log.At (Log.PostedIn (Review.round' 3))) raised))
         it "refuses a posted finding that names a shard, or round 0" $
             map
                 (isRight . decoded)
@@ -953,13 +988,15 @@ spec = describe "Run.EventCodec" $ do
                             { Row.payload = "{\"" <> key <> "\":\"" <> raw <> "\"}"
                             }
             concat
-                [ [ decoded (SliceDropped (sliceId "s1")) "slice" raw
-                  , decoded (ShardDropped (shardId "api")) "shard" raw
+                [ [ decoded (OfWorkgraph (SliceDropped (sliceId "s1"))) "slice" raw
+                  , decoded (OfReview (ShardDropped (shardId "api"))) "shard" raw
                   ]
                 | raw <- ids
                 ]
                 `shouldBe` concat
-                    [ [Right (SliceDropped slice), Right (ShardDropped shard)]
+                    [ [ Right (OfWorkgraph (SliceDropped slice))
+                      , Right (OfReview (ShardDropped shard))
+                      ]
                     | raw <- ids
                     , Right slice <- [parseSliceId raw]
                     , Right shard <- [parseShardId raw]
@@ -1007,7 +1044,9 @@ spec = describe "Run.EventCodec" $ do
         $ do
             let fid = Review.findingId "1.blockers.1"
                 triaged =
-                    reviewRows {event = FindingTriaged fid (Review.Kept Review.Major Review.Other)}
+                    reviewRows
+                        { event = OfReview (FindingTriaged fid (Review.Kept Review.Major Review.Other))
+                        }
                 -- A row as a version 1 kernel wrote it, after its finding id.
                 v1Row fields =
                     (eventRow triaged)
@@ -1041,7 +1080,7 @@ spec = describe "Run.EventCodec" $ do
                 . hedgehog
                 $ do
                     (fields, decision) <- forAll (Gen.choice [genKept, genDropped])
-                    eventOf (v1Row fields) === Right (FindingTriaged fid decision)
+                    eventOf (v1Row fields) === Right (OfReview (FindingTriaged fid decision))
 
             it "reads a version 1 triage with a word no kernel wrote as unknown"
                 . readsAsUnknown
@@ -1176,7 +1215,7 @@ spec = describe "Run.EventCodec" $ do
             decodedWith payload = eventOf row {Row.payload = payload}
             withoutBots = without "bots" row.payload
             botsIn = fmap $ \case
-                ReviewGathered _ (Log.Conversation c) -> c.bots
+                OfReview (ReviewGathered _ (Log.Conversation c)) -> c.bots
                 _ -> []
         it "reads its bots back, and none from a line without the key" $
             (botsIn (decodedWith row.payload), botsIn (decodedWith (jsonText withoutBots)))
@@ -1189,15 +1228,17 @@ spec = describe "Run.EventCodec" $ do
 
     describe "a shard's scope" $ do
         let shard scope =
-                ShardPlanned
-                    ( Log.Shard
-                        (shardId "api")
-                        (titled "the API")
-                        (titled "it changes")
-                        (Review.path "src" :| [])
-                        []
-                        []
-                        scope
+                OfReview
+                    ( ShardPlanned
+                        ( Log.Shard
+                            (shardId "api")
+                            (titled "the API")
+                            (titled "it changes")
+                            (Review.path "src" :| [])
+                            []
+                            []
+                            scope
+                        )
                     )
             decodedWith keys =
                 eventOf
@@ -1218,8 +1259,8 @@ spec = describe "Run.EventCodec" $ do
             it "writes a shard and a planted reviewer at version 2" $
                 map
                     (\event -> (eventRow (line 2 event)).schemaVersion)
-                    [ ShardPlanned (plannedShard (shardId "api"))
-                    , ReviewerPlanted (Placed (Locked DataModel) Log.WholeDiff)
+                    [ OfReview (ShardPlanned (plannedShard (shardId "api")))
+                    , OfReview (ReviewerPlanted (Placed (Locked DataModel) Log.WholeDiff))
                     ]
                     `shouldBe` [2, 2]
 
@@ -1229,7 +1270,11 @@ spec = describe "Run.EventCodec" $ do
                 $ do
                     event <-
                         forAll
-                            (Gen.choice [ShardPlanned <$> genShard, ReviewerPlanted <$> genPlaced])
+                            ( Gen.choice
+                                [ OfReview . ShardPlanned <$> genShard
+                                , OfReview . ReviewerPlanted <$> genPlaced
+                                ]
+                            )
                     after <- forAll (Gen.list (Range.linear 0 3) genText)
                     let row = eventRow (line 2 event)
                         v1Payload =
@@ -1257,9 +1302,11 @@ spec = describe "Run.EventCodec" $ do
                 eventOf row {Row.schemaVersion = 1, Row.payload = v1Payload} === Right event
 
     describe "a slice's worktree and size" $ do
-        let merged counted = SliceMoved (sliceId "s1") (SliceMerged mergeHead counted)
+        let merged counted = OfWorkgraph (SliceMoved (sliceId "s1") (SliceMerged mergeHead counted))
             mergeHead = Sha "0123456789abcdef0123456789abcdef01234567"
-            cut = SliceMoved (sliceId "s1") (WorktreeCut (absolutePath "/work/p3-parser"))
+            cut =
+                OfWorkgraph
+                    (SliceMoved (sliceId "s1") (WorktreeCut (absolutePath "/work/p3-parser")))
             decodedAs event payload = eventOf (eventRow (line 2 event)) {Row.payload = payload}
             mergedWith keys =
                 decodedAs
@@ -1291,9 +1338,11 @@ spec = describe "Run.EventCodec" $ do
 
     it "reads a verifier group from 1, and refuses group 0" $
         let planted =
-                VerifierPlanted
-                    (Verification.VerifierGroup 1)
-                    (Review.findingId "1.blockers.1" :| [])
+                OfReview
+                    ( VerifierPlanted
+                        (Verification.VerifierGroup 1)
+                        (Review.findingId "1.blockers.1" :| [])
+                    )
             decodedAs group =
                 eventOf
                     (eventRow (line 2 planted))
@@ -1302,7 +1351,7 @@ spec = describe "Run.EventCodec" $ do
          in (decodedAs "1", isRight (decodedAs "0")) `shouldBe` (Right planted, False)
 
     describe "a slice's job" $ do
-        let added = SliceAdded . Slice (sliceId "s1") [] (titled "build s1")
+        let added = OfWorkgraph . SliceAdded . Slice (sliceId "s1") [] (titled "build s1")
             withRows keys =
                 eventOf
                     (eventRow (line 2 (added Builds)))
@@ -1351,7 +1400,7 @@ spec = describe "Run.EventCodec" $ do
             `shouldBe` [True, True, True, True]
 
     it "reads a gap logged before gaps named their source as the harness's" $
-        let gap = Gapped (bareGap "slow")
+        let gap = OfGap (Gapped (bareGap "slow"))
          in eventOf
                 (eventRow (line 1 gap))
                     { Row.payload =
@@ -1409,11 +1458,16 @@ spec = describe "Run.EventCodec" $ do
                 "{\"child\":\"c1\",\"kind\":\"finished\",\"summary\":\"READY\"}"
             ]
             `shouldBe` [ Right
-                            ( RuledOn
-                                (QId (runId "c1") 3)
-                                (Proposal (oneLine "v2") (oneLine "why") (oneLine "none") Nothing Routine)
+                            ( OfQuestion
+                                ( RuledOn
+                                    (QId (runId "c1") 3)
+                                    (Proposal (oneLine "v2") (oneLine "why") (oneLine "none") Nothing Routine)
+                                )
                             )
-                       , Right (HandedBack (runId "c1") Nothing (Finished (oneLine "READY") Routine))
+                       , Right
+                            ( OfWorkgraph
+                                (HandedBack (runId "c1") Nothing (Finished (oneLine "READY") Routine))
+                            )
                        ]
 
     it "reads an aliased type as the type it names" $
@@ -1497,7 +1551,7 @@ spec = describe "Run.EventCodec" $ do
 
     it "refuses a run's event inside a scope: only a step's outcome is named so" $
         decodeLine
-            ( dumped (Extended "why")
+            ( dumped (OfEngine (Extended "why"))
                 `replacing` ("\"type\":\"extend\"", "\"type\":\"security/extend\"")
             )
             `shouldSatisfy` malformed
@@ -1574,7 +1628,7 @@ spec = describe "Run.EventCodec" $ do
 
     it "reads a voided seq of 2^53 - 1, I-JSON's largest integer" $
         (.event) <$> decodeLine (voidingSeq "9007199254740991")
-            `shouldBe` Right (Voided 9007199254740991 "r")
+            `shouldBe` Right (OfEngine (Voided 9007199254740991 "r"))
 
     it "reads a voided seq of 2^53, past I-JSON's integers, as unknown" $
         decodeLine (voidingSeq "9007199254740992") `shouldSatisfy` malformed
@@ -1582,9 +1636,11 @@ spec = describe "Run.EventCodec" $ do
     it "refuses a ruling whose answer breaks the line" $
         decodeLine
             ( dumped
-                ( RuledOn
-                    (QId (runId "c1") 3)
-                    (Proposal (oneLine "v2") (oneLine "why") (oneLine "cost") Nothing Routine)
+                ( OfQuestion
+                    ( RuledOn
+                        (QId (runId "c1") 3)
+                        (Proposal (oneLine "v2") (oneLine "why") (oneLine "cost") Nothing Routine)
+                    )
                 )
                 `replacing` ("\"answer\":\"v2\"", "\"answer\":\"v2\\nREADY\"")
             )
@@ -1592,21 +1648,25 @@ spec = describe "Run.EventCodec" $ do
 
     it "refuses an instruction whose words are blank" $
         decodeLine
-            ( dumped (Instructed (Instruction RuleInstruction (verbatim "x") Nothing) Nothing)
+            ( dumped
+                (OfNote (Instructed (Instruction RuleInstruction (verbatim "x") Nothing) Nothing))
                 `replacing` ("\"text\":\"x\"", "\"text\":\" \\n \"")
             )
             `shouldSatisfy` malformed
 
     it "refuses an AWAIT that names nothing it awaits" $
         decodeLine
-            ( dumped (HandedBack (runId "c1") Nothing (Awaits Merge (oneLine "https://pr/1")))
+            ( dumped
+                ( OfWorkgraph
+                    (HandedBack (runId "c1") Nothing (Awaits Merge (oneLine "https://pr/1")))
+                )
                 `replacing` (",\"on\":\"merge\"", "")
             )
             `shouldSatisfy` malformed
 
     it "refuses a retag to any kind but security" $
         decodeLine
-            ( dumped (RetaggedSecurity (QId (runId "c1") 3))
+            ( dumped (OfQuestion (RetaggedSecurity (QId (runId "c1") 3)))
                 `replacing` ("\"question_kind\":\"security\"", "\"question_kind\":\"design\"")
             )
             `shouldSatisfy` malformed
@@ -1620,7 +1680,9 @@ spec = describe "Run.EventCodec" $ do
             based deps =
                 Known
                     refused
-                        { event = TaskBaseChanged (TaskRef (TaskId "t1") 9) OnDefault (titled "r") deps
+                        { event =
+                            OfWorkgraph
+                                (TaskBaseChanged (TaskRef (TaskId "t1") 9) OnDefault (titled "r") deps)
                         }
         it "reads a row with no deps key, as written before the key, as kept" $
             decodeRow shipped (row "") `shouldBe` based DepsKept
@@ -1632,9 +1694,11 @@ spec = describe "Run.EventCodec" $ do
     describe "a reviewer's hand-back" $ do
         let row = stored "reviewer_handed_back"
             textless handback =
-                ReviewerMoved
-                    (Slot (GroupId 1) Log.WholeDiff)
-                    (ReviewerHandedBack handback Nothing)
+                OfReview
+                    ( ReviewerMoved
+                        (Slot (GroupId 1) Log.WholeDiff)
+                        (ReviewerHandedBack handback Nothing)
+                    )
         it
             "reads a row with no handback key, as written before the key, as one with no text"
             $ decodeRow shipped (row "{\"reviewer\":\"G1\",\"handback_token\":\"ready\"}")
@@ -1652,7 +1716,8 @@ spec = describe "Run.EventCodec" $ do
     stored kind payload = (eventRow refused) {Row.eventType = kind, Row.payload = payload}
     -- A session start that names no transcript and no directory.
     sessionOf harness origin model =
-        SessionStarted (Session (Harness harness) Nothing Nothing origin model)
+        OfEngine
+            (SessionStarted (Session (Harness harness) Nothing Nothing origin model))
     refused =
         Envelope
             { source = Cli
@@ -1661,24 +1726,26 @@ spec = describe "Run.EventCodec" $ do
             , run = runId "00010203"
             , head = Nothing
             , session = Nothing
-            , event = Refused (Note (RefusalCode "no_edge") "n" "f")
+            , event = OfEngine (Refused (Note (RefusalCode "no_edge") "n" "f"))
             }
     begun =
         refused
             { seq = 1
             , run = runId "0a0b0c0d"
             , event =
-                Started
-                    Start
-                        { flow = Leads Engineer
-                        , notes = "/child"
-                        , principal =
-                            ByRole (Parent (runId "00010203") (InFan (Tasked (TaskId "t1")))) OwnPr minBound
-                        , interface = Set.empty
-                        , worktree = absolutePath "/work"
-                        , repo = Nothing
-                        , deadline = Nothing
-                        }
+                OfEngine
+                    ( Started
+                        Start
+                            { flow = Leads Engineer
+                            , notes = "/child"
+                            , principal =
+                                ByRole (Parent (runId "00010203") (InFan (Tasked (TaskId "t1")))) OwnPr minBound
+                            , interface = Set.empty
+                            , worktree = absolutePath "/work"
+                            , repo = Nothing
+                            , deadline = Nothing
+                            }
+                    )
             }
 
 -- | The envelope a row decodes to, or why not.
@@ -1838,253 +1905,311 @@ it holds: its golden is @payload/<type>.json@.
 -}
 eventGoldens :: [NonEmpty Event]
 eventGoldens =
-    [ Started
-        ( Start
-            (Leads Engineer)
-            "/notes/r7f2"
-            (ByUser OwnPr)
-            (Set.fromList [minBound ..])
-            (absolutePath "/work/r7f2")
-            (Just (Repo "o" "r"))
-            (Just (UTCTime (fromGregorian 2026 12 10) 43200))
+    [ OfEngine
+        ( Started
+            ( Start
+                (Leads Engineer)
+                "/notes/r7f2"
+                (ByUser OwnPr)
+                (Set.fromList [minBound ..])
+                (absolutePath "/work/r7f2")
+                (Just (Repo "o" "r"))
+                (Just (UTCTime (fromGregorian 2026 12 10) 43200))
+            )
         )
-        :| [ Started
-                ( Start
-                    (Leads Architect)
-                    "/n"
-                    (ByCaller (RoundOn pr))
-                    Set.empty
-                    (absolutePath "/w")
-                    Nothing
-                    Nothing
+        :| [ OfEngine
+                ( Started
+                    ( Start
+                        (Leads Architect)
+                        "/n"
+                        (ByCaller (RoundOn pr))
+                        Set.empty
+                        (absolutePath "/w")
+                        Nothing
+                        Nothing
+                    )
                 )
-           , Started
-                ( Start
-                    (Leads TenX)
-                    "/n"
-                    (ByRole (Parent parent (InFan (Tasked (TaskId "t1")))) OwnPr ChildConfirms)
-                    (Set.singleton Await)
-                    (absolutePath "/w")
-                    Nothing
-                    Nothing
+           , OfEngine
+                ( Started
+                    ( Start
+                        (Leads TenX)
+                        "/n"
+                        (ByRole (Parent parent (InFan (Tasked (TaskId "t1")))) OwnPr ChildConfirms)
+                        (Set.singleton Await)
+                        (absolutePath "/w")
+                        Nothing
+                        Nothing
+                    )
                 )
-           , Started
-                ( Start
-                    (Leads Engineer)
-                    "/n"
-                    (ByRole (Parent parent (InFan Untasked)) (RoundOn pr) ParentDecided)
-                    Set.empty
-                    (absolutePath "/w")
-                    Nothing
-                    Nothing
+           , OfEngine
+                ( Started
+                    ( Start
+                        (Leads Engineer)
+                        "/n"
+                        (ByRole (Parent parent (InFan Untasked)) (RoundOn pr) ParentDecided)
+                        Set.empty
+                        (absolutePath "/w")
+                        Nothing
+                        Nothing
+                    )
                 )
-           , Started
-                ( Start
-                    (Leads Architect)
-                    "/n"
-                    (ByRole (Parent parent Direct) OwnPr ChildConfirms)
-                    Set.empty
-                    (absolutePath "/w")
-                    Nothing
-                    Nothing
+           , OfEngine
+                ( Started
+                    ( Start
+                        (Leads Architect)
+                        "/n"
+                        (ByRole (Parent parent Direct) OwnPr ChildConfirms)
+                        Set.empty
+                        (absolutePath "/w")
+                        Nothing
+                        Nothing
+                    )
                 )
-           , Started
-                ( Start
-                    (Reviews Review (ReviewsPr pr))
-                    "/n"
-                    (ByUser OwnPr)
-                    Set.empty
-                    (absolutePath "/w")
-                    (Just (Repo "o" "r"))
-                    Nothing
+           , OfEngine
+                ( Started
+                    ( Start
+                        (Reviews Review (ReviewsPr pr))
+                        "/n"
+                        (ByUser OwnPr)
+                        Set.empty
+                        (absolutePath "/w")
+                        (Just (Repo "o" "r"))
+                        Nothing
+                    )
                 )
-           , Started
-                ( Start
-                    (Reviews Review (ReviewsFrom (Branch "main")))
-                    "/n"
-                    (ByRole (Parent parent Direct) OwnPr ChildConfirms)
-                    Set.empty
-                    (absolutePath "/w")
-                    Nothing
-                    Nothing
+           , OfEngine
+                ( Started
+                    ( Start
+                        (Reviews Review (ReviewsFrom (Branch "main")))
+                        "/n"
+                        (ByRole (Parent parent Direct) OwnPr ChildConfirms)
+                        Set.empty
+                        (absolutePath "/w")
+                        Nothing
+                        Nothing
+                    )
                 )
            ]
-    , Extended "the plan grew a slice" :| []
-    , Reopened "the blocker is fixed" :| []
-    , FedBack Negative (titled "the button reads Save, not Submit")
-        :| [ FedBack Neutral (titled "the copy is fine")
-           , FedBack Positive (titled "fast and clean")
+    , OfEngine (Extended "the plan grew a slice") :| []
+    , OfEngine (Reopened "the blocker is fixed") :| []
+    , OfFeedback (FedBack Negative (titled "the button reads Save, not Submit"))
+        :| [ OfFeedback (FedBack Neutral (titled "the copy is fine"))
+           , OfFeedback (FedBack Positive (titled "fast and clean"))
            ]
-    , Gapped
-        ( Gap
-            Gap.Harness
-            Kernel
-            Blocker
-            (GapArea (oneLine "implement"))
-            (gapText "no test drives the CLI's --help")
-            implementer
-            [OfEvent (EventRef parent 4), OfUrl (uri "https://github.com/o/r/issues/9")]
+    , OfGap
+        ( Gapped
+            ( Gap
+                Gap.Harness
+                Kernel
+                Blocker
+                (GapArea (oneLine "implement"))
+                (gapText "no test drives the CLI's --help")
+                implementer
+                [OfEvent (EventRef parent 4), OfUrl (uri "https://github.com/o/r/issues/9")]
+            )
         )
-        :| [ Gapped
-                ( Gap
-                    Gap.Code
-                    Gap.Other
-                    Slowdown
-                    (GapArea (oneLine "plan"))
-                    (gapText "slow")
-                    (AgentRole "engineer")
-                    []
+        :| [ OfGap
+                ( Gapped
+                    ( Gap
+                        Gap.Code
+                        Gap.Other
+                        Slowdown
+                        (GapArea (oneLine "plan"))
+                        (gapText "slow")
+                        (AgentRole "engineer")
+                        []
+                    )
                 )
            ]
-    , GapMoved 3 (Propose (uri "https://github.com/o/r/pull/8")) :| []
-    , GapMoved 3 (Close (Fixed (uri "https://github.com/o/r/pull/8"))) :| []
-    , GapMoved 3 (Close (WontFix (oneLine "out of scope"))) :| []
-    , GapSourced 3 Gap.Code :| [GapSourced 3 Gap.Setup, GapSourced 3 Gap.Harness]
-    , GapSame 3 (EventRef (runId "a1b2") 4) :| []
-    , Stopped (Stop (Gave Blocked) "no access to the repo")
-        :| [Stopped (Stop ClosedByChief "its session is gone")]
-    , Overridden (StateName "review") "the user said so" :| []
-    , Refused (Note (RefusalCode "no_edge") "no such step" "run state next") :| []
-    , Asked
-        (Asking (Question qid Design (oneLine "v1 or v2?")) (StateName "plan") Itself)
-        mempty
-        :| [ Asked
-                ( Asking
-                    (Question qid Fact (oneLine "which port?"))
-                    (StateName "plan")
-                    (Subagent researcher)
+    , OfGap (GapMoved 3 (Propose (uri "https://github.com/o/r/pull/8"))) :| []
+    , OfGap (GapMoved 3 (Close (Fixed (uri "https://github.com/o/r/pull/8")))) :| []
+    , OfGap (GapMoved 3 (Close (WontFix (oneLine "out of scope")))) :| []
+    , OfGap (GapSourced 3 Gap.Code)
+        :| [OfGap (GapSourced 3 Gap.Setup), OfGap (GapSourced 3 Gap.Harness)]
+    , OfGap (GapSame 3 (EventRef (runId "a1b2") 4)) :| []
+    , OfEngine (Stopped (Stop (Gave Blocked) "no access to the repo"))
+        :| [OfEngine (Stopped (Stop ClosedByChief "its session is gone"))]
+    , OfEngine (Overridden (StateName "review") "the user said so") :| []
+    , OfEngine
+        (Refused (Note (RefusalCode "no_edge") "no such step" "run state next"))
+        :| []
+    , OfQuestion
+        ( Asked
+            (Asking (Question qid Design (oneLine "v1 or v2?")) (StateName "plan") Itself)
+            mempty
+        )
+        :| [ OfQuestion
+                ( Asked
+                    ( Asking
+                        (Question qid Fact (oneLine "which port?"))
+                        (StateName "plan")
+                        (Subagent researcher)
+                    )
+                    mempty
                 )
-                mempty
-           , Asked
-                ( Asking
-                    (Question qid Stuck (oneLine "what now?"))
-                    (StateName "plan")
-                    (ChildRun child)
+           , OfQuestion
+                ( Asked
+                    ( Asking
+                        (Question qid Stuck (oneLine "what now?"))
+                        (StateName "plan")
+                        (ChildRun child)
+                    )
+                    mempty
                 )
-                mempty
-           , Asked
-                (Asking (Question qid Design (oneLine "v1 or v2?")) (StateName "plan") Itself)
-                (runLabels ["code", "Design"])
+           , OfQuestion
+                ( Asked
+                    (Asking (Question qid Design (oneLine "v1 or v2?")) (StateName "plan") Itself)
+                    (runLabels ["code", "Design"])
+                )
            ]
-    , RetaggedSecurity qid :| []
+    , OfQuestion (RetaggedSecurity qid) :| []
     , ruled Nothing Routine
         :| [ ruled (Just (AnsweredBy (Numbered parent 4))) Routine
            , ruled (Just (AnsweredBy (Hashed (Digest "0123456789abcdef")))) Routine
            , ruled (Just (Obvious (oneLine "the docs say so"))) Routine
            , ruled Nothing Important
            ]
-    , Forwarded qid TheUser
-        :| [Forwarded qid (ParentRun parent), Forwarded qid TheCaller]
+    , OfQuestion (Forwarded qid TheUser)
+        :| [ OfQuestion (Forwarded qid (ParentRun parent))
+           , OfQuestion (Forwarded qid TheCaller)
+           ]
     , answeredHere qid (Chose "v2") TheUser
         :| [ answeredHere qid (Other "neither") (ParentRun parent)
            , answeredHere qid (Chose "v1") TheCaller
-           , Answered qid (Chose "v1") TheUser (UserSaid (verbatim "K52 A,\nN7 3"))
-           , Answered qid (Chose "v1") TheUser (provenBy "no new verb" (InstructedLine 3))
-           , Answered
-                qid
-                (Chose "v1")
-                TheUser
-                ( provenBy
-                    "no new verb"
-                    ( RepoFile
-                        (Repo "o" "r")
-                        (Sha "0123456789abcdef0123456789abcdef01234567")
-                        (Review.path "docs/x.md")
-                        (Review.line 12)
+           , OfQuestion
+                (Answered qid (Chose "v1") TheUser (UserSaid (verbatim "K52 A,\nN7 3")))
+           , OfQuestion
+                (Answered qid (Chose "v1") TheUser (provenBy "no new verb" (InstructedLine 3)))
+           , OfQuestion
+                ( Answered
+                    qid
+                    (Chose "v1")
+                    TheUser
+                    ( provenBy
+                        "no new verb"
+                        ( RepoFile
+                            (Repo "o" "r")
+                            (Sha "0123456789abcdef0123456789abcdef01234567")
+                            (Review.path "docs/x.md")
+                            (Review.line 12)
+                        )
                     )
                 )
-           , Answered
-                qid
-                (Chose "v1")
-                TheUser
-                (provenBy "small plans" (PermittedPlan 3 confirmedPlan))
-           , Answered qid (Chose "v1") TheUser . ByProof $
+           , OfQuestion
+                ( Answered
+                    qid
+                    (Chose "v1")
+                    TheUser
+                    (provenBy "small plans" (PermittedPlan 3 confirmedPlan))
+                )
+           , (OfQuestion . Answered qid (Chose "v1") TheUser) . ByProof $
                 Proof
                     (runId "f1")
                     (PermittedPlan 3 confirmedPlan)
                     (Verification.Quote (titled "small plans"))
                     Nothing
            ]
-    , QuestionParked qid (oneLine "waits on the user") :| []
-    , Spawning t1 :| []
-    , Spawned (Child child (Tasked t1) "/wt/t1")
-        :| [Spawned (Child child Untasked "/wt/c1")]
-    , Resumed child (Just t1) :| [Resumed child Nothing]
-    , Gone child (HandoverBy User)
-        :| [ Gone child (HandoverBy Context)
-           , Gone child (HandoverBy Crash)
-           , Gone child (Released (oneLine "its session closed"))
+    , OfQuestion (QuestionParked qid (oneLine "waits on the user")) :| []
+    , OfWorkgraph (Spawning t1) :| []
+    , OfWorkgraph (Spawned (Child child (Tasked t1) "/wt/t1"))
+        :| [OfWorkgraph (Spawned (Child child Untasked "/wt/c1"))]
+    , OfWorkgraph (Resumed child (Just t1)) :| [OfWorkgraph (Resumed child Nothing)]
+    , OfWorkgraph (Gone child (HandoverBy User))
+        :| [ OfWorkgraph (Gone child (HandoverBy Context))
+           , OfWorkgraph (Gone child (HandoverBy Crash))
+           , OfWorkgraph (Gone child (Released (oneLine "its session closed")))
            ]
-    , HandedBack
-        child
-        (Just t1)
-        (Finished (oneLine "READY https://github.com/o/r/pull/7") Routine)
-        :| [ HandedBack child (Just t1) (AsksUp qid)
-           , HandedBack child (Just t1) (Awaits Ci (oneLine "https://github.com/o/r/pull/7"))
-           , HandedBack
-                child
-                (Just t1)
-                (Awaits Merge (oneLine "https://github.com/o/r/pull/7"))
-           , HandedBack
-                child
-                (Just t1)
-                (Ended (Stop OutOfRounds "three rounds, still red"))
-           , HandedBack
-                child
-                Nothing
-                (Finished (oneLine "READY https://github.com/o/r/pull/7") Routine)
-           , HandedBack
-                child
-                (Just t1)
-                (Finished (oneLine "READY https://github.com/o/r/pull/7") Important)
-           ]
-    , TaskMoved t1 (InCi pr)
-        :| [ TaskMoved t1 (InReview pr)
-           , TaskMoved t1 (Merged pr)
-           , TaskMoved t1 (Kept pr)
-           , TaskMoved t1 (Round pr)
-           , TaskMoved t1 (Parked "waits on a decision" (Just pr))
-           , TaskMoved t1 (Parked "waits on a decision" Nothing)
-           , TaskMoved t1 (Delivered pr)
-           ]
-    , Held t1 pr :| []
-    , ActedOn t1 pr :| []
-    , TaskAdded 9 everyKey
-        :| [ TaskAdded 9 (plainTask "t1" []) {Artifact.base = OnEpic (epicNamed "payments")}
-           ]
-    , Restarted :| []
-    , WorkerHandedBack implementer (oneLine "READY abc123") :| []
-    , AgentEnded agent :| []
-    , Voided 7 "logged in the wrong run" :| []
-    , WorktreeMoved (absolutePath "/work/b") (Just (Repo "o" "r"))
-        :| [WorktreeMoved (absolutePath "/work/c") Nothing]
-    , ArtifactLogged
-        ( File
-            ( FileArtifact
-                Plan
-                (FileRef (absolutePath "/notes/r7f2/plan.md") (sha256Of "abc") (Size 3))
-            )
+    , OfWorkgraph
+        ( HandedBack
+            child
+            (Just t1)
+            (Finished (oneLine "READY https://github.com/o/r/pull/7") Routine)
         )
-        (Just 4)
-        (Just (SpanId 9))
-        mempty
-        Core
-        :| [ ArtifactLogged
-                (Registry.Url Pr (uri "https://github.com/o/r/pull/7"))
-                Nothing
-                Nothing
-                mempty
-                Useful
-           , ArtifactLogged
-                (Registry.Url Pr (uri "https://github.com/o/r/pull/7"))
-                Nothing
-                Nothing
-                (runLabels ["design", "v2.1_draft-B"])
-                Archive
+        :| [ OfWorkgraph (HandedBack child (Just t1) (AsksUp qid))
+           , OfWorkgraph
+                (HandedBack child (Just t1) (Awaits Ci (oneLine "https://github.com/o/r/pull/7")))
+           , OfWorkgraph
+                ( HandedBack
+                    child
+                    (Just t1)
+                    (Awaits Merge (oneLine "https://github.com/o/r/pull/7"))
+                )
+           , OfWorkgraph
+                ( HandedBack
+                    child
+                    (Just t1)
+                    (Ended (Stop OutOfRounds "three rounds, still red"))
+                )
+           , OfWorkgraph
+                ( HandedBack
+                    child
+                    Nothing
+                    (Finished (oneLine "READY https://github.com/o/r/pull/7") Routine)
+                )
+           , OfWorkgraph
+                ( HandedBack
+                    child
+                    (Just t1)
+                    (Finished (oneLine "READY https://github.com/o/r/pull/7") Important)
+                )
            ]
-    , Noted "decisions" "the cap stays at 1 MiB" mempty Core
-        :| [Noted "decisions" "the cap stays at 1 MiB" (runLabels ["design"]) Useful]
-    , Retiered 12 Core :| [Retiered 12 Useful, Retiered 12 Archive]
+    , OfWorkgraph (TaskMoved t1 (InCi pr))
+        :| [ OfWorkgraph (TaskMoved t1 (InReview pr))
+           , OfWorkgraph (TaskMoved t1 (Merged pr))
+           , OfWorkgraph (TaskMoved t1 (Kept pr))
+           , OfWorkgraph (TaskMoved t1 (Round pr))
+           , OfWorkgraph (TaskMoved t1 (Parked "waits on a decision" (Just pr)))
+           , OfWorkgraph (TaskMoved t1 (Parked "waits on a decision" Nothing))
+           , OfWorkgraph (TaskMoved t1 (Delivered pr))
+           ]
+    , OfWorkgraph (Held t1 pr) :| []
+    , OfWorkgraph (ActedOn t1 pr) :| []
+    , OfWorkgraph (TaskAdded 9 everyKey)
+        :| [ OfWorkgraph
+                (TaskAdded 9 (plainTask "t1" []) {Artifact.base = OnEpic (epicNamed "payments")})
+           ]
+    , OfEngine Restarted :| []
+    , OfEngine (WorkerHandedBack implementer (oneLine "READY abc123")) :| []
+    , OfEngine (AgentEnded agent) :| []
+    , OfEngine (Voided 7 "logged in the wrong run") :| []
+    , OfEngine (WorktreeMoved (absolutePath "/work/b") (Just (Repo "o" "r")))
+        :| [OfEngine (WorktreeMoved (absolutePath "/work/c") Nothing)]
+    , OfNote
+        ( ArtifactLogged
+            ( File
+                ( FileArtifact
+                    Plan
+                    (FileRef (absolutePath "/notes/r7f2/plan.md") (sha256Of "abc") (Size 3))
+                )
+            )
+            (Just 4)
+            (Just (SpanId 9))
+            mempty
+            Core
+        )
+        :| [ OfNote
+                ( ArtifactLogged
+                    (Registry.Url Pr (uri "https://github.com/o/r/pull/7"))
+                    Nothing
+                    Nothing
+                    mempty
+                    Useful
+                )
+           , OfNote
+                ( ArtifactLogged
+                    (Registry.Url Pr (uri "https://github.com/o/r/pull/7"))
+                    Nothing
+                    Nothing
+                    (runLabels ["design", "v2.1_draft-B"])
+                    Archive
+                )
+           ]
+    , OfNote (Noted "decisions" "the cap stays at 1 MiB" mempty Core)
+        :| [ OfNote
+                (Noted "decisions" "the cap stays at 1 MiB" (runLabels ["design"]) Useful)
+           ]
+    , OfNote (Retiered 12 Core)
+        :| [OfNote (Retiered 12 Useful), OfNote (Retiered 12 Archive)]
     , HandedOver
         ( Handover
             Context
@@ -2092,190 +2217,243 @@ eventGoldens =
             (verbatim "build slice B" :| [verbatim "open the PR"])
         )
         :| []
-    , SessionStarted
-        ( Session
-            (Harness "claude-code")
-            (Just (absolutePath "/home/u/t.jsonl"))
-            (Just (absolutePath "/home/u/repo"))
-            (ByHarness Startup)
-            (Just (Model "opus" (Just (Provider "anthropic"))))
-        )
-        :| [ SessionStarted
-                ( Session
-                    (Harness "opencode")
-                    Nothing
-                    Nothing
-                    (ByHarness Trigger.Resumed)
-                    Nothing
-                )
-           , SessionStarted
-                ( Session
-                    (Harness "opencode")
-                    Nothing
-                    Nothing
-                    (ByHarness Trigger.Resumed)
-                    (Just (Model "glm-5" Nothing))
-                )
-           , SessionStarted
-                ( Session
-                    (Harness "claude-code")
-                    Nothing
-                    Nothing
-                    (ByInit (Just (AgentId "a1b2c3")))
-                    Nothing
-                )
-           ]
-    , SpanStarted
-        ( SpanStart
-            implementer
-            implementer
-            (Harness "claude-code")
-            "Build slice A.\nFuel: Max."
-            (Just (SpanId 3))
-            (Just (Model "opus" (Just (Provider "anthropic"))))
-            (Just (StateName "build/implement"))
-            ( InRepo
-                (absolutePath "/work/p3-parser")
-                (Sha "89abcdef0123456789abcdef0123456789abcdef")
+    , OfEngine
+        ( SessionStarted
+            ( Session
+                (Harness "claude-code")
+                (Just (absolutePath "/home/u/t.jsonl"))
+                (Just (absolutePath "/home/u/repo"))
+                (ByHarness Startup)
+                (Just (Model "opus" (Just (Provider "anthropic"))))
             )
-            Fresh
         )
-        :| [ SpanStarted
-                ( SpanStart
-                    (AgentRole "Explore")
-                    (AgentRole "Explore")
-                    (Harness "opencode")
-                    "find the codec"
-                    Nothing
-                    Nothing
-                    Nothing
-                    NoRepo
-                    Fresh
-                )
-           , SpanStarted
-                ( SpanStart
-                    (AgentRole "Explore")
-                    (AgentRole "Explore")
-                    (Harness "opencode")
-                    "find the codec"
-                    Nothing
-                    (Just (Model "deepseek-v4" Nothing))
-                    Nothing
-                    NoRepo
-                    Fresh
-                )
-           ]
-    , SpanEnded
-        (SpanId 5)
-        (WithHandback (Told ReadyWord) "READY built\nTouches: none")
-        ( Response
-            (Usage (Just 1200) (Just 300) (Just 800) (Just 100) (Just 900))
-            (Just (ModelId "claude-opus-4-5"))
-        )
-        (Just (Sha "0123456789abcdef0123456789abcdef01234567"))
-        :| [ SpanEnded
-                (SpanId 5)
-                (WithHandback (Told BlockedWord) "BLOCKED no access")
-                (Response (Usage (Just 10) Nothing Nothing Nothing Nothing) Nothing)
-                Nothing
-           , SpanEnded
-                (SpanId 8)
-                (WithHandback (Rejected (titled "no ## Coverage section")) "READY\nOk.")
-                unreported
-                Nothing
-           , SpanEnded
-                (SpanId 9)
-                ( WithHandback
-                    (Trimmed ReadyWord ("F2 :3 Major no path\n   Why.\n   Fix: Fix." :| []))
-                    "READY\n## Coverage\nsrc/Main.hs\n## Findings\nF2 :3 Major no path\n   Why.\n   Fix: Fix."
-                )
-                unreported
-                Nothing
-           , SpanEnded
-                (SpanId 10)
-                ( WithHandback
-                    ( Concerned
-                        BlockedWord
-                        (Concern ("Unread above every section: No shell." :| ["No verdict on R1."]))
+        :| [ OfEngine
+                ( SessionStarted
+                    ( Session
+                        (Harness "opencode")
+                        Nothing
+                        Nothing
+                        (ByHarness Trigger.Resumed)
+                        Nothing
                     )
-                    "BLOCKED no access\nNo shell."
                 )
-                unreported
-                Nothing
-           , SpanEnded (SpanId 6) (NoHandback Nothing) unreported Nothing
-           , SpanEnded
-                (SpanId 7)
-                (NoHandback (Just "Built it.\nAll green."))
-                (Response (Usage (Just 50) Nothing Nothing Nothing Nothing) Nothing)
-                Nothing
+           , OfEngine
+                ( SessionStarted
+                    ( Session
+                        (Harness "opencode")
+                        Nothing
+                        Nothing
+                        (ByHarness Trigger.Resumed)
+                        (Just (Model "glm-5" Nothing))
+                    )
+                )
+           , OfEngine
+                ( SessionStarted
+                    ( Session
+                        (Harness "claude-code")
+                        Nothing
+                        Nothing
+                        (ByInit (Just (AgentId "a1b2c3")))
+                        Nothing
+                    )
+                )
            ]
-    , SpanBound (SpanId 5) agent :| []
-    , EpicMoved payments (Opens (Repo "o" "r") (Branch "epic/payments")) :| []
-    , EpicMoved payments (Readies pr) :| []
-    , EpicMoved payments Merges :| []
-    , TaskHead t1 (Sha "0123456789abcdef0123456789abcdef01234567") :| []
-    , TaskBaseChanged t1 OnDefault (titled "t2 merged") DepsKept
-        :| [ TaskBaseChanged t1 (OnEpic payments) (titled "restack") DepsKept
-           , TaskBaseChanged t1 (OnTask (TaskId "t2")) (titled "restack onto t2") DepsKept
-           , TaskBaseChanged
-                t1
-                (OnTask (TaskId "t3"))
-                (titled "restack onto a later task")
-                (DepsSet (Set.fromList [TaskId "t3", TaskId "t2"]))
-           , TaskBaseChanged
-                t1
-                OnDefault
-                (titled "its dependency dropped")
-                (DepsSet Set.empty)
+    , OfEngine
+        ( SpanStarted
+            ( SpanStart
+                implementer
+                implementer
+                (Harness "claude-code")
+                "Build slice A.\nFuel: Max."
+                (Just (SpanId 3))
+                (Just (Model "opus" (Just (Provider "anthropic"))))
+                (Just (StateName "build/implement"))
+                ( InRepo
+                    (absolutePath "/work/p3-parser")
+                    (Sha "89abcdef0123456789abcdef0123456789abcdef")
+                )
+                Fresh
+            )
+        )
+        :| [ OfEngine
+                ( SpanStarted
+                    ( SpanStart
+                        (AgentRole "Explore")
+                        (AgentRole "Explore")
+                        (Harness "opencode")
+                        "find the codec"
+                        Nothing
+                        Nothing
+                        Nothing
+                        NoRepo
+                        Fresh
+                    )
+                )
+           , OfEngine
+                ( SpanStarted
+                    ( SpanStart
+                        (AgentRole "Explore")
+                        (AgentRole "Explore")
+                        (Harness "opencode")
+                        "find the codec"
+                        Nothing
+                        (Just (Model "deepseek-v4" Nothing))
+                        Nothing
+                        NoRepo
+                        Fresh
+                    )
+                )
            ]
-    , Instructed
-        ( Instruction
-            GoalInstruction
-            (verbatim "Ship the stopgap rows.\nKeep it small.")
+    , OfEngine
+        ( SpanEnded
+            (SpanId 5)
+            (WithHandback (Told ReadyWord) "READY built\nTouches: none")
+            ( Response
+                (Usage (Just 1200) (Just 300) (Just 800) (Just 100) (Just 900))
+                (Just (ModelId "claude-opus-4-5"))
+            )
+            (Just (Sha "0123456789abcdef0123456789abcdef01234567"))
+        )
+        :| [ OfEngine
+                ( SpanEnded
+                    (SpanId 5)
+                    (WithHandback (Told BlockedWord) "BLOCKED no access")
+                    (Response (Usage (Just 10) Nothing Nothing Nothing Nothing) Nothing)
+                    Nothing
+                )
+           , OfEngine
+                ( SpanEnded
+                    (SpanId 8)
+                    (WithHandback (Rejected (titled "no ## Coverage section")) "READY\nOk.")
+                    unreported
+                    Nothing
+                )
+           , OfEngine
+                ( SpanEnded
+                    (SpanId 9)
+                    ( WithHandback
+                        (Trimmed ReadyWord ("F2 :3 Major no path\n   Why.\n   Fix: Fix." :| []))
+                        "READY\n## Coverage\nsrc/Main.hs\n## Findings\nF2 :3 Major no path\n   Why.\n   Fix: Fix."
+                    )
+                    unreported
+                    Nothing
+                )
+           , OfEngine
+                ( SpanEnded
+                    (SpanId 10)
+                    ( WithHandback
+                        ( Concerned
+                            BlockedWord
+                            (Concern ("Unread above every section: No shell." :| ["No verdict on R1."]))
+                        )
+                        "BLOCKED no access\nNo shell."
+                    )
+                    unreported
+                    Nothing
+                )
+           , OfEngine (SpanEnded (SpanId 6) (NoHandback Nothing) unreported Nothing)
+           , OfEngine
+                ( SpanEnded
+                    (SpanId 7)
+                    (NoHandback (Just "Built it.\nAll green."))
+                    (Response (Usage (Just 50) Nothing Nothing Nothing Nothing) Nothing)
+                    Nothing
+                )
+           ]
+    , OfEngine (SpanBound (SpanId 5) agent) :| []
+    , OfWorkgraph (EpicMoved payments (Opens (Repo "o" "r") (Branch "epic/payments")))
+        :| []
+    , OfWorkgraph (EpicMoved payments (Readies pr)) :| []
+    , OfWorkgraph (EpicMoved payments Merges) :| []
+    , OfWorkgraph (TaskHead t1 (Sha "0123456789abcdef0123456789abcdef01234567")) :| []
+    , OfWorkgraph (TaskBaseChanged t1 OnDefault (titled "t2 merged") DepsKept)
+        :| [ OfWorkgraph (TaskBaseChanged t1 (OnEpic payments) (titled "restack") DepsKept)
+           , OfWorkgraph
+                (TaskBaseChanged t1 (OnTask (TaskId "t2")) (titled "restack onto t2") DepsKept)
+           , OfWorkgraph
+                ( TaskBaseChanged
+                    t1
+                    (OnTask (TaskId "t3"))
+                    (titled "restack onto a later task")
+                    (DepsSet (Set.fromList [TaskId "t3", TaskId "t2"]))
+                )
+           , OfWorkgraph
+                ( TaskBaseChanged
+                    t1
+                    OnDefault
+                    (titled "its dependency dropped")
+                    (DepsSet Set.empty)
+                )
+           ]
+    , OfNote
+        ( Instructed
+            ( Instruction
+                GoalInstruction
+                (verbatim "Ship the stopgap rows.\nKeep it small.")
+                Nothing
+            )
             Nothing
         )
-        Nothing
-        :| [ Instructed
-                (Instruction ScopeInstruction (verbatim "only the kernel") Nothing)
-                (Just 4)
-           , Instructed
-                (Instruction RuleInstruction (verbatim "no new verb") Nothing)
-                Nothing
-           , Instructed
-                (Instruction PermissionInstruction (verbatim "you may rebase the epic") Nothing)
-                Nothing
-           , Instructed
-                ( Instruction
-                    RuleInstruction
-                    (verbatim "K52 B")
-                    (Just (About qid (Chose "B")))
+        :| [ OfNote
+                ( Instructed
+                    (Instruction ScopeInstruction (verbatim "only the kernel") Nothing)
+                    (Just 4)
                 )
-                (Just 4)
+           , OfNote
+                ( Instructed
+                    (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                    Nothing
+                )
+           , OfNote
+                ( Instructed
+                    (Instruction PermissionInstruction (verbatim "you may rebase the epic") Nothing)
+                    Nothing
+                )
+           , OfNote
+                ( Instructed
+                    ( Instruction
+                        RuleInstruction
+                        (verbatim "K52 B")
+                        (Just (About qid (Chose "B")))
+                    )
+                    (Just 4)
+                )
            ]
-    , Launched (launchIn (SessionId "s1")) :| []
-    , UserNeeded
-        ( Need
-            (titled "add the deploy key")
-            (Set.fromList [t1, TaskRef (TaskId "t2") 9])
-            (Just (uri "https://github.com/o/r/settings/keys"))
+    , OfEngine (Launched (launchIn (SessionId "s1"))) :| []
+    , OfQuestion
+        ( UserNeeded
+            ( Need
+                (titled "add the deploy key")
+                (Set.fromList [t1, TaskRef (TaskId "t2") 9])
+                (Just (uri "https://github.com/o/r/settings/keys"))
+            )
         )
-        :| [UserNeeded (Need (titled "approve the app") Set.empty Nothing)]
-    , UserNeededDone 5 (Just (titled "added it")) :| [UserNeededDone 5 Nothing]
-    , StopgapSet
-        (StopgapAt Nothing (stopgapKey "deploy.window"))
-        (ijson "{\"from\": \"09:00\", \"days\": [1, 2], \"note\": null}")
-        (titled "no typed event holds it")
-        :| [ StopgapSet
-                (StopgapAt (Just t1) (stopgapKey "review.focus_area"))
-                (ijson "\"x\"")
-                (titled "the reviewer asked")
+        :| [OfQuestion (UserNeeded (Need (titled "approve the app") Set.empty Nothing))]
+    , OfQuestion (UserNeededDone 5 (Just (titled "added it")))
+        :| [OfQuestion (UserNeededDone 5 Nothing)]
+    , OfNote
+        ( StopgapSet
+            (StopgapAt Nothing (stopgapKey "deploy.window"))
+            (ijson "{\"from\": \"09:00\", \"days\": [1, 2], \"note\": null}")
+            (titled "no typed event holds it")
+        )
+        :| [ OfNote
+                ( StopgapSet
+                    (StopgapAt (Just t1) (stopgapKey "review.focus_area"))
+                    (ijson "\"x\"")
+                    (titled "the reviewer asked")
+                )
            ]
-    , StopgapUnset
-        (StopgapAt Nothing (stopgapKey "deploy.window"))
-        (titled "deployed")
-        :| [ StopgapUnset
-                (StopgapAt (Just t1) (stopgapKey "review.focus_area"))
-                (titled "reviewed")
+    , OfNote
+        ( StopgapUnset
+            (StopgapAt Nothing (stopgapKey "deploy.window"))
+            (titled "deployed")
+        )
+        :| [ OfNote
+                ( StopgapUnset
+                    (StopgapAt (Just t1) (stopgapKey "review.focus_area"))
+                    (titled "reviewed")
+                )
            ]
     , Observed (AgentErrored Main RateLimited "You've hit your limit")
         :| [ Observed (AgentErrored (AgentKey agent) kind "the error text")
@@ -2409,158 +2587,195 @@ eventGoldens =
                         []
                    ]
             )
-    , ReviewGathered
-        Log.Gathered
-        ( Log.DiffIndex
-            ( Log.Diff
-                (Just (Branch "origin/main"))
-                (Just (Sha "0123456789abcdef0123456789abcdef01234567"))
-                (Just (Review.round' 2))
-                [Review.diffFile (Review.path "src/new.hs") Log.Added Nothing [Hunk 1 12]]
-                (Just (Lines 12 0))
+    , OfReview
+        ( ReviewGathered
+            Log.Gathered
+            ( Log.DiffIndex
+                ( Log.Diff
+                    (Just (Branch "origin/main"))
+                    (Just (Sha "0123456789abcdef0123456789abcdef01234567"))
+                    (Just (Review.round' 2))
+                    [Review.diffFile (Review.path "src/new.hs") Log.Added Nothing [Hunk 1 12]]
+                    (Just (Lines 12 0))
+                )
             )
         )
-        :| ReviewGathered
-            Log.Gathered
-            ( diffIndex
-                [ Review.diffFile (Review.path "src/new.hs") Log.Added Nothing [Hunk 1 12]
-                , Review.diffFile
-                    (Review.path "src/Main.hs")
-                    Log.Modified
+        :| OfReview
+            ( ReviewGathered
+                Log.Gathered
+                ( diffIndex
+                    [ Review.diffFile (Review.path "src/new.hs") Log.Added Nothing [Hunk 1 12]
+                    , Review.diffFile
+                        (Review.path "src/Main.hs")
+                        Log.Modified
+                        Nothing
+                        [Hunk 3 2, Hunk 40 0]
+                    , Review.diffFile (Review.path "src/old.hs") Log.Deleted Nothing []
+                    , Review.diffFile
+                        (Review.path "src/To.hs")
+                        (Log.Renamed (Review.path "src/From.hs"))
+                        Nothing
+                        [Hunk 7 1]
+                    , Review.diffFile
+                        (Review.path "src/Copy.hs")
+                        (Log.Copied (Review.path "src/Main.hs"))
+                        Nothing
+                        []
+                    , Review.diffFile (Review.path "bin/run") Log.TypeChanged Nothing []
+                    , Review.diffFile
+                        (Review.path "package-lock.json")
+                        Log.Modified
+                        (Just Generated)
+                        [Hunk 1 300]
+                    , Review.diffFile
+                        (Review.path "vendor/lib.js")
+                        Log.Added
+                        (Just Vendored)
+                        [Hunk 1 80]
+                    , Review.diffFile
+                        (Review.path "fixtures/big.json")
+                        Log.Added
+                        (Just Noise)
+                        [Hunk 1 900]
+                    , (Review.diffFile (Review.path "src/lib.rs") Log.Modified Nothing [Hunk 1 40])
+                        { Log.marks =
+                            noMarks {testSpans = [Review.spanning (Review.line 20) (Review.line 38)]}
+                        }
+                    , (Review.diffFile (Review.path "src/Helpers.hs") Log.Added Nothing [Hunk 1 9])
+                        { Log.marks = noMarks {testAttr = Set}
+                        }
+                    , (Review.diffFile (Review.path "tests/real.rs") Log.Modified Nothing [Hunk 2 3])
+                        { Log.marks = noMarks {testAttr = Unset}
+                        }
+                    ]
                     Nothing
-                    [Hunk 3 2, Hunk 40 0]
-                , Review.diffFile (Review.path "src/old.hs") Log.Deleted Nothing []
-                , Review.diffFile
-                    (Review.path "src/To.hs")
-                    (Log.Renamed (Review.path "src/From.hs"))
-                    Nothing
-                    [Hunk 7 1]
-                , Review.diffFile
-                    (Review.path "src/Copy.hs")
-                    (Log.Copied (Review.path "src/Main.hs"))
-                    Nothing
-                    []
-                , Review.diffFile (Review.path "bin/run") Log.TypeChanged Nothing []
-                , Review.diffFile
-                    (Review.path "package-lock.json")
-                    Log.Modified
-                    (Just Generated)
-                    [Hunk 1 300]
-                , Review.diffFile
-                    (Review.path "vendor/lib.js")
-                    Log.Added
-                    (Just Vendored)
-                    [Hunk 1 80]
-                , Review.diffFile
-                    (Review.path "fixtures/big.json")
-                    Log.Added
-                    (Just Noise)
-                    [Hunk 1 900]
-                , (Review.diffFile (Review.path "src/lib.rs") Log.Modified Nothing [Hunk 1 40])
-                    { Log.marks =
-                        noMarks {testSpans = [Review.spanning (Review.line 20) (Review.line 38)]}
-                    }
-                , (Review.diffFile (Review.path "src/Helpers.hs") Log.Added Nothing [Hunk 1 9])
-                    { Log.marks = noMarks {testAttr = Set}
-                    }
-                , (Review.diffFile (Review.path "tests/real.rs") Log.Modified Nothing [Hunk 2 3])
-                    { Log.marks = noMarks {testAttr = Unset}
-                    }
-                ]
-                Nothing
+                )
             )
-        : [ ReviewGathered origin (Log.Body kind body)
+        : [ OfReview (ReviewGathered origin (Log.Body kind body))
           | (origin, kind, body) <-
                 (Log.Inherited, Log.EarlierThreads, "")
                     : [(Log.Gathered, kind, "the text gathered") | kind <- [minBound ..]]
           ]
-            <> [ReviewGathered Log.Gathered (Log.Conversation limiterConversation)]
-    , CausesListed
-        ( Cause.Listing
-            [titled "an empty body drops the request - verified, src/Api.hs:40"]
-            1
+            <> [OfReview (ReviewGathered Log.Gathered (Log.Conversation limiterConversation))]
+    , OfReview
+        ( CausesListed
+            ( Cause.Listing
+                [titled "an empty body drops the request - verified, src/Api.hs:40"]
+                1
+            )
         )
-        :| [CausesListed (Cause.Listing [] 0)]
-    , CauseOwned
-        (causeId 1)
-        (Cause.OwnedBy (Cause.LaneSlot BlockersLane (Log.Planned (shardId "api"))))
-        :| [ CauseOwned
-                (causeId 2)
-                (Cause.OwnedBy (Cause.LaneSlot BlockersLane Log.WholeDiff))
-           , CauseOwned
-                (causeId 3)
-                (Cause.Settled (titled "no lane reads the deploy script"))
-           ]
-    , ShardPlanned
-        ( Log.Shard
-            (shardId "api")
-            (titled "the HTTP layer")
-            (titled "its handlers change together")
-            (Review.path "src/Api.hs" :| [Review.path "src/Api/Auth.hs"])
-            [Review.path "src/Db.hs"]
-            [Review.path "src/OldApi.hs"]
-            Log.Whole
+        :| [OfReview (CausesListed (Cause.Listing [] 0))]
+    , OfReview
+        ( CauseOwned
+            (causeId 1)
+            (Cause.OwnedBy (Cause.LaneSlot BlockersLane (Log.Planned (shardId "api"))))
         )
-        :| [ ShardPlanned
-                ( Log.Shard
-                    (shardId "specs")
-                    (titled "the API's tests")
-                    (titled "they pin the handlers")
-                    (Review.path "test/Api" :| [])
-                    []
-                    []
-                    Log.TestsOnly
+        :| [ OfReview
+                ( CauseOwned
+                    (causeId 2)
+                    (Cause.OwnedBy (Cause.LaneSlot BlockersLane Log.WholeDiff))
+                )
+           , OfReview
+                ( CauseOwned
+                    (causeId 3)
+                    (Cause.Settled (titled "no lane reads the deploy script"))
                 )
            ]
-    , ShardDropped (shardId "api") :| []
-    , FileDeferred
-        (Review.path "vendor")
-        (titled "third-party code, reviewed where it comes from")
-        :| []
-    , FileReviewed (LaneId BlockersLane) Log.WholeDiff (Review.path "src/Main.hs")
-        :| [ FileReviewed
-                (GroupId 2)
-                (Log.Planned (shardId "api"))
-                (Review.path "src/Api.hs")
-           ]
-    , FindingRaised
-        (Log.At (Log.ThisRound Log.WholeDiff Nothing))
-        (raisedAt "1.blockers.1" (atLine (Review.path "src/Main.hs") (Review.line 42)))
-        :| [ FindingRaised
-                (Log.At (Log.ThisRound Log.WholeDiff Nothing))
-                ( raisedAt
-                    "1.blockers.2"
-                    ( AtLines
-                        (Review.path "src/Main.hs")
-                        (Review.spanning (Review.line 64) (Review.line 72))
+    , OfReview
+        ( ShardPlanned
+            ( Log.Shard
+                (shardId "api")
+                (titled "the HTTP layer")
+                (titled "its handlers change together")
+                (Review.path "src/Api.hs" :| [Review.path "src/Api/Auth.hs"])
+                [Review.path "src/Db.hs"]
+                [Review.path "src/OldApi.hs"]
+                Log.Whole
+            )
+        )
+        :| [ OfReview
+                ( ShardPlanned
+                    ( Log.Shard
+                        (shardId "specs")
+                        (titled "the API's tests")
+                        (titled "they pin the handlers")
+                        (Review.path "test/Api" :| [])
+                        []
+                        []
+                        Log.TestsOnly
                     )
                 )
-           , FindingRaised
-                (Log.At (Log.ThisRound (Log.Planned (shardId "api")) Nothing))
-                (raisedAt "2.G1.3" (InFile (Review.path "src/Api.hs")))
-           , FindingRaised
-                (Log.At (Log.PostedIn (Review.round' 2)))
-                (raisedAt "1.tests.1" (InFile (Review.path "src/Api.hs")))
-           , FindingRaised
-                (Log.FromConcern (Review.no 1))
-                (raisedAt "1.blockers.3" (InFile (Review.path "src/Main.hs")))
            ]
-        <> [ FindingRaised
-                (Log.At (Log.ThisRound Log.WholeDiff Nothing))
-                (raisedAt fid (InFile (Review.path "src/Main.hs")))
-                    { Review.exposure = Review.Stated exposure
-                    }
+    , OfReview (ShardDropped (shardId "api")) :| []
+    , OfReview
+        ( FileDeferred
+            (Review.path "vendor")
+            (titled "third-party code, reviewed where it comes from")
+        )
+        :| []
+    , OfReview
+        (FileReviewed (LaneId BlockersLane) Log.WholeDiff (Review.path "src/Main.hs"))
+        :| [ OfReview
+                ( FileReviewed
+                    (GroupId 2)
+                    (Log.Planned (shardId "api"))
+                    (Review.path "src/Api.hs")
+                )
+           ]
+    , OfReview
+        ( FindingRaised
+            (Log.At (Log.ThisRound Log.WholeDiff Nothing))
+            (raisedAt "1.blockers.1" (atLine (Review.path "src/Main.hs") (Review.line 42)))
+        )
+        :| [ OfReview
+                ( FindingRaised
+                    (Log.At (Log.ThisRound Log.WholeDiff Nothing))
+                    ( raisedAt
+                        "1.blockers.2"
+                        ( AtLines
+                            (Review.path "src/Main.hs")
+                            (Review.spanning (Review.line 64) (Review.line 72))
+                        )
+                    )
+                )
+           , OfReview
+                ( FindingRaised
+                    (Log.At (Log.ThisRound (Log.Planned (shardId "api")) Nothing))
+                    (raisedAt "2.G1.3" (InFile (Review.path "src/Api.hs")))
+                )
+           , OfReview
+                ( FindingRaised
+                    (Log.At (Log.PostedIn (Review.round' 2)))
+                    (raisedAt "1.tests.1" (InFile (Review.path "src/Api.hs")))
+                )
+           , OfReview
+                ( FindingRaised
+                    (Log.FromConcern (Review.no 1))
+                    (raisedAt "1.blockers.3" (InFile (Review.path "src/Main.hs")))
+                )
+           ]
+        <> [ OfReview
+                ( FindingRaised
+                    (Log.At (Log.ThisRound Log.WholeDiff Nothing))
+                    (raisedAt fid (InFile (Review.path "src/Main.hs")))
+                        { Review.exposure = Review.Stated exposure
+                        }
+                )
            | (fid, exposure) <-
                 zip
                     ["1.blockers.4", "1.blockers.5", "1.blockers.6", "1.blockers.7", "1.blockers.8"]
                     [minBound .. maxBound]
            ]
-    , FindingTriaged
-        (Review.findingId "1.blockers.1")
-        (Review.Kept Review.Major (Review.Bug Review.Confirmed))
-        :| [ FindingTriaged
-                (Review.findingId "1.blockers.1")
-                (Review.Kept Review.Minor category)
+    , OfReview
+        ( FindingTriaged
+            (Review.findingId "1.blockers.1")
+            (Review.Kept Review.Major (Review.Bug Review.Confirmed))
+        )
+        :| [ OfReview
+                ( FindingTriaged
+                    (Review.findingId "1.blockers.1")
+                    (Review.Kept Review.Minor category)
+                )
            | category <-
                 [ Review.Security Review.Potential (Review.cweIdFrom 79)
                 , Review.Security Review.Confirmed Nothing
@@ -2573,34 +2788,39 @@ eventGoldens =
                 , Review.Other
                 ]
            ]
-        <> [ FindingTriaged (Review.findingId "1.blockers.1") (Review.Dropped reason)
+        <> [ OfReview
+                (FindingTriaged (Review.findingId "1.blockers.1") (Review.Dropped reason))
            | reason <- map Review.Discarded discards <> [Review.Fixed, Review.Refuted]
            ]
-    , FindingVerified
-        (Review.findingId "1.blockers.1")
-        ( Verification.Proven
-            Review.Blocker
-            (Review.quoted "src/Api.hs" 42 "token == expected")
-            ( Just
-                ( Verification.Reach
-                    ( atLine (Review.path "src/Main.hs") (Review.line 9)
-                        :| [ AtLines
-                                (Review.path "src/Api.hs")
-                                (Review.spanning (Review.line 40) (Review.line 42))
-                           , InFile (Review.path "src/Token.hs")
-                           ]
+    , OfReview
+        ( FindingVerified
+            (Review.findingId "1.blockers.1")
+            ( Verification.Proven
+                Review.Blocker
+                (Review.quoted "src/Api.hs" 42 "token == expected")
+                ( Just
+                    ( Verification.Reach
+                        ( atLine (Review.path "src/Main.hs") (Review.line 9)
+                            :| [ AtLines
+                                    (Review.path "src/Api.hs")
+                                    (Review.spanning (Review.line 40) (Review.line 42))
+                               , InFile (Review.path "src/Token.hs")
+                               ]
+                        )
                     )
                 )
+                Verification.FixKept
             )
-            Verification.FixKept
         )
-        :| [ FindingVerified
-                (Review.findingId "1.blockers.1")
-                ( Verification.Proven
-                    Review.Minor
-                    (Review.quoted "src/Api.hs" 42 "expected")
-                    Nothing
-                    fix
+        :| [ OfReview
+                ( FindingVerified
+                    (Review.findingId "1.blockers.1")
+                    ( Verification.Proven
+                        Review.Minor
+                        (Review.quoted "src/Api.hs" 42 "expected")
+                        Nothing
+                        fix
+                    )
                 )
            | fix <-
                 [ Verification.FixImproved (titled "compare in constant time")
@@ -2608,42 +2828,55 @@ eventGoldens =
                     (Review.reason "the fix breaks the old clients")
                 ]
            ]
-        <> [ FindingVerified
-                (Review.findingId "1.blockers.2")
-                ( Verification.Unproven
-                    (Review.reason "no caller reaches the handler")
+        <> [ OfReview
+                ( FindingVerified
+                    (Review.findingId "1.blockers.2")
+                    ( Verification.Unproven
+                        (Review.reason "no caller reaches the handler")
+                    )
                 )
-           , FindingVerified
-                (Review.findingId "1.blockers.3")
-                ( Verification.Disproven
-                    (Review.reason "the token is checked first")
-                    (Review.quoted "src/Main.hs" 12 "checkToken req")
+           , OfReview
+                ( FindingVerified
+                    (Review.findingId "1.blockers.3")
+                    ( Verification.Disproven
+                        (Review.reason "the token is checked first")
+                        (Review.quoted "src/Main.hs" 12 "checkToken req")
+                    )
                 )
            ]
-    , VerifierPlanted
-        (Verification.VerifierGroup 1)
-        (Review.findingId "1.blockers.1" :| [Review.findingId "1.blockers.2"])
-        :| []
-    , VerifiersPastCap (Review.findingId "2.blockers.3" :| [])
-        :| []
-    , ConcernDropped
-        (Review.concernId "1.blockers.c1")
-        ( Review.Discard
-            Review.OutsideDiff
-            (Just (titled "the concern is about the old handler"))
+    , OfReview
+        ( VerifierPlanted
+            (Verification.VerifierGroup 1)
+            (Review.findingId "1.blockers.1" :| [Review.findingId "1.blockers.2"])
         )
-        :| [ ConcernDropped (Review.concernId "1.blockers.c1") discard | discard <- discards
+        :| []
+    , OfReview (VerifiersPastCap (Review.findingId "2.blockers.3" :| []))
+        :| []
+    , OfReview
+        ( ConcernDropped
+            (Review.concernId "1.blockers.c1")
+            ( Review.Discard
+                Review.OutsideDiff
+                (Just (titled "the concern is about the old handler"))
+            )
+        )
+        :| [ OfReview (ConcernDropped (Review.concernId "1.blockers.c1") discard)
+           | discard <- discards
            ]
-    , RequirementJudged
-        (Slot (GroupId 1) (Log.Planned (shardId "api")))
-        (requirementId 2)
-        Met
-        (titled "the handler checks the token")
-        :| [ RequirementJudged
-                (Slot (GroupId 1) Log.WholeDiff)
-                (requirementId 3)
-                judgement
-                (titled "no test reads the expiry")
+    , OfReview
+        ( RequirementJudged
+            (Slot (GroupId 1) (Log.Planned (shardId "api")))
+            (requirementId 2)
+            Met
+            (titled "the handler checks the token")
+        )
+        :| [ OfReview
+                ( RequirementJudged
+                    (Slot (GroupId 1) Log.WholeDiff)
+                    (requirementId 3)
+                    judgement
+                    (titled "no test reads the expiry")
+                )
            | judgement <- [NotMet, Unverified]
            ]
     ]
@@ -2671,7 +2904,7 @@ eventGoldens =
     on = UTCTime (fromGregorian 2026 12 4)
     payments = epicNamed "payments"
     ruled basis =
-        RuledOn qid
+        (OfQuestion . RuledOn qid)
             . Proposal (oneLine "v2") (oneLine "the docs say so") (oneLine "an hour") basis
 
 {- | A step outcome of each payload shape, named by the shape: its golden
@@ -2767,7 +3000,7 @@ diffIndex files = Log.DiffIndex . Log.Diff Nothing Nothing Nothing files
 
 -- | 'reviewRows' as this source, gathered by the run itself.
 gatheredAs :: Log.Source -> Envelope
-gatheredAs source = reviewRows {event = ReviewGathered Log.Gathered source}
+gatheredAs source = reviewRows {event = OfReview (ReviewGathered Log.Gathered source)}
 
 -- | Picks of row A, with R1 met.
 picked :: Envelope
@@ -2797,26 +3030,28 @@ flowPicks =
 -- | A dumped void, reason @r@, of the seq this JSON number spells.
 voidingSeq :: Text -> Text
 voidingSeq n =
-    dumped (Voided 7 "r") `replacing` ("\"seq\":7", "\"seq\":" <> n)
+    dumped (OfEngine (Voided 7 "r")) `replacing` ("\"seq\":7", "\"seq\":" <> n)
 
 -- | A started line naming parent run r7f2.
 parentRun :: Envelope
 parentRun =
     reviewRows
         { event =
-            Started
-                ( Start
-                    (Leads Engineer)
-                    "notes"
-                    ( ByRole
-                        (Parent (runId "r7f2") (InFan (Tasked (TaskId "t1"))))
-                        OwnPr
-                        ChildConfirms
+            OfEngine
+                ( Started
+                    ( Start
+                        (Leads Engineer)
+                        "notes"
+                        ( ByRole
+                            (Parent (runId "r7f2") (InFan (Tasked (TaskId "t1"))))
+                            OwnPr
+                            ChildConfirms
+                        )
+                        mempty
+                        (absolutePath "/work")
+                        Nothing
+                        Nothing
                     )
-                    mempty
-                    (absolutePath "/work")
-                    Nothing
-                    Nothing
                 )
         }
 
