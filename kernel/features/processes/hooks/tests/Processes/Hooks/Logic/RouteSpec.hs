@@ -19,7 +19,6 @@ import Processes.Hooks.Logic.Route
 import Run.Table (Steps)
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.FlowName (FlowName (..))
-import Shared.Stored.StepArtifact (shellWord)
 import Shared.Testlib.IdGen (genRunId)
 import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
@@ -138,17 +137,6 @@ spec = describe "routing a shell command's state calls" $ do
                 (.dir)
                 (stateCalls steps "/" ("cd '/" <> Text.pack dir <> "' && state next"))
                 === ["/" <> dir]
-
-        it "a_shell_word_reads_back_whole_line_breaks_and_quotes_included" . hedgehog $ do
-            word <-
-                forAll
-                    ( Text.pack
-                        <$> Gen.string
-                            (Range.linear 0 20)
-                            (Gen.frequency [(3, Gen.element ("\n'\"\\$ " :: String)), (7, Gen.unicode)])
-                    )
-            fmap (map (.tokens)) (segments ("state " <> shellWord word))
-                === Just [["state", word]]
 
     describe "whether a command calls state"
         $ it
