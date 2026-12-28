@@ -12,9 +12,12 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
+import Data.Text.Lazy qualified as Lazy
+import Data.Text.Lazy.Encoding (decodeUtf8, encodeUtf8)
 import Facts.Roadmap.Data.Stored.Codec
 import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item
+import Facts.Roadmap.Testlib.Fixtures (sha, url)
 import Facts.Roadmap.Testlib.RoadmapGen (genRoadmapEvent)
 import Hedgehog (cover, forAll, (===))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -55,6 +58,14 @@ spec = describe "a roadmap event's payload" $ do
 
         it "refuses a null" $
             changed (KeyMap.fromList ["after" .= Null] <> itemKey) `shouldSatisfy` isLeft
+
+    describe "of a sighting, is written byte for byte as" $
+        for_ seenTexts $ \(seen, text) ->
+            it (Lazy.unpack text) $
+                written (PrSeen item url sha seen)
+                    `shouldBe` "{\"item\":\"log\",\"pr_url\":\"https://github.com/acme/widgets/pull/1\",\"head_sha\":\"0123456789abcdef0123456789abcdef01234567\",\"seen\":"
+                        <> text
+                        <> "}"
   where
     changed = read_ "roadmap_item_changed"
     unchanged = Change Nothing Nothing Nothing Nothing Nothing
@@ -94,6 +105,39 @@ unknownWords =
             , "seen" .= sighting
             ]
 
+-- | Every word of a sighting, and of why one cannot merge, as stored logs spell it.
+seenTexts :: [(Seen, Lazy.Text)]
+seenTexts =
+    [ (Unfinished NeedsWork, "{\"kind\":\"unfinished\",\"pending\":\"needs_work\"}")
+    ,
+        ( Unfinished ChecksRunning
+        , "{\"kind\":\"unfinished\",\"pending\":\"checks_running\"}"
+        )
+    , (CanMerge, "{\"kind\":\"can_merge\"}")
+    ,
+        ( Cannot NotApproved
+        , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"not_approved\"}}"
+        )
+    ,
+        ( Cannot ChangesRequested
+        , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"changes_requested\"}}"
+        )
+    , (Cannot Commented, "{\"kind\":\"cannot\",\"why\":{\"kind\":\"commented\"}}")
+    , (Cannot Conflicting, "{\"kind\":\"cannot\",\"why\":{\"kind\":\"conflicting\"}}")
+    , (Cannot Blocked, "{\"kind\":\"cannot\",\"why\":{\"kind\":\"blocked\"}}")
+    , (Cannot OtherBase, "{\"kind\":\"cannot\",\"why\":{\"kind\":\"other_base\"}}")
+    ,
+        ( Cannot AgentAtWork
+        , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"agent_at_work\"}}"
+        )
+    ,
+        ( Cannot (LacksHeadOf (pure item))
+        , "{\"kind\":\"cannot\",\"why\":{\"kind\":\"lacks_head_of\",\"items\":[\"log\"]}}"
+        )
+    , (Merged, "{\"kind\":\"merged\"}")
+    , (Closed, "{\"kind\":\"closed\"}")
+    ]
+
 item :: ItemId
 item = either (error . show) id (newItemId "log")
 
@@ -105,9 +149,12 @@ payload :: RoadmapEvent -> Object
 payload =
     fromMaybe (error "a payload is one JSON object")
         . decode
-        . encodingToLazyByteString
-        . pairs
-        . roadmapEventData
+        . encodeUtf8
+        . written
+
+-- | Its very text in the log.
+written :: RoadmapEvent -> Lazy.Text
+written = decodeUtf8 . encodingToLazyByteString . pairs . roadmapEventData
 
 typeOf :: RoadmapEvent -> Text
 typeOf = roadmapEventTypeText . roadmapEventType
