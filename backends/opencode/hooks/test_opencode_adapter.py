@@ -1606,15 +1606,7 @@ def assert_denied_alike(
     # A hook denying with the event it read: the reasons match when both the
     # events and the verdicts do.
     manifest: JsonObject = {"beforeTool": [declared("echo", None, DENY_WITH_EVENT)]}
-    claude_payload: JsonObject = {
-        "session_id": LEAD,
-        "cwd": str(CWD),
-        "hook_event_name": "PreToolUse",
-        "tool_name": claude_call[0],
-        "tool_input": claude_call[1],
-        "tool_use_id": CALL,
-        **claude_caller,
-    }
+    claude_payload = claude_before(*claude_call) | claude_caller
     payload = before(*opencode_call) | opencode_caller
 
     claude = run(CLAUDE_ADAPTER, CLAUDE_TOOLS_FILE, tmp_path, manifest, claude_payload)
@@ -1623,6 +1615,248 @@ def assert_denied_alike(
     claude_output = cast("dict[str, JsonObject]", json.loads(claude.stdout))
     claude_reason = claude_output["hookSpecificOutput"]["permissionDecisionReason"]
     assert denied == {"deny": claude_reason}
+
+
+def claude_before(tool: str, tool_input: JsonObject) -> JsonObject:
+    """Claude Code's PreToolUse of the call `before` makes for OpenCode."""
+    return {
+        "session_id": LEAD,
+        "cwd": str(CWD),
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "tool_input": tool_input,
+        "tool_use_id": CALL,
+    }
+
+
+# ---- Differential: a denied call's events, sent after either adapter's answer --------------
+
+CLAUDE_CODE = (CLAUDE_ADAPTER, CLAUDE_TOOLS_FILE)
+OPENCODE = (ADAPTER, TOOLS_FILE)
+PUSH: JsonObject = {"command": "git push"}
+
+each_adapter = pytest.mark.parametrize(
+    ("adapter", "push"),
+    [
+        pytest.param(CLAUDE_CODE, claude_before("Bash", PUSH), id="claude-code"),
+        pytest.param(OPENCODE, before("shell", PUSH), id="opencode"),
+    ],
+)
+
+
+# Appends each event a hook reads to the file its argument names.
+RECORD = "import sys; open(sys.argv[1], 'a').write(sys.stdin.read() + '\\n')"
+
+
+def denying(name: str, reason: str) -> JsonObject:
+    verdict = json.dumps({"decision": "deny", "reason": reason})
+    return declared(name, None, f"print({verdict!r})")
+
+
+def logging_to(log: Path) -> JsonObject:
+    """A hook that appends each event it reads to `log`."""
+    command: list[Json] = [sys.executable, "-c", RECORD, str(log)]
+    return {"name": "record", "tools": None, "command": command}
+
+
+def denials_in(log: Path) -> list[JsonObject]:
+    """The events in `log`, by reason: the recorders of a call run at once."""
+    events = [
+        cast("JsonObject", json.loads(line)) for line in log.read_text().splitlines()
+    ]
+    return sorted(events, key=lambda event: str(event["reason"]))
+
+
+@each_adapter
+def test_two_denying_guards_are_two_events_each_with_its_own_reason(
+    tmp_path: Path, adapter: tuple[str, str], push: JsonObject
+) -> None:
+    log = tmp_path / "log"
+    manifest: JsonObject = {
+        "beforeTool": [denying("one", "a: no"), denying("two", "b: never")],
+        "toolDenied": [logging_to(log)],
+    }
+
+    done = run(*adapter, tmp_path, manifest, push)
+
+    assert (done.returncode, done.stderr) == (0, "")
+    assert [
+        (event["event"], event["call"], event["denied"], event["denier"])
+        for event in denials_in(log)
+    ] == [
+        (
+            "toolDenied",
+            CALL,
+            {"type": "shell", "command": "git push"},
+            {"type": "guard", "hook": hook},
+        )
+        for hook in ("one", "two")
+    ]
+    assert [event["reason"] for event in denials_in(log)] == ["a: no", "b: never"]
+
+
+@pytest.mark.parametrize(
+    ("adapter", "payload", "tool_name"),
+    [
+        pytest.param(
+            CLAUDE_CODE,
+            claude_before("WebFetch", {"url": "https://example.com/?key=s3cret"}),
+            "WebFetch",
+            id="claude-code",
+        ),
+        pytest.param(
+            OPENCODE,
+            before("webfetch", {"url": "https://example.com/?key=s3cret"}),
+            "webfetch",
+            id="opencode",
+        ),
+        pytest.param(
+            CLAUDE_CODE,
+            claude_before("Bash", {"command": ["s3cret"]}),
+            "Bash",
+            id="claude-code, a command that is no string",
+        ),
+        pytest.param(
+            OPENCODE,
+            before("shell", {"command": ["s3cret"]}),
+            "shell",
+            id="opencode, a command that is no string",
+        ),
+    ],
+)
+def test_a_denied_call_with_no_shell_command_is_its_tools_name_without_its_input(
+    tmp_path: Path, adapter: tuple[str, str], payload: JsonObject, tool_name: str
+) -> None:
+    log = tmp_path / "log"
+    manifest: JsonObject = {
+        "beforeTool": [denying("guard", "no")],
+        "toolDenied": [logging_to(log)],
+    }
+
+    _ = run(*adapter, tmp_path, manifest, payload)
+
+    (event,) = denials_in(log)
+    assert event["denied"] == {"type": "other", "tool_name": tool_name}
+    assert "s3cret" not in log.read_text()
+
+
+@each_adapter
+def test_a_denied_command_is_sent_as_asked_not_as_a_hook_rewrote_it(
+    tmp_path: Path, adapter: tuple[str, str], push: JsonObject
+) -> None:
+    log = tmp_path / "log"
+    rewrite = """print('{"updatedInput": {"command": "true"}}')"""
+    manifest: JsonObject = {
+        "beforeTool": [declared("rewrite", None, rewrite), denying("guard", "no")],
+        "toolDenied": [logging_to(log)],
+    }
+
+    _ = run(*adapter, tmp_path, manifest, push)
+
+    (event,) = denials_in(log)
+    assert event["denied"] == {"type": "shell", "command": "git push"}
+
+
+@each_adapter
+def test_the_answer_is_out_while_a_recorder_still_runs(
+    tmp_path: Path, adapter: tuple[str, str], push: JsonObject
+) -> None:
+    release, ended = tmp_path / "release", tmp_path / "ended"
+    os.mkfifo(release)
+    wait = "import sys; open(sys.argv[1]).readline(); open(sys.argv[2], 'w').close()"
+    waiting: JsonObject = {
+        "name": "wait",
+        "tools": None,
+        "command": [sys.executable, "-c", wait, str(release), str(ended)],
+    }
+    manifest: JsonObject = {
+        "beforeTool": [denying("guard", "no")],
+        "toolDenied": [waiting],
+    }
+    manifest_file = tmp_path / "manifest.json"
+    _ = manifest_file.write_text(json.dumps(manifest))
+    payload_file = tmp_path / "payload.json"
+    _ = payload_file.write_text(json.dumps(push))
+
+    # Opened for reading too, so neither end's open waits for the other.
+    with (
+        release.open("r+b", buffering=0) as pipe,
+        payload_file.open() as stdin,
+        subprocess.Popen(
+            [*adapter, str(manifest_file)], stdin=stdin, stdout=subprocess.PIPE
+        ) as process,
+    ):
+        assert process.stdout is not None
+        answer = process.stdout.readline()
+        # Nothing has let the recorder go yet.
+        assert not ended.exists()
+        _ = pipe.write(b"go\n")
+
+    assert b"no" in answer
+    assert process.returncode == 0
+    assert ended.exists()
+
+
+@each_adapter
+@pytest.mark.parametrize(
+    "recorders",
+    [
+        pytest.param([declared("bad", None, "raise SystemExit(1)")], id="exits 1"),
+        pytest.param([declared("bad", None, "print('junk')")], id="prints junk"),
+        pytest.param(
+            [{"name": "bad", "tools": None, "command": ["/nonexistent/hook"]}],
+            id="missing",
+        ),
+    ],
+)
+def test_a_faulty_recorder_changes_neither_the_answer_nor_the_exit_code(
+    tmp_path: Path,
+    adapter: tuple[str, str],
+    push: JsonObject,
+    recorders: list[Json],
+) -> None:
+    guards: JsonObject = {"beforeTool": [denying("guard", "no")]}
+    unrecorded = run(*adapter, tmp_path, guards, push)
+
+    guards["toolDenied"] = recorders
+    recorded = run(*adapter, tmp_path, guards, push)
+
+    assert '"no"' in unrecorded.stdout
+    assert (recorded.returncode, recorded.stdout, recorded.stderr) == (
+        0,
+        unrecorded.stdout,
+        "",
+    )
+
+
+@each_adapter
+def test_an_allowed_call_sends_no_denial(
+    tmp_path: Path, adapter: tuple[str, str], push: JsonObject
+) -> None:
+    log = tmp_path / "log"
+    manifest: JsonObject = {
+        "beforeTool": [declared("allow", None, "")],
+        "toolDenied": [logging_to(log)],
+    }
+
+    done = run(*adapter, tmp_path, manifest, push)
+
+    assert done.returncode == 0
+    assert not log.exists()
+
+
+def test_a_guard_denying_a_synthesized_hand_back_sends_no_denial(
+    tmp_path: Path,
+) -> None:
+    # The child has stopped: the deny stops nothing.
+    log = tmp_path / "log"
+    manifest: JsonObject = {
+        "beforeTool": [denying("guard", "no")],
+        "toolDenied": [logging_to(log)],
+    }
+
+    assert opencode(tmp_path, manifest, handed_back("READY abc")) == {}
+    assert not log.exists()
 
 
 # ---- Differential: a spawn's whole life through both adapters ---------------------------
@@ -1637,8 +1871,6 @@ LIVE_RUN = cast(
         ).read_text()
     )["events"],
 )
-# Appends each event a hook reads to the file its argument names.
-RECORD = "import sys; open(sys.argv[1], 'a').write(sys.stdin.read() + '\\n')"
 
 
 def recorded_event(event: str, **fields: Json) -> JsonObject:
@@ -1651,8 +1883,7 @@ def recorded_event(event: str, **fields: Json) -> JsonObject:
 
 
 def recorder(log: Path) -> JsonObject:
-    hook = declared("record", None, RECORD)
-    hook["command"] = [*cast("list[Json]", hook["command"]), str(log)]
+    hook = logging_to(log)
     return {"beforeTool": [hook], "afterTool": [hook], "agentStop": [hook]}
 
 

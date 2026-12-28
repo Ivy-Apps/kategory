@@ -27,6 +27,10 @@ A StopFailure is the neutral `agentError`, Claude's `error` mapped to a
 neutral kind, and a SessionEnd `sessionEnded`: Claude ignores what either
 prints.
 
+A PreToolUse that hooks deny is one neutral `toolDenied` event per denying
+hook, sent after its answer: a hook that fails there changes nothing Claude
+sees.
+
 A PostToolUse and a PostToolUseFailure each end a tool call: after its answer
 the adapter appends the call's timing line to the day's file under
 $XDG_STATE_HOME/agents/tool-calls (agent_hook's `ToolCallEnded`). A
@@ -69,6 +73,7 @@ from agent_hook import (
     Caller,
     CallId,
     ContextSize,
+    Denial,
     Deny,
     Effort,
     EndReason,
@@ -113,15 +118,18 @@ from agent_hook import (
     as_str,
     dispatch_note,
     dispatch_verdict,
+    guard_denials,
     hooks_for,
     parse_json,
     parse_launch_dir,
     parse_manifest,
     parse_transcript,
+    record_denials,
     run_note_hook,
     run_verdict_hook,
     state_home,
     tool_call_line,
+    tool_shape,
     watchdog_wait,
 )
 
@@ -177,9 +185,11 @@ def main() -> None:
                 _ = file.write(session_export(session))
         case _:
             pass
-    # Claude has its answer before the log is touched, and a log that cannot
-    # be written changes nothing it sees: the line is lost, silently.
-    print(json.dumps(answer(manifest, event)), flush=True)
+    output, denials = answer(manifest, event)
+    # Claude has its answer before a denial is recorded or the log is touched,
+    # and neither one's failure changes anything it sees.
+    print(json.dumps(output), flush=True)
+    record_denials(manifest, lambda: denied_events(event, payload, denials))
     match ended, state_home(os.environ):
         case ToolCallEnded(), Path() as home:
             with suppress(OSError):
@@ -257,16 +267,6 @@ def duration(duration_ms: Json) -> int | None:
             return None
 
 
-def tool_shape(tool: Tool, tool_input: JsonObject) -> ToolShape:
-    """A shell call's command and background flag; a command that is no
-    string makes it a tool like any other."""
-    match tool, tool_input:
-        case Tool.SHELL, {"command": str(cmd)}:
-            return Shell(cmd, tool_input.get("run_in_background") is True)
-        case _:
-            return OtherTool()
-
-
 # A failed shell call's error text starts with this line. An exit status fits
 # 32 bits, so ten digits bound it; `int` refuses a string of 4300 digits or
 # more, and the classification must never raise. `[0-9]`, not `\d`, which
@@ -321,14 +321,18 @@ def session_export(session: SessionId) -> str:
     return f"export STATE_SESSION={shlex.quote(session)}\n"
 
 
-def answer(manifest: Manifest, event: Event | ToolFailed) -> JsonObject:
+def answer(
+    manifest: Manifest, event: Event | ToolFailed
+) -> tuple[JsonObject, tuple[Denial, ...]]:
+    """Claude's output, and each hook's deny it joins into one."""
     match event:
         case ToolFailed():
-            return {}
+            return {}, ()
         case BeforeTool():
-            return verdict_to_claude(
-                dispatch_verdict(hooks_for(manifest, event), event, run_verdict_hook)
+            verdict, denials = dispatch_verdict(
+                hooks_for(manifest, event), event, run_verdict_hook
             )
+            return verdict_to_claude(verdict), denials
         case (
             SessionStart()
             | AfterTool()
@@ -338,12 +342,22 @@ def answer(manifest: Manifest, event: Event | ToolFailed) -> JsonObject:
             | AgentError()
             | SessionEnded()
         ):
-            return note_to_claude(
-                event, dispatch_note(hooks_for(manifest, event), event, run_note_hook)
-            )
+            note = dispatch_note(hooks_for(manifest, event), event, run_note_hook)
+            return note_to_claude(event, note), ()
         # Never `retry`, the one answer Claude takes here: the denial stands.
         case ToolDenied():
-            return {}
+            return {}, ()
+
+
+def denied_events(
+    event: Event | ToolFailed, payload: Json, denials: Sequence[Denial]
+) -> tuple[ToolDenied, ...]:
+    """The toolDenied events of the call `payload` asks for."""
+    match event, payload:
+        case BeforeTool(), {"tool_name": str(tool)}:
+            return guard_denials(event, ToolName(tool), denials)
+        case _:
+            return ()
 
 
 def parse_tools(text: str) -> ToolNames:

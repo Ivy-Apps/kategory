@@ -129,7 +129,8 @@ on and what the hook prints is dropped.
 
 An agent's backend translates its own hook format to an `Event`, hands it to
 `dispatch_verdict` or `dispatch_note` with the hooks declared for that event,
-and translates the result back. So every backend runs the same hooks in the
+and translates the result back. Once the agent has its answer, the backend
+hands what was denied to `record_denials`. So every backend runs the same hooks in the
 same order with the same outcome, whatever its own hooks do with order or
 parallelism.
 
@@ -141,8 +142,10 @@ import json
 import os
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import reduce
 from pathlib import Path
@@ -641,19 +644,34 @@ type Manifest = Mapping[EventName, tuple[Hook, ...]]
 RESULT_FIELDS = frozenset({"decision", "reason", "context", "updatedInput"})
 NOTE_FIELDS = frozenset({"context"})
 
+# How long each toolDenied hook may run. Claude Code waits for the adapter to
+# exit and drops the answer of one past its own hook timeout, 600 s by
+# default, so keep this far below it.
+RECORD_LIMIT = timedelta(seconds=45)
+
+
+@dataclass(frozen=True, slots=True)
+class Denial:
+    """One hook's deny, before the verdicts join: `reason` is its own."""
+
+    hook: HookName
+    reason: str
+
 
 def dispatch_verdict(
     hooks: Sequence[Hook],
     event: BeforeTool,
     run: Callable[[Hook, BeforeTool], Verdict],
-) -> Verdict:
-    """Runs the hooks that match `event` in order and folds their verdicts.
+) -> tuple[Verdict, tuple[Denial, ...]]:
+    """Runs the hooks that match `event` in order and folds their verdicts;
+    beside the fold, each deny apart, in order.
 
     Each hook sees the input the hooks before it rewrote, and whether one of
     them denied the call. A deny does not stop the chain: every hook runs, so
     the agent learns every reason at once rather than one per retry.
     """
     verdict: Verdict = Allow()
+    denials: list[Denial] = []
     seen = event
     for hook in hooks:
         if not matches(hook, event):
@@ -661,7 +679,12 @@ def dispatch_verdict(
         result = run(hook, replace(seen, denied=isinstance(verdict, Deny)))
         verdict = combine_verdicts(verdict, result)
         seen = threaded(seen, result)
-    return verdict
+        match result:
+            case Deny(reason=reason):
+                denials.append(Denial(hook.name, reason))
+            case Allow():
+                pass
+    return verdict, tuple(denials)
 
 
 def dispatch_note(
@@ -670,6 +693,77 @@ def dispatch_note(
     """Runs the hooks that match `event` in order and joins their notes."""
     notes = (run(hook, event) for hook in hooks if matches(hook, event))
     return reduce(combine_notes, notes, Note())
+
+
+def record_denials(
+    manifest: Manifest,
+    build: Callable[[], Sequence[ToolDenied]],
+    limit: timedelta = RECORD_LIMIT,
+) -> None:
+    """Runs every toolDenied hook on each event `build` gives, all at once,
+    each for at most `limit`. Call it once the answer is flushed.
+
+    It never raises, and drops any fault, `build`'s too: the agent has its
+    answer, and an adapter that then exits non-zero would make OpenCode run
+    the denied call.
+    """
+    with suppress(Exception):
+        hooks = manifest.get(EventName.TOOL_DENIED, ())
+        runs = [(hook, event) for event in build() for hook in hooks]
+        if not runs:
+            return
+        # A worker per run: a queued one would start past the limit.
+        with ThreadPoolExecutor(max_workers=len(runs)) as pool:
+            for hook, event in runs:
+                # Its fault stays in the future, so it stops no other run.
+                _ = pool.submit(run_recorder, hook, event, limit)
+
+
+def run_recorder(hook: Hook, event: ToolDenied, limit: timedelta) -> None:
+    """Runs one toolDenied hook for its effect alone. Its output goes to no
+    pipe, which a child it leaves behind could hold open past the limit."""
+    _ = subprocess.run(
+        hook.command,
+        input=emit_event(event),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        check=False,
+        timeout=limit.total_seconds(),
+    )
+
+
+def guard_denials(
+    event: BeforeTool, tool: ToolName, denials: Sequence[Denial]
+) -> tuple[ToolDenied, ...]:
+    """One event per hook that denied `event`, the call as the agent asked for
+    it, before any hook rewrote it. `tool` is the harness's name of its tool."""
+    denied = denied_call(event.tool, event.input, tool)
+    return tuple(
+        ToolDenied(
+            event.session,
+            event.cwd,
+            event.caller,
+            denied,
+            Guard(denial.hook),
+            denial.reason,
+            harness=event.harness,
+            transcript=event.transcript,
+            launch_dir=event.launch_dir,
+            call=event.call,
+        )
+        for denial in denials
+    )
+
+
+def denied_call(tool: Tool, tool_input: JsonObject, name: ToolName) -> DeniedCall:
+    """What a denied call tells: a shell call's command, else only `name`, the
+    harness's name of the tool."""
+    match tool_shape(tool, tool_input):
+        case Shell(cmd=command):
+            return ShellCall(command)
+        case OtherTool():
+            return OtherCall(name)
 
 
 def combine_verdicts(first: Verdict, second: Verdict) -> Verdict:
@@ -1694,6 +1788,16 @@ class OtherTool:
 
 
 type ToolShape = Shell | OtherTool
+
+
+def tool_shape(tool: Tool, tool_input: JsonObject) -> ToolShape:
+    """A shell call's command and background flag; a command that is no
+    string makes it a tool like any other."""
+    match tool, tool_input:
+        case Tool.SHELL, {"command": str(cmd)}:
+            return Shell(cmd, tool_input.get("run_in_background") is True)
+        case _:
+            return OtherTool()
 
 
 @dataclass(frozen=True, slots=True)

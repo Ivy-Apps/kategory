@@ -2,6 +2,7 @@
 wire, results fold as a monoid, and a hook that fails never blocks a call."""
 
 import json
+import os
 import sys
 import tempfile
 from dataclasses import replace
@@ -23,6 +24,7 @@ from agent_hook import (
     ByPlugin,
     CallId,
     ContextSize,
+    Denial,
     Denied,
     DeniedCall,
     Denier,
@@ -77,17 +79,20 @@ from agent_hook import (
     append_tool_call,
     combine_notes,
     combine_verdicts,
+    denied_call,
     dispatch_note,
     dispatch_verdict,
     emit_event,
     emit_result,
     event_name,
+    guard_denials,
     hooks_for,
     may_edit,
     parse_event,
     parse_manifest,
     parse_note,
     parse_verdict,
+    record_denials,
     run_note_hook,
     run_verdict_hook,
     state_home,
@@ -1236,7 +1241,7 @@ def test_hooks_run_in_order_each_seeing_the_input_the_one_before_rewrote() -> No
         prompt = f"{event.input['prompt']} +{hook.name}"
         return Allow(context=prompt, updated_input={"prompt": prompt})
 
-    result = dispatch_verdict([hook("a"), hook("b")], SPAWN, run)
+    result, _ = dispatch_verdict([hook("a"), hook("b")], SPAWN, run)
 
     assert result == Allow("brief +a\n\nbrief +a +b", {"prompt": "brief +a +b"})
 
@@ -1248,7 +1253,7 @@ def test_only_hooks_naming_the_tool_run() -> None:
         hook("every"),
     ]
 
-    result = dispatch_verdict(hooks, SPAWN, lambda hook, _: Allow(hook.name))
+    result, _ = dispatch_verdict(hooks, SPAWN, lambda hook, _: Allow(hook.name))
 
     assert result == Allow("spawn\n\nevery")
 
@@ -1288,9 +1293,13 @@ def test_every_hook_runs_past_a_deny_and_every_reason_is_told() -> None:
         return Deny(hook.name) if hook.name.startswith("guard") else Allow(hook.name)
 
     hooks = [hook("a"), hook("guard-1"), hook("b"), hook("guard-2")]
-    result = dispatch_verdict(hooks, SPAWN, run)
+    result, denials = dispatch_verdict(hooks, SPAWN, run)
 
     assert result == Deny("guard-1\nguard-2", "a\n\nb")
+    assert denials == (
+        Denial(HookName("guard-1"), "guard-1"),
+        Denial(HookName("guard-2"), "guard-2"),
+    )
 
 
 def test_a_hook_after_a_deny_sees_the_input_the_allowing_hooks_rewrote() -> None:
@@ -1304,7 +1313,7 @@ def test_a_hook_after_a_deny_sees_the_input_the_allowing_hooks_rewrote() -> None
                 return Allow(context=str(event.input["prompt"]))
 
     hooks = [hook("rewrite"), hook("guard"), hook("after")]
-    result = dispatch_verdict(hooks, SPAWN, run)
+    result, _ = dispatch_verdict(hooks, SPAWN, run)
 
     assert result == Deny("no", "rewritten")
 
@@ -1318,7 +1327,7 @@ def told_denied(hook: Hook, event: BeforeTool) -> Verdict:
 def test_a_hook_after_a_deny_sees_the_call_denied_and_one_before_it_does_not() -> None:
     hooks = [hook("a"), hook("guard"), hook("b")]
 
-    result = dispatch_verdict(hooks, SPAWN, told_denied)
+    result, _ = dispatch_verdict(hooks, SPAWN, told_denied)
 
     assert result == Deny("guard", "a False\n\nguard False\n\nb True")
 
@@ -1341,7 +1350,7 @@ def test_a_hook_sees_the_call_denied_iff_an_earlier_matching_hook_denied(
         if named
     ]
 
-    result = dispatch_verdict(hooks, SPAWN, told_denied)
+    result, _ = dispatch_verdict(hooks, SPAWN, told_denied)
 
     told = [
         f"{name} {any(denied for _, denied in ran[:index])}"
@@ -1377,13 +1386,16 @@ def test_a_rewrite_keeps_the_provider_only_while_input_names_a_model(
             case _, parsed:
                 raise AssertionError(parsed)
 
-    result = dispatch_verdict([hook("rewrite"), hook("after")], spawn, run)
+    result, _ = dispatch_verdict([hook("rewrite"), hook("after")], spawn, run)
 
     assert result == Allow(str(provider), rewritten)
 
 
 def test_no_hooks_allow() -> None:
-    assert dispatch_verdict([], SPAWN, lambda _, __: Deny("unreachable")) == Allow()
+    assert dispatch_verdict([], SPAWN, lambda _, __: Deny("unreachable")) == (
+        Allow(),
+        (),
+    )
 
 
 def test_an_events_hooks_come_from_the_manifest_in_order() -> None:
@@ -1487,7 +1499,7 @@ def test_a_missing_hook_program_allows_and_tells() -> None:
 def test_the_chain_goes_on_past_a_failing_hook() -> None:
     hooks = [python("broken", "raise SystemExit(3)"), python("diff", ECHO_PROMPT)]
 
-    result = dispatch_verdict(hooks, SPAWN, run_verdict_hook)
+    result, _ = dispatch_verdict(hooks, SPAWN, run_verdict_hook)
 
     assert result == Allow("hook broken: exit 3: ", {"prompt": "brief +diff"})
 
@@ -1507,6 +1519,136 @@ def test_a_hook_denying_or_rewriting_after_the_fact_is_told_not_honoured(
 
     assert result.context is not None
     assert result.context.startswith("hook late: bad output: only beforeTool may set")
+
+
+# What was denied, sent to its hooks after the answer.
+
+PUSH = BeforeTool(
+    SESSION,
+    CWD,
+    Spawned(WORKER),
+    Tool.SHELL,
+    {"command": "git push", "run_in_background": True},
+    harness=CLAUDE,
+    transcript=TRANSCRIPT,
+    launch_dir=Path("/work"),
+    call=CallId("toolu_1"),
+)
+PUSH_DENIED = ToolDenied(
+    SESSION,
+    CWD,
+    Spawned(WORKER),
+    ShellCall("git push"),
+    Guard(HookName("wait-guard")),
+    "do not wait",
+    harness=CLAUDE,
+    transcript=TRANSCRIPT,
+    launch_dir=Path("/work"),
+    call=CallId("toolu_1"),
+)
+
+
+def test_each_denial_is_an_event_of_the_call_with_its_own_hook_and_reason() -> None:
+    denials = [
+        Denial(HookName("wait-guard"), "do not wait"),
+        Denial(HookName("secret-guard"), "names a secret"),
+    ]
+
+    assert guard_denials(PUSH, ToolName("Bash"), denials) == (
+        PUSH_DENIED,
+        replace(
+            PUSH_DENIED,
+            denier=Guard(HookName("secret-guard")),
+            reason="names a secret",
+        ),
+    )
+
+
+@given(
+    st.sampled_from([tool for tool in Tool if tool != Tool.SHELL]),
+    json_objects | st.fixed_dictionaries({"command": json_values}),
+)
+def test_a_denied_call_of_another_tool_is_its_name_alone(
+    tool: Tool, tool_input: dict[str, Json]
+) -> None:
+    name = ToolName("WebFetch")
+
+    assert denied_call(tool, tool_input, name) == OtherCall(name)
+
+
+def recorder(name: str, code: str, *args: Path) -> Hook:
+    """A real toolDenied hook: a Python program handed `args`."""
+    return Hook(
+        HookName(name), EVERY_TOOL, (sys.executable, "-c", code, *map(str, args))
+    )
+
+
+RECORD = "import sys; open(sys.argv[1], 'w').write(sys.stdin.read())"
+HANG = "import signal; signal.pause()"
+
+
+@pytest.mark.parametrize(
+    "faulty",
+    [
+        pytest.param(python("faulty", "raise SystemExit(1)"), id="exits 1"),
+        pytest.param(python("faulty", "print('not json')"), id="prints junk"),
+        pytest.param(
+            Hook(HookName("faulty"), EVERY_TOOL, ("/nonexistent/hook",)), id="missing"
+        ),
+    ],
+)
+def test_a_faulty_recorder_is_dropped_and_the_next_one_records(
+    tmp_path: Path, faulty: Hook
+) -> None:
+    seen = tmp_path / "seen.json"
+    hooks = (faulty, recorder("record", RECORD, seen))
+
+    record_denials({EventName.TOOL_DENIED: hooks}, lambda: [PUSH_DENIED])
+
+    assert parse_event(seen.read_text()) == PUSH_DENIED
+
+
+def test_a_recorder_that_hangs_is_stopped_at_the_limit(tmp_path: Path) -> None:
+    ended = tmp_path / "ended"
+    hang = recorder(
+        "hang", f"import sys; {HANG}; open(sys.argv[1], 'w').close()", ended
+    )
+
+    record_denials(
+        {EventName.TOOL_DENIED: (hang,)},
+        lambda: [PUSH_DENIED],
+        limit=timedelta(milliseconds=200),
+    )
+
+    assert not ended.exists()
+
+
+def test_recorders_run_at_once_so_a_slow_one_starves_no_other(tmp_path: Path) -> None:
+    # The first ends only once the second has written to the pipe.
+    pipe, ended = tmp_path / "pipe", tmp_path / "ended"
+    os.mkfifo(pipe)
+    slow = recorder(
+        "slow",
+        "import sys; open(sys.argv[1]).read(); open(sys.argv[2], 'w').close()",
+        pipe,
+        ended,
+    )
+    quick = recorder("quick", RECORD, pipe)
+
+    record_denials({EventName.TOOL_DENIED: (slow, quick)}, lambda: [PUSH_DENIED])
+
+    assert ended.exists()
+
+
+def test_events_that_cannot_be_built_are_dropped(tmp_path: Path) -> None:
+    seen = tmp_path / "seen.json"
+
+    def broken() -> list[ToolDenied]:
+        raise ValueError("a fault of ours")
+
+    record_denials({EventName.TOOL_DENIED: (recorder("record", RECORD, seen),)}, broken)
+
+    assert not seen.exists()
 
 
 # The tool-call timing log.
