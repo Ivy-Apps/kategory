@@ -1,4 +1,4 @@
-{- | The @harness-eval@ command. @report@ compares an eval run with the baseline
+{- | The @harness-eval@ command. @report@ grades an eval run and compares it with the baseline
 on main, or saves it as the new baseline. @check@ proves with no model that each
 case of a suite grades its own acts as it lists them.
 
@@ -9,11 +9,12 @@ module Main (main) where
 
 import Control.Applicative (optional, (<|>))
 import Control.Exception (bracketOnError, displayException, tryJust)
-import Control.Monad (filterM, guard, unless, when)
+import Control.Monad (filterM, guard, unless)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
+import Data.Foldable (fold)
 import Data.List (sort)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Text (Text)
@@ -91,8 +92,11 @@ command =
 reportOptions :: Optparse.Parser Report
 reportOptions =
     Report
-        <$> path "suite" "DIR" "The suite's folder of cases, named as the run's suite"
-        <*> path "run" "DIR" "The run's folder, which holds its run.json"
+        <$> path "suite" "DIR" "The suite's folder of cases"
+        <*> path
+            "run"
+            "DIR"
+            "The run's folder: its meta.json, and CASE/TRIAL/act.jsonl for each turn"
         <*> path "baseline" "FILE" "The baseline to compare with, or to write"
         <*> (save <|> Compare <$> optional start)
   where
@@ -109,11 +113,13 @@ reportOptions =
 
 answer :: Report -> ExceptT Stop IO Text
 answer wanted = do
-    now <- readRun (wanted.run </> "run.json")
-    when (now.suite /= suite) . throwE . BadUsage $ otherSuite now.suite
+    cases <- readCaseFiles wanted.suite
+    meta <- readAs readMeta (wanted.run </> "meta.json")
+    tried <- traverse (readTrials wanted.run) cases
+    now <- except . first uncounted $ countRun suite meta tried
     case wanted.action of
         Save -> do
-            fit <- except (first notFit (savable now))
+            fit <- except (first (refused . reasonText "the baseline") (savable now))
             orBroken (replaceWhole wanted.baseline (encodeUtf8 (encodeRun fit)))
             pure ("saved " <> Text.pack wanted.baseline <> "\n")
         Compare startFile -> do
@@ -123,13 +129,15 @@ answer wanted = do
   where
     suite =
         SuiteName . Text.pack . takeFileName . dropTrailingPathSeparator $ wanted.suite
-    notFit reason = Refused ("not saved: " <> reasonText "the baseline" reason <> "\n")
-    otherSuite (SuiteName name) =
-        "--suite is "
-            <> Text.pack wanted.suite
-            <> ", but the run is of "
-            <> name
-            <> "\n"
+    uncounted why = case why of
+        AllBroke _ -> refused (uncountedText why)
+        Untried _ -> broken wanted.run (uncountedText why)
+        NoSession -> broken wanted.run (uncountedText why)
+        TwoSessions _ _ -> broken wanted.run (uncountedText why)
+    refused why = Refused (undone <> why <> "\n")
+    undone = case wanted.action of
+        Save -> "not saved: "
+        Compare _ -> "cannot compare: "
 
 -- | The report, refused when it only says why the runs cannot be compared.
 compared :: FilePath -> Runs -> Either Stop Text
@@ -171,23 +179,51 @@ readCaseFiles suite = do
         (CaseId (Text.pack name),) <$> orBroken (ByteString.readFile (caseFile name))
     misused why = BadUsage (Text.pack suite <> ": " <> why <> "\n")
 
+-- | The case's trials in the run's folder, one folder a trial. None when the case has no folder there.
+readTrials ::
+    FilePath -> (CaseId, ByteString) -> ExceptT Stop IO (CaseId, [Trial])
+readTrials run (caseId@(CaseId name), caseFile) = do
+    entries <- fold <$> ifThere (listDirectory folder)
+    folders <-
+        orBroken . filterM doesDirectoryExist . map (folder </>) . sort $ entries
+    (caseId,) <$> traverse (readTrial caseFile) folders
+  where
+    folder = run </> Text.unpack name
+
+-- | The runner leaves no @act.jsonl@ for a trial that the service failed.
+readTrial :: ByteString -> FilePath -> ExceptT Stop IO Trial
+readTrial caseFile trial =
+    ifThere (ByteString.readFile (trial </> "act.jsonl"))
+        >>= maybe (pure Broke) graded
+  where
+    graded stream = do
+        ids <- readAs readIds (trial </> "act.ids.json")
+        case' <- parsed trial . first badCaseText $ readCase ids.values caseFile
+        pure (Graded case' (readTranscript ids.cwd stream))
+
 readRun :: FilePath -> ExceptT Stop IO Run
 readRun file = readRunIfAny file >>= maybe (throwE missing) pure
   where
-    missing = Broken (Text.pack file <> ": no such file\n")
+    missing = broken file "no such file"
 
 readRunIfAny :: FilePath -> ExceptT Stop IO (Maybe Run)
-readRunIfAny file = do
-    found <-
-        orBroken (tryJust (guard . isDoesNotExistError) (ByteString.readFile file))
-    traverse (except . first broken . parseRun) (either (const Nothing) Just found)
-  where
-    broken why = Broken (Text.pack file <> ": " <> why <> "\n")
+readRunIfAny file =
+    ifThere (ByteString.readFile file) >>= traverse (parsed file . parseRun)
 
 parseRun :: ByteString -> Either Text Run
 parseRun bytes = do
     text <- first (Text.pack . displayException) (decodeUtf8' bytes)
     first badRunText (decodeRun text)
+
+readAs :: (ByteString -> Either Text a) -> FilePath -> ExceptT Stop IO a
+readAs parse file = orBroken (ByteString.readFile file) >>= parsed file . parse
+
+-- | What was read at this path, or why it is broken.
+parsed :: FilePath -> Either Text a -> ExceptT Stop IO a
+parsed path = except . first (broken path)
+
+broken :: FilePath -> Text -> Stop
+broken path why = Broken (Text.pack path <> ": " <> why <> "\n")
 
 {- | Replace the file by a rename, so a write that fails leaves the old one
 whole. The new one is in the same folder: a rename stays on one file system.
@@ -203,6 +239,13 @@ replaceWhole file bytes =
         ( \(temp, handle) ->
             ByteString.hPut handle bytes *> hClose handle *> renameFile temp file
         )
+
+-- | None when there is no such file or folder.
+ifThere :: IO a -> ExceptT Stop IO (Maybe a)
+ifThere =
+    fmap (either (const Nothing) Just)
+        . orBroken
+        . tryJust (guard . isDoesNotExistError)
 
 orBroken :: IO a -> ExceptT Stop IO a
 orBroken = ExceptT . fmap (first said) . tryIOError

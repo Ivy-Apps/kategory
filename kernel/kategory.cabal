@@ -587,11 +587,13 @@ library processes-evals
     Processes.Evals.Logic.Check
     Processes.Evals.Logic.Command
     Processes.Evals.Logic.Compare
+    Processes.Evals.Logic.Counted
     Processes.Evals.Logic.ExactTest
     Processes.Evals.Logic.Grade
     Processes.Evals.View.Baseline
     Processes.Evals.View.CaseFile
     Processes.Evals.View.Report
+    Processes.Evals.View.RunFolder
     Processes.Evals.View.Stream
 
   build-depends:
@@ -1616,11 +1618,13 @@ library processes-evals-tests
     Processes.Evals.Logic.CheckSpec
     Processes.Evals.Logic.CommandSpec
     Processes.Evals.Logic.CompareSpec
+    Processes.Evals.Logic.CountedSpec
     Processes.Evals.Logic.ExactTestSpec
     Processes.Evals.Logic.GradeSpec
     Processes.Evals.View.BaselineSpec
     Processes.Evals.View.CaseFileSpec
     Processes.Evals.View.ReportSpec
+    Processes.Evals.View.RunFolderSpec
     Processes.Evals.View.StreamSpec
 
   build-depends:

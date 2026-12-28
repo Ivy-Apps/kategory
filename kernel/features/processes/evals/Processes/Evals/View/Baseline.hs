@@ -6,6 +6,7 @@ module Processes.Evals.View.Baseline (
     decodeRun,
     BadRun (..),
     badRunText,
+    metaOf,
 ) where
 
 import Control.Monad (when, zipWithM)
@@ -34,6 +35,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Span (ModelId (..), parseModelId)
 import Processes.Evals.Data.Derived.Run
+import Processes.Evals.Logic.Counted (Meta (..))
 import Shared.List (repeated)
 import Shared.Show (jsonText)
 import Shared.Stored.MergedTree (parseTreeId)
@@ -135,25 +137,20 @@ object members = "{" <> Text.intercalate "," members <> "}"
 runOf :: Object -> Parser ([(CaseId, CaseCounts)], Map CaseId CaseCounts -> Run)
 runOf obj = do
     suite <- SuiteName <$> (obj .: "suite" >>= notBlank "suite")
-    mainCommit <-
-        obj .: "mainCommit"
-            >>= maybe (fail ("mainCommit is not " <> Text.unpack shaRule)) pure . parseSha
+    meta <- metaOf obj
     model <- obj .: "model" >>= maybe (fail "model is empty") pure . parseModelId
     client <-
         obj .: "client" >>= maybe (fail "client is blank") pure . parseClientVersion
-    casesTree <-
-        obj .: "casesTree"
-            >>= maybe (fail "casesTree is not a full git tree id") pure . parseTreeId
     graderVersion <- GraderVersion <$> obj .: "graderVersion"
     rows <- obj .: "cases" >>= zipWithM rowAt [0 ..]
     tokens <- explicitParseField tokensOf obj "tokens"
     let withCases cases =
             Run
                 { suite
-                , mainCommit
+                , mainCommit = meta.mainCommit
                 , model
                 , client
-                , casesTree
+                , casesTree = meta.casesTree
                 , graderVersion
                 , cases
                 , tokens
@@ -162,6 +159,17 @@ runOf obj = do
   where
     -- So a refusal says which case it is about.
     rowAt at value = rowOf value <?> Index at <?> Key "cases"
+
+-- | What a run was made from, under the same keys in the runner's own note.
+metaOf :: Object -> Parser Meta
+metaOf obj =
+    Meta
+        <$> ( obj .: "mainCommit"
+                >>= maybe (fail ("mainCommit is not " <> Text.unpack shaRule)) pure . parseSha
+            )
+        <*> ( obj .: "casesTree"
+                >>= maybe (fail "casesTree is not a full git tree id") pure . parseTreeId
+            )
 
 rowOf :: Value -> Parser (CaseId, CaseCounts)
 rowOf = withObject "case" $ \obj ->
