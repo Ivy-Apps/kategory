@@ -232,10 +232,7 @@ spec = describe "v_usage" $ do
                         : [ line first n (fromIntegral at) (movedTo step)
                           | (n, at, (_, step)) <- zip3 [2 ..] entered moves
                           ]
-                rows =
-                    [ lead ("r" <> Text.pack (show i)) "s1" (fromIntegral at) (Hook Nothing Nothing)
-                    | (i, at) <- zip [1 :: Int ..] times
-                    ]
+                rows = leadsAt times
             (view, visits) <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
                 atStore dir (record first events)
                 (,) <$> viewAt dir rows <*> visitsIn dir
@@ -530,16 +527,12 @@ spec = describe "v_usage" $ do
             $ do
                 times <- forAll (Gen.list (Range.linear 0 8) (Gen.int (Range.linear 1 100)))
                 cut <- fromIntegral <$> forAll (Gen.int (Range.linear 0 101))
-                let rows =
-                        [ lead ("r" <> Text.pack (show i)) "s1" (fromIntegral at) (Hook Nothing Nothing)
-                        | (i, at) <- zip [1 :: Int ..] times
-                        ]
-                    input range =
+                let input range =
                         sum . map (read . Text.unpack) . column "input"
                             <$> Log.usageReport range Nothing []
                 (whole, before, after) <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
                     atStore dir (record first [begin first 0 (ByUser OwnPr)])
-                    stored dir rows
+                    stored dir (leadsAt times)
                     atStore
                         dir
                         ( (,,)
@@ -638,21 +631,16 @@ genCounts = do
 -- | Each span's id and v_spans' totals: input, output, cache read, cache write.
 spanTotals :: FilePath -> IO [[Text]]
 spanTotals dir =
-    drop 1 . cellsOf . either (error . show) id
-        <$> atStore
+    drop 1 . cellsOf
+        <$> selected
             dir
-            ( Log.sql
-                "SELECT id, total_input_tokens, total_output_tokens, total_cache_read_input_tokens, total_cache_write_input_tokens FROM v_spans ORDER BY id"
-            )
+            "SELECT id, total_input_tokens, total_output_tokens, total_cache_read_input_tokens, total_cache_write_input_tokens FROM v_spans ORDER BY id"
 
 -- | Each step visit in the store, by its id: when the run moved in, and the step.
 visitsIn :: FilePath -> IO [(UTCTime, Text)]
 visitsIn dir = do
     visits <-
-        either (error . show) id
-            <$> atStore
-                dir
-                (Log.sql "SELECT entered_at, step FROM v_steps ORDER BY step_visit_id")
+        selected dir "SELECT entered_at, step FROM v_steps ORDER BY step_visit_id"
     entered <- traverse (iso8601ParseM . Text.unpack) (column "entered_at" visits)
     pure (zip entered (column "step" visits))
 
@@ -661,6 +649,13 @@ runsColumns :: FilePath -> Window -> [Text] -> IO [[Text]]
 runsColumns dir window names =
     (\report -> map (`column` report) names)
         <$> atStore dir (Log.report RunsReport window)
+
+-- | Requests r1, r2 and on of session s1's lead, each this many seconds after 'epoch'.
+leadsAt :: [Int] -> [Raw]
+leadsAt times =
+    [ lead ("r" <> Text.pack (show i)) "s1" (fromIntegral at) (Hook Nothing Nothing)
+    | (i, at) <- zip [1 :: Int ..] times
+    ]
 
 -- | A request of a session's lead, this many seconds after 'epoch'.
 lead :: Text -> Text -> NominalDiffTime -> Source Text -> Raw
@@ -691,9 +686,11 @@ viewOf rows = withSystemTempDirectory "state-usage" (`viewAt` rows)
 viewAt :: FilePath -> [Raw] -> IO Text
 viewAt dir rows = do
     stored dir rows
-    atStore
-        dir
-        (either (error . show) id <$> Log.sql "SELECT * FROM v_usage ORDER BY request_id")
+    selected dir "SELECT * FROM v_usage ORDER BY request_id"
+
+-- | What this SQL query prints over the store at this directory.
+selected :: FilePath -> Text -> IO Text
+selected dir query = either (error . show) id <$> atStore dir (Log.sql query)
 
 -- | These rows stored one by one in the store at this directory.
 stored :: FilePath -> [Raw] -> IO ()
