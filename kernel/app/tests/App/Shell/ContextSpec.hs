@@ -47,21 +47,18 @@ import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
+import Engine.Run.Stored.Event (Note (..), RefusalCode (..), Start (..))
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.EventRow qualified as Row
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Hedgehog (evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Event (
-    Envelope (..),
-    Event (..),
-    Instruction (..),
-    InstructionKind (..),
-    Note (..),
-    RefusalCode (..),
-    Start (..),
- )
+import Run.Event (Envelope (..), Event (..))
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),

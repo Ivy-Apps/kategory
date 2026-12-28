@@ -43,7 +43,7 @@ import App.Command (
     initLineOf,
     parseCommand,
  )
-import App.Record (Recording (NeedDone), commented, resumeInit)
+import App.Record (Recording (NeedDone))
 import Control.Monad (guard)
 import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.List (inits, mapAccumL, tails)
@@ -54,10 +54,11 @@ import Data.Text qualified as Text
 import Processes.Hooks.Logic.Hook (
     Agent (..),
     Caller (..),
-    Claim (..),
     Gate (..),
     LeadSkill (..),
  )
+import Run.Claim (Claim (..))
+import Run.Commands (commented, resumeInit)
 import Run.Role (leads, ledBy)
 import Run.Table (Steps)
 import Shared.ShellCommand (Segment (..), segments)

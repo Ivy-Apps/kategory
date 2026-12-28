@@ -42,15 +42,7 @@ import Processes.Handover.View.Load (
     Span (..),
     itemSeq,
  )
-import Run.Event (
-    Envelope (..),
-    Event (..),
-    RunLabel,
-    artifactsOf,
-    lastEnd,
-    parseRunLabel,
-    spansOf,
- )
+import Run.Event (Envelope (..), Event (..), artifactsOf, lastEnd, spansOf)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -60,6 +52,7 @@ import Shared.Stored.Artifact (
     Size (..),
     newest,
  )
+import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Words (tshow)
 

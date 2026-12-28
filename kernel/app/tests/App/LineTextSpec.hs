@@ -3,12 +3,14 @@ module App.LineTextSpec (spec) where
 import App.LineText
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Notes.Data.Stored.Instruction (InstructionKind (..))
 import Hedgehog (annotateShow, assert, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event
-import Run.Testlib.LogLines (line, noted, started, told)
+import Run.Testlib.EventGen (told)
+import Run.Testlib.LogLines (line, noted, started)
 import Run.Testlib.SpanLines (agentBegan)
 import Shared.Stored.Id (EventRef (..))
 import Shared.Testlib.Spelled (runId)

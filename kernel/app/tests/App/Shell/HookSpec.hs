@@ -30,6 +30,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
 import Engine.Graph.Flow (AgentRole (..), scopePath)
 import Engine.Graph.Step (StateName (..))
+import Engine.Run.Stored.Event (Session (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -44,6 +45,10 @@ import Engine.Run.Stored.Span (
     Told (Told),
  )
 import Facts.Gaps.Data.Stored.Gap (Gap (..), gapTextText)
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (GoalInstruction),
+ )
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (ResearchSpawned))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -63,9 +68,6 @@ import Run.Event (
         SpanEnded,
         SpanStarted
     ),
-    Instruction (..),
-    InstructionKind (GoalInstruction),
-    Session (..),
     tookIn,
  )
 import Run.Event qualified as Event

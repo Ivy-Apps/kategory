@@ -28,7 +28,6 @@ module Processes.Handover.View.Resume (
 import App.Command (
     Command (HandOver, InitResume, Resume, ShowLine),
  )
-import App.Record (reopenInit, resumeInit)
 import App.Render (fuelBlock)
 import App.Show (
     LaterWords (..),
@@ -63,13 +62,14 @@ import Engine.Plan.Work (
     latest,
  )
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (tokenWordName)
+import Engine.Run.Codec (handoverReasonText, stopToken, tokenWordName)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
     Stop (..),
     StopCause (..),
  )
+import Engine.Run.Stored.Event (Session (..), Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
 import Engine.Run.Stored.Span (Harness (..), SpanStart (..), TokenWord (..))
 import Facts.Gaps.Data.Stored.Gap (
@@ -77,6 +77,12 @@ import Facts.Gaps.Data.Stored.Gap (
     Severity (Blocker),
     Tracked (..),
     isOpen,
+ )
+import Facts.Notes.Data.Stored.Instruction (
+    About (..),
+    Instruction (..),
+    InstructionKind (GoalInstruction),
+    instructionKindText,
  )
 import Facts.Notes.Data.Stored.Stopgap (
     Stopgap (..),
@@ -93,11 +99,13 @@ import Facts.Questions.Data.Stored.Question (
     replyWords,
     rulingLine,
  )
+import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (Parked))
 import Facts.Workgraph.Logic.Epic (Epic (..), ReadyEpic (..), stageName)
 import Facts.Workgraph.Logic.Task (TaskWork, childTaskId, pullRequest)
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.View.Load (
     ItemRef (..),
@@ -126,31 +134,22 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (..),
     observationType,
  )
-import Processes.Hooks.Logic.Hook (Called (..), Claim (..), latestClaim)
+import Processes.Hooks.Logic.Hook (Called (..))
 import Processes.Hooks.Logic.Route qualified as Route
 import Run.Catalog (AnyOutcome (..), Layer (..))
-import Run.Codec (
-    eventType,
-    handoverReasonText,
-    instructionKindText,
-    stopToken,
-    taskStateKind,
- )
+import Run.Claim (Claim (..), latestClaim)
+import Run.Commands (reopenInit, resumeInit)
 import Run.Event (
-    About (..),
     Envelope (..),
     Event (..),
-    Handover (..),
-    Instruction (..),
-    InstructionKind (GoalInstruction),
-    Session (..),
-    Start (..),
     artifactsOf,
+    eventType,
     placeOf,
-    runLabelText,
     spansOf,
  )
-import Run.Fold (
+import Run.Fold (unvoided)
+import Run.Lifecycle (Standing (..))
+import Run.State (
     Answer (..),
     RunState (..),
     askedAt,
@@ -159,9 +158,7 @@ import Run.Fold (
     recordedPr,
     standingOf,
     unarchived,
-    unvoided,
  )
-import Run.Lifecycle (Standing (..))
 import Run.Table (Steps)
 import Shared.List (lastMaybe)
 import Shared.Show (jsonText, sqlLoad, sqlText)
@@ -189,6 +186,7 @@ import Shared.Stored.Id (
     runIdText,
  )
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.RunLabel (runLabelText)
 import Shared.Stored.StepArtifact (
     RunFlow (Leads),
     Task (..),

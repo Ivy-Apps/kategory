@@ -36,6 +36,7 @@ import Effectful (Eff, runPureEff, (:>))
 import Effectful.Exception (throwIO, try)
 import Effectful.State.Static.Local (evalState, get, put)
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (Note (..), RefusalCode (..), Start (..))
 import Engine.Run.Stored.Principal (
     ChildTask (..),
     Link (..),
@@ -59,23 +60,18 @@ import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Testlib.Doubles.Log (noRuns, written)
 import Engine.Store.Upcast (Upcasts, shipped, versionOf)
-import Facts.Review.Logic.Log qualified as ReviewLog
+import Facts.Review.Data.Stored.Raise qualified as ReviewLog (
+    Raise (..),
+    RaisedIn (..),
+ )
 import Facts.Usage.Testlib.UsageGen (genUsageRow)
 import Hedgehog (PropertyT, annotateShow, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Codec (eventType)
-import Run.Event (
-    Envelope (..),
-    Event (..),
-    Note (..),
-    RefusalCode (..),
-    Source (..),
-    Start (..),
- )
+import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.EventCodec (eventRow, runRow)
 import Run.Fold (Append (..), append, replay)
-import Run.Fold qualified as Fold
+import Run.State qualified as State
 import Run.Testlib.EventGen (genEnvelope)
 import Run.Testlib.LogLines (inSession)
 import Run.Testlib.Payload.Fixtures (retiring)
@@ -696,7 +692,7 @@ hookOnce = \case
         , Right state <- replay g (first :| rest)
         , let next = hooked {seq = logged.rows + 1}
         , Right (Appended _) <-
-            append g state {Fold.seen = state.seen <> logged.seen} next ->
+            append g state {State.seen = state.seen <> logged.seen} next ->
             ([next], ())
     _ -> ([], ())
 

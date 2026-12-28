@@ -47,13 +47,14 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Edits qualified as Edits
 import Run.Event (
     Envelope (..),
     Event (SliceAdded, SliceMoved, SpanEnded, SpanStarted, Started),
     Source (..),
  )
-import Run.Fold (RunState (..), replay)
+import Run.Fold (replay)
+import Run.Revisions qualified as Revisions
+import Run.State (RunState (..))
 import Run.Testlib.LogLines (fuelSet, line, logOf, start)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.Fuel (Fuel (..), atFuel)
@@ -208,7 +209,7 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
                                , endedAt 2 Nothing
                                ]
                         )
-             in map (`Edits.revisionsIn` logged) [s "s1", s "s2", s "s3"]
+             in map (`Revisions.revisionsIn` logged) [s "s1", s "s2", s "s3"]
                     `shouldBe` [Just (revision "a", revision "d"), Nothing, Nothing]
 
     describe "the slices' join" $ do

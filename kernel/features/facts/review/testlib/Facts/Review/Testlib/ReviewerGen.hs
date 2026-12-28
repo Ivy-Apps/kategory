@@ -8,13 +8,13 @@ module Facts.Review.Testlib.ReviewerGen (
     genFacts,
 ) where
 
+import Facts.Review.Data.Stored.Repair (Repair (..))
 import Facts.Review.Data.Stored.Reviewer (
     LockedReviewer (..),
     Reviewer (..),
     reviewerId,
  )
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
-import Facts.Review.Logic.Handback (Repair (..))
 import Facts.Review.Logic.Seed (DiffFacts (..), Tier (..))
 import Facts.Review.Testlib.ShardGen (genShardRef)
 import Hedgehog (Gen)

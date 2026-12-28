@@ -42,7 +42,6 @@ import App.Next (
     requirementsPath,
     taskLine,
  )
-import App.Record (resumeInit)
 import App.Render qualified as Render
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
@@ -74,7 +73,9 @@ import Engine.Graph.Step (
  )
 import Engine.Plan.Work (Breakdown (..), ChildRun (child), Work (..), asWork)
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Codec (stopText)
 import Engine.Run.Stored.Child (Child (run))
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Principal (
     ChildTask (..),
     Link (..),
@@ -94,8 +95,14 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Notes.Data.Stored.Instruction (Instruction (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Decider (
+    Decider (..),
+    Proof (..),
+    ProofSource (..),
+ )
 import Facts.Questions.Data.Stored.Question (
     Question (..),
     byWeight,
@@ -110,18 +117,19 @@ import Facts.Review.Data.Stored.Finding (
     Decision (..),
     Finding (..),
     findingIdText,
-    lineText,
     locationPath,
     locationText,
  )
 import Facts.Review.Data.Stored.Finding qualified as Finding
 import Facts.Review.Data.Stored.Reviewer (ReviewerId (..), originText)
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..), slotText)
+import Facts.Review.Data.Stored.Source qualified as Log (Diff (..))
+import Facts.Review.Data.Stored.Verification (VerifierGroup)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Fence (fenced)
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Seed (Tiered (..))
-import Facts.Review.Logic.Verification (VerifierGroup, quoteText)
+import Facts.Review.Logic.Verification (quoteText)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.View.Packet (packet, readerSources, verifierText)
 import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceJob (..))
@@ -159,33 +167,16 @@ import Processes.Hooks.Logic.Hook (
     opensChild,
  )
 import Run.Catalog (AnyStep (..))
-import Run.Codec (stopText)
-import Run.Event (
-    Decider (..),
-    Envelope (..),
-    Event (Observed, SelfResumed),
-    Instruction (..),
-    Proof (..),
-    ProofSource (..),
-    RunLabel,
-    Start (..),
-    labelsOf,
-    runLabelText,
- )
-import Run.Fold (
-    Answer (..),
-    Holder (..),
-    RunState (..),
-    askedAt,
-    fanAt,
-    fanIn,
-    taskHolder,
- )
+import Run.Commands (resumeInit)
+import Run.Event (Envelope (..), Event (Observed, SelfResumed), labelsOf)
+import Run.Fold (Holder (..), taskHolder)
 import Run.Fold qualified as Fold
 import Run.Job (BriefPart (..), Found (..), Job (..))
 import Run.Job qualified as Job
 import Run.Role (leads, ledBy, runnerRole)
 import Run.Stall (Stall (..), Subject (..))
+import Run.State (Answer (..), RunState (..), askedAt, fanAt, fanIn)
+import Run.State qualified as State
 import Run.Strictness (Strictness, strictness)
 import Run.Table (
     Row (..),
@@ -203,7 +194,7 @@ import Run.Table (
  )
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (AbsPath, absPathText, uriText)
-import Shared.Stored.FilePath (pathText)
+import Shared.Stored.FilePath (lineText, pathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (Fleet),
@@ -223,6 +214,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.Problem (problemText)
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch,
@@ -336,7 +328,7 @@ replacedLines fan =
 reviewerLines :: RunState -> [Text]
 reviewerLines state =
     map
-        (Reviewer.reviewerLine (Fold.fuelOf state) state.reviewers)
+        (Reviewer.reviewerLine (State.fuelOf state) state.reviewers)
         (Work.nodesOf Reviewer.kind state.reviewers)
 
 {- | A gap by its seq, typed, with where it was met, who saw it, its
@@ -605,7 +597,7 @@ run is. The last two give the steps the role runs.
 data BriefRefusal
     = NoTask TaskId
     | NoGroup VerifierGroup
-    | NoNode Fold.Refusal
+    | NoNode State.Refusal
     | NoSuchSection StateName [StateName]
     | NoStepHere [StateName]
     deriving stock (Eq, Show)
@@ -677,7 +669,7 @@ sliceBrief ::
 sliceBrief steps g state agent slice = do
     found <-
         Bifunctor.first
-            (NoNode . Fold.SliceRefused . Work.SpanGraph)
+            (NoNode . State.SliceRefused . Work.SpanGraph)
             (Work.known Slice.kind slice state.slices)
     pure
         ( Text.unlines
@@ -829,11 +821,11 @@ reviewerBrief ::
 reviewerBrief steps g state agent slot = do
     found <-
         Bifunctor.first
-            (NoNode . Fold.ReviewerRefused . Reviewer.SpanRefused . Work.SpanGraph)
+            (NoNode . State.ReviewerRefused . Reviewer.SpanRefused . Work.SpanGraph)
             (Work.known Reviewer.kind slot state.reviewers)
     packed <-
         Bifunctor.first
-            (NoNode . Fold.ReviewRefused)
+            (NoNode . State.ReviewRefused)
             (packet state.run state.review slot)
     pure
         ( Text.unlines
@@ -919,7 +911,7 @@ reviewBrief state worktree flow =
         , fuelStep flow
         ]
   where
-    reviewed = case Fold.recordedPrUrl state of
+    reviewed = case State.recordedPrUrl state of
         Just pr -> "--pr " <> urlText pr
         Nothing -> "--base " <> maybe "<branch>" (branchText . (.base)) state.drafted
 

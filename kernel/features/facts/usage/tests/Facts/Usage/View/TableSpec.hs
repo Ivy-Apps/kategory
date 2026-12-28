@@ -17,6 +17,8 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Effectful (Eff, runPureEff, (:>))
 import Effectful.State.Static.Local (evalState)
+import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event qualified as Event (Session (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
 import Engine.Store.Query (
     Bounds (..),
@@ -33,10 +35,7 @@ import Hedgehog (Gen, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Event (
-    Event (Extended, SessionStarted, SpanEnded, Started),
-    Start (..),
- )
+import Run.Event (Event (Extended, SessionStarted, SpanEnded, Started))
 import Run.Event qualified as Event
 import Run.Testlib.LogLines (start)
 import Run.Testlib.Store.Fixtures (

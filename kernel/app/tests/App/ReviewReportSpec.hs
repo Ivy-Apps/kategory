@@ -77,6 +77,13 @@ import Facts.Review.Data.Stored.Finding (
  )
 import Facts.Review.Data.Stored.Reviewer (Lane (..), ReviewerId (..))
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
+import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Data.Stored.Verification (
+    Evidence (..),
+    FixVerdict (..),
+    Reason (..),
+    Verification (..),
+ )
 import Facts.Review.Logic.Clamp (Capped (..), capSourceName)
 import Facts.Review.Logic.Post (
     PartInline (..),
@@ -88,16 +95,11 @@ import Facts.Review.Logic.Post (
  )
 import Facts.Review.Logic.Verification (
     Dropped (..),
-    Evidence (..),
-    FixVerdict (..),
     GroupStanding (..),
     Proof (..),
-    Quote (..),
-    Reason (..),
     Treatment (..),
     Unchecked (..),
     Unverdicted (..),
-    Verification (..),
  )
 import Facts.Review.Testlib.FindingGen (
     genFinishedShortfall,
@@ -117,7 +119,6 @@ import Facts.Review.Testlib.Fixtures (
     text,
  )
 import Facts.Review.View.Render (
-    Hunk (..),
     Placement (..),
     Posting (..),
     ReviewView (..),
@@ -135,6 +136,7 @@ import Shared.Show (jsonText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..), parseRunId)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.StepArtifact (parseSha)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)

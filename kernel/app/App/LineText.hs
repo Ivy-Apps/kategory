@@ -12,6 +12,7 @@ import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Span (closingText)
+import Facts.Notes.Data.Stored.Instruction (Instruction (..))
 import Numeric.Natural (Natural)
 import Run.Event
 import Shared.Stored.Artifact (Artifact)

@@ -9,7 +9,6 @@ module Run.Testlib.LogLines (
     started,
     fuelSet,
     noted,
-    told,
     unlabelled,
     untiered,
 ) where
@@ -21,12 +20,13 @@ import Data.Text (Text)
 import Data.Time (UTCTime (..), addUTCTime)
 import Data.Time.Calendar (Day (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
+import Engine.Run.Stored.Event (Start (..))
 import Numeric.Natural (Natural)
 import Run.Catalog (outcome)
 import Run.Event
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Tier qualified as RunTier
-import Shared.Testlib.Spelled (absolutePath, run, verbatim)
+import Shared.Testlib.Spelled (absolutePath, run)
 
 -- | The event with no labels, as a log written before labels holds it.
 unlabelled :: Event -> Event
@@ -65,10 +65,6 @@ fuelSet level = Took mempty (outcome (LevelSet level))
 -- | A useful note of this text, with no labels.
 noted :: Text -> Event
 noted text = Noted "topic" text mempty RunTier.Useful
-
--- | The user's instruction of this kind, which replaces no earlier one.
-told :: InstructionKind -> Text -> Event
-told kind text = Instructed (Instruction kind (verbatim text) Nothing) Nothing
 
 -- | A CLI line of 'run', at its seq.
 line :: Natural -> Event -> Envelope

@@ -25,6 +25,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
+import Engine.Run.Stored.Event (Start (..))
 import Facts.Questions.Data.Stored.Question (Question (qid))
 import Processes.Chief.Logic.ChiefArchive (
     Kept,
@@ -55,9 +56,9 @@ import Processes.Chief.Logic.Waiting (
     unmoved,
     usersRoots,
  )
-import Run.Event (Envelope (..), Event (SessionStarted), Start (..))
-import Run.Fold (RunState (..))
-import Run.Fold qualified as Fold
+import Run.Event (Envelope (..), Event (SessionStarted))
+import Run.State (RunState (..))
+import Run.State qualified as State
 import Shared.Show (onOneLine, spanText)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (Fleet))
@@ -96,7 +97,7 @@ deadRuns now live members = DeadRuns {closable, young}
         , root.state.start.flow /= Leads Fleet
         , Just lead <- [leadOf root.logged]
         , isGone live root.logged lead
-        , not (Fold.over root.state && ended root lead.session)
+        , not (State.over root.state && ended root lead.session)
         ]
     isQuiet run = diffUTCTime now (treeActivity run.named) >= grace
     ended = endedFor [root | Read root <- members]
