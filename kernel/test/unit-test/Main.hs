@@ -15,6 +15,7 @@ import FactsNotesSpecs qualified
 import FactsQuestionsSpecs qualified
 import FactsRequirementsSpecs qualified
 import FactsReviewSpecs qualified
+import FactsRoadmapSpecs qualified
 import FactsUsageSpecs qualified
 import FactsWorkgraphSpecs qualified
 import FlowsBlocksSpecs qualified
@@ -44,6 +45,7 @@ spec =
         FactsQuestionsSpecs.spec
         FactsRequirementsSpecs.spec
         FactsReviewSpecs.spec
+        FactsRoadmapSpecs.spec
         FactsUsageSpecs.spec
         FactsWorkgraphSpecs.spec
         FlowsBlocksSpecs.spec
