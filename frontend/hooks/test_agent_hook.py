@@ -8,6 +8,7 @@ import tempfile
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from threading import Timer
 from typing import cast
 
 import pytest
@@ -99,6 +100,7 @@ from agent_hook import (
     tool_call_line,
     watchdog_wait,
 )
+from hook_programs import RECORD
 from hypothesis import given
 from hypothesis import strategies as st
 from json_strategies import ERROR_FORM, json_objects, json_values
@@ -1582,7 +1584,9 @@ def recorder(name: str, code: str, *args: Path) -> Hook:
     return replace(program, command=(*program.command, *map(str, args)))
 
 
-RECORD = "import sys; open(sys.argv[1], 'w').write(sys.stdin.read())"
+# Ends once the pipe its first argument names is written to and closed, and only
+# then makes the file its second names.
+AWAIT_PIPE = "import sys; open(sys.argv[1]).read(); open(sys.argv[2], 'w').close()"
 
 
 @pytest.mark.parametrize(
@@ -1607,18 +1611,20 @@ def test_a_faulty_recorder_is_dropped_and_the_next_one_records(
 
 
 def test_a_recorder_that_hangs_is_stopped_at_the_limit(tmp_path: Path) -> None:
-    ended = tmp_path / "ended"
-    hang = recorder(
-        "hang",
-        "import signal, sys; signal.pause(); open(sys.argv[1], 'w').close()",
-        ended,
-    )
+    # Released long after the limit: a recorder still running then ends by itself.
+    pipe, ended = tmp_path / "pipe", tmp_path / "ended"
+    os.mkfifo(pipe)
+    hang = recorder("hang", AWAIT_PIPE, pipe, ended)
+    release = Timer(10, pipe.write_text, ["go"])
+    release.daemon = True
+    release.start()
 
     record_denials(
         {EventName.TOOL_DENIED: (hang,)},
         lambda: [PUSH_DENIED],
         limit=timedelta(milliseconds=200),
     )
+    release.cancel()
 
     assert not ended.exists()
 
@@ -1627,12 +1633,7 @@ def test_recorders_run_at_once_so_a_slow_one_starves_no_other(tmp_path: Path) ->
     # The first ends only once the second has written to the pipe.
     pipe, ended = tmp_path / "pipe", tmp_path / "ended"
     os.mkfifo(pipe)
-    slow = recorder(
-        "slow",
-        "import sys; open(sys.argv[1]).read(); open(sys.argv[2], 'w').close()",
-        pipe,
-        ended,
-    )
+    slow = recorder("slow", AWAIT_PIPE, pipe, ended)
     quick = recorder("quick", RECORD, pipe)
 
     record_denials({EventName.TOOL_DENIED: (slow, quick)}, lambda: [PUSH_DENIED])

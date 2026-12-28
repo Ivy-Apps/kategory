@@ -352,11 +352,17 @@ def denied_events(
     asked: Asked, payload: Json, denials: Sequence[Denial]
 ) -> tuple[ToolDenied, ...]:
     """The toolDenied events of the call `payload` asks for."""
-    match asked, payload:
-        case Judged(event=event), {"tool": str(tool)}:
-            return guard_denials(event, ToolName(tool), denials)
-        case _:
+    match asked:
+        case Judged(event=event):
+            match payload:
+                case {"tool": str(tool)}:
+                    return guard_denials(event, ToolName(tool), denials)
+                case _:
+                    raise ValueError("a before envelope names no tool")
+        case tuple():
             return ()
+        case _:
+            assert_never(asked)
 
 
 def project_config_disabled(value: str | None) -> bool:

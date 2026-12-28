@@ -61,6 +61,7 @@ from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import assert_never
 
 from agent_hook import (
     AfterTool,
@@ -363,13 +364,28 @@ def denied_events(
 ) -> tuple[ToolDenied, ...]:
     """The toolDenied events of the call `payload` asks for, or says was
     blocked."""
-    match event, payload:
-        case ToolDenied(), _:
+    match event:
+        case ToolDenied():
             return (event,)
-        case BeforeTool(), {"tool_name": str(tool)}:
-            return guard_denials(event, ToolName(tool), denials)
-        case _:
+        case BeforeTool():
+            match payload:
+                case {"tool_name": str(tool)}:
+                    return guard_denials(event, ToolName(tool), denials)
+                case _:
+                    raise ValueError("a PreToolUse names no tool_name")
+        case (
+            ToolFailed()
+            | SessionStart()
+            | AfterTool()
+            | AgentStart()
+            | PromptExpansion()
+            | AgentStop()
+            | AgentError()
+            | SessionEnded()
+        ):
             return ()
+        case _:
+            assert_never(event)
 
 
 def parse_tools(text: str) -> ToolNames:

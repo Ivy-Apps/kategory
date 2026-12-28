@@ -47,6 +47,7 @@ from agent_hook import (
     emit_event,
     parse_event,
 )
+from hook_programs import RECORD, declared
 from hypothesis import given
 from hypothesis import strategies as st
 from json_strategies import json_objects, json_values
@@ -1316,10 +1317,6 @@ def opencode(
     return cast("JsonObject", json.loads(done.stdout))
 
 
-def declared(name: str, tools: list[Json] | None, code: str) -> JsonObject:
-    return {"name": name, "tools": tools, "command": [sys.executable, "-c", code]}
-
-
 TELL_TOOL = "import json, sys; e = json.load(sys.stdin); print(json.dumps({'context': e['tool']}))"
 TELL_EVENT = "import json, sys; e = json.load(sys.stdin); print(json.dumps({'context': e['event']}))"
 # Denies with the event it read, its harness aside: the one key that tells the backends apart.
@@ -1642,10 +1639,6 @@ each_adapter = pytest.mark.parametrize(
         pytest.param(OPENCODE, before("shell", PUSH), id="opencode"),
     ],
 )
-
-
-# Appends each event a hook reads to the file its argument names.
-RECORD = "import sys; open(sys.argv[1], 'a').write(sys.stdin.read() + '\\n')"
 
 
 def denying(name: str, reason: str) -> JsonObject:

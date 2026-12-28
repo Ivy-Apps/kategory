@@ -93,6 +93,7 @@ from claude_adapter import (
     turn_waits,
     verdict_to_claude,
 )
+from hook_programs import RECORD, declared
 from hypothesis import given
 from hypothesis import strategies as st
 from json_strategies import ERROR_FORM, json_values
@@ -1479,10 +1480,6 @@ def tool_call_lines(tmp_path: Path) -> list[JsonObject]:
     ]
 
 
-def declared(name: str, tools: list[Json] | None, code: str) -> JsonObject:
-    return {"name": name, "tools": tools, "command": [sys.executable, "-c", code]}
-
-
 def test_the_built_adapter_runs_an_events_hooks_and_answers_claude(
     tmp_path: Path,
 ) -> None:
@@ -1745,10 +1742,7 @@ def test_the_built_adapter_hands_a_typed_skills_hook_its_name(
 
 def recording(seen: Path) -> JsonObject:
     """A hook that writes the event it reads to `seen` and asks to go on."""
-    record = (
-        "import sys; open(sys.argv[1], 'w').write(sys.stdin.read());"
-        ' print(\'{"context": "go on"}\')'
-    )
+    record = RECORD + '; print(\'{"context": "go on"}\')'
     return {
         "name": "ended",
         "tools": None,
