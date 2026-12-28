@@ -306,12 +306,15 @@ library joined-app
     Processes.Chief.Workflows.ProvenAnswer
     Processes.Chief.Workflows.RelayedAnswer
     Processes.Handover.Api
+    Processes.Handover.Data.Derived.Takeover
+    Processes.Handover.Logic.Handout
     Processes.Handover.Logic.Relay
     Processes.Handover.View.Load
     Processes.Handover.View.Packet
     Processes.Handover.View.Page
     Processes.Handover.View.Resume
     Processes.Handover.View.Section
+    Processes.Handover.View.Takeover
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
@@ -1086,6 +1089,16 @@ library processes-chief-testlib
     , text
     , time
 
+library processes-handover-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/handover/testlib
+  exposed-modules: Processes.Handover.Testlib.PageGen
+  build-depends:
+    , hedgehog
+    , kategory:joined-app
+    , kategory:shared
+    , text
+
 library processes-hooks-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/hooks/testlib
@@ -1775,12 +1788,14 @@ library processes-handover-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesHandoverSpecs
   other-modules:
+    Processes.Handover.Logic.HandoutSpec
     Processes.Handover.Logic.RelaySpec
     Processes.Handover.View.LoadSpec
     Processes.Handover.View.PacketSpec
     Processes.Handover.View.PageSpec
     Processes.Handover.View.ResumeSpec
     Processes.Handover.View.SectionSpec
+    Processes.Handover.View.TakeoverSpec
 
   build-depends:
     , containers
@@ -1794,6 +1809,7 @@ library processes-handover-tests
     , kategory:facts-workgraph
     , kategory:joined-app
     , kategory:processes-handover-stored
+    , kategory:processes-handover-testlib
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
