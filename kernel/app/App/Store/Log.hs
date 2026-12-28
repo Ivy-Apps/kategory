@@ -514,7 +514,9 @@ overRows upcasts = \case
     ActiveAt worktree -> send (Store.PlacedAt active (Text.pack worktree)) >>= runIds
     LastAt worktree -> send (Store.LastAt (Text.pack worktree)) >>= traverse runIdIn
     PlaceOf run -> fmap Text.unpack <$> send (Store.PlaceOf (runIdText run))
-    LatestReviewOf (Url pr) -> send (Store.LatestReviewOf pr) >>= traverse runIdIn
+    LatestReviewOf (Url pr) ->
+        send (Store.LastStartedWith (Store.StartedKey "review_pr") pr)
+            >>= traverse runIdIn
     OfSession (SessionId session) -> send (Store.OfSession session) >>= runIds
     SpanTotals run ->
         Map.fromList . map totalsOf

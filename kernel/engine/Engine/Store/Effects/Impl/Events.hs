@@ -23,7 +23,7 @@ module Engine.Store.Effects.Impl.Events (
     rootsMovedSince,
     rootsAt,
     inNotes,
-    latestReviewOf,
+    lastStartedWith,
     ofSession,
     keep,
 ) where
@@ -48,6 +48,7 @@ import Engine.Store.Blob (BlobRow (..), blobInsert)
 import Engine.Store.Effects.Impl.Connection (Store (..))
 import Engine.Store.Effects.Impl.EventRows (selectRows)
 import Engine.Store.Effects.Impl.Projection (insert, replace)
+import Engine.Store.Effects.Log (StartedKey (..))
 import Engine.Store.EventRow (EventRow (..), eventInsert)
 import Engine.Store.Projection (enumIn)
 import Engine.Store.RunRow (runInsert)
@@ -262,16 +263,17 @@ inNotes :: Store -> Text -> IO [Text]
 inNotes (Store conn _) =
     ids conn "SELECT id FROM runs WHERE notes_dir = ? ORDER BY rowid"
 
-{- | The review run started last on this PR, as its @started@ row's
-@review_pr@ spells it: the highest rowid, since run ids are random.
+{- | The run started last of those whose @started@ row holds this value under
+this key: the highest rowid, since run ids are random.
 -}
-latestReviewOf :: Store -> Text -> IO (Maybe Text)
-latestReviewOf (Store conn _) =
-    fmap listToMaybe
-        . ids
+lastStartedWith :: Store -> StartedKey -> Text -> IO (Maybe Text)
+lastStartedWith (Store conn _) (StartedKey key) value =
+    listToMaybe . map fromOnly
+        <$> query
             conn
             "SELECT r.id FROM runs r JOIN events e ON e.run_id = r.id AND e.seq = 1 \
-            \WHERE json_extract(e.data, '$.review_pr') = ? ORDER BY r.rowid DESC LIMIT 1"
+            \WHERE json_extract(e.data, ?) = ? ORDER BY r.rowid DESC LIMIT 1"
+            ("$." <> key, value)
 
 {- | The runs holding a @started@ row of this session or its bind, a
 @session_started@ row from @state init@, oldest first, as 'children' orders

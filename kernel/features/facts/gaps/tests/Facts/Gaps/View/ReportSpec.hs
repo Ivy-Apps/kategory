@@ -4,8 +4,6 @@ import Data.Aeson (object, (.=))
 import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
-import Engine.Store.Report (StoredGap (..))
-import Engine.Store.Report qualified as Stored (StoredGap (..))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
     GapKind (..),
@@ -17,7 +15,8 @@ import Facts.Gaps.Data.Stored.Gap (
  )
 import Facts.Gaps.Logic.Cluster (ClusterStatus (..), rootStatus)
 import Facts.Gaps.Logic.Report (Format (..), ReportedGap (..))
-import Facts.Gaps.View.Report (printed, reported)
+import Facts.Gaps.View.Report (StoredGap (..), printed, reported)
+import Facts.Gaps.View.Report qualified as Stored (StoredGap (..))
 import Facts.Gaps.View.Table (StatusCells (..), statusCells)
 import Run.Testlib.EventGen (oneLine, runId, uri)
 import Shared.Show (jsonText)

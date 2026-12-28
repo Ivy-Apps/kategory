@@ -49,6 +49,7 @@
 - kernel#a-feature-has-one-door#lib/joined-run/App/Record
 - kernel#a-feature-has-one-door#lib/joined-run/App/Render
 - kernel#a-feature-has-one-door#lib/joined-run/App/Render/Mermaid
+- kernel#a-feature-has-one-door#lib/joined-run/App/Reports
 - kernel#a-feature-has-one-door#lib/joined-run/App/ReviewReport
 - kernel#a-feature-has-one-door#lib/joined-run/App/Shell
 - kernel#a-feature-has-one-door#lib/joined-run/App/Show
