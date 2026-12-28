@@ -382,9 +382,11 @@ library processes-evals
     Processes.Evals.Data.Derived.Run
     Processes.Evals.Logic.Compare
     Processes.Evals.Logic.ExactTest
+    Processes.Evals.View.Report
 
   build-depends:
     , containers
+    , filepath
     , kategory:joined-engine
     , kategory:shared
     , text
@@ -1164,6 +1166,7 @@ library processes-evals-tests
   other-modules:
     Processes.Evals.Logic.CompareSpec
     Processes.Evals.Logic.ExactTestSpec
+    Processes.Evals.View.ReportSpec
 
   build-depends:
     , containers
