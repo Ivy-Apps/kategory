@@ -68,12 +68,9 @@ import Facts.Review.Data.Stored.Slot (
     wholeDiff,
  )
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Logic.Log (
-    RaisedIn (ThisRound),
-    Source (Body),
-    SourceOrigin (Gathered),
- )
-import Facts.Review.Logic.Log qualified as Log (Raise (At))
+import Facts.Review.Data.Stored.Raise (RaisedIn (ThisRound))
+import Facts.Review.Data.Stored.Source (Source (Body), SourceOrigin (Gathered))
+import Facts.Review.Data.Stored.Raise qualified as Log (Raise (At))
 import Facts.Review.Logic.Seed (DiffFacts (..), Tier (..), Tiered (..))
 import Facts.Review.Testlib.Fixtures (findingAt, line, path)
 import Facts.Workgraph.Data.Stored.Slice (

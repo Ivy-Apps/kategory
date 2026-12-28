@@ -15,24 +15,8 @@ import Facts.Review.Data.Stored.Finding (
     categoryConfidence,
  )
 import Facts.Review.Logic.TestCode (Code (..))
-import Facts.Review.Logic.Verification (
-    Checking (..),
-    Evidence,
-    GroupStanding (..),
-    Proof (..),
-    Reach,
-    Treatment (..),
-    Unchecked (..),
-    Verification (..),
-    VerifyRefusal (..),
-    checking,
-    countedSeverity,
-    prTreatment,
-    quoteRefusal,
-    renderRefusal,
-    stageOf,
-    verdictRefusal,
- )
+import Facts.Review.Logic.Verification (Checking (..), GroupStanding (..), Proof (..), Treatment (..), Unchecked (..), VerifyRefusal (..), checking, countedSeverity, prTreatment, quoteRefusal, renderRefusal, stageOf, verdictRefusal)
+import Facts.Review.Data.Stored.Verification (Evidence, Reach, Verification (..))
 import Facts.Review.Testlib.FindingGen (
     genCategory,
     genDecision,

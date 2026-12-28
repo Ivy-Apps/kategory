@@ -10,31 +10,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Facts.Review.Data.Stored.BodyKind (claimCap)
-import Facts.Review.Logic.Conversation (
-    Anchor (..),
-    Association (..),
-    Author (..),
-    BotComment (..),
-    Comment (..),
-    Conversation (..),
-    Entry (..),
-    EntryKind (..),
-    Owner (..),
-    ReviewThread (..),
-    ThreadFile (..),
-    Trusted,
-    VerifierView (..),
-    Visibility (..),
-    capped,
-    cappedAt,
-    fitView,
-    forVerifier,
-    lfBreaks,
-    render,
-    renderView,
-    trusted,
-    trustedValue,
- )
+import Facts.Review.Logic.Conversation (VerifierView (..), capped, cappedAt, fitView, forVerifier, lfBreaks, render, renderView)
+import Facts.Review.Data.Stored.Conversation (Anchor (..), Association (..), Author (..), BotComment (..), Comment (..), Conversation (..), Entry (..), EntryKind (..), Owner (..), ReviewThread (..), ThreadFile (..), Trusted, Visibility (..), trusted, trustedValue)
 import Facts.Review.Logic.Fence (escapeClosing, fenced)
 import Facts.Review.Testlib.ConversationGen (
     conversationBodies,

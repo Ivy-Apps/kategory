@@ -3,22 +3,10 @@ and the pure rules the kernel refuses a verdict by. SARIF 2.1.0 is the
 reference vocabulary: a 'Quote' is a region's snippet, a 'Reach' a code flow.
 -}
 module Facts.Review.Logic.Verification (
-    Verification (..),
-    VerificationCase (..),
-    verificationCase,
-    verificationCaseText,
     evidenceOf,
-    FixVerdict (..),
-    FixVerdictCase (..),
-    fixVerdictCase,
-    fixVerdictCaseText,
-    Evidence (..),
     evidenceLocation,
     quoteText,
     quotes,
-    Reason (..),
-    Reach (..),
-    VerifierGroup (..),
     GroupStanding (..),
     Checking (..),
     Unchecked (..),
@@ -43,51 +31,13 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Finding (
-    Blocking (..),
-    Category,
-    Confidence (..),
-    Decision (..),
-    FindingId,
-    Location,
-    Severity (..),
-    Stage (..),
-    Stated,
-    atLine,
-    blocking,
-    categoryConfidence,
-    lineAt,
-    locationText,
-    severityText,
- )
+import Facts.Review.Data.Stored.Finding (Blocking (..), Category, Confidence (..), Decision (..), FindingId, Location, Severity (..), Stage (..), Stated, atLine, blocking, categoryConfidence, lineAt, locationText, severityText)
 import Facts.Review.Logic.Clamp (Capped (..), capped, cappedSeverity, clamp)
 import Facts.Review.Logic.TestCode (Code)
-import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Line, Path, pathText)
+import Shared.Stored.FilePath (pathText)
 import Shared.Stored.Quote (Quote (..))
-import Shared.Stored.StepArtifact (NonBlank, nonBlankText)
-
-{- | What a verifier found. The severity is its own; a change from triage's
-is derived by comparing the two, never stored.
--}
-data Verification
-    = -- | The finding holds, at this severity, shown by this evidence.
-      Proven Severity Evidence (Maybe Reach) FixVerdict
-    | -- | The verifier could not show it holds or not.
-      Unproven Reason
-    | -- | The finding is wrong, as this evidence shows.
-      Disproven Reason Evidence
-    deriving stock (Eq, Show)
-
--- | A 'Verification''s case alone, without its data.
-data VerificationCase = ProvenCase | UnprovenCase | DisprovenCase
-    deriving stock (Eq, Ord, Show, Enum, Bounded)
-
-verificationCase :: Verification -> VerificationCase
-verificationCase = \case
-    Proven {} -> ProvenCase
-    Unproven _ -> UnprovenCase
-    Disproven _ _ -> DisprovenCase
+import Shared.Stored.StepArtifact (nonBlankText)
+import Facts.Review.Data.Stored.Verification (Verification (..), VerificationCase (..), verificationCase, verificationCaseText, FixVerdict (..), FixVerdictCase (..), fixVerdictCase, fixVerdictCaseText, Evidence (..), Reason (..), Reach (..), VerifierGroup (..))
 
 -- | The evidence a verdict quotes: none for an 'Unproven' one.
 evidenceOf :: Verification -> Maybe Evidence
@@ -96,55 +46,8 @@ evidenceOf = \case
     Unproven _ -> Nothing
     Disproven _ evidence -> Just evidence
 
--- | As the log spells it: @proven@.
-verificationCaseText :: VerificationCase -> Text
-verificationCaseText = \case
-    ProvenCase -> "proven"
-    UnprovenCase -> "unproven"
-    DisprovenCase -> "disproven"
-
--- | The verifier's word on the reviewer's suggested fix.
-data FixVerdict = FixKept | FixImproved NonBlank | FixDropped Reason
-    deriving stock (Eq, Show)
-
--- | A 'FixVerdict''s case alone, without its data.
-data FixVerdictCase = FixKeptCase | FixImprovedCase | FixDroppedCase
-    deriving stock (Eq, Show, Enum, Bounded)
-
-fixVerdictCase :: FixVerdict -> FixVerdictCase
-fixVerdictCase = \case
-    FixKept -> FixKeptCase
-    FixImproved _ -> FixImprovedCase
-    FixDropped _ -> FixDroppedCase
-
--- | As the log spells it: @kept@.
-fixVerdictCaseText :: FixVerdictCase -> Text
-fixVerdictCaseText = \case
-    FixKeptCase -> "kept"
-    FixImprovedCase -> "improved"
-    FixDroppedCase -> "dropped"
-
-{- | One line of a file and a quote that must stand on it. The file is read
-at head, or at base when the diff deleted it.
--}
-data Evidence = Evidence {path :: Path, line :: Line, quote :: Quote}
-    deriving stock (Eq, Show)
-
 evidenceLocation :: Evidence -> Location
 evidenceLocation evidence = atLine evidence.path evidence.line
-
-newtype Reason = Reason NonBlank
-    deriving stock (Eq, Show)
-
--- | How input reaches the flagged line: the entry point first, the flagged line last. Not quote-checked.
-newtype Reach = Reach (NonEmpty Location)
-    deriving stock (Eq, Show)
-
-{- | A verifier group's number in its run, from 1: the kernel numbers each
-group past every one planted before, so no number comes back.
--}
-newtype VerifierGroup = VerifierGroup Natural
-    deriving stock (Eq, Ord, Show)
 
 -- | Where a verifier group stands: still working, done, or never run as the cap was spent.
 data GroupStanding = Open | Settled | PastCap

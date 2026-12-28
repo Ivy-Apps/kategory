@@ -86,18 +86,8 @@ import Facts.Review.Logic.Post (
     partInline,
     partSummary,
  )
-import Facts.Review.Logic.Verification (
-    Dropped (..),
-    Evidence (..),
-    FixVerdict (..),
-    GroupStanding (..),
-    Proof (..),
-    Reason (..),
-    Treatment (..),
-    Unchecked (..),
-    Unverdicted (..),
-    Verification (..),
- )
+import Facts.Review.Logic.Verification (Dropped (..), GroupStanding (..), Proof (..), Treatment (..), Unchecked (..), Unverdicted (..))
+import Facts.Review.Data.Stored.Verification (Evidence (..), FixVerdict (..), Reason (..), Verification (..))
 import Facts.Review.Testlib.FindingGen (
     genFinishedShortfall,
     genSeverity,
@@ -115,16 +105,8 @@ import Facts.Review.Testlib.Fixtures (
     round',
     text,
  )
-import Facts.Review.View.Render (
-    Hunk (..),
-    Placement (..),
-    Posting (..),
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
- )
+import Facts.Review.View.Render (Placement (..), Posting (..), ReviewView (..), RunFacts (..), Spender (..), Spent (..), Tokens (..))
+import Facts.Review.Data.Stored.Source (Hunk (..))
 import Hedgehog (annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

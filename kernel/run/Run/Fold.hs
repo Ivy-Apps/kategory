@@ -289,9 +289,10 @@ import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Evolve (ReviewerWork)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Data.Stored.Source qualified as Log (Source (..), SourceOrigin (..), SourceKind (..))
 import Facts.Review.Logic.Roles (skeptic)
 import Facts.Review.Logic.Seed (GroupCount (..), Tiered (..), lockedReviewers)
-import Facts.Review.Logic.Verification (VerifierGroup)
+import Facts.Review.Data.Stored.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))

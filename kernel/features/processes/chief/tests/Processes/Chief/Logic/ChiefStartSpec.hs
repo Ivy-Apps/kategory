@@ -14,7 +14,7 @@ import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Scope))
-import Facts.Workgraph.Logic.Epic (EpicMove (Opens))
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (Opens))
 import Hedgehog (annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

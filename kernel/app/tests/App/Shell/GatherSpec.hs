@@ -38,9 +38,9 @@ import Facts.Review.Data.Stored.Step.ReviewRun (Sing (GatherSources), riskLoop)
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Adr qualified as Adr
 import Facts.Review.Logic.Gather (similarPrsQuery)
-import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Data.Stored.Source qualified as Log (Source (..), SourceOrigin (..))
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
-import Facts.Review.View.Render (Hunk (..))
+import Facts.Review.Data.Stored.Source (Hunk (..))
 import Flows.Blocks.Logic.Block qualified as Block
 import Run.Event (Event (..))
 import Run.Fold (RunState (..), replay)

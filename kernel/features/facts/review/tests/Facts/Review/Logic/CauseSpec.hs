@@ -9,22 +9,8 @@ import Facts.Review.Data.Stored.Reviewer (
     ReviewerId (GroupId),
  )
 import Facts.Review.Data.Stored.Slot (ShardRef (Planned), Slot (..))
-import Facts.Review.Logic.Cause (
-    Cause (..),
-    LaneSlot (..),
-    Listing (..),
-    Owner (..),
-    Unowned (..),
-    causeIdText,
-    causeTitles,
-    causes,
-    laneSlot,
-    laneSlotOf,
-    listing,
-    ownedBy,
-    parseCauseId,
-    unownedCauses,
- )
+import Facts.Review.Logic.Cause (Cause (..), Unowned (..), causeTitles, causes, listing, ownedBy, unownedCauses)
+import Facts.Review.Data.Stored.Cause (LaneSlot (..), Listing (..), Owner (..), causeIdText, laneSlot, laneSlotOf, parseCauseId)
 import Facts.Review.Testlib.CauseGen (causeId, genCauseId, genLaneSlot)
 import Facts.Review.Testlib.ReviewerGen (genSlot)
 import Facts.Review.Testlib.ShardGen (genShardRef)

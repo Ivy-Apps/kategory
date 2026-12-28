@@ -58,11 +58,9 @@ import Facts.Review.Logic.Evolve (
     ReviewerWork,
  )
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log (
-    OrderedShard (..),
-    ShardScope (..),
-    SourceOrigin (..),
- )
+import Facts.Review.Logic.Log (OrderedShard (..))
+import Facts.Review.Data.Stored.Shard (ShardScope (..))
+import Facts.Review.Data.Stored.Source (SourceOrigin (..))
 import Facts.Review.Logic.Seed (
     GroupCount (..),
     Reach (..),

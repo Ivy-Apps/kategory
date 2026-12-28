@@ -131,23 +131,29 @@ import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
-import Facts.Review.Logic.Cause qualified as Cause
+import Facts.Review.Data.Stored.Cause qualified as Cause (Listing (..), Owner (..), LaneSlot (..))
 import Facts.Review.Logic.Conversation (render)
 import Facts.Review.Logic.Conversation qualified as Conversation
-import Facts.Review.Logic.Handback (Repair (..), repairCaseText)
-import Facts.Review.Logic.Log (changeCaseText, sourceKindText, sourceOriginText)
+import Facts.Review.Data.Stored.Conversation qualified as Conversation (Author (..), Association (..), Visibility (..), Reason (..), BotComment (..))
+import Facts.Review.Data.Stored.Repair (Repair (..), repairCaseText)
+import Facts.Review.Data.Stored.Source (changeCaseText, sourceKindText, sourceOriginText)
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Noise (AttrState (..))
+import Facts.Review.Data.Stored.Raise qualified as Log (Raise (..), RaisedIn (..))
+import Facts.Review.Data.Stored.Shard qualified as Log (Shard (..), ShardScope (..))
+import Facts.Review.Data.Stored.Source qualified as Log (Source (..), SourceOrigin (..), Diff (..), DiffFile (..), Change (..))
+import Facts.Review.Data.Stored.Source (AttrState (..))
 import Facts.Review.Logic.Seed (Tier (..), Tiered (..), noFacts)
-import Facts.Review.Logic.Skip (Filter (..))
-import Facts.Review.Logic.TestCode (TestMarks (..), noMarks)
+import Facts.Review.Data.Stored.Source (Filter (..))
+import Facts.Review.Logic.TestCode (noMarks)
+import Facts.Review.Data.Stored.Source (TestMarks (..))
 import Facts.Review.Logic.Verification qualified as Verification
+import Facts.Review.Data.Stored.Verification qualified as Verification (Verification (..), verificationCaseText, FixVerdict (..), fixVerdictCaseText, Reach (..), VerifierGroup (..))
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genTier)
 import Facts.Review.Testlib.ShardGen (genShard, plannedShard)
-import Facts.Review.View.Render (Hunk (..))
+import Facts.Review.Data.Stored.Source (Hunk (..))
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
@@ -156,7 +162,7 @@ import Facts.Workgraph.Data.Stored.Slice (
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), engineers)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
-import Facts.Workgraph.Logic.Epic (EpicMove (..))
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (
     Gen,

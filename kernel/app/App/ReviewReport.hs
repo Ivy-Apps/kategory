@@ -105,14 +105,8 @@ import Facts.Review.Logic.Post (
     reportVersion3,
  )
 import Facts.Review.Logic.Roles (skeptic)
-import Facts.Review.Logic.Verification (
-    Dropped (..),
-    Treatment (..),
-    Unverdicted (..),
-    VerificationCase (..),
-    shownSeverity,
-    verificationCaseText,
- )
+import Facts.Review.Logic.Verification (Dropped (..), Treatment (..), Unverdicted (..), shownSeverity)
+import Facts.Review.Data.Stored.Verification (VerificationCase (..), verificationCaseText)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.View.Render (
     FileComment (..),

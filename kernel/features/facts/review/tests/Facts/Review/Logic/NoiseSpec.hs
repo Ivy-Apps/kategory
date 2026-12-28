@@ -5,17 +5,9 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Logic.Noise (
-    Attr (..),
-    AttrState (..),
-    Defaults (..),
-    allAttrs,
-    attributeName,
-    attrs,
-    classify,
-    parseAttributes,
- )
-import Facts.Review.Logic.Skip (Filter (..))
+import Facts.Review.Logic.Noise (Attr (..), Defaults (..), allAttrs, attributeName, attrs, classify, parseAttributes)
+import Facts.Review.Data.Stored.Source (AttrState (..))
+import Facts.Review.Data.Stored.Source (Filter (..))
 import Facts.Review.Testlib.Fixtures (attribute, path)
 import Hedgehog (Gen, assert, forAll, (/==), (===))
 import Hedgehog.Gen qualified as Gen

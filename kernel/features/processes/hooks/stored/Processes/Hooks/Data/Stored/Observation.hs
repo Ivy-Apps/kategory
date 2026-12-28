@@ -49,7 +49,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Engine.Graph.Flow (AgentRole (..))
 import Facts.Review.Data.Stored.Finding (FindingId, findingIdText)
-import Facts.Review.Logic.Handback (Repair, repairCase, repairCaseText)
+import Facts.Review.Data.Stored.Repair (Repair, repairCase, repairCaseText)
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Data.Stored.Refusal (
     Refusal,

@@ -4,19 +4,10 @@ hand-back that starts with @C<n>.@, as the skeptic's Output asks: @C1. <cause>
 them across every skeptic, so two skeptics' @C1@ never clash.
 -}
 module Facts.Review.Logic.Cause (
-    CauseId,
-    causeIdText,
-    parseCauseId,
     Cause (..),
-    Listing (..),
-    noListing,
     listing,
     causes,
     causeTitles,
-    Owner (..),
-    LaneSlot (..),
-    laneSlot,
-    laneSlotOf,
     Unowned (..),
     unownedCauses,
     ownedBy,
@@ -30,40 +21,14 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Reviewer (Lane, ReviewerId (..))
-import Facts.Review.Data.Stored.Slot (ShardRef, Slot (..))
+import Facts.Review.Data.Stored.Slot (Slot (..))
 import Facts.Review.Logic.Handback (numberedHeader)
-import Numeric.Natural (Natural)
 import Shared.Stored.StepArtifact (NonBlank, parseNonBlank)
-import Shared.Stored.Words (parsePositive, tshow)
-
-{- | @C<n>@, n from 1: a listing's ids are C1..Cm in order ('causes'); one
-parsed from a command may name none of them.
--}
-newtype CauseId = CauseId Natural
-    deriving stock (Eq, Ord, Show)
-
-causeIdText :: CauseId -> Text
-causeIdText (CauseId n) = "C" <> tshow n
-
--- | One spelling per id: 'causeIdText''s.
-parseCauseId :: Text -> Maybe CauseId
-parseCauseId raw = CauseId <$> (Text.stripPrefix "C" raw >>= parsePositive)
+import Facts.Review.Data.Stored.Cause (CauseId, causeIds, causeIdText, parseCauseId, Listing (..), noListing, Owner (..), LaneSlot (..), laneSlot, laneSlotOf)
 
 -- | One cause a skeptic found that holds: its id in the review and its line as written.
 data Cause = Cause {id :: CauseId, title :: NonBlank}
     deriving stock (Eq, Show)
-
-{- | What the skeptics' hand-backs listed, in the order they handed back:
-each cause's title, and how many hand-backs listed none, as a skeptic that
-skips the @C<n>@ format writes.
--}
-data Listing = Listing {titles :: [NonBlank], silent :: Natural}
-    deriving stock (Eq, Show)
-
--- | The listing of a review whose skeptics never handed back, or of a log older than causes.
-noListing :: Listing
-noListing = Listing {titles = [], silent = 0}
 
 -- | The listing of these skeptic hand-backs.
 listing :: [Text] -> Listing
@@ -77,7 +42,7 @@ listing handbacks =
 
 -- | The causes of a listing, numbered from C1.
 causes :: Listing -> [Cause]
-causes listed = zipWith (Cause . CauseId) [1 ..] listed.titles
+causes listed = zipWith Cause causeIds listed.titles
 
 {- | The title of each cause line of one hand-back: a line @C<n>@ starts,
 bold, bulleted or closed with @.@ or @:@ alike ('numberedHeader'),
@@ -93,28 +58,6 @@ causeTitle line = do
   where
     afterId = Text.stripStart . snd . Text.breakOn " "
     separators = ['-', ':'] :: [Char]
-
-{- | Who answers for a cause: a lane's reviewer on a shard, which files the
-cause as a finding when it holds or says in its coverage why not; or no
-reviewer, settled for this reason, as for a cause no lane fits.
--}
-data Owner = OwnedBy LaneSlot | Settled NonBlank
-    deriving stock (Eq, Show)
-
-{- | A lane's reviewer on a shard: the only slot that owns a cause, as a
-group's reviewer is dropped at each regroup.
--}
-data LaneSlot = LaneSlot {lane :: Lane, shard :: ShardRef}
-    deriving stock (Eq, Show)
-
--- | The lane's slot this slot is, or none for a group's.
-laneSlot :: Slot -> Maybe LaneSlot
-laneSlot slot = case slot.reviewer of
-    LaneId lane -> Just (LaneSlot lane slot.shard)
-    GroupId _ -> Nothing
-
-laneSlotOf :: LaneSlot -> Slot
-laneSlotOf owner = Slot (LaneId owner.lane) owner.shard
 
 -- | A cause the plan leaves with no reviewer to answer for it.
 data Unowned

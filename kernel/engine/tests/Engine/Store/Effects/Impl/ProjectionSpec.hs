@@ -126,6 +126,8 @@ import Facts.Questions.View.Table (
 import Facts.Review.Data.Stored.Finding qualified as Review
 import Facts.Review.Data.Stored.Reviewer (Lane (BlockersLane), ReviewerId (..))
 import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Data.Stored.Raise qualified as Log (Raise (..), RaisedIn (..))
+import Facts.Review.Data.Stored.Source qualified as Log (Source (..), SourceOrigin (..), Diff (..))
 import Facts.Review.Testlib.FindingGen qualified as FindingGen
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genSplitRef, plannedShard, splitPlan)
@@ -133,13 +135,8 @@ import Facts.Review.View.Table (fileReviewedInsert, findingInsert)
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (SliceMerged))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
-import Facts.Workgraph.Logic.Epic (
-    EpicMove (..),
-    MergedEpic (..),
-    OpenEpic (..),
-    ReadyEpic (..),
-    stageName,
- )
+import Facts.Workgraph.Logic.Epic (MergedEpic (..), OpenEpic (..), ReadyEpic (..), stageName)
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Facts.Workgraph.View.Table (

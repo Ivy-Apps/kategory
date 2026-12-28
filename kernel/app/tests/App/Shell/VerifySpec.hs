@@ -17,14 +17,9 @@ import Facts.Review.Data.Stored.Finding (
     Severity (..),
     atLine,
  )
-import Facts.Review.Logic.Log (Change (..), DiffFile (..))
-import Facts.Review.Logic.Verification (
-    Evidence (..),
-    FixVerdict (..),
-    Reach (..),
-    Verification (..),
-    VerifyRefusal (..),
- )
+import Facts.Review.Data.Stored.Source (Change (..), DiffFile (..))
+import Facts.Review.Logic.Verification (VerifyRefusal (..))
+import Facts.Review.Data.Stored.Verification (Evidence (..), FixVerdict (..), Reach (..), Verification (..))
 import Facts.Review.Testlib.Fixtures (diffFile, findingId, path, quoted, reason)
 import Shared.Stored.StepArtifact (Branch (..), Sha (..))
 import Test.Hspec (Spec, describe, it, shouldReturn, shouldThrow)

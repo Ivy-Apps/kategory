@@ -58,17 +58,13 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
-import Facts.Review.Logic.Noise (AttrState (..))
+import Facts.Review.Data.Stored.Source (AttrState (..))
 import Facts.Review.Logic.Post (bodyBytes, bodyLimit, commentsPerReview)
-import Facts.Review.Logic.Skip (Filter (..), Skip (..))
-import Facts.Review.Logic.TestCode (TestMarks (..))
-import Facts.Review.Logic.Verification (
-    Evidence,
-    FixVerdict (..),
-    GroupStanding (PastCap, Settled),
-    Reach (..),
-    Verification (..),
- )
+import Facts.Review.Logic.Skip (Skip (..))
+import Facts.Review.Data.Stored.Source (Filter (..))
+import Facts.Review.Data.Stored.Source (TestMarks (..))
+import Facts.Review.Logic.Verification (GroupStanding (PastCap, Settled))
+import Facts.Review.Data.Stored.Verification (Evidence, FixVerdict (..), Reach (..), Verification (..))
 import Facts.Review.Testlib.FindingGen (
     genCategory,
     genDecision,
@@ -96,42 +92,8 @@ import Facts.Review.Testlib.Fixtures (
     round',
     text,
  )
-import Facts.Review.View.Render (
-    Comment (..),
-    FileComment (..),
-    Fold (..),
-    Hunk (..),
-    Hunks,
-    InlineComment (..),
-    Item (..),
-    Kept (..),
-    Part (..),
-    Place (..),
-    Placement (..),
-    PostedBullet (PostedBullet),
-    Posting (..),
-    Priority (..),
-    ReviewPart (..),
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
-    anchored,
-    codeSpan,
-    fitParts,
-    keptFinding,
-    markdownText,
-    parseBullets,
-    parseHeader,
-    parseInline,
-    partsText,
-    permalink,
-    place,
-    placement,
-    reviewParts,
-    verdictOf,
- )
+import Facts.Review.View.Render (Comment (..), FileComment (..), Fold (..), Hunks, InlineComment (..), Item (..), Kept (..), Part (..), Place (..), Placement (..), PostedBullet (PostedBullet), Posting (..), Priority (..), ReviewPart (..), ReviewView (..), RunFacts (..), Spender (..), Spent (..), Tokens (..), anchored, codeSpan, fitParts, keptFinding, markdownText, parseBullets, parseHeader, parseInline, partsText, permalink, place, placement, reviewParts, verdictOf)
+import Facts.Review.Data.Stored.Source (Hunk (..))
 import Facts.Review.View.Render qualified as Posted (PostedBullet (..))
 import Hedgehog (Gen, annotate, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen

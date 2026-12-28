@@ -8,7 +8,6 @@ back.
 Markdown is CommonMark 0.31.2 with GitHub's extensions.
 -}
 module Facts.Review.View.Render (
-    Hunk (..),
     Hunks,
     ReviewView (..),
     RunFacts (..),
@@ -69,136 +68,33 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (NominalDiffTime)
 import Engine.Graph.Compact (compact, percent)
 import Engine.Run.Stored.Concern (Concern, concernItems)
-import Facts.Review.Data.Stored.Finding (
-    Category (..),
-    CategoryCase (..),
-    Confidence (..),
-    Coverage (..),
-    Decision (..),
-    Discard (..),
-    DiscardReason (..),
-    DropReason (..),
-    Finding (..),
-    FindingId,
-    Lines,
-    Location (..),
-    Marker (..),
-    MergeVerdict (..),
-    NonBlocking (..),
-    Origin (..),
-    Round,
-    Severity (..),
-    Shortfall (..),
-    Stage (..),
-    Stated (..),
-    Verdict (..),
-    blocking,
-    categoryCase,
-    categoryConfidence,
-    categoryLabel,
-    confirmed,
-    coveragePercent,
-    dropReasonCase,
-    dropReasonCaseLabel,
-    dropsOutside,
-    firstRound,
-    judgementVerdict,
-    linesEnd,
-    linesStart,
-    linesText,
-    locationPath,
-    locationText,
-    mergeVerdict,
-    oneLine,
-    origin,
-    parseMarker,
-    rangeEnd,
-    readLines,
-    renderMarker,
-    roundText,
-    severityName,
-    severityText,
-    severityVerdict,
-    titleKey,
-    verdictFrom,
- )
+import Facts.Review.Data.Stored.Finding (Category (..), CategoryCase (..), Confidence (..), Coverage (..), Decision (..), Discard (..), DiscardReason (..), DropReason (..), Finding (..), FindingId, Lines, Location (..), Marker (..), MergeVerdict (..), NonBlocking (..), Origin (..), Round, Severity (..), Shortfall (..), Stage (..), Stated (..), Verdict (..), blocking, categoryCase, categoryConfidence, categoryLabel, confirmed, coveragePercent, dropReasonCase, dropReasonCaseLabel, dropsOutside, firstRound, judgementVerdict, linesEnd, linesStart, linesText, locationPath, locationText, mergeVerdict, oneLine, origin, parseMarker, rangeEnd, readLines, renderMarker, roundText, severityName, severityText, severityVerdict, titleKey, verdictFrom)
 import Facts.Review.Data.Stored.Finding qualified as Finding (
     Finding (location),
  )
 import Facts.Review.Data.Stored.Reviewer (ReviewerId)
 import Facts.Review.Logic.Clamp (cappedSeverity)
-import Facts.Review.Logic.Post (
-    bodyBytes,
-    bodyLimit,
-    commentsPerReview,
-    prefixWithin,
- )
-import Facts.Review.Logic.Skip (Skip (..), filterName)
-import Facts.Review.Logic.TestCode (TestMarks, codeIn)
-import Facts.Review.Logic.Verification (
-    Dropped (..),
-    Evidence (..),
-    GroupStanding,
-    Proof (..),
-    Reach (..),
-    Treatment,
-    Unchecked (..),
-    Verification (..),
-    VerificationCase,
-    checking,
-    countedSeverity,
-    evidenceLocation,
-    prTreatment,
-    shownSeverity,
-    stageOf,
-    treatment,
-    verificationCase,
-    verificationCaseText,
- )
+import Facts.Review.Logic.Post (bodyBytes, bodyLimit, commentsPerReview, prefixWithin)
+import Facts.Review.Logic.Skip (Skip (..))
+import Facts.Review.Data.Stored.Source (filterName)
+import Facts.Review.Logic.TestCode (codeIn)
+import Facts.Review.Data.Stored.Source (TestMarks)
+import Facts.Review.Logic.Verification (Dropped (..), GroupStanding, Proof (..), Treatment, Unchecked (..), checking, countedSeverity, evidenceLocation, prTreatment, shownSeverity, stageOf, treatment)
+import Facts.Review.Data.Stored.Verification (Evidence (..), Reach (..), Verification (..), VerificationCase, verificationCase, verificationCaseText)
 import Facts.Review.Logic.Verification qualified as Treatment (Treatment (..))
 import GHC.Generics (Generic, Generically (..))
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
 import Numeric.Natural (Natural)
 import Shared.Show (counted)
 import Shared.Stored.Artifact (sha256Of, sha256Text)
-import Shared.Stored.FilePath (
-    Line,
-    Path,
-    lineFrom,
-    lineNumber,
-    lineText,
-    parsePath,
-    pathText,
- )
+import Shared.Stored.FilePath (Line, Path, lineFrom, lineNumber, lineText, parsePath, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel, fuelLabel, parseByName)
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.RequirementId (RequirementId, requirementIdText)
-import Shared.Stored.StepArtifact (
-    Judgement (..),
-    NonBlank,
-    PrAddress (..),
-    Repo,
-    Sha,
-    Url (..),
-    judgementLabel,
-    knownNonBlank,
-    nonBlankText,
-    parseNonBlank,
-    prAddress,
-    repoText,
-    shaText,
-    shortSha,
-    urlText,
- )
+import Shared.Stored.StepArtifact (Judgement (..), NonBlank, PrAddress (..), Repo, Sha, Url (..), judgementLabel, knownNonBlank, nonBlankText, parseNonBlank, prAddress, repoText, shaText, shortSha, urlText)
 import Shared.Stored.Words (tshow)
-
-{- | One hunk's new (right) side, from its @\@\@ -a,b +start,count \@\@@
-header in the GNU diffutils unified format: lines @start@ to
-@start + count - 1@. A count of 0, a deletion alone, holds no line.
--}
-data Hunk = Hunk {start :: Natural, count :: Natural}
-    deriving stock (Eq, Show)
+import Facts.Review.Data.Stored.SourceD (Hunk (..))
 
 -- | The diff's hunks by file. A file with none, or not in the map, anchors no comment.
 type Hunks = Map Path [Hunk]

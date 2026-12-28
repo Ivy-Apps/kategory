@@ -151,43 +151,30 @@ import Facts.Review.Data.Stored.Reviewer (
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), ShardRef (..), Slot (..))
-import Facts.Review.Logic.Cause qualified as Cause
+import Facts.Review.Data.Stored.Cause qualified as Cause (causeIdText, parseCauseId, Listing (..), Owner (..), laneSlot, laneSlotOf)
 import Facts.Review.Logic.Conversation qualified as Conversation
+import Facts.Review.Data.Stored.Conversation qualified as Conversation (Comment (..), Author (..), Association (..), associationOf, associationText, Visibility (..), Reason (..), Trusted, trusted, trustedValue, Conversation (..), BotComment (..), Entry (..), EntryKind (..), ReviewThread (..), ThreadFile (..), Anchor (..))
 import Facts.Review.Logic.Gather (threadOwner)
-import Facts.Review.Logic.Handback (
-    Repair (..),
-    RepairCase (..),
-    repairCase,
-    repairCaseText,
- )
-import Facts.Review.Logic.Log (
-    Change (..),
-    ChangeCase (..),
-    DiffFile (..),
-    Raise (..),
-    RaisedIn (..),
-    Shard (..),
-    SourceKind (..),
-    changeCase,
-    changeCaseText,
-    raisedConcern,
-    sourceKind,
-    sourceKindText,
-    sourceOriginText,
- )
+import Facts.Review.Data.Stored.Repair (Repair (..), RepairCase (..), repairCase, repairCaseText)
+import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..), raisedConcern)
+import Facts.Review.Data.Stored.Shard (Shard (..))
+import Facts.Review.Data.Stored.Source (Change (..), ChangeCase (..), DiffFile (..), SourceKind (..), changeCase, changeCaseText, sourceKind, sourceKindText, sourceOriginText)
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Noise qualified as Noise
-import Facts.Review.Logic.Skip (filterName)
-import Facts.Review.Logic.TestCode (TestMarks (..))
+import Facts.Review.Data.Stored.Shard qualified as Log (ShardScope (..))
+import Facts.Review.Data.Stored.Source qualified as Log (Source (..), Diff (..))
+import Facts.Review.Data.Stored.Source qualified as Noise (AttrState (..))
+import Facts.Review.Data.Stored.Source (filterName)
+import Facts.Review.Data.Stored.Source (TestMarks (..))
 import Facts.Review.Logic.Verification qualified as Verification
-import Facts.Review.View.Render (Hunk (..))
+import Facts.Review.Data.Stored.Verification qualified as Verification (Verification (..), VerificationCase (..), verificationCase, verificationCaseText, FixVerdict (..), FixVerdictCase (..), fixVerdictCase, fixVerdictCaseText, Evidence (..), Reason (..), Reach (..), VerifierGroup (..))
+import Facts.Review.Data.Stored.Source (Hunk (..))
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
     SliceMove (..),
  )
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
-import Facts.Workgraph.Logic.Epic (EpicMove (..))
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event qualified as Chief
 import Processes.Handbacks.Data.Stored.Refusal (

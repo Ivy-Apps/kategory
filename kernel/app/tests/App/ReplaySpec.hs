@@ -51,6 +51,7 @@ import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Post qualified as Post
 import Facts.Review.Logic.Verification qualified as Verification
+import Facts.Review.Data.Stored.Verification qualified as Verification (Verification (..), FixVerdict (..), Evidence (..))
 import Facts.Review.Testlib.Fixtures (findingId, prUrl, text)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Facts.Workgraph.View.Table qualified as Tasks

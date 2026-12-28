@@ -70,7 +70,7 @@ import Facts.Review.Data.Stored.Reviewer (ReviewerId (GroupId))
 import Facts.Review.Data.Stored.Slot (ShardRef (WholeDiff), Slot (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
-import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Data.Stored.Shard qualified as Log (ShardScope (..))
 import Facts.Review.Logic.Seed (
     DiffFacts (..),
     Sweep (..),

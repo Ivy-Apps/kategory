@@ -77,7 +77,8 @@ import Facts.Review.Data.Stored.Finding (
     blocking,
  )
 import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Verification (GroupStanding (..), VerifierGroup (..))
+import Facts.Review.Logic.Verification (GroupStanding (..))
+import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
 import GHC.Generics (Generic, Generically (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)

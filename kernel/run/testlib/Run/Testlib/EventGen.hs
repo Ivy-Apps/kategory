@@ -72,7 +72,7 @@ import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
 import Facts.Review.Logic.Seed (Tier (..), Tiered (..), noFacts)
-import Facts.Review.Logic.Verification (VerifierGroup (..))
+import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
 import Facts.Review.Testlib.CauseGen (genCauseId, genListing, genOwner)
 import Facts.Review.Testlib.FindingGen qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genSlot, genTier)

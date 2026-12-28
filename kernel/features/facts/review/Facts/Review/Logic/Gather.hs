@@ -77,35 +77,10 @@ import Facts.Review.Data.Stored.Finding (
     parseMarker,
     roundText,
  )
-import Facts.Review.Logic.Conversation (
-    Anchor (..),
-    Author (..),
-    BotComment (..),
-    Comment (..),
-    Conversation (..),
-    Entry (..),
-    EntryKind (..),
-    Owner (..),
-    Readback (..),
-    Reason (..),
-    ReviewThread (..),
-    ThreadFile (..),
-    Trusted,
-    Visibility (..),
-    associationOf,
-    capped,
-    leftOutLine,
-    lfBreaks,
-    notReadLine,
-    notTrusted,
-    paragraphs,
-    stampedText,
-    trusted,
-    trustedValue,
-    untrustedLine,
- )
-import Facts.Review.Logic.Log (Change (..), DiffFile (..), Source (Body))
-import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Logic.Conversation (capped, leftOutLine, lfBreaks, notReadLine, notTrusted, paragraphs, stampedText, untrustedLine)
+import Facts.Review.Data.Stored.Conversation (Anchor (..), Author (..), BotComment (..), Comment (..), Conversation (..), Entry (..), EntryKind (..), Owner (..), Readback (..), Reason (..), ReviewThread (..), ThreadFile (..), Trusted, Visibility (..), associationOf, trusted, trustedValue)
+import Facts.Review.Data.Stored.Source (Change (..), DiffFile (..), Source (Body))
+import Facts.Review.Data.Stored.Source qualified as Log (Source (..))
 import Facts.Review.Logic.Noise (
     Attr (TestAttr),
     Defaults (..),
@@ -115,12 +90,8 @@ import Facts.Review.Logic.Noise (
     parseAttributes,
  )
 import Facts.Review.Logic.TestCode (HunkText (..), readMarks)
-import Facts.Review.View.Render (
-    Hunk (..),
-    PostedBullet (..),
-    parseBullets,
-    parseInline,
- )
+import Facts.Review.View.Render (PostedBullet (..), parseBullets, parseInline)
+import Facts.Review.Data.Stored.Source (Hunk (..))
 import Numeric (readOct)
 import Numeric.Natural (Natural)
 import Shared.Github.GraphQl (

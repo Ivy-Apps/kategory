@@ -11,16 +11,11 @@ import Facts.Review.Data.Stored.Finding (
     locationPath,
     spanning,
  )
-import Facts.Review.Logic.Log (Change (Modified), DiffFile (..), locationCode)
-import Facts.Review.Logic.Noise (AttrState (..))
-import Facts.Review.Logic.TestCode (
-    Code (..),
-    HunkText (..),
-    TestMarks (..),
-    markedCode,
-    noMarks,
-    rustTestSpans,
- )
+import Facts.Review.Logic.Log (locationCode)
+import Facts.Review.Data.Stored.Source (Change (Modified), DiffFile (..))
+import Facts.Review.Data.Stored.Source (AttrState (..))
+import Facts.Review.Logic.TestCode (Code (..), HunkText (..), markedCode, noMarks, rustTestSpans)
+import Facts.Review.Data.Stored.Source (TestMarks (..))
 import Facts.Review.Testlib.FindingGen (genLocation, genPath, genTestMarks)
 import Facts.Review.Testlib.Fixtures (diffFile, line, path)
 import Hedgehog (Gen, assert, eval, forAll, (===))

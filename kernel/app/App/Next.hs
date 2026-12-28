@@ -234,12 +234,13 @@ import Facts.Review.Data.Stored.Step.ReviewRun (
     Sing (ReviewGroup, ReviewPlanS, TriageS, Verify),
  )
 import Facts.Review.Logic.Cause qualified as Cause
+import Facts.Review.Data.Stored.Cause qualified as Cause (CauseId, causeIdText, Listing (..), Owner (..), laneSlotOf)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Handback (renderFinding)
 import Facts.Review.Logic.Log (ReviewLog)
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Verification (VerifierGroup)
+import Facts.Review.Data.Stored.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.View.Packet (

@@ -107,8 +107,12 @@ import Facts.Review.Data.Stored.Step.ReviewRun (
     Sing (HandBack),
  )
 import Facts.Review.Logic.Cause qualified as Cause
+import Facts.Review.Data.Stored.Cause qualified as Cause (causeIdText)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Data.Stored.Raise qualified as Log (Raise (..), RaisedIn (..))
+import Facts.Review.Data.Stored.Shard qualified as Log (Shard (..), ShardScope (..))
+import Facts.Review.Data.Stored.Source qualified as Log (Source (..), SourceOrigin (..), SourceKind (..), Diff (..))
 import Facts.Review.Logic.Roles (skeptic)
 import Facts.Review.Logic.Seed (DiffFacts (..), Tier (Code), Tiered (..))
 import Facts.Review.Testlib.FindingGen (

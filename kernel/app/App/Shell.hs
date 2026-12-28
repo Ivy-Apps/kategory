@@ -262,6 +262,7 @@ import Facts.Review.Effects.Ctx qualified as Ctx
 import Facts.Review.Effects.Impl.Ctx (runCtxIO)
 import Facts.Review.Logic.Adr qualified as Adr
 import Facts.Review.Logic.Cause qualified as Cause
+import Facts.Review.Data.Stored.Cause qualified as Cause (laneSlot)
 import Facts.Review.Logic.DiffLines qualified as DiffLines
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Gather qualified as Gather
@@ -273,14 +274,17 @@ import Facts.Review.Logic.Handback (
     renderBlock,
  )
 import Facts.Review.Logic.Log qualified as ReviewLog
+import Facts.Review.Data.Stored.Raise qualified as ReviewLog (Raise (..), RaisedIn (..))
+import Facts.Review.Data.Stored.Source qualified as ReviewLog (Source (..), SourceOrigin (..), Diff (..), DiffFile (..), Change (..))
 import Facts.Review.Logic.Post (PostPlan (..), decodePostPlan)
 import Facts.Review.Logic.Seed (Tiered (..), lockedNames, lockedReviewers)
 import Facts.Review.Logic.Verification qualified as Verification
+import Facts.Review.Data.Stored.Verification qualified as Verification (Verification (..), Evidence (..), VerifierGroup (..))
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Usage.Data.Stored.Usage (parseUsageRow)
 import Facts.Usage.Data.Stored.Usage qualified as Usage
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
-import Facts.Workgraph.Logic.Epic (EpicMove (..))
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)

@@ -305,12 +305,14 @@ import Engine.Store.Upcast (shipped)
 import Facts.Review.Data.Stored.Slot qualified as Review
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Conversation qualified as Conversation
+import Facts.Review.Data.Stored.Conversation qualified as Conversation (Conversation (..))
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Gather (DiffFolder (..), gatherQuery)
 import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Data.Stored.Source qualified as Log (Source (..), SourceOrigin (..), SourceKind (..), sourceKind, sourceKindText)
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
-import Facts.Review.View.Render (Hunk (..))
+import Facts.Review.Data.Stored.Source (Hunk (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Effects.Sessions (SessionState)
 import Processes.Chief.Logic.Lineage (leaderOf)

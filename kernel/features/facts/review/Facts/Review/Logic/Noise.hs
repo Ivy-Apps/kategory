@@ -18,7 +18,6 @@ hide its edits.
 Paths match case-sensitively, as git matches them.
 -}
 module Facts.Review.Logic.Noise (
-    AttrState (..),
     Attr (..),
     allAttrs,
     Attrs,
@@ -40,12 +39,9 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Logic.Skip (Filter (..))
+import Facts.Review.Data.Stored.Source (Filter (..))
 import Shared.Stored.FilePath (Path, parsePath, pathText)
-
--- | An attribute's state for a path, as gitattributes(5) names them.
-data AttrState = Set | Unset | Unspecified
-    deriving stock (Eq, Show, Enum, Bounded)
+import Facts.Review.Data.Stored.SourceC (AttrState (..))
 
 {- | A gitattributes(5) attribute the review reads: one per skip 'Filter', and
 @review-test@, which marks a file as test code.

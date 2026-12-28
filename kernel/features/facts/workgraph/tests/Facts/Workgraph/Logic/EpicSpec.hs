@@ -6,6 +6,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Facts.Workgraph.Logic.Epic
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Testlib.EpicGen (genEpicMove)
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen

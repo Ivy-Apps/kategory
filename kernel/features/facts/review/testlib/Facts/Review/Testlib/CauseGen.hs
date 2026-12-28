@@ -9,7 +9,7 @@ module Facts.Review.Testlib.CauseGen (
 
 import Data.Maybe (fromMaybe)
 import Data.Text qualified as Text
-import Facts.Review.Logic.Cause qualified as Cause
+import Facts.Review.Data.Stored.Cause qualified as Cause (CauseId, parseCauseId, Listing (..), Owner (..), LaneSlot (..))
 import Facts.Review.Testlib.ShardGen (genShardRef)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen

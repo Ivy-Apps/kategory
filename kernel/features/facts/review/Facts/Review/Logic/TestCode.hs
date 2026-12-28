@@ -11,7 +11,6 @@ A location outside the diff has no attribute or span gather read: 'noMarks'.
 -}
 module Facts.Review.Logic.TestCode (
     Code (..),
-    TestMarks (..),
     noMarks,
     readMarks,
     codeIn,
@@ -28,30 +27,14 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Finding (
-    Lines,
-    Location (..),
-    linesEnd,
-    linesStart,
-    locationPath,
-    spanning,
- )
-import Facts.Review.Logic.Noise (
-    AttrState (..),
-    Segments (..),
-    overriding,
-    segments,
- )
+import Facts.Review.Data.Stored.Finding (Lines, Location (..), linesEnd, linesStart, locationPath, spanning)
+import Facts.Review.Logic.Noise (Segments (..), overriding, segments)
+import Facts.Review.Data.Stored.Source (AttrState (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.FilePath (Path, lineFrom, pathText)
+import Facts.Review.Data.Stored.SourceB (TestMarks (..))
 
 data Code = Test | Production
-    deriving stock (Eq, Show)
-
-{- | What gather read of one diff file that marks test code: its @review-test@
-attribute, and the new-side lines its hunks show as Rust test modules.
--}
-data TestMarks = TestMarks {testAttr :: AttrState, testSpans :: [Lines]}
     deriving stock (Eq, Show)
 
 noMarks :: TestMarks

@@ -28,9 +28,9 @@ import Engine.Store.EventRow (EventRow (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (PickFinal, PickLoop))
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Gather (DiffFolder (..))
-import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Data.Stored.Source qualified as Log (SourceOrigin (..))
 import Facts.Review.Testlib.Fixtures qualified as Review
-import Facts.Review.View.Render (Hunk (..))
+import Facts.Review.Data.Stored.Source (Hunk (..))
 import Run.Event (Envelope (..), Event (SpanEnded), stepTook)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Id (RunId, runIdText)

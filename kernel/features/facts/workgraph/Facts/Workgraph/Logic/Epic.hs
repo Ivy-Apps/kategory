@@ -11,7 +11,6 @@ module Facts.Workgraph.Logic.Epic (
     OpenEpic (..),
     ReadyEpic (..),
     MergedEpic (..),
-    EpicMove (..),
     Refusal (..),
     ready,
     merge,
@@ -29,6 +28,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Shared.Stored.StepArtifact (Base (..), Branch, EpicName, Repo, Url)
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 
 -- | An epic by where it stands, each stage with what it knows.
 data Epic = Open OpenEpic | Ready ReadyEpic | Merged MergedEpic
@@ -44,10 +44,6 @@ data ReadyEpic = ReadyEpic {repo :: Repo, branch :: Branch, pr :: Url}
 
 -- | Its final PR merged.
 data MergedEpic = MergedEpic {repo :: Repo, branch :: Branch, pr :: Url}
-    deriving stock (Eq, Show)
-
--- | What an epic's event does: open it on a branch, mark it ready with its PR, or merge it.
-data EpicMove = Opens Repo Branch | Readies Url | Merges
     deriving stock (Eq, Show)
 
 -- | Why a move is refused: each names the epic.
