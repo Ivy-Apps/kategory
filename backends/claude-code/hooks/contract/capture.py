@@ -54,9 +54,8 @@ SKILL_START = (
 # The role whose start the kernel answers with LEAD_ROLE_START.
 STATE_LED_ROLE = "engineer"
 # Claude Code appends `ARGUMENTS: <args>` to a typed skill's text only when no
-# `$` placeholder in it takes an argument. The upgrader's `$0` takes one today:
-# once that is escaped, the upgrader belongs here too.
-SKILLS_WITHOUT_PLACEHOLDER = ("chief",)
+# `$` placeholder in it takes an argument.
+SKILLS_WITHOUT_PLACEHOLDER = ("chief", "upgrader")
 
 
 @dataclass(frozen=True, slots=True)

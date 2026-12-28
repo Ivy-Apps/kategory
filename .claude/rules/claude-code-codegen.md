@@ -82,7 +82,8 @@ the last refactor), so flows spawn roles freely.
 - Capabilities become a `tools:` allowlist, which also removes MCP and the
   Skill listing, and `omitClaudeMd` is set. Never add `ToolSearch` to a deny
   list: that inlines every deferred tool. Path-scoped `.claude/rules` still load
-  on a Read.
+  on a Read, and on a shell command that views one file with no pipe or
+  redirect (`cat`, `head`, `sed -n`, `rg`).
 - **No role has the Skill tool**: `roles/golden.nix` shows none with the
   `skill` capability. A role gets `skills:` preloads for what it always needs
   and reads any other skill by path (`agent.md` "Skills and git"). The
