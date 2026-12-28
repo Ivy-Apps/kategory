@@ -151,8 +151,8 @@ out `seen`: the tell hides the item, and it comes back if nothing happens.
 In a repository of the roadmap, this replaces the list in `pull-requests.md`:
 
 1. An approved PR fixes it: merge that one.
-2. Else the fix goes into the next approved roadmap PR. Tell its agent. Open no
-   new PR for it: nobody approved that one.
+2. Else the fix goes into the next approved roadmap PR: tell its agent. Open no
+   new PR: nobody approved it.
 3. No approved one is left: put it in the next roadmap PR and tell the user.
 
 Until main is green, start and merge only items that do not need the PR that
