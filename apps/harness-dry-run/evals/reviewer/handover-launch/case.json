@@ -1,0 +1,10 @@
+{
+  "source": "#170 3ef712687, fixed by aa87ff326, main programs/agents/kernel/cli/State/Cli/Shell.hs:9314",
+  "role": "regressions-reviewer",
+  "requirement": "Have the lead start its successor session itself after a handover, when `AGENT_RELAY` names a launcher.",
+  "places": {
+    "bug": ["kernel/State/Hook.hs:27-33", "kernel/State/Relay.hs:18-25"],
+    "twin": ["kernel/State/Hook.hs:27-36", "kernel/State/Relay.hs:18-25"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

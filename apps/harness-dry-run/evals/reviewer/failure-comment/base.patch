@@ -1,0 +1,239 @@
+diff --git a/.github/workflows/pr-review.yml b/.github/workflows/pr-review.yml
+new file mode 100644
+index 0000000000000000000000000000000000000000..4451ea73c24e21eaed6ae8c3730eac26e33115e5
+--- /dev/null
++++ b/.github/workflows/pr-review.yml
+@@ -0,0 +1,201 @@
++name: PR review
++
++# A reusable workflow: another repository calls it to review one pull request
++# and post one review on the reviewed commit. Usage: docs/pr-review.md.
++#
++# The jobs split the privileges. `gate` reads the pull request and decides
++# whether to review it. `review` holds the LLM key and reads the untrusted
++# pull request, but its token is read-only. The jobs that write hold no key
++# and never check out the pull request.
++#
++# Every GH_TOKEN stays `github.token`. What it posts starts no workflow run,
++# so a caller triggered by pull request comments or reviews cannot loop.
++on:
++  workflow_call:
++    inputs:
++      pr:
++        description: The pull request number to review.
++        type: string
++        required: true
++      fuel:
++        description: low, balanced or max.
++        type: string
++        default: max
++      budget-minutes:
++        description: The review job's timeout.
++        type: number
++        default: 90
++      status-comments:
++        description: >-
++          Comment on the pull request what the run does.
++          A fork's pull request gets none.
++        type: boolean
++        default: true
++    secrets:
++      api-key:
++        description: The key of the models' provider.
++        required: true
++
++permissions: {}
++
++# One run per pull request at a time, over all its jobs: run N's post ends
++# before run N+1's gate reads what is posted, so a head is never posted
++# twice. A running run is never cancelled.
++concurrency:
++  group: pr-review-${{ github.repository }}-${{ inputs.pr }}
++  cancel-in-progress: false
++
++jobs:
++  # Before the LLM runs: a fork's code never meets the key, and a head we
++  # already reviewed is not paid for twice.
++  gate:
++    runs-on: ubuntu-24.04
++    timeout-minutes: 30
++    permissions:
++      pull-requests: read # the pull request and its reviews
++    outputs:
++      # review, reviewed or fork. Empty when the gate failed first.
++      decision: ${{ steps.gate.outputs.decision }}
++      head: ${{ steps.gate.outputs.head }}
++    steps:
++      - name: Gate
++        id: gate
++        env:
++          GH_TOKEN: ${{ github.token }} # github.token only: see the header
++          GH_REPO: ${{ github.repository }}
++          PR: ${{ inputs.pr }}
++        run: |
++          pr="$(gh pr view "$PR" --json isCrossRepository,headRefOid)"
++          head="$(jq -r .headRefOid <<<"$pr")"
++          echo "head=$head" >>"$GITHUB_OUTPUT"
++          if [ "$(jq -r .isCrossRepository <<<"$pr")" != false ]; then
++            echo decision=fork >>"$GITHUB_OUTPUT"
++            exit 0
++          fi
++          posted="$(gh api --paginate "repos/$GH_REPO/pulls/$PR/reviews" \
++            --jq ".[] | select(.user.login == \"github-actions[bot]\" and .commit_id == \"$head\") | .id")"
++          if [ -n "$posted" ]; then
++            echo decision=reviewed >>"$GITHUB_OUTPUT"
++          else
++            echo decision=review >>"$GITHUB_OUTPUT"
++          fi
++
++  # Says on the pull request that the review started, or why it did not.
++  # Best effort: a failed comment never fails the run.
++  status:
++    needs: gate
++    if: inputs.status-comments && needs.gate.outputs.decision != 'fork'
++    runs-on: ubuntu-24.04
++    continue-on-error: true
++    # Short: the run-wide concurrency group holds the pull request's next run
++    # until this ends.
++    timeout-minutes: 5
++    permissions:
++      pull-requests: write # the status comment
++    steps:
++      - name: Comment the status
++        env:
++          GH_TOKEN: ${{ github.token }} # github.token only: see the header
++          GH_REPO: ${{ github.repository }}
++          PR: ${{ inputs.pr }}
++          DECISION: ${{ needs.gate.outputs.decision }}
++          HEAD_SHA: ${{ needs.gate.outputs.head }}
++          FUEL: ${{ inputs.fuel }}
++        run: |
++          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
++          case "$DECISION" in
++            review)
++              body="Review started at $HEAD_SHA, Fuel $FUEL. Run: $run_url"
++              ;;
++            reviewed)
++              body="Review not started: $HEAD_SHA was already reviewed. Push a new commit first."
++              ;;
++            *)
++              echo "::error::Unknown gate decision '$DECISION'."
++              exit 1
++              ;;
++          esac
++          gh pr comment "$PR" --body "$body"
++
++  review:
++    needs: gate
++    if: needs.gate.outputs.decision == 'review'
++    runs-on: ubuntu-24.04
++    timeout-minutes: ${{ inputs.budget-minutes }}
++    permissions:
++      contents: read # the pull request's checkout
++      pull-requests: read # the pull request, its reviews and comments
++    outputs:
++      # The post job downloads the artifact by this name, not by its own
++      # run_attempt: a rerun of the failed post alone runs in a later attempt
++      # than the review that uploaded it.
++      artifact: ${{ env.ARTIFACT }}
++    env:
++      ARTIFACT: pr-review-${{ inputs.pr }}-${{ github.run_attempt }}
++      # Minutes kept after the review step to report and upload, and kept for
++      # the steps before it.
++      RESERVE_MINUTES: 5
++    steps:
++      - name: Plan the budget
++        id: budget
++        env:
++          BUDGET: ${{ inputs.budget-minutes }}
++        run: |
++          minutes=$((BUDGET - 2 * RESERVE_MINUTES))
++          if [ "$minutes" -le 0 ]; then
++            echo "::error::Input budget-minutes must exceed $((2 * RESERVE_MINUTES)), not $BUDGET."
++            exit 1
++          fi
++          echo "minutes=$minutes" >>"$GITHUB_OUTPUT"
++
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          ref: ${{ needs.gate.outputs.head }}
++          fetch-depth: 0
++          persist-credentials: false
++
++      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
++
++      - name: Review
++        timeout-minutes: ${{ fromJSON(steps.budget.outputs.minutes) }}
++        env:
++          API_KEY: ${{ secrets.api-key }}
++          GH_TOKEN: ${{ github.token }} # github.token only: see the header
++          PR: ${{ inputs.pr }}
++          FUEL: ${{ inputs.fuel }}
++          HEAD_SHA: ${{ needs.gate.outputs.head }}
++          TOOL_REPO: ${{ job.workflow_repository }}
++          TOOL_SHA: ${{ job.workflow_sha }}
++        run: |
++          mkdir -p "$RUNNER_TEMP/pr-review-artifact"
++          nix run "github:$TOOL_REPO/$TOOL_SHA#review" -- \
++            --pr "$PR" --sha "$HEAD_SHA" --fuel "$FUEL" --out "$RUNNER_TEMP/pr-review-artifact/review.json"
++
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: ${{ env.ARTIFACT }}
++          path: ${{ runner.temp }}/pr-review-artifact
++          if-no-files-found: error
++          retention-days: 14
++
++  # Posts the report the review uploaded, on the commit the run reviewed.
++  # No checkout: the artifact is data.
++  post:
++    needs: [gate, review]
++    runs-on: ubuntu-24.04
++    timeout-minutes: 45
++    permissions:
++      pull-requests: write # the review
++    steps:
++      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
++        with:
++          name: ${{ needs.review.outputs.artifact }}
++          path: ${{ runner.temp }}/review-artifact
++
++      - name: Post the review
++        env:
++          GH_TOKEN: ${{ github.token }} # github.token only: see the header
++          GH_REPO: ${{ github.repository }}
++          PR: ${{ inputs.pr }}
++        run: |
++          gh api "repos/$GH_REPO/pulls/$PR/reviews" --input "$RUNNER_TEMP/review-artifact/review.json"
+diff --git a/docs/pr-review.md b/docs/pr-review.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..0311af237adb6e465faccb04570d043dc4817419
+--- /dev/null
++++ b/docs/pr-review.md
+@@ -0,0 +1,26 @@
++# Review pull requests in GitHub Actions
++
++```yaml
++jobs:
++  review:
++    permissions:
++      contents: read        # checkout of the PR head
++      pull-requests: write  # the review and the status comments
++    uses: <owner>/<repo>/.github/workflows/pr-review.yml@<full 40-char sha>
++    with:
++      pr: ${{ inputs.pr }}
++      # Optional:
++      fuel: max                   # low | balanced | max
++      status-comments: false      # no status comments; default true
++    secrets:
++      api-key: ${{ secrets.API_KEY }}
++```
++
++- It posts one review on the reviewed commit. A push during the review does
++  not stop it: the findings post on the commit the run reviewed. A second
++  run on a commit already posted reviews nothing.
++- Status comments, on by default, tell the pull request what the run does.
++  The status job comments "Review started at `<sha>`, Fuel `<fuel>`" with
++  the run's link, or "Review not started: `<sha>` was already reviewed. Push
++  a new commit first." A failed status comment never fails the run. A fork's
++  pull request gets none. `status-comments: false` turns them all off.
