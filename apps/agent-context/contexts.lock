@@ -1507,10 +1507,10 @@
     "frontend/roles/researcher/role.md": [
       ["Researcher", 111, "95a3a76751ab"],
       ["Task", 181, "a17529505221"],
-      ["Where to look", 346, "27a39ad371b5"],
-      ["Example", 638, "588b72cef0f1"],
-      ["Steps", 2013, "5165805d456a"],
-      ["Output", 555, "249f9549efbe"]
+      ["Where to look", 779, "d7cda808ad77"],
+      ["Example", 732, "e674c919de9a"],
+      ["Steps", 2037, "b334af6cab26"],
+      ["Output", 590, "e61050364f26"]
     ],
     "frontend/roles/review-lead/role.md": [
       ["Review lead", 104, "67998027ac56"],
@@ -1551,7 +1551,7 @@
     ],
     "frontend/roles/shared/common.md": [
       ["Working as a subagent", 136, "436af7e324d8"],
-      ["Your caller", 915, "abdeed3a0c44"],
+      ["Your caller", 1050, "3d31764e9a18"],
       ["Context budget", 300, "422dc122d646"]
     ],
     "frontend/roles/shared/data-model.md": [
@@ -1962,7 +1962,7 @@
       ["The 10x tasks", 1511, "eb37106b7eb6"],
       ["Compact ADRs", 2106, "be4339e65d6b"],
       ["Prose layout", 1678, "3ba3e60bcdd9"],
-      ["Ticket", 2104, "f7e271b05836"],
+      ["Ticket", 2189, "71bfe106636c"],
       ["Hand-off", 777, "22a0426cea52"],
       ["Fuel rows", 286, "9fa9585c7c81"],
       ["States", 1470, "14d1ff2e299b"]
