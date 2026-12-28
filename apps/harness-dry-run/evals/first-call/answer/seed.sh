@@ -1,4 +1,4 @@
 # shellcheck shell=bash
 to_gather
-state ask --kind Design 'Should hello.txt end with a newline?'
+ask_design
 prompt_lead /engineer

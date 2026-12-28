@@ -190,6 +190,8 @@ start() { # [--child] [--flow 10x]
 # The run id in what `state init` printed. No id is a failure, here and below.
 run_of() { sed -n 's/^run //p' | grep .; }
 
+ask_design() { state ask --kind Design 'Should hello.txt end with a newline?'; }
+
 open_question() { # the run's open question becomes the case's `qid`
   qid=$(state pending | sed -n '1s/ .*//p' | grep .)
 }

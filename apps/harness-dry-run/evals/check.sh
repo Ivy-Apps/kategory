@@ -140,10 +140,10 @@ red() { # <why> [file that shows it]
 no_secret() { gitleaks dir --no-banner -v --redact --ignore-gitleaks-allow "$evals"; }
 
 # gitleaks knows no email, IPv4 address or tailnet name. Only an address whose
-# whole domain is example.invalid may stay.
+# whole domain is example.invalid may stay. `-a`: a file with a NUL byte is read too.
 no_private_data() {
   local found
-  found=$(cd "$evals" && grep -rnoiE '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|[0-9]{1,3}(\.[0-9]{1,3}){3}|[a-z0-9-]+\.ts\.net' .) || [[ $? == 1 ]] || return 1
+  found=$(cd "$evals" && grep -arnoiE '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|[0-9]{1,3}(\.[0-9]{1,3}){3}|[a-z0-9-]+\.ts\.net' .) || [[ $? == 1 ]] || return 1
   found=$(grep -v '@example\.invalid$' <<<"$found") || [[ $? == 1 ]] || return 1
   [[ -z $found ]] || {
     printf 'private data:\n%s\n' "$found"
