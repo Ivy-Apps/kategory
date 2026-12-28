@@ -40,6 +40,7 @@ import Facts.Notes.Data.Stored.Instruction (InstructionKind (GoalInstruction))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Api (ReviewEvent (ShardPlanned))
 import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))
 import Facts.Review.Data.Stored.Finding (
     ConcernId,
@@ -72,7 +73,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Hooks.Logic.Route (stateCommands)
 import Run.Commands (slotName)
-import Run.Event (Event (ShardPlanned))
+import Run.Event (Event (OfReview))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
 import Run.State (Break (..), Refusal (..), Retierable (..), RunState (..))
@@ -181,7 +182,7 @@ spec = do
                   , (_, _, OnRun (Record (Plain event)), _) <-
                         stateCommands steps Nothing (fill fix)
                   ]
-                    === [ShardPlanned shard]
+                    === [OfReview (ShardPlanned shard)]
 
         it "runs as written, and names the run's ids, whatever they are" . hedgehog $ do
             drawn <- forAll genIds

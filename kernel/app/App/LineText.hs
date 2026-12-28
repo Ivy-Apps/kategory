@@ -11,8 +11,15 @@ module App.LineText (
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (closingText)
-import Facts.Notes.Data.Stored.Instruction (Instruction (..))
+import Facts.Feedback.Api (FeedbackEvent (..))
+import Facts.Gaps.Api (GapEvent (..))
+import Facts.Notes.Api (Instruction (..), NoteEvent (..))
+import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Requirements.Api (RequirementEvent (..))
+import Facts.Review.Api (ReviewEvent (..))
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Numeric.Natural (Natural)
 import Run.Event
 import Shared.Stored.Artifact (Artifact)
@@ -31,81 +38,81 @@ data LineText
 
 lineText :: Envelope -> LineText
 lineText line = case line.event of
-    ArtifactLogged artifact _ _ _ _ -> AnArtifact artifact
-    Noted _ text _ _ -> InWords (ended text)
-    Instructed instruction _ -> InWords (ended (verbatimText instruction.text))
-    SpanStarted start -> AnAgent (SpanId line.seq) start
-    Started {} -> AsRow
-    Extended {} -> AsRow
-    Gapped {} -> AsRow
+    OfNote (ArtifactLogged artifact _ _ _ _) -> AnArtifact artifact
+    OfNote (Noted _ text _ _) -> InWords (ended text)
+    OfNote (Instructed instruction _) -> InWords (ended (verbatimText instruction.text))
+    OfEngine (SpanStarted start) -> AnAgent (SpanId line.seq) start
+    OfEngine Started {} -> AsRow
+    OfEngine Extended {} -> AsRow
+    OfGap Gapped {} -> AsRow
     Took {} -> AsRow
-    Stopped {} -> AsRow
-    Reopened {} -> AsRow
-    Asked {} -> AsRow
-    RetaggedSecurity {} -> AsRow
-    RuledOn {} -> AsRow
-    Forwarded {} -> AsRow
-    Answered {} -> AsRow
-    QuestionParked {} -> AsRow
-    Overridden {} -> AsRow
-    Refused {} -> AsRow
-    Spawning {} -> AsRow
-    Spawned {} -> AsRow
-    Resumed {} -> AsRow
-    HandedBack {} -> AsRow
-    TaskMoved {} -> AsRow
-    Held {} -> AsRow
-    ActedOn {} -> AsRow
-    TaskAdded {} -> AsRow
-    TaskChanged {} -> AsRow
-    TaskDropped {} -> AsRow
-    Restarted {} -> AsRow
-    WorkerHandedBack {} -> AsRow
-    AgentEnded {} -> AsRow
-    Gone {} -> AsRow
-    Voided {} -> AsRow
-    WorktreeMoved {} -> AsRow
-    Retiered {} -> AsRow
+    OfEngine Stopped {} -> AsRow
+    OfEngine Reopened {} -> AsRow
+    OfQuestion Asked {} -> AsRow
+    OfQuestion RetaggedSecurity {} -> AsRow
+    OfQuestion RuledOn {} -> AsRow
+    OfQuestion Forwarded {} -> AsRow
+    OfQuestion Answered {} -> AsRow
+    OfQuestion QuestionParked {} -> AsRow
+    OfEngine Overridden {} -> AsRow
+    OfEngine Refused {} -> AsRow
+    OfWorkgraph Spawning {} -> AsRow
+    OfWorkgraph Spawned {} -> AsRow
+    OfWorkgraph Resumed {} -> AsRow
+    OfWorkgraph HandedBack {} -> AsRow
+    OfWorkgraph TaskMoved {} -> AsRow
+    OfWorkgraph Held {} -> AsRow
+    OfWorkgraph ActedOn {} -> AsRow
+    OfWorkgraph TaskAdded {} -> AsRow
+    OfWorkgraph TaskChanged {} -> AsRow
+    OfWorkgraph TaskDropped {} -> AsRow
+    OfEngine Restarted {} -> AsRow
+    OfEngine WorkerHandedBack {} -> AsRow
+    OfEngine AgentEnded {} -> AsRow
+    OfWorkgraph Gone {} -> AsRow
+    OfEngine Voided {} -> AsRow
+    OfEngine WorktreeMoved {} -> AsRow
+    OfNote Retiered {} -> AsRow
     HandedOver {} -> AsRow
-    SessionStarted {} -> AsRow
-    GapMoved {} -> AsRow
-    GapSourced {} -> AsRow
-    GapSame {} -> AsRow
-    SpanEnded {} -> AsRow
-    SpanBound {} -> AsRow
-    EpicMoved {} -> AsRow
-    TaskHead {} -> AsRow
-    TaskBaseChanged {} -> AsRow
-    Launched {} -> AsRow
-    UserNeeded {} -> AsRow
-    UserNeededDone {} -> AsRow
-    StopgapSet {} -> AsRow
-    StopgapUnset {} -> AsRow
-    SliceAdded {} -> AsRow
-    SliceChanged {} -> AsRow
-    SliceDropped {} -> AsRow
-    SliceMoved {} -> AsRow
-    RequirementAdded {} -> AsRow
-    RequirementChanged {} -> AsRow
-    RequirementDropped {} -> AsRow
-    FedBack {} -> AsRow
-    ReviewerPlanted {} -> AsRow
-    ReviewerDropped {} -> AsRow
-    ReviewerMoved {} -> AsRow
-    ReviewGathered {} -> AsRow
-    CausesListed {} -> AsRow
-    CauseOwned {} -> AsRow
-    ShardPlanned {} -> AsRow
-    ShardDropped {} -> AsRow
-    FileDeferred {} -> AsRow
-    FileReviewed {} -> AsRow
-    FindingRaised {} -> AsRow
-    FindingTriaged {} -> AsRow
-    FindingVerified {} -> AsRow
-    VerifierPlanted {} -> AsRow
-    VerifiersPastCap {} -> AsRow
-    ConcernDropped {} -> AsRow
-    RequirementJudged {} -> AsRow
+    OfEngine SessionStarted {} -> AsRow
+    OfGap GapMoved {} -> AsRow
+    OfGap GapSourced {} -> AsRow
+    OfGap GapSame {} -> AsRow
+    OfEngine SpanEnded {} -> AsRow
+    OfEngine SpanBound {} -> AsRow
+    OfWorkgraph EpicMoved {} -> AsRow
+    OfWorkgraph TaskHead {} -> AsRow
+    OfWorkgraph TaskBaseChanged {} -> AsRow
+    OfEngine Launched {} -> AsRow
+    OfQuestion UserNeeded {} -> AsRow
+    OfQuestion UserNeededDone {} -> AsRow
+    OfNote StopgapSet {} -> AsRow
+    OfNote StopgapUnset {} -> AsRow
+    OfWorkgraph SliceAdded {} -> AsRow
+    OfWorkgraph SliceChanged {} -> AsRow
+    OfWorkgraph SliceDropped {} -> AsRow
+    OfWorkgraph SliceMoved {} -> AsRow
+    OfRequirement RequirementAdded {} -> AsRow
+    OfRequirement RequirementChanged {} -> AsRow
+    OfRequirement RequirementDropped {} -> AsRow
+    OfFeedback FedBack {} -> AsRow
+    OfReview ReviewerPlanted {} -> AsRow
+    OfReview ReviewerDropped {} -> AsRow
+    OfReview ReviewerMoved {} -> AsRow
+    OfReview ReviewGathered {} -> AsRow
+    OfReview CausesListed {} -> AsRow
+    OfReview CauseOwned {} -> AsRow
+    OfReview ShardPlanned {} -> AsRow
+    OfReview ShardDropped {} -> AsRow
+    OfReview FileDeferred {} -> AsRow
+    OfReview FileReviewed {} -> AsRow
+    OfReview FindingRaised {} -> AsRow
+    OfReview FindingTriaged {} -> AsRow
+    OfReview FindingVerified {} -> AsRow
+    OfReview VerifierPlanted {} -> AsRow
+    OfReview VerifiersPastCap {} -> AsRow
+    OfReview ConcernDropped {} -> AsRow
+    OfReview RequirementJudged {} -> AsRow
     Observed {} -> AsRow
     SelfResumed {} -> AsRow
     Chief {} -> AsRow
@@ -160,7 +167,7 @@ voidOf dropped n =
     listToMaybe
         [ EventRef void.run void.seq
         | void <- dropped
-        , Voided voided _ <- [void.event]
+        , OfEngine (Voided voided _) <- [void.event]
         , voided == n
         ]
 

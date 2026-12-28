@@ -3,7 +3,8 @@ module App.LineTextSpec (spec) where
 import App.LineText
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Notes.Data.Stored.Instruction (InstructionKind (..))
+import Engine.Run.Stored.Event (EngineEvent (..))
+import Facts.Notes.Api (InstructionKind (..))
 import Hedgehog (annotateShow, assert, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -56,7 +57,7 @@ spec = describe "App.LineText" $ do
                 ]
 
     it "names the line that voided an agent's hand-back, unless another one stands" $
-        [ agentOf (shown, [end 3 "wrong", line 4 (Voided 3 "not its own")])
+        [ agentOf (shown, [end 3 "wrong", line 4 (OfEngine (Voided 3 "not its own"))])
         | shown <- [[], [end 5 "READY it"]]
         ]
             `shouldBe` map
@@ -68,7 +69,7 @@ spec = describe "App.LineText" $ do
     it "names the line that voided a line, and marks no other" $
         [ voidMark
             (EventRef (runId "r7f2") n)
-            [line 2 (noted "a"), line 3 (Voided 2 "wrong")]
+            [line 2 (noted "a"), line 3 (OfEngine (Voided 2 "wrong"))]
         | n <- [2, 3, 4]
         ]
             `shouldBe` [Just "line r7f2:2 is void: r7f2:3 voided it", Nothing, Nothing]
@@ -90,4 +91,4 @@ end :: Natural -> Text -> Envelope
 end n = ended n . WithHandback (Told ReadyWord)
 
 ended :: Natural -> SpanEnding -> Envelope
-ended n ending = line n (SpanEnded (SpanId 2) ending unreported Nothing)
+ended n ending = line n (OfEngine (SpanEnded (SpanId 2) ending unreported Nothing))

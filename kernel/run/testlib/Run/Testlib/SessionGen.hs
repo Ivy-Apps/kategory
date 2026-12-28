@@ -20,7 +20,12 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Run.Stored.Event (AgentLaunch (..), Session (..), Start (..))
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    EngineEvent (..),
+    Session (..),
+    Start (..),
+ )
 import Engine.Testlib.ChildGen (genPrincipal, genStop)
 import Engine.Testlib.SpanGen (genAgentRole, genModel)
 import Hedgehog (Gen)
@@ -123,7 +128,8 @@ genStanding = Gen.choice [pure RunActive, pure RunFinished, RunStopped <$> genSt
 -- | A session of Claude Code starting on the run, for this reason.
 sessionBegun :: Trigger -> Event
 sessionBegun trigger =
-    SessionStarted (Session (Harness "claude-code") Nothing Nothing trigger Nothing)
+    OfEngine
+        (SessionStarted (Session (Harness "claude-code") Nothing Nothing trigger Nothing))
 
 -- | An agent launched in this session.
 launchIn :: SessionId -> AgentLaunch

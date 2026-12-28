@@ -199,10 +199,12 @@ import Engine.Run.Deadline (epochDeadline)
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (
     AgentLaunch (..),
+    EngineEvent (..),
     RefusalCode (..),
     Session (..),
     Start (..),
  )
+import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (
     ChildTask (..),
     Link (..),
@@ -223,15 +225,22 @@ import Engine.Store.Effects.Log (Position)
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Engine.Store.Path (stateHome)
 import Engine.Store.Query (boundsAt)
+import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
+import Facts.Gaps.Api (GapEvent (..))
+import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Data.Stored.Gap (Evidence (..), GapDraft (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..))
 import Facts.Gaps.Logic.Similar qualified as GapSimilar
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (GoalInstruction),
  )
+import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Questions.Api qualified as Event (QuestionEvent (..))
 import Facts.Questions.Data.Derived.Pending (
     Pending (asking, waits),
     Waits (..),
@@ -246,8 +255,12 @@ import Facts.Questions.Data.Stored.Question (
     kindName,
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask
+import Facts.Requirements.Api (RequirementEvent (..))
+import Facts.Requirements.Api qualified as Event (RequirementEvent (..))
 import Facts.Requirements.Data.Stored.Requirement (Requirements)
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Api (ReviewEvent (..))
+import Facts.Review.Api qualified as Event (ReviewEvent (..))
 import Facts.Review.Data.Stored.Cause qualified as Cause (
     LaneSlot (..),
     laneSlot,
@@ -297,6 +310,8 @@ import Facts.Review.Logic.Verification qualified as Verification
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Usage.Data.Stored.Usage (parseUsageRow)
 import Facts.Usage.Data.Stored.Usage qualified as Usage
+import Facts.Workgraph.Api (WorkgraphEvent (..))
+import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateArgs)
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
@@ -1543,7 +1558,7 @@ reviewerHandback stamp run role reviewer ahead message
         reviewerAlready run.state.review.rejected reviewer move
     | otherwise =
         Plan
-            (added <> [ReviewerMoved reviewer move] <> maybeToList ended)
+            (added <> [OfReview (ReviewerMoved reviewer move)] <> maybeToList ended)
             ( \_ new ->
                 printed (recordedLines new <> unloggedGaps (Handback.messageGapLines message))
             )
@@ -1609,7 +1624,9 @@ reviewerTold stamp run role reviewer by ahead message =
 endedWithHandback :: [Envelope] -> SpanId -> Bool
 endedWithHandback logged span' =
     or
-        [ended == span' | SpanEnded ended (WithHandback _ _) _ _ <- map (.event) logged]
+        [ ended == span'
+        | OfEngine (SpanEnded ended (WithHandback _ _) _ _) <- map (.event) logged
+        ]
 
 {- | Ends the span so, logged once ('spanEndedSource') and only while it is
 open ('Fold.endSpan'): what was recorded, or why not.
@@ -1676,7 +1693,9 @@ span ends.
 -}
 sliceHalted :: RunState -> SpanLink -> [(Source, Event)]
 sliceHalted state link =
-    [ (sliceStoppedSource link.run link.spanId, SliceMoved slice WorkerStopped)
+    [ ( sliceStoppedSource link.run link.spanId
+      , OfWorkgraph (SliceMoved slice WorkerStopped)
+      )
     | not (State.over state)
     , Just (OnSlice slice) <- [State.spanNode state link.spanId]
     , not (Slice.holds (State.fuelOf state) slice WorkerStopped state.slices)
@@ -1766,7 +1785,10 @@ linkSpan run agent at toolCall =
             (Nothing, Nothing) -> ([], Right Nothing)
     boundTo logged =
         listToMaybe . reverse $
-            [ spanId | e <- toList logged, SpanBound spanId bound <- [e.event], bound == agent
+            [ spanId
+            | e <- toList logged
+            , OfEngine (SpanBound spanId bound) <- [e.event]
+            , bound == agent
             ]
 
 {- | The brief a spawned lead was spawned with, when its slot links it to its
@@ -1818,11 +1840,11 @@ sessionBound steps call model typed run = Monad.void <$> onLog start run
                 (Right (Plan events (\_ _ -> mempty)))
     started loaded = case initSession call model loaded.logged of
         Just session ->
-            SessionStarted session
+            OfEngine (SessionStarted session)
                 : maybeToList (restartOf steps Startup loaded.state)
         Nothing -> []
     goal loaded = case (typed, goalOf loaded.state) of
-        (Just text, Nothing) -> [Instructed (Instruction GoalInstruction text Nothing) Nothing]
+        (Just text, Nothing) -> [OfNote (Instructed (Instruction GoalInstruction text Nothing) Nothing)]
         (Just _, Just _) -> []
         (Nothing, _) -> []
 
@@ -2028,7 +2050,7 @@ agentEnded steps session under agent =
                         (sessioned stamp)
                         run
                         [Hook.agentEndedSource run.state.run agent]
-                        (noted [AgentEnded agent])
+                        (noted [OfEngine (AgentEnded agent)])
                     )
         ByRole {} -> ([], Right Nothing)
         ByUser _ -> ([], Right Nothing)
@@ -2259,13 +2281,15 @@ continuedLines agent head' link stamp run =
                         [source, Hook.spanBoundSource moved agent]
                         ( Right
                             ( Plan
-                                [ SpanStarted
-                                    start
-                                        { step = Just (askedAt run.state)
-                                        , checkout = atHead start.checkout
-                                        , origin = Continues link.spanId
-                                        }
-                                , SpanBound continuation agent
+                                [ OfEngine
+                                    ( SpanStarted
+                                        start
+                                            { step = Just (askedAt run.state)
+                                            , checkout = atHead start.checkout
+                                            , origin = Continues link.spanId
+                                            }
+                                    )
+                                , OfEngine (SpanBound continuation agent)
                                 ]
                                 (\_ _ -> mempty)
                             )
@@ -2359,7 +2383,7 @@ boundToOthers key logged =
     Set.fromList
         [ spanId
         | e <- toList logged
-        , SpanBound spanId bound <- [e.event]
+        , OfEngine (SpanBound spanId bound) <- [e.event]
         , AgentKey bound /= key
         ]
 
@@ -2389,7 +2413,7 @@ boundLine agent link stamp run =
         stamp
         run
         [Hook.spanBoundSource link agent]
-        (Right (Plan [SpanBound link.spanId agent] (\_ _ -> mempty)))
+        (Right (Plan [OfEngine (SpanBound link.spanId agent)] (\_ _ -> mempty)))
 
 {- | What the worktree's run says to a hook's want, naming it, a disk or git
 error too. A log holding a row this state cannot read, as a newer one wrote
@@ -2605,7 +2629,7 @@ logs once.
 -}
 sliceSent :: Steps -> RunState -> Spawn -> [(Source, Event)]
 sliceSent steps state spawn =
-    [ (sliceSentSource state.run spawn.toolCall, SliceMoved slice sent)
+    [ (sliceSentSource state.run spawn.toolCall, OfWorkgraph (SliceMoved slice sent))
     | Just slice <-
         [Slice.sliceWorked state.slices (familyOf steps spawn.role) spawn.brief]
     , let sent =
@@ -2661,14 +2685,16 @@ spanStarted ::
     (Source, Event)
 spanStarted steps harness state parent (spawn, checkout) =
     ( spanStartedSource state.run spawn.toolCall
-    , SpanStarted
-        ( spanStartOf
-            steps
-            harness
-            (spanIn state.run parent)
-            (askedAt state)
-            checkout
-            spawn
+    , OfEngine
+        ( SpanStarted
+            ( spanStartOf
+                steps
+                harness
+                (spanIn state.run parent)
+                (askedAt state)
+                checkout
+                spawn
+            )
         )
     )
 
@@ -2839,7 +2865,7 @@ resumeAnswer steps call found opened = do
                     )
   where
     startedOn state =
-        SessionStarted (sessionOf call opened)
+        OfEngine (SessionStarted (sessionOf call opened))
             : maybeToList (restartOf steps opened.source state)
     -- A compaction dropped the rows @state next@ printed once: print them again.
     fuelAgain state =
@@ -3747,11 +3773,13 @@ verifierHandback run group ahead message =
         worker <- find ((== OnVerifier group) . (.node)) run.state.workers
         (added, told') <- verifierTold run.state ahead message
         let ended =
-                SpanEnded
-                    (SpanId worker.spawnedAt)
-                    (WithHandback told' message)
-                    Event.unreported
-                    Nothing
+                OfEngine
+                    ( SpanEnded
+                        (SpanId worker.spawnedAt)
+                        (WithHandback told' message)
+                        Event.unreported
+                        Nothing
+                    )
         pure (Plan (added <> [ended]) (\_ new -> printed (recordedLines new)))
   where
     noWorker =
@@ -3898,7 +3926,10 @@ checkout, read before the lock: each, with no checkout here.
 -}
 portsAbsent ::
     (Git :> es, RoFileSystem :> es) => RunCommand -> Eff es [Finding.Path]
-portsAbsent command = case [port | Record (Plain (ShardPlanned shard)) <- [command], port <- shard.ports] of
+portsAbsent command = case [ port
+                           | Record (Plain (OfReview (ShardPlanned shard))) <- [command]
+                           , port <- shard.ports
+                           ] of
     [] -> pure []
     ports ->
         Git.toplevel >>= \case
@@ -3950,7 +3981,7 @@ changeGap ::
 changeGap ref change = case change of
     Gap.Moves move -> acrossRuns ref.run (movePlan ref move)
     Gap.Sources source ->
-        inRunOf replayedLeniently ref (GapSourced ref.seq source) unknown fix
+        inRunOf replayedLeniently ref (OfGap (GapSourced ref.seq source)) unknown fix
     Gap.SameAs root -> acrossRuns root.run (linkPlan ref root)
   where
     acrossRuns named plan =
@@ -3977,7 +4008,7 @@ movePlan ::
     Loaded ->
     Either Unplanned Plan
 movePlan gap move others run =
-    Plan [GapMoved gap.seq move] (const recorded)
+    Plan [OfGap (GapMoved gap.seq move)] (const recorded)
         <$ notLinked
             (GapCluster.linksAmong (gapsAround others run.state))
             gap
@@ -3999,7 +4030,7 @@ linkPlan ::
 linkPlan dup root others run =
     case GapCluster.decideLink named (`Map.lookup` statuses) dup root of
         GapCluster.Link ->
-            Plan [GapSame dup.seq root] (const recorded)
+            Plan [OfGap (GapSame dup.seq root)] (const recorded)
                 <$ notLinked named dup (Gap.Linking root)
         GapCluster.AlreadyHolds ->
             Right
@@ -4056,7 +4087,7 @@ closeNeed ref note = runExceptT $ do
         inRunOf
             replayed
             ref
-            (UserNeededDone ref.seq note)
+            (OfQuestion (UserNeededDone ref.seq note))
             (State.NoOpenNeed ref.seq [])
             ("state resume" `commented` "it lists what is owed to the user, each as run:seq")
 
@@ -4168,7 +4199,7 @@ registerPlan run found from by labels tier = do
     for_ by spanned
     pure $
         Plan
-            [ArtifactLogged (artifactAt found) from by labels tier]
+            [OfNote (ArtifactLogged (artifactAt found) from by labels tier)]
             (\_ -> printed . foldMap (uncurry registeredLines) . artifactsWritten)
   where
     registeredLines n logged =
@@ -4279,7 +4310,7 @@ unregistered run =
     Set.toList . Set.fromList $
         [ path
         | line <- toList run.logged
-        , SessionStarted session <- [line.event]
+        , OfEngine (SessionStarted session) <- [line.event]
         , Just path <- [session.transcript]
         , Map.notMember path (newest (artifactsOf run.logged))
         ]
@@ -4296,22 +4327,26 @@ resnapshotOf run again =
     (rewritten <> firstRead, skipped)
   where
     rewritten =
-        [ ArtifactLogged
-            (File fresh.file)
-            (Just from)
-            Nothing
-            (labelsAt from)
-            (tierAt from)
+        [ OfNote
+            ( ArtifactLogged
+                (File fresh.file)
+                (Just from)
+                Nothing
+                (labelsAt from)
+                (tierAt from)
+            )
         | fresh <- snapshots
         , Just (from, _) <- [Map.lookup fresh.file.ref.path latest]
         ]
     firstRead =
-        [ ArtifactLogged
-            (File (register Transcript path bytes).file)
-            Nothing
-            Nothing
-            mempty
-            Archive
+        [ OfNote
+            ( ArtifactLogged
+                (File (register Transcript path bytes).file)
+                Nothing
+                Nothing
+                mempty
+                Archive
+            )
         | (path, Readable bytes) <- again.transcripts
         , path `elem` unregistered run
         ]
@@ -4326,7 +4361,7 @@ resnapshotOf run again =
             Useful
             ( Map.lookup n run.state.tiers
                 <|> listToMaybe
-                    [tier | line <- source n, ArtifactLogged _ _ _ _ tier <- [line.event]]
+                    [tier | line <- source n, OfNote (ArtifactLogged _ _ _ _ tier) <- [line.event]]
             )
     (snapshots, skipped) =
         resnapshot
@@ -4385,7 +4420,7 @@ plannedSource run event =
     maybe
         Cli
         (spanEndedSource run)
-        (listToMaybe [ended | SpanEnded ended _ _ _ <- [event]])
+        (listToMaybe [ended | OfEngine (SpanEnded ended _ _ _) <- [event]])
 
 -- | The plan, its events 'resnapshotting' first, saying the files skipped first.
 resnapshotted :: Stamp -> Reread -> Loaded -> Plan -> Plan
@@ -4572,7 +4607,7 @@ goneUp up =
             -- The child tells its refusal; the parent's log does not keep it.
             (_, Left failure) -> ([], Left failure)
             (written, Right _) -> (written, Right ())
-    gone = Gone up.child (Event.HandoverBy up.reason)
+    gone = OfWorkgraph (Gone up.child (Event.HandoverBy up.reason))
     told why =
         "parent: "
             <> why
@@ -4713,7 +4748,7 @@ chiefLaunched launch =
                 Just known
                     | known == launch -> ([], Right (saidIn chief))
                     | otherwise -> ([], Left (launchedOtherwise chief launch.session))
-                Nothing -> (saidIn chief <$) <$> loggedOnRun stamp run (Launched launch)
+                Nothing -> (saidIn chief <$) <$> loggedOnRun stamp run (OfEngine (Launched launch))
     saidIn chief =
         "launch of session "
             <> sessionText launch.session
@@ -4963,9 +4998,13 @@ askJudged pr mergeable change =
 noteJudged ::
     (Shell es) => PrAddress -> Commits -> NonBlank -> Eff es (Either Failure ())
 noteJudged pr commits why = onChiefLog $ \stamp run _ ->
-    if note `elem` [(topic, text) | Noted topic text _ _ <- keptEvents run]
+    if note `elem` [(topic, text) | OfNote (Noted topic text _ _) <- keptEvents run]
         then ([], Right ())
-        else loggedOnRun stamp run (uncurry Noted note mempty Useful)
+        else
+            loggedOnRun
+                stamp
+                run
+                (OfNote (uncurry Noted note mempty Useful))
   where
     note = ("chief-merge", ChiefMerge.judgedNote pr commits why)
 
@@ -5967,7 +6006,11 @@ closeDead launched aim = runErrorNoCallStack $ do
                     commit
                         stamp
                         after
-                        [(Cli, Stopped (Event.Stop Event.ClosedByChief (DeadRuns.closeWhy aim)))]
+                        [
+                            ( Cli
+                            , OfEngine (Stopped (Event.Stop Event.ClosedByChief (DeadRuns.closeWhy aim)))
+                            )
+                        ]
                 Right (ended <> stop, DeadRuns.StoppedNow)
     endOf loaded =
         [ ( Cli
@@ -7468,7 +7511,7 @@ awaitResumes steps = Clock.now >>= saying . runExceptT . poll . addUTCTime await
                 <$> loggedAll
                     stamp
                     run
-                    [(Cli, ReviewerMoved slot ReviewerStopped) | slot <- toList slots]
+                    [(Cli, OfReview (ReviewerMoved slot ReviewerStopped)) | slot <- toList slots]
 
 {- | @state next@: records what is due, then prints the next step's advice,
 as 'shown' leaves it, or the ready list.
@@ -7598,7 +7641,9 @@ storedArtifact ref = runExceptT $ do
             maybe
                 (Left ("it is a " <> eventType line.event <> " line"))
                 Right
-                (listToMaybe [artifact | ArtifactLogged artifact _ _ _ _ <- [line.event]])
+                ( listToMaybe
+                    [artifact | OfNote (ArtifactLogged artifact _ _ _ _) <- [line.event]]
+                )
     ExceptT (artifactBytes artifact)
   where
     noArtifact = notThatLine ("artifact " <> eventRefText ref)
@@ -7878,9 +7923,9 @@ requirementsEdited after =
   where
     standing = foldMap (<> "\n") . Requirement.statusLine after.requirements
     editedBy event =
-        [rid | RequirementAdded rid _ <- [event]]
-            <> [rid | RequirementChanged rid _ <- [event]]
-            <> [rid | RequirementDropped rid <- [event]]
+        [rid | OfRequirement (RequirementAdded rid _) <- [event]]
+            <> [rid | OfRequirement (RequirementChanged rid _) <- [event]]
+            <> [rid | OfRequirement (RequirementDropped rid) <- [event]]
 
 -- | What every write that prints no advice of its own says to run next.
 nextLine :: Text
@@ -7892,7 +7937,7 @@ filedRef written =
     listToMaybe
         [ EventRef w.envelope.run w.envelope.seq
         | w <- written
-        , Event.Gapped _ <- [w.envelope.event]
+        , Event.OfGap (Event.Gapped _) <- [w.envelope.event]
         ]
 
 {- | An open gap the new one may repeat, @similar: <run:seq> <score> <text>@,
@@ -7974,7 +8019,7 @@ raisedFrom flow review cid input = do
             why
             (pure (concernRaiseCommand (concernIdText cid)))
     logged (raise, finding) =
-        FindingRaised raise finding
+        OfReview (FindingRaised raise finding)
             : toList
                 ( Attempt.kernelDrop
                     flow
@@ -8010,7 +8055,7 @@ planRefusal reviewing state plants = case ReviewLog.planHolds state.review of
     planted =
         Set.fromList
             ( Reviewer.liveSlots state.reviewers
-                <> [Review.placedSlot placed | ReviewerPlanted placed <- plants.events]
+                <> [Review.placedSlot placed | OfReview (ReviewerPlanted placed) <- plants.events]
             )
 
 {- | Why a pr-review's @owners.done@ is refused: a skeptic's cause, listed
@@ -8023,80 +8068,80 @@ ownersRefusal state = \case
         | Event.tookEvent scope took == ownersDone ->
             unownedAt ownersDone state (Set.fromList (Reviewer.liveSlots state.reviewers))
         | otherwise -> Nothing
-    Event.Started {} -> Nothing
-    Event.Extended {} -> Nothing
-    Event.Gapped {} -> Nothing
-    Event.Stopped {} -> Nothing
-    Event.Reopened {} -> Nothing
-    Event.Overridden {} -> Nothing
-    Event.Refused {} -> Nothing
-    Event.Asked {} -> Nothing
-    Event.RetaggedSecurity {} -> Nothing
-    Event.RuledOn {} -> Nothing
-    Event.Forwarded {} -> Nothing
-    Event.Answered {} -> Nothing
-    Event.QuestionParked {} -> Nothing
-    Event.Spawning {} -> Nothing
-    Event.Spawned {} -> Nothing
-    Event.Resumed {} -> Nothing
-    Event.Gone {} -> Nothing
-    Event.HandedBack {} -> Nothing
-    Event.TaskMoved {} -> Nothing
-    Event.Held {} -> Nothing
-    Event.ActedOn {} -> Nothing
-    Event.TaskAdded {} -> Nothing
-    Event.TaskChanged {} -> Nothing
-    Event.TaskDropped {} -> Nothing
-    Event.Restarted {} -> Nothing
-    Event.WorkerHandedBack {} -> Nothing
-    Event.AgentEnded {} -> Nothing
-    Event.Voided {} -> Nothing
-    Event.WorktreeMoved {} -> Nothing
-    Event.ArtifactLogged {} -> Nothing
-    Event.Noted {} -> Nothing
-    Event.Retiered {} -> Nothing
+    Event.OfEngine Event.Started {} -> Nothing
+    Event.OfEngine Event.Extended {} -> Nothing
+    Event.OfGap Event.Gapped {} -> Nothing
+    Event.OfEngine Event.Stopped {} -> Nothing
+    Event.OfEngine Event.Reopened {} -> Nothing
+    Event.OfEngine Event.Overridden {} -> Nothing
+    Event.OfEngine Event.Refused {} -> Nothing
+    Event.OfQuestion Event.Asked {} -> Nothing
+    Event.OfQuestion Event.RetaggedSecurity {} -> Nothing
+    Event.OfQuestion Event.RuledOn {} -> Nothing
+    Event.OfQuestion Event.Forwarded {} -> Nothing
+    Event.OfQuestion Event.Answered {} -> Nothing
+    Event.OfQuestion Event.QuestionParked {} -> Nothing
+    Event.OfWorkgraph Event.Spawning {} -> Nothing
+    Event.OfWorkgraph Event.Spawned {} -> Nothing
+    Event.OfWorkgraph Event.Resumed {} -> Nothing
+    Event.OfWorkgraph Event.Gone {} -> Nothing
+    Event.OfWorkgraph Event.HandedBack {} -> Nothing
+    Event.OfWorkgraph Event.TaskMoved {} -> Nothing
+    Event.OfWorkgraph Event.Held {} -> Nothing
+    Event.OfWorkgraph Event.ActedOn {} -> Nothing
+    Event.OfWorkgraph Event.TaskAdded {} -> Nothing
+    Event.OfWorkgraph Event.TaskChanged {} -> Nothing
+    Event.OfWorkgraph Event.TaskDropped {} -> Nothing
+    Event.OfEngine Event.Restarted {} -> Nothing
+    Event.OfEngine Event.WorkerHandedBack {} -> Nothing
+    Event.OfEngine Event.AgentEnded {} -> Nothing
+    Event.OfEngine Event.Voided {} -> Nothing
+    Event.OfEngine Event.WorktreeMoved {} -> Nothing
+    Event.OfNote Event.ArtifactLogged {} -> Nothing
+    Event.OfNote Event.Noted {} -> Nothing
+    Event.OfNote Event.Retiered {} -> Nothing
     Event.HandedOver {} -> Nothing
-    Event.SessionStarted {} -> Nothing
-    Event.GapMoved {} -> Nothing
-    Event.GapSourced {} -> Nothing
-    Event.GapSame {} -> Nothing
-    Event.SpanStarted {} -> Nothing
-    Event.SpanEnded {} -> Nothing
-    Event.SpanBound {} -> Nothing
-    Event.EpicMoved {} -> Nothing
-    Event.TaskHead {} -> Nothing
-    Event.TaskBaseChanged {} -> Nothing
-    Event.Instructed {} -> Nothing
-    Event.Launched {} -> Nothing
-    Event.UserNeeded {} -> Nothing
-    Event.UserNeededDone {} -> Nothing
-    Event.StopgapSet {} -> Nothing
-    Event.StopgapUnset {} -> Nothing
-    Event.SliceAdded {} -> Nothing
-    Event.SliceChanged {} -> Nothing
-    Event.SliceDropped {} -> Nothing
-    Event.SliceMoved {} -> Nothing
-    Event.RequirementAdded {} -> Nothing
-    Event.RequirementChanged {} -> Nothing
-    Event.RequirementDropped {} -> Nothing
-    Event.FedBack {} -> Nothing
-    Event.ReviewerMoved {} -> Nothing
-    Event.ReviewerPlanted {} -> Nothing
-    Event.ReviewerDropped {} -> Nothing
-    Event.ReviewGathered {} -> Nothing
-    Event.CausesListed {} -> Nothing
-    Event.CauseOwned {} -> Nothing
-    Event.ShardPlanned {} -> Nothing
-    Event.ShardDropped {} -> Nothing
-    Event.FileDeferred {} -> Nothing
-    Event.FileReviewed {} -> Nothing
-    Event.ConcernDropped {} -> Nothing
-    Event.FindingRaised {} -> Nothing
-    Event.FindingTriaged {} -> Nothing
-    Event.FindingVerified {} -> Nothing
-    Event.VerifierPlanted {} -> Nothing
-    Event.VerifiersPastCap {} -> Nothing
-    Event.RequirementJudged {} -> Nothing
+    Event.OfEngine Event.SessionStarted {} -> Nothing
+    Event.OfGap Event.GapMoved {} -> Nothing
+    Event.OfGap Event.GapSourced {} -> Nothing
+    Event.OfGap Event.GapSame {} -> Nothing
+    Event.OfEngine Event.SpanStarted {} -> Nothing
+    Event.OfEngine Event.SpanEnded {} -> Nothing
+    Event.OfEngine Event.SpanBound {} -> Nothing
+    Event.OfWorkgraph Event.EpicMoved {} -> Nothing
+    Event.OfWorkgraph Event.TaskHead {} -> Nothing
+    Event.OfWorkgraph Event.TaskBaseChanged {} -> Nothing
+    Event.OfNote Event.Instructed {} -> Nothing
+    Event.OfEngine Event.Launched {} -> Nothing
+    Event.OfQuestion Event.UserNeeded {} -> Nothing
+    Event.OfQuestion Event.UserNeededDone {} -> Nothing
+    Event.OfNote Event.StopgapSet {} -> Nothing
+    Event.OfNote Event.StopgapUnset {} -> Nothing
+    Event.OfWorkgraph Event.SliceAdded {} -> Nothing
+    Event.OfWorkgraph Event.SliceChanged {} -> Nothing
+    Event.OfWorkgraph Event.SliceDropped {} -> Nothing
+    Event.OfWorkgraph Event.SliceMoved {} -> Nothing
+    Event.OfRequirement Event.RequirementAdded {} -> Nothing
+    Event.OfRequirement Event.RequirementChanged {} -> Nothing
+    Event.OfRequirement Event.RequirementDropped {} -> Nothing
+    Event.OfFeedback Event.FedBack {} -> Nothing
+    Event.OfReview Event.ReviewerMoved {} -> Nothing
+    Event.OfReview Event.ReviewerPlanted {} -> Nothing
+    Event.OfReview Event.ReviewerDropped {} -> Nothing
+    Event.OfReview Event.ReviewGathered {} -> Nothing
+    Event.OfReview Event.CausesListed {} -> Nothing
+    Event.OfReview Event.CauseOwned {} -> Nothing
+    Event.OfReview Event.ShardPlanned {} -> Nothing
+    Event.OfReview Event.ShardDropped {} -> Nothing
+    Event.OfReview Event.FileDeferred {} -> Nothing
+    Event.OfReview Event.FileReviewed {} -> Nothing
+    Event.OfReview Event.ConcernDropped {} -> Nothing
+    Event.OfReview Event.FindingRaised {} -> Nothing
+    Event.OfReview Event.FindingTriaged {} -> Nothing
+    Event.OfReview Event.FindingVerified {} -> Nothing
+    Event.OfReview Event.VerifierPlanted {} -> Nothing
+    Event.OfReview Event.VerifiersPastCap {} -> Nothing
+    Event.OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
     Event.Chief {} -> Nothing
@@ -8167,13 +8212,17 @@ planOf steps reads' locked@(LockedRun _ run) = \case
         | Just plan <- recordedAlready state recording -> Right plan
         | otherwise -> recordPlan reads' locked recording
     NoteOn topic text labels tier ->
-        Right (Plan [Noted topic text labels tier] (const (notedAs state.run topic)))
+        Right
+            (Plan [OfNote (Noted topic text labels tier)] (const (notedAs state.run topic)))
     MoveEpic epic move ->
         Right
-            (Plan [EpicMoved epic move] (\after _ -> printed (epicMoved after epic move)))
+            ( Plan
+                [OfWorkgraph (EpicMoved epic move)]
+                (\after _ -> printed (epicMoved after epic move))
+            )
     RaiseFrom cid findings -> raisedFrom state.start.flow state.review cid findings
-    Override target why -> Right (Plan [Overridden target why] (const recorded))
-    Void n why -> Right (Plan [Voided n why] (const recorded))
+    Override target why -> Right (Plan [OfEngine (Overridden target why)] (const recorded))
+    Void n why -> Right (Plan [OfEngine (Voided n why)] (const recorded))
     AskOwn kind how text labels -> askOwnPlan run kind how text labels
     AskFrom kind from text labels ->
         askFromPlan state (Asking (Question next kind text) (askedAt state) from) labels
@@ -8340,7 +8389,7 @@ askOwnPlan run kind how text labels = do
 -- | A question a worker or a child run put to the run, for its triage, unless it is open already.
 askFromPlan :: RunState -> Asking -> Set RunLabel -> Either Unplanned Plan
 askFromPlan state asking labels =
-    Plan [Asked asking labels] say
+    Plan [OfQuestion (Asked asking labels)] say
         <$ unlogged (notOpenYet state asking.from question.text)
   where
     question = asking.question
@@ -8355,7 +8404,7 @@ rulePlan :: RunState -> Text -> Raise -> Proposal -> Either Unplanned Plan
 rulePlan state raw raise proposal =
     unlogged (openQid state raw) <&> \qid ->
         Plan
-            (retagging raise qid <> [RuledOn qid proposal])
+            (retagging raise qid <> [OfQuestion (RuledOn qid proposal)])
             ( \after _ -> printed ("ruled " <> qidText qid <> "\n") <> writtenDown state after qid
             )
 
@@ -8369,7 +8418,9 @@ forwardPlan state raw raise = do
     forwardable raised qid
     Right
         ( Plan
-            (retagging raise qid <> [Forwarded qid (Ask.deliver state.start.principal)])
+            ( retagging raise qid
+                <> [OfQuestion (Forwarded qid (Ask.deliver state.start.principal))]
+            )
             ( \after _ ->
                 printed ("forwarded " <> qidText qid <> "\n")
                     <> mconcat
@@ -8384,7 +8435,7 @@ forwardPlan state raw raise = do
 retagging :: Raise -> QId -> [Event]
 retagging raise qid = case raise of
     AsAsked -> []
-    ToSecurity -> [RetaggedSecurity qid]
+    ToSecurity -> [OfQuestion (RetaggedSecurity qid)]
 
 -- | The answer that came down to a question, and what a reply outside its options asks for.
 answerPlan ::
@@ -8420,7 +8471,7 @@ parkPlan state raw why = do
     forward <- forwardedFirst state qid
     Right
         ( Plan
-            (forward <> [QuestionParked qid why])
+            (forward <> [OfQuestion (QuestionParked qid why)])
             ( \after _ -> printed ("parked " <> qidText qid <> "\n") <> writtenDown state after qid
             )
         )
@@ -8429,7 +8480,7 @@ parkPlan state raw why = do
 stopPlan :: Event.Stop Event.StopCause -> Plan
 stopPlan stop =
     Plan
-        [Event.Stopped stop]
+        [Event.OfEngine (Event.Stopped stop)]
         ( \after _ ->
             printed "stopped\n"
                 <> delivered after (deliver Map.empty after.start (Advice.Stopped stop))
@@ -8499,8 +8550,8 @@ parentsEdit reviewing recording = case reviewing of
     OwnLog -> Nothing
     ParentLog _ -> case recording of
         AddsRequirement _ -> Just refused
-        Plain (RequirementChanged _ _) -> Just refused
-        Plain (RequirementDropped _) -> Just refused
+        Plain (OfRequirement (RequirementChanged _ _)) -> Just refused
+        Plain (OfRequirement (RequirementDropped _)) -> Just refused
         Plain _ -> Nothing
         AtHead _ -> Nothing
         NamesFile {} -> Nothing
@@ -8537,13 +8588,13 @@ against the plants.
 outsidePlanStep ::
     [Finding.Path] -> RunState -> Recording -> Maybe CommandRefusal
 outsidePlanStep absent state = \case
-    Plain (CauseOwned _ _)
+    Plain (OfReview (CauseOwned _ _))
         | not (atPlan || atStepOf ownersDone state.at) -> Just OwnerOutsidePlan
-    Plain (ShardPlanned shard) ->
+    Plain (OfReview (ShardPlanned shard)) ->
         outside
             <|> refusedBy (ReviewLog.plannable (`notElem` absent) shard state.review)
-    Plain (ShardDropped _) -> outside
-    Plain (FileDeferred path _) ->
+    Plain (OfReview (ShardDropped _)) -> outside
+    Plain (OfReview (FileDeferred path _)) ->
         outside <|> refusedBy (ReviewLog.deferrable path state.review)
     Plain _ -> Nothing
     AtHead _ -> Nothing
@@ -8576,7 +8627,7 @@ stop, recorded by the hook and the lead both, is logged once.
 -}
 recordedAlready :: RunState -> Recording -> Maybe Plan
 recordedAlready state = \case
-    Plain (ShardDropped shard)
+    Plain (OfReview (ShardDropped shard))
         | Map.notMember shard state.review.plan ->
             Just (heldAlready ("shard " <> shardIdText shard <> " dropped"))
     MovesTask task moved
@@ -8587,16 +8638,16 @@ recordedAlready state = \case
         | let moved = move (Slice.liveVersion state.slices slice)
         , Slice.holds (State.fuelOf state) slice moved state.slices ->
             Just (sliceAlready slice moved)
-    Plain (ReviewerMoved reviewer move)
+    Plain (OfReview (ReviewerMoved reviewer move))
         | Reviewer.holds (State.fuelOf state) reviewer move state.reviewers ->
             Just (reviewerAlready state.review.rejected reviewer move)
-    Plain (RequirementChanged rid text)
+    Plain (OfRequirement (RequirementChanged rid text))
         | Requirement.changed rid text state.requirements == Right state.requirements ->
             Just
                 ( heldAlready
                     ("requirement " <> Requirement.requirementIdText rid <> " at this text")
                 )
-    Plain (RequirementDropped rid)
+    Plain (OfRequirement (RequirementDropped rid))
         | Requirement.dropped rid state.requirements == Right state.requirements ->
             Just
                 (heldAlready ("requirement " <> Requirement.requirementIdText rid <> " dropped"))
@@ -8636,7 +8687,7 @@ retryPlan state next task retrying why = case (retrying, retryOf retrying state 
             ( ruled
                 "reopen"
                 "the stopped child run again, under its id"
-                [Event.Resumed child.run (Fold.childRefIn state child.run)]
+                [Event.OfWorkgraph (Event.Resumed child.run (Fold.childRefIn state child.run))]
                 stopped
             )
     (Reopen, Left failure) ->
@@ -8646,10 +8697,12 @@ retryPlan state next task retrying why = case (retrying, retryOf retrying state 
         Plan [] (\_ _ -> printed (rejoinBrief state.epics found child))
     ruled answer cost after (found, child, stop) =
         Plan
-            ( [ Asked (Asking question (askedAt state) (ChildRun child.run)) mempty
-              , RuledOn
-                    question.qid
-                    (Proposal (Ask.flattened answer) why (Ask.flattened cost) Nothing Ask.Routine)
+            ( [ OfQuestion (Asked (Asking question (askedAt state) (ChildRun child.run)) mempty)
+              , OfQuestion
+                    ( RuledOn
+                        question.qid
+                        (Proposal (Ask.flattened answer) why (Ask.flattened cost) Nothing Ask.Routine)
+                    )
               ]
                 <> after
             )
@@ -8708,12 +8761,14 @@ fileRead recording file = case recording of
         -- Only @plan.done@ names a file, and a fresh agent must read its plan: core.
         Readable bytes ->
             (
-                [ ArtifactLogged
-                    (File (register kind path bytes).file)
-                    Nothing
-                    Nothing
-                    mempty
-                    Core
+                [ OfNote
+                    ( ArtifactLogged
+                        (File (register kind path bytes).file)
+                        Nothing
+                        Nothing
+                        mempty
+                        Core
+                    )
                 ]
             , ""
             )
@@ -8753,7 +8808,8 @@ decisionsOf :: Recording -> [Event]
 decisionsOf = foldMap decided . triageOf
   where
     decided (findings, concerns) =
-        map (uncurry FindingTriaged) findings <> map (uncurry ConcernDropped) concerns
+        map (OfReview . uncurry FindingTriaged) findings
+            <> map (OfReview . uncurry ConcernDropped) concerns
 
 -- | The events of an answer: forwarded first if still in triage, so one command takes it from triage to closed.
 answerEvents ::
@@ -8761,7 +8817,7 @@ answerEvents ::
 answerEvents state qid reply by = do
     above <- unlogged (answeredBy state.start.principal qid by)
     forward <- forwardedFirst state qid
-    Right (forward <> [Answered qid reply above InAgentSession])
+    Right (forward <> [OfQuestion (Answered qid reply above InAgentSession)])
 
 {- | Who an answer is from: whoever @--by@ names, else whoever relays it to
 the run's agent, the user or the caller. A parent run writes its answer down
@@ -8793,7 +8849,8 @@ for the user ('forwardable').
 forwardedFirst :: RunState -> QId -> Either Unplanned [Event]
 forwardedFirst state qid = case (.waits) <$> State.pendingAt state qid of
     Just ForTriage ->
-        [Forwarded qid (Ask.deliver state.start.principal)] <$ forwardable state qid
+        [OfQuestion (Forwarded qid (Ask.deliver state.start.principal))]
+            <$ forwardable state qid
     Just ForAnswer -> Right []
     Just (ForLater _) -> Right []
     Nothing -> Right []
@@ -8844,30 +8901,32 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
     JoinsFix event -> Right (event touched)
     Filing gap ->
         Right
-            ( Gapped
-                ( Gap.filed
-                    (Handback.stepArea (askedAt state))
-                    (Role.role (runFlowName state.start.flow)).name
-                    gap
+            ( OfGap
+                ( Gapped
+                    ( Gap.filed
+                        (Handback.stepArea (askedAt state))
+                        (Role.role (runFlowName state.start.flow)).name
+                        gap
+                    )
                 )
             )
     AtHead event -> maybe (Left noCommit) (Right . event) worktreeHead
     NamesFile _ _ event -> Right event
     OnTask task event -> onTask task event
     OnChild child event -> event <$> resumableRef state child
-    AddsTask task -> Right (TaskAdded (Fold.addedTo state n) task)
+    AddsTask task -> Right (OfWorkgraph (TaskAdded (Fold.addedTo state n) task))
     ChangesTask task edit ->
-        (\(ref, found) -> TaskChanged ref.breakdown (edit found))
+        (\(ref, found) -> OfWorkgraph (TaskChanged ref.breakdown (edit found)))
             <$> refusedAs (Fold.taskIn state task)
-    HeadOf task sha -> onTask task (`TaskHead` sha)
+    HeadOf task sha -> onTask task (OfWorkgraph . (`TaskHead` sha))
     OnTasks ids event -> event <$> traverse taskRef ids
     -- Never met: the shell appends a need's done in the need's own run first ('closeNeed').
-    NeedDone ref note -> Right (UserNeededDone ref.seq note)
+    NeedDone ref note -> Right (OfQuestion (UserNeededDone ref.seq note))
     MovesTask task moved ->
-        onTask task (`TaskMoved` moved)
-    AddsSlice rows rids slice -> SliceAdded . slice <$> fixes rows rids
+        onTask task (OfWorkgraph . (`TaskMoved` moved))
+    AddsSlice rows rids slice -> OfWorkgraph . SliceAdded . slice <$> fixes rows rids
     ChangesSlice slice rows rids edit ->
-        (\typed found -> SliceChanged (edit typed found))
+        (\typed found -> OfWorkgraph (SliceChanged (edit typed found)))
             <$> fixes rows rids
             <*> refusedAs
                 ( Bifunctor.first
@@ -8875,9 +8934,13 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
                     (Work.known Slice.kind slice state.slices)
                 )
     MovesSlice slice move ->
-        Right (SliceMoved slice (move (Slice.liveVersion state.slices slice)))
+        Right
+            (OfWorkgraph (SliceMoved slice (move (Slice.liveVersion state.slices slice))))
     AddsRequirement requirement ->
-        Right (RequirementAdded (Requirement.nextId state.requirements) requirement)
+        Right
+            ( OfRequirement
+                (RequirementAdded (Requirement.nextId state.requirements) requirement)
+            )
     Judging verdicts event -> event <$> keyed verdicts
     Triaging _ _ verdicts event -> event <$> keyed verdicts
     Picking rows verdicts event ->
@@ -9045,7 +9108,7 @@ typedAlready state child typed = sliceHeld <|> childHeld
     sliceHeld =
         listToMaybe
             [ sliceAlready slice move
-            | SliceMoved slice move <- typed.events
+            | OfWorkgraph (SliceMoved slice move) <- typed.events
             , Slice.holds (State.fuelOf state) slice move state.slices
             ]
     -- The child's own hand-back or stop came first: the lead's fallback finds it held.
@@ -9517,7 +9580,7 @@ record stamp run sources = \case
                 Cli
                 run.state.run
                 (nextSeq run)
-                (Refused (refusedNote g strict fuel at refusal))
+                (OfEngine (Refused (refusedNote g strict fuel at refusal)))
             ]
         , Left (explainRefusal g strict fuel at refusal)
         )
@@ -9542,7 +9605,7 @@ The successor session spawns the task.
 -}
 heldInHandover :: Strictness -> Relay.Mode -> Event -> Either Failure ()
 heldInHandover strict mode event = case (mode, event) of
-    (Relay.HandsOver _, Spawning ref) ->
+    (Relay.HandsOver _, OfWorkgraph (Spawning ref)) ->
         Left
             ( Failure
                 BadInput
@@ -9838,7 +9901,7 @@ data Sent = Replied Ask.Reply Decider | ParkedFor OneLine
 sentEvent :: Down -> (Event, Text)
 sentEvent down = case down.sent of
     Replied reply decider ->
-        ( Answered down.qid reply (ParentRun down.above) decider
+        ( OfQuestion (Answered down.qid reply (ParentRun down.above) decider)
         , "state answer "
             <> qidText down.qid
             <> otherFlag reply
@@ -9847,7 +9910,7 @@ sentEvent down = case down.sent of
             <> runIdText down.above
         )
     ParkedFor why ->
-        ( QuestionParked down.qid why
+        ( OfQuestion (QuestionParked down.qid why)
         , "state answer " <> qidText down.qid <> " --park " <> shellWord (oneLineText why)
         )
   where
@@ -10230,8 +10293,8 @@ run starts at its root's Fuel step: a Fuel given takes it at once.
 firstEvents :: Maybe Verbatim -> Maybe Fuel -> Start -> [Event]
 firstEvents goal fuel start =
     concat
-        [ [Started start]
-        , [ Instructed (Instruction GoalInstruction text Nothing) Nothing
+        [ [OfEngine (Started start)]
+        , [ OfNote (Instructed (Instruction GoalInstruction text Nothing) Nothing)
           | text <- toList goal
           ]
         , [Took mempty (outcome (LevelSet level)) | level <- toList fuel]
@@ -10568,10 +10631,10 @@ relocatedIf check what run reopen top = do
                     top
                     held of
                     Stays -> logging reopening
-                    Moves -> logging (reopening <> [WorktreeMoved top repo])
+                    Moves -> logging (reopening <> [OfEngine (WorktreeMoved top repo)])
                     Place.Refused refusal -> ([], Left (placeRefused what refusal))
       where
-        reopening = maybe [] (pure . Reopened) reopen
+        reopening = maybe [] (pure . (OfEngine . Reopened)) reopen
         logging events =
             (loaded <$)
                 <$> record stamp loaded (repeat Cli) (Right (Plan events (\_ _ -> mempty)))
@@ -10690,7 +10753,7 @@ spawnedIn parent child task worktree =
                     ( unlogged
                         ( Bifunctor.bimap
                             (explainIn run.g run.state)
-                            (\ref -> Plan [Spawned (Child child ref worktree)] (\_ _ -> mempty))
+                            (\ref -> Plan [OfWorkgraph (Spawned (Child child ref worktree))] (\_ _ -> mempty))
                             (traverse (Fold.taskRefIn run.state) task)
                         )
                     )
@@ -10717,7 +10780,11 @@ reopenedFirst task why = runExceptT $ do
         Bifunctor.bimap
             (explainIn run.g run.state)
             ( const
-                (listToMaybe [(run.state.run, child) | Event.Resumed child _ <- plan.events])
+                ( listToMaybe
+                    [ (run.state.run, child)
+                    | Event.OfWorkgraph (Event.Resumed child _) <- plan.events
+                    ]
+                )
             )
             (commit stamp run (map (Cli,) plan.events))
     childReopened parent stamp run =
@@ -10728,9 +10795,11 @@ reopenedFirst task why = runExceptT $ do
                 ParentChild {parent, child = run.state.run}
                 (lastStop (keptLines run))
             ]
-            (Right (Plan [Reopened (oneLineText why)] (\_ _ -> mempty)))
+            (Right (Plan [OfEngine (Reopened (oneLineText why))] (\_ _ -> mempty)))
             <&> (() <$)
-    lastStop logged = listToMaybe (reverse [line.seq | line <- logged, Stopped _ <- [line.event]])
+    lastStop logged =
+        listToMaybe
+            (reverse [line.seq | line <- logged, OfEngine (Stopped _) <- [line.event]])
 
 -- | Who starts a run, its flow, and the Fuel given it: a child's task gives one, the 10x's is fixed, a user's other run takes one at its Fuel step.
 data Begin = Begin
@@ -11203,8 +11272,8 @@ gatheringDiff compared similar fromPr = do
                 : fromPr.sources
                     <> [ReviewLog.Body ReviewLog.AdrIndex index | Right (Just index) <- [adr]]
     pure
-        ( map (ReviewGathered ReviewLog.Gathered) sources
-            <> [ FindingRaised (ReviewLog.At (ReviewLog.PostedIn e.posted)) e.finding
+        ( map (OfReview . ReviewGathered ReviewLog.Gathered) sources
+            <> [ OfReview (FindingRaised (ReviewLog.At (ReviewLog.PostedIn e.posted)) e.finding)
                | e <- fromPr.earlier
                ]
         , [unknownLines why | Left why <- [counts]]

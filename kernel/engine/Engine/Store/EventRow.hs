@@ -1,7 +1,7 @@
 {- | One row of @events@, flat as SQL holds it: text and integers, a 'Maybe'
 for each nullable column. @position@ is SQLite's: no row carries it, and only
 the store's queries read it, to order events across runs.
-What a row means is "Run.EventCodec"'s. Beside it the table's DDL, its
+What a row means is "Run.Codec"'s. Beside it the table's DDL, its
 append-only triggers and its row's 'Insert'.
 -}
 module Engine.Store.EventRow (EventRow (..), placingTypes, table, triggers, eventInsert) where

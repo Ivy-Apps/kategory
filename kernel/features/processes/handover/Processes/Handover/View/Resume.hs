@@ -69,7 +69,7 @@ import Engine.Run.Stored.Child (
     Stop (..),
     StopCause (..),
  )
-import Engine.Run.Stored.Event (Session (..), Start (..))
+import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
 import Engine.Run.Stored.Span (Harness (..), SpanStart (..), TokenWord (..))
 import Facts.Gaps.Data.Stored.Gap (
@@ -78,6 +78,7 @@ import Facts.Gaps.Data.Stored.Gap (
     Tracked (..),
     isOpen,
  )
+import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
@@ -90,6 +91,7 @@ import Facts.Notes.Data.Stored.Stopgap (
     stopgapKeyText,
  )
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
@@ -809,13 +811,13 @@ sinceHandover input = foldMap (since . fst) (lastHandover input)
             (\what -> here input line.seq <> " " <> what)
             ( [eventType line.event | Took {} <- [line.event]]
                 <> [ "overridden to " <> stateNameText to <> ": " <> why
-                   | Overridden to why <- [line.event]
+                   | OfEngine (Overridden to why) <- [line.event]
                    ]
                 <> [ "asked "
                         <> kindName asking.question.kind
                         <> ": "
                         <> oneLineText asking.question.text
-                   | Asked asking _ <- [line.event]
+                   | OfQuestion (Asked asking _) <- [line.event]
                    , asking.question.qid `elem` [p.asking.question.qid | p <- input.state.pending]
                    ]
             )
@@ -980,10 +982,10 @@ decisions noteOn state logged =
                    ]
             )
     decidedBy line =
-        [qid | RuledOn qid _ <- [line.event]]
-            <> [qid | Answered qid _ _ _ <- [line.event]]
+        [qid | OfQuestion (RuledOn qid _) <- [line.event]]
+            <> [qid | OfQuestion (Answered qid _ _ _) <- [line.event]]
             <> [ about.question
-               | Instructed Instruction {about = Just about} _ <- [line.event]
+               | OfNote (Instructed Instruction {about = Just about} _) <- [line.event]
                ]
 
 {- | Each subagent the run spawned that has not ended: its span, role and
@@ -1006,7 +1008,8 @@ openWorkers input =
         | (spanId, started) <- spansOf (kept input)
         , spanId `notElem` ended
         ]
-    ended = [spanId | line <- kept input, SpanEnded spanId _ _ _ <- [line.event]]
+    ended =
+        [spanId | line <- kept input, OfEngine (SpanEnded spanId _ _ _) <- [line.event]]
     firstLine =
         fromMaybe "" . find (not . Text.null . Text.strip) . Text.lines
 
@@ -1136,7 +1139,9 @@ sessions input =
             , maybe "-" (Text.pack . absPathText) ((.transcript) =<< started)
             ]
         | (SessionId sid, lines') <- sessionsOf input
-        , let started = lastMaybe [s | line <- toList lines', SessionStarted s <- [line.event]]
+        , let started =
+                lastMaybe
+                    [s | line <- toList lines', OfEngine (SessionStarted s) <- [line.event]]
         ]
 
 -- | CI and mergeable state are live GitHub reads: the run's own PR's commands.
