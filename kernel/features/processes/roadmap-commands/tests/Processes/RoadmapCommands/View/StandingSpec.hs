@@ -262,8 +262,8 @@ spec = describe "how the roadmap reads" $ do
                 `shouldBe` ["  build lower again: chief roadmap retry lower --user-did \"<answer>\""]
 
         it
-            "does not call a start building that opened no run, and says what proves it dead" $
-            drop 1 (hub [("one", NoRunMaybeAlive)] (single <> [building "one" lower []]))
+            "does not call a start building that opened no run, and says what proves it dead"
+            $ drop 1 (hub [("one", NoRunMaybeAlive)] (single <> [building "one" lower []]))
                 `shouldBe` [ "started: lower"
                            , "  its agent opened no run yet"
                            , "  is it alive: chief sessions alive one"
@@ -293,8 +293,8 @@ spec = describe "how the roadmap reads" $ do
                            ]
 
         it
-            "counts the items, and puts a merge before a start that the roadmap has first" $
-            filter
+            "counts the items, and puts a merge before a start that the roadmap has first"
+            $ filter
                 (not . Text.isPrefixOf " ")
                 ( hub
                     []
@@ -313,8 +313,9 @@ spec = describe "how the roadmap reads" $ do
             hubLines emptyRoadmap Map.empty Set.empty Nothing `shouldBe` []
 
         it
-            "shows each live item that is not done once, in the roadmap's order in its group" $
-            hedgehog $ do
+            "shows each live item that is not done once, in the roadmap's order in its group"
+            $ hedgehog
+            $ do
                 roadmap <- (.roadmap) <$> forAll genAccepted
                 starts <- forAll genStarts
                 let headings =
@@ -343,8 +344,8 @@ spec = describe "how the roadmap reads" $ do
 
     describe "as the list for the user" $ do
         it
-            "gives the items in order, with status, needs and pull request, and no command" $
-            list (pair <> [seenAs Closed])
+            "gives the items in order, with status, needs and pull request, and no command"
+            $ list (pair <> [seenAs Closed])
                 `shouldBe` [ "lower: parked"
                            , "  failed: its pull request was closed without a merge"
                            , "  pull request: https://github.com/acme/widgets/pull/1"
