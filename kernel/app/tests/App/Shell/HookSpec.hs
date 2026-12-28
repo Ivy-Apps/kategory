@@ -1721,6 +1721,25 @@ spec = describe "state-hook over the doubles" $ do
                         `shouldSatisfy` any (Text.isInfixOf "fix: stop: make no more calls for this run")
                     said `shouldSatisfy` (not . any (Text.isInfixOf "cd "))
 
+            it
+                "logs a takeover in the session that led before as no restart: its child stays at work"
+                $ \world -> do
+                    parent <- tenXAtFanOut world
+                    takenOverBy world "s1" (subagentOf "10x" "l1") parent
+                    _ <- childRun world parent "/child" "t1"
+                    atWorktree world "/work"
+                    succeeds world userHandover
+                    tasks <- called world ["tasks"]
+
+                    takenOverBy world "s1" (subagentOf "10x" "l2") parent
+
+                    binds <-
+                        filter (`elem` ["session_started", "restarted"]) <$> loggedEvents world
+                    after <- called world ["tasks"]
+                    packet <- called world ["resume"]
+                    (binds, after) `shouldBe` (["session_started", "session_started"], tasks)
+                    length (filter ("s1 claude-code " `Text.isInfixOf`) packet) `shouldBe` 1
+
             it "lets the session that took a run over call state on it" $ \world -> do
                 _ <- boundThenTakenOver world
 
