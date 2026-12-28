@@ -7,10 +7,10 @@ import App.Shell (linesInForce, modeSwitch)
 import Control.Monad (foldM_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Engine.Run.Stored.Event (EngineEvent (Started), Start (..))
-import Facts.Notes.Api (NoteEvent (Instructed))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (GoalInstruction, RuleInstruction),
+    NoteEvent (Instructed),
  )
 import Hedgehog (PropertyT, annotateShow, evalEither, forAll, (===))
 import Numeric.Natural (Natural)
