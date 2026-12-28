@@ -12,96 +12,13 @@ logged in error is 'Voided', never edited out: replay drops both lines.
 module Run.Event (
     Envelope (..),
     Source (..),
-    EventId (..),
     eventId,
-    RunId,
-    AgentId (..),
-    parseRunId,
-    runIdText,
-    SessionId (..),
-    parseSessionId,
-    newSessionId,
-    sessionText,
-    Digest (..),
     Event (..),
     eventType,
-    HandoverReason (..),
-    AgentGone (..),
-    Harness (..),
-    parseHarness,
-    Model (..),
-    namedModel,
-    Provider (..),
-    SpanId (..),
-    SpanStart (..),
-    SpanOrigin (..),
-    Checkout (..),
-    SpanEnding (..),
-    Told (..),
-    toldWord,
-    TokenWord (..),
-    Usage (..),
-    Response (..),
-    ModelId (..),
-    parseModelId,
-    noTokens,
-    unreported,
-    FlowName (..),
-    LedFlow (..),
-    Principal (..),
-    Parent (..),
-    Link (..),
-    Op (..),
-    AgentRole (..),
-    roleText,
-    Stop (..),
-    StopCause (..),
-    StopReason (..),
-    AnyOutcome,
     stepTook,
     tookIn,
     tookEvent,
-    DraftPr (..),
-    Commit (..),
-    Picks (..),
-    Judgement (..),
-    Sha (..),
-    Url (..),
-    Branch (..),
-    Label (..),
-    VerdictKey (..),
-    Check (..),
-    StateName (..),
-    TaskId (..),
-    TaskRef (..),
-    Task (..),
-    Base (..),
-    EpicName,
-    EpicMove (..),
-    NonBlank,
-    Shape (..),
-    ReviewTarget (..),
-    RunFlow (..),
-    runFlowName,
-    PlanCall (..),
-    Repo (..),
-    Topic (..),
-    Tasks,
-    BreakdownTasks (..),
-    BreakdownError (..),
-    breakdown,
-    taskList,
-    tasksInOrder,
-    builtOn,
-    Child (..),
     launches,
-    ChildTask (..),
-    Said (..),
-    Waiting (..),
-    SliceId,
-    Verbatim,
-    parseVerbatim,
-    verbatimText,
     labelsOf,
     isObservation,
     artifactsOf,
@@ -111,7 +28,6 @@ module Run.Event (
     spansOf,
     lastEnd,
     endsOf,
-    isSpawn,
     placeOf,
 ) where
 
@@ -120,51 +36,17 @@ import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..), ScopePath, qualifyEvent, roleText)
-import Engine.Graph.Step (EventName, Outcome, StateName (..), eventText)
-import Engine.Run.Stored.Child (
-    Child (..),
-    Said (..),
-    Stop (..),
-    StopCause (..),
-    StopReason (..),
- )
+import Engine.Graph.Flow (ScopePath, qualifyEvent)
+import Engine.Graph.Step (EventName, Outcome, eventText)
 import Engine.Run.Stored.Event (
     AgentLaunch (..),
     EngineEvent (..),
     Start (..),
     engineEventType,
  )
-import Engine.Run.Stored.Principal (
-    ChildTask (..),
-    Link (..),
-    Op (..),
-    Parent (..),
-    Principal (..),
- )
 import Engine.Run.Stored.Span (
-    AgentGone (..),
-    Checkout (..),
-    HandoverReason (..),
-    Harness (..),
-    Model (..),
-    ModelId (..),
-    Provider (..),
-    Response (..),
     SpanEnding (..),
-    SpanOrigin (..),
     SpanStart (..),
-    TokenWord (..),
-    Told (..),
-    Usage (..),
-    isSpawn,
-    namedModel,
-    noTokens,
-    parseHarness,
-    parseModelId,
-    toldWord,
-    unreported,
  )
 import Facts.Feedback.Api (FeedbackEvent (..), feedbackEventType)
 import Facts.Gaps.Api (GapEvent (..), gapEventType)
@@ -182,8 +64,10 @@ import Facts.Questions.Api (
  )
 import Facts.Requirements.Api (RequirementEvent (..), requirementEventType)
 import Facts.Review.Api (ReviewEvent (..), reviewEventType)
-import Facts.Workgraph.Api (WorkgraphEvent (..), workgraphEventType)
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
+import Facts.Workgraph.Api (
+    WorkgraphEvent (..),
+    workgraphEventType,
+ )
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent, chiefEventType)
 import Processes.Handover.Data.Stored.Handout (Handout, handoutType)
@@ -193,55 +77,19 @@ import Processes.Hooks.Data.Stored.Observation (Observation, observationType)
 import Run.Catalog (AnyOutcome, KnownLayer, outcome, outcomeEvent)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (AbsPath, Artifact)
-import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Id (
-    AgentId (..),
     Digest (..),
     EventId (..),
     RunId,
     SessionId (..),
-    SliceId,
     SpanId (..),
-    TaskRef (..),
-    newSessionId,
-    parseRunId,
-    parseSessionId,
-    runIdText,
-    sessionText,
  )
 import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
-    Base (..),
-    Branch (..),
-    BreakdownError (..),
-    BreakdownTasks (..),
-    Check (..),
-    Commit (..),
-    DraftPr (..),
-    EpicName,
-    Judgement (..),
-    Label (..),
-    NonBlank,
-    Picks (..),
-    PlanCall (..),
     Repo (..),
-    ReviewTarget (..),
-    RunFlow (..),
     Sha (..),
-    Shape (..),
-    Task (..),
-    TaskId (..),
-    Tasks,
-    Topic (..),
-    Url (..),
-    VerdictKey (..),
-    breakdown,
-    builtOn,
-    runFlowName,
-    taskList,
-    tasksInOrder,
  )
-import Shared.Stored.Text (Verbatim, parseVerbatim, verbatimText)
+import Shared.Stored.Text (Verbatim, verbatimText)
 
 {- | The id is not stored: a CLI record's is its run and seq, so only a hook
 record carries one of its own.

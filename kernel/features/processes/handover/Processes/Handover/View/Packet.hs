@@ -80,7 +80,7 @@ data Freshness = Fresh | Stale
     deriving stock (Eq, Show)
 
 {- | Every item of the run's kept lines (voided ones out), by tier, then by
-seq. A note's and an artifact's tier is the fold's ('Run.Fold.tiers'
+seq. A note's and an artifact's tier is the fold's ('Run.State.tiers'
 holds every live one); a span's is 'spanTier''s. A digest lists under its
 source, whatever its own tier, and not again on its own ('digestsOf').
 -}

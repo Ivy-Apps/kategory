@@ -7,6 +7,11 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Engine.Graph.Flow (scopePath)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Engine.Run.Stored.Principal (
+    Link (..),
+    Parent (..),
+    Principal (..),
+ )
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Upcast (shipped, versionOf)
 import Facts.Notes.Api (NoteEvent (..))
@@ -31,7 +36,17 @@ import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (ReviewedFlow (PrReview))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.StepArtifact (urlText)
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    DraftPr (..),
+    PlanCall (..),
+    Repo (..),
+    ReviewTarget (..),
+    RunFlow (..),
+    Shape (..),
+    Url (..),
+    urlText,
+ )
 import Shared.Stored.Tier (Tier (Useful))
 import Shared.Testlib.Spelled (absolutePath, run, runId, uri)
 import Shared.Testlib.TaskFixtures (ticketUrl)

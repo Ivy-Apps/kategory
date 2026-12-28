@@ -107,13 +107,19 @@ import Engine.Store.Refused (Refused (..))
 import Engine.Store.Relation (namesUnknown)
 import Engine.Store.Tsv (Result, terminalLines, tsv)
 import Engine.Store.Upcast (Upcasts, shipped)
-import Facts.Gaps.Api (GapEvent (GapSame))
-import Facts.Gaps.Data.Stored.Gap (gapSourceText, linkingType, parseGapText)
-import Facts.Gaps.Logic.Report (Format, ReportedGap, ofRepo)
-import Facts.Gaps.Logic.Similar (OpenRoot (..))
+import Facts.Gaps.Api (
+    Format,
+    GapEvent (GapSame),
+    OpenRoot (..),
+    ReportedGap,
+    gapSourceText,
+    linkingType,
+    ofRepo,
+    parseGapText,
+ )
 import Facts.Gaps.View.Report qualified as GapsReport
 import Facts.Gaps.View.Table qualified as Gaps
-import Facts.Usage.Data.Stored.Usage (
+import Facts.Usage.Api (
     CacheWrite (..),
     Sender (..),
     Source (..),
