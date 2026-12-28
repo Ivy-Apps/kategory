@@ -1,16 +1,22 @@
--- | The roadmap's door: its items and its events, how the log writes them, what may be logged, and the roadmap they fold into.
+-- | The roadmap's door: its items and its events, how the log writes them, what may be logged, the roadmap they fold into, where each item stands and what holds its merge.
 module Facts.Roadmap.Api (
     module Facts.Roadmap.Data.Derived.Roadmap,
+    module Facts.Roadmap.Data.Derived.Standing,
     module Facts.Roadmap.Data.Stored.Codec,
     module Facts.Roadmap.Data.Stored.Event,
     module Facts.Roadmap.Data.Stored.Item,
     module Facts.Roadmap.Logic.Decide,
     module Facts.Roadmap.Logic.Evolve,
+    module Facts.Roadmap.Logic.Merge,
+    module Facts.Roadmap.Logic.Standing,
 ) where
 
 import Facts.Roadmap.Data.Derived.Roadmap
+import Facts.Roadmap.Data.Derived.Standing
 import Facts.Roadmap.Data.Stored.Codec
 import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item
 import Facts.Roadmap.Logic.Decide
 import Facts.Roadmap.Logic.Evolve
+import Facts.Roadmap.Logic.Merge
+import Facts.Roadmap.Logic.Standing

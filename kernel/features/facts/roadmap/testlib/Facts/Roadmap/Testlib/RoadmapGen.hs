@@ -6,6 +6,7 @@ module Facts.Roadmap.Testlib.RoadmapGen (
     genSeen,
     Accepted (..),
     genAccepted,
+    genAcceptedAfter,
 ) where
 
 import Control.Monad (foldM)
@@ -32,15 +33,20 @@ data Accepted = Accepted {events :: [RoadmapEvent], roadmap :: Roadmap}
 accepts them.
 -}
 genAccepted :: Gen Accepted
-genAccepted = do
-    tries <- Gen.int (Range.constant 0 100)
-    foldM (const . next) (Accepted [] emptyRoadmap) (replicate tries ())
+genAccepted = genAcceptedAfter 100 []
+
+-- | The same after these events, of which it keeps those accepted, with so many tries at most.
+genAcceptedAfter :: Int -> [RoadmapEvent] -> Gen Accepted
+genAcceptedAfter most begin = do
+    tries <- Gen.int (Range.constant 0 most)
+    foldM
+        (\accepted () -> logging accepted <$> genNextEvent accepted.roadmap)
+        (foldl logging (Accepted [] emptyRoadmap) begin)
+        (replicate tries ())
   where
-    next accepted = do
-        event <- genNextEvent accepted.roadmap
-        pure
-            . either (const accepted) (Accepted (accepted.events <> [event]))
-            $ decide (at (genericLength accepted.events)) event accepted.roadmap
+    logging accepted event =
+        either (const accepted) (Accepted (accepted.events <> [event])) $
+            decide (at (genericLength accepted.events)) event accepted.roadmap
 
 -- | Mostly an event that fits an item the roadmap has, else any at all.
 genNextEvent :: Roadmap -> Gen RoadmapEvent

@@ -38,8 +38,8 @@ data Refusal
       PrOfAnother ItemId Url ItemId
     | -- | Its pull request, this one, was closed: something must change before it gets another.
       PrClosed ItemId Url
-    | -- | Not dropped once started, until its pull request is closed: this one, if it has one.
-      AlreadyStarted ItemId (Maybe Url)
+    | -- | It was started, and its pull request, this one, is open: not dropped until that is closed.
+      AlreadyStarted ItemId Url
     | -- | A done item is not parked.
       AlreadyDone ItemId
     | -- | Only the user's words that this step is done move it on.
@@ -101,7 +101,7 @@ keepsBases roadmap item underway needs = do
 mayDrop :: Item -> Underway -> Either Refusal ()
 mayDrop item underway =
     when (wasStarted && not (seenClosed underway)) $
-        Left (AlreadyStarted item.id item.pr)
+        traverse_ (Left . AlreadyStarted item.id) item.pr
   where
     wasStarted = not (null (allStarts underway.starts))
 
@@ -159,21 +159,6 @@ openPark :: Progress -> Maybe Park
 openPark = \case
     Unmerged underway -> underway.park
     Landed landing -> landing.park
-
-isDone :: Until -> Progress -> Bool
-isDone until' = \case
-    Unmerged _ -> False
-    Landed landing -> case until' of
-        UntilMerged -> True
-        UntilLive -> landing.deploy == Live
-
-hasMerged :: Roadmap -> ItemId -> Bool
-hasMerged roadmap item = case progressOf roadmap item of
-    Unmerged _ -> False
-    Landed _ -> True
-
-seenClosed :: Underway -> Bool
-seenClosed underway = ((.seen) <$> underway.sighting) == Just Closed
 
 refuseAny :: (NonEmpty ItemId -> Refusal) -> Set ItemId -> Either Refusal ()
 refuseAny why = traverse_ (Left . why) . nonEmpty . Set.toList

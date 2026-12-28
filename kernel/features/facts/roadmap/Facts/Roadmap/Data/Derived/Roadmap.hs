@@ -22,6 +22,9 @@ module Facts.Roadmap.Data.Derived.Roadmap (
     untouched,
     allStarts,
     bases,
+    isDone,
+    hasMerged,
+    seenClosed,
 ) where
 
 import Data.Map.Strict (Map)
@@ -32,8 +35,8 @@ import Data.Void (Void, absurd)
 import Engine.Plan.Work (Work)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Principal (ChildTask (Untasked))
-import Facts.Roadmap.Data.Stored.Event (Park, Seen)
-import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId)
+import Facts.Roadmap.Data.Stored.Event (Park, Seen (Closed))
+import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..))
 import GHC.Generics (Generic, Generically (..))
 import Shared.Stored.Id (EventRef, SessionId)
 import Shared.Stored.StepArtifact (NonBlank, Sha)
@@ -164,3 +167,20 @@ allStarts = \case
 bases :: Underway -> Set ItemId
 bases underway =
     foldMap (.onto) (allStarts underway.starts) `Set.difference` underway.takenOut
+
+-- | Whether an item that ends so has nothing left to do.
+isDone :: Until -> Progress -> Bool
+isDone until' = \case
+    Unmerged _ -> False
+    Landed landing -> case until' of
+        UntilMerged -> True
+        UntilLive -> landing.deploy == Live
+
+hasMerged :: Roadmap -> ItemId -> Bool
+hasMerged roadmap item = case progressOf roadmap item of
+    Unmerged _ -> False
+    Landed _ -> True
+
+-- | Its pull request was closed without a merge, and nothing changed since.
+seenClosed :: Underway -> Bool
+seenClosed underway = ((.seen) <$> underway.sighting) == Just Closed

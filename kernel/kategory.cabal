@@ -379,11 +379,14 @@ library facts-roadmap
   exposed-modules:
     Facts.Roadmap.Api
     Facts.Roadmap.Data.Derived.Roadmap
+    Facts.Roadmap.Data.Derived.Standing
     Facts.Roadmap.Data.Stored.Codec
     Facts.Roadmap.Data.Stored.Event
     Facts.Roadmap.Data.Stored.Item
     Facts.Roadmap.Logic.Decide
     Facts.Roadmap.Logic.Evolve
+    Facts.Roadmap.Logic.Merge
+    Facts.Roadmap.Logic.Standing
 
   build-depends:
     , aeson
@@ -1001,6 +1004,8 @@ library facts-roadmap-tests
     Facts.Roadmap.Data.Stored.ItemSpec
     Facts.Roadmap.Logic.DecideSpec
     Facts.Roadmap.Logic.EvolveSpec
+    Facts.Roadmap.Logic.MergeSpec
+    Facts.Roadmap.Logic.StandingSpec
 
   build-depends:
     , aeson

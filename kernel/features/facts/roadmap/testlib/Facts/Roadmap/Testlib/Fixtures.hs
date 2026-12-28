@@ -1,4 +1,4 @@
--- | Three items by hand, and the events of the lower one.
+-- | Three items by hand, their events, and the roadmap those make.
 module Facts.Roadmap.Testlib.Fixtures (
     -- * Items
     lower,
@@ -17,23 +17,33 @@ module Facts.Roadmap.Testlib.Fixtures (
     userDid,
     changed,
 
+    -- * Events of any item
+    building,
+    needing,
+    endsAtMerge,
+
+    -- * The roadmap of events
+    decided,
+
     -- * What they carry
     userStep,
     failure,
     url,
     otherUrl,
+    thirdUrl,
     sha,
     otherSha,
     at,
     runId,
 ) where
 
+import Control.Monad (foldM)
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Facts.Roadmap.Api
 import Numeric.Natural (Natural)
-import Shared.Stored.Id (EventRef (..), RunId, parseRunId)
+import Shared.Stored.Id (EventRef (..), RunId, SessionId (..), parseRunId)
 import Shared.Stored.StepArtifact (Sha (..), Url (..), knownNonBlank)
 import Shared.Stored.Text (parseVerbatim)
 
@@ -76,13 +86,33 @@ changed = ItemReleased lower (Changed (knownNonBlank "a new brief"))
 seenAs :: Seen -> RoadmapEvent
 seenAs = PrSeen lower url sha
 
+-- | The session starts the item on the branches of these.
+building :: Text -> ItemId -> [ItemId] -> RoadmapEvent
+building session item = ItemBuilding item (SessionId session) . Set.fromList
+
+needing :: [ItemId] -> ItemId -> RoadmapEvent
+needing needs item =
+    ItemChanged
+        item
+        (Change Nothing Nothing Nothing (Just (Set.fromList needs)) Nothing)
+
+endsAtMerge :: ItemId -> RoadmapEvent
+endsAtMerge item = ItemChanged item (Change Nothing Nothing Nothing Nothing (Just UntilMerged))
+
+-- | The roadmap of these events, each at its place in the list, or the first refusal.
+decided :: [RoadmapEvent] -> Either Refusal Roadmap
+decided =
+    foldM (\roadmap (n, event) -> decide (at n) event roadmap) emptyRoadmap
+        . zip [0 ..]
+
 userStep, failure :: Park
 userStep = NeedsUser (knownNonBlank "log in")
 failure = Failed (knownNonBlank "the build broke")
 
-url, otherUrl :: Url
+url, otherUrl, thirdUrl :: Url
 url = Url "https://github.com/acme/widgets/pull/1"
 otherUrl = Url "https://github.com/acme/widgets/pull/2"
+thirdUrl = Url "https://github.com/acme/widgets/pull/3"
 
 sha, otherSha :: Sha
 sha = Sha "0123456789abcdef0123456789abcdef01234567"
