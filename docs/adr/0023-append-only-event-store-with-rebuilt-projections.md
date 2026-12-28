@@ -161,16 +161,22 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   `ArchitectureSpec` holds the rule, as it holds the kernel's other
   layers. Every mapping is pure, so round trips are property tests with
   no database.
-- **Reading out never decodes a payload, but for one report.**
+- **Reading out never decodes a payload, but for one report and the search.**
   - `state dump <run>` prints the raw rows: JSON Lines, one object per
     `events` row, every column but `position` a key and `data` as stored.
     `position` is SQLite's rowid alias, store-internal append order. The
-    kernel reads it only to tell which runs moved since a read, never in a
-    fold. So dump never fails on a row.
+    kernel reads it only to tell which runs moved since a read, and to list
+    a search's rows in order, never in a fold. So dump never fails on a row.
   - `state sql "<select>"` and `state report` read on a second,
     read-only connection that can neither write nor attach a database.
     `state report review` is the exception: a verdict is a fold's answer, so
     it replays the log of one review run and fails when it cannot read it.
+  - `state show --find` is the other exception: a run's texts are in its
+    payloads. It decodes the events that hold texts, and replays the runs it
+    lists for their status. It skips and counts a run it cannot read, so it
+    never fails on a row. It ranks the texts in a full-text index of an
+    in-memory database of its own, so neither they nor the words touch the
+    disk.
   - The self-improve analyzer opens the store read-only.
 
 The log laws and their tests:

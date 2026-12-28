@@ -57,6 +57,7 @@ module Run.Event (
     Link (..),
     Op (..),
     Reply (..),
+    replyWords,
     AgentRole (..),
     roleText,
     Stop (..),
@@ -183,7 +184,12 @@ import Facts.Gaps.Data.Stored.Gap (Gap, GapMove, GapSource)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt)
 import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (Above, Proposal, Reply (..))
+import Facts.Questions.Data.Stored.Question (
+    Above,
+    Proposal,
+    Reply (..),
+    replyWords,
+ )
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
 import Facts.Review.Data.Stored.Finding qualified as Review
 import Facts.Review.Data.Stored.Reviewer (ReviewerId)

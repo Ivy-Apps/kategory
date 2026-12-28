@@ -8,6 +8,8 @@ module Run.Testlib.LogLines (
     start,
     started,
     fuelSet,
+    noted,
+    told,
     unlabelled,
     untiered,
 ) where
@@ -24,7 +26,7 @@ import Run.Catalog (outcome)
 import Run.Event
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Tier qualified as RunTier
-import Shared.Testlib.Spelled (absolutePath, run)
+import Shared.Testlib.Spelled (absolutePath, run, verbatim)
 
 -- | The event with no labels, as a log written before labels holds it.
 unlabelled :: Event -> Event
@@ -59,6 +61,14 @@ started = Started start
 -- | A Fuel step's event, as a root's or a request's records it: the run's level from here on.
 fuelSet :: Fuel -> Event
 fuelSet level = Took mempty (outcome (LevelSet level))
+
+-- | A useful note of this text, with no labels.
+noted :: Text -> Event
+noted text = Noted "topic" text mempty RunTier.Useful
+
+-- | The user's instruction of this kind, which replaces no earlier one.
+told :: InstructionKind -> Text -> Event
+told kind text = Instructed (Instruction kind (verbatim text) Nothing) Nothing
 
 -- | A CLI line of 'run', at its seq.
 line :: Natural -> Event -> Envelope

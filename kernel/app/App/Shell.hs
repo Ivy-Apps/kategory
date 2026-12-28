@@ -120,6 +120,7 @@ import App.Recorded qualified as Recorded
 import App.Render qualified as Render
 import App.Render.Mermaid (mermaid)
 import App.ReviewReport qualified as Review
+import App.Search qualified as Search
 import App.Show (
     BriefRefusal (..),
     Holding (..),
@@ -205,6 +206,7 @@ import Engine.Run.Stored.Principal (
     Link (..),
     Parent (..),
     Principal (..),
+    parentRun,
  )
 import Engine.Run.Stored.Span (
     Checkout (..),
@@ -1388,13 +1390,6 @@ targetAt dir =
         >>= traverse (\top -> Target top <$> (maybe (pure Nothing) parentOf =<< runAt top))
   where
     parentOf run = (>>= parentRun . (.principal)) <$> startedAs run
-
--- | The run that started a run, if a run did.
-parentRun :: Principal -> Maybe RunId
-parentRun = \case
-    ByRole parent _ _ -> Just parent.run
-    ByUser _ -> Nothing
-    ByCaller _ -> Nothing
 
 -- | How the run started, by its log's first line: none for a run the store lacks, or whose first line this state cannot read or is no start.
 startedAs :: (Log :> es) => RunId -> Eff es (Maybe Start)
@@ -3138,6 +3133,11 @@ execute steps = \case
     ReportUsage range run groups ->
         saying $
             Clock.now >>= \at -> Right <$> Log.usageReport (boundsAt at range) run groups
+    Search words' window ->
+        saying $
+            Right
+                <$> Log.search
+                    Search.Query {words', window, chief = leadSkillName (flowSkill Fleet)}
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port

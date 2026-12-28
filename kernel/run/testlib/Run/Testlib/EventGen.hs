@@ -5,6 +5,9 @@ module Run.Testlib.EventGen (
     genInstruction,
     genDecider,
     answeredHere,
+    userAnswered,
+    drafted,
+    ticketWritten,
     provenBy,
     ruleAbout,
     asksWhich,
@@ -25,6 +28,7 @@ import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Engine.Graph.Flow (ScopePath)
 import Engine.Graph.Step (EventName, Outcome, SomeOutcome (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
 import Engine.Graph.Stored.Step.Pick qualified as Pick
@@ -303,6 +307,18 @@ genInstruction =
 -- | An answer given in the run's own session.
 answeredHere :: QId -> Reply -> Above -> Event
 answeredHere qid reply by = Answered qid reply by InAgentSession
+
+-- | The user's answer to a question asked of them.
+userAnswered :: QId -> Reply -> Decider -> Event
+userAnswered qid reply = Answered qid reply TheUser
+
+-- | The draft PR a build step inside these scopes opened.
+drafted :: ScopePath -> DraftPr -> Event
+drafted scope = tookIn scope . DraftDone
+
+-- | The ticket a step wrote.
+ticketWritten :: Url -> Event
+ticketWritten = stepTook . TicketWritten
 
 -- | Chief on its own, on this quote of the user's, found there.
 provenBy :: Text -> ProofSource -> Decider

@@ -6,8 +6,8 @@ Usage: state report usage [--since <time>] [--until <time>] [--window 5h|week]
 
 Available options:
   --since <time>           only requests at or after this time, by each
-                           request's own time; an RFC 3339 time, or a date for
-                           that whole UTC day, the end included
+                           request's own time; an RFC 3339 time, or a date, from
+                           the start of that UTC day
   --until <time>           only requests before this time; an RFC 3339 time, or
                            a date for that whole UTC day, the end included
   --window 5h|week         only the requests of the last 5 hours or 7 days, not

@@ -846,7 +846,10 @@ doesIO = \case
 -- | A layer's modules, as 'matches' reads them.
 inLayer :: Layer -> [String]
 inLayer = \case
-    Words -> ["Shared.Stored.Words"]
+    Words ->
+        [ "Engine.Store.Search"
+        , "Shared.Stored.Words"
+        ]
     Core ->
         [ "Engine.Graph.Compact"
         , "Engine.Graph.Effect"
@@ -1005,6 +1008,8 @@ inLayer = \case
     LogEffect ->
         [ "App.Relations"
         , "App.Reports"
+        , "App.RunTexts"
+        , "App.Search"
         , "App.Store.Log"
         ]
     Protocol ->

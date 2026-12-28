@@ -339,7 +339,7 @@ import Run.Table (
     row,
  )
 import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
-import Shared.Show (firstLine)
+import Shared.Show (clippedLine, firstLine)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (PrReview))
 import Shared.Stored.Fuel (
@@ -1847,12 +1847,7 @@ handbackMissing unreported slice = \case
 whether it is the report before it pipes it in.
 -}
 closedOn :: Maybe Text -> Text
-closedOn = foldMap (("; it closed on: " <>) . cut . firstMessageLine)
-  where
-    cut line = case Text.splitAt closingWidth line of
-        (shown, "") -> shown
-        (shown, _) -> shown <> "..."
-    firstMessageLine = fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
+closedOn = foldMap (("; it closed on: " <>) . clippedLine closingWidth)
 
 -- | The characters of a closing message 'closedOn' shows.
 closingWidth :: Int
