@@ -19,7 +19,7 @@ paths:
   `qa-runner`, `engineer` and `review-lead`. `fuel.md` is also in the roles
   with Fuel rows (`fuelSkills` in `default.nix`): `engineer`, `researcher`,
   `refactorer`, `review-lead`. `fuel-lead.md` (the run rules: Confirm, skips,
-  `extend`) and `state-lead.md` (the lead's run log: gaps) are also in
+  `extend`) and `state-lead.md` (the lead's run log: decisions, gaps) are also in
   `engineer`, which runs a flow. `glossary.md` (the harness's terms) is also
   in the leads, `engineer` and `review-lead`, and in no worker: a worker's
   own prose defines the terms it uses (`shared/building.md` defines Slice).

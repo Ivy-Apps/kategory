@@ -1,6 +1,6 @@
 ---
 name: pr-description
-description: The pull request body format - the shared presentation blocks in the PR's shape, the first four open and the rest collapsed, then the extras only a PR has (proof, full acceptance criteria, decisions made without the user, follow-ups, QA). Fills the repository's own PR template or written PR format when it has one. Use when writing or editing a PR body, before `gh pr create` or `gh pr edit`.
+description: The pull request body format - the shared presentation blocks in the PR's shape, the first four open and the rest collapsed, then the extras only a PR has (proof, full acceptance criteria, follow-ups, QA). Fills the repository's own PR template or written PR format when it has one. Use when writing or editing a PR body, before `gh pr create` or `gh pr edit`.
 ---
 
 # PR description
@@ -61,7 +61,7 @@ secrets, credentials, tokens or CI results: the body is public.
 </details>
 
 <the extras, each in its own <details>: Proof, Acceptance criteria,
-Decided without you, After merge, Follow-ups, QA>
+After merge, Follow-ups, QA>
 
 Fuel: <level>
 
@@ -87,9 +87,9 @@ Leave out an extra with no content.
   Never claim proof that was not run.
 - **Acceptance criteria** - the plan's full list as it stands. It repeats the
   key ones on purpose: QA and the reviewer check the change against it.
-- **Decided without you** - only the rulings the agent made without asking
-  the user, one "why" each. An IMPORTANT ruling (`state rule --important`)
-  goes first, its whole line bold: `**IMPORTANT: <answer> - <why>**`.
+- **Decisions block** - never written by hand. The run's lead prints it with
+  `state report decisions --run <run> --pr` and puts it in place of that run's
+  old block, else after the last `<details>`, but above QA's.
 - **After merge** - steps to take once it lands.
 - **Follow-ups** - only fixes planned for later, each with its reason and its
   issue link if any. A won't-fix is a known gap.
@@ -129,12 +129,13 @@ existing one. Write the file outside the repository, so it is never committed.
 Before posting, run the check `presenting` names, then `vale-house <file>`.
 Fix each error. Judge each warning: fix it, or keep the line for a reason.
 In a rewrite, fix only the lines you changed. Verbatim text, such as a quoted
-log, stays as it is.
+log or the decisions block, stays as it is.
 Pass the real file: vale lints a missing path as text, so a typo passes
 silently.
 
 A rewrite keeps every fact that still holds, each visual that shows something
-new, the open Follow-ups, the QA block and the `Security-sensitive:` line. A body
+new, the open Follow-ups, the decisions block or an old hand-typed list, the QA
+block and the `Security-sensitive:` line. A body
 in an older shape is a source of facts. Its How goes into the Approach, its Out of scope
 into Known gaps. A visible `## Follow-ups` or `## QA` moves into its
 `<details>` block.

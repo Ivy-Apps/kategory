@@ -50,6 +50,7 @@ log it as a gap.
 ### Other facts
 
 A fact that is no gap takes its typed row first: `user_needed` the moment
-the user must act by hand, `instructed` for the user's words verbatim.
+the user must act by hand, `instructed` for the user's words verbatim,
+`decision` for what an agent decided for the user.
 `stopgap` comes last, only when no typed command fits.
 `state record --help` says which row holds what.

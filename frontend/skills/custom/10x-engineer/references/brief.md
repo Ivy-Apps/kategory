@@ -66,8 +66,7 @@ interfaces from the pre-flight>
 
 ## Rulings
 
-<each ruling made for this task, an IMPORTANT one as a bold `**IMPORTANT**`
-line: the child copies each into its PR's "Decided without you". Or none.>
+<each ruling made for this task, or none>
 
 ## Acceptance criteria
 
