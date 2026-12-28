@@ -393,11 +393,11 @@ data Scene = Scene
     , from :: Asker
     , flow :: LedFlow
     , session :: Text
-    , startedThere :: [Either () Envelope]
-    , children :: [Member]
+    , ownRuns :: [Either () Envelope]
+    , below :: [Member]
     , opinions :: [Event]
-    , logged :: [Event]
-    , plan :: Maybe PlanFile
+    , planLogged :: [Event]
+    , planNow :: Maybe PlanFile
     }
     deriving stock (Show)
 
@@ -427,11 +427,11 @@ evidenceIn scene said waits =
     Evidence
         { chief = launching scene.session (scene.opinions <> said)
         , root =
-            holding scene.children . rootFrom start {Event.flow = Leads scene.flow} $
-                scene.logged <> [asksWhich qid scene.kind scene.from] <> scene.raised <> waits
-        , startedThere = scene.startedThere
+            holding scene.below . rootFrom start {Event.flow = Leads scene.flow} $
+                scene.planLogged <> [asksWhich qid scene.kind scene.from] <> scene.raised <> waits
+        , startedThere = scene.ownRuns
         , searched = InstructedLines
-        , plan = scene.plan
+        , plan = scene.planNow
         }
 
 -- | The seq of the first of the user's words in the scene.
@@ -440,10 +440,10 @@ saidAt scene = 3 + fromIntegral (length scene.opinions)
 
 -- | What those words prove an answer by: with the plan, where the question asks to confirm the one its run logged.
 sourceIn :: Scene -> ProofSource
-sourceIn scene = case scene.plan of
+sourceIn scene = case scene.planNow of
     Just readable
         | (scene.kind, scene.raised, scene.from) == (Confirm, [], Itself)
-        , not (null scene.logged) ->
+        , not (null scene.planLogged) ->
             PermittedPlan (saidAt scene) readable
     _ -> InstructedLine (saidAt scene)
 

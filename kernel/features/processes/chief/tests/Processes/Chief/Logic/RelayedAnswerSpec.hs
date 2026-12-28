@@ -33,7 +33,7 @@ import Run.Fold (
 import Run.Fold qualified as Fold
 import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
 import Run.Testlib.LogLines (fuelSet, line, logOf, start)
-import Run.Testlib.RunGen (childLead, flowGraph, plannedAt, replayedOn)
+import Run.Testlib.RunGen (childLead, flowGraph, replayedOn, toSlice)
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.QId (QId (..))
 import Shared.Testlib.Spelled (oneLine, run, runId, verbatim)
@@ -139,9 +139,7 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
 
         it "sends a question in triage up first, once its run's plan is confirmed too" $ do
             let inTriage = asksWhich asked Design Itself
-                confirmed =
-                    ran start $
-                        [Overridden (StateName "plan") "a test"] <> plannedAt "plan.md" <> [inTriage]
+                confirmed = ran start (toSlice <> [inTriage])
             -- Its own agent could not send it up.
             Fold.forwardRefused confirmed.state asked `shouldSatisfy` isLeft
             map (newEvents (ChiefProves a)) [ran start [inTriage], confirmed]
