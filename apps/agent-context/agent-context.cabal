@@ -29,6 +29,7 @@ library
   exposed-modules:
     AgentContext.Canonical
     AgentContext.Client
+    AgentContext.Delivery
     AgentContext.Lock
     AgentContext.Manifest
     AgentContext.Report
@@ -63,6 +64,7 @@ test-suite agent-context-test
   other-modules:
     AgentContext.CanonicalSpec
     AgentContext.ClientSpec
+    AgentContext.DeliverySpec
     AgentContext.Gen
     AgentContext.LockGen
     AgentContext.LockSpec
@@ -72,6 +74,7 @@ test-suite agent-context-test
     Specs
 
   build-depends:
+    , aeson
     , agent-context
     , bytestring
     , containers
@@ -91,6 +94,7 @@ test-suite agent-context-e2e
   main-is:            Main.hs
   other-modules:
     LockSpec
+    SplitSpec
     UsageSpec
 
   build-depends:

@@ -7,6 +7,7 @@ module AgentContext.Client (
     Source (..),
     expand,
     withoutFrontmatter,
+    skillDirIn,
     Listed (..),
     listing,
     description,
@@ -21,7 +22,7 @@ import Data.Char qualified as Char
 import Data.List (find, tails)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
@@ -61,6 +62,15 @@ expand client source text = case source of
   where
     body = withoutFrontmatter text
     noArguments = ""
+
+-- | Where the blocks of a raw request say a skill is.
+skillDirIn :: Text -> [Text] -> Maybe Text
+skillDirIn skill blocks =
+    find ((== skill) . snd . Text.breakOnEnd "/") $
+        mapMaybe (Text.stripPrefix skillDirLine) (concatMap Text.lines blocks)
+
+skillDirLine :: Text
+skillDirLine = "Base directory for this skill: "
 
 -- | A name in one of a client's lists.
 data Listed = ListedRole Text | ListedSkill Text
@@ -162,7 +172,7 @@ masks = \case
         , Mask "<file>" dirOfSkill "</file>"
         ]
   where
-    skillDir = Mask "Base directory for this skill: " dirOfSkill ""
+    skillDir = Mask skillDirLine dirOfSkill ""
     reminderId = named "<id>" (isHex 16)
     anyDir = named "<dir>" (not . Text.null)
 

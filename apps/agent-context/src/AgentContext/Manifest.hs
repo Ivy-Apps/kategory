@@ -13,6 +13,7 @@ module AgentContext.Manifest (
     Holds (..),
     parse,
     held,
+    entries,
     storePathsNamed,
     Place (..),
     build,
@@ -37,7 +38,7 @@ import Data.Aeson (
     (.:),
  )
 import Data.Aeson.Types (Parser, parseEither)
-import Data.Bifunctor (bimap, first)
+import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Map.Strict (Map)
@@ -204,15 +205,18 @@ build manifest stores = do
 
 rowsOf :: Key -> SourceText Text -> Either Refusal [Row]
 rowsOf key source = case source.kind of
-    Table ->
-        bimap (NotATable key . Text.pack) (map entry . Map.toAscList) $
-            eitherDecodeStrict (encodeUtf8 source.file)
+    Table -> map entry . Map.toAscList <$> entries key source
     Markdown -> Right sections
     SkillFile -> Right sections
   where
     sections = map rowOf (split (canonicalSource source))
     entry (name, text) =
         rowOf Section {name = SectionName name, text = canonical sourceDir Nothing text}
+
+-- | The texts of a table, by name.
+entries :: Key -> SourceText Text -> Either Refusal (Map Text Text)
+entries key source =
+    first (NotATable key . Text.pack) (eitherDecodeStrict (encodeUtf8 source.file))
 
 itemsOf :: Install file -> Set Item
 itemsOf install =

@@ -4,8 +4,10 @@ difference or a finding, 2 an error.
 module Main (main) where
 
 import AgentContext.Canonical (StorePath (..))
+import AgentContext.Delivery qualified as Delivery
 import AgentContext.Lock (Lock)
 import AgentContext.Lock qualified as Lock
+import AgentContext.Manifest (Manifest)
 import AgentContext.Manifest qualified as Manifest
 import AgentContext.Report (render, report)
 import Control.Exception (
@@ -74,6 +76,11 @@ commands =
                 "diff"
                 "Print what changed between two locks. An empty OLD has no texts"
                 (diff <$> file "OLD" <*> file "NEW")
+            <> subcommand
+                "split"
+                "Print each text that did not arrive exactly once in a\
+                \ captured request, and each that has no place there"
+                (split <$> file "MANIFEST" <*> some (file "CAPTURE"))
         )
   where
     file = strArgument . metavar
@@ -82,10 +89,7 @@ commands =
 
 lock :: FilePath -> IO ExitCode
 lock file = do
-    paths <-
-        orRefuse file . first Manifest.refusalText . Manifest.parse
-            =<< ByteString.readFile file
-    manifest <- traverse readText paths
+    manifest <- readManifest file
     stores <- Map.traverseWithKey readStore (Manifest.storePathsNamed manifest)
     (built, findings) <-
         orRefuse file (first Manifest.refusalText (Manifest.build manifest stores))
@@ -93,9 +97,6 @@ lock file = do
     traverse_ (Text.hPutStrLn stderr . Manifest.findingText) findings
     pure (if null findings then ExitSuccess else ExitFailure 1)
   where
-    readText path =
-        orRefuse path . first (const "not UTF-8") . decodeUtf8'
-            =<< ByteString.readFile path
     readStore (StorePath path) place =
         (place,) . first (Text.pack . displayException)
             <$> tryIOError (ByteString.readFile (Text.unpack path))
@@ -112,6 +113,31 @@ diff oldFile newFile = do
   where
     lockIn :: FilePath -> ByteString.ByteString -> IO Lock
     lockIn file = orRefuse file . first Lock.refusalText . Lock.parse
+
+split :: FilePath -> [FilePath] -> IO ExitCode
+split manifestFile files = do
+    manifest <- readManifest manifestFile
+    problems <- concat <$> traverse (problemsIn manifest) files
+    traverse_ Text.putStrLn problems
+    pure (if null problems then ExitSuccess else ExitFailure 1)
+  where
+    problemsIn manifest file = do
+        bytes <- ByteString.readFile file
+        orRefuse file . first Delivery.refusalText $ do
+            capture <- Delivery.parse bytes
+            map (Delivery.problemText capture) . (.problems)
+                <$> Delivery.split manifest capture
+
+-- | The manifest with every file it names read.
+readManifest :: FilePath -> IO (Manifest Text)
+readManifest file =
+    traverse readText
+        =<< orRefuse file . first Manifest.refusalText . Manifest.parse
+        =<< ByteString.readFile file
+  where
+    readText path =
+        orRefuse path . first (const "not UTF-8") . decodeUtf8'
+            =<< ByteString.readFile path
 
 -- | Ends the program with exit code 2 on a refusal, naming the file.
 orRefuse :: FilePath -> Either Text a -> IO a

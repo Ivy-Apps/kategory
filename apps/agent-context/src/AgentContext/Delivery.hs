@@ -1,0 +1,352 @@
+{- | Whether each text arrived in a request exactly once, and nothing else of
+ours with it. A request is captured from a client that ran against a fake model.
+-}
+module AgentContext.Delivery (
+    Capture (..),
+    Tool (..),
+    Sent (..),
+    Sender (..),
+    parse,
+    Split (..),
+    split,
+    Part (..),
+    Owner (..),
+    Problem (..),
+    What (..),
+    problemText,
+    Refusal (..),
+    refusalText,
+) where
+
+import AgentContext.Canonical (canonical)
+import AgentContext.Client (
+    DescriptionRefusal (..),
+    Listed (..),
+    description,
+    expand,
+    listing,
+    skillDirIn,
+ )
+import AgentContext.Client qualified as Client
+import AgentContext.Lock (Flavor (..), Key (..), Name, nameText)
+import AgentContext.Manifest (
+    Install (..),
+    Kind (..),
+    Manifest (..),
+    SourceText (..),
+ )
+import AgentContext.Manifest qualified as Manifest
+import Data.Aeson (
+    FromJSON (..),
+    Value,
+    eitherDecodeStrict,
+    encode,
+    withObject,
+    withText,
+    (.:),
+ )
+import Data.Bifunctor (first)
+import Data.ByteString (ByteString)
+import Data.Char (isAlphaNum)
+import Data.Containers.ListUtils (nubOrd)
+import Data.Foldable (toList, traverse_)
+import Data.List (intersperse, mapAccumL, sortOn)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
+import Data.Ord (Down (..))
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Lazy qualified as Lazy
+import Data.Text.Lazy.Encoding (decodeUtf8)
+
+-- | All one agent received, raw.
+data Capture = Capture
+    { flavor :: Flavor
+    , name :: Name
+    , system :: [Text]
+    , messages :: [Text]
+    , tools :: [Tool]
+    , sent :: [Sent]
+    -- ^ What the capture expects beside our texts.
+    }
+    deriving stock (Eq, Show)
+
+data Tool = Tool {description :: Text, schema :: Value}
+    deriving stock (Eq, Show)
+
+data Sent = Sent {owner :: Sender, text :: Text}
+    deriving stock (Eq, Show)
+
+data Sender = Kernel | Brief
+    deriving stock (Eq, Ord, Show)
+
+parse :: ByteString -> Either Refusal Capture
+parse = first (NotACapture . Text.pack) . eitherDecodeStrict
+
+instance FromJSON Capture where
+    parseJSON = withObject "capture" $ \o ->
+        Capture
+            <$> o .: "flavor"
+            <*> o .: "name"
+            <*> o .: "system"
+            <*> (traverse (.: "text") =<< o .: "messages")
+            <*> o .: "tools"
+            <*> o .: "sent"
+
+instance FromJSON Tool where
+    parseJSON = withObject "tool" $ \o ->
+        Tool <$> o .: "description" <*> o .: "schema"
+
+instance FromJSON Sent where
+    parseJSON = withObject "sent text" $ \o ->
+        Sent <$> o .: "owner" <*> o .: "text"
+
+instance FromJSON Sender where
+    parseJSON = withText "owner" $ \case
+        "kernel" -> pure Kernel
+        "brief" -> pure Brief
+        other -> fail ("no such owner: " <> show other)
+
+data Split = Split
+    { blocks :: [[Part]]
+    {- ^ The parts of each block, which join to its canonical text. In order:
+    the system texts, the messages, then each tool's description and schema.
+    -}
+    , problems :: [Problem]
+    }
+    deriving stock (Eq, Show)
+
+data Part = Part {owner :: Owner, text :: Text}
+    deriving stock (Eq, Show)
+
+data Owner = Ours Key | SentBy Sender | Client
+    deriving stock (Eq, Show)
+
+-- | What can arrive.
+data What
+    = Whole Key
+    | -- | One text of a table, by its name.
+      Entry Key Text
+    | -- | A skill's line in the client's list.
+      DescriptionIn Key
+    | SentText Sender Text
+    deriving stock (Eq, Ord, Show)
+
+data Problem
+    = Lost What
+    | ArrivedTimes Int What
+    | -- | A text the name does not hold, or one more copy with other blanks.
+      ForeignText What
+    | -- | The text it is a line of, the first if several, and the line.
+      ForeignLine What Text
+    deriving stock (Eq, Show)
+
+-- | One of our texts, or a table's, in one spelling.
+data Known = Known
+    { what :: What
+    , isHeld :: Bool
+    , source :: Text
+    , forms :: [Text]
+    -- ^ How it may arrive.
+    , listed :: Maybe Claim
+    }
+
+data Claim = Claim {what :: What, times :: Times, forms :: [Text]}
+
+data Times = Once | AtMostOnce
+
+{- | Gives each piece of the request its owner. The longest form goes first, as
+one text can hold another. What nobody claims is the client's.
+-}
+split :: Manifest Text -> Capture -> Either Refusal Split
+split manifest capture = do
+    install <-
+        maybe (Left (NoSuchFlavor capture.flavor)) Right $
+            Map.lookup capture.flavor manifest.installed
+    held <-
+        maybe (Left (NoSuchName capture.name)) (Right . Set.fromList) $
+            Manifest.held manifest.contexts install capture.name
+    traverse_ (Left . NoText) (Set.difference held (Map.keysSet manifest.texts))
+    known <-
+        concat
+            <$> traverse (uncurry (knownIn install capture held)) (Map.toList manifest.texts)
+    let spell = canonical install.configDir Nothing
+        claims =
+            [Claim {what = k.what, times = Once, forms = k.forms} | k <- known, k.isHeld]
+                <> mapMaybe (.listed) known
+                <> [ Claim (SentText sent.owner sent.text) Once [spell sent.text]
+                   | sent <- capture.sent
+                   ]
+        (blocks, arrivals) =
+            mapAccumL
+                claimed
+                [[Part Client (spell block)] | block <- received capture]
+                (longestFirst claims)
+    pure
+        Split
+            { blocks
+            , problems =
+                miscounted claims (Map.fromListWith (+) arrivals)
+                    <> foreignIn known (concat blocks)
+            }
+
+-- | Each block of a request. No text of ours spans two.
+received :: Capture -> [Text]
+received capture =
+    capture.system
+        <> capture.messages
+        <> concat [[tool.description, schemaText tool.schema] | tool <- capture.tools]
+  where
+    -- aeson writes no spaces, and an object's keys sorted.
+    schemaText = Lazy.toStrict . decodeUtf8 . encode
+
+knownIn ::
+    Install Text ->
+    Capture ->
+    Set Key ->
+    Key ->
+    SourceText Text ->
+    Either Refusal [Known]
+knownIn install capture held key source = case source.kind of
+    Markdown -> Right [whole Client.OtherText Nothing]
+    SkillFile -> do
+        about <- first (BadDescription key) (description source.file)
+        let dir = flip skillDirIn (received capture) =<< source.skill
+            briefs = [sent.text | sent <- capture.sent, sent.owner == Brief]
+            line skill = listing install.client (ListedSkill skill) about
+        pure
+            [ whole Client.SkillFile {dir, briefs} $
+                atMostOnce (DescriptionIn key) . line <$> source.skill
+            ]
+    Table -> map entry . Map.toList <$> first BadManifest (Manifest.entries key source)
+  where
+    whole kind = known (Whole key) kind source.file
+    entry (name, text) =
+        known (Entry key name) Client.OtherText text $
+            if isHeld
+                then Nothing
+                else Just (atMostOnce (Entry key name) (roleLine name text))
+    roleLine = listing install.client . ListedRole
+    known what kind text listed =
+        Known
+            { what
+            , isHeld
+            , source = spell text
+            , -- Filled first: the request holds the skill dir as the client has it.
+              forms = map spell . toList $ expand install.client kind text
+            , listed
+            }
+    atMostOnce what line = Claim {what, times = AtMostOnce, forms = [spell line]}
+    isHeld = Set.member key held
+    spell = canonical install.configDir source.skill
+
+longestFirst :: [Claim] -> [(What, Text)]
+longestFirst claims =
+    sortOn (Down . Text.length . snd) $
+        [ (claim.what, form)
+        | claim <- claims
+        , form <- claim.forms
+        , not (Text.null form)
+        ]
+
+-- | Gives each copy of a form in the client's parts its owner, and counts them.
+claimed :: [[Part]] -> (What, Text) -> ([[Part]], (What, Int))
+claimed blocks (what, form) = (map (concatMap claimIn) blocks, (what, copies))
+  where
+    copies = sum (map (Text.count form) (clientTexts (concat blocks)))
+    claimIn part = case part.owner of
+        Client ->
+            filter (not . Text.null . (.text))
+                . intersperse (Part (ownerOf what) form)
+                . map (Part Client)
+                $ Text.splitOn form part.text
+        Ours _ -> [part]
+        SentBy _ -> [part]
+
+clientTexts :: [Part] -> [Text]
+clientTexts parts = [part.text | part <- parts, part.owner == Client]
+
+ownerOf :: What -> Owner
+ownerOf = \case
+    Whole key -> Ours key
+    Entry key _ -> Ours key
+    DescriptionIn key -> Ours key
+    SentText sender _ -> SentBy sender
+
+miscounted :: [Claim] -> Map What Int -> [Problem]
+miscounted claims arrivals = mapMaybe (\claim -> judge claim (count claim)) claims
+  where
+    count claim = Map.findWithDefault 0 claim.what arrivals
+    judge claim = \case
+        1 -> Nothing
+        0 -> case claim.times of
+            -- An empty text cannot arrive.
+            Once | not (all Text.null claim.forms) -> Just (Lost claim.what)
+            _ -> Nothing
+        copies -> Just (ArrivedTimes copies claim.what)
+
+{- | What the client's parts hold of our texts, held ones too: half a text sent
+again is a fault. A line with no letter or digit is anyone's.
+-}
+foreignIn :: [Known] -> [Part] -> [Problem]
+foreignIn known parts =
+    map (ForeignText . (.what)) arrived
+        <> [ ForeignLine what line
+           | line <- nubOrd left
+           , Set.notMember line explained
+           , Just what <- [Map.lookup line ours]
+           ]
+  where
+    left = concatMap wordedLines (clientTexts parts)
+    arrived = filter (any (isIn (Set.fromList left) . wordedLines) . (.forms)) known
+    isIn found worded = not (null worded) && all (`Set.member` found) worded
+    explained = Set.fromList (concatMap linesOf arrived)
+    ours =
+        Map.fromListWith (\_ firstText -> firstText) $
+            [(line, text.what) | text <- known, line <- linesOf text]
+    linesOf text = concatMap wordedLines (text.source : text.forms)
+    wordedLines = filter (Text.any isAlphaNum) . Text.splitOn "\n"
+
+-- | One line, with whose capture it is.
+problemText :: Capture -> Problem -> Text
+problemText Capture {flavor = Flavor flavor, name} problem =
+    flavor <> " " <> nameText name <> ": " <> case problem of
+        Lost what -> "lost " <> whatText what
+        ArrivedTimes copies what ->
+            whatText what <> " arrived " <> Text.pack (show copies) <> " times"
+        ForeignText what -> "foreign text " <> whatText what
+        ForeignLine what line -> "foreign line of " <> whatText what <> ": " <> line
+  where
+    whatText = \case
+        Whole (Key key) -> key
+        Entry (Key key) entry -> key <> " > " <> entry
+        DescriptionIn (Key key) -> "the description in " <> key
+        SentText Kernel text -> "the kernel's " <> quoted text
+        SentText Brief text -> "the brief " <> quoted text
+    quoted = Text.pack . show
+
+-- | Why a capture is refused.
+data Refusal
+    = -- | With the JSON reader's words.
+      NotACapture Text
+    | NoSuchFlavor Flavor
+    | NoSuchName Name
+    | -- | The name holds a text that is not there.
+      NoText Key
+    | BadDescription Key DescriptionRefusal
+    | BadManifest Manifest.Refusal
+    deriving stock (Eq, Show)
+
+refusalText :: Refusal -> Text
+refusalText = \case
+    NotACapture why -> "not a capture: " <> why
+    NoSuchFlavor (Flavor flavor) -> "the manifest has no flavor " <> flavor
+    NoSuchName name -> "the manifest has no context for " <> nameText name
+    NoText (Key key) -> "the manifest has no text " <> key
+    BadDescription (Key key) NoDescription -> key <> " has no description"
+    BadDescription (Key key) NotOnePlainLine ->
+        "the description in " <> key <> " is not one plain line"
+    BadManifest refusal -> Manifest.refusalText refusal
