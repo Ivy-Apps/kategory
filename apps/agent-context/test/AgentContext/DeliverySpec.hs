@@ -4,6 +4,7 @@ import AgentContext.Canonical (canonical, sourceDir)
 import AgentContext.Client (Client (..), DescriptionRefusal (..))
 import AgentContext.Delivery hiding (Owner (Client))
 import AgentContext.Delivery qualified as Delivery (Owner (..))
+import AgentContext.Expected (Deviation (..))
 import AgentContext.Lock (Flavor (..), Key (..))
 import AgentContext.Manifest hiding (Refusal (..), held, parse, refusalText)
 import AgentContext.Testlib (config, dirAt, name, skill)
@@ -12,6 +13,7 @@ import Data.Either (isLeft)
 import Data.Foldable (for_)
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
@@ -33,7 +35,7 @@ spec = do
                 let tools = [Tool "Run" "Runs" schema]
                     capture = (request flavor "role/r" system) {messages, tools}
                     dir = if flavor == "oc" then dirAt config else sourceDir
-                result <- evalEither (split manifest capture)
+                result <- evalEither (split manifest mempty capture)
                 annotateShow result
                 cover 20 "holds a text of ours" $
                     any (any ((/= Delivery.Client) . (.owner))) result.blocks
@@ -299,6 +301,61 @@ spec = do
                 )
                 `shouldBe` Right []
 
+        it "wants one copy of a text for each name a deviation receives" $ hedgehog $ do
+            receives <-
+                forAll $
+                    Gen.list (Range.linear 1 4) (Gen.element ["role/r", "lead/plain"])
+            let copies who = length (filter (== who) receives)
+                roles = copies "role/r"
+                leads = copies "lead/plain"
+            dropped <- forAll (Gen.int (Range.linear 0 (roles + leads)))
+            cover 10 "of both names" (roles > 0 && leads > 0)
+            problems <-
+                evalEither . problemsWith (map name receives) [] $
+                    request "claude" "role/r" $
+                        drop dropped (replicate (roles + leads) "# Agent\na")
+                            <> replicate roles "# Role\nr"
+                            <> replicate leads "# Lead\nl\n# Agent\na"
+            problems
+                === [ if dropped == roles + leads
+                        then Lost agent
+                        else ArrivedTimes (roles + leads - dropped) (roles + leads) agent
+                    | dropped > 0
+                    ]
+
+        for_
+            [ ("passes without a text", drop 1 held, [Key "agent.md"], [])
+            ,
+                ( "finds a text that arrives after all"
+                , held
+                , [Key "agent.md"]
+                , [ArrivedTimes 1 0 agent]
+                )
+            ,
+                ( "names a text the name would not get anyway"
+                , held
+                , [Key "other.md", Key "roles.nix"]
+                , [LacksInVain (Key "other.md"), LacksInVain (Key "roles.nix")]
+                )
+            ]
+            $ \(what, blocks, lacks, expected) ->
+                it ("of a deviation that lacks some, " <> what) $
+                    problemsWith [name "role/r"] lacks (request "claude" "role/r" blocks)
+                        `shouldBe` Right expected
+
+        it "passes without the list a deviation lacks" $
+            problemsWith
+                [name "lead/plain"]
+                [Key "roles.nix"]
+                (request "claude" "lead/plain" leadTexts)
+                    { tools = [Tool "Agent" "" (object [])]
+                    }
+                `shouldBe` Right []
+
+        it "refuses a deviation that receives a name the manifest lacks" $
+            problemsWith [name "role/gone"] [] (request "claude" "role/r" held)
+                `shouldBe` Left (NoSuchName (name "role/gone"))
+
         for_
             [ ("a flavor", request "gone" "role/r" held, NoSuchFlavor (Flavor "gone"))
             , ("a name", request "claude" "role/gone" held, NoSuchName (name "role/gone"))
@@ -323,6 +380,7 @@ spec = do
                     (.problems)
                     ( split
                         manifest {installed = bare <$> manifest.installed}
+                        mempty
                         (request "claude" "role/r" held)
                     )
                     `shouldBe` Left (NoToolsIn "role/r")
@@ -331,7 +389,7 @@ spec = do
             let quoted = Map.insert (Key "qa/SKILL.md") (skillText "'Runs QA'") manifest.texts
              in fmap
                     (.problems)
-                    (split manifest {texts = quoted} (request "claude" "role/r" held))
+                    (split manifest {texts = quoted} mempty (request "claude" "role/r" held))
                     `shouldBe` Left (BadDescription (Key "qa/SKILL.md") NotOnePlainLine)
 
     describe "parse" $ do
@@ -354,8 +412,14 @@ spec = do
                 \ \"messages\": [], \"tools\": [], \"sent\": [{\"owner\": \"me\", \"text\": \"d\"}]}"
                 `shouldSatisfy` isLeft
   where
-    blocksOf = fmap (.blocks) . split manifest
-    problemsOf = fmap (.problems) . split manifest
+    blocksOf = fmap (.blocks) . split manifest mempty
+    problemsOf = fmap (.problems) . split manifest mempty
+    problemsWith receives lacks capture =
+        (.problems)
+            <$> split
+                manifest
+                (Map.singleton capture.name Deviation {receives, lacks = Set.fromList lacks})
+                capture
     agent = Whole (Key "agent.md")
     role = Whole (Key "role.md")
     other = Whole (Key "other.md")

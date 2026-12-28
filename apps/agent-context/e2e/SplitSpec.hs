@@ -1,8 +1,10 @@
 -- | The built @agent-context@'s @split@, over files in a temp dir.
 module SplitSpec (spec) where
 
-import Data.Aeson (Key, Value, encodeFile, object, (.=))
+import Data.Aeson (Key, Value (..), encodeFile, object, (.=))
 import Data.Aeson.Key (fromText)
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (Pair)
 import Data.Foldable (for_)
 import Data.String (fromString)
 import Data.Text (Text)
@@ -98,6 +100,48 @@ spec = describe "agent-context's split" $ do
                     splits [asLead client roles skills]
                         `finds` map ((client.flavor <> " lead/plain: ") <>) problems
 
+        it "exits 1 on a name with no capture, and on a flavor with none" $
+            splitsWith
+                [client, client {flavor = "other"}]
+                (expected [fromText client.flavor .= ["skill/old" :: Text]] [])
+                [asRole client id, asLead client id id]
+                `finds` [ client.flavor <> " role/s: no capture"
+                        , client.flavor <> " skill/qa: no capture"
+                        , "other: no capture, and notCaptured does not say \"all\" for it"
+                        ]
+
+        it "exits 1 on stale names in the expected data" $
+            splitsWith
+                [client]
+                ( expected
+                    [ fromText client.flavor
+                        .= ["role/away", "role/r", "role/s", "skill/old", "skill/qa" :: Text]
+                    , "gone" .= ("all" :: Text)
+                    ]
+                    ["role/away" .= deviation ["role/r"] []]
+                )
+                [asRole client id, asLead client id id]
+                `finds` [ "notCaptured has role/away of "
+                            <> client.flavor
+                            <> ", which does not install it"
+                        , "notCaptured has role/r of " <> client.flavor <> ", which has its capture"
+                        , "notCaptured has gone, which is no flavor of the captured client"
+                        , "deviations has role/away, which no captured flavor has"
+                        ]
+
+        it "exits 0 on the deviations that happen" $
+            splitsDeviating
+                client
+                [asRole client (<> [leadText]), asLead client (const []) id]
+                `shouldReturn` (ExitSuccess, "", "")
+
+        it "exits 1 on a deviation that stopped" $
+            splitsDeviating client [asRole client id, asLead client id id]
+                `finds` [ client.flavor <> " role/r: lost lead.md"
+                        , client.flavor <> " lead/plain: roles.nix > r arrived 1 times, not 0"
+                        , client.flavor <> " lead/plain: roles.nix > s arrived 1 times, not 0"
+                        ]
+
     for_
         [ ("a flavor the manifest lacks", asRole claude {flavor = "gone"} id)
         , ("a name the manifest lacks", capture claude "role/gone" [roleText] [])
@@ -106,6 +150,9 @@ spec = describe "agent-context's split" $ do
         ]
         $ \(what, value) ->
             it ("exits 2 on " <> what) $ refuses (splits [asRole claude (drop 1), value])
+
+    it "exits 2 on a file that is no expected data" $
+        refuses (splitsWith [claude] (object []) [asRole claude id])
 
     it "exits 2 on a role's file whose tools it cannot read" $
         refuses (splitsOver [claude {roleFront = "tools: "}] [asRole claude id])
@@ -213,16 +260,59 @@ finds result problems =
 splits :: [Value] -> IO (ExitCode, String, String)
 splits = splitsOver [claude, opencode]
 
+-- | Of names that all have a capture or a reason, and no deviation.
 splitsOver :: [Client] -> [Value] -> IO (ExitCode, String, String)
-splitsOver clients captures = withSystemTempDirectory "agent-context" $ \dir -> do
+splitsOver clients captures =
+    splitsWith clients (expected (uncaptured clients captures) []) captures
+
+-- | @role/r@ gets the lead's text too, and @lead/plain@ no list of the roles.
+splitsDeviating :: Client -> [Value] -> IO (ExitCode, String, String)
+splitsDeviating client captures = splitsWith [client] (expected names deviations) captures
+  where
+    names = uncaptured [client] captures
+    deviations =
+        [ "role/r" .= deviation ["role/r", "lead/plain"] []
+        , "lead/plain" .= deviation ["lead/plain"] ["roles.nix"]
+        ]
+
+expected :: [Pair] -> [Pair] -> Value
+expected notCaptured deviations =
+    object ["notCaptured" .= object notCaptured, "deviations" .= object deviations]
+
+deviation :: [Text] -> [Text] -> Value
+deviation receives lacks = object ["receives" .= receives, "lacks" .= lacks]
+
+-- | The installed names with no capture, for each flavor that has some capture.
+uncaptured :: [Client] -> [Value] -> [Pair]
+uncaptured clients captures =
+    [ fromText client.flavor .= filter (`notElem` names) installedNames
+    | client <- clients
+    , let names = namesOf client
+    , not (null names)
+    ]
+  where
+    namesOf client =
+        [ name
+        | Object fields <- captures
+        , KeyMap.lookup "flavor" fields == Just (String client.flavor)
+        , Just (String name) <- [KeyMap.lookup "name" fields]
+        ]
+
+installedNames :: [Text]
+installedNames = ["lead/plain", "role/r", "role/s", "skill/old", "skill/qa"]
+
+splitsWith :: [Client] -> Value -> [Value] -> IO (ExitCode, String, String)
+splitsWith clients expectedData captures = withSystemTempDirectory "agent-context" $ \dir -> do
     for_ files $ \(file, text) -> writeFile (dir </> file) (Text.unpack text)
     for_ clients $ \client ->
         writeFile (dir </> roleFile client) . Text.unpack $
             "---\nname: r\n" <> client.roleFront <> "\n---\n\n" <> roleText
     encodeFile (dir </> "manifest.json") (manifest dir clients)
+    encodeFile (dir </> "expected.json") expectedData
     let paths = [dir </> show i <> ".json" | i <- [1 .. length captures]]
     for_ (zip paths captures) (uncurry encodeFile)
-    agentContext ("split" : (dir </> "manifest.json") : paths)
+    agentContext
+        ("split" : (dir </> "manifest.json") : (dir </> "expected.json") : paths)
   where
     files =
         [ ("role.md", roleText)

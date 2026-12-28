@@ -30,6 +30,7 @@ library
     AgentContext.Canonical
     AgentContext.Client
     AgentContext.Delivery
+    AgentContext.Expected
     AgentContext.Lock
     AgentContext.Manifest
     AgentContext.Report
@@ -69,6 +70,7 @@ test-suite agent-context-test
     AgentContext.CanonicalSpec
     AgentContext.ClientSpec
     AgentContext.DeliverySpec
+    AgentContext.ExpectedSpec
     AgentContext.Gen
     AgentContext.LockGen
     AgentContext.LockSpec

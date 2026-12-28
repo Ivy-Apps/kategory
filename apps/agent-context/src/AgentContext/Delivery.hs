@@ -34,6 +34,7 @@ import AgentContext.Client (
     skillDirIn,
  )
 import AgentContext.Client qualified as Client
+import AgentContext.Expected (Deviation (..))
 import AgentContext.Lock (
     Flavor (..),
     Key (..),
@@ -50,6 +51,7 @@ import AgentContext.Manifest (
     Kind (..),
     Manifest (..),
     SourceText (..),
+    installs,
     skillOf,
  )
 import AgentContext.Manifest qualified as Manifest
@@ -84,6 +86,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding (decodeUtf8)
+import Data.Traversable (for)
 
 -- | All one agent received, raw.
 data Capture = Capture
@@ -183,12 +186,15 @@ data Problem
       more there are. A line of several texts counts for the one with the most.
       -}
       ForeignLines What Text Int
+    | -- | A text the name's deviation lacks, and which it would not get anyway.
+      LacksInVain Key
     deriving stock (Eq, Show)
 
 -- | One of our texts, or a table's, in one spelling.
 data Known = Known
     { what :: What
-    , isHeld :: Bool
+    , copies :: Int
+    -- ^ How many the name holds.
     , source :: Text
     , forms :: [Text]
     -- ^ How it may arrive.
@@ -204,15 +210,18 @@ data Claim = Claim
 
 {- | Gives each piece of the request its owner. The longest form goes first, as
 one text can hold another. What nobody claims is the client's.
+
+A name with a deviation is given what that says, in place of what it holds.
 -}
-split :: Manifest Text -> Capture -> Either Refusal Split
-split manifest capture = do
+split :: Manifest Text -> Map Name Deviation -> Capture -> Either Refusal Split
+split manifest deviations capture = do
     install <-
         maybe (Left (NoSuchFlavor capture.flavor)) Right $
             Map.lookup capture.flavor manifest.installed
     held <-
-        maybe (Left (NoSuchName capture.name)) (Right . Set.fromList) $
-            Manifest.held manifest.contexts install capture.name
+        fmap copiesOf . for receives $ \name ->
+            maybe (Left (NoSuchName name)) Right $
+                Manifest.held manifest.contexts install name
     unless (installs install capture.name) $
         Left (NotInstalled capture.flavor capture.name)
     roles <- rolesIn install
@@ -223,14 +232,15 @@ split manifest capture = do
                 (Map.toList manifest.texts)
     badTools <- toolProblems install.client roles capture
     let spell = canonical install.configDir Nothing
-        claims =
-            [Claim k.what 1 k.forms | k <- known, k.isHeld]
+        given =
+            [Claim k.what k.copies k.forms | k <- known, k.copies > 0]
                 <> mapMaybe (.listed) known
                 <> [ Claim (SentText sender text) copies [spell text]
                    | ((sender, text), copies) <-
                         Map.toList . Map.fromListWith (+) $
                             [((sent.owner, sent.text), 1) | sent <- capture.sent]
                    ]
+        claims = map (without lacks) given
         (blocks, arrivals) =
             mapAccumL
                 claimed
@@ -243,20 +253,27 @@ split manifest capture = do
                 miscounted claims (Map.fromListWith (zipWith (+)) arrivals)
                     <> badTools
                     <> foreignIn known (foldMap partsIn blocks)
+                    <> [ LacksInVain key
+                       | key <- Set.toList lacks
+                       , all (== 0) [claim.wanted | claim <- given, isOf key claim]
+                       ]
             }
-
-{- | Whether an agent of this name can start in a flavor. A role runs as the root
-session from its own file, or from one of that name.
--}
-installs :: Install file -> Name -> Bool
-installs install name =
-    has name || case name of
-        RoleAsRoot mode role -> has (Lead mode) && has (Role role)
-        Lead _ -> False
-        Role _ -> False
-        Skill _ -> False
   where
-    has = (`elem` map (.holds) install.files) . InContext
+    Deviation {receives, lacks} =
+        Map.findWithDefault
+            Deviation {receives = [capture.name], lacks = Set.empty}
+            capture.name
+            deviations
+    copiesOf keys = Map.fromListWith (+) [(key, 1) | key <- concat keys]
+
+-- | Neither these texts nor their lines in a list are wanted.
+without :: Set Key -> Claim -> Claim
+without lacks claim
+    | any (`isOf` claim) lacks = Claim claim.what 0 claim.forms
+    | otherwise = claim
+
+isOf :: Key -> Claim -> Bool
+isOf key claim = ownerOf claim.what == Ours key
 
 -- | The roles a flavor installs, each with the tools its file grants.
 rolesIn :: Install Text -> Either Refusal (Map RoleId [Text])
@@ -338,7 +355,7 @@ knownIn ::
     Install Text ->
     Map RoleId [Text] ->
     Capture ->
-    Set Key ->
+    Map Key Int ->
     Key ->
     SourceText Text ->
     Either Refusal [Known]
@@ -359,13 +376,13 @@ knownIn install roles capture held key source = case source.kind of
     whole kind = known (Whole key) kind source.file
     entry (name, text) =
         known (Entry key name) Client.OtherText text $ do
-            guard (not isHeld)
+            guard (copies == 0)
             (role, granted) <- find ((== name) . (.text) . fst) (Map.toList roles)
             pure (line (Entry key name) (ListedRole role granted) True text)
     known what kind text listed =
         Known
             { what
-            , isHeld
+            , copies
             , source = spell text
             , -- Filled first: the request holds the skill dir as the client has it.
               forms = map spell . toList $ expand install.client kind text
@@ -380,7 +397,7 @@ knownIn install roles capture held key source = case source.kind of
             }
     tools = map (.name) capture.tools
     has = (`elem` map (.holds) install.files) . InContext
-    isHeld = Set.member key held
+    copies = Map.findWithDefault 0 key held
     spell = canonical install.configDir (skillOf source.kind)
 
 longestFirst :: [Claim] -> [(What, Text)]
@@ -502,6 +519,8 @@ problemText (Flavor flavor) name problem =
             "foreign line of " <> whatText what <> ": " <> line <> case more of
                 0 -> ""
                 _ -> " (and " <> Text.show more <> " more)"
+        LacksInVain (Key key) ->
+            "its deviation lacks " <> key <> ", which it would not get anyway"
   where
     whatText = \case
         Whole (Key key) -> key

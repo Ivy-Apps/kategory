@@ -23,7 +23,11 @@ spec = describe "agent-context" $ do
         results <- withFiles $ \dir ->
             traverse
                 agentContext
-                [[], ["nope"], ["--nope"], ["split", dir </> "manifest.json"]]
+                [ []
+                , ["nope"]
+                , ["--nope"]
+                , ["split", dir </> "manifest.json", dir </> "expected.json"]
+                ]
         [(code, out) | (code, out, _) <- results]
             `shouldBe` replicate 4 (ExitFailure 2, "")
 

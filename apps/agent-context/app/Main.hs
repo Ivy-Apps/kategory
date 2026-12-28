@@ -5,6 +5,7 @@ module Main (main) where
 
 import AgentContext.Canonical (StorePath (..))
 import AgentContext.Delivery qualified as Delivery
+import AgentContext.Expected qualified as Expected
 import AgentContext.Lock (Lock)
 import AgentContext.Lock qualified as Lock
 import AgentContext.Manifest (Manifest)
@@ -24,6 +25,7 @@ import Data.ByteString qualified as ByteString
 import Data.Foldable (traverse_)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
@@ -79,9 +81,10 @@ commands =
                 (diff <$> file "OLD" <*> file "NEW")
             <> subcommand
                 "split"
-                "Print each text that did not arrive exactly once in a\
-                \ captured request, and each that has no place there"
-                (split <$> file "MANIFEST" <*> some (file "CAPTURE"))
+                "Print each text that did not arrive as often as it should in a\
+                \ captured request, each that has no place there, and each name\
+                \ with no capture. EXPECTED says where a client may differ"
+                (split <$> file "MANIFEST" <*> file "EXPECTED" <*> some (file "CAPTURE"))
         )
   where
     file = strArgument . metavar
@@ -114,17 +117,27 @@ diff oldFile newFile = do
     lockIn :: FilePath -> ByteString.ByteString -> IO Lock
     lockIn file = orRefuse file . first Lock.refusalText . Lock.parse
 
-split :: FilePath -> [FilePath] -> IO ExitCode
-split manifestFile files = do
+split :: FilePath -> FilePath -> [FilePath] -> IO ExitCode
+split manifestFile expectedFile files = do
     manifest <- readManifest manifestFile
-    found stdout . concat =<< traverse (problemsIn manifest) files
+    expected <-
+        orRefuse expectedFile . Expected.parse =<< ByteString.readFile expectedFile
+    (captured, problems) <-
+        unzip <$> traverse (problemsIn manifest expected.deviations) files
+    let names = Map.fromListWith (<>) captured
+    found stdout $
+        concat problems
+            <> map Expected.problemText (Expected.nameProblems expected manifest names)
   where
-    problemsIn manifest file = do
+    problemsIn manifest deviations file = do
         bytes <- ByteString.readFile file
         orRefuse file . first Delivery.refusalText $ do
             capture <- Delivery.parse bytes
-            map (Delivery.problemText capture.flavor capture.name) . (.problems)
-                <$> Delivery.split manifest capture
+            result <- Delivery.split manifest deviations capture
+            pure
+                ( (capture.flavor, Set.singleton capture.name)
+                , map (Delivery.problemText capture.flavor capture.name) result.problems
+                )
 
 -- | Prints a line each, and gives the exit code for them.
 found :: Handle -> [Text] -> IO ExitCode
