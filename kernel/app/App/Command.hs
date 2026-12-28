@@ -2045,20 +2045,20 @@ commandInfo steps scope argv =
             (Optparse.hsubparser (itemPark <> itemRetry <> itemLeaveOpen <> itemDeploy))
     itemPark =
         sub "park" "The item waits: for a step of the user, or as it failed" . onItem $
-            fmap (Roadmap.Parks . Roadmap.NeedsUser) . said "--needs-user" parseNonBlank
+            fmap (Roadmap.Parks . Roadmap.NeedsUser) . itemWords "--needs-user" parseNonBlank
                 <$> textOption "needs-user" "<step>" "what the user has to do"
-                <|> fmap (Roadmap.Parks . Roadmap.Failed) . said "--failed" parseNonBlank
+                <|> fmap (Roadmap.Parks . Roadmap.Failed) . itemWords "--failed" parseNonBlank
                     <$> textOption "failed" "<why>" "why its work failed"
     itemRetry =
         sub "retry" "A parked item goes on" . onItem $
-            fmap (Roadmap.Releases . Roadmap.UserDid) . said "--user-did" parseVerbatim
+            fmap (Roadmap.Releases . Roadmap.UserDid) . itemWords "--user-did" parseVerbatim
                 <$> textOption "user-did" "<words>" "the user's own words that their step is done"
-                <|> fmap (Roadmap.Releases . Roadmap.Changed) . said "--changed" parseNonBlank
+                <|> fmap (Roadmap.Releases . Roadmap.Changed) . itemWords "--changed" parseNonBlank
                     <$> textOption "changed" "<what>" "what changed since it failed"
     itemLeaveOpen =
         sub "leave-open" "Its finished pull request stays open, at the head the watch saw last"
             . onItem
-            $ fmap Roadmap.LeavesOpen . said "<why>" parseNonBlank <$> textArgument "<why>"
+            $ fmap Roadmap.LeavesOpen . itemWords "<why>" parseNonBlank <$> textArgument "<why>"
     itemDeploy =
         sub "deploy" "A deploy of the merged item was asked for, or is live" . onItem $
             ( \raw ->
@@ -2069,8 +2069,8 @@ commandInfo steps scope argv =
             )
                 <$> textArgument (choices Roadmap.deployStepText)
     onItem act = (\item -> fmap (Chief . ActOnItem item)) <$> textArgument "<item>" <*> act
-    said :: Text -> (Text -> Maybe a) -> Text -> Either Failure a
-    said flag parse = parsedOr flag "its text is not blank" . parse
+    itemWords :: Text -> (Text -> Maybe a) -> Text -> Either Failure a
+    itemWords flag parse = parsedOr flag "its text is not blank" . parse
     chiefCheck =
         sub
             "check"

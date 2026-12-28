@@ -4993,8 +4993,8 @@ loggedOr ::
     Loaded ->
     [(Source, Event)] ->
     ([Envelope], Either Failure ([Written], Loaded))
-loggedOr explained stamp run events = case commit stamp run events of
-    Left refusal -> ([], Left (explained refusal))
+loggedOr inWords stamp run events = case commit stamp run events of
+    Left refusal -> ([], Left (inWords refusal))
     Right (written, after) -> (map (.envelope) written, Right (written, after))
 
 {- | @state chief merge@: merge the PR at the head this call read, if it reads

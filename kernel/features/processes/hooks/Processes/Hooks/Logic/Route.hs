@@ -104,6 +104,7 @@ stateCalls steps cwd command =
         MergeSlice _ _ -> True
         ShowRoadmap -> True
         EditRoadmap _ -> True
+        TakeRoadmap _ -> True
         Move _ -> True
         Tasks -> True
         -- It names its run and writes nothing, whatever directory it runs in.
