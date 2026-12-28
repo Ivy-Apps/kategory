@@ -682,7 +682,6 @@ library run-testlib
     Run.Testlib.Projected
     Run.Testlib.RunGen
     Run.Testlib.SessionGen
-    Run.Testlib.SliceGen
     Run.Testlib.SpanLines
     Run.Testlib.Store.Fixtures
 
@@ -843,12 +842,17 @@ library facts-usage-testlib
 library facts-workgraph-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/workgraph/testlib
-  exposed-modules: Facts.Workgraph.Testlib.EpicGen
+  exposed-modules:
+    Facts.Workgraph.Testlib.EpicGen
+    Facts.Workgraph.Testlib.SliceGen
+
   build-depends:
+    , containers
     , hedgehog
     , kategory:facts-workgraph
     , kategory:shared
     , kategory:shared-testlib
+    , text
 
 library flows-blocks-testlib
   import:          shared-properties, test-code
@@ -1019,6 +1023,7 @@ library engine-tests
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
     , kategory:flows-architect
     , kategory:flows-blocks
     , kategory:flows-blocks-testlib
@@ -1078,6 +1083,7 @@ library run-tests
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
     , kategory:flows-architect
     , kategory:flows-blocks
     , kategory:flows-blocks-testlib
@@ -1177,6 +1183,7 @@ library app-tests
     , kategory:facts-review-testlib
     , kategory:facts-usage-testlib
     , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
     , kategory:flows-architect
     , kategory:flows-blocks
     , kategory:flows-blocks-testlib
@@ -1280,6 +1287,7 @@ library facts-requirements-tests
     , hspec-hedgehog
     , kategory:facts-requirements
     , kategory:facts-requirements-testlib
+    , kategory:facts-workgraph-testlib
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
@@ -1514,6 +1522,7 @@ library processes-chief-tests
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
     , kategory:joined-run
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
@@ -1552,6 +1561,7 @@ library processes-handbacks-tests
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
     , kategory:joined-run
     , kategory:processes-hooks-stored
     , kategory:run-testlib

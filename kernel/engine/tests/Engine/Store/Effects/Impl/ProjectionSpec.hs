@@ -137,6 +137,7 @@ import Facts.Workgraph.Logic.Epic (
     stageName,
  )
 import Facts.Workgraph.Logic.Epic qualified as Epic
+import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Facts.Workgraph.View.Table (
     BreakdownRow (..),
     ChildRunRow (..),
@@ -198,7 +199,6 @@ import Run.Testlib.EventGen (answeredHere)
 import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
 import Run.Testlib.Projected (Row, inserted, projectionRows)
 import Run.Testlib.RunGen (g, genAccepted, happyPath, toSlice)
-import Run.Testlib.SliceGen (sliceOf)
 import Run.Testlib.Store.Fixtures (
     appended,
     appendedAll,

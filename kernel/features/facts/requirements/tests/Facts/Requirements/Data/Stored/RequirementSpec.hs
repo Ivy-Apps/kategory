@@ -23,6 +23,7 @@ import Facts.Requirements.Data.Stored.Requirement (
  )
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
 import Facts.Requirements.Testlib.RequirementGen (genRequirement)
+import Facts.Workgraph.Testlib.SliceGen (genFixProblem)
 import Hedgehog (Gen, PropertyT, cover, forAll, (===))
 import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
@@ -32,7 +33,6 @@ import Run.Event (Event (..))
 import Run.Fold (Refusal (RequirementRefused), RunState (..), replay)
 import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (g)
-import Run.Testlib.SliceGen (genFixProblem)
 import Shared.Stored.Fuel (PerFuel (..), atFuel, monotone)
 import Shared.Stored.RequirementId (RequirementId, Version (..))
 import Shared.Stored.StepArtifact (

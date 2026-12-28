@@ -129,6 +129,7 @@ import Facts.Workgraph.Data.Stored.Step.Fan (
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Task (TaskWork)
 import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Testlib.SliceGen (genTaskState, sliceOf)
 import Flows.Blocks.Logic.Block qualified as Block
 import Flows.Blocks.Testlib.Collect (Sing (Collect))
 import Flows.Engineer.Logic.Flow (engineer)
@@ -228,7 +229,6 @@ import Run.Testlib.RunGen (
     upgraderGraph,
  )
 import Run.Testlib.SessionGen (launchIn)
-import Run.Testlib.SliceGen (genTaskState, sliceOf)
 import Run.Testlib.SpanLines (agentBegan, childSpawned)
 import Run.Testlib.Store.Fixtures qualified as Fixtures
 import Shared.Stored.Artifact qualified as Registry

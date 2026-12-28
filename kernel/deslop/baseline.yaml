@@ -72,7 +72,6 @@
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/FlowGen
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/RunGen
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/SessionGen
-- kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/SliceGen
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/Store/Fixtures
 - kernel#a-feature-has-one-door#lib/run-tests/Run/CodecSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/EventCodecSpec

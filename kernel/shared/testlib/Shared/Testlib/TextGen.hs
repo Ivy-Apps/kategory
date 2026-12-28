@@ -13,8 +13,8 @@ import Data.Text (Text)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Stored.StepArtifact (NonBlank (..), knownNonBlank)
-import Shared.Stored.Text (OneLine, Verbatim (..), parseOneLine, parseVerbatim)
+import Shared.Stored.StepArtifact (NonBlank, knownNonBlank)
+import Shared.Stored.Text (OneLine, Verbatim, parseOneLine, parseVerbatim)
 
 -- | A user's words, not blank.
 genVerbatim :: Gen Verbatim

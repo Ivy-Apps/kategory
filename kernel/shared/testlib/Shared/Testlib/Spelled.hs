@@ -30,9 +30,9 @@ import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (AbsPath, Uri, absPath, parseUri)
 import Shared.Stored.IJson (IJson, parseIJson)
 import Shared.Stored.Id (
-    RunId (..),
+    RunId,
     ShardId,
-    SliceId (..),
+    SliceId,
     newShardId,
     newSliceId,
     parseRunId,
@@ -40,15 +40,15 @@ import Shared.Stored.Id (
 import Shared.Stored.RequirementId (RequirementId, parseRequirementId)
 import Shared.Stored.StepArtifact (
     BreakdownTasks (..),
-    EpicName (..),
-    NonBlank (..),
+    EpicName,
+    NonBlank,
     Task (..),
-    Tasks (..),
+    Tasks,
     breakdown,
     knownNonBlank,
     parseEpicName,
  )
-import Shared.Stored.Text (OneLine, Verbatim (..), parseOneLine, parseVerbatim)
+import Shared.Stored.Text (OneLine, Verbatim, parseOneLine, parseVerbatim)
 
 -- | @R<n>@, n from 1.
 requirementId :: Natural -> RequirementId

@@ -142,6 +142,7 @@ import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), engineers)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
+import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (
     Gen,
     LabelName,
@@ -230,7 +231,6 @@ import Run.Testlib.Outcomes (pickOf)
 import Run.Testlib.Payload.Fixtures (retiring)
 import Run.Testlib.RunGen (securityScope)
 import Run.Testlib.SessionGen (genStart, launchIn, runLabels)
-import Run.Testlib.SliceGen (genTaskState)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),

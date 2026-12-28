@@ -376,6 +376,7 @@ liftedSpecs =
             , "facts-review"
             , "facts-review-testlib"
             , "facts-workgraph"
+            , "facts-workgraph-testlib"
             , "flows-architect"
             , "flows-blocks"
             , "flows-blocks-testlib"
@@ -390,7 +391,10 @@ liftedSpecs =
     , -- A stopgap is read off a folded run.
       ("facts-notes-tests", ["joined-run", "run-testlib"])
     , -- A requirement is judged in a run's log.
-      ("facts-requirements-tests", ["joined-run", "run-testlib"])
+
+        ( "facts-requirements-tests"
+        , ["facts-workgraph-testlib", "joined-run", "run-testlib"]
+        )
     , -- The review's fold is tried on logged runs.
       ("facts-review-tests", ["joined-run", "run-testlib"])
     , -- The usage view is read back through the log.

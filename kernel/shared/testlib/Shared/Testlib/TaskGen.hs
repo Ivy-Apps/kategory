@@ -25,7 +25,7 @@ import Shared.Stored.StepArtifact (
     ShellPath,
     Task (..),
     TaskId (..),
-    Tasks (..),
+    Tasks,
     Url (..),
     shellPath,
  )

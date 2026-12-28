@@ -54,6 +54,7 @@ import Facts.Review.Testlib.Fixtures (path)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -97,7 +98,6 @@ import Run.Testlib.RunGen (
     ticketWritten,
  )
 import Run.Testlib.SessionGen (genStart)
-import Run.Testlib.SliceGen (genTaskState)
 import Run.Testlib.SpanLines (childSpawned)
 import Shared.Stored.FlowName (ReviewedFlow (..), flowText, ledFlow)
 import Shared.Stored.Fuel (Fuel (..))

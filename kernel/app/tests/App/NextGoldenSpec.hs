@@ -81,6 +81,7 @@ import Facts.Workgraph.Data.Stored.Slice (
     SliceMove (..),
  )
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (SliceDone))
+import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Processes.Handover.Logic.Relay (
     Crossing (..),
     DrainPace (..),
@@ -112,7 +113,6 @@ import Run.Testlib.RunGen (
     toSlice,
  )
 import Run.Testlib.RunGen qualified as RunGen
-import Run.Testlib.SliceGen (sliceOf)
 import Shared.Stored.FlowName (
     FlowName (PrReviewFlow),
     LedFlow (..),

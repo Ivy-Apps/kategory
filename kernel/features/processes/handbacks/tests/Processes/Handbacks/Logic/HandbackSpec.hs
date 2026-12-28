@@ -39,6 +39,7 @@ import Facts.Workgraph.Data.Stored.Slice (
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
+import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Hedgehog (Gen, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -70,7 +71,6 @@ import Run.Testlib.RunGen (
     runAt,
     tenXAt,
  )
-import Run.Testlib.SliceGen (sliceOf)
 import Shared.Stored.Fuel (Area (..), Fuel (Balanced))
 import Shared.Stored.Id (AgentId (..))
 import Shared.Stored.Problem qualified as Problem

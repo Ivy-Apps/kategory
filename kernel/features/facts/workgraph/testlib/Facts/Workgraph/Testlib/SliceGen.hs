@@ -1,5 +1,5 @@
 -- | Generators of slices and of a task's state.
-module Run.Testlib.SliceGen (
+module Facts.Workgraph.Testlib.SliceGen (
     genSlice,
     genFixProblem,
     genSliceMove,
@@ -19,8 +19,8 @@ import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Event
 import Shared.Stored.Problem (Problem (..))
+import Shared.Stored.StepArtifact (Label (..), Url (..))
 import Shared.Testlib.ArtifactGen (genSha)
 import Shared.Testlib.IdGen (genSliceId, genTaskId, genVerdictKey)
 import Shared.Testlib.JsonGen (genIJsonNatural)

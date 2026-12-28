@@ -68,6 +68,12 @@ import Facts.Review.Testlib.SourceGen (genSource)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (..), fanOuts)
 import Facts.Workgraph.Testlib.EpicGen (genEpicMove)
+import Facts.Workgraph.Testlib.SliceGen (
+    genDepsEdit,
+    genSlice,
+    genSliceMove,
+    genTaskState,
+ )
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -87,7 +93,6 @@ import Run.Testlib.SessionGen (
     genSession,
     genStart,
  )
-import Run.Testlib.SliceGen (genDepsEdit, genSlice, genSliceMove, genTaskState)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (EventRef (..))
 import Shared.Stored.QId (QId (..))

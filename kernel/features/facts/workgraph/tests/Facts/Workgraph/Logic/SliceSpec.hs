@@ -41,6 +41,7 @@ import Facts.Workgraph.Data.Stored.Slice (
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
 import Facts.Workgraph.Logic.Slice (SliceWork)
 import Facts.Workgraph.Logic.Slice qualified as Slice
+import Facts.Workgraph.Testlib.SliceGen (genSlice, sliceOf)
 import Hedgehog (Gen, PropertyT, cover, forAll, (===))
 import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
@@ -55,7 +56,6 @@ import Run.Event (
 import Run.Fold (RunState (..), replay)
 import Run.Testlib.LogLines (fuelSet, line, logOf, start)
 import Run.Testlib.RunGen (g)
-import Run.Testlib.SliceGen (genSlice, sliceOf)
 import Shared.Stored.Fuel (Fuel (..), atFuel)
 import Shared.Stored.Id (Digest (..), SliceId, SpanId (..))
 import Shared.Stored.Problem (Problem (..))

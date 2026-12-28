@@ -39,6 +39,7 @@ import Facts.Workgraph.Logic.Task hiding (
     spawning,
  )
 import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Testlib.SliceGen (genDepsEdit, genTaskState)
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -46,7 +47,6 @@ import Numeric.Natural (Natural)
 import Processes.Handbacks.Logic.Handback (Handback (..), parseHandback)
 import Run.Event
 import Run.Lifecycle (Barred, Effect (..), Standing (..), transition)
-import Run.Testlib.SliceGen (genDepsEdit, genTaskState)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
