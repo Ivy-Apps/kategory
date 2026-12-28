@@ -100,8 +100,8 @@ newtype Reason = Reason Text
 {- | A comment or issue whose text may reach a source: ours, or by the
 repository's owner, a member of its organization or a collaborator. Anyone
 else may open an issue or a PR or comment on one, so their text never
-reaches a model. Only 'trusted' and 'trustedBy' make one: the log's decoder runs it again
-on each comment it reads back.
+reaches a model. Only 'trusted' and 'trustedBy' decide who is: the log's
+decoder runs 'trusted' again on each comment it reads back.
 -}
 newtype Trusted a = Trusted a
     deriving stock (Eq, Show)

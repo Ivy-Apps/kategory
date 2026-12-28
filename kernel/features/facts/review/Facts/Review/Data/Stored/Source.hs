@@ -43,7 +43,8 @@ one kind, the PR's conversation as data, which stands for the
 'EarlierThreads' kind, or the PR's description with its author and their
 tie to the repository, which stands for the 'PrBody' kind. A log an older
 kernel wrote holds either kind as a text. A gather logs each required kind
-once and an optional one only when found ('gatherComplete').
+once and an optional one only when found
+('Facts.Review.Logic.Log.gatherComplete').
 -}
 data Source
     = DiffIndex Diff

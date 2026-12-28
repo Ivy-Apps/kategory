@@ -1,6 +1,5 @@
-{- | A verifier's verdict on one kept finding, whether a finding has one yet,
-and the pure rules the kernel refuses a verdict by. SARIF 2.1.0 is the
-reference vocabulary: a 'Quote' is a region's snippet, a 'Reach' a code flow.
+{- | Whether a kept finding has a verdict yet, how the posted review treats it,
+and the pure rules the kernel refuses a verdict by.
 -}
 module Facts.Review.Logic.Verification (
     evidenceOf,

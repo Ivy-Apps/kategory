@@ -1,4 +1,6 @@
--- | A verifier's verdict on one kept finding.
+{- | A verifier's verdict on one kept finding. SARIF 2.1.0 is the reference
+vocabulary: a 'Quote' is a region's snippet, a 'Reach' a code flow.
+-}
 module Facts.Review.Data.Stored.Verification (
     Verification (..),
     VerificationCase (..),
