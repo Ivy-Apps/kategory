@@ -161,10 +161,12 @@ flowchart LR
   derive["lib/derive.nix"]
   role["role profile: tools, skills, ops, prose"]
   golden["roles/golden.nix"]
+  lock["contexts.lock"]
   steps -->|"steps_match test"| kernelsteps
   steps --> derive
   derive --> role
-  role -->|"equal"| golden
+  role -->|"tools, skills, ops equal"| golden
+  role -->|"installed texts equal"| lock
 ```
 
 No role's tools are written by hand. [`flows/steps.nix`][steps] has one row
@@ -177,7 +179,8 @@ and the tools, skills, operations and prose it needs.
 | [`steps_match`][stepsmatch] | the table's types and outcomes equal the kernel's steps |
 | [sufficient][derive106] | every role holds what each of its steps needs |
 | [lean][derive109] | no role holds what none of its steps needs |
-| golden | the derived roles equal [`roles/golden.nix`](../../frontend/roles/golden.nix), so a change shows in review |
+| golden | each role's derived capabilities, skills and operations equal [`roles/golden.nix`](../../frontend/roles/golden.nix), so a change shows in review |
+| `agent-context` | the texts every agent is given, a role's prose included, equal `apps/agent-context/contexts.lock`, so a change shows in review |
 
 `roles/<name>/role.nix` keeps only a role's identity.
 

@@ -114,6 +114,14 @@
               root = self;
             }).check;
 
+          # What each agent is given, against the committed
+          # apps/agent-context/contexts.lock. On every system: it needs no
+          # Claude Code or OpenCode package.
+          agent-context = import ./adapters/agent-context.nix {
+            inherit inputs pkgs;
+            root = self;
+          };
+
           # The ~/.claude.json MCP structure and the secret file guard, against
           # synthetic servers and secret paths.
           claude-code = (self.lib.claude-code { inherit pkgs; }).checkUnit;
@@ -408,6 +416,8 @@
                 map (file: "${typescript.root}/${file}") (typescript.files ++ [ "package.json" ])
             )
           );
+          # Its suite runs the real binary, in checks.agent-context.
+          ownSuites = [ ./apps/agent-context ];
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
           opencode = import ./adapters/opencode.nix {

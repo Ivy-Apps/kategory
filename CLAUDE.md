@@ -13,7 +13,7 @@ adapters/       - bind flake inputs to the parts below (agents.nix, claude-code.
 kernel/         - the Haskell `state` kernel, its own Cabal package
 frontend/       - agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
 backends/       - one folder per vendor: its build of that config (claude-code, opencode)
-apps/           - products beside the harness (olog, playwright, pr-review, harness-dry-run)
+apps/           - products beside the harness (agent-context, olog, playwright, pr-review, harness-dry-run)
 tools/          - checks and build helpers for any project
   tech-checks/  - `<tech>-<kind>` checks, treefmt
   shell-check/  - `writeShellApplication` and its rules
@@ -84,11 +84,15 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 
 1. A skill, subagent role or instruction `.md` edit: `nix build --no-link .#checks.x86_64-linux.agents`,
    `.#checks.x86_64-linux.claude-config` (size ceilings: `just skill-budget`)
-   and `.#checks.x86_64-linux.typos`.
+   and `.#checks.x86_64-linux.typos`. Then `.#checks.x86_64-linux.agent-context`:
+   it fails when what an agent is given differs from `apps/agent-context/contexts.lock`.
+   Read what it names. Only if you meant it, run `just agent-context --update`.
 2. An edit in `frontend/`, `backends/`, `apps/`, `tools/` or `kernel/`: build that
    part's checks - `claude-code`, `claude-config`,
    `python-tests` and `shell-embedded` for `backends/claude-code`,
-   `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
+   `shell-script-tests` for a `.bats` suite, but `agent-context` for the one in
+   `apps/agent-context` and for any edit that changes what an agent is given,
+   such as in `frontend/`, `playwright`, `qa` (Linux only)
    and `just tech ts` for `apps/playwright`,
    `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
    A `modules/<x>` edit builds its check the same way (`<name>-module`).

@@ -120,6 +120,33 @@ spec = do
                     fmap (map fileOf) (findings (Map.adjust (replaced from to) path files))
                         `shouldBe` Right [Just path]
 
+        for_
+            [ ("passes a role's skills in their order", ["qa", "log"], [])
+            , ("finds a lost skill", ["qa"], [notItsSkills])
+            , ("finds an extra skill", ["qa", "log", "tour"], [notItsSkills])
+            , ("finds reordered skills", ["log", "qa"], [notItsSkills])
+            ]
+            $ \(what, listed, found) ->
+                it (what <> " in a role's frontmatter on Claude Code") $ do
+                    let json =
+                            replaced
+                                "\"role.md\", \"skills/qa/SKILL.md\"]"
+                                "\"role.md\", \"skills/qa/SKILL.md\", \"skills/log/SKILL.md\"]"
+                                . replaced
+                                    "\"texts\": {"
+                                    "\"texts\": {\"skills/log/SKILL.md\": {\"file\": \"qa.md\", \"kind\": \"skill\"},"
+                                $ manifestJson
+                        items = foldMap (\id' -> "  - " <> id' <> "\n") listed
+                        contents =
+                            Map.adjust (replaced "  - qa\n" items) "claude/role.md"
+                                . Map.adjust
+                                    (<> "\n# QA\nrun " <> config <> "/skills/log/run.sh\n")
+                                    "oc/role.md"
+                                $ files
+
+                    snd <$> builtFrom json contents Map.empty
+                        `shouldBe` Right found
+
         it "takes a lead's texts in their order only" $ hedgehog $ do
             let ours = ["# Agent\na", "# Lead\nl"]
             order <- forAll (Gen.shuffle ours)
@@ -255,6 +282,12 @@ spec = do
                 (heldBy flavor who <$> parsed manifestJson)
                     `shouldBe` Right (Just (map Key keys))
   where
+    notItsSkills =
+        NotItsSkills
+            (Flavor "claude")
+            "claude/role.md"
+            (role "r")
+            [skill "qa", skill "log"]
     heldBy flavor who manifest = do
         install <- Map.lookup (Flavor flavor) manifest.installed
         held manifest.contexts install (name who)
@@ -263,6 +296,7 @@ spec = do
         _ -> False
     fileOf = \case
         NotItsTexts _ path _ -> Just path
+        NotItsSkills _ path _ _ -> Just path
         NoSuchText _ _ -> Nothing
         Unreadable {} -> Nothing
 
@@ -346,7 +380,7 @@ files =
         , ("claude/lead.md", "# Agent\na\n\n# Lead\nl\n")
         ,
             ( "claude/role.md"
-            , "---\nname: r\n---\n\n# Agent\na\n\n# Role\nread ~/.claude/x\nr\n"
+            , "---\nname: r\nskills:\n  - qa\n---\n\n# Agent\na\n\n# Role\nread ~/.claude/x\nr\n"
             )
         , ("claude/qa/SKILL.md", skillIn "${CLAUDE_SKILL_DIR}")
         , ("claude/qa/ref.md", "see ${CLAUDE_SKILL_DIR}/x\n")
