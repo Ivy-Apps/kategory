@@ -162,7 +162,6 @@ import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Codec (taskStateKind)
 import Run.Event (
     Envelope (..),
@@ -202,6 +201,7 @@ import Run.Testlib.EventGen (answeredHere)
 import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
 import Run.Testlib.Projected (Row, inserted, projectionRows)
 import Run.Testlib.RunGen (g, genAccepted, happyPath, toSlice)
+import Run.Testlib.SessionGen (handoverOf)
 import Run.Testlib.Store.Fixtures (
     appended,
     appendedAll,
@@ -457,7 +457,7 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
                             ( HandoverRow
                                 run
                                 1
-                                (Handover reason (verbatim "s") (verbatim "a" :| [verbatim "b"]))
+                                (handoverOf reason ("a" :| ["b"]))
                             )
                         )
                 traverse_ (written . stopgapInsert) stopgapRows
@@ -1515,7 +1515,7 @@ refusals =
             Core
     aNote = NoteRow run 1 "traps" "cold cache" Archive
     handover1 reason = case handoverInserts
-        (HandoverRow run 1 (Handover reason (verbatim "s") (verbatim "a" :| []))) of
+        (HandoverRow run 1 (handoverOf reason ("a" :| []))) of
         row : _ -> row
         [] -> error "a hand-over is a row"
     runStopgap =

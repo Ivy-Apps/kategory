@@ -1,6 +1,7 @@
 -- | Generators of a run's start, its sessions and its labels.
 module Run.Testlib.SessionGen (
     genHandover,
+    handoverOf,
     genSession,
     genAgentLaunch,
     genStart,
@@ -13,6 +14,7 @@ module Run.Testlib.SessionGen (
     sessionBegun,
 ) where
 
+import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -32,7 +34,7 @@ import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.Trigger (Trigger (..))
 import Shared.Testlib.IdGen (genTime)
 import Shared.Testlib.PathGen (genAbsPath)
-import Shared.Testlib.Spelled (absolutePath, titled)
+import Shared.Testlib.Spelled (absolutePath, titled, verbatim)
 import Shared.Testlib.TaskGen (genRepo, genRunFlow)
 import Shared.Testlib.TextGen (genNonBlank, genSet, genText, genVerbatim)
 
@@ -42,6 +44,10 @@ genHandover =
         <$> Gen.enumBounded
         <*> genVerbatim
         <*> Gen.nonEmpty (Range.linear 1 3) genVerbatim
+
+-- | A hand-over for this reason, with these next steps.
+handoverOf :: HandoverReason -> NonEmpty Text -> Handover
+handoverOf reason = Handover reason (verbatim "s") . fmap verbatim
 
 genSession :: Gen Session
 genSession =
