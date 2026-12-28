@@ -180,15 +180,15 @@ probe-agents-hooks *ARGS:
 agent-context *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
-    case "${1:-}" in
-      --update)
-        shift
-        check=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).agent-context"
-        nix run "$check.update" -- "$@" ;;
+    case "$#:${1:-}:${2:-}" in
+      1:--update:) base=origin/main ;;
+      3:--update:--base) base=$3 ;;
       *)
         echo "usage: just agent-context --update [--base <ref>]" >&2
         exit 2 ;;
     esac
+    check=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem).agent-context"
+    nix run "$check.update" -- "$base"
 
 # In the shell-script-tests check's environment.
 #

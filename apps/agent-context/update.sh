@@ -1,26 +1,13 @@
 # shellcheck shell=bash disable=SC2154 # check.nix sets $built, the lock of what is installed now
-# `just agent-context --update [--base <ref>]`: shows what agents read changed
-# since the merge base with <ref>, origin/main by default, with the diff of the
-# texts themselves, then writes the lock.
+# `agent-context-update <ref>`: shows what agents read changed since the merge
+# base with <ref>, with the diff of the texts themselves, then writes the lock.
 #
-# It runs from the root of the repository, where `just` starts it. It never
-# reads the lock in the working tree, so one holding conflict markers is fine.
+# The recipe `just agent-context` reads the options and starts it from the root
+# of the repository. It never reads the lock in the working tree, so one holding
+# conflict markers is fine.
 
+base=$1
 lock=apps/agent-context/contexts.lock
-
-usage() {
-  echo "usage: just agent-context --update [--base <ref>]" >&2
-  exit 2
-}
-
-case $# in
-  0) base=origin/main ;;
-  2)
-    [ "$1" = --base ] || usage
-    base=$2
-    ;;
-  *) usage ;;
-esac
 
 # In a merge, what the other side changed is not ours to show.
 heads=(HEAD)

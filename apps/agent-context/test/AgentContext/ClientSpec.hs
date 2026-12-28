@@ -127,7 +127,7 @@ spec = do
                         `shouldBe` False
 
         it "reads no list outside the frontmatter" $
-            preloadsExactly [Testlib.skill "a"] (skill "skills:\n  - a") `shouldBe` False
+            preloadsExactly [] (skill "skills:\n  - a") `shouldBe` True
 
     describe "clientMasks" $ do
         for_ varying $ \(client, line, expected) ->

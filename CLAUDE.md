@@ -90,7 +90,9 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 2. An edit in `frontend/`, `backends/`, `apps/`, `tools/` or `kernel/`: build that
    part's checks - `claude-code`, `claude-config`,
    `python-tests` and `shell-embedded` for `backends/claude-code`,
-   `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
+   `shell-script-tests` for a `.bats` suite, but `agent-context` for the one in
+   `apps/agent-context` and for any edit that changes what an agent is given,
+   such as in `frontend/`, `playwright`, `qa` (Linux only)
    and `just tech ts` for `apps/playwright`,
    `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
    A `modules/<x>` edit builds its check the same way (`<name>-module`).

@@ -45,9 +45,9 @@ commit_text() {
   grep -q '^<<<<<<<' "$lock"
   write_text "Be very brief and kind."
 
-  update --base main >"$BATS_TEST_TMPDIR/first"
+  update main >"$BATS_TEST_TMPDIR/first"
   cmp "$built" "$lock"
-  update --base main >"$BATS_TEST_TMPDIR/second"
+  update main >"$BATS_TEST_TMPDIR/second"
 
   cmp "$built" "$lock"
   cmp "$BATS_TEST_TMPDIR/first" "$BATS_TEST_TMPDIR/second"
@@ -63,7 +63,7 @@ commit_text() {
   commit "older"
   write_text "Be kind."
 
-  run --separate-stderr update --base main
+  run --separate-stderr update main
 
   [ "$status" -eq 0 ]
   [[ $stderr == *"not a lock"* ]]
@@ -76,7 +76,7 @@ commit_text() {
   echo "the lock before" >"$lock"
   commit "before"
 
-  run --separate-stderr update --base gone
+  run --separate-stderr update gone
 
   [ "$status" -eq 2 ]
   [[ $stderr == *gone* ]]
