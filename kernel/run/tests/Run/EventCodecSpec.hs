@@ -2205,6 +2205,13 @@ eventGoldens =
                     (Just (About qid (Chose "B")))
                 )
                 (Just 4)
+           , Instructed
+                ( Instruction
+                    AutonomousInstruction
+                    (verbatim "run the roadmap without me")
+                    Nothing
+                )
+                Nothing
            ]
     , Launched (launchIn (SessionId "s1")) :| []
     , UserNeeded

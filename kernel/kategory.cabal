@@ -736,6 +736,7 @@ library run-testlib
     , kategory:facts-requirements-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:flows-architect

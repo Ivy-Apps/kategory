@@ -211,6 +211,8 @@ hard_stop_crossed	1	{"tokens":300000}
 held	1	{"task":"t1","breakdown":9,"url":"https://github.com/o/r/pull/7"}
 implement.done	1	{"head_sha":"0123456789abcdef0123456789abcdef01234567","touches":["interface","data_model","auth"]}
 input_repaired	1	{"flag":"--tasks","given":"t1, t2","read_as":"t1,t2"}
+instructed	1	{"instruction_kind":"autonomous","text":"merge the docs too","replaces":4}
+instructed	1	{"instruction_kind":"autonomous","text":"run the roadmap without me,\nmerge what is green"}
 instructed	1	{"instruction_kind":"goal","text":"Ship the stopgap rows.\nKeep it small."}
 instructed	1	{"instruction_kind":"permission","text":"you may rebase the epic"}
 instructed	1	{"instruction_kind":"rule","text":"K52 B","about":{"qid":"c1:3","reply":"chose","answer":"B"},"replaces":4}
@@ -353,6 +355,37 @@ round/review/round/align_plan.done	1	{}
 round/risk.enough	1	{}
 round/triage.done	1	{"verdicts":[{"kind":"legacy","text":"the docs build","outcome":"not_met"}]}
 round/triage.regroup	1	{}
+roadmap_code_taken_out	1	{"item":"handover","lower":"architecture","how":"rebased onto main without its commits"}
+roadmap_deploy_live	1	{"item":"handover"}
+roadmap_deploy_requested	1	{"item":"handover"}
+roadmap_item_added	1	{"item":"handover","issues":["https://github.com/o/r/issues/272","https://github.com/o/r/issues/7"],"brief":"r7f2:12","role":"10x-engineer","after":["architecture","log"],"until":"live","pr_url":"https://github.com/o/r/pull/7","source":{"kind":"taken_from","line":"a1:9"}}
+roadmap_item_added	1	{"item":"log","issues":[],"brief":"r7f2:12","role":"engineer","after":[],"until":"merged","source":{"kind":"added_here"}}
+roadmap_item_building	1	{"item":"handover","session_id":"s1","bases":["architecture","log"]}
+roadmap_item_building	1	{"item":"log","session_id":"s1","bases":[]}
+roadmap_item_changed	1	{"item":"handover","issues":["https://github.com/o/r/issues/272"],"brief":"r7f2:14","role":"10x-engineer","after":["architecture","log"],"until":"live"}
+roadmap_item_changed	1	{"item":"handover","issues":[],"brief":"r7f2:14","role":"engineer","after":[],"until":"merged"}
+roadmap_item_changed	1	{"item":"log"}
+roadmap_item_dropped	1	{"item":"handover"}
+roadmap_item_moved_first	1	{"item":"handover"}
+roadmap_item_parked	1	{"item":"handover","park":{"kind":"failed","why":"the build broke twice"}}
+roadmap_item_parked	1	{"item":"handover","park":{"kind":"needs_user","step":"log in to the registry"}}
+roadmap_item_pr_set	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7"}
+roadmap_item_released	1	{"item":"handover","release":{"kind":"changed","what":"a new brief"}}
+roadmap_item_released	1	{"item":"handover","release":{"kind":"user_did","words":"done,\nI logged in"}}
+roadmap_pr_left_open	1	{"item":"handover","head_sha":"0123456789abcdef0123456789abcdef01234567","why":"a flaky check"}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"can_merge"}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"agent_at_work"}}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"blocked"}}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"changes_requested"}}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"commented"}}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"conflicting"}}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"lacks_head_of","items":["architecture","log"]}}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"not_approved"}}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"other_base"}}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"closed"}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"merged"}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"unfinished","pending":"checks_running"}}
+roadmap_pr_seen	1	{"item":"handover","pr_url":"https://github.com/o/r/pull/7","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"unfinished","pending":"needs_work"}}
 ruled	1	{"qid":"c1:3","answer":"v2","reason":"the docs say so","cost":"an hour","basis":{"kind":"event","event":"h:0123456789abcdef"}}
 ruled	1	{"qid":"c1:3","answer":"v2","reason":"the docs say so","cost":"an hour","basis":{"kind":"event","event":"r7f2:4"}}
 ruled	1	{"qid":"c1:3","answer":"v2","reason":"the docs say so","cost":"an hour","basis":{"kind":"none"},"important":true}
