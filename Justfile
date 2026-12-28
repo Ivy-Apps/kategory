@@ -11,12 +11,35 @@ lint:
 
 # The rules live in deslop/rules/, the kernel's in kernel/deslop/rules/.
 # `deslop explore .` draws the graph into deslop/diagram/index.html.
+# `rules-check` holds the rules to their word: each pattern names a module, and
+# each rule goes red on its planted fault in faults.yaml.
 # See docs/adr/0008-deslop-enforces-the-architecture.md.
 #
 # Check the module graph against the architecture rules
-architecture: && _prelude-io-fault
-    deslop check .
+architecture: _quiet && _prelude-io-fault
     deslop check kernel
+    rules-check alive .
+    rules-check faults .
+    rules-check faults kernel
+
+# `deslop check .`, and red where Deslop exits 0 all the same: on a WARNING,
+# such as no rules loaded, and on a break its baseline accepts. Colour codes
+# come before WARNING, so it is matched anywhere.
+[private]
+_quiet:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out=$(deslop check . 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
+    printf '%s\n' "$out"
+    [[ $out == *Checked* && $out != *WARNING* ]] || {
+      echo "ERROR: deslop check . must check the modules and warn of nothing." >&2
+      exit 1
+    }
+    accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml)
+    [[ -z $accepted ]] || {
+      printf 'ERROR: deslop/baseline.yaml may accept only a path Deslop cannot resolve. Fix these:\n%s\n' "$accepted" >&2
+      exit 1
+    }
 
 # hlint never says that a rule matches nothing, so this plants a break of the
 # one on Prelude's IO: refused in a pure module, allowed in the app.
