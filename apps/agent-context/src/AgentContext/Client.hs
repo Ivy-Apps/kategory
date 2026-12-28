@@ -6,6 +6,7 @@ module AgentContext.Client (
     Client (..),
     Source (..),
     expand,
+    withoutFrontmatter,
     Listed (..),
     listing,
     description,
@@ -58,7 +59,7 @@ expand client source text = case source of
             withArguments brief = Text.replace "$ARGUMENTS" brief withDir
             withDir = maybe body (\path -> Text.replace "${CLAUDE_SKILL_DIR}" path body) dir
   where
-    body = maybe text snd (frontmatter text)
+    body = withoutFrontmatter text
     noArguments = ""
 
 -- | A name in one of a client's lists.
@@ -105,6 +106,9 @@ isPlain value =
   where
     startsOther = Text.any (`Text.elem` "-?:,[]{}#&*!|>'\"%@`") (Text.take 1 value)
     holdsOther = any (`Text.isInfixOf` value) [": ", " #"]
+
+withoutFrontmatter :: Text -> Text
+withoutFrontmatter text = maybe text snd (frontmatter text)
 
 -- | The lines between the @---@ at the top, and the text after them.
 frontmatter :: Text -> Maybe ([Text], Text)

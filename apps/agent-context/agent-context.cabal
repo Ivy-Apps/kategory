@@ -30,6 +30,7 @@ library
     AgentContext.Canonical
     AgentContext.Client
     AgentContext.Lock
+    AgentContext.Manifest
     AgentContext.Report
     AgentContext.Section
 
@@ -44,7 +45,12 @@ executable agent-context
   import:         shared-properties
   hs-source-dirs: app
   main-is:        Main.hs
-  build-depends:  optparse-applicative
+  build-depends:
+    , agent-context
+    , bytestring
+    , containers
+    , optparse-applicative
+    , text
 
 -- The unit and property specs. Its Main exports `spec` for the quick runners.
 test-suite agent-context-test
@@ -60,6 +66,7 @@ test-suite agent-context-test
     AgentContext.Gen
     AgentContext.LockGen
     AgentContext.LockSpec
+    AgentContext.ManifestSpec
     AgentContext.ReportSpec
     AgentContext.SectionSpec
     Specs
@@ -82,7 +89,16 @@ test-suite agent-context-e2e
   build-tool-depends: hspec-discover:hspec-discover
   hs-source-dirs:     e2e
   main-is:            Main.hs
-  other-modules:      UsageSpec
+  other-modules:
+    LockSpec
+    UsageSpec
+
   build-depends:
+    , aeson
+    , bytestring
+    , directory
+    , filepath
     , hspec
     , process
+    , temporary
+    , text

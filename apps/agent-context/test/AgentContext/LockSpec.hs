@@ -5,8 +5,6 @@ import AgentContext.LockGen (genLock, lockOf, name)
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Foldable (for_)
-import Data.Map.Strict qualified as Map
-import Data.Set qualified as Set
 import Hedgehog (cover, forAll, (===))
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -52,8 +50,22 @@ spec = do
                 `shouldBe` Left (KeyWithoutText (name "role/skeptic") (Key "b.md"))
 
         it "refuses a flavor name with no context" $
-            mkLock Map.empty Map.empty (Map.singleton (Flavor "f") names)
-                `shouldBe` Left (NameWithoutContext (Flavor "f") (name "role/a"))
+            parse
+                ( replaced
+                    "[\n      \"b.md\",\n      \"lead/plain\""
+                    "[\n      \"b.md\",\n      \"lead/x\""
+                    sampleFile
+                )
+                `shouldBe` Left (NameWithoutContext (Flavor "opencode") (name "lead/x"))
+
+        it "refuses a flavor's text that is not there" $
+            parse
+                ( replaced
+                    "[\n      \"b.md\",\n      \"lead"
+                    "[\n      \"c.md\",\n      \"lead"
+                    sampleFile
+                )
+                `shouldBe` Left (EveryAgentWithoutText (Flavor "opencode") (Key "c.md"))
 
     describe "parseName" $
         it "refuses what is no name, or could be two" $
@@ -62,7 +74,6 @@ spec = do
                 ["lead", "role/", "skill/", "role/a/b", "role/plain", "lead/headless/plain"]
                 `shouldBe` replicate 6 Nothing
   where
-    names = Set.singleton (name "role/a")
     notALock = \case
         Left (NotALock _) -> True
         _ -> False
@@ -72,7 +83,7 @@ sample =
     lockOf
         [("b.md", ""), ("a.md", "## Coding style\n\233\n\n# C\n")]
         [("role/skeptic", ["b.md", "a.md"]), ("lead/plain", [])]
-        [("opencode", ["role/skeptic", "lead/plain"])]
+        [("opencode", ["role/skeptic", "lead/plain", "b.md"])]
 
 sampleFile :: ByteString
 sampleFile =
@@ -87,6 +98,7 @@ sampleFile =
         , "  },"
         , "  \"flavors\": {"
         , "    \"opencode\": ["
+        , "      \"b.md\","
         , "      \"lead/plain\","
         , "      \"role/skeptic\""
         , "    ]"

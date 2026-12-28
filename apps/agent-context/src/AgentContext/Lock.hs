@@ -4,6 +4,8 @@ reads which text.
 module AgentContext.Lock (
     Lock (texts, contexts, flavors),
     mkLock,
+    empty,
+    Item (..),
     Key (..),
     Row (..),
     rowOf,
@@ -48,21 +50,28 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Numeric.Natural (Natural)
 
-{- | Made by 'mkLock' only: a key in a context has its text, and a name in a
-flavor has its context.
+{- | Made by 'mkLock' only: a key in a context or a flavor has its text, and
+a name in a flavor has its context.
 -}
 data Lock = Lock
     { texts :: Map Key [Row]
     , contexts :: Map Name [Key]
     -- ^ In the order they are read.
-    , flavors :: Map Flavor (Set Name)
+    , flavors :: Map Flavor (Set Item)
     }
     deriving stock (Eq, Show)
+
+-- | What an install gives its agents.
+data Item
+    = Reads Name
+    | -- | A text all its agents get, beside their contexts.
+      EveryAgent Key
+    deriving stock (Eq, Ord, Show)
 
 mkLock ::
     Map Key [Row] ->
     Map Name [Key] ->
-    Map Flavor (Set Name) ->
+    Map Flavor (Set Item) ->
     Either Refusal Lock
 mkLock texts contexts flavors = do
     traverse_
@@ -75,11 +84,22 @@ mkLock texts contexts flavors = do
     traverse_
         (Left . uncurry NameWithoutContext)
         [ (flavor, name)
-        | (flavor, names) <- Map.toList flavors
-        , name <- toList names
+        | (flavor, items) <- Map.toList flavors
+        , Reads name <- toList items
         , Map.notMember name contexts
         ]
+    traverse_
+        (Left . uncurry EveryAgentWithoutText)
+        [ (flavor, key)
+        | (flavor, items) <- Map.toList flavors
+        , EveryAgent key <- toList items
+        , Map.notMember key texts
+        ]
     pure Lock {texts, contexts, flavors}
+
+-- | What a base with no lock yet has.
+empty :: Lock
+empty = Lock Map.empty Map.empty Map.empty
 
 -- | A text's path from the repo root.
 newtype Key = Key Text
@@ -169,6 +189,18 @@ nameIn :: Text -> Parser Name
 nameIn name =
     maybe (fail ("no such kind of name: " <> show name)) pure (parseName name)
 
+-- | A name starts with its kind. No text's path starts so.
+instance FromJSON Item where
+    parseJSON = withText "name or text" $ \item ->
+        if any (`Text.isPrefixOf` item) ["lead/", "role/", "skill/"]
+            then Reads <$> nameIn item
+            else pure (EveryAgent (Key item))
+
+itemText :: Item -> Text
+itemText = \case
+    Reads name -> nameText name
+    EveryAgent (Key key) -> key
+
 {- | JSON with sorted keys, a line per row, key and name, and a final newline: one
 changed section is one changed line.
 -}
@@ -181,7 +213,7 @@ write lock =
     flavors =
         part "flavors"
             . Map.mapKeys (\(Flavor flavor) -> flavor)
-            . fmap (map atom . sort . map nameText . toList)
+            . fmap (map atom . sort . map itemText . toList)
             $ lock.flavors
     texts =
         part "texts" . Map.mapKeys (\(Key key) -> key) . fmap (map rowLine) $
@@ -235,6 +267,7 @@ data Refusal
     | NotAsWritten
     | KeyWithoutText Name Key
     | NameWithoutContext Flavor Name
+    | EveryAgentWithoutText Flavor Key
     deriving stock (Eq, Show)
 
 refusalText :: Refusal -> Text
@@ -246,3 +279,5 @@ refusalText = \case
         nameText name <> " reads " <> key <> ", which has no text"
     NameWithoutContext (Flavor flavor) name ->
         "flavor " <> flavor <> " lists " <> nameText name <> ", which has no context"
+    EveryAgentWithoutText (Flavor flavor) (Key key) ->
+        "flavor " <> flavor <> " lists " <> key <> ", which has no text"

@@ -26,6 +26,8 @@ let
       bytestring,
       containers,
       cryptohash-sha256,
+      directory,
+      filepath,
       hedgehog,
       hspec,
       hspec-discover,
@@ -33,6 +35,7 @@ let
       hspec-hedgehog,
       optparse-applicative,
       process,
+      temporary,
       text,
     }:
     mkDerivation {
@@ -61,17 +64,24 @@ let
       ];
       executableHaskellDepends = [
         base
+        bytestring
+        containers
         optparse-applicative
+        text
       ];
       testHaskellDepends = [
+        aeson
         base
         bytestring
         containers
+        directory
+        filepath
         hedgehog
         hspec
         hspec-golden
         hspec-hedgehog
         process
+        temporary
         text
       ];
       testToolDepends = [ hspec-discover ];

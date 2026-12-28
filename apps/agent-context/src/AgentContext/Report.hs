@@ -4,6 +4,7 @@ module AgentContext.Report (
     Entry (..),
     Way (..),
     Readers (..),
+    Reader (..),
     Change (..),
     Place (..),
     render,
@@ -30,7 +31,7 @@ data Entry
       WholeFlavor Way Flavor
     | -- | A name in a flavor both locks have.
       Listed Way Flavor Name
-    | Reads Change Readers
+    | Reaches Change Readers
     deriving stock (Eq, Ord, Show)
 
 data Way = Lost | Gained
@@ -38,9 +39,15 @@ data Way = Lost | Gained
 
 data Readers
     = -- | In order, each once.
-      StartOf (NonEmpty Name)
-    | -- | No context of either lock holds the text.
+      ReadBy (NonEmpty Reader)
+    | -- | No reader of either lock gets the text.
       OnDemand
+    deriving stock (Eq, Ord, Show)
+
+data Reader
+    = -- | Whoever starts with this context.
+      StartOf Name
+    | EveryAgentOf Flavor
     deriving stock (Eq, Ord, Show)
 
 data Change
@@ -67,25 +74,36 @@ report old new =
         <> map (uncurry WholeFlavor) (onlyIn (flavors old) (flavors new))
         <> [ Listed way flavor name
            | (flavor, (before, after)) <- shared old.flavors new.flavors
-           , (way, name) <- onlyIn before after
+           , (way, name) <- onlyIn (namesIn before) (namesIn after)
            ]
-        <> [ Reads change (StartOf readers)
-           | (change, readers) <- Map.toList byChange
+        <> [ Reaches change (ReadBy reached)
+           | (change, reached) <- Map.toList byChange
            ]
-        <> map (`Reads` OnDemand) (changes (unheld old) (unheld new))
+        <> map (`Reaches` OnDemand) (changes (unheld old) (unheld new))
   where
     names lock = Map.keysSet lock.contexts
     flavors lock = Map.keysSet lock.flavors
     byChange =
         Map.fromListWith
             (flip (<>))
-            [ (change, name :| [])
-            | (name, (before, after)) <- shared old.contexts new.contexts
+            [ (change, reader :| [])
+            | (reader, (before, after)) <- shared (readers old) (readers new)
             , change <- changes (textsOf old before) (textsOf new after)
             ]
-    -- A text held on one side only is a line of its context already.
+    -- A text held on one side only is a line of its reader already.
     unheld lock = Map.toList (Map.withoutKeys lock.texts held)
-    held = foldMap (foldMap Set.fromList) [old.contexts, new.contexts]
+    held = foldMap (foldMap Set.fromList . readers) [old, new]
+
+namesIn :: Set Item -> Set Name
+namesIn items = Set.fromList [name | Reads name <- Set.toList items]
+
+-- | Everyone who gets texts, and which.
+readers :: Lock -> Map Reader [Key]
+readers lock =
+    Map.mapKeysMonotonic StartOf lock.contexts
+        <> Map.mapKeysMonotonic EveryAgentOf (everyAgent <$> lock.flavors)
+  where
+    everyAgent items = [key | EveryAgent key <- Set.toList items]
 
 onlyIn :: (Ord a) => Set a -> Set a -> [(Way, a)]
 onlyIn old new =
@@ -190,18 +208,18 @@ render entries =
 
 entryLines :: Entry -> NonEmpty Text
 entryLines = \case
-    Context Lost name -> readerText name <> ": start context gone" :| []
-    Context Gained name -> readerText name <> ": new start context" :| []
+    Context Lost name -> startText name <> ": start context gone" :| []
+    Context Gained name -> startText name <> ": new start context" :| []
     WholeFlavor Lost flavor -> flavorText flavor <> ": gone" :| []
     WholeFlavor Gained flavor -> flavorText flavor <> ": new" :| []
     Listed way flavor name ->
-        flavorText flavor <> ": " <> wayText way <> " " <> readerText name :| []
-    Reads change readers -> changeLines readers change
+        flavorText flavor <> ": " <> wayText way <> " " <> startText name :| []
+    Reaches change reached -> changeLines reached change
   where
     flavorText (Flavor flavor) = "flavor " <> flavor
 
 changeLines :: Readers -> Change -> NonEmpty Text
-changeLines readers = \case
+changeLines reached = \case
     WholeText way (Key key) -> readersFirst (wayText way <> " " <> key)
     TextOrder -> readersFirst "same texts in another order"
     OneSection way place bytes ->
@@ -214,11 +232,11 @@ changeLines readers = \case
     Moved from to -> placeText from :| ["moved to " <> placeText to, reach]
     SectionOrder (Key key) -> key :| ["same sections in another order", reach]
   where
-    readersFirst what = case readers of
-        StartOf names -> readersText names <> ": " <> what :| []
+    readersFirst what = case reached of
+        ReadBy several -> readersText several <> ": " <> what :| []
         OnDemand -> what :| [reach]
-    reach = case readers of
-        StartOf names -> "reaches: " <> readersText names
+    reach = case reached of
+        ReadBy several -> "reaches: " <> readersText several
         OnDemand -> "in no start context: read on demand"
     sizeText bytes = tshow bytes <> " bytes"
 
@@ -232,18 +250,24 @@ wayText = \case
     Gained -> "gained"
 
 -- | Up to three by name. More are counted per kind, a kind's only one named.
-readersText :: NonEmpty Name -> Text
-readersText names
-    | length names <= 3 = listed (NonEmpty.map readerText names)
-    | otherwise = listed (NonEmpty.map counted (NonEmpty.groupWith1 kindText names))
+readersText :: NonEmpty Reader -> Text
+readersText readBy
+    | length readBy <= 3 = listed (NonEmpty.map readerText readBy)
+    | otherwise =
+        listed (NonEmpty.map counted (NonEmpty.groupWith1 kindText readBy))
   where
     listed = Text.intercalate ", " . NonEmpty.toList
     counted = \case
-        name :| [] -> readerText name
-        several@(name :| _) -> tshow (length several) <> " " <> kindText name
+        reader :| [] -> readerText reader
+        several@(reader :| _) -> tshow (length several) <> " " <> kindText reader
 
-readerText :: Name -> Text
+readerText :: Reader -> Text
 readerText = \case
+    StartOf name -> startText name
+    EveryAgentOf (Flavor flavor) -> "every " <> flavor <> " agent"
+
+startText :: Name -> Text
+startText = \case
     Lead mode -> leadText mode
     RoleAsRoot mode role -> leadText mode <> " as " <> role.text
     Role role -> "role " <> role.text
@@ -253,12 +277,13 @@ readerText = \case
         Plain -> "the lead"
         Headless -> "the headless lead"
 
-kindText :: Name -> Text
+kindText :: Reader -> Text
 kindText = \case
-    Lead _ -> "leads"
-    RoleAsRoot _ _ -> "leads"
-    Role _ -> "roles"
-    Skill _ -> "skills"
+    StartOf (Lead _) -> "leads"
+    StartOf (RoleAsRoot _ _) -> "leads"
+    StartOf (Role _) -> "roles"
+    StartOf (Skill _) -> "skills"
+    EveryAgentOf _ -> "whole flavors"
 
 tshow :: (Show a) => a -> Text
 tshow = Text.pack . show

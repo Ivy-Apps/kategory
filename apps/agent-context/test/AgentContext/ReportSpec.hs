@@ -46,7 +46,7 @@ spec = do
                 place = Place {key = Key "a.md", section = SectionName "A"}
 
             report (sized 0) (sized 1)
-                `shouldBe` [Reads (Edited place 4 5) OnDemand]
+                `shouldBe` [Reaches (Edited place 4 5) OnDemand]
 
     describe "render" $ do
         golden "lost" $
@@ -98,6 +98,14 @@ spec = do
                     (edit engineering (const "## Coding style\nsmall\n\n# Engineering\ne\n") texts)
                     (edit "role/skeptic" reverse contexts)
                     []
+        golden "every-agent" $
+            rendered
+                (lockOf texts contexts [("opencode", [tests]), ("review", [tests])])
+                ( lockOf
+                    (edit tests (const "# Tests\nq\n") texts)
+                    contexts
+                    [("opencode", [tests]), ("review", [])]
+                )
         golden "flavor" $
             rendered
                 (lockOf texts contexts [("claude-code", map fst contexts), ("review", [])])
@@ -113,7 +121,7 @@ spec = do
 
 isMoved :: Entry -> Bool
 isMoved = \case
-    Reads (Moved _ _) _ -> True
+    Reaches (Moved _ _) _ -> True
     _ -> False
 
 -- | What the same change is, seen from the other side.
@@ -122,7 +130,7 @@ mirrored = \case
     Context way name -> Context (other way) name
     WholeFlavor way flavor -> WholeFlavor (other way) flavor
     Listed way flavor name -> Listed (other way) flavor name
-    Reads change readers -> Reads (back change) readers
+    Reaches change readers -> Reaches (back change) readers
   where
     other = \case
         Lost -> Gained
