@@ -32,14 +32,8 @@ import Facts.Workgraph.Data.Stored.Step.Fan (engineers)
 import Facts.Workgraph.Logic.Task (Notes (..), lookupTask)
 import Flows.Tenx.Logic.Flow (tenX)
 import Run.Event (Event (..))
-import Run.Fold (
-    Refusal,
-    RunState (..),
-    ScopedFan (..),
-    currentFan,
-    fanAt,
-    replay,
- )
+import Run.Fold (replay)
+import Run.State (Refusal, RunState (..), ScopedFan (..), currentFan, fanAt)
 import Run.Table (Steps)
 import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (loadSteps, scopedIn)

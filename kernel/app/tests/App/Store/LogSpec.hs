@@ -71,7 +71,7 @@ import Hedgehog.Range qualified as Range
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.EventCodec (eventRow, runRow)
 import Run.Fold (Append (..), append, replay)
-import Run.Fold qualified as Fold
+import Run.State qualified as State
 import Run.Testlib.EventGen (genEnvelope)
 import Run.Testlib.LogLines (inSession)
 import Run.Testlib.Payload.Fixtures (retiring)
@@ -658,7 +658,7 @@ hookOnce = \case
         , Right state <- replay g (first :| rest)
         , let next = hooked {seq = logged.rows + 1}
         , Right (Appended _) <-
-            append g state {Fold.seen = state.seen <> logged.seen} next ->
+            append g state {State.seen = state.seen <> logged.seen} next ->
             ([next], ())
     _ -> ([], ())
 

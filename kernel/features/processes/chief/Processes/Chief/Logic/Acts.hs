@@ -42,7 +42,7 @@ import Processes.Chief.Logic.RelayedAnswer (
     newestDecided,
  )
 import Run.Event (Envelope (..), Event (Chief), Source (Cli))
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Shared.Stored.Id (EventRef (..), RunId)
 import Shared.Stored.QId (QId)
 import Shared.Stored.Text (Verbatim, verbatimText)

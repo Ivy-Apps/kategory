@@ -57,7 +57,7 @@ import Processes.Hooks.Data.Stored.Observation (
     Quiet (..),
  )
 import Run.Event hiding (Resumed, Url)
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Run.Testlib.EventGen (actOn, asksAt, provenBy, ruleAbout)
 import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead)

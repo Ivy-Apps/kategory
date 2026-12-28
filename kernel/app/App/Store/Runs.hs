@@ -45,7 +45,8 @@ import Engine.Store.Table (
  )
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), placeOf)
-import Run.Fold (
+import Run.Lifecycle (Standing (..), StatusCase (..), statusName)
+import Run.State (
     Round (..),
     RunState (..),
     fuelOf,
@@ -54,7 +55,6 @@ import Run.Fold (
     recordedPr,
     standingOf,
  )
-import Run.Lifecycle (Standing (..), StatusCase (..), statusName)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.Fuel (Fuel, fuelName)
 import Shared.Stored.Id (RunId)

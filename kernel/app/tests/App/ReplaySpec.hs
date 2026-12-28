@@ -61,15 +61,9 @@ import Facts.Workgraph.View.Table qualified as Tasks
 import Processes.Handover.View.Packet (utf8Bytes)
 import Processes.Handover.View.Resume qualified as Resume
 import Run.Event (Envelope (..), Event (FindingVerified), eventType, stepTook)
-import Run.Fold (
-    Refusal (NoEdge),
-    RunState (..),
-    nodeName,
-    replay,
-    replayLenient,
-    standingOf,
- )
+import Run.Fold (replay, replayLenient)
 import Run.Lifecycle (Standing (RunActive, RunFinished))
+import Run.State (Refusal (NoEdge), RunState (..), nodeName, standingOf)
 import Run.Table (Steps)
 import Run.Testlib.Projected (inserted)
 import Run.Testlib.RunGen (

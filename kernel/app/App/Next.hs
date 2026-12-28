@@ -303,43 +303,45 @@ import Run.Commands (
 import Run.Event (Envelope (..), Event (Asked, Forwarded))
 import Run.Event qualified as Event
 import Run.Fold (
-    Answer (..),
     Budget (..),
-    RunState (..),
-    ScopedFan (..),
     Stuck (..),
     Triaging (..),
-    Worker (..),
-    WorkerNode (..),
-    askedAt,
-    askingChildren,
     awaitedBy,
     awaitedOpen,
     budgets,
     childFlowAt,
+    ledger,
+    onRound,
+    researchRespawnCap,
+    researchSpentText,
+    stuck,
+    stuckExits,
+    triaging,
+    upward,
+    usedUp,
+ )
+import Run.Role (RoleDef (..), SkipHere (..), fuelTakes, isPick, skipHere)
+import Run.Role qualified as Role
+import Run.State (
+    Answer (..),
+    RunState (..),
+    ScopedFan (..),
+    Worker (..),
+    WorkerNode (..),
+    askedAt,
+    askingChildren,
     correction,
     currentFan,
     fanAt,
     fanIn,
     fuelOf,
     given,
-    ledger,
-    onRound,
     planSettled,
     recordedPr,
-    researchRespawnCap,
-    researchSpentText,
     rungOf,
     shape,
-    stuck,
-    stuckExits,
-    triaging,
-    upward,
-    usedUp,
     verifiedOf,
  )
-import Run.Role (RoleDef (..), SkipHere (..), fuelTakes, isPick, skipHere)
-import Run.Role qualified as Role
 import Run.Strictness (Spawning (..), Strictness (..), spawning, strictness)
 import Run.Table (
     Row (notifies, runner, task),

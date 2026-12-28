@@ -62,8 +62,8 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Run.Event hiding (Url)
 import Run.Event qualified as Event (Url (..))
-import Run.Fold (RunState (..))
-import Run.Fold qualified as Fold (over)
+import Run.State (RunState (..))
+import Run.State qualified as State (over)
 import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
 import Run.Testlib.RunGen (flowGraph, replayedOn, tenXLog)
 import Shared.Stored.Artifact (
@@ -148,7 +148,7 @@ sessionEnd = Observed (SessionEnded EndedByLogout Nothing)
 -- | The run as chief closes it, dead: the end of the session that leads it, then a stop unless it was over.
 closedByChief :: Member -> Member
 closedByChief root
-    | Fold.over (rootOf root).state = ended
+    | State.over (rootOf root).state = ended
     | otherwise =
         logging
             (SessionId "chief")

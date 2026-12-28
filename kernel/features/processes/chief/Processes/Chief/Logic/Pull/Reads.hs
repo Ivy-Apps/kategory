@@ -63,7 +63,7 @@ import Processes.Chief.Logic.Pull.Query (
     pullsQueries,
  )
 import Processes.Chief.Logic.Waiting (Lead, leadOf)
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Shared.Stored.FlowName (LedFlow (TenX))
 import Shared.Stored.Id (RunId, SessionId (..))
 import Shared.Stored.StepArtifact (

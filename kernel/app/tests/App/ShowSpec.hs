@@ -67,9 +67,9 @@ import Run.Event (
         Took
     ),
  )
-import Run.Fold (RunState (..), Worker (..))
 import Run.Job (BriefPart (..), Job (..), Prompted (..))
 import Run.Role (leads)
+import Run.State (RunState (..), Worker (..))
 import Run.Table (agentRoles)
 import Run.Testlib.LogLines (fuelSet, logOf, start, started)
 import Run.Testlib.RunGen (

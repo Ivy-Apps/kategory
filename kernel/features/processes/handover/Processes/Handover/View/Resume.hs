@@ -145,7 +145,9 @@ import Run.Event (
     placeOf,
     spansOf,
  )
-import Run.Fold (
+import Run.Fold (unvoided)
+import Run.Lifecycle (Standing (..))
+import Run.State (
     Answer (..),
     RunState (..),
     askedAt,
@@ -154,9 +156,7 @@ import Run.Fold (
     recordedPr,
     standingOf,
     unarchived,
-    unvoided,
  )
-import Run.Lifecycle (Standing (..))
 import Run.Table (Steps)
 import Shared.List (lastMaybe)
 import Shared.Show (jsonText, sqlLoad, sqlText)

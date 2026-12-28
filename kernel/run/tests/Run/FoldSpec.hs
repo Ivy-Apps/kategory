@@ -193,10 +193,13 @@ import Run.Catalog (
  )
 import Run.Event hiding (Fresh, Merge)
 import Run.Event qualified as Event (SpanOrigin (Continues, Fresh))
-import Run.Fold hiding (Answer (..))
+import Run.Fold
 import Run.Fold qualified as Fold
+import Run.Lifecycle (Barred (..))
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
+import Run.State hiding (Answer (..))
+import Run.State qualified as State
 import Run.Testlib.ChiefGen (genAct, genItemKey)
 import Run.Testlib.EventGen (
     answeredHere,
@@ -262,6 +265,7 @@ import Run.Testlib.SpanLines (agentBegan, childSpawned)
 import Run.Testlib.Store.Fixtures qualified as Fixtures
 import Shared.Stored.Artifact qualified as Registry
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
+import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (nonBlankText)
@@ -1390,7 +1394,7 @@ spec = describe "Run.Fold" $ do
             $ let implementer = AgentRole "implementer"
                   briefed origin =
                     agentBegan origin implementer "Slice: s1\nBrief: v1\n"
-               in (`Fold.spanNode` SpanId 3)
+               in (`State.spanNode` SpanId 3)
                     <$> afterLog [briefed Event.Fresh, ended 1, briefed (Event.Continues (SpanId 1))]
                     `shouldBe` Right (Just OnNoNode)
         it
@@ -2352,15 +2356,15 @@ spec = describe "Run.Fold" $ do
     spanOf role = agentSpawned (AgentRole role) "do it"
 
 -- | These events after the fixtures' start.
-replayRun :: OpenGraph -> [Event] -> Either Fold.Refusal RunState
+replayRun :: OpenGraph -> [Event] -> Either State.Refusal RunState
 replayRun on = replay on . logOf . (started :|)
 
 -- | An engineer run's events after its start and this Fuel.
-engineerAt :: Fuel -> [Event] -> Either Fold.Refusal RunState
+engineerAt :: Fuel -> [Event] -> Either State.Refusal RunState
 engineerAt fuel = replayRun g . (fuelSet fuel :)
 
 -- | These events after the user's start of a run of the flow.
-replayFlow :: LedFlow -> OpenGraph -> [Event] -> Either Fold.Refusal RunState
+replayFlow :: LedFlow -> OpenGraph -> [Event] -> Either State.Refusal RunState
 replayFlow flow on = replay on . logOf . (byUser flow :|)
 
 -- | The user's start of a run of the flow, on its own PR.
@@ -2421,7 +2425,7 @@ retry =
         Routine
 
 -- | Refused as an event no edge takes where the run is.
-refusedNoEdge :: Either Fold.Refusal a -> Bool
+refusedNoEdge :: Either State.Refusal a -> Bool
 refusedNoEdge = \case
     Left (NoEdge _ _) -> True
     _ -> False
@@ -2482,7 +2486,7 @@ nameAt :: RunState -> Maybe Text
 nameAt = fmap stateNameText . atName
 
 -- | Refused as a spend past the named meter's cap, which allows this many at the run's Fuel.
-outOf :: Text -> Natural -> Either Fold.Refusal a -> Bool
+outOf :: Text -> Natural -> Either State.Refusal a -> Bool
 outOf meter most = \case
     Left (OutOfBudget cap n) -> someMeterName cap.meter == meter && n == most
     _ -> False
@@ -3439,7 +3443,7 @@ questions = describe "questions" $ do
             `shouldBe` replicate
                 2
                 ( Right
-                    [ Fold.Answer
+                    [ State.Answer
                         (Question (q 1) Design (oneLine "a question"))
                         yes
                         (StateName "implement")
@@ -4088,7 +4092,7 @@ shellLog ::
     OpenGraph ->
     Event ->
     [Sent] ->
-    Either Fold.Refusal (NonEmpty Envelope, RunState)
+    Either State.Refusal (NonEmpty Envelope, RunState)
 shellLog flow begun sends = do
     let first = line 0 begun
     state <- replay flow (first :| [])
@@ -4112,7 +4116,7 @@ appendAll ::
     NonEmpty Envelope ->
     RunState ->
     [Envelope] ->
-    Either Fold.Refusal RunState
+    Either State.Refusal RunState
 appendAll flow logged state = fmap snd . foldM step (logged, state)
   where
     step (sofar, now) envelope =

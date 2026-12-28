@@ -87,10 +87,11 @@ import Processes.Hooks.Logic.Hook (flowSkill, leadSkillName, resumePrompt)
 import Run.Caller (OwnRun (..))
 import Run.Claim (Claim (..), latestClaim)
 import Run.Event (Envelope (..), Event (SelfResumed), placeOf)
-import Run.Fold (RunState (..), standingOf)
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Place (claudeWorktreeIn)
+import Run.State (RunState (..), standingOf)
+import Run.State qualified as State
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
 import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.FlowName (LedFlow (..), fixedFuel, ledFlow)
@@ -456,7 +457,7 @@ notHeld pr head' roots = traverse_ Left (holding <> building <> mayHold)
     atWork =
         [ root
         | root <- roots
-        , not (Fold.over root.state)
+        , not (State.over root.state)
         , root.state.start.flow /= Leads Fleet
         ]
 

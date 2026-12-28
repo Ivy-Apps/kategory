@@ -28,8 +28,8 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Event
-import Run.Fold (Worker (..), WorkerNode (OnNoNode))
 import Run.Lifecycle (Standing (..))
+import Run.State (Worker (..), WorkerNode (OnNoNode))
 import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.Trigger (Trigger (..))
 import Shared.Testlib.IdGen (genTime)

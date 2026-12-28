@@ -132,9 +132,10 @@ import Run.Commands (
     voidCommand,
  )
 import Run.Event (Envelope (..), Event (SelfResumed, SessionStarted), placeOf)
-import Run.Fold (ChildId (..), Open (..), RunState (..))
-import Run.Fold qualified as Fold
+import Run.Fold (ChildId (..), Open (..))
 import Run.Lifecycle (Standing (..))
+import Run.State (RunState (..))
+import Run.State qualified as State
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
 import Shared.Show (jsonText, onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)
@@ -420,7 +421,7 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
             , harness = lastSaid (Just . (.harness)) scope
             , transcript = lastSaid (.transcript) scope
             , unfinished =
-                any ((/= RunFinished) . Fold.standingOf . (.state)) scope.roots
+                any ((/= RunFinished) . State.standingOf . (.state)) scope.roots
                     || any (isJust . unsettled) (heldBy scope)
             , working = [(root.state.run, one) | root <- scope.roots, one <- stillAtWork root]
             , releasable = foldMap (releases . (.state)) (runsOf scope)
@@ -443,7 +444,7 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
     handedOver =
         [ pr.url
         | (root, pr) <- readyPrs (map Read scope.roots)
-        , Fold.over root.state
+        , State.over root.state
         , isJust (lookup pr.url prs)
         ]
     -- A child's question waits in the run above too, whose word on it counts.
@@ -453,7 +454,7 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
             (sessionOf scope)
             pending.asking.question
             pending.waits
-            (Fold.standingOf state)
+            (State.standingOf state)
         | (state, pending) <-
             nubOrdOn
                 (\(_, pending) -> pending.asking.question.qid)
@@ -547,7 +548,7 @@ data Release
 while the run goes on or is reopened. The hand-back alone ends a child on no task.
 -}
 releases :: RunState -> Map RunId Release
-releases state = case Fold.standingOf state of
+releases state = case State.standingOf state of
     RunActive -> onTask AsItGoesOn
     RunFinished -> Map.empty
     RunStopped stop -> onTask (Reopened stop)
@@ -897,14 +898,14 @@ outputLine scope ending kept =
     backTo =
         [ "to go on with it, in that session: " <> reopenLine root.state.run
         | root <- closedRoots scope
-        , RunStopped _ <- [Fold.standingOf root.state]
+        , RunStopped _ <- [State.standingOf root.state]
         ]
     closed root =
         runIdText root.state.run
             <> " "
             <> flowText (flowOf root)
             <> ", "
-            <> case Fold.standingOf root.state of
+            <> case State.standingOf root.state of
                 RunFinished -> "finished"
                 RunStopped stop -> "stopped: " <> stopText stop
                 RunActive -> "not finished"
@@ -953,7 +954,7 @@ unsafeText = \case
 
 -- | An architect's run has no end of its own, so it never holds its session.
 goesOn :: Lineage -> Bool
-goesOn lineage = not (Fold.over lineage.state || isArchitect lineage)
+goesOn lineage = not (State.over lineage.state || isArchitect lineage)
 
 isArchitect :: Lineage -> Bool
 isArchitect lineage = lineage.state.start.flow == Leads Architect

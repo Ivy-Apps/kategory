@@ -169,20 +169,14 @@ import Processes.Hooks.Logic.Hook (
 import Run.Catalog (AnyStep (..))
 import Run.Commands (resumeInit)
 import Run.Event (Envelope (..), Event (Observed, SelfResumed), labelsOf)
-import Run.Fold (
-    Answer (..),
-    Holder (..),
-    RunState (..),
-    askedAt,
-    fanAt,
-    fanIn,
-    taskHolder,
- )
+import Run.Fold (Holder (..), taskHolder)
 import Run.Fold qualified as Fold
 import Run.Job (BriefPart (..), Found (..), Job (..))
 import Run.Job qualified as Job
 import Run.Role (leads, ledBy, runnerRole)
 import Run.Stall (Stall (..), Subject (..))
+import Run.State (Answer (..), RunState (..), askedAt, fanAt, fanIn)
+import Run.State qualified as State
 import Run.Strictness (Strictness, strictness)
 import Run.Table (
     Row (..),
@@ -333,7 +327,7 @@ replacedLines fan =
 reviewerLines :: RunState -> [Text]
 reviewerLines state =
     map
-        (Reviewer.reviewerLine (Fold.fuelOf state) state.reviewers)
+        (Reviewer.reviewerLine (State.fuelOf state) state.reviewers)
         (Work.nodesOf Reviewer.kind state.reviewers)
 
 {- | A gap by its seq, typed, with where it was met, who saw it, its
@@ -602,7 +596,7 @@ run is. The last two give the steps the role runs.
 data BriefRefusal
     = NoTask TaskId
     | NoGroup VerifierGroup
-    | NoNode Fold.Refusal
+    | NoNode State.Refusal
     | NoSuchSection StateName [StateName]
     | NoStepHere [StateName]
     deriving stock (Eq, Show)
@@ -674,7 +668,7 @@ sliceBrief ::
 sliceBrief steps g state agent slice = do
     found <-
         Bifunctor.first
-            (NoNode . Fold.SliceRefused . Work.SpanGraph)
+            (NoNode . State.SliceRefused . Work.SpanGraph)
             (Work.known Slice.kind slice state.slices)
     pure
         ( Text.unlines
@@ -826,11 +820,11 @@ reviewerBrief ::
 reviewerBrief steps g state agent slot = do
     found <-
         Bifunctor.first
-            (NoNode . Fold.ReviewerRefused . Reviewer.SpanRefused . Work.SpanGraph)
+            (NoNode . State.ReviewerRefused . Reviewer.SpanRefused . Work.SpanGraph)
             (Work.known Reviewer.kind slot state.reviewers)
     packed <-
         Bifunctor.first
-            (NoNode . Fold.ReviewRefused)
+            (NoNode . State.ReviewRefused)
             (packet state.run state.review slot)
     pure
         ( Text.unlines
@@ -916,7 +910,7 @@ reviewBrief state worktree flow =
         , fuelStep flow
         ]
   where
-    reviewed = case Fold.recordedPrUrl state of
+    reviewed = case State.recordedPrUrl state of
         Just pr -> "--pr " <> urlText pr
         Nothing -> "--base " <> maybe "<branch>" (branchText . (.base)) state.drafted
 

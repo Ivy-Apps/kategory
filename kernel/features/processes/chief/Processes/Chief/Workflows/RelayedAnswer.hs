@@ -58,9 +58,10 @@ import Run.Commands (
     slotName,
  )
 import Run.Event (Envelope (..), Event (Answered, Voided))
-import Run.Fold (RunState (..), pendingAt)
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
+import Run.State (RunState (..), pendingAt)
+import Run.State qualified as State
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (..))
@@ -224,7 +225,7 @@ recordedLine relay after events = did <> toQuestion <> aside <> "\n"
             )
         | otherwise =
             ( "told the agent: "
-            , case Fold.heldAnswer after relay.question.qid of
+            , case State.heldAnswer after relay.question.qid of
                 Just reply -> ", beside the answer " <> quoted (replyWords reply) <> ", which stands"
                 Nothing -> ", as the question is closed"
             )
@@ -245,7 +246,7 @@ notRecorded relay run failure =
     failure
         { what = "the answer to " <> qidText relay.question.qid <> " is NOT recorded"
         , why = failure.what <> ": " <> failure.why
-        , fixes = case Fold.standingOf <$> run of
+        , fixes = case State.standingOf <$> run of
             Just (RunStopped stop) -> case stop.reason of
                 Gave _ ->
                     pure
@@ -290,7 +291,7 @@ refusedBelow qid state why =
             <> maybe
                 "no answer to it"
                 (("the answer " <>) . quoted . replyWords)
-                (Fold.heldAnswer state qid)
+                (State.heldAnswer state qid)
         )
 
 below :: RunId -> Text -> Text

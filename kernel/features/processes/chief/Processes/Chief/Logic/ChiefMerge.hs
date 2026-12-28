@@ -34,7 +34,7 @@ import Processes.Chief.Logic.Lineage (Lineage (..), Member (..), everyRun)
 import Processes.Chief.Logic.Pull (Approval (..), PullState (..), Said)
 import Processes.Chief.Logic.Snapshot (Found (..))
 import Run.Event (Envelope (..), launches, placeOf)
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.MergedTree (Merged (..), TreeId)
 import Shared.Stored.StepArtifact (

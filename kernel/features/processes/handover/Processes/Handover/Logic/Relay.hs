@@ -123,9 +123,9 @@ import Run.Event (
         Spawning
     ),
  )
-import Run.Fold (RunState (..), Worker)
 import Run.Lifecycle (Standing (..))
 import Run.Role (leads)
+import Run.State (RunState (..), Worker)
 import Run.Strictness (Strictness)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (AbsPath)

@@ -31,7 +31,7 @@ import Processes.Chief.Testlib.LineageGen (
  )
 import Processes.Handover.Data.Stored.SelfResume (SelfResume (Revived))
 import Run.Event (Event (SelfResumed, SessionStarted))
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Run.Testlib.LogLines (start)
 import Run.Testlib.RunGen (childLead)
 import Shared.Stored.FlowName (LedFlow (..))

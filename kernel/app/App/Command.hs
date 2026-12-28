@@ -331,17 +331,18 @@ import Run.Event (
     ),
  )
 import Run.Event qualified as Event
-import Run.Fold (
-    Answer (about, given),
-    Refusal (..),
-    Retierable (..),
-    RunState (..),
- )
 import Run.Fold qualified as Fold
 import Run.Job (BriefPart (..))
 import Run.Lifecycle (Barred (..))
 import Run.Role (RoleDef (..), fuelTakes)
 import Run.Role qualified as Role
+import Run.State (
+    Answer (about, given),
+    Refusal (..),
+    Retierable (..),
+    RunState (..),
+ )
+import Run.State qualified as State
 import Run.Strictness (
     Hatch (HandSpawn, PipedHandback),
     Strictness (..),
@@ -4063,7 +4064,7 @@ explain g strict fuel at = \case
     -- A child's event where the run stands at its fan-out's breakdown or merge: its own state takes it.
     NoEdge _ event
         | event.outcome `elem` [spawnedOutcome, handedBackOutcome]
-        , Just scoped <- Fold.fanAt at ->
+        , Just scoped <- State.fanAt at ->
             refused
                 (eventText event)
                 ( "the run is at "
@@ -4261,7 +4262,7 @@ explain g strict fuel at = \case
                     ( "an agent is at work on tasks: "
                         <> Text.unwords (map taskIdText (toList tasks))
                     )
-                    ( case Fold.fanAt at of
+                    ( case State.fanAt at of
                         Just scoped ->
                             override (fanState scoped)
                                 `commented` "then edit the breakdown in place: add, change, drop or park a task"
@@ -4583,12 +4584,12 @@ explain g strict fuel at = \case
             "no line the run replays has it: none does, it is voided, or it is a void"
             (voidCommand (slot SeqSlot) `commented` "the seq of a line state dump prints")
     VoidBreaks n broke -> case broke of
-        Fold.StartGone ->
+        State.StartGone ->
             refused
                 ("the void of " <> tshow n)
                 "it is the run's started line: the log without it has no run"
                 (goOn `commented` "the run keeps its started line")
-        Fold.BreaksAt later refusal ->
+        State.BreaksAt later refusal ->
             let broken = explain g strict fuel at refusal
              in refused
                     ("the void of " <> tshow n)
@@ -5415,7 +5416,7 @@ unknownEvent g state name = case Fold.forkingFlow g state.at of
         At place ->
             [ (eventText event, commandOf event)
             | (event, edge) <- shownEdges g place
-            , fuelTakes (Fold.fuelOf state) place.name event
+            , fuelTakes (State.fuelOf state) place.name event
             , recordable g place event edge
             , byHand (strictness state.start) event.outcome
             ]
@@ -5476,12 +5477,12 @@ retryOf retrying state task = case ( Task.lookupTask fan task
     (Nothing, _) -> Left (refused "the breakdown has no such task" "state show")
     (Just _, Nothing) -> Left (refused "no stopped child of it awaits triage" "state next")
     (Just _, Just (child, _))
-        | not (Work.retryLeft Task.kind (Fold.fuelOf state) fan task) ->
+        | not (Work.retryLeft Task.kind (State.fuelOf state) fan task) ->
             Left
                 ( refused
                     ( tshow (Work.tries Task.kind fan task)
                         <> " tries (children and reopens), "
-                        <> retriesSpent (atFuel (Fold.fuelOf state) Task.kind.runsAs.retries)
+                        <> retriesSpent (atFuel (State.fuelOf state) Task.kind.runsAs.retries)
                     )
                     -- A Stuck question with its retry spent is the user's ('Ask.OneRetry'): forwarded, never ruled here.
                     ( "state ask --kind Stuck --from "
@@ -5551,7 +5552,7 @@ again the fold judges (the same one is no news).
 -}
 answeredQid :: RunState -> Text -> Either Failure QId
 answeredQid state raw = case parseQId raw of
-    Just qid | Just _ <- Fold.heldAnswer state qid -> Right qid
+    Just qid | Just _ <- State.heldAnswer state qid -> Right qid
     _ -> openQid state raw
 
 {- | A question the run has open, by the id typed: a malformed one or one

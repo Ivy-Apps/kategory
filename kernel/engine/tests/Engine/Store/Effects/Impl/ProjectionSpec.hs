@@ -203,9 +203,9 @@ import Run.Event (
     stepTook,
  )
 import Run.Event qualified as Event
-import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
 import Run.Role (graphOf)
+import Run.State (RunState (..))
 import Run.Testlib.EventGen (answeredHere)
 import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
 import Run.Testlib.Projected (Row, inserted, projectionRows)

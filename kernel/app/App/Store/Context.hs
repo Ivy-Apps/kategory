@@ -52,7 +52,7 @@ import Facts.Notes.Data.Stored.Stopgap (
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Event (Envelope (..), Event (..), labelsOf)
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Shared.Json (jsonText)
 import Shared.Stored.Artifact (
     Artifact (..),

@@ -138,17 +138,15 @@ import Run.Event (
     tookIn,
  )
 import Run.Event qualified as Event
-import Run.Fold (
+import Run.Fold (childFan, forks, returnOf)
+import Run.Role (leads)
+import Run.State (
     RunState (..),
     ScopedFan (..),
     WorkerNode (OnSlice),
     askedAt,
-    childFan,
     fanIn,
-    forks,
-    returnOf,
  )
-import Run.Role (leads)
 import Run.Table (Row (..), Runner (..), Steps, familyOf, row, stepsRunBy)
 import Shared.List (lastMaybe)
 import Shared.Stored.Fuel (Area, parseByName)

@@ -556,21 +556,15 @@ import Run.Event (
     spansOf,
  )
 import Run.Event qualified as Event
-import Run.Fold (
-    Append (..),
-    RequirementsAt (..),
-    RunState (..),
-    WorkerNode (..),
-    askedAt,
-    goalOf,
-    replay,
- )
+import Run.Fold (Append (..), RequirementsAt (..), replay)
 import Run.Fold qualified as Fold
 import Run.Job (BriefPart (..))
 import Run.Job qualified as Job
 import Run.Lifecycle (statusName)
+import Run.Lifecycle qualified as Lifecycle
 import Run.Place (Relocation (Moves, Stays), relocate)
 import Run.Place qualified as Place
+import Run.Revisions qualified as Revisions
 import Run.Role (RoleDef (..), graphOf)
 import Run.Role qualified as Role
 import Run.Stall (
@@ -580,6 +574,8 @@ import Run.Stall (
     stallAfter,
     stalls,
  )
+import Run.State (RunState (..), WorkerNode (..), askedAt, goalOf)
+import Run.State qualified as State
 import Run.Strictness (Hatch, Strictness (..), spawning, strictness)
 import Run.Table (Steps, familyOf, parseRoles, parseSteps)
 import Run.Wake qualified as Wake
@@ -1246,7 +1242,7 @@ spawnRefusalIn ::
     Maybe ToolCallId ->
     Maybe SpawnRefusal
 spawnRefusalIn session run spawned toolCall
-    | Fold.over run.state = Nothing
+    | State.over run.state = Nothing
     | otherwise =
         Relay.spawnRefusal
             (Relay.spawnMode (drainPace run.state.start.flow) (Relay.modeOf session logged))
@@ -1546,7 +1542,7 @@ nothing.
 reviewerHandback ::
     Stamp -> Loaded -> AgentRole -> Review.Slot -> ReadAhead -> Text -> Plan
 reviewerHandback stamp run role reviewer ahead message
-    | Reviewer.holds (Fold.fuelOf run.state) reviewer move run.state.reviewers =
+    | Reviewer.holds (State.fuelOf run.state) reviewer move run.state.reviewers =
         reviewerAlready run.state.review.rejected reviewer move
     | otherwise =
         Plan
@@ -1569,7 +1565,7 @@ reviewerHandback stamp run role reviewer ahead message
             run.state
             role
             Nothing
-            (Just (Fold.OnReviewer reviewer))
+            (Just (State.OnReviewer reviewer))
             (WithHandback told' message)
 
 {- | What a reviewer's hand-back tells, and the events it adds, which the run
@@ -1593,7 +1589,7 @@ reviewerTold ::
 reviewerTold stamp run role reviewer by ahead message =
     case Attempt.attemptCtx
         run.state.start.flow
-        (Fold.fuelOf run.state)
+        (State.fuelOf run.state)
         run.state.review
         run.state.reviewers
         reviewer
@@ -1672,7 +1668,7 @@ spanEnd state span' spanEnding usage head' =
     (endSource,) <$> Fold.endSpan state span' spanEnding usage head'
   where
     endSource
-        | Fold.spanOpen state span' = spanEndedSource state.run span'
+        | State.spanOpen state span' = spanEndedSource state.run span'
         | otherwise = spanReplacedSource state.run span'
 
 {- | A slice's worker stopped with its span, as @state slice stopped@
@@ -1684,9 +1680,9 @@ span ends.
 sliceHalted :: RunState -> SpanLink -> [(Source, Event)]
 sliceHalted state link =
     [ (sliceStoppedSource link.run link.spanId, SliceMoved slice WorkerStopped)
-    | not (Fold.over state)
-    , Just (OnSlice slice) <- [Fold.spanNode state link.spanId]
-    , not (Slice.holds (Fold.fuelOf state) slice WorkerStopped state.slices)
+    | not (State.over state)
+    , Just (OnSlice slice) <- [State.spanNode state link.spanId]
+    , not (Slice.holds (State.fuelOf state) slice WorkerStopped state.slices)
     , Right _ <- [Work.known Slice.kind slice state.slices]
     ]
 
@@ -2250,7 +2246,7 @@ continuedLines ::
     Loaded ->
     ([Envelope], Either Failure (Maybe SpanLink))
 continuedLines agent head' link stamp run =
-    case (Fold.spanNode run.state link.spanId, lookup link.spanId (spansOf run.logged)) of
+    case (State.spanNode run.state link.spanId, lookup link.spanId (spansOf run.logged)) of
         (Nothing, Just start) ->
             let continuation =
                     maybe
@@ -2621,7 +2617,7 @@ sliceSent steps state spawn =
                     (Slice.liveVersion state.slices slice)
                     (Slice.briefVersion spawn.brief)
                 )
-    , not (Slice.holds (Fold.fuelOf state) slice sent state.slices)
+    , not (Slice.holds (State.fuelOf state) slice sent state.slices)
     ]
 
 -- | The reviewer's slot a spawn's brief names, if its role takes one.
@@ -2632,26 +2628,27 @@ reviewerSlot steps spawn = Reviewer.briefSlot (familyOf steps spawn.role) spawn.
 recorded: the fold skips such a span, so the lead would never learn its
 brief names no slot.
 -}
-reviewerUnplanned :: Reviewer.ReviewerWork -> Review.Slot -> Maybe Fold.Refusal
+reviewerUnplanned :: Reviewer.ReviewerWork -> Review.Slot -> Maybe State.Refusal
 reviewerUnplanned reviewers slot =
-    Fold.ReviewerRefused <$> Reviewer.unplanned slot reviewers
+    State.ReviewerRefused <$> Reviewer.unplanned slot reviewers
 
 {- | A reviewer's worker its slot takes no more, as one past its cap of
 workers, refused as it starts and never logged: the fold skips such a
 span ('Reviewer.spanned'), so an older log written under looser caps
 replays.
 -}
-reviewerSpent :: RunState -> Review.Slot -> Maybe Fold.Refusal
+reviewerSpent :: RunState -> Review.Slot -> Maybe State.Refusal
 reviewerSpent state slot =
-    Fold.ReviewerRefused <$> Reviewer.spent (Fold.fuelOf state) slot state.reviewers
+    State.ReviewerRefused
+        <$> Reviewer.spent (State.fuelOf state) slot state.reviewers
 
 {- | A verifier spawned on a prompt the lead wrote itself, not its brief as
 printed, refused as it starts and never logged: the lead's own brief
 drops the gathered sources the verifier checks against.
 -}
-verifierUnbriefed :: Steps -> Spawn -> Maybe Fold.Refusal
+verifierUnbriefed :: Steps -> Spawn -> Maybe State.Refusal
 verifierUnbriefed steps spawn =
-    Fold.VerifierUnbriefed
+    State.VerifierUnbriefed
         <$> Verifier.unbriefed (familyOf steps spawn.role) spawn.brief
 
 {- | The span a spawn starts. The caller's own span is the parent only in this
@@ -2803,7 +2800,7 @@ spanIn :: RunId -> Maybe SpanLink -> Maybe SpanId
 spanIn run = fmap (.spanId) . Monad.mfilter ((== run) . (.run))
 
 -- | A refusal of the run's own as a hook tells it.
-refusedText :: Text -> Loaded -> Fold.Refusal -> Text
+refusedText :: Text -> Loaded -> State.Refusal -> Text
 refusedText sub run = failureText sub . explainIn run.g run.state
 
 {- | What the run found says to a hook, its log locked. A run that is over, bound
@@ -2884,7 +2881,7 @@ handbackAnswer steps call found handback = do
     spanRead link =
         HandbackSpan link <$> lift (spanHead link) <*> ExceptT (spanAhead link)
     spanAhead link =
-        readAhead link.run (\state -> Fold.spanNode state link.spanId) handback.message
+        readAhead link.run (\state -> State.spanNode state link.spanId) handback.message
     -- GitHub unread is no PR: the hook speaks.
     runPr = fromRight Nothing . pullRequestOf <$> (Gh.prView =<< runPrRef)
 
@@ -2915,7 +2912,7 @@ handbackSettled steps handback spanned locked@(LockedRun stamp run) =
     agentId = handback.agent.agentId
     sources = hookSources run.state.run handback.agent role message
     own = spanIn run.state.run ((.link) <$> spanned)
-    node = Fold.spanNode run.state =<< own
+    node = State.spanNode run.state =<< own
     -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
     pipedFirst = any (endedWithHandback (keptLines run)) own
     {- A reviewer never comes here: its family is spawned beside the advice, and the run
@@ -2934,7 +2931,7 @@ handbackSettled steps handback spanned locked@(LockedRun stamp run) =
                 role
                 agentId
                 child
-                (Fold.nodeSlice =<< node)
+                (State.nodeSlice =<< node)
                 message
             )
     settled plan =
@@ -3962,7 +3959,7 @@ changeGap ref change = case change of
             plan
             unknown
             fix
-    unknown = Fold.UnknownGap ref.seq change []
+    unknown = State.UnknownGap ref.seq change []
     fix = "state resume" `commented` "it names the open gaps, each as run:seq"
 
 {- | The move of gap @gap@, refused while it is linked to a gap that still
@@ -4016,7 +4013,7 @@ notLinked ::
 notLinked named gap change =
     for_ (GapCluster.linkedTo named gap) $ \_ ->
         Left . Refusing . FoldRefused $
-            Fold.GapLinked gap (GapCluster.rootOf named gap) change
+            State.GapLinked gap (GapCluster.rootOf named gap) change
 
 {- | Every gap of this run and the runs beside it, each replayed leniently,
 by its status. A run beside that does not read or replay holds no gap.
@@ -4052,13 +4049,13 @@ closeNeed ref note = runExceptT $ do
     sameTree <- lift $ (==) <$> rootRun caller <*> rootRun ref.run
     Monad.unless sameTree $ do
         state <- ExceptT (replayedRun caller)
-        except . Left . outsideRunTree ref caller $ Fold.openNeeds state
+        except . Left . outsideRunTree ref caller $ State.openNeeds state
     ExceptT $
         inRunOf
             replayed
             ref
             (UserNeededDone ref.seq note)
-            (Fold.NoOpenNeed ref.seq [])
+            (State.NoOpenNeed ref.seq [])
             ("state resume" `commented` "it lists what is owed to the user, each as run:seq")
 
 {- | The run a run's tree grows from: its parent's root, else itself. A run
@@ -4079,7 +4076,7 @@ inRunOf ::
     (RunId -> NonEmpty Envelope -> Either Failure (OpenGraph, RunState)) ->
     EventRef ->
     Event ->
-    Fold.Refusal ->
+    State.Refusal ->
     Text ->
     Eff es (Either Failure Text)
 inRunOf replaying ref event =
@@ -4103,7 +4100,7 @@ inRunWith ::
     (RunId -> NonEmpty Envelope -> Either Failure (OpenGraph, RunState)) ->
     EventRef ->
     ([(RunId, Either Log.Unread Log.Logged)] -> Loaded -> Either Unplanned Plan) ->
-    Fold.Refusal ->
+    State.Refusal ->
     Text ->
     Eff es (Either Failure Text)
 inRunWith lock replaying ref plan unknown fix = do
@@ -4411,7 +4408,7 @@ resnapshotting stamp again run events
   where
     handsOver = not (null [() | HandedOver _ <- events])
     ends = case commit stamp run (map (Cli,) events) of
-        Right (_, after) -> not (Fold.over run.state) && Fold.over after.state
+        Right (_, after) -> not (State.over run.state) && State.over after.state
         Left _ -> False
     skippedLine path =
         "skipped " <> pathText path <> ": gone or unreadable, its last snapshot kept\n"
@@ -5757,7 +5754,7 @@ provenFor chief claim picked relay = runExceptT $ do
                     | otherwise -> pure ProvenAnswer.FileUnread
             except
                 . bimap
-                    (Proven.refused qid (Fold.heldAnswer root.state qid) claim)
+                    (Proven.refused qid (State.heldAnswer root.state qid) claim)
                     (\proven -> (proven.proof, Just proven.line))
                 . judged
                 $ searched
@@ -5960,7 +5957,7 @@ closeDead launched aim = runErrorNoCallStack $ do
     closedBy stamp loaded = do
         (ended, after) <-
             commit (Stamp stamp.ts stamp.head (Just aim.session)) loaded (endOf loaded)
-        if Fold.over after.state
+        if State.over after.state
             then Right (ended, DeadRuns.WasOver)
             else do
                 -- By chief's session: a later line of the dead one would undo its end.
@@ -7213,7 +7210,7 @@ relaySuccessor steps site = do
       where
         starting = (run.state.run, Relay.origin events, worktreeOf started run.logged)
         events = keptEvents run
-        decided = Relay.relay (Fold.standingOf run.state) (drainOf steps run.state) events
+        decided = Relay.relay (State.standingOf run.state) (drainOf steps run.state) events
         started = run.state.start
         title =
             Relay.titleText
@@ -7406,10 +7403,10 @@ wake step =
                 (Unwatched ("run " <> runIdText found <> " logged nothing: no lead to wake\n"))
         Ran result -> result
     act stamp run = case step of
-        Arm -> case Fold.standingOf run.state of
-            Fold.RunActive -> logged stamp run (Observation.WakeArmed (quietOf stallAfter)) Said
-            Fold.RunStopped _ -> ([], Right (Unwatched (ended run "is stopped")))
-            Fold.RunFinished -> ([], Right (Unwatched (ended run "finished")))
+        Arm -> case State.standingOf run.state of
+            Lifecycle.RunActive -> logged stamp run (Observation.WakeArmed (quietOf stallAfter)) Said
+            Lifecycle.RunStopped _ -> ([], Right (Unwatched (ended run "is stopped")))
+            Lifecycle.RunFinished -> ([], Right (Unwatched (ended run "finished")))
         Poll -> ([], Right (polled run.state.run (Wake.childEnded run.logged)))
         Check ->
             let quiet = quietOf (Wake.quietFor stamp.ts run.logged)
@@ -7418,7 +7415,7 @@ wake step =
                         stamp.ts
                         stallAfter
                         ( Wake.WakeInputs
-                            (Fold.standingOf run.state)
+                            (State.standingOf run.state)
                             (Advice.waitedOn run.state)
                             run.logged
                         )
@@ -7619,7 +7616,7 @@ tasks = do
 the parent's start, the resume advice of one whose agent ended first.
 -}
 childTold :: Start -> Text -> RunState -> Text
-childTold parent since child = case (Fold.over child, child.agentEnded) of
+childTold parent since child = case (State.over child, child.agentEnded) of
     (True, _) -> line <> " over at " <> at
     (False, Nothing) -> line <> " at " <> at
     (False, Just _) ->
@@ -7929,7 +7926,7 @@ raisedFrom flow review cid input = do
     findings <- Bifunctor.first (Told . unreadable) (findingBlocks diffPaths input)
     raises <-
         Bifunctor.first
-            (Refusing . FoldRefused . Fold.ReviewRefused)
+            (Refusing . FoldRefused . State.ReviewRefused)
             (ReviewLog.raiseFrom cid findings review)
     Right (Plan (foldMap logged raises) (const recorded))
   where
@@ -7959,7 +7956,7 @@ answer for it among the slots planted so far and these plants.
 planRefusal ::
     RequirementsAt a -> RunState -> Fold.Plants -> Maybe CommandRefusal
 planRefusal reviewing state plants = case ReviewLog.planHolds state.review of
-    Left broken -> Just (FoldRefused (Fold.ReviewRefused broken))
+    Left broken -> Just (FoldRefused (State.ReviewRefused broken))
     Right ()
         | OwnLog <- reviewing
         , null (Requirement.live state.requirements) ->
@@ -7967,7 +7964,7 @@ planRefusal reviewing state plants = case ReviewLog.planHolds state.review of
         | otherwise ->
             ( (`ReviewersPastCap` plants.shardsFit)
                 <$> Reviewer.pastCap
-                    (Fold.fuelOf state)
+                    (State.fuelOf state)
                     (Edits.slotEdits plants.events)
                     state.reviewers
             )
@@ -8295,7 +8292,7 @@ askOwnPlan run kind how text labels = do
         Failure
             BadInput
             ("--to user on a " <> kindName kind <> " question")
-            (explainIn run.g run.state (Fold.NotAllowed refusal)).why
+            (explainIn run.g run.state (State.NotAllowed refusal)).why
             ( pure
                 ( "state ask --kind "
                     <> kindName kind
@@ -8534,7 +8531,7 @@ outsidePlanStep absent state = \case
   where
     atPlan = atStepOf reviewPlanDone state.at
     outside = if atPlan then Nothing else Just ShardOutsidePlan
-    refusedBy = either (Just . FoldRefused . Fold.ReviewRefused) (const Nothing)
+    refusedBy = either (Just . FoldRefused . State.ReviewRefused) (const Nothing)
 
 {- | The plan of a recording whose goal holds already: it logs nothing, so a
 merge typed again is undone by voiding the one merge, and a worker's spawn or
@@ -8551,10 +8548,10 @@ recordedAlready state = \case
                 (heldAlready ("task " <> taskIdText task <> " " <> taskStateArgs moved))
     MovesSlice slice move
         | let moved = move (Slice.liveVersion state.slices slice)
-        , Slice.holds (Fold.fuelOf state) slice moved state.slices ->
+        , Slice.holds (State.fuelOf state) slice moved state.slices ->
             Just (sliceAlready slice moved)
     Plain (ReviewerMoved reviewer move)
-        | Reviewer.holds (Fold.fuelOf state) reviewer move state.reviewers ->
+        | Reviewer.holds (State.fuelOf state) reviewer move state.reviewers ->
             Just (reviewerAlready state.review.rejected reviewer move)
     Plain (RequirementChanged rid text)
         | Requirement.changed rid text state.requirements == Right state.requirements ->
@@ -8757,7 +8754,7 @@ refuses the forward ('Ask.passOn'), and so does a confirmed run one bound
 for the user ('forwardable').
 -}
 forwardedFirst :: RunState -> QId -> Either Unplanned [Event]
-forwardedFirst state qid = case (.waits) <$> Fold.pendingAt state qid of
+forwardedFirst state qid = case (.waits) <$> State.pendingAt state qid of
     Just ForTriage ->
         [Forwarded qid (Ask.deliver state.start.principal)] <$ forwardable state qid
     Just ForAnswer -> Right []
@@ -8837,7 +8834,7 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
             <$> fixes rows rids
             <*> refusedAs
                 ( Bifunctor.first
-                    (Fold.SliceRefused . Work.SpanGraph)
+                    (State.SliceRefused . Work.SpanGraph)
                     (Work.known Slice.kind slice state.slices)
                 )
     MovesSlice slice move ->
@@ -8856,7 +8853,7 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
             <$> traverse (\(rid, judgement) -> (,judgement) <$> keyedAt rid) verdicts
     keyedAt rid =
         refusedAs
-            (Bifunctor.first Fold.RequirementRefused (Requirement.verdictKey rid reviewed))
+            (Bifunctor.first State.RequirementRefused (Requirement.verdictKey rid reviewed))
     -- A fix slice's problems in the order typed, each once: none when no flag was typed.
     fixes rows rids =
         nonEmpty . nubOrd . (map Row rows <>) . map Unmet <$> traverse keyedAt rids
@@ -8909,7 +8906,7 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
             )
     onTask task event = event <$> taskRef task
     taskRef = refusedAs . Fold.taskRefIn state
-    refusedAs :: Either Fold.Refusal a -> Either Failure a
+    refusedAs :: Either State.Refusal a -> Either Failure a
     refusedAs = Bifunctor.first (explainIn g state)
 
 noCommit :: Failure
@@ -9012,7 +9009,7 @@ typedAlready state child typed = sliceHeld <|> childHeld
         listToMaybe
             [ sliceAlready slice move
             | SliceMoved slice move <- typed.events
-            , Slice.holds (Fold.fuelOf state) slice move state.slices
+            , Slice.holds (State.fuelOf state) slice move state.slices
             ]
     -- The child's own hand-back or stop came first: the lead's fallback finds it held.
     childHeld = do
@@ -9192,7 +9189,7 @@ wrote: one line per run, open span or running child run quiet past
 'stallAfter'. None for a run over, which logs no more.
 -}
 stallLines :: UTCTime -> [(RunId, UTCTime)] -> Loaded -> [Text]
-stallLines at children run = case Fold.over run.state of
+stallLines at children run = case State.over run.state of
     True -> []
     False -> map (View.stallLine at) (stalls at stallAfter activity)
   where
@@ -9442,7 +9439,7 @@ by the kernel: derived only as the event is newly appended, so a line
 already logged adds none.
 -}
 commit ::
-    Stamp -> Loaded -> [(Source, Event)] -> Either Fold.Refusal ([Written], Loaded)
+    Stamp -> Loaded -> [(Source, Event)] -> Either State.Refusal ([Written], Loaded)
 commit stamp = go []
   where
     go written run = \case
@@ -9489,7 +9486,7 @@ record stamp run sources = \case
         )
     g = run.g
     strict = strictness run.state.start
-    fuel = Fold.fuelOf run.state
+    fuel = State.fuelOf run.state
     at = run.state.at
 
 -- | The hatch a command is ('hatchOf'), in a strict run alone: every other run keeps its hatches.
@@ -9499,8 +9496,8 @@ strictHatch start command = case strictness start of
     Lenient -> Nothing
 
 -- | Why the fold refused, told from where the run is and at its Fuel.
-explainIn :: OpenGraph -> RunState -> Fold.Refusal -> Failure
-explainIn g state = explain g (strictness state.start) (Fold.fuelOf state) state.at
+explainIn :: OpenGraph -> RunState -> State.Refusal -> Failure
+explainIn g state = explain g (strictness state.start) (State.fuelOf state) state.at
 
 {- | A task's @spawning@ is refused in handover mode: the spawn hook refuses
 that spawn, so the record would hold the drain on an agent never sent.
@@ -9676,7 +9673,7 @@ leaving :: Place.Lead -> Loaded -> [Envelope] -> Maybe Over
 leaving lead run new = do
     after <-
         either (const Nothing) Just (replay run.g (NonEmpty.appendList run.logged new))
-    let standing = Fold.standingOf after
+    let standing = State.standingOf after
         own = Place.ownWorktreeGoes lead standing
         relay = do
             Monad.guard (Place.relayWorktreeGoes standing)
@@ -9833,17 +9830,17 @@ downOf before after qid = do
             [(.child.run) found | fan <- fans, Just found <- [Work.askerOf fan qid]]
             <|> listToMaybe
                 [ run
-                | open <- maybeToList (Fold.pendingAt before qid)
+                | open <- maybeToList (State.pendingAt before qid)
                 , ChildRun run <- [open.asking.from]
                 , run `notElem` [childRun.child.run | fan <- fans, childRun <- fan.children]
                 ]
     sent <-
         listToMaybe
             [ Replied reply decider
-            | (answered, _, reply) <- Fold.given after
+            | (answered, _, reply) <- State.given after
             , answered == qid
             ]
-            <|> (ParkedFor <$> Fold.parkedFor after qid)
+            <|> (ParkedFor <$> State.parkedFor after qid)
     Just (Down after.run asker qid sent)
   where
     fans = Map.elems before.fans
@@ -9969,7 +9966,7 @@ or replay holds no worktree, as a dead run must never block one.
 heldIn :: [(RunId, Either Log.Unread Log.Logged)] -> [Place.Held]
 heldIn logs =
     [ Place.Held state.run state.start.notes
-    | (state, Fold.RunActive, _) <- placedStates logs
+    | (state, Lifecycle.RunActive, _) <- placedStates logs
     ]
 
 {- | The run here: the live run the store places at this worktree's top,
@@ -10055,7 +10052,7 @@ replayedLeniently ::
 replayedLeniently = replayedBy Fold.replayLenient
 
 replayedBy ::
-    (OpenGraph -> NonEmpty Envelope -> Either Fold.Refusal RunState) ->
+    (OpenGraph -> NonEmpty Envelope -> Either State.Refusal RunState) ->
     RunId ->
     NonEmpty Envelope ->
     Either Failure (OpenGraph, RunState)
@@ -10148,11 +10145,11 @@ heldByNotes ::
     FilePath ->
     Maybe Place.StateHome ->
     AbsPath ->
-    [(RunState, Fold.Standing, AbsPath)] ->
+    [(RunState, Lifecycle.Standing, AbsPath)] ->
     Either Failure (Maybe (RunId, AbsPath))
 heldByNotes notes home worktree runs =
-    case ( [(state, at) | (state, Fold.RunActive, at) <- runs, atThis state at]
-         , [(state, at) | (state, Fold.RunActive, at) <- runs, at /= worktree]
+    case ( [(state, at) | (state, Lifecycle.RunActive, at) <- runs, atThis state at]
+         , [(state, at) | (state, Lifecycle.RunActive, at) <- runs, at /= worktree]
          , [ (state, refusal)
            | (state, standing, at) <- runs
            , atThis state at
@@ -10392,9 +10389,10 @@ initRefused principal what held = case principal of
 
 -- | Each run's state, standing and the worktree its log places it at; one that does not read or replay is none.
 placedStates ::
-    [(RunId, Either Log.Unread Log.Logged)] -> [(RunState, Fold.Standing, AbsPath)]
+    [(RunId, Either Log.Unread Log.Logged)] ->
+    [(RunState, Lifecycle.Standing, AbsPath)]
 placedStates logs =
-    [ (state, Fold.standingOf state, worktreeOf state.start (first :| rest))
+    [ (state, State.standingOf state, worktreeOf state.start (first :| rest))
     | (run, Right Log.Logged {events = first : rest}) <- logs
     , Right (_, state) <- [replayed run (first :| rest)]
     ]
@@ -10528,7 +10526,7 @@ relocatedIf check what run reopen top = do
             Right (_, reopened) ->
                 case relocate
                     run
-                    (Fold.standingOf reopened.state)
+                    (State.standingOf reopened.state)
                     (worktreeOf loaded.state.start loaded.logged)
                     top
                     held of
@@ -10760,7 +10758,7 @@ childStart parent named g state = case parent.link of
     Direct -> taskless
   where
     -- A child naming no task: the parent's position decides its link.
-    taskless = case (Fold.forkingAt g state, Fold.fanAt state.at) of
+    taskless = case (Fold.forkingAt g state, State.fanAt state.at) of
         (Just _, _) -> untasked (InFan Untasked) ParentDecided
         (Nothing, Just _) ->
             Left
@@ -10789,7 +10787,7 @@ childTask g taskId state = maybe (Left notOne) (Right . (.held)) (Fold.taskHolde
             ( explainIn
                 g
                 state
-                (Fold.FanRefused (Task.WorkRefused (Work.ChildGraph (Work.Unknown taskId))))
+                (State.FanRefused (Task.WorkRefused (Work.ChildGraph (Work.Unknown taskId))))
             ).why
             (pure initLineFix)
 
@@ -10928,7 +10926,7 @@ prRefHere = maybe BranchPr (uncurry prRef)
 -- | The worktree's run's flow and shape: 'Nothing' with no run, or a log that does not replay.
 runFlowHere :: (Shell es) => Eff es (Maybe (RunFlow, Shape))
 runFlowHere =
-    onRun (\_ run -> ([], Right (run.state.start.flow, Fold.shape run.state)))
+    onRun (\_ run -> ([], Right (run.state.start.flow, State.shape run.state)))
         <&> \case
             Ran (Right here) -> Just here
             Ran (Left _) -> Nothing
@@ -10960,7 +10958,7 @@ changedLines since = runExceptT $ do
 
 {- | What the slice's workers changed, read from git before its merge is
 logged: from its first worker's base to its last one's head
-('Edits.revisionsIn'), as the merge commit may hold other slices' work too.
+('Revisions.revisionsIn'), as the merge commit may hold other slices' work too.
 Read here, as every worktree shares the repo's commits and the slice's may be
 gone. None with no run here or no revisions logged; a git failure warns.
 -}
@@ -10968,7 +10966,7 @@ sliceCounts :: (Shell es) => SliceId -> Eff es (Maybe LineCounts, Text)
 sliceCounts slice = do
     stored <- traverse (`Log.readUntil` Nothing) =<< runHere
     let logged = either (const Nothing) Just =<< stored
-    case Edits.revisionsIn slice . (.events) =<< logged of
+    case Revisions.revisionsIn slice . (.events) =<< logged of
         Nothing -> pure (Nothing, "")
         Just (base, head') ->
             Git.diffCounts (Git.BaseCommit base) head' <&> \case
@@ -11225,7 +11223,7 @@ childLogs =
                 ( \_ run ->
                     ( []
                     , Right
-                        [ if Fold.over run.state
+                        [ if State.over run.state
                             then Left child.run
                             else Right (child.run, lastActivity run.logged)
                         ]

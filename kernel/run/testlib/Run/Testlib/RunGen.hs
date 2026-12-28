@@ -100,7 +100,8 @@ import Numeric.Natural (Natural)
 import Run.Catalog (outcome)
 import Run.Catalog qualified as Catalog
 import Run.Event
-import Run.Fold (Append (..), Refusal, RunState (..), append, childFork, replay)
+import Run.Fold (Append (..), append, childFork, replay)
+import Run.State (Refusal, RunState (..))
 import Run.Table (Steps, parseRoles, parseSteps)
 import Run.Testlib.EventGen (genOutcomeNamed)
 import Run.Testlib.LogLines (fuelSet, line, logOf, start, started)

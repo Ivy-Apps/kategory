@@ -48,8 +48,9 @@ import Facts.Review.Logic.Log qualified as Log (Logged (..), ReviewLog (..))
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Flows.Blocks.Logic.Block qualified as Block
 import Run.Event (Event (..))
-import Run.Fold (RunState (..), replay)
+import Run.Fold (replay)
 import Run.Fold qualified as Fold
+import Run.State (RunState (..))
 import Run.Testlib.LogLines (logOf, start, started)
 import Shared.Effects.Git (Git (ListBlobs))
 import Shared.Stored.FilePath (Path)

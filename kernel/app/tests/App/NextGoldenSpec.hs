@@ -89,14 +89,8 @@ import Processes.Handover.Logic.Relay (
 import Processes.Hooks.Logic.Hook (Begin (..), flowSkill, leadSkillName)
 import Run.Catalog (outcome)
 import Run.Event (Event (..))
-import Run.Fold (
-    Refusal,
-    RunState (..),
-    Triaging (..),
-    Worker (..),
-    WorkerNode (..),
-    replay,
- )
+import Run.Fold (Triaging (..), replay)
+import Run.State (Refusal, RunState (..), Worker (..), WorkerNode (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (

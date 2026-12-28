@@ -84,7 +84,7 @@ import Run.Event (
     Source (..),
     stepTook,
  )
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Run.Table (Steps, agentRoles)
 import Run.Testlib.LogLines (fuelSet, inSession, line, logOf, started)
 import Run.Testlib.ObservationGen (aWait)

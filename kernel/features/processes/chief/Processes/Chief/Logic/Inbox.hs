@@ -159,10 +159,10 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Run.Commands (hungAfter)
 import Run.Event (Envelope (..), Event (Chief, Observed))
-import Run.Fold (RunState (..))
-import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity)
+import Run.State (RunState (..))
+import Run.State qualified as State
 import Shared.Show (spanText)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (Fleet))
@@ -302,7 +302,7 @@ itemsOf time facts = exact <> mapMaybe quiet (filter mayBeQuiet leads)
         | root <- leads
         , open <- openQuestions root
         ]
-            <> [ AgentItem root agent (startedHere lead && not (Fold.over lead.state))
+            <> [ AgentItem root agent (startedHere lead && not (State.over lead.state))
                | agent <- agentsNow facts.chief facts.members facts.unreadRoots sessions
                , InRun root _ <- [agent.run]
                , Just lead <- [Map.lookup root.run ledRuns]
@@ -516,7 +516,7 @@ pullItem now seen mayRevive pull = case pull.read.found of
         row = rowOf pull.read head' state
         -- A merge is for an owner that still waits for it.
         isTold = case phase of
-            MergedPhase at -> Fold.over owner.state || not (isThere seen) || wentOnSince owner at
+            MergedPhase at -> State.over owner.state || not (isThere seen) || wentOnSince owner at
             ClosedPhase -> False
             ChecksOpen -> False
             StillOpen -> False
@@ -724,7 +724,7 @@ phaseOf = \case
 closedByChief :: Lineage -> Bool
 closedByChief root =
     any (endClosedIn root.logged . (.session)) (leadOf root.logged)
-        || case Fold.standingOf root.state of
+        || case State.standingOf root.state of
             RunStopped stop -> stop.reason == ClosedByChief
             RunActive -> False
             RunFinished -> False

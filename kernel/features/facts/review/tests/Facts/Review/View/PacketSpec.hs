@@ -81,7 +81,8 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Event (Event (..))
-import Run.Fold (RunState (..), replay)
+import Run.Fold (replay)
+import Run.State (RunState (..))
 import Run.Testlib.LogLines (logOf, started)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.FilePath (Path)

@@ -50,6 +50,7 @@ import Run.Caller qualified as Caller
 import Run.Event hiding (Url)
 import Run.Fold qualified as Fold
 import Run.Stall (lastActivity)
+import Run.State qualified as State
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
 import Run.Testlib.ObservationGen (genObservation)
@@ -272,7 +273,7 @@ kernelMarks = do
             , Just flow <- [flowOf logged]
             , flow /= FleetFlow
             , Right state <- [Fold.replay (flowGraph flow) logged]
-            , not (Fold.over state)
+            , not (State.over state)
             , let root = Lineage logged state []
             ]
   where

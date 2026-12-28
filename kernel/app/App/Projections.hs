@@ -25,16 +25,9 @@ import Facts.Review.View.Table qualified as Review
 import Facts.Workgraph.View.Table qualified as Tasks
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (..), Source (..))
-import Run.Fold (
-    RunState (..),
-    ScopedFan (..),
-    nodeName,
-    recordedPr,
-    runStart,
-    trace,
-    traceLenient,
- )
+import Run.Fold (runStart, trace, traceLenient)
 import Run.Role (graphOf)
+import Run.State (RunState (..), ScopedFan (..), nodeName, recordedPr)
 import Shared.Stored.StepArtifact (
     DraftPr (..),
     branchText,

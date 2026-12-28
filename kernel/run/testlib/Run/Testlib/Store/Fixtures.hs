@@ -106,8 +106,9 @@ import Run.Event (
  )
 import Run.Event qualified as Event
 import Run.EventCodec (eventRow, runRow)
-import Run.Fold (RunState (..), Worker (..))
 import Run.Fold qualified as Fold
+import Run.State (RunState (..), Worker (..))
+import Run.State qualified as State
 import Run.Testlib.EventGen (genDecider)
 import Run.Testlib.LogLines (fuelSet, line, started)
 import Run.Testlib.ObservationGen (genObservation)
@@ -164,7 +165,7 @@ asking events = do
     rest <- go (replayed (first :| [])) [first] 2 events
     -- A run that left its flow takes no stop: only a live one ends on one.
     stop <-
-        if Fold.over (replayed (first :| rest))
+        if State.over (replayed (first :| rest))
             then pure []
             else Gen.element [[], [Event.Stopped (Stop (Gave Blocked) "stuck")]]
     pure
@@ -205,7 +206,7 @@ questionOn state n =
             <*> genOneLine
             <*> Gen.element [Itself, Subagent (AgentRole "researcher")]
             <*> genRunLabels
-    ask kind text = Asked . Asking (Question (QId run n) kind text) (Fold.nodeName state.at)
+    ask kind text = Asked . Asking (Question (QId run n) kind text) (State.nodeName state.at)
     stepsOf qid =
         [ pure (Event.RetaggedSecurity qid)
         , RuledOn qid <$> genProposal

@@ -57,8 +57,8 @@ import Processes.Chief.Logic.Waiting (
     usersRoots,
  )
 import Run.Event (Envelope (..), Event (SessionStarted))
-import Run.Fold (RunState (..))
-import Run.Fold qualified as Fold
+import Run.State (RunState (..))
+import Run.State qualified as State
 import Shared.Show (onOneLine, spanText)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (Fleet))
@@ -97,7 +97,7 @@ deadRuns now live members = DeadRuns {closable, young}
         , root.state.start.flow /= Leads Fleet
         , Just lead <- [leadOf root.logged]
         , isGone live root.logged lead
-        , not (Fold.over root.state && ended root lead.session)
+        , not (State.over root.state && ended root lead.session)
         ]
     isQuiet run = diffUTCTime now (treeActivity run.named) >= grace
     ended = endedFor [root | Read root <- members]

@@ -30,13 +30,11 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.RelayedAnswer
 import Run.Event
-import Run.Fold (
-    Append (..),
-    Refusal (..),
-    RunState (..),
-    appendTo,
- )
+import Run.Fold (Append (..), appendTo)
 import Run.Fold qualified as Fold
+import Run.Lifecycle qualified as Lifecycle
+import Run.State (Refusal (..), RunState (..))
+import Run.State qualified as State
 import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
 import Run.Testlib.LogLines (fuelSet, line, logOf, start)
 import Run.Testlib.RunGen (childLead, flowGraph, replayedOn)
@@ -128,7 +126,7 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
 
         it "are refused, not lost in silence, when a run over cannot hold them beside" $
             newEvents (UserSays b) (after [UserSays a, StopRun])
-                `shouldBe` Left (Barred run (Fold.AfterStop (Stop (Gave Blocked) "enough")))
+                `shouldBe` Left (Barred run (Lifecycle.AfterStop (Stop (Gave Blocked) "enough")))
 
         it "answer a child's question as its parent run does" $
             newEvents
@@ -185,10 +183,10 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
                         , (UserRewords reply, reworded reply, otherWordsFor reply)
                         ]
                 case taking act before of
-                    Left _ -> assert (Fold.over before.state)
+                    Left _ -> assert (State.over before.state)
                     Right once -> do
                         let overOlder =
-                                isJust (Fold.pendingAt before.state asked)
+                                isJust (State.pendingAt before.state asked)
                                     && not (null (wordsInForce before))
                         cover 3 "answered over older words" overOlder
                         cover 1 "over older words a ruling rests on" $

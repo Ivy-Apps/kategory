@@ -48,7 +48,7 @@ import Processes.Hooks.Data.Stored.Observation (
 import Run.Event hiding (Resumed, Url)
 import Run.Event qualified as Event (Url (..))
 import Run.Fold (ChildId (..), Open (..))
-import Run.Fold qualified as Fold (RunState (run), over)
+import Run.State qualified as State (RunState (run), over)
 import Run.Testlib.EventGen (genEvent)
 import Run.Testlib.LogLines (fuelSet, inSession, line, start)
 import Run.Testlib.RunGen (spawnPrompt)
@@ -480,13 +480,13 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
             root <- rootOf <$> forAll genTree
             again <- forAll (Gen.subsequence (everyRun root))
             let alone = Set.fromList (goingOn [Read root])
-                unfinished = [run' | run' <- everyRun root, not (Fold.over run'.state)]
+                unfinished = [run' | run' <- everyRun root, not (State.over run'.state)]
             cover 5 "a run left behind" (length unfinished > Set.size alone)
             cover 5 "a run going on below one over" $
                 or
                     [ nameOf run' `Set.member` alone
                     | above <- everyRun root
-                    , Fold.over above.state
+                    , State.over above.state
                     , run' <- drop 1 (everyRun above)
                     ]
             Set.fromList (goingOn (map Read (again <> [root]))) === alone

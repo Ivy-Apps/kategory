@@ -72,9 +72,9 @@ import Hedgehog.Range qualified as Range
 import Processes.Hooks.Logic.Route (stateCommands)
 import Run.Commands (slotName)
 import Run.Event (Event (ShardPlanned))
-import Run.Fold (Break (..), Refusal (..), Retierable (..), RunState (..))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
+import Run.State (Break (..), Refusal (..), Retierable (..), RunState (..))
 import Run.Strictness (Hatch (..), Strictness (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet)

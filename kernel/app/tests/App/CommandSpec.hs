@@ -106,9 +106,10 @@ import Run.Catalog (
     unrecordedEvents,
  )
 import Run.Event (Event (..), stepTook, tookIn)
-import Run.Fold (Break (..), Refusal (..), RunState (..), childFlowAt)
+import Run.Fold (childFlowAt)
 import Run.Job (BriefPart (..))
 import Run.Role (drawnDecoders)
+import Run.State (Break (..), Refusal (..), RunState (..))
 import Run.Strictness (Strictness (..))
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.Outcomes (pickOf)

@@ -31,13 +31,8 @@ import Hedgehog.Gen qualified as Gen
 import Processes.Handover.Logic.Relay qualified as Relay
 import Processes.Hooks.Logic.Hook qualified as Hook
 import Run.Event (Event (Started))
-import Run.Fold (
-    RunState (..),
-    Worker (..),
-    WorkerNode (..),
-    leadsChildRuns,
-    replay,
- )
+import Run.Fold (leadsChildRuns, replay)
+import Run.State (RunState (..), Worker (..), WorkerNode (..))
 import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (
     architectGraph,

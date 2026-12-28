@@ -70,7 +70,7 @@ import Run.Event (
     launches,
     spansOf,
  )
-import Run.Fold (RunState (..), pendingAt)
+import Run.State (RunState (..), pendingAt)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (
     AbsPath,

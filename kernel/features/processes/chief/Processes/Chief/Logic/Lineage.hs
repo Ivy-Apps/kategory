@@ -79,10 +79,12 @@ import Run.Event (
     artifactsOf,
     isObservation,
  )
-import Run.Fold (ChildId (..), Open (..), RunState (..))
+import Run.Fold (ChildId (..), Open (..))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Effect (..), Standing (..), effectOf)
 import Run.Role (graphOf)
+import Run.State (RunState (..))
+import Run.State qualified as State
 import Run.Table (ciFixer)
 import Run.Wake (sinceArmed)
 import Shared.List (lastMaybe)
@@ -143,7 +145,7 @@ runsGoingOn :: [Lineage] -> [Lineage]
 runsGoingOn roots =
     [ run
     | run <- runs
-    , not (Fold.over run.state)
+    , not (State.over run.state)
     , run.state.run `Set.notMember` leftBehind
     ]
   where
@@ -152,7 +154,7 @@ runsGoingOn roots =
         Set.fromList
             [ run.state.run
             | above <- runs
-            , Fold.over above.state
+            , State.over above.state
             , run <- drop 1 (everyRun above)
             , any (`Set.member` leadersOf above) (leaderOf run.logged)
             ]
@@ -246,7 +248,7 @@ data Bearing
 bearing :: RunState -> PrClaim -> Bearing
 bearing state = \case
     PrWorking
-        | Fold.over state -> LeftIt
+        | State.over state -> LeftIt
         | otherwise -> AtIt
     PrReady -> Said
     PrSetAside -> Said
@@ -321,7 +323,7 @@ flowGraph = graphOf . runFlowName
 
 -- | Whether the run is not over.
 isActive :: RunState -> Bool
-isActive = not . Fold.over
+isActive = not . State.over
 
 {- | The seq of the line by which the lead leads the run, which tells one from the
 next: the newest start of a session that leads it, however it started, or its
@@ -435,7 +437,7 @@ dropped claim = PrSetAside <> claim
 -- | What the run itself recorded of its PRs, the strongest first.
 ownPrs :: RunState -> [(Url, PrClaim)]
 ownPrs state =
-    [(url, handedOver) | url <- roundPr <> toList (Fold.recordedPrUrl state)]
+    [(url, handedOver) | url <- roundPr <> toList (State.recordedPrUrl state)]
         <> [ (url, taskClaim status)
            | plan <- plansOf state
            , task <- Work.nodesOf Task.kind plan
@@ -495,7 +497,7 @@ registeredPrs lineage =
     | (_, Artifact.Url Pr uri) <- artifactsOf (keptLines lineage)
     ]
   where
-    claim = case Fold.standingOf lineage.state of
+    claim = case State.standingOf lineage.state of
         RunFinished -> PrReady
         RunActive -> PrWorking
         RunStopped _ -> PrWorking
@@ -530,7 +532,7 @@ run's lead is a subagent, which its parent's 'OpenChild' holds.
 atWork :: Lineage -> [AtWork]
 atWork root
     | any ended (latestClaim root.logged) = []
-    | not (Fold.over root.state) && any inTurn (leadLines root.logged) =
+    | not (State.over root.state) && any inTurn (leadLines root.logged) =
         Turn : openIn root
     | otherwise = openIn root
   where

@@ -40,14 +40,8 @@ import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (SpawnRefusal (..))
 import Processes.Hooks.Logic.Hook (Origin (..))
 import Run.Event (Envelope)
-import Run.Fold (
-    Budget (..),
-    RunState (..),
-    budgets,
-    loopOf,
-    respawnsLeft,
-    standingRoles,
- )
+import Run.Fold (Budget (..), budgets, loopOf, respawnsLeft, standingRoles)
+import Run.State (RunState (..))
 import Run.Strictness (Spawning (..), Strictness (..), spawning, strictness)
 
 -- | One spawn of the ready list.

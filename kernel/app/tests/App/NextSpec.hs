@@ -63,15 +63,10 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handover.Logic.Relay qualified as Relay
 import Run.Event hiding (Stopped)
-import Run.Fold (
-    RunState (..),
-    Triaging (..),
-    Worker (..),
-    WorkerNode (..),
-    replay,
- )
-import Run.Fold qualified as Fold
+import Run.Fold (Triaging (..), replay)
 import Run.Role (skipHere)
+import Run.State (RunState (..), Worker (..), WorkerNode (..))
+import Run.State qualified as State
 import Run.Testlib.EventGen (answeredHere, corrected, genStopgapEvent)
 import Run.Testlib.LogLines (fuelSet, logOf, start, started)
 import Run.Testlib.Outcomes (pickOf, runOf, skipOf)
@@ -692,7 +687,7 @@ spec = describe "App.Next" $ do
               , isNothing
                     ( due
                         noFacts {changedLines = Just changed}
-                        (runAt (knobs fuel)) {Fold.at = At place}
+                        (runAt (knobs fuel)) {State.at = At place}
                     )
               ]
                 `shouldBe` []

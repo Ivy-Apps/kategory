@@ -235,17 +235,9 @@ import Run.Event (
     tookEvent,
     tookIn,
  )
-import Run.Fold (
-    Open (..),
-    RunState (..),
-    Worker (..),
-    forks,
-    leadsChildRuns,
-    ledger,
-    over,
-    unvoided,
- )
+import Run.Fold (Open (..), forks, leadsChildRuns, ledger, unvoided)
 import Run.Role (drawnOutcomes, leads)
+import Run.State (RunState (..), Worker (..), over)
 import Run.Table (Steps, agentRoles, checker, familyOf, stepsRunBy)
 import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.Codec (ijsonNatural)

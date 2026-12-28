@@ -200,8 +200,10 @@ library run
     Run.Job
     Run.Lifecycle
     Run.Place
+    Run.Revisions
     Run.Role
     Run.Stall
+    Run.State
     Run.Strictness
     Run.Table
     Run.Wake

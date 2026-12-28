@@ -127,10 +127,10 @@ import Run.Event (
     ),
     placeOf,
  )
-import Run.Fold (RunState (..), askedAt, pendingAt)
-import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity)
+import Run.State (RunState (..), askedAt, pendingAt)
+import Run.State qualified as State
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (FlowName)
 import Shared.Stored.Id (RunId, SessionId)
@@ -548,7 +548,7 @@ leadOf logged = lead <$> latestClaim logged
 
 -- | How the run got over, none while it goes on.
 endingOf :: RunState -> Maybe Ending
-endingOf state = case Fold.standingOf state of
+endingOf state = case State.standingOf state of
     RunActive -> Nothing
     RunFinished -> Just EndFinished
     RunStopped stop -> Just (EndStopped stop)

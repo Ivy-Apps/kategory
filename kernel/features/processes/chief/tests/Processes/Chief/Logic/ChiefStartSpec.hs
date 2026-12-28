@@ -46,7 +46,7 @@ import Run.Event (
     Event (EpicMoved, Forwarded, Reopened, SelfResumed, Stopped, WorktreeMoved),
  )
 import Run.Event qualified as Envelope (Envelope (..))
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Run.Testlib.EventGen (answeredHere, asksWhich)
 import Run.Testlib.LogLines (start)
 import Shared.Stored.Artifact (AbsPath)

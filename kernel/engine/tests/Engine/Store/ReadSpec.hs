@@ -33,8 +33,8 @@ import Run.Event (
     Envelope (..),
     Event (FedBack, GapMoved, GapSame, Gapped, Started),
  )
-import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
+import Run.State (RunState (..))
 import Run.Testlib.LogLines (fuelSet, lineOf, start, started)
 import Run.Testlib.RunGen (g, genAccepted)
 import Run.Testlib.Store.Fixtures (

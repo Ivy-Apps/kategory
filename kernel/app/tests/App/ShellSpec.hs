@@ -21,7 +21,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (loadSteps, replayedOn, tenXGraph)

@@ -73,7 +73,9 @@
 - kernel#a-feature-has-one-door#lib/run/Run/EventCodec
 - kernel#a-feature-has-one-door#lib/run/Run/Fold
 - kernel#a-feature-has-one-door#lib/run/Run/Job
+- kernel#a-feature-has-one-door#lib/run/Run/Revisions
 - kernel#a-feature-has-one-door#lib/run/Run/Role
+- kernel#a-feature-has-one-door#lib/run/Run/State
 - kernel#a-feature-has-one-door#lib/run/Run/Table
 - kernel#a-feature-has-one-door#lib/run/Run/Wake
 - kernel#a-feature-has-one-door#test/state-e2e/App/E2E/ChiefSpec
