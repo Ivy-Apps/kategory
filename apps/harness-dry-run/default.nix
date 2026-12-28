@@ -88,6 +88,30 @@ let
       pkgs.which
     ];
   };
+
+  # The wall's two suites with the fragments and helpers they load, laid out as
+  # in the repository. A copy, as a fileset over both folders would need the
+  # repository's root, which an app may not name.
+  wallSource =
+    let
+      suites = pkgs.lib.fileset.toSource {
+        root = ./.;
+        fileset = pkgs.lib.fileset.unions [
+          ./drive.sh
+          ./eval-wall.bats
+          ./eval.sh
+          ./probe-eval-test-helper.bash
+          ./probe-test-helper.bash
+          ./wall.bats
+          ./wall.sh
+        ];
+      };
+    in
+    pkgs.runCommand "eval-wall-source" { } ''
+      mkdir -p "$out/apps" "$out/tools"
+      cp -r ${suites} "$out/apps/harness-dry-run"
+      cp -r ${../../tools/shell-check} "$out/tools/shell-check"
+    '';
 in
 rec {
   inherit
@@ -154,4 +178,24 @@ rec {
     PATH=${harness.runtimePath}:$PATH bash ${./evals}/check.sh
     touch "$out"
   '';
+
+  # What the wall around an eval turn hides: see wall.sh. Linux only. No CI job
+  # builds it: see `not_in_ci` in the Justfile.
+  wall =
+    pkgs.runCommand "eval-wall"
+      {
+        nativeBuildInputs = [
+          pkgs.bats
+          pkgs.bubblewrap
+          pkgs.jq
+          # eval-wall.bats looks for a client left running with pgrep.
+          pkgs.procps
+        ];
+        # The bash the cli has.
+        RUNTIME_SHELL = pkgs.runtimeShell;
+      }
+      ''
+        bats --formatter tap ${wallSource}/apps/harness-dry-run/{wall,eval-wall}.bats
+        touch "$out"
+      '';
 }

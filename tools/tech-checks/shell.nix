@@ -12,7 +12,7 @@
   extraEmbedded ? [ ],
   # Files the bats suites read besides the shell scripts.
   extraSuiteFiles ? [ ],
-  # Directories whose bats suites a check of their own runs.
+  # Bats suites, or directories of them, that a check of their own runs.
   ownSuites ? [ ],
 }:
 let
@@ -60,17 +60,9 @@ let
     file: file.hasExt "nix"
   ) root) ./shell-limits-check.nix;
 
-  # The suites that run the real bubblewrap, which GitHub's runner refuses.
-  wallSuites = lib.fileset.fileFilter (file: lib.hasSuffix "wall.bats" file.name) root;
   scriptSuites = source (
     lib.fileset.unions (
-      [ (lib.fileset.difference shellFiles (lib.fileset.unions (ownSuites ++ [ wallSuites ]))) ]
-      ++ extraSuiteFiles
-    )
-  );
-  wallSource = source (
-    lib.fileset.union wallSuites (
-      lib.fileset.difference shellFiles (lib.fileset.fileFilter (file: file.hasExt "bats") root)
+      [ (lib.fileset.difference shellFiles (lib.fileset.unions ownSuites)) ] ++ extraSuiteFiles
     )
   );
   githubSource = source (root + "/.github");
@@ -250,7 +242,7 @@ in
 }
 # Linux only: `llm-agents` has no x86_64-darwin package.
 // lib.optionalAttrs pkgs.stdenv.isLinux {
-  # Every bats suite outside `ownSuites` and `wallSuites`. A suite runs the script beside it
+  # Every bats suite outside `ownSuites`. A suite runs the script beside it
   # with stubs for what it calls, so a new one needs no wiring.
   # Linux only: nothing in CI would see it fail on darwin.
   shell-script-tests =
@@ -278,28 +270,11 @@ in
         # So a suite outside this repository finds the shared helper with
         # `bats_load_library test_helper.bash`, where a relative `load` cannot.
         BATS_LIB_PATH = ../shell-check;
+        # The bash writeShellApplication gives a program: eval.bats runs on it.
+        RUNTIME_SHELL = pkgs.runtimeShell;
       }
       ''
         bats --recursive --formatter tap ${scriptSuites}
-        touch "$out"
-      '';
-
-  # What the wall around an eval turn hides (apps/harness-dry-run/wall.sh). Its
-  # name has no technology's prefix, as no CI job builds it: see `not_in_ci` in
-  # the Justfile.
-  eval-wall =
-    pkgs.runCommand "eval-wall"
-      {
-        nativeBuildInputs = [
-          tools.bats
-          pkgs.bubblewrap
-          pkgs.jq
-          # eval-wall.bats looks for a client left running with pgrep.
-          pkgs.procps
-        ];
-      }
-      ''
-        bats --recursive --formatter tap ${wallSource}
         touch "$out"
       '';
 

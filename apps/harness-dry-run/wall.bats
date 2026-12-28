@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2312 # a masked failure fails the assertion around it
 # The wall under the real bubblewrap: what a command inside can read and write.
-# Every *wall.bats runs in the flake check eval-wall, which CI does not build.
+# It runs in the flake check eval-wall (default.nix), which CI does not build.
 
 load ../../tools/shell-check/test_helper
 load probe-test-helper

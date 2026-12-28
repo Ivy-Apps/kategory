@@ -37,7 +37,7 @@
       extraFiles ? [ ],
       # The repository's own writeShellApplication derivations, for shell-embedded.
       extraEmbedded ? [ ],
-      # Directories whose bats suites a check of their own runs.
+      # Bats suites, or directories of them, that a check of their own runs.
       ownSuites ? [ ],
     }:
     import ./shell.nix {

@@ -8,7 +8,8 @@
 eval_turn_seconds=150
 eval_turn_calls=12
 
-# Every model name an agent could give lands on Haiku.
+# Every model alias, such as opus, lands on Haiku. A full model id that an
+# agent types by hand is not remapped.
 eval_env=(
   KATEGORY_WAKE=off
   ANTHROPIC_MODEL=haiku
@@ -23,8 +24,8 @@ eval_env=(
 # <out dir>/<case>/<trial>/<turn>.jsonl, whose last line is its `result`, a
 # second `system/init`, or where the cap or the time limit cut it. After a
 # second service error there is only <turn>.part, for a person. Beside either:
-# the seed's <turn>.ids.json, and <turn>.log with what seed and client said on
-# stderr. The worlds stay in $TMPDIR, as a whole flow's does.
+# the seed's <turn>.ids.json and, when it keeps one, <turn>.seed.log, and
+# <turn>.log with what seed and client said on stderr. The worlds stay in $TMPDIR, as a whole flow's does.
 #
 # Exits 1 with the reason, all trials stopped, when it cannot start or a seed
 # fails. It owns the shell's EXIT trap while it runs.
@@ -164,6 +165,7 @@ try_turn() {
   # shellcheck disable=SC2310 # its failure ends the trial
   if ! prompt=$(in_world bash "$suite_dir/seed.sh" "${case_dir##*/}" "$turn" "$dir" </dev/null 2>"$files.log") ||
     ! mv "$dir/ids.json" "$files.ids.json" 2>>"$files.log" ||
+    { [[ -e $dir/seed.log ]] && ! mv "$dir/seed.log" "$files.seed.log" 2>>"$files.log"; } ||
     ! cwd=$(jq -er .cwd "$files.ids.json" 2>>"$files.log"); then
     echo "harness-dry-run: the seed of $case_dir $turn failed:" >&2
     cat "$files.log" >&2
@@ -236,16 +238,13 @@ copy_turn() {
 }
 
 # in_wall for trial $1 with the world as the whole environment, bubblewrap's
-# own too, which can be read inside through /proc/1. It changes the shell it
-# runs in, so it runs in a subshell.
+# own too, which can be read inside through /proc/1. It puts a function in
+# bwrap's place, so it runs in a subshell.
 walled() {
-  local bwrap exported
-  bwrap=$(command -v bwrap)
-  exported=$(compgen -e)
-  # shellcheck disable=SC2086,SC2163 # one name a word
-  export -n $exported
-  export "${world[@]}"
-  PATH+=:${bwrap%/*}
+  local program
+  program=$(command -v bwrap)
+  # shellcheck disable=SC2329 # in_wall calls it
+  bwrap() { in_world "$program" "$@"; }
   in_wall "$1" "$2" "$scratch/closure" "$scratch/hidden" "${@:3}"
 }
 
@@ -264,7 +263,9 @@ ending() {
     (map(select(.type == "result")) | last) as $result
     | (map(select((.type == "assistant" and .parent_tool_use_id == null) or .subtype == "api_retry")) | last) as $last
     | ($result == null or ($result.is_error != true and $result.subtype == "success")) as $clean
-    # Running out of output tokens is how the model itself ended.
-    | ($last.type == "assistant" and ($last.error == null or $last.error == "max_output_tokens")) as $answered
-    | if $clean and $answered and $stop != "closed" then $stop else "service-error" end' "$1"
+    # Running out of output tokens is how the model itself ended, whatever its
+    # `result` says.
+    | ($last.type == "assistant"
+        and ($last.error == "max_output_tokens" or ($last.error == null and $clean))) as $answered
+    | if $answered and $stop != "closed" then $stop else "service-error" end' "$1"
 }

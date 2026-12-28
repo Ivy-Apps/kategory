@@ -3,6 +3,16 @@
 # prompt is the script of what it does. The suite picks the wall. Named probe-*
 # for the reason probe-test-helper.bash gives.
 
+# The bash the cli has, which the two checks name in RUNTIME_SHELL. bats runs on
+# another one, whose readline builtins, such as compgen, the cli's lacks.
+setup_file() {
+  if [[ -z ${RUNTIME_SHELL-} ]]; then
+    RUNTIME_SHELL=$(nix build --no-link --print-out-paths --inputs-from "$BATS_TEST_DIRNAME/../.." \
+      'nixpkgs#runtimeShellPackage^out')/bin/bash
+  fi
+  export RUNTIME_SHELL
+}
+
 # A login, a harness and its programs, and the stubs beside the wall.
 eval_setup() {
   export TMPDIR="$BATS_TEST_TMPDIR/worlds"
@@ -88,13 +98,13 @@ EOF
 # limit $limit seconds.
 eval_run() {
   {
-    printf '#!%s\nset -euo pipefail\n' "$BASH"
+    echo 'set -euo pipefail'
     cat "$BATS_TEST_DIRNAME/drive.sh" "$BATS_TEST_DIRNAME/wall.sh" "$BATS_TEST_DIRNAME/eval.sh"
     printf 'config=%q eval_tools=%q unreachable_tokens=100000000 eval_turn_seconds=%s\n' \
       "$config" "$eval_tools" "${limit:-60}"
     echo 'eval_turns "$@"'
   } >"$BATS_TEST_TMPDIR/eval-run"
-  exec "$BASH" "$BATS_TEST_TMPDIR/eval-run" "$harness" "$BATS_TEST_TMPDIR/evals/$1" "$out" "${2:-1}" 3>&-
+  exec "$RUNTIME_SHELL" "$BATS_TEST_TMPDIR/eval-run" "$harness" "$BATS_TEST_TMPDIR/evals/$1" "$out" "${2:-1}" 3>&-
 }
 
 # Runs suite first-call and expects its one turn to end as $1, graded, with

@@ -56,6 +56,16 @@ EOF
   no_client_runs
 }
 
+@test "the seed's log is out of the turn's world, beside its ids" {
+  a_case first-call c '[ ! -e seed.log ] || touch saw-seed-log; clean'
+  echo 'echo "the answer" >"$3/seed.log"' >"$BATS_TEST_TMPDIR/evals/first-call/c/seed"
+
+  graded_as ended 3
+
+  [ "$(cat "$out/c/1/act.seed.log")" = "the answer" ]
+  run ! ls "$TMPDIR"/*/saw-seed-log
+}
+
 @test "a second init line ends a turn and stays as its last line" {
   a_case first-call c 'init; call; init; call; sleep 1000'
 
@@ -85,6 +95,12 @@ EOF
 
 @test "running out of output tokens is the agent's own ending" {
   a_case first-call c 'init; lead_error max_output_tokens; result success false'
+
+  graded_as ended 3
+}
+
+@test "running out of output tokens is the agent's own ending even in an error result" {
+  a_case first-call c 'init; lead_error max_output_tokens; result success true'
 
   graded_as ended 3
 }
@@ -122,6 +138,7 @@ unclean/1/act service-error" ]
   run eval_run first-call
 
   [ "$output" = "c/1/act ended" ]
+  [ "$(jq -s length "$out/c/1/act.jsonl")" -eq 3 ]
   [ "$(jq .try "$out/c/1/act.ids.json")" = 2 ]
   [ "$(cat "$BATS_TEST_TMPDIR/slept")" = 60 ]
   run ! ls "$TMPDIR"/*/still-dirty

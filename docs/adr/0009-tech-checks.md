@@ -49,7 +49,7 @@ x86_64-linux, and aarch64-linux is supported too.
 `shell-actionlint` (workflows), `shell-lint` (every `.sh`, `.bats` and
 `.bash`), `shell-format` (shfmt and `just --fmt`), `shell-just` (recipes, and
 no `{{ }}` on a sudo line), `shell-limits`, `shell-script-tests` (every bats
-suite but `*wall.bats`, which `eval-wall` runs, each running the `.sh` beside it with stubs for what it calls) and
+suite but the two that `eval-wall` runs, each running the `.sh` beside it with stubs for what it calls) and
 `shell-embedded` (the `writeShellApplication` wrappers no other check builds).
 The lint rules live in `programs/shell-check`, shared with
 `writeShellApplication`. `shell-script-tests` and `shell-embedded` exist on

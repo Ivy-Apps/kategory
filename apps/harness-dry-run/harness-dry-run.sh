@@ -368,7 +368,7 @@ case "$#:${1-}" in
   1:login)
     if $detached; then usage; fi
     lock_config
-    run=${HARNESS_DRY_RUN_DIR:-$(mktemp -d)}
+    run=$(mktemp -d)
     make_world "$run" "$PATH"
     echo "harness-dry-run: type /login, then /exit. The login is saved in $config" >&2
     cd "$run/home" || exit

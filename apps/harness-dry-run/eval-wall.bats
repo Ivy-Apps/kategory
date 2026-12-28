@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016,SC2312 # a client's script expands when it runs; a masked failure fails the assertion around it
 # Whole eval runs behind the real wall: what a turn cannot reach, and that it
 # dies with the wall. eval.bats has the rest, on a fake bwrap.
-# Every *wall.bats runs in the flake check eval-wall, which CI does not build.
+# It runs in the flake check eval-wall (default.nix), which CI does not build.
 
 load ../../tools/shell-check/test_helper
 load probe-test-helper

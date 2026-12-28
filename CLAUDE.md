@@ -88,8 +88,8 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 2. An edit in `frontend/`, `backends/`, `apps/`, `tools/` or `kernel/`: build that
    part's checks - `claude-code`, `claude-config`,
    `python-tests` and `shell-embedded` for `backends/claude-code`,
-   `shell-script-tests` for a `.bats` suite, `eval-wall` for a `*wall.bats`
-   (Linux only, not in CI) and for `wall.sh` or `eval.sh`, `playwright`, `qa` (Linux only)
+   `shell-script-tests` for a `.bats` suite, `eval-wall` for `wall.sh`, `eval.sh`
+   and their `*wall.bats` (Linux only, not in CI), `playwright`, `qa` (Linux only)
    and `just tech ts` for `apps/playwright`,
    `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
    A `modules/<x>` edit builds its check the same way (`<name>-module`).
