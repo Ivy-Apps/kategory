@@ -75,6 +75,14 @@ let
   # The same, its gh the fake one: a review offline, in a check.
   reviewOffline = mkFlavor (reviewFlavor // { gh = dryRunGh; });
 
+  # Every flavor this backend ships, by the attribute that exposes its package.
+  # reviewOffline is a check's variant, so it is not one.
+  shipped = {
+    kategory = local;
+    kategoryHeadless = headless;
+    kategoryReview = review;
+  };
+
   # What headless-prelude.sh reads, for each check that runs the review flavor
   # against the scripted model.
   scriptedEnv = {
@@ -84,10 +92,10 @@ let
     scripted_model = "${./scripted-model.py}";
   };
 in
-{
-  inherit (local) kategory;
-  kategoryHeadless = headless.kategory;
-  kategoryReview = review.kategory;
+lib.mapAttrs (_: flavor: flavor.kategory) shipped
+// {
+  # Flavor name -> its entry in `agents.manifest`.
+  flavors = lib.mapAttrs' (_: flavor: lib.nameValuePair flavor.kategory.name flavor.manifest) shipped;
   # For `python-tests`: the opencode-kategory flavor's hook adapter.
   inherit (local) hookAdapter;
 
