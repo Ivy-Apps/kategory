@@ -1052,66 +1052,87 @@ WITH
       ) AS rank,                        -- 1: the request's best row. A hook and a plugin never share a request
       max(reasoning_output_tokens) OVER (PARTITION BY request_id) AS reported_reasoning
     FROM usage
+  ),
+  placed AS (
+    SELECT
+      ranked.*,
+      ranked.agent_id IS NULL OR ranked.agent_id IN (SELECT harness_agent_id FROM leads) AS lead,
+      coalesce((
+        SELECT leads.run_id FROM leads
+        WHERE leads.harness_agent_id = ranked.agent_id AND leads.time <= ranked.time
+        ORDER BY leads.time DESC
+        LIMIT 1
+      ), (
+        SELECT leads.run_id FROM leads
+        WHERE leads.harness_agent_id = ranked.agent_id
+        ORDER BY leads.time
+        LIMIT 1
+      ), span.run_id, (
+        SELECT roots.run_id FROM roots
+        WHERE roots.session_id = ranked.session_id
+          AND roots.started_at <= ranked.time AND ranked.time <= roots.last_event_at
+        ORDER BY roots.started_at DESC
+        LIMIT 1
+      ), (
+        SELECT roots.run_id FROM roots
+        WHERE roots.session_id = ranked.session_id AND roots.started_at <= ranked.time
+        ORDER BY roots.started_at DESC
+        LIMIT 1
+      )) AS run_id,
+      span.agent_role AS role,
+      span.step AS spawn_step,
+      span.id AS span_id,
+      span.run_id AS span_run_id
+    FROM ranked
+    LEFT JOIN spans AS span ON (span.run_id, span.id) = (
+      SELECT run_id, id FROM agents
+      WHERE harness_agent_id = ranked.agent_id AND started_at <= ranked.time
+      ORDER BY started_at DESC
+      LIMIT 1
+    )                                   -- a continued agent has several spans: the latest started by the row's time
+    WHERE ranked.rank = 1
   )
 SELECT
-  ranked.source,                        -- otel, hook or plugin: whose counts these are
-  ranked.request_id,                    -- the provider's id of the request
-  ranked.session_id,                    -- the harness session that sent it
-  ranked.agent_id,                      -- the harness agent that sent it. NULL: the session's lead
-  ranked.parent_agent_id,               -- the agent that spawned it. NULL: none known
-  ranked.time,                          -- when the request ran
-  ranked.model,                         -- the model that answered
-  ranked.effort,                        -- the effort level it named. NULL: none sent
-  ranked.input_tokens,                  -- every input token, the cache's reads and writes included
-  ranked.cache_read_input_tokens,       -- input tokens read from the cache
-  ranked.cache_write_input_tokens,      -- input tokens written to the cache
-  ranked.cache_write_5m_input_tokens,   -- of those, for 5 minutes. NULL: split unknown
-  ranked.cache_write_1h_input_tokens,   -- of those, for 1 hour. NULL: split unknown
-  ranked.output_tokens,                 -- every output token, the reasoning included
-  coalesce(ranked.reasoning_output_tokens, ranked.reported_reasoning) AS reasoning_output_tokens,
+  placed.source,                        -- otel, hook or plugin: whose counts these are
+  placed.request_id,                    -- the provider's id of the request
+  placed.session_id,                    -- the harness session that sent it
+  placed.agent_id,                      -- the harness agent that sent it. NULL: the session's lead
+  placed.parent_agent_id,               -- the agent that spawned it. NULL: none known
+  placed.time,                          -- when the request ran
+  placed.model,                         -- the model that answered
+  placed.effort,                        -- the effort level it named. NULL: none sent
+  placed.input_tokens,                  -- every input token, the cache's reads and writes included
+  placed.cache_read_input_tokens,       -- input tokens read from the cache
+  placed.cache_write_input_tokens,      -- input tokens written to the cache
+  placed.cache_write_5m_input_tokens,   -- of those, for 5 minutes. NULL: split unknown
+  placed.cache_write_1h_input_tokens,   -- of those, for 1 hour. NULL: split unknown
+  placed.output_tokens,                 -- every output token, the reasoning included
+  coalesce(placed.reasoning_output_tokens, placed.reported_reasoning) AS reasoning_output_tokens,
                                         -- the row's own, else another source's for the request. NULL: none reported
-  ranked.source <> 'otel' AS estimated, -- 1: no OTel row for the request; the counts are a hook's or a plugin's
-  ranked.agent_id IS NULL OR ranked.agent_id IN (SELECT harness_agent_id FROM leads) AS lead,
-                                        -- 1: run_id's lead sent it: the session's own, or the agent whose
+  placed.source <> 'otel' AS estimated, -- 1: no OTel row for the request; the counts are a hook's or a plugin's
+  placed.lead,                          -- 1: run_id's lead sent it: the session's own, or the agent whose
                                         -- state init bound that run
-  coalesce((
-    SELECT leads.run_id FROM leads
-    WHERE leads.harness_agent_id = ranked.agent_id AND leads.time <= ranked.time
-    ORDER BY leads.time DESC
-    LIMIT 1
-  ), (
-    SELECT leads.run_id FROM leads
-    WHERE leads.harness_agent_id = ranked.agent_id
-    ORDER BY leads.time
-    LIMIT 1
-  ), span.run_id, (
-    SELECT roots.run_id FROM roots
-    WHERE roots.session_id = ranked.session_id
-      AND roots.started_at <= ranked.time AND ranked.time <= roots.last_event_at
-    ORDER BY roots.started_at DESC
-    LIMIT 1
-  ), (
-    SELECT roots.run_id FROM roots
-    WHERE roots.session_id = ranked.session_id AND roots.started_at <= ranked.time
-    ORDER BY roots.started_at DESC
-    LIMIT 1
-  )) AS run_id,                         -- the child run the agent leads, else the run of the agent's span, else
+  placed.run_id,                        -- the child run the agent leads, else the run of the agent's span, else
                                         -- the latest root run whose session's events span the row's time, else
                                         -- the latest the session was in by then. NULL: in no run
-  span.agent_role AS role,              -- the agent's role. NULL: no span of the agent
-  span.step,                            -- the step the agent was spawned at. NULL: no span, or none recorded
-  span.id AS span_id,                   -- the agent's span, in the run that started it: a child run's lead's
+  placed.role,                          -- the agent's role. NULL: no span of the agent
+  coalesce(
+    CASE WHEN NOT placed.lead THEN placed.spawn_step END,
+    (
+      SELECT visit.step FROM step_visits AS visit
+      WHERE visit.run_id = placed.run_id AND visit.entered_at <= placed.time
+      ORDER BY visit.id DESC
+      LIMIT 1
+    )
+    , placed.spawn_step
+  ) AS step,                            -- a lead's: its run's step at the row's time, else the step that spawned it.
+                                        -- A worker's: the step that spawned it, else its run's step at the time.
+                                        -- NULL: neither known
+  placed.span_id,                       -- the agent's span, in the run that started it: a child run's lead's
                                         -- is in the parent run. NULL: no span
-  span.run_id AS span_run_id            -- the run that started that span: with span_id, the span's key.
+  placed.span_run_id                    -- the run that started that span: with span_id, the span's key.
                                         -- NULL: no span
-FROM ranked
-LEFT JOIN spans AS span ON (span.run_id, span.id) = (
-  SELECT run_id, id FROM agents
-  WHERE harness_agent_id = ranked.agent_id AND started_at <= ranked.time
-  ORDER BY started_at DESC
-  LIMIT 1
-)                                       -- a continued agent has several spans: the latest started by the row's time
-WHERE ranked.rank = 1;
+FROM placed;
 CREATE VIEW v_spans AS
 -- Each subagent span with the conversation it belongs to and its tokens. The columns of spans, then:
 WITH

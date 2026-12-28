@@ -41,8 +41,7 @@ who owns each decision.
   This covers user-facing wording and naming you are unsure of (slash
   commands, labels); mechanical internal names are yours.
   Once your plan is confirmed, or told to use your judgment, decide, never
-  ask the user; `--important` flags a dangerous ruling (blockers.md). Each
-  ruling goes in the PR body's "Decided without you".
+  ask the user; `--important` flags a dangerous ruling (blockers.md).
 - **Facts are yours.** Research facts with researchers.
 - **Workers stop on a blocker.** The brief a worker gets at its start holds
   its stop rule (blockers.md).
@@ -309,9 +308,5 @@ run with no parent, notify: the draft is complete and CI runs.
   `~/.claude/skills/presenting/SKILL.md` says. For a UI or runtime change,
   add the optional next step `/qa <PR>` in a fresh session. Only the user
   runs it.
-- A round leaves its PR as is: `state` records `ready.skipped <url>`;
-  never `gh pr ready`.
-- Gaps, after ready: log each gap the run hit, your review runs' included,
-  with its source, and fix each wrong source, as `state next` says. Link a
-  clear duplicate a `similar:` line names with `state gap same`. Fix or
-  close none: `close-gaps` does that.
+- A round never runs `gh pr ready`: `state` records `ready.skipped <url>`.
+- Gaps: as `state next` says.

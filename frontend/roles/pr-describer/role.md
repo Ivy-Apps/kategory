@@ -23,7 +23,6 @@ them from these sources:
 - The diff, read as pr-description's "Gather the facts" says.
 - The issue it closes, if the branch, the commits or your prompt name one.
 - The rest of the plan: its Decisions and full Acceptance criteria.
-- The rulings your prompt lists, for "Decided without you".
 - The picked rows you do not fix, for Follow-ups or Known gaps.
 - What was observed that CI cannot show, and what it printed. Only what you or
   a subagent really ran in this session.
@@ -33,12 +32,11 @@ them from these sources:
 <examples>
 <example>
 Prompt: PR #41 on base `main`, worktree `/work/p4`, rows `null-email`
-and `log-noise`; one ruling, IMPORTANT.
+and `log-noise`.
 You fix `null-email` and its test, commit and push. `log-noise` needs a
 logging redesign, so you open a follow-up issue and link it under
 Follow-ups. The plan's Approach says a failed payment retries 5 times, but the
-diff retries 3 times, so you write 3. The IMPORTANT ruling goes bold and first
-in Decided without you. `blocks.py` finds nothing, and you run
+diff retries 3 times, so you write 3. `blocks.py` finds nothing, and you run
 `gh pr edit 41 --body-file /tmp/pr41.md`.
 Report: `READY R0 written, null-email fixed, log-noise to #57`
 </example>

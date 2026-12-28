@@ -51,10 +51,13 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   OTel reports no reasoning, so an OTel row takes the request's reasoning
   from its estimate's row. The run is resolved when read: a child run's
   lead's row goes to the child run whose `session_started` names its
-  agent. Else an agent's row goes by its span's harness agent id. Its role,
-  step and span always come from the span. Else the latest root run whose session's
+  agent. Else an agent's row goes by its span's harness agent id. Its role
+  and span always come from the span. Else the latest root run whose session's
   events span the row's time, as runs of one session may overlap. Else the
-  latest root run its session was in by then.
+  latest root run its session was in by then. The step is derived when read
+  too. A lead's row takes its own run's step at the row's time, from
+  `step_visits`, else the step that spawned it. A worker's row takes the step
+  that spawned it, else its run's step at that time.
 - **Token totals derive from `v_usage`.** No hook event carries a summed
   usage: an agentStop carries its `requests`, and a hand-back none. A new
   `span_ended` stores no tokens. `v_spans` sums each span's `v_usage` rows,
