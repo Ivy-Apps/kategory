@@ -10,7 +10,7 @@ import Data.Text (Text)
 import Run.Event
 import Shared.Testlib.Spelled (runId)
 
--- | The child engineer an architect spawns on 'spawnPrompt'.
+-- | The child engineer an architect spawns on 'Run.Testlib.RunGen.spawnPrompt'.
 childSpawned :: Event
 childSpawned = Spawned (Child (runId "c1") Untasked "/wt/c1")
 

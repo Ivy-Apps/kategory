@@ -119,7 +119,7 @@ rows reading =
            , after <- row.task.deps
            ]
         <> map childRunInsert (childRunRows reading)
-        <> map taskHoldInsert (taskHoldRows listed reading)
+        <> map taskHoldInsert (taskHoldRows listed reading.run reading.lines)
   where
     listed = breakdownsIn reading.fans
     taskRows =
@@ -334,15 +334,15 @@ holdStatusName = \case
     HoldActed -> "acted"
 
 taskHoldRows ::
-    Map Natural (Name, TaskWork) -> Reading -> [TaskHoldRow]
-taskHoldRows listed reading =
+    Map Natural (Name, TaskWork) -> RunId -> [(Natural, Line)] -> [TaskHoldRow]
+taskHoldRows listed run logged =
     [ TaskHoldRow
-        reading.run
+        run
         n
         ref
         url
         (if stillHeld ref url then HoldOpen else HoldActed)
-    | (n, HeldAt ref url) <- reading.lines
+    | (n, HeldAt ref url) <- logged
     ]
   where
     stillHeld ref url =

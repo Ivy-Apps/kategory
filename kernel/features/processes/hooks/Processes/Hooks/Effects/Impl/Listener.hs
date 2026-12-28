@@ -60,7 +60,8 @@ import Shared.Effects.Impl.Clock (sleepIO)
 import System.IO (hPutStrLn, stderr)
 
 {- | The listener on the network, its batches stored at this append. It
-stops once no request came for this long: 'idleAfter' outside tests.
+stops once no request came for this long:
+'Processes.Hooks.Effects.Listener.idleAfter' outside tests.
 -}
 runListenerIO ::
     (IOE :> es) =>

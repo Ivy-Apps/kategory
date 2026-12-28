@@ -98,7 +98,7 @@ rows :: Reading -> [Insert]
 rows reading =
     map questionInsert (questionRows reading)
         <> map rulingInsert (rulingRows asked reading)
-        <> map answerInsert (answerRows asked reading)
+        <> map answerInsert (answerRows asked reading.run reading.lines)
         <> [userNeedInsert (UserNeedRow reading.run seq' need) | (seq', need) <- needs]
         <> [ userNeedBlockInsert (UserNeedBlockRow reading.run seq' task)
            | (seq', need) <- needs
@@ -106,12 +106,12 @@ rows reading =
            ]
   where
     needs = Map.toList reading.needs
-    asked = askedAt reading
+    asked = askedAt reading.lines
 
 -- | The seq of each question's @asked@ line in this run: its row's id.
-askedAt :: Reading -> Map QId Natural
-askedAt reading =
-    Map.fromList [(asking.question.qid, n) | (n, AskedAt asking) <- reading.lines]
+askedAt :: [(Natural, Line)] -> Map QId Natural
+askedAt logged =
+    Map.fromList [(asking.question.qid, n) | (n, AskedAt asking) <- logged]
 
 {- | A question as it reached the run, by the seq of its @asked@ line: the
 kind it stands at, which a retag raises, and where it stands.
@@ -266,10 +266,10 @@ answererKindName = \case
 {- | Each @answered@ line of the trace: the fold takes one per question, and
 the trace drops a repeat.
 -}
-answerRows :: Map QId Natural -> Reading -> [AnswerRow]
-answerRows asked reading =
-    [ AnswerRow reading.run question reply by
-    | (_, AnsweredAt qid reply by) <- reading.lines
+answerRows :: Map QId Natural -> RunId -> [(Natural, Line)] -> [AnswerRow]
+answerRows asked run logged =
+    [ AnswerRow run question reply by
+    | (_, AnsweredAt qid reply by) <- logged
     , Just question <- [Map.lookup qid asked]
     ]
 

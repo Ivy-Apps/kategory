@@ -1,6 +1,7 @@
 {- | Every projection the store keeps, each with its rows function: a new
-group of tables is one module under "Engine.Store.Projection" and one entry in
-'groups'. A run's rows in all of them come from one trace of its log.
+group of tables is its fact's @View.Table@, or an @App.Store@ module when it
+joins several facts, and one entry in 'groups'. A run's rows in all of them
+come from one trace of its log.
 -}
 module App.Projections (projections, views, rows) where
 

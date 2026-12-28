@@ -317,11 +317,11 @@ allowed =
         Usage -> core
         Workgraph -> core
         Blocks -> inBlocks
-        ChiefFlow -> Blocks : inBlocks
-        Engineer -> Blocks : inBlocks
-        UpgraderFlow -> Blocks : inBlocks
-        Architect -> Engineer : Blocks : inBlocks
-        Tenx -> Engineer : Blocks : inBlocks
+        ChiefFlow -> inFlow
+        Engineer -> inFlow
+        UpgraderFlow -> inFlow
+        Architect -> Engineer : inFlow
+        Tenx -> Engineer : inFlow
         ChiefStored -> Questions : core
         HandbacksStored -> core
         HandoverStored -> core
@@ -330,6 +330,7 @@ allowed =
   where
     core = [Shared, Engine]
     inBlocks = [Delivery, Planning, ReviewFacts, Workgraph] <> core
+    inFlow = Blocks : inBlocks
 
 -- | One source dir of the kernel's code, and the library that builds it.
 data Feature = Feature {dir :: FilePath, library :: Library}
@@ -910,22 +911,21 @@ inLayer = \case
     RunLog ->
         [ "App.ReviewReport"
         , "Engine.Plan.Work"
+        , "Engine.Run.Codec"
         , "Engine.Run.Stored.Child"
         , "Engine.Run.Stored.Principal"
         , "Engine.Run.Stored.Span"
         , "Engine.Run.Stored.Weight"
-        , "Engine.Run.Codec"
-        , "Facts.Questions.Data.Derived.Pending"
-        , "Facts.Questions.Data.Stored.Asking"
-        , "Facts.Questions.Data.Stored.Codec"
-        , "Facts.Questions.Data.Stored.Need"
-        , "Facts.Review.Data.Stored.ReviewerMove"
-        , "Run.Edits"
         , "Facts.Feedback.Data.Stored.Feedback"
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
         , "Facts.Notes.Data.Stored.Stopgap"
+        , "Facts.Questions.Data.Derived.Pending"
+        , "Facts.Questions.Data.Stored.Asking"
+        , "Facts.Questions.Data.Stored.Codec"
+        , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
+        , "Facts.Review.Data.Stored.ReviewerMove"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
         , "Facts.Workgraph.Data.Stored.Slice"
@@ -935,6 +935,7 @@ inLayer = \case
         , "Processes.Handover.Data.Stored.SelfResume"
         , "Processes.Hooks.Data.Stored.Observation"
         , "Run.Codec"
+        , "Run.Edits"
         , "Run.Event"
         , "Run.Fold"
         , "Run.Job"

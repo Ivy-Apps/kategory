@@ -7,7 +7,7 @@ module Facts.Review.Logic.Roles (
 
 import Engine.Graph.Flow (AgentRole (..))
 
--- | The role of each of 'reviewAgents': the worker of a reviewer.
+-- | The role of each of 'Facts.Workgraph.Data.Stored.Step.Fan.reviewAgents': the worker of a reviewer.
 reviewer :: AgentRole
 reviewer = AgentRole "reviewer"
 

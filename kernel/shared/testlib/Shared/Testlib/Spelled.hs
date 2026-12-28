@@ -59,7 +59,7 @@ requirementId =
         . Text.pack
         . show
 
--- | Every id 'genShardId' draws.
+-- | Every id 'Shared.Testlib.IdGen.genShardId' draws.
 shardIds :: [ShardId]
 shardIds = map shardId ["api", "ui", "db", "docs"]
 

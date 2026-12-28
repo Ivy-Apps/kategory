@@ -1,6 +1,6 @@
 {- | A run's log, by its id: its first event and its raw rows read without
 the write lock, and every write one read-decide-append under it, so two writers never number an
-event alike. The real one is the kernel's run store ("Engine.Store.Effects.Impl.Events"),
+event alike. Below it is the kernel's run store ("Engine.Store.Effects.Log"),
 which keeps rows: this module maps them to the domain and back through
 "Run.EventCodec", for the store and the test double alike.
 -}

@@ -168,8 +168,9 @@ placeOf (Store conn _) run =
     listToMaybe
         <$> ids conn "SELECT worktree FROM run_states WHERE run_id = ?" run
 
-{- | These requests' counts, in one transaction. A request already stored
-from the same source is kept as it is. Run-free: no projection reads them.
+{- | These rows of the tables beside the log, all or none, in one transaction.
+Each one's 'Engine.Store.Table.OnConflict' says whether a row already stored
+under its key is kept as it is. Run-free: no projection reads them.
 -}
 keep :: Store -> NonEmpty Insert -> IO ()
 keep (Store conn _) = withImmediateTransaction conn . traverse_ (insert conn)

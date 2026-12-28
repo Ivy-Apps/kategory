@@ -5,8 +5,8 @@ group of tables is a 'Projection': its name, the version of the rows
 function that fills it, and its DDL. A row to write is an 'Insert'. The
 table and row types are "Engine.Store.Table"'s, re-exported here.
 
-Nothing here names a domain type: the store reads this module, and the
-rows functions over the fold live in "Engine.Store.Projection.*".
+Nothing here names a domain type: the store reads this module, and
+"App.Projections" lists the groups with their rows functions.
 -}
 module Engine.Store.Projection (
     Projection (..),

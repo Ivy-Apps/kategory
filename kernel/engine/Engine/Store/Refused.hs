@@ -5,7 +5,6 @@ module Engine.Store.Refused (
 
 import Data.Text (Text)
 
--- | Why a statement is not run.
 data Refused
     = -- | It would write, attach, run a PRAGMA or recurse: a guard denied it.
       NotReadOnly

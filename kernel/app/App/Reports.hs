@@ -1,5 +1,5 @@
 {- | The fixed reports of @state report@ (#552 s9, D11, D12): each one
-SELECT on the read-only connection ("Engine.Store.Effects.Impl.Sql"), its columns the
+SELECT through the store's read-only 'Reader', its columns the
 body's table. A filter keeps rows at or after a time, by the row's own
 time, and of one run's tree. Stored times are the store's fixed-width UTC text, so
 text order is time order and @col >= ?@ compares times. Rows come in run
