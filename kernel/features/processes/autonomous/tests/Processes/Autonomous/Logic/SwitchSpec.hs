@@ -8,7 +8,6 @@ import Hedgehog (
     Gen,
     PropertyT,
     annotateShow,
-    assert,
     cover,
     evalEither,
     forAll,
@@ -25,12 +24,6 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = do
     describe "the switch, after any commands and rules" $ do
-        it "leaves at most one line of the mode in force" . hedgehog $ do
-            model <- forAll genModel
-            cover 20 "on" (isOn model)
-            cover 20 "off" (not (isOn model))
-            assert (Map.size (Map.filter ((== TheMode) . (.kind)) model.inForce) <= 1)
-
         it "has the mode on after on, and off after off, unless refused" . hedgehog $ do
             (model, command) <- forAll genTyped
             for_ (switched model.inForce command) $ \outcome ->

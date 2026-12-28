@@ -2036,7 +2036,7 @@ commandInfo steps scope argv =
                 <$> textOption
                     "order"
                     "<seq>"
-                    "the line of your run with the user's words that ask for the session"
+                    "the line of your run with the user's words that ask for the session. The autonomous mode's line starts only a deploy the roadmap waits for: the prompt then ends with exactly 'Roadmap deploy of <item>.'"
                 <*> textArgument "<prompt>"
             )
     chiefAutonomous =

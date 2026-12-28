@@ -612,8 +612,8 @@ autonomousNow state =
         <$> Map.lookupMax
             (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
 
-{- | The instructions in force but the autonomous mode's line, which permits
-chief's answers alone: its words name no repository and ask for no session.
+{- | The instructions in force but the autonomous mode's line: its words name no
+repository, and only a line of the mode or a rule replaces it.
 -}
 besidesMode :: RunState -> Map Natural Instruction
 besidesMode state =

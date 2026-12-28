@@ -25,6 +25,7 @@ module App.Testlib.ChiefWorld (
     asksTextIn,
     during,
     appendsIn,
+    chiefLogs,
     change,
     plan,
     onPull,
@@ -273,6 +274,12 @@ appendsIn run' events = do
           ]
         , ()
         )
+
+-- | Chief's run logs these now.
+chiefLogs :: IORef World -> [Event] -> IO ()
+chiefLogs world events = do
+    chief <- parsedRunId =<< runOf world
+    inWorld world (appendsIn chief (const events))
 
 -- | GitHub changes so, now.
 change :: IORef World -> (GitHub -> GitHub) -> IO ()

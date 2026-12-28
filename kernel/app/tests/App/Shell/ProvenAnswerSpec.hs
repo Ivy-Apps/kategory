@@ -235,7 +235,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             map fst <$> answersIn world otherNotes `shouldReturn` [Chose "A", Chose "B"]
 
     describe "on the autonomous mode's line" $ do
-        for_ waiting $ \(name, asked) -> do
+        for_ waiting $ \(name, whyOff, asked) -> do
             it ("answers " <> name) $ \world -> do
                 qid <- asked world
                 line <- switchedOn world
@@ -252,7 +252,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 _ <- switchedOn world
                 switchedOff world
 
-                refusesByMode world qid
+                refusesAll world whyOff (byMode qid)
 
         it "answers no closed question" $ \world -> do
             qid <- launchedAsking world "Design"
@@ -273,14 +273,15 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                            ]
             succeeds world ["chief", "check"]
 
-        it "is a rule in place of the mode's line, which the mode replaces in turn" $ \world -> do
+        it "is a rule in place of the mode's line" $ \world -> do
             qid <- launchedAsking world "Security"
-            mode <- switchedOn world
-            succeeds
-                world
-                ["record", "instructed", "rule", "stop acting alone", "--replaces", tshow mode]
-            rule <- lastSeq world isInstructed
+            _ <- toldToStopActingAlone world
+
             refusesKind world "Security" (byMode qid)
+
+        it "is a rule that a refused on names, with the command that ends it" $ \world -> do
+            _ <- chiefOf world
+            rule <- toldToStopActingAlone world
 
             refused <- refusal world "" (switching "on" ["--replaces", "99", "go on"])
             snd refused
@@ -289,6 +290,10 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                         <> tshow rule
                         <> " 'go on'  # ends the rule \"stop acting alone\""
                     )
+
+        it "is no longer that rule once the mode replaces it" $ \world -> do
+            qid <- launchedAsking world "Security"
+            rule <- toldToStopActingAlone world
 
             ran <- state world (switching "on" ["--replaces", tshow rule, modeWords])
 
@@ -301,7 +306,7 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             _ <- switchedOn world
             succeeds world ["stop", "blocked", "enough"]
 
-            refusesByMode world qid
+            refusesAll world "it stopped: blocked enough" (byMode qid)
 
     it "logs nothing for the mode's switch run twice" $ \world -> do
         _ <- chiefOf world
@@ -444,24 +449,31 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 (ran.code, ran.out, after' == before') `shouldBe` (1, [], True)
                 ran.err `shouldSatisfy` any (Text.isInfixOf "origin's main could not be read")
   where
-    -- Each question of the run chief launched, or of its child, that waits for an answer.
+    -- Each question of the run chief launched, or of its child, that waits for an
+    -- answer, and why chief gives it none once the mode is off.
     waiting =
-        [ ("the confirm of a 10x's plan", (`confirmingPlanOf` "10x"))
-        , ("a Design question", (`launchedAsking` "Design"))
+        [
+            ( "the confirm of a 10x's plan"
+            , "holds it as Confirm, a kind only the user answers"
+            , (`confirmingPlanOf` "10x")
+            )
+        , ("a Design question", noOpinion, (`launchedAsking` "Design"))
         ,
             ( "a parked question"
+            , "it is parked: no answer yet, on purpose"
             , \world -> do
                 qid <- launchedAsking world "Design"
                 qid <$ byOthersAgent world ["answer", qid, "--park", "after the release"]
             )
         ,
             ( "a question its agent has not handed up yet"
+            , noOpinion
             , \world -> do
                 _ <- launchedAsking world "Design"
                 byOthersSession world "/other" $
                     askedQId world ["--kind", "Design", "which", "cache?"]
             )
-        , ("a child's question", askedByChild)
+        , ("a child's question", noOpinion, askedByChild)
         ]
 
     opinions =
@@ -673,15 +685,14 @@ switchedOff world = succeeds world (switching "off" ["I'm back"])
 byMode :: Text -> [Text]
 byMode qid = [qid <> " A", "--quote", "autonomous mode"]
 
--- | The answer that quotes the mode is refused, and neither run logs a thing.
-refusesByMode :: IORef World -> Text -> IO ()
-refusesByMode world qid = do
-    before' <- rowsOfBoth world
-
-    ran <- state world ("answer" : byMode qid)
-
-    after' <- rowsOfBoth world
-    (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
+-- | The user's rule "stop acting alone" replaced the mode's line: the rule's seq.
+toldToStopActingAlone :: IORef World -> IO Natural
+toldToStopActingAlone world = do
+    mode <- switchedOn world
+    succeeds
+        world
+        ["record", "instructed", "rule", "stop acting alone", "--replaces", tshow mode]
+    lastSeq world isInstructed
 
 -- | The line of chief's run the proof stands on.
 instructedAt :: Proof -> Maybe Natural

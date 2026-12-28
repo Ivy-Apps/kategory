@@ -32,7 +32,7 @@ covers the act.**
 | Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
 | Revive a run | its session is dead; a stopped run was closed by chief as dead | that its work is still wanted |
 | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
-| Open the admin session | a line of the user is in force, the folder is the one the host set, none is open | that the line asks for it |
+| Open the admin session | a line of the user is in force, the folder is the one the host set, none is open. On the autonomous mode's line: the prompt ends as a roadmap deploy, and that item's deploy is requested, not live and not parked | that the line asks for it |
 | Close the admin session | it is idle | that its work is done |
 | Open a roadmap item's draft PR | the item is on chief's roadmap; what exists already is kept | which repository it belongs to |
 | Start a roadmap item | it has an open PR, what it needs is far enough, no run of it goes on, and at most 3 starts ended without a finished PR, plus one per logged change | how many items run at once, and whether to change the roadmap |

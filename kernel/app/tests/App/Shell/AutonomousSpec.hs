@@ -4,16 +4,31 @@ the ones the library's model says.
 module App.Shell.AutonomousSpec (spec) where
 
 import App.Shell (linesInForce, modeSwitch)
-import Control.Monad (foldM_)
+import Control.Monad (foldM, foldM_)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict qualified as Map
 import Engine.Run.Stored.Event (EngineEvent (Started), Start (..))
 import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (GoalInstruction, RuleInstruction),
     NoteEvent (Instructed),
  )
-import Hedgehog (PropertyT, annotateShow, evalEither, forAll, (===))
+import Hedgehog (
+    PropertyT,
+    annotateShow,
+    assert,
+    cover,
+    evalEither,
+    forAll,
+    (===),
+ )
 import Numeric.Natural (Natural)
+import Processes.Autonomous.Api (
+    Command (..),
+    Kind (TheMode),
+    Line (..),
+    Turn (Off),
+ )
 import Processes.Autonomous.Testlib.Model (
     Model (..),
     Step (..),
@@ -35,20 +50,37 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec =
-    describe "the switch of the autonomous mode, on chief's run"
-        $ it "leaves the lines in force that the model says, after any commands and rules"
-            . hedgehog
-        $ do
+    describe
+        "the switch of the autonomous mode, on chief's run, after any commands and rules" $ do
+        it "leaves the lines in force that the model says" . hedgehog $ do
             words' <- forAll genVerbatim
             steps <- forAll genSteps
-            foldM_ bothStepped (Model.start words', chiefsRun words') steps
+            foldM_ sameLines (started words') steps
 
--- | One step on the model and on the run, which then hold the same lines.
+        it "leaves at most one line of the mode in force, and none after off" . hedgehog $ do
+            words' <- forAll genVerbatim
+            steps <- forAll genSteps
+
+            before' <- foldM bothStepped (started words') steps
+            (_, off) <- bothStepped before' (Typed (Command Off words' Nothing))
+
+            let modeLines = length . Map.filter ((== TheMode) . (.kind)) . linesInForce
+                lines' = modeLines (snd before')
+            cover 20 "on" (lines' > 0)
+            assert (lines' <= 1)
+            modeLines off === 0
+  where
+    started words' = (Model.start words', chiefsRun words')
+    sameLines before' step = do
+        after@(model, run) <- bothStepped before' step
+        linesInForce run === model.inForce
+        pure after
+
+-- | One step on the model and on the run.
 bothStepped :: (Model, RunState) -> Step -> PropertyT IO (Model, RunState)
 bothStepped (model, run) step = do
     annotateShow (step, model)
     run' <- maybe (pure run) logged (lineOf step)
-    linesInForce run' === model'.inForce
     pure (model', run')
   where
     model' = stepped model step

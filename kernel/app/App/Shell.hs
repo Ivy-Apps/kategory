@@ -7068,19 +7068,30 @@ chiefStartsAdmin ask = runErrorNoCallStack $ do
         run <- stillChief stamp loaded
         Bifunctor.first
             adminRefused
-            (ChiefAdmin.admitted session run (State.besidesMode loaded.state) ask)
+            ( ChiefAdmin.admitted
+                session
+                run
+                loaded.state.roadmap
+                loaded.state.instructions
+                ask
+            )
 
 adminRefused :: ChiefAdmin.Refusal -> Failure
 adminRefused = \case
     ChiefAdmin.NotInForce order ->
-        Failure
-            BadInput
-            ("--order " <> eventRefText order)
-            "no instruction in force has this seq, or it is the autonomous mode's line: name the user's line that asks for the session"
-            ( pure
-                ( "state record instructed permission '<the user's words that ask for it>'"
-                    `commented` "only once the user said them: then --order its seq"
-                )
+        onOrder
+            order
+            "no instruction in force has this seq: name the user's line that asks for the session"
+    ChiefAdmin.NoDeployAsked order ->
+        onOrder
+            order
+            "the autonomous mode's line starts only a deploy of the roadmap: the prompt must end with exactly 'Roadmap deploy of <item>.'"
+    ChiefAdmin.NotDeploying order item ->
+        onOrder
+            order
+            ( "the autonomous mode's line starts only a deploy the roadmap waits for: that of "
+                <> Roadmap.itemIdText item
+                <> " is not logged as requested, is live already, or is parked"
             )
     ChiefAdmin.TooLong tooLong ->
         startRefused
@@ -7088,6 +7099,17 @@ adminRefused = \case
             "the prompt"
             ( overLimit tooLong
                 <> ": shorten it, or log the user's line that asks for the session alone"
+            )
+  where
+    onOrder order why =
+        Failure
+            BadInput
+            ("--order " <> eventRefText order)
+            why
+            ( pure
+                ( "state record instructed permission '<the user's words that ask for it>'"
+                    `commented` "only once the user said them: then --order its seq"
+                )
             )
 
 -- | The start of a launch on this branch, as its launcher reads it, by the earlier launches there.
