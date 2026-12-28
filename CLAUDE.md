@@ -53,7 +53,7 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 | Folder | Imports, besides itself |
 |---|---|
 | `flake.nix` | `lib/`, `shells/`, `adapters/`, tools, apps |
-| `adapters/` | flake inputs, `frontend/`, backends, tools, apps, modules |
+| `adapters/` | flake inputs, `frontend/`, `kernel/`, backends, tools, apps, modules |
 | `kernel/` | nothing |
 | `frontend/` | `kernel/`, tools, `docs/`, `.claude/skills/` |
 | `backends/<vendor>/` | tools, `CLAUDE.md` |

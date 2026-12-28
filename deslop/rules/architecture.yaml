@@ -36,7 +36,7 @@ rules:
   - id: adapters-are-thin
     description: An adapter binds flake inputs to entry points and does nothing else
     target: "adapters/**"
-    allows-only: [{import: "adapters/**"}, {import: "frontend/default.nix"}, {import: "backends/*/default.nix"}, {import: "tools/*/default.nix"}, {import: "apps/*/default.nix"}, {import: "modules/*/default.nix"}, {import: "inputs/**"}]
+    allows-only: [{import: "adapters/**"}, {import: "frontend/default.nix"}, {import: "kernel/default.nix"}, {import: "backends/*/default.nix"}, {import: "tools/*/default.nix"}, {import: "apps/*/default.nix"}, {import: "modules/*/default.nix"}, {import: "inputs/**"}]
     fix: Move the logic behind the default.nix it belongs to, and expose there what the adapter needs
   - id: a-module-uses-only-entry-points
     description: A module wires a part into a host's activation, by entry points only
