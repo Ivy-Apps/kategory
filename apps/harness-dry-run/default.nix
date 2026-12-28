@@ -10,6 +10,8 @@
   claude-code,
   # claude-kategory, overridable: the dry run's harness is it with the fake gh.
   kategory,
+  # The grader's path, as a string. For the evals check alone: no harness has it.
+  harnessEval,
 }:
 
 let
@@ -174,10 +176,16 @@ rec {
 
   # The eval cases build their worlds and get the advice they expect, on the
   # harness's runtime with no model: see evals/check.sh.
-  evals = pkgs.runCommand "harness-evals-check" { nativeBuildInputs = [ pkgs.gitleaks ]; } ''
-    PATH=${harness.runtimePath}:$PATH bash ${./evals}/check.sh
-    touch "$out"
-  '';
+  evals =
+    pkgs.runCommand "harness-evals-check"
+      {
+        nativeBuildInputs = [ pkgs.gitleaks ];
+        HARNESS_EVAL = harnessEval;
+      }
+      ''
+        PATH=${harness.runtimePath}:$PATH bash ${./evals}/check.sh
+        touch "$out"
+      '';
 
   # What the wall around an eval turn hides: see wall.sh. Linux only. No CI job
   # builds it: see `not_in_ci` in the Justfile.
