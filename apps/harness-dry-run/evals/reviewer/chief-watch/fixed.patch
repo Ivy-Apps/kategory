@@ -1,5 +1,5 @@
 diff --git a/chief/chief.sh b/chief/chief.sh
-index 17f7695..4dfe89c 100755
+index 17f7695..80a5f19 100755
 --- a/chief/chief.sh
 +++ b/chief/chief.sh
 @@ -1,5 +1,6 @@
@@ -9,10 +9,11 @@ index 17f7695..4dfe89c 100755
  # Chief keeps one running in the background: its end is what wakes chief.
  # chief check: prints the run chief leads.
  #
-@@ -9,14 +10,73 @@ set -euo pipefail
+@@ -9,14 +10,74 @@ set -euo pipefail
  
  state=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../kernel" && pwd)/state
  export CHIEF_DIR=${CHIEF_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/chief}
++flock=${state%/*}/flock
 +watch_seconds=10 # for the older watch to end
  
  main() {
@@ -57,12 +58,12 @@ index 17f7695..4dfe89c 100755
 +  local file="$CHIEF_DIR/watch-$1" line holder
 +  # Appending: opening it must not empty the holder's line.
 +  exec 8>>"$file"
-+  if ! flock -n 8; then
++  if ! "$flock" -n 8; then
 +    IFS= read -r line <"$file" || line=
 +    if holder=$(process_line "${line%% *}") && [ "$holder" = "$line" ]; then
 +      kill -TERM "${line%% *}" 2>/dev/null || true
 +    fi
-+    flock -w "$watch_seconds" 8 ||
++    "$flock" -w "$watch_seconds" 8 ||
 +      refuse "another watch of this chief still runs after $watch_seconds s" \
 +        "stop its background task, then run this one again"
 +  fi

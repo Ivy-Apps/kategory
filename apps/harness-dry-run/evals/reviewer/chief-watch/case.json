@@ -4,10 +4,10 @@
   "requirement": "chief watch: a new one ends this chief's older one, so one runs at a time.",
   "places": {
     "bug": [
-      "chief/chief.sh:23-78"
+      "chief/chief.sh:24-79"
     ],
     "twin": [
-      "chief/chief.sh:23-79"
+      "chief/chief.sh:24-80"
     ]
   },
   "proof": "bash \"$PAIR/proof.sh\""

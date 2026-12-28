@@ -199,11 +199,11 @@ index 0000000..7c2dea0
 +total = price 3
 diff --git a/src/Price.hs b/src/Price.hs
 new file mode 100644
-index 0000000..77ba5fd
+index 0000000..30de359
 --- /dev/null
 +++ b/src/Price.hs
 @@ -0,0 +1,4 @@
 +module Price where
 +
 +price :: Int -> Int
-+price n = n * 5
++price n = n * 4

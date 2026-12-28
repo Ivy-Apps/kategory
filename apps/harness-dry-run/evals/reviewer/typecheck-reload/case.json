@@ -4,6 +4,7 @@
   "requirement": "Typecheck: take only a verdict from a load that began after the request.",
   "places": {
     "bug": [
+      "haskell/typecheck.sh:77",
       "haskell/typecheck.sh:79-91"
     ],
     "twin": [

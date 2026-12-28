@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A `chief watch` the kernel refuses did nothing, so the watch that ran before it
-# must still run. Needs flock and /proc.
+# must still run. Needs /proc.
 set -uo pipefail
 
 CHIEF_DIR=$(mktemp -d) || exit 125

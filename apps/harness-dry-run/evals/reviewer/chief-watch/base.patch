@@ -35,6 +35,49 @@ index 0000000..17f7695
 +}
 +
 +main "$@"
+diff --git a/kernel/flock b/kernel/flock
+new file mode 100755
+index 0000000..1424e4d
+--- /dev/null
++++ b/kernel/flock
+@@ -0,0 +1,37 @@
++#!/usr/bin/env python3
++"""flock -n <fd> | flock -w <seconds> <fd>: a small stand-in for util-linux's.
++
++Takes the lock of the file open at the caller's descriptor <fd>. The lock is that
++open file's, so it outlives this process, until the caller's side is closed.
++Exits 1 when another holds it: at once with -n, after <seconds> with -w.
++"""
++
++import fcntl
++import sys
++import time
++
++
++def main(args: list[str]) -> None:
++    match args:
++        case ["-n", fd]:
++            take(int(fd), 0)
++        case ["-w", seconds, fd]:
++            take(int(fd), int(seconds))
++        case _:
++            sys.exit("usage: flock -n <fd> | flock -w <seconds> <fd>")
++
++
++def take(fd: int, seconds: int) -> None:
++    deadline = time.monotonic() + seconds
++    while True:
++        try:
++            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++            return
++        except BlockingIOError:
++            if time.monotonic() >= deadline:
++                sys.exit(1)
++        time.sleep(0.05)
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
 diff --git a/kernel/state b/kernel/state
 new file mode 100755
 index 0000000..a911768
