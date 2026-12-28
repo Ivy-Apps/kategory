@@ -37,7 +37,7 @@ import Data.Aeson (
 import Data.Aeson.Types (Pair, Parser, parseMaybe)
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as Lazy
-import Data.Foldable (find, foldl')
+import Data.Foldable (find)
 import Data.Function (on)
 import Data.Functor (($>))
 import Data.Map.Strict (Map)
@@ -501,7 +501,8 @@ isWithin sha tip tracker = sha `elem` visited [] tip
   where
     visited seen at
         | at `elem` seen = seen
-        | otherwise = foldl' visited (at : seen) (foldMap (.parents) (lookup at tracker.commits))
+        | otherwise =
+            foldl' visited (at : seen) (foldMap (.parents) (lookup at tracker.commits))
 
 issuesOf :: Tracker -> [(Natural, Tracked)]
 issuesOf tracker = [(number, issue) | (number, AnIssue issue) <- Map.toList tracker.entries]

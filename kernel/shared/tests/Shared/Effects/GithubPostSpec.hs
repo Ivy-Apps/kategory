@@ -137,11 +137,12 @@ spec = describe "Shared.Testlib.Doubles.Github's POSTs" $ do
             it ("finds no " <> what <> " that does not exist") $
                 refuses 404 (merging into from) widget
 
-        it "has every merged head in: merging them all again is all 204 and changes nothing"
+        it
+            "has every merged head in: merging them all again is all 204 and changes nothing"
             . hedgehog
             $ do
                 merges <-
-                    forAll . Gen.list (Range.linear 0 6) $
+                    forAll . Gen.list (Range.constant 0 6) $
                         merging
                             <$> Gen.element ["main", "lower"]
                             <*> Gen.element (map shaText [root, lower, loose])
@@ -154,27 +155,27 @@ spec = describe "Shared.Testlib.Doubles.Github's POSTs" $ do
                 twice === once
                 map statusOf answers === (Just 204 <$ merges)
 
-    describe "a scripted fault" $
-        for_
+    describe "a scripted fault"
+        $ for_
             [ ("a commit", emptyCommit)
             , ("a branch", cut "item" root)
             , ("a PR", opening "lower" "main")
             , ("a merge", merging "main" "lower")
             ]
-            $ \(what, request) -> do
-                it ("answers in GitHub's place and lands nothing, then is over: " <> what) $ do
-                    let (result, after) = post request widget {faults = [Just (AnswersWith badGateway)]}
+        $ \(what, request) -> do
+            it ("answers in GitHub's place and lands nothing, then is over: " <> what) $ do
+                let (result, after) = post request widget {faults = [Just (AnswersWith badGateway)]}
 
-                    (result, after) `shouldBe` (badGateway, widget)
+                (result, after) `shouldBe` (badGateway, widget)
 
-                it ("loses the response of what lands: " <> what) $ do
-                    let (result, after) = post request widget {faults = [Just LandsUnheard]}
+            it ("loses the response of what lands: " <> what) $ do
+                let (result, after) = post request widget {faults = [Just LandsUnheard]}
 
-                    (result, after) `shouldBe` (RestTimeout, snd (post request widget))
+                (result, after) `shouldBe` (RestTimeout, snd (post request widget))
 
-                it ("waits for its own request: " <> what) $
-                    post request widget {faults = [Nothing, Just LandsUnheard]}
-                        `shouldBe` ((\t -> t {faults = [Just LandsUnheard]}) <$> post request widget)
+            it ("waits for its own request: " <> what) $
+                post request widget {faults = [Nothing, Just LandsUnheard]}
+                    `shouldBe` ((\t -> t {faults = [Just LandsUnheard]}) <$> post request widget)
 
 -- | GitHub's answer to this POST to the repository, and the repository after.
 post :: (Text, [Pair]) -> Tracker -> (RestResult, Tracker)
