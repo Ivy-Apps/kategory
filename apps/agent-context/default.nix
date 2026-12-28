@@ -21,12 +21,15 @@ let
   package =
     {
       mkDerivation,
+      aeson,
       base,
       bytestring,
+      containers,
       cryptohash-sha256,
       hedgehog,
       hspec,
       hspec-discover,
+      hspec-golden,
       hspec-hedgehog,
       optparse-applicative,
       process,
@@ -49,8 +52,10 @@ let
       isLibrary = true;
       isExecutable = true;
       libraryHaskellDepends = [
+        aeson
         base
         bytestring
+        containers
         cryptohash-sha256
         text
       ];
@@ -60,8 +65,11 @@ let
       ];
       testHaskellDepends = [
         base
+        bytestring
+        containers
         hedgehog
         hspec
+        hspec-golden
         hspec-hedgehog
         process
         text

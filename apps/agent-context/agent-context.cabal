@@ -28,10 +28,14 @@ library
   hs-source-dirs:  src
   exposed-modules:
     AgentContext.Canonical
+    AgentContext.Lock
+    AgentContext.Report
     AgentContext.Section
 
   build-depends:
+    , aeson
     , bytestring
+    , containers
     , cryptohash-sha256
     , text
 
@@ -52,13 +56,19 @@ test-suite agent-context-test
   other-modules:
     AgentContext.CanonicalSpec
     AgentContext.Gen
+    AgentContext.LockGen
+    AgentContext.LockSpec
+    AgentContext.ReportSpec
     AgentContext.SectionSpec
     Specs
 
   build-depends:
     , agent-context
+    , bytestring
+    , containers
     , hedgehog
     , hspec
+    , hspec-golden
     , hspec-hedgehog
     , text
 
