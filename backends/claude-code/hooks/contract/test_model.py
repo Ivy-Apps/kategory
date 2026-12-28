@@ -188,10 +188,13 @@ def test_the_failing_subagent_is_rejected_at_every_turn(turns: int) -> None:
     assert isinstance(reply(conversation(FAILING_SUBAGENT_SYSTEM, turns)), Rejected)
 
 
-def test_the_subagent_makes_a_call_the_classifier_blocks_then_hands_back() -> None:
+def test_the_subagent_makes_a_call_the_classifier_blocks() -> None:
     assert reply(conversation(SUBAGENT_SYSTEM, 3)) == ToolUse(
         "Bash", {"command": BLOCKED_COMMAND, "description": BLOCKED_COMMAND}
     )
+
+
+def test_the_subagent_ends_by_handing_back() -> None:
     match reply(conversation(SUBAGENT_SYSTEM, 4)):
         case ToolUse("SubagentHandback", {"message": str()}):
             pass

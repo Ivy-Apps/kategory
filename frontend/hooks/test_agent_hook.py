@@ -1578,13 +1578,11 @@ def test_a_denied_call_of_another_tool_is_its_name_alone(
 
 def recorder(name: str, code: str, *args: Path) -> Hook:
     """A real toolDenied hook: a Python program handed `args`."""
-    return Hook(
-        HookName(name), EVERY_TOOL, (sys.executable, "-c", code, *map(str, args))
-    )
+    program = python(name, code)
+    return replace(program, command=(*program.command, *map(str, args)))
 
 
 RECORD = "import sys; open(sys.argv[1], 'w').write(sys.stdin.read())"
-HANG = "import signal; signal.pause()"
 
 
 @pytest.mark.parametrize(
@@ -1611,7 +1609,9 @@ def test_a_faulty_recorder_is_dropped_and_the_next_one_records(
 def test_a_recorder_that_hangs_is_stopped_at_the_limit(tmp_path: Path) -> None:
     ended = tmp_path / "ended"
     hang = recorder(
-        "hang", f"import sys; {HANG}; open(sys.argv[1], 'w').close()", ended
+        "hang",
+        "import signal, sys; signal.pause(); open(sys.argv[1], 'w').close()",
+        ended,
     )
 
     record_denials(

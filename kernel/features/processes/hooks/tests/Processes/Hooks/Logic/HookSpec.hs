@@ -584,14 +584,23 @@ spec = describe "the hooks" $ do
 
         it "reads each verdict of a reviewer, a denial with its rule or none" $
             map
-                (fmap denierOf . parseHookEvent . toolDenied Null deniedPush)
+                (parseHookEvent . toolDenied Null deniedPush)
                 [ byReviewer ["verdict" .= String "denied", "rule" .= String "Push To Main"]
                 , byReviewer ["verdict" .= String "denied", "rule" .= Null]
                 , byReviewer ["verdict" .= String "no_verdict"]
                 , byReviewer ["verdict" .= String "unavailable"]
                 ]
                 `shouldBe` map
-                    (Right . Just . Reviewer)
+                    ( \verdict ->
+                        Right
+                            ( ToolDenied
+                                (called Nothing)
+                                (Just (ToolCallId "toolu_1"))
+                                (ShellCall "git push origin main")
+                                (Reviewer verdict)
+                                "its own text"
+                            )
+                    )
                     [ Denied (Just (RuleName "Push To Main"))
                     , Denied Nothing
                     , NoVerdict
@@ -2010,18 +2019,6 @@ reasonOf = \case
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
     ToolDenied {} -> Nothing
-
-denierOf :: HookEvent -> Maybe Denier
-denierOf = \case
-    ToolDenied _ _ _ denier _ -> Just denier
-    SessionStart _ _ -> Nothing
-    BeforeTool {} -> Nothing
-    AfterTool {} -> Nothing
-    AgentStart _ -> Nothing
-    PromptExpansion {} -> Nothing
-    AgentStop {} -> Nothing
-    AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
 
 -- | @vocabulary.json@: each list of names.
 type Vocabulary = Map Text [Text]

@@ -130,9 +130,9 @@ on and what the hook prints is dropped.
 An agent's backend translates its own hook format to an `Event`, hands it to
 `dispatch_verdict` or `dispatch_note` with the hooks declared for that event,
 and translates the result back. Once the agent has its answer, the backend
-hands what was denied to `record_denials`. So every backend runs the same hooks in the
-same order with the same outcome, whatever its own hooks do with order or
-parallelism.
+hands what was denied to `record_denials`. So every backend runs the same
+hooks in the same order with the same outcome, whatever its own hooks do with
+order or parallelism.
 
 The names an event, tool or source can take are `vocabulary.json`'s, which the
 Nix declarations read too; a test holds the enums below to it.
@@ -708,8 +708,9 @@ def record_denials(
     the denied call.
     """
     with suppress(Exception):
-        hooks = manifest.get(EventName.TOOL_DENIED, ())
-        runs = [(hook, event) for event in build() for hook in hooks]
+        runs = [
+            (hook, event) for event in build() for hook in hooks_for(manifest, event)
+        ]
         if not runs:
             return
         # A worker per run: a queued one would start past the limit.
@@ -1453,12 +1454,12 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             return json.dumps(
                 common | {"reason": reason.value, "context_peak_tokens": peak}
             )
-        case ToolDenied(call=call, denied=denied_call, denier=denier, reason=text):
+        case ToolDenied(call=call, denied=blocked, denier=denier, reason=text):
             return json.dumps(
                 common
                 | {
                     "call": call,
-                    "denied": emit_denied_call(denied_call),
+                    "denied": emit_denied_call(blocked),
                     "denier": emit_denier(denier),
                     "reason": text,
                 }

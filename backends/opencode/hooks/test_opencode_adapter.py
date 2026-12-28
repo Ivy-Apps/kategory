@@ -1816,10 +1816,9 @@ def test_a_faulty_recorder_changes_neither_the_answer_nor_the_exit_code(
     recorders: list[Json],
 ) -> None:
     guards: JsonObject = {"beforeTool": [denying("guard", "no")]}
-    unrecorded = run(*adapter, tmp_path, guards, push)
 
-    guards["toolDenied"] = recorders
-    recorded = run(*adapter, tmp_path, guards, push)
+    unrecorded = run(*adapter, tmp_path, guards, push)
+    recorded = run(*adapter, tmp_path, {**guards, "toolDenied": recorders}, push)
 
     assert '"no"' in unrecorded.stdout
     assert (recorded.returncode, recorded.stdout, recorded.stderr) == (
