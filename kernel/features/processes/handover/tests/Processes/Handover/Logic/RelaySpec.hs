@@ -251,7 +251,8 @@ spec = describe "Processes.Handover.Logic.Relay" $ do
             assert . not . draining $ started <> [handover]
 
     describe "handover mode" $ do
-        it "drains, then stays handed over in the session that drained while none binds it again"
+        it
+            "drains, then stays handed over in the session that drained while none binds it again"
             . hedgehog
             $ do
                 events <- forAll genLog
@@ -292,16 +293,19 @@ spec = describe "Processes.Handover.Logic.Relay" $ do
                 crossed = crossings (Limits (Tokens 1) (Tokens 2)) (Tokens 2) (Just predecessor)
             cover 20 "drained before the bind" ((predecessor, drainStarted) `elem` past)
             cover 20 "drained since the bind" ((predecessor, drainStarted) `elem` since)
-            modeOf (Just predecessor) whole === modeOf (Just predecessor) (relayedLines bound)
+            modeOf (Just predecessor) whole
+                === modeOf (Just predecessor) (relayedLines bound)
             crossed whole === crossed (relayedLines bound)
 
-        it "keeps a session's mode whatever other session binds the run, wherever" . hedgehog $ do
-            before <- forAll genRelayedLog
-            after <- forAll genRelayedLog
-            let modeIn = modeOf (Just predecessor) . relayedLines
-            cover 20 "in handover mode" (modeIn (before <> after) /= Leads)
-            modeIn (before <> [(successorSession, startedIn Nothing)] <> after)
-                === modeIn (before <> after)
+        it "keeps a session's mode whatever other session binds the run, wherever"
+            . hedgehog
+            $ do
+                before <- forAll genRelayedLog
+                after <- forAll genRelayedLog
+                let modeIn = modeOf (Just predecessor) . relayedLines
+                cover 20 "in handover mode" (modeIn (before <> after) /= Leads)
+                modeIn (before <> [(successorSession, startedIn Nothing)] <> after)
+                    === modeIn (before <> after)
 
         it "starts at the warn limit and lasts past the hard stop" . hedgehog $ do
             events <- forAll genLog

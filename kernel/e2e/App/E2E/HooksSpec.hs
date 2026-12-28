@@ -260,12 +260,22 @@ spec = stateSpec $ \bin hookBin -> do
                 run <- runOf bin repo
                 let engineer = (`worker` "engineer")
                     spawnBy agent =
-                        hooked hookBin limited "route" (spawnedAs repo (engineer agent) "implementer" "i1")
+                        hooked
+                            hookBin
+                            limited
+                            "route"
+                            (spawnedAs repo (engineer agent) "implementer" "i1")
                     spawnLines = filter ("SPAWN " `Text.isPrefixOf`) <$> called bin limited ["next"]
                 _ <- resumedAs "s1" (engineer "e1") bin hookBin limited run
                 _ <-
                     hooked hookBin limited "context" $
-                        shellDone "s1" repo (engineer "e1") "ls" [] (object ["tokens" .= (310000 :: Int)])
+                        shellDone
+                            "s1"
+                            repo
+                            (engineer "e1")
+                            "ls"
+                            []
+                            (object ["tokens" .= (310000 :: Int)])
                 _ <- called bin limited contextHandover
                 held <- (,) <$> spawnLines <*> (replyField "decision" <$> spawnBy "e1")
 

@@ -373,8 +373,8 @@ spec = describe "the hooks" $ do
                                 (zipWith (\n -> inSession (SessionId "s") . line n) [1 ..] events)
 
                 [ map (boundAfter events) [Nothing, Just "a1", Just "a2"]
-                    | events <- [[bound], [handover, bound], [bound, handover]]
-                    ]
+                  | events <- [[bound], [handover, bound], [bound, handover]]
+                  ]
                     === [ [Nothing, Nothing, Nothing]
                         , [Nothing, Nothing, Nothing]
                         , [Just (ByInit Nothing), Nothing, Just (ByInit (Just (AgentId "a2")))]
