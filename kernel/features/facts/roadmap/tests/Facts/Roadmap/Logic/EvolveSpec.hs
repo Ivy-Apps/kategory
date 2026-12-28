@@ -91,6 +91,10 @@ spec = describe "the roadmap its events fold into" $ do
             folded [added, prSet, PrSeen lower otherPr sha Merged]
                 `shouldBe` folded [added, prSet]
 
+        it "ignores a sighting of another repo's with the same number" $
+            folded [added, prSet, PrSeen lower onePrInOtherRepo sha Merged]
+                `shouldBe` folded [added, prSet]
+
         it "counts a sighting of its own in other letter case" $
             prAndProgress
                 [added, prSet, PrSeen lower onePrInCapitals sha (SeenUnmerged draft)]

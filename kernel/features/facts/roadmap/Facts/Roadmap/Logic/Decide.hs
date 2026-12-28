@@ -14,7 +14,7 @@ import Data.Set qualified as Set
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Stored.Event
-import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..), hasPr)
+import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Until (..), samePr)
 import Facts.Roadmap.Logic.Evolve (evolve)
 import Facts.Roadmap.Logic.Merge (someOf)
 import Shared.Stored.Id (EventRef)
@@ -84,7 +84,7 @@ allowed event roadmap = case event of
     ItemBuilding item _ onto -> do
         (found, underway) <- unmerged item
         traverse_ known onto
-        mayBuildOn roadmap onto found underway
+        mayBuildOn roadmap onto found underway.takenOut
     PrSeen item _ _ _ -> void (known item)
     PrLeftOpen item _ _ -> do
         (found, _) <- unmerged item
@@ -140,12 +140,12 @@ ofNoOther :: Roadmap -> ItemId -> PrAddress -> Either Refusal ()
 ofNoOther roadmap item pr =
     traverse_
         (Left . PrOfAnother item pr)
-        [other.id | other <- items roadmap, other.id /= item, hasPr pr other]
+        [other.id | other <- items roadmap, other.id /= item, any (samePr pr) other.pr]
 
-mayBuildOn :: Roadmap -> Set ItemId -> Item -> Underway -> Either Refusal ()
-mayBuildOn roadmap onto item underway = do
+mayBuildOn :: Roadmap -> Set ItemId -> Item -> Set ItemId -> Either Refusal ()
+mayBuildOn roadmap onto item takenOut = do
     refuseAny (BaseNotNeeded item.id) (onto `Set.difference` item.after)
-    refuseAny (BaseTakenOut item.id) (broughtBack roadmap underway.takenOut onto)
+    refuseAny (BaseTakenOut item.id) (broughtBack roadmap takenOut onto)
 
 mayPark :: Park -> Item -> Progress -> Either Refusal ()
 mayPark park item progress = do

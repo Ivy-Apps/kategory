@@ -134,10 +134,12 @@ baseOf ended roadmap underway needs =
         Set.fromList [other.id | (other, stands) <- needs, needOf other stands == need]
     needOf other stands
         | isDone other.until (progressOf roadmap other.id) = Met
-        | other.until == UntilLive = Waits
-        | other.id `Set.member` inBranch = Met
-        | bringsBack other.id = Waits
-        | otherwise = openNeed stands
+        | otherwise = case other.until of
+            UntilLive -> Waits
+            UntilMerged
+                | other.id `Set.member` inBranch -> Met
+                | bringsBack other.id -> Waits
+                | otherwise -> openNeed stands
     inBranch = basesFrom ran underway
     ran start = Map.lookup start.session ended /= Just NeverRan
     bringsBack = not . Set.null . broughtBack roadmap underway.takenOut . Set.singleton

@@ -2,10 +2,12 @@
 
 ## Context
 
-Three kinds of work fan out to workers: a 10x's tasks, an engineer's
-slices and a review's reviewers. Each needs the same block: nodes, "after"
-edges, a status per node, workers sent to the ready ones, and an await
-that ends once all are settled. Series `:>` and `parallel` in the flow
+Four kinds of work are ordered by what each needs: a 10x's tasks, an
+engineer's slices, a review's reviewers and a roadmap's items. The first
+three fan out to workers, and need the same block: nodes, "after" edges, a
+status per node, workers sent to the ready ones, and an await that ends once
+all are settled. A roadmap item has no worker here: it needs the nodes and
+the edges alone. Series `:>` and `parallel` in the flow
 core (ADR 0020) cover chains and antichains, but an N-shaped plan is not
 series-parallel, so it needs a ready-set scheduler.
 
@@ -21,16 +23,17 @@ records --join-->    status s
 - **One pure, generic module.** `Engine/Plan/Work.hs` is the work graph.
   Each kind lives in the feature that owns its state:
   `Facts/Workgraph/Logic/Task.hs` (the 10x task),
-  `Facts/Workgraph/Logic/Slice.hs` (the engineer's slice) and
-  `Facts/Review/Logic/Evolve.hs` (the review's slot). It is not named
-  Graph: `Engine/Graph/Graph.hs` is the flow's graph.
+  `Facts/Workgraph/Logic/Slice.hs` (the engineer's slice),
+  `Facts/Review/Logic/Evolve.hs` (the review's slot) and
+  `Facts/Roadmap/Data/Derived/Roadmap.hs` (the roadmap's item). It is not
+  named Graph: `Engine/Graph/Graph.hs` is the flow's graph.
 - **What varies by kind is a `Kind` record.**
 
   | Field | What it is |
   |---|---|
-  | `noun` | what one node is called: `task`, `slice`, `reviewer` |
+  | `noun` | what one node is called: `task`, `slice`, `reviewer`, `item` |
   | `workers` | the roles sent to a node |
-  | `runsAs` | `AsChildRun {retries}` (a child run per worker, task) or `AsSpan {respawns, perPlan, inFlight}` (a subagent span, slice and reviewer), or `()` for a kind with no worker |
+  | `runsAs` | `AsChildRun {retries}` (a child run per worker, task) or `AsSpan {respawns, perPlan, inFlight}` (a subagent span, slice and reviewer), or `()` for a kind with no worker (item) |
   | `key`, `after`, `buildsOn`, `withAfter` | a node's id, the nodes it waits on, the ones it builds on without waiting |
   | `childNode` | the node a child run took |
   | `settles` | when a status ends the await, as a `Settling` |

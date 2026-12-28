@@ -3,7 +3,6 @@ which brief, and the items it needs first.
 -}
 module Facts.Roadmap.Data.Stored.Item (
     Item (..),
-    hasPr,
     ItemId,
     itemIdText,
     newItemId,
@@ -13,6 +12,7 @@ module Facts.Roadmap.Data.Stored.Item (
     Until (..),
     untilText,
     Source (..),
+    samePr,
 ) where
 
 import Data.Set (Set)
@@ -34,12 +34,6 @@ data Item = Item
     , source :: Source
     }
     deriving stock (Eq, Show)
-
--- | Whether this is the item's pull request. GitHub reads a repo in any letter case, by 'sameRepo'.
-hasPr :: PrAddress -> Item -> Bool
-hasPr pr item = any same item.pr
-  where
-    same own = sameRepo own.repo pr.repo && own.number == pr.number
 
 {- | An item by the id its author gives it. Built by 'newItemId' from a
 command's input, or by 'parseItemId' from the log.
@@ -79,3 +73,7 @@ untilText = \case
 -- | Where the item was first added: in this run, or at a line of the run it was taken from.
 data Source = AddedHere | TakenFrom EventRef
     deriving stock (Eq, Show)
+
+-- | Whether both are one pull request. GitHub reads a repo in any letter case, by 'sameRepo'.
+samePr :: PrAddress -> PrAddress -> Bool
+samePr left right = sameRepo left.repo right.repo && left.number == right.number

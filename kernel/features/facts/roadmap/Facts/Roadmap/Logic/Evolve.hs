@@ -15,7 +15,7 @@ import Engine.Plan.Work (Work (notes))
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Data.Derived.Roadmap
 import Facts.Roadmap.Data.Stored.Event
-import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Source (..), hasPr)
+import Facts.Roadmap.Data.Stored.Item (Item (..), ItemId, Source (..), samePr)
 import Facts.Roadmap.Logic.Merge (lacking)
 import Shared.Stored.Id (EventRef (..), SessionId)
 import Shared.Stored.StepArtifact (PrAddress, Sha)
@@ -109,7 +109,7 @@ changedBy change item =
 prSet :: PrAddress -> Item -> Progress -> (Item, Progress)
 prSet pr item = \case
     Unmerged underway
-        | hasPr pr item -> (item, Unmerged underway)
+        | any (samePr pr) item.pr -> (item, Unmerged underway)
         | otherwise -> withPr (Just pr) item underway
     Landed landing -> (item, Landed landing)
 
@@ -122,7 +122,7 @@ withPr pr item underway =
 prSeen :: PrAddress -> Sha -> Seen -> Item -> Progress -> (Item, Progress)
 prSeen pr head' seen item = \case
     Unmerged underway
-        | hasPr pr item -> (item, withSeen head' seen underway)
+        | any (samePr pr) item.pr -> (item, withSeen head' seen underway)
         | otherwise -> (item, Unmerged underway)
     Landed landing -> (item, Landed landing)
 
