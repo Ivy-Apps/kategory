@@ -1024,6 +1024,7 @@ inLayer = \case
         , "Processes.Handbacks.Logic."
         , "Processes.Handover.Logic.Relay"
         , "Processes.Hooks.Logic.Binding"
+        , "Processes.Hooks.Logic.Denied"
         , "Processes.Hooks.Logic.Hook"
         , "Run.Caller"
         , "Shared.Github.PrView"

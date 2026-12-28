@@ -251,6 +251,7 @@ library joined-run
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
+    Processes.Hooks.Logic.Denied
     Processes.Hooks.Logic.Hook
     Processes.Hooks.Logic.Route
     Processes.Hooks.Workflows.Listener
@@ -1165,6 +1166,7 @@ library app-tests
     App.Shell.ChildReviewSpec
     App.Shell.CloseIssueSpec
     App.Shell.ContextSpec
+    App.Shell.DeniedSpec
     App.Shell.FeedbackSpec
     App.Shell.FixSpec
     App.Shell.GapSameSpec
@@ -1646,6 +1648,7 @@ library processes-hooks-tests
     Processes.Hooks.Data.Stored.DenialSpec
     Processes.Hooks.Effects.ListenerSpec
     Processes.Hooks.Logic.BindingSpec
+    Processes.Hooks.Logic.DeniedSpec
     Processes.Hooks.Logic.HookSpec
     Processes.Hooks.Logic.RouteSpec
     Processes.Hooks.Workflows.ListenerSpec

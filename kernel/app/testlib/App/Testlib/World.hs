@@ -183,6 +183,7 @@ module App.Testlib.World (
     spawnedWith,
     bySpawner,
     deniedEarlier,
+    spawnCall,
     spawned,
     spawnedAs,
     spawnedSlice,

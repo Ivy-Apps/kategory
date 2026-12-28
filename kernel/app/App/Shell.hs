@@ -387,7 +387,7 @@ import Processes.Handover.View.Resume (
     missingOf,
  )
 import Processes.Handover.View.Resume qualified as Resume
-import Processes.Hooks.Data.Stored.Denial (ToolCallId, ToolName (..))
+import Processes.Hooks.Data.Stored.Denial (Denial (..), ToolCallId, ToolName (..))
 import Processes.Hooks.Data.Stored.Observation qualified as Observation
 import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
 import Processes.Hooks.Effects.Listener (Ended (..), Listener)
@@ -416,6 +416,7 @@ import Processes.Hooks.Logic.Binding (
     stopFile,
     storeRoot,
  )
+import Processes.Hooks.Logic.Denied (Bound (..), denialRun)
 import Processes.Hooks.Logic.Hook (
     Bind (..),
     Call (..),
@@ -446,6 +447,7 @@ import Processes.Hooks.Logic.Hook (
     hookName,
     hookSources,
     initSession,
+    isLead,
     keyOf,
     latestClaim,
     leadSkill,
@@ -1016,6 +1018,34 @@ jobReply steps name input call job = case job of
     Ends end -> replyOf job <$> agentsEnded steps input call end
     -- Another session than chief's refuses it: the usual case, and told to nobody.
     Sends sent -> Quiet <$ chiefSent call.session sent
+    -- The call is answered already, so a run that refuses the row is told to nobody.
+    Records denial -> Quiet <$ denialLogged steps call denial
+
+{- | A blocked call, logged once in the run 'denialRun' gives, in any state: a
+run that stopped too. The dispatcher waits less than two store operations may
+take, so this makes one.
+-}
+denialLogged :: (Shell es) => Steps -> Call -> Denial -> Eff es ()
+denialLogged steps call denial = do
+    bound <- boundOfSession call
+    traverse_ (onLog logged) (denialRun (isLead steps call.agent) bound denial)
+  where
+    logged stamp loaded =
+        loggedAs
+            (Hook.observedSource loaded.state.run denial.toolCall seen)
+            (Stamp stamp.ts stamp.head call.session)
+            loaded
+            (Observed seen)
+    seen = Observation.CallDenied denial
+
+-- | The caller's own binding, else its session's lead's.
+boundOfSession ::
+    (Environment :> es, RoFileSystem :> es) => Call -> Eff es Bound
+boundOfSession call =
+    callerBinding call >>= \case
+        (_, Just own) -> pure (OwnRun own)
+        (_, Nothing) ->
+            maybe NoRun SessionRun <$> (slotBinding =<< slotFor call.session Main)
 
 -- | What a beginning agent is told: how its work begins, after the marks it leaves.
 begunText :: (Shell es) => Steps -> Call -> Hook.Begin -> Eff es Text
@@ -2073,6 +2103,7 @@ handbackAsked steps event =
         Begins _ -> Nothing
         Ends _ -> Nothing
         Sends _ -> Nothing
+        Records _ -> Nothing
 
 -- | A stashed stop's closing message and usage: none for an event that is no stop.
 stopTold :: Hook.HookEvent -> Maybe (Maybe Text, Event.Response)
@@ -2388,6 +2419,7 @@ unreadByHook name unread = case name of
     StopHook -> ""
     SentHook -> ""
     ContextHook -> ""
+    DeniedHook -> ""
   where
     byHand =
         "state hook "
