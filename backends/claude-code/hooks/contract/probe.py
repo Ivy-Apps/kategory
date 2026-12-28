@@ -42,7 +42,15 @@ from typing import cast
 from urllib.parse import urlsplit, urlunsplit
 
 import live
-from client import ClaudeFailedError, claude, claude_version, hook, read_jsonl
+from client import (
+    AUTO_MODE_RUN,
+    ClaudeFailedError,
+    claude,
+    claude_version,
+    hook,
+    offline_env,
+    read_jsonl,
+)
 from model import (
     FAILING_SUBAGENT_MARKER,
     FAILING_SUBAGENT_TYPE,
@@ -60,6 +68,8 @@ from model import (
     Json,
     Payload,
     Speaker,
+    reply,
+    seen,
     serve,
 )
 
@@ -220,35 +230,14 @@ def run(work: Path, settings: Path) -> Logs:
     with listening(store) as port:
         shipped = cast("Payload", json.loads(settings.read_text()))
         _ = exporting.write_text(json.dumps(exporting_to(port, shipped)))
-        server = serve(requests_log)
+        server = serve(requests_log, reply)
         try:
             env = {
-                "PATH": os.environ["PATH"],
-                "HOME": str(home),
+                **offline_env(server.server_port, home),
                 "CLAUDE_CONFIG_DIR": str(config),
-                "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_address[1]}",
-                "ANTHROPIC_API_KEY": "probe-dummy-key",
-                # Telemetry is still exported with it (2.1.348). Without it
-                # auto mode leaves the spawns unchecked and the run fails.
-                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-                # The local classifier, not the server's review, which the mock
-                # cannot answer: its result schema is undocumented. The probe's
-                # alone, never shipped. Claude Code says it stops working on
-                # 2027-02-16.
-                "CLAUDE_CODE_AUTO_MODE_SERVER": "0",
                 HOOK_LOG: str(hooks_log),
             }
-            # Auto mode, not a bypass: Claude Code 2.1.314 offers a subagent
-            # SubagentHandback only there. Its classifier is asked about the calls
-            # no rule below allows, and the mock allows only the scripted ones.
-            base = [
-                "claude",
-                "-p",
-                "--output-format",
-                "json",
-                "--permission-mode",
-                "auto",
-            ]
+            base = ["claude", *AUTO_MODE_RUN]
             base += ["--setting-sources", "project", "--settings", str(exporting)]
             session = claude(
                 [
@@ -275,16 +264,21 @@ def run(work: Path, settings: Path) -> Logs:
             server.shutdown()
             # Even when `claude` failed: a blocked call likely made it fail, and
             # naming the call is the clearer report.
-            refuse_blocked(read_jsonl(requests_log))
+            refuse_blocked(requests_seen(requests_log))
     # The listener answers only once the rows are stored, and Claude Code
     # flushes its telemetry before it exits.
     return Logs(
         repo,
         read_jsonl(hooks_log),
-        read_jsonl(requests_log),
+        requests_seen(requests_log),
         transcript_requests(config),
         usage_rows(store),
     )
+
+
+def requests_seen(log: Path) -> list[Payload]:
+    """What the record compares of each request the mock logged."""
+    return [seen(request).as_json() for request in read_jsonl(log)]
 
 
 def refuse_blocked(requests: list[Payload]) -> None:

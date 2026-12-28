@@ -461,13 +461,23 @@ rec {
     claude-kategory = kategory;
   };
 
-  # checks.probe-agents-hooks and its `--live` runner: see hooks/contract.
+  # checks.probe-agents-hooks, its `--live` runner, and what every role, lead
+  # and flow skill receives (`captures`): see hooks/contract.
   hookContract =
     let
       contract = import ./hooks/contract { inherit pkgs claude-code; };
+      captures = contract.captures {
+        inherit (agents) leads fuelSkills foldTargets;
+        inherit (factoryProfile) skills;
+        roleSources = factoryAgentSources;
+        inherit kategory;
+        factory = factory.wrapper;
+      };
     in
     {
+      inherit captures;
       check = contract.check {
+        inherit captures;
         inherit (agents.hooks) vocabulary;
         inherit (agents) state;
       };

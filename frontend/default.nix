@@ -543,6 +543,9 @@ in
   # Each flow by its wire name, and the role that leads it. Not every lead is a
   # role: `10x` and `architect` have no record in `roles`.
   inherit (flows) leads;
+  # Each Fuel role's file, every lead's among them: its folder is the name the
+  # skill or role installs under.
+  inherit fuelSkills;
 
   # What one setup places under $HOME, target path -> store path, combined
   # only through this fold: two sources for one target throw. See

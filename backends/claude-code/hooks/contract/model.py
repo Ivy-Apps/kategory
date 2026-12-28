@@ -1,9 +1,9 @@
-"""A scripted stand-in for the Anthropic Messages API, so `probe.py` drives the
-real `claude` client offline and the same way every run.
+"""A scripted stand-in for the Anthropic Messages API, so `probe.py` and
+`capture.py` drive the real `claude` client offline and the same way every run.
 
-It answers `POST /v1/messages` with one streamed turn
-(https://docs.anthropic.com/en/api/messages-streaming), picked by who asks
-(the lead, a probe subagent or the compactor) and how many turns that
+`serve` answers `POST /v1/messages` with one streamed turn
+(https://docs.anthropic.com/en/api/messages-streaming), the one its caller's
+function picks. The probe's is `reply`, which picks by who asks (the lead, a probe subagent or the compactor) and how many turns that
 conversation already holds. A request it has no turn for gets a 400 naming it,
 which `claude` reports and exits on, where a 500 would be retried until timeout.
 The failing subagent gets a 400 on every request, so it ends in a StopFailure.
@@ -13,6 +13,7 @@ A subagent lead resumes the subagent it spawned, which runs beside it.
 import json
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -197,7 +198,7 @@ class Seen:
     # The call the classifier was asked about and blocked, when no script issued it.
     blocked: str | None
 
-    def as_json(self) -> Json:
+    def as_json(self) -> Payload:
         return {
             "speaker": self.speaker.value,
             "tools": list(self.tools),
@@ -447,9 +448,12 @@ def stream(message: dict[str, Json], block: dict[str, Json]) -> bytes:
     )
 
 
-def serve(log: Path) -> ThreadingHTTPServer:
-    """Listens on a free port of 127.0.0.1 in a daemon thread, appending what
-    each request offered to `log`. The caller shuts it down."""
+def serve(
+    log: Path, answer: Callable[[Payload], Turn | Unscripted | Rejected]
+) -> ThreadingHTTPServer:
+    """Listens on a free port of 127.0.0.1 in a daemon thread, appending each
+    request to `log` as it came and sending what `answer` gives it. The caller
+    shuts it down."""
     counter = iter(range(1_000_000))
     lock = threading.Lock()
 
@@ -461,9 +465,9 @@ def serve(log: Path) -> ThreadingHTTPServer:
             request = cast("dict[str, Json]", json.loads(body))
             with lock:
                 with log.open("a") as out:
-                    _ = out.write(json.dumps(seen(request).as_json()) + "\n")
+                    _ = out.write(json.dumps(request) + "\n")
                 turn_id = str(next(counter))
-            match reply(request) if self.path.startswith("/v1/messages") else None:
+            match answer(request) if self.path.startswith("/v1/messages") else None:
                 case Text() | ToolUse() as turn:
                     self.send(turn_id, 200, *response(turn, request, turn_id))
                 case Unscripted(who, step):
