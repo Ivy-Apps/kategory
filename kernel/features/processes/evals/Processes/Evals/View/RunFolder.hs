@@ -43,7 +43,9 @@ readIds :: ByteString -> Either Text Ids
 readIds = readObject "ids" $ \obj ->
     Ids
         <$> (obj .: "cwd" >>= maybe (fail "cwd is no absolute path") pure . absPath)
-        <*> (Map.mapKeys Placeholder <$> parseJSON (Object (KeyMap.delete "cwd" obj)))
+        <*> ( fmap (Map.mapKeys Placeholder) . parseJSON . Object . KeyMap.delete "cwd" $
+                obj
+            )
 
 uncountedText :: Uncounted -> Text
 uncountedText = \case

@@ -46,7 +46,7 @@ spec = describe "countRun" $ do
 
     it "gives a run that reads back from its document as the same run" . hedgehog $ do
         measured <- forAll genRun
-        tried <- forAll (traverse (\name -> (name,) <$> genTrials) (idsOf measured))
+        tried <- forAll . traverse (\name -> (name,) <$> genTrials) . idsOf $ measured
         let counted' = countRun measured.suite (metaOf measured) tried
         cover 50 "a run" (isRight counted')
 
@@ -56,7 +56,7 @@ spec = describe "countRun" $ do
         used <- forAll (Gen.nonEmpty (Range.linear 1 6) genTokens)
         let spent = spending <$> NonEmpty.toList used
 
-        ((.tokens) <$> count (zip names (map pure spent))) === Right (fold used)
+        ((.tokens) <$> (count . zip names . map pure $ spent)) === Right (fold used)
         ((.tokens) <$> count [("one", spent)]) === Right (fold used)
   where
     idsOf run = case Map.keys run.cases of

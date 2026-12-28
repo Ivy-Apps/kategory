@@ -12,7 +12,7 @@ import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Stored.Span (TokenWord (..))
 import Hedgehog (Gen, forAll, (===))
 import Processes.Evals.Api
-import Processes.Evals.Testlib.Turns (genAct, genCase, spell)
+import Processes.Evals.Testlib.Turns (genAct, genCase, spellCall)
 import Shared.Show (jsonText)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -43,7 +43,7 @@ spec = do
             accept <- forAll (traverse written judged.accept)
             bad <- forAll (traverse written judged.bad)
 
-            readCase ids (encodeUtf8 (document (toList accept) (toList bad)))
+            (readCase ids . encodeUtf8 $ document (toList accept) (toList bad))
                 === Right judged
 
         it "refuses a text that is no JSON, and a list of acts that is missing or empty" $ do
@@ -68,6 +68,7 @@ spec = do
                 , PlaceholderInRole
                 , UnknownWord "READYY"
                 , NoCall (UnknownPlaceholder (Placeholder "runs"))
+                , NoCall UnclosedBrace
                 , NoCall (StrayWord "S2")
                 ]
                 `shouldBe` [ "bad[1]: an act has exactly one of the keys run, spawn, edits, messages, final, asks"
@@ -77,6 +78,7 @@ spec = do
                            , "bad[1]: no role can match it: a { in a spawn is never filled"
                            , "bad[1]: \"READYY\" is no hand-back word, one of READY|NEEDS_DECISION|AWAIT|BLOCKED|FAILED"
                            , "bad[1]: no command can match it: {runs} has no value"
+                           , "bad[1]: no command can match it: it has a { that no } closes"
                            , "bad[1]: no command can match it: \"S2\" comes after a flag, but is not its value"
                            ]
 
@@ -97,13 +99,13 @@ spec = do
                 act <- forAll genAct
                 others <- forAll genCase
                 shared <- forAll (written act)
-                accept <- forAll (traverse written (toList others.accept))
+                accept <- forAll . traverse written . toList $ others.accept
 
                 problems (accept <> [shared]) [shared]
                     === ["bad[0] is graded right, as an act under accept matches it too"]
   where
     problems accept = caseProblems . encodeUtf8 . document accept
-    refusal act = readCase ids (encodeUtf8 (document [flag "edits"] [flag "asks", act]))
+    refusal act = readCase ids . encodeUtf8 $ document [flag "edits"] [flag "asks", act]
     why = either badCaseText (const "") . readCase ids . encodeUtf8
 
 ids :: Map Placeholder Text
@@ -131,9 +133,7 @@ document accept bad = jsonText (object ["accept" .= accept, "bad" .= bad])
 -- | The act as a case's file may write it.
 written :: Act -> Gen Value
 written = \case
-    Calls call ->
-        run . Text.unwords . (toList call.leading <>) . concat
-            <$> traverse spell call.flags
+    Calls call -> run . Text.unwords <$> spellCall call
     Spawns (AgentRole role) -> pure (object ["spawn" .= role])
     Edits -> pure (flag "edits")
     Messages -> pure (flag "messages")

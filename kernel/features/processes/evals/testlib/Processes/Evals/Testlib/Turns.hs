@@ -1,5 +1,6 @@
 -- | Turns an agent took, and the cases that judge them.
 module Processes.Evals.Testlib.Turns (
+    cwd,
     turn,
     ran,
     genCase,
@@ -8,6 +9,7 @@ module Processes.Evals.Testlib.Turns (
     genCall,
     genFlag,
     spell,
+    spellCall,
     genSteps,
     genIdleStep,
     genFinal,
@@ -31,6 +33,12 @@ import Processes.Evals.Api (
     Step (..),
     turn,
  )
+import Shared.Stored.Artifact (AbsPath)
+import Shared.Testlib.Spelled (absolutePath)
+
+-- | The directory each turn runs in.
+cwd :: AbsPath
+cwd = absolutePath "/work/repo"
 
 -- | A command that wrote no file.
 ran :: [Text] -> Step
@@ -47,8 +55,8 @@ genDone =
     Gen.choice
         [ do
             call <- genCall
-            typed <- concat <$> traverse spell call.flags
-            pure (Calls call, ran (toList call.leading <> typed))
+            typed <- spellCall call
+            pure (Calls call, ran typed)
         , (\role -> (Spawns role, Spawned role)) <$> genRole
         , (Edits,)
             <$> Gen.element [Edited, Ran Command {words = ["ls"], wroteFile = True}]
@@ -80,6 +88,10 @@ genFlag =
     Flag
         <$> Gen.element ["--notes", "--resume", "--row"]
         <*> Gen.maybe (Gen.element ["1a2b3c4d", "R1", "init"])
+
+-- | The words of a call as an agent types it, its flags in their order.
+spellCall :: Call -> Gen [Text]
+spellCall call = (toList call.leading <>) . concat <$> traverse spell call.flags
 
 -- | A flag as an agent types it: with its value, if it has one, in the next word or after a @=@.
 spell :: Flag -> Gen [Text]

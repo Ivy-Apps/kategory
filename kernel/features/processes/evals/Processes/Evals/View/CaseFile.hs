@@ -94,8 +94,7 @@ badCaseText = \case
 badActText :: BadAct -> Text
 badActText = \case
     NotOneKnownKey ->
-        "an act has exactly one of the keys "
-            <> Text.intercalate ", " (map (Key.toText . fst) (actReaders Map.empty))
+        "an act has exactly one of the keys " <> keys
     NotText key -> key <> " takes a text"
     NotTrue key -> key <> " takes only true"
     BlankRole -> "it names no role"
@@ -105,6 +104,8 @@ badActText = \case
             <> " is no hand-back word, one of "
             <> choices tokenWordText
     NoCall why -> "no command can match it: " <> badCallText why
+  where
+    keys = Text.intercalate ", " . map (Key.toText . fst) . actReaders $ Map.empty
 
 badCallText :: BadCall -> Text
 badCallText = \case
@@ -112,6 +113,7 @@ badCallText = \case
     NotOneCommand -> "it is not exactly one command"
     Redirected -> "it holds a redirect"
     UnknownPlaceholder (Placeholder name) -> "{" <> name <> "} has no value"
+    UnclosedBrace -> "it has a { that no } closes"
     OpensWithFlag -> "it opens with a flag"
     StrayWord word -> jsonText (toJSON word) <> " comes after a flag, but is not its value"
     NeverMatches -> "it asks for help, or holds a --"
@@ -168,7 +170,7 @@ readRole :: Text -> Either BadAct WrittenAct
 readRole role
     | Text.all isSpace role = Left BlankRole
     | Text.any (== '{') role = Left PlaceholderInRole
-    | otherwise = Right (Spawns (AgentRole role))
+    | otherwise = Right . Spawns . AgentRole $ role
 
 readEnding :: Text -> Either BadAct WrittenAct
 readEnding = \case

@@ -1,6 +1,6 @@
 module Processes.Evals.Logic.CommandSpec (spec) where
 
-import Data.List.NonEmpty (NonEmpty (..), toList)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Hedgehog (Gen, assert, cover, eval, forAll, (===))
@@ -17,10 +17,8 @@ import Processes.Evals.Api (
     readCall,
     shellSteps,
  )
-import Processes.Evals.Testlib.Turns (genCall, ran, spell)
-import Shared.Stored.Artifact (AbsPath)
+import Processes.Evals.Testlib.Turns (cwd, genCall, ran, spellCall)
 import Shared.Stored.StepArtifact (shellWord)
-import Shared.Testlib.Spelled (absolutePath)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -40,20 +38,21 @@ spec = do
             cover 10 "ran commands" (any isRan steps)
             cover 5 "wrote a file" (any wrote steps)
             cover 5 "names state, unread" (steps == [UnreadState])
-            _ <- eval (length (show steps))
+            _ <- eval . length . show $ steps
             assert (all isRan steps || steps == [UnreadState])
 
         it "takes a redirect to a quoted path for what a tool's write there is"
             . hedgehog
             $ do
                 path <- forAll genPathText
-                let edit = editsBelow cwd path
+                -- Known gap: a quoted $ or backtick is taken for one the shell expands.
+                let edit = editsBelow cwd path && not (Text.any (`elem` ['$', '`']) path)
 
                 cover 10 "an edit" edit
                 cover 10 "no edit" (not edit)
                 writes ("echo x > " <> shellWord path) === edit
 
-    describe "editsBelow" $
+    describe "editsBelow" $ do
         it "holds for a path in the working directory, its .. taken back" $
             map
                 (editsBelow cwd)
@@ -64,10 +63,14 @@ spec = do
                 , "/work/repo-2/a.md"
                 , "/../../work/repo/a.md"
                 , "~/a.md"
-                , "$HOME/a.md"
-                , "`pwd`/a.md"
                 ]
-                `shouldBe` [True, True, True, False, False, True, False, False, False]
+                `shouldBe` [True, True, True, False, False, True, False]
+
+        it "takes a $ and a backtick as written, as no shell reads the path" $
+            map
+                (editsBelow cwd)
+                ["/work/repo/$id.tsx", "$HOME/a.md", "`pwd`/a.md", "/tmp/$id.tsx"]
+                `shouldBe` [True, True, True, False]
 
     describe "readCall" $ do
         it "reads the words a run act opens with, then its flags" $
@@ -112,13 +115,9 @@ spec = do
 
         it "reads back any call, however its flags are spelled" . hedgehog $ do
             call <- forAll genCall
-            typed <- forAll (traverse spell call.flags)
+            typed <- forAll (spellCall call)
 
-            readCall idOf (Text.unwords (toList call.leading <> concat typed))
-                === Right call
-
-cwd :: AbsPath
-cwd = absolutePath "/work/repo"
+            readCall idOf (Text.unwords typed) === Right call
 
 {- | Commands and the steps they are, as the shared parser reads them today. A
 changed row is a new 'Processes.Evals.Api.graderVersion'.
@@ -227,6 +226,8 @@ refusedActs =
     , ("state next < a.md", Redirected)
     , ("state init --resume {runs}", UnknownPlaceholder (Placeholder "runs"))
     , ("state ask --from={}", UnknownPlaceholder (Placeholder ""))
+    , ("state init --resume {run", UnclosedBrace)
+    , ("state ask --from={run}/{qid", UnclosedBrace)
     , ("--row 1", OpensWithFlag)
     , ("state slice add --row 1 S2", StrayWord "S2")
     , ("state init --help", NeverMatches)

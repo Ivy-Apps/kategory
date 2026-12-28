@@ -24,9 +24,7 @@ import Processes.Evals.Api (
     Transcript (..),
     readTranscript,
  )
-import Processes.Evals.Testlib.Turns (ran, turn)
-import Shared.Stored.Artifact (AbsPath)
-import Shared.Testlib.Spelled (absolutePath)
+import Processes.Evals.Testlib.Turns (cwd, ran, turn)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -97,16 +95,16 @@ spec = describe "readTranscript" $ do
     describe "any stream" $ do
         it "gives a transcript, whatever its bytes" . hedgehog $ do
             good <- forAll genStream
-            bytes <- forAll (genBroken (written good))
+            bytes <- forAll . genBroken . written $ good
             let transcript = readTranscript cwd bytes
 
             cover 10 "some steps" (not (null transcript.steps))
-            _ <- eval (length (show transcript))
+            _ <- eval . length . show $ transcript
             pure ()
 
         it "says the same with junk lines between its own" . hedgehog $ do
             stream <- forAll genStream
-            noisy <- forAll (spliced genJunk (map line stream))
+            noisy <- forAll . spliced genJunk . map line $ stream
 
             coverTurns stream
             readTranscript cwd (Char8.unlines noisy) === transcriptOf stream
@@ -143,9 +141,6 @@ spec = describe "readTranscript" $ do
         cover 10 "some steps" (not (null transcript.steps))
         cover 10 "a final text" (isJust transcript.final)
 
-cwd :: AbsPath
-cwd = absolutePath "/work/repo"
-
 -- | Tools, what they were given, and the steps that is.
 toolTable :: [(Text, [Pair], [Step])]
 toolTable =
@@ -165,6 +160,7 @@ toolTable =
     , ("Task", ["subagent_type" .= t "engineer"], [Spawned (AgentRole "engineer")])
     , ("Edit", ["file_path" .= t "/work/repo/a.md"], [Edited])
     , ("Write", ["file_path" .= t "/work/repo/docs/a.md"], [Edited])
+    , ("Write", ["file_path" .= t "/work/repo/routes/$id.tsx"], [Edited])
     , ("Write", ["file_path" .= t "/tmp/a.md"], [])
     , ("SendMessage", ["to" .= t "lead", "message" .= t "done"], [Messaged])
     , -- A tool no case names, and calls that lack what the tool needs.
@@ -397,7 +393,7 @@ genJunk =
 -- | The bytes with some taken out and others put in, here and there.
 genBroken :: ByteString -> Gen ByteString
 genBroken whole = do
-    at <- Gen.int (Range.constant 0 (Bytes.length whole))
+    at <- Gen.int . Range.constant 0 . Bytes.length $ whole
     skipped <- Gen.int (Range.linear 0 40)
     put <- Gen.bytes (Range.linear 0 20)
     let (before, after) = Bytes.splitAt at whole

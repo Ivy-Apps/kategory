@@ -121,8 +121,8 @@ answer wanted = do
     now <- except . first uncounted $ countRun suite meta tried
     case wanted.action of
         Save -> do
-            fit <- except (first (refused . reasonText "the baseline") (savable now))
-            orBroken (replaceWhole wanted.baseline (encodeUtf8 (encodeRun fit)))
+            fit <- except . first (refused . reasonText "the baseline") . savable $ now
+            orBroken . replaceWhole wanted.baseline . encodeUtf8 . encodeRun $ fit
             pure ("saved " <> Text.pack wanted.baseline <> "\n")
         Compare startFile -> do
             baseline <- readRunIfAny wanted.baseline
@@ -157,7 +157,7 @@ check suite = do
     let counted = Text.pack . show . length $ cases
     case foldMap problems cases of
         [] -> pure ("cases checked: " <> counted <> "\n")
-        found -> throwE (Broken (Text.unlines found))
+        found -> throwE . Broken . Text.unlines $ found
   where
     problems (CaseId name, bytes) = map ((name <> ": ") <>) (caseProblems bytes)
 
@@ -169,7 +169,7 @@ suiteName suite =
     orBroken (canonicalizePath suite) >>= \path ->
         case takeFileName path of
             "" -> throwE (misused suite "a suite needs a folder with a name")
-            name -> pure (SuiteName (Text.pack name))
+            name -> pure . SuiteName . Text.pack $ name
 
 -- | Each @case.json@ of the suite, one folder a case, under the folder's name.
 readCaseFiles :: FilePath -> ExceptT Stop IO (NonEmpty (CaseId, ByteString))
@@ -185,7 +185,8 @@ readCaseFiles suite = do
   where
     caseFile name = suite </> name </> "case.json"
     readNamed name =
-        (CaseId (Text.pack name),) <$> orBroken (ByteString.readFile (caseFile name))
+        fmap (CaseId (Text.pack name),) . orBroken . ByteString.readFile . caseFile $
+            name
 
 -- | The case's trials in the run's folder, one folder a trial. None when the case has no folder there.
 readTrials ::
@@ -200,9 +201,9 @@ readTrials run (caseId@(CaseId name), caseFile) = do
 
 -- | The runner leaves no @act.jsonl@ for a trial that the service failed.
 readTrial :: ByteString -> FilePath -> ExceptT Stop IO Trial
-readTrial caseFile trial =
-    ifThere (ByteString.readFile (trial </> "act.jsonl"))
-        >>= maybe (pure Broke) graded
+readTrial caseFile trial = do
+    found <- ifThere . ByteString.readFile $ trial </> "act.jsonl"
+    maybe (pure Broke) graded found
   where
     graded stream = do
         ids <- readAs readIds (trial </> "act.ids.json")

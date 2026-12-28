@@ -1639,7 +1639,6 @@ library processes-evals-tests
     , kategory:processes-evals
     , kategory:processes-evals-testlib
     , kategory:shared
-    , kategory:shared-testlib
     , kategory:testlib
     , text
 

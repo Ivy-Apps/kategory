@@ -23,7 +23,6 @@ import Data.Aeson.Types (
     JSONPathElement (Index, Key),
     Parser,
     explicitParseField,
-    parseEither,
     (<?>),
  )
 import Data.Bifunctor (first)
@@ -36,6 +35,7 @@ import Data.Text qualified as Text
 import Engine.Run.Stored.Span (ModelId (..), parseModelId)
 import Processes.Evals.Data.Derived.Run
 import Processes.Evals.Logic.Counted (Meta (..))
+import Processes.Evals.View.JsonObject (parseObject)
 import Shared.List (repeated)
 import Shared.Show (jsonText)
 import Shared.Stored.MergedTree (parseTreeId)
@@ -83,9 +83,7 @@ data BadRun
 decodeRun :: Text -> Either BadRun Run
 decodeRun raw = do
     (rows, withCases) <-
-        first
-            (Malformed . Text.pack)
-            (eitherDecodeStrictText raw >>= parseEither (withObject "run" runOf))
+        first Malformed . parseObject "run" runOf . eitherDecodeStrictText $ raw
     run <- withCases <$> casesOf rows
     when (run.tokens.cacheRead + run.tokens.cacheWrite > run.tokens.input) $
         Left CacheOverInput

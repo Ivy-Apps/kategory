@@ -46,7 +46,7 @@ readTranscript cwd stream =
         , session = listToMaybe [session | Started (Just session) <- take 1 fromStart]
         , tokens =
             -- Each line of a message repeats the usage of the whole message.
-            foldMap (.usage) (nubOrdOn (.id) messages) <> end.reported
+            foldMap (.usage) (nubOrdOn (.id) messages) <> mempty {output = end.outputTokens}
         }
   where
     (untilResult, fromResult) = break isFinished (leadLines cwd stream)
@@ -55,10 +55,10 @@ readTranscript cwd stream =
     messages = [message | Said message <- beforeStart <> turn]
     blocks = foldMap (.blocks) messages
     end = case (fromRestart, fromResult) of
-        (_ : _, _) -> End {clean = True, reported = mempty}
+        (_ : _, _) -> End {clean = True, outputTokens = 0}
         ([], Finished result : _) -> result
         -- Cut off, by a cap or a timeout.
-        ([], _) -> End {clean = False, reported = mempty}
+        ([], _) -> End {clean = False, outputTokens = 0}
 
 -- | A line that says something of the lead's turn.
 data Line
@@ -76,7 +76,7 @@ data Block
     | Wrote Text
 
 -- | How a turn ended, and the output tokens it reported, the one count its messages lack.
-data End = End {clean :: Bool, reported :: Tokens}
+data End = End {clean :: Bool, outputTokens :: Natural}
 
 isStarted :: Line -> Bool
 isStarted = \case
@@ -100,9 +100,9 @@ leadLines cwd =
 lineOf :: AbsPath -> Object -> Maybe Line
 lineOf cwd line =
     textField "type" line >>= \case
-        "system" | textField "subtype" line == Just "init" -> Just (Started (sessionOf line))
+        "system" | textField "subtype" line == Just "init" -> Just . Started . sessionOf $ line
         "assistant" -> Said <$> messageOf cwd line
-        "result" -> Just (Finished (endOf line))
+        "result" -> Just . Finished . endOf $ line
         _ -> Nothing
 
 sessionOf :: Object -> Maybe Session
@@ -117,10 +117,7 @@ endOf line =
         { clean =
             textField "subtype" line == Just "success"
                 && field "is_error" line /= Just True
-        , reported =
-            foldMap
-                (\usage -> mempty {output = count "output_tokens" usage})
-                (field "usage" line)
+        , outputTokens = maybe 0 (count "output_tokens") (field "usage" line)
         }
 
 messageOf :: AbsPath -> Object -> Maybe Message

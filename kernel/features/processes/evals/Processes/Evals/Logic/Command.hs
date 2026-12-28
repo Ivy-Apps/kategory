@@ -31,17 +31,18 @@ simple command. A @state@ behind another word, as in @FOO=1 state next@ or
 -}
 shellSteps :: AbsPath -> Text -> [Step]
 shellSteps cwd call = case segments call of
-    Just found -> snd (mapAccumL (segmentStep cwd) (Just (absPathText cwd)) found)
+    Just found -> snd . mapAccumL (segmentStep cwd) (Just (absPathText cwd)) $ found
     Nothing
         | namesState call -> [UnreadState]
         | otherwise -> []
 
-{- | Whether a file written at this path, given from the working directory, is
-an edit there. One the shell would expand, by @~@, @$@ or a backtick, is none:
-where it lies is not known.
+{- | Whether a file an edit tool wrote at this path, given from the working
+directory, is an edit there. No shell reads the path, so a @$@ in it is a
+character of a name. One that opens with @~@ is none: whether the client takes
+that for the home directory is not known.
 -}
 editsBelow :: AbsPath -> Text -> Bool
-editsBelow cwd = liesBelow cwd (absPathText cwd)
+editsBelow cwd path = not (opensAtHome path) && liesBelow cwd (absPathText cwd) path
 
 {- | The command a @run@ act names, its placeholders such as @{run}@ filled by
 the lookup. An act that no command could match is refused.
@@ -49,7 +50,7 @@ the lookup. An act that no command could match is refused.
 readCall :: (Placeholder -> Maybe Text) -> Text -> Either BadCall Call
 readCall valueOf text = do
     segment <- oneCommand =<< maybe (Left Unreadable) Right (segments text)
-    unless (null (redirections (Text.unpack segment.written))) (Left Redirected)
+    unless (null . redirections . Text.unpack $ segment.written) (Left Redirected)
     typed <- traverse (filled valueOf) segment.tokens
     let (opening, options) = break isFlag typed
     call <-
@@ -70,6 +71,8 @@ data BadCall
       NotOneCommand
     | Redirected
     | UnknownPlaceholder Placeholder
+    | -- | A @{@ that no @}@ closes, as in @{run@.
+      UnclosedBrace
     | OpensWithFlag
     | -- | A word that is neither a flag nor a flag's value, after the first flag.
       StrayWord Text
@@ -85,7 +88,11 @@ segmentStep cwd dir segment = (dirAfter, Ran Command {words = segment.tokens, wr
   where
     wroteFile =
         or
-            [liesBelow cwd at file | Just at <- [dir], file <- filesWritten segment.written]
+            [ liesBelow cwd at file
+            | Just at <- [dir]
+            , file <- filesWritten segment.written
+            , isLiteral file
+            ]
     dirAfter = case segment.tokens of
         ["cd", target]
             | isLiteral target
@@ -97,12 +104,14 @@ segmentStep cwd dir segment = (dirAfter, Ran Command {words = segment.tokens, wr
 -- | Whether the path, given from the second directory, lies in the first.
 liesBelow :: AbsPath -> FilePath -> Text -> Bool
 liesBelow cwd dir path =
-    isLiteral path
-        && any (`isBelow` cwd) (absPath (collapsed (dir </> Text.unpack path)))
+    any (`isBelow` cwd) . absPath . collapsed $ dir </> Text.unpack path
 
 -- | Whether the shell takes the path as written: no home, no variable and no command's output.
 isLiteral :: Text -> Bool
-isLiteral path = not ("~" `Text.isPrefixOf` path || Text.any (`elem` ['$', '`']) path)
+isLiteral path = not (opensAtHome path || Text.any (`elem` ['$', '`']) path)
+
+opensAtHome :: Text -> Bool
+opensAtHome = Text.isPrefixOf "~"
 
 -- | An absolute path with each @..@ taken back, by names alone.
 collapsed :: FilePath -> FilePath
@@ -135,7 +144,7 @@ redirections text = case dropWhile isSpace text of
             let (operator, afterOperator) = span (\o -> isAngle o || o `elem` ['&', '|']) rest
                 (target, after) = openingWord (dropWhile isSpace afterOperator)
              in (operator, target) : redirections after
-        | otherwise -> redirections (snd (openingWord rest))
+        | otherwise -> redirections . snd . openingWord $ rest
 
 -- | The word the text opens with, unquoted, and the text after it.
 openingWord :: String -> (String, String)
@@ -143,7 +152,7 @@ openingWord = \case
     '\\' : c : rest -> first (c :) (openingWord rest)
     '\'' : rest ->
         let (inside, after) = break (== '\'') rest
-         in first (inside <>) (openingWord (drop 1 after))
+         in first (inside <>) . openingWord . drop 1 $ after
     '$' : '\'' : rest -> escapable '\'' rest
     '"' : rest -> escapable '"' rest
     c : rest | not (isSpace c || isAngle c) -> first (c :) (openingWord rest)
@@ -174,7 +183,8 @@ filled valueOf word = case Text.breakOn "}" <$> Text.breakOn "{" word of
         , Just after <- Text.stripPrefix "}" closed -> do
             value <- maybe (Left (UnknownPlaceholder name)) Right (valueOf name)
             ((before <> value) <>) <$> filled valueOf after
-        | otherwise -> Right word
+        | Text.null opened -> Right word
+        | otherwise -> Left UnclosedBrace
 
 readFlags :: [Text] -> Either BadCall [Flag]
 readFlags = \case

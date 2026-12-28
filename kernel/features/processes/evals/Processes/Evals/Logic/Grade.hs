@@ -47,9 +47,14 @@ grade expected transcript =
 
 -- | An unread @state@ call may be the act the case names, right or wrong, so nothing after it counts.
 gradeStep :: Case -> Step -> Maybe Grade
-gradeStep expected = \case
+gradeStep expected step = case step of
     UnreadState -> Just Failed
-    step -> gradeActs expected (did step)
+    Ran _ -> named
+    Spawned _ -> named
+    Edited -> named
+    Messaged -> named
+  where
+    named = gradeActs expected (did step)
 
 -- | The grade of a moment that did these acts, if the case names one.
 gradeActs :: Case -> (Act -> Bool) -> Maybe Grade
