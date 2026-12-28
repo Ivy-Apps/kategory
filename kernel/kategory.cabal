@@ -178,7 +178,6 @@ library engine
     , bytestring
     , containers
     , direct-sqlite
-    , directory
     , effectful
     , filepath
     , kategory:shared
@@ -741,6 +740,7 @@ library testlib
     , kategory:shared
     , network
     , text
+    , unix
 
 library shared-testlib
   import:          shared-properties, test-code
@@ -1137,6 +1137,7 @@ library engine-tests
     Engine.Graph.PathSpec
     Engine.Plan.WorkSpec
     Engine.Run.Stored.DecisionSpec
+    Engine.Store.Effects.Impl.ConnectionSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec
     Engine.Store.PathSpec
@@ -2118,11 +2119,11 @@ test-suite state-e2e
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , kategory:testlib
     , network
     , process
     , sqlite-simple
     , temporary
     , text
     , time
-    , unix
     , zlib

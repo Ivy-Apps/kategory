@@ -23,6 +23,7 @@ module Shared.Effects.FileSystem (
     writeNew,
     removeFile,
     createDirectory,
+    createPrivateDirectory,
 ) where
 
 import Data.ByteString (ByteString)
@@ -55,6 +56,7 @@ data WrFileSystem :: Effect where
     WriteNew :: FilePath -> ByteString -> WrFileSystem m Bool
     RemoveFile :: FilePath -> WrFileSystem m ()
     CreateDirectory :: FilePath -> WrFileSystem m ()
+    CreatePrivateDirectory :: FilePath -> WrFileSystem m ()
 
 type instance DispatchOf RoFileSystem = Dynamic
 type instance DispatchOf WrFileSystem = Dynamic
@@ -125,3 +127,9 @@ removeFile = send . RemoveFile
 -- | The directory and its parents, those missing.
 createDirectory :: (WrFileSystem :> es) => FilePath -> Eff es ()
 createDirectory = send . CreateDirectory
+
+{- | 'createDirectory' for the user only: those it creates are mode 0700, and
+those already there keep theirs.
+-}
+createPrivateDirectory :: (WrFileSystem :> es) => FilePath -> Eff es ()
+createPrivateDirectory = send . CreatePrivateDirectory
