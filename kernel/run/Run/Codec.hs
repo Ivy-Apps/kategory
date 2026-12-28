@@ -241,6 +241,7 @@ import Processes.Handbacks.Data.Stored.Refusal (
     refusalCaseText,
  )
 import Processes.Handbacks.Data.Stored.Refusal qualified as HandbackRefusal
+import Processes.Handover.Data.Stored.Handout (Handout, handoutType)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),
@@ -519,6 +520,7 @@ eventData = \case
     HandedOver handover -> handoverData handover
     Observed observation -> observationData observation
     SelfResumed step -> selfResumeData step
+    HandedOut _ -> mempty
     Chief event -> chiefEventData event
 
 eventOf :: Text -> Object -> Parser Event
@@ -559,6 +561,7 @@ eventReaders =
         , owned HandedOver handoverReaders
         , owned Observed observationReaders
         , owned SelfResumed selfResumeReaders
+        , owned HandedOut handoutReaders
         , owned Chief chiefEventReaders
         ]
 
@@ -633,6 +636,7 @@ engineEventData = \case
             <> "branch" .= Artifact.branchText launch.branch
             <> "title" .= Artifact.nonBlankText launch.title
             <> "session_id" .= Field.encode Field.session launch.session
+    Titled title -> "title" .= oneLineText title
 
 engineEventReaders :: [(Text, Object -> Parser EngineEvent)]
 engineEventReaders =
@@ -741,6 +745,7 @@ engineEventReaders =
                         <*> sessionAt obj
                     )
         )
+    , ("titled", fmap Titled . oneLineAt "title")
     ]
 
 {- | How a span ended, as OpenTelemetry's status and the kernel's token: only
@@ -2867,6 +2872,9 @@ selfResumeReaders =
     , ("predecessor_ended", \_ -> pure PredecessorEnded)
     , ("revived", \_ -> pure Revived)
     ]
+
+handoutReaders :: [(Text, Object -> Parser Handout)]
+handoutReaders = [(handoutType handout, \_ -> pure handout) | handout <- [minBound ..]]
 
 tokensAt :: Object -> Parser Tokens
 tokensAt obj = Tokens <$> (obj .: "tokens" >>= ijsonNatural)

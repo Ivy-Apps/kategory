@@ -1827,6 +1827,8 @@ spec = describe "Run.Fold" $ do
                 ( Gen.choice
                     [ (\a b -> OfFeedback (FedBack a b)) <$> Gen.enumBounded <*> genNonBlank
                     , Observed <$> genObservation
+                    , HandedOut <$> Gen.enumBounded
+                    , OfEngine . Titled <$> genOneLine
                     ]
                 )
         case append flow state (line (fromIntegral (length walked) + 1) loggedOnly) of

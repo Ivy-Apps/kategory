@@ -287,6 +287,8 @@ genEvent =
             <*> genNonBlank
         , Observed <$> genObservation
         , SelfResumed <$> genSelfResume
+        , HandedOut <$> Gen.enumBounded
+        , OfEngine . Titled <$> genOneLine
         , Chief
             <$> Gen.choice
                 [ Chief.ItemsShown <$> Gen.nonEmpty (Range.linear 1 3) genShown

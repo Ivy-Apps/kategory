@@ -687,6 +687,8 @@ runStart = \case
     OfReview RequirementJudged {} -> Nothing
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
+    HandedOut _ -> Nothing
+    OfEngine (Titled _) -> Nothing
     Chief _ -> Nothing
 
 -- | The outcome an event records, in its scope: none for any other event.
@@ -769,6 +771,8 @@ outcomeOf = \case
     OfReview RequirementJudged {} -> Nothing
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
+    HandedOut _ -> Nothing
+    OfEngine (Titled _) -> Nothing
     Chief _ -> Nothing
 
 {- | The logged event that answers an effect ('Eff'), its handler's input. A
@@ -866,6 +870,9 @@ applyArm g state n = \case
     Observed _ -> Right state
     -- A self-resume's step is logged only, as feedback is: a predecessor can end after the run stopped.
     SelfResumed _ -> Right state
+    -- A page handed out and a title are logged only too: their readers take them from the log.
+    HandedOut _ -> Right state
+    OfEngine (Titled _) -> Right state
     -- Logged only: a watch writes it beside the agent, so it clears no refusal the agent has yet to read.
     Chief _ -> Right state
     OfEngine (Started _) -> going (Left StartedTwice)
@@ -2767,6 +2774,8 @@ reviewerRefused state = \case
     OfReview RequirementJudged {} -> Right ()
     Observed _ -> Right ()
     SelfResumed _ -> Right ()
+    HandedOut _ -> Right ()
+    OfEngine (Titled _) -> Right ()
     Chief _ -> Right ()
 
 -- | The run's Fuel lets the agent, or the changed lines, skip the block.

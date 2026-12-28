@@ -186,6 +186,7 @@ import Facts.Workgraph.Api (WorkgraphEvent (..), workgraphEventType)
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent, chiefEventType)
+import Processes.Handover.Data.Stored.Handout (Handout, handoutType)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (SelfResume, selfResumeType)
 import Processes.Hooks.Data.Stored.Observation (Observation, observationType)
@@ -286,6 +287,8 @@ data Event
       Observed Observation
     | -- | A step of a self-resume, logged only: the fold takes it as a no-op ("Processes.Handover.Data.Stored.SelfResume").
       SelfResumed SelfResume
+    | -- | A step of handing the run's pages to a new session, logged only: the fold takes it as a no-op ("Processes.Handover.Data.Stored.Handout").
+      HandedOut Handout
     | -- | What chief's run logs of its inbox: the fold takes it as a no-op ("Processes.Chief.Data.Stored.Event").
       Chief ChiefEvent
     deriving stock (Eq, Show)
@@ -305,6 +308,7 @@ eventType = \case
     HandedOver _ -> "handover"
     Observed observation -> observationType observation
     SelfResumed step -> selfResumeType step
+    HandedOut handout -> handoutType handout
     Chief event -> chiefEventType event
 
 -- | The event a step's outcome appends, at a step in no scope.
@@ -368,6 +372,7 @@ labelsOf = \case
     OfWorkgraph TaskBaseChanged {} -> mempty
     OfNote Instructed {} -> mempty
     OfEngine Launched {} -> mempty
+    OfEngine Titled {} -> mempty
     OfQuestion UserNeeded {} -> mempty
     OfQuestion UserNeededDone {} -> mempty
     OfNote StopgapSet {} -> mempty
@@ -399,6 +404,7 @@ labelsOf = \case
     OfReview RequirementJudged {} -> mempty
     Observed _ -> mempty
     SelfResumed _ -> mempty
+    HandedOut _ -> mempty
     Chief _ -> mempty
 
 -- | Whether the event is what the harness saw ('Observed'): it changes nothing the run knows.
@@ -451,6 +457,7 @@ isObservation = \case
     OfWorkgraph TaskBaseChanged {} -> False
     OfNote Instructed {} -> False
     OfEngine Launched {} -> False
+    OfEngine Titled {} -> False
     OfQuestion UserNeeded {} -> False
     OfQuestion UserNeededDone {} -> False
     OfNote StopgapSet {} -> False
@@ -481,6 +488,7 @@ isObservation = \case
     OfReview ConcernDropped {} -> False
     OfReview RequirementJudged {} -> False
     SelfResumed {} -> False
+    HandedOut {} -> False
     Chief {} -> False
 
 -- | The artifacts these lines log, each with its seq.

@@ -353,6 +353,7 @@ import Run.Table (
     families,
     row,
  )
+import Run.Title (titleCommand)
 import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
 import Shared.Show (clippedLine, firstLine)
 import Shared.Stored.FilePath (Path)
@@ -3313,6 +3314,10 @@ explained tools start advice =
         <> listed "options:" (runOptions advice.action)
         <> listed "outcomes:" advice.leads
         <> callerAnswers
+        <> [ "title the run: " <> titleCommand
+           | Done _ <- [advice.action]
+           , TheUser <- [Ask.deliver start.principal]
+           ]
   where
     -- No parent log records the caller's answer, so the resumed run records it itself.
     callerAnswers =

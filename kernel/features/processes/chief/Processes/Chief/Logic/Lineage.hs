@@ -689,6 +689,8 @@ showsOf = \case
     OfEngine (Refused _) -> Elsewhere
     OfFeedback (FedBack _ _) -> Moves
     SelfResumed _ -> Elsewhere
+    HandedOut _ -> Elsewhere
+    OfEngine (Titled _) -> Elsewhere
     Chief event -> case event of
         -- A watch prints while its chief is at rest.
         ItemsShown _ -> Observes
