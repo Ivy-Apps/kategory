@@ -628,6 +628,22 @@ library processes-hooks-stored
     , text
     , time
 
+library processes-roadmap-watch
+  import:          shared-properties
+  hs-source-dirs:  features/processes/roadmap-watch
+  exposed-modules:
+    Processes.RoadmapWatch.Api
+    Processes.RoadmapWatch.Data.Derived.Wake
+    Processes.RoadmapWatch.Logic.Sightings
+    Processes.RoadmapWatch.Logic.Wake
+
+  build-depends:
+    , containers
+    , kategory:facts-roadmap
+    , kategory:shared
+    , text
+    , time
+
 -- Test helpers other parts reuse: one library per folder's `testlib/`, and
 -- `testlib` for those of every part.
 library testlib
@@ -1759,6 +1775,27 @@ library processes-poster-tests
     , text
     , time
 
+library processes-roadmap-watch-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/roadmap-watch/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesRoadmapWatchSpecs
+  other-modules:
+    Processes.RoadmapWatch.Logic.SightingsSpec
+    Processes.RoadmapWatch.Logic.WakeSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
+    , kategory:processes-roadmap-watch
+    , kategory:shared
+    , text
+    , time
+
 -- One folder's unit specs alone, from its gate: `<folder>-test`, its Main
 -- `test/<suite>/Main.hs`.
 test-suite shared-test
@@ -1908,6 +1945,13 @@ test-suite processes-poster-test
   main-is:        Main.hs
   build-depends:  kategory:processes-poster-tests
 
+test-suite processes-roadmap-watch-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-roadmap-watch-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-roadmap-watch-tests
+
 -- Every folder's unit specs in one binary: CI's suite, and the quick
 -- runners' first GHCi unit.
 test-suite unit-test
@@ -1935,6 +1979,7 @@ test-suite unit-test
     , kategory:processes-handover-tests
     , kategory:processes-hooks-tests
     , kategory:processes-poster-tests
+    , kategory:processes-roadmap-watch-tests
     , kategory:run-tests
     , kategory:shared-tests
 

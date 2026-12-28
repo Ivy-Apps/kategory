@@ -1,0 +1,85 @@
+module Processes.RoadmapWatch.Logic.WakeSpec (spec) where
+
+import Data.Foldable (for_, toList)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
+import Facts.Roadmap.Api hiding (standing)
+import Facts.Roadmap.Testlib.Fixtures
+import Processes.RoadmapWatch.Api
+import Test.Hspec (Spec, describe, it, shouldBe, shouldNotBe)
+
+spec :: Spec
+spec = describe "the wake of a roadmap item" $ do
+    describe "comes, with a key stored for good, for one" $
+        for_
+            [ ("ready on main", Ready Set.empty, ["ready"])
+            , ("ready on branches", Ready (Set.fromList [other, lower]), ["ready", "lower", "other"])
+            , ("whose deploy is due", DeployDue, ["deploy_due"])
+            , ("whose pull request was closed", Parked (ByFailure ClosedUnmerged), ["closed"])
+            , ("whose starts ran out", Parked (ByFailure OutOfStarts), ["out_of_starts"])
+            , ("to merge first", MergeFirst, ["merge_first"])
+            , ("with no draft pull request", NoDraftPr, ["no_draft_pr"])
+            , ("whose engineer is gone, to go on alone", Building onMain, ["building"])
+            , ("whose engineer is gone, to go on with a branch", Building (Idle (OnBranchesOf (Set.singleton other))), ["building", "other"])
+            , ("that lacks a final head, with no engineer", lacksHeads (pure lower) onMain, ["lacks_heads", "lower"])
+            ]
+            $ \(name, standing, key) ->
+                it name $
+                    keyWith (Set.singleton lower) standing
+                        `shouldBe` Just ("roadmap_item" : "upper" : key)
+
+    describe "does not come for one" $
+        for_
+            [ ("done", Done)
+            , ("chief parked for the user", Parked (ByUserStep loggingIn))
+            , ("chief parked as failed", Parked (ByFailure (SaidFailed buildBroke)))
+            , ("on a closed item", Held (BaseClosed (pure (DirectBase lower))) onMain)
+            , ("on an item that did not merge", Held (MergeHeld (NeedsNotMerged (pure lower))) onMain)
+            , ("that lacks a final head its engineer can bring in", lacksHeads (pure lower) AtWork)
+            , ("that lacks a final head by the log alone", lacksHeads (pure other) onMain)
+            , ("with one of its missing heads not read yet", lacksHeads (lower :| [other]) onMain)
+            , ("whose checks run", InReview Checking onMain)
+            , ("chief left open", InReview (OpenAsLeft flakyCheck) onMain)
+            , ("that waits for a review", InReview (MergeBlocked NotApproved) onMain)
+            , ("at work", Building AtWork)
+            , ("whose engineer is gone, with no base to build on", Building (Idle (WaitsFor (pure lower))))
+            , ("that waits for another", Waiting (pure lower))
+            ]
+            $ \(name, standing) ->
+                it name $ keyWith (Set.singleton lower) standing `shouldBe` Nothing
+
+    it "comes for a deploy thirty minutes after its request" $ do
+        let deployingFor minutes = keyAfter (minutes * 60) Set.empty Deploying
+
+        deployingFor 29 `shouldBe` Nothing
+        deployingFor 30 `shouldBe` Just ["roadmap_item", "upper", "deploying"]
+
+    it "carries the item and its standing" $ do
+        let wake = wakeOf start start Set.empty upper MergeFirst
+
+        ((.item) <$> wake, (.standing) <$> wake) `shouldBe` (Just upper, Just MergeFirst)
+
+    it "keeps its key as time goes by, and has another on another base" $ do
+        let readyOn = Ready . Set.fromList
+
+        keyAfter 7200 Set.empty (readyOn [lower])
+            `shouldBe` keyAfter 0 Set.empty (readyOn [lower])
+        keyAfter 0 Set.empty (readyOn [lower])
+            `shouldNotBe` keyAfter 0 Set.empty (readyOn [other])
+  where
+    onMain = Idle (OnBranchesOf Set.empty)
+    lacksHeads = Held . MergeHeld . LacksHeads
+
+keyWith :: Set ItemId -> Standing -> Maybe [Text]
+keyWith = keyAfter 0
+
+-- | The key of the upper item's wake, so long after its newest event.
+keyAfter :: NominalDiffTime -> Set ItemId -> Standing -> Maybe [Text]
+keyAfter quiet lacked =
+    fmap (toList . (.key)) . wakeOf (addUTCTime quiet start) start lacked upper
+
+start :: UTCTime
+start = UTCTime (fromGregorian 2026 12 28) 0
