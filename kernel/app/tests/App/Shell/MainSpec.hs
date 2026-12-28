@@ -246,9 +246,10 @@ spec = describe "state over the doubles" $ do
                 done <- called world ["next"]
 
                 transcript `shouldBe` balancedTranscript
-                take 5 done
+                take 6 done
                     `shouldBe` [ "DONE " <> prUrl
                                , "  at the end: the flow is done"
+                               , "  title the run: state record title \"<words>\""
                                , "  fuel: balanced"
                                , "  changed lines: 1"
                                , "  PR: " <> prUrl <> " (draft)"

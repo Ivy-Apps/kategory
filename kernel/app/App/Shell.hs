@@ -8107,6 +8107,8 @@ ownersRefusal state = \case
     Event.OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.HandedOut {} -> Nothing
+    Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
 
 {- | The causes the step's end @done@ leaves with no owner among @planted@,

@@ -209,7 +209,7 @@ import Shared.Stored.StepArtifact (
     shaRule,
     shellWord,
  )
-import Shared.Stored.Text (flattened, parseVerbatim)
+import Shared.Stored.Text (OneLine, flattened, parseVerbatim)
 import Shared.Stored.Words (tshow)
 
 {- | An event to record. Most carry the commit the worktree is at, which only
@@ -779,6 +779,11 @@ recordables =
             , Flag "note" (slotName TextSlot) Optional
             ]
         $ \a -> if switched "done" a then needDone a else needed a
+    , atRoot
+        . Recordable "title" "<words>" [] []
+        $ \a ->
+            Plain . OfEngine . Titled
+                <$> asOneLine "the run's title" (Text.unwords a.positional)
     , nothing ResearchSpawned
     , nothing ResearchHandedBack
     , nothing InterviewAsked
@@ -929,8 +934,8 @@ recordables =
            , named "gone" "<child run> <why>" $ \case
                 child : why@(_ : _) -> do
                     run <- childRun child
-                    Plain . (OfWorkgraph . Gone run) . Released . flattened . nonBlankText
-                        <$> oneLine "why its agent is gone" (Text.unwords why)
+                    Plain . (OfWorkgraph . Gone run) . Released
+                        <$> asOneLine "why its agent is gone" (Text.unwords why)
                 _ -> Left "the child run whose agent is gone, and why"
            ]
         <> concat
@@ -1156,8 +1161,7 @@ draftOf words' a = do
             (Left ("no " <> what <> " " <> raw <> ": one of " <> choices name))
             Right
             (parseByName name raw)
-    -- A NonBlank has no line break, so flattening it keeps its text.
-    areaOf = fmap (GapArea . flattened . nonBlankText) . oneLine "the area"
+    areaOf = fmap GapArea . asOneLine "the area"
     evidenceOf raw = case (parseEventRef raw, parseUri raw) of
         (Just ref, _) -> Right (OfEvent ref)
         (Nothing, Just uri) -> Right (OfUrl uri)
@@ -1286,6 +1290,12 @@ seqOf raw =
 
 oneLine :: Text -> Text -> Either Text NonBlank
 oneLine what = maybe (Left (what <> ", one line")) Right . parseNonBlank
+
+-- | 'oneLine', for a field that holds a 'OneLine'.
+asOneLine :: Text -> Text -> Either Text OneLine
+asOneLine what =
+    -- A NonBlank has no line break, so flattening it keeps its text.
+    fmap (flattened . nonBlankText) . oneLine what
 
 -- | Refuses any of these flags: they belong to another form of the event, named.
 without :: [Text] -> Text -> Args -> Either Text ()
