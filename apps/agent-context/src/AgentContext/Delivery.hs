@@ -234,7 +234,7 @@ split manifest deviations capture = do
         maybe (Left (NoSuchFlavor capture.flavor)) Right $
             Map.lookup capture.flavor manifest.installed
     held <-
-        fmap copiesOf . for receives $ \name ->
+        fmap (tally . concat) . for receives $ \name ->
             maybe (Left (NoSuchName name)) Right $
                 Manifest.held manifest.contexts install name
     unless (installs install capture.name) $
@@ -252,8 +252,7 @@ split manifest deviations capture = do
                 <> mapMaybe (.listed) known
                 <> [ Claim (SentText sender text) copies [spell text]
                    | ((sender, text), copies) <-
-                        Map.toList . Map.fromListWith (+) $
-                            [((sent.owner, sent.text), 1) | sent <- capture.sent]
+                        Map.toList (tally [(sent.owner, sent.text) | sent <- capture.sent])
                    ]
         claims = map (without lacks) given
         (request, arrivals) =
@@ -280,7 +279,10 @@ split manifest deviations capture = do
             Deviation {receives = [capture.name], lacks = Set.empty}
             capture.name
             deviations
-    copiesOf keys = Map.fromListWith (+) [(key, 1) | key <- concat keys]
+
+-- | How often each one occurs.
+tally :: (Ord a) => [a] -> Map a Int
+tally = Map.fromListWith (+) . map (,1)
 
 -- | Neither these texts nor their lines in a list are wanted.
 without :: Set Key -> Claim -> Claim
