@@ -214,6 +214,7 @@ library joined-run
     App.Store.Spans
     App.Upgrader.Shell
     App.Views
+    App.Views.Decisions
     Processes.Chief.Effects.Impl.Sessions
     Processes.Chief.Effects.Sessions
     Processes.Chief.Logic.Acts
@@ -1190,6 +1191,7 @@ library app-tests
     App.ShellSpec
     App.ShowSpec
     App.Store.LogSpec
+    App.Views.DecisionsSpec
 
   build-depends:
     , aeson
