@@ -14,6 +14,7 @@ module Processes.Chief.Logic.RelayedAnswer (
     ToLog,
     toLog,
     logWith,
+    forwardDue,
 ) where
 
 import Data.Foldable (toList)
@@ -33,8 +34,10 @@ import Facts.Questions.Api (
     Asker (..),
     Asking (..),
     Decider (..),
+    Pending (..),
     Question (..),
-    QuestionEvent (Answered, Asked),
+    QuestionEvent (Answered, Asked, Forwarded),
+    Waits (..),
     deliver,
  )
 import Numeric.Natural (Natural)
@@ -164,7 +167,7 @@ toLog state logged qid reply decider = case decider of
     InAgentSession -> Logs [answer]
     ByProof _
         | open, Just word <- usersWord -> Refuses (AnsweredOtherwise qid word.reply)
-        | otherwise -> Logs [answer]
+        | otherwise -> Logs (forwardDue state qid <> [answer])
     UserSaid verbatim
         | open -> Logs (overOlder verbatim <> [answer])
         | Just newest <- lastMaybe decisions
@@ -198,6 +201,16 @@ toLog state logged qid reply decider = case decider of
             , Just about <- [instruction.about]
             , about.question == qid
             ]
+
+{- | What an answer to this question needs logged before it: a forward to whoever
+is above, while it is in triage. The fold judges whether its run may send it up.
+-}
+forwardDue :: RunState -> QId -> [Event]
+forwardDue state qid = case (.waits) <$> pendingAt state qid of
+    Just ForTriage -> [OfQuestion (Forwarded qid (deliver state.start.principal))]
+    Just ForAnswer -> []
+    Just (ForLater _) -> []
+    Nothing -> []
 
 -- | Whether chief decided it on its own. Every other decision is the user's word.
 isChiefs :: Decided -> Bool

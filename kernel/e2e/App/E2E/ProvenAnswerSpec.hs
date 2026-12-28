@@ -136,6 +136,20 @@ onPermission = stateSpec $ \bin hookBin -> describe "chief's confirm of a 10x's 
                 instructed bin asked ["Ask me about each plan.", "--replaces", show permission]
 
             refusesConfirm bin asked again
+
+    it "stands on the autonomous mode's line alone, until the user turns it off" $ \repo -> do
+        asked <- launchedAtConfirm bin hookBin repo
+        _ <-
+            called
+                bin
+                asked.chief
+                ["chief", "autonomous", "on", "go on, confirm plans tonight"]
+
+        _ <- succeeded =<< onTonight bin asked asked.qid
+
+        again <- askedQid bin asked.at "Confirm" ["--to", "user", "and now?"]
+        _ <- called bin asked.chief ["chief", "autonomous", "off", "I'm back"]
+        refusesConfirm bin asked again
   where
     refusesConfirm bin asked qid =
         refusesAlone

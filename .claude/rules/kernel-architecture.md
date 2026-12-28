@@ -18,7 +18,7 @@ A module imports its own rank and the ranks below it, highest first here:
 | Folder | Modules | Holds |
 |---|---|---|
 | `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief, the autonomous mode |
 | `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
@@ -67,8 +67,8 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- No process has an `Api.hs`: callers import the modules inside it. Each fact
-  and flow has one. Some callers still import an inner module, as when two
+- Of the processes only `autonomous` has an `Api.hs`: callers import the modules
+  inside the others. Each fact and flow has one. Some callers still import an inner module, as when two
   modules of a feature export the same name.
 - No feature has a `Logic/Decide`, only `facts/review` has a `Logic/Evolve`,
   and only `facts/questions` a `Data/Derived/`: `Run.Fold` still does that work.
@@ -77,8 +77,8 @@ Copy the target above, not these:
 - No `Workflows/` module names an effect: `Step` returns the next action and
   `posting` in `App.Shell` runs it.
 - Folders that import each other in a loop share one Cabal library.
-  `joined-app` holds `app` and every process but handbacks. Inside it,
-  Cabal refuses no import.
+  `joined-app` holds `app` and every process but handbacks and autonomous.
+  Inside it, Cabal refuses no import.
 
 Never add an import that needs a new folder in a joined library.
 

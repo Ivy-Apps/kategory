@@ -40,7 +40,8 @@ chief autonomous off '<the user's words>'
   a handover.
 - `off` sends questions to the user again. The roadmap goes on. Write the report.
 - "Stop acting alone" and the mode replace each other. The user says it while the
-  mode is on: log it as a `rule` with `--replaces <seq of the mode's line>`.
+  mode is on: log it as a `rule` with `--replaces <seq of the mode's line>`. The
+  mode again: `chief autonomous on --replaces <seq of that rule> '<words>'`.
 
 ## Decide
 
