@@ -46,8 +46,10 @@ import Engine.Graph.Path (unrecorded)
 import Engine.Graph.Step (SomeStep (..), StateName (..), eventText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Stop (..), StopReason (..))
+import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (Decision))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
+import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Query (Group (..), Period (..), Range (..), parseBound)
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
@@ -105,6 +107,7 @@ import Run.Event (
     Instruction (..),
     InstructionKind (..),
     RunLabel,
+    decisionEvent,
     stepTook,
     tookIn,
  )
@@ -611,6 +614,19 @@ spec = describe "App.Command" $ do
                 `shouldBe` [ "no instruction kind wish: one of goal|scope|rule|permission"
                            , "the user's words"
                            , "four is no seq: a line's number in the log"
+                           ]
+
+        it
+            "records a decision by the lead, important only by the flag, words after -- as given"
+            $ map
+                recorded
+                [ ["decision", "Kept", "SQLite"]
+                , ["decision", "Kept SQLite", "--important"]
+                , ["decision", "--", "--important"]
+                ]
+                `shouldBe` [ Right (decisionEvent (Decision Lead Routine (verbatim "Kept SQLite")))
+                           , Right (decisionEvent (Decision Lead Important (verbatim "Kept SQLite")))
+                           , Right (decisionEvent (Decision Lead Routine (verbatim "--important")))
                            ]
 
         it
@@ -1601,7 +1617,7 @@ spec = describe "App.Command" $ do
         it "lists every event with no run, fixed by the help" $
             ( \failure ->
                 ( Text.isPrefixOf
-                    "the events are gap, instructed, user_needed, research.spawned, "
+                    "the events are gap, instructed, decision, user_needed, research.spawned, "
                     failure.why
                 , failure.fixes
                 )

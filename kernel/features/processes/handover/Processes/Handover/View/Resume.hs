@@ -72,8 +72,10 @@ import Engine.Run.Stored.Child (
     Stop (..),
     StopCause (..),
  )
+import Engine.Run.Stored.Decision (Decision (weight), decisionLine)
 import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
 import Engine.Run.Stored.Span (Harness (..), SpanStart (..), TokenWord (..))
+import Engine.Run.Stored.Weight (byWeight)
 import Facts.Gaps.Data.Stored.Gap (
     Gap (..),
     Severity (Blocker),
@@ -162,7 +164,7 @@ import Run.Fold (
 import Run.Lifecycle (Standing (..))
 import Run.Table (Steps)
 import Shared.List (lastMaybe)
-import Shared.Show (jsonText, sqlLoad, sqlText)
+import Shared.Show (cut, jsonText, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     Artifact (..),
     Blob (..),
@@ -470,6 +472,7 @@ kernelFacts =
     , openQuestions
     , \input ->
         decisions (replacedNote input.state.run input.logged) input.state input.logged
+    , withoutUser
     , openWorkers
     , openGaps
     , stopgaps
@@ -1018,6 +1021,27 @@ decisions noteOn state logged =
                | Instructed Instruction {about = Just about} _ <- [line.event]
                ]
 
+{- | The decisions the run logged as made without the user, important first,
+then newest first, each on one line cut to 'decisionWidth'.
+-}
+withoutUser :: Input -> [Text]
+withoutUser input =
+    section
+        ("decided without the user (" <> tshow (length made) <> "):")
+        ( capped
+            "state show"
+            [ here input n <> " " <> cut decisionWidth (decisionLine decision)
+            | (n, decision) <- byWeight ((.weight) . snd) (reverse made)
+            ]
+        )
+  where
+    made =
+        [(line.seq, d) | line <- kept input, Observed (DecisionMade d) <- [line.event]]
+
+-- | The characters of a decision's line the packet shows: @state show@ prints it whole.
+decisionWidth :: Int
+decisionWidth = 300
+
 {- | Each subagent the run spawned that has not ended: its span, role and
 the first line of its brief.
 -}
@@ -1231,7 +1255,7 @@ block title text = case Text.lines text of
     [one] -> [title <> " " <> one]
     many -> title : map (\line -> if Text.null line then line else "  " <> line) many
 
-{- | At most 'cap' items, newest first as given, then how many more and the
+{- | At most 'cap' items, the first ones as given, then how many more and the
 command that lists them all (Appendix E's inline caps).
 -}
 capped :: Text -> [Text] -> [Text]

@@ -3,6 +3,7 @@ module Shared.Show (
     counted,
     spanText,
     firstLine,
+    cut,
     onOneLine,
     sanitize,
     jsonText,
@@ -39,6 +40,12 @@ spanText limit = case minutes `divMod` 60 of
 -- | A tool's output cut to its first line, for a one-line why.
 firstLine :: String -> Text
 firstLine = Text.strip . Text.takeWhile (/= '\n') . Text.pack
+
+-- | A text's first @width@ characters, then @...@ when that left some out.
+cut :: Int -> Text -> Text
+cut width text = case Text.splitAt width text of
+    (shown, "") -> shown
+    (shown, _) -> shown <> "..."
 
 {- | A text whole on one line: each run of blanks and line breaks is one
 space. 'Data.Char.isSpace' misses NEL, LINE SEPARATOR and PARAGRAPH SEPARATOR,

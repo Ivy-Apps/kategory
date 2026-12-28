@@ -76,6 +76,21 @@ spec = stateSpec $ \bin hookBin -> do
                            , ["v1"]
                            )
 
+    it "lists a decision the lead logged" $ \repo -> do
+        run <- goalRun bin repo
+        _ <-
+            called
+                bin
+                repo
+                ["record", "decision", "Kept SQLite, a server adds a service", "--important"]
+        resumed <- called bin repo ["resume"]
+        take 2 (dropWhile (/= "decided without the user (1):") resumed)
+            `shouldBe` [ "decided without the user (1):"
+                       , "  "
+                            <> Text.take 8 run
+                            <> ":3 by the lead, important: Kept SQLite, a server adds a service"
+                       ]
+
     it "resumes a moved run at its new worktree" $ \repo -> do
         _ <- startedRun bin repo
         target <- worktree repo "target"
