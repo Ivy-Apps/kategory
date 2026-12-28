@@ -8,6 +8,7 @@ import App.Record (
     spawnChildOption,
  )
 import App.Testlib.ActionGen (genAction)
+import App.Testlib.PrintedPr (printedPr)
 import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -110,7 +111,6 @@ import Shared.Testlib.ArtifactGen (
     genNearMiss,
     genSha,
  )
-import Shared.Testlib.Doubles.Github (printedPr)
 import Shared.Testlib.Spelled (oneLine, run, runId, shardId, titled)
 import Shared.Testlib.TaskFixtures (commit, plainTask, refTo, sha, ticketUrl)
 import Shared.Testlib.TaskGen (genRunFlow, genShape)

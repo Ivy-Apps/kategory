@@ -407,12 +407,6 @@ liftedSpecs =
       ("flows-engineer-tests", ["run-testlib"])
     , -- The flow is walked on logged runs.
       ("flows-tenx-tests", ["joined-run", "run-testlib"])
-    , -- The GitHub doubles speak the poster's ledger and the pull request
-      -- "App.Next" asks for.
-      ("shared-testlib", ["joined-run"])
-    , -- The values are drawn by the events' generator, and the GitHub fake is
-      -- tried with the poster's posts.
-      ("shared-tests", ["joined-run", "processes-poster-testlib", "run-testlib"])
     ]
 
 -- | What a library of the package holds: code, a feature's test helpers or its specs.

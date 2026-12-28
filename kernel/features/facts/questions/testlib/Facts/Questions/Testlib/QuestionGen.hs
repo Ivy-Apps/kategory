@@ -1,4 +1,4 @@
--- | Generators of a question, its reading, its ruling and its reply.
+-- | Generators of a question, its asker, its reading, its ruling and its reply, and of a need.
 module Facts.Questions.Testlib.QuestionGen (
     genQuestion,
     genReading,
@@ -6,10 +6,16 @@ module Facts.Questions.Testlib.QuestionGen (
     genBasis,
     genReply,
     genAbove,
+    genAsker,
+    genNeed,
     yesOn,
 ) where
 
+import Data.Set qualified as Set
+import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Weight (Weight (Routine))
+import Facts.Questions.Data.Stored.Asking (Asker (..))
+import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
@@ -21,9 +27,11 @@ import Facts.Questions.Data.Stored.Question (
  )
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
-import Shared.Testlib.IdGen (genEventId, genQId, genRunId)
+import Hedgehog.Range qualified as Range
+import Shared.Testlib.IdGen (genEventId, genQId, genRunId, genTaskRef)
+import Shared.Testlib.PathGen (genUri)
 import Shared.Testlib.Spelled (oneLine)
-import Shared.Testlib.TextGen (genOneLine, genText)
+import Shared.Testlib.TextGen (genNonBlank, genOneLine, genText)
 
 -- | A routine ruling "yes", resting on this basis.
 yesOn :: Maybe Basis -> Proposal
@@ -65,3 +73,15 @@ genBasis = Gen.choice [AnsweredBy <$> genEventId, Obvious <$> genOneLine]
 
 genReply :: Gen Reply
 genReply = Gen.choice [Chose <$> genText, Other <$> genText]
+
+genAsker :: Gen Asker
+genAsker =
+    Gen.choice
+        [pure Itself, Subagent . AgentRole <$> genText, ChildRun <$> genRunId]
+
+genNeed :: Gen Need
+genNeed =
+    Need
+        <$> genNonBlank
+        <*> (Set.fromList <$> Gen.list (Range.linear 0 3) genTaskRef)
+        <*> Gen.maybe genUri

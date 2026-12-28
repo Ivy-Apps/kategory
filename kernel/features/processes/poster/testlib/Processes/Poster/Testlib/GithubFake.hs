@@ -19,7 +19,7 @@ Not modelled: LEFT-side anchors (the diff holds RIGHT-side lines only, so a
 LEFT anchor does not resolve), line comments through the comments endpoint,
 a commit_id outside the pull request, and throttled lists.
 -}
-module Shared.Testlib.GithubFake (
+module Processes.Poster.Testlib.GithubFake (
     PullRequest (..),
     pullRequest,
     Hunk (..),

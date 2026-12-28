@@ -628,7 +628,6 @@ library shared-testlib
     Shared.Testlib.Doubles.Github
     Shared.Testlib.Doubles.Random
     Shared.Testlib.FuelGen
-    Shared.Testlib.GithubFake
     Shared.Testlib.IdGen
     Shared.Testlib.JsonGen
     Shared.Testlib.PathGen
@@ -644,7 +643,6 @@ library shared-testlib
     , effectful
     , filepath
     , hedgehog
-    , kategory:joined-run
     , kategory:shared
     , text
     , time
@@ -735,6 +733,7 @@ library app-testlib
     App.Testlib.Doubles.Log
     App.Testlib.HelpColumns
     App.Testlib.Printed
+    App.Testlib.PrintedPr
     App.Testlib.ReviewReport.Fixtures
     App.Testlib.SimilarGaps
     App.Testlib.SlotFill
@@ -792,6 +791,7 @@ library facts-questions-testlib
   hs-source-dirs:  features/facts/questions/testlib
   exposed-modules: Facts.Questions.Testlib.QuestionGen
   build-depends:
+    , containers
     , hedgehog
     , kategory:engine
     , kategory:facts-questions
@@ -927,15 +927,20 @@ library processes-hooks-testlib
 library processes-poster-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/poster/testlib
-  exposed-modules: Processes.Poster.Testlib.Fixtures
+  exposed-modules:
+    Processes.Poster.Testlib.Fixtures
+    Processes.Poster.Testlib.GithubFake
+
   build-depends:
+    , aeson
+    , bytestring
     , containers
+    , effectful
     , hedgehog
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:joined-run
     , kategory:shared
-    , kategory:shared-testlib
     , text
     , time
 
@@ -951,7 +956,6 @@ library shared-tests
     Shared.Effects.FileSystemSpec
     Shared.Effects.GithubRestSpec
     Shared.Effects.RandomSpec
-    Shared.GithubFakeSpec
     Shared.ShowSpec
     Shared.Stored.ArtifactSpec
     Shared.Stored.FieldSpec
@@ -971,9 +975,6 @@ library shared-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:joined-run
-    , kategory:processes-poster-testlib
-    , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
     , kategory:testlib
@@ -1646,6 +1647,7 @@ library processes-poster-tests
     Processes.Poster.Logic.LedgerSpec
     Processes.Poster.Logic.WaitSpec
     Processes.Poster.PostPySpec
+    Processes.Poster.Testlib.GithubFakeSpec
     Processes.Poster.Workflows.GitHubSpec
     Processes.Poster.Workflows.ShellSpec
     Processes.Poster.Workflows.StepSpec

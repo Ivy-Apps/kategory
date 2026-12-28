@@ -244,6 +244,7 @@ import App.Record (Slot, fillWith)
 import App.Shell qualified as Shell
 import App.Store.Log qualified as RunLog
 import App.Testlib.Doubles.Log (runLogInMemory)
+import App.Testlib.PrintedPr (printedPr)
 import App.Testlib.SlotFill (filler)
 import Control.Monad (void, (<=<), (>=>))
 import Control.Monad qualified as Monad (when)
@@ -387,7 +388,6 @@ import Shared.Testlib.Doubles.Git qualified as Git (Worktree (origin))
 import Shared.Testlib.Doubles.Github (
     Tracker,
     noTracker,
-    printedPr,
     runGhScripted,
  )
 import Shared.Testlib.Doubles.Random (runRandomFixed)

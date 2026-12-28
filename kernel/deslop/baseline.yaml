@@ -71,7 +71,6 @@
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/EventGen
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/FlowGen
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/RunGen
-- kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/SessionGen
 - kernel#a-feature-has-one-door#lib/run-testlib/Run/Testlib/Store/Fixtures
 - kernel#a-feature-has-one-door#lib/run-tests/Run/CodecSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/EventCodecSpec
@@ -80,8 +79,6 @@
 - kernel#a-feature-has-one-door#lib/run-tests/Run/RoleSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/TableSpec
 - kernel#a-feature-has-one-door#lib/run-tests/Run/WakeSpec
-- kernel#a-feature-has-one-door#lib/shared-testlib/Shared/Testlib/GithubFake
-- kernel#a-feature-has-one-door#lib/shared-tests/Shared/GithubFakeSpec
 - kernel#a-feature-has-one-door#test/state-e2e/App/E2E/ChiefSpec
 - kernel#a-feature-has-one-door#test/state-e2e/App/E2E/Drive
 - kernel#a-feature-has-one-door#test/state-e2e/App/E2E/Effects/CtxSpec
@@ -335,10 +332,6 @@
 - kernel#run-knows-only-stored-processes#lib/run-testlib/Run/Testlib/Store/Fixtures
 - kernel#run-knows-only-stored-processes#lib/run-tests/Run/FoldSpec
 - kernel#run-knows-only-stored-processes#lib/run-tests/Run/InlineSpec
-- kernel#shared-is-the-bottom#lib/shared-testlib/Shared/Testlib/Doubles/Github
-- kernel#shared-is-the-bottom#lib/shared-testlib/Shared/Testlib/GithubFake
-- kernel#shared-is-the-bottom#lib/shared-tests/Shared/GithubFakeSpec
-- kernel#shared-is-the-bottom#lib/shared-tests/Shared/Stored/FieldSpec
 - kernel#stored-is-closed#lib/engine/Engine/Run/Stored/Child
 - kernel#stored-is-closed#lib/engine/Engine/Run/Stored/Span
 - kernel#stored-is-closed#lib/facts-gaps/Facts/Gaps/Data/Stored/Gap
@@ -365,4 +358,4 @@
 - tests#only-effects-interpret#lib/app-tests/App/Shell/WatchSpec
 - tests#only-effects-interpret#lib/joined-run/App/Store/Log
 - tests#only-effects-interpret#lib/processes-chief-testlib/Processes/Chief/Testlib/GithubPulls
-- tests#only-effects-interpret#lib/shared-testlib/Shared/Testlib/GithubFake
+- tests#only-effects-interpret#lib/processes-poster-testlib/Processes/Poster/Testlib/GithubFake

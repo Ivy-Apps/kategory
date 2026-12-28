@@ -3,9 +3,7 @@ module Run.Testlib.SessionGen (
     genHandover,
     genSession,
     genAgentLaunch,
-    genNeed,
     genStart,
-    genAsker,
     genRunLabels,
     genRunLabel,
     runLabels,
@@ -22,8 +20,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Testlib.ChildGen (genPrincipal, genStop)
 import Engine.Testlib.SpanGen (genAgentRole, genModel)
-import Facts.Questions.Data.Stored.Asking (Asker (..))
-import Facts.Questions.Data.Stored.Need (Need (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -31,8 +27,8 @@ import Run.Event
 import Run.Fold (Worker (..), WorkerNode (OnNoNode))
 import Run.Lifecycle (Standing (..))
 import Shared.Stored.Trigger (Trigger (..))
-import Shared.Testlib.IdGen (genRunId, genTaskRef, genTime)
-import Shared.Testlib.PathGen (genAbsPath, genUri)
+import Shared.Testlib.IdGen (genTime)
+import Shared.Testlib.PathGen (genAbsPath)
 import Shared.Testlib.Spelled (absolutePath, titled)
 import Shared.Testlib.TaskGen (genRepo, genRunFlow)
 import Shared.Testlib.TextGen (genNonBlank, genSet, genText, genVerbatim)
@@ -63,13 +59,6 @@ genAgentLaunch =
         <*> genNonBlank
         <*> Gen.mapMaybe parseSessionId genText
 
-genNeed :: Gen Need
-genNeed =
-    Need
-        <$> genNonBlank
-        <*> (Set.fromList <$> Gen.list (Range.linear 0 3) genTaskRef)
-        <*> Gen.maybe genUri
-
 genWorker :: Gen Worker
 genWorker =
     Worker
@@ -82,11 +71,6 @@ genWorker =
 runLabels :: [Text] -> Set RunLabel
 runLabels =
     Set.fromList . map (fromMaybe (error "a test's label is valid") . parseRunLabel)
-
-genAsker :: Gen Asker
-genAsker =
-    Gen.choice
-        [pure Itself, Subagent . AgentRole <$> genText, ChildRun <$> genRunId]
 
 {- | None to a few labels, half the time none, as most events carry: the
 shortest and longest a label may be, and its every character, drawn.

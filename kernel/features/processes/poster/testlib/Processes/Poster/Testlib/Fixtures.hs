@@ -74,9 +74,7 @@ import Processes.Poster.Logic.Ledger (
     partsCap,
  )
 import Processes.Poster.Logic.Wait (Deadline (..))
-import Shared.Stored.StepArtifact (Repo (..), Sha, parseSha)
-import Shared.Stored.Words (tshow)
-import Shared.Testlib.GithubFake (
+import Processes.Poster.Testlib.GithubFake (
     Anchor (..),
     Comment (anchor, body),
     Hunk (..),
@@ -84,6 +82,8 @@ import Shared.Testlib.GithubFake (
     Review (body),
     pullRequest,
  )
+import Shared.Stored.StepArtifact (Repo (..), Sha, parseSha)
+import Shared.Stored.Words (tshow)
 
 -- * What the pull request shows
 

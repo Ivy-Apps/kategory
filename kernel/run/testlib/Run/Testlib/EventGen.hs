@@ -50,6 +50,8 @@ import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind, Question (..))
 import Facts.Questions.Testlib.QuestionGen (
     genAbove,
+    genAsker,
+    genNeed,
     genProposal,
     genQuestion,
     genReply,
@@ -86,9 +88,7 @@ import Run.Testlib.FlowGen (genScopePath)
 import Run.Testlib.ObservationGen (genObservation, genSelfResume)
 import Run.Testlib.SessionGen (
     genAgentLaunch,
-    genAsker,
     genHandover,
-    genNeed,
     genRunLabels,
     genSession,
     genStart,
