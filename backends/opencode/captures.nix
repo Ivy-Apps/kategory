@@ -52,16 +52,13 @@ let
     lib.hasPrefix "skill/" name
     && skillMd.manualOnly "${skills.all.${lib.removePrefix "skill/" name}}/SKILL.md";
 
-  # A headless flavor's roles receive what the plain one's do, so they are
-  # captured once. The manifest's strings carry the built files as context,
-  # which a name does not need.
+  # The manifest's strings carry the built files as context, which a name does
+  # not need.
   names =
     kategory:
-    let
-      files = lib.attrValues installed.${kategory.name}.files;
-      all = map builtins.unsafeDiscardStringContext (lib.catAttrs "context" files);
-    in
-    if lib.elem "lead/plain" all then all else lib.filter (name: !lib.hasPrefix "role/" name) all;
+    map builtins.unsafeDiscardStringContext (
+      lib.catAttrs "context" (lib.attrValues installed.${kategory.name}.files)
+    );
 
   byFlavor =
     f: lib.listToAttrs (map (kategory: lib.nameValuePair kategory.name (f kategory)) kategories);

@@ -12,19 +12,29 @@ module AgentContext.Client (
     listing,
     description,
     DescriptionRefusal (..),
+    isManualOnly,
+    ToolName (..),
+    listTool,
+    Start (..),
+    grantedTools,
+    ownTools,
     preloadsExactly,
     clientMasks,
 ) where
 
-import AgentContext.Lock (SkillId (..))
+import AgentContext.Lock (RoleId (..), SkillId (..))
 import Control.Applicative (asum)
 import Control.Monad (guard)
+import Data.Aeson (FromJSON, Value (..), decodeStrictText)
 import Data.Char (isHexDigit, isLower, isSpace, isUpper)
 import Data.Char qualified as Char
 import Data.List (find, tails)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 
@@ -74,24 +84,41 @@ skillDirIn skill blocks =
 skillDirLine :: Text
 skillDirLine = "Base directory for this skill: "
 
+-- | A tool, as its client names it.
+newtype ToolName = ToolName {text :: Text}
+    deriving stock (Eq, Ord, Show)
+    deriving newtype (FromJSON)
+
 -- | A name in one of a client's lists.
 data Listed
-    = -- | An entry of a table: a role's name, or a step's.
-      ListedEntry Text
+    = -- | With the tools its file grants.
+      ListedRole RoleId [ToolName]
     | ListedSkill SkillId
     deriving stock (Eq, Show)
 
 -- | A description as the client's list writes it.
 listing :: Client -> Listed -> Text -> Text
 listing client listed about = case (client, listed) of
-    (ClaudeCode, ListedEntry name) -> item name about
-    (OpenCode, ListedEntry name) -> item name about
+    (ClaudeCode, ListedRole role tools) ->
+        item role.text about
+            <> " (Tools: "
+            <> Text.intercalate ", " (map (.text) tools)
+            <> ")"
+    (OpenCode, ListedRole role _) -> item role.text about
     -- It escapes no @&@.
     (ClaudeCode, ListedSkill skill) ->
         item skill.text . Text.replace "<" "&lt;" . Text.replace ">" "&gt;" $ about
     (OpenCode, ListedSkill _) -> "<description>" <> about <> "</description>"
   where
     item name shown = "- " <> name <> ": " <> shown
+
+-- | The tool a list is for. A client sends the list to who has the tool.
+listTool :: Client -> Listed -> ToolName
+listTool client listed = ToolName $ case (client, listed) of
+    (ClaudeCode, ListedRole _ _) -> "Agent"
+    (ClaudeCode, ListedSkill _) -> "Skill"
+    (OpenCode, ListedRole _ _) -> "subagent"
+    (OpenCode, ListedSkill _) -> "skill"
 
 -- | Why a skill's description is refused.
 data DescriptionRefusal = NoDescription | NotOnePlainLine
@@ -112,6 +139,44 @@ description text = case found of
         , Just value <- [Text.stripPrefix "description:" line]
         ]
     goesOn = any (Text.any isSpace . Text.take 1) . find (not . Text.null . Text.strip)
+
+-- | Whether only a person can start the skill, so no client lists it.
+isManualOnly :: Text -> Bool
+isManualOnly = elem "disable-model-invocation: true" . frontmatterLines
+
+-- | How a role's session starts.
+data Start = Spawned | AsRoot
+    deriving stock (Eq, Show)
+
+{- | The tools a role's installed file grants. Only the one line our backend
+writes is read: @tools:@ on Claude Code, @permission:@ on OpenCode.
+
+OpenCode gives a GPT model @patch@ instead of @edit@ and @write@. The captures
+run on no such model.
+-}
+grantedTools :: Client -> Text -> Maybe [ToolName]
+grantedTools client file = case client of
+    ClaudeCode -> map ToolName . Text.splitOn ", " <$> valueOf "tools: "
+    OpenCode -> foldMap toolsOf . allowed <$> (decodeStrictText =<< valueOf "permission: ")
+  where
+    valueOf key =
+        case mapMaybe (Text.stripPrefix key) (frontmatterLines file) of
+            [value] | not (Text.null value) -> Just value
+            _ -> Nothing
+    allowed :: Map Text Value -> [Text]
+    allowed = Map.keys . Map.filter (/= String "deny") . (`Map.withoutKeys` noTools)
+    noTools = Set.fromList ["*", "external_directory"]
+    toolsOf = \case
+        "edit" -> [ToolName "edit", ToolName "write"]
+        tool -> [ToolName tool]
+
+-- | The tools a client gives a role on top of those its file grants.
+ownTools :: Client -> Start -> [ToolName]
+ownTools client start = case (client, start) of
+    (ClaudeCode, Spawned) -> [ToolName "SubagentHandback"]
+    (ClaudeCode, AsRoot) -> [ToolName "DeferredToolPlaceholder"]
+    (OpenCode, Spawned) -> []
+    (OpenCode, AsRoot) -> []
 
 -- | Whether YAML reads the line's value as it is written.
 isPlain :: Text -> Bool
@@ -142,7 +207,11 @@ preloadsExactly skills text = found == expected
 
 -- | Each line of the frontmatter with the lines after it.
 frontmatterTails :: Text -> [[Text]]
-frontmatterTails = tails . foldMap fst . frontmatter
+frontmatterTails = tails . frontmatterLines
+
+-- | None for a text with no frontmatter.
+frontmatterLines :: Text -> [Text]
+frontmatterLines = foldMap fst . frontmatter
 
 withoutFrontmatter :: Text -> Text
 withoutFrontmatter text = maybe text snd (frontmatter text)
@@ -182,26 +251,33 @@ masks = \case
         , Mask "<system-reminder id=\"" reminderId "\">"
         , Mask "</system-reminder id=\"" reminderId "\">"
         , Mask " - Primary working directory: " anyDir ""
-        , Mask " - OS Version: " (named "<os>" (not . Text.null)) ""
+        , Mask " - OS Version: Linux " (named "<release>" isWord) ""
         , Mask "Today's date is " (named "<date>" (shaped "0000-00-00")) "."
         , Mask
             "Contents of "
-            anyDir
+            inConfigDir
             "/CLAUDE.md (user's private global instructions for all projects):"
-        , skillDir
+        , Mask skillDirLine inConfigDir ""
         ]
     OpenCode ->
         [ Mask "Today's date: " (named "<date>" (shaped "Aaa Aaa 00 0000")) ""
         , Mask "  Working directory: " anyDir ""
         , Mask "  Workspace root folder: " anyDir ""
-        , Mask "Instructions from: " anyDir "/AGENTS.md"
-        , skillDir
-        , Mask "<file>" dirOfSkill "</file>"
+        , Mask
+            "Prefer "
+            (named "<tmp>" ("/" `Text.isPrefixOf`))
+            "/opencode over generic system temporary directories such as /tmp;\
+            \ it is pre-created and approved for external access."
+        , -- In the description of @websearch@.
+          Mask
+            "The current year is "
+            (named "<year>" (shaped "0000"))
+            ". Use this year when searching for recent information or current events."
         ]
   where
-    skillDir = Mask skillDirLine dirOfSkill ""
     reminderId = named "<id>" (isHex 16)
     anyDir = named "<dir>" (not . Text.null)
+    isWord value = not (Text.null value || Text.any isSpace value)
 
 -- | The placeholder, for a value that passes the test.
 named :: Text -> (Text -> Bool) -> Text -> Maybe Text
@@ -219,11 +295,14 @@ buildOfVersion value = case Text.splitOn "." version of
   where
     (version, rest) = Text.breakOn ";" value
 
--- | Keeps which skill it is, and the path in it.
-dirOfSkill :: Text -> Maybe Text
-dirOfSkill path = "<dir>" <> inDir <$ guard (not (Text.null dir || Text.null inDir))
+{- | A config dir, or a skill in it. The config dir keeps its own name, as another
+one is a change.
+-}
+inConfigDir :: Text -> Maybe Text
+inConfigDir path = "<dir>/" <> name <> inDir <$ guard (not (Text.null home || Text.null name))
   where
     (dir, inDir) = Text.breakOn "/skills/" path
+    (home, name) = Text.breakOnEnd "/" dir
 
 isHex :: Int -> Text -> Bool
 isHex size text = Text.length text == size && Text.all isHexDigit text

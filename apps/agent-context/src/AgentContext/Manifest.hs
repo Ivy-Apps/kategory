@@ -14,6 +14,7 @@ module AgentContext.Manifest (
     Holds (..),
     parse,
     held,
+    installs,
     entries,
     storePathsNamed,
     Place (..),
@@ -219,6 +220,19 @@ held contexts install name =
         RoleAsRoot _ role -> [Role role]
         Role _ -> []
         Lead _ -> []
+
+{- | Whether an agent of this name can start in a flavor. A role runs as the root
+session from its own file, or from one of that name.
+-}
+installs :: Install file -> Name -> Bool
+installs install name =
+    has name || case name of
+        RoleAsRoot mode role -> has (Lead mode) && has (Role role)
+        Lead _ -> False
+        Role _ -> False
+        Skill _ -> False
+  where
+    has = (`elem` map (.holds) install.files) . InContext
 
 -- | Where a store path is named.
 data Place = InSource Key | InInstalled Flavor FilePath

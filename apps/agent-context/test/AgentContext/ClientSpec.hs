@@ -62,7 +62,13 @@ spec = do
     describe "listing" $ do
         for_ clients $ \client ->
             it ("gives a role's description as it is on " <> show client) $
-                listing client (ListedEntry "qa") "a <b> & c" `shouldBe` "- qa: a <b> & c"
+                listing
+                    client
+                    (ListedRole (Testlib.role "qa") (map ToolName ["Read", "Bash"]))
+                    "a <b> & c"
+                    `shouldBe` case client of
+                        ClaudeCode -> "- qa: a <b> & c (Tools: Read, Bash)"
+                        OpenCode -> "- qa: a <b> & c"
 
         it "escapes a skill's angle brackets, and no more, on Claude Code" $
             listing ClaudeCode (ListedSkill (Testlib.skill "x")) "D <b> & \"q\" > x"
@@ -97,6 +103,46 @@ spec = do
         it "finds none outside the frontmatter" $
             for_ [skill "description: a", "description: a", "---\ndescription: a\n"] $
                 \text -> description text `shouldBe` Left NoDescription
+
+    describe "isManualOnly"
+        $ for_
+            [ (described ["disable-model-invocation: true"], True)
+            , (described ["disable-model-invocation: false"], False)
+            , (described [], False)
+            , (skill "disable-model-invocation: true", False)
+            ]
+        $ \(text, expected) ->
+            it ("is " <> show expected <> " for " <> show text) $
+                isManualOnly text `shouldBe` expected
+
+    describe "grantedTools" $ do
+        it "reads the tools of a Claude Code role, in order" $ hedgehog $ do
+            tools <-
+                forAll . Gen.list (Range.linear 1 5) $ Gen.element ["Read", "Bash", "mcp__a__b"]
+            grantedTools ClaudeCode (described ["tools: " <> Text.intercalate ", " tools])
+                === Just (map ToolName tools)
+
+        it "reads what an OpenCode role is not denied, and write with edit" $
+            grantedTools
+                OpenCode
+                ( described
+                    [ "permission: {\"*\":\"deny\",\"edit\":\"allow\",\"external_directory\":{\"/a\":\"allow\"},\
+                      \\"glob\":\"deny\",\"read\":{\"*\":\"allow\",\"*.env\":\"ask\"},\"shell\":\"ask\"}"
+                    ]
+                )
+                `shouldBe` Just (map ToolName ["edit", "write", "read", "shell"])
+
+        for_
+            [ (ClaudeCode, [])
+            , (ClaudeCode, ["tools:", "  - Read"])
+            , (ClaudeCode, ["tools: Read", "tools: Bash"])
+            , (OpenCode, [])
+            , (OpenCode, ["permission: allow"])
+            , (OpenCode, ["permission:", "  read: allow"])
+            ]
+            $ \(client, front) ->
+                it ("reads none on " <> show client <> " from " <> show front) $
+                    grantedTools client (described front) `shouldBe` Nothing
 
     describe "preloadsExactly" $ do
         it "takes the same skills in the same order only" $ hedgehog $ do
@@ -193,17 +239,17 @@ varying =
         , " - Primary working directory: /build/plain/project"
         , " - Primary working directory: <dir>"
         )
-    , (ClaudeCode, " - OS Version: Linux 6.18.65", " - OS Version: <os>")
+    , (ClaudeCode, " - OS Version: Linux 6.18.65", " - OS Version: Linux <release>")
     , (ClaudeCode, "Today's date is 2026-12-28.", "Today's date is <date>.")
     ,
         ( ClaudeCode
         , "Contents of /build/plain/home/.claude-kategory/CLAUDE.md (user's private global instructions for all projects):"
-        , "Contents of <dir>/CLAUDE.md (user's private global instructions for all projects):"
+        , "Contents of <dir>/.claude-kategory/CLAUDE.md (user's private global instructions for all projects):"
         )
     ,
         ( ClaudeCode
         , "Base directory for this skill: /build/plain/home/.claude-kategory/skills/engineer"
-        , "Base directory for this skill: <dir>/skills/engineer"
+        , "Base directory for this skill: <dir>/.claude-kategory/skills/engineer"
         )
     , (OpenCode, "Today's date: Mon Dec 28 2026", "Today's date: <date>")
     ,
@@ -218,22 +264,15 @@ varying =
         )
     ,
         ( OpenCode
-        , "Instructions from: " <> config <> "/AGENTS.md"
-        , "Instructions from: <dir>/AGENTS.md"
+        , "Prefer /tmp/run/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access."
+        , "Prefer <tmp>/opencode over generic system temporary directories such as /tmp; it is pre-created and approved for external access."
         )
     ,
         ( OpenCode
-        , "Base directory for this skill: " <> config <> "/skills/pr-description"
-        , "Base directory for this skill: <dir>/skills/pr-description"
-        )
-    ,
-        ( OpenCode
-        , "<file>" <> config <> "/skills/upgrader/references/a.md</file>"
-        , "<file><dir>/skills/upgrader/references/a.md</file>"
+        , "The current year is 2026. Use this year when searching for recent information or current events."
+        , "The current year is <year>. Use this year when searching for recent information or current events."
         )
     ]
-  where
-    config = "/nix/store/a1iby7a0lw6g6r69i1i7w8jn4fd9xm50-opencode-kategory-config"
 
 -- | Lines that must show a change, or are no line of the client.
 fixed :: [(Client, Text)]
@@ -255,5 +294,9 @@ fixed =
     , (ClaudeCode, "Today's date is 2026-12-28. Use it.")
     , (ClaudeCode, "Say: Today's date is 2026-12-28.")
     , (ClaudeCode, "Today's date is unknown.")
+    , (ClaudeCode, " - OS Version: Darwin 25.1.0")
+    , (ClaudeCode, " - OS Version: Linux 6.18.65 on a VM")
     , (OpenCode, "Today's date: see `Mon Dec 28 2026`")
+    , (OpenCode, "Prefer /tmp/run/opencode over other tools.")
+    , (OpenCode, "The current year is 2026. Use it.")
     ]

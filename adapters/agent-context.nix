@@ -1,5 +1,6 @@
-# checks.agent-context: contexts.lock against what every flavor of both
-# backends installs.
+# The checks of what agents receive, over every flavor of both backends:
+# - `lock`: contexts.lock against what each flavor installs;
+# - `claude-delivery`, `opencode-delivery`: what each client really sends.
 {
   root,
   pkgs,
@@ -9,12 +10,22 @@
 let
   bind = adapter: import "${root}/adapters/${adapter}.nix" { inherit root pkgs inputs; };
   agents = bind "agents";
-in
-# The flake's own package, as adapters/agents.nix takes olog.
-inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.agent-context.check {
+  claude-code = bind "claude-code";
+  opencode = bind "opencode";
+  # The flake's own package, as adapters/agents.nix takes olog.
+  inherit (inputs.self.packages.${pkgs.stdenv.hostPlatform.system}) agent-context;
   manifest = agents.manifest [
-    (bind "claude-code").flavors
-    (bind "opencode").flavors
+    claude-code.flavors
+    opencode.flavors
   ];
-  inherit (agents) fenceFixture;
+  delivery =
+    client: backend: agent-context.delivery (backend.delivery // { inherit client manifest; });
+in
+{
+  lock = agent-context.check {
+    inherit manifest;
+    inherit (agents) fenceFixture;
+  };
+  claude-delivery = delivery "claude" claude-code;
+  opencode-delivery = delivery "opencode" opencode;
 }

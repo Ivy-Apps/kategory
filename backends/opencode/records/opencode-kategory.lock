@@ -1,0 +1,583 @@
+{
+  "contexts": {
+    "lead/engineer": [
+      "lead/engineer",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent",
+      "lead/engineer tool write"
+    ],
+    "lead/plain": [
+      "lead/plain",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/plain tool question",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool skill",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch",
+      "lead/engineer tool write"
+    ],
+    "lead/review-lead": [
+      "lead/engineer",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent"
+    ],
+    "role/align-plan": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/blockers-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/category-theorist": [
+      "role/align-plan",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch",
+      "lead/engineer tool write"
+    ],
+    "role/checker": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/ci-fixer": [
+      "role/align-plan",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool write"
+    ],
+    "role/data-model-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/engineer": [
+      "role/engineer",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent",
+      "lead/engineer tool write"
+    ],
+    "role/fixer": [
+      "role/align-plan",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool write"
+    ],
+    "role/generalizer": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch"
+    ],
+    "role/house-rules-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/implementer": [
+      "role/align-plan",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool write"
+    ],
+    "role/pr-describer": [
+      "role/align-plan",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool write"
+    ],
+    "role/pr-simplifier": [
+      "role/align-plan",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool write"
+    ],
+    "role/pr-visualizer": [
+      "role/align-plan",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool write"
+    ],
+    "role/qa-evidence": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/qa-planner": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch"
+    ],
+    "role/qa-runner": [
+      "role/align-plan",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch",
+      "lead/engineer tool write"
+    ],
+    "role/refactorer": [
+      "role/align-plan",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool write"
+    ],
+    "role/regressions-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/requirement-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/researcher": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch"
+    ],
+    "role/review-lead": [
+      "role/review-lead",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent"
+    ],
+    "role/reviewer": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/second-opinion": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read"
+    ],
+    "role/simplify-plan": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch"
+    ],
+    "role/skeptic": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch"
+    ],
+    "role/skill-dry-run": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/spike": [
+      "role/align-plan",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch",
+      "lead/engineer tool write"
+    ],
+    "role/standards-plan": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch"
+    ],
+    "role/tenx-audit": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/tests-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "role/verifier": [
+      "role/align-plan",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/engineer tool read",
+      "lead/engineer tool shell"
+    ],
+    "skill/10x-engineer": [
+      "skill/10x-engineer",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/plain tool question",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool skill",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch",
+      "lead/engineer tool write"
+    ],
+    "skill/architect": [
+      "skill/architect",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/plain tool question",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool skill",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch",
+      "lead/engineer tool write"
+    ],
+    "skill/engineer": [
+      "skill/engineer",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/plain tool question",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool skill",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch",
+      "lead/engineer tool write"
+    ],
+    "skill/pr-description": [
+      "skill/pr-description",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/plain tool question",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool skill",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch",
+      "lead/engineer tool write"
+    ],
+    "skill/presenting": [
+      "skill/presenting",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/plain tool question",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool skill",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch",
+      "lead/engineer tool write"
+    ],
+    "skill/qa": [
+      "skill/qa",
+      "lead/engineer tool edit",
+      "lead/engineer tool glob",
+      "lead/engineer tool grep",
+      "lead/plain tool question",
+      "lead/engineer tool read",
+      "lead/engineer tool shell",
+      "lead/plain tool skill",
+      "lead/engineer tool spawn_agents",
+      "lead/engineer tool subagent",
+      "lead/plain tool webfetch",
+      "lead/plain tool websearch",
+      "lead/engineer tool write"
+    ]
+  },
+  "flavors": {
+    "opencode-kategory": {
+      "contexts": [
+        "lead/engineer",
+        "lead/plain",
+        "lead/review-lead",
+        "role/align-plan",
+        "role/blockers-reviewer",
+        "role/category-theorist",
+        "role/checker",
+        "role/ci-fixer",
+        "role/data-model-reviewer",
+        "role/engineer",
+        "role/fixer",
+        "role/generalizer",
+        "role/house-rules-reviewer",
+        "role/implementer",
+        "role/pr-describer",
+        "role/pr-simplifier",
+        "role/pr-visualizer",
+        "role/qa-evidence",
+        "role/qa-planner",
+        "role/qa-runner",
+        "role/refactorer",
+        "role/regressions-reviewer",
+        "role/requirement-reviewer",
+        "role/researcher",
+        "role/review-lead",
+        "role/reviewer",
+        "role/second-opinion",
+        "role/simplify-plan",
+        "role/skeptic",
+        "role/skill-dry-run",
+        "role/spike",
+        "role/standards-plan",
+        "role/tenx-audit",
+        "role/tests-reviewer",
+        "role/verifier",
+        "skill/10x-engineer",
+        "skill/architect",
+        "skill/engineer",
+        "skill/pr-description",
+        "skill/presenting",
+        "skill/qa"
+      ],
+      "everyAgent": [],
+      "files": []
+    }
+  },
+  "texts": {
+    "lead/engineer": [
+      ["system: (start)", 7, "18f537698c8b"],
+      ["system: Your Model", 487, "bd7c36b52a8c"],
+      ["user message: (start)", 7, "762a124a490f"]
+    ],
+    "lead/engineer tool edit": [
+      ["tool description: (start)", 950, "2d71b0c3a25d"],
+      ["tool schema: (start)", 506, "0f4a3beb0cd6"]
+    ],
+    "lead/engineer tool glob": [
+      ["tool description: (start)", 77, "e31392c5c846"],
+      ["tool schema: (start)", 490, "8c881f9a9f22"]
+    ],
+    "lead/engineer tool grep": [
+      ["tool description: (start)", 255, "7f673e0439d3"],
+      ["tool schema: (start)", 888, "327a857d1af0"]
+    ],
+    "lead/engineer tool read": [
+      ["tool description: (start)", 436, "f32b56eed9b5"],
+      ["tool schema: (start)", 406, "a4306e7a4341"]
+    ],
+    "lead/engineer tool shell": [
+      ["tool description: (start)", 600, "b8b2953bfbd9"],
+      ["tool schema: (start)", 1017, "57b18e1d098e"]
+    ],
+    "lead/engineer tool spawn_agents": [
+      ["tool description: (start)", 383, "94fb8070dc36"],
+      ["tool schema: (start)", 277, "0c12a41ad551"]
+    ],
+    "lead/engineer tool subagent": [
+      ["tool description: (start)", 730, "583ab358495e"],
+      ["tool schema: (start)", 1130, "e243bffcf2b6"]
+    ],
+    "lead/engineer tool write": [
+      ["tool description: (start)", 232, "95008cb3f8ec"],
+      ["tool schema: (start)", 234, "7a4a81bfc4c2"]
+    ],
+    "lead/plain": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2237, "d644ccb4d983"],
+      ["user message: (start)", 7, "762a124a490f"]
+    ],
+    "lead/plain tool question": [
+      ["tool description: (start)", 596, "f1f6cb9f895d"],
+      ["tool schema: (start)", 754, "c5e745bc20ee"]
+    ],
+    "lead/plain tool skill": [
+      ["tool description: (start)", 220, "54cd97d5d528"],
+      ["tool schema: (start)", 192, "0f797af54d65"]
+    ],
+    "lead/plain tool webfetch": [
+      ["tool description: (start)", 287, "b958b70f4a4e"],
+      ["tool schema: (start)", 422, "28d19e70a0bf"]
+    ],
+    "lead/plain tool websearch": [
+      ["tool description: (start)", 218, "0734d6f02b7a"],
+      ["tool schema: (start)", 140, "3077c725c48a"]
+    ],
+    "role/align-plan": [
+      ["system: (start)", 7, "18f537698c8b"],
+      ["system: Your Model", 483, "40810f82c8fd"],
+      ["user message: (start)", 54, "9420b63812c7"]
+    ],
+    "role/engineer": [
+      ["system: (start)", 7, "18f537698c8b"],
+      ["system: Your Model", 489, "1e0474b5d127"],
+      ["user message: (start)", 54, "9420b63812c7"]
+    ],
+    "role/review-lead": [
+      ["system: (start)", 7, "18f537698c8b"],
+      ["system: Your Model", 479, "36293e24bbef"],
+      ["user message: (start)", 54, "9420b63812c7"]
+    ],
+    "skill/10x-engineer": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2237, "d644ccb4d983"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 36, "9100e31c4d12"],
+      ["tool message: Skill: 10x-engineer", 397, "2b0203d3ad06"]
+    ],
+    "skill/architect": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2237, "d644ccb4d983"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 33, "be5be9c19938"],
+      ["tool message: Skill: architect", 388, "0489df07692c"]
+    ],
+    "skill/engineer": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2237, "d644ccb4d983"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 32, "9d69d4a02789"],
+      ["tool message: Skill: engineer", 446, "e21cc4a22f60"]
+    ],
+    "skill/pr-description": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2237, "d644ccb4d983"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 38, "adad6705a57f"],
+      ["tool message: Skill: pr-description", 265, "7dd36247d160"]
+    ],
+    "skill/presenting": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2237, "d644ccb4d983"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 34, "c6b79cbaf051"],
+      ["tool message: Skill: presenting", 316, "5ff61cc21b75"]
+    ],
+    "skill/qa": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2237, "d644ccb4d983"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 26, "d5a9bfa8e985"],
+      ["tool message: Skill: qa", 404, "975b34237f9c"]
+    ]
+  }
+}

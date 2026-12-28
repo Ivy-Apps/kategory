@@ -66,13 +66,14 @@ touch "$work/hooks.tap"
 # models, the lead on the first and every other agent on the second. No
 # models.dev fetch: the build has no network. Its output lands in $work/run.out
 # and run.err; it fails the check on a non-zero exit. The variables set before
-# the call reach the run.
+# the call reach the run. The limit only stops a hung run: it leaves
+# room for the longest, the captures' lead that spawns every role.
 scripted_run() {
   local kategory=$1 status=0
   shift
   # </dev/null is load-bearing: when stdin is not a TTY, `run` reads it to EOF
   # for a piped message, so an open pipe stalls it after "init" forever.
-  with_scripted_model timeout 120 "$kategory" run --auto "$@" </dev/null >"$work/run.out" 2>"$work/run.err" || status=$?
+  with_scripted_model timeout 600 "$kategory" run --auto "$@" </dev/null >"$work/run.out" 2>"$work/run.err" || status=$?
   [ "$status" = 0 ] || fail "run exited $status: $(tail -c 2000 "$work/run.out" "$work/run.err")"
 }
 

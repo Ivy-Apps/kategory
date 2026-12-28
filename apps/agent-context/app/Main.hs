@@ -5,11 +5,16 @@ module Main (main) where
 
 import AgentContext.Canonical (StorePath (..))
 import AgentContext.Delivery qualified as Delivery
+import AgentContext.Drift (driftText, match)
+import AgentContext.Expected qualified as Expected
 import AgentContext.Lock (Lock)
 import AgentContext.Lock qualified as Lock
 import AgentContext.Manifest (Manifest)
 import AgentContext.Manifest qualified as Manifest
+import AgentContext.Print qualified as Print
+import AgentContext.Record qualified as Record
 import AgentContext.Report (render, report)
+import Control.Arrow ((&&&))
 import Control.Exception (
     SomeAsyncException (..),
     SomeException (..),
@@ -22,14 +27,18 @@ import Control.Monad (join)
 import Data.Bifunctor (first)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (traverse_)
-import Data.List.NonEmpty (nonEmpty)
+import Data.List.NonEmpty (NonEmpty, nonEmpty, some1)
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Data.Text.IO qualified as Text
 import Options.Applicative
+import System.Directory (listDirectory)
 import System.Exit (ExitCode (..), exitWith)
+import System.FilePath ((</>))
 import System.IO (Handle, hFlush, hSetEncoding, stderr, stdout, utf8)
 import System.IO.Error (tryIOError)
 
@@ -79,9 +88,28 @@ commands =
                 (diff <$> file "OLD" <*> file "NEW")
             <> subcommand
                 "split"
-                "Print each text that did not arrive exactly once in a\
-                \ captured request, and each that has no place there"
-                (split <$> file "MANIFEST" <*> some (file "CAPTURE"))
+                "Print each text that did not arrive as often as it should in a\
+                \ captured request, each that has no place there, and each name\
+                \ with no capture. EXPECTED says where a client may differ"
+                (split <$> file "MANIFEST" <*> file "EXPECTED" <*> some (file "CAPTURE"))
+            <> subcommand
+                "record"
+                "Print the lock of the client's own texts and tools in one\
+                \ flavor's captured requests"
+                (record <$> file "MANIFEST" <*> some1 (file "CAPTURE"))
+            <> subcommand
+                "drift"
+                "Print how the committed records of a client differ from the ones\
+                \ built now, a file per flavor in each dir, in the name of CHECK"
+                ( drift
+                    <$> strArgument (metavar "CHECK")
+                    <*> file "COMMITTED_DIR"
+                    <*> file "BUILT_DIR"
+                )
+            <> subcommand
+                "print"
+                "Print a captured request whole, each part under its owner"
+                (print' <$> file "MANIFEST" <*> file "CAPTURE")
         )
   where
     file = strArgument . metavar
@@ -103,34 +131,82 @@ lock file = do
 
 diff :: FilePath -> FilePath -> IO ExitCode
 diff oldFile newFile = do
+    (old, new) <- readLocks oldFile newFile
+    case nonEmpty (report old new) of
+        Nothing -> pure ExitSuccess
+        Just entries -> ExitFailure 1 <$ Text.putStr (render entries)
+
+drift :: Text -> FilePath -> FilePath -> IO ExitCode
+drift check committedDir builtDir = do
+    files <- match <$> filesIn committedDir <*> filesIn builtDir
+    records <- traverse (traverse (uncurry readLocks)) files
+    found stdout . Map.elems . Map.mapMaybeWithKey (driftText check) $ records
+  where
+    -- By name, with the path.
+    filesIn dir = Map.fromList . map (id &&& (dir </>)) <$> listDirectory dir
+
+-- | The old lock and the new one. An empty old file has no texts.
+readLocks :: FilePath -> FilePath -> IO (Lock, Lock)
+readLocks oldFile newFile = do
     oldBytes <- ByteString.readFile oldFile
     old <-
         if ByteString.null oldBytes then pure Lock.empty else lockIn oldFile oldBytes
     new <- lockIn newFile =<< ByteString.readFile newFile
-    case nonEmpty (report old new) of
-        Nothing -> pure ExitSuccess
-        Just entries -> ExitFailure 1 <$ Text.putStr (render entries)
+    pure (old, new)
   where
     lockIn :: FilePath -> ByteString.ByteString -> IO Lock
     lockIn file = orRefuse file . first Lock.refusalText . Lock.parse
 
-split :: FilePath -> [FilePath] -> IO ExitCode
-split manifestFile files = do
+split :: FilePath -> FilePath -> [FilePath] -> IO ExitCode
+split manifestFile expectedFile files = do
     manifest <- readManifest manifestFile
-    found stdout . concat =<< traverse (problemsIn manifest) files
+    expected <-
+        orRefuse expectedFile . Expected.parse =<< ByteString.readFile expectedFile
+    (captured, problems) <-
+        unzip <$> traverse (problemsIn manifest expected.deviations) files
+    let names = Map.fromListWith (<>) captured
+    found stdout $
+        concat problems
+            <> map Expected.problemText (Expected.nameProblems expected manifest names)
   where
-    problemsIn manifest file = do
-        bytes <- ByteString.readFile file
-        orRefuse file . first Delivery.refusalText $ do
-            capture <- Delivery.parse bytes
-            map (Delivery.problemText capture.flavor capture.name) . (.problems)
-                <$> Delivery.split manifest capture
+    problemsIn manifest deviations file = do
+        (flavor, name, result) <- readSplit manifest deviations file
+        pure
+            ( (flavor, Set.singleton name)
+            , map (Delivery.problemText flavor name) result.problems
+            )
+
+record :: FilePath -> NonEmpty FilePath -> IO ExitCode
+record manifestFile files = do
+    manifest <- readManifest manifestFile
+    built <- Record.build <$> traverse (readSplit manifest mempty) files
+    ByteString.putStr . Lock.write
+        =<< either (refused . Record.refusalText) pure built
+    pure ExitSuccess
+
+print' :: FilePath -> FilePath -> IO ExitCode
+print' manifestFile file = do
+    manifest <- readManifest manifestFile
+    (flavor, name, result) <- readSplit manifest mempty file
+    Text.putStr (Print.render flavor name result)
+    pure ExitSuccess
 
 -- | Prints a line each, and gives the exit code for them.
 found :: Handle -> [Text] -> IO ExitCode
 found handle ls = do
     traverse_ (Text.hPutStrLn handle) ls
     pure (if null ls then ExitSuccess else ExitFailure 1)
+
+readSplit ::
+    Manifest Text ->
+    Map Lock.Name Expected.Deviation ->
+    FilePath ->
+    IO (Lock.Flavor, Lock.Name, Delivery.Split)
+readSplit manifest deviations file = do
+    bytes <- ByteString.readFile file
+    orRefuse file . first Delivery.refusalText $ do
+        capture <- Delivery.parse bytes
+        (capture.flavor,capture.name,) <$> Delivery.split manifest deviations capture
 
 -- | The manifest with every file it names read.
 readManifest :: FilePath -> IO (Manifest Text)

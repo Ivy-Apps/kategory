@@ -12,9 +12,9 @@ the lead prints its final text. `check` then asserts:
 - differential: each session's rows sum to the tokens OpenCode itself stored
   for it in `session_v2`, the table pr-review's "Cost per agent" reads.
 
-check-headless.sh holds the rows' counts to the scripted ones. This probe
-keeps no snapshot: what it holds is the vocabulary, not OpenCode's own
-payloads.
+check-headless.sh holds the rows' counts to the scripted ones. The check keeps
+no snapshot of OpenCode's hook payloads: it holds the vocabulary. OpenCode's own
+text in what a model reads is recorded in records/, one file per flavor.
 
 It also plans the captures of captures.nix: a file per name, a role, lead or
 skill of one flavor, holding all that the client sends the model for it. The
@@ -142,12 +142,16 @@ def capture_plan(flavor: str, names: list[str], lead: str, worker: str) -> Json:
             subagent(role, brief(f"role/{role}"), role) for role in roles
         ]
         agents.append({"model": lead, "match": spawns, "turns": [*turns, DONE]})
-        # A role with a lead's text of its own leads a flow: it runs on that model.
+        # A role with a lead's text of its own, headless or not, leads a flow: it
+        # runs on that model.
+        leading = {
+            name.rpartition("/")[2] for name in names if name.startswith("lead/")
+        }
         agents.extend(
             captured(
                 flavor,
                 f"role/{role}",
-                lead if f"lead/{role}" in names else worker,
+                lead if role in leading else worker,
                 [],
             )
             for role in roles

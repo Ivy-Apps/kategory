@@ -20,10 +20,16 @@ import Testlib (agentContext, binary, withFiles)
 spec :: Spec
 spec = describe "agent-context" $ do
     it "exits 2 on a usage error, printing nothing on stdout" $ do
-        results <- withFiles $ \dir ->
+        results <- withFiles $ \dir -> do
+            -- So that only the missing capture is at fault.
+            writeFile (dir </> "expected.json") "{\"notCaptured\": {}, \"deviations\": {}}"
             traverse
                 agentContext
-                [[], ["nope"], ["--nope"], ["split", dir </> "manifest.json"]]
+                [ []
+                , ["nope"]
+                , ["--nope"]
+                , ["split", dir </> "manifest.json", dir </> "expected.json"]
+                ]
         [(code, out) | (code, out, _) <- results]
             `shouldBe` replicate 4 (ExitFailure 2, "")
 

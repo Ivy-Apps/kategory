@@ -17,12 +17,17 @@ from model import Json, Payload
 # allows, and model.py answers it.
 AUTO_MODE_RUN = ("-p", "--output-format", "json", "--permission-mode", "auto")
 
+# What an offline run's argv starts with: its clock starts at this date, one
+# before CLAUDE_CODE_AUTO_MODE_SERVER=0 ends (offline_env). Never for the live
+# probe, which talks to the real API.
+PINNED_CLOCK = ("faketime", "-f", "@2026-12-28 12:00:00")
+
 
 class ClaudeFailedError(Exception):
     def __init__(self, argv: list[str], code: int, stdout: str, stderr: str) -> None:
-        super().__init__(
-            f"`{shlex.join(argv[:2])} ...` exited {code}:\n{stdout}\n{stderr}"
-        )
+        # Behind a pinned clock, still the client and its first argument.
+        started = shlex.join(argv[: len(PINNED_CLOCK) + 2])
+        super().__init__(f"`{started} ...` exited {code}:\n{stdout}\n{stderr}")
         self.stderr: str = stderr
 
 
@@ -65,9 +70,14 @@ def offline_env(port: int, home: Path) -> dict[str, str]:
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         # The local classifier, not the server's review, which the mock
         # cannot answer: its result schema is undocumented. The mock runs'
-        # alone, never shipped. Claude Code says it stops working on
-        # 2027-02-16.
+        # alone, never shipped. From 2027-02-16 18:00 UTC Claude Code ignores
+        # it and refuses every spawn, so these runs start with PINNED_CLOCK. A
+        # client that drops the local classifier needs another way:
+        # https://code.claude.com/docs/en/auto-mode-classifier-billing.md#when-the-fallback-ends
         "CLAUDE_CODE_AUTO_MODE_SERVER": "0",
+        # One clock for the client and its hooks: without it faketime starts
+        # each child process at the pinned date again.
+        "FAKETIME_DONT_RESET": "1",
     }
 
 

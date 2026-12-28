@@ -79,6 +79,14 @@ def test_a_role_that_leads_runs_on_the_leads_model() -> None:
     assert models["Capture role/reviewer."] == "the-worker"
 
 
+def test_a_role_that_leads_a_headless_flavor_runs_on_the_leads_model() -> None:
+    names = ["lead/headless", "lead/headless/engineer", "role/engineer"]
+    agents = cast("list[dict[str, Json]]", plan_of(names)["agents"])
+
+    models = {agent["match"]: agent["model"] for agent in agents}
+    assert models["Capture role/engineer."] == "the-lead"
+
+
 def test_the_kernels_line_is_sent_just_where_a_flow_begins() -> None:
     kernels = {
         cast("str", capture["name"])

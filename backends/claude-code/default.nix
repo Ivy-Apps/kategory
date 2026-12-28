@@ -397,6 +397,8 @@ let
         touch "$out"
       '';
 
+  contract = import ./hooks/contract { inherit pkgs claude-code; };
+
   # The run each end-to-end script reads from what `state init` printed.
   runId = pkgs.writeShellScriptBin "run-id" (builtins.readFile ./test-support/run-id.sh);
 
@@ -557,28 +559,29 @@ rec {
     claude-kategory = kategory;
   };
 
-  # checks.probe-agents-hooks, its `--live` runner, and what every role, lead
-  # and flow skill receives (`captures`): see hooks/contract.
-  hookContract =
-    let
-      contract = import ./hooks/contract { inherit pkgs claude-code; };
-      captures = contract.captures {
-        inherit (agents) leads fuelSkills foldTargets;
-        inherit (agents.manifest [ flavors ]) installed;
-        roleSources = factoryAgentSources;
-        inherit kategory;
-        factory = factory.wrapper;
-      };
-    in
-    {
-      inherit captures;
-      check = contract.check {
-        inherit captures;
-        inherit (agents.hooks) vocabulary;
-        inherit (agents) state;
-      };
-      inherit (contract) runner;
+  # What every role, lead and skill receives from the real client (`captures`),
+  # what of that is known to be off (`expected`) and the client's own text
+  # (`records`): see hooks/contract.
+  delivery = {
+    captures = contract.captures {
+      inherit (agents) leads fuelSkills foldTargets;
+      inherit (agents.manifest [ flavors ]) installed;
+      roleSources = factoryAgentSources;
+      inherit kategory;
+      factory = factory.wrapper;
     };
+    inherit (contract) expected records;
+  };
+
+  # checks.probe-agents-hooks and its `--live` runner: see hooks/contract.
+  hookContract = {
+    check = contract.check {
+      inherit (delivery) captures;
+      inherit (agents.hooks) vocabulary;
+      inherit (agents) state;
+    };
+    inherit (contract) runner;
+  };
 
   # The wrapper's fragment list, which load.bats reads, for
   # `shell-script-tests`.

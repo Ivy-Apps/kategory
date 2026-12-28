@@ -48,9 +48,11 @@ let
     installed = { };
   };
 
-  updateSuite = lib.fileset.toSource {
+  suites = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions [
+      ./delivery.sh
+      ./delivery.bats
       ./update.sh
       ./update.bats
     ];
@@ -64,7 +66,7 @@ pkgs.runCommand "agent-context-check"
       pkgs.git
       pkgs.jq
     ];
-    # For update.bats's `bats_load_library`.
+    # For the suites' `bats_load_library`.
     BATS_LIB_PATH = ../../tools/shell-check;
     # Named here, so this check builds it and its shellcheck runs.
     inherit update;
@@ -82,6 +84,6 @@ pkgs.runCommand "agent-context-check"
     [ "$headings" = '["Fences","Task","Where to look","Example","Steps","Output"]' ] ||
       { echo "agent-context: the fence fixture's headings read as $headings" >&2; exit 1; }
 
-    bats --formatter tap ${updateSuite}
+    bats --formatter tap ${suites}
     touch "$out"
   ''

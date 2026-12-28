@@ -44,6 +44,7 @@ from urllib.parse import urlsplit, urlunsplit
 import live
 from client import (
     AUTO_MODE_RUN,
+    PINNED_CLOCK,
     ClaudeFailedError,
     claude,
     claude_version,
@@ -237,7 +238,7 @@ def run(work: Path, settings: Path) -> Logs:
                 "CLAUDE_CONFIG_DIR": str(config),
                 HOOK_LOG: str(hooks_log),
             }
-            base = ["claude", *AUTO_MODE_RUN]
+            base = [*PINNED_CLOCK, "claude", *AUTO_MODE_RUN]
             base += ["--setting-sources", "project", "--settings", str(exporting)]
             session = claude(
                 [

@@ -15,10 +15,6 @@
 # - its plugin ($plugin) runs this flavor's hooks ($hook_manifest): the
 #   project's .claude/rules reach no tool result. check-headless-review.sh
 #   asserts the kernel's gate on a lead with no run;
-# - the lead's prose, the headless profile's with it, reaches the lead's
-#   requests and no worker's;
-# - a second run, a root running as the engineer, gets each top-level heading
-#   of lead.md once between its own prompt and the lead's prose;
 # - the adapter tells the kernel each model: the lead's sessionStart names
 #   the lead's, the spawn's beforeTool the worker's, each with its provider;
 #   every event of the lead names the agent it runs as (`lead_role`);
@@ -56,13 +52,10 @@ grep -qF "$hook_manifest" "$plugin" || fail "the plugin does not run this flavor
 marker=HEADLESS-MARKER
 final_text="HEADLESS-DONE: the scripted run ended"
 # The lead spawns one reviewer, which runs one shell call, and the lead
-# prints its final text. A second run, as the engineer, only replies.
-engineer_brief=HEADLESS-ENGINEER
+# prints its final text.
 jq -n --arg lead "$lead_model" --arg worker "$worker_model" \
   --arg command "echo $marker > marker.txt" --arg final "$final_text" --arg read "$project/x.py" \
-  --arg engineer "$engineer_brief" \
   '{agents: [
-    {model: $lead, match: $engineer, turns: [{text: "done"}]},
     {model: $lead, match: "", turns: [
       {tool: "subagent", args: {description: "the scripted review", prompt: "Run the scripted command.", agent: "reviewer"}},
       {text: $final}]},
@@ -80,15 +73,6 @@ jq -se --arg model "$lead_model" 'any(.[]; .model == $model)' "$work/requests" >
   fail "no request ran on the lead's model: $(jq -c .model "$work/requests")"
 jq -se --arg model "$worker_model" 'any(.[]; .model == $model)' "$work/requests" >/dev/null ||
   fail "no request ran on the worker's model: $(jq -c .model "$work/requests")"
-# The lead's prose, the headless profile's with it, reaches the lead's
-# requests only: a worker runs on its role's prose alone.
-prose='# No user is present'
-jq -se --arg model "$lead_model" --arg prose "$prose" \
-  'all(.[] | select(.model == $model); .system | contains($prose))' "$work/requests" >/dev/null ||
-  fail "a lead request lacks the headless prose"
-jq -se --arg model "$worker_model" --arg prose "$prose" \
-  'all(.[] | select(.model == $model); .system | contains($prose) | not)' "$work/requests" >/dev/null ||
-  fail "a worker request holds the lead's prose"
 
 # The lead's skills hold the flavor's and not the PR's.
 jq -se --arg model "$lead_model" \
@@ -128,17 +112,5 @@ for model in "$lead_model" "$worker_model"; do
     'any(.[]; [.requests[] | select(.model == $model) | .request_id] | unique | length == $made)' \
     <<<"$stops" >/dev/null || fail "no stop holds one row per request of $model ($made): $stops"
 done
-
-# A root running as the engineer gets the engineer's own prompt and the
-# lead's prose its prompt lacks: each top-level heading of lead.md once,
-# none sent twice, none lost. Code fences skipped, as a shell comment there
-# starts with `# ` too.
-scripted_run "$kategory" --agent engineer "$engineer_brief"
-headings=$(awk '/^ *```/ { fence = !fence; next } !fence && /^# /' "${plugin%/plugin/kategory.js}/lead.md" |
-  jq -Rsc 'split("\n") | map(select(. != ""))')
-jq -se --arg brief "$engineer_brief" --argjson headings "$headings" \
-  'map(select(.brief | contains($brief))) | length > 0 and all(.[]; (.system | split("\n")) as $lines
-    | all($headings[]; . as $heading | [$lines[] | select(. == $heading)] | length == 1))' \
-  "$work/requests" >/dev/null || fail "a root engineer's request holds a heading of lead.md other than once: $headings"
 
 echo "opencode-headless-check: first phase all good"
