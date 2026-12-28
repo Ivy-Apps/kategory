@@ -1002,6 +1002,7 @@ library shared-tests
     Shared.BackoffSpec
     Shared.Effects.ClockSpec
     Shared.Effects.FileSystemSpec
+    Shared.Effects.GithubPostSpec
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
     Shared.Effects.RandomSpec
