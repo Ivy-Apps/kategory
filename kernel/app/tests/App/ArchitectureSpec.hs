@@ -240,9 +240,8 @@ spec = describe "kernel architecture" $ do
                 (inLayers (/= Store) kernel (Map.keys kernel))
         [bad | bad@(_, _ : _) <- found] `shouldBe` []
 
-{- | The libraries of the kernel's code. Most hold one feature. Features in a
-loop share one, until the last import that closes the loop goes. Each imports
-only those named before it.
+{- | The libraries of the kernel's code, one per feature. Each imports only
+those named before it.
 -}
 data Library
     = Shared
@@ -268,49 +267,49 @@ data Library
     | HandoverStored
     | HooksStored
     | Run
+    | Handover
     | Handbacks
+    | Hooks
+    | Chief
+    | Poster
     | App
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 libraries :: [Library]
 libraries = [minBound .. maxBound]
 
-{- | The source dirs a library builds from, from the package root: a feature
-each. A feature never joins a library that holds several: it moves out of one.
--}
-featureDirs :: Library -> [FilePath]
-featureDirs = \case
-    Shared -> ["shared"]
-    Engine -> ["engine"]
-    Delivery -> ["features/facts/delivery"]
-    Feedback -> ["features/facts/feedback"]
-    Gaps -> ["features/facts/gaps"]
-    Notes -> ["features/facts/notes"]
-    Planning -> ["features/facts/planning"]
-    Questions -> ["features/facts/questions"]
-    Requirements -> ["features/facts/requirements"]
-    ReviewFacts -> ["features/facts/review"]
-    Usage -> ["features/facts/usage"]
-    Workgraph -> ["features/facts/workgraph"]
-    Architect -> ["features/flows/architect"]
-    Blocks -> ["features/flows/blocks"]
-    ChiefFlow -> ["features/flows/chief"]
-    Engineer -> ["features/flows/engineer"]
-    Tenx -> ["features/flows/tenx"]
-    UpgraderFlow -> ["features/flows/upgrader"]
-    ChiefStored -> ["features/processes/chief/stored"]
-    HandbacksStored -> ["features/processes/handbacks/stored"]
-    HandoverStored -> ["features/processes/handover/stored"]
-    HooksStored -> ["features/processes/hooks/stored"]
-    Run -> ["run"]
-    Handbacks -> ["features/processes/handbacks"]
-    App ->
-        [ "app"
-        , "features/processes/chief"
-        , "features/processes/handover"
-        , "features/processes/hooks"
-        , "features/processes/poster"
-        ]
+-- | The source dir a library builds from, from the package root: its feature's.
+featureDir :: Library -> FilePath
+featureDir = \case
+    Shared -> "shared"
+    Engine -> "engine"
+    Delivery -> "features/facts/delivery"
+    Feedback -> "features/facts/feedback"
+    Gaps -> "features/facts/gaps"
+    Notes -> "features/facts/notes"
+    Planning -> "features/facts/planning"
+    Questions -> "features/facts/questions"
+    Requirements -> "features/facts/requirements"
+    ReviewFacts -> "features/facts/review"
+    Usage -> "features/facts/usage"
+    Workgraph -> "features/facts/workgraph"
+    Architect -> "features/flows/architect"
+    Blocks -> "features/flows/blocks"
+    ChiefFlow -> "features/flows/chief"
+    Engineer -> "features/flows/engineer"
+    Tenx -> "features/flows/tenx"
+    UpgraderFlow -> "features/flows/upgrader"
+    ChiefStored -> "features/processes/chief/stored"
+    HandbacksStored -> "features/processes/handbacks/stored"
+    HandoverStored -> "features/processes/handover/stored"
+    HooksStored -> "features/processes/hooks/stored"
+    Run -> "run"
+    Handover -> "features/processes/handover"
+    Handbacks -> "features/processes/handbacks"
+    Hooks -> "features/processes/hooks"
+    Chief -> "features/processes/chief"
+    Poster -> "features/processes/poster"
+    App -> "app"
 
 {- | The libraries a library may import: every one below it, so the table is
 transitively closed and the libraries form a DAG.
@@ -341,7 +340,11 @@ allowed =
         HandoverStored -> core
         HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
         Run -> before Run
-        Handbacks -> before Handbacks
+        Handover -> before Handover
+        Handbacks -> before Handover
+        Hooks -> before Hooks
+        Chief -> before Chief
+        Poster -> before Handover
         App -> before App
   where
     before library = takeWhile (/= library) libraries
@@ -354,7 +357,10 @@ data Feature = Feature {dir :: FilePath, library :: Library}
     deriving stock (Eq, Show)
 
 features :: [Feature]
-features = [Feature {dir, library} | library <- libraries, dir <- featureDirs library]
+features = map featureOf libraries
+
+featureOf :: Library -> Feature
+featureOf library = Feature {dir = featureDir library, library}
 
 {- | The features with no specs of their own. Specs of other features cover
 them: a flow's and a step's those of @engine@ and @run@, a stored type's those
@@ -383,7 +389,8 @@ liftedSpecs =
 
         ( "engine-tests"
         ,
-            [ "facts-delivery"
+            [ "app"
+            , "facts-delivery"
             , "facts-feedback"
             , "facts-gaps"
             , "facts-gaps-testlib"
@@ -400,7 +407,6 @@ liftedSpecs =
             , "flows-blocks-testlib"
             , "flows-engineer"
             , "flows-tenx"
-            , "joined-app"
             , "run"
             , "run-testlib"
             ]
@@ -417,7 +423,7 @@ liftedSpecs =
     , -- The review's fold is tried on logged runs.
       ("facts-review-tests", ["run", "run-testlib"])
     , -- The usage view is read back through the log.
-      ("facts-usage-tests", ["app-testlib", "joined-app", "run", "run-testlib"])
+      ("facts-usage-tests", ["app", "app-testlib", "run", "run-testlib"])
     , -- Tasks and slices are read off a folded run.
 
         ( "facts-workgraph-tests"
@@ -430,9 +436,9 @@ liftedSpecs =
     , -- The flow is walked on logged runs.
       ("flows-tenx-tests", ["run", "run-testlib"])
     , -- Logged runs are stored and projected by the app.
-      ("run-testlib", ["joined-app"])
+      ("run-testlib", ["app"])
     , -- A run is read back through the store, and led through the app's advice.
-      ("run-tests", ["joined-app"])
+      ("run-tests", ["app"])
     ]
 
 -- | What a library of the package holds: code, a feature's test helpers or its specs.
@@ -441,9 +447,7 @@ data Part = Code Library | Testlib Feature | Specs Feature
 -- | A part's library name.
 libraryName :: Part -> String
 libraryName = \case
-    Code library -> case [folderName feature | feature <- features, feature.library == library] of
-        [alone] -> alone
-        several -> foldMap ("joined-" <>) (listToMaybe several)
+    Code library -> folderName (featureOf library)
     Testlib feature -> folderName feature <> "-testlib"
     Specs feature -> folderName feature <> "-tests"
 
@@ -458,7 +462,7 @@ folderName feature = map dash (fromMaybe feature.dir (stripPrefix "features/" fe
 -- | A part's source dirs, from the package root.
 sourceDirsOf :: Part -> [FilePath]
 sourceDirsOf = \case
-    Code library -> featureDirs library
+    Code library -> [featureDir library]
     Testlib feature -> [feature.dir <> "/testlib"]
     Specs feature -> [feature.dir <> "/tests"]
 
@@ -881,6 +885,7 @@ inLayer = \case
     Steps ->
         [ "Engine.Graph.Stored."
         , "Facts.Delivery.Api"
+        , "Facts.Delivery.Data.Derived.Readiness"
         , "Facts.Delivery.Data.Stored.Step.Ship"
         , "Facts.Planning."
         , "Facts.Requirements.Data.Stored.Requirement"
@@ -986,6 +991,7 @@ inLayer = \case
         , "Facts.Questions.Data.Stored.Event"
         , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
+        , "Facts.Questions.View.Proof"
         , "Facts.Requirements.Api"
         , "Facts.Requirements.Data.Stored.Codec"
         , "Facts.Requirements.Data.Stored.Event"
@@ -1082,6 +1088,7 @@ inLayer = \case
         , "Processes.Chief.View.Acts"
         , "Processes.Handbacks.Logic."
         , "Processes.Handover.Logic.Relay"
+        , "Processes.Handover.View.Packet"
         , "Processes.Hooks.Logic.Binding"
         , "Processes.Hooks.Logic.Hook"
         , "Run.Caller"
@@ -1116,6 +1123,8 @@ inLayer = \case
         [ "App.Command"
         , "App.Render"
         , "App.Render.Mermaid"
+        , "App.Resume"
+        , "App.Route"
         , "App.Shell"
         , "App.Show"
         , "Processes.Chief.View.Inbox"
@@ -1124,10 +1133,9 @@ inLayer = \case
         , "Processes.Chief.View.RenderActs"
         , "Processes.Chief.View.Waiting"
         , "Processes.Chief.Workflows."
-        , "Processes.Handover.View."
-        , "App.Route"
         , "Processes.Hooks.Workflows.Listener"
         , "Processes.Poster."
+        , "Shared.Console"
         , "Shared.Github.Rest"
         ]
     Upgrader ->

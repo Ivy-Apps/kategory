@@ -131,7 +131,6 @@ module Processes.Hooks.Logic.Hook (
     encodeReply,
 ) where
 
-import App.Next (Readiness (..), pickInto)
 import Control.Applicative ((<|>))
 import Control.Monad (guard, mfilter)
 import Data.Aeson (
@@ -167,6 +166,7 @@ import Engine.Graph.Graph (
     OpenGraph (..),
     Place (..),
     outOf,
+    pickInto,
     places,
  )
 import Engine.Graph.Step (
@@ -191,6 +191,7 @@ import Engine.Run.Stored.Span (
     noTokens,
     parseHarness,
  )
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Planning.Api qualified as Gather
 import Facts.Planning.Api qualified as Ticket
 import Facts.Review.Api qualified as Roles

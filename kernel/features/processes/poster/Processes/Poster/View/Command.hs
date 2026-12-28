@@ -9,7 +9,6 @@ module Processes.Poster.View.Command (
     stoppedText,
 ) where
 
-import App.Command (Usage, runCli)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
@@ -24,6 +23,7 @@ import Processes.Poster.Logic.Wait (
     maxTries,
  )
 import Processes.Poster.Workflows.Step (Stopped (..))
+import Shared.Console (Usage, runCli)
 import Shared.Github.Rest (RestResponse (..))
 import Shared.Stored.HttpStatus (HttpStatus (statusCode))
 import Shared.Stored.StepArtifact (Sha, parseSha)

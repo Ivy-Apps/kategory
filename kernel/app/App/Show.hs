@@ -8,11 +8,9 @@ module App.Show (
     section,
     pendingLines,
     answerLine,
-    proofSourceText,
     replacedNote,
     LaterWords (..),
     laterWords,
-    quoted,
     gapHeadline,
     BriefRefusal (..),
     briefPart,
@@ -45,10 +43,8 @@ import App.Next (
 import App.Render qualified as Render
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter)
-import Data.Aeson (Value (String))
 import Data.Bifunctor qualified as Bifunctor
 import Data.Bool (bool)
-import Data.Char (isControl, ord)
 import Data.Foldable (find, fold, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
@@ -102,12 +98,12 @@ import Facts.Questions.Api (
     Decider (..),
     Pending (..),
     Proof (..),
-    ProofSource (..),
     Question (..),
     Waits (..),
     byWeight,
     kindName,
     otherNote,
+    proofSourceText,
     replyText,
     replyWords,
     rulingLine,
@@ -149,7 +145,6 @@ import Facts.Workgraph.Api (
 import Facts.Workgraph.Api qualified as Fan
 import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
-import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.RelayedAnswer (
     Decided (..),
@@ -197,9 +192,8 @@ import Run.Table (
     securityReferences,
     stepsRunBy,
  )
-import Shared.Show (jsonText)
+import Shared.Show (quoted)
 import Shared.Stored.Artifact (AbsPath, absPathText, uriText)
-import Shared.Stored.FilePath (lineText, pathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (Fleet),
@@ -238,13 +232,12 @@ import Shared.Stored.StepArtifact (
     runFlowName,
     shaText,
     shellPathText,
-    shortSha,
     taskIdText,
     topicText,
     urlText,
  )
 import Shared.Stored.Text (oneLineText, verbatimText)
-import Shared.Stored.Words (breaksLine, timeText, tshow)
+import Shared.Stored.Words (timeText, tshow)
 
 {- | Where the run is and what it carries: step, mode, rounds, tasks,
 the tasks of each breakdown a later one replaced, questions, rulings, the
@@ -416,22 +409,6 @@ answerLine answered =
                     (maybeToList (otherNote kind answered.given) <> [who])
             )
 
--- | Where a proof's quote stands: the line of chief's run, or the repo's file at its commit.
-proofSourceText :: Proof -> Text
-proofSourceText proof = case proof.foundIn of
-    InstructedLine n -> instructed n
-    PermittedPlan n _ -> instructed n
-    RepoFile repo sha path at ->
-        repoText repo
-            <> "@"
-            <> shortSha sha
-            <> " "
-            <> pathText path
-            <> ":"
-            <> lineText at
-  where
-    instructed n = "instructed " <> numberedText proof.chief n
-
 {- | The line under an answer that replaced another one of chief's own: work
 may stand on the old one. A question a child run asked had its answer handed
 down, so that child is told too. None when nothing was replaced.
@@ -495,17 +472,6 @@ questionHead question =
         <> kindName question.kind
         <> ": "
         <> oneLineText question.text
-
-{- | Text as a JSON string on one line, so no line break or terminal escape in
-it can fake a line. JSON itself leaves some of both as they are.
--}
-quoted :: Text -> Text
-quoted = Text.concatMap escaped . jsonText . String
-  where
-    escaped c
-        | isControl c || breaksLine c =
-            "\\u" <> Text.justifyRight 4 '0' (Text.pack (showHex (ord c) ""))
-        | otherwise = Text.singleton c
 
 {- | What the hooks record of the flow's events, so no agent records them
 by hand: the spawn and the hand-back of each step a subagent runs as a child

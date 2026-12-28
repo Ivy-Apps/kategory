@@ -24,8 +24,6 @@ import App.Command (
     ChiefStep (..),
     Command (..),
     CommandRefusal (..),
-    Exit (..),
-    Failure (..),
     InitArgs (..),
     LaunchSite (..),
     Location (..),
@@ -37,7 +35,6 @@ import App.Command (
     Review (..),
     RunCommand (..),
     Until (..),
-    Usage (..),
     WakeStep (..),
     Worked (..),
     answeredQid,
@@ -57,14 +54,12 @@ import App.Command (
     notStarted,
     noteLines,
     openQid,
-    optparseText,
     outsideRunTree,
     parseCommand,
     parseHook,
     pathWord,
     refusalCode,
     refusedNote,
-    relayForm,
     reopenedAlready,
     rerunWith,
     retryOf,
@@ -113,7 +108,24 @@ import App.Record (
 import App.Recorded qualified as Recorded
 import App.Render qualified as Render
 import App.Render.Mermaid (mermaid)
+import App.Resume (
+    Missing (..),
+    keptOf,
+    missingFix,
+    missingOf,
+ )
+import App.Resume qualified as Resume
 import App.ReviewReport qualified as Review
+import App.Route (
+    Lead (..),
+    StateCall (..),
+    Target (..),
+    cdThen,
+    leadOf,
+    route,
+    stateCalls,
+ )
+import App.Route qualified as Route
 import App.Show (
     BriefRefusal (..),
     Holding (..),
@@ -430,13 +442,6 @@ import Processes.Handover.Data.Stored.SelfResume (
 import Processes.Handover.Logic.Relay (ContextLimits)
 import Processes.Handover.Logic.Relay qualified as Relay
 import Processes.Handover.View.Packet qualified as Packet
-import App.Resume (
-    Missing (..),
-    keptOf,
-    missingFix,
-    missingOf,
- )
-import App.Resume qualified as Resume
 import Processes.Hooks.Data.Stored.Observation qualified as Observation
 import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
 import Processes.Hooks.Effects.Listener (Ended (..), Listener)
@@ -524,16 +529,6 @@ import Processes.Hooks.Logic.Hook (
     wants,
  )
 import Processes.Hooks.Logic.Hook qualified as Hook
-import App.Route (
-    Lead (..),
-    StateCall (..),
-    Target (..),
-    cdThen,
-    leadOf,
-    route,
-    stateCalls,
- )
-import App.Route qualified as Route
 import Processes.Hooks.Workflows.Listener (Port, portText)
 import Processes.Poster.Logic.Ledger (PrNumber, capPlan)
 import Processes.Poster.Logic.Ledger qualified as Ledger
@@ -557,6 +552,7 @@ import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (
     commented,
     failedHandback,
+    relayForm,
     reopenInit,
     resumeInit,
     reviveForm,
@@ -598,6 +594,7 @@ import Run.Strictness (Hatch, Strictness (..), spawning, strictness)
 import Run.Table (Steps, familyOf, parseRoles, parseSteps)
 import Run.Wake qualified as Wake
 import Shared.Backoff (fractionOf)
+import Shared.Console (Exit (..), Failure (..), Usage (..), optparseText)
 import Shared.Effects.Clock (Clock)
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Console (Console)

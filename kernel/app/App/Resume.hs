@@ -31,6 +31,7 @@ import App.Command (
     pathWord,
  )
 import App.Render (fuelBlock)
+import App.Route qualified as Route
 import App.Show (
     LaterWords (..),
     answerLine,
@@ -39,7 +40,6 @@ import App.Show (
     labelled,
     laterWords,
     pendingLines,
-    quoted,
     replacedNote,
     section,
  )
@@ -135,7 +135,6 @@ import Processes.Hooks.Data.Stored.Observation (
     observationType,
  )
 import Processes.Hooks.Logic.Hook (Called (..))
-import App.Route qualified as Route
 import Run.Catalog (AnyOutcome (..), Layer (..))
 import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (reopenInit, resumeInit)
@@ -161,7 +160,7 @@ import Run.State (
  )
 import Run.Table (Steps)
 import Shared.List (lastMaybe)
-import Shared.Show (jsonText, sqlLoad, sqlText)
+import Shared.Show (jsonText, quoted, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     Artifact (..),
     Blob (..),

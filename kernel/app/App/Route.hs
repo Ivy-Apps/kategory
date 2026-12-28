@@ -34,8 +34,6 @@ module App.Route (
 
 import App.Command (
     Command (..),
-    Exit (..),
-    Failure (..),
     InitArgs (..),
     Origin (..),
     RunCommand (..),
@@ -62,6 +60,7 @@ import Run.Claim (Claim (..))
 import Run.Commands (commented, resumeInit)
 import Run.Role (leads, ledBy)
 import Run.Table (Steps)
+import Shared.Console (Exit (..), Failure (..))
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
