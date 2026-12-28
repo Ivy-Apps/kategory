@@ -64,7 +64,6 @@
 - kernel#a-feature-has-one-door#test/state-e2e/App/E2E/ChiefSpec
 - kernel#a-feature-has-one-door#test/state-e2e/App/E2E/Drive
 - kernel#a-feature-has-one-door#test/state-e2e/App/E2E/Effects/CtxSpec
-- kernel#a-feature-has-one-door#test/state-e2e/App/E2E/Effects/GhSpec
 - kernel#a-feature-has-one-door#test/state-e2e/App/E2E/Effects/GitSpec
 - kernel#a-feature-has-one-door#test/state-e2e/App/E2E/Effects/SessionsSpec
 - kernel#a-feature-has-one-door#test/state-e2e/App/E2E/GapsReviewSpec
@@ -149,8 +148,6 @@
 - kernel#io-lives-in-effects-impl#lib/flows-upgrader/Flows/Upgrader/Logic/Scrub
 - kernel#io-lives-in-effects-impl#lib/flows-upgrader/Flows/Upgrader/Logic/Scrub/Gitleaks
 - kernel#io-lives-in-effects-impl#lib/joined-app/Processes/Hooks/Workflows/Listener
-- kernel#json-in-codec-and-view#lib/facts-review/Facts/Review/Logic/Gather
-- kernel#json-in-codec-and-view#lib/facts-review/Facts/Review/Logic/Post
 - kernel#json-in-codec-and-view#lib/facts-usage/Facts/Usage/Data/Stored/Usage
 - kernel#json-in-codec-and-view#lib/flows-upgrader/Flows/Upgrader/Logic/Detect
 - kernel#json-in-codec-and-view#lib/flows-upgrader/Flows/Upgrader/Logic/Scrub
@@ -170,7 +167,6 @@
 - kernel#known-place#lib/processes-chief-tests/Processes/Chief/QueriesSpec
 - kernel#known-place#lib/processes-poster-tests/Processes/Poster/PostPySpec
 - kernel#logic-is-above-data-only#lib/facts-review/Facts/Review/Logic/DiffLines
-- kernel#logic-is-above-data-only#lib/facts-review/Facts/Review/Logic/Gather
 - kernel#logic-is-above-data-only#lib/facts-review/Facts/Review/Logic/Log
 - kernel#only-the-store-names-sqlite#test/state-e2e/App/E2E/Harness
 - kernel#processes-use-doors#lib/joined-app/Processes/Chief/Logic/ChiefArchive

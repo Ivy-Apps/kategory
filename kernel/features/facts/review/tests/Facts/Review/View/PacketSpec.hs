@@ -54,12 +54,6 @@ import Facts.Review.Data.Stored.Source (
     SourceOrigin (..),
  )
 import Facts.Review.Logic.Fence (fenced)
-import Facts.Review.Logic.Gather (
-    PrStatus (Open),
-    SimilarCommit (..),
-    SimilarPr (SimilarPr),
-    similarPrsBody,
- )
 import Facts.Review.Logic.Log (Refusal (UnknownShard), ReviewLog (..))
 import Facts.Review.Testlib.ConversationGen (
     genAssociation,
@@ -69,6 +63,12 @@ import Facts.Review.Testlib.ConversationGen (
     limiterConversation,
  )
 import Facts.Review.Testlib.Fixtures (diffFile, findingAt, line, path, text)
+import Facts.Review.View.Github (
+    PrStatus (Open),
+    SimilarCommit (..),
+    SimilarPr (SimilarPr),
+    similarPrsBody,
+ )
 import Facts.Review.View.Packet (
     gatheredLoad,
     gatheredText,

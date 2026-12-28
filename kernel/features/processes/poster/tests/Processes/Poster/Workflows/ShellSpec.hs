@@ -16,13 +16,13 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Effectful (runPureEff)
 import Effectful.State.Static.Local (runState)
-import Facts.Review.Data.Stored.Finding (Progress (..), Stage (..), oneLine)
-import Facts.Review.Logic.Post (
+import Facts.Review.Api (
     PostPlan (..),
     partFileLevel,
     partInline,
     postPlanJson,
  )
+import Facts.Review.Data.Stored.Finding (Progress (..), Stage (..), oneLine)
 import Facts.Review.Testlib.Fixtures (known, line)
 import GHC.Stack (HasCallStack)
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))

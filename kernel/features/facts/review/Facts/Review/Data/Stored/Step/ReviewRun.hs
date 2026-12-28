@@ -80,7 +80,7 @@ instance StepSet ReviewRunStep where
 
     data Outcome s l where
         {- \| Every source the shell reads is logged, in the same write
-        ("Facts.Review.Logic.Gather"): @state next@ takes it, no lead records it.
+        ("Facts.Review.View.Github"): @state next@ takes it, no lead records it.
         -}
         GatherSourcesDone :: Outcome GatherSources 'Continued
         {- \| The diff's tier and the facts the seed rule reads

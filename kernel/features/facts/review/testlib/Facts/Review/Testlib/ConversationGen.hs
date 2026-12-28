@@ -36,9 +36,9 @@ import Facts.Review.Data.Stored.Finding (
     atLine,
     renderMarker,
  )
-import Facts.Review.Logic.Gather (threadOwner)
 import Facts.Review.Testlib.FindingGen (genFindingId, genPath, genRound)
 import Facts.Review.Testlib.Fixtures (findingId, line, path, round')
+import Facts.Review.View.Github (threadOwner)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

@@ -476,6 +476,7 @@ library facts-review
   hs-source-dirs:  features/facts/review
   exposed-modules:
     Facts.Review.Api
+    Facts.Review.Data.Derived.PostPlan
     Facts.Review.Data.Stored.BodyKind
     Facts.Review.Data.Stored.Cause
     Facts.Review.Data.Stored.Codec
@@ -512,7 +513,9 @@ library facts-review
     Facts.Review.Logic.TestCode
     Facts.Review.Logic.Verification
     Facts.Review.Logic.Verifiers
+    Facts.Review.View.Github
     Facts.Review.View.Packet
+    Facts.Review.View.PostPlan
     Facts.Review.View.Render
     Facts.Review.View.Table
 
@@ -968,6 +971,7 @@ library facts-review-testlib
     Facts.Review.Testlib.Doubles.Ctx
     Facts.Review.Testlib.FindingGen
     Facts.Review.Testlib.Fixtures
+    Facts.Review.Testlib.PostPlanGen
     Facts.Review.Testlib.ReviewerGen
     Facts.Review.Testlib.ShardGen
     Facts.Review.Testlib.SourceGen
@@ -1474,6 +1478,7 @@ library facts-review-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsReviewSpecs
   other-modules:
+    Facts.Review.Data.Derived.PostPlanSpec
     Facts.Review.Data.Stored.BodyKindSpec
     Facts.Review.Data.Stored.FindingSpec
     Facts.Review.Data.Stored.ReviewerSpec
@@ -1494,7 +1499,9 @@ library facts-review-tests
     Facts.Review.Logic.TestCodeSpec
     Facts.Review.Logic.VerificationSpec
     Facts.Review.Logic.VerifiersSpec
+    Facts.Review.View.GithubSpec
     Facts.Review.View.PacketSpec
+    Facts.Review.View.PostPlanSpec
     Facts.Review.View.RenderSpec
 
   build-depends:

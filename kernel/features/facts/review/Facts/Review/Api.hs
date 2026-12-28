@@ -246,7 +246,7 @@ module Facts.Review.Api (
     Earlier (finding, posted),
     FromPr (..),
     GatherReply (baseOid, headOid),
-    SimilarCommit (sha),
+    SimilarCommit (sha, subject),
     diffIndex,
     fromPr,
     gatherQuery,
@@ -354,6 +354,7 @@ module Facts.Review.Api (
     partMarkers,
     partSummary,
     postPart,
+    postPlanJson,
     postPlanPairs,
     reportVersion3,
     topUp,
@@ -436,6 +437,23 @@ module Facts.Review.Api (
     viewStage,
 ) where
 
+import Facts.Review.Data.Derived.PostPlan (
+    Body,
+    PartFile (..),
+    PartInline (..),
+    PostPart,
+    PostPlan (..),
+    bodyText,
+    commentsPerReview,
+    parseBody,
+    partFileLevel,
+    partInline,
+    partSummary,
+    postPart,
+    topUp,
+    trimFileLevel,
+    withLine,
+ )
 import Facts.Review.Data.Stored.BodyKind (
     BodyKind (..),
     Reader (PlanLead, Verifier),
@@ -659,25 +677,7 @@ import Facts.Review.Logic.Evolve (
     unsettled,
  )
 import Facts.Review.Logic.Fence (fenced)
-import Facts.Review.Logic.Gather (
-    Earlier (finding, posted),
-    FromPr (..),
-    GatherReply (baseOid, headOid),
-    SimilarCommit (sha),
-    diffIndex,
-    fromPr,
-    gatherQuery,
-    parseGather,
-    parseSimilarCommits,
-    parseSimilarPrs,
-    prKinds,
-    readableBody,
-    repoNamed,
-    similarCommitsBody,
-    similarPrsBody,
-    similarPrsQuery,
-    threadOwner,
- )
+import Facts.Review.Logic.Gather (diffIndex)
 import Facts.Review.Logic.Handback (
     ReviewBlock (..),
     VerdictBlock (..),
@@ -756,27 +756,7 @@ import Facts.Review.Logic.Log (
     untriaged,
     verified,
  )
-import Facts.Review.Logic.Post (
-    Body,
-    PartFile (..),
-    PartInline (..),
-    PostPart,
-    PostPlan (..),
-    bodyText,
-    commentsPerReview,
-    decodePostPlan,
-    parseBody,
-    partFileLevel,
-    partInline,
-    partMarkers,
-    partSummary,
-    postPart,
-    postPlanPairs,
-    reportVersion3,
-    topUp,
-    trimFileLevel,
-    withLine,
- )
+import Facts.Review.Logic.Post (partMarkers)
 import Facts.Review.Logic.Roles (reviewer, skeptic, verifier)
 import Facts.Review.Logic.Seed (
     DiffFacts (..),
@@ -816,6 +796,24 @@ import Facts.Review.Logic.Verifiers (
     standings,
     unbriefed,
  )
+import Facts.Review.View.Github (
+    Earlier (finding, posted),
+    FromPr (..),
+    GatherReply (baseOid, headOid),
+    SimilarCommit (sha, subject),
+    fromPr,
+    gatherQuery,
+    parseGather,
+    parseSimilarCommits,
+    parseSimilarPrs,
+    prKinds,
+    readableBody,
+    repoNamed,
+    similarCommitsBody,
+    similarPrsBody,
+    similarPrsQuery,
+    threadOwner,
+ )
 import Facts.Review.View.Packet (
     fencedCauses,
     gatheredText,
@@ -823,6 +821,12 @@ import Facts.Review.View.Packet (
     readerSources,
     resumeMessage,
     verifierText,
+ )
+import Facts.Review.View.PostPlan (
+    decodePostPlan,
+    postPlanJson,
+    postPlanPairs,
+    reportVersion3,
  )
 import Facts.Review.View.Render (
     FileComment (..),

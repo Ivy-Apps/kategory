@@ -925,6 +925,7 @@ inLayer = \case
         ]
     Review ->
         [ "Engine.Run.Stored.Concern"
+        , "Facts.Review.Data.Derived.PostPlan"
         , "Facts.Review.Data.Stored.Cause"
         , "Facts.Review.Data.Stored.Conversation"
         , "Facts.Review.Data.Stored.Finding"
@@ -948,7 +949,9 @@ inLayer = \case
         , "Facts.Review.Logic.Skip"
         , "Facts.Review.Logic.TestCode"
         , "Facts.Review.Logic.Verification"
+        , "Facts.Review.View.Github"
         , "Facts.Review.View.Packet"
+        , "Facts.Review.View.PostPlan"
         , "Facts.Review.View.Render"
         , "Shared.Stored.FilePath"
         , "Shared.Stored.GitTree"
