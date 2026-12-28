@@ -1172,7 +1172,7 @@ JOIN events ON events.run_id = spans.run_id AND events.seq = spans.id
 LEFT JOIN requests ON requests.span_run_id = spans.run_id AND requests.span_id = spans.id;
 CREATE VIEW v_decisions AS
 -- What agents decided without the user: one row per logged decision, ruling of a lead and answer
--- chief gave on its own. Voided lines and answers the user gave or overruled are left out.
+-- chief gave on its own. Voided lines, answers the user gave and what the user overruled are left out.
 WITH
   unvoided AS NOT MATERIALIZED (
     SELECT * FROM events
@@ -1190,9 +1190,9 @@ WITH
   ),
   logged AS (
     SELECT run_id, seq, time, type, data, data ->> '$.qid' AS qid FROM unvoided
-    WHERE type IN ('decision', 'ruled')
-       OR (type = 'answered'
-           AND data ->> '$.decided_by.kind' = 'proven' AND data ->> '$.by.kind' = 'user'
+    WHERE type = 'decision'
+       OR ((type = 'ruled' OR (type = 'answered'
+             AND data ->> '$.decided_by.kind' = 'proven' AND data ->> '$.by.kind' = 'user'))
            AND NOT EXISTS (
              SELECT 1 FROM unvoided AS said
              WHERE said.run_id = unvoided.run_id AND said.type = 'instructed'
@@ -1228,6 +1228,8 @@ SELECT
     ORDER BY held.id DESC
     LIMIT 1
   ) AS question,                        -- the question it settles. NULL: a logged decision, or a missing question
+  substr(logged.qid, 1, instr(logged.qid, ':') - 1) AS asker_run_id,
+                                        -- the run that asked it, as its id says. NULL: a logged decision
   CASE logged.type
     WHEN 'decision' THEN logged.data ->> '$.words'
     WHEN 'ruled' THEN logged.data ->> '$.answer' || ' - ' || (logged.data ->> '$.reason')

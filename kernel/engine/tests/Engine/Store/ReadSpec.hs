@@ -4,8 +4,11 @@ temp dir. The in-memory double has no SQL.
 -}
 module Engine.Store.ReadSpec (spec) where
 
+import App.Reports qualified as Reports
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
+import Control.Monad (when)
+import Data.IORef (atomicModifyIORef', newIORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
@@ -13,7 +16,7 @@ import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
 import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (..))
-import Engine.Run.Stored.Event (EngineEvent (Extended, WorktreeMoved))
+import Engine.Run.Stored.Event (EngineEvent (Extended, Voided, WorktreeMoved))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (
     Link (Direct),
@@ -22,6 +25,9 @@ import Engine.Run.Stored.Principal (
     principalShape,
  )
 import Engine.Run.Stored.Weight (Weight (..))
+import Engine.Store.Effects.Impl.Projection (sqlData)
+import Engine.Store.Effects.Impl.Sql qualified as Sql
+import Engine.Store.Effects.Log (Reader (..))
 import Engine.Store.Query (
     Report (..),
     SqlRefusal (..),
@@ -40,11 +46,11 @@ import Facts.Gaps.Data.Stored.Gap (
 import Facts.Gaps.Logic.Report (Format (Tsv), ReportedGap (..))
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Questions.Api (QuestionEvent (Answered, Forwarded, RuledOn))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
+import Facts.Questions.Data.Stored.Asking (Asker (ChildRun, Itself))
 import Facts.Questions.Data.Stored.Decider (ProofSource (InstructedLine))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
-    Kind (Design, Security),
+    Kind (Design, Pick, Security),
     Proposal (..),
  )
 import Hedgehog (evalIO, forAll, (===))
@@ -65,12 +71,13 @@ import Run.Testlib.Store.Fixtures (
     cellsOf,
     column,
     contextRun,
+    record,
     refusedRun,
     rowsUnder,
     writeLogs,
  )
 import Shared.Stored.Field qualified as Field
-import Shared.Stored.Id (EventRef (..), RunId)
+import Shared.Stored.Id (EventRef (..), RunId, runIdText)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Repo (..))
@@ -407,8 +414,11 @@ spec = describe "the store's read side" $ do
                                , ["0", "a1", "3", "One table"]
                                , ["0", "b1", "3", "Foreign words"]
                                , ["0", "c1", "4", "Moved words"]
+                               , ["0", "e1", "4", "Elsewhere - so. Cost: none"]
                                , ["0", "f1", "4", "Secret - so. Cost: none"]
+                               , ["0", "m1", "4", "Between words"]
                                , ["0", "f1", "5", "Lost - so. Cost: none"]
+                               , ["0", "w1", "5", "Undone words"]
                                , ["0", "f1", "6", "Own words"]
                                , ["0", "a1", "7", "v1"]
                                ]
@@ -444,13 +454,35 @@ spec = describe "the store's read side" $ do
                            , "- Decided: One table \x200B"
                            , "- Decided: Own words \x200B"
                            , "- Decided: v1 \x200B"
-                           , "- 4 decisions are not shown here, as they concern security or another repository: see the run"
+                           , "- 7 decisions are not shown here, as they concern security or another repository: see the run"
                            ]
             [ token
-              | token <- ["quotetoken", "Foreign", "Moved", "Secret", "Lost"]
+              | token <- ["quotetoken", "Foreign", "Moved", "Secret", "Lost", "Elsewhere", "Between", "Undone"]
               , token `Text.isInfixOf` printed
               ]
                 `shouldBe` []
+
+        it "--pr counts a run below that names no repo, and shows the run's own words when it names none" $ do
+            printed <- withSystemTempDirectory "state-read" $ \dir ->
+                atStore
+                    dir
+                    ( writeLogs
+                        [ balancedRun leadId start [leadDecided Routine "Lead words"]
+                        , below "b1" (Just rootRepo) [leadDecided Routine "Named words"]
+                        , below "c1" Nothing [leadDecided Routine "Nameless words"]
+                        ]
+                        >> Log.decisionsBlock leadId
+                    )
+            filter ("- " `Text.isPrefixOf`) (Text.lines printed)
+                `shouldBe` [ "- Decided: Lead words \x200B"
+                           , "- Decided: Named words \x200B"
+                           , "- 1 decision is not shown here, as it concerns security or another repository: see the run"
+                           ]
+
+        it "reads a run's move with what it decided after it, whenever both are logged" $ do
+            trees <- traverse treeAsOneMoves [1 .. 4]
+            [(Just "o/other" `elem` map (.repo) tree.places, length tree.rows) | tree <- trees]
+                `shouldSatisfy` all (`elem` [(False, 0), (True, 1)])
 
     modifyMaxSuccess (const 20) $
         it "report_totals_equal_sums_over_the_projections" . hedgehog $ do
@@ -503,7 +535,7 @@ spec = describe "the store's read side" $ do
     decisionsIn window = briefly . drop 1 . cellsOf <$> Log.decisionsReport window
     briefly rows =
         [ [weight, ofRun, seq', words']
-        | [ofRun, seq', _, _, _, weight, _, _, words'] <- rows
+        | [ofRun, seq', _, _, _, weight, _, _, _, words'] <- rows
         ]
     atOnce logged = fmap (\line -> line {ts = (NonEmpty.head logged).ts}) logged
     at = timeOf
@@ -562,11 +594,48 @@ rootRunId, memberRunId :: RunId
 rootRunId = runId "rt1"
 memberRunId = runId "m3mb"
 
-rootRepo :: Repo
+rootRepo, otherRepo :: Repo
 rootRepo = Repo "Ivy-Apps" "kategory"
+otherRepo = Repo "o" "other"
 
-{- | A tree over two repos. The lead a1 holds chief's proven answer. Run b1
-works in another repo, c1 moved to a worktree that names none, and f1 holds a
+-- | A move to a worktree of this repo.
+movedTo :: Maybe Repo -> Event
+movedTo = OfEngine . WorktreeMoved (absolutePath "/w2")
+
+{- | The decisions of the lead's tree, read while a run below it moves to
+another repo and decides there, right after this many of the reader's statements.
+-}
+treeAsOneMoves :: Int -> IO Reports.TreeDecisions
+treeAsOneMoves after = withSystemTempDirectory "state-read" $ \dir -> do
+    atStore
+        dir
+        ( writeLogs
+            [ balancedRun leadId (start {Event.repo = Just rootRepo}) []
+            , below "b1" (Just rootRepo) []
+            ]
+        )
+    ran <- newIORef 0
+    Sql.readOnly (dir </> "state" </> "kernel-v2.db") $ \ro ->
+        Reports.treeDecisions
+            Reader
+                { select = \statement params -> do
+                    result <- Sql.select ro statement (map sqlData params)
+                    count <- atomicModifyIORef' ran (\n -> (n + 1, n + 1))
+                    when (count == after) $
+                        atStore
+                            dir
+                            (record (runId "b1") (NonEmpty.drop 2 (below "b1" (Just rootRepo) moves)))
+                    pure result
+                , broken = fail
+                }
+            (runIdText leadId)
+  where
+    moves = [movedTo (Just otherRepo), leadDecided Routine "Foreign words"]
+
+{- | A tree over two repos, and a run of its own, z1, that is not in it. The
+lead a1 holds chief's proven answer. Run b1 works in another repo, and e1
+rules on b1's question. c1 moved to a worktree that names no repo, m1 to
+another repo and back, and w1's move to another repo is voided. f1 holds a
 security ruling and one on a question it never asked, which the fold refuses.
 -}
 withDecisions :: (forall es. (Log :> es) => Eff es a) -> IO a
@@ -590,40 +659,67 @@ withDecisions program =
                             (provenBy "quotetoken" (InstructedLine 3))
                         )
                     ]
-                , below "b1" (Repo "o" "other") [leadDecided Routine "Foreign words"]
+                , below "b1" (Just otherRepo) [leadDecided Routine "Foreign words"]
+                , below
+                    "e1"
+                    (Just rootRepo)
+                    [ asksWhich (QId (runId "b1") 3) Pick (ChildRun (runId "b1"))
+                    , rules "b1" 3 "Elsewhere"
+                    ]
+                , below
+                    "m1"
+                    (Just rootRepo)
+                    [ movedTo (Just otherRepo)
+                    , leadDecided Routine "Between words"
+                    , movedTo (Just rootRepo)
+                    ]
+                , below
+                    "w1"
+                    (Just rootRepo)
+                    [ movedTo (Just otherRepo)
+                    , OfEngine (Voided 3 "an error")
+                    , leadDecided Routine "Undone words"
+                    ]
+                , balancedRun
+                    (runId "z1")
+                    (start {Event.repo = Just rootRepo})
+                    [leadDecided Important "Unrelated words"]
                 , below
                     "c1"
-                    rootRepo
-                    [ OfEngine (WorktreeMoved (absolutePath "/w2") Nothing)
+                    (Just rootRepo)
+                    [ movedTo Nothing
                     , leadDecided Routine "Moved words"
                     ]
                 , below
                     "f1"
-                    rootRepo
+                    (Just rootRepo)
                     [ asksWhich (QId (runId "f1") 3) Security Itself
-                    , rules 3 "Secret"
-                    , rules 99 "Lost"
+                    , rules "f1" 3 "Secret"
+                    , rules "f1" 99 "Lost"
                     , leadDecided Routine "Own words"
                     ]
                 ]
                 >> program
             )
   where
-    below name repo =
-        balancedRun
-            (runId name)
-            start
-                { Event.repo = Just repo
-                , Event.principal =
-                    ByRole (Parent leadId Direct) (principalShape start.principal) minBound
-                }
     answered = QId leadId 5
-    rules n answer =
+    rules asker n answer =
         OfQuestion
             ( RuledOn
-                (QId (runId "f1") n)
+                (QId (runId asker) n)
                 (Proposal (oneLine answer) (oneLine "so") (oneLine "none") Nothing Routine)
             )
+
+-- | The log of a run under the lead that started in this repo.
+below :: Text -> Maybe Repo -> [Event] -> NonEmpty Envelope
+below name repo =
+    balancedRun
+        (runId name)
+        start
+            { Event.repo = repo
+            , Event.principal =
+                ByRole (Parent leadId Direct) (principalShape start.principal) minBound
+            }
 
 leadId :: RunId
 leadId = runId "a1"

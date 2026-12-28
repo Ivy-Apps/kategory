@@ -30,20 +30,21 @@ module App.Reports (
     signalGroups,
     hookOnly,
     decisions,
-    decided,
-    StoredRepo (..),
-    treeRepos,
+    TreeDecisions (..),
+    treeDecisions,
+    StoredPlace (..),
 ) where
 
 import App.Decisions (Decided)
 import App.Friction (HookOnly, SignalGroup, newestFirst)
-import App.Views.Decisions (unvoided)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Store.Effects.Log (Reader (..), giveUp)
+import Engine.Store.EventRow (placingTypes)
+import Engine.Store.Projection (enumIn)
 import Engine.Store.Report (
     SpanTime (..),
     Visit (..),
@@ -431,60 +432,56 @@ decisions ro window =
             , "ORDER BY " <> decisionOrder
             ]
 
-{- | The rows of 'decisions' of this run's tree, as "App.Decisions" prints them
-for a PR. The words of a withheld one never leave the store.
+{- | What the block for the PR of a run is made of: every place a run of its
+tree ever worked at, and the tree's rows of 'decisions'.
 -}
-decided :: (Monad n) => Reader n -> Text -> n [Decided]
-decided ro root =
-    boundTree ro root
+data TreeDecisions = TreeDecisions {places :: [StoredPlace], rows :: [Decided]}
+    deriving stock (Eq, Show, Generic)
+    deriving anyclass (FromJSON)
+
+-- | A place a run worked at: its repository, as the run's log spells it, or none.
+data StoredPlace = StoredPlace {runId :: Text, repo :: Maybe Text}
+    deriving stock (Eq, Show, Generic)
+    deriving anyclass (FromJSON)
+
+{- | One statement reads the places and the rows, as each statement sees a
+snapshot of its own. Read apart, a run that moved to another repo and decided
+there in between would have the row and not the place, and its words would
+print. A run that starts after the tree is read has neither.
+
+A voided move still counts as a place: the run may have worked there. The
+words of a withheld row never leave the store.
+-}
+treeDecisions :: (Monad n) => Reader n -> Text -> n TreeDecisions
+treeDecisions ro root =
+    bound ro Filter {since = Nothing, run = Just root}
         >>= readBack
             ro
-            [ "SELECT json_group_array(json_object("
-            , "  'runId', run_id,"
-            , "  'important', " <> flag "important" <> ","
-            , "  'withheld', " <> flag "withheld" <> ","
-            , "  'words', CASE WHEN withheld THEN NULL ELSE words END)"
-            , "  ORDER BY " <> decisionOrder <> ")"
-            , "FROM v_decisions"
-            , "WHERE " <> inRun "run_id"
+            [ "SELECT json_object("
+            , "  'places', json(("
+            , "    SELECT json_group_array(json_object('runId', run_id, 'repo', data ->> '$.repo'))"
+            , "    FROM events"
+            , "    WHERE type IN " <> enumIn placingTypes <> " AND " <> inRun "run_id" <> ")),"
+            , "  'rows', json(("
+            , "    SELECT json_group_array(json_object("
+            , "      'from', json_array(run_id, coalesce(asker_run_id, run_id)),"
+            , "      'important', " <> flag "important" <> ","
+            , "      'withheld', " <> flag "withheld" <> ","
+            , "      'words', CASE WHEN withheld THEN NULL ELSE words END)"
+            , "      ORDER BY " <> decisionOrder <> ")"
+            , "    FROM v_decisions"
+            , "    WHERE " <> inRun "run_id" <> ")))"
             ]
 
 -- | Important first, then as they were logged. It is total, so two prints are equal.
 decisionOrder :: Text
 decisionOrder = "important DESC, time, run_id, seq"
 
--- | A run's repository, as its log spells it.
-data StoredRepo = StoredRepo {runId :: Text, repo :: Text}
-    deriving stock (Eq, Show, Generic)
-    deriving anyclass (FromJSON)
-
-{- | The repo of each run of this run's tree that names one, as
-'Run.Event.placeOf' says: its last move's, else its start's. A move to a
-worktree of no repo leaves the run none. It reads the log, as @run_states@ has
-no row for a run the fold refuses.
+{- | A value read back for Haskell, most often a list of rows: the statement
+selects it as one JSON cell, which decodes to it. A statement or JSON the code
+does not match is a bug.
 -}
-treeRepos :: (Monad n) => Reader n -> Text -> n [StoredRepo]
-treeRepos ro root =
-    boundTree ro root
-        >>= readBack
-            ro
-            [ "WITH unvoided AS ("
-            , Text.unlines unvoided <> ")"
-            , "SELECT json_group_array(json_object('runId', run_id, 'repo', repo))"
-            , "FROM ("
-            , "  SELECT run_id, data ->> '$.repo' AS repo,"
-            , "    row_number() OVER ("
-            , "      PARTITION BY run_id ORDER BY type = 'worktree_moved' DESC, seq DESC) AS age"
-            , "  FROM unvoided"
-            , "  WHERE type IN ('started', 'worktree_moved') AND " <> inRun "run_id" <> ")"
-            , "WHERE age = 1 AND repo IS NOT NULL"
-            ]
-
-{- | Rows read back for Haskell: the statement selects one JSON array of
-them, which decodes to these. A statement or JSON the code does not match
-is a bug.
--}
-readBack :: (Monad n, FromJSON a) => Reader n -> [Text] -> [Value] -> n [a]
+readBack :: (Monad n, FromJSON a) => Reader n -> [Text] -> [Value] -> n a
 readBack ro statement params =
     fixed ro statement params >>= \case
         Result _ [[Text json]] ->
@@ -520,10 +517,6 @@ bound ro window = do
                 ro
                 ["SELECT json_group_array(json_array(id, parent_run_id)) FROM runs"]
                 []
-
--- | 'bound' for every row of this run's tree, whatever its time.
-boundTree :: (Monad n) => Reader n -> Text -> n [Value]
-boundTree ro root = bound ro (Filter {since = Nothing, run = Just root})
 
 -- | The filter's run condition on this column: any row when no run is given, else a row of the run's tree.
 inRun :: Text -> Text

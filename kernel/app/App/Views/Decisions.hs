@@ -4,15 +4,16 @@ gave on its own proof.
 
 Chief's answer is logged again in each child run it is relayed down to, @by@
 the parent run, so only the line @by@ the user counts.
-A user who overrules chief leaves the proven line and logs an instruction about
-the question. The proof quotes the user's private words, so no column reads it.
+A user who overrules chief or a lead leaves the line and logs an instruction
+about its question. The proof quotes the user's private words, so no column
+reads it.
 
 @withheld@ errs on hiding. A run's own question may be of a milder kind than
 the same question in another run, and a log the fold refuses has no questions,
 so it reads every run's log for the kind, voided lines too, and hides an answer
 whose question is missing.
 -}
-module App.Views.Decisions (decisions, unvoided) where
+module App.Views.Decisions (decisions) where
 
 import Data.Text (Text)
 
@@ -23,7 +24,7 @@ decisions :: (Text -> Text -> [Text]) -> [Text]
 decisions stepAt =
     [ "CREATE VIEW v_decisions AS"
     , "-- What agents decided without the user: one row per logged decision, ruling of a lead and answer"
-    , "-- chief gave on its own. Voided lines and answers the user gave or overruled are left out."
+    , "-- chief gave on its own. Voided lines, answers the user gave and what the user overruled are left out."
     , "WITH"
     , "  unvoided AS NOT MATERIALIZED ("
     ]
@@ -38,9 +39,9 @@ decisions stepAt =
            , "  ),"
            , "  logged AS ("
            , "    SELECT run_id, seq, time, type, data, data ->> '$.qid' AS qid FROM unvoided"
-           , "    WHERE type IN ('decision', 'ruled')"
-           , "       OR (type = 'answered'"
-           , "           AND data ->> '$.decided_by.kind' = 'proven' AND data ->> '$.by.kind' = 'user'"
+           , "    WHERE type = 'decision'"
+           , "       OR ((type = 'ruled' OR (type = 'answered'"
+           , "             AND data ->> '$.decided_by.kind' = 'proven' AND data ->> '$.by.kind' = 'user'))"
            , "           AND NOT EXISTS ("
            , "             SELECT 1 FROM unvoided AS said"
            , "             WHERE said.run_id = unvoided.run_id AND said.type = 'instructed'"
@@ -72,6 +73,8 @@ decisions stepAt =
            , "    ORDER BY held.id DESC"
            , "    LIMIT 1"
            , "  ) AS question,                        -- the question it settles. NULL: a logged decision, or a missing question"
+           , "  substr(logged.qid, 1, instr(logged.qid, ':') - 1) AS asker_run_id,"
+           , "                                        -- the run that asked it, as its id says. NULL: a logged decision"
            , "  CASE logged.type"
            , "    WHEN 'decision' THEN logged.data ->> '$.words'"
            , "    WHEN 'ruled' THEN logged.data ->> '$.answer' || ' - ' || (logged.data ->> '$.reason')"

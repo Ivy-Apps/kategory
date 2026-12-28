@@ -1,9 +1,10 @@
--- | The PR's block of decisions, from the rows and repos the store reads for it.
+-- | The PR's block of decisions, from the rows and places the store reads for it.
 module App.DecisionsSpec (spec) where
 
 import App.Decisions (Decided (..), Said (..), block)
 import Data.Aeson (eitherDecodeStrictText)
 import Data.Either (isLeft)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
@@ -15,7 +16,7 @@ import Hedgehog (Gen, annotate, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Shared.Stored.Id (RunId)
-import Shared.Stored.StepArtifact (Repo (..))
+import Shared.Stored.StepArtifact (Repo (..), sameRepo)
 import Shared.Stored.Text (knownVerbatim, verbatimText)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (runId)
@@ -29,9 +30,9 @@ spec = describe "the PR's block of decisions" $ do
         "lists the important lines first, then the routine ones, then counts the hidden"
         $ block
             lead
-            (Map.fromList [(lead, app), (child, lib)])
+            (Map.fromList [(lead, inApp), (child, inLib)])
             [ said lead Important "Kept SQLite, a server adds a service"
-            , Decided lead Important Withheld
+            , Decided (pure lead) Important Withheld
             , said lead Routine "v2 - the docs say so. Cost: an hour"
             , said child Routine "The other repo's words"
             ]
@@ -50,7 +51,7 @@ spec = describe "the PR's block of decisions" $ do
                 ]
 
     it "says so when no decision is logged, so a stale block can be replaced" $
-        block lead (Map.singleton lead app) []
+        block lead (Map.singleton lead inApp) []
             `shouldBe` Text.unlines
                 [ "<!-- decisions r1 start: printed by the kernel, an edit inside is lost -->"
                 , ""
@@ -67,7 +68,7 @@ spec = describe "the PR's block of decisions" $ do
         items
             ( block
                 lead
-                (Map.singleton child app)
+                (Map.fromList [(lead, inNone), (child, inApp)])
                 [said lead Routine "a", said child Routine "b"]
             )
             `shouldBe` ["- Decided: a \x200B", "- Decided: b \x200B"]
@@ -77,15 +78,25 @@ spec = describe "the PR's block of decisions" $ do
         $ items
             ( block
                 lead
-                (Map.fromList [(child, app), (runId "r3", lib)])
+                (Map.fromList [(lead, inNone), (child, inApp), (runId "r3", inLib)])
                 [said lead Routine "a"]
+            )
+            `shouldBe` [ "- 1 decision is not shown here, as it concerns security or another repository: see the run"
+                       ]
+
+    it "only counts what the lead ruled on a question of another repo's run" $
+        items
+            ( block
+                lead
+                (Map.fromList [(lead, inApp), (child, inLib)])
+                [Decided (lead :| [child]) Routine (Words (knownVerbatim "a"))]
             )
             `shouldBe` [ "- 1 decision is not shown here, as it concerns security or another repository: see the run"
                        ]
 
     it "holds every line up to 30,000 bytes, and no routine one past them" $ do
         let atLength n =
-                block lead (Map.singleton lead app) $
+                block lead (Map.singleton lead inApp) $
                     said lead Important "kept"
                         : map (said lead Routine . (`Text.replicate` "x")) (n : replicate 11 2500)
             filler = 1 + 30000 - bodyBytes (atLength 1)
@@ -94,13 +105,13 @@ spec = describe "the PR's block of decisions" $ do
         items (atLength (filler + 1))
             `shouldBe` ["- **IMPORTANT: kept \x200B**", "- 12 more in the run"]
 
-    describe "for any words, runs and repos" $ do
+    describe "for any words, runs and places" $ do
         it
             "holds one pair of markers, each alone on its line, around one collapsed block"
             . hedgehog
             $ do
-                Tree {repos, rows} <- forAll genTree
-                let text = block lead repos rows
+                Tree {places, rows} <- forAll genTree
+                let text = block lead places rows
                     (opening, rest) = splitAt 3 (Text.lines text)
                     closing = drop (length rest - 3) rest
                 annotate (Text.unpack text)
@@ -114,11 +125,27 @@ spec = describe "the PR's block of decisions" $ do
                 closing === ["</details>", "", "<!-- decisions r1 end -->"]
                 map (`Text.count` text) ["<!--", "<details", "</details"] === [2, 1, 1]
 
+        it "never prints words from a run below with a place in another repo, in none or not known"
+            . hedgehog
+            $ do
+                places <- forAll genPlaces
+                rows <- forAll genRows
+                let stranger run =
+                        run /= lead
+                            && maybe True (any (maybe True (not . sameRepo app))) (Map.lookup run places)
+                    strange = mapMaybe tokenOf [row | row <- rows, any stranger row.from]
+                    text = block lead places rows
+                    printed = [token | Just token <- map tokenOf rows, token `Text.isInfixOf` text]
+                cover 50 "a line that may not show" (not (null strange))
+                cover 20 "a line shown" (not (null printed))
+                annotate (Text.unpack text)
+                filter (`elem` printed) strange === []
+
         it "never prints the words of a withheld line or of another repo's" . hedgehog $ do
             tree <- forAll genTree
             let withheld = [row | row <- tree.rows, row.said == Withheld]
                 foreign' = [row | row <- tree.rows, row.said /= Withheld, row `notElem` shownOf tree]
-                text = block lead tree.repos tree.rows
+                text = block lead tree.places tree.rows
             cover 20 "a withheld line" (not (null withheld))
             cover 20 "a line of another repo, or of none known" (not (null foreign'))
             annotate (Text.unpack text)
@@ -128,7 +155,7 @@ spec = describe "the PR's block of decisions" $ do
 
         it "holds each decision as a line or in a count" . hedgehog $ do
             tree <- forAll genTree
-            let text = block lead tree.repos tree.rows
+            let text = block lead tree.places tree.rows
                 lines' = filter (not . isCount) (items text)
             annotate (Text.unpack text)
             length lines' + countIn "not shown here" text + countIn "more in the run" text
@@ -140,18 +167,18 @@ spec = describe "the PR's block of decisions" $ do
             $ do
                 tree <- forAll genTree
                 let important = [row | row <- shownOf tree, row.weight == Important]
-                    text = block lead tree.repos tree.rows
+                    text = block lead tree.places tree.rows
                     printed = filter ("- **IMPORTANT: " `Text.isPrefixOf`) (items text)
                 cover 5 "past the budget by themselves" $
-                    bodyBytes (block lead tree.repos important) > 30000
+                    bodyBytes (block lead tree.places important) > 30000
                 mapMaybe (fmap tokenIn . Text.stripPrefix "- **IMPORTANT: ") printed
                     === mapMaybe tokenOf important
 
         it "stays within 30,000 bytes when its important lines do" . hedgehog $ do
             tree <- forAll genTree
             let routine = [row | row <- shownOf tree, row.weight == Routine]
-                without = block lead tree.repos (filter (`notElem` routine) tree.rows)
-                text = block lead tree.repos tree.rows
+                without = block lead tree.places (filter (`notElem` routine) tree.rows)
+                text = block lead tree.places tree.rows
                 -- Room for the line that counts the routine ones.
                 fits = bodyBytes without + 40 <= 30000
             cover 5 "routine lines dropped" (fits && countIn "more in the run" text > 0)
@@ -160,47 +187,66 @@ spec = describe "the PR's block of decisions" $ do
     describe "a row read back as JSON" $ do
         it "holds its words" $
             eitherDecodeStrictText
-                "{\"runId\":\"r1\",\"important\":true,\"withheld\":false,\"words\":\"a\\nb\"}"
-                `shouldBe` Right (said lead Important "a\nb")
+                "{\"from\":[\"r1\",\"r2\"],\"important\":true,\"withheld\":false,\"words\":\"a\\nb\"}"
+                `shouldBe` Right (Decided (lead :| [child]) Important (Words (knownVerbatim "a\nb")))
 
         it "holds no words when they are withheld, sent or not" $
             map
                 eitherDecodeStrictText
-                [ "{\"runId\":\"r1\",\"important\":false,\"withheld\":true}"
-                , "{\"runId\":\"r1\",\"important\":false,\"withheld\":true,\"words\":\"secret\"}"
+                [ "{\"from\":[\"r1\"],\"important\":false,\"withheld\":true}"
+                , "{\"from\":[\"r1\"],\"important\":false,\"withheld\":true,\"words\":\"secret\"}"
                 ]
-                `shouldBe` replicate 2 (Right (Decided lead Routine Withheld))
+                `shouldBe` replicate 2 (Right (Decided (pure lead) Routine Withheld))
 
-        it "is refused with no words that are not withheld, or with a flag as a number" $
+        it "is refused with no words that are not withheld, with a flag as a number, or of no run" $
             map
                 (eitherDecodeStrictText @Decided)
-                [ "{\"runId\":\"r1\",\"important\":false,\"withheld\":false,\"words\":null}"
-                , "{\"runId\":\"r1\",\"important\":false,\"withheld\":0,\"words\":\"a\"}"
+                [ "{\"from\":[\"r1\"],\"important\":false,\"withheld\":false,\"words\":null}"
+                , "{\"from\":[\"r1\"],\"important\":false,\"withheld\":0,\"words\":\"a\"}"
+                , "{\"from\":[],\"important\":false,\"withheld\":false,\"words\":\"a\"}"
                 ]
                 `shouldSatisfy` all isLeft
 
--- | A run tree under 'lead': its repos, the runs whose words its PR may show, and its rows.
-data Tree = Tree {repos :: Map RunId Repo, open :: [RunId], rows :: [Decided]}
+-- | A run tree under 'lead': its places, the runs whose words its PR may show, and its rows.
+data Tree = Tree {places :: Places, open :: [RunId], rows :: [Decided]}
     deriving stock (Show)
 
+type Places = Map RunId (NonEmpty (Maybe Repo))
+
 shownOf :: Tree -> [Decided]
-shownOf tree = [row | row <- tree.rows, row.said /= Withheld, row.run `elem` tree.open]
+shownOf tree = [row | row <- tree.rows, row.said /= Withheld, all (`elem` tree.open) row.from]
+
+genTree :: Gen Tree
+genTree = do
+    (places, open) <- Gen.element trees
+    Tree places open <$> genRows
+
+-- | A lead that names its repo at one place at least, and runs below it at any places.
+genPlaces :: Gen Places
+genPlaces = do
+    leads <- (Just app :|) <$> Gen.list (Range.constant 0 1) (pure Nothing)
+    below <- traverse (\run -> (run,) <$> Gen.list (Range.constant 0 2) genPlace) (drop 1 runs)
+    pure (Map.fromList ((lead, leads) : [(run, place :| more) | (run, place : more) <- below]))
+  where
+    genPlace =
+        Gen.frequency
+            [(6, Gen.element [Just app, Just appRespelled]), (1, pure (Just lib)), (1, pure Nothing)]
 
 {- | The words of each row open with a token of its own, then a dot. The rest
 is what could break the block, short or long enough to be cut.
 -}
-genTree :: Gen Tree
-genTree = do
-    (repos, open) <- Gen.element trees
+genRows :: Gen [Decided]
+genRows = do
     long <- Gen.bool
-    rows <- Gen.list (Range.constant 0 40) (genRow long)
-    pure Tree {repos, open, rows = zipWith tokened [1 :: Int ..] rows}
+    zipWith tokened [1 :: Int ..] <$> Gen.list (Range.constant 0 120) (genRow long)
   where
     genRow long =
         (,,)
-            <$> Gen.element runs
+            <$> ((:|) <$> genRun <*> Gen.frequency [(3, pure []), (1, pure <$> genRun)])
             <*> Gen.enumBounded
             <*> Gen.frequency [(1, pure Nothing), (4, Just <$> genRest long)]
+    -- Mostly the lead and its first run: enough lines to show past the budget.
+    genRun = Gen.frequency (zip [6, 3, 1, 1] (map pure runs))
     genRest long =
         Text.replicate (if long then 2500 else 1) <$> Gen.choice [genWildText, hostile]
     hostile =
@@ -211,24 +257,27 @@ genTree = do
             , "**\n- Decided: "
             , "@"
             ]
-    tokened n (run, weight, rest) =
+    tokened n (from, weight, rest) =
         Decided
-            run
+            from
             weight
             (maybe Withheld (Words . knownVerbatim . (("token" <> tshow n <> ".") <>)) rest)
 
-{- | The repos a tree's runs name, and the runs whose words the lead's PR may
-show then. The second run spells the lead's repo in another case.
+{- | The places of a tree's runs, and the runs whose words the lead's PR may
+show then. No tree knows a place of r4.
 -}
-trees :: [(Map RunId Repo, [RunId])]
+trees :: [(Places, [RunId])]
 trees =
-    [ (Map.fromList [(lead, app), (child, Repo "acme" "APP")], runs)
+    [ (Map.fromList [(lead, inApp), (child, pure (Just appRespelled))], [lead, child])
+    , (Map.fromList [(lead, inApp), (child, inApp), (runId "r3", inLib)], [lead, child])
+    , (Map.fromList [(lead, inNone), (child, inApp), (runId "r3", inNone)], [lead, child])
+    , (Map.fromList [(lead, inApp <> inNone), (child, inApp)], [lead, child])
     ,
-        ( Map.fromList [(lead, app), (child, Repo "acme" "APP"), (runId "r3", lib)]
-        , [lead, child]
+        ( Map.fromList [(lead, inApp), (child, inApp <> inLib), (runId "r3", inNone <> inApp)]
+        , [lead]
         )
-    , (Map.fromList [(child, app)], runs)
-    , (Map.fromList [(child, app), (runId "r3", lib)], [])
+    , (Map.fromList [(lead, inApp <> inNone), (child, inApp), (runId "r3", inLib)], [])
+    , (Map.fromList [(lead, inApp <> inLib), (child, inApp)], [])
     , (Map.empty, [])
     ]
 
@@ -264,12 +313,18 @@ countIn what text =
         ]
 
 said :: RunId -> Weight -> Text -> Decided
-said run weight = Decided run weight . Words . knownVerbatim
+said run weight = Decided (pure run) weight . Words . knownVerbatim
 
 lead, child :: RunId
 lead = runId "r1"
 child = runId "r2"
 
-app, lib :: Repo
+inApp, inLib, inNone :: NonEmpty (Maybe Repo)
+inApp = pure (Just app)
+inLib = pure (Just lib)
+inNone = pure Nothing
+
+app, appRespelled, lib :: Repo
 app = Repo "Acme" "app"
+appRespelled = Repo "acme" "APP"
 lib = Repo "acme" "lib"

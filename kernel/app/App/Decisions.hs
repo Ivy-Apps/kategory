@@ -1,10 +1,10 @@
 {- | The block of a pull request's body that lists what a run and every run
 below it decided without the user (@state report decisions --pr@). Pure: the
-rows and the tree's repos come in, Markdown goes out (CommonMark 0.31.2 with
+rows and the tree's places come in, Markdown goes out (CommonMark 0.31.2 with
 GitHub's extensions).
 
 A PR may be public, so the block counts a line it may not show and never
-prints its words.
+prints its words. A line it is unsure of is one it may not show.
 -}
 module App.Decisions (
     Decided (..),
@@ -13,22 +13,30 @@ module App.Decisions (
 ) where
 
 import Control.Applicative ((<|>))
+import Control.Monad (guard, (<=<))
 import Data.Aeson (FromJSON (..), withObject, (.:))
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (partitionEithers)
+import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Weight (Weight (..))
 import Facts.Review.Api (bodyBytes, bodyLimit, collapsed, decisionText)
+import Shared.Show (counted)
 import Shared.Stored.Id (RunId, parseRunId, runIdText)
 import Shared.Stored.StepArtifact (Repo, repoKey, sameRepo)
 import Shared.Stored.Text (Verbatim, parseVerbatim)
 import Shared.Stored.Words (tshow)
 
--- | One line of the list: the run it is of, its weight and its words.
-data Decided = Decided {run :: RunId, weight :: Weight, said :: Said}
+{- | One line of the list: the runs its words come from, its weight and its
+words. They come from the run that logged it and, when it settles a question,
+from the run that asked that.
+-}
+data Decided = Decided {from :: NonEmpty RunId, weight :: Weight, said :: Said}
     deriving stock (Eq, Show)
 
 -- | The words of a line, or that no PR may show them.
@@ -38,15 +46,15 @@ data Said = Withheld | Words Verbatim
 {- | A row as the store's read-back spells it, each flag a JSON @true@ or
 @false@, never SQLite's 0 or 1:
 
-> {"runId": "71b3890b", "important": true, "withheld": false, "words": "Kept SQLite"}
-> {"runId": "71b3890b", "important": false, "withheld": true}
+> {"from": ["71b3890b"], "important": true, "withheld": false, "words": "Kept SQLite"}
+> {"from": ["71b3890b", "8c02d1aa"], "important": false, "withheld": true}
 
 @words@ is needed only where @withheld@ is false, and never read where it is
 true: the read-back leaves it out or sends null.
 -}
 instance FromJSON Decided where
     parseJSON = withObject "decision" $ \row -> do
-        run <- maybe (fail "runId is no run id") pure . parseRunId =<< row .: "runId"
+        from <- maybe (fail "from holds no run id") pure . traverse parseRunId =<< row .: "from"
         important <- row .: "important"
         withheld <- row .: "withheld"
         said <-
@@ -54,18 +62,21 @@ instance FromJSON Decided where
                 then pure Withheld
                 else
                     maybe (fail "words are blank") (pure . Words) . parseVerbatim =<< row .: "words"
-        pure Decided {run, weight = if important then Important else Routine, said}
+        pure Decided {from, weight = if important then Important else Routine, said}
 
 {- | The block for the PR of this run, between two markers that hold its id, so
-the next print can replace it. @repos@ holds the repo of each run of its tree
-that names one, and of no other run. The rows are the tree's, in the order the
+the next print can replace it. @places@ holds every place a run of its tree
+ever worked at: its repo, or none. The rows are the tree's, in the order the
 report lists them.
+
+It shows a line's words only when each run they come from is known to work in
+this run's repo ('knownRepos').
 
 Past 'budget' it drops every routine line, and never an important one, even
 when those alone pass it.
 -}
-block :: RunId -> Map RunId Repo -> [Decided] -> Text
-block root repos rows
+block :: RunId -> Map RunId (NonEmpty (Maybe Repo)) -> [Decided] -> Text
+block root places rows
     | null routine || bodyBytes whole <= budget = whole
     | otherwise = holding (important <> hidden <> [moreLine (length routine)])
   where
@@ -75,27 +86,32 @@ block root repos rows
     shown =
         [ line row.weight words'
         | row <- rows
-        , ofRootRepo row.run
+        , all ofRootRepo row.from
         , Words words' <- [row.said]
         ]
     hidden = [hiddenLine n | let n = length rows - length shown, n > 0]
-    ofRootRepo = inSameRepo repos root
+    ofRootRepo run = or (sameRepo <$> Map.lookup root repos <*> Map.lookup run repos)
+    repos = knownRepos root places
 
 -- | Half of what a GitHub body may hold: the rest is the PR's own text.
 budget :: Int
 budget = bodyLimit `div` 2
 
-{- | Whether two runs of the tree are known to work in one repo. A run that
-names none takes the one its tree works in. In a tree of several it has none,
-as nobody can tell whose words it holds.
+{- | The repo of each run all of whose places are in one. A place that names
+none leaves its run out, as nobody can tell whose words it holds. Only the
+block's own run may take the one repo its tree names there: the PR is its own.
 -}
-inSameRepo :: Map RunId Repo -> RunId -> RunId -> Bool
-inSameRepo repos one other = or (sameRepo <$> repoOf one <*> repoOf other)
+knownRepos :: RunId -> Map RunId (NonEmpty (Maybe Repo)) -> Map RunId Repo
+knownRepos root places = Map.mapMaybeWithKey repoOf places
   where
-    repoOf run = Map.lookup run repos <|> sole
-    sole = case nubOrdOn repoKey (Map.elems repos) of
-        [repo] -> Just repo
-        _ -> Nothing
+    repoOf run = oneRepo . toList <=< traverse (<|> (guard (run == root) *> sole))
+    sole = oneRepo (foldMap (catMaybes . toList) places)
+
+-- | The repo these all are, if they are one.
+oneRepo :: [Repo] -> Maybe Repo
+oneRepo repos = case nubOrdOn repoKey repos of
+    [repo] -> Just repo
+    _ -> Nothing
 
 -- | An important line on the left, a routine one on the right.
 line :: Weight -> Verbatim -> Either Text Text
@@ -106,10 +122,11 @@ line weight words' = case weight of
 hiddenLine :: Int -> Text
 hiddenLine n =
     "- "
-        <> (if n == 1 then "1 decision is not shown here, as it concerns" else many)
+        <> counted
+            n
+            "decision is not shown here, as it concerns"
+            "decisions are not shown here, as they concern"
         <> " security or another repository: see the run"
-  where
-    many = tshow n <> " decisions are not shown here, as they concern"
 
 moreLine :: Int -> Text
 moreLine n = "- " <> tshow n <> " more in the run"

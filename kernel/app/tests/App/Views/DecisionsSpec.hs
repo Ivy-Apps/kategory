@@ -48,6 +48,14 @@ spec = describe "v_decisions" $ do
                 [logOf "r1" (provenOn "design")]
                 `shouldReturn` [["6", "chief", "0", "0", "Which?", "v1"]]
 
+        it "the run that asked the question a line settles, none for a logged decision" $
+            viewed
+                "run_id, seq, asker_run_id"
+                [ logOf "c1" [asked "pick" "c1:4"]
+                , logOf "r1" [asked "pick" "c1:4", ruled "c1:4", decision]
+                ]
+                `shouldReturn` [["r1", "5", "c1"], ["r1", "6", "\\N"]]
+
         it "each line's time and its own run's step then, for two runs at one time" $
             viewed
                 "run_id, time, step"
@@ -97,6 +105,15 @@ spec = describe "v_decisions" $ do
                 ]
                 `shouldReturn` [["r2", "6"], ["r3", "6"]]
 
+        it "a ruling the user overruled, unless that instruction is voided" $
+            viewed
+                "run_id, seq"
+                [ logOf "r1" [asked "pick" "r1:4", ruled "r1:4", overruled "r1:4"]
+                , logOf "r2" [asked "pick" "r2:4", ruled "r2:4", overruled "r2:4", voided 6]
+                , logOf "r3" [asked "pick" "r3:4", ruled "r3:4", overruled "r1:4"]
+                ]
+                `shouldReturn` [["r2", "5"], ["r3", "5"]]
+
     describe "withholds" $ do
         it "an answer to a question of security" $
             viewed "question, withheld" [logOf "r1" (provenOn "security")]
@@ -109,6 +126,20 @@ spec = describe "v_decisions" $ do
                     "r1"
                     [ asked "design" "r1:4"
                     , ("retagged", "{'qid':'r1:4','question_kind':'security'}")
+                    , ("forwarded", "{'qid':'r1:4','to':{'kind':'user'}}")
+                    , answered "r1:4" user proven
+                    ]
+                ]
+                `shouldReturn` [["Which?", "1"]]
+
+        it "an answer to a question whose tag of security is voided" $
+            viewed
+                "question, withheld"
+                [ logOf
+                    "r1"
+                    [ asked "design" "r1:4"
+                    , ("retagged", "{'qid':'r1:4','question_kind':'security'}")
+                    , voided 5
                     , ("forwarded", "{'qid':'r1:4','to':{'kind':'user'}}")
                     , answered "r1:4" user proven
                     ]

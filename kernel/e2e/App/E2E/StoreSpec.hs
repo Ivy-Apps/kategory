@@ -466,7 +466,7 @@ spec = stateSpec $ \bin hookBin -> do
             block <-
                 called bin repo ["report", "decisions", "--run", Text.unpack run, "--pr"]
             let cells = map (Text.splitOn "\t") table
-            [(who, important, words') | [_, _, _, _, who, important, _, _, words'] <- cells]
+            [(who, important, words') | [_, _, _, _, who, important, _, _, _, words'] <- cells]
                 `shouldBe` [("who", "important", "words"), ("lead", "1", "Kept SQLite\\nfor now")]
             filter ("- " `Text.isPrefixOf`) block
                 `shouldBe` ["- **IMPORTANT: Kept SQLite for now \x200B**"]
