@@ -5,7 +5,7 @@ paths:
   - "tools/haskell/**"
 ---
 
-## Haskell (`tools/haskell`, the kernel in `kernel`, `olog` in `apps/olog`)
+## Haskell (`tools/haskell`, the kernel in `kernel`, `olog` and `agent-context` in `apps/`)
 
 Check ladder, fastest first. Stop at the rung that covers the edit:
 
@@ -37,8 +37,8 @@ rebuilds cold.
 
 `nix run .#hoogle -- "<type or name>"` searches the libraries by a type, such
 as `"(a -> f b) -> [a] -> f ()"`, or a name, offline. It covers the packages
-GHC ships and every direct dependency of the kernel and olog, not our own
-modules. A dependency you add joins by itself.
+GHC ships and every direct dependency of the kernel, olog and
+agent-context, not our own modules. A dependency you add joins by itself.
 
 `kernel-coverage` lists the code no example ran, by module, function and line,
 in the kernel's gitignored `dist-coverage/unrun.txt`. It builds there without
@@ -145,3 +145,6 @@ ladder above with `kernel` swapped for `olog` (no feature suites): `olog-test`,
 specs run goes in `testToolDepends`, since the checks run the unwrapped
 binary. Name a multi-output tool's binary output, `lib.getBin pkgs.librsvg`:
 stdenv swaps a bare one for its `dev`, which the runners' PATH then lacks.
+
+`agent-context` is the third, wired as olog is: runners `agent-context-<call>`,
+checks `haskell-agent-context-<kind>`.

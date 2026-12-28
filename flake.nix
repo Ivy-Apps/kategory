@@ -43,6 +43,13 @@
           inherit pkgs;
           haskell = import ./tools/haskell { inherit pkgs; };
         };
+      # `agent-context` (apps/agent-context), the same.
+      agentContextOf =
+        pkgs:
+        import ./apps/agent-context {
+          inherit pkgs;
+          haskell = import ./tools/haskell { inherit pkgs; };
+        };
     in
     {
       # The adapters for another flake, such as a host config:
@@ -435,14 +442,15 @@
             state
             ;
           ologDev = (ologOf pkgs).tooling;
+          contextDev = (agentContextOf pkgs).tooling;
           inherit (ours) hoogle;
         }
       );
 
       # The kernel's runners, such as `nix run .#kernel-quick-test`,
       # `kernel-test-<feature>` (one feature's unit suite), `kernel-lint` and
-      # `kernel-accept`, and olog's, `olog-<call>`. The full ladder:
-      # .claude/rules/haskell.md.
+      # `kernel-accept`, olog's, `olog-<call>`, and agent-context's,
+      # `agent-context-<call>`. The full ladder: .claude/rules/haskell.md.
       apps = lib.forAllSystems (
         pkgs:
         (import ./adapters/agents.nix {
@@ -450,6 +458,7 @@
           root = self;
         }).kernelDev.apps
         // (ologOf pkgs).tooling.apps
+        // (agentContextOf pkgs).tooling.apps
       );
 
       packages = lib.forAllSystems (
@@ -474,11 +483,14 @@
           inherit state;
           # Checks and draws ologs: `nix run .#olog -- check olog.d2`.
           olog = ologOf pkgs;
+          # Fingerprints and compares the texts each agent receives.
+          agent-context = agentContextOf pkgs;
           # Searches the libraries our Haskell uses, by name or type:
           # `nix run .#hoogle -- "Ord k => [(k, v)] -> Map k v"`.
           hoogle = (import ./tools/haskell { inherit pkgs; }).hoogle [
             kernelDev
             (ologOf pkgs).tooling
+            (agentContextOf pkgs).tooling
           ];
           # pr-review.yml's bounded resume loop over `review` sessions: see
           # apps/pr-review/review-loop.sh.
@@ -560,6 +572,8 @@
           kernel = kernelDev.shell;
           # olog's, likewise for its quick runners.
           olog = (ologOf pkgs).tooling.shell;
+          # agent-context's, the same.
+          agent-context = (agentContextOf pkgs).tooling.shell;
           # What direnv loads (.envrc): `default` plus the kernel's shell, so an
           # editor's HLS finds a matching `ghc` and cabal. CI keeps the lean
           # `default`. The Python tests' env too, so a plain `pytest` reads

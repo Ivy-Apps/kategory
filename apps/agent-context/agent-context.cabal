@@ -1,0 +1,72 @@
+cabal-version: 3.4
+name:          agent-context
+version:       0.1.0
+synopsis:      Fingerprint and compare the texts each agent receives
+build-type:    Simple
+
+-- The kernel's shared-properties (kernel/kategory.cabal),
+-- minus the extensions agent-context does not use.
+common shared-properties
+  default-language:   GHC2024
+  ghc-options:
+    -Wall -Werror -Wunused-packages -Wmissing-deriving-strategies
+    -Wprepositive-qualified-module -Wmissing-export-lists -Widentities
+    -Wincomplete-record-selectors
+
+  default-extensions:
+    DerivingStrategies
+    DuplicateRecordFields
+    LambdaCase
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+
+  build-depends:      base >=4.18 && <5
+
+library
+  import:          shared-properties
+  hs-source-dirs:  src
+  exposed-modules: AgentContext.Section
+  build-depends:
+    , bytestring
+    , cryptohash-sha256
+    , text
+
+executable agent-context
+  import:         shared-properties
+  hs-source-dirs: app
+  main-is:        Main.hs
+  build-depends:  optparse-applicative
+
+-- The unit and property specs. Its Main exports `spec` for the quick runners.
+test-suite agent-context-test
+  import:             shared-properties
+  type:               exitcode-stdio-1.0
+  ghc-options:        -threaded -with-rtsopts=-N
+  build-tool-depends: hspec-discover:hspec-discover
+  hs-source-dirs:     test
+  main-is:            Main.hs
+  other-modules:
+    AgentContext.Gen
+    AgentContext.SectionSpec
+    Specs
+
+  build-depends:
+    , agent-context
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , text
+
+-- The specs that run the built `agent-context`.
+test-suite agent-context-e2e
+  import:             shared-properties
+  type:               exitcode-stdio-1.0
+  ghc-options:        -threaded -with-rtsopts=-N
+  build-tool-depends: hspec-discover:hspec-discover
+  hs-source-dirs:     e2e
+  main-is:            Main.hs
+  other-modules:      UsageSpec
+  build-depends:
+    , hspec
+    , process
