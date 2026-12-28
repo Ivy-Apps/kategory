@@ -87,6 +87,30 @@ cleaned_up() {
   run -2 --separate-stderr harness_dry_run probe-export happy Low "$base"
 }
 
+@test "a commit from before the move to apps/ is keyed by its programs/ files, the probe's own left out" {
+  mkdir programs
+  git mv apps/harness-dry-run programs/harness-dry-run
+  git commit -q -m "before the move"
+  harness_dry_run probe-base happy Max HEAD
+
+  commit_change programs/harness-dry-run/probe.sh p2
+  run -0 --separate-stderr harness_dry_run probe-export happy Max HEAD
+
+  commit_change programs/harness-dry-run/verify.sh v2
+  run -2 --separate-stderr harness_dry_run probe-export happy Max HEAD
+}
+
+@test "a commit with no dry-run file is refused with 2 before any side runs" {
+  git rm -q -r apps/harness-dry-run
+  git commit -q -m "no dry run"
+
+  run -2 --separate-stderr harness_dry_run probe-base happy Max HEAD
+
+  [[ $stderr == *"no harness-dry-run file at $(git rev-parse HEAD)"* ]]
+  [ "$(side_runs)" -eq 0 ]
+  cleaned_up
+}
+
 @test "B2: with a run stored for the base key, a probe runs only the branch" {
   local head
   head=$(commit_change apps/harness-dry-run/verify.sh v2)

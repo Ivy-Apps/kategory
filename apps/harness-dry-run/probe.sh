@@ -121,8 +121,16 @@ probe_key() {
     echo "probe: the harness at $1 is not a store path: $harness" >&2
     exit 2
   }
-  listing=$(git -C "$probe_repo" ls-tree -r --full-name "$1" -- apps/harness-dry-run)
-  kept=$(jq -R -r 'select(test("\tapps/harness-dry-run/(probe[^/]*|.*\\.bats)$") | not)' <<<"$listing")
+  # A commit from before the move to apps/ has its files under programs/. Drop
+  # programs/ here once no probed commit predates the move.
+  listing=$(git -C "$probe_repo" ls-tree -r --full-name "$1" -- apps/harness-dry-run programs/harness-dry-run)
+  kept=$(jq -R -r 'select(test("\t(apps|programs)/harness-dry-run/(probe[^/]*|.*\\.bats)$") | not)' <<<"$listing")
+  # ls-tree exits 0 on a path the commit lacks: every such commit would share
+  # one key.
+  [[ -n $kept ]] || {
+    echo "probe: no harness-dry-run file at $1" >&2
+    exit 2
+  }
   tree=$(sha256sum <<<"$kept")
   jq -n --arg flow "$2" --arg fuel "$3" --arg harness "$harness" --arg tree "${tree%% *}" \
     '{flow: $flow, fuel: $fuel, harness: $harness, tree: $tree}'
