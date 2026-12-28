@@ -1025,6 +1025,19 @@ spec = stateSpec $ \bin hookBin -> do
                                , ["next: state next"]
                                )
 
+            it "refuse to record the autonomous mode, naming chief's command" $ \repo -> do
+                _ <- startedRun bin repo
+                before' <- logLines bin repo
+
+                refused <- state bin repo ["record", "instructed", "autonomous", "go on"]
+                after <- logLines bin repo
+
+                (refused.code, filter (Text.isPrefixOf "fix: ") refused.err, after)
+                    `shouldBe` ( 2
+                               , ["fix: chief autonomous on '<the user's words>'"]
+                               , before'
+                               )
+
             it
                 "refuse an unreviewed context handover, showing the index, then take it by its fix line as written"
                 $ \repo -> do

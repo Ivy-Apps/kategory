@@ -4806,7 +4806,7 @@ mergeNow url runs held mergeable approved = do
     case ChiefMerge.landed head' (foundIn after') of
         ChiefMerge.Landed ->
             (wordsText mergeable.words <> mergedLine url head')
-                <$ noteActed (ChiefEvent.Merged url head') approved
+                <$ noteActed (ChiefEvent.Merged url head' ChiefEvent.NotRecorded) approved
         ChiefMerge.LandedOther other ->
             throwError . mergeFailed url $
                 "it merged at another head, " <> Artifact.shaText other
@@ -5072,6 +5072,7 @@ openNow at runs listing prs pace = do
                 , unreadRoots = unreadRootsOf runs
                 , listing
                 , github = gitHub latest
+                , roadmap = Inbox.RoadmapNow [] mempty
                 }
     pure . Inbox.openAt at runs.chief (keptOf runs.chiefLog) $
         Inbox.itemsToldTwice at facts (gitHub before)

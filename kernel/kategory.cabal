@@ -304,6 +304,7 @@ library joined-run
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-watch
     , kategory:shared
     , network
     , optparse-applicative
@@ -469,6 +470,7 @@ library facts-roadmap
     Facts.Roadmap.Logic.Merge
     Facts.Roadmap.Logic.Standing
     Facts.Roadmap.Logic.Take
+    Facts.Roadmap.Logic.Writer
 
   build-depends:
     , aeson
@@ -594,6 +596,7 @@ library processes-chief-stored
   exposed-modules: Processes.Chief.Data.Stored.Event
   build-depends:
     , kategory:facts-questions
+    , kategory:facts-roadmap
     , kategory:shared
     , text
     , time
@@ -752,6 +755,7 @@ library run-testlib
     , kategory:facts-requirements-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:flows-architect
@@ -972,9 +976,12 @@ library processes-chief-testlib
     , kategory:engine-testlib
     , kategory:facts-delivery
     , kategory:facts-questions
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:joined-run
     , kategory:processes-chief-stored
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-watch
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1150,6 +1157,8 @@ library run-tests
     , kategory:facts-questions-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:flows-architect
@@ -1436,6 +1445,7 @@ library facts-roadmap-tests
     Facts.Roadmap.Logic.MergeSpec
     Facts.Roadmap.Logic.StandingSpec
     Facts.Roadmap.Logic.TakeSpec
+    Facts.Roadmap.Logic.WriterSpec
 
   build-depends:
     , aeson
@@ -1629,6 +1639,7 @@ library processes-chief-tests
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:joined-run

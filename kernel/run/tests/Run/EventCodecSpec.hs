@@ -1352,6 +1352,19 @@ spec = describe "Run.EventCodec" $ do
             , stored "chief_acted" "{\"act\":\"shouted\",\"items\":[\"0123456789abcdef\"]}"
             ]
 
+    describe "a merge's record" $ do
+        let mergedRow keys =
+                stored "chief_acted" $
+                    "{\"act\":\"merged\",\"items\":[],\"pr_url\":\"https://github.com/o/r/pull/1\",\"sha\":\"0123456789abcdef0123456789abcdef01234567\""
+                        <> keys
+                        <> "}"
+            approved = ",\"approved_sha\":\"89abcdef0123456789abcdef0123456789abcdef\""
+            mode = ",\"mode\":{\"kind\":\"with_user\"}"
+        it "refuses a roadmap_item with no record beside it" $
+            readsAsUnknown (mergedRow ",\"roadmap_item\":\"ci-speed\"")
+        it "refuses an approved commit with no mode, and a mode with no approved commit" $
+            traverse_ (readsAsUnknown . mergedRow) [approved, mode]
+
     it "reads a ruling and a READY logged before weights came as routine" $
         map
             eventOf
@@ -2205,6 +2218,13 @@ eventGoldens =
                     (Just (About qid (Chose "B")))
                 )
                 (Just 4)
+           , Instructed
+                ( Instruction
+                    AutonomousInstruction
+                    (verbatim "run the roadmap without me")
+                    Nothing
+                )
+                Nothing
            ]
     , Launched (launchIn (SessionId "s1")) :| []
     , UserNeeded
@@ -2288,6 +2308,7 @@ eventGoldens =
                     (PlaceUnread "src/a.ts:x")
                 )
            ]
+    , Observed (InputRepaired "--tasks" "t1, t2" "t1,t2") :| []
     , SelfResumed (HardStopCrossed (Tokens 300000)) :| []
     , SelfResumed (DrainStarted (Tokens 400123)) :| []
     , SelfResumed (SpawnRefused (Just (AgentRole "engineer")) Draining)

@@ -338,7 +338,7 @@ allowed =
         UpgraderFlow -> inFlow
         Architect -> Engineer : inFlow
         Tenx -> Engineer : inFlow
-        ChiefStored -> Questions : core
+        ChiefStored -> Questions : Roadmap : core
         HandbacksStored -> core
         HandoverStored -> core
         HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
