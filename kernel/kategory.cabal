@@ -387,6 +387,7 @@ library facts-roadmap
     Facts.Roadmap.Logic.Evolve
     Facts.Roadmap.Logic.Merge
     Facts.Roadmap.Logic.Standing
+    Facts.Roadmap.Logic.Take
 
   build-depends:
     , aeson
@@ -1006,6 +1007,7 @@ library facts-roadmap-tests
     Facts.Roadmap.Logic.EvolveSpec
     Facts.Roadmap.Logic.MergeSpec
     Facts.Roadmap.Logic.StandingSpec
+    Facts.Roadmap.Logic.TakeSpec
 
   build-depends:
     , aeson

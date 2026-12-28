@@ -7,7 +7,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Engine.Plan.Work qualified as Work
-import Facts.Roadmap.Api
+import Facts.Roadmap.Api hiding (take)
 import Facts.Roadmap.Testlib.Fixtures
 import Facts.Roadmap.Testlib.RoadmapGen (Accepted (..), genAccepted)
 import Hedgehog (cover, diff, forAll, (===))
