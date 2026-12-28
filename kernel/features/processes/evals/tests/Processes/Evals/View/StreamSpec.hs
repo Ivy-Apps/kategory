@@ -123,10 +123,11 @@ spec = describe "readTranscript" $ do
             spent <- forAll (usage <$> genCount <*> genCount <*> genCount <*> genCount)
             others <- forAll (Gen.list (Range.constant 0 8) genMessage)
             let one = spends id' spent
+                opened = transcriptOf . ([started, one] <>)
             repeated <- forAll (spliced (pure one) others)
 
-            cover 30 "a repeat past another message" (one `elem` dropWhile (== one) repeated)
-            transcriptOf (started : one : repeated) === transcriptOf (started : one : others)
+            cover 30 "a repeat past another" (one `elem` dropWhile (== one) repeated)
+            opened repeated === opened others
   where
     -- Lines that would each change the transcript, were they read.
     later =

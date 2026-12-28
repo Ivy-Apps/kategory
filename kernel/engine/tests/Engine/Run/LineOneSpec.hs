@@ -19,9 +19,10 @@ spec = describe "Engine.Run.LineOne" $ do
         payload <- forAll $ Gen.text (Range.linear 0 40) Gen.unicode
         below <- forAll $ Gen.list (Range.linear 0 4) genLine
 
+        let top = tokenWordText word <> " " <> payload
+
         cover 30 "lines below" (not (null below))
-        lineOneWord (Text.intercalate "\n" (tokenWordText word <> " " <> payload : below))
-            === Just word
+        lineOneWord (Text.intercalate "\n" (top : below)) === Just word
 
     it "drops the HANDBACK prefix of a pasted delivery" $
         lineOne "HANDBACK READY done\nBrief: v1"
