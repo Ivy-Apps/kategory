@@ -321,6 +321,7 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     Refused (..),
     TypedEdit (..),
     TypedFlags (..),
+    acceptedLines,
     inputRefused,
     notMade,
  )
@@ -1221,11 +1222,16 @@ commandInfo steps scope argv =
                             (const WorkerStopped)
                     )
                 )
-            , sub
+            , Optparse.command
                 "roadmap"
-                "The run's roadmap: bare, print its items; or add, change or drop one"
-                ( Optparse.hsubparser (roadmapAdd <> roadmapChange <> roadmapDrop)
-                    <|> pure (Right ShowRoadmap)
+                ( Optparse.info
+                    ( Optparse.hsubparser (roadmapAdd <> roadmapChange <> roadmapDrop)
+                        <|> pure (Right ShowRoadmap)
+                    )
+                    ( Optparse.progDesc
+                        "The run's roadmap: bare, print its items; or add, change or drop one"
+                        <> Optparse.footerDoc (Just (vsep (map paragraph roadmapFooter)))
+                    )
                 )
             , sub
                 "shard"
@@ -2578,6 +2584,9 @@ commandInfo steps scope argv =
                    , "It waits without an end. While GitHub gives no answer it goes on with the rest."
                    , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                    ]
+    roadmapFooter =
+        "What a flag also reads, and the form it reads it as. It prints a `read` line for each. The items here are a and b:"
+            : map ("- " <>) Roadmap.acceptedLines
     rowsFooter kinds =
         "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
             : map ("- " <>) kinds

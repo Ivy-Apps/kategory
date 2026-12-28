@@ -14,12 +14,12 @@ module Processes.RoadmapCommands.View.Refusal (
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api hiding (bases)
 import Processes.RoadmapCommands.Logic.Edit (EditRefusal (..))
 import Processes.RoadmapCommands.Logic.Input
 import Processes.RoadmapCommands.View.Command
+import Processes.RoadmapCommands.View.Forms (formsOf)
 import Shared.Stored.Id (RunId, eventRefText, runIdText)
 import Shared.Stored.StepArtifact (nonBlankText, prUrl, urlText)
 
@@ -61,7 +61,7 @@ inputRefused = \case
             pure (addNew "under an id of that form")
     NotAForm flag given ->
         textRefused flag given "unread_flag" ("it takes " <> formsOf flag) $
-            pure (Fix "state help" "tells what each flag takes")
+            pure (Fix "state help" "then state roadmap --help: each form a flag takes")
     BlankWhy ->
         Refused
             { code = "blank_took_out"
@@ -80,22 +80,6 @@ inputRefused = \case
     listed = Fix (commandText ShowRoadmap) "lists the items"
     textRefused flag given code why fixes =
         Refused {code, what = inputText flag <> " " <> given, why, fixes}
-
--- | What a flag takes, as we write it.
-formsOf :: Input -> Text
-formsOf = \case
-    ItemName -> "an item of the roadmap"
-    NewItemName -> "a new item's id"
-    TookOutFlag -> "an item of the roadmap, then how its code left the branch"
-    AfterFlag -> "items of the roadmap with commas between them, or none"
-    RoleFlag -> oneOf roleText
-    UntilFlag -> oneOf untilText
-    IssueFlag -> "https://github.com/<owner>/<repo>/issues/<number>"
-    PrFlag -> "https://github.com/<owner>/<repo>/pull/<number>"
-    BriefFlag -> "<run>:<seq>, as state artifact printed it"
-  where
-    oneOf :: (Bounded a, Enum a) => (a -> Text) -> Text
-    oneOf text = Text.intercalate " or " (map text [minBound ..])
 
 -- | Of a command that made no event of what it read.
 notMade :: EditRefusal -> Refused

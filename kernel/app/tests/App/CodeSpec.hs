@@ -66,8 +66,8 @@ import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genShard)
-import Facts.Roadmap.Api qualified as Roadmap (Refusal (NoPr))
-import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (lower)
+import Facts.Roadmap.Api qualified as Roadmap (Refusal (NoPr), Standing (NoDraftPr))
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (lower, upper)
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -75,6 +75,11 @@ import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Hooks.Logic.Route (stateCommands)
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    EditRefusal (..),
+    Input (AfterFlag, ItemName, RoleFlag),
+    InputRefusal (..),
+ )
 import Run.Commands (slotName)
 import Run.Event (Event (OfReview))
 import Run.Fold qualified as Fold
@@ -273,6 +278,8 @@ reachableWhenStrict = \case
     ResearchSpent {} -> True
     TriageRefused {} -> True
     LinkRefused {} -> True
+    RoadmapInputRefused {} -> False
+    RoadmapEditRefused {} -> False
 
 -- | 'reachableWhenStrict' of the fold's refusal.
 foldReachableWhenStrict :: Refusal -> Bool
@@ -559,6 +566,16 @@ constructorSamples given =
            , linkRefused $
                 GapCluster.ClosedRoot (EventRef (runId "a1b2") 2) (Gap.Fixed (uri pull7))
            , linkRefused GapCluster.Cycle
+           , RoadmapInputRefused (Roadmap.UnknownItem Roadmap.ItemName "nope")
+           , RoadmapInputRefused $
+                Roadmap.SeveralItems Roadmap.AfterFlag "LOWER" (Roadmap.lower :| [Roadmap.upper])
+           , RoadmapInputRefused (Roadmap.BadNewItem "a b" "it holds a space")
+           , RoadmapInputRefused (Roadmap.NotAForm Roadmap.RoleFlag "boss")
+           , RoadmapInputRefused Roadmap.BlankWhy
+           , RoadmapInputRefused (Roadmap.BriefAtUrl (EventRef run 4))
+           , RoadmapEditRefused (Roadmap.NothingToChange Roadmap.lower)
+           , RoadmapEditRefused (Roadmap.NotFailed Roadmap.lower Roadmap.NoDraftPr)
+           , RoadmapEditRefused (Roadmap.NothingToLeaveOpen Roadmap.lower)
            ]
   where
     unsliced groups = FixSliceRefused . Fold.Unsliced groups

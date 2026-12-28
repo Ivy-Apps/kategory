@@ -741,6 +741,7 @@ library processes-roadmap-commands
     Processes.RoadmapCommands.Logic.Input
     Processes.RoadmapCommands.Logic.Typed
     Processes.RoadmapCommands.View.Command
+    Processes.RoadmapCommands.View.Forms
     Processes.RoadmapCommands.View.Refusal
     Processes.RoadmapCommands.View.Standing
     Processes.RoadmapCommands.View.Taken
@@ -1924,6 +1925,7 @@ library processes-roadmap-commands-tests
     Processes.RoadmapCommands.Logic.EditSpec
     Processes.RoadmapCommands.Logic.EndedSpec
     Processes.RoadmapCommands.Logic.InputSpec
+    Processes.RoadmapCommands.Logic.TypedSpec
     Processes.RoadmapCommands.View.CommandSpec
     Processes.RoadmapCommands.View.RefusalSpec
     Processes.RoadmapCommands.View.StandingSpec
