@@ -17,7 +17,7 @@ Your Fuel rows at Max:
 
 take over: state init --resume 00010203   (takes run 00010203 over, binds this session)
 
-core [1.0]: printed below, ~396 tok
+core [1.0]: printed below, ~422 tok
 goal: ship the packet today
 instructions (2, newest first):
   28 rule "never push \"main\"\nask first"
@@ -45,6 +45,8 @@ open questions (2):
   00010203:21 Design to triage from this run: which store?
 decisions (1, oldest first):
   Ruling 00010203:22 Pick: zod - already used - none
+decided without the user (1):
+  00010203:38 by the lead, important: Kept SQLite, a server adds a service
 open workers (2):
   00010203:36 engineer - brief of engineer
   00010203:37 Explore - brief of Explore
@@ -65,11 +67,11 @@ useful [0.5]: load on demand
   span engineer 36  ~5  state sql "select brief, handback from spans where run_id = '00010203' and id = 36"
   span Explore 37   ~4  state sql "select brief, handback from spans where run_id = '00010203' and id = 37"
 
-archive [0.0]: 0 items and 37 events, ~2.7k tok
+archive [0.0]: 0 items and 38 events, ~2.7k tok
   state dump 00010203
 
 How to load:
-- Read every core item now: ~396 tok, against a soft budget of ~10k tok.
+- Read every core item now: ~422 tok, against a soft budget of ~10k tok.
 - Load a useful item when your task touches its topic.
 - BIG = over ~10k tok: read its digest, or have a researcher make one
   and register it with `state artifact <path> --kind research --label digest --from <seq> --tier useful`.
