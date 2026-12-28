@@ -136,7 +136,8 @@ def planned(plan: dict[str, Json]) -> list[dict[str, Json]]:
 
 
 def full_set(tmp_path: Path) -> Path:
-    """The plan of NAMES in tmp_path/plan.json, and a capture of each name: its texts sent, each inside a longer one, as the client does."""
+    """The plan of NAMES in tmp_path/plan.json, and a capture of each name: its
+    texts sent, each inside a longer one, as the client does."""
     plan = plan_of(NAMES)
     _ = (tmp_path / "plan.json").write_text(json.dumps(plan))
     captures = tmp_path / "captures"

@@ -37,7 +37,6 @@ import json
 import sqlite3
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, cast
 
@@ -129,60 +128,44 @@ SKILL_BEGINS = (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class Root:
-    """A capture with a session of its own, on the lead's model: `run` with
-    `args` and its brief, then `turns`."""
-
-    name: str
-    args: list[str]
-    turns: list[Json]
-
-
-@dataclass(frozen=True, slots=True)
-class Spawned:
-    """A role's capture: one of the subagents a single session spawns."""
-
-    role: str
-
-
 def capture_plan(flavor: str, names: list[str], lead: str, worker: str) -> Json:
-    planned = [plan_of(name) for name in names]
-    roots = [plan for plan in planned if isinstance(plan, Root)]
-    # A role with a lead's text of its own leads a flow: it runs on that model.
-    roles = [
-        (plan.role, lead if f"lead/{plan.role}" in names else worker)
-        for plan in planned
-        if isinstance(plan, Spawned)
-    ]
+    roles = [name.removeprefix("role/") for name in names if name.startswith("role/")]
+    roots = [(name, *root_run(name)) for name in names if not name.startswith("role/")]
     agents: list[Json] = [
-        captured(flavor, root.name, lead, root.turns) for root in roots
+        captured(flavor, name, lead, turns) for name, _, turns in roots
     ]
-    sessions: list[Json] = [[*root.args, brief(root.name)] for root in roots]
+    sessions: list[Json] = [[*args, brief(name)] for name, args, _ in roots]
     if roles:
         # Not captured: its subagents' results arrive in any order.
         spawns = "Spawn every role."
         turns: list[Json] = [
-            subagent(role, brief(f"role/{role}"), role) for role, _ in roles
+            subagent(role, brief(f"role/{role}"), role) for role in roles
         ]
         agents.append({"model": lead, "match": spawns, "turns": [*turns, DONE]})
+        # A role with a lead's text of its own leads a flow: it runs on that model.
         agents.extend(
-            captured(flavor, f"role/{role}", model, []) for role, model in roles
+            captured(
+                flavor,
+                f"role/{role}",
+                lead if f"lead/{role}" in names else worker,
+                [],
+            )
+            for role in roles
         )
         sessions.append([spawns])
     return {"agents": agents, "sessions": sessions}
 
 
-def plan_of(name: str) -> Root | Spawned:
+def root_run(name: str) -> tuple[list[str], list[Json]]:
+    """How a capture with a session of its own runs: the `run` arguments before
+    its brief, and its turns before the last."""
     match name.split("/"):
         case ["lead", "plain" | "headless"]:
-            return Root(name, [], [])
+            return [], []
         case ["lead", role] | ["lead", "headless", role]:
-            return Root(name, ["--agent", role], [])
+            return ["--agent", role], []
         case ["skill", skill]:
-            return Root(name, [], [{"tool": "skill", "args": {"id": skill}}])
-        case ["role", role]:
-            return Spawned(role)
+            return [], [{"tool": "skill", "args": {"id": skill}}]
         case _:
             raise ValueError(f"no way to capture {name}")
 

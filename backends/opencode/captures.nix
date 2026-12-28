@@ -36,7 +36,7 @@ let
         env = scriptedEnv // {
           kategory = lib.getExe kategory;
           flavor = kategory.name;
-          names = builtins.toJSON (split kategory).wrong;
+          names = builtins.toJSON (lib.filter (name: !refused name) (names kategory));
           probe = "${./probe-hooks.py}";
         };
       }
@@ -46,23 +46,20 @@ let
         cp -r "$work/captures" "$out"
       '';
 
-  # The flavor's names: `right` the skills the model may not load, `wrong` the
-  # ones to capture.
-  split =
-    kategory:
-    lib.partition (
-      name:
-      lib.hasPrefix "skill/" name
-      && skillMd.manualOnly "${skills.all.${lib.removePrefix "skill/" name}}/SKILL.md"
-    ) (names installed.${kategory.name}.files);
+  # Whether the name is a skill the model may not load.
+  refused =
+    name:
+    lib.hasPrefix "skill/" name
+    && skillMd.manualOnly "${skills.all.${lib.removePrefix "skill/" name}}/SKILL.md";
 
   # A headless flavor's roles receive what the plain one's do, so they are
   # captured once. The manifest's strings carry the built files as context,
   # which a name does not need.
   names =
-    files:
+    kategory:
     let
-      all = map builtins.unsafeDiscardStringContext (lib.catAttrs "context" (lib.attrValues files));
+      files = lib.attrValues installed.${kategory.name}.files;
+      all = map builtins.unsafeDiscardStringContext (lib.catAttrs "context" files);
     in
     if lib.elem "lead/plain" all then all else lib.filter (name: !lib.hasPrefix "role/" name) all;
 
@@ -71,6 +68,6 @@ let
 in
 (pkgs.linkFarm "opencode-captures" (byFlavor capture)).overrideAttrs (old: {
   passthru = old.passthru // {
-    notCaptured = byFlavor (kategory: (split kategory).right);
+    notCaptured = byFlavor (kategory: lib.filter refused (names kategory));
   };
 })

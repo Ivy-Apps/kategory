@@ -44,9 +44,10 @@ per line with its `model`, its `system` prompt, its `brief`, its `tools` and
 its tool `results`, so a check sees which models and agents ran and what each
 was told.
 
-Usage: scripted-model.py <port-file> <requests-file> <script-file>
-<captures-dir>. A script's model is a bare model id. It listens on a free loopback port and writes the
-port to <port-file> once it accepts connections.
+Usage: scripted-model.py <port-file> <requests-file> <script-file> <captures-dir>
+
+A script's model is a bare model id. It listens on a free loopback port and
+writes the port to <port-file> once it accepts connections.
 """
 
 import json
@@ -145,16 +146,15 @@ def received(request: Payload) -> Payload | Fail:
     for message in messages(request):
         role = message.get("role")
         for part in content_parts(message):
-            match part:
-                case (str() as text) | {"type": "text", "text": str() as text}:
-                    if role == "system":
-                        system_texts.append(text)
-                    else:
-                        others.append({"role": role, "text": text})
-                case _:
+            match part_text(part):
+                case None:
                     return Fail(
                         f"a {role} message holds a part that is not text: {json.dumps(part)}"
                     )
+                case text if role == "system":
+                    system_texts.append(text)
+                case text:
+                    others.append({"role": role, "text": text})
     return {"system": system_texts, "messages": others, "tools": [*tools(request)]}
 
 
@@ -167,6 +167,15 @@ def content_parts(message: Payload) -> list[Json]:
             return parts
         case whole:
             return [whole]
+
+
+def part_text(part: Json) -> str | None:
+    """A content part's text; None for one that is not text, such as an image."""
+    match part:
+        case (str() as text) | {"type": "text", "text": str() as text}:
+            return text
+        case _:
+            return None
 
 
 def is_title(request: Payload) -> bool:
@@ -183,20 +192,11 @@ def system(request: Payload) -> str:
 
 
 def first_user_text(request: Payload) -> str:
-    """The text of the request's first user message: a string, or a list of
-    parts whose text ones are joined."""
-    users = (m.get("content") for m in messages(request) if m.get("role") == "user")
-    match next(users, None):
-        case str() as text:
-            return text
-        case list() as parts:
-            return " ".join(
-                str(part.get("text"))
-                for part in parts
-                if isinstance(part, dict) and part.get("type") == "text"
-            )
-        case _:
-            return ""
+    """The text parts of the request's first user message, joined."""
+    users = (m for m in messages(request) if m.get("role") == "user")
+    none: Payload = {}
+    texts = map(part_text, content_parts(next(users, none)))
+    return " ".join(text for text in texts if text is not None)
 
 
 def tools(request: Payload) -> list[Payload]:
