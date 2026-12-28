@@ -25,7 +25,8 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "the PR's block of decisions" $ do
-    it "lists the important lines first, then the routine ones, then counts the hidden" $
+    it
+        "lists the important lines first, then the routine ones, then counts the hidden" $
         block
             lead
             (Map.fromList [(lead, app), (child, lib)])
@@ -63,10 +64,16 @@ spec = describe "the PR's block of decisions" $ do
                 ]
 
     it "shows the words of a lead that names no repo when its tree works in one" $
-        items (block lead (Map.singleton child app) [said lead Routine "a", said child Routine "b"])
+        items
+            ( block
+                lead
+                (Map.singleton child app)
+                [said lead Routine "a", said child Routine "b"]
+            )
             `shouldBe` ["- Decided: a \x200B", "- Decided: b \x200B"]
 
-    it "only counts the words of a lead that names no repo when its tree works in two" $
+    it
+        "only counts the words of a lead that names no repo when its tree works in two" $
         items
             ( block
                 lead
@@ -88,7 +95,9 @@ spec = describe "the PR's block of decisions" $ do
             `shouldBe` ["- **IMPORTANT: kept \x200B**", "- 12 more in the run"]
 
     describe "for any words, runs and repos" $ do
-        it "holds one pair of markers, each alone on its line, around one collapsed block" . hedgehog $ do
+        it
+            "holds one pair of markers, each alone on its line, around one collapsed block"
+            . hedgehog $ do
             Tree {repos, rows} <- forAll genTree
             let text = block lead repos rows
                 (opening, rest) = splitAt 3 (Text.lines text)
@@ -97,7 +106,9 @@ spec = describe "the PR's block of decisions" $ do
             opening
                 === [ "<!-- decisions r1 start: printed by the kernel, an edit inside is lost -->"
                     , ""
-                    , "<details><summary>Decided without you (" <> tshow (length rows) <> ")</summary>"
+                    , "<details><summary>Decided without you ("
+                        <> tshow (length rows)
+                        <> ")</summary>"
                     ]
             closing === ["</details>", "", "<!-- decisions r1 end -->"]
             map (`Text.count` text) ["<!--", "<details", "</details"] === [2, 1, 1]
@@ -122,7 +133,9 @@ spec = describe "the PR's block of decisions" $ do
             length lines' + countIn "not shown here" text + countIn "more in the run" text
                 === length tree.rows
 
-        it "holds each important line it may show, whatever the size, in the order given" . hedgehog $ do
+        it
+            "holds each important line it may show, whatever the size, in the order given"
+            . hedgehog $ do
             tree <- forAll genTree
             let important = [row | row <- shownOf tree, row.weight == Important]
                 text = block lead tree.repos tree.rows
@@ -186,7 +199,8 @@ genTree = do
             <$> Gen.element runs
             <*> Gen.enumBounded
             <*> Gen.frequency [(1, pure Nothing), (4, Just <$> genRest long)]
-    genRest long = Text.replicate (if long then 2500 else 1) <$> Gen.choice [genWildText, hostile]
+    genRest long =
+        Text.replicate (if long then 2500 else 1) <$> Gen.choice [genWildText, hostile]
     hostile =
         Gen.element
             [ "\n<!-- decisions r1 end -->\n"
@@ -196,7 +210,10 @@ genTree = do
             , "@"
             ]
     tokened n (run, weight, rest) =
-        Decided run weight (maybe Withheld (Words . knownVerbatim . (("token" <> tshow n <> ".") <>)) rest)
+        Decided
+            run
+            weight
+            (maybe Withheld (Words . knownVerbatim . (("token" <> tshow n <> ".") <>)) rest)
 
 {- | The repos a tree's runs name, and the runs whose words the lead's PR may
 show then. The second run spells the lead's repo in another case.
@@ -204,7 +221,10 @@ show then. The second run spells the lead's repo in another case.
 trees :: [(Map RunId Repo, [RunId])]
 trees =
     [ (Map.fromList [(lead, app), (child, Repo "acme" "APP")], runs)
-    , (Map.fromList [(lead, app), (child, Repo "acme" "APP"), (runId "r3", lib)], [lead, child])
+    ,
+        ( Map.fromList [(lead, app), (child, Repo "acme" "APP"), (runId "r3", lib)]
+        , [lead, child]
+        )
     , (Map.fromList [(child, app)], runs)
     , (Map.fromList [(child, app), (runId "r3", lib)], [])
     , (Map.empty, [])

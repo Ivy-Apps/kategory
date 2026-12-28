@@ -52,7 +52,8 @@ instance FromJSON Decided where
         said <-
             if withheld
                 then pure Withheld
-                else maybe (fail "words are blank") (pure . Words) . parseVerbatim =<< row .: "words"
+                else
+                    maybe (fail "words are blank") (pure . Words) . parseVerbatim =<< row .: "words"
         pure Decided {run, weight = if important then Important else Routine, said}
 
 {- | The block for the PR of this run, between two markers that hold its id, so
@@ -71,7 +72,12 @@ block root repos rows
     whole = holding (important <> routine <> hidden)
     holding = marked root . listed (length rows)
     (important, routine) = partitionEithers shown
-    shown = [line row.weight words' | row <- rows, Words words' <- [row.said], ofRootRepo row.run]
+    shown =
+        [ line row.weight words'
+        | row <- rows
+        , Words words' <- [row.said]
+        , ofRootRepo row.run
+        ]
     hidden = [hiddenLine n | let n = length rows - length shown, n > 0]
     ofRootRepo = inSameRepo repos root
 
