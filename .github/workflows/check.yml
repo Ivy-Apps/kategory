@@ -131,12 +131,13 @@ jobs:
           guards=(
             deslop kernel/deslop .hlint.yaml Justfile .github/workflows/check.yml
             kernel/golden/CHANGELOG.md kernel/app/App/RulesCheck kernel/app/mains/rules-check
+            kernel/app/App/Cli.hs kernel/default.nix shells/default.nix flake.nix
           )
           ls -d "${guards[@]}"
           base=$(git merge-base origin/main HEAD)
           changed=$(git diff --name-only --no-renames "$base" HEAD -- "${guards[@]}")
           if [ -n "$changed" ]; then
-            echo "::notice title=guards::A rule, a fault, a dropped sample or a check changed. The job summary lists the files."
+            echo "::notice title=guards::A rule, a fault, a dropped sample or a file behind their check changed. The job summary lists the files."
             { echo '### Changed guards'; echo; printf -- '- %s\n' "${changed//$'\n'/$'\n'- }"; } >>"$GITHUB_STEP_SUMMARY"
           fi
 
