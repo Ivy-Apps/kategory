@@ -428,6 +428,7 @@ library facts-planning
     Facts.Planning.Data.Stored.Step.Gather
     Facts.Planning.Data.Stored.Step.Plan
     Facts.Planning.Data.Stored.Step.Ticket
+    Facts.Planning.Logic.Evolve
 
   build-depends:
     , aeson
@@ -564,6 +565,7 @@ library facts-workgraph
     Facts.Workgraph.Data.Stored.Step.Fan
     Facts.Workgraph.Data.Stored.TaskState
     Facts.Workgraph.Logic.Epic
+    Facts.Workgraph.Logic.Evolve
     Facts.Workgraph.Logic.Slice
     Facts.Workgraph.Logic.Task
     Facts.Workgraph.View.Table
@@ -1224,6 +1226,7 @@ library run-tests
     Run.InlineSpec
     Run.JobSpec
     Run.LifecycleSpec
+    Run.OrderSpec
     Run.PlaceSpec
     Run.RoleSpec
     Run.SnapshotSpec
@@ -1438,6 +1441,17 @@ library facts-notes-tests
     , kategory:shared-testlib
     , text
 
+library facts-planning-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/planning/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsPlanningSpecs
+  other-modules:      Facts.Planning.Logic.EvolveSpec
+  build-depends:
+    , hspec
+    , kategory:facts-planning
+    , kategory:shared
+
 library facts-questions-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/facts/questions/tests
@@ -1560,6 +1574,7 @@ library facts-workgraph-tests
   other-modules:
     Facts.Workgraph.Data.Stored.CodecSpec
     Facts.Workgraph.Logic.EpicSpec
+    Facts.Workgraph.Logic.EvolveSpec
     Facts.Workgraph.Logic.SliceSpec
     Facts.Workgraph.Logic.TaskSpec
     Facts.Workgraph.View.TableSpec
@@ -1897,6 +1912,13 @@ test-suite facts-notes-test
   main-is:        Main.hs
   build-depends:  kategory:facts-notes-tests
 
+test-suite facts-planning-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-planning-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-planning-tests
+
 test-suite facts-questions-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -2007,6 +2029,7 @@ test-suite unit-test
     , kategory:engine-tests
     , kategory:facts-gaps-tests
     , kategory:facts-notes-tests
+    , kategory:facts-planning-tests
     , kategory:facts-questions-tests
     , kategory:facts-requirements-tests
     , kategory:facts-review-tests
