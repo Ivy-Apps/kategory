@@ -1,0 +1,246 @@
+diff --git a/.github/workflows/pr-review.yml b/.github/workflows/pr-review.yml
+new file mode 100644
+index 0000000..792eac5
+--- /dev/null
++++ b/.github/workflows/pr-review.yml
+@@ -0,0 +1,159 @@
++name: PR review
++
++# A reusable workflow: another repository calls it to review one pull request.
++#
++# The `review` job holds the LLM key and reads the untrusted pull request, but
++# its token is read-only. The tool itself, `#review`, `#review-state` and
++# post.py, comes from this workflow's own commit, never from the pull request.
++on:
++  workflow_call:
++    inputs:
++      pr:
++        description: The pull request number to review.
++        type: string
++        required: true
++      lead-model:
++        description: The review lead's model, provider/model.
++        type: string
++        default: deepseek/deepseek-v4-pro
++      worker-model:
++        description: The reviewers' model. Its provider must match the lead's, as one key serves both.
++        type: string
++        default: deepseek/deepseek-flash
++    secrets:
++      api-key:
++        description: The key of the models' provider.
++        required: true
++
++permissions: {}
++
++jobs:
++  review:
++    runs-on: ubuntu-24.04
++    timeout-minutes: 120
++    permissions:
++      contents: read # the pull request's checkout
++      pull-requests: read # the pull request, its reviews and comments
++    steps:
++      - name: Check the inputs
++        id: tool
++        env:
++          PR: ${{ inputs.pr }}
++          TOOL_REPO: ${{ job.workflow_repository }}
++          TOOL_SHA: ${{ job.workflow_sha }}
++        run: |
++          if ! [[ "$PR" =~ ^[1-9][0-9]*$ ]]; then
++            echo "::error::Input pr must be a pull request number, not '$PR'."
++            exit 1
++          fi
++          {
++            echo "repo=$TOOL_REPO"
++            echo "sha=$TOOL_SHA"
++          } >>"$GITHUB_OUTPUT"
++
++      # The tool's post.py, read before the pull request's checkout replaces
++      # the workspace.
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          repository: ${{ steps.tool.outputs.repo }}
++          ref: ${{ steps.tool.outputs.sha }}
++          sparse-checkout: programs/pr-review
++          persist-credentials: false
++
++      # One key serves both models, so their providers must match.
++      - name: Pick the provider's key variable
++        id: provider
++        env:
++          LEAD_MODEL: ${{ inputs.lead-model }}
++          WORKER_MODEL: ${{ inputs.worker-model }}
++        run: |
++          var="$(python3 -I programs/pr-review/post.py provider-env --lead "$LEAD_MODEL" --worker "$WORKER_MODEL")"
++          echo "var=$var" >>"$GITHUB_OUTPUT"
++
++      # Before the LLM runs: a fork's code never meets the key.
++      - name: Gate
++        id: gate
++        env:
++          GH_TOKEN: ${{ github.token }}
++          GH_REPO: ${{ github.repository }}
++          PR: ${{ inputs.pr }}
++        run: |
++          pr="$(gh pr view "$PR" --json isCrossRepository,headRefOid,url)"
++          head="$(jq -r .headRefOid <<<"$pr")"
++          url="$(jq -r .url <<<"$pr")"
++          if [ "$(jq -r .isCrossRepository <<<"$pr")" = true ]; then
++            echo "::notice::Pull request #$PR comes from a fork: it is not reviewed."
++            echo run=false >>"$GITHUB_OUTPUT"
++            exit 0
++          fi
++          {
++            echo run=true
++            echo "head=$head"
++            echo "url=$url"
++            # The review lead's notes dir, as its role names it.
++            echo "notes=/tmp/review-${GITHUB_REPOSITORY/\//-}-$PR-${head:0:7}/"
++          } >>"$GITHUB_OUTPUT"
++
++      # The whole history: the review diffs against a merge base.
++      - if: steps.gate.outputs.run == 'true'
++        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          ref: ${{ steps.gate.outputs.head }}
++          fetch-depth: 0
++          persist-credentials: false
++
++      - if: steps.gate.outputs.run == 'true'
++        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
++
++      # The key lives in this step's env only, under the name the provider
++      # reads. Every shell the agent runs can still read it: use a low-limit
++      # key.
++      - name: Review
++        id: review
++        if: steps.gate.outputs.run == 'true'
++        env:
++          API_KEY: ${{ secrets.api-key }}
++          KEY_VAR: ${{ steps.provider.outputs.var }}
++          GH_TOKEN: ${{ github.token }}
++          KATEGORY_LEAD_MODEL: ${{ inputs.lead-model }}
++          KATEGORY_WORKER_MODEL: ${{ inputs.worker-model }}
++          PR_URL: ${{ steps.gate.outputs.url }}
++          NOTES: ${{ steps.gate.outputs.notes }}
++          TOOL_REPO: ${{ steps.tool.outputs.repo }}
++          TOOL_SHA: ${{ steps.tool.outputs.sha }}
++        run: |
++          export "$KEY_VAR=$API_KEY"
++          unset API_KEY
++          tool="github:$TOOL_REPO/$TOOL_SHA"
++          report="$RUNNER_TEMP/pr-review-report"
++          mkdir -p "$report"
++          # The agents' output goes to a file, not to the public log. Without
++          # the variables that tool_run unsets they cannot set the env, PATH or
++          # outputs of later steps the plain way.
++          log="$report/run.log"
++          tool_run() {
++            env -u GITHUB_ENV -u GITHUB_PATH -u GITHUB_OUTPUT -u GITHUB_STATE -u GITHUB_STEP_SUMMARY \
++              nix run "$@" 2>>"$log"
++          }
++          # An open stdin stalls `opencode run`. Its exit code says nothing
++          # about the review: the report below does.
++          tool_run "$tool#review" -- run --auto --agent review-lead \
++            "$(printf 'state init --notes "%s" --flow review --pr "%s"' "$NOTES" "$PR_URL")" </dev/null >>"$log" ||
++            echo "::warning::opencode run exited $?."
++          tool_run "$tool#review-state" -- report review --pr "$PR_URL" --markdown >"$report/review.md"
++
++      # Best effort: an agent process left running could still rewrite what
++      # the steps below run or read. Each one inherited the key's variable,
++      # which no runner process has.
++      - name: Stop the agents
++        if: always() && steps.review.outcome != 'skipped'
++        env:
++          KEY_VAR: ${{ steps.provider.outputs.var }}
++        run: |
++          for environ in /proc/[0-9]*/environ; do
++            # Another user's process is unreadable, and one may exit meanwhile.
++            if grep -qz "^$KEY_VAR=" "$environ" 2>/dev/null; then
++              pid="${environ#/proc/}"
++              kill -KILL "${pid%/environ}" 2>/dev/null || :
++            fi
++          done
+diff --git a/programs/pr-review/post.py b/programs/pr-review/post.py
+new file mode 100644
+index 0000000..1458f6f
+--- /dev/null
++++ b/programs/pr-review/post.py
+@@ -0,0 +1,75 @@
++"""The pr-review workflow's helper: one subcommand per step that needs one.
++
++- provider-env --lead M --worker M: prints the env var the models' provider
++  reads its key from.
++
++Exits 2 on a usage error.
++
++Runs on the GitHub runner's python3, 3.12, as `python3 -I`: stdlib only, and no
++API newer than 3.12.
++"""
++
++import argparse
++import sys
++from collections.abc import Sequence
++
++# The env var each provider's key lives in, as OpenCode reads it.
++PROVIDER_KEYS = {
++    "deepseek": "DEEPSEEK_API_KEY",
++    "anthropic": "ANTHROPIC_API_KEY",
++    "openai": "OPENAI_API_KEY",
++    "openrouter": "OPENROUTER_API_KEY",
++}
++
++
++class UsageError(Exception):
++    """A wrong argument: exit 2."""
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    args = parse_args(argv)
++    try:
++        print(provider_key(args.lead, args.worker))
++    except UsageError as error:
++        print(f"post.py: {error}", file=sys.stderr)
++        return 2
++    return 0
++
++
++def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
++    parser = argparse.ArgumentParser(prog="post.py")
++    commands = parser.add_subparsers(dest="command", required=True)
++    provider_env = commands.add_parser("provider-env")
++    provider_env.add_argument("--lead", required=True)
++    provider_env.add_argument("--worker", required=True)
++    return parser.parse_args(argv)
++
++
++# provider-env
++
++
++def provider_key(lead: str, worker: str) -> str:
++    """The env var both models' provider reads its key from. One key serves
++    both, so their providers must match."""
++    lead_provider, worker_provider = provider(lead), provider(worker)
++    if lead_provider != worker_provider:
++        raise UsageError(
++            f"the lead model's provider {lead_provider!r} differs from the worker model's {worker_provider!r}: one api-key serves both"
++        )
++    if lead_provider not in PROVIDER_KEYS:
++        raise UsageError(
++            f"unknown provider {lead_provider!r}: use one of {', '.join(PROVIDER_KEYS)}"
++        )
++    return PROVIDER_KEYS[lead_provider]
++
++
++def provider(model: str) -> str:
++    """The text before the first `/`: openrouter's ids hold two."""
++    name, slash, _ = model.partition("/")
++    if not name or not slash:
++        raise UsageError(f"model {model!r} is not provider/model")
++    return name
++
++
++if __name__ == "__main__":
++    sys.exit(main())

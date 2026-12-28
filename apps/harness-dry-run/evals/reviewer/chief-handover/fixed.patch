@@ -1,0 +1,63 @@
+diff --git a/skills/chief/SKILL.md b/skills/chief/SKILL.md
+index afc8664..7142fc4 100644
+--- a/skills/chief/SKILL.md
++++ b/skills/chief/SKILL.md
+@@ -36,3 +36,22 @@ state note --topic <t> --tier core "<your reading, or what is pending>"
+   you may do is a `permission`.
+ - Note each open request with what it waits for: "Y after X", a running agent, a
+   launch. Your own question too, with its options.
++
++## Handover
++
++You drain, then hand over, in each of these cases:
++
++- Your context passed its handover limit. A notice says so once, on any tool
++  call.
++- The user says so, such as "let's hand over", at any size.
++
++**Draining** limits little. Work as you do today: answer the user and your
++agents, launch, merge.
++
++1. Spawn no new helper. Wait for those at work, and answer questions meanwhile.
++2. Finish the launch, merge or answer you are in the middle of. Your running
++   agents go on without you.
++3. Hand over once your helpers are back and each point of the user has a
++   reply. Your agents' new questions do not hold you: the next chief sees them.
++
++Read `${CLAUDE_SKILL_DIR}/references/handover.md` before you hand over.
+diff --git a/skills/chief/references/handover.md b/skills/chief/references/handover.md
+new file mode 100644
+index 0000000..5c9bd52
+--- /dev/null
++++ b/skills/chief/references/handover.md
+@@ -0,0 +1,30 @@
++# Handover
++
++Read this before you hand over.
++
++1. Let the helpers at work hand back, and tell the user the result.
++2. Run it, but never in a turn that asks the user something.
++
++   ```bash
++   state handover --reason context --summary '<where it stands>' --next '<step>'
++   ```
++
++   Write each `'` in either text as `'\''`. In double quotes the shell runs the
++   backticks in the user's words.
++
++   The next chief does not see this chat. `<where it stands>` holds:
++
++   - what you handled: the agents you told, and the deploy or restart it was
++     for. So your successor does not do it twice or hand over again.
++   - the user's last words, and what you last said
++   - your open question with its options, and what you promised
++   - any launch or merge left half done
++
++   `--next` says to start each topic you noted for the next chief.
++3. The first run is refused with the index your successor loads. Promote what it
++   must read and demote what is stale: `state retier <seq> --tier <t>`. A done
++   goal gets `--tier archive`. Then run the refusal's fix line.
++4. Run the launch line it ends with as your last command. The successor starts
++   by itself.
++5. Then write your final text: a new chat takes over, and what it starts first.
++   This session ends after it.
