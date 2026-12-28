@@ -268,6 +268,7 @@ data Library
     | HandbacksStored
     | HandoverStored
     | HooksStored
+    | RoadmapCommands
     | RoadmapStart
     | Run
     | Handbacks
@@ -305,6 +306,7 @@ featureDirs = \case
     HandbacksStored -> ["features/processes/handbacks/stored"]
     HandoverStored -> ["features/processes/handover/stored"]
     HooksStored -> ["features/processes/hooks/stored"]
+    RoadmapCommands -> ["features/processes/roadmap-commands"]
     RoadmapStart -> ["features/processes/roadmap-start"]
     Run -> ["run"]
     Handbacks -> ["features/processes/handbacks"]
@@ -345,6 +347,7 @@ allowed =
         HandbacksStored -> core
         HandoverStored -> core
         HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
+        RoadmapCommands -> Roadmap : core
         RoadmapStart -> Roadmap : core
         Run -> before Run
         Handbacks -> before Handbacks
@@ -879,6 +882,7 @@ inLayer = \case
         , "Engine.Store.Path"
         , "Shared.Json"
         , "Shared.List"
+        , "Shared.Repaired"
         , "Shared.ShellCommand"
         , "Shared.Show"
         , "Shared.Stored.FlowName"
@@ -1095,6 +1099,7 @@ inLayer = \case
         , "Processes.Handover.Logic.Relay"
         , "Processes.Hooks.Logic.Binding"
         , "Processes.Hooks.Logic.Hook"
+        , "Processes.RoadmapCommands."
         , "Run.Caller"
         , "Shared.Github.PrView"
         ]

@@ -795,6 +795,20 @@ goingOn =
                 "AWAIT ci\nWaiting.\n"
                 ["handback", "requirement-reviewer", "--reviewer", "G1"]
         )
+    ,
+        ( "not_chiefs_run"
+        , \_ world -> do
+            brief <- briefStored world "/work" notes =<< startedRun world
+            for_ ["lower", "upper"] $ \item -> succeeds world (adding item brief)
+            -- A refused edit of the roadmap logs nothing, so its words tell it.
+            (said, fixes) <-
+                refusal
+                    world
+                    ""
+                    ["roadmap", "change", "upper", "--took-out", "lower", "rebased"]
+            said `shouldSatisfy` Text.isInfixOf "only chief's own run logs"
+            traverse_ (ranAsWritten world) (take 1 fixes)
+        )
     ]
 
 -- | The codes of 'continues' a section above runs, each with the value or worktree its fix needs.
@@ -882,14 +896,6 @@ neverReached =
     ,
         ( "no_active_instruction"
         , "its fix goes on only for the autonomous mode's line, which no command writes yet"
-        )
-    ,
-        ( "roadmap_refused"
-        , "a placeholder no command reaches yet: the commands task replaces it"
-        )
-    ,
-        ( "not_chiefs_run"
-        , "no command writes the autonomous mode or a roadmap event yet"
         )
     ,
         ( "revives_mode"

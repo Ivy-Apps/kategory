@@ -239,12 +239,56 @@ no_open_need
   fix: state record user_needed r7f2:2 --done
 unknown_item
   fix: state sql "select id, 'note' as item, topic as about, tier from notes where run_id = 'r7f2' union all select id, kind, coalesce(path, url), tier from artifacts where run_id = 'r7f2' order by id"  # it lists the run's notes and artifacts, each by its seq and tier
-roadmap_refused
-  fix: state next
 not_chiefs_run
   fix: state next
 revives_mode
   fix: state next
+unknown_roadmap_item
+  fix: state roadmap  # lists the items
+  fix: state roadmap add lower --brief "<run>:<seq>" --role engineer  # to add it
+roadmap_item_exists
+  fix: state roadmap change lower --brief "<run>:<seq>"  # to change it instead
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # under another id
+roadmap_item_dropped
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # under another id
+roadmap_item_cycle
+  fix: state roadmap change lower --after "<id>"  # or change another of them: all it needs but those of the cycle, or none
+roadmap_item_needed
+  fix: state roadmap change upper --after "<id>" && state roadmap change other --after "<id>" && state roadmap drop lower  # each --after: all that item needs but lower, or none
+item_merged
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # for more work on it
+base_not_needed
+  fix: state roadmap change upper --after "<id>"  # all it needs, lower too
+base_taken_out
+  fix: state roadmap  # shows when lower merged: start it then
+code_in_branch
+  fix: state roadmap change upper --took-out lower "<why>" && state roadmap change upper --took-out other "<why>" --after "<id>"  # in chief's run, once the code is out: how, then all it still needs, or none
+base_merged
+  fix: state roadmap change upper --after "<id>"  # all it needs, lower too
+not_a_base
+  fix: state roadmap change upper --after "<id>"  # only if it still needs lower: all it needs but that one, or none
+pr_of_another
+  fix: state roadmap change upper --pr "<pr-url>"  # its own pull request
+  fix: state roadmap change lower --pr "<pr-url>"  # if that one is upper's: the right one of lower
+pr_closed
+  fix: state chief roadmap retry lower --changed "<why>"  # in chief's run: say what changed, then set the new pull request
+item_started
+  fix: state roadmap drop lower  # once that pull request was seen closed
+item_done
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # for more work on it
+user_step_open
+  fix: state chief roadmap retry lower --user-did "<answer>"  # in the user's own words, once they said it is done
+failure_open
+  fix: state chief roadmap retry lower --changed "<why>" && state chief roadmap park lower --needs-user "<text>"  # say what changed first, then the user's step
+no_item_pr
+  fix: state roadmap change lower --pr "<pr-url>"  # its pull request
+no_user_step
+  fix: state chief roadmap retry lower --changed "<why>"  # say what changed since it failed
+item_not_merged
+  fix: state chief roadmap deploy lower requested  # once it merged
+ends_at_merge
+  fix: state roadmap change lower --until live  # before its merge
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer --until live  # after its merge: a new item for the deploy
 file_unreadable
   fix: # write it first, or name the file at its path, then run the command again
 unknown_event
@@ -308,6 +352,29 @@ root_closed
   fix: state gap fixed r7f2:5 --pr 'https://github.com/o/r/pull/7'  # if that close holds for it too
 link_cycle
   fix: state report gaps  # link it to a gap of another cluster, named run:seq
+no_such_item
+  fix: state roadmap  # lists the items
+several_items
+  fix: state roadmap  # lists the items
+bad_new_item
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # under an id of that form
+unread_flag
+  fix: state help  # then state roadmap --help: each form a flag takes
+blank_took_out
+  fix: state roadmap  # lists the items
+brief_at_url
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # with the line of a file that state artifact stored
+nothing_to_change
+  fix: state roadmap change lower --brief "<run>:<seq>"  # or any other of those flags
+item_not_failed
+  fix: state roadmap  # shows how it stands
+nothing_to_leave_open
+  fix: state roadmap  # shows how it stands
+started_there
+  fix: state init --resume r7f2  # to finish them in that run
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # to add here, by hand, an item that run did not start
+own_roadmap
+  fix: state roadmap take "<run>"  # name the other run, such as the architect's
 at_work
   fix: state next  # until its child hands back
   fix: state record gone r7f2 "<why>"  # if its agent is gone
@@ -355,3 +422,19 @@ strict_hatch
 unowned_causes
   fix: state cause C2 --owner "<lane>"  # a lane state show lists, @shard after it on a planned shard; then record owners.done again
   fix: state cause C2 --settled --why "<why>"  # when no lane answers for it; then record owners.done again
+roadmap_item_cycle
+  fix: state roadmap add lower --brief "<run>:<seq>" --role engineer  # to add it: leave it out of its own --after
+  fix: state roadmap change lower --after "<id>"  # to change it: all it needs but itself, or none
+no_user_step
+  fix: state roadmap  # shows how it stands
+  fix: state chief roadmap retry lower --changed "<why>"  # only if its pull request was closed or its starts ran out
+roadmap_item_exists
+  fix: state init --resume r7f2  # if that run goes on: drop lower there, add it under another id, then take again
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # if that run is over: add its items here by hand, this one under another id
+roadmap_item_dropped
+  fix: state init --resume r7f2  # if that run goes on: drop lower there, add it under another id, then take again
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # if that run is over: add its items here by hand, this one under another id
+pr_of_another
+  fix: state roadmap change lower --pr "<pr-url>"  # if that one is upper's: the right one of lower
+not_chiefs_run
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # to add here, by hand, the items you need: that logs no park
