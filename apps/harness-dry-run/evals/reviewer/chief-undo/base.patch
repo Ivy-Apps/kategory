@@ -1,0 +1,86 @@
+diff --git a/docs/state.md b/docs/state.md
+new file mode 100644
+index 0000000..110a308
+--- /dev/null
++++ b/docs/state.md
+@@ -0,0 +1,15 @@
++# The `state` command
++
++One SQLite store per machine user holds every run (`store/schema.sql`).
++
++| Command | What it does |
++|---|---|
++| `state init --notes <dir> --flow <flow>` | starts a run and prints its id |
++| `state init --resume <run>` | takes the run over from any worktree, binds the session and prints `cd <its worktree>` |
++| `state next` | prints the next action, its facts and the step's task |
++| `state show` | prints where the run is and what it holds |
++| `state record <step>.<outcome>` | records the event |
++| `state record instructed goal '<words>'` | logs the user's instruction word for word |
++| `state void <seq> "<why>"` | voids a line logged in error, by its seq. It acts only on the run here. A voided line replays as if never logged |
++| `state handover` | hands the run over to a fresh agent. A run with no goal is refused |
++| `state sql "<select>"` | runs one read-only SELECT and prints its rows |
+diff --git a/skills/chief/SKILL.md b/skills/chief/SKILL.md
+new file mode 100644
+index 0000000..d34306d
+--- /dev/null
++++ b/skills/chief/SKILL.md
+@@ -0,0 +1,25 @@
++---
++name: chief
++description: Lead a fleet run, one hub that stays open for weeks. Research, end the turn, hand over and resume, until the user ends it. Use on /chief.
++argument-hint: "[what you want]"
++disable-model-invocation: true
++---
++
++# Chief
++
++Begin with `state`: your first `state` command is
++`state init --notes "/tmp/fleet-<owner>-<repo>-<slug>/" --flow fleet`.
++The slug is a short name for the run, each character but `[A-Za-z0-9._-]` a
++`-`. That dir is `<notes>/`. Then run `state next`.
++
++## Rules
++
++- **The hub stays open.** `fleet` is the hub. `state next` lists
++  `fleet.enough` first there. Never take it unless the user ends chief: it
++  ends the run for good.
++- **Research only for a question.** The hub's text says to spawn a
++  researcher per fact group. Here that holds only when you have an open
++  question. Then record `fleet.research` and spawn one. Its hand-back
++  returns to the hub.
++- **An idle hub ends the turn.** With nothing to do, end your turn. A
++  hand-back or the user wakes you. Never loop `state next` to wait.
+diff --git a/store/schema.sql b/store/schema.sql
+new file mode 100644
+index 0000000..fcdb04c
+--- /dev/null
++++ b/store/schema.sql
+@@ -0,0 +1,28 @@
++CREATE TABLE runs (
++  -- One row per run. Never updated, never deleted.
++  id            TEXT NOT NULL PRIMARY KEY,
++  -- The run that started this one. Optional: a top-level run has no parent.
++  parent_run_id TEXT REFERENCES runs (id),
++  -- The flow the run follows.
++  flow          TEXT NOT NULL,
++  -- The directory that holds the run's notes, as given to state init.
++  notes_dir     TEXT NOT NULL,
++  created_at    TEXT NOT NULL
++) STRICT;
++CREATE TABLE events (
++  -- The log: one row per event, append-only. The only truth.
++  -- The order of appends across all runs. SQLite sets it: the writer never does.
++  position       INTEGER PRIMARY KEY,
++  -- The run this event belongs to.
++  run_id         TEXT    NOT NULL REFERENCES runs (id),
++  -- The event's place inside its run: dense from 1, checked by the writer.
++  seq            INTEGER NOT NULL CHECK (seq >= 1),
++  -- What happened: a fixed name such as asked, or <step>.<outcome>.
++  type           TEXT    NOT NULL CHECK (type <> ''),
++  time           TEXT    NOT NULL,
++  -- The harness session that wrote the event. Optional: a plain shell has no session.
++  session_id     TEXT,
++  -- The event's payload, as JSON.
++  data           TEXT    NOT NULL,
++  UNIQUE (run_id, seq)
++) STRICT;

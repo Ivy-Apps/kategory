@@ -1,0 +1,10 @@
+{
+  "source": "#219 d4abe02e7e, fixed by 3eeb336f, main frontend/skills/custom/chief/references/handover.md:56",
+  "role": "regressions-reviewer",
+  "requirement": "Teach the chief skill to resume a run, hand over, and undo a mistaken `fleet.enough`.",
+  "places": {
+    "bug": ["skills/chief/SKILL.md:25-32"],
+    "twin": ["skills/chief/SKILL.md:25-32"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}
