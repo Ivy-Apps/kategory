@@ -36,13 +36,13 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
         for_ ["lower", "upper"] $ \item -> succeeds world (adding item brief)
         succeeds world ["roadmap", "change", "lower", "--pr", prUrl]
         editLog world (appendEvent (Roadmap (building "s9" lower [])))
-        built <- lineOf "lower" <$> called world ["roadmap"]
+        inWork <- lineOf "lower" <$> called world ["roadmap"]
 
         succeeds world ["roadmap", "change", "upper", "--first"]
 
         listed <- called world ["roadmap"]
-        (itemsIn listed, lineOf "lower" listed) `shouldBe` (["upper", "lower"], built)
-        built `shouldBe` ["lower: building"]
+        (itemsIn listed, lineOf "lower" listed) `shouldBe` (["upper", "lower"], inWork)
+        inWork `shouldBe` ["lower: building"]
 
     it "saves none of a change where one of its events is refused" $ \world -> do
         brief <- briefed world

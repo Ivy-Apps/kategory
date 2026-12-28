@@ -3387,10 +3387,10 @@ roadmapEdited edit = do
         let (repairs, made) = Roadmap.editEvents run.state.roadmap edit
             told = Text.unlines (map repairLine repairs)
             refused failure = failure {shown = told <> failure.shown}
-            explained = explainRefusal run.g (strictness run.state.start) (State.fuelOf run.state) run.state.at
+            inWords = explainRefusal run.g (strictness run.state.start) (State.fuelOf run.state) run.state.at
             events = do
-                changes <- Bifunctor.first (explained . stopped) made
-                Bifunctor.first (either id explained) brief
+                changes <- Bifunctor.first (inWords . stopped) made
+                Bifunctor.first (either id inWords) brief
                 Right (map repaired repairs <> map Event.Roadmap (toList changes))
          in Bifunctor.second (Bifunctor.bimap refused ((told <>) . recordedLines . fst)) $
                 either (([],) . Left) (loggedAll stamp run . map (Cli,)) events
