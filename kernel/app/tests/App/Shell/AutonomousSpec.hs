@@ -51,24 +51,25 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec =
     describe
-        "the switch of the autonomous mode, on chief's run, after any commands and rules" $ do
-        it "leaves the lines in force that the model says" . hedgehog $ do
-            words' <- forAll genVerbatim
-            steps <- forAll genSteps
-            foldM_ sameLines (started words') steps
+        "the switch of the autonomous mode, on chief's run, after any commands and rules"
+        $ do
+            it "leaves the lines in force that the model says" . hedgehog $ do
+                words' <- forAll genVerbatim
+                steps <- forAll genSteps
+                foldM_ sameLines (started words') steps
 
-        it "leaves at most one line of the mode in force, and none after off" . hedgehog $ do
-            words' <- forAll genVerbatim
-            steps <- forAll genSteps
+            it "leaves at most one line of the mode in force, and none after off" . hedgehog $ do
+                words' <- forAll genVerbatim
+                steps <- forAll genSteps
 
-            before' <- foldM bothStepped (started words') steps
-            (_, off) <- bothStepped before' (Typed (Command Off words' Nothing))
+                before' <- foldM bothStepped (started words') steps
+                (_, off) <- bothStepped before' (Typed (Command Off words' Nothing))
 
-            let modeLines = length . Map.filter ((== TheMode) . (.kind)) . linesInForce
-                lines' = modeLines (snd before')
-            cover 20 "on" (lines' > 0)
-            assert (lines' <= 1)
-            modeLines off === 0
+                let modeLines = length . Map.filter ((== TheMode) . (.kind)) . linesInForce
+                    lines' = modeLines (snd before')
+                cover 20 "on" (lines' > 0)
+                assert (lines' <= 1)
+                modeLines off === 0
   where
     started words' = (Model.start words', chiefsRun words')
     sameLines before' step = do
