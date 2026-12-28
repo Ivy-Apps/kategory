@@ -592,6 +592,7 @@ library processes-evals
     Processes.Evals.Logic.Grade
     Processes.Evals.View.Baseline
     Processes.Evals.View.CaseFile
+    Processes.Evals.View.JsonObject
     Processes.Evals.View.Report
     Processes.Evals.View.RunFolder
     Processes.Evals.View.Stream

@@ -68,7 +68,7 @@ countRun suite meta tried = do
 -- | The one model and client that all turns ran on. A turn that names none says nothing against it.
 sessionOf :: [Trial] -> Either Uncounted Session
 sessionOf trials = case (turns, mapMaybe (.session) turns) of
-    ([], _) -> Left (AllBroke (fromIntegral (length trials)))
+    ([], _) -> Left . AllBroke . fromIntegral . length $ trials
     (_, []) -> Left NoSession
     (_, one : others) ->
         one <$ traverse_ (Left . TwoSessions one) (filter (/= one) others)

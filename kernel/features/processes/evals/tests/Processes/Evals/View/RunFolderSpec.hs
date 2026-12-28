@@ -10,10 +10,11 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 spec :: Spec
 spec = do
     describe "readIds" $ do
-        it "reads the turn's directory and each id" $ do
+        it "reads the turn's directory and each id, the directory being none" $ do
             let ids = readIds "{\"cwd\":\"/w/repo\",\"run\":\"1a2b3c4d\"}"
             (absPathText . (.cwd) <$> ids) `shouldBe` Right "/w/repo"
-            (Map.lookup "run" . (.values) <$> ids) `shouldBe` Right (Just "1a2b3c4d")
+            ((.values) <$> ids)
+                `shouldBe` Right (Map.fromList [(Placeholder "run", "1a2b3c4d")])
 
         it "refuses ids with no directory, or one that is not absolute" $ do
             readIds "{\"run\":\"1a2b3c4d\"}" `shouldSatisfy` refusedFor "cwd"

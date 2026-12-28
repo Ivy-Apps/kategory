@@ -1,6 +1,7 @@
 -- | What one test agent did in its turn, in no client's words.
 module Processes.Evals.Data.Derived.Transcript (
     Transcript (..),
+    turn,
     Session (..),
     Step (..),
     Command (..),
@@ -21,6 +22,10 @@ data Transcript = Transcript
     , tokens :: Tokens
     }
     deriving stock (Eq, Show)
+
+-- | A turn of these steps, then this final text. It names no session and no tokens.
+turn :: [Step] -> Maybe Text -> Transcript
+turn steps final = Transcript {steps, final, session = Nothing, tokens = mempty}
 
 -- | What the agent ran on.
 data Session = Session {model :: ModelId, client :: ClientVersion}

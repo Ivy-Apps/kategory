@@ -86,6 +86,26 @@ spec = describe "harness-eval" $ do
             (code, take 2 (lines out), err)
                 `shouldBe` (ExitSuccess, [sameModel, "moved: none"], "")
 
+    it "names the suite by its folder, however the path to it is typed" $
+        inTree (now 4) $ \root -> do
+            saved <-
+                harnessEval
+                    (root </> "evals/first")
+                    [ "report"
+                    , "--suite"
+                    , "."
+                    , "--run"
+                    , "../../out"
+                    , "--baseline"
+                    , "../../baseline.json"
+                    , "--save"
+                    ]
+            saved `shouldBe` (ExitSuccess, "saved ../../baseline.json\n", "")
+
+            (code, out, err) <- harnessEval root (against "baseline.json")
+            (code, take 2 (lines out), err)
+                `shouldBe` (ExitSuccess, [sameModel, "moved: none"], "")
+
     it "saves over an old baseline, in UTF-8 and with no other file left" $
         inTree (baseline 6 : runOf [("spawn", trialsOn "2.1.357-\233" 4 0)]) $ \root -> do
             _ <- harnessEval root (against "baseline.json" <> ["--save"])
@@ -121,7 +141,7 @@ spec = describe "harness-eval" $ do
                         (inCase "resume")
                         [ resumed 1 "1a2b3c4d" "1a2b3c4d"
                         , resumed 2 "5e6f7a8b" "5e6f7a8b"
-                        , resumed 3 "5e6f7a8b" "1a2b3c4d"
+                        , resumed 3 "5e6f7a8b" "9c0d1e2f"
                         ]
         saved
             `shouldSatisfy` ByteString.isInfixOf "\"id\":\"resume\",\"pass\":2,\"fail\":1,\"error\":0"
@@ -186,6 +206,8 @@ spec = describe "harness-eval" $ do
                 (against "baseline.json" <> ["--save", "--start", "start.json"])
         it "of a suite that is not there" $
             misused "evals/other: no such folder" (reportOf "evals/other" "baseline.json")
+        it "of a suite whose folder has no name" $
+            misused "/: a suite needs a folder with a name" (reportOf "/" "baseline.json")
 
     describe "check" $ do
         let checking files =
