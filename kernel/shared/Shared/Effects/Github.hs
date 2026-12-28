@@ -11,13 +11,6 @@ and what the account's rate limit leaves.
 module Shared.Effects.Github (
     Gh (..),
     GhOutage (..),
-    ApiPath (..),
-    RestResult (..),
-    RestResponse (..),
-    ListResult (..),
-    Headers,
-    headers,
-    header,
     prView,
     graphql,
     restPost,
@@ -25,56 +18,19 @@ module Shared.Effects.Github (
     prMerge,
     RateLimit (..),
     rateLimit,
-    parseIncluded,
-    runGhIO,
-    runGhWith,
 ) where
 
-import Control.Exception (Exception)
-import Data.Aeson (Value (Object), eitherDecodeStrictText, withObject, (.:))
-import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Text (encodeToLazyText)
-import Data.Aeson.Types (Parser, parseEither)
-import Data.Bifunctor (first)
-import Data.Char (isDigit)
+import Data.Aeson (Value)
 import Data.Text (Text)
-import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
-import Data.Text.Lazy qualified as LazyText
 import Data.Time (UTCTime)
-import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
-import Effectful (
-    Dispatch (Dynamic),
-    DispatchOf,
-    Eff,
-    Effect,
-    IOE,
-    liftIO,
-    (:>),
- )
-import Effectful.Dispatch.Dynamic (interpret, send)
-import Effectful.Exception (throwIO)
+import Effectful (Dispatch (Dynamic), DispatchOf, Eff, Effect, (:>))
+import Effectful.Dispatch.Dynamic (send)
+import Effectful.Exception (Exception)
 import Numeric.Natural (Natural)
-import Shared.Effects.FileSystem (RoFileSystem, procHere)
-import Shared.Github.GraphQl (GraphQl (..), Variable (..))
-import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
-import Shared.Github.Rest (
-    ApiPath (..),
-    Headers,
-    ListResult (..),
-    RestResponse (..),
-    RestResult (..),
-    header,
-    headers,
- )
-import Shared.Show (firstLine)
-import Shared.Stored.HttpStatus (HttpStatus, parseHttpStatus)
-import Shared.Stored.StepArtifact (Sha, Url, shaText, urlText)
-import Shared.Stored.Words (tshow)
-import System.Exit (ExitCode (..))
-import System.Process (readCreateProcessWithExitCode)
-import System.Timeout (timeout)
-import Text.Read (readMaybe)
+import Shared.Github.GraphQl (GraphQl (..))
+import Shared.Github.PrView (PrRef (..), PrView (..))
+import Shared.Github.Rest (ApiPath, ListResult, RestResult)
+import Shared.Stored.StepArtifact (Sha, Url)
 
 data Gh :: Effect where
     PrView :: PrRef -> Gh m PrView
@@ -133,218 +89,3 @@ data RateLimit = RateLimit {remaining :: Natural, resetsAt :: UTCTime}
 -- | The account's GraphQL limit, or why it is not known. The read counts against no limit.
 rateLimit :: (Gh :> es) => Eff es (Either Text RateLimit)
 rateLimit = send ReadRateLimit
-
--- | The @gh@ on PATH.
-runGhIO :: (IOE :> es, RoFileSystem :> es) => Eff (Gh : es) a -> Eff es a
-runGhIO = runGhWith "gh"
-
-{- | The @gh@ at this path: absolute, or a bare name PATH finds. A relative
-path with a directory in it is not one: with a child's own directory, where
-it is looked up depends on the platform.
--}
-runGhWith ::
-    (IOE :> es, RoFileSystem :> es) => FilePath -> Eff (Gh : es) a -> Eff es a
-runGhWith gh = interpret $ \_ -> \case
-    PrView ref -> viewed <$> timed gh seconds "" (prViewArgs ref)
-    RestPost path payload ->
-        -- The body goes on stdin only: argv is visible to every process.
-        posted path
-            <$> timed
-                gh
-                restSeconds
-                (LazyText.unpack (encodeToLazyText payload))
-                (postArgs path)
-    RestList path -> pagesOf path <$> timed gh restSeconds "" (listArgs path)
-    PrMerge url headSha -> mergeSaid <$> timed gh restSeconds "" (mergeArgs url headSha)
-    ReadRateLimit ->
-        first ("gh api rate_limit: " <>) . limitRead
-            <$> timed gh seconds "" ["api", "-H", apiVersion, "rate_limit"]
-    GraphQlQuery query ->
-        timed gh seconds "" (graphqlArgs query)
-            >>= either (throwIO . GhOutage . ("gh api graphql: " <>)) pure . graphqlReply
-
--- | Exit code, stdout and stderr of @gh@, or 'Nothing' past its timeout.
-type Ran = Maybe (ExitCode, String, String)
-
-viewed :: Ran -> PrView
-viewed = \case
-    Nothing -> PrViewTimedOut seconds
-    Just (ExitSuccess, out, _) -> PrViewPrinted (Text.pack out)
-    Just (ExitFailure _, _, err) -> PrViewFailed (Text.pack err)
-
-posted :: ApiPath -> Ran -> RestResult
-posted path = \case
-    Nothing -> RestTimeout
-    -- gh exits 1 on an HTTP error status: still a response.
-    Just (_, out, err) ->
-        maybe (RestFailed (restWhy path err)) Responded (parseIncluded (Text.pack out))
-
-pagesOf :: ApiPath -> Ran -> ListResult
-pagesOf path = \case
-    Nothing -> ListTimeout
-    -- --slurp cannot take -i: exit 0 says every page answered, with no status to read.
-    Just (ExitSuccess, out, _) -> Listed . encodeUtf8 . Text.pack $ out
-    Just (ExitFailure _, _, err) -> ListFailed (restWhy path err)
-
-mergeSaid :: Ran -> Text
-mergeSaid = \case
-    Nothing -> "gh pr merge: " <> noReplyIn restSeconds
-    -- The lines after the first advise --admin.
-    Just (code, _, err) -> case firstLine err of
-        "" -> "gh pr merge said nothing: " <> tshow code
-        said -> said
-
-limitRead :: Ran -> Either Text RateLimit
-limitRead = \case
-    Nothing -> Left (noReplyIn seconds)
-    Just (ExitFailure _, _, err) -> Left (firstLine err)
-    Just (ExitSuccess, out, _) ->
-        first Text.pack $
-            parseEither graphqlLimit =<< eitherDecodeStrictText (Text.pack out)
-
-graphqlReply :: Ran -> Either Text Value
-graphqlReply = \case
-    Nothing -> Left (noReplyIn seconds)
-    Just (ExitSuccess, out, _) ->
-        first (("a reply that is no JSON: " <>) . Text.pack)
-            . eitherDecodeStrictText
-            . Text.pack
-            $ out
-    Just (ExitFailure _, out, err) -> maybe (Left (Text.pack err)) Right (partialReply out)
-
-noReplyIn :: Int -> Text
-noReplyIn limit = "no reply in " <> tshow limit <> " s"
-
--- | What @gh@ did on these arguments and this stdin, within the timeout in seconds.
-timed ::
-    (IOE :> es, RoFileSystem :> es) =>
-    FilePath -> Int -> String -> [String] -> Eff es Ran
-timed gh limit input args =
-    procHere gh args
-        >>= liftIO . timeout (limit * 1000000) . (`readCreateProcessWithExitCode` input)
-
-{- | The response @gh api -i@ printed: the status line, the header fields,
-a blank line, the body. gh ends the status line with LF and each field with
-CRLF; either is read. 'Nothing' for anything else, as gh's output when no
-response came.
--}
-parseIncluded :: Text -> Maybe RestResponse
-parseIncluded out = do
-    let (statusLine, rest) = line out
-    code <- statusCodeOf statusLine
-    (fields, payload) <- fieldsThenBody rest
-    pure (RestResponse code (headers fields) (encodeUtf8 payload))
-
--- | The status code of a status line, @HTTP/2.0 201 Created@ (RFC 9112 s4).
-statusCodeOf :: Text -> Maybe HttpStatus
-statusCodeOf statusLine = case Text.words statusLine of
-    version : code : _
-        | "HTTP/" `Text.isPrefixOf` version
-        , Text.length code == 3
-        , Text.all isDigit code ->
-            readMaybe (Text.unpack code) >>= parseHttpStatus
-    _ -> Nothing
-
--- | The fields up to the blank line, and the body after it; 'Nothing' with no blank line.
-fieldsThenBody :: Text -> Maybe ([(Text, Text)], Text)
-fieldsThenBody text
-    | Text.null text = Nothing
-    | otherwise = case line text of
-        ("", payload) -> Just ([], payload)
-        (field, rest) -> do
-            named <- fieldOf field
-            first (named :) <$> fieldsThenBody rest
-
--- | A field line's name and value, the value without its surrounding whitespace.
-fieldOf :: Text -> Maybe (Text, Text)
-fieldOf field = case Text.breakOn ":" field of
-    (name, value)
-        | not (Text.null name)
-        , Just rest <- Text.stripPrefix ":" value ->
-            Just (name, Text.strip rest)
-    _ -> Nothing
-
-{- | The first line, without its CRLF or LF, and the text after it. Text
-with no line break is one line, followed by nothing.
--}
-line :: Text -> (Text, Text)
-line text =
-    let (start, rest) = Text.breakOn "\n" text
-     in (Text.dropWhileEnd (== '\r') start, Text.drop 1 rest)
-
-postArgs :: ApiPath -> [String]
-postArgs (ApiPath path) =
-    [ "api"
-    , "-i"
-    , "--method"
-    , "POST"
-    , "-H"
-    , apiVersion
-    , Text.unpack path
-    , "--input"
-    , "-"
-    ]
-
--- | Every page, 100 a page, the most GitHub serves.
-listArgs :: ApiPath -> [String]
-listArgs (ApiPath path) =
-    [ "api"
-    , "--paginate"
-    , "--slurp"
-    , "-H"
-    , apiVersion
-    , Text.unpack path <> "?per_page=100"
-    ]
-
--- | The REST API version every call pins: the one the poster's probes ran on.
-apiVersion :: String
-apiVersion = "X-GitHub-Api-Version: 2022-11-28"
-
-restWhy :: ApiPath -> String -> Text
-restWhy (ApiPath path) err = "gh api " <> path <> ": " <> Text.pack err
-
-{- | A partial result, which gh exits 1 on: a reply whose @data@ is a
-non-null object (GraphQL spec, September 2026, 7.1.3 and 7.1.5). A request
-error has no @data@ and a failed execution has it null: neither is one.
--}
-partialReply :: String -> Maybe Value
-partialReply out = case eitherDecodeStrictText (Text.pack out) of
-    Right reply@(Object o) | Just (Object _) <- KeyMap.lookup "data" o -> Just reply
-    _ -> Nothing
-
-prViewArgs :: PrRef -> [String]
-prViewArgs ref = ["pr", "view"] <> which <> ["--json", Text.unpack prViewFields]
-  where
-    which = case ref of
-        BranchPr -> []
-        PrAt url -> [Text.unpack (urlText url)]
-
-mergeArgs :: Url -> Sha -> [String]
-mergeArgs url headSha =
-    ["pr", "merge", Text.unpack (urlText url), "--squash", "--match-head-commit"]
-        <> [Text.unpack (shaText headSha)]
-
-graphqlLimit :: Value -> Parser RateLimit
-graphqlLimit = withObject "rate_limit" $ \o -> do
-    limit <- o .: "resources" >>= (.: "graphql")
-    RateLimit
-        <$> limit .: "remaining"
-        <*> (posixSecondsToUTCTime . fromInteger <$> limit .: "reset")
-
--- | Each variable with the flag 'Variable' names for its type.
-graphqlArgs :: GraphQl -> [String]
-graphqlArgs query =
-    ["api", "graphql", "-f", "query=" <> Text.unpack query.document]
-        <> foldMap variable query.variables
-  where
-    variable (name, value) = case value of
-        StringVariable text -> ["-f", Text.unpack (name <> "=" <> text)]
-        IntVariable n -> ["-F", Text.unpack name <> "=" <> show n]
-
--- | How long a @gh@ call may take: @gh pr view@ then goes on without GitHub, a query throws.
-seconds :: Int
-seconds = 10
-
--- | How long a REST call may take: a review of 30 comments of 60 KB each is slow.
-restSeconds :: Int
-restSeconds = 60

@@ -720,7 +720,7 @@ data Layer
       LogEffect
     | -- | what a run speaks to its agents
       Protocol
-    | -- | the effects every command shares, each with its IO interpreter
+    | -- | the effects every command shares, each with its real code in @Impl@
       Effects
     | -- | the effects that speak the words of the commands
       CommandEffects
@@ -1017,14 +1017,24 @@ inLayer = \case
         , "Shared.Effects.Console"
         , "Shared.Effects.Environment"
         , "Shared.Effects.FileSystem"
+        , "Shared.Effects.Impl.Clock"
+        , "Shared.Effects.Impl.Console"
+        , "Shared.Effects.Impl.Environment"
+        , "Shared.Effects.Impl.FileSystem"
+        , "Shared.Effects.Impl.Random"
         , "Shared.Effects.Random"
         ]
     CommandEffects ->
         [ "Facts.Review.Effects.Ctx"
+        , "Facts.Review.Effects.Impl.Ctx"
+        , "Processes.Chief.Effects.Impl.Sessions"
         , "Processes.Chief.Effects.Sessions"
+        , "Processes.Hooks.Effects.Impl.Listener"
         , "Processes.Hooks.Effects.Listener"
         , "Shared.Effects.Git"
         , "Shared.Effects.Github"
+        , "Shared.Effects.Impl.Git"
+        , "Shared.Effects.Impl.Github"
         ]
     Commands ->
         [ "App.Command"

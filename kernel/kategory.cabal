@@ -64,6 +64,13 @@ library shared
     Shared.Effects.FileSystem
     Shared.Effects.Git
     Shared.Effects.Github
+    Shared.Effects.Impl.Clock
+    Shared.Effects.Impl.Console
+    Shared.Effects.Impl.Environment
+    Shared.Effects.Impl.FileSystem
+    Shared.Effects.Impl.Git
+    Shared.Effects.Impl.Github
+    Shared.Effects.Impl.Random
     Shared.Effects.Random
     Shared.Github.GraphQl
     Shared.Github.PrView
@@ -195,6 +202,7 @@ library joined-run
     App.Store.Spans
     App.Upgrader.Shell
     App.Views
+    Processes.Chief.Effects.Impl.Sessions
     Processes.Chief.Effects.Sessions
     Processes.Chief.Logic.Acts
     Processes.Chief.Logic.ChiefAdmin
@@ -228,6 +236,7 @@ library joined-run
     Processes.Handover.Logic.Relay
     Processes.Handover.View.Packet
     Processes.Handover.View.Resume
+    Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
     Processes.Hooks.Logic.Hook
@@ -398,6 +407,7 @@ library facts-review
     Facts.Review.Data.Stored.Step.Review
     Facts.Review.Data.Stored.Step.ReviewRun
     Facts.Review.Effects.Ctx
+    Facts.Review.Effects.Impl.Ctx
     Facts.Review.Logic.Adr
     Facts.Review.Logic.Cause
     Facts.Review.Logic.Clamp

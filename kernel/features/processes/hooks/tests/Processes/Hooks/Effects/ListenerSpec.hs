@@ -12,12 +12,8 @@ import Network.Socket (
     tupleToHostAddress,
  )
 import Network.Socket qualified as Socket
-import Processes.Hooks.Effects.Listener (
-    Ended (..),
-    bound,
-    listen,
-    runListenerIO,
- )
+import Processes.Hooks.Effects.Impl.Listener (bound, runListenerIO)
+import Processes.Hooks.Effects.Listener (Ended (..), listen)
 import Processes.Hooks.Workflows.Listener (Port, parsePort)
 import Shared.Testlib.FreePort qualified as FreePort
 import Test.Hspec (Spec, describe, expectationFailure, it, shouldBe)

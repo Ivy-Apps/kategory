@@ -244,8 +244,9 @@ import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (slotText)
 import Facts.Review.Data.Stored.Slot qualified as Review
 import Facts.Review.Data.Stored.Step.ReviewRun qualified as ReviewRun
-import Facts.Review.Effects.Ctx (Ctx, runCtxIO)
+import Facts.Review.Effects.Ctx (Ctx)
 import Facts.Review.Effects.Ctx qualified as Ctx
+import Facts.Review.Effects.Impl.Ctx (runCtxIO)
 import Facts.Review.Logic.Adr qualified as Adr
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.DiffLines qualified as DiffLines
@@ -279,11 +280,11 @@ import Processes.Chief.Data.Stored.Event (
     ItemKey,
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
+import Processes.Chief.Effects.Impl.Sessions (runSessionsIO)
 import Processes.Chief.Effects.Sessions (
     SessionState (..),
     Sessions,
     liveSessions,
-    runSessionsIO,
     sessionReach,
     sessionState,
  )
@@ -388,7 +389,8 @@ import Processes.Handover.View.Resume (
  )
 import Processes.Handover.View.Resume qualified as Resume
 import Processes.Hooks.Data.Stored.Observation qualified as Observation
-import Processes.Hooks.Effects.Listener (Ended (..), Listener, runListenerIO)
+import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
+import Processes.Hooks.Effects.Listener (Ended (..), Listener)
 import Processes.Hooks.Effects.Listener qualified as Listener
 import Processes.Hooks.Logic.Binding (
     Lookup (..),
@@ -554,23 +556,25 @@ import Run.Strictness (Hatch, Strictness (..), spawning, strictness)
 import Run.Table (Steps, familyOf, parseRoles, parseSteps)
 import Run.Wake qualified as Wake
 import Shared.Backoff (fractionOf)
-import Shared.Effects.Clock (Clock, runClockIO)
+import Shared.Effects.Clock (Clock)
 import Shared.Effects.Clock qualified as Clock
-import Shared.Effects.Console (Console, runConsoleIO, useUtf8)
+import Shared.Effects.Console (Console)
 import Shared.Effects.Console qualified as Console
-import Shared.Effects.Environment (Environment, lookupEnv, runEnvironmentIO)
-import Shared.Effects.FileSystem (
-    RoFileSystem,
-    WrFileSystem,
-    keepDescriptors,
-    runFileSystemIO,
- )
+import Shared.Effects.Environment (Environment, lookupEnv)
+import Shared.Effects.FileSystem (RoFileSystem, WrFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
-import Shared.Effects.Git (Git, runGitIO)
+import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
-import Shared.Effects.Github (Gh, runGhIO)
+import Shared.Effects.Github (Gh)
 import Shared.Effects.Github qualified as Gh
-import Shared.Effects.Random (Random, randomBytes, runRandomIO)
+import Shared.Effects.Impl.Clock (runClockIO)
+import Shared.Effects.Impl.Console (runConsoleIO, useUtf8)
+import Shared.Effects.Impl.Environment (runEnvironmentIO)
+import Shared.Effects.Impl.FileSystem (keepDescriptors, runFileSystemIO)
+import Shared.Effects.Impl.Git (runGitIO)
+import Shared.Effects.Impl.Github (runGhIO)
+import Shared.Effects.Impl.Random (runRandomIO)
+import Shared.Effects.Random (Random, randomBytes)
 import Shared.Github.PrView (PrRef (BranchPr))
 import Shared.Github.Rest (
     ApiPath (..),

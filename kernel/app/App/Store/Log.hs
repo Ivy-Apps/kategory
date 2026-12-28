@@ -136,7 +136,8 @@ import Run.EventCodec (
     runRow,
  )
 import Run.Lifecycle (StatusCase (ActiveCase), statusName)
-import Shared.Effects.Environment (Environment, lookupEnv, runEnvironmentIO)
+import Shared.Effects.Environment (Environment, lookupEnv)
+import Shared.Effects.Impl.Environment (runEnvironmentIO)
 import Shared.Stored.Artifact (Blob, Sha256, digestText)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.Fuel (parseByName)
