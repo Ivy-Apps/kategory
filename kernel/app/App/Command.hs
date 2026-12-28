@@ -274,6 +274,7 @@ import Processes.Chief.Logic.ChiefArchive (Ended (..), Ending (..))
 import Processes.Chief.Logic.ChiefMerge (Judged (..))
 import Processes.Chief.Logic.ChiefStart (
     Ask (Ask),
+    Building (Building),
     NewAgent (NewAgent),
     Revive (Revive),
     Round (Round),
@@ -434,6 +435,7 @@ import Shared.Stored.Id (
     sliceIdText,
  )
 import Shared.Stored.Id qualified as Event (SessionId (..))
+import Shared.Stored.ItemId (parseItemId)
 import Shared.Stored.Problem (Problem)
 import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, parseQId, qidText)
@@ -621,7 +623,8 @@ which one did and how.
 -}
 data ChiefStep
     = CheckChief
-    | LogLaunch AgentLaunch
+    | -- | The launch, and the roadmap item it builds, if it builds one.
+      LogLaunch AgentLaunch (Maybe Building)
     | -- | The run, and the session started for it.
       LogRevive RunId Event.SessionId (Maybe Handle)
     | -- | The item the round is for.
@@ -2225,10 +2228,10 @@ commandInfo steps scope argv =
         sub
             "launched"
             "Log an agent chief launched, to chief's run wherever it is called: the same launch again logs nothing"
-            ( ( \repo worktree branch title session ->
+            ( ( \repo worktree branch title session building ->
                     first
                         (\failure -> failure {fixes = pure "state chief launched --help"})
-                        ( Chief . LogLaunch
+                        ( (\launch -> Chief . LogLaunch launch)
                             <$> ( AgentLaunch
                                     <$> repoOf repo
                                     <*> absoluteWorktree "--worktree" worktree
@@ -2239,6 +2242,7 @@ commandInfo steps scope argv =
                                     <*> (titleText <$> sessionTitleOf title)
                                     <*> sessionIdOf session
                                 )
+                            <*> traverse buildingAt building
                         )
               )
                 <$> textOption "repo" "<owner/name>" "the GitHub repo it works in"
@@ -2246,7 +2250,23 @@ commandInfo steps scope argv =
                 <*> textOption "branch" "<b>" "its branch"
                 <*> textOption "title" "<t>" "its session's title, one line"
                 <*> textOption "session" "<id>" "its session's id"
+                <*> optional
+                    ( (,)
+                        <$> textOption "roadmap-item" "<item>" "the roadmap item it builds"
+                        <*> many
+                            ( textOption
+                                "base"
+                                "<item>"
+                                "an item whose branch it builds on; repeatable, only with --roadmap-item"
+                            )
+                    )
             )
+    buildingAt (item, bases) =
+        Building
+            <$> itemAt "--roadmap-item" item
+            <*> (Set.fromList <$> traverse (itemAt "--base") bases)
+    -- The launcher hands back an id the kernel printed from its log, so the log's rule reads it.
+    itemAt flag raw = first (usage (flag <> " " <> raw)) (parseItemId raw)
     chiefRevived =
         sub
             "revived"

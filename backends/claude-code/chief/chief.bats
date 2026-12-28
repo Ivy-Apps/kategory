@@ -28,7 +28,7 @@ setup() {
 
   stub state 'echo "state $*" >>"$CALLS"
 case "$1 $2" in
-  "chief start") cat "$PLANNED" ;;
+  "chief start") echo "$CHIEF_SESSIONS" >"$WORK/sessions-program"; cat "$PLANNED" ;;
   "chief launched") echo "logged: launched"; exit "${LAUNCHED_EXIT:-0}" ;;
   "chief check") echo abc123 ;;
   "chief close-issue")
@@ -76,7 +76,7 @@ plan() {
   jq -n --arg session "$new_id" --arg worktree "$WORK/worktree" --arg prompt "$prompt" '{
     session: $session, title: "fix the parser", worktree: $worktree,
     prompt: $prompt, dead: [], tmux_gone: [], item: null,
-    case: {kind: "launch", repo: "Owner/name", branch: "b"}
+    case: {kind: "launch", repo: "Owner/name", branch: "b", roadmap: null}
   } | '"$1" >"$PLANNED"
 }
 
@@ -121,6 +121,31 @@ state chief start new --repo /r --goal two  words
 state chief launched --repo Owner/name --worktree $WORK/worktree --branch b --title fix the parser --session $new_id
 tmux -L $tmux new-session -d -s $tmux -c $WORK/worktree -x 200 -y 50 claude --flavor-flag --session-id $new_id --name fix the parser --remote-control fix the parser $prompt
 END
+}
+
+@test "a launch for a roadmap item is recorded with the item and each of its bases" {
+  local bases flags
+  while IFS='|' read -r bases flags; do
+    : >"$CALLS"
+    rm -f "$ALIVE"/* "$TMUX_SESSIONS"/*
+    plan ".case.roadmap = {item: \"upper\", bases: $bases}"
+
+    run --separate-stderr chief start new
+
+    [ "$status" -eq 0 ] || fail "$bases: exit $status: $stderr"
+    grep -qxF "state chief launched --repo Owner/name --worktree $WORK/worktree --branch b --title fix the parser --session $new_id $flags" "$CALLS" ||
+      fail_showing "$CALLS" "$bases: not recorded with $flags"
+  done <<END
+[]|--roadmap-item=upper
+["lower", "-v1.2"]|--roadmap-item=upper --base=lower --base=-v1.2
+END
+}
+
+@test "the kernel's start is told which program answers for a session, whatever the caller's environment says" {
+  CHIEF_SESSIONS=/tmp/always-idle run --separate-stderr chief start new
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  [ "$(cat "$WORK/sessions-program")" = /store/claude-sessions ] || fail_showing "$WORK/sessions-program" "another program"
 }
 
 @test "a revive starts in a tmux session named after its run, and records no launch" {
@@ -191,7 +216,8 @@ END
 
 @test "an answer without a field, or of an unknown kind, starts nothing" {
   local broken
-  for broken in 'del(.dead)' '.prompt = null' '.case.kind = "move"' 'del(.case.branch)' '.dead = ["a b"]'; do
+  for broken in 'del(.dead)' '.prompt = null' '.case.kind = "move"' 'del(.case.branch)' '.dead = ["a b"]' \
+    'del(.case.roadmap)' '.case.roadmap = {item: "upper"}' '.case.roadmap = {item: "upper", bases: ["a b"]}'; do
     plan "$broken"
     run --separate-stderr chief start new
     [ "$status" -eq 1 ] || fail "$broken: exit $status: $stderr"

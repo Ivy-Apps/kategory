@@ -107,6 +107,7 @@ spec = describe "state chief start over the doubles" $ do
                                                     [ "kind" .= ("launch" :: Text)
                                                     , "repo" .= ("acme/widget" :: Text)
                                                     , "branch" .= ("fix/a" :: Text)
+                                                    , "roadmap" .= Null
                                                     ]
                                             ]
                                         )

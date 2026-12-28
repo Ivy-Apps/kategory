@@ -350,6 +350,7 @@ import Processes.Chief.Logic.ChiefMerge (
 import Processes.Chief.Logic.ChiefMerge qualified as ChiefMerge
 import Processes.Chief.Logic.ChiefStart (
     Ask (..),
+    Building,
     NewAgent (..),
     Revive (..),
     Round (..),
@@ -3259,7 +3260,7 @@ execute steps = \case
 executeChief :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
 executeChief = \case
     CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
-    LogLaunch launch -> saying $ chiefLaunched launch
+    LogLaunch launch building -> saying $ chiefLaunched launch building
     LogRevive run session item -> saying $ chiefRevived run session item
     LogRound handle -> saying $ chiefActs ChiefEvent.RoundStarted (pure handle)
     MergeChief pr judged -> saying $ chiefMerge pr judged
@@ -4920,22 +4921,31 @@ agentsNamed = Text.intercalate ", " . map Advice.atWorkName . toList
 {- | @state chief launched@: the launch logged to the run this session leads
 as chief, found in the store and not by the directory. Chief launches another
 session, never its own. A session is launched once: the same launch again logs
-nothing, other facts for its session are refused.
+nothing, other facts for its session are refused. The start of the roadmap item
+it builds is logged with it, both or none.
 -}
 chiefLaunched ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
-    AgentLaunch -> Eff es (Either Failure Text)
-chiefLaunched launch =
+    AgentLaunch -> Maybe Building -> Eff es (Either Failure Text)
+chiefLaunched launch building =
     onChiefLog launched
   where
     launched stamp run chief
-        | stamp.session == Just launch.session = ([], Left (launchedItself launch))
+        | stamp.session == Just launch.session =
+            ([], Left (launchedItself launch building))
         | otherwise =
-            case find ((== launch.session) . (.session)) (launches (keptEvents run)) of
+            case find ((== launch.session) . (.session)) (launches kept) of
                 Just known
-                    | known == launch -> ([], Right (saidIn chief))
+                    | known == launch
+                    , ChiefStart.buildingOf launch.session kept == building ->
+                        ([], Right (saidIn chief))
                     | otherwise -> ([], Left (launchedOtherwise chief launch.session))
-                Nothing -> (saidIn chief <$) <$> loggedOnRun stamp run (OfEngine (Launched launch))
+                Nothing -> (saidIn chief <$) <$> loggedAll stamp run (map (Cli,) events)
+      where
+        kept = keptEvents run
+    events =
+        OfEngine (Launched launch)
+            : map (ChiefStart.buildingEvent launch.session) (toList building)
     saidIn chief =
         "launch of session "
             <> sessionText launch.session
@@ -6604,26 +6614,33 @@ repoNotNamed run repo =
         )
 
 -- | A launch that names chief's own session as the launched agent's.
-launchedItself :: AgentLaunch -> Failure
-launchedItself launch =
+launchedItself :: AgentLaunch -> Maybe Building -> Failure
+launchedItself launch building =
     Failure
         BadInput
         ("session " <> sessionText launch.session)
         "it is this session, chief's own, not the launched agent's"
         ( pure
             ( Text.unwords
-                [ "state chief launched"
-                , "--repo " <> Artifact.repoText launch.repo
-                , "--worktree " <> shellWord (pathText launch.worktree)
-                , "--branch " <> shellWord (Artifact.branchText launch.branch)
-                , "--title " <> shellWord (nonBlankText launch.title)
-                , "--session " <> Commands.slot Commands.IdSlot
-                ]
+                ( [ "state chief launched"
+                  , "--repo " <> Artifact.repoText launch.repo
+                  , "--worktree " <> shellWord (pathText launch.worktree)
+                  , "--branch " <> shellWord (Artifact.branchText launch.branch)
+                  , "--title " <> shellWord (nonBlankText launch.title)
+                  , "--session " <> Commands.slot Commands.IdSlot
+                  ]
+                    <> foldMap itemFlags building
+                )
                 `commented` "the launched agent's session id"
             )
         )
+  where
+    itemFlags built =
+        itemFlag "--roadmap-item " built.item
+            : map (itemFlag "--base ") (toList built.bases)
+    itemFlag flag item = flag <> shellWord (Roadmap.itemIdText item)
 
--- | A launch of a session the run already logged with another repo, worktree, branch or title.
+-- | A launch of a session the run already logged with another repo, worktree, branch, title or roadmap item.
 launchedOtherwise :: RunId -> SessionId -> Failure
 launchedOtherwise run session =
     Failure
@@ -6632,7 +6649,7 @@ launchedOtherwise run session =
         ("run " <> runIdText run <> " logged its launch with other facts")
         ( pure
             ( ("state dump " <> runIdText run)
-                `commented` "its launched line: repeat those facts, or name the session launched now"
+                `commented` "its launched line, and its roadmap_item_building line if it has one: repeat those facts, or name the session launched now"
             )
         )
 
@@ -7227,7 +7244,7 @@ launchText session title repo worktree prompt earlier branch item =
             , prompt
             , dead = ChiefStart.maybeLive earlier
             , item
-            , kind = ChiefStart.Launch repo branch
+            , kind = ChiefStart.Launch repo branch Nothing
             }
 
 -- | The start as the one JSON line its launcher reads.
