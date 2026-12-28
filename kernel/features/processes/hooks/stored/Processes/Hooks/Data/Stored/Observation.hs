@@ -8,8 +8,9 @@ The pattern, for a new observation:
 * a case here, its data in nominal types and closed SUMs, never a bare
   string for a kind;
 * its own wire type in 'observationType', version 1, and its payload in
-  "Run.Codec" ('Run.Codec.observationData', and its decoder in
-  'Run.Codec.observationReaders');
+  "Processes.Hooks.Data.Stored.Codec"
+  ('Processes.Hooks.Data.Stored.Codec.observationData', and its decoder in
+  'Processes.Hooks.Data.Stored.Codec.observationReaders');
 * a generator in @run/testlib/Run/Testlib/ObservationGen.hs@ and a payload golden
   @golden/payload/<type>.json@ with one line per case of its unions;
 * its frozen fixture @golden/events/<type>/v1.json@, one payload, and its

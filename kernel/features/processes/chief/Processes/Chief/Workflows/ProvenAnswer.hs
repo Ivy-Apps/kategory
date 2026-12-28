@@ -16,9 +16,8 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Questions.Data.Stored.Decider (Proof (..))
-import Facts.Questions.Data.Stored.Question (kindName, replyWords)
-import Facts.Review.Logic.Verification (quoteText)
+import Facts.Questions.Api (Proof (..), kindName, replyWords)
+import Facts.Review.Api (quoteText)
 import Processes.Chief.Logic.ProvenAnswer (
     Claim (..),
     ClaimedSource (..),

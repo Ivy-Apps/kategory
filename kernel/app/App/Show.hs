@@ -83,7 +83,7 @@ import Engine.Run.Stored.Principal (
     Principal (ByRole),
  )
 import Engine.Run.Stored.Weight (byWeight)
-import Facts.Gaps.Data.Stored.Gap (
+import Facts.Gaps.Api (
     Closure (..),
     Evidence (..),
     Gap (..),
@@ -95,56 +95,61 @@ import Facts.Gaps.Data.Stored.Gap (
     gapTextText,
     severityText,
  )
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Notes.Data.Stored.Instruction (Instruction (..))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Decider (
+import Facts.Gaps.Api qualified as Gap
+import Facts.Notes.Api (Instruction (..))
+import Facts.Questions.Api (
+    Asker (..),
+    Asking (..),
     Decider (..),
+    Pending (..),
     Proof (..),
     ProofSource (..),
- )
-import Facts.Questions.Data.Stored.Question (
     Proposal (weight),
     Question (..),
+    Waits (..),
     kindName,
     otherNote,
     replyText,
     replyWords,
     rulingLine,
  )
-import Facts.Review.Data.Stored.BodyKind (Reader (Verifier))
-import Facts.Review.Data.Stored.Finding (
+import Facts.Review.Api (
     Decision (..),
     Finding (..),
+    Placed (..),
+    Reader (Verifier),
+    ReviewerId (..),
+    Slot (..),
+    Tiered (..),
+    VerifierGroup,
+    fenced,
     findingIdText,
     locationPath,
     locationText,
+    originText,
+    packet,
+    quoteText,
+    readerSources,
+    slotText,
+    verifierText,
  )
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Reviewer (ReviewerId (..), originText)
-import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..), slotText)
-import Facts.Review.Data.Stored.Source qualified as Log (Diff (..))
-import Facts.Review.Data.Stored.Verification (VerifierGroup)
+import Facts.Review.Api qualified as Finding
+import Facts.Review.Api qualified as Log
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Fence (fenced)
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Seed (Tiered (..))
-import Facts.Review.Logic.Verification (quoteText)
 import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Review.View.Packet (packet, readerSources, verifierText)
-import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceJob (..))
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
-import Facts.Workgraph.Logic.Epic (
+import Facts.Workgraph.Api (
     Epic,
+    Slice (..),
+    SliceJob (..),
+    TaskWork,
     epicBranch,
     epicPr,
     epicRepo,
     stageName,
  )
+import Facts.Workgraph.Api qualified as Fan
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
-import Facts.Workgraph.Logic.Task (TaskWork)
-import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.RelayedAnswer (
