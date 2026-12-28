@@ -40,7 +40,7 @@ _quiet:
       echo "ERROR: deslop check . must check the modules and warn of nothing." >&2
       exit 1
     }
-    accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml | sed "$quoted")
+    accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml 2>&1 | sed "$quoted") || { printf '%s\n' "$accepted" >&2; exit 1; }
     [[ -z $accepted ]] || {
       printf 'ERROR: deslop/baseline.yaml may accept only a path Deslop cannot resolve. Fix these:\n%s\n' "$accepted" >&2
       exit 1
