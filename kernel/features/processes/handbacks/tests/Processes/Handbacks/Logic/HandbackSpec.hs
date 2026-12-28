@@ -18,13 +18,11 @@ import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Gaps.Data.Stored.Gap (
     Gap (..),
     GapArea (..),
-    GapKind (Process, Tool),
-    GapLine (..),
+    GapKind (Tool),
     GapSource (Code),
-    Severity (Blocker, Papercut),
+    Severity (Papercut),
  )
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Gaps.Testlib.GapGen (gapText, genGapLine)
+import Facts.Gaps.Testlib.GapGen (gapText)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
@@ -49,7 +47,6 @@ import Run.Codec (parseStopLine)
 import Run.Event (
     Event (
         Asked,
-        Gapped,
         HandedBack,
         SliceAdded,
         SliceChanged,
@@ -83,7 +80,7 @@ import Shared.Stored.StepArtifact (
     Url (..),
     nonNone,
  )
-import Shared.Stored.Text (oneLineText)
+import Shared.Stored.Text (knownVerbatim, oneLineText)
 import Shared.Testlib.IdGen (genRunId)
 import Shared.Testlib.Spelled (oneLine, run, runId, sliceId, titled)
 import Shared.Testlib.TaskFixtures (plainTask, refTo, roundTask, sha)
@@ -127,15 +124,26 @@ spec = describe "Processes.Handbacks.Logic.Handback" $ do
                     , touches = Just (Set.fromList [Auth, DataModel])
                     }
 
-    it "reads every Gap: line below line 1, list items and indented ones too" $
-        (.gaps)
-            <$> parseHandback
-                "READY done\nGap: code tool papercut slow grep\n- Gap: harness process blocker no runner\n  * Gap: odd words\n"
-            `shouldBe` Right
-                [ WellFormed Code Tool Papercut (gapText "slow grep")
-                , WellFormed Gap.Harness Process Blocker (gapText "no runner")
-                , Malformed (gapText "odd words")
-                ]
+    describe "a hand-back's Gap: and Decided: lines" $ do
+        let area = GapArea (oneLine "research")
+            fixer = AgentRole "fixer"
+            report =
+                "Decided: on line 1\nGap: code tool papercut slow grep\n- Decided: kept SQLite\n  * Decided IMPORTANT: dropped the cache\nGap: odd words\nDecided:  \nRun: no:run\n"
+        it "log below line 1, in order, by the worker that sent them, though its trailers do not parse" $
+            loggedLines area fixer report
+                `shouldBe` [ LoggedGap
+                                (Gap Code Tool Papercut area (gapText "slow grep") fixer [])
+                           , LoggedDecision fixer Routine (knownVerbatim "kept SQLite")
+                           , LoggedDecision fixer Important (knownVerbatim "dropped the cache")
+                           ]
+
+        it "log nothing when malformed or blank, and are told apart" $
+            unloggedLines report
+                `shouldBe` [MalformedGap (gapText "odd words"), BlankDecision]
+
+        it "are no prose, blank ones neither" $
+            proseLines ("READY\nI looked.\n" <> Text.unlines (drop 1 (Text.lines report)))
+                `shouldBe` ["I looked."]
 
     it
         "hands a re-plan stop up as a plan found wrong, not as a question asked (law Re-plan)"
@@ -421,38 +429,6 @@ typing = describe "typeHandback" $ do
         typed atImplement "implementer" "NEEDS_DECISION stuck: two stores"
             `shouldBe` Right
                 (Typed [stuckAsked "two stores", slicesEnd 1 BriefHandedOver] Nothing)
-
-    it
-        "keeps a question's qid when its hand-back names gaps, each well-formed one met at the step it closes"
-        $ fmap
-            ( \typed' ->
-                ( [asking.question.qid | Asked asking _ <- typed'.events]
-                , [(gap.text, gap.area) | Gapped gap <- typed'.events]
-                )
-            )
-            ( typed
-                atImplement
-                "implementer"
-                "NEEDS_DECISION stuck: two stores\nGap: harness tool papercut slow grep\nGap: setup ci slowdown flaky runner"
-            )
-            `shouldBe` Right
-                ( [QId run 7]
-                ,
-                    [ (gapText "slow grep", GapArea (oneLine "implement_slice"))
-                    , (gapText "flaky runner", GapArea (oneLine "implement_slice"))
-                    ]
-                )
-
-    it
-        "accepts a hand-back with a malformed or sourceless Gap: line, logging no gap for it"
-        $ fmap
-            (\typed' -> [gap.text | Gapped gap <- typed'.events])
-            ( typed
-                atImplement
-                "implementer"
-                "NEEDS_DECISION stuck: two stores\nGap: harness tool papercut slow grep\nGap: tool papercut no source\nGap: odd words"
-            )
-            `shouldBe` Right [gapText "slow grep"]
 
     it "leaves a plan found wrong to the run to triage" $
         typedOn Nothing atFix "fixer" "NEEDS_DECISION plan wrong: no such table"
@@ -805,7 +781,7 @@ parsed :: Text -> Handback
 parsed = either (error . Text.unpack . refusalText) id . parseHandback
 
 blank :: Maybe Token -> Handback
-blank token = Handback token Nothing Nothing Nothing Nothing Nothing Nothing [] []
+blank token = Handback token Nothing Nothing Nothing Nothing Nothing Nothing []
 
 genHandback :: Gen Handback
 genHandback =
@@ -820,7 +796,6 @@ genHandback =
             <*> Gen.maybe (Gen.integral (Range.linear 1 9))
             -- A Remaining: line that says none parses as no line.
             <*> Gen.maybe (Gen.mapMaybe nonNone genWords)
-            <*> Gen.list (Range.linear 0 3) genGapLine
             <*> Gen.list (Range.linear 0 2) genWords
   where
     genWords =

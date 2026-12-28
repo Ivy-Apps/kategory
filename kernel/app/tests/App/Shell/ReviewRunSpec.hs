@@ -1937,13 +1937,17 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 succeeded
                     =<< stateIn
                         world
-                        (encodeUtf8 (verdictsOf [proven major]))
+                        ( encodeUtf8
+                            (verdictsOf [proven major] <> "\nGap: harness tool papercut slow grep\n")
+                        )
                         ["handback", "verifier", "--verifier", "1"]
             rows <- logRows world
             advised <- called world ["next"]
 
             map (payloadAt "finding") (ofType "verified" rows)
                 `shouldBe` [Just (Aeson.String "1.blockers.1")]
+            map (payloadAt "text") (ofType "gap" rows)
+                `shouldBe` [Just (Aeson.String "slow grep")]
             take 1 advised `shouldBe` [handbackAdvice]
 
         it
@@ -1966,11 +1970,14 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             spawnVerifier world "v1" "1"
             strictHatchRefused
                 world
-                (encodeUtf8 (verdictsOf [proven major]))
+                ( encodeUtf8
+                    (verdictsOf [proven major] <> "\nGap: harness tool papercut slow grep\n")
+                )
                 ["handback", "verifier", "--verifier", "1"]
                 "a hand-back given by hand"
                 lostHandback
             count "verified" world `shouldReturn` 0
+            count "gap" world `shouldReturn` 0
 
     describe "a review's risk loop" $ do
         it

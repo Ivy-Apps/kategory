@@ -30,6 +30,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
 import Engine.Graph.Flow (AgentRole (..), scopePath)
 import Engine.Graph.Step (StateName (..))
+import Engine.Run.Stored.Decision (decisionLine)
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -51,7 +52,7 @@ import Hedgehog.Range qualified as Range
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (NoArea, NoToken, Why))
-import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRefused))
+import Processes.Hooks.Data.Stored.Observation (Observation (DecisionMade, HandbackRefused))
 import Run.Event (
     Envelope (..),
     Event (
@@ -444,6 +445,74 @@ spec = describe "state-hook over the doubles" $ do
                         [(gap.reporter, gapTextText gap.text) | Gapped gap <- events]
                             `shouldBe` [(AgentRole "ci-fixer", "the CI log is cut")]
 
+            let byHook report world =
+                    hook world "handback" (handedBackBy "implementer" "a1" report)
+                byPipe report world =
+                    stateIn world (encodeUtf8 report) ["handback", "implementer", "--slice", "s1"]
+                noted = "Gap: harness tool papercut slow grep\nDecided: kept SQLite\n" :: Text
+                refusedReport = "READY done\nTouches: kernel src\n" <> noted
+                linesIn events =
+                    [gapTextText gap.text | Gapped gap <- events]
+                        <> [decisionLine decision | Observed (DecisionMade decision) <- events]
+            for_
+                [ ("the hook, then the hook", byHook, byHook)
+                , ("the hook, then the lead's pipe", byHook, byPipe)
+                , ("the lead's pipe, then the lead's pipe", byPipe, byPipe)
+                ]
+                $ \(routes, refusedBy, retriedBy) ->
+                    it ("logs a refused hand-back's lines, and its retry's new one alone, by " <> routes) $
+                        \world -> do
+                            sliceBound world
+                            before' <- logged world
+
+                            _ <- refusedBy refusedReport world
+                            refused <- map (.event) <$> logged world `gainedSince` before'
+                            _ <-
+                                retriedBy
+                                    ("READY done\n" <> noted <> "Decided IMPORTANT: no cache\n")
+                                    world
+                            both <- map (.event) <$> logged world `gainedSince` before'
+
+                            let once = ["slow grep", "by worker implementer: kept SQLite"]
+                            (linesIn refused, linesIn both)
+                                `shouldBe` (once, once <> ["by worker implementer, important: no cache"])
+
+            it "tells a blank Decided: line's fix, logging nothing for it" $ \world -> do
+                sliceBound world
+
+                said <- byHook "READY done\nDecided:\n" world
+                events <- map (.event) <$> logged world
+
+                linesIn events `shouldBe` []
+                contextOf said
+                    `shouldSatisfy` any
+                        ("state: fix: state record decision \"<words>\"" `Text.isInfixOf`)
+
+            it "names a question by its own row, past the lines logged before it" $ \world -> do
+                sliceBound world
+
+                _ <- byHook ("NEEDS_DECISION stuck: two stores\n" <> noted) world
+                envelopes <- logged world
+
+                [ (qidText asking.question.qid, tshow envelope.seq)
+                    | envelope <- envelopes
+                    , Asked asking _ <- [envelope.event]
+                    ]
+                    `shouldSatisfy` \case
+                        [(qid, seq')] -> (":" <> seq') `Text.isSuffixOf` qid
+                        _ -> False
+
+            it "logs the same line of two roles piped with no agent id, once each" $ \world -> do
+                _ <- tenXAtFanOutOf world [plainTask "t1" []]
+                before' <- logged world
+
+                for_ ["ci-fixer", "fixer", "fixer"] $ \role ->
+                    succeeded =<< stateIn world "READY fixed\nDecided: kept SQLite\n" ["handback", role]
+                events <- map (.event) <$> logged world `gainedSince` before'
+
+                linesIn events
+                    `shouldBe` ["by worker ci-fixer: kept SQLite", "by worker fixer: kept SQLite"]
+
             it "refuses a fixer's hand-back in an engineer run at a step no fixer runs" $ \world -> do
                 implementing world
                 agentBound world "fixer" "f1"
@@ -597,21 +666,23 @@ spec = describe "state-hook over the doubles" $ do
                         length after `shouldBe` length before'
 
                 it
-                    "logs no gap again by the fallback for a child that handed back already"
+                    "logs a line new in the fallback for a child that handed back already, once"
                     $ \world -> do
                         engineer <- reviewSpawned world
                         child <- childReviewed world engineer
                         before' <- logged world
 
-                        _ <-
+                        replicateM_ 2 $
                             succeeded
                                 =<< reviewPiped
                                     world
                                     child
                                     "READY\nReviewed.\nGap: harness tool papercut the review tool is slow\n"
 
-                        after <- logged world
-                        length after `shouldBe` length before'
+                        gained <- map (.event) <$> logged world `gainedSince` before'
+                        [gapTextText gap.text | Gapped gap <- gained]
+                            `shouldBe` ["the review tool is slow"]
+                        length gained `shouldBe` 1
 
                 it
                     "takes the lead's fallback for a child that handed back already as done"

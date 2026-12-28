@@ -1019,6 +1019,7 @@ library engine-tests
     Engine.Graph.GraphSpec
     Engine.Graph.PathSpec
     Engine.Plan.WorkSpec
+    Engine.Run.DecidedLineSpec
     Engine.Run.Stored.DecisionSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec

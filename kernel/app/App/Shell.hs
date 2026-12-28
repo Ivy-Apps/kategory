@@ -1474,30 +1474,19 @@ tokenOf message = either (const Nothing) (.token) (parseHandback message)
 
 {- | A hand-back no step of the run reads, its report its spawner's alone: it
 ends its worker's span ('Fold.returnOf'), at its node if it names one,
-whatever its report says (one with no token reads as ready). A role of no
-step of this flow ('runsNoStep') logs its Gap: lines here, as a step's
-hand-back logs them ('handbackPlan'); any other logs none here (a
-reviewer's log as 'reviewerTold' settles it). It is silent but for each
-Gap: line that logs no gap.
+whatever its report says (one with no token reads as ready). It is silent.
 -}
 returnedAlone ::
-    Steps ->
-    OpenGraph ->
     RunState ->
     AgentRole ->
     Maybe AgentId ->
     Maybe WorkerNode ->
     Text ->
     Plan
-returnedAlone steps g state role agent node message =
+returnedAlone state role agent node message =
     Plan
-        (maybeToList (Fold.returnOf state role agent node (endingOf message)) <> gaps)
-        (\_ _ -> printed (unloggedGaps (Handback.messageGapLines message)))
-  where
-    gaps
-        | runsNoStep steps g role =
-            Handback.messageGaps (Handback.stepArea (askedAt state)) role message
-        | otherwise = []
+        (maybeToList (Fold.returnOf state role agent node (endingOf message)))
+        (\_ _ -> mempty)
 
 {- | A reviewer's hand-back the lead pipes in when the hook missed it: it
 ends that reviewer's worker as the kernel settles it ('reviewerTold'), with
@@ -1515,9 +1504,7 @@ reviewerHandback stamp run role reviewer ahead message
     | otherwise =
         Plan
             (added <> [ReviewerMoved reviewer move] <> maybeToList ended)
-            ( \_ new ->
-                printed (recordedLines new <> unloggedGaps (Handback.messageGapLines message))
-            )
+            (\_ new -> printed (recordedLines new))
   where
     -- Piped in by hand, it names no span: its findings name none ('Log.RaisedIn').
     (added, told') = reviewerTold stamp run role reviewer Nothing ahead message
@@ -1540,8 +1527,7 @@ reviewerHandback stamp run role reviewer ahead message
 takes ('Attempt.settleAttempt'), raised by its worker's span when known:
 its block's as far as it reads, the told keeping what did not read as its
 concern; none when the run refuses its
-events, so rejected. Its @Gap:@ lines log however it settles,
-met at the step the run is at. Its findings' lines read by the diff
+events, so rejected. Its findings' lines read by the diff
 sections read before the lock ('readAhead'). A slot the plan lacks is told by its token,
 as any hand-back is: the work graph refuses or ignores its end.
 -}
@@ -1564,12 +1550,11 @@ reviewerTold stamp run role reviewer by ahead message =
         by
         (sectionsAhead ahead) of
         Nothing -> ([], Event.Told (handbackWord (tokenOf message)))
-        Just ctx -> case Attempt.settleAttempt ctx here role refusal message of
-            (gaps, Attempt.Accepted added word concern) ->
-                (added <> gaps, maybe (Event.Told word) (Event.Concerned word) concern)
-            (gaps, Attempt.Refused why) -> (gaps, Event.Rejected why)
+        Just ctx -> case Attempt.settleAttempt ctx role refusal message of
+            Attempt.Accepted added word concern ->
+                (added, maybe (Event.Told word) (Event.Concerned word) concern)
+            Attempt.Refused why -> ([], Event.Rejected why)
   where
-    here = Handback.stepArea (askedAt run.state)
     refusal added = case commit stamp run (map (Cli,) added) of
         Right _ -> Nothing
         Left refused' ->
@@ -2853,15 +2838,92 @@ handbackAnswer steps call found handback = do
     -- GitHub unread is no PR: the hook speaks.
     runPr = fromRight Nothing . pullRequestOf <$> (Gh.prView =<< runPrRef)
 
--- | The lines a step runner's hand-back logs, and what its hook answers.
+{- | What a step runner's hand-back logs, and what its hook answers: its
+@Gap:@ and @Decided:@ lines first ('linesLogged'), whatever its route then
+does. A replay logs and tells nothing.
+-}
 handbackSettled ::
     Steps ->
     HookHandback ->
     Maybe HandbackSpan ->
     LockedRun ->
     ([Envelope], Answer)
-handbackSettled steps handback spanned locked@(LockedRun stamp run) =
-    case ( loggedAlready run.logged sources || pipedFirst
+handbackSettled steps handback spanned locked@(LockedRun _ run)
+    | loggedAlready run.logged sources = ([], Says "")
+    | otherwise =
+        let lines' =
+                linesLogged steps handback.agent.agentId handback.role handback.message locked
+            (routed, answer) = handbackRouted steps handback spanned sources lines'.after
+         in (lines'.written <> routed, mapSaid (underState lines'.told <>) answer)
+  where
+    sources = hookSources run.state.run handback.agent handback.role handback.message
+
+{- | What a hand-back's @Gap:@ and @Decided:@ lines wrote and told, and the
+run after them, which the hand-back's route acts on: its question's qid
+counts on from them, and its refusal takes none of them away.
+-}
+data LinesLogged = LinesLogged
+    { written :: [Envelope]
+    , told :: Text
+    , after :: LockedRun
+    }
+
+{- | A hand-back's lines the run does not hold yet, logged, each line that
+logs nothing told with its fix. A run that refuses them is left as it was,
+and says why.
+-}
+linesLogged ::
+    Steps -> Maybe AgentId -> AgentRole -> Text -> LockedRun -> LinesLogged
+linesLogged steps agent role message (LockedRun stamp run) =
+    case commit stamp run (map sourced unheld) of
+        Right (new, after) ->
+            LinesLogged
+                (map (.envelope) new)
+                (recordedLines new <> untold)
+                (LockedRun stamp after)
+        Left refusal ->
+            LinesLogged [] (refusedText "handback" run refusal <> untold) (LockedRun stamp run)
+  where
+    sourced line = (Hook.lineSource run.state.run agent line, Handback.lineEvent line)
+    unheld =
+        Hook.unheldLines
+            run.state.run
+            agent
+            run.logged
+            (Handback.loggedLines area role message)
+    area =
+        Handback.stepArea
+            ( maybe
+                (askedAt run.state)
+                (placeName . fst)
+                (Handback.stepHere steps run.g run.state role)
+            )
+    untold = foldMap unloggedText (Handback.unloggedLines message)
+
+-- | Why a line logs nothing, and the fix that logs it.
+unloggedText :: Handback.UnloggedLine -> Text
+unloggedText = \case
+    Handback.MalformedGap text ->
+        "gap not logged: "
+            <> Gap.gapTextText text
+            <> ", its words not "
+            <> Gap.gapLineRule
+            <> "\nfix: "
+            <> recordGapCommand text
+            <> "\n"
+    Handback.BlankDecision ->
+        "decision not logged: its Decided: line holds no words\nfix: state record decision \"<words>\"\n"
+
+-- | What a hand-back's route logs, on the run after its lines, and what its hook answers.
+handbackRouted ::
+    Steps ->
+    HookHandback ->
+    Maybe HandbackSpan ->
+    [Source] ->
+    LockedRun ->
+    ([Envelope], Answer)
+handbackRouted steps handback spanned sources locked@(LockedRun stamp run) =
+    case ( pipedFirst
          , Fold.childRunsAwaited run.g run.state (familyOf steps role)
          , followedAt steps run.g run.state role
          ) of
@@ -2873,12 +2935,11 @@ handbackSettled steps handback spanned locked@(LockedRun stamp run) =
         (False, Nothing, True) -> planned Nothing
         -- A worker beside the advice, a reviewer among them, or of no step of this flow.
         (False, Nothing, False) ->
-            settled (returnedAlone steps run.g run.state role agentId Nothing message)
+            settled (returnedAlone run.state role agentId Nothing message)
   where
     message = handback.message
     role = handback.role
     agentId = handback.agent.agentId
-    sources = hookSources run.state.run handback.agent role message
     own = spanIn run.state.run ((.link) <$> spanned)
     node = Fold.spanNode run.state =<< own
     -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
@@ -3200,8 +3261,31 @@ handedBackHere steps role child worked = runExceptT $ do
     let piped = PipedIn {role, child, worked, message}
     (out, ended) <-
         ExceptT . fmap orNoRun . appendingOn . endedBy $ \stamp run ->
-            ending again [] stamp run (pipedPlan steps piped ahead (LockedRun stamp run))
+            pipedIn steps again piped ahead (LockedRun stamp run)
     lift $ (out.text <>) <$> maybe (pure "") runWorktreesRemoved ended
+
+{- | What a piped hand-back appends and prints: its @Gap:@ and @Decided:@
+lines first ('linesLogged'), whatever its plan then does. A strict run takes
+none, its lines neither.
+-}
+pipedIn ::
+    Steps ->
+    Reread ->
+    PipedIn ->
+    Either Failure ReadAhead ->
+    LockedRun ->
+    (Appending, Either Failure Output)
+pipedIn steps again piped ahead locked@(LockedRun stamp run) =
+    case strictHatch run.state.start (HandbackOf piped.role piped.child piped.worked) of
+        Just hatch -> ending again [] stamp run (Left (Refusing (StrictHatch hatch)))
+        Nothing ->
+            let lines' = linesLogged steps Nothing piped.role piped.message locked
+                LockedRun _ after = lines'.after
+                plan = unlogged (pipedPlan steps piped ahead lines'.after)
+                (appending, result) = ending again [] stamp after plan
+             in ( Appending (lines'.written <> appending.events) appending.blobs
+                , (printed lines'.told <>) <$> result
+                )
 
 -- | What a verifier's or a reviewer's hand-back needs read before the lock.
 aheadOfWorked ::
@@ -3219,25 +3303,21 @@ aheadOfWorked worked message = case worked of
                 (pure (Right NoneAhead))
                 (\run -> readAhead run (const (Just node)) message)
 
--- | What a piped hand-back records, by the node its worker worked. A strict run takes none.
+-- | What a piped hand-back records, by the node its worker worked.
 pipedPlan ::
     Steps ->
     PipedIn ->
     Either Failure ReadAhead ->
     LockedRun ->
-    Either Unplanned Plan
-pipedPlan steps piped ahead locked@(LockedRun stamp run) = do
-    traverse_
-        (Left . Refusing . StrictHatch)
-        (strictHatch run.state.start (HandbackOf piped.role piped.child piped.worked))
-    unlogged $ case piped.worked of
-        Just (WorkedReviewer reviewer) ->
-            ahead <&> \read' ->
-                reviewerHandback stamp run piped.role reviewer read' piped.message
-        Just (WorkedSlice slice) -> pipedWorkerPlan steps piped (Just slice) locked
-        Just (WorkedVerifier group) ->
-            ahead >>= \read' -> verifierHandback run group read' piped.message
-        Nothing -> pipedWorkerPlan steps piped Nothing locked
+    Either Failure Plan
+pipedPlan steps piped ahead locked@(LockedRun stamp run) = case piped.worked of
+    Just (WorkedReviewer reviewer) ->
+        ahead <&> \read' ->
+            reviewerHandback stamp run piped.role reviewer read' piped.message
+    Just (WorkedSlice slice) -> pipedWorkerPlan steps piped (Just slice) locked
+    Just (WorkedVerifier group) ->
+        ahead >>= \read' -> verifierHandback run group read' piped.message
+    Nothing -> pipedWorkerPlan steps piped Nothing locked
 
 -- | 'pipedPlan' for a worker that is no reviewer or verifier, on the slice it names.
 pipedWorkerPlan ::
@@ -3247,8 +3327,6 @@ pipedWorkerPlan steps piped slice (LockedRun stamp run)
     | runsNoStep steps run.g piped.role =
         Right
             ( returnedAlone
-                steps
-                run.g
                 run.state
                 piped.role
                 Nothing
@@ -8940,21 +9018,18 @@ handbackPlan steps head' g state next role agent child slice message = do
                     parsed {Handback.run = from}
             Right
                 ( fromMaybe
-                    (typedPlan (maybe (roleText role) runIdText from) parsed.gaps typed)
+                    (typedPlan (maybe (roleText role) runIdText from) typed)
                     (typedAlready state from typed)
                 )
 
 {- | The plan of a typed hand-back: its events, then each line of it left to
-triage, as asked by @from@, and each gap it could not log.
+triage, as asked by @from@.
 -}
-typedPlan :: Text -> [Gap.GapLine] -> Handback.Typed -> Plan
-typedPlan from gaps typed =
+typedPlan :: Text -> Handback.Typed -> Plan
+typedPlan from typed =
     Plan
         typed.events
-        ( \_ new ->
-            printed
-                (recordedLines new <> foldMap triage typed.untriaged <> unloggedGaps gaps)
-        )
+        (\_ new -> printed (recordedLines new <> foldMap triage typed.untriaged))
   where
     triage line =
         "triage: "
@@ -8979,22 +9054,6 @@ typedAlready state child typed = sliceHeld <|> childHeld
         Monad.guard (null typed.events)
         over <- find (Handback.childOver state) child
         Just (heldAlready ("child " <> runIdText over <> " handed back"))
-
-{- | Each malformed @Gap:@ line, which logs no gap and never refuses its
-hand-back: its text, the words it lacks and the fix that logs it.
--}
-unloggedGaps :: [Gap.GapLine] -> Text
-unloggedGaps gapLines =
-    Text.concat
-        [ "gap not logged: "
-            <> Gap.gapTextText text
-            <> ", its words not "
-            <> Gap.gapLineRule
-            <> "\nfix: "
-            <> recordGapCommand text
-            <> "\n"
-        | Gap.Malformed text <- gapLines
-        ]
 
 -- | Why this role's hand-back records nothing, with its fix: the hook and @state handback@ both tell it.
 handbackFailure ::
@@ -9341,8 +9400,8 @@ delivered state line
     | otherwise = printed (line <> "\n")
 
 {- | What a hook tells of the lines it wrote: a child's spawn or hand-back by
-its line and its budget ('Advice.childBudget'), then what the rest say, each
-line under @state: @.
+its line and its budget ('Advice.childBudget'), then what the rest say
+('underState').
 -}
 childrenTold ::
     OpenGraph ->
@@ -9350,7 +9409,7 @@ childrenTold ::
     RunState ->
     [Written] ->
     Output
-childrenTold g say state new = printed (foldMap childText children) <> underState (say state others)
+childrenTold g say state new = printed (foldMap childText children) <> prefixed (say state others)
   where
     (others, children) =
         partitionEithers
@@ -9360,7 +9419,11 @@ childrenTold g say state new = printed (foldMap childText children) <> underStat
     childText (w, budget) =
         Text.unlines
             ("recorded event " <> Recorded.movedText (writtenMove w) : map ("  " <>) budget)
-    underState (Output text handback down) = Output (Text.unlines (map ("state: " <>) (Text.lines text))) handback down
+    prefixed (Output text handback down) = Output (underState text) handback down
+
+-- | What the run says in a hook, each line under @state: @.
+underState :: Text -> Text
+underState = Text.unlines . map ("state: " <>) . Text.lines
 
 -- | A line per run of like events written, each with where it left the run.
 recordedLines :: [Written] -> Text
