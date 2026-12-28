@@ -389,10 +389,11 @@ past (Now now) wait since = addUTCTime wait since <= now
 
 -- | By the seq of the autonomous mode's line, if the mode is on, and whether chief started the run.
 answererOf :: Maybe Natural -> Bool -> Lineage -> QId -> Answerer
-answererOf mode startedHere root qid = case (mode, waitingQuestion root.state qid) of
-    (Just line, Right asking) -> ChiefInMode line (planToConfirm root asking)
-    (Just _, Left _) -> UserAlone
-    (Nothing, _) -> case openQuestion root.state qid of
+answererOf mode startedHere root qid = case mode of
+    Just line -> case waitingQuestion root.state qid of
+        Left _ -> UserAlone
+        Right asking -> ChiefInMode line (planToConfirm root asking)
+    Nothing -> case openQuestion root.state qid of
         Left _ -> UserAlone
         Right asking
             | Just path <- planToConfirm root asking -> ChiefOnPlan path

@@ -33,7 +33,7 @@ module Processes.Chief.Logic.ProvenAnswer (
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard, when)
-import Data.Bifunctor (bimap, first)
+import Data.Bifunctor (first)
 import Data.Foldable (find, for_, toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -51,7 +51,7 @@ import Engine.Run.Stored.Span (
  )
 import Facts.Notes.Api (
     Instruction (..),
-    InstructionKind (PermissionInstruction),
+    InstructionKind (AutonomousInstruction, PermissionInstruction),
  )
 import Facts.Questions.Api (
     Asker (Itself),
@@ -80,7 +80,7 @@ import Run.Event (
     launches,
     spansOf,
  )
-import Run.State (RunState (..), autonomousNow, pendingAt, rungOf)
+import Run.State (RunState (..), pendingAt, rungOf)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -188,11 +188,7 @@ and one of the autonomous mode's line than a question that waits at all.
 -}
 prove :: Evidence unread -> QId -> Picked -> Quote -> Either Refusal Proven
 prove evidence qid picked quote =
-    case grantedLine
-        (autonomousNow evidence.chief.state)
-        instructions
-        evidence.searched
-        quote of
+    case grantedLine instructions evidence.searched quote of
         Just (grant, n, line) -> do
             asking <- case grant of
                 OpenOnly -> openQuestion evidence.root.state qid
@@ -255,22 +251,19 @@ mode's searched first. No other kind is searched, so a goal or a rule in the
 same words hides none.
 -}
 grantedLine ::
-    -- | The seq of the autonomous mode's line in force.
-    Maybe Natural ->
-    Map Natural Instruction ->
-    Searched ->
-    Quote ->
-    Maybe (Grant, Natural, Text)
-grantedLine mode instructions searched quote = case searched of
+    Map Natural Instruction -> Searched -> Quote -> Maybe (Grant, Natural, Text)
+grantedLine instructions searched quote = case searched of
     InstructedLines ->
-        granted AnyWaiting (\n _ -> Just n == mode)
-            <|> granted OpenOnly (\_ instruction -> instruction.kind == PermissionInstruction)
+        granted AnyWaiting AutonomousInstruction
+            <|> granted OpenOnly PermissionInstruction
     FileLines {} -> Nothing
     FileUnread -> Nothing
   where
-    granted grant grants =
+    granted grant kind =
         (\(n, line) -> (grant, n, line))
-            <$> findQuote quote (instructedLines (Map.filterWithKey grants instructions))
+            <$> findQuote
+                quote
+                (instructedLines (Map.filter ((== kind) . (.kind)) instructions))
 
 {- | The root is the run one of these launched sessions started for itself, by
 the own run of each session. One it only bound, or a later one, is not chief's
@@ -304,10 +297,9 @@ waitingQuestion state qid = case pendingAt state qid of
     Nothing -> Left (NotWaiting Closed)
     Just pending -> case pending.waits of
         ForTriage ->
-            bimap
-                (const AgentsOwn)
-                (const pending.asking)
-                (passOn (rungOf state) pending.asking.question.kind pending.asking.question)
+            first (const AgentsOwn) $
+                pending.asking
+                    <$ passOn (rungOf state) pending.asking.question.kind pending.asking.question
         ForLater _ -> Right pending.asking
         ForAnswer -> Right pending.asking
 

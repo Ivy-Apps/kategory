@@ -251,12 +251,8 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
                 qid <- asked world
                 _ <- switchedOn world
                 switchedOff world
-                before' <- rowsOfBoth world
 
-                ran <- state world ("answer" : byMode qid)
-
-                after' <- rowsOfBoth world
-                (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
+                refusesByMode world qid
 
         it "answers no closed question" $ \world -> do
             qid <- launchedAsking world "Design"
@@ -304,12 +300,8 @@ spec = describe "chief's own answer on proof over the doubles" $ before newWorld
             qid <- launchedAsking world "Design"
             _ <- switchedOn world
             succeeds world ["stop", "blocked", "enough"]
-            before' <- rowsOfBoth world
 
-            ran <- state world ("answer" : byMode qid)
-
-            after' <- rowsOfBoth world
-            (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
+            refusesByMode world qid
 
     it "logs nothing for the mode's switch run twice" $ \world -> do
         _ <- chiefOf world
@@ -680,6 +672,16 @@ switchedOff world = succeeds world (switching "off" ["I'm back"])
 
 byMode :: Text -> [Text]
 byMode qid = [qid <> " A", "--quote", "autonomous mode"]
+
+-- | The answer that quotes the mode is refused, and neither run logs a thing.
+refusesByMode :: IORef World -> Text -> IO ()
+refusesByMode world qid = do
+    before' <- rowsOfBoth world
+
+    ran <- state world ("answer" : byMode qid)
+
+    after' <- rowsOfBoth world
+    (ran.code, ran.out, after' == before') `shouldBe` (2, [], True)
 
 -- | The line of chief's run the proof stands on.
 instructedAt :: Proof -> Maybe Natural
