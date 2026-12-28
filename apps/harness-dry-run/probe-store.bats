@@ -52,8 +52,7 @@ rows() { sqlite3 "$db" 'SELECT count(*) FROM runs; SELECT count(*) FROM results;
 INFO run dir /tmp/x
 PASS lead recorded a plan
 FAIL review found no blocker
-ERROR case 3 expected ask got nothing
-first: 3 cases, 1 PASS, 1 FAIL, 1 ERROR
+ERROR case 3
 PASSED not a verdict
 EOF
 
@@ -61,21 +60,11 @@ EOF
   [ "$(jq -c . <<<"$output")" = '[{"check":"lead recorded a plan","passed":true},{"check":"review found no blocker","passed":false}]' ]
 }
 
-@test "parse cuts a first case at its first ' expected ', even when the got text holds another" {
-  run --separate-stderr probe_parse <<'EOF'
-PASS engineer: fix the bug expected state next got state next expected nothing
-FAIL architect: plan expected ask | plan got the turn expected ask
-EOF
-
-  [ "$status" -eq 0 ]
-  [ "$(jq -c 'map(.check)' <<<"$output")" = '["engineer: fix the bug","architect: plan"]' ]
-}
-
 @test "parse refuses a run that names one check twice, naming it, with exit 3" {
   run --separate-stderr probe_parse <<'EOF'
 PASS one
 FAIL two
-PASS two expected x got y
+PASS two
 EOF
 
   [ "$status" -eq 3 ]

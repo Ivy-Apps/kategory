@@ -14,13 +14,12 @@ probe_application_id=1347568197
 probe_keyed_runs="CREATE TEMP VIEW keyed AS SELECT runs.* FROM runs, temp.input WHERE runs.flow = input.j ->> '\$.flow' AND runs.fuel = input.j ->> '\$.fuel' AND runs.harness = input.j ->> '\$.harness' AND runs.tree = input.j ->> '\$.tree';"
 
 # A side's stdout on stdin, printed as a JSON array of {check, passed}. A check
-# line is `PASS <id>` or `FAIL <id>`, cut at its first ` expected `: first's
-# lines go on with what the case expected and got. ERROR and every other line
-# are skipped. No check line, or one id twice, makes the run unusable: 3.
+# line is `PASS <id>` or `FAIL <id>`. ERROR and every other line are skipped.
+# No check line, or one id twice, makes the run unusable: 3.
 probe_parse() {
   local checks twice
   checks=$(jq -R -n '[inputs
-    | capture("^(?<verdict>PASS|FAIL) (?<check>.+?)(?: expected .*)?$")
+    | capture("^(?<verdict>PASS|FAIL) (?<check>.+)$")
     | {check, passed: (.verdict == "PASS")}]')
   twice=$(jq -r 'group_by(.check) | map(select(length > 1)[0].check) | join(", ")' <<<"$checks")
   if [[ $checks == "[]" ]]; then

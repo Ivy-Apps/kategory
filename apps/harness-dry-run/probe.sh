@@ -109,8 +109,9 @@ probe_store() {
 }
 
 # The key of flow $2 at Fuel $3 on commit $1 as JSON: the outPath of that
-# commit's harness and the hash of its harness-dry-run files, the probe's own
-# and the suites left out, so a probe change never splits a key.
+# commit's harness and the hash of its harness-dry-run files. The files no
+# whole flow runs are left out, so a change to them never splits a key: the
+# probe's own, the evals and their runner, and the bats suites.
 probe_key() {
   local harness listing kept tree
   harness=$(nix eval --raw "git+file://$probe_repo?rev=$1#harness-dry-run-harness.outPath") || {
@@ -124,7 +125,7 @@ probe_key() {
   # A commit from before the move to apps/ has its files under programs/. Drop
   # programs/ here once no probed commit predates the move.
   listing=$(git -C "$probe_repo" ls-tree -r --full-name "$1" -- apps/harness-dry-run programs/harness-dry-run)
-  kept=$(jq -R -r 'select(test("\t(apps|programs)/harness-dry-run/(probe[^/]*|.*\\.bats)$") | not)' <<<"$listing")
+  kept=$(jq -R -r 'select(test("\t(apps|programs)/harness-dry-run/(probe[^/]*|evals/.*|eval\\.sh|wall\\.sh|.*\\.bats)$") | not)' <<<"$listing")
   # ls-tree exits 0 on a path the commit lacks: every such commit would share
   # one key.
   [[ -n $kept ]] || {
