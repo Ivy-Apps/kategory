@@ -330,7 +330,6 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
  )
-import Processes.Hooks.Logic.Route (Segment (..), segments)
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
 import Run.Codec (eventType)
 import Run.Event (Envelope (..), Event (..), Source (..))
@@ -341,6 +340,7 @@ import Shared.Effects.Git (Git, Since (..))
 import Shared.Effects.Github (RateLimit (..))
 import Shared.Github.GraphQl (GraphQl)
 import Shared.Github.PrView (PrView (..))
+import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (FlowName (TenXFlow))
 import Shared.Stored.Id (RunId, SessionId (..), parseRunId, runIdText)

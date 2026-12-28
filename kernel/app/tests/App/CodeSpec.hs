@@ -68,7 +68,7 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Hooks.Logic.Route (Segment (..), segments, stateCommands)
+import Processes.Hooks.Logic.Route (stateCommands)
 import Run.Event (Event (ShardPlanned))
 import Run.Fold (Break (..), Refusal (..), Retierable (..), RunState (..))
 import Run.Fold qualified as Fold
@@ -77,6 +77,7 @@ import Run.Strictness (Hatch (..), Strictness (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (flowGraph, g, loadSteps, runAt)
+import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (FlowName (ReviewFlow))
 import Shared.Stored.Fuel (Fuel (..))
