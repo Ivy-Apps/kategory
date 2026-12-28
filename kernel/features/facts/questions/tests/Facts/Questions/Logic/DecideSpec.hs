@@ -132,7 +132,7 @@ spec = describe "a question's event" $ do
                 standing = either Just (const Nothing) verdict
             cover 20 "refused so" (isJust refused)
             cover 10 "taken" (isNothing standing)
-            (if maybe False later standing then Nothing else standing) === refused
+            (if any later standing then Nothing else standing) === refused
   where
     lead =
         Grounds
