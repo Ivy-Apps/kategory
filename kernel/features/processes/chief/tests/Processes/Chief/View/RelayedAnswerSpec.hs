@@ -9,6 +9,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
@@ -35,6 +36,7 @@ import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
+import Shared.Stored.StepArtifact (Repo (..), Sha (..))
 import Shared.Stored.Words (breaksLine)
 import Shared.Testlib.Spelled (absolutePath, run, runId, verbatim)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe)

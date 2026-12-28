@@ -25,7 +25,8 @@ import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Step (EventName, Outcome, SomeOutcome (..))
+import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Step (EventName, Outcome, SomeOutcome (..), StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
 import Engine.Graph.Stored.Step.Pick qualified as Pick
 import Engine.Run.Stored.Event (EngineEvent (..), Note (..), RefusalCode (..))
@@ -109,12 +110,34 @@ import Run.Testlib.SessionGen (
     genSession,
     genStart,
  )
+import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Fuel (Fuel (..))
-import Shared.Stored.Id (EventRef (..))
+import Shared.Stored.Id (
+    AgentId (..),
+    EventRef (..),
+    SessionId (..),
+    SpanId (..),
+    parseSessionId,
+ )
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.StepArtifact (nonBlankText)
+import Shared.Stored.StepArtifact (
+    Base (..),
+    Branch (..),
+    BreakdownTasks (..),
+    Check (..),
+    Commit (..),
+    DraftPr (..),
+    Picks (..),
+    PlanCall (..),
+    Sha (..),
+    Shape (..),
+    Task (..),
+    TaskId (..),
+    Url (..),
+    nonBlankText,
+ )
 import Shared.Testlib.ArtifactGen (genEpicName, genSha)
 import Shared.Testlib.IdGen (
     genDigest,

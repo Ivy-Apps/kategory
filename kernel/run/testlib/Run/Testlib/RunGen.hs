@@ -73,10 +73,11 @@ import Engine.Graph.Graph (
  )
 import Engine.Graph.Graph qualified as Graph
 import Engine.Graph.Path (awaitDone, landing, unrecorded)
-import Engine.Graph.Step (EventName (..), stateNameText)
+import Engine.Graph.Step (EventName (..), StateName (..), stateNameText)
 import Engine.Graph.Ty (NotSum, TyOf (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
+import Engine.Run.Stored.Principal (Link (..), Parent (..), Principal (..))
 import Facts.Delivery.Api (Outcome (..))
 import Facts.Planning.Api (Outcome (..))
 import Facts.Review.Api (Outcome (..))
@@ -100,7 +101,7 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Catalog (outcome)
+import Run.Catalog (AnyOutcome, outcome)
 import Run.Catalog qualified as Catalog
 import Run.Event
 import Run.Fold (Append (..), append, childFork, replay)
@@ -109,7 +110,17 @@ import Run.Table (Steps, parseRoles, parseSteps)
 import Run.Testlib.EventGen (genOutcomeNamed)
 import Run.Testlib.LogLines (fuelSet, line, logOf, start, started)
 import Run.Testlib.Outcomes (pickOf, runOf)
+import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    DraftPr (..),
+    PlanCall (..),
+    RunFlow (..),
+    Shape (..),
+    Task (..),
+    Url (..),
+ )
 import Shared.Testlib.Spelled (fromRight', listedOf, runId, sliceId)
 import Shared.Testlib.TaskFixtures (mergeSha, sha, ticketUrl)
 import System.Environment (getEnv)

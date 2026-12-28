@@ -7,7 +7,16 @@ module Run.Testlib.SpanLines (
 ) where
 
 import Data.Text (Text)
+import Engine.Graph.Flow (AgentRole (..))
+import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
+import Engine.Run.Stored.Principal (ChildTask (..))
+import Engine.Run.Stored.Span (
+    Checkout (..),
+    Harness (..),
+    SpanOrigin (..),
+    SpanStart (..),
+ )
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Run.Event
 import Shared.Testlib.Spelled (runId)

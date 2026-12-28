@@ -187,6 +187,7 @@ import Engine.Run.Stored.Concern (concernItems)
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
+import Engine.Run.Stored.Principal qualified as Event (Op (..))
 import Engine.Run.Stored.Span (
     AgentGone (..),
     TokenWord (AwaitWord, NeedsDecisionWord, ReadyWord),

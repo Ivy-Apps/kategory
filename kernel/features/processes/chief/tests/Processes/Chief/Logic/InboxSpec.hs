@@ -11,6 +11,7 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Engine.Graph.Effect qualified as Event (Waiting (..))
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Child (
@@ -105,7 +106,6 @@ import Run.Event (
         OfWorkgraph
     ),
  )
-import Run.Event qualified as Event (Waiting (..))
 import Run.Fold (replay)
 import Run.Testlib.EventGen (actOn, asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf, start)

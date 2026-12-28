@@ -16,7 +16,9 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Combinator qualified as Combinator
+import Engine.Graph.Effect (Waiting (Ci))
 import Engine.Graph.Flow (
+    AgentRole (..),
     Flow (..),
     Group (..),
     Name (..),
@@ -41,12 +43,20 @@ import Engine.Graph.Path (ty, unrecorded)
 import Engine.Graph.Step (
     EventName (..),
     OutcomeName (..),
+    StateName (..),
     StepSet (stepName),
     spawnedOutcome,
     stateNameText,
  )
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Child (
+    Child (..),
+    Said (..),
+    Stop (..),
+    StopCause (..),
+    StopReason (..),
+ )
 import Engine.Run.Stored.Event (
     EngineEvent (..),
     Note (..),
@@ -54,6 +64,23 @@ import Engine.Run.Stored.Event (
     Session (..),
     Start (..),
  )
+import Engine.Run.Stored.Principal (
+    ChildTask (..),
+    Link (..),
+    Parent (..),
+    Principal (..),
+ )
+import Engine.Run.Stored.Span (
+    Checkout (..),
+    Harness (..),
+    SpanEnding (..),
+    SpanStart (..),
+    TokenWord (..),
+    Told (..),
+    toldWord,
+    unreported,
+ )
+import Engine.Run.Stored.Span qualified as Event (SpanOrigin (Continues, Fresh))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf, genSaid, genStop)
 import Engine.Testlib.SpanGen (genSpanEnding, genTold)
@@ -166,8 +193,7 @@ import Run.Catalog (
     termSteps,
     unrecordedEvents,
  )
-import Run.Event hiding (Fresh, Merge)
-import Run.Event qualified as Event (SpanOrigin (Continues, Fresh))
+import Run.Event
 import Run.Fold
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
@@ -239,11 +265,35 @@ import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (agentBegan, childSpawned)
 import Run.Testlib.Store.Fixtures qualified as Fixtures
 import Shared.Stored.Artifact qualified as Registry
+import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
+import Shared.Stored.Id (
+    AgentId (..),
+    Digest (..),
+    EventId (..),
+    RunId,
+    SessionId (..),
+    SpanId (..),
+ )
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.StepArtifact (nonBlankText)
+import Shared.Stored.StepArtifact (
+    BreakdownTasks (..),
+    Check (..),
+    Commit (..),
+    Judgement (..),
+    Label (..),
+    Picks (..),
+    PlanCall (..),
+    RunFlow (..),
+    Shape (..),
+    Task (..),
+    TaskId (..),
+    Url (..),
+    VerdictKey (..),
+    nonBlankText,
+ )
 import Shared.Stored.Text (oneLineText)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Trigger (Trigger (ByInit))

@@ -175,10 +175,11 @@ import Engine.Run.Stored.Child (
     Said (Ended),
     StopReason (Failed),
  )
+import Engine.Run.Stored.Child qualified as Event (Stop (..))
 import Engine.Run.Stored.Concern (Concern)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Event qualified as Event (childDeadline)
-import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
+import Engine.Run.Stored.Principal (ChildTask (..), Parent (..), Principal (..))
 import Engine.Run.Stored.Span (
     Response,
     SpanEnding (..),
@@ -188,6 +189,7 @@ import Engine.Run.Stored.Span (
     toldWord,
     unreported,
  )
+import Engine.Run.Stored.Span qualified as Event (Told (..))
 import Engine.Run.Stored.Weight qualified as Ask (Weight)
 import Facts.Delivery.Api (Outcome (..), ShipStep, Sing (Ready))
 import Facts.Feedback.Api (FeedbackEvent (..))
@@ -321,6 +323,7 @@ import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Base,
     BreakdownTasks (..),
+    Commit (..),
     DraftPr,
     Judgement (..),
     NonBlank,
@@ -328,11 +331,12 @@ import Shared.Stored.StepArtifact (
     RunFlow (..),
     Sha,
     Shape (..),
-    Task,
+    Task (..),
     TaskId,
     Url,
     VerdictKey (..),
  )
+import Shared.Stored.StepArtifact qualified as Event (Label (..), taskList)
 import Shared.Stored.Text (OneLine)
 import Shared.Stored.Tier (Tier (Archive))
 import Shared.Stored.Words (tshow)

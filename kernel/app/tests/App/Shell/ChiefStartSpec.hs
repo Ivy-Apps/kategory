@@ -48,11 +48,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (SuccessorLaunched),
     Successor (..),
  )
-import Run.Event (
-    Envelope (..),
-    Event (OfEngine, SelfResumed),
-    Source (Cli),
- )
+import Run.Event (Envelope (..), Event (OfEngine, SelfResumed), Source (Cli))
 import Shared.Effects.Git (Git (WorktreeLock), HeadAt (..), LockReason (..))
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.Id (RunId, SessionId (..), parseRunId)

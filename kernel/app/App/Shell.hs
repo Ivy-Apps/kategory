@@ -196,6 +196,11 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (stopText)
 import Engine.Run.Deadline (epochDeadline)
 import Engine.Run.Stored.Child (Child (..))
+import Engine.Run.Stored.Child qualified as Event (
+    Said (..),
+    Stop (..),
+    StopCause (..),
+ )
 import Engine.Run.Stored.Event (
     AgentLaunch (..),
     EngineEvent (..),
@@ -217,6 +222,14 @@ import Engine.Run.Stored.Span (
     SpanEnding (NoHandback, WithHandback),
     SpanOrigin (..),
     SpanStart (..),
+ )
+import Engine.Run.Stored.Span qualified as Event (
+    AgentGone (..),
+    HandoverReason (..),
+    Harness (..),
+    Response (..),
+    Told (..),
+    unreported,
  )
 import Engine.Run.Stored.Weight qualified as Ask (Weight (Routine))
 import Engine.Store.Effects.Impl.Connection (Durability (..), OnStale (Refresh))
@@ -680,6 +693,7 @@ import Shared.Stored.Id (
     sessionText,
     shardIdText,
  )
+import Shared.Stored.Id qualified as Event (TaskRef (..), newSessionId)
 import Shared.Stored.LineCounts (LineCounts (..), changed)
 import Shared.Stored.PlanFile qualified as ChiefEvent (PlanFile (..))
 import Shared.Stored.Problem (Problem (Row, Unmet))
@@ -717,6 +731,7 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
+import Shared.Stored.StepArtifact qualified as Event (Branch (..), Url (..))
 import Shared.Stored.Text (
     OneLine,
     Verbatim,

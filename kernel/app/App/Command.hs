@@ -407,6 +407,7 @@ import Shared.Stored.Id (
     shardIdText,
     sliceIdText,
  )
+import Shared.Stored.Id qualified as Event (SessionId (..))
 import Shared.Stored.Problem (Problem)
 import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, parseQId, qidText)

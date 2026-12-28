@@ -13,7 +13,22 @@ import Engine.Graph.Flow (AgentRole (..), scopePath)
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Codec (parseStopLine)
 import Engine.Run.Stored.Child (Said (..))
+import Engine.Run.Stored.Child qualified as Event (
+    Stop (..),
+    StopCause (..),
+    StopReason (..),
+ )
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
+import Engine.Run.Stored.Span qualified as Event (
+    Checkout (..),
+    HandoverReason (..),
+    Harness (..),
+    SpanEnding (..),
+    SpanOrigin (..),
+    SpanStart (..),
+    TokenWord (..),
+    Told (..),
+ )
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
@@ -64,7 +79,6 @@ import Run.Event (
     stepTook,
     tookIn,
  )
-import Run.Event qualified as Event
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (
     g,
