@@ -46,7 +46,7 @@ import Processes.Chief.Logic.Lineage (
     PrClaim (PrReady),
  )
 import Processes.Chief.Testlib.LineageGen
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     Launch (..),
     SelfResume (SuccessorLaunched),
     Successor (..),
