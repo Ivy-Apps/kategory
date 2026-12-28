@@ -13,7 +13,11 @@ import Data.List (dropWhileEnd, mapAccumL)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Processes.Evals.Data.Derived.Case (Call (..), Flag (..), Placeholder (..))
+import Processes.Evals.Data.Derived.Case (
+    Call (..),
+    Flag (..),
+    Placeholder (..),
+ )
 import Processes.Evals.Data.Derived.Transcript (Command (..), Step (..))
 import Processes.Evals.Logic.Grade (isCall, isFlag)
 import Shared.ShellCommand (Segment (..), segments)
