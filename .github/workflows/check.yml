@@ -70,7 +70,7 @@ jobs:
         if: steps.pins.outputs.build != 'false'
         run: nix develop .#default --command just quick-check
 
-  # Every check has exactly one job here: a technology's `<tech>-*` flake checks,
+  # Every flake check has exactly one row here: a technology's `<tech>-*` checks,
   # or `rest`. `rest` must stay: it takes every check no other row does, plus
   # lint, architecture, format and the evaluation of all systems.
   # See docs/adr/0009-tech-checks.md.
@@ -108,12 +108,61 @@ jobs:
           TECH: ${{ matrix.tech }}
         run: nix develop .#default --command just tech "$TECH"
 
+  # What a pull request can weaken and still pass `tech`: a rule deleted with
+  # its fault, and a frozen event sample changed or deleted, which an old log
+  # still holds. The first gets a notice, the second fails. Both compare with
+  # the merge base with main, also in a pull request into an epic's branch. On
+  # a push to main both sides are the same commit, so nothing differs.
+  guards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge base with main, for both compares below.
+          fetch-depth: 0
+
+      # ls: git diff is silent on a path that is gone, so a rename must fail
+      # here. The notice holds no file name, so a pull request writes no part of
+      # a workflow command.
+      - name: Tell when a rule or its check changed
+        run: |
+          guards=(
+            deslop kernel/deslop .hlint.yaml Justfile .github/workflows/check.yml
+            kernel/golden/CHANGELOG.md kernel/app/App/RulesCheck kernel/app/mains/rules-check
+          )
+          ls -d "${guards[@]}"
+          base=$(git merge-base origin/main HEAD)
+          changed=$(git diff --name-only --no-renames "$base" HEAD -- "${guards[@]}")
+          if [ -n "$changed" ]; then
+            echo "::notice title=guards::A rule, a fault, a dropped sample or a check changed. The job summary lists the files."
+            { echo '### Changed guards'; echo; printf -- '- %s\n' "${changed//$'\n'/$'\n'- }"; } >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            allow-import-from-derivation = false
+            fallback = true
+
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: kategory
+          skipPush: true
+
+      - name: Compare the samples with main
+        run: |
+          base=$(git merge-base origin/main HEAD)
+          nix run .#rules-check -- samples "$base"
+
   # The one status check branch protection requires: a job added above
   # joins `needs` and nothing else changes. always(), not !cancelled(): a
   # cancelled need must fail this, not skip it.
   ci-ok:
     if: always()
-    needs: [tech, arm]
+    needs: [tech, arm, guards]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
