@@ -10,7 +10,12 @@ import Facts.Roadmap.Testlib.Fixtures (itemId, itemOf, otherSha, sha)
 import Processes.RoadmapStart.Api
 import Shared.Github.GraphQl (GraphQl (..), Variable (..))
 import Shared.Github.Rest (ApiPath (..), RestResponse (..), headers)
-import Shared.Stored.StepArtifact (Branch (..), PrAddress (..), Repo (..), Url (..))
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    PrAddress (..),
+    Repo (..),
+    Url (..),
+ )
 import Shared.Testlib.Spelled (httpStatus)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
@@ -37,11 +42,15 @@ spec = do
             parseShown (reply Nothing []) `shouldBe` Right shown
 
         it "says GitHub's error for a repository it does not show" $
-            parseShown (json "{\"data\":{\"repository\":null},\"errors\":[{\"type\":\"NOT_FOUND\",\"path\":[\"repository\"],\"message\":\"Could not resolve to a Repository\"}]}")
-                `shouldBe` Left "Error in $: an error outside the optional sources: Could not resolve to a Repository"
+            parseShown
+                ( json
+                    "{\"data\":{\"repository\":null},\"errors\":[{\"type\":\"NOT_FOUND\",\"path\":[\"repository\"],\"message\":\"Could not resolve to a Repository\"}]}"
+                )
+                `shouldBe` Left
+                    "Error in $: an error outside the optional sources: Could not resolve to a Repository"
 
     describe "opening an item's draft" $ do
-        it "makes a commit of the default branch's tree that names the item and its issues" $
+        it "commits the default branch's tree and names the item and its issues" $
             postOf item branch shown MakeCommit
                 `shouldBe` ( ApiPath "repos/acme/widgets/git/commits"
                            , object

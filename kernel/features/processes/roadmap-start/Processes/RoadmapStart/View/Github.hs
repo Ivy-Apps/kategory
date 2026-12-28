@@ -9,7 +9,16 @@ module Processes.RoadmapStart.View.Github (
 ) where
 
 import Control.Monad (void, (>=>))
-import Data.Aeson (Object, Value, eitherDecodeStrict, object, withObject, (.:), (.:?), (.=))
+import Data.Aeson (
+    Object,
+    Value,
+    eitherDecodeStrict,
+    object,
+    withObject,
+    (.:),
+    (.:?),
+    (.=),
+ )
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
 import Data.Text (Text)
@@ -156,7 +165,10 @@ commitMessage item =
 pullBody :: Item -> Text
 pullBody item =
     paragraphs $
-        ["The draft of the roadmap item `" <> itemIdText item.id <> "`. It is empty until its build starts."]
+        [ "The draft of the roadmap item `"
+            <> itemIdText item.id
+            <> "`. It is empty until its build starts."
+        ]
             <> issueList item
 
 -- | The item's issues, if it has any, by plain urls and no word that closes one.

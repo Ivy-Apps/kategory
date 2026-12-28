@@ -26,7 +26,12 @@ import Shared.Stored.StepArtifact (
     repoText,
     shaText,
  )
-import Shared.Testlib.Doubles.Github (Fault (..), Tracker (..), noTracker, runGhScripted)
+import Shared.Testlib.Doubles.Github (
+    Fault (..),
+    Tracker (..),
+    noTracker,
+    runGhScripted,
+ )
 import Shared.Testlib.Doubles.Github qualified as Double
 import Shared.Testlib.Spelled (httpStatus)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -73,8 +78,11 @@ spec = do
             first' (at work) {pulls = [pull {base = Branch "dev"}]}
                 `shouldBe` Left (BranchTaken branch Nothing)
 
-        it "is refused on a branch with other work, and names the pull request to reopen" $
-            first' (at work) {pulls = [pull {stage = PullClosed}, pull {number = 5, stage = PullClosed}]}
+        it "is refused on other work, and names the pull request to reopen" $
+            first'
+                (at work)
+                    { pulls = [pull {stage = PullClosed}, pull {number = 5, stage = PullClosed}]
+                    }
                 `shouldBe` Left (BranchTaken branch (Just (PrAddress acme 7)))
 
         it "names no merged pull request to reopen" $
@@ -96,7 +104,7 @@ spec = do
     describe "a draft run again until it is through" $
         it "makes one branch and one draft, and does nothing more after" $
             hedgehog $ do
-                faults <- forAll (Gen.list (Range.constant 0 8) genFault)
+                faults <- forAll genFaults
                 let (reached, begun) = drafted repository {faults}
                     -- Each run that does not get through meets a fault, so one more than those does.
                     (done, after) =
@@ -104,10 +112,17 @@ spec = do
                             !! (length faults + 1)
                 annotateShow after
 
-                cover 5 "stopped with no commit" (length begun.commits == 1)
-                cover 5 "stopped at the commit" (length begun.commits == 2 && length begun.refs == 1)
-                cover 5 "stopped at the branch" (length begun.refs == 2 && null begun.entries)
-                cover 2 "its pull request landed unheard" (not (null begun.entries) && isNothing reached)
+                -- Measured over 20000 runs: 9%, 22%, 25% and 13%.
+                cover 2 "stopped with no commit" (length begun.commits == 1)
+                cover
+                    10
+                    "stopped at the commit"
+                    (length begun.commits == 2 && length begun.refs == 1)
+                cover 10 "stopped at the branch" (length begun.refs == 2 && null begun.entries)
+                cover
+                    4
+                    "its pull request landed unheard"
+                    (not (null begun.entries) && isNothing reached)
                 done === Just (PrAddress acme 1)
                 map fst after.refs === [branch, Branch "main"]
                 [(n, p.draft, p.base) | (n, p) <- Double.pullsOf branch after]
@@ -117,7 +132,13 @@ spec = do
     branchFor role = runIdentity . draftBranch (Identity . Just . Branch) role
     first' = firstStep lower branch
     at tip = nothingYet {tip = Just tip}
-    pull = BranchPull {number = 7, stage = PullOpen, base = Branch "main", fromFork = False}
+    pull =
+        BranchPull
+            { number = 7
+            , stage = PullOpen
+            , base = Branch "main"
+            , fromFork = False
+            }
     work = BranchTip {message = "Build it", tree = Sha "new", parents = [Parent sha]}
     emptyCommit =
         BranchTip
@@ -131,7 +152,8 @@ nothingYet :: Shown
 nothingYet =
     Shown
         { repo = acme
-        , main = DefaultBranch {name = Branch "main", sha = Sha "tip", tree = Sha "moved on"}
+        , main =
+            DefaultBranch {name = Branch "main", sha = Sha "tip", tree = Sha "moved on"}
         , tip = Nothing
         , pulls = []
         }
@@ -176,8 +198,12 @@ replyFrom tracker =
                                 , "target" .= tipAt tracker.defaultBranch
                                 ]
                         , "ref"
-                            .= maybe Null (const (object ["target" .= tipAt branch])) (Double.tipOf branch tracker)
-                        , "pullRequests" .= object ["nodes" .= map pullJson (Double.pullsOf branch tracker)]
+                            .= maybe
+                                Null
+                                (const (object ["target" .= tipAt branch]))
+                                (Double.tipOf branch tracker)
+                        , "pullRequests"
+                            .= object ["nodes" .= map pullJson (Double.pullsOf branch tracker)]
                         ]
                 ]
         ]
@@ -188,7 +214,13 @@ replyFrom tracker =
             [ "oid" .= shaText tip.sha
             , "message" .= tip.commit.message
             , "tree" .= treeJson tip.commit.tree
-            , "parents" .= object ["nodes" .= [object ["tree" .= treeJson parent.tree] | Just parent <- map (`lookup` tracker.commits) tip.commit.parents]]
+            , "parents"
+                .= object
+                    [ "nodes"
+                        .= [ object ["tree" .= treeJson parent.tree]
+                           | Just parent <- map (`lookup` tracker.commits) tip.commit.parents
+                           ]
+                    ]
             ]
     treeJson tree = object ["oid" .= shaText tree]
     pullJson (number, pull) =
@@ -201,11 +233,20 @@ replyFrom tracker =
     stateText :: Double.PullState -> Text
     stateText = Text.toUpper . Text.drop (Text.length "Pull") . Text.pack . show
 
--- | Mostly none, else the POST lands and its response is lost, or nothing lands.
+{- | What meets each POST in turn. The first ones go through, up to two, so that
+each of a run's three POSTs is the first to fail about as often.
+-}
+genFaults :: Gen [Maybe Fault]
+genFaults =
+    (<>)
+        <$> Gen.list (Range.constant 0 2) (pure Nothing)
+        <*> Gen.list (Range.constant 0 6) genFault
+
+-- | None, else the POST lands and its response is lost, or nothing lands.
 genFault :: Gen (Maybe Fault)
 genFault =
     Gen.frequency
-        [ (6, pure Nothing)
+        [ (2, pure Nothing)
         , (2, pure (Just LandsUnheard))
         , (1, pure (Just (AnswersWith RestTimeout)))
         , (1, pure (Just (AnswersWith throttled)))
