@@ -43,7 +43,7 @@ data EditRefusal
     | -- | A logged change retries a failure, and the item stands so instead.
       NotFailed ItemId Standing
     | -- | The watch saw no finished pull request of it, so there is no head to leave open.
-      NoFinishedPr ItemId
+      NothingToLeaveOpen ItemId
     deriving stock (Eq, Show)
 
 {- | An event per flag given, to log in one append. The code goes out first: a
@@ -90,7 +90,7 @@ leaveOpen roadmap item why = case progressOf roadmap item of
     Landed landing -> leftAt landing.head
     Unmerged underway -> case underway.sighting of
         Just sighting | isFinished sighting.seen -> leftAt sighting.head
-        _ -> Left (NoFinishedPr item)
+        _ -> Left (NothingToLeaveOpen item)
   where
     leftAt at = Right (PrLeftOpen item at why)
 

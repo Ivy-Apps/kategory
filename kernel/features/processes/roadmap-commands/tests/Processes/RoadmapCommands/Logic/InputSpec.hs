@@ -41,6 +41,9 @@ spec = describe "the flags of the roadmap's commands" $ do
         reading RoleFlag (pure "10x")
             `shouldBe` Right ("10x-engineer", Just "read --role 10x as 10x-engineer")
 
+    it "reads the other names of a role in any letter case" $
+        (fst <$> reading RoleFlag (pure "TenX-Engineer")) `shouldBe` Right "10x-engineer"
+
     it "takes an exact name before one in another letter case" $
         reading ItemName (pure "app") `shouldBe` Right ("app", Nothing)
 

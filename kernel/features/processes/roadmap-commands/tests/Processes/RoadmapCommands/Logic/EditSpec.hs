@@ -81,7 +81,7 @@ spec = do
             ]
             $ \(name, events) ->
                 it ("is refused for one " <> name) $
-                    leaving events `shouldBe` Left (NoFinishedPr lower)
+                    leaving events `shouldBe` Left (NothingToLeaveOpen lower)
 
         it "is left to the roadmap's rules once it merged" $
             leaving [added, prSet, seenMerged] `shouldBe` Right leftOpenThere
