@@ -171,7 +171,8 @@ import Engine.Store.Query (
     SqlRefusal (..),
     Window (..),
     groupName,
-    parseBound,
+    parseSince,
+    parseUntil,
     periodName,
     reportName,
  )
@@ -1406,14 +1407,9 @@ commandInfo steps scope argv =
             (reportAbout kind)
             (fmap (Report kind) <$> windowOf)
     windowOf =
-        ( \since run -> Window <$> traverse (timeOf "runs" "--since") since <*> traverse runId run
-        )
+        (\since run -> Window <$> sequenceA since <*> traverse runId run)
             <$> optional
-                ( textOption
-                    "since"
-                    "<time>"
-                    "only rows at or after this RFC 3339 time, by each row's own time"
-                )
+                (sinceOption "runs" "only rows at or after this time, by each row's own time")
             <*> runOption
     runOption =
         optional
@@ -1430,12 +1426,11 @@ commandInfo steps scope argv =
                 <*> maybe (Right []) byOf by
         )
             <$> optional
-                ( textOption
-                    "since"
-                    "<time>"
-                    "only requests at or after this RFC 3339 time, by each request's own time"
+                ( sinceOption
+                    "usage"
+                    "only requests at or after this time, by each request's own time"
                 )
-            <*> optional (textOption "until" "<time>" "only requests before this RFC 3339 time")
+            <*> optional (untilOption "usage" "only requests before this time")
             <*> optional
                 ( textOption
                     "window"
@@ -1453,10 +1448,7 @@ commandInfo steps scope argv =
                     )
                 )
     rangeOf since to = \case
-        Nothing ->
-            Between
-                <$> traverse (timeOf "usage" "--since") since
-                <*> traverse (timeOf "usage" "--until") to
+        Nothing -> Between <$> sequenceA since <*> sequenceA to
         Just window -> case (since, to) of
             (Nothing, Nothing) ->
                 Trailing
@@ -1494,19 +1486,32 @@ commandInfo steps scope argv =
             "Each refusal, stop, override, void, extension and stuck question (v_signals)"
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
+    -- Each end of a range with its own parser: a date is another time at each.
+    sinceOption = timeOption "since" parseSince
+    untilOption = timeOption "until" parseUntil
     -- A time this report's option names, its fix that report's.
-    timeOf report option raw =
-        maybe
-            ( Left
-                ( Failure
-                    BadInput
-                    (option <> " " <> raw)
-                    "a time is an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
-                    (pure ("state report " <> report <> " " <> option <> " 2026-11-27T09:00:00Z"))
+    timeOption name parseTime report about =
+        timeOf
+            <$> textOption
+                name
+                "<time>"
+                ( about
+                    <> "; an RFC 3339 time, or a date for that whole UTC day, the end included"
                 )
-            )
-            Right
-            (parseBound raw)
+      where
+        option = "--" <> Text.pack name
+        timeOf raw =
+            maybe
+                ( Left
+                    ( Failure
+                        BadInput
+                        (option <> " " <> raw)
+                        "a time is a date, such as 2026-11-27, or an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
+                        (pure ("state report " <> report <> " " <> option <> " 2026-11-27T09:00:00Z"))
+                    )
+                )
+                Right
+                (parseTime raw)
     reviewedPr raw = parsedOr ("--pr " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
     moved ref move = ChangeGap ref (Gap.Moves move)
     byPr move =

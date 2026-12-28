@@ -53,7 +53,14 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Stop (..), StopReason (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
-import Engine.Store.Query (Group (..), Period (..), Range (..), parseBound)
+import Engine.Store.Query (
+    Group (..),
+    Period (..),
+    Range (..),
+    Report (RunsReport),
+    Window (..),
+    parseSince,
+ )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
@@ -1636,7 +1643,8 @@ spec = describe "App.Command" $ do
                 parse ("report" : "usage" : argv) >>= \case
                     ReportUsage range run groups -> Right (range, run, groups)
                     _ -> Left "not a usage report"
-            time = parseBound
+            -- A full time, which reads the same at either end.
+            time = parseSince
         it "takes --since and --until, each alone or none, as a range between them" $
             map
                 reportedUsage
@@ -1652,6 +1660,14 @@ spec = describe "App.Command" $ do
                     , Between Nothing (time "2026-12-02T00:00:00Z")
                     , Between (time "2026-12-01T00:00:00Z") (time "2026-12-02T00:00:00Z")
                     ]
+        it
+            "takes a date as that whole UTC day: --since at its start, --until at the next day's"
+            $ reportedUsage ["--since", "2026-12-01", "--until", "2026-12-01"]
+                `shouldBe` Right
+                    ( Between (time "2026-12-01T00:00:00Z") (time "2026-12-02T00:00:00Z")
+                    , Nothing
+                    , []
+                    )
         it "takes a trailing --window of 5h or week" $
             map (\window -> reportedUsage ["--window", window]) ["5h", "week", "day"]
                 `shouldBe` [ Right (Trailing FiveHours, Nothing, [])
@@ -1663,9 +1679,17 @@ spec = describe "App.Command" $ do
                 (failureWhat . reportedUsage . (["--window", "week"] <>))
                 [["--since", "2026-12-01T00:00:00Z"], ["--until", "2026-12-02T00:00:00Z"]]
                 `shouldBe` replicate 2 (Just "--window with --since or --until")
-        it "refuses an --until that is no RFC 3339 date-time" $
-            failureWhat (reportedUsage ["--until", "2026-12-02"])
-                `shouldBe` Just "--until 2026-12-02"
+        it
+            "refuses a time that is neither a date nor an RFC 3339 date-time, saying what is"
+            $ map
+                (\option -> whatAndWhy <$> refusal ["report", "usage", option, "yesterday"])
+                ["--since", "--until"]
+                `shouldBe` [ Right
+                                ( option <> " yesterday"
+                                , "a time is a date, such as 2026-11-27, or an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
+                                )
+                           | option <- ["--since", "--until"]
+                           ]
         it "groups by --by's comma list in its order, and refuses an unknown group" $
             map
                 (\by -> reportedUsage ["--by", by])
@@ -1682,6 +1706,16 @@ spec = describe "App.Command" $ do
                     ( "--by role,model,role"
                     , "role is named twice: each group is one column, named once"
                     )
+
+    describe "a report's --since" $
+        it "takes a date as the start of that UTC day" $ do
+            let sinceOf argv =
+                    parse ("report" : argv) >>= \case
+                        Report RunsReport window -> Right window.since
+                        ReportGaps window _ _ -> Right window.since
+                        _ -> Left "not a report of rows"
+            map (\report -> sinceOf [report, "--since", "2026-12-01"]) ["runs", "gaps"]
+                `shouldBe` replicate 2 (Right (parseSince "2026-12-01T00:00:00Z"))
 
     describe "help" $ do
         it "record's help lists every event the flow's arrows take from a lead" $

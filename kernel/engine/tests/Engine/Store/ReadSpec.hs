@@ -16,7 +16,7 @@ import Engine.Store.Query (
     Report (..),
     SqlRefusal (..),
     Window (..),
-    parseBound,
+    parseSince,
  )
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (Negative))
 import Facts.Gaps.Data.Stored.Gap (
@@ -307,7 +307,7 @@ spec = describe "the store's read side" $ do
             withFixture
                 ( traverse
                     ( \t ->
-                        length . cellsOf <$> Log.report SignalsReport (Window (parseBound t) Nothing)
+                        length . cellsOf <$> Log.report SignalsReport (Window (parseSince t) Nothing)
                     )
                     [timeOf 17, timeOf 18]
                 )

@@ -6,7 +6,8 @@ module Engine.Store.Query (
     Report (..),
     reportName,
     Window (..),
-    parseBound,
+    parseSince,
+    parseUntil,
     Range (..),
     Period (..),
     periodName,
@@ -21,8 +22,10 @@ import Control.Applicative ((<|>))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (
+    Day,
     NominalDiffTime,
-    UTCTime,
+    UTCTime (..),
+    addDays,
     addUTCTime,
     nominalDay,
     zonedTimeToUTC,
@@ -57,18 +60,31 @@ and of this run, each when given.
 data Window = Window {since :: Maybe UTCTime, run :: Maybe RunId}
     deriving stock (Eq, Show)
 
-{- | A @--since@ or @--until@ time: an RFC 3339 s5.6 date-time, any offset
-and any fraction, as UTC. A fraction past the millisecond rounds up, as the
-store keeps whole milliseconds: a row stored at a millisecond before the
-time is before it still.
+{- | A @--since@: an RFC 3339 s5.6 date-time, or a full-date, the start of that
+UTC day.
 -}
-parseBound :: Text -> Maybe UTCTime
-parseBound raw =
-    roundedUp
+parseSince :: Text -> Maybe UTCTime
+parseSince = parseBound id
+
+{- | An @--until@: an RFC 3339 s5.6 date-time, or a full-date, the start of the
+next UTC day. 'Bounds' leaves its until out, so that whole day is in.
+-}
+parseUntil :: Text -> Maybe UTCTime
+parseUntil = parseBound (addDays 1)
+
+{- | A full-date is the start of the UTC day this function gives for it. A
+date-time takes any offset and any fraction, as UTC. A fraction past the
+millisecond rounds up, as the store keeps whole milliseconds: a row stored at
+a millisecond before the time is before it still.
+-}
+parseBound :: (Day -> Day) -> Text -> Maybe UTCTime
+parseBound startDay raw =
+    startOf . startDay <$> iso8601ParseM text
         -- time's ISO 8601 format for a zoned time takes an offset only: Z is UTC's.
-        <$> (iso8601ParseM text <|> zonedTimeToUTC <$> iso8601ParseM text)
+        <|> roundedUp <$> (iso8601ParseM text <|> zonedTimeToUTC <$> iso8601ParseM text)
   where
     text = Text.unpack raw
+    startOf day = UTCTime day 0
     roundedUp =
         posixSecondsToUTCTime
             . (\s -> fromInteger (ceiling (s * 1000)) / 1000)
