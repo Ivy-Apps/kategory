@@ -16,10 +16,23 @@ check-headless.sh holds the rows' counts to the scripted ones. This probe
 keeps no snapshot: what it holds is the vocabulary, not OpenCode's own
 payloads.
 
+It also plans the captures of captures.nix: a file per role, lead and flow
+skill of one flavor, holding all that the client sends the model for it. The
+plan is the scripted model's script, whose agents name their capture, and
+beside it `sessions`, the `run` arguments of each session to run. The names
+come from the installed config dir, so a new role is captured with no edit
+here. Each capture's `sent` holds the texts a session is given on top of what
+is installed: its brief, and the kernel's line where the kernel adds one.
+
     probe-hooks.py script <lead-model> <worker-model>  print the scripted model's script
     probe-hooks.py check <hooks.tap> <opencode.db> <events>  assert, exit 1 on a failure
+    probe-hooks.py capture-plan <flavor> <config-dir> <root> <flow-skills> <lead-model> <worker-model>  print the plan
+    probe-hooks.py capture-check <plan> <captures-dir>  exit 1 on a name with no capture, or a `sent` text it does not hold exactly once
 
-<events> is the vocabulary's events, a JSON list. Its failures print as
+<events> is the vocabulary's events, <flow-skills> the skills that lead a flow
+and the model may load: JSON lists. <root> is what a root session of the
+flavor is: `plain`, or `headless`, with nobody there. Only `plain` captures the
+roles: a headless flavor sends them the same. Its failures print as
 headless-prelude.sh's `fail` does.
 """
 
@@ -27,6 +40,7 @@ import json
 import sqlite3
 import sys
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn, cast
 
@@ -55,6 +69,23 @@ def main(args: list[str]) -> None:
             print(json.dumps(script(lead, worker)))
         case ["check", tap, db, events]:
             check(Path(tap), Path(db), texts(cast("Json", json.loads(events))))
+        case [
+            "capture-plan",
+            flavor,
+            config,
+            "plain" | "headless" as root,
+            skills,
+            lead,
+            worker,
+        ]:
+            installed = Path(config)
+            roots = lead_roots(installed, root) + skill_roots(
+                texts(cast("Json", json.loads(skills)))
+            )
+            roles = spawned_roles(installed, lead, worker) if root == "plain" else []
+            print(json.dumps(capture_plan(flavor, lead, roots, roles)))
+        case ["capture-check", plan, captures]:
+            capture_check(Path(plan), Path(captures))
         case _:
             sys.exit(__doc__)
 
@@ -66,8 +97,10 @@ def script(lead: str, worker: str) -> Json:
                 "model": lead,
                 "match": "",
                 "turns": [
-                    subagent("the scripted review", "Run the scripted command."),
-                    subagent("the failing review", "Fail at once."),
+                    subagent(
+                        "the scripted review", "Run the scripted command.", "reviewer"
+                    ),
+                    subagent("the failing review", "Fail at once.", "reviewer"),
                     {"text": "PROBE-DONE"},
                 ],
             },
@@ -94,11 +127,149 @@ def script(lead: str, worker: str) -> Json:
     }
 
 
-def subagent(description: str, prompt: str) -> Payload:
+def subagent(description: str, prompt: str, agent: str) -> Payload:
     return {
         "tool": "subagent",
-        "args": {"description": description, "prompt": prompt, "agent": "reviewer"},
+        "args": {"description": description, "prompt": prompt, "agent": agent},
     }
+
+
+# The lines the kernel's hooks add (kernel/app/App/Show.hs), word for word.
+LEAD_BEGINS = (
+    "state: this lead's run is driven by `state`. Its first command is the "
+    "`state init` line in its prompt, as written; then `state next`, until it prints DONE."
+)
+SKILL_BEGINS = (
+    "state: this skill begins with `state`: `state init ...`, then `state next`."
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Root:
+    """A capture with a session of its own, on the lead's model: `run` with
+    `args` and its brief, then `turns`."""
+
+    name: str
+    args: list[str]
+    turns: list[Json]
+
+
+@dataclass(frozen=True, slots=True)
+class Spawned:
+    """A role's capture: one of the subagents a single session spawns."""
+
+    role: str
+    model: str
+
+
+def lead_roots(config: Path, root: str) -> list[Root]:
+    """The plain lead, then each role run as the root."""
+    prefix = "lead" if root == "plain" else f"lead/{root}"
+    return [
+        Root(f"lead/{root}", [], []),
+        *(Root(f"{prefix}/{role}", ["--agent", role], []) for role in leading(config)),
+    ]
+
+
+def skill_roots(skills: list[str]) -> list[Root]:
+    return [
+        Root(f"skill/{skill}", [], [{"tool": "skill", "args": {"id": skill}}])
+        for skill in skills
+    ]
+
+
+def spawned_roles(config: Path, lead: str, worker: str) -> list[Spawned]:
+    leads = leading(config)
+    return [
+        Spawned(role, lead if role in leads else worker)
+        for role in sorted(file.stem for file in (config / "agents").glob("*.md"))
+    ]
+
+
+def leading(config: Path) -> list[str]:
+    """The roles that lead a flow, by the lead's render each has."""
+    return sorted(file.stem for file in (config / "lead").glob("*.md"))
+
+
+def capture_plan(
+    flavor: str, lead: str, roots: list[Root], roles: list[Spawned]
+) -> Json:
+    agents: list[Json] = [
+        captured(flavor, root.name, lead, root.turns) for root in roots
+    ]
+    sessions: list[Json] = [[*root.args, brief(root.name)] for root in roots]
+    if roles:
+        # Not captured: its subagents' results arrive in any order.
+        spawns = "Spawn every role."
+        turns: list[Json] = [
+            subagent(role.role, brief(f"role/{role.role}"), role.role) for role in roles
+        ]
+        agents.append({"model": lead, "match": spawns, "turns": [*turns, DONE]})
+        agents.extend(
+            captured(flavor, f"role/{role.role}", role.model, []) for role in roles
+        )
+        sessions.append([spawns])
+    return {"agents": agents, "sessions": sessions}
+
+
+DONE: Payload = {"text": "CAPTURED"}
+
+
+def captured(flavor: str, name: str, model: str, turns: list[Json]) -> Payload:
+    """The scripted agent whose requests are capture `name`: `turns`, then done."""
+    sent: list[Json] = [{"owner": "brief", "text": brief(name)}]
+    sent.extend({"owner": "kernel", "text": line} for line in kernel_lines(name))
+    return {
+        "model": model,
+        "match": brief(name),
+        "turns": [*turns, DONE],
+        "capture": {"flavor": flavor, "name": name, "sent": sent},
+    }
+
+
+def brief(name: str) -> str:
+    """What the capture's session is asked. The full stop keeps a name from
+    matching a longer one: `role/reviewer`, `role/reviewer-tests`."""
+    return f"Capture {name}."
+
+
+def kernel_lines(name: str) -> list[str]:
+    match name.split("/"):
+        case ["role", "engineer"]:
+            return [LEAD_BEGINS]
+        case ["skill", _]:
+            return [SKILL_BEGINS]
+        case _:
+            return []
+
+
+def capture_check(plan: Path, captures: Path) -> None:
+    script = payload(cast("Json", json.loads(plan.read_text())))
+    problems = [
+        problem
+        for agent in payloads(script["agents"])
+        if "capture" in agent
+        for problem in capture_problems(payload(agent["capture"]), captures)
+    ]
+    if problems:
+        fail("\n".join(problems))
+
+
+def capture_problems(planned: Payload, captures: Path) -> list[str]:
+    name = text(planned["name"])
+    file = captures / f"{name}.json"
+    if not file.exists():
+        return [f"no capture of {name}"]
+    capture = payload(cast("Json", json.loads(file.read_text())))
+    received = texts(capture["system"]) + [
+        text(message["text"]) for message in payloads(capture["messages"])
+    ]
+    # Inside a longer text: the client wraps a subagent's brief in its own words.
+    return [
+        f"{name} holds {times} times, not once: {line}"
+        for line in (text(sent["text"]) for sent in payloads(planned["sent"]))
+        if (times := sum(whole.count(line) for whole in received)) != 1
+    ]
 
 
 def check(tap: Path, db: Path, events: list[str]) -> None:

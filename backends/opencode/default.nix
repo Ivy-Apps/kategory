@@ -169,6 +169,21 @@ in
         fi
       '';
 
+  # What every role, lead and flow skill of each flavor receives, one JSON file
+  # each, captured from the real OpenCode offline: see captures.nix. No check
+  # builds it yet.
+  captures = import ./captures.nix {
+    inherit
+      pkgs
+      lib
+      scriptedEnv
+      local
+      headless
+      review
+      ;
+    inherit (agents) skills leadSkills;
+  };
+
   # checks.opencode-review-closure: the review flavor's closure holds no browser
   # QA, and its config holds none of the tenx profile's skills. Its output
   # links the wrapper, so Nix fails the build when anything it reaches is one

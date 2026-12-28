@@ -25,12 +25,27 @@ A streamed turn ends with a usage chunk (`usage_chunk`).
 A 400 is what OpenCode reports and gives up on, where a 500 would be
 retried. A request with no agent or no turn gets one too, naming it.
 
-It appends each request but a title one to <requests-file>, one JSON object
-per line with its `model`, its `system` prompt and its `brief`, so a check
-sees which models and agents ran and what each was told.
+An agent may name a capture, what it received as one file:
 
-Usage: scripted-model.py <port-file> <requests-file> <script-file>. A
-script's model is a bare model id. It listens on a free loopback port and writes the
+    "capture": {"flavor": <name>, "name": <name>, "sent": [{"owner": "kernel" | "brief", "text": <text>}, ...]}
+
+Each of its requests rewrites <captures-dir>/<name>.json before the reply, so
+the last one, which holds all before it, stays: the capture's own keys and
+
+    {"system": [<text>, ...], "messages": [{"role", "text"}, ...], "tools": [{"name", "description", "schema"}, ...]}
+
+`messages` holds one entry per content part of every message but the system
+ones, in order, tool results included. An assistant's tool calls are this
+script's own words, so they are no entry. A part that is not text gets a 400
+and writes nothing: a capture never drops a part unsaid.
+
+It appends each request but a title one to <requests-file>, one JSON object
+per line with its `model`, its `system` prompt, its `brief`, its `tools` and
+its tool `results`, so a check sees which models and agents ran and what each
+was told.
+
+Usage: scripted-model.py <port-file> <requests-file> <script-file>
+<captures-dir>. A script's model is a bare model id. It listens on a free loopback port and writes the
 port to <port-file> once it accepts connections.
 """
 
@@ -74,28 +89,84 @@ type Turn = Text | ToolCall | Hang | Fail
 
 
 @dataclass(frozen=True, slots=True)
+class Capture:
+    """The file an agent's requests go to, and the keys it copies from the
+    script as they are: probe-hooks.py writes them."""
+
+    name: str
+    given: Payload
+
+
+@dataclass(frozen=True, slots=True)
 class Agent:
     model: str
     match: str
     turns: tuple[Turn, ...]
+    capture: Capture | None
 
 
 type Script = tuple[Agent, ...]
 
 
-def turn(script: Script, request: Payload) -> Turn:
-    """The reply to one request."""
-    if is_title(request):
-        return Text("Headless check", PROMPT_TOKENS)
+def answer(script: Script, captures: Path, request: Payload) -> Turn:
+    """The reply to one agent's request, its capture written first."""
     model = request.get("model")
     brief = first_user_text(request)
-    results = sum(1 for m in messages(request) if m.get("role") == "tool")
     agent = next((a for a in script if a.model == model and a.match in brief), None)
     match agent:
-        case Agent(turns=turns) if results < len(turns):
-            return turns[results]
+        case Agent(capture=Capture(name, given)):
+            match received(request):
+                case Fail() as refused:
+                    return refused
+                case dict() as parts:
+                    file = captures / f"{name}.json"
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    _ = file.write_text(json.dumps(given | parts))
         case _:
-            return Fail(f"no turn for model={model} tool_results={results}")
+            pass
+    return turn(agent, request)
+
+
+def turn(agent: Agent | None, request: Payload) -> Turn:
+    count = len(results(request))
+    match agent:
+        case Agent(turns=turns) if count < len(turns):
+            return turns[count]
+        case _:
+            return Fail(
+                f"no turn for model={request.get('model')} tool_results={count}"
+            )
+
+
+def received(request: Payload) -> Payload | Fail:
+    """All the request gives its agent, as a capture holds it."""
+    system_texts: list[Json] = []
+    others: list[Json] = []
+    for message in messages(request):
+        role = message.get("role")
+        for part in content_parts(message):
+            match part:
+                case (str() as text) | {"type": "text", "text": str() as text}:
+                    if role == "system":
+                        system_texts.append(text)
+                    else:
+                        others.append({"role": role, "text": text})
+                case _:
+                    return Fail(
+                        f"a {role} message holds a part that is not text: {json.dumps(part)}"
+                    )
+    return {"system": system_texts, "messages": others, "tools": [*tools(request)]}
+
+
+def content_parts(message: Payload) -> list[Json]:
+    """The message's content: none, one string or a list of parts."""
+    match message.get("content"):
+        case None:
+            return []
+        case list() as parts:
+            return parts
+        case whole:
+            return [whole]
 
 
 def is_title(request: Payload) -> bool:
@@ -129,11 +200,15 @@ def first_user_text(request: Payload) -> str:
 
 
 def tools(request: Payload) -> list[Payload]:
-    """The request's tools, each its function's name and description."""
+    """The request's tools, each its function's name, description and schema."""
     match request.get("tools"):
         case list() as listed:
             return [
-                {"name": f.get("name"), "description": f.get("description")}
+                {
+                    "name": f.get("name"),
+                    "description": f.get("description"),
+                    "schema": f.get("parameters"),
+                }
                 for t in listed
                 if isinstance(t, dict) and isinstance(f := t.get("function"), dict)
             ]
@@ -169,10 +244,26 @@ def parse_agent(raw: Json) -> Agent:
             "model": str() as model,
             "match": str() as match,
             "turns": list() as turns,
+            **rest,
         }:
-            return Agent(model, match, tuple(parse_turn(t) for t in turns))
+            return Agent(
+                model,
+                match,
+                tuple(parse_turn(t) for t in turns),
+                parse_capture(rest.get("capture")),
+            )
         case _:
             raise ValueError(f"not an agent: {raw}")
+
+
+def parse_capture(raw: Json) -> Capture | None:
+    match raw:
+        case None:
+            return None
+        case {"name": str() as name}:
+            return Capture(name, raw)
+        case _:
+            raise ValueError(f"not a capture: {raw}")
 
 
 def parse_turn(raw: Json) -> Turn:
@@ -266,14 +357,19 @@ def chunk(delta: Payload, finish: str | None) -> str:
     )
 
 
-def handler(script: Script, requests_file: Path) -> type[BaseHTTPRequestHandler]:
+def handler(
+    script: Script, requests_file: Path, captures: Path
+) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             request = cast(
                 "Payload",
                 json.loads(self.rfile.read(int(self.headers["Content-Length"]))),
             )
-            if not is_title(request):
+            reply: Turn
+            if is_title(request):
+                reply = Text("Headless check", PROMPT_TOKENS)
+            else:
                 logged = {
                     "model": request.get("model"),
                     "system": system(request),
@@ -283,14 +379,15 @@ def handler(script: Script, requests_file: Path) -> type[BaseHTTPRequestHandler]
                 }
                 with requests_file.open("a") as requests:
                     _ = requests.write(json.dumps(logged) + "\n")
-            match turn(script, request):
+                reply = answer(script, captures, request)
+            match reply:
                 case Hang():
                     # Held until the server dies: its threads are daemons.
                     _ = threading.Event().wait()
                 case Fail(why):
                     error = {"error": {"message": why, "type": "invalid_request_error"}}
                     self.send(400, "application/json", json.dumps(error).encode())
-                case Text() | ToolCall() as reply:
+                case Text() | ToolCall():
                     self.send(200, "text/event-stream", stream(reply))
 
         def send(self, status: int, content_type: str, body: bytes) -> None:
@@ -308,9 +405,11 @@ def handler(script: Script, requests_file: Path) -> type[BaseHTTPRequestHandler]
 
 
 def main() -> None:
-    port_file, requests_file, script_file = sys.argv[1:]
+    port_file, requests_file, script_file, captures_dir = sys.argv[1:]
     script = parse_script(cast("Json", json.loads(Path(script_file).read_text())))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), handler(script, Path(requests_file)))
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0), handler(script, Path(requests_file), Path(captures_dir))
+    )
     # Written whole, then renamed, so a reader never sees half a port.
     partial = Path(port_file).with_suffix(".partial")
     _ = partial.write_text(str(server.server_address[1]))

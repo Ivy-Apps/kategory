@@ -20,10 +20,12 @@ lead_model=scripted-lead
 worker_model=scripted-worker
 
 # Starts the scripted model on script file $1 (see scripted-model.py), its
-# requests logged to $work/requests, and waits for its port.
+# requests logged to $work/requests and its captures written under
+# $work/captures, and waits for its port.
 start_model() {
   touch "$work/requests"
-  python3 -I "$scripted_model" "$work/port" "$work/requests" "$1" &
+  mkdir -p "$work/captures"
+  python3 -I "$scripted_model" "$work/port" "$work/requests" "$1" "$work/captures" &
   model=$!
   trap 'kill "$model" 2>/dev/null || true' EXIT
   for _ in $(seq 100); do
@@ -87,6 +89,23 @@ with_scripted_model() {
     KATEGORY_LEAD_MODEL=deepseek/$lead_model KATEGORY_WORKER_MODEL=deepseek/$worker_model \
     PYTHONPATH=$work/tap HOOK_TAP=$work/hooks.tap \
     "$@"
+}
+
+# Captures what each session of kategory $kategory receives, under
+# $work/captures: probe-hooks.py ($probe) plans them from the config dir and the
+# other inputs captures.nix sets, one run each, then checks that none is lost.
+capture_sessions() {
+  local session args
+  git init -q --initial-branch=main "$HOME/project"
+  cd "$HOME/project" || exit
+  python3 -I "$probe" capture-plan "$flavor" "$config_dir" "$root" "$flow_skills" \
+    "$lead_model" "$worker_model" >"$work/plan.json"
+  start_model "$work/plan.json"
+  while IFS= read -r session; do
+    readarray -t args < <(jq -r '.[]' <<<"$session")
+    scripted_run "$kategory" "${args[@]}"
+  done < <(jq -c '.sessions[]' "$work/plan.json")
+  python3 -I "$probe" capture-check "$work/plan.json" "$work/captures"
 }
 
 # harness-dry-run's review world, small: the fake gh serves PR #1 of
