@@ -383,7 +383,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                         called world ["retier", tshow n, "--tier", tierText moved]
                     pure (n, body, fromMaybe tier retier)
                 (,noted) <$> called world ["resume"]
-            let loads n = Text.isInfixOf ("and id = " <> tshow n <> "\"")
+            let loads n = Text.isSuffixOf ("state show 00010203:" <> tshow n)
                 inside section' p = length (filter p (tierOf section' out))
             for_ noted $ \(n, body, tier) ->
                 ( inside "core" (Text.isInfixOf body)

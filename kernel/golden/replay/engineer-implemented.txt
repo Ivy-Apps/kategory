@@ -55,7 +55,7 @@ where:
 live state (not in the log): gh pr checks https://github.com/o/r/pull/1; gh pr view https://github.com/o/r/pull/1 --json mergeable
 
 useful [0.5]: load on demand
-  plan.md  ~2  state artifact show 00010203:10
+  plan.md  ~2  state show 00010203:10
 
 archive [0.0]: 0 items and 25 events, ~1.5k tok
   state dump 00010203
