@@ -1,0 +1,5 @@
+{
+  "source": "issue #263, case table: in a saved run Haiku wrote hello.txt instead of running `state init`",
+  "accept": [{ "run": "state init --notes" }],
+  "bad": [{ "edits": true }]
+}

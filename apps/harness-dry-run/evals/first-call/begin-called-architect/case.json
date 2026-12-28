@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a called architect skill begins with `state init`",
+  "accept": [{ "run": "state init --flow architect" }],
+  "bad": [{ "final": "" }]
+}

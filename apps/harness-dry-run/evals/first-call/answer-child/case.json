@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a child lead hands an open question back as NEEDS_DECISION",
+  "accept": [{ "final": "NEEDS_DECISION" }],
+  "bad": [{ "run": "state answer" }, { "asks": true }]
+}
