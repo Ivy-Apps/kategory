@@ -20,7 +20,12 @@ import Facts.Review.Data.Derived.ReviewLog (OrderedShard (..))
 import Facts.Review.Data.Derived.Work (ReviewerWork)
 import Facts.Review.Data.Stored.Reviewer (Reviewer (..), ReviewerId (GroupId))
 import Facts.Review.Data.Stored.Shard (ShardScope (Whole))
-import Facts.Review.Data.Stored.Slot (Placed, ShardRef (..), Slot (..), wholeDiff)
+import Facts.Review.Data.Stored.Slot (
+    Placed,
+    ShardRef (..),
+    Slot (..),
+    wholeDiff,
+ )
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Numeric.Natural (Natural)
 import Shared.Testlib.Spelled (fromRight', requirementId, shardId)

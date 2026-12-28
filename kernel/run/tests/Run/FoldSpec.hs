@@ -404,7 +404,8 @@ spec = describe "Run.Fold" $ do
         it "refuses a drop of a locked reviewer" $
             reviewed
                 [ OfReview (ReviewerPlanted (wholeDiff (Review.Locked Review.Regressions)))
-                , OfReview (ReviewerDropped (Slot (Review.LaneId Review.RegressionsLane) WholeDiff))
+                , OfReview
+                    (ReviewerDropped (Slot (Review.LaneId Review.RegressionsLane) WholeDiff))
                 ]
                 `shouldBe` Left
                     ( ReviewerRefused

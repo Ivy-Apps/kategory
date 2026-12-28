@@ -93,7 +93,9 @@ import Engine.Run.Stored.Concern (Concern)
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (SpanEnding, Told (..))
 import Facts.Review.Data.Derived.ReviewLog (ReviewLog)
-import Facts.Review.Data.Derived.ReviewLog qualified as ReviewLog (ReviewLog (..))
+import Facts.Review.Data.Derived.ReviewLog qualified as ReviewLog (
+    ReviewLog (..),
+ )
 import Facts.Review.Data.Derived.Work (
     GroupEdit (..),
     PastCap (..),
@@ -131,7 +133,11 @@ and its verifiers. Checks made before an event is logged are
 "Facts.Review.Logic.Decide"'s, so a log they would refuse today replays.
 -}
 evolve ::
-    Fuel -> Natural -> ReviewEvent -> ReviewState -> Either EvolveRefusal ReviewState
+    Fuel ->
+    Natural ->
+    ReviewEvent ->
+    ReviewState ->
+    Either EvolveRefusal ReviewState
 evolve fuel n event state = case event of
     ReviewerPlanted placed -> inReviewers (planted n placed)
     ReviewerDropped slot -> inReviewers (dropped slot)
@@ -177,7 +183,8 @@ movedOn slot move state = case move of
 -- | The slot's attempt ended on this hand-back: its rejection logged, its concern opened.
 reviewerReported :: Slot -> Told -> ReviewLog -> ReviewLog
 reviewerReported slot told =
-    maybe id (Log.concerned slot) (concernOf told) . Log.handedBack slot (rejection told)
+    maybe id (Log.concerned slot) (concernOf told)
+        . Log.handedBack slot (rejection told)
 
 -- | Why the kernel rejected a hand-back, if it did.
 rejection :: Told -> Maybe NonBlank

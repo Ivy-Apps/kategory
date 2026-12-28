@@ -29,7 +29,13 @@ import Facts.Review.Data.Stored.Shard qualified as Log (
     Shard (..),
     ShardScope (..),
  )
-import Facts.Review.Data.Stored.Source (Change (Modified), Diff (..), DiffFile, Source (DiffIndex), SourceOrigin (Gathered))
+import Facts.Review.Data.Stored.Source (
+    Change (Modified),
+    Diff (..),
+    DiffFile,
+    Source (DiffIndex),
+    SourceOrigin (Gathered),
+ )
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.FindingGen qualified as Review
 import Facts.Review.Testlib.Fixtures qualified as ReviewFixture

@@ -129,7 +129,16 @@ import Facts.Review.Testlib.Fixtures (
     round',
     text,
  )
-import Facts.Review.Testlib.ShardGen (Split (..), changed, diffOf, genSplitRef, planShard, plannedAll, splitPlan, withIndex)
+import Facts.Review.Testlib.ShardGen (
+    Split (..),
+    changed,
+    diffOf,
+    genSplitRef,
+    planShard,
+    plannedAll,
+    splitPlan,
+    withIndex,
+ )
 import Facts.Review.Testlib.SourceGen (genDiffFile, genFiltered)
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen

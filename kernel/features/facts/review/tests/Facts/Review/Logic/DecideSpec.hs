@@ -23,14 +23,32 @@ import Facts.Review.Data.Stored.Reviewer (
  )
 import Facts.Review.Data.Stored.Reviewer qualified as Lane (Lane (TestsLane))
 import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (..))
-import Facts.Review.Data.Stored.Slot (Placed (..), ShardRef, Slot (..), wholeDiff)
+import Facts.Review.Data.Stored.Slot (
+    Placed (..),
+    ShardRef,
+    Slot (..),
+    wholeDiff,
+ )
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Source (Change (..), DiffFile (..), Filter (..))
-import Facts.Review.Logic.Decide (deferrable, maxShardFiles, planHolds, plannable, unassigned)
+import Facts.Review.Logic.Decide (
+    deferrable,
+    maxShardFiles,
+    planHolds,
+    plannable,
+    unassigned,
+ )
 import Facts.Review.Logic.Decide qualified as Decide
 import Facts.Review.Logic.Evolve (ReviewerRefusal (SpanRefused))
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log (ReadOf (..), Refusal (..), deferred, empty, shardDropped, toPlan)
+import Facts.Review.Logic.Log (
+    ReadOf (..),
+    Refusal (..),
+    deferred,
+    empty,
+    shardDropped,
+    toPlan,
+ )
 import Facts.Review.Logic.Seed (Reach (..), shardsPerReviewer, slotReads)
 import Facts.Review.Testlib.Fixtures (diffFile, path)
 import Facts.Review.Testlib.Planted (
@@ -46,7 +64,13 @@ import Facts.Review.Testlib.Planted (
     ui,
     wholeOnly,
  )
-import Facts.Review.Testlib.ShardGen (changed, planShard, plannedAll, shardOver, withIndex)
+import Facts.Review.Testlib.ShardGen (
+    changed,
+    planShard,
+    plannedAll,
+    shardOver,
+    withIndex,
+ )
 import Facts.Review.Testlib.SourceGen (genFiltered)
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen

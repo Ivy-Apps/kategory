@@ -13,7 +13,11 @@ import Engine.Plan.Work (AsSpan (..), Ending (..), Kind (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Span (SpanEnding (WithHandback), Told (Rejected))
 import Facts.Review.Data.Derived.Verification (GroupStanding (..))
-import Facts.Review.Data.Derived.Work (GroupEdit (..), ReviewState (..), VerifierWork)
+import Facts.Review.Data.Derived.Work (
+    GroupEdit (..),
+    ReviewState (..),
+    VerifierWork,
+ )
 import Facts.Review.Data.Stored.Event (
     ReviewEvent (VerifierPlanted, VerifiersPastCap),
  )

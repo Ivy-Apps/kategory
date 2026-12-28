@@ -33,7 +33,12 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
-import Engine.Plan.Work (AsSpan (..), Kind (..), SpanRefusal (SpanGraph), Work (breakdown))
+import Engine.Plan.Work (
+    AsSpan (..),
+    Kind (..),
+    SpanRefusal (SpanGraph),
+    Work (breakdown),
+ )
 import Engine.Plan.Work qualified as Work
 import Facts.Review.Data.Derived.ReviewLog (
     Logged (..),
@@ -41,7 +46,11 @@ import Facts.Review.Data.Derived.ReviewLog (
     ReviewLog (..),
     Triage (..),
  )
-import Facts.Review.Data.Derived.Work (PastCap (..), ReviewerWork, SlotEdit (..))
+import Facts.Review.Data.Derived.Work (
+    PastCap (..),
+    ReviewerWork,
+    SlotEdit (..),
+ )
 import Facts.Review.Data.Stored.Finding (
     Category (Requirement),
     ConcernId,

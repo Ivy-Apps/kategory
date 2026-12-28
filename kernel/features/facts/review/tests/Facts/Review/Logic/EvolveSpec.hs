@@ -7,13 +7,10 @@ module Facts.Review.Logic.EvolveSpec (spec) where
 import Control.Monad (foldM, (>=>))
 import Data.Bifunctor (first)
 import Data.Either (fromRight, isRight)
-import Data.Foldable (for_, toList)
+import Data.Foldable (toList)
 import Data.Function ((&))
-import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
-import Data.Ord (Down (..))
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Plan.Work (
@@ -29,8 +26,11 @@ import Engine.Run.Stored.Span (
     TokenWord (AwaitWord, ReadyWord),
     Told (..),
  )
-import Facts.Review.Data.Derived.ReviewLog (OrderedShard (..))
-import Facts.Review.Data.Derived.Work (ReviewState (..), ReviewerWork, SlotEdit (..))
+import Facts.Review.Data.Derived.Work (
+    ReviewState (..),
+    ReviewerWork,
+    SlotEdit (..),
+ )
 import Facts.Review.Data.Stored.BodyKind (BodyKind (PrBody))
 import Facts.Review.Data.Stored.Cause (LaneSlot (..), Listing (..), Owner (..))
 import Facts.Review.Data.Stored.Event (ReviewEvent (..))
@@ -56,7 +56,6 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Shard (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (
     Placed (..),
     ShardRef (WholeDiff),
@@ -69,26 +68,30 @@ import Facts.Review.Data.Stored.Slot (
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Source (Source (Body), SourceOrigin (..))
 import Facts.Review.Data.Stored.Tier (Tier (..))
-import Facts.Review.Data.Stored.Verification (Reason (..), Verification (..), VerifierGroup (..))
+import Facts.Review.Data.Stored.Verification (
+    Reason (..),
+    Verification (..),
+    VerifierGroup (..),
+ )
 import Facts.Review.Logic.Decide qualified as Decide
 import Facts.Review.Logic.Evolve (
     Duty (..),
     Lifecycle (Done, PlannedSlot, Running),
-    PastCap (..),
     ReviewerRefusal (..),
  )
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Seed (
-    GroupCount (..),
-    Reach (..),
-    lockedReviewers,
-    shardsPerReviewer,
-    slotReads,
- )
+import Facts.Review.Logic.Seed (GroupCount (..), lockedReviewers)
 import Facts.Review.Testlib.CauseGen (causeId)
-import Facts.Review.Testlib.Fixtures (evolvedBy, findingAt, findingId, no, path, round', text)
+import Facts.Review.Testlib.Fixtures (
+    evolvedBy,
+    findingAt,
+    findingId,
+    no,
+    path,
+    round',
+    text,
+ )
 import Facts.Review.Testlib.Planted (
-    allWhole,
     api,
     g1,
     gid,
@@ -110,7 +113,6 @@ import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (Judgement (Met))
-import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (fromRight', requirementId, shardId, titled)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -522,7 +524,8 @@ changing :: (Eq part) => (ReviewState -> part) -> [ReviewEvent]
 changing part =
     [ event
     | event <- reviewerExamples <> verifierExamples <> logExamples
-    , (part <$> Reviewer.evolve Max 100 event examplesFrom) /= Right (part examplesFrom)
+    , (part <$> Reviewer.evolve Max 100 event examplesFrom)
+        /= Right (part examplesFrom)
     ]
 
 -- | A review each example is taken in.
@@ -533,7 +536,9 @@ examplesFrom =
         , ReviewerPlanted (wholeDiff (Locked Tests))
         , ReviewerPlanted (wholeDiff (group 1 [1]))
         , ReviewerMoved testsSlot ReviewerSent
-        , ReviewerMoved testsSlot (ReviewerHandedBack (Concerned ReadyWord concern) Nothing)
+        , ReviewerMoved
+            testsSlot
+            (ReviewerHandedBack (Concerned ReadyWord concern) Nothing)
         , CausesListed (Listing [titled "the parser loops"] 0)
         , FindingRaised inWhole (findingAt "1.tests.1" onApi Major)
         ]
@@ -567,7 +572,9 @@ logExamples =
     , FileReviewed tests WholeDiff (path "src/Api.hs")
     , FindingRaised inWhole (findingAt "1.tests.2" onApi Minor)
     , FindingTriaged (findingId "1.tests.1") (Kept Minor Other)
-    , FindingVerified (findingId "1.tests.1") (Unproven (Reason (text "no test shows it")))
+    , FindingVerified
+        (findingId "1.tests.1")
+        (Unproven (Reason (text "no test shows it")))
     , ConcernDropped
         (ConcernId (round' 1) tests (no 1))
         (Discard (Disputed (text "the restart is planned")) Nothing)
