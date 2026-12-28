@@ -24,13 +24,9 @@ module Run.Event (
     sessionText,
     Digest (..),
     Event (..),
-    Start (..),
-    epochDeadline,
-    childDeadline,
-    Handover (..),
+    eventType,
     HandoverReason (..),
     AgentGone (..),
-    Session (..),
     Harness (..),
     parseHarness,
     Model (..),
@@ -56,14 +52,11 @@ module Run.Event (
     Parent (..),
     Link (..),
     Op (..),
-    Reply (..),
     AgentRole (..),
     roleText,
     Stop (..),
     StopCause (..),
     StopReason (..),
-    Note (..),
-    RefusalCode (..),
     AnyOutcome,
     stepTook,
     tookIn,
@@ -101,24 +94,14 @@ module Run.Event (
     tasksInOrder,
     builtOn,
     Child (..),
-    AgentLaunch (..),
     launches,
     ChildTask (..),
     Said (..),
     Waiting (..),
     SliceId,
-    Decider (..),
-    Proof (..),
-    ProofSource (..),
-    Instruction (..),
-    About (..),
-    InstructionKind (..),
     Verbatim,
     parseVerbatim,
     verbatimText,
-    RunLabel,
-    parseRunLabel,
-    runLabelText,
     labelsOf,
     isObservation,
     artifactsOf,
@@ -129,24 +112,26 @@ module Run.Event (
     placeOf,
 ) where
 
-import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.Foldable (toList)
-import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
-import Data.Text qualified as Text
-import Data.Time (UTCTime, addUTCTime, diffUTCTime)
-import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Data.Time (UTCTime)
 import Engine.Graph.Effect (Waiting (..))
 import Engine.Graph.Flow (AgentRole (..), ScopePath, qualifyEvent, roleText)
-import Engine.Graph.Step (EventName, Outcome, StateName (..))
+import Engine.Graph.Step (EventName, Outcome, StateName (..), eventText)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
     Stop (..),
     StopCause (..),
     StopReason (..),
+ )
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    EngineEvent (..),
+    Start (..),
+    engineEventType,
  )
 import Engine.Run.Stored.Principal (
     ChildTask (..),
@@ -178,43 +163,29 @@ import Engine.Run.Stored.Span (
     toldWord,
     unreported,
  )
-import Facts.Feedback.Data.Stored.Feedback (Sentiment)
-import Facts.Gaps.Data.Stored.Gap (Gap, GapMove, GapSource)
-import Facts.Notes.Data.Stored.Stopgap (StopgapAt)
-import Facts.Questions.Data.Stored.Asking (Asking (..))
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (Above, Proposal, Reply (..))
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Facts.Review.Data.Stored.Finding qualified as Review
-import Facts.Review.Data.Stored.Reviewer (ReviewerId)
-import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Slot (Placed, Slot)
-import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Verification (Quote, Verification, VerifierGroup)
-import Facts.Workgraph.Data.Stored.Slice (
-    Slice (..),
-    SliceMove (..),
- )
-import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
-import Facts.Workgraph.Logic.Epic (EpicMove (..))
+import Facts.Feedback.Api (FeedbackEvent (..), feedbackEventType)
+import Facts.Gaps.Api (GapEvent (..), gapEventType)
+import Facts.Notes.Api (NoteEvent (..), noteEventType)
+import Facts.Questions.Api (QuestionEvent (..), questionEventType)
+import Facts.Requirements.Api (RequirementEvent (..), requirementEventType)
+import Facts.Review.Api (ReviewEvent (..), reviewEventType)
+import Facts.Workgraph.Api (WorkgraphEvent (..), workgraphEventType)
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (ChiefEvent, PlanFile)
-import Processes.Handover.Data.Stored.SelfResume (SelfResume)
-import Processes.Hooks.Data.Stored.Observation (Observation)
+import Processes.Chief.Data.Stored.Event (ChiefEvent, chiefEventType)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Handover.Data.Stored.SelfResume (SelfResume, selfResumeType)
+import Processes.Hooks.Data.Stored.Observation (Observation, observationType)
 import Run.Catalog (AnyOutcome, KnownLayer, outcome, outcomeEvent)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (AbsPath, Artifact)
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
-import Shared.Stored.IJson (IJson)
 import Shared.Stored.Id (
     AgentId (..),
     Digest (..),
     EventId (..),
-    EventRef,
     RunId,
     SessionId (..),
-    ShardId,
     SliceId,
     SpanId (..),
     TaskRef (..),
@@ -224,7 +195,7 @@ import Shared.Stored.Id (
     runIdText,
     sessionText,
  )
-import Shared.Stored.QId (QId)
+import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch (..),
@@ -256,10 +227,7 @@ import Shared.Stored.StepArtifact (
     taskList,
     tasksInOrder,
  )
-import Shared.Stored.Text (OneLine, Verbatim, parseVerbatim, verbatimText)
-import Shared.Stored.Tier (Tier)
-import Shared.Stored.Trigger (Trigger)
-import Text.Read (readMaybe)
+import Shared.Stored.Text (Verbatim, parseVerbatim, verbatimText)
 
 {- | The id is not stored: a CLI record's is its run and seq, so only a hook
 record carries one of its own.
@@ -287,247 +255,20 @@ eventId envelope = case envelope.source of
     Hook digest -> Hashed digest
 
 data Event
-    = Started Start
-    | {- | The user let the gather loop go on, and why: its researchers and
-      questions start afresh.
-      -}
-      Extended Text
-    | {- | A gap the lead saw in the flow or its tools, logged in place of a
-      loose notes file: it moves nothing.
-      -}
-      Gapped Gap
+    = OfEngine EngineEvent
+    | OfFeedback FeedbackEvent
+    | OfGap GapEvent
+    | OfNote NoteEvent
+    | OfQuestion QuestionEvent
+    | OfRequirement RequirementEvent
+    | OfReview ReviewEvent
+    | OfWorkgraph WorkgraphEvent
     | {- | A step's outcome, or a mode's skip, inside the scopes its step sits
       in: the one event that moves the run. 'tookEvent' is its name on the wire.
       -}
       Took ScopePath AnyOutcome
-    | -- | The run stops: frozen, it keeps every question and task as they stand.
-      Stopped (Stop StopCause)
-    | -- | A stopped run goes on where it stopped, and why (@state init --resume --reopen@).
-      Reopened Text
-    | {- | A question for this run to rule on or forward: its own, or one handed
-      up to it, under the id it was first asked by, and the labels it was
-      asked with. The fold reads the 'Asking' alone.
-      -}
-      Asked Asking (Set RunLabel)
-    | {- | The question is 'Facts.Questions.Data.Stored.Question.Security' from here on. The event names no
-      kind, so none re-tags a question away from it (law Ceiling).
-      -}
-      RetaggedSecurity QId
-    | -- | This run ruled on the question (law Audit).
-      RuledOn QId Proposal
-    | -- | This run passed the question up, to whoever started it.
-      Forwarded QId Above
-    | -- | The answer that came down, who gave it, and who decided it.
-      Answered QId Reply Above Decider
-    | {- | The question waits for a later answer, and why: it stays open, and
-      only 'Answered' closes it. Not @Parked@: a task's 'TaskState' is.
-      -}
-      QuestionParked QId OneLine
-    | -- | The escape edge, outside the graph: to the named state, and why.
-      Overridden StateName Text
-    | -- | An event the run refused, logged so the next read can warn of it.
-      Refused Note
-    | -- | The 10x spawns an engineer for the task, before the child's @init@ logs 'Spawned'.
-      Spawning TaskRef
-    | -- | A child run started for a task, at the fan-out (written by the child's @init@).
-      Spawned Child
-    | {- | The 10x resumes the child run, which works again until it hands back.
-      Its task, if it took one, is copied from the child's 'Spawned'.
-      -}
-      Resumed RunId (Maybe TaskRef)
-    | -- | What a child run's hand-back said, by its run id, and its task as 'Resumed' names it.
-      HandedBack RunId (Maybe TaskRef) Said
-    | -- | Where a task's PR stands, as the 10x saw it.
-      TaskMoved TaskRef TaskState
-    | -- | A finding held back from a task's PR, at this url.
-      Held TaskRef Url
-    | -- | The 10x acted on the task's held wake at this url: it is held no more.
-      ActedOn TaskRef Url
-    | {- | A task joins the fan-out's plan (@state task add@): at the breakdown
-      step, before @breakdown.done@ closes the plan, or after it, as a base
-      fix. It joins the breakdown logged at this seq; at
-      its own seq, it starts one.
-      -}
-      TaskAdded Natural Task
-    | {- | The task of the breakdown logged at this seq is this one from here
-      on, by its id: its other fields replaced whole (@state task change@).
-      -}
-      TaskChanged Natural Task
-    | {- | The task leaves its breakdown: a tombstone, its id never used again
-      (@state task drop@).
-      -}
-      TaskDropped TaskRef
-    | {- | The lead's session started afresh, so every agent it had at work
-      is gone: no task has one until the 10x sends one again.
-      -}
-      Restarted
-    | {- | A worker's hand-back line 1 the run triages as a question of its own
-      (@state ask --from <role>@) before it goes on: a stop, or a question with no kind.
-      -}
-      WorkerHandedBack AgentRole OneLine
-    | {- | The agent leading this child run stopped before it handed back: a
-      user's stop, its spawner's, a crash (written by the stop hook).
-      -}
-      AgentEnded AgentId
-    | {- | The agent of this tasked child run is gone, the run itself live
-      (@prov:wasEndedBy@, W3C PROV-DM 5.1.7): no agent is at work on its
-      task until the lead resumes it with a fresh one. No try is spent.
-      -}
-      Gone RunId AgentGone
-    | {- | The line of this seq is void, and why: replay drops it and this
-      line, as if neither was logged ("Run.Fold").
-      -}
-      Voided Natural Text
-    | {- | The run moved to this worktree, of this GitHub repo when its
-      @origin@ names one: the worktree its @init@ logged no longer holds it.
-      -}
-      WorktreeMoved AbsPath (Maybe Repo)
-    | {- | A file or URL the run registered, derived from the artifact of
-      this seq in the same run, if any (@prov:wasDerivedFrom@), made by
-      the agent of this span, if any (@prov:wasGeneratedBy@), its labels and its tier.
-      -}
-      ArtifactLogged Artifact (Maybe Natural) (Maybe SpanId) (Set RunLabel) Tier
-    | {- | A note under its topic, then its text, labels and tier: context a
-      fresh agent reads.
-      -}
-      Noted Text Text (Set RunLabel) Tier
-    | {- | The note, artifact or fleet run's goal logged at this seq of the run
-      has this tier from here on. Taken whatever state the run is in, a finished one too.
-      -}
-      Retiered Natural Tier
     | -- | The agent hands the run over to a fresh one, and why.
       HandedOver Handover
-    | -- | A harness session started on the run (written by the session-start hook).
-      SessionStarted Session
-    | {- | The gap logged at this seq of the run moves on: a fix proposed, or
-      closed. Taken whatever state the run is in, a finished one too.
-      -}
-      GapMoved Natural GapMove
-    | {- | Who owns the fix of the gap logged at this seq of the run, from here
-      on: the newest wins. Taken whatever state the run is in, a finished one too.
-      -}
-      GapSourced Natural GapSource
-    | {- | The gap logged at this seq of the run duplicates the gap named, maybe
-      in another run: that gap's fix is its fix from here on. Taken whatever
-      state the run is in, a finished one too.
-      -}
-      GapSame Natural EventRef
-    | {- | The run's lead spawned a subagent: a span, named by this line's
-      seq, open until a 'SpanEnded' names it (written by the spawn hook).
-      -}
-      SpanStarted SpanStart
-    | {- | The subagent of this span ended, how, what its own requests got
-      back, and the commit its checkout was at then (OpenTelemetry's
-      @vcs.ref.head.revision@): none when its span ran in no repository, the
-      kernel could not read it (a worker that died with no hand-back), or on a
-      line from before heads were recorded.
-      -}
-      SpanEnded SpanId SpanEnding Response (Maybe Sha)
-    | {- | The harness agent of this id runs the span: logged where its bind
-      file is written, the record that file only caches. The newest one of a
-      span is in force.
-      -}
-      SpanBound SpanId AgentId
-    | -- | An epic of the run opened, made ready or merged ("Facts.Workgraph.Logic.Epic").
-      EpicMoved EpicName EpicMove
-    | -- | The commit a task's branch is at, as the 10x saw it: its status stays.
-      TaskHead TaskRef Sha
-    | {- | The task builds on another base from here on, and why: its
-      dependency merged, or the stack was reordered. Its dependencies change
-      too, when the edit names them.
-      -}
-      TaskBaseChanged TaskRef Base NonBlank DepsEdit
-    | {- | The user's instruction, word for word: it retires the active one
-      logged at this seq, if one is named (@dcterms:replaces@).
-      -}
-      Instructed Instruction (Maybe Natural)
-    | -- | The run's lead launched an agent in a session of its own.
-      Launched AgentLaunch
-    | -- | The user must do something by hand, open until a 'UserNeededDone' names its seq.
-      UserNeeded Need
-    | -- | The need logged at this seq of the run is done, maybe with a note.
-      UserNeededDone Natural (Maybe NonBlank)
-    | {- | A stopgap's value from here on, and why: the newest one of its key
-      and scope is in force. The kernel never reads it ("Facts.Notes.Data.Stored.Stopgap").
-      -}
-      StopgapSet StopgapAt IJson NonBlank
-    | -- | A stopgap is in force no more, and why: unsetting one not set changes nothing.
-      StopgapUnset StopgapAt NonBlank
-    | -- | A slice joins the engineer's plan, last (@state slice add@).
-      SliceAdded Slice
-    | {- | The slice of its id is this one from here on (@state slice
-      change@): changed once a worker was sent, its brief's next version.
-      -}
-      SliceChanged Slice
-    | -- | The slice leaves the plan: a tombstone, its id never used again.
-      SliceDropped SliceId
-    | -- | A worker sent to the slice or stopped, or the slice merged.
-      SliceMoved SliceId SliceMove
-    | {- | A requirement joins the run under the id the kernel allocated it
-      (@state requirement add@), at its first version.
-      -}
-      RequirementAdded Requirement.RequirementId Requirement.Requirement
-    | -- | A live requirement's text from here on, its next version (@state requirement change@).
-      RequirementChanged Requirement.RequirementId NonBlank
-    | -- | The requirement leaves the run: a tombstone, its id never used again.
-      RequirementDropped Requirement.RequirementId
-    | -- | The user's feedback, its sentiment and words (@state feedback@): logged only, the fold ignores it.
-      FedBack Sentiment NonBlank
-    | {- | A reviewer joins the review's plan on a shard: a locked one the
-      kernel's rule seeded, or a requirement group's.
-      -}
-      ReviewerPlanted Placed
-    | -- | A group's reviewer's slot leaves the plan: a tombstone, its id never used again.
-      ReviewerDropped Slot
-    | {- | The lead recorded a slot's worker by hand (@state reviewer
-      spawned@, @state handback reviewer --reviewer@): a hook missed it.
-      -}
-      ReviewerMoved Slot ReviewerMove
-    | -- | A source the review's reviewers read: gathered by this run, or inherited.
-      ReviewGathered Log.SourceOrigin Log.Source
-    | {- | The causes the skeptics of the review's risk listed, logged with
-      the risk: once a run, as the risk is gathered once.
-      -}
-      CausesListed Cause.Listing
-    | -- | A listed cause's owner, the lead's: the latest per cause stands.
-      CauseOwned Cause.CauseId Cause.Owner
-    | -- | A shard joins the review's plan: the same shard again is a no-op.
-      ShardPlanned Log.Shard
-    | {- | A shard leaves the review's plan before its reviewers are planted
-      (@state shard drop@): dropping one the plan lacks is a no-op.
-      -}
-      ShardDropped ShardId
-    | {- | The lead leaves the diff's files under this path out of the plan,
-      for this reason (@state shard defer@): they stay in the coverage count.
-      -}
-      FileDeferred Review.Path NonBlank
-    | -- | A reviewer read a file of the diff, in its shard.
-      FileReviewed ReviewerId Log.ShardRef Review.Path
-    | {- | A finding raised by a reviewer in its shard, posted by an earlier
-      round, or raised by the lead from a reviewer's concern (@state concern
-      raise@), which settles the concern: the same again is a no-op, another
-      under its id is refused.
-      -}
-      FindingRaised Log.Raise (Review.Finding Review.FindingId)
-    | -- | The lead's call on a raised finding from here on: the latest wins.
-      FindingTriaged Review.FindingId Review.Decision
-    | {- | A verifier's verdict on a finding from here on: the latest wins. The
-      check side refuses a verdict on a finding triage did not keep, before it
-      is logged.
-      -}
-      FindingVerified Review.FindingId Verification
-    | {- | A verifier group joins the run on these kept findings: the kernel
-      plants it as triage is done, within the cap at the run's Fuel.
-      -}
-      VerifierPlanted VerifierGroup (NonEmpty Review.FindingId)
-    | -- | Kept findings no verifier group took, as the cap was spent: they stay not checked.
-      VerifiersPastCap (NonEmpty Review.FindingId)
-    | -- | The lead discarded an open concern at the triage, for this reason, which settles it.
-      ConcernDropped Review.ConcernId Review.Discard
-    | {- | A reviewer's judgement of a requirement in its slot, and its
-      reason: the latest per requirement wins.
-      -}
-      RequirementJudged Slot Requirement.RequirementId Judgement NonBlank
     | -- | What the harness saw, logged only: the fold takes it as a no-op ("Processes.Hooks.Data.Stored.Observation").
       Observed Observation
     | -- | A step of a self-resume, logged only: the fold takes it as a no-op ("Processes.Handover.Data.Stored.SelfResume").
@@ -535,6 +276,23 @@ data Event
     | -- | What chief's run logs of its inbox: the fold takes it as a no-op ("Processes.Chief.Data.Stored.Event").
       Chief ChiefEvent
     deriving stock (Eq, Show)
+
+-- | An event's type, as the log names it.
+eventType :: Event -> Text
+eventType = \case
+    OfEngine event -> engineEventType event
+    OfFeedback event -> feedbackEventType event
+    OfGap event -> gapEventType event
+    OfNote event -> noteEventType event
+    OfQuestion event -> questionEventType event
+    OfRequirement event -> requirementEventType event
+    OfReview event -> reviewEventType event
+    OfWorkgraph event -> workgraphEventType event
+    Took scope taken -> eventText (tookEvent scope taken)
+    HandedOver _ -> "handover"
+    Observed observation -> observationType observation
+    SelfResumed step -> selfResumeType step
+    Chief event -> chiefEventType event
 
 -- | The event a step's outcome appends, at a step in no scope.
 stepTook :: (KnownLayer k) => Outcome (s :: k) l -> Event
@@ -548,252 +306,84 @@ tookIn scope = Took scope . outcome
 tookEvent :: ScopePath -> AnyOutcome -> EventName
 tookEvent scope = qualifyEvent scope . outcomeEvent
 
-{- | The run's environment is data here, read by whoever delivers advice, never
-by the flow: a flow does not branch on who runs it (law Principal-blind).
--}
-data Start = Start
-    { flow :: RunFlow
-    , notes :: FilePath
-    , principal :: Principal
-    , interface :: Set Op
-    , worktree :: AbsPath
-    -- ^ The git top of the directory @init@ ran in.
-    , repo :: Maybe Repo
-    -- ^ The worktree's GitHub repo, when its @origin@ names one.
-    , deadline :: Maybe UTCTime
-    {- ^ When the job that runs it is killed, as @REVIEW_DEADLINE@ told
-    @init@: none for a run with no time budget.
-    -}
-    }
-    deriving stock (Eq, Show)
-
-{- | A run's deadline from @REVIEW_DEADLINE@'s text: whole seconds since
-the Unix epoch, digits only. Any other text is none, which @init@ refuses.
--}
-epochDeadline :: Text -> Maybe UTCTime
-epochDeadline raw
-    -- readMaybe alone takes a sign and spaces.
-    | Text.all isDigit raw =
-        posixSecondsToUTCTime . fromInteger <$> readMaybe (Text.unpack raw)
-    | otherwise = Nothing
-
-{- | When each child of a run that started at this time must have ended,
-under the run's deadline: three quarters of the way there, so the lead
-keeps the last quarter to triage and report. A deadline already past gives
-one past too.
--}
-childDeadline :: UTCTime -> UTCTime -> UTCTime
-childDeadline started deadline =
-    addUTCTime (diffUTCTime deadline started * 3 / 4) started
-
--- | A hand-over to a fresh agent: why, where the work stands, and what to do next.
-data Handover = Handover
-    { reason :: HandoverReason
-    , summary :: Verbatim
-    , next :: NonEmpty Verbatim
-    }
-    deriving stock (Eq, Show)
-
--- | A harness session as its session-start hook saw it.
-data Session = Session
-    { harness :: Harness
-    -- ^ The harness's own name for itself, its adapter's constant.
-    , transcript :: Maybe AbsPath
-    {- ^ The session's transcript file. Optional, unlike #552's Appendix B:
-    a harness that writes none (OpenCode) leaves the key out.
-    -}
-    , launchDir :: Maybe AbsPath
-    {- ^ The directory the session was launched in, which stays put when its
-    shell changes directory: OpenTelemetry's @process.working_directory@ of
-    the harness. A harness that names none leaves the key out. The run's
-    first one is its origin ('Processes.Handover.Logic.Relay.origin').
-    -}
-    , trigger :: Trigger
-    -- ^ Why the session started on this run. Not @source@: an envelope's is who wrote it.
-    , model :: Maybe Model
-    -- ^ The model the harness asked for, when the hook names it.
-    }
-    deriving stock (Eq, Show)
-
--- | A refusal as the reader saw it: its code, what was wrong, and the fix.
-data Note = Note {code :: RefusalCode, message :: Text, fix :: Text}
-    deriving stock (Eq, Show)
-
-{- | A refusal's stable snake_case name, low-cardinality like OpenTelemetry's
-@error.type@: one per refusal constructor, never @other@.
--}
-newtype RefusalCode = RefusalCode {codeText :: Text}
-    deriving stock (Eq, Ord, Show)
-
-{- | An agent launched in a session of its own: the repo and worktree it
-works in, its branch, its session's title and id. The id ties it to the runs
-it starts: it may leave its worktree.
--}
-data AgentLaunch = AgentLaunch
-    { repo :: Repo
-    , worktree :: AbsPath
-    , branch :: Branch
-    , title :: NonBlank
-    -- ^ As logged: an older one may be no title a launcher can pass on.
-    , session :: SessionId
-    }
-    deriving stock (Eq, Show)
-
--- | Who decided an answer, whoever wrote it down.
-data Decider
-    = -- | Given in the run's own session, or handed down by its parent run: not relayed by chief.
-      InAgentSession
-    | -- | The user, through chief, in these words.
-      UserSaid Verbatim
-    | -- | Chief on its own, on this proof.
-      ByProof Proof
-    deriving stock (Eq, Show)
-
-{- | Why chief may answer for the user: a quote of the user's from a source,
-and the opinion chief asked for. The run is stored once, so the source and
-the opinion are never of two runs.
--}
-data Proof = Proof
-    { chief :: RunId
-    , foundIn :: ProofSource
-    -- ^ Not @source@: that is the 'Envelope' field.
-    , quote :: Quote
-    , opinion :: Maybe Natural
-    -- ^ The seq of the opinion's line in chief's run. None: a permission carried it.
-    }
-    deriving stock (Eq, Show)
-
--- | Where a proof's quote stands.
-data ProofSource
-    = -- | The 'Instructed' line at this seq of chief's run.
-      InstructedLine Natural
-    | {- | The permission line at this seq of chief's run, for a plan's confirm,
-      with the plan file as it was when the answer was recorded.
-      -}
-      PermittedPlan Natural PlanFile
-    | -- | A line of a file, as the repo holds it at this commit.
-      RepoFile Repo Sha Review.Path Review.Line
-    deriving stock (Eq, Show)
-
-{- | What the user told the run to keep to, of this kind, in the user's own
-words, and the question it is about, if chief relayed it as a reply to one.
-Only a rule is about a question: the decoder refuses any other kind.
--}
-data Instruction = Instruction
-    { kind :: InstructionKind
-    , text :: Verbatim
-    , about :: Maybe About
-    }
-    deriving stock (Eq, Show)
-
--- | The question the user's words are about, and the reply they give it.
-data About = About {question :: QId, reply :: Reply}
-    deriving stock (Eq, Show)
-
-{- | A label on a note, question or artifact, which a later read selects by
-(@state sql@ over @labels@). Its syntax is a Kubernetes label value's, though
-never empty: 1 to 63 ASCII letters, digits, @-@, @_@ or @.@, a letter or digit
-at each end. Case counts. Built by 'parseRunLabel' alone. Named apart from
-the @Label@ of a summand in a flow ("Engine.Graph.Flow") and of a picked
-row ('Label').
--}
-newtype RunLabel = RunLabel Text
-    deriving stock (Eq, Ord, Show)
-
-parseRunLabel :: Text -> Maybe RunLabel
-parseRunLabel raw = case (Text.uncons raw, Text.unsnoc raw) of
-    (Just (first, _), Just (_, final))
-        | Text.length raw <= 63
-        , alphaNum first
-        , alphaNum final
-        , Text.all inner raw ->
-            Just (RunLabel raw)
-    _ -> Nothing
-  where
-    alphaNum c = isAscii c && isAlphaNum c
-    inner c = alphaNum c || c `elem` ['-', '_', '.']
-
-runLabelText :: RunLabel -> Text
-runLabelText (RunLabel text) = text
-
 -- | The labels an event carries: a note's, a question's or an artifact's; none on any other.
 labelsOf :: Event -> Set RunLabel
 labelsOf = \case
-    Asked _ labels -> labels
-    ArtifactLogged _ _ _ labels _ -> labels
-    Noted _ _ labels _ -> labels
-    Retiered {} -> mempty
-    Started {} -> mempty
-    Extended {} -> mempty
-    Gapped {} -> mempty
+    OfQuestion (Asked _ labels) -> labels
+    OfNote (ArtifactLogged _ _ _ labels _) -> labels
+    OfNote (Noted _ _ labels _) -> labels
+    OfNote Retiered {} -> mempty
+    OfEngine Started {} -> mempty
+    OfEngine Extended {} -> mempty
+    OfGap Gapped {} -> mempty
     Took {} -> mempty
-    Stopped {} -> mempty
-    Reopened {} -> mempty
-    RetaggedSecurity {} -> mempty
-    RuledOn {} -> mempty
-    Forwarded {} -> mempty
-    Answered {} -> mempty
-    QuestionParked {} -> mempty
-    Overridden {} -> mempty
-    Refused {} -> mempty
-    Spawning {} -> mempty
-    Spawned {} -> mempty
-    Resumed {} -> mempty
-    HandedBack {} -> mempty
-    TaskMoved {} -> mempty
-    Held {} -> mempty
-    ActedOn {} -> mempty
-    TaskAdded {} -> mempty
-    TaskChanged {} -> mempty
-    TaskDropped {} -> mempty
-    Restarted -> mempty
-    WorkerHandedBack {} -> mempty
-    AgentEnded {} -> mempty
-    Gone {} -> mempty
-    Voided {} -> mempty
-    WorktreeMoved {} -> mempty
+    OfEngine Stopped {} -> mempty
+    OfEngine Reopened {} -> mempty
+    OfQuestion RetaggedSecurity {} -> mempty
+    OfQuestion RuledOn {} -> mempty
+    OfQuestion Forwarded {} -> mempty
+    OfQuestion Answered {} -> mempty
+    OfQuestion QuestionParked {} -> mempty
+    OfEngine Overridden {} -> mempty
+    OfEngine Refused {} -> mempty
+    OfWorkgraph Spawning {} -> mempty
+    OfWorkgraph Spawned {} -> mempty
+    OfWorkgraph Resumed {} -> mempty
+    OfWorkgraph HandedBack {} -> mempty
+    OfWorkgraph TaskMoved {} -> mempty
+    OfWorkgraph Held {} -> mempty
+    OfWorkgraph ActedOn {} -> mempty
+    OfWorkgraph TaskAdded {} -> mempty
+    OfWorkgraph TaskChanged {} -> mempty
+    OfWorkgraph TaskDropped {} -> mempty
+    OfEngine Restarted -> mempty
+    OfEngine WorkerHandedBack {} -> mempty
+    OfEngine AgentEnded {} -> mempty
+    OfWorkgraph Gone {} -> mempty
+    OfEngine Voided {} -> mempty
+    OfEngine WorktreeMoved {} -> mempty
     HandedOver {} -> mempty
-    SessionStarted {} -> mempty
-    GapMoved {} -> mempty
-    GapSourced {} -> mempty
-    GapSame {} -> mempty
-    SpanStarted {} -> mempty
-    SpanEnded {} -> mempty
-    SpanBound {} -> mempty
-    EpicMoved {} -> mempty
-    TaskHead {} -> mempty
-    TaskBaseChanged {} -> mempty
-    Instructed {} -> mempty
-    Launched {} -> mempty
-    UserNeeded {} -> mempty
-    UserNeededDone {} -> mempty
-    StopgapSet {} -> mempty
-    StopgapUnset {} -> mempty
-    SliceAdded {} -> mempty
-    SliceChanged {} -> mempty
-    SliceDropped {} -> mempty
-    SliceMoved {} -> mempty
-    RequirementAdded {} -> mempty
-    RequirementChanged {} -> mempty
-    RequirementDropped {} -> mempty
-    FedBack {} -> mempty
-    ReviewerPlanted {} -> mempty
-    ReviewerDropped {} -> mempty
-    ReviewerMoved {} -> mempty
-    ReviewGathered {} -> mempty
-    CausesListed {} -> mempty
-    CauseOwned {} -> mempty
-    ShardPlanned {} -> mempty
-    ShardDropped {} -> mempty
-    FileDeferred {} -> mempty
-    FileReviewed {} -> mempty
-    FindingRaised {} -> mempty
-    FindingTriaged {} -> mempty
-    FindingVerified {} -> mempty
-    VerifierPlanted {} -> mempty
-    VerifiersPastCap {} -> mempty
-    ConcernDropped {} -> mempty
-    RequirementJudged {} -> mempty
+    OfEngine SessionStarted {} -> mempty
+    OfGap GapMoved {} -> mempty
+    OfGap GapSourced {} -> mempty
+    OfGap GapSame {} -> mempty
+    OfEngine SpanStarted {} -> mempty
+    OfEngine SpanEnded {} -> mempty
+    OfEngine SpanBound {} -> mempty
+    OfWorkgraph EpicMoved {} -> mempty
+    OfWorkgraph TaskHead {} -> mempty
+    OfWorkgraph TaskBaseChanged {} -> mempty
+    OfNote Instructed {} -> mempty
+    OfEngine Launched {} -> mempty
+    OfQuestion UserNeeded {} -> mempty
+    OfQuestion UserNeededDone {} -> mempty
+    OfNote StopgapSet {} -> mempty
+    OfNote StopgapUnset {} -> mempty
+    OfWorkgraph SliceAdded {} -> mempty
+    OfWorkgraph SliceChanged {} -> mempty
+    OfWorkgraph SliceDropped {} -> mempty
+    OfWorkgraph SliceMoved {} -> mempty
+    OfRequirement RequirementAdded {} -> mempty
+    OfRequirement RequirementChanged {} -> mempty
+    OfRequirement RequirementDropped {} -> mempty
+    OfFeedback FedBack {} -> mempty
+    OfReview ReviewerPlanted {} -> mempty
+    OfReview ReviewerDropped {} -> mempty
+    OfReview ReviewerMoved {} -> mempty
+    OfReview ReviewGathered {} -> mempty
+    OfReview CausesListed {} -> mempty
+    OfReview CauseOwned {} -> mempty
+    OfReview ShardPlanned {} -> mempty
+    OfReview ShardDropped {} -> mempty
+    OfReview FileDeferred {} -> mempty
+    OfReview FileReviewed {} -> mempty
+    OfReview FindingRaised {} -> mempty
+    OfReview FindingTriaged {} -> mempty
+    OfReview FindingVerified {} -> mempty
+    OfReview VerifierPlanted {} -> mempty
+    OfReview VerifiersPastCap {} -> mempty
+    OfReview ConcernDropped {} -> mempty
+    OfReview RequirementJudged {} -> mempty
     Observed _ -> mempty
     SelfResumed _ -> mempty
     Chief _ -> mempty
@@ -802,98 +392,90 @@ labelsOf = \case
 isObservation :: Event -> Bool
 isObservation = \case
     Observed _ -> True
-    Asked {} -> False
-    ArtifactLogged {} -> False
-    Noted {} -> False
-    Retiered {} -> False
-    Started {} -> False
-    Extended {} -> False
-    Gapped {} -> False
+    OfQuestion Asked {} -> False
+    OfNote ArtifactLogged {} -> False
+    OfNote Noted {} -> False
+    OfNote Retiered {} -> False
+    OfEngine Started {} -> False
+    OfEngine Extended {} -> False
+    OfGap Gapped {} -> False
     Took {} -> False
-    Stopped {} -> False
-    Reopened {} -> False
-    RetaggedSecurity {} -> False
-    RuledOn {} -> False
-    Forwarded {} -> False
-    Answered {} -> False
-    QuestionParked {} -> False
-    Overridden {} -> False
-    Refused {} -> False
-    Spawning {} -> False
-    Spawned {} -> False
-    Resumed {} -> False
-    HandedBack {} -> False
-    TaskMoved {} -> False
-    Held {} -> False
-    ActedOn {} -> False
-    TaskAdded {} -> False
-    TaskChanged {} -> False
-    TaskDropped {} -> False
-    Restarted -> False
-    WorkerHandedBack {} -> False
-    AgentEnded {} -> False
-    Gone {} -> False
-    Voided {} -> False
-    WorktreeMoved {} -> False
+    OfEngine Stopped {} -> False
+    OfEngine Reopened {} -> False
+    OfQuestion RetaggedSecurity {} -> False
+    OfQuestion RuledOn {} -> False
+    OfQuestion Forwarded {} -> False
+    OfQuestion Answered {} -> False
+    OfQuestion QuestionParked {} -> False
+    OfEngine Overridden {} -> False
+    OfEngine Refused {} -> False
+    OfWorkgraph Spawning {} -> False
+    OfWorkgraph Spawned {} -> False
+    OfWorkgraph Resumed {} -> False
+    OfWorkgraph HandedBack {} -> False
+    OfWorkgraph TaskMoved {} -> False
+    OfWorkgraph Held {} -> False
+    OfWorkgraph ActedOn {} -> False
+    OfWorkgraph TaskAdded {} -> False
+    OfWorkgraph TaskChanged {} -> False
+    OfWorkgraph TaskDropped {} -> False
+    OfEngine Restarted -> False
+    OfEngine WorkerHandedBack {} -> False
+    OfEngine AgentEnded {} -> False
+    OfWorkgraph Gone {} -> False
+    OfEngine Voided {} -> False
+    OfEngine WorktreeMoved {} -> False
     HandedOver {} -> False
-    SessionStarted {} -> False
-    GapMoved {} -> False
-    GapSourced {} -> False
-    GapSame {} -> False
-    SpanStarted {} -> False
-    SpanEnded {} -> False
-    SpanBound {} -> False
-    EpicMoved {} -> False
-    TaskHead {} -> False
-    TaskBaseChanged {} -> False
-    Instructed {} -> False
-    Launched {} -> False
-    UserNeeded {} -> False
-    UserNeededDone {} -> False
-    StopgapSet {} -> False
-    StopgapUnset {} -> False
-    SliceAdded {} -> False
-    SliceChanged {} -> False
-    SliceDropped {} -> False
-    SliceMoved {} -> False
-    RequirementAdded {} -> False
-    RequirementChanged {} -> False
-    RequirementDropped {} -> False
-    FedBack {} -> False
-    ReviewerPlanted {} -> False
-    ReviewerDropped {} -> False
-    ReviewerMoved {} -> False
-    ReviewGathered {} -> False
-    CausesListed {} -> False
-    CauseOwned {} -> False
-    ShardPlanned {} -> False
-    ShardDropped {} -> False
-    FileDeferred {} -> False
-    FileReviewed {} -> False
-    FindingRaised {} -> False
-    FindingTriaged {} -> False
-    FindingVerified {} -> False
-    VerifierPlanted {} -> False
-    VerifiersPastCap {} -> False
-    ConcernDropped {} -> False
-    RequirementJudged {} -> False
+    OfEngine SessionStarted {} -> False
+    OfGap GapMoved {} -> False
+    OfGap GapSourced {} -> False
+    OfGap GapSame {} -> False
+    OfEngine SpanStarted {} -> False
+    OfEngine SpanEnded {} -> False
+    OfEngine SpanBound {} -> False
+    OfWorkgraph EpicMoved {} -> False
+    OfWorkgraph TaskHead {} -> False
+    OfWorkgraph TaskBaseChanged {} -> False
+    OfNote Instructed {} -> False
+    OfEngine Launched {} -> False
+    OfQuestion UserNeeded {} -> False
+    OfQuestion UserNeededDone {} -> False
+    OfNote StopgapSet {} -> False
+    OfNote StopgapUnset {} -> False
+    OfWorkgraph SliceAdded {} -> False
+    OfWorkgraph SliceChanged {} -> False
+    OfWorkgraph SliceDropped {} -> False
+    OfWorkgraph SliceMoved {} -> False
+    OfRequirement RequirementAdded {} -> False
+    OfRequirement RequirementChanged {} -> False
+    OfRequirement RequirementDropped {} -> False
+    OfFeedback FedBack {} -> False
+    OfReview ReviewerPlanted {} -> False
+    OfReview ReviewerDropped {} -> False
+    OfReview ReviewerMoved {} -> False
+    OfReview ReviewGathered {} -> False
+    OfReview CausesListed {} -> False
+    OfReview CauseOwned {} -> False
+    OfReview ShardPlanned {} -> False
+    OfReview ShardDropped {} -> False
+    OfReview FileDeferred {} -> False
+    OfReview FileReviewed {} -> False
+    OfReview FindingRaised {} -> False
+    OfReview FindingTriaged {} -> False
+    OfReview FindingVerified {} -> False
+    OfReview VerifierPlanted {} -> False
+    OfReview VerifiersPastCap {} -> False
+    OfReview ConcernDropped {} -> False
+    OfReview RequirementJudged {} -> False
     SelfResumed {} -> False
     Chief {} -> False
-
--- | What an instruction sets: the run's goal, its scope, a rule to keep, or a permission.
-data InstructionKind
-    = GoalInstruction
-    | ScopeInstruction
-    | RuleInstruction
-    | PermissionInstruction
-    deriving stock (Bounded, Enum, Eq, Show)
 
 -- | The artifacts these lines log, each with its seq.
 artifactsOf :: (Foldable t) => t Envelope -> [(Natural, Artifact)]
 artifactsOf logged =
     [ (e.seq, artifact)
     | e <- toList logged
-    , ArtifactLogged artifact _ _ _ _ <- [e.event]
+    , OfNote (ArtifactLogged artifact _ _ _ _) <- [e.event]
     ]
 
 -- | Where these lines leave the run: the worktree and repo it last moved to, else its start's.
@@ -903,18 +485,24 @@ placeOf start logged =
         (start.worktree, start.repo)
         ( listToMaybe
             ( reverse
-                [(top, repo) | line <- toList logged, WorktreeMoved top repo <- [line.event]]
+                [ (top, repo)
+                | line <- toList logged
+                , OfEngine (WorktreeMoved top repo) <- [line.event]
+                ]
             )
         )
 
 -- | The agents a run launched, in log order: of the events a replay keeps, so a voided launch is none.
 launches :: [Event] -> [AgentLaunch]
-launches kept = [launch | Launched launch <- kept]
+launches kept = [launch | OfEngine (Launched launch) <- kept]
 
 -- | The spans these lines start, each with its id.
 spansOf :: (Foldable t) => t Envelope -> [(SpanId, SpanStart)]
 spansOf logged =
-    [(SpanId e.seq, start) | e <- toList logged, SpanStarted start <- [e.event]]
+    [ (SpanId e.seq, start)
+    | e <- toList logged
+    , OfEngine (SpanStarted start) <- [e.event]
+    ]
 
 {- | How this span ended, and the seq of the line that says so, if it ended.
 The last end counts: a real hand-back replaces an end with none.
@@ -927,6 +515,6 @@ endsOf :: (Foldable t) => t Envelope -> SpanId -> [(Natural, SpanEnding)]
 endsOf logged spanId =
     [ (line.seq, ending)
     | line <- toList logged
-    , SpanEnded ended ending _ _ <- [line.event]
+    , OfEngine (SpanEnded ended ending _ _) <- [line.event]
     , ended == spanId
     ]

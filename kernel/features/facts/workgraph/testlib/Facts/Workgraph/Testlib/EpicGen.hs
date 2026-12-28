@@ -3,7 +3,7 @@ module Facts.Workgraph.Testlib.EpicGen (
     genEpicMove,
 ) where
 
-import Facts.Workgraph.Logic.Epic (EpicMove (..))
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Shared.Stored.StepArtifact (Branch (..), Url (..))

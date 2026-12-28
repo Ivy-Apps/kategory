@@ -2,13 +2,13 @@
 module Run.StrictnessSpec (spec) where
 
 import Data.Set qualified as Set
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Principal (
     Link (..),
     Op (..),
     Parent (..),
     Principal (..),
  )
-import Run.Event (Start (..))
 import Run.Strictness (Spawning (..), spawning)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
 import Shared.Stored.StepArtifact (

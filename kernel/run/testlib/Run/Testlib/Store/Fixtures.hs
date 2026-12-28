@@ -33,6 +33,11 @@ import Effectful.Error.Static (runErrorNoCallStack)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason (..))
+import Engine.Run.Stored.Event (
+    EngineEvent (Overridden, SessionStarted, SpanBound, SpanEnded, SpanStarted),
+    Session (..),
+ )
+import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     HandoverReason (Context),
@@ -64,9 +69,18 @@ import Engine.Testlib.SpanGen (
     genResponse,
     genSpanEnding,
  )
+import Facts.Feedback.Api (FeedbackEvent (FedBack))
+import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, GapSourced, Gapped))
 import Facts.Gaps.Testlib.GapGen (genGap, genGapMove)
+import Facts.Notes.Api (
+    NoteEvent (ArtifactLogged, Noted, Retiered, StopgapSet, StopgapUnset),
+ )
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
+import Facts.Questions.Api (
+    QuestionEvent (Answered, Asked, Forwarded, QuestionParked, RuledOn),
+ )
+import Facts.Questions.Api qualified as Event (QuestionEvent (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Question (..))
@@ -75,39 +89,16 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Run.Codec (eventRow, runRow)
 import Run.Event (
     Envelope (..),
-    Event (
-        Answered,
-        ArtifactLogged,
-        Asked,
-        FedBack,
-        Forwarded,
-        GapMoved,
-        GapSame,
-        GapSourced,
-        Gapped,
-        HandedOver,
-        Noted,
-        Observed,
-        Overridden,
-        QuestionParked,
-        Retiered,
-        RuledOn,
-        SessionStarted,
-        SpanBound,
-        SpanEnded,
-        SpanStarted,
-        StopgapSet,
-        StopgapUnset
-    ),
-    Handover (..),
-    Session (..),
+    Event (HandedOver, Observed, OfEngine, OfFeedback, OfGap, OfNote, OfQuestion),
  )
 import Run.Event qualified as Event
-import Run.EventCodec (eventRow, runRow)
-import Run.Fold (RunState (..), Worker (..))
 import Run.Fold qualified as Fold
+import Run.State (RunState (..), Worker (..))
+import Run.State qualified as State
 import Run.Testlib.EventGen (genDecider)
 import Run.Testlib.LogLines (fuelSet, line, started)
 import Run.Testlib.ObservationGen (genObservation)
@@ -164,9 +155,10 @@ asking events = do
     rest <- go (replayed (first :| [])) [first] 2 events
     -- A run that left its flow takes no stop: only a live one ends on one.
     stop <-
-        if Fold.over (replayed (first :| rest))
+        if State.over (replayed (first :| rest))
             then pure []
-            else Gen.element [[], [Event.Stopped (Stop (Gave Blocked) "stuck")]]
+            else
+                Gen.element [[], [Event.OfEngine (Event.Stopped (Stop (Gave Blocked) "stuck"))]]
     pure
         (first :| rest <> [line (seqAfter rest) event | not (null rest), event <- stop])
   where
@@ -205,13 +197,15 @@ questionOn state n =
             <*> genOneLine
             <*> Gen.element [Itself, Subagent (AgentRole "researcher")]
             <*> genRunLabels
-    ask kind text = Asked . Asking (Question (QId run n) kind text) (Fold.nodeName state.at)
+    ask kind text =
+        (\a b -> OfQuestion (Asked a b))
+            . Asking (Question (QId run n) kind text) (State.nodeName state.at)
     stepsOf qid =
-        [ pure (Event.RetaggedSecurity qid)
-        , RuledOn qid <$> genProposal
-        , pure (Forwarded qid TheUser)
-        , (\reply -> Answered qid reply TheUser) <$> genReply <*> genDecider
-        , QuestionParked qid <$> genOneLine
+        [ pure (Event.OfQuestion (Event.RetaggedSecurity qid))
+        , OfQuestion . RuledOn qid <$> genProposal
+        , pure (OfQuestion (Forwarded qid TheUser))
+        , (\reply -> OfQuestion . Answered qid reply TheUser) <$> genReply <*> genDecider
+        , OfQuestion . QuestionParked qid <$> genOneLine
         ]
 
 {- | A line of the run's context: one any run takes, or one on a span, gap,
@@ -221,34 +215,47 @@ contextOn :: RunState -> [Envelope] -> Gen Event
 contextOn state before =
     Gen.choice . concat $
         [ anyTime
-        , [ SpanEnded (SpanId open) <$> genSpanEnding <*> genResponse <*> Gen.maybe genSha
+        , [ (\a b c -> OfEngine (SpanEnded (SpanId open) a b c))
+                <$> genSpanEnding
+                <*> genResponse
+                <*> Gen.maybe genSha
           | open <- take 1 [w.spawnedAt | w <- state.workers]
           ]
-        , [GapMoved gap <$> genGapMove | (gap, _) <- take 1 (reverse state.gaps)]
-        , [GapSourced gap <$> Gen.enumBounded | (gap, _) <- take 1 state.gaps]
-        , [ GapSame gap <$> Gen.element (linksOf gap)
+        , [ OfGap . GapMoved gap <$> genGapMove | (gap, _) <- take 1 (reverse state.gaps)
+          ]
+        , [OfGap . GapSourced gap <$> Gen.enumBounded | (gap, _) <- take 1 state.gaps]
+        , [ OfGap . GapSame gap <$> Gen.element (linksOf gap)
           | (gap, _) <- take 1 (reverse state.gaps)
           ]
-        , [StopgapUnset place <$> genNonBlank | place <- take 1 (Map.keys state.stopgaps)]
-        , [ Retiered <$> Gen.element items <*> Gen.enumBounded
+        , [ OfNote . StopgapUnset place <$> genNonBlank
+          | place <- take 1 (Map.keys state.stopgaps)
+          ]
+        , [ (\a b -> OfNote (Retiered a b)) <$> Gen.element items <*> Gen.enumBounded
           | Just items <- [nonEmpty (Map.keys state.tiers)]
           ]
         ]
   where
     anyTime =
-        [ Noted <$> genText <*> genText <*> genRunLabels <*> Gen.enumBounded
-        , FedBack <$> Gen.enumBounded <*> genNonBlank
+        [ (\a b c d -> OfNote (Noted a b c d))
+            <$> genText
+            <*> genText
+            <*> genRunLabels
+            <*> Gen.enumBounded
+        , (\a b -> OfFeedback (FedBack a b)) <$> Gen.enumBounded <*> genNonBlank
         , Observed <$> genObservation
-        , ArtifactLogged
+        , (\a b c d e -> OfNote (ArtifactLogged a b c d e))
             <$> genArtifact
             <*> Gen.maybe (Gen.element (dangling : artifacts))
             <*> earlierSpan
             <*> genRunLabels
             <*> Gen.enumBounded
         , HandedOver <$> handover
-        , SpanStarted <$> spanStart
-        , Gapped <$> genGap
-        , StopgapSet <$> Gen.element stopgapPool <*> genIJson <*> genNonBlank
+        , OfEngine . SpanStarted <$> spanStart
+        , OfGap . Gapped <$> genGap
+        , (\a b c -> OfNote (StopgapSet a b c))
+            <$> Gen.element stopgapPool
+            <*> genIJson
+            <*> genNonBlank
         ]
     handover =
         Handover
@@ -273,8 +280,8 @@ contextOn state before =
             : [EventRef run other | (other, _) <- state.gaps, other /= gap]
     -- No line of a generated log has this seq: a reference the trace does not hold.
     dangling = 100000
-    artifacts = [e.seq | e <- before, ArtifactLogged {} <- [e.event]]
-    spans' = [e.seq | e <- before, SpanStarted _ <- [e.event]]
+    artifacts = [e.seq | e <- before, OfNote ArtifactLogged {} <- [e.event]]
+    spans' = [e.seq | e <- before, OfEngine (SpanStarted _) <- [e.event]]
 
 -- | Where the generated stopgaps live: few, so a set often replaces one.
 stopgapPool :: [StopgapAt]
@@ -328,67 +335,87 @@ contextRun =
         (1 :| [2 ..])
         ( (Nothing, started)
             :| [ (Nothing, fuelSet Balanced)
-               , (Nothing, SpanStarted (spanStart Nothing (Just (Provider "deepseek"))))
-               , (Nothing, SpanStarted (spanStart (Just (SpanId 3)) Nothing))
                ,
                    ( Nothing
-                   , ArtifactLogged
-                        (File (FileArtifact Artifact.Plan fileRef))
-                        Nothing
-                        (Just (SpanId 3))
-                        mempty
-                        Core
+                   , OfEngine (SpanStarted (spanStart Nothing (Just (Provider "deepseek"))))
                    )
+               , (Nothing, OfEngine (SpanStarted (spanStart (Just (SpanId 3)) Nothing)))
                ,
                    ( Nothing
-                   , ArtifactLogged
-                        (Artifact.Url Artifact.Doc (uri "https://example.com/d"))
-                        (Just 5)
-                        (Just (SpanId 4))
-                        mempty
-                        Useful
-                   )
-               ,
-                   ( Nothing
-                   , SpanEnded (SpanId 3) (WithHandback (Told ReadyWord) "READY") unreported Nothing
-                   )
-               , (Nothing, SpanEnded (SpanId 4) (NoHandback Nothing) unreported Nothing)
-               ,
-                   ( s1
-                   , SessionStarted
-                        ( Session
-                            (Harness "claude-code")
+                   , OfNote
+                        ( ArtifactLogged
+                            (File (FileArtifact Artifact.Plan fileRef))
                             Nothing
-                            Nothing
-                            (ByHarness Startup)
-                            (Just (Model "claude-opus-5-5" (Just (Provider "anthropic"))))
+                            (Just (SpanId 3))
+                            mempty
+                            Core
                         )
                    )
-               , (s1, Noted "traps" "cold cache" mempty Useful)
                ,
                    ( Nothing
-                   , StopgapSet
-                        (StopgapAt Nothing (stopgapKey "a.b"))
-                        (ijson "\"x\"")
-                        (titled "older")
+                   , OfNote
+                        ( ArtifactLogged
+                            (Artifact.Url Artifact.Doc (uri "https://example.com/d"))
+                            (Just 5)
+                            (Just (SpanId 4))
+                            mempty
+                            Useful
+                        )
                    )
                ,
                    ( Nothing
-                   , StopgapSet
-                        (StopgapAt Nothing (stopgapKey "deploy.window"))
-                        (ijson "1")
-                        (titled "r")
+                   , OfEngine
+                        (SpanEnded (SpanId 3) (WithHandback (Told ReadyWord) "READY") unreported Nothing)
                    )
                ,
                    ( Nothing
-                   , StopgapSet
-                        (StopgapAt Nothing (stopgapKey "a.b"))
-                        (ijson "\"y\"")
-                        (titled "newer")
+                   , OfEngine (SpanEnded (SpanId 4) (NoHandback Nothing) unreported Nothing)
+                   )
+               ,
+                   ( s1
+                   , OfEngine
+                        ( SessionStarted
+                            ( Session
+                                (Harness "claude-code")
+                                Nothing
+                                Nothing
+                                (ByHarness Startup)
+                                (Just (Model "claude-opus-5-5" (Just (Provider "anthropic"))))
+                            )
+                        )
+                   )
+               , (s1, OfNote (Noted "traps" "cold cache" mempty Useful))
+               ,
+                   ( Nothing
+                   , OfNote
+                        ( StopgapSet
+                            (StopgapAt Nothing (stopgapKey "a.b"))
+                            (ijson "\"x\"")
+                            (titled "older")
+                        )
                    )
                ,
                    ( Nothing
-                   , StopgapUnset (StopgapAt Nothing (stopgapKey "deploy.window")) (titled "done")
+                   , OfNote
+                        ( StopgapSet
+                            (StopgapAt Nothing (stopgapKey "deploy.window"))
+                            (ijson "1")
+                            (titled "r")
+                        )
+                   )
+               ,
+                   ( Nothing
+                   , OfNote
+                        ( StopgapSet
+                            (StopgapAt Nothing (stopgapKey "a.b"))
+                            (ijson "\"y\"")
+                            (titled "newer")
+                        )
+                   )
+               ,
+                   ( Nothing
+                   , OfNote
+                        (StopgapUnset (StopgapAt Nothing (stopgapKey "deploy.window")) (titled "done"))
                    )
                ,
                    ( s1
@@ -399,11 +426,11 @@ contextRun =
                             (verbatim "state next" :| [verbatim "state resume"])
                         )
                    )
-               , (Nothing, Overridden (StateName "plan") "the research is in")
-               , (Nothing, Event.Stopped (Stop (Gave Blocked) "out of options"))
-               , (Nothing, Retiered 5 Archive)
-               , (Nothing, SpanBound (SpanId 3) (AgentId "a-rebound"))
-               , (Nothing, SpanBound (SpanId 3) (AgentId "a0123456789abcdef"))
+               , (Nothing, OfEngine (Overridden (StateName "plan") "the research is in"))
+               , (Nothing, Event.OfEngine (Event.Stopped (Stop (Gave Blocked) "out of options")))
+               , (Nothing, OfNote (Retiered 5 Archive))
+               , (Nothing, OfEngine (SpanBound (SpanId 3) (AgentId "a-rebound")))
+               , (Nothing, OfEngine (SpanBound (SpanId 3) (AgentId "a0123456789abcdef")))
                ]
         )
   where
