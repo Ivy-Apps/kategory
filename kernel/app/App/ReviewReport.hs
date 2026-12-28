@@ -91,6 +91,10 @@ import Facts.Review.Data.Stored.Reviewer (
     ruleText,
  )
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
+import Facts.Review.Data.Stored.Verification (
+    VerificationCase (..),
+    verificationCaseText,
+ )
 import Facts.Review.Logic.Clamp (Capped (..), capSourceName)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
@@ -109,9 +113,7 @@ import Facts.Review.Logic.Verification (
     Dropped (..),
     Treatment (..),
     Unverdicted (..),
-    VerificationCase (..),
     shownSeverity,
-    verificationCaseText,
  )
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.View.Render (

@@ -60,7 +60,10 @@ import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Testlib.Doubles.Log (noRuns, written)
 import Engine.Store.Upcast (Upcasts, shipped, versionOf)
-import Facts.Review.Logic.Log qualified as ReviewLog
+import Facts.Review.Data.Stored.Raise qualified as ReviewLog (
+    Raise (..),
+    RaisedIn (..),
+ )
 import Facts.Usage.Testlib.UsageGen (genUsageRow)
 import Hedgehog (PropertyT, annotateShow, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen

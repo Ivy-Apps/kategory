@@ -905,8 +905,15 @@ inLayer = \case
         ]
     Review ->
         [ "Engine.Run.Stored.Concern"
+        , "Facts.Review.Data.Stored.Cause"
+        , "Facts.Review.Data.Stored.Conversation"
         , "Facts.Review.Data.Stored.Finding"
+        , "Facts.Review.Data.Stored.Raise"
+        , "Facts.Review.Data.Stored.Repair"
+        , "Facts.Review.Data.Stored.Shard"
         , "Facts.Review.Data.Stored.Slot"
+        , "Facts.Review.Data.Stored.Source"
+        , "Facts.Review.Data.Stored.Verification"
         , "Facts.Review.Logic.Adr"
         , "Facts.Review.Logic.Cause"
         , "Facts.Review.Logic.Clamp"
@@ -952,6 +959,7 @@ inLayer = \case
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
         , "Facts.Workgraph.Data.Stored.Codec"
+        , "Facts.Workgraph.Data.Stored.EpicMove"
         , "Facts.Workgraph.Data.Stored.Slice"
         , "Facts.Workgraph.Logic."
         , "Processes.Chief.Data.Stored.Event"

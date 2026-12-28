@@ -34,13 +34,18 @@ import Engine.Graph.Graph (Node (At), OpenGraph (..), graph)
 import Engine.Graph.Meter (AtCap (Stop))
 import Engine.Run.Stored.Event (Start (..))
 import Facts.Review.Data.Stored.Finding (Finding (..), findingIdText)
+import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Diff (..),
+    Source (..),
+    SourceOrigin (..),
+ )
 import Facts.Review.Data.Stored.Step.ReviewRun (Sing (GatherSources), riskLoop)
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Adr qualified as Adr
 import Facts.Review.Logic.Gather (similarPrsQuery)
-import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Logic.Log qualified as Log (Logged (..), ReviewLog (..))
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
-import Facts.Review.View.Render (Hunk (..))
 import Flows.Blocks.Logic.Block qualified as Block
 import Run.Event (Event (..))
 import Run.Fold (RunState (..), replay)

@@ -72,15 +72,15 @@ import Facts.Review.Data.Stored.Finding (
  )
 import Facts.Review.Data.Stored.Reviewer (ReviewerId (..))
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
-import Facts.Review.Logic.TestCode (TestMarks (..))
-import Facts.Review.Logic.Verification (
+import Facts.Review.Data.Stored.Source (TestMarks (..))
+import Facts.Review.Data.Stored.Verification (
     Evidence (..),
     FixVerdict (..),
-    GroupStanding,
     Reach (..),
     Reason (..),
     Verification (..),
  )
+import Facts.Review.Logic.Verification (GroupStanding)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

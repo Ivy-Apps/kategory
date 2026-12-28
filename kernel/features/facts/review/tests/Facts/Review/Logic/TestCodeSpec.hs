@@ -11,12 +11,16 @@ import Facts.Review.Data.Stored.Finding (
     locationPath,
     spanning,
  )
-import Facts.Review.Logic.Log (Change (Modified), DiffFile (..), locationCode)
-import Facts.Review.Logic.Noise (AttrState (..))
+import Facts.Review.Data.Stored.Source (
+    AttrState (..),
+    Change (Modified),
+    DiffFile (..),
+    TestMarks (..),
+ )
+import Facts.Review.Logic.Log (locationCode)
 import Facts.Review.Logic.TestCode (
     Code (..),
     HunkText (..),
-    TestMarks (..),
     markedCode,
     noMarks,
     rustTestSpans,

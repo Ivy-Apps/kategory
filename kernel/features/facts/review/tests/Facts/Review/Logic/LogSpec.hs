@@ -14,6 +14,10 @@ import Data.Text qualified as Text
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Concern (Concern (..))
 import Facts.Review.Data.Stored.BodyKind (BodyKind (..))
+import Facts.Review.Data.Stored.Cause qualified as Cause (
+    Listing (..),
+    Owner (..),
+ )
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     ConcernId (..),
@@ -32,6 +36,7 @@ import Facts.Review.Data.Stored.Finding (
     atLine,
     roundNumber,
  )
+import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
 import Facts.Review.Data.Stored.Reviewer (
     Depth (..),
     Lane (..),
@@ -39,26 +44,30 @@ import Facts.Review.Data.Stored.Reviewer (
     ReviewerId (..),
  )
 import Facts.Review.Data.Stored.Reviewer qualified as Locked
+import Facts.Review.Data.Stored.Shard (
+    Shard (Shard, ports, scope),
+    ShardScope (TestsOnly),
+ )
+import Facts.Review.Data.Stored.Shard qualified as ReviewLog (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..), placedSlot)
-import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Log (
+import Facts.Review.Data.Stored.Source (
     Change (..),
     Diff (..),
     DiffFile (..),
+    Filter (..),
+    Hunk (..),
+    Source (..),
+    SourceKind (..),
+    SourceOrigin (..),
+ )
+import Facts.Review.Logic.Log (
     Logged (..),
     OrderedShard (..),
-    Raise (..),
-    RaisedIn (..),
     ReadOf (..),
     Refusal (..),
     Remaining (..),
     ReviewLog (..),
-    Shard (Shard, ports, scope),
-    ShardScope (TestsOnly),
     SlotStanding (..),
-    Source (..),
-    SourceKind (..),
-    SourceOrigin (..),
     Staffing (..),
     Triage (..),
     causeOwned,
@@ -106,7 +115,7 @@ import Facts.Review.Logic.Seed (
     Tiered (..),
     shardsPerReviewer,
  )
-import Facts.Review.Logic.Skip (Filter (..), Skip (..))
+import Facts.Review.Logic.Skip (Skip (..))
 import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.Testlib.CauseGen (causeId, genOwner)
 import Facts.Review.Testlib.FindingGen (
@@ -134,7 +143,7 @@ import Facts.Review.Testlib.Fixtures (
  )
 import Facts.Review.Testlib.ShardGen (Split (..), genSplitRef, splitPlan)
 import Facts.Review.Testlib.SourceGen (genDiffFile)
-import Facts.Review.View.Render (Hunk (..), ReviewView (..))
+import Facts.Review.View.Render (ReviewView (..))
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

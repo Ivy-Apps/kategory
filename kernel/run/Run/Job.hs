@@ -19,7 +19,7 @@ import Data.Set qualified as Set
 import Engine.Graph.Flow (AgentRole)
 import Engine.Graph.Step (StateName)
 import Facts.Review.Data.Stored.Slot (Slot)
-import Facts.Review.Logic.Verification (VerifierGroup)
+import Facts.Review.Data.Stored.Verification (VerifierGroup)
 import Run.Fold (Worker (..), WorkerNode (..))
 import Shared.Stored.Id (SliceId, SpanId (..))
 import Shared.Stored.StepArtifact (TaskId)
