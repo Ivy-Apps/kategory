@@ -1,0 +1,85 @@
+diff --git a/chief/chief.sh b/chief/chief.sh
+index 17f7695..b503f57 100755
+--- a/chief/chief.sh
++++ b/chief/chief.sh
+@@ -1,5 +1,6 @@
+ #!/usr/bin/env bash
+ # chief watch: waits until something is open for chief to act on, and prints it.
++# It ends the older watch of this chief's run, so one runs at a time.
+ # Chief keeps one running in the background: its end is what wakes chief.
+ # chief check: prints the run chief leads.
+ #
+@@ -9,14 +10,72 @@ set -euo pipefail
+ 
+ state=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../kernel" && pwd)/state
+ export CHIEF_DIR=${CHIEF_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/chief}
++watch_seconds=10 # for the older watch to end
+ 
+ main() {
+   case "${1-}" in
+-    watch | check) in_kernel "$@" ;;
++    watch) watch "$@" ;;
++    check) in_kernel "$@" ;;
+     *) refuse "no such command: ${1-}" "chief watch | check" ;;
+   esac
+ }
+ 
++# watch <args>, the verb among them: the kernel's watch, once it is the only one
++# of this chief.
++watch() {
++  local run
++  case " $* " in
++    *" --help "* | *" -h "*) in_kernel "$@" ;;
++    *) ;;
++  esac
++  run=$("$state" chief check) || no_watch "$?"
++  take_watch "$run"
++  in_kernel "$@"
++}
++
++# no_watch <exit of the check>: the last line tells chief what to do. The check
++# said why on stderr.
++no_watch() {
++  case "$1" in
++    2) echo "watch: not chief" ;;
++    *) echo "watch: error" ;;
++  esac
++  exit "$1"
++}
++
++# take_watch <run>: holds fd 8 on the watch lock of that run, for as long as this
++# process lives, `state` after its exec included. The file names its holder, which
++# is ended first. A holder is signalled only while the lock is taken and its pid
++# still has the start time written there: a pid used again is another process.
++# The file is never deleted, as a second one would be a second lock.
++take_watch() {
++  local file="$CHIEF_DIR/watch-$1" line holder
++  # Appending: opening it must not empty the holder's line.
++  exec 8>>"$file"
++  if ! flock -n 8; then
++    IFS= read -r line <"$file" || line=
++    if holder=$(process_line "${line%% *}") && [ "$holder" = "$line" ]; then
++      kill -TERM "${line%% *}" 2>/dev/null || true
++    fi
++    flock -w "$watch_seconds" 8 ||
++      refuse "another watch of this chief still runs after $watch_seconds s" \
++        "stop its background task, then run this one again"
++  fi
++  process_line "$$" >"$file"
++}
++
++# process_line <pid>: "<pid> <start time>", which no other process ever has; 1
++# when it is gone. An exec keeps both.
++process_line() {
++  local stat
++  local -a fields
++  stat=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
++  # Field 22, starttime, counted from field 3, the first after the name, which
++  # may hold spaces and parentheses: proc_pid_stat(5).
++  read -r -a fields <<<"${stat##*) }"
++  printf '%s %s\n' "$1" "${fields[19]}"
++}
++
+ # in_kernel <args>: the kernel takes this process over.
+ in_kernel() {
+   exec "$state" chief "$@"

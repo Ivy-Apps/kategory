@@ -1,0 +1,14 @@
+{
+  "source": "#236 2c217d228, fixed by 10052cac4, main programs/claude-code/chief/chief.sh:111",
+  "role": "regressions-reviewer",
+  "requirement": "chief watch: a new one ends this chief's older one, so one runs at a time.",
+  "places": {
+    "bug": [
+      "chief/chief.sh:23-78"
+    ],
+    "twin": [
+      "chief/chief.sh:23-79"
+    ]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

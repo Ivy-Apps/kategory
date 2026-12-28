@@ -1,0 +1,145 @@
+diff --git a/docs/haskell.md b/docs/haskell.md
+new file mode 100644
+index 0000000..cf10099
+--- /dev/null
++++ b/docs/haskell.md
+@@ -0,0 +1,6 @@
++# Haskell
++
++| Command | What it does |
++|---|---|
++| `haskell/quick-test.sh <pattern>` | Runs the unit-suite examples the pattern matches. Fails when none match. No pattern: the whole suite |
++| `haskell/run-suite` | Runs the unit suite, whole or the examples `--match` selects |
+diff --git a/haskell/quick-test.sh b/haskell/quick-test.sh
+new file mode 100755
+index 0000000..01f5d7b
+--- /dev/null
++++ b/haskell/quick-test.sh
+@@ -0,0 +1,32 @@
++#!/usr/bin/env bash
++# quick-test.sh [-m|--match] <pattern>: runs the unit-suite examples whose path the
++# pattern matches; its words join, as `just` drops quoting. With no argument it
++# runs the whole suite.
++#
++# Exits 0 when they pass, 1 when they fail or none match, 2 on a usage error.
++set -euo pipefail
++
++here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
++
++main() {
++  if [ "$#" -eq 0 ]; then
++    exec "$here/run-suite"
++  fi
++  case $1 in
++    -m | --match) shift ;;
++    *) ;;
++  esac
++  if [ "$#" -eq 0 ]; then
++    echo "usage: quick-test.sh [-m|--match] <pattern>" >&2
++    exit 2
++  fi
++  local output
++  output=$("$here/run-suite" --match "$*")
++  printf '%s\n' "$output"
++  if grep -q '^0 examples' <<<"$output"; then
++    echo "quick-test: no example matches: $*" >&2
++    exit 1
++  fi
++}
++
++main "$@"
+diff --git a/haskell/run-suite b/haskell/run-suite
+new file mode 100755
+index 0000000..fe18d39
+--- /dev/null
++++ b/haskell/run-suite
+@@ -0,0 +1,41 @@
++#!/usr/bin/env python3
++"""run-suite [--match <pattern>]...: runs the unit suite's examples.
++
++An example's path is `/<module>/<describe>/<it>/`, its module the spec file's path
++below test/ without `Spec.hs`, as hspec-discover names it. With `--match`, only
++the examples whose path holds one of the patterns run; with none, all of them.
++"""
++
++import re
++import sys
++from pathlib import Path
++
++
++def main(args: list[str]) -> None:
++    patterns = args[1::2]
++    if args[::2] != ["--match"] * len(patterns):
++        sys.exit("usage: run-suite [--match <pattern>]...")
++    ran = [
++        path
++        for path in examples(Path("test"))
++        if not patterns or any(pattern in path for pattern in patterns)
++    ]
++    for path in ran:
++        print(f"ok {path}")
++    print(f"{len(ran)} examples, 0 failures")
++
++
++def examples(root: Path) -> list[str]:
++    return [
++        f"/{module(file.relative_to(root))}/{name}/"
++        for file in sorted(root.rglob("*Spec.hs"))
++        for name in re.findall(r'^ *it "(.*)"', file.read_text(), re.MULTILINE)
++    ]
++
++
++def module(path: Path) -> str:
++    return str(path).removesuffix("Spec.hs").replace("/", ".")
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
+diff --git a/test/State/LineSpec.hs b/test/State/LineSpec.hs
+new file mode 100644
+index 0000000..7d279b0
+--- /dev/null
++++ b/test/State/LineSpec.hs
+@@ -0,0 +1,10 @@
++module State.LineSpec (spec) where
++
++import Test.Hspec
++
++spec :: Spec
++spec = do
++  it "counts from one" $
++    pending
++  it "refuses a zero" $
++    pending
+diff --git a/test/State/StoreSpec.hs b/test/State/StoreSpec.hs
+new file mode 100644
+index 0000000..9d8a0e0
+--- /dev/null
++++ b/test/State/StoreSpec.hs
+@@ -0,0 +1,10 @@
++module State.StoreSpec (spec) where
++
++import Test.Hspec
++
++spec :: Spec
++spec = do
++  it "retries a busy store" $
++    pending
++  it "keeps the order of events" $
++    pending
+diff --git a/test/State/TableSpec.hs b/test/State/TableSpec.hs
+new file mode 100644
+index 0000000..474b15b
+--- /dev/null
++++ b/test/State/TableSpec.hs
+@@ -0,0 +1,10 @@
++module State.TableSpec (spec) where
++
++import Test.Hspec
++
++spec :: Spec
++spec = do
++  it "renders a header row" $
++    pending
++  it "pads a short cell" $
++    pending
