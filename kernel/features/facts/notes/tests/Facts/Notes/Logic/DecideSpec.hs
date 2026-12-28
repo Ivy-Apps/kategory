@@ -2,6 +2,7 @@
 module Facts.Notes.Logic.DecideSpec (spec) where
 
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isJust)
 import Facts.Notes.Data.Derived.State (Notes (..), Refusal (..))
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
@@ -52,8 +53,8 @@ spec = describe "a note's event" $ do
                 noInstruction = case event of
                     Instructed _ (Just n) | n `notElem` Map.keys notes.instructions -> Just n
                     _ -> Nothing
-            cover 3 "no item" (noItem /= Nothing)
-            cover 2 "no instruction in force" (noInstruction /= Nothing)
+            cover 3 "no item" (isJust noItem)
+            cover 2 "no instruction in force" (isJust noInstruction)
             cover 30 "taken" (verdict == Right ())
             (refusedItem verdict, refusedReplace verdict) === (noItem, noInstruction)
   where

@@ -4,7 +4,7 @@ It holds for a refused event too, as 'evolve' is total, so none is filtered out.
 module Facts.Notes.Logic.EvolveSpec (spec) where
 
 import Data.Map.Strict qualified as Map
-import Data.Maybe (maybeToList)
+import Data.Maybe (isJust, maybeToList)
 import Data.Set qualified as Set
 import Facts.Notes.Data.Derived.State (Notes (..), Stopgap (..))
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
@@ -59,11 +59,11 @@ spec = describe "the notes after an event" $ do
             replaced = case event of
                 Instructed _ replaces -> replaces
                 _ -> Nothing
-        cover 2 "an instruction replaced" (replaced /= Nothing)
-        [ (Map.lookup old after.instructions, Map.lookup old after.tiers)
-          | old <- maybeToList replaced
-          ]
-            === [(Nothing, Nothing) | _ <- maybeToList replaced]
+        cover 2 "an instruction replaced" (isJust replaced)
+        fmap
+            (\old -> (Map.lookup old after.instructions, Map.lookup old after.tiers))
+            replaced
+            === ((Nothing, Nothing) <$ replaced)
   where
     -- Past every seq the notes hold.
     logged = 7
