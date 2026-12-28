@@ -10,6 +10,7 @@ module Shared.Stored.Text (
     flattened,
     plainLine,
     labelledValue,
+    withoutMarker,
 ) where
 
 import Data.Char (isControl, isSpace)
@@ -67,10 +68,10 @@ item, as agents write it. Unlike a git trailer, the nearest standard, it may
 stand anywhere in the text, and its label may hold a space.
 -}
 labelledValue :: Text -> Text -> Maybe Text
-labelledValue label = Text.stripPrefix label . unlisted . Text.stripStart
-  where
-    unlisted line =
-        maybe
-            line
-            Text.stripStart
-            (asum [Text.stripPrefix marker line | marker <- ["- ", "* "]])
+labelledValue label =
+    Text.stripPrefix label . withoutMarker ["- ", "* "] . Text.stripStart
+
+-- | The line less the first of these list markers that opens it, and the space after it.
+withoutMarker :: [Text] -> Text -> Text
+withoutMarker markers line =
+    maybe line Text.stripStart . asum . map (`Text.stripPrefix` line) $ markers

@@ -1253,8 +1253,12 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             _ <- handsBackAs world "reviewer" "a2" ("READY\nOk.\n" <> gapLine)
             rows <- logRows world
 
-            map (payloadAt "text") (ofType "gap" rows)
-                `shouldBe` replicate 2 (Just (Aeson.String "the diff tool truncates"))
+            [(payloadAt "text" row, payloadAt "area" row) | row <- ofType "gap" rows]
+                `shouldBe` replicate
+                    2
+                    ( Just (Aeson.String "the diff tool truncates")
+                    , Just (Aeson.String "review_group")
+                    )
 
         it
             "logs no gap for a reviewer's sourceless Gap line, by the hook or by hand, and prints its fix"

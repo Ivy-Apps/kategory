@@ -196,7 +196,7 @@ import Engine.Run.Stored.Span (
     parseHarness,
  )
 import Engine.Run.Stored.Weight (Weight (..))
-import Facts.Gaps.Data.Stored.Gap (Gap (..), GapLine (WellFormed), gapLineText)
+import Facts.Gaps.Api (Gap (..), GapLine (WellFormed), gapLineText)
 import Facts.Planning.Data.Stored.Step.Gather qualified as Gather
 import Facts.Planning.Data.Stored.Step.Ticket qualified as Ticket
 import Facts.Review.Logic.Roles qualified as Roles

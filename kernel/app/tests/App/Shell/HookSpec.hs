@@ -44,7 +44,7 @@ import Engine.Run.Stored.Span (
     TokenWord (ReadyWord),
     Told (Told),
  )
-import Facts.Gaps.Data.Stored.Gap (Gap (..), gapTextText)
+import Facts.Gaps.Data.Stored.Gap (Gap (..), gapAreaText, gapTextText)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (ResearchSpawned))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Question (Question (..))
@@ -458,7 +458,7 @@ spec = describe "state-hook over the doubles" $ do
                 noted = "Gap: harness tool papercut slow grep\nDecided: kept SQLite\n" :: Text
                 refusedReport = "READY done\nTouches: kernel src\n" <> noted
                 linesIn events =
-                    [gapTextText gap.text | Gapped gap <- events]
+                    [gapAreaText gap.area <> ": " <> gapTextText gap.text | Gapped gap <- events]
                         <> [decisionLine decision | Observed (DecisionMade decision) <- events]
             for_
                 [ ("the hook, then the hook", byHook, byHook)
@@ -480,7 +480,7 @@ spec = describe "state-hook over the doubles" $ do
                                     world
                             both <- map (.event) <$> logged world `gainedSince` before'
 
-                            let once = ["slow grep", "by worker implementer: kept SQLite"]
+                            let once = ["implement_slice: slow grep", "by worker implementer: kept SQLite"]
                             (linesIn refused, linesIn both)
                                 `shouldBe` (once, once <> ["by worker implementer, important: no cache"])
 
