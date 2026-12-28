@@ -25,5 +25,7 @@ Available commands:
                            some counts are estimates
   friction                 What slowed agents down, by runs hit: the signals
                            (v_signals) by code, then the open gap clusters
+  decisions                What agents decided without the user, important first
+                           (v_decisions); with --pr, as the block of a PR's body
   review                   A PR's latest review run: exit 0 once it finished,
                            else 3

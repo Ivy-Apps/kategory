@@ -467,7 +467,13 @@ spec = stateSpec $ \bin hookBin -> do
             [(who, important, words') | [_, _, _, _, who, important, _, _, words'] <- cells]
                 `shouldBe` [("who", "important", "words"), ("lead", "1", "Kept SQLite\\nfor now")]
             filter ("- " `Text.isPrefixOf`) block
-                `shouldBe` ["- **IMPORTANT: Kept SQLite for now**"]
+                `shouldBe` ["- **IMPORTANT: Kept SQLite for now \x200B**"]
+
+        it "refuses the block of a run the store does not hold" $ \repo -> do
+            _ <- startedRun bin repo
+            refused <- state bin repo ["report", "decisions", "--run", "feedc0de", "--pr"]
+            (refused.code, refused.out, take 1 refused.err)
+                `shouldBe` (2, [], ["state report: run feedc0de - no such run in the run store"])
 
         it
             "reports a run's tree by --run: its gaps and its child's, each with the source the newest event names"

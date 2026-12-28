@@ -594,7 +594,7 @@ overRows upcasts = \case
                 (\ro -> terminalTsv <$> Report.decisions ro (filterOf window.since window.run))
             )
     PrDecisions run -> do
-        (repos, rows) <-
+        (repos, lines') <-
             send
                 ( Store.Reading
                     ( \ro ->
@@ -604,7 +604,7 @@ overRows upcasts = \case
                     )
                 )
         named <- orThrow (traverse repoRead repos)
-        pure (Decisions.block run (Map.fromList named) rows)
+        pure (Decisions.block run (Map.fromList named) lines')
     Sql text -> send (Store.Reading (\ro -> bimap sqlRefusal tsv <$> ro.select text []))
   where
     orThrow = either (throwIO . userError) pure

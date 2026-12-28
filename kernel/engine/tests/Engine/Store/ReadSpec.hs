@@ -12,7 +12,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
-import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (..))
 import Engine.Run.Stored.Principal (
     Link (Direct),
@@ -36,12 +35,11 @@ import Facts.Gaps.Data.Stored.Gap (
  )
 import Facts.Gaps.Logic.Report (Format (Tsv), ReportedGap (..))
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Facts.Questions.Data.Stored.Asking (Asker (Itself), Asking (..))
+import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
     Kind (Design, Security),
     Proposal (..),
-    Question (..),
     Reply (Chose),
  )
 import Hedgehog (evalIO, forAll, (===))
@@ -49,7 +47,6 @@ import Run.Event (
     Envelope (..),
     Event (
         Answered,
-        Asked,
         Extended,
         FedBack,
         Forwarded,
@@ -65,7 +62,7 @@ import Run.Event (
 import Run.Event qualified as Event (Start (..))
 import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
-import Run.Testlib.EventGen (provenBy)
+import Run.Testlib.EventGen (asksWhich, provenBy)
 import Run.Testlib.LogLines (lineOf, start, started)
 import Run.Testlib.RunGen (g, genAccepted)
 import Run.Testlib.Store.Fixtures (
@@ -416,20 +413,20 @@ spec = describe "the store's read side" $ do
                                , ["0", "c1", "4", "Moved words"]
                                , ["0", "f1", "4", "Secret - so. Cost: none"]
                                , ["0", "f1", "5", "Lost - so. Cost: none"]
-                               , ["0", "d1", "6", "v1"]
                                , ["0", "f1", "6", "Own words"]
+                               , ["0", "a1", "7", "v1"]
                                ]
 
         it "lists every run's at or after --since" $
             withDecisions (decisionsIn (Window (parseBound (timeOf 6)) Nothing))
-                `shouldReturn` [["0", "d1", "6", "v1"], ["0", "f1", "6", "Own words"]]
+                `shouldReturn` [["0", "f1", "6", "Own words"], ["0", "a1", "7", "v1"]]
 
         it "lists lines logged at one time by run, then in log order" $
             withSystemTempDirectory "state-read" $ \dir ->
                 atStore
                     dir
                     ( writeLogs
-                        [ atOnce (balancedRun (runId name) start [decided Routine "x", decided Routine "y"])
+                        [ atOnce (balancedRun (runId name) start [leadDecided Routine "x", leadDecided Routine "y"])
                         | name <- ["b1", "a1"]
                         ]
                         >> decisionsIn everything
@@ -442,10 +439,10 @@ spec = describe "the store's read side" $ do
         it "--pr shows only the words of the run's own repo, and counts the others" $ do
             printed <- withDecisions (Log.decisionsBlock leadId)
             filter ("- " `Text.isPrefixOf`) (Text.lines printed)
-                `shouldBe` [ "- **IMPORTANT: Kept it**"
-                           , "- Decided: One table"
-                           , "- Decided: v1"
-                           , "- Decided: Own words"
+                `shouldBe` [ "- **IMPORTANT: Kept it \x200B**"
+                           , "- Decided: One table \x200B"
+                           , "- Decided: Own words \x200B"
+                           , "- Decided: v1 \x200B"
                            , "- 4 decisions are not shown here, as they concern security or another repository: see the run"
                            ]
             [token | token <- ["quotetoken", "Foreign", "Moved", "Secret", "Lost"], token `Text.isInfixOf` printed]
@@ -560,9 +557,9 @@ memberRunId = runId "m3mb"
 rootRepo :: Repo
 rootRepo = Repo "Ivy-Apps" "kategory"
 
-{- | A tree over two repos. Run b1 works in another one, c1 moved to a worktree
-that names none, d1 holds chief's proven answer, and f1 a security ruling and
-one on a question it never asked, which the fold refuses.
+{- | A tree over two repos. The lead a1 holds chief's proven answer. Run b1
+works in another repo, c1 moved to a worktree that names none, and f1 holds a
+security ruling and one on a question it never asked, which the fold refuses.
 -}
 withDecisions :: (forall es. (Log :> es) => Eff es a) -> IO a
 withDecisions program =
@@ -573,28 +570,25 @@ withDecisions program =
                 [ balancedRun
                     leadId
                     (start {Event.repo = Just rootRepo})
-                    [decided Routine "One table", decided Important "Kept it"]
-                , below "b1" (Repo "o" "other") [decided Routine "Foreign words"]
+                    [ leadDecided Routine "One table"
+                    , leadDecided Important "Kept it"
+                    , asksWhich answered Design Itself
+                    , Forwarded answered TheUser
+                    , Answered answered (Chose "v1") TheUser (provenBy "quotetoken" (InstructedLine 3))
+                    ]
+                , below "b1" (Repo "o" "other") [leadDecided Routine "Foreign words"]
                 , below
                     "c1"
                     rootRepo
-                    [WorktreeMoved (absolutePath "/w2") Nothing, decided Routine "Moved words"]
-                , below
-                    "d1"
-                    rootRepo
-                    [ asks "d1" Design
-                    , Forwarded (QId (runId "d1") 3) TheUser
-                    , fedNothing
-                    , Answered
-                        (QId (runId "d1") 3)
-                        (Chose "v1")
-                        TheUser
-                        (provenBy "quotetoken" (InstructedLine 3))
-                    ]
+                    [WorktreeMoved (absolutePath "/w2") Nothing, leadDecided Routine "Moved words"]
                 , below
                     "f1"
                     rootRepo
-                    [asks "f1" Security, rules 3 "Secret", rules 99 "Lost", decided Routine "Own words"]
+                    [ asksWhich (QId (runId "f1") 3) Security Itself
+                    , rules 3 "Secret"
+                    , rules 99 "Lost"
+                    , leadDecided Routine "Own words"
+                    ]
                 ]
                 >> program
             )
@@ -607,21 +601,17 @@ withDecisions program =
                 , Event.principal =
                     ByRole (Parent leadId Direct) (principalShape start.principal) minBound
                 }
-    asks name kind =
-        Asked
-            (Asking (Question (QId (runId name) 3) kind (oneLine "Which?")) (StateName "gather") Itself)
-            mempty
+    answered = QId leadId 5
     rules n answer =
         RuledOn
             (QId (runId "f1") n)
             (Proposal (oneLine answer) (oneLine "so") (oneLine "none") Nothing Routine)
-    fedNothing = FedBack Negative (titled "too slow")
 
 leadId :: RunId
 leadId = runId "a1"
 
-decided :: Weight -> Text -> Event
-decided weight = decisionEvent . Decision Lead weight . verbatim
+leadDecided :: Weight -> Text -> Event
+leadDecided weight = decisionEvent . Decision Lead weight . verbatim
 
 -- | The gaps report as @state report gaps@ prints it with no flag.
 gapsTsv :: (Log :> es) => Window -> Eff es Text

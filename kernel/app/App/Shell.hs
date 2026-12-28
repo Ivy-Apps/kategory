@@ -3134,10 +3134,9 @@ execute steps = \case
     ReportFriction since ->
         saying $ Clock.now >>= \at -> Right <$> Log.frictionReport at since
     ReportDecisions form ->
-        saying $
-            Right <$> case form of
-                DecisionsTable window -> Log.decisionsReport window
-                DecisionsBlock run -> Log.decisionsBlock run
+        saying $ case form of
+            DecisionsTable window -> Right <$> Log.decisionsReport window
+            DecisionsBlock run -> decisionsBlock run
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port
@@ -7619,6 +7618,15 @@ dump run =
 -- | The rows as @state dump@ prints them: one line each.
 dumpText :: [Text] -> Text
 dumpText = foldMap (<> "\n")
+
+{- | @state report decisions --run <run> --pr@. It refuses a run the store does
+not hold: a mistyped id would print "None logged." for a PR.
+-}
+decisionsBlock :: (Log :> es) => RunId -> Eff es (Either Failure Text)
+decisionsBlock run =
+    Log.exists run >>= \case
+        False -> pure (Left (noSuchRun run))
+        True -> Right <$> Log.decisionsBlock run
 
 noSuchRun :: RunId -> Failure
 noSuchRun run =

@@ -1720,11 +1720,13 @@ spec = describe "App.Command" $ do
                            , Right (DecisionsBlock (runId "r7f2"))
                            ]
         it "refuses --pr without --run or with --since, and names the call that works" $
-            [ (failure.what, failure.fixes)
-            | argv <- [["--pr"], ["--pr", "--since", at], ["--pr", "--since", at, "--run", "r7f2"]]
-            , Left failure <- [refusal (["report", "decisions"] <> argv)]
-            ]
-                `shouldBe` [ (what, pure "state report decisions --run <run> --pr")
+            map
+                ( fmap (\failure -> (failure.what, failure.fixes))
+                    . refusal
+                    . (["report", "decisions"] <>)
+                )
+                [["--pr"], ["--pr", "--since", at], ["--pr", "--since", at, "--run", "r7f2"]]
+                `shouldBe` [ Right (what, pure "state report decisions --run <run> --pr")
                            | what <- ["--pr without --run", "--pr with --since", "--pr with --since"]
                            ]
 
