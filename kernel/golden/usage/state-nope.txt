@@ -43,7 +43,7 @@ Available commands:
   slice                    Add, change or drop a slice; record its worktree, its
                            worker or its merge
   roadmap                  The run's roadmap: bare, print its items; or add,
-                           change or drop one
+                           change or drop one, or take another run's
   shard                    Add or drop a shard of the review's plan, at
                            review_plan
   concern                  Raise findings from a reviewer's concern, at triage

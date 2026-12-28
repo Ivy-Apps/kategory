@@ -1,6 +1,7 @@
 Usage: state roadmap [COMMAND]
 
-  The run's roadmap: bare, print its items; or add, change or drop one
+  The run's roadmap: bare, print its items; or add, change or drop one, or take
+  another run's
 
 Available options:
   -h,--help                Show this help text
@@ -10,6 +11,9 @@ Available commands:
   change                   Change an item: each flag given replaces its field,
                            all or none
   drop                     Drop an item: its id is never used again
+  take                     Add the new items of another run's roadmap, all or
+                           none: an item already here stays as it is, and what
+                           differs is printed
 
 What a flag also reads, and the form it reads it as. It prints a `read` line for
 each. The items here are a and b:
