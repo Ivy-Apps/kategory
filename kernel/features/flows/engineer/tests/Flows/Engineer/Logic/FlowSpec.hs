@@ -3,8 +3,8 @@ module Flows.Engineer.Logic.FlowSpec (spec) where
 import Data.Either (isRight)
 import Engine.Graph.Graph (graph)
 import Engine.Graph.Step (StateName (..))
+import Flows.Blocks.Testlib.Skips (skipsKept)
 import Flows.Engineer.Logic.Flow (engineer)
-import Run.Testlib.FlowGen (skipsKept)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec

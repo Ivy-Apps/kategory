@@ -260,6 +260,7 @@ data Library
     | Blocks
     | ChiefFlow
     | Engineer
+    | ReviewFlow
     | Tenx
     | UpgraderFlow
     | ChiefStored
@@ -297,6 +298,7 @@ featureDir = \case
     Blocks -> "features/flows/blocks"
     ChiefFlow -> "features/flows/chief"
     Engineer -> "features/flows/engineer"
+    ReviewFlow -> "features/flows/review"
     Tenx -> "features/flows/tenx"
     UpgraderFlow -> "features/flows/upgrader"
     ChiefStored -> "features/processes/chief/stored"
@@ -332,6 +334,7 @@ allowed =
         Blocks -> inBlocks
         ChiefFlow -> inFlow
         Engineer -> inFlow
+        ReviewFlow -> inFlow
         UpgraderFlow -> inFlow
         Architect -> Engineer : inFlow
         Tenx -> Engineer : inFlow
@@ -360,9 +363,9 @@ untested :: [FilePath]
 untested =
     [ "features/facts/delivery"
     , "features/facts/feedback"
-    , "features/facts/planning"
     , "features/flows/architect"
     , "features/flows/chief"
+    , "features/flows/review"
     , "features/processes/chief/stored"
     , "features/processes/handbacks/stored"
     , "features/processes/handover/stored"
@@ -412,19 +415,10 @@ liftedSpecs =
         )
     , -- The review's fold is tried on logged runs.
       ("facts-review-tests", ["run", "run-testlib"])
-    , -- The usage view is read back through the log.
-      ("facts-usage-tests", ["app", "app-testlib", "run", "run-testlib"])
-    , -- Tasks and slices are read off a folded run.
-
-        ( "facts-workgraph-tests"
-        , ["facts-questions", "processes-handbacks", "run", "run-testlib"]
-        )
     , -- The blocks are tried in the engineer's flow and the step table.
       ("flows-blocks-tests", ["flows-engineer", "run"])
-    , -- The flow is walked with the events' generator.
-      ("flows-engineer-tests", ["run-testlib"])
-    , -- The flow is walked on logged runs.
-      ("flows-tenx-tests", ["run", "run-testlib"])
+    , -- The flow is held against the registry's engineer.
+      ("flows-tenx-tests", ["run"])
     , -- Logged runs are stored and projected by the app.
       ("run-testlib", ["app"])
     , -- A run is read back through the store, and led through the app's advice.
@@ -741,7 +735,7 @@ data Layer
       CommandEffects
     | -- | the command line
       Commands
-    | -- | the upgrader and rules-check, which read a repository, not a run, and share nothing with the rest
+    | -- | the commands of the upgrader and rules-check, which read a repository: they may reach flow terms, and reach no run
       Upgrader
     deriving stock (Eq, Show, Enum, Bounded)
 
@@ -771,7 +765,7 @@ mayReach = \case
     Effects -> flows
     CommandEffects -> allButUpgrader
     Commands -> allButUpgrader
-    Upgrader -> []
+    Upgrader -> [Words, Core, Steps, FlowTerms]
   where
     flows = [Words, Core, Steps, FlowTerms, RunId]
     run = Review : RunLog : flows
@@ -902,17 +896,7 @@ inLayer = \case
         [ "Engine.Graph.Combinator"
         , "Engine.Run.Rung"
         , "Facts.Review.Logic.Roles"
-        , "Flows.Architect.Api"
-        , "Flows.Architect.Logic.Flow"
-        , "Flows.Blocks.Api"
-        , "Flows.Blocks.Logic.Block"
-        , "Flows.Chief.Api"
-        , "Flows.Chief.Logic.Flow"
-        , "Flows.Engineer.Api"
-        , "Flows.Engineer.Logic.Flow"
-        , "Flows.Tenx.Api"
-        , "Flows.Tenx.Logic.Flow"
-        , "Flows.Upgrader.Logic.Flow"
+        , "Flows."
         , "Run.Role"
         , "Run.Table"
         ]
@@ -994,6 +978,7 @@ inLayer = \case
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
         , "Facts.Workgraph.Api"
+        , "Facts.Workgraph.Data.Derived."
         , "Facts.Workgraph.Data.Stored.Codec"
         , "Facts.Workgraph.Data.Stored.EpicMove"
         , "Facts.Workgraph.Data.Stored.Event"
@@ -1075,6 +1060,7 @@ inLayer = \case
         , "App.Record"
         , "App.Recorded"
         , "Facts.Usage.Api"
+        , "Facts.Usage.Data.Stored.Codec"
         , "Facts.Usage.Data.Stored.Usage"
         , "Processes.Chief.Logic."
         , "Processes.Chief.View.Acts"
@@ -1136,12 +1122,7 @@ inLayer = \case
         [ "App.Cli"
         , "App.RulesCheck."
         , "App.Upgrader.Shell"
-        , "Flows.Upgrader.Api"
-        , "Flows.Upgrader.Logic.Adr"
-        , "Flows.Upgrader.Logic.Detect"
-        , "Flows.Upgrader.Logic.Detect."
-        , "Flows.Upgrader.Logic.Scrub"
-        , "Flows.Upgrader.Logic.Scrub.Gitleaks"
+        , "App.Upgrader.Tools"
         ]
 
 -- | A kernel module and every kernel module it imports, directly or not.

@@ -5,7 +5,11 @@ import Data.Map.Strict qualified as Map
 import Engine.Plan.Work qualified as Work
 import Engine.Store.Table (Insert (..), Value (..))
 import Engine.Store.Testlib.Cells (cellsIn)
-import Facts.Workgraph.Logic.Epic (Epic (..), OpenEpic (..), ReadyEpic (..))
+import Facts.Workgraph.Data.Derived.Epic (
+    Epic (..),
+    OpenEpic (..),
+    ReadyEpic (..),
+ )
 import Facts.Workgraph.Logic.Task (broken)
 import Facts.Workgraph.View.Table (Reading (..), rows)
 import Shared.Stored.StepArtifact (Branch (..), Repo (..), Url (..))

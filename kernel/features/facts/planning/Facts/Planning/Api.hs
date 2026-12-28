@@ -15,6 +15,12 @@ module Facts.Planning.Api (
 
     -- * Ticket
     TicketStep,
+
+    -- * Evolve
+    correctedBy,
+    notesDone,
+    spawnOf,
+    ticketOf,
 ) where
 
 import Facts.Planning.Data.Stored.Step.Gather (
@@ -34,4 +40,10 @@ import Facts.Planning.Data.Stored.Step.Ticket (
     Outcome (..),
     Sing (..),
     TicketStep,
+ )
+import Facts.Planning.Logic.Evolve (
+    correctedBy,
+    notesDone,
+    spawnOf,
+    ticketOf,
  )
