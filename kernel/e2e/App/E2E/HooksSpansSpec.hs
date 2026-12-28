@@ -16,7 +16,6 @@ import Data.Aeson (Value (Null, Number, String), object, (.=))
 import Data.Aeson qualified as Aeson
 import Data.Foldable (for_, traverse_)
 import Data.List (isInfixOf)
-import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
@@ -455,7 +454,7 @@ spec = stateSpec $ \bin hookBin -> do
                                        ]
                                    )
 
-            it "runs each state sql load line the resume packet prints, each returning rows" $ \repo -> do
+            it "runs each load line the resume packet prints, each printing its item in full" $ \repo -> do
                 _ <- leadRun bin hookBin repo []
                 spawnBound hookBin repo Null "Explore" "e7"
                 _ <-
@@ -472,15 +471,10 @@ spec = stateSpec $ \bin hookBin -> do
                 for_ ["v1\n", "v2\n"] $ \text -> do
                     writeFile (repo.work </> "plan $1.md") text
                     called bin repo ["artifact", "plan $1.md", "--kind", "plan", "--tier", "core"]
-                loads <- mapMaybe sqlLoaded <$> called bin repo ["resume"]
-                -- Each through state sql itself: its rows, under its header.
-                counts <-
-                    traverse
-                        ( \sql ->
-                            subtract 1 . length <$> called bin repo ["sql", Text.unpack sql]
-                        )
-                        loads
-                (length loads, counts) `shouldBe` (2, [1, 1])
+                packet <- called bin repo ["resume"]
+                let loads = filter (not . Text.null) . map (snd . Text.breakOn "state show ") $ packet
+                shown <- traverse (called bin repo . map Text.unpack . drop 1 . Text.words) loads
+                shown `shouldBe` []
 
             it
                 "log the session of a run its state init made mid-session once, and its transcript at a handover"

@@ -9,6 +9,7 @@ import Hedgehog.Range qualified as Range
 import Run.Event
 import Run.Testlib.LogLines (line, noted, started, told)
 import Run.Testlib.SpanLines (agentBegan)
+import Shared.Stored.Id (EventRef (..))
 import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -16,7 +17,7 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "App.LineText" $ do
     it "prints a note's text, with one newline more only when it ends in none" . hedgehog $ do
-        text <- forAll (Gen.text (Range.linear 0 40) (Gen.element "ab \n"))
+        text <- forAll (Gen.text (Range.linear 0 40) (Gen.element ("ab \n" :: String)))
         lineText (line 2 (noted text))
             === InWords (if Text.takeEnd 1 text == "\n" then text else text <> "\n")
 
