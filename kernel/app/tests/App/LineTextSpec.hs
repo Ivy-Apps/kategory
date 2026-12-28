@@ -58,17 +58,17 @@ spec = describe "App.LineText" $ do
         ]
             `shouldBe` map
                 ("brief:\nMap the tests.\n\n" <>)
-                [ "hand-back: void, r1:4 voided it\n"
+                [ "hand-back: void, r7f2:4 voided it\n"
                 , "hand-back:\nREADY it\n"
                 ]
 
     it "names the line that voided a line, and marks no other" $
         [ voidMark
-            (EventRef (runId "r1") n)
+            (EventRef (runId "r7f2") n)
             [line 2 (noted "a"), line 3 (Voided 2 "wrong")]
         | n <- [2, 3, 4]
         ]
-            `shouldBe` [Just "line r1:2 is void: r1:3 voided it", Nothing, Nothing]
+            `shouldBe` [Just "line r7f2:2 is void: r7f2:3 voided it", Nothing, Nothing]
 
 -- | What the span at line 2 shows, ended in these ways in turn.
 agent :: [SpanEnding] -> Text
