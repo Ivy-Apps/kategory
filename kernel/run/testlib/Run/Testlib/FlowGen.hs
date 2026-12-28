@@ -73,13 +73,12 @@ import Engine.Graph.Step (
  )
 import Engine.Graph.Stored.Step.Pick (Sing (Pick), pickOutcomes)
 import Engine.Graph.Ty (KnownTy, NotSum, TyOf (..))
-import Facts.Delivery.Data.Stored.Step.Ship (ShipStep (..), Sing (..))
-import Facts.Planning.Data.Stored.Step.Plan (Sing (..))
-import Facts.Review.Data.Stored.Step.Review (Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Build (BuildStep (..), Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Fan (Sing (..), engineers)
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
-import Flows.Blocks.Logic.Block (gather, sliced)
+import Facts.Delivery.Api (ShipStep (..), Sing (..))
+import Facts.Planning.Api (Sing (..))
+import Facts.Review.Api (Sing (..))
+import Facts.Workgraph.Api (BuildStep (..), Sing (..), engineers)
+import Facts.Workgraph.Api qualified as Fan
+import Flows.Blocks.Api (gather, sliced)
 import Flows.Blocks.Testlib.Triage (Sing (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen

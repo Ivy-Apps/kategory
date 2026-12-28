@@ -47,16 +47,22 @@ import Engine.Run.Stored.Span (
     SpanStart (..),
     TokenWord (ReadyWord),
  )
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (PermissionInstruction),
  )
-import Facts.Questions.Api (QuestionEvent (RetaggedSecurity))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself), Asking (..))
-import Facts.Questions.Data.Stored.Decider (Proof (..), ProofSource (..))
-import Facts.Questions.Data.Stored.Question (Kind (..), Question (..))
-import Facts.Review.Logic.Verification (quotes)
+import Facts.Questions.Api (
+    Asker (Itself),
+    Asking (..),
+    Kind (..),
+    Pending (..),
+    Proof (..),
+    ProofSource (..),
+    Question (..),
+    QuestionEvent (RetaggedSecurity),
+    Waits (..),
+ )
+import Facts.Review.Api (quotes)
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Lineage (Lineage (..), everyRun, keptLines, unread)
 import Processes.Chief.Logic.RelayedAnswer (askingOf)

@@ -1394,7 +1394,8 @@ spec = describe "the hooks" $ do
                     ( restartOf steps Startup
                         . runAt
                         . pure
-                        . (OfEngine . SpanStarted)
+                        . OfEngine
+                        . SpanStarted
                         . spanOf
                         . AgentRole
                     )

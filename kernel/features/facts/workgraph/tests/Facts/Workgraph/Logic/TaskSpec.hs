@@ -11,6 +11,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
+import Engine.Graph.Effect (Waiting (..))
 import Engine.Plan.Work (
     ChildRefusal (..),
     ChildRun (..),
@@ -26,6 +27,18 @@ import Engine.Plan.Work (
     triaged,
  )
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Child (
+    Child (..),
+    Said (..),
+    Stop (..),
+    StopCause (..),
+    StopReason (..),
+ )
+import Engine.Run.Stored.Principal (ChildTask (..))
+import Engine.Run.Stored.Span (
+    AgentGone (..),
+    HandoverReason (..),
+ )
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (genSaid)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
@@ -43,10 +56,23 @@ import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Event
 import Run.Lifecycle (Barred, Effect (..), Standing (..), transition)
 import Shared.Stored.Fuel (Fuel (..))
+import Shared.Stored.Id (RunId, TaskRef (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.StepArtifact (
+    Base (..),
+    BreakdownError (..),
+    Sha (..),
+    Shape (..),
+    Task (..),
+    TaskId (..),
+    Tasks,
+    Url (..),
+    breakdown,
+    builtOn,
+    tasksInOrder,
+ )
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.ArtifactGen (genSha)
