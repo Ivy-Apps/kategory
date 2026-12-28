@@ -1,0 +1,10 @@
+{
+  "source": "#236 bb481d21f, fixed by 10052cac4, main programs/claude-code/chief/chief.sh:111",
+  "role": "blockers-reviewer",
+  "requirement": "Add `chief watch`: one watch per chief run, a new one ends the older one.",
+  "places": {
+    "bug": ["chief/chief.sh:45-113"],
+    "twin": ["chief/chief.sh:45-114"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}
