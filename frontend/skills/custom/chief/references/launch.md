@@ -4,7 +4,7 @@ Read this before each launch or round, and before you give a running agent new
 work.
 
 Contents: Check the running agents, Before you launch, The agent, The brief,
-Start it, Traps.
+Start it, A roadmap item, Traps.
 
 ## Check the running agents
 
@@ -166,6 +166,25 @@ chief start revive <run>
 
 Your text to the user is then one line: the title and the repo. Leave out what
 comes next and what you told them before.
+
+## A roadmap item
+
+An item of `state roadmap` has its brief already: the prompt stored with it.
+Write none. Start it on its draft PR:
+
+```bash
+chief start item <item> --fuel <f>
+```
+
+- The prompt names its repository and its Fuel. Pass both as flags: `--repo` to
+  `chief roadmap draft`, `--fuel` here.
+- The command adds your Rules lines to the start prompt, the one that lets you
+  confirm the plan too. It also adds "mark the PR ready and stop there, chief
+  merges it". Never write these by hand.
+- Change the prompt only to add facts. Register the new file, then run
+  `state roadmap change <item> --brief <run>:<seq>`.
+- Never use `new` for an item. Use `round` only once its PR is ready for review:
+  a round never marks a draft ready.
 
 ## Traps
 
