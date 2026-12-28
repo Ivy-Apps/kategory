@@ -16,11 +16,20 @@ module Run.Codec (
     outcomeParsers,
 ) where
 
-import Data.Aeson ((.:), (.:?), (.=), Object, Value, eitherDecodeStrictText, withObject)
-import Data.Aeson.Encoding (Encoding, encodingToLazyByteString, list, pair, pairs, unsafeToEncoding)
+import Data.Aeson (
+    Object,
+    eitherDecodeStrictText,
+    withObject,
+    (.=),
+ )
+import Data.Aeson.Encoding (
+    encodingToLazyByteString,
+    pair,
+    pairs,
+    unsafeToEncoding,
+ )
 import Data.Aeson.Types (Parser, Series, parseEither)
 import Data.Bifunctor (first)
-import Data.Foldable (toList)
 import Data.Int (Int64)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -30,37 +39,52 @@ import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
-import Engine.Graph.Flow (AgentRole (..), unqualify)
-import Engine.Graph.Step (StateName (..), eventText)
-import Engine.Run.Codec (engineEventData, engineEventReaders, handoverReasonText, weightData, weightOf)
+import Engine.Graph.Flow (unqualify)
+import Engine.Graph.Step (eventText)
+import Engine.Run.Codec (
+    engineEventData,
+    engineEventReaders,
+ )
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.RunRow (RunRow (..))
-import Engine.Store.Upcast (Upcasts (..), shipped, typeOf, upcastFrom, versionOf)
+import Engine.Store.Upcast (
+    Upcasts (..),
+    shipped,
+    typeOf,
+    upcastFrom,
+    versionOf,
+ )
 import Facts.Feedback.Api (feedbackEventData, feedbackEventReaders)
 import Facts.Gaps.Api (gapEventData, gapEventReaders)
 import Facts.Notes.Api (noteEventData, noteEventReaders)
 import Facts.Questions.Api (questionEventData, questionEventReaders)
 import Facts.Requirements.Api (requirementEventData, requirementEventReaders)
-import Facts.Review.Api (render, reviewEventData, reviewEventReaders, threadOwner)
+import Facts.Review.Api (
+    render,
+    reviewEventData,
+    reviewEventReaders,
+    threadOwner,
+ )
 import Facts.Workgraph.Api (workgraphEventData, workgraphEventReaders)
 import Processes.Chief.Data.Stored.Codec (chiefEventData, chiefEventReaders)
-import Processes.Handover.Data.Stored.Codec (handoverData, handoverReaders, selfResumeData, selfResumeReaders)
+import Processes.Handover.Data.Stored.Codec (
+    handoverData,
+    handoverReaders,
+    selfResumeData,
+    selfResumeReaders,
+ )
 import Processes.Hooks.Data.Stored.Codec (observationData, observationReaders)
 import Run.Catalog (AnyOutcome, outcomeData, outcomeDecoders)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.Role (drawnDecoders)
-import Shared.Stored.Artifact (absPathText, sha256Text)
-import Shared.Stored.Codec (childTaskRefOf, ijsonNatural, nonBlankAt, oneLineAt, pathOf, planFileAt, qidData, qidOf, replyData, replyOf, runIdOf, sessionAt, spanIdOf, taskRefData, taskRefOf, verbatimAt)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.FlowName (flowText)
-import Shared.Stored.Fuel (parseByName)
-import Shared.Stored.Id (AgentId (..), Digest, SpanId (..), runIdText)
-import Shared.Stored.PlanFile qualified as Chief (PlanFile (..))
-import Shared.Stored.StepArtifact (Url (..), named, parseRepo, repoText, runFlowName, tag, tagged, unknownCase, urlText)
-import Shared.Stored.StepArtifact qualified as Artifact
-import Shared.Stored.Text (oneLineText, verbatimText)
+import Shared.Stored.Id (Digest)
+import Shared.Stored.StepArtifact (
+    runFlowName,
+ )
 
 eventRow :: Envelope -> EventRow
 eventRow e =
