@@ -238,6 +238,7 @@ data Library
     | Delivery
     | Notes
     | Planning
+    | Evals
     | HandbacksStored
     | HandoverStored
     | Run
@@ -256,6 +257,7 @@ featureDirs = \case
     Delivery -> ["features/facts/delivery"]
     Notes -> ["features/facts/notes"]
     Planning -> ["features/facts/planning"]
+    Evals -> ["features/processes/evals"]
     HandbacksStored -> ["features/processes/handbacks/stored"]
     HandoverStored -> ["features/processes/handover/stored"]
     Run ->
@@ -293,6 +295,7 @@ allowed =
         Delivery -> [Shared, Engine]
         Notes -> [Shared, Engine]
         Planning -> [Shared, Engine]
+        Evals -> [Shared, Engine]
         HandbacksStored -> [Shared, Engine]
         HandoverStored -> [Shared, Engine]
         Run -> [Shared, Engine, Delivery, Notes, Planning, HandbacksStored, HandoverStored]
@@ -918,6 +921,7 @@ inLayer = \case
         , "Facts.Usage.Data.Stored.Usage"
         , "Processes.Chief.Logic."
         , "Processes.Chief.View.Acts"
+        , "Processes.Evals."
         , "Processes.Handbacks.Logic."
         , "Processes.Handover.Logic.Relay"
         , "Processes.Hooks.Logic.Binding"

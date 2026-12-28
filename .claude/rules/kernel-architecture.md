@@ -18,7 +18,7 @@ A module imports its own rank and the ranks below it, highest first here:
 | Folder | Modules | Holds |
 |---|---|---|
 | `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief; `evals`, which reads no fact and judges eval runs |
 | `run/` | `Run.*` | the joined run: event, codec, fold, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
@@ -67,9 +67,10 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- No feature has an `Api.hs`: callers import the modules inside it.
-- No feature has a `Logic/Decide` or a `Data/Derived/`, and only
-  `facts/review` has a `Logic/Evolve`: `Run.Fold` still does that work.
+- Only `processes/evals` has an `Api.hs` and a `Data/Derived/`. Callers of
+  every other feature import the modules inside it.
+- No feature has a `Logic/Decide`, and only `facts/review` has a
+  `Logic/Evolve`: `Run.Fold` still does that work.
 - A few modules import a rank above their own, such as `Run.Caller`.
 - An effect's interface and its IO share one file, as in
   `Shared.Effects.Git`. Only the store has `Effects/Impl/`.

@@ -46,7 +46,7 @@ import App.Show (
  )
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Foldable (toList)
-import Data.List (find, sortOn, transpose)
+import Data.List (find, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -163,7 +163,7 @@ import Run.Fold (
 import Run.Lifecycle (Standing (..))
 import Run.Table (Steps)
 import Shared.List (lastMaybe)
-import Shared.Show (jsonText, sqlLoad, sqlText, timeText, tshow)
+import Shared.Show (jsonText, sqlLoad, sqlText, table, timeText, tshow)
 import Shared.Stored.Artifact (
     Artifact (..),
     Blob (..),
@@ -1242,17 +1242,3 @@ capped load items = case drop cap items of
 -- | Ten items of a capped section (ruling a4057991:1).
 cap :: Int
 cap = 10
-
-{- | Columns padded to their widest cell, two spaces apart; a row's cells
-past the header's columns trail it unpadded.
--}
-table :: [[Text]] -> [Text]
-table rows =
-    [ Text.stripEnd
-        (Text.intercalate "  " (zipWith pad widths row <> drop (length widths) row))
-    | row <- rows
-    ]
-  where
-    header' = concat (take 1 rows)
-    widths = take (length header') (map (maximum . map Text.length) (transpose rows))
-    pad width = Text.justifyLeft width ' '
