@@ -41,6 +41,7 @@ module Facts.Gaps.Data.Stored.Gap (
     StatusCase (..),
     statusCase,
     openCase,
+    linkingType,
 ) where
 
 import Control.Applicative ((<|>))
@@ -346,3 +347,9 @@ openCase = \case
     FixedCase -> False
     WontFixCase -> False
     LinkedCase -> False
+
+{- | The event type of a gap's link to the gap it duplicates: the store reads
+every run holding one to resolve a link.
+-}
+linkingType :: Text
+linkingType = "gap_same"

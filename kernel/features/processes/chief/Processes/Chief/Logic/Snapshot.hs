@@ -7,12 +7,12 @@ module Processes.Chief.Logic.Snapshot (
 ) where
 
 import Data.Time (UTCTime)
+import Engine.Run.Stored.Event (Start (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Lineage (Lineage (..), lastMoved)
 import Processes.Chief.Logic.Pull (PullState)
 import Processes.Chief.Logic.Waiting (Ending, Root)
-import Run.Event (Start (..))
-import Run.Fold (RunState (..))
+import Run.State (RunState (..))
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Id (SessionId)
 import Shared.Stored.StepArtifact (RunFlow (..), Sha, Url)

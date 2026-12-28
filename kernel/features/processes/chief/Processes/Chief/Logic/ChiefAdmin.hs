@@ -21,6 +21,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Notes.Data.Stored.Instruction (Instruction (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.ChiefStart (
     Prompt,
@@ -29,7 +30,6 @@ import Processes.Chief.Logic.ChiefStart (
     promptText,
     usersWords,
  )
-import Run.Event (Instruction (..))
 import Shared.Stored.Id (
     EventRef (..),
     RunId,

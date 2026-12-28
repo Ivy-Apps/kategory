@@ -59,9 +59,9 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
+import Engine.Run.Codec (modelData, modelOf)
 import Engine.Run.Stored.Span (Model)
 import Engine.Store.Path (stateHome)
-import Run.Codec (modelData, modelOf)
 import Shared.Stored.Artifact (pathComponent)
 import Shared.Stored.Id (
     AgentId (..),
