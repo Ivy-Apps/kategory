@@ -25,20 +25,15 @@ import Facts.Review.Logic.Cause (
     parseCauseId,
     unownedCauses,
  )
+import Facts.Review.Testlib.CauseGen (causeId, genCauseId, genLaneSlot)
+import Facts.Review.Testlib.ReviewerGen (genSlot)
+import Facts.Review.Testlib.ShardGen (genShardRef)
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Testlib.EventGen (
-    causeId,
-    genCauseId,
-    genLaneSlot,
-    genNonBlank,
-    genShardRef,
-    genSlot,
-    shardId,
-    titled,
- )
 import Shared.Stored.StepArtifact (nonBlankText)
+import Shared.Testlib.Spelled (shardId, titled)
+import Shared.Testlib.TextGen (genNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

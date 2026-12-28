@@ -64,6 +64,13 @@ library shared
     Shared.Effects.FileSystem
     Shared.Effects.Git
     Shared.Effects.Github
+    Shared.Effects.Impl.Clock
+    Shared.Effects.Impl.Console
+    Shared.Effects.Impl.Environment
+    Shared.Effects.Impl.FileSystem
+    Shared.Effects.Impl.Git
+    Shared.Effects.Impl.Github
+    Shared.Effects.Impl.Random
     Shared.Effects.Random
     Shared.Github.GraphQl
     Shared.Github.PrView
@@ -83,12 +90,15 @@ library shared
     Shared.Stored.LineCounts
     Shared.Stored.Login
     Shared.Stored.MergedTree
+    Shared.Stored.Problem
+    Shared.Stored.PrSource
     Shared.Stored.QId
     Shared.Stored.RequirementId
     Shared.Stored.StepArtifact
     Shared.Stored.Text
     Shared.Stored.Tier
     Shared.Stored.Trigger
+    Shared.Stored.Words
 
   build-depends:
     , aeson
@@ -106,9 +116,9 @@ library shared
     , transformers
     , unix
 
-library joined-engine
+library engine
   import:          shared-properties
-  hs-source-dirs:  engine features/facts/usage
+  hs-source-dirs:  engine
   exposed-modules:
     Engine.Graph.Combinator
     Engine.Graph.Compact
@@ -122,31 +132,36 @@ library joined-engine
     Engine.Graph.Stored.Step.Pick
     Engine.Graph.Ty
     Engine.Plan.Work
+    Engine.Run.Codec
     Engine.Run.Rung
     Engine.Run.Stored.Child
     Engine.Run.Stored.Concern
     Engine.Run.Stored.Principal
     Engine.Run.Stored.Span
     Engine.Run.Stored.Weight
+    Engine.Store.Batch
     Engine.Store.Blob
     Engine.Store.BlobCodec
     Engine.Store.Column
     Engine.Store.Effects.Impl.Connection
     Engine.Store.Effects.Impl.EventRows
     Engine.Store.Effects.Impl.Events
+    Engine.Store.Effects.Impl.Log
     Engine.Store.Effects.Impl.Migration
     Engine.Store.Effects.Impl.Projection
     Engine.Store.Effects.Impl.Sql
+    Engine.Store.Effects.Log
     Engine.Store.EventRow
+    Engine.Store.Open
+    Engine.Store.Path
     Engine.Store.Projection
     Engine.Store.Query
+    Engine.Store.Refused
     Engine.Store.Report
     Engine.Store.RunRow
     Engine.Store.Table
     Engine.Store.Tsv
     Engine.Store.Upcast
-    Facts.Usage.Data.Stored.Usage
-    Facts.Usage.View.Row
 
   build-depends:
     , aeson
@@ -154,6 +169,7 @@ library joined-engine
     , containers
     , direct-sqlite
     , directory
+    , effectful
     , filepath
     , kategory:shared
     , sqlite-simple
@@ -164,17 +180,12 @@ library joined-engine
 library joined-run
   import:          shared-properties
   hs-source-dirs:
-    run app features/facts/feedback features/facts/gaps
-    features/facts/questions features/facts/requirements
-    features/facts/review features/facts/workgraph
-    features/flows/architect features/flows/blocks features/flows/chief
-    features/flows/engineer features/flows/tenx features/flows/upgrader
-    features/processes/chief features/processes/chief/stored
-    features/processes/handbacks features/processes/handover
-    features/processes/hooks features/processes/hooks/stored
+    run app features/processes/chief features/processes/handbacks
+    features/processes/handover features/processes/hooks
     features/processes/poster
 
   exposed-modules:
+    App.Cli
     App.Command
     App.Next
     App.Projections
@@ -185,6 +196,11 @@ library joined-run
     App.Render.Mermaid
     App.Reports
     App.ReviewReport
+    App.RulesCheck.Alive
+    App.RulesCheck.Book
+    App.RulesCheck.Faults
+    App.RulesCheck.Samples
+    App.RulesCheck.Shell
     App.Shell
     App.Show
     App.Store.Context
@@ -193,64 +209,7 @@ library joined-run
     App.Store.Spans
     App.Upgrader.Shell
     App.Views
-    Facts.Feedback.Data.Stored.Feedback
-    Facts.Feedback.View.Table
-    Facts.Gaps.Data.Stored.Gap
-    Facts.Gaps.Logic.Cluster
-    Facts.Gaps.Logic.Report
-    Facts.Gaps.Logic.Similar
-    Facts.Gaps.View.Report
-    Facts.Gaps.View.Table
-    Facts.Questions.Data.Stored.Question
-    Facts.Questions.View.Table
-    Facts.Requirements.Data.Stored.Requirement
-    Facts.Review.Data.Stored.BodyKind
-    Facts.Review.Data.Stored.Finding
-    Facts.Review.Data.Stored.Reviewer
-    Facts.Review.Data.Stored.Slot
-    Facts.Review.Data.Stored.Step.Review
-    Facts.Review.Data.Stored.Step.ReviewRun
-    Facts.Review.Effects.Ctx
-    Facts.Review.Logic.Adr
-    Facts.Review.Logic.Cause
-    Facts.Review.Logic.Clamp
-    Facts.Review.Logic.Conversation
-    Facts.Review.Logic.DiffLines
-    Facts.Review.Logic.Evolve
-    Facts.Review.Logic.Fence
-    Facts.Review.Logic.Gather
-    Facts.Review.Logic.Handback
-    Facts.Review.Logic.Log
-    Facts.Review.Logic.Noise
-    Facts.Review.Logic.Post
-    Facts.Review.Logic.Seed
-    Facts.Review.Logic.Skip
-    Facts.Review.Logic.TestCode
-    Facts.Review.Logic.Verification
-    Facts.Review.Logic.Verifiers
-    Facts.Review.View.Packet
-    Facts.Review.View.Render
-    Facts.Review.View.Table
-    Facts.Workgraph.Data.Stored.Step.Build
-    Facts.Workgraph.Data.Stored.Step.Fan
-    Facts.Workgraph.Logic.Epic
-    Facts.Workgraph.Logic.Slice
-    Facts.Workgraph.Logic.Task
-    Facts.Workgraph.View.Table
-    Flows.Architect.Logic.Flow
-    Flows.Blocks.Logic.Block
-    Flows.Chief.Logic.Flow
-    Flows.Engineer.Logic.Flow
-    Flows.Tenx.Logic.Flow
-    Flows.Upgrader.Logic.Adr
-    Flows.Upgrader.Logic.Detect
-    Flows.Upgrader.Logic.Detect.Item
-    Flows.Upgrader.Logic.Detect.Marker
-    Flows.Upgrader.Logic.Detect.Stack
-    Flows.Upgrader.Logic.Flow
-    Flows.Upgrader.Logic.Scrub
-    Flows.Upgrader.Logic.Scrub.Gitleaks
-    Processes.Chief.Data.Stored.Event
+    Processes.Chief.Effects.Impl.Sessions
     Processes.Chief.Effects.Sessions
     Processes.Chief.Logic.Acts
     Processes.Chief.Logic.ChiefAdmin
@@ -284,7 +243,7 @@ library joined-run
     Processes.Handover.Logic.Relay
     Processes.Handover.View.Packet
     Processes.Handover.View.Resume
-    Processes.Hooks.Data.Stored.Observation
+    Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
     Processes.Hooks.Logic.Hook
@@ -298,6 +257,7 @@ library joined-run
     Run.Caller
     Run.Catalog
     Run.Codec
+    Run.Edits
     Run.Event
     Run.EventCodec
     Run.Fold
@@ -317,20 +277,33 @@ library joined-run
     , async
     , bytestring
     , containers
-    , direct-sqlite
     , directory
     , effectful
     , filepath
     , http-types
+    , kategory:engine
     , kategory:facts-delivery
+    , kategory:facts-feedback
+    , kategory:facts-gaps
     , kategory:facts-notes
     , kategory:facts-planning
-    , kategory:joined-engine
+    , kategory:facts-questions
+    , kategory:facts-requirements
+    , kategory:facts-review
+    , kategory:facts-usage
+    , kategory:facts-workgraph
+    , kategory:flows-architect
+    , kategory:flows-blocks
+    , kategory:flows-chief
+    , kategory:flows-engineer
+    , kategory:flows-tenx
+    , kategory:flows-upgrader
+    , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
+    , kategory:processes-hooks-stored
     , kategory:shared
     , network
-    , network-uri
     , optparse-applicative
     , process
     , temporary
@@ -340,6 +313,7 @@ library joined-run
     , unix
     , wai
     , warp
+    , yaml
     , zlib
 
 library facts-delivery
@@ -348,8 +322,38 @@ library facts-delivery
   exposed-modules: Facts.Delivery.Data.Stored.Step.Ship
   build-depends:
     , aeson
-    , kategory:joined-engine
+    , kategory:engine
     , kategory:shared
+
+library facts-feedback
+  import:          shared-properties
+  hs-source-dirs:  features/facts/feedback
+  exposed-modules:
+    Facts.Feedback.Data.Stored.Feedback
+    Facts.Feedback.View.Table
+
+  build-depends:
+    , kategory:engine
+    , kategory:shared
+    , text
+
+library facts-gaps
+  import:          shared-properties
+  hs-source-dirs:  features/facts/gaps
+  exposed-modules:
+    Facts.Gaps.Data.Stored.Gap
+    Facts.Gaps.Logic.Cluster
+    Facts.Gaps.Logic.Report
+    Facts.Gaps.Logic.Similar
+    Facts.Gaps.View.Report
+    Facts.Gaps.View.Table
+
+  build-depends:
+    , aeson
+    , containers
+    , kategory:engine
+    , kategory:shared
+    , text
 
 library facts-notes
   import:          shared-properties
@@ -369,9 +373,84 @@ library facts-planning
 
   build-depends:
     , aeson
-    , kategory:joined-engine
+    , kategory:engine
     , kategory:shared
     , text
+
+library facts-questions
+  import:          shared-properties
+  hs-source-dirs:  features/facts/questions
+  exposed-modules:
+    Facts.Questions.Data.Derived.Pending
+    Facts.Questions.Data.Stored.Asking
+    Facts.Questions.Data.Stored.Codec
+    Facts.Questions.Data.Stored.Need
+    Facts.Questions.Data.Stored.Question
+    Facts.Questions.View.Table
+
+  build-depends:
+    , containers
+    , kategory:engine
+    , kategory:shared
+    , text
+
+library facts-requirements
+  import:          shared-properties
+  hs-source-dirs:  features/facts/requirements
+  exposed-modules: Facts.Requirements.Data.Stored.Requirement
+  build-depends:
+    , containers
+    , kategory:shared
+    , text
+
+library facts-review
+  import:          shared-properties
+  hs-source-dirs:  features/facts/review
+  exposed-modules:
+    Facts.Review.Data.Stored.BodyKind
+    Facts.Review.Data.Stored.Finding
+    Facts.Review.Data.Stored.Reviewer
+    Facts.Review.Data.Stored.ReviewerMove
+    Facts.Review.Data.Stored.Slot
+    Facts.Review.Data.Stored.Step.Review
+    Facts.Review.Data.Stored.Step.ReviewRun
+    Facts.Review.Effects.Ctx
+    Facts.Review.Effects.Impl.Ctx
+    Facts.Review.Logic.Adr
+    Facts.Review.Logic.Cause
+    Facts.Review.Logic.Clamp
+    Facts.Review.Logic.Conversation
+    Facts.Review.Logic.DiffLines
+    Facts.Review.Logic.Evolve
+    Facts.Review.Logic.Fence
+    Facts.Review.Logic.Gather
+    Facts.Review.Logic.Handback
+    Facts.Review.Logic.Log
+    Facts.Review.Logic.Noise
+    Facts.Review.Logic.Post
+    Facts.Review.Logic.Roles
+    Facts.Review.Logic.Seed
+    Facts.Review.Logic.Skip
+    Facts.Review.Logic.TestCode
+    Facts.Review.Logic.Verification
+    Facts.Review.Logic.Verifiers
+    Facts.Review.View.Packet
+    Facts.Review.View.Render
+    Facts.Review.View.Table
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , effectful
+    , filepath
+    , kategory:engine
+    , kategory:shared
+    , network-uri
+    , process
+    , text
+    , time
 
 library facts-roadmap
   import:          shared-properties
@@ -392,9 +471,130 @@ library facts-roadmap
   build-depends:
     , aeson
     , containers
-    , kategory:joined-engine
+    , kategory:engine
     , kategory:shared
     , text
+
+library facts-usage
+  import:          shared-properties
+  hs-source-dirs:  features/facts/usage
+  exposed-modules:
+    Facts.Usage.Data.Stored.Usage
+    Facts.Usage.View.Row
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , kategory:engine
+    , kategory:shared
+    , text
+    , time
+
+library facts-workgraph
+  import:          shared-properties
+  hs-source-dirs:  features/facts/workgraph
+  exposed-modules:
+    Facts.Workgraph.Data.Stored.Slice
+    Facts.Workgraph.Data.Stored.Step.Build
+    Facts.Workgraph.Data.Stored.Step.Fan
+    Facts.Workgraph.Data.Stored.TaskState
+    Facts.Workgraph.Logic.Epic
+    Facts.Workgraph.Logic.Slice
+    Facts.Workgraph.Logic.Task
+    Facts.Workgraph.View.Table
+
+  build-depends:
+    , containers
+    , kategory:engine
+    , kategory:shared
+    , text
+
+library flows-architect
+  import:          shared-properties
+  hs-source-dirs:  features/flows/architect
+  exposed-modules: Flows.Architect.Logic.Flow
+  build-depends:
+    , kategory:engine
+    , kategory:facts-planning
+    , kategory:facts-workgraph
+    , kategory:flows-blocks
+    , kategory:flows-engineer
+
+library flows-blocks
+  import:          shared-properties
+  hs-source-dirs:  features/flows/blocks
+  exposed-modules: Flows.Blocks.Logic.Block
+  build-depends:
+    , kategory:engine
+    , kategory:facts-delivery
+    , kategory:facts-planning
+    , kategory:facts-review
+    , kategory:facts-workgraph
+    , kategory:shared
+
+library flows-chief
+  import:          shared-properties
+  hs-source-dirs:  features/flows/chief
+  exposed-modules: Flows.Chief.Logic.Flow
+  build-depends:
+    , kategory:engine
+    , kategory:facts-planning
+    , kategory:flows-blocks
+
+library flows-engineer
+  import:          shared-properties
+  hs-source-dirs:  features/flows/engineer
+  exposed-modules: Flows.Engineer.Logic.Flow
+  build-depends:
+    , kategory:engine
+    , kategory:flows-blocks
+
+library flows-tenx
+  import:          shared-properties
+  hs-source-dirs:  features/flows/tenx
+  exposed-modules: Flows.Tenx.Logic.Flow
+  build-depends:
+    , kategory:engine
+    , kategory:facts-delivery
+    , kategory:facts-workgraph
+    , kategory:flows-blocks
+    , kategory:flows-engineer
+    , kategory:shared
+
+library flows-upgrader
+  import:          shared-properties
+  hs-source-dirs:  features/flows/upgrader
+  exposed-modules:
+    Flows.Upgrader.Logic.Adr
+    Flows.Upgrader.Logic.Detect
+    Flows.Upgrader.Logic.Detect.Item
+    Flows.Upgrader.Logic.Detect.Marker
+    Flows.Upgrader.Logic.Detect.Stack
+    Flows.Upgrader.Logic.Flow
+    Flows.Upgrader.Logic.Scrub
+    Flows.Upgrader.Logic.Scrub.Gitleaks
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , filepath
+    , kategory:engine
+    , kategory:facts-planning
+    , kategory:flows-blocks
+    , network-uri
+    , text
+
+library processes-chief-stored
+  import:          shared-properties
+  hs-source-dirs:  features/processes/chief/stored
+  exposed-modules: Processes.Chief.Data.Stored.Event
+  build-depends:
+    , kategory:facts-questions
+    , kategory:shared
+    , text
+    , time
 
 library processes-handbacks-stored
   import:          shared-properties
@@ -409,9 +609,22 @@ library processes-handover-stored
   hs-source-dirs:  features/processes/handover/stored
   exposed-modules: Processes.Handover.Data.Stored.SelfResume
   build-depends:
-    , kategory:joined-engine
+    , kategory:engine
     , kategory:shared
     , text
+
+library processes-hooks-stored
+  import:          shared-properties
+  hs-source-dirs:  features/processes/hooks/stored
+  exposed-modules: Processes.Hooks.Data.Stored.Observation
+  build-depends:
+    , kategory:engine
+    , kategory:facts-review
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handover-stored
+    , kategory:shared
+    , text
+    , time
 
 -- Test helpers other parts reuse: one library per folder's `testlib/`, and
 -- `testlib` for those of every part.
@@ -446,7 +659,13 @@ library shared-testlib
     Shared.Testlib.Doubles.Github
     Shared.Testlib.Doubles.Random
     Shared.Testlib.FuelGen
-    Shared.Testlib.GithubFake
+    Shared.Testlib.IdGen
+    Shared.Testlib.JsonGen
+    Shared.Testlib.PathGen
+    Shared.Testlib.Spelled
+    Shared.Testlib.TaskFixtures
+    Shared.Testlib.TaskGen
+    Shared.Testlib.TextGen
 
   build-depends:
     , aeson
@@ -455,20 +674,45 @@ library shared-testlib
     , effectful
     , filepath
     , hedgehog
-    , kategory:joined-run
     , kategory:shared
     , text
     , time
+
+library engine-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  engine/testlib
+  exposed-modules:
+    Engine.Store.Testlib.Cells
+    Engine.Store.Testlib.Doubles.Log
+    Engine.Testlib.ChildGen
+    Engine.Testlib.SpanGen
+
+  build-depends:
+    , aeson
+    , containers
+    , effectful
+    , hedgehog
+    , kategory:engine
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
 
 library run-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  run/testlib
   exposed-modules:
+    Run.Testlib.ChiefGen
+    Run.Testlib.EditEvents
     Run.Testlib.EventGen
     Run.Testlib.FlowGen
+    Run.Testlib.LogLines
+    Run.Testlib.ObservationGen
+    Run.Testlib.Outcomes
     Run.Testlib.Payload.Fixtures
     Run.Testlib.Projected
     Run.Testlib.RunGen
+    Run.Testlib.SessionGen
+    Run.Testlib.SpanLines
     Run.Testlib.Store.Fixtures
 
   build-depends:
@@ -478,15 +722,32 @@ library run-testlib
     , effectful
     , filepath
     , hedgehog
+    , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
+    , kategory:facts-gaps-testlib
     , kategory:facts-notes
+    , kategory:facts-notes-testlib
     , kategory:facts-planning
+    , kategory:facts-questions
+    , kategory:facts-questions-testlib
+    , kategory:facts-requirements-testlib
+    , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
+    , kategory:flows-architect
+    , kategory:flows-blocks
     , kategory:flows-blocks-testlib
-    , kategory:joined-engine
+    , kategory:flows-chief
+    , kategory:flows-engineer
+    , kategory:flows-tenx
+    , kategory:flows-upgrader
     , kategory:joined-run
+    , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
+    , kategory:processes-hooks-stored
     , kategory:shared
     , kategory:shared-testlib
     , sqlite-simple
@@ -504,6 +765,7 @@ library app-testlib
     App.Testlib.Doubles.Log
     App.Testlib.HelpColumns
     App.Testlib.Printed
+    App.Testlib.PrintedPr
     App.Testlib.ReviewReport.Fixtures
     App.Testlib.SimilarGaps
     App.Testlib.SlotFill
@@ -517,10 +779,17 @@ library app-testlib
     , filepath
     , hedgehog
     , hspec
+    , kategory:engine
+    , kategory:engine-testlib
+    , kategory:facts-gaps
+    , kategory:facts-questions
+    , kategory:facts-questions-testlib
+    , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-engine
     , kategory:joined-run
+    , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
+    , kategory:processes-hooks-stored
     , kategory:processes-hooks-testlib
     , kategory:run-testlib
     , kategory:shared
@@ -528,20 +797,65 @@ library app-testlib
     , text
     , time
 
+library facts-gaps-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/gaps/testlib
+  exposed-modules: Facts.Gaps.Testlib.GapGen
+  build-depends:
+    , hedgehog
+    , kategory:engine
+    , kategory:facts-gaps
+    , kategory:shared-testlib
+    , text
+
+library facts-notes-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/notes/testlib
+  exposed-modules: Facts.Notes.Testlib.StopgapGen
+  build-depends:
+    , hedgehog
+    , kategory:facts-notes
+    , kategory:shared-testlib
+    , text
+
+library facts-questions-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/questions/testlib
+  exposed-modules: Facts.Questions.Testlib.QuestionGen
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:engine
+    , kategory:facts-questions
+    , kategory:shared-testlib
+
+library facts-requirements-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/requirements/testlib
+  exposed-modules: Facts.Requirements.Testlib.RequirementGen
+  build-depends:
+    , hedgehog
+    , kategory:facts-requirements
+    , kategory:shared-testlib
+
 library facts-review-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/review/testlib
   exposed-modules:
+    Facts.Review.Testlib.CauseGen
     Facts.Review.Testlib.ConversationGen
     Facts.Review.Testlib.Doubles.Ctx
     Facts.Review.Testlib.FindingGen
     Facts.Review.Testlib.Fixtures
+    Facts.Review.Testlib.ReviewerGen
+    Facts.Review.Testlib.ShardGen
+    Facts.Review.Testlib.SourceGen
 
   build-depends:
     , containers
     , effectful
     , hedgehog
-    , kategory:joined-run
+    , kategory:facts-review
     , kategory:shared
     , kategory:shared-testlib
     , text
@@ -568,8 +882,23 @@ library facts-usage-testlib
   exposed-modules: Facts.Usage.Testlib.UsageGen
   build-depends:
     , hedgehog
-    , kategory:joined-engine
-    , kategory:run-testlib
+    , kategory:facts-usage
+    , kategory:shared-testlib
+    , text
+
+library facts-workgraph-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/facts/workgraph/testlib
+  exposed-modules:
+    Facts.Workgraph.Testlib.EpicGen
+    Facts.Workgraph.Testlib.SliceGen
+
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:facts-workgraph
+    , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library flows-blocks-testlib
@@ -580,9 +909,9 @@ library flows-blocks-testlib
     Flows.Blocks.Testlib.Triage
 
   build-depends:
+    , kategory:engine
     , kategory:facts-delivery
-    , kategory:joined-engine
-    , kategory:joined-run
+    , kategory:facts-workgraph
     , kategory:shared
 
 library flows-upgrader-testlib
@@ -601,7 +930,7 @@ library flows-upgrader-testlib
     , filepath
     , hedgehog
     , hspec-golden
-    , kategory:joined-run
+    , kategory:flows-upgrader
     , text
 
 library processes-chief-testlib
@@ -621,11 +950,16 @@ library processes-chief-testlib
     , containers
     , effectful
     , hedgehog
+    , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
-    , kategory:joined-engine
+    , kategory:facts-questions
     , kategory:joined-run
+    , kategory:processes-chief-stored
+    , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
     , time
 
@@ -640,14 +974,20 @@ library processes-hooks-testlib
 library processes-poster-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/poster/testlib
-  exposed-modules: Processes.Poster.Testlib.Fixtures
+  exposed-modules:
+    Processes.Poster.Testlib.Fixtures
+    Processes.Poster.Testlib.GithubFake
+
   build-depends:
+    , aeson
+    , bytestring
     , containers
+    , effectful
     , hedgehog
+    , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:joined-run
     , kategory:shared
-    , kategory:shared-testlib
     , text
     , time
 
@@ -662,8 +1002,8 @@ library shared-tests
     Shared.Effects.ClockSpec
     Shared.Effects.FileSystemSpec
     Shared.Effects.GithubRestSpec
+    Shared.Effects.GithubSpec
     Shared.Effects.RandomSpec
-    Shared.GithubFakeSpec
     Shared.ShowSpec
     Shared.Stored.ArtifactSpec
     Shared.Stored.FieldSpec
@@ -671,6 +1011,7 @@ library shared-tests
     Shared.Stored.IJsonSpec
     Shared.Stored.LineCountsSpec
     Shared.Stored.StepArtifactSpec
+    Shared.Stored.WordsSpec
 
   build-depends:
     , aeson
@@ -682,9 +1023,6 @@ library shared-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:joined-run
-    , kategory:processes-poster-testlib
-    , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
     , kategory:testlib
@@ -708,6 +1046,7 @@ library engine-tests
     Engine.Plan.WorkSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec
+    Engine.Store.PathSpec
     Engine.Store.QuerySpec
     Engine.Store.ReadSpec
     Engine.Store.ReportSpec
@@ -721,12 +1060,24 @@ library engine-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:engine
     , kategory:facts-delivery
+    , kategory:facts-feedback
+    , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:facts-notes
+    , kategory:facts-notes-testlib
     , kategory:facts-planning
+    , kategory:facts-questions
+    , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
+    , kategory:flows-architect
+    , kategory:flows-blocks
     , kategory:flows-blocks-testlib
-    , kategory:joined-engine
+    , kategory:flows-engineer
+    , kategory:flows-tenx
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
@@ -767,17 +1118,36 @@ library run-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
+    , kategory:facts-feedback
+    , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:facts-notes
+    , kategory:facts-notes-testlib
     , kategory:facts-planning
+    , kategory:facts-questions
+    , kategory:facts-questions-testlib
+    , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
+    , kategory:flows-architect
+    , kategory:flows-blocks
     , kategory:flows-blocks-testlib
-    , kategory:joined-engine
+    , kategory:flows-chief
+    , kategory:flows-engineer
+    , kategory:flows-tenx
+    , kategory:flows-upgrader
     , kategory:joined-run
+    , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
+    , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , kategory:testlib
     , text
     , time
@@ -801,6 +1171,10 @@ library app-tests
     App.RenderSpec
     App.ReplaySpec
     App.ReviewReportSpec
+    App.RulesCheck.AliveSpec
+    App.RulesCheck.BookSpec
+    App.RulesCheck.FaultsSpec
+    App.RulesCheck.SamplesSpec
     App.Shell.ActSpec
     App.Shell.ActsSpec
     App.Shell.ArchiveSpec
@@ -847,17 +1221,35 @@ library app-tests
     , hspec
     , hspec-hedgehog
     , kategory:app-testlib
+    , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
+    , kategory:facts-feedback
+    , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:facts-notes
+    , kategory:facts-notes-testlib
     , kategory:facts-planning
+    , kategory:facts-questions
+    , kategory:facts-requirements
+    , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-usage-testlib
+    , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
+    , kategory:flows-architect
+    , kategory:flows-blocks
     , kategory:flows-blocks-testlib
-    , kategory:joined-engine
+    , kategory:flows-chief
+    , kategory:flows-engineer
+    , kategory:flows-tenx
+    , kategory:flows-upgrader
     , kategory:joined-run
+    , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
+    , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -888,10 +1280,13 @@ library facts-gaps-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:joined-engine
+    , kategory:engine
+    , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , kategory:testlib
     , text
 
@@ -906,11 +1301,13 @@ library facts-notes-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:engine
     , kategory:facts-notes
-    , kategory:joined-engine
+    , kategory:facts-notes-testlib
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library facts-questions-tests
@@ -918,15 +1315,21 @@ library facts-questions-tests
   hs-source-dirs:     features/facts/questions/tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsQuestionsSpecs
-  other-modules:      Facts.Questions.Data.Stored.QuestionSpec
+  other-modules:
+    Facts.Questions.Data.Stored.QuestionSpec
+    Facts.Questions.View.TableSpec
+
   build-depends:
+    , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:joined-engine
-    , kategory:joined-run
-    , kategory:run-testlib
+    , kategory:engine
+    , kategory:engine-testlib
+    , kategory:facts-questions
+    , kategory:facts-questions-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library facts-requirements-tests
@@ -940,10 +1343,13 @@ library facts-requirements-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:facts-review-testlib
+    , kategory:facts-requirements
+    , kategory:facts-requirements-testlib
+    , kategory:facts-workgraph-testlib
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library facts-review-tests
@@ -983,8 +1389,9 @@ library facts-review-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:engine
+    , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-engine
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
@@ -1017,7 +1424,7 @@ library facts-roadmap-tests
     , hspec-hedgehog
     , kategory:facts-roadmap
     , kategory:facts-roadmap-testlib
-    , kategory:joined-engine
+    , kategory:engine
     , kategory:shared
     , kategory:shared-testlib
     , text
@@ -1040,11 +1447,14 @@ library facts-usage-tests
     , hspec
     , hspec-hedgehog
     , kategory:app-testlib
+    , kategory:engine
+    , kategory:engine-testlib
+    , kategory:facts-usage
     , kategory:facts-usage-testlib
-    , kategory:joined-engine
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , temporary
     , text
     , time
@@ -1058,13 +1468,18 @@ library facts-workgraph-tests
     Facts.Workgraph.Logic.EpicSpec
     Facts.Workgraph.Logic.SliceSpec
     Facts.Workgraph.Logic.TaskSpec
+    Facts.Workgraph.View.TableSpec
 
   build-depends:
     , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:joined-engine
+    , kategory:engine
+    , kategory:engine-testlib
+    , kategory:facts-questions
+    , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
@@ -1080,7 +1495,9 @@ library flows-blocks-tests
   build-depends:
     , containers
     , hspec
-    , kategory:joined-engine
+    , kategory:engine
+    , kategory:flows-blocks
+    , kategory:flows-engineer
     , kategory:joined-run
     , kategory:shared
 
@@ -1092,8 +1509,8 @@ library flows-engineer-tests
   other-modules:      Flows.Engineer.Logic.FlowSpec
   build-depends:
     , hspec
-    , kategory:joined-engine
-    , kategory:joined-run
+    , kategory:engine
+    , kategory:flows-engineer
     , kategory:run-testlib
 
 library flows-tenx-tests
@@ -1105,7 +1522,9 @@ library flows-tenx-tests
   build-depends:
     , containers
     , hspec
-    , kategory:joined-engine
+    , kategory:engine
+    , kategory:facts-workgraph
+    , kategory:flows-tenx
     , kategory:joined-run
     , kategory:run-testlib
     , kategory:shared
@@ -1133,8 +1552,8 @@ library flows-upgrader-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:flows-upgrader
     , kategory:flows-upgrader-testlib
-    , kategory:joined-run
     , text
 
 library processes-chief-tests
@@ -1179,12 +1598,22 @@ library processes-chief-tests
     , hspec
     , hspec-hedgehog
     , kategory:app-testlib
+    , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
+    , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
+    , kategory:facts-questions
+    , kategory:facts-questions-testlib
+    , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-engine
+    , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
     , kategory:joined-run
+    , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:processes-handover-stored
+    , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1207,13 +1636,23 @@ library processes-handbacks-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:engine
+    , kategory:engine-testlib
     , kategory:facts-delivery
+    , kategory:facts-gaps
+    , kategory:facts-gaps-testlib
     , kategory:facts-planning
+    , kategory:facts-questions
+    , kategory:facts-questions-testlib
+    , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:joined-engine
+    , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
     , kategory:joined-run
+    , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , text
 
 library processes-handover-tests
@@ -1232,11 +1671,14 @@ library processes-handover-tests
     , hspec
     , hspec-hedgehog
     , kategory:app-testlib
-    , kategory:joined-engine
+    , kategory:engine
+    , kategory:engine-testlib
     , kategory:joined-run
     , kategory:processes-handover-stored
+    , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , kategory:testlib
     , text
     , time
@@ -1262,12 +1704,19 @@ library processes-hooks-tests
     , hspec
     , hspec-hedgehog
     , http-types
-    , kategory:joined-engine
+    , kategory:engine
+    , kategory:engine-testlib
+    , kategory:facts-review
+    , kategory:facts-usage
+    , kategory:facts-workgraph
     , kategory:joined-run
+    , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
+    , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared
+    , kategory:shared-testlib
     , kategory:testlib
     , network
     , text
@@ -1283,6 +1732,7 @@ library processes-poster-tests
     Processes.Poster.Logic.LedgerSpec
     Processes.Poster.Logic.WaitSpec
     Processes.Poster.PostPySpec
+    Processes.Poster.Testlib.GithubFakeSpec
     Processes.Poster.Workflows.GitHubSpec
     Processes.Poster.Workflows.ShellSpec
     Processes.Poster.Workflows.StepSpec
@@ -1295,6 +1745,7 @@ library processes-poster-tests
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:joined-run
     , kategory:processes-poster-testlib
@@ -1489,6 +1940,13 @@ executable adr-check
   main-is:        Main.hs
   build-depends:  kategory:joined-run
 
+-- Check-only: `just architecture` runs it; no profile installs it.
+executable rules-check
+  import:         shared-properties
+  hs-source-dirs: app/mains/rules-check
+  main-is:        Main.hs
+  build-depends:  kategory:joined-run
+
 executable state
   import:         shared-properties
   hs-source-dirs: app/mains/state
@@ -1548,6 +2006,7 @@ test-suite state-e2e
     App.E2E.RelayedAnswerSpec
     App.E2E.ResumeSpec
     App.E2E.ReviewerResumeSpec
+    App.E2E.RulesCheckSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
     App.E2E.TenXSpec
@@ -1565,10 +2024,14 @@ test-suite state-e2e
     , hedgehog
     , hspec-hedgehog
     , kategory:app-testlib
+    , kategory:engine
+    , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-workgraph
+    , kategory:flows-upgrader
     , kategory:flows-upgrader-testlib
-    , kategory:joined-engine
     , kategory:joined-run
+    , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:run-testlib
     , kategory:shared

@@ -8,11 +8,13 @@ import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
+import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Kind (Pick),
     Question (..),
  )
+import Facts.Workgraph.Data.Stored.TaskState (TaskState (Merged))
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -50,27 +52,17 @@ import Processes.Hooks.Data.Stored.Observation (
 import Run.Event hiding (Resumed, Url)
 import Run.Event qualified as Event (
     Start (..),
-    TaskState (Merged),
  )
 import Run.Fold (RunState (..))
-import Run.Testlib.EventGen (
-    absolutePath,
-    actOn,
-    asksAt,
-    inSession,
-    lineOf,
-    oneLine,
-    provenBy,
-    ruleAbout,
-    run,
-    runId,
-    start,
-    verbatim,
- )
-import Run.Testlib.RunGen (childLead, leadSpawn, refTo)
-import Shared.Show (tshow)
+import Run.Testlib.EventGen (actOn, asksAt, provenBy, ruleAbout)
+import Run.Testlib.LogLines (inSession, lineOf, start)
+import Run.Testlib.RunGen (childLead)
+import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
+import Shared.Stored.Words (tshow)
+import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, verbatim)
+import Shared.Testlib.TaskFixtures (refTo)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -206,7 +198,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             map
                 readyIn
                 [
-                    [ tenX [TaskMoved (refTo "t1") (Event.Merged one)] []
+                    [ tenX [TaskMoved (refTo "t1") (Merged one)] []
                     , onRound "r2" one (ready one)
                     ]
                 , [engineer "r1" (ready one), later 10 (onRound "r2" one [])]

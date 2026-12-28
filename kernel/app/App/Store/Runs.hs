@@ -44,7 +44,7 @@ import Engine.Store.Table (
  )
 import Numeric.Natural (Natural)
 import Run.Codec (causeText)
-import Run.Event (Envelope (..), Problem (..), placeOf)
+import Run.Event (Envelope (..), placeOf)
 import Run.Fold (
     Round (..),
     RunState (..),
@@ -58,6 +58,7 @@ import Run.Lifecycle (Standing (..), StatusCase (..), statusName)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.Fuel (Fuel, fuelName)
 import Shared.Stored.Id (RunId)
+import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.StepArtifact (
     Check (..),
     DraftPr (..),

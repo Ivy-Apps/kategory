@@ -37,7 +37,7 @@ import Run.Fold (
     leadsChildRuns,
     replay,
  )
-import Run.Testlib.EventGen (logOf, start)
+import Run.Testlib.LogLines (logOf, start)
 import Run.Testlib.RunGen (
     architectGraph,
     childLead,

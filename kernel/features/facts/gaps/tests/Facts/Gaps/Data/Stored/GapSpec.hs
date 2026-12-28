@@ -8,29 +8,19 @@ import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Facts.Gaps.Data.Stored.Gap
+import Facts.Gaps.Testlib.GapGen (bareGap, gapText, genGap, genGapLine)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (Event (..))
 import Run.Fold (Append (..), Refusal (..), RunState (..), append, replay)
-import Run.Testlib.EventGen (
-    bareGap,
-    gapText,
-    genEventRef,
-    genGap,
-    genGapLine,
-    line,
-    logOf,
-    oneLine,
-    run,
-    runId,
-    started,
-    uri,
- )
+import Run.Testlib.LogLines (line, logOf, started)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.Artifact (Uri)
 import Shared.Stored.Id (EventRef (..))
+import Shared.Testlib.IdGen (genEventRef)
+import Shared.Testlib.Spelled (oneLine, run, runId, uri)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

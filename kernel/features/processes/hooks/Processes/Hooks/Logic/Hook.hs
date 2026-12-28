@@ -194,6 +194,7 @@ import Engine.Run.Stored.Span (
  )
 import Facts.Planning.Data.Stored.Step.Gather qualified as Gather
 import Facts.Planning.Data.Stored.Step.Ticket qualified as Ticket
+import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Usage.Data.Stored.Usage (Reported (..))
 import Facts.Usage.Data.Stored.Usage qualified as Usage
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (DraftDone))
@@ -226,12 +227,7 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Processes.Hooks.Logic.Binding (Slot, SpanLink (..), bindingIn)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
-import Run.Codec (
-    ijsonNatural,
-    modelOf,
-    responseModelOf,
-    watchdogWaitOf,
- )
+import Run.Codec (ijsonNatural, modelOf, responseModelOf, watchdogWaitOf)
 import Run.Event (
     Envelope (..),
     Event (HandedOver, Observed, Restarted, SessionStarted, Took),
@@ -252,7 +248,6 @@ import Run.Fold (
  )
 import Run.Role (drawnOutcomes, leads)
 import Run.Table (Steps, agentRoles, checker, familyOf, stepsRunBy)
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Id (
@@ -270,6 +265,7 @@ import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (Branch, DraftPr (..))
 import Shared.Stored.Text (OneLine, Verbatim, oneLineText, parseVerbatim)
 import Shared.Stored.Trigger (StartSource (..), Trigger (..), startSourceName)
+import Shared.Stored.Words (tshow)
 import System.FilePath (normalise, (</>))
 
 data HookName
@@ -1388,7 +1384,7 @@ re-review's review-lead spawns for large fixes, a fact-gap researcher, a
 checker for the full check.
 -}
 beside :: [AgentRole]
-beside = [Fan.reviewer, Fan.researcher, checker]
+beside = [Roles.reviewer, Fan.researcher, checker]
 
 -- | Whether this role's family is spawned beside the advised role ('beside').
 spawnedBeside :: Steps -> AgentRole -> Bool

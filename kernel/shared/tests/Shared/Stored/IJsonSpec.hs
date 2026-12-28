@@ -10,9 +10,10 @@ import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric (showHex)
-import Run.Testlib.EventGen (genIJson, genText)
 import Shared.Show (jsonText)
 import Shared.Stored.IJson
+import Shared.Testlib.JsonGen (genIJson)
+import Shared.Testlib.TextGen (genText)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

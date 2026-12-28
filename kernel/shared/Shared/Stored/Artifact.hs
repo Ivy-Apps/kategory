@@ -54,8 +54,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Network.URI (parseAbsoluteURI)
 import Numeric.Natural (Natural)
-import Shared.Show (hexText)
 import Shared.Stored.StepArtifact (Repo, lowerHex, parseRepo)
+import Shared.Stored.Words (hexText)
 import System.FilePath (isAbsolute, normalise)
 
 -- | What a run registered: a file, or a URL, each with a kind of its own.
@@ -175,7 +175,7 @@ newtype Sha256 = Sha256 Text
     deriving stock (Eq, Ord, Show)
 
 sha256Of :: ByteString -> Sha256
-sha256Of = Sha256 . hexText . SHA256.hash
+sha256Of = Sha256 . hexText . ByteString.unpack . SHA256.hash
 
 -- | A digest as the log and the store spell it: 64 lowercase hex, nothing else.
 parseSha256 :: Text -> Maybe Sha256

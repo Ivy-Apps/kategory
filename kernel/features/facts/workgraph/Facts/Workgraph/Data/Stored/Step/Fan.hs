@@ -22,12 +22,9 @@ module Facts.Workgraph.Data.Stored.Step.Fan (
     fixers,
     fixer,
     reviewAgents,
-    reviewer,
     verifiers,
-    verifier,
     reviewLead,
     researcher,
-    skeptic,
     awaitedNamed,
     awaitsSlices,
 ) where
@@ -182,17 +179,9 @@ Not @reviewers@: the architect's group of review leads holds that name.
 reviewAgents :: Name
 reviewAgents = "review_agents"
 
--- | The role of each of 'reviewAgents': the worker of a reviewer.
-reviewer :: AgentRole
-reviewer = AgentRole "reviewer"
-
 -- | A pr-review run's group of verifiers: its await waits on the planted verifier groups.
 verifiers :: Name
 verifiers = "verifiers"
-
--- | The worker of a pr-review run's verifier group: it checks the group's kept findings.
-verifier :: AgentRole
-verifier = AgentRole "verifier"
 
 -- | The lead of a review run, and the role of each of the architect's group of reviewers.
 reviewLead :: AgentRole
@@ -201,12 +190,6 @@ reviewLead = AgentRole "review-lead"
 -- | The role of each of a research loop's researchers ("Flows.Blocks.Logic.Block").
 researcher :: AgentRole
 researcher = AgentRole "researcher"
-
-{- | The researcher a pre-mortem spawns first ("Flows.Blocks.Logic.Block"'s
-'Flows.Blocks.Logic.Block.risk'): of the researchers' family (@flows/steps.nix@).
--}
-skeptic :: AgentRole
-skeptic = AgentRole "skeptic"
 
 -- | The work the 'Engine.Graph.Flow.Await' state, named by its group, waits on: none for another group.
 awaitedNamed :: StateName -> Maybe Awaited

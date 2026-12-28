@@ -1,4 +1,4 @@
-module Shared.GithubFakeSpec (spec) where
+module Processes.Poster.Testlib.GithubFakeSpec (spec) where
 
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value, decodeStrict, object, withObject, (.:), (.=))
@@ -12,18 +12,7 @@ import Effectful (Eff, runPureEff, (:>))
 import Numeric.Natural (Natural)
 import Processes.Poster.Logic.Ledger (botLogin)
 import Processes.Poster.Testlib.Fixtures (midnight, number)
-import Shared.Effects.Clock (Clock, sleep)
-import Shared.Effects.Github (Gh, restList, restPost)
-import Shared.Github.Rest (
-    ApiPath (..),
-    ListResult (..),
-    RestResponse (..),
-    RestResult (..),
-    header,
- )
-import Shared.Stored.HttpStatus (HttpStatus (statusCode))
-import Shared.Testlib.Doubles.Clock (runClockFake)
-import Shared.Testlib.GithubFake (
+import Processes.Poster.Testlib.GithubFake (
     Anchor (..),
     Comment (..),
     Crashed (..),
@@ -37,6 +26,17 @@ import Shared.Testlib.GithubFake (
     pullRequest,
     runGitHubFake,
  )
+import Shared.Effects.Clock (Clock, sleep)
+import Shared.Effects.Github (Gh, restList, restPost)
+import Shared.Github.Rest (
+    ApiPath (..),
+    ListResult (..),
+    RestResponse (..),
+    RestResult (..),
+    header,
+ )
+import Shared.Stored.HttpStatus (HttpStatus (statusCode))
+import Shared.Testlib.Doubles.Clock (runClockFake)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec

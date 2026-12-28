@@ -7,13 +7,13 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Testlib.EventGen (genLines)
 import Shared.Stored.LineCounts (
     LineCounts (..),
     Lines (..),
     changed,
     lineCountsOf,
  )
+import Shared.Testlib.PathGen (genLines)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

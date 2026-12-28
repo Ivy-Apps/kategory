@@ -10,15 +10,17 @@ import Shared.Effects.FileSystem (
     createDirectory,
     exists,
     inDirectory,
-    keepDescriptors,
     listDirectory,
-    procHere,
     readBytes,
     readText,
     removeFile,
-    runFileSystemIO,
     writeText,
     writeTextAtomic,
+ )
+import Shared.Effects.Impl.FileSystem (
+    keepDescriptors,
+    procHere,
+    runFileSystemIO,
  )
 import Shared.Testlib.Concurrently (bothAtOnce)
 import System.Directory qualified as Directory

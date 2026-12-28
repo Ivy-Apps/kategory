@@ -19,7 +19,6 @@ module Facts.Review.Testlib.FindingGen (
     genFindingUpTo,
     genDecision,
     genCategory,
-    requirementId,
     genDiscard,
     genMarker,
     genStage,
@@ -91,9 +90,9 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Shared.Stored.FilePath (Path, parsePath)
 import Shared.Stored.Id (seamsShard)
-import Shared.Stored.RequirementId (RequirementId, parseRequirementId)
 import Shared.Stored.StepArtifact (NonBlank, knownNonBlank)
 import Shared.Testlib.ArtifactGen (genSha)
+import Shared.Testlib.Spelled (requirementId)
 
 genSeverity :: Gen Severity
 genSeverity = Gen.enumBounded
@@ -316,15 +315,6 @@ genCategory =
         , pure Tests
         , pure Other
         ]
-
--- | @R<n>@, n from 1.
-requirementId :: Natural -> RequirementId
-requirementId =
-    fromMaybe (error "R<n> from 1 is an id")
-        . parseRequirementId
-        . ("R" <>)
-        . Text.pack
-        . show
 
 genCweId :: Gen CweId
 genCweId = positiveOf cweIdFrom 1 1500

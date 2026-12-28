@@ -5,11 +5,10 @@ import Data.Maybe (isNothing)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
 import Hedgehog (forAll, tripping, (===))
-import Run.Event (Envelope (..))
-import Run.Testlib.EventGen (genEnvelope, genTime)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.Id (Digest (..), SessionId (..), digestOf)
 import Shared.Stored.StepArtifact (Sha (..))
+import Shared.Testlib.IdGen (genRunId, genTime)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -78,8 +77,8 @@ spec = describe "Shared.Stored.Field" $ do
                 `shouldSatisfy` all isNothing
 
         it "digest_round_trips" . hedgehog $ do
-            e <- forAll genEnvelope
-            let d = digestOf [Field.encode Field.runId e.run]
+            run <- forAll genRunId
+            let d = digestOf [Field.encode Field.runId run]
             tripping d (Field.encode Field.digest) (Field.decode Field.digest)
 
     describe "natural" $

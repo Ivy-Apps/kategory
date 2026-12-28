@@ -30,8 +30,8 @@ import Processes.Poster.Logic.Wait (
  )
 import Shared.Backoff (Fraction, fraction)
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
-import Shared.Show (tshow)
 import Shared.Stored.HttpStatus (parseHttpStatus)
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 

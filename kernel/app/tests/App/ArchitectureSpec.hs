@@ -161,12 +161,23 @@ spec = describe "kernel architecture" $ do
 
     -- Read, decide in pure code, write: only the effects and "App.Shell" do
     -- IO or name an effect; the mains, under @app/mains@, only interpret. The
-    -- upgrader runs no effectful shell: its IO is plain, in "App.Upgrader.Shell".
+    -- upgrader and rules-check run no effectful shell: their IO is plain, in
+    -- "App.Upgrader.Shell", "App.RulesCheck.Shell" and "App.Cli".
     it "keeps IO and effects out of every module but the effects' and the shell's" $ do
         kernel <- kernelModules
         shells <- named kernel ["App.Shell"]
+        -- Pure modules of a layer that may do IO.
+        judges <-
+            named
+                kernel
+                [ "App.RulesCheck.Alive"
+                , "App.RulesCheck.Book"
+                , "App.RulesCheck.Faults"
+                , "App.RulesCheck.Samples"
+                ]
         let decisions =
                 Map.keys (Map.filter (not . doesIO . (.layer)) (Map.withoutKeys kernel shells))
+                    <> Set.toList judges
         reached <-
             traverse (\name -> (name,) . Set.toList <$> closure kernel name) decisions
         effects <-
@@ -236,11 +247,26 @@ data Library
     = Shared
     | Engine
     | Delivery
+    | Feedback
+    | Gaps
     | Notes
     | Planning
+    | Questions
+    | Requirements
+    | ReviewFacts
     | Roadmap
+    | Usage
+    | Workgraph
+    | Architect
+    | Blocks
+    | ChiefFlow
+    | Engineer
+    | Tenx
+    | UpgraderFlow
+    | ChiefStored
     | HandbacksStored
     | HandoverStored
+    | HooksStored
     | Run
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
@@ -253,34 +279,35 @@ each. A feature never joins a library that holds several: it moves out of one.
 featureDirs :: Library -> [FilePath]
 featureDirs = \case
     Shared -> ["shared"]
-    Engine -> ["engine", "features/facts/usage"]
+    Engine -> ["engine"]
     Delivery -> ["features/facts/delivery"]
+    Feedback -> ["features/facts/feedback"]
+    Gaps -> ["features/facts/gaps"]
     Notes -> ["features/facts/notes"]
     Planning -> ["features/facts/planning"]
+    Questions -> ["features/facts/questions"]
+    Requirements -> ["features/facts/requirements"]
+    ReviewFacts -> ["features/facts/review"]
     Roadmap -> ["features/facts/roadmap"]
+    Usage -> ["features/facts/usage"]
+    Workgraph -> ["features/facts/workgraph"]
+    Architect -> ["features/flows/architect"]
+    Blocks -> ["features/flows/blocks"]
+    ChiefFlow -> ["features/flows/chief"]
+    Engineer -> ["features/flows/engineer"]
+    Tenx -> ["features/flows/tenx"]
+    UpgraderFlow -> ["features/flows/upgrader"]
+    ChiefStored -> ["features/processes/chief/stored"]
     HandbacksStored -> ["features/processes/handbacks/stored"]
     HandoverStored -> ["features/processes/handover/stored"]
+    HooksStored -> ["features/processes/hooks/stored"]
     Run ->
         [ "run"
         , "app"
-        , "features/facts/feedback"
-        , "features/facts/gaps"
-        , "features/facts/questions"
-        , "features/facts/requirements"
-        , "features/facts/review"
-        , "features/facts/workgraph"
-        , "features/flows/architect"
-        , "features/flows/blocks"
-        , "features/flows/chief"
-        , "features/flows/engineer"
-        , "features/flows/tenx"
-        , "features/flows/upgrader"
         , "features/processes/chief"
-        , "features/processes/chief/stored"
         , "features/processes/handbacks"
         , "features/processes/handover"
         , "features/processes/hooks"
-        , "features/processes/hooks/stored"
         , "features/processes/poster"
         ]
 
@@ -292,13 +319,32 @@ allowed =
     Set.fromList . \case
         Shared -> []
         Engine -> [Shared]
-        Delivery -> [Shared, Engine]
-        Notes -> [Shared, Engine]
-        Planning -> [Shared, Engine]
-        Roadmap -> [Shared, Engine]
-        HandbacksStored -> [Shared, Engine]
-        HandoverStored -> [Shared, Engine]
-        Run -> [Shared, Engine, Delivery, Notes, Planning, HandbacksStored, HandoverStored]
+        Delivery -> core
+        Feedback -> core
+        Gaps -> core
+        Notes -> core
+        Planning -> core
+        Questions -> core
+        Requirements -> core
+        ReviewFacts -> core
+        Roadmap -> core
+        Usage -> core
+        Workgraph -> core
+        Blocks -> inBlocks
+        ChiefFlow -> inFlow
+        Engineer -> inFlow
+        UpgraderFlow -> inFlow
+        Architect -> Engineer : inFlow
+        Tenx -> Engineer : inFlow
+        ChiefStored -> Questions : core
+        HandbacksStored -> core
+        HandoverStored -> core
+        HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
+        Run -> filter (/= Run) libraries
+  where
+    core = [Shared, Engine]
+    inBlocks = [Delivery, Planning, ReviewFacts, Workgraph] <> core
+    inFlow = Blocks : inBlocks
 
 -- | One source dir of the kernel's code, and the library that builds it.
 data Feature = Feature {dir :: FilePath, library :: Library}
@@ -314,13 +360,13 @@ of its process or of @run@.
 untested :: [FilePath]
 untested =
     [ "features/facts/delivery"
-    , "features/facts/planning"
-    , "features/processes/handbacks/stored"
-    , "features/processes/handover/stored"
     , "features/facts/feedback"
+    , "features/facts/planning"
     , "features/flows/architect"
     , "features/flows/chief"
     , "features/processes/chief/stored"
+    , "features/processes/handbacks/stored"
+    , "features/processes/handover/stored"
     , "features/processes/hooks/stored"
     ]
 
@@ -335,26 +381,47 @@ liftedSpecs =
         ( "engine-tests"
         ,
             [ "facts-delivery"
+            , "facts-feedback"
+            , "facts-gaps"
+            , "facts-gaps-testlib"
             , "facts-notes"
+            , "facts-notes-testlib"
             , "facts-planning"
+            , "facts-questions"
+            , "facts-review"
             , "facts-review-testlib"
+            , "facts-workgraph"
+            , "facts-workgraph-testlib"
+            , "flows-architect"
+            , "flows-blocks"
             , "flows-blocks-testlib"
+            , "flows-engineer"
+            , "flows-tenx"
             , "joined-run"
             , "run-testlib"
             ]
         )
+    , -- Gaps are read off a folded run.
+      ("facts-gaps-tests", ["joined-run", "run-testlib"])
     , -- A stopgap is read off a folded run.
       ("facts-notes-tests", ["joined-run", "run-testlib"])
-    , -- Its generator takes ids and models from the events' one.
-      ("facts-usage-testlib", ["run-testlib"])
+    , -- A requirement is judged in a run's log.
+
+        ( "facts-requirements-tests"
+        , ["facts-workgraph-testlib", "joined-run", "run-testlib"]
+        )
+    , -- The review's fold is tried on logged runs.
+      ("facts-review-tests", ["joined-run", "run-testlib"])
     , -- The usage view is read back through the log.
       ("facts-usage-tests", ["app-testlib", "joined-run", "run-testlib"])
-    , -- The GitHub doubles speak the poster's ledger and the pull request
-      -- "App.Next" asks for.
-      ("shared-testlib", ["joined-run"])
-    , -- The values are drawn by the events' generator, and the GitHub fake is
-      -- tried with the poster's posts.
-      ("shared-tests", ["joined-run", "processes-poster-testlib", "run-testlib"])
+    , -- Tasks and slices are read off a folded run.
+      ("facts-workgraph-tests", ["facts-questions", "joined-run", "run-testlib"])
+    , -- The blocks are tried in the engineer's flow and the step table.
+      ("flows-blocks-tests", ["flows-engineer", "joined-run"])
+    , -- The flow is walked with the events' generator.
+      ("flows-engineer-tests", ["run-testlib"])
+    , -- The flow is walked on logged runs.
+      ("flows-tenx-tests", ["joined-run", "run-testlib"])
     ]
 
 -- | What a library of the package holds: code, a feature's test helpers or its specs.
@@ -635,7 +702,9 @@ environmentModules =
 cut where a law cuts finer. 'mayReach' holds the walls between them.
 -}
 data Layer
-    = -- | the category, and the words every module may use
+    = -- | how saved values are spelled: neither domain nor data, so the store may reach it
+      Words
+    | -- | the category, and the words every module but the store's may use
       Core
     | -- | the steps, and small stored types a flow or a run names
       Steps
@@ -659,13 +728,13 @@ data Layer
       LogEffect
     | -- | what a run speaks to its agents
       Protocol
-    | -- | the effects every command shares, each with its IO interpreter
+    | -- | the effects every command shares, each with its real code in @Impl@
       Effects
     | -- | the effects that speak the words of the commands
       CommandEffects
     | -- | the command line
       Commands
-    | -- | the upgrader, which reads a repository, not a run, and shares nothing with the rest
+    | -- | the upgrader and rules-check, which read a repository, not a run, and share nothing with the rest
       Upgrader
     deriving stock (Eq, Show, Enum, Bounded)
 
@@ -679,10 +748,11 @@ Deslop's baseline lets its module through.
 -}
 mayReach :: Layer -> [Layer]
 mayReach = \case
-    Core -> []
-    Steps -> [Core]
-    FlowTerms -> [Core, Steps]
-    RunId -> [Core, Steps, FlowTerms]
+    Words -> []
+    Core -> [Words]
+    Steps -> [Words, Core]
+    FlowTerms -> [Words, Core, Steps]
+    RunId -> [Words, Core, Steps, FlowTerms]
     Review -> flows
     RunLog -> Review : flows
     Rows -> Payload : run
@@ -696,16 +766,17 @@ mayReach = \case
     Commands -> allButUpgrader
     Upgrader -> []
   where
-    flows = [Core, Steps, FlowTerms, RunId]
+    flows = [Words, Core, Steps, FlowTerms, RunId]
     run = Review : RunLog : flows
     allButUpgrader = filter (/= Upgrader) layers
 
-{- | The mains of the upgrader's commands. Their library holds the whole
+{- | The mains of the 'Upgrader' layer's commands. Their library holds the whole
 kernel, so Cabal keeps none of it from them.
 -}
 upgraderMains :: [FilePath]
 upgraderMains =
     [ "app/mains/adr-check/Main.hs"
+    , "app/mains/rules-check/Main.hs"
     , "app/mains/upgrader-detect/Main.hs"
     , "app/mains/upgrader-scrub/Main.hs"
     ]
@@ -716,6 +787,7 @@ inLayers passes kernel = filter (any (passes . (.layer)) . (`Map.lookup` kernel)
 
 isDomain :: Layer -> Bool
 isDomain = \case
+    Words -> False
     Core -> True
     Steps -> True
     FlowTerms -> True
@@ -735,6 +807,7 @@ isDomain = \case
 
 isData :: Layer -> Bool
 isData = \case
+    Words -> False
     Core -> False
     Steps -> False
     FlowTerms -> False
@@ -755,6 +828,7 @@ isData = \case
 -- | The layers that may do IO.
 doesIO :: Layer -> Bool
 doesIO = \case
+    Words -> False
     Core -> False
     Steps -> False
     FlowTerms -> False
@@ -775,6 +849,7 @@ doesIO = \case
 -- | A layer's modules, as 'matches' reads them.
 inLayer :: Layer -> [String]
 inLayer = \case
+    Words -> ["Shared.Stored.Words"]
     Core ->
         [ "Engine.Graph.Compact"
         , "Engine.Graph.Effect"
@@ -784,6 +859,7 @@ inLayer = \case
         , "Engine.Graph.Path"
         , "Engine.Graph.Step"
         , "Engine.Graph.Ty"
+        , "Engine.Store.Path"
         , "Shared.List"
         , "Shared.Show"
         , "Shared.Stored.FlowName"
@@ -798,19 +874,23 @@ inLayer = \case
         , "Facts.Review.Data.Stored.Reviewer"
         , "Facts.Review.Data.Stored.Step."
         , "Facts.Review.Logic.Seed"
-        , "Facts.Workgraph.Data."
+        , "Facts.Workgraph.Data.Stored.Step."
+        , "Facts.Workgraph.Data.Stored.TaskState"
         , "Run.Catalog"
         , "Shared.Github.GraphQl"
         , "Shared.Stored.Artifact"
         , "Shared.Stored.LineCounts"
         , "Shared.Stored.Login"
         , "Shared.Stored.MergedTree"
+        , "Shared.Stored.PrSource"
         , "Shared.Stored.RequirementId"
         , "Shared.Stored.StepArtifact"
+        , "Shared.Stored.Problem"
         ]
     FlowTerms ->
         [ "Engine.Graph.Combinator"
         , "Engine.Run.Rung"
+        , "Facts.Review.Logic.Roles"
         , "Flows.Architect.Logic.Flow"
         , "Flows.Blocks.Logic.Block"
         , "Flows.Chief.Logic.Flow"
@@ -847,6 +927,7 @@ inLayer = \case
     RunLog ->
         [ "App.ReviewReport"
         , "Engine.Plan.Work"
+        , "Engine.Run.Codec"
         , "Engine.Run.Stored.Child"
         , "Engine.Run.Stored.Principal"
         , "Engine.Run.Stored.Span"
@@ -855,16 +936,23 @@ inLayer = \case
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
         , "Facts.Notes.Data.Stored.Stopgap"
+        , "Facts.Questions.Data.Derived.Pending"
+        , "Facts.Questions.Data.Stored.Asking"
+        , "Facts.Questions.Data.Stored.Codec"
+        , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
+        , "Facts.Review.Data.Stored.ReviewerMove"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
         , "Facts.Roadmap."
+        , "Facts.Workgraph.Data.Stored.Slice"
         , "Facts.Workgraph.Logic."
         , "Processes.Chief.Data.Stored.Event"
         , "Processes.Handbacks.Data.Stored.Refusal"
         , "Processes.Handover.Data.Stored.SelfResume"
         , "Processes.Hooks.Data.Stored.Observation"
         , "Run.Codec"
+        , "Run.Edits"
         , "Run.Event"
         , "Run.Fold"
         , "Run.Job"
@@ -890,6 +978,8 @@ inLayer = \case
         , "Engine.Store.Column"
         , "Engine.Store.EventRow"
         , "Engine.Store.Projection"
+        , "Engine.Store.Batch"
+        , "Engine.Store.Refused"
         , "Engine.Store.Report"
         , "Engine.Store.RunRow"
         , "Engine.Store.Table"
@@ -909,11 +999,14 @@ inLayer = \case
         , "Run.EventCodec"
         ]
     Store ->
-        [ "App.Reports"
-        , "Engine.Store.Effects."
+        [ "Engine.Store.Effects."
+        , "Engine.Store.Open"
         ]
     StoreQuery -> ["Engine.Store.Query"]
-    LogEffect -> ["App.Store.Log"]
+    LogEffect ->
+        [ "App.Reports"
+        , "App.Store.Log"
+        ]
     Protocol ->
         [ "App.Next"
         , "App.Ready"
@@ -935,14 +1028,24 @@ inLayer = \case
         , "Shared.Effects.Console"
         , "Shared.Effects.Environment"
         , "Shared.Effects.FileSystem"
+        , "Shared.Effects.Impl.Clock"
+        , "Shared.Effects.Impl.Console"
+        , "Shared.Effects.Impl.Environment"
+        , "Shared.Effects.Impl.FileSystem"
+        , "Shared.Effects.Impl.Random"
         , "Shared.Effects.Random"
         ]
     CommandEffects ->
         [ "Facts.Review.Effects.Ctx"
+        , "Facts.Review.Effects.Impl.Ctx"
+        , "Processes.Chief.Effects.Impl.Sessions"
         , "Processes.Chief.Effects.Sessions"
+        , "Processes.Hooks.Effects.Impl.Listener"
         , "Processes.Hooks.Effects.Listener"
         , "Shared.Effects.Git"
         , "Shared.Effects.Github"
+        , "Shared.Effects.Impl.Git"
+        , "Shared.Effects.Impl.Github"
         ]
     Commands ->
         [ "App.Command"
@@ -963,7 +1066,9 @@ inLayer = \case
         , "Shared.Github.Rest"
         ]
     Upgrader ->
-        [ "App.Upgrader.Shell"
+        [ "App.Cli"
+        , "App.RulesCheck."
+        , "App.Upgrader.Shell"
         , "Flows.Upgrader.Logic.Adr"
         , "Flows.Upgrader.Logic.Detect"
         , "Flows.Upgrader.Logic.Detect."

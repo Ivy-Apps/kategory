@@ -19,7 +19,6 @@ import Shared.Effects.FileSystem (
     WrFileSystem,
     createDirectory,
     inDirectory,
-    runFileSystemIO,
  )
 import Shared.Effects.Github (
     Gh,
@@ -31,8 +30,9 @@ import Shared.Effects.Github (
     rateLimit,
     restList,
     restPost,
-    runGhWith,
  )
+import Shared.Effects.Impl.FileSystem (runFileSystemIO)
+import Shared.Effects.Impl.Github (runGhWith)
 import Shared.Github.GraphQl (GraphQl (..))
 import Shared.Github.PrView (PrRef (..), PrView (..))
 import Shared.Github.Rest (

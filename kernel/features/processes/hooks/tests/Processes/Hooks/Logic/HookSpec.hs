@@ -42,6 +42,7 @@ import Engine.Run.Stored.Span (
     Usage (..),
     unreported,
  )
+import Engine.Testlib.ChildGen (childOf)
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Usage.Data.Stored.Usage (Reported (..))
 import Facts.Usage.Data.Stored.Usage qualified as Usage
@@ -85,32 +86,20 @@ import Run.Event (
  )
 import Run.Fold (RunState (..))
 import Run.Table (Steps, agentRoles)
-import Run.Testlib.EventGen (
-    aWait,
-    fuelSet,
-    inSession,
-    line,
-    logOf,
-    oneLine,
-    run,
-    runId,
-    sessionBegun,
-    started,
- )
+import Run.Testlib.LogLines (fuelSet, inSession, line, logOf, started)
+import Run.Testlib.ObservationGen (aWait)
+import Run.Testlib.Outcomes (pickOf)
 import Run.Testlib.RunGen (
     architectGraph,
-    childOf,
-    commit,
     g,
     loadSteps,
     loadStepsWith,
-    pickOf,
-    plainTask,
     reviewGraph,
     runAt,
     spawnedIn,
     tenXAt,
  )
+import Run.Testlib.SessionGen (sessionBegun)
 import Shared.Stored.Artifact (absPath)
 import Shared.Stored.FlowName (LedFlow (TenX))
 import Shared.Stored.Fuel (Fuel (Balanced))
@@ -125,6 +114,8 @@ import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Branch (..), DraftPr (..), Url (..))
 import Shared.Stored.Text (parseVerbatim, verbatimText)
 import Shared.Stored.Trigger (Trigger (..))
+import Shared.Testlib.Spelled (oneLine, run, runId)
+import Shared.Testlib.TaskFixtures (commit, plainTask)
 import System.Environment (getEnv)
 import Test.Hspec (
     Spec,

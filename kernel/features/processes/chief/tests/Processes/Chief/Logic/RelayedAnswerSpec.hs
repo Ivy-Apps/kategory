@@ -9,6 +9,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
+import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (AnsweredBy),
@@ -16,6 +17,7 @@ import Facts.Questions.Data.Stored.Question (
     Proposal (..),
     replyWords,
  )
+import Facts.Questions.Testlib.QuestionGen (yesOn)
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -29,24 +31,12 @@ import Run.Fold (
     appendTo,
  )
 import Run.Fold qualified as Fold
-import Run.Testlib.EventGen (
-    answeredHere,
-    asksWhich,
-    fuelSet,
-    line,
-    logOf,
-    oneLine,
-    provenBy,
-    ruleAbout,
-    run,
-    runId,
-    start,
-    verbatim,
-    yesOn,
- )
+import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
+import Run.Testlib.LogLines (fuelSet, line, logOf, start)
 import Run.Testlib.RunGen (childLead, flowGraph, replayedOn)
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.QId (QId (..))
+import Shared.Testlib.Spelled (oneLine, run, runId, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
