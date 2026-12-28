@@ -1222,6 +1222,7 @@ library run-tests
     Run.InlineSpec
     Run.JobSpec
     Run.LifecycleSpec
+    Run.OrderSpec
     Run.PlaceSpec
     Run.RoleSpec
     Run.SnapshotSpec
