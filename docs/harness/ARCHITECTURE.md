@@ -45,7 +45,7 @@ flowchart BT
   facts["facts: one feature per kind of state, such as review or questions"]
   flows["flows: the named flows and the blocks they share"]
   run["run: the event log, its fold, the step table, the roles"]
-  processes["processes: join facts: hand-backs, hooks, handover, chief, poster"]
+  processes["processes: join facts: hand-backs, hooks, handover, roadmap-watch, chief, poster"]
   app["app: commands, advice, the effect shell, render"]
   shared --> engine
   engine --> facts
@@ -79,7 +79,7 @@ for ranks, layers and libraries, and what the code does not follow yet:
 | `Facts/` | one feature per kind of state, with its saved types and concrete steps (`Data/Stored/`), its rules (`Logic/`) and its text (`View/`): questions and the authority table, reviews, the kinds of work (epic, tasks, slices) | [`Question.hs`][question], [`Evolve.hs`][evolve] |
 | `Flows/` | the blocks every flow shares and the named flows, each in `Logic/Flow.hs` (engineer, 10x, architect, upgrader, and chief for the fleet) | [`Block.hs`][block], [`flows/`][flows], [FLOWS](FLOWS.md) |
 | `Run/` | the log's events, their codec, the fold that turns a log into state, the catalog of steps, the step table, the roles that lead the flows | [`Fold.hs`][fold], [`Catalog.hs`][catalog], [RUN-LOOP](RUN-LOOP.md) |
-| `Processes/` | what joins several facts: hand-backs, hooks, handover, chief, the poster | [`Hook.hs`][hook] |
+| `Processes/` | what joins several facts: hand-backs, hooks, handover, roadmap-watch, chief, the poster | [`Hook.hs`][hook] |
 | `App/` | the command line, the effect shell, the next action, the record grammar, the Mermaid render | [`Command.hs`][command], [`Next.hs`][advice] |
 
 IO lives only in `App/`, mostly its effect shell [`App/Shell.hs`][shell], and in
