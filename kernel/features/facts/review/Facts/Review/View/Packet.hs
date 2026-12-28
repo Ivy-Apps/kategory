@@ -32,16 +32,28 @@ import Facts.Review.Data.Stored.BodyKind (
     readBy,
     sourceBudget,
  )
-import Facts.Review.Data.Stored.Reviewer (ReviewerId (..))
-import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
-import Facts.Review.Logic.Cause (Cause (..), causes, ownedBy)
 import Facts.Review.Data.Stored.Cause (causeIdText)
-import Facts.Review.Logic.Conversation (descriptionText, fitView, forVerifier, render, renderView)
 import Facts.Review.Data.Stored.Conversation (trustedBy, trustedValue)
-import Facts.Review.Logic.Fence (escapeClosing, fenced)
-import Facts.Review.Logic.Log (Refusal (UnknownShard), Remaining (..), ReviewLog (..), remaining, slotShards)
+import Facts.Review.Data.Stored.Reviewer (ReviewerId (..))
 import Facts.Review.Data.Stored.Shard (Shard (..))
+import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
 import Facts.Review.Data.Stored.Source (Source (..), SourceKind (BodyOf))
+import Facts.Review.Logic.Cause (Cause (..), causes, ownedBy)
+import Facts.Review.Logic.Conversation (
+    descriptionText,
+    fitView,
+    forVerifier,
+    render,
+    renderView,
+ )
+import Facts.Review.Logic.Fence (escapeClosing, fenced)
+import Facts.Review.Logic.Log (
+    Refusal (UnknownShard),
+    Remaining (..),
+    ReviewLog (..),
+    remaining,
+    slotShards,
+ )
 import Facts.Review.Logic.Seed (Reach (..), shardsPerReviewer)
 import Shared.Show (sqlLoad, sqlText)
 import Shared.Stored.FilePath (Path, pathText)

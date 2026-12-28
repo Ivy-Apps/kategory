@@ -200,6 +200,14 @@ import Facts.Questions.Data.Stored.Question (
  )
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Data.Stored.Cause qualified as Cause (
+    CauseId,
+    Owner (..),
+    causeIdText,
+    laneSlot,
+    laneSlotOf,
+    parseCauseId,
+ )
 import Facts.Review.Data.Stored.Finding (
     ConcernId,
     LineCount (..),
@@ -212,14 +220,17 @@ import Facts.Review.Data.Stored.Finding (
     undecidedText,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard qualified as Log (
+    Shard (..),
+    ShardScope (..),
+ )
 import Facts.Review.Data.Stored.Slot (parseSlot, slotText)
 import Facts.Review.Data.Stored.Slot qualified as Review
+import Facts.Review.Data.Stored.Source qualified as Log (sourceKindText)
+import Facts.Review.Data.Stored.Verification (VerifierGroup)
 import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Data.Stored.Cause qualified as Cause (CauseId, causeIdText, parseCauseId, Owner (..), laneSlot, laneSlotOf)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Data.Stored.Shard qualified as Log (Shard (..), ShardScope (..))
-import Facts.Review.Data.Stored.Source qualified as Log (sourceKindText)
 import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Review.Logic.Seed (
     GroupCount (..),
@@ -229,15 +240,14 @@ import Facts.Review.Logic.Seed (
     tierChoices,
     tieredBy,
  )
-import Facts.Review.Data.Stored.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (Slice, id, job),
     SliceJob (..),
     SliceMove (..),
  )
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (Kept))
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Facts.Workgraph.Logic.Task qualified as Task

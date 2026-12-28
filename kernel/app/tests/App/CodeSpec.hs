@@ -44,6 +44,7 @@ import Facts.Notes.Data.Stored.Instruction (InstructionKind (GoalInstruction))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))
 import Facts.Review.Data.Stored.Finding (
     ConcernId,
     LineCount (..),
@@ -54,14 +55,16 @@ import Facts.Review.Data.Stored.Reviewer (
     Lane (BlockersLane),
     ReviewerId (LaneId),
  )
+import Facts.Review.Data.Stored.Shard qualified as Log (
+    Shard (..),
+    ShardScope (..),
+ )
 import Facts.Review.Data.Stored.Slot (ShardRef (Planned, WholeDiff), Slot (..))
-import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Data.Stored.Shard qualified as Log (Shard (..), ShardScope (..))
 import Facts.Review.Data.Stored.Source qualified as Log (SourceKind (..))
 import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
+import Facts.Review.Logic.Cause qualified as Cause
+import Facts.Review.Logic.Evolve qualified as Reviewer
+import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genShard)

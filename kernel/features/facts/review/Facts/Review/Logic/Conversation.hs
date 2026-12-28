@@ -45,12 +45,29 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Facts.Review.Data.Stored.BodyKind (bodyCap, claimCap)
+import Facts.Review.Data.Stored.Conversation (
+    Anchor (..),
+    Author (..),
+    BotComment (..),
+    Comment (..),
+    Conversation (..),
+    Entry (..),
+    EntryKind (..),
+    Owner (..),
+    Readback (..),
+    Reason (..),
+    ReviewThread (..),
+    ThreadFile (..),
+    Trusted,
+    Visibility (..),
+    trustedValue,
+    withBody,
+ )
 import Facts.Review.Data.Stored.Finding (findingIdText, locationText, roundText)
 import Facts.Review.Logic.Fence (escapeClosing)
 import Numeric.Natural (Natural)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.Words (breaksLine, tshow)
-import Facts.Review.Data.Stored.Conversation (Comment (..), Author (..), Association (..), associationOf, associationText, Visibility (..), Reason (..), Trusted, trustedValue, withBody, Conversation (..), BotComment (..), Entry (..), EntryKind (..), ReviewThread (..), ThreadFile (..), Anchor (..), Owner (..), Readback (..))
 
 -- * The conversation
 

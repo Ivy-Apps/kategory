@@ -27,10 +27,38 @@ import Facts.Review.Data.Stored.Finding (
     severityText,
     spanning,
  )
-import Facts.Review.Logic.Handback (BlockError (..), ExposureRead (..), ReadFinding, ReadVerdict (..), ReviewBlock (..), Section (..), VerdictBlock (..), VerdictError (..), VerdictRead (..), asStated, exampleBlock, findingBlocks, foundFinding, foundRepairs, keyLine, parseBlock, parseVerdicts, readFinding, renderBlock, renderBlockError, renderVerdictLine, verdictRepairs)
 import Facts.Review.Data.Stored.Repair (Repair (..))
+import Facts.Review.Data.Stored.Verification (
+    Evidence (..),
+    FixVerdict (..),
+    Reach (..),
+    Verification (..),
+ )
+import Facts.Review.Logic.Handback (
+    BlockError (..),
+    ExposureRead (..),
+    ReadFinding,
+    ReadVerdict (..),
+    ReviewBlock (..),
+    Section (..),
+    VerdictBlock (..),
+    VerdictError (..),
+    VerdictRead (..),
+    asStated,
+    exampleBlock,
+    findingBlocks,
+    foundFinding,
+    foundRepairs,
+    keyLine,
+    parseBlock,
+    parseVerdicts,
+    readFinding,
+    renderBlock,
+    renderBlockError,
+    renderVerdictLine,
+    verdictRepairs,
+ )
 import Facts.Review.Logic.Verification (quoteRefusal)
-import Facts.Review.Data.Stored.Verification (Evidence (..), FixVerdict (..), Reach (..), Verification (..))
 import Facts.Review.Testlib.FindingGen (
     genEvidence,
     genFinding,

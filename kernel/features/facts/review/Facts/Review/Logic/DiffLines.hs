@@ -27,6 +27,7 @@ import Facts.Review.Data.Stored.Finding (
     linesStart,
     spanning,
  )
+import Facts.Review.Data.Stored.Source (Hunk (..))
 import Facts.Review.Logic.Gather (
     DiffFolder,
     DiffSection (..),
@@ -35,7 +36,6 @@ import Facts.Review.Logic.Gather (
     hunkSections,
  )
 import Facts.Review.View.Render (Hunks, Place (..), place)
-import Facts.Review.Data.Stored.Source (Hunk (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.FilePath (Line, Path, lineFrom, lineNumber, parsePath)
 

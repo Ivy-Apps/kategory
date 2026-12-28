@@ -27,8 +27,8 @@ import Data.Foldable (traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Shared.Stored.StepArtifact (Base (..), Branch, EpicName, Repo, Url)
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
+import Shared.Stored.StepArtifact (Base (..), Branch, EpicName, Repo, Url)
 
 -- | An epic by where it stands, each stage with what it knows.
 data Epic = Open OpenEpic | Ready ReadyEpic | Merged MergedEpic

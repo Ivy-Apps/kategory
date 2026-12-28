@@ -4,13 +4,29 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Data.Stored.Cause (
+    LaneSlot (..),
+    Listing (..),
+    Owner (..),
+    causeIdText,
+    laneSlot,
+    laneSlotOf,
+    parseCauseId,
+ )
 import Facts.Review.Data.Stored.Reviewer (
     Lane (BlockersLane),
     ReviewerId (GroupId),
  )
 import Facts.Review.Data.Stored.Slot (ShardRef (Planned), Slot (..))
-import Facts.Review.Logic.Cause (Cause (..), Unowned (..), causeTitles, causes, listing, ownedBy, unownedCauses)
-import Facts.Review.Data.Stored.Cause (LaneSlot (..), Listing (..), Owner (..), causeIdText, laneSlot, laneSlotOf, parseCauseId)
+import Facts.Review.Logic.Cause (
+    Cause (..),
+    Unowned (..),
+    causeTitles,
+    causes,
+    listing,
+    ownedBy,
+    unownedCauses,
+ )
 import Facts.Review.Testlib.CauseGen (causeId, genCauseId, genLaneSlot)
 import Facts.Review.Testlib.ReviewerGen (genSlot)
 import Facts.Review.Testlib.ShardGen (genShardRef)

@@ -31,13 +31,33 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Finding (Blocking (..), Category, Confidence (..), Decision (..), FindingId, Location, Severity (..), Stage (..), Stated, atLine, blocking, categoryConfidence, lineAt, locationText, severityText)
+import Facts.Review.Data.Stored.Finding (
+    Blocking (..),
+    Category,
+    Confidence (..),
+    Decision (..),
+    FindingId,
+    Location,
+    Severity (..),
+    Stage (..),
+    Stated,
+    atLine,
+    blocking,
+    categoryConfidence,
+    lineAt,
+    locationText,
+    severityText,
+ )
+import Facts.Review.Data.Stored.Verification (
+    Evidence (..),
+    Reach (..),
+    Verification (..),
+ )
 import Facts.Review.Logic.Clamp (Capped (..), capped, cappedSeverity, clamp)
 import Facts.Review.Logic.TestCode (Code)
 import Shared.Stored.FilePath (pathText)
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.StepArtifact (nonBlankText)
-import Facts.Review.Data.Stored.Verification (Verification (..), VerificationCase (..), verificationCase, verificationCaseText, FixVerdict (..), FixVerdictCase (..), fixVerdictCase, fixVerdictCaseText, Evidence (..), Reason (..), Reach (..), VerifierGroup (..))
 
 -- | The evidence a verdict quotes: none for an 'Unproven' one.
 evidenceOf :: Verification -> Maybe Evidence

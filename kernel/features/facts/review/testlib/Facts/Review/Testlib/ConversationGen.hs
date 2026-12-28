@@ -11,13 +11,31 @@ module Facts.Review.Testlib.ConversationGen (
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
+import Facts.Review.Data.Stored.Conversation (
+    Anchor (..),
+    Association (..),
+    Author (..),
+    BotComment (..),
+    Comment (..),
+    Conversation (..),
+    Entry (..),
+    EntryKind (..),
+    Owner (..),
+    Readback (..),
+    Reason (..),
+    ReviewThread (..),
+    ThreadFile (..),
+    Trusted,
+    Visibility (..),
+    trusted,
+    trustedValue,
+ )
 import Facts.Review.Data.Stored.Finding (
     Marker (FindingMarker),
     Stated (Unstated),
     atLine,
     renderMarker,
  )
-import Facts.Review.Data.Stored.Conversation (Anchor (..), Association (..), Author (..), BotComment (..), Comment (..), Conversation (..), Entry (..), EntryKind (..), Owner (..), Readback (..), Reason (..), ReviewThread (..), ThreadFile (..), Trusted, Visibility (..), trusted, trustedValue)
 import Facts.Review.Logic.Gather (threadOwner)
 import Facts.Review.Testlib.FindingGen (genFindingId, genPath, genRound)
 import Facts.Review.Testlib.Fixtures (findingId, line, path, round')

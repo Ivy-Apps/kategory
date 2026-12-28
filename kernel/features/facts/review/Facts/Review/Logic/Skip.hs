@@ -5,8 +5,8 @@ module Facts.Review.Logic.Skip (
     Skip (..),
 ) where
 
+import Facts.Review.Data.Stored.Source (Filter (..))
 import Shared.Stored.StepArtifact (NonBlank)
-import Facts.Review.Data.Stored.SourceA (Filter (..), filterName)
 
 -- | Why a file is out of the plan: a filter marked it, or the lead deferred it for a reason.
 data Skip = Filtered Filter | Deferred NonBlank

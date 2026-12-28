@@ -27,12 +27,18 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Finding (Lines, Location (..), linesEnd, linesStart, locationPath, spanning)
+import Facts.Review.Data.Stored.Finding (
+    Lines,
+    Location (..),
+    linesEnd,
+    linesStart,
+    locationPath,
+    spanning,
+ )
+import Facts.Review.Data.Stored.Source (AttrState (..), TestMarks (..))
 import Facts.Review.Logic.Noise (Segments (..), overriding, segments)
-import Facts.Review.Data.Stored.Source (AttrState (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.FilePath (Path, lineFrom, pathText)
-import Facts.Review.Data.Stored.SourceB (TestMarks (..))
 
 data Code = Test | Production
     deriving stock (Eq, Show)

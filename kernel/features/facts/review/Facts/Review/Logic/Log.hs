@@ -89,19 +89,64 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Concern (Concern)
-import Facts.Review.Data.Stored.BodyKind (BodyKind (..), bodyKindText, requiredAtGather)
-import Facts.Review.Data.Stored.Finding (Category (Requirement), ConcernId (..), Coverage (..), Decision (..), Discard (..), DiscardReason (..), DropReason (..), Finding (..), FindingId (..), LineCount (..), Location, Round, Shortfall (..), Undecided (..), dropsOutside, enoughCoverage, findingNoPast, findingNosPast, firstRound, lineAt, newDecision, nextRound, parseNewDecision, pathFromTop)
-import Facts.Review.Data.Stored.Reviewer (ReviewerId (..))
-import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..), shardRefText, slotReads, slotText)
+import Facts.Review.Data.Stored.BodyKind (
+    BodyKind (..),
+    bodyKindText,
+    requiredAtGather,
+ )
 import Facts.Review.Data.Stored.Cause (CauseId, Listing, Owner, noListing)
+import Facts.Review.Data.Stored.Finding (
+    Category (Requirement),
+    ConcernId (..),
+    Coverage (..),
+    Decision (..),
+    Discard (..),
+    DiscardReason (..),
+    DropReason (..),
+    Finding (..),
+    FindingId (..),
+    LineCount (..),
+    Location,
+    Round,
+    Shortfall (..),
+    Undecided (..),
+    dropsOutside,
+    enoughCoverage,
+    findingNoPast,
+    findingNosPast,
+    firstRound,
+    lineAt,
+    newDecision,
+    nextRound,
+    parseNewDecision,
+    pathFromTop,
+ )
+import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..), raisedConcern)
+import Facts.Review.Data.Stored.Reviewer (ReviewerId (..))
+import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (..))
+import Facts.Review.Data.Stored.Slot (
+    ShardRef (..),
+    Slot (..),
+    shardRefText,
+    slotReads,
+    slotText,
+ )
+import Facts.Review.Data.Stored.Source (
+    Change (..),
+    Diff (..),
+    DiffFile (..),
+    Source (..),
+    SourceKind (..),
+    SourceOrigin (..),
+    TestMarks,
+    sourceKind,
+ )
+import Facts.Review.Data.Stored.Verification (Verification)
 import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Data.Stored.Conversation (Conversation)
 import Facts.Review.Logic.Seed (Tiered, reachOf)
 import Facts.Review.Logic.Skip (Skip (..))
 import Facts.Review.Logic.TestCode (Code, codeIn)
-import Facts.Review.Data.Stored.Source (TestMarks)
 import Facts.Review.Logic.Verification (GroupStanding)
-import Facts.Review.Data.Stored.Verification (Verification)
 import Facts.Review.View.Render (Hunks, ReviewView (..), RunFacts)
 import Facts.Review.View.Render qualified as Render (Place (Outside), place)
 import Shared.Stored.FilePath (FileAt (..), Line, Path, pathText)
@@ -110,9 +155,6 @@ import Shared.Stored.Fuel (Fuel)
 import Shared.Stored.Id (ShardId, seamsShard, shardIdText)
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (Judgement, NonBlank, RunFlow (..), Sha, Url)
-import Facts.Review.Data.Stored.Source (Source (..), SourceOrigin (..), sourceOriginText, SourceKind (..), sourceKind, sourceKindText, Diff (..), DiffFile (..), Change (..), ChangeCase (..), changeCase, changeCaseText)
-import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (..))
-import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..), raisedConcern)
 
 -- | A review run's log of its review: empty before its first review event.
 data ReviewLog = ReviewLog

@@ -57,6 +57,8 @@ import Facts.Review.Data.Stored.BodyKind (
     BodyKind (CodeContext, PrBody, RepoRules, Risk, SimilarPrs),
  )
 import Facts.Review.Data.Stored.Finding (Severity (Major), atLine)
+import Facts.Review.Data.Stored.Raise (RaisedIn (ThisRound))
+import Facts.Review.Data.Stored.Raise qualified as Log (Raise (At))
 import Facts.Review.Data.Stored.Reviewer (
     Depth (..),
     LockedReviewer (..),
@@ -67,10 +69,8 @@ import Facts.Review.Data.Stored.Slot (
     placedSlot,
     wholeDiff,
  )
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Data.Stored.Raise (RaisedIn (ThisRound))
 import Facts.Review.Data.Stored.Source (Source (Body), SourceOrigin (Gathered))
-import Facts.Review.Data.Stored.Raise qualified as Log (Raise (At))
+import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
 import Facts.Review.Logic.Seed (DiffFacts (..), Tier (..), Tiered (..))
 import Facts.Review.Testlib.Fixtures (findingAt, line, path)
 import Facts.Workgraph.Data.Stored.Slice (

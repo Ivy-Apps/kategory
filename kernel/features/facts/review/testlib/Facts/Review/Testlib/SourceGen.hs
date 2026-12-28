@@ -5,15 +5,21 @@ module Facts.Review.Testlib.SourceGen (
     genDiffFile,
 ) where
 
+import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Change (..),
+    Diff (..),
+    DiffFile (..),
+    Source (..),
+    SourceKind (..),
+ )
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Data.Stored.Source qualified as Log (Source (..), SourceKind (..), Diff (..), DiffFile (..), Change (..))
 import Facts.Review.Testlib.ConversationGen (
     genAssociation,
     genAuthor,
     genConversation,
  )
 import Facts.Review.Testlib.FindingGen qualified as Review
-import Facts.Review.Data.Stored.Source (Hunk (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

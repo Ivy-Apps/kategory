@@ -5,7 +5,12 @@ module Facts.Review.Data.Stored.Raise (
     raisedConcern,
 ) where
 
-import Facts.Review.Data.Stored.Finding (ConcernId (..), FindingId (..), FindingNo, Round)
+import Facts.Review.Data.Stored.Finding (
+    ConcernId (..),
+    FindingId (..),
+    FindingNo,
+    Round,
+ )
 import Facts.Review.Data.Stored.Slot (ShardRef)
 import Shared.Stored.Id (SpanId)
 

@@ -46,11 +46,11 @@ import Facts.Questions.Data.Stored.Question (
 import Facts.Questions.Data.Stored.Question qualified as Ask (deliver)
 import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..), Reviewer (..))
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (Whole))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot, placedSlot)
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (Whole))
 import Facts.Review.Logic.Seed (Tier (Code), Tiered (..))
 import Facts.Review.Logic.Seed qualified as Seed
 import Facts.Review.Testlib.Fixtures (path)

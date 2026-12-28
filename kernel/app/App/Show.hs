@@ -123,13 +123,13 @@ import Facts.Review.Data.Stored.Finding (
 import Facts.Review.Data.Stored.Finding qualified as Finding
 import Facts.Review.Data.Stored.Reviewer (ReviewerId (..), originText)
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..), slotText)
+import Facts.Review.Data.Stored.Source qualified as Log (Diff (..))
+import Facts.Review.Data.Stored.Verification (VerifierGroup)
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Fence (fenced)
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Data.Stored.Source qualified as Log (Diff (..))
 import Facts.Review.Logic.Seed (Tiered (..))
 import Facts.Review.Logic.Verification (quoteText)
-import Facts.Review.Data.Stored.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.View.Packet (packet, readerSources, verifierText)
 import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceJob (..))

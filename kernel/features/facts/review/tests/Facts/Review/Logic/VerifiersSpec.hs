@@ -20,8 +20,8 @@ import Facts.Review.Data.Stored.Finding (
     FindingId,
     Severity (..),
  )
-import Facts.Review.Logic.Verification (GroupStanding (..))
 import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
+import Facts.Review.Logic.Verification (GroupStanding (..))
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.Testlib.FindingGen (genCategory, genFindingId, genSeverity)

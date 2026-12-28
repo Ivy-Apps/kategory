@@ -53,12 +53,10 @@ import Facts.Review.Data.Stored.Finding (
     parseFindingId,
     roundFrom,
  )
-import Facts.Review.Data.Stored.Source (Change, DiffFile (..))
-import Facts.Review.Data.Stored.Source (Filter)
-import Facts.Review.Logic.TestCode (noMarks)
+import Facts.Review.Data.Stored.Source (Change, DiffFile (..), Filter, Hunk)
 import Facts.Review.Data.Stored.Verification (Evidence (..), Reason (..))
+import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.View.Render (RunFacts (..))
-import Facts.Review.Data.Stored.Source (Hunk)
 import Numeric.Natural (Natural)
 import Shared.Stored.FilePath (Line, Path, lineFrom, parsePath)
 import Shared.Stored.Quote (Quote (..))

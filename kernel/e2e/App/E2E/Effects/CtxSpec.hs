@@ -9,6 +9,12 @@ import Data.Text qualified as Text
 import Effectful (Eff, IOE, runEff, runPureEff, (:>))
 import Effectful.Exception (try)
 import Facts.Review.Data.Stored.Finding (spanning)
+import Facts.Review.Data.Stored.Source (
+    AttrState (Set),
+    DiffFile (..),
+    Filter (..),
+    TestMarks (..),
+ )
 import Facts.Review.Effects.Ctx (Ctx, CtxDiff (..), CtxFailed, branchDiff)
 import Facts.Review.Effects.Impl.Ctx (runCtxIO)
 import Facts.Review.Logic.Gather (
@@ -17,11 +23,7 @@ import Facts.Review.Logic.Gather (
     diffIndex,
     parseSimilarCommits,
  )
-import Facts.Review.Data.Stored.Source (DiffFile (..))
-import Facts.Review.Data.Stored.Source (AttrState (Set))
-import Facts.Review.Data.Stored.Source (Filter (..))
 import Facts.Review.Logic.TestCode (noMarks)
-import Facts.Review.Data.Stored.Source (TestMarks (..))
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures (line)
 import Run.Event qualified as Event

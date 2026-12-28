@@ -14,6 +14,10 @@ import Data.Text qualified as Text
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Concern (Concern (..))
 import Facts.Review.Data.Stored.BodyKind (BodyKind (..))
+import Facts.Review.Data.Stored.Cause qualified as Cause (
+    Listing (..),
+    Owner (..),
+ )
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     ConcernId (..),
@@ -32,6 +36,7 @@ import Facts.Review.Data.Stored.Finding (
     atLine,
     roundNumber,
  )
+import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
 import Facts.Review.Data.Stored.Reviewer (
     Depth (..),
     Lane (..),
@@ -39,14 +44,70 @@ import Facts.Review.Data.Stored.Reviewer (
     ReviewerId (..),
  )
 import Facts.Review.Data.Stored.Reviewer qualified as Locked
-import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..), placedSlot)
-import Facts.Review.Data.Stored.Cause qualified as Cause (Listing (..), Owner (..))
-import Facts.Review.Logic.Log (Logged (..), OrderedShard (..), ReadOf (..), Refusal (..), Remaining (..), ReviewLog (..), SlotStanding (..), Staffing (..), Triage (..), causeOwned, concernDropped, concerned, covers, currentRound, decided, deferrable, deferred, empty, freshFindingIds, gatherComplete, gathered, hunks, judged, maxShardFiles, openConcerns, planHolds, plannable, planned, raiseFrom, raised, raisedBy, remaining, reviewView, reviewed, settled, shardDropped, shardOrder, shardPath, shortfalls, skip, toCover, toPlan, triaged, unassigned, uncovered)
-import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
-import Facts.Review.Data.Stored.Shard (Shard (Shard, ports, scope), ShardScope (TestsOnly))
-import Facts.Review.Data.Stored.Source (Change (..), Diff (..), DiffFile (..), Source (..), SourceKind (..), SourceOrigin (..))
-import Facts.Review.Logic.Log qualified as ReviewLog
+import Facts.Review.Data.Stored.Shard (
+    Shard (Shard, ports, scope),
+    ShardScope (TestsOnly),
+ )
 import Facts.Review.Data.Stored.Shard qualified as ReviewLog (ShardScope (..))
+import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..), placedSlot)
+import Facts.Review.Data.Stored.Source (
+    Change (..),
+    Diff (..),
+    DiffFile (..),
+    Filter (..),
+    Hunk (..),
+    Source (..),
+    SourceKind (..),
+    SourceOrigin (..),
+ )
+import Facts.Review.Logic.Log (
+    Logged (..),
+    OrderedShard (..),
+    ReadOf (..),
+    Refusal (..),
+    Remaining (..),
+    ReviewLog (..),
+    SlotStanding (..),
+    Staffing (..),
+    Triage (..),
+    causeOwned,
+    concernDropped,
+    concerned,
+    covers,
+    currentRound,
+    decided,
+    deferrable,
+    deferred,
+    empty,
+    freshFindingIds,
+    gatherComplete,
+    gathered,
+    hunks,
+    judged,
+    maxShardFiles,
+    openConcerns,
+    planHolds,
+    plannable,
+    planned,
+    raiseFrom,
+    raised,
+    raisedBy,
+    remaining,
+    reviewView,
+    reviewed,
+    settled,
+    shardDropped,
+    shardOrder,
+    shardPath,
+    shortfalls,
+    skip,
+    toCover,
+    toPlan,
+    triaged,
+    unassigned,
+    uncovered,
+ )
+import Facts.Review.Logic.Log qualified as ReviewLog
 import Facts.Review.Logic.Seed (
     DiffFacts (..),
     Reach (..),
@@ -55,7 +116,6 @@ import Facts.Review.Logic.Seed (
     shardsPerReviewer,
  )
 import Facts.Review.Logic.Skip (Skip (..))
-import Facts.Review.Data.Stored.Source (Filter (..))
 import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.Testlib.CauseGen (causeId, genOwner)
 import Facts.Review.Testlib.FindingGen (
@@ -84,7 +144,6 @@ import Facts.Review.Testlib.Fixtures (
 import Facts.Review.Testlib.ShardGen (Split (..), genSplitRef, splitPlan)
 import Facts.Review.Testlib.SourceGen (genDiffFile)
 import Facts.Review.View.Render (ReviewView (..))
-import Facts.Review.Data.Stored.Source (Hunk (..))
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

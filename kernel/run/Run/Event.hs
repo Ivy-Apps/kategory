@@ -172,19 +172,26 @@ import Facts.Questions.Data.Stored.Decider (Decider (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (Above, Proposal)
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Review.Data.Stored.Cause qualified as Cause (
+    CauseId,
+    Listing (..),
+    Owner (..),
+ )
 import Facts.Review.Data.Stored.Finding qualified as Review
+import Facts.Review.Data.Stored.Raise qualified as Log (Raise (..))
 import Facts.Review.Data.Stored.Reviewer (ReviewerId)
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Slot (Placed, Slot)
-import Facts.Review.Data.Stored.Cause qualified as Cause (CauseId, Listing (..), Owner (..))
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Data.Stored.Raise qualified as Log (Raise (..))
 import Facts.Review.Data.Stored.Shard qualified as Log (Shard (..))
-import Facts.Review.Data.Stored.Source qualified as Log (Source (..), SourceOrigin (..))
+import Facts.Review.Data.Stored.Slot (Placed, Slot)
+import Facts.Review.Data.Stored.Source qualified as Log (
+    Source (..),
+    SourceOrigin (..),
+ )
 import Facts.Review.Data.Stored.Verification (Verification, VerifierGroup)
+import Facts.Review.Logic.Log qualified as Log
+import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceMove (..))
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent)
 import Processes.Handover.Data.Stored.Handover (Handover (..))

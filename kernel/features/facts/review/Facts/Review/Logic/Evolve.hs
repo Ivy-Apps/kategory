@@ -99,6 +99,7 @@ import Facts.Review.Data.Stored.Reviewer (
     spawnable,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Review.Data.Stored.Shard (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (
     Placed (..),
     Slot (..),
@@ -108,9 +109,8 @@ import Facts.Review.Data.Stored.Slot (
     slotText,
  )
 import Facts.Review.Data.Stored.Slot qualified as Slot
-import Facts.Review.Logic.Log (OrderedShard (..))
-import Facts.Review.Data.Stored.Shard (ShardScope (..))
 import Facts.Review.Data.Stored.Source (SourceOrigin (..))
+import Facts.Review.Logic.Log (OrderedShard (..))
 import Facts.Review.Logic.Roles qualified as Roles
 import Facts.Review.Logic.Seed (Reach (..), Tier (..), shardsPerReviewer)
 import Numeric.Natural (Natural)

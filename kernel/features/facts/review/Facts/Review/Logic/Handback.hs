@@ -50,16 +50,71 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Concern (Concern (..), concernItems)
-import Facts.Review.Data.Stored.Finding (Exposure (..), Finding (..), FindingId, FindingNo, Location (..), PlaceRead (..), Severity (..), Stated (..), atLine, bareWord, exposureOf, exposureText, findingIdText, findingNoFrom, findingNoText, findingNosPast, linesStart, locationPath, locationText, parseFindingId, parseFindingNo, parseLocation, parseSeverity, readLocation, readPlace, severityText)
+import Facts.Review.Data.Stored.Finding (
+    Exposure (..),
+    Finding (..),
+    FindingId,
+    FindingNo,
+    Location (..),
+    PlaceRead (..),
+    Severity (..),
+    Stated (..),
+    atLine,
+    bareWord,
+    exposureOf,
+    exposureText,
+    findingIdText,
+    findingNoFrom,
+    findingNoText,
+    findingNosPast,
+    linesStart,
+    locationPath,
+    locationText,
+    parseFindingId,
+    parseFindingNo,
+    parseLocation,
+    parseSeverity,
+    readLocation,
+    readPlace,
+    severityText,
+ )
+import Facts.Review.Data.Stored.Repair (
+    Repair (..),
+ )
+import Facts.Review.Data.Stored.Verification (
+    Evidence (..),
+    FixVerdict (..),
+    FixVerdictCase (..),
+    Reach (..),
+    Reason (..),
+    Verification (..),
+    VerificationCase (..),
+    fixVerdictCase,
+    fixVerdictCaseText,
+    verificationCase,
+    verificationCaseText,
+ )
 import Facts.Review.Logic.Verification (evidenceLocation)
-import Facts.Review.Data.Stored.Verification (Evidence (..), FixVerdict (..), FixVerdictCase (..), Reach (..), Reason (..), Verification (..), VerificationCase (..), fixVerdictCase, fixVerdictCaseText, verificationCase, verificationCaseText)
 import Shared.List (repeated)
 import Shared.Stored.FilePath (Line, Path, lineFrom, parsePath, pathText)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Quote (Quote (..))
-import Shared.Stored.RequirementId (RequirementId, firstId, nextAfter, parseRequirementId, requirementIdText)
-import Shared.Stored.StepArtifact (Judgement (..), NonBlank, judgementLabel, knownNonBlank, nonBlankText, nonNone, parseNonBlank)
-import Facts.Review.Data.Stored.Repair (Repair (..), RepairCase (..), repairCase, repairCaseText)
+import Shared.Stored.RequirementId (
+    RequirementId,
+    firstId,
+    nextAfter,
+    parseRequirementId,
+    requirementIdText,
+ )
+import Shared.Stored.StepArtifact (
+    Judgement (..),
+    NonBlank,
+    judgementLabel,
+    knownNonBlank,
+    nonBlankText,
+    nonNone,
+    parseNonBlank,
+ )
 
 {- | What one reviewer's hand-back says: the files it covered, its findings
 keyed by their local @F<k>@, each beside what its Exposure read gave, and

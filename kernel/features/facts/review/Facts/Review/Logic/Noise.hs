@@ -39,9 +39,8 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Source (Filter (..))
+import Facts.Review.Data.Stored.Source (AttrState (..), Filter (..))
 import Shared.Stored.FilePath (Path, parsePath, pathText)
-import Facts.Review.Data.Stored.SourceC (AttrState (..))
 
 {- | A gitattributes(5) attribute the review reads: one per skip 'Filter', and
 @review-test@, which marks a file as test code.

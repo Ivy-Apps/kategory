@@ -42,16 +42,30 @@ import Facts.Review.Data.Stored.Finding (
     atLine,
     spanning,
  )
+import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
+import Facts.Review.Data.Stored.Repair (Repair (..))
 import Facts.Review.Data.Stored.Reviewer (Lane (..), ReviewerId (..))
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
+import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Data.Stored.Verification (
+    Evidence,
+    FixVerdict (..),
+    Reach (..),
+    Verification (..),
+ )
 import Facts.Review.Logic.DiffLines (sectionsOf)
 import Facts.Review.Logic.Gather (DiffFolder (..))
-import Facts.Review.Logic.Handback (BlockError (..), ReadVerdict (..), Section (..), VerdictBlock (..), VerdictRead (..), foundVerdict, renderBlockError)
-import Facts.Review.Data.Stored.Repair (Repair (..))
+import Facts.Review.Logic.Handback (
+    BlockError (..),
+    ReadVerdict (..),
+    Section (..),
+    VerdictBlock (..),
+    VerdictRead (..),
+    foundVerdict,
+    renderBlockError,
+ )
 import Facts.Review.Logic.Log (Remaining (..))
-import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
 import Facts.Review.Logic.Verification (VerifyRefusal (..))
-import Facts.Review.Data.Stored.Verification (Evidence, FixVerdict (..), Reach (..), Verification (..))
 import Facts.Review.Testlib.Fixtures (
     blockerNoReach,
     blockerNoReachImproved,
@@ -77,7 +91,6 @@ import Facts.Review.Testlib.Fixtures (
     verdictOnLineOne,
  )
 import Facts.Review.View.Render (Hunks)
-import Facts.Review.Data.Stored.Source (Hunk (..))
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

@@ -21,10 +21,18 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Data.Stored.Cause (
+    CauseId,
+    LaneSlot (..),
+    Listing (..),
+    Owner (..),
+    causeIds,
+    laneSlot,
+    laneSlotOf,
+ )
 import Facts.Review.Data.Stored.Slot (Slot (..))
 import Facts.Review.Logic.Handback (numberedHeader)
 import Shared.Stored.StepArtifact (NonBlank, parseNonBlank)
-import Facts.Review.Data.Stored.Cause (CauseId, causeIds, causeIdText, parseCauseId, Listing (..), noListing, Owner (..), LaneSlot (..), laneSlot, laneSlotOf)
 
 -- | One cause a skeptic found that holds: its id in the review and its line as written.
 data Cause = Cause {id :: CauseId, title :: NonBlank}

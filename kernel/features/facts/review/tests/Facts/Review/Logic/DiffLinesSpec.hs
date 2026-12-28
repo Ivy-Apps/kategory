@@ -13,6 +13,7 @@ import Facts.Review.Data.Stored.Finding (
     atLine,
     spanning,
  )
+import Facts.Review.Data.Stored.Source (Hunk (..))
 import Facts.Review.Logic.DiffLines (
     Sections,
     sectionsOf,
@@ -23,7 +24,6 @@ import Facts.Review.Logic.DiffLines (
 import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Testlib.Fixtures (line, path)
 import Facts.Review.View.Render (Hunks)
-import Facts.Review.Data.Stored.Source (Hunk (..))
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
