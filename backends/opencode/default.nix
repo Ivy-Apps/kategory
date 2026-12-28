@@ -83,6 +83,9 @@ let
     kategoryReview = review;
   };
 
+  # Flavor name -> its entry in `agents.manifest`.
+  flavors = lib.mapAttrs' (_: flavor: lib.nameValuePair flavor.kategory.name flavor.manifest) shipped;
+
   # What headless-prelude.sh reads, for each check that runs the review flavor
   # against the scripted model.
   scriptedEnv = {
@@ -94,8 +97,7 @@ let
 in
 lib.mapAttrs (_: flavor: flavor.kategory) shipped
 // {
-  # Flavor name -> its entry in `agents.manifest`.
-  flavors = lib.mapAttrs' (_: flavor: lib.nameValuePair flavor.kategory.name flavor.manifest) shipped;
+  inherit flavors;
   # For `python-tests`: the opencode-kategory flavor's hook adapter.
   inherit (local) hookAdapter;
 
@@ -176,6 +178,16 @@ lib.mapAttrs (_: flavor: flavor.kategory) shipped
           exit 1
         fi
       '';
+
+  # What every role, lead and skill of each flavor receives, one JSON file
+  # each, captured from the real OpenCode offline: see captures.nix. No check
+  # builds it yet.
+  captures = import ./captures.nix {
+    inherit pkgs lib scriptedEnv;
+    kategories = lib.mapAttrsToList (_: flavor: flavor.kategory) shipped;
+    inherit (agents.manifest [ flavors ]) installed;
+    inherit (agents) skills;
+  };
 
   # checks.opencode-review-closure: the review flavor's closure holds no browser
   # QA, and its config holds none of the tenx profile's skills. Its output
