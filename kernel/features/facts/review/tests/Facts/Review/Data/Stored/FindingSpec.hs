@@ -531,7 +531,7 @@ spec = describe "Facts.Review.Data.Stored.Finding" $ do
         it "is this round for an id raised in it, else the round that raised it" $ do
             let raisedIn r = FindingId {round = r, reviewer = LaneId TestsLane, n = no 1}
             (origin round2 (raisedIn round2), origin round2 (raisedIn round1))
-                `shouldBe` (ThisRound, Earlier round1)
+                `shouldBe` (RaisedThisRound, Earlier round1)
   where
     readBack = fmap locationText . readLocation
     -- A marker of a complete part: @rest@ is its place and what follows.

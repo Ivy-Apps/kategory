@@ -58,6 +58,7 @@ module Facts.Review.Api (
     MergeVerdict (..),
     NewDecision (..),
     NonBlocking (..),
+    Origin (RaisedThisRound, Earlier),
     PartComments (..),
     Progress (..),
     Round,
@@ -66,6 +67,7 @@ module Facts.Review.Api (
     Stage,
     Stated (..),
     Undecided (..),
+    Verdict (JudgedAs, Incomplete),
     atLine,
     blocking,
     categoryCase,
@@ -116,6 +118,7 @@ module Facts.Review.Api (
 
     -- * Repair
     Repair (..),
+    repairCase,
     repairCaseText,
 
     -- * Reviewer
@@ -174,7 +177,7 @@ module Facts.Review.Api (
     skillDryRun,
 
     -- * ReviewRun
-    ReviewRunStep,
+    ReviewRunStep (..),
     riskLoop,
 
     -- * Verification
@@ -219,6 +222,7 @@ module Facts.Review.Api (
     -- * Decide
     LineAtHead (LineAtHead),
     TriageRefusal (..),
+    VerifyRefusal (..),
     deferrable,
     discards,
     falsePositives,
@@ -227,10 +231,13 @@ module Facts.Review.Api (
     planHolds,
     plannable,
     planting,
+    quoteRefusal,
+    renderRefusal,
     shardsFit,
     spent,
     triageRefusal,
     unplanned,
+    verdictRefusal,
 
     -- * DiffLines
     Sections,
@@ -419,14 +426,10 @@ module Facts.Review.Api (
     Dropped (..),
     Treatment (..),
     Unverdicted (..),
-    VerifyRefusal (FileAbsent, NoBase),
     evidenceOf,
-    quoteRefusal,
     quoteText,
     quotes,
-    renderRefusal,
     shownSeverity,
-    verdictRefusal,
 
     -- * Verifiers
     GroupEdit (..),
@@ -583,6 +586,7 @@ import Facts.Review.Data.Stored.Finding (
     MergeVerdict (..),
     NewDecision (..),
     NonBlocking (..),
+    Origin (Earlier, RaisedThisRound),
     PartComments (..),
     Progress (..),
     Round,
@@ -591,6 +595,7 @@ import Facts.Review.Data.Stored.Finding (
     Stage,
     Stated (..),
     Undecided (..),
+    Verdict (Incomplete, JudgedAs),
     atLine,
     blocking,
     categoryCase,
@@ -636,7 +641,11 @@ import Facts.Review.Data.Stored.Finding (
     undecidedText,
  )
 import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
-import Facts.Review.Data.Stored.Repair (Repair (..), repairCaseText)
+import Facts.Review.Data.Stored.Repair (
+    Repair (..),
+    repairCase,
+    repairCaseText,
+ )
 import Facts.Review.Data.Stored.Reviewer (
     Lane (..),
     LockedReviewer,
@@ -683,7 +692,7 @@ import Facts.Review.Data.Stored.Step.Review (
  )
 import Facts.Review.Data.Stored.Step.ReviewRun (
     Outcome (..),
-    ReviewRunStep,
+    ReviewRunStep (..),
     Sing (..),
     riskLoop,
  )
@@ -731,6 +740,7 @@ import Facts.Review.Logic.Conversation (render)
 import Facts.Review.Logic.Decide (
     LineAtHead (LineAtHead),
     TriageRefusal (..),
+    VerifyRefusal (..),
     deferrable,
     discards,
     falsePositives,
@@ -739,10 +749,13 @@ import Facts.Review.Logic.Decide (
     planHolds,
     plannable,
     planting,
+    quoteRefusal,
+    renderRefusal,
     shardsFit,
     spent,
     triageRefusal,
     unplanned,
+    verdictRefusal,
  )
 import Facts.Review.Logic.DiffLines (
     Sections,
@@ -871,14 +884,10 @@ import Facts.Review.Logic.Seed (
  )
 import Facts.Review.Logic.TestCode (Code (Test), noMarks)
 import Facts.Review.Logic.Verification (
-    VerifyRefusal (FileAbsent, NoBase),
     evidenceOf,
-    quoteRefusal,
     quoteText,
     quotes,
-    renderRefusal,
     shownSeverity,
-    verdictRefusal,
  )
 import Facts.Review.Logic.Verifiers (
     briefGroup,
