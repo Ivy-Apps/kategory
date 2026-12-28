@@ -1433,7 +1433,6 @@ library facts-workgraph-tests
     , hspec-hedgehog
     , kategory:engine
     , kategory:engine-testlib
-    , kategory:facts-questions
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:joined-run

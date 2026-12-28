@@ -412,7 +412,7 @@ liftedSpecs =
     , -- The usage view is read back through the log.
       ("facts-usage-tests", ["app-testlib", "joined-run", "run-testlib"])
     , -- Tasks and slices are read off a folded run.
-      ("facts-workgraph-tests", ["facts-questions", "joined-run", "run-testlib"])
+      ("facts-workgraph-tests", ["joined-run", "run-testlib"])
     , -- The blocks are tried in the engineer's flow and the step table.
       ("flows-blocks-tests", ["flows-engineer", "joined-run"])
     , -- The flow is walked with the events' generator.

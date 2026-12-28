@@ -9393,18 +9393,13 @@ relayEnding launcher state place events =
             (absPathText place)
             (Relay.launchLine command (runIdText state.run) (Relay.restarts events) prompt)
 
-{- | A hand-back line under a parent carries the run, a line per task ruled
-IMPORTANT and its rulings (law Audit), and is delivered.
+{- | A hand-back line under a parent carries the run and its rulings (law
+Audit), and is delivered.
 -}
 delivered :: RunState -> Text -> Output
 delivered state line
     | handsBack line =
-        let handback =
-                Ask.handback
-                    line
-                    state.run
-                    (foldMap Task.importantLines state.fans)
-                    state.rulings
+        let handback = Ask.handback line state.run state.rulings
          in Output handback (Just handback) Nothing
     | otherwise = printed (line <> "\n")
 
