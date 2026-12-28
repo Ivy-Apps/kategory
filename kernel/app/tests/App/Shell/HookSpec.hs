@@ -55,8 +55,8 @@ import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
     InstructionKind (GoalInstruction),
  )
-import Facts.Questions.Api (QuestionEvent (Asked))
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (ResearchSpawned))
+import Facts.Questions.Api (QuestionEvent (Asked))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
 import Facts.Questions.Data.Stored.Question (Question (..))
 import Hedgehog (forAll, (===))
@@ -459,7 +459,9 @@ spec = describe "state-hook over the doubles" $ do
                 noted = "Gap: harness tool papercut slow grep\nDecided: kept SQLite\n" :: Text
                 refusedReport = "READY done\nTouches: kernel src\n" <> noted
                 linesIn events =
-                    [gapAreaText gap.area <> ": " <> gapTextText gap.text | OfGap (Gapped gap) <- events]
+                    [ gapAreaText gap.area <> ": " <> gapTextText gap.text
+                    | OfGap (Gapped gap) <- events
+                    ]
                         <> [decisionLine decision | Observed (DecisionMade decision) <- events]
             for_
                 [ ("the hook, then the hook", byHook, byHook)
