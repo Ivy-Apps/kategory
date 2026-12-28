@@ -32,7 +32,7 @@ module Processes.Chief.Logic.ProvenAnswer (
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (guard)
+import Control.Monad (guard, when)
 import Data.Bifunctor (bimap, first)
 import Data.Foldable (find, for_, toList)
 import Data.List.NonEmpty (NonEmpty)
@@ -187,6 +187,9 @@ prove evidence qid picked quote =
             let plan = planToConfirm evidence.root asking *> evidence.plan
             pure (proven (maybe (InstructedLine n) (PermittedPlan n) plan) line Nothing)
         Nothing -> do
+            -- First, as every other refusal sends chief to the user, whose words are refused in triage too.
+            when (openQuestion evidence.root.state qid == Left (NotWaiting InTriage)) $
+                Left (NotWaiting InTriage)
             launchedBy
                 (launches (map (.event) (keptLines evidence.chief)))
                 (`ownRun` evidence.startedThere)

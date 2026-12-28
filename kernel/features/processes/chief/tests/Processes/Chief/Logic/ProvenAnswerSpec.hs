@@ -1,6 +1,7 @@
 -- | When chief may answer alone, all through 'prove'.
 module Processes.Chief.Logic.ProvenAnswerSpec (spec) where
 
+import Data.Either (isLeft)
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
@@ -10,7 +11,7 @@ import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Review.Logic.Verification (Quote (..))
 import Facts.Review.Testlib.Fixtures qualified as Review
-import Hedgehog (Gen, cover, forAll, (===))
+import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -117,6 +118,10 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                 `shouldBe` map (Left . NotWaiting) [InTriage, Parked, Closed]
 
     describe "the run" $ do
+        it "rules first on a question in triage, whoever launched it" $
+            judged proven {root = rootWith [asks Pick], startedThere = []}
+                `shouldBe` Left (NotWaiting InTriage)
+
         it "must be the first one a session chief launched started for itself" $
             map
                 judged
@@ -247,45 +252,12 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
 
     describe "a permission of the user's" $ do
         it "carries an open question, whatever else holds of it" . hedgehog $ do
-            kind <-
-                forAll
-                    (Gen.choice [pure Confirm, Gen.element [Pick, Design, Scope, Security, Stuck]])
-            raised <-
-                forAll (Gen.frequency [(3, pure []), (1, pure [RetaggedSecurity qid])])
-            from <-
-                forAll
-                    (Gen.element [Itself, Subagent (AgentRole "researcher"), ChildRun (runId "c1")])
-            flow <- forAll (Gen.element [Engineer, TenX, Architect])
-            session <- forAll (Gen.element ["a", "other"])
-            startedThere <- forAll (Gen.element [[Right (firstOf "r1")], [], [Left ()]])
-            children <- forAll (Gen.element [[], [Unread (runId "c1")]])
-            opinions <-
-                forAll . Gen.element $
-                    [opinionOn briefed]
-                        : [ [opinionOn briefed, opinionEnded 3 said]
-                          | said <- ["READY r1:2 A", "READY r1:2 B"]
-                          ]
-                            <> [[]]
-            logged <- forAll (Gen.element [[], [logsFile Plan "/w/plan.md"]])
-            plan <- forAll (Gen.element [Nothing, Just planRead])
-            let at = 3 + fromIntegral (length opinions)
-                source = case plan of
-                    Just readable
-                        | (kind, raised, from) == (Confirm, [], Itself)
-                        , not (null logged) ->
-                            PermittedPlan at readable
-                    _ -> InstructedLine at
-            cover 2 "a plan's confirm" (source /= InstructedLine at)
-            permitted
-                Evidence
-                    { chief = launching session (opinions <> [saying PermissionInstruction])
-                    , root =
-                        holding children . rootFrom start {Event.flow = Leads flow} $
-                            logged <> [asksWhich qid kind from] <> raised <> [Forwarded qid TheUser]
-                    , startedThere
-                    , searched = InstructedLines
-                    , plan
-                    }
+            scene <-
+                forAll . genScene $
+                    Gen.choice [pure Confirm, Gen.element [Pick, Design, Scope, Security, Stuck]]
+            let source = sourceIn scene
+            cover 2 "a plan's confirm" (source /= InstructedLine (saidAt scene))
+            permitted (evidenceIn scene [saying PermissionInstruction] [Forwarded qid TheUser])
                 === Right (Proven (Event.Proof (runId "f1") source smallPlans Nothing) permission)
 
         it "is found whatever else the user said in the same words, until revoked"
@@ -322,6 +294,66 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                 ]
                 `shouldBe` map (Left . NotWaiting) [InTriage, Parked, Closed]
 
+    describe "the autonomous mode" $ do
+        it "carries a question that waits, whatever else holds of it, until it is off"
+            . hedgehog
+            $ do
+                scene <- forAll (genScene Gen.enumBounded)
+                -- The fold refuses the forward of a Fact, so one waits in triage only.
+                let agentsOwn = scene.kind == Fact && null scene.raised
+                    sentUp = [Forwarded qid TheUser]
+                waits <-
+                    forAll . Gen.element $
+                        []
+                            : [ events
+                              | not agentsOwn
+                              , events <- [sentUp, sentUp <> [QuestionParked qid (oneLine "later")]]
+                              ]
+                cover 5 "its agent's own" agentsOwn
+                cover 10 "sent up by the answer" (null waits && not agentsOwn)
+                cover 10 "parked" (length waits == 2)
+                let judgedOn said = permitted (evidenceIn scene said waits)
+                judgedOn [saying AutonomousInstruction]
+                    === if agentsOwn
+                        then Left AgentsOwn
+                        else
+                            Right
+                                ( Proven
+                                    (Event.Proof (runId "f1") (sourceIn scene) smallPlans Nothing)
+                                    permission
+                                )
+                switchOff <-
+                    forAll . Gen.element $
+                        [Voided (saidAt scene) "a slip", insteadOf (saidAt scene) RuleInstruction]
+                let off = judgedOn [saying AutonomousInstruction, switchOff]
+                off === judgedOn [saying GoalInstruction]
+                assert (isLeft off)
+
+        it "answers a parked question though a permission holds the same words" $
+            permitted
+                planned
+                    { chief = permitting (map saying [PermissionInstruction, AutonomousInstruction])
+                    , root = rootWith (forwarded Pick <> [QuestionParked qid (oneLine "later")])
+                    }
+                `shouldBe` Right
+                    ( Proven
+                        (Event.Proof (runId "f1") (InstructedLine 6) smallPlans Nothing)
+                        permission
+                    )
+
+        it "answers no closed question" $
+            permitted
+                autonomous
+                    { root = rootWith (forwarded Confirm <> [answeredHere qid (Chose "B") TheUser])
+                    }
+                `shouldBe` Left (NotWaiting Closed)
+
+        it "is on by no line of a file" $
+            map
+                (\source -> permitted autonomous {searched = source})
+                [FileUnread, onMain (Present [permission])]
+                `shouldBe` replicate 2 (Left (UsersKind (runId "r1") Confirm))
+
     describe "the plan of a run" $ do
         it "is of the plan file its run logged last" $
             map
@@ -349,6 +381,71 @@ planned =
         , root = rootWith (logsFile Plan "/w/plan.md" : forwarded Confirm)
         , plan = Just planRead
         }
+
+-- | 'planned', by the autonomous mode's line in the permission's words.
+autonomous :: Evidence ()
+autonomous = planned {chief = permitting [saying AutonomousInstruction]}
+
+-- | What may hold of a question beside where it waits and what the user said.
+data Scene = Scene
+    { kind :: Kind
+    , raised :: [Event]
+    , from :: Asker
+    , flow :: LedFlow
+    , session :: Text
+    , startedThere :: [Either () Envelope]
+    , children :: [Member]
+    , opinions :: [Event]
+    , logged :: [Event]
+    , plan :: Maybe PlanFile
+    }
+    deriving stock (Show)
+
+genScene :: Gen Kind -> Gen Scene
+genScene genKind =
+    Scene
+        <$> genKind
+        <*> Gen.frequency [(3, pure []), (1, pure [RetaggedSecurity qid])]
+        <*> Gen.element [Itself, Subagent (AgentRole "researcher"), ChildRun (runId "c1")]
+        <*> Gen.element [Engineer, TenX, Architect]
+        <*> Gen.element ["a", "other"]
+        <*> Gen.element [[Right (firstOf "r1")], [], [Left ()]]
+        <*> Gen.element [[], [Unread (runId "c1")]]
+        <*> Gen.element
+            ( [opinionOn briefed]
+                : [ [opinionOn briefed, opinionEnded 3 said]
+                  | said <- ["READY r1:2 A", "READY r1:2 B"]
+                  ]
+                    <> [[]]
+            )
+        <*> Gen.element [[], [logsFile Plan "/w/plan.md"]]
+        <*> Gen.element [Nothing, Just planRead]
+
+-- | The scene where chief's run logs these words of the user's, and the asking run these events on the question.
+evidenceIn :: Scene -> [Event] -> [Event] -> Evidence ()
+evidenceIn scene said waits =
+    Evidence
+        { chief = launching scene.session (scene.opinions <> said)
+        , root =
+            holding scene.children . rootFrom start {Event.flow = Leads scene.flow} $
+                scene.logged <> [asksWhich qid scene.kind scene.from] <> scene.raised <> waits
+        , startedThere = scene.startedThere
+        , searched = InstructedLines
+        , plan = scene.plan
+        }
+
+-- | The seq of the first of the user's words in the scene.
+saidAt :: Scene -> Natural
+saidAt scene = 3 + fromIntegral (length scene.opinions)
+
+-- | What those words prove an answer by: with the plan, where the question asks to confirm the one its run logged.
+sourceIn :: Scene -> ProofSource
+sourceIn scene = case scene.plan of
+    Just readable
+        | (scene.kind, scene.raised, scene.from) == (Confirm, [], Itself)
+        , not (null scene.logged) ->
+            PermittedPlan (saidAt scene) readable
+    _ -> InstructedLine (saidAt scene)
 
 -- | Chief's run: the launch, an opinion that agrees, then these instructions, the first at seq 5.
 permitting :: [Event] -> Lineage
@@ -384,7 +481,11 @@ genOthers :: Gen [Event]
 genOthers =
     Gen.list
         (Range.linear 0 3)
-        (saying <$> Gen.filter (/= PermissionInstruction) Gen.enumBounded)
+        ( saying
+            <$> Gen.filter
+                (`notElem` [PermissionInstruction, AutonomousInstruction])
+                Gen.enumBounded
+        )
 
 -- | The plan as it is once chief answers.
 planRead :: PlanFile

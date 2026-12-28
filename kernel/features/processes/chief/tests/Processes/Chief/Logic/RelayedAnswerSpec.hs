@@ -3,7 +3,7 @@ module Processes.Chief.Logic.RelayedAnswerSpec (spec) where
 
 import Control.Arrow ((&&&))
 import Control.Monad (foldM)
-import Data.Either (fromRight)
+import Data.Either (fromRight, isLeft)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -33,11 +33,11 @@ import Run.Fold (
 import Run.Fold qualified as Fold
 import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
 import Run.Testlib.LogLines (fuelSet, line, logOf, start)
-import Run.Testlib.RunGen (childLead, flowGraph, replayedOn)
+import Run.Testlib.RunGen (childLead, flowGraph, plannedAt, replayedOn)
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.QId (QId (..))
 import Shared.Testlib.Spelled (oneLine, run, runId, verbatim)
-import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -136,6 +136,26 @@ spec = describe "Processes.Chief.Logic.RelayedAnswer" $ do
         it "answers an open question" $
             newEvents (ChiefProves a) (after [])
                 `shouldBe` Right [Answered asked a TheUser (chiefProof a)]
+
+        it "sends a question in triage up first, once its run's plan is confirmed too" $ do
+            let inTriage = asksWhich asked Design Itself
+                confirmed =
+                    ran start $
+                        [Overridden (StateName "plan") "a test"] <> plannedAt "plan.md" <> [inTriage]
+            -- Its own agent could not send it up.
+            Fold.forwardRefused confirmed.state asked `shouldSatisfy` isLeft
+            map (newEvents (ChiefProves a)) [ran start [inTriage], confirmed]
+                `shouldBe` replicate
+                    2
+                    (Right [Forwarded asked TheUser, Answered asked a TheUser (chiefProof a)])
+
+        it "on a child's question goes up from its parent run, and down into the child" $ do
+            let inParent = ran start [asksWhich asked Design (ChildRun (runId "c1"))]
+                inChild = ran childLead (forwardedTo parent)
+            map (newEvents (ChiefProves a)) [inParent, inChild]
+                `shouldBe` [ Right [Forwarded asked TheUser, Answered asked a TheUser (chiefProof a)]
+                           , Right [Answered asked a parent (chiefProof a)]
+                           ]
 
         it "is refused on an open question the user has words on" $
             newEvents
