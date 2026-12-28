@@ -48,7 +48,10 @@ own and must get the same cut. So give it what the log says at the
 @taken_over@ line: a worktree moved since moves no cut.
 -}
 takeoverPages :: Around -> NonEmpty Section -> NonEmpty Page
-takeoverPages around = pages (Bytes 0)
+takeoverPages around = pages (Bytes (utf8Bytes (Text.unlines widestLines)))
+  where
+    -- No notes dir holds as many files as the widest page number.
+    widestLines = opening around widest.no <> closing around
 
 {- | The page of this number, or the last one when the pages are fewer: another
 binary may have cut more.
