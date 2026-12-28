@@ -557,6 +557,10 @@ in
   # whose files live elsewhere to prove none is left: see `homePathPattern`.
   inherit homePathPattern;
 
+  # A valid role.md full of code fence edge cases, for any reader of headings to
+  # prove it skips the fenced ones as `partsOf` does.
+  fenceFixture = ./lib/fixtures/fences.md;
+
   # Every build-time check over shared agent config, wired into `nix flake check`
   # as `checks.agents`.
   check = pkgs.linkFarm "agents-check" [
