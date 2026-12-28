@@ -47,7 +47,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -65,11 +65,13 @@ import Engine.Run.Codec (
     reasonText,
     responseData,
     responseOf,
-    tokenWordName,
+    toldData,
+    toldOf,
     waitingText,
+    weightData,
+    weightOf,
  )
 import Engine.Run.Stored.Child (Child (..), Said (..), Stop (..))
-import Engine.Run.Stored.Concern (Concern (..), concernItems)
 import Engine.Run.Stored.Event (
     AgentLaunch (..),
     EngineEvent (..),
@@ -92,11 +94,8 @@ import Engine.Run.Stored.Span (
     SpanEnding (..),
     SpanOrigin (..),
     SpanStart (..),
-    TokenWord (..),
-    Told (..),
     parseHarness,
  )
-import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Upcast (
@@ -280,13 +279,11 @@ import Run.Catalog (AnyOutcome, outcomeData, outcomeDecoders)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.Role (drawnDecoders)
 import Shared.Stored.Artifact (
-    AbsPath,
     Artifact (File),
     FileArtifact (..),
     FileRef (..),
     Size (..),
     Uri,
-    absPath,
     absPathText,
     fileKindText,
     parseSha256,
@@ -296,49 +293,77 @@ import Shared.Stored.Artifact (
     urlKindText,
  )
 import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
-import Shared.Stored.Codec (ijsonNatural)
+import Shared.Stored.Codec (
+    bothOrNeither,
+    breakdownSeqOf,
+    childOf,
+    childTaskRefOf,
+    headShaAt,
+    headShaIn,
+    ijsonNatural,
+    labelsData,
+    labelsOf,
+    lineKeyAt,
+    linesData,
+    linesOf,
+    nonBlankAt,
+    oneLineAt,
+    pathNamed,
+    pathOf,
+    planFileAt,
+    qidData,
+    qidOf,
+    replyData,
+    replyOf,
+    repoData,
+    repoOf,
+    requirementIdAt,
+    requirementIdData,
+    reviewsData,
+    runFlowOf,
+    runIdOf,
+    sessionAt,
+    spanIdOf,
+    taskOf,
+    taskRefData,
+    taskRefOf,
+    tierData,
+    tierNamed,
+    tierOf,
+    verbatimAt,
+ )
 import Shared.Stored.Field qualified as Field
-import Shared.Stored.FilePath qualified as Review (Line, lineFrom, lineNumber)
-import Shared.Stored.FlowName (FlowName, flowKind, flowText)
+import Shared.Stored.FilePath qualified as Review (lineFrom, lineNumber)
+import Shared.Stored.FlowName (flowText)
 import Shared.Stored.Fuel (Area, parseByName)
 import Shared.Stored.IJson (ijsonOf, ijsonValue)
 import Shared.Stored.Id (
     AgentId (..),
     Digest,
     Key (..),
-    RunId,
-    SessionId,
     ShardId,
     SliceId,
     SpanId (..),
-    TaskRef (..),
     eventIdText,
     eventRefText,
     parseEventId,
     parseEventRef,
-    parseRunId,
     parseShardId,
     parseSliceId,
     runIdText,
     shardIdText,
     sliceIdText,
  )
-import Shared.Stored.LineCounts (LineCounts (..), Lines (..))
+import Shared.Stored.LineCounts (LineCounts (..))
 import Shared.Stored.PlanFile qualified as Chief (PlanFile (..))
 import Shared.Stored.Problem (Problem (..))
-import Shared.Stored.QId (QId, parseQId, qidText)
+import Shared.Stored.QId (qidText)
 import Shared.Stored.Quote qualified as Verification (Quote (..))
-import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.RunLabel (RunLabel, parseRunLabel, runLabelText)
 import Shared.Stored.StepArtifact (
     Branch (..),
     Check (..),
     EpicName,
     Label (..),
-    Repo,
-    ReviewTarget (..),
-    RunFlow (..),
-    Sha,
     TaskId (..),
     Url (..),
     areaName,
@@ -360,15 +385,7 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
-import Shared.Stored.Text (
-    OneLine,
-    Verbatim,
-    oneLineText,
-    parseOneLine,
-    parseVerbatim,
-    verbatimText,
- )
-import Shared.Stored.Tier (Tier (..), tierText)
+import Shared.Stored.Text (oneLineText, parseVerbatim, verbatimText)
 import Shared.Stored.Trigger (Trigger (..), parseTrigger, triggerText)
 
 eventRow :: Envelope -> EventRow
@@ -1447,24 +1464,8 @@ eventDecoders =
 gapSeq :: Object -> Parser Natural
 gapSeq obj = obj .: "gap" >>= ijsonNatural
 
-nonBlankAt :: Aeson.Key -> Object -> Parser Artifact.NonBlank
-nonBlankAt key obj = obj .: key >>= named "non-blank line" Artifact.parseNonBlank
-
 prUri :: Object -> Parser Uri
 prUri obj = obj .: "pr_url" >>= named "absolute URI" parseUri
-
-headShaAt :: Object -> Parser Sha
-headShaAt obj = obj .: "head_sha" >>= headShaNamed
-
--- | The commit, when the row names one.
-headShaIn :: Object -> Parser (Maybe Sha)
-headShaIn obj = obj .:? "head_sha" >>= traverse headShaNamed
-
-headShaNamed :: Text -> Parser Sha
-headShaNamed = named "head sha" (Field.decode Field.sha)
-
-sessionAt :: Object -> Parser SessionId
-sessionAt obj = obj .: "session_id" >>= named "session" (Field.decode Field.session)
 
 tokensAt :: Object -> Parser Tokens
 tokensAt obj = Tokens <$> (obj .: "tokens" >>= ijsonNatural)
@@ -1478,9 +1479,6 @@ under the qualified name, @security/review.rows@.
 -}
 outcomeParsers :: Map Text (Object -> Parser AnyOutcome)
 outcomeParsers = Map.fromList (map (first eventText) (outcomeDecoders <> drawnDecoders))
-
-spanIdOf :: Natural -> Parser SpanId
-spanIdOf n = SpanId <$> ijsonNatural n
 
 {- | How a span ended, as OpenTelemetry's status and the kernel's token: only
 @ok@ with a token ('toldData') and the hand-back, or @error@ with its type
@@ -1547,54 +1545,6 @@ locationAt obj = do
                 | end > Review.linesStart lines' ->
                     pure (Review.AtLines path (Review.spanning (Review.linesStart lines') end))
             _ -> fail "\"end_line\" is a line past the location's own"
-
-{- | A hand-back as its end event tells it: the token, beside it what the
-kernel did not read as @handback_concern@, or in an older log the finding
-bullets it dropped as @handback_dropped@, either not empty, and for a
-rejected one @failed@ with the reason as @handback_error@. An event logged
-before the kernel rejected or dropped any has none of these and reads as
-told. At most one of the three keys: @handback_error@ is refused beside any
-token but @failed@, so a ready hand-back never carries an error.
--}
-toldData :: Told -> Series
-toldData = \case
-    Told word -> "handback_token" .= tokenWordName word
-    Concerned word concern ->
-        "handback_token" .= tokenWordName word
-            <> "handback_concern" .= concernItems concern
-    Trimmed word dropped ->
-        "handback_token" .= tokenWordName word <> "handback_dropped" .= dropped
-    Rejected reason ->
-        "handback_token" .= tokenWordName FailedWord
-            <> "handback_error" .= Artifact.nonBlankText reason
-
-toldOf :: Object -> Parser Told
-toldOf obj = do
-    word <-
-        obj .: "handback_token" >>= named "handback token" (parseByName tokenWordName)
-    concern <- obj .:? "handback_concern"
-    dropped <- obj .:? "handback_dropped"
-    error' <- obj .:? "handback_error"
-    case (concern, dropped, error') of
-        (Nothing, Nothing, Nothing) -> pure (Told word)
-        (Just items, Nothing, Nothing) -> pure (Concerned word (Concern items))
-        (Nothing, Just bullets, Nothing) -> pure (Trimmed word bullets)
-        (Nothing, Nothing, Just reason) -> rejected word reason
-        _ ->
-            fail
-                "at most one of \"handback_concern\", \"handback_dropped\" and \"handback_error\""
-  where
-    rejected word reason = case word of
-        FailedWord -> Rejected <$> named "handback error" Artifact.parseNonBlank reason
-        ReadyWord -> besideToken word
-        NeedsDecisionWord -> besideToken word
-        AwaitWord -> besideToken word
-        BlockedWord -> besideToken word
-    besideToken word =
-        fail
-            ( "\"handback_error\" has no place beside the handback token "
-                <> show (tokenWordName word)
-            )
 
 {- | An observation's payload: the main agent is the one with no @agent@
 key, as a hook names no id for it.
@@ -1776,12 +1726,6 @@ actOf obj =
         "plan_permission" -> Chief.PlanPermission <$> planFileAt "path" "sha256" by
         other -> unknownCase "answer's giver" other
 
-planFileAt :: Aeson.Key -> Aeson.Key -> Object -> Parser Chief.PlanFile
-planFileAt path sha obj =
-    Chief.PlanFile
-        <$> (obj .: path >>= pathOf)
-        <*> (obj .: sha >>= named "sha256" parseSha256)
-
 itemKeyOf :: Text -> Parser Chief.ItemKey
 itemKeyOf = fmap Chief.ItemKey . named "item key" (Field.decode Field.digest)
 
@@ -1815,21 +1759,8 @@ stopOf spell obj =
         <$> (obj .: "reason" >>= named "stop reason" (parseByName spell))
         <*> obj .: "detail"
 
-childOf :: Object -> Parser RunId
-childOf obj = obj .: "child" >>= runIdOf
-
 epicOf :: Object -> Parser EpicName
 epicOf obj = obj .: "epic" >>= named "epic name" Artifact.parseEpicName
-
-taskOf :: Object -> Parser TaskId
-taskOf obj = TaskId <$> obj .: "task"
-
--- | A task by its identity: its id under @task@, beside its breakdown's seq.
-taskRefData :: TaskRef -> Series
-taskRefData ref = "task" .= taskIdText ref.task <> "breakdown" .= ref.breakdown
-
-taskRefOf :: Object -> Parser TaskRef
-taskRefOf obj = TaskRef <$> taskOf obj <*> breakdownSeqOf obj
 
 {- | Kept dependencies write no key, so a row from before the key reads as
 kept; set ones write the list, @[]@ for none, never null (decision 2).
@@ -1897,13 +1828,6 @@ problemOf = tagged "problem" $ \obj -> \case
         fail
             "a fix slice fixes review rows and unmet requirements, never a failing check"
     other -> unknownCase "problem" other
-
-requirementIdData :: Requirement.RequirementId -> Series
-requirementIdData rid = "requirement" .= Requirement.requirementIdText rid
-
-requirementIdAt :: Object -> Parser Requirement.RequirementId
-requirementIdAt obj =
-    obj .: "requirement" >>= named "requirement id" Requirement.parseRequirementId
 
 {- | A reviewer, flat: its id under @reviewer@, a blockers reviewer's depth,
 a group's requirements. The id says which: a lane's is locked.
@@ -2137,12 +2061,6 @@ verdictEvidenceAt obj =
         <*> lineKeyAt obj
         <*> (Verification.Quote <$> nonBlankAt "quote" obj)
 
--- | A line from 1 under @line@.
-lineKeyAt :: Object -> Parser Review.Line
-lineKeyAt obj =
-    obj .: "line"
-        >>= maybe (fail "\"line\" is a line from 1") pure . Review.lineFrom
-
 -- | The whole diff leaves the @shard@ key out: a review that plans no shards names none.
 shardRefData :: ShardRef -> Series
 shardRefData = \case
@@ -2213,9 +2131,6 @@ verifierGroupOf n
 
 shardIdNamed :: Text -> Parser ShardId
 shardIdNamed = either (fail . Text.unpack) pure . parseShardId
-
-pathNamed :: Text -> Parser Review.Path
-pathNamed = named "path, no space or colon" Review.parsePath
 
 -- | What a gathered source read, beside its kind.
 sourceData :: Log.Source -> Series
@@ -2386,9 +2301,6 @@ sliceIdAt obj = obj .: "slice" >>= sliceIdNamed
 sliceIdNamed :: Text -> Parser SliceId
 sliceIdNamed = either (fail . Text.unpack) pure . parseSliceId
 
-breakdownSeqOf :: Object -> Parser Natural
-breakdownSeqOf obj = obj .: "breakdown" >>= ijsonNatural
-
 -- | A stopgap's key, and its task when it is a task's, as a child's task is written.
 stopgapAtData :: StopgapAt -> Series
 stopgapAtData at = "key" .= stopgapKeyText at.key <> foldMap taskRefData at.scope
@@ -2398,18 +2310,6 @@ stopgapAtOf obj =
     flip StopgapAt
         <$> (obj .: "key" >>= named "stopgap key" parseStopgapKey)
         <*> childTaskRefOf obj
-
--- | Lines added and removed, as OpenTelemetry's @vcs.line_change.type@ names them.
-linesData :: Lines -> Series
-linesData counted = "lines_added" .= counted.added <> "lines_removed" .= counted.removed
-
--- | @lines_added@ and @lines_removed@ both, or neither where no count is known.
-linesOf :: Object -> Parser (Maybe Lines)
-linesOf obj =
-    (,) <$> obj .:? "lines_added" <*> obj .:? "lines_removed"
-        >>= bothOrNeither "lines added" "lines removed"
-        >>= traverse
-            (\(added, removed) -> Lines <$> ijsonNatural added <*> ijsonNatural removed)
 
 -- | A diff's @files@ and its lines ('linesData').
 lineCountsData :: LineCounts -> Series
@@ -2456,23 +2356,6 @@ checkoutOf obj =
                     <*> named "base revision" (Field.decode Field.sha) base
             Nothing -> pure NoRepo
 
-{- | Two keys that come together: both, or neither. One alone is refused,
-the refusal naming the one missing.
--}
-bothOrNeither :: String -> String -> (Maybe a, Maybe b) -> Parser (Maybe (a, b))
-bothOrNeither oneKey otherKey = \case
-    (Just one, Just other) -> pure (Just (one, other))
-    (Nothing, Nothing) -> pure Nothing
-    (Just _, Nothing) -> fail (oneKey <> " with no " <> otherKey)
-    (Nothing, Just _) -> fail (otherKey <> " with no " <> oneKey)
-
--- | A child's task, copied from its @spawned@: @task@ and @breakdown@ both, or neither for an untasked child.
-childTaskRefOf :: Object -> Parser (Maybe TaskRef)
-childTaskRefOf obj =
-    (,) <$> obj .:? "task" <*> obj .:? "breakdown"
-        >>= bothOrNeither "task" "breakdown"
-        >>= traverse (\(task, n) -> TaskRef (TaskId task) <$> ijsonNatural n)
-
 -- | The event is the union: @kind: tasked@ names the child's task, @untasked@ none.
 spawnedData :: Child -> Series
 spawnedData child = case child.task of
@@ -2514,21 +2397,6 @@ saidData = \case
     AsksUp qid -> tag "asks_up" <> "qid" .= qidText qid
     Awaits on summary -> tag "awaits" <> "on" .= waitingText on <> "summary" .= oneLineText summary
     Ended stop -> tag "ended" <> stopData reasonText stop
-
-{- | Only an 'Important' weight writes its key: a payload without one, as
-every one before weights came, is 'Routine'.
--}
-weightData :: Weight -> Series
-weightData = \case
-    Routine -> mempty
-    Important -> "important" .= True
-
-weightOf :: Object -> Parser Weight
-weightOf obj =
-    obj .:? "important" <&> \case
-        Just True -> Important
-        Just False -> Routine
-        Nothing -> Routine
 
 {- | A shard's scope, an optional boolean key: absent on a 'Whole' shard,
 so it writes what an older kernel wrote, and every older shard reads
@@ -2596,41 +2464,6 @@ startOf obj = do
         <*> (obj .: "worktree" >>= pathOf)
         <*> repoOf obj
         <*> (obj .:? "deadline" >>= traverse (named "time" (Field.decode Field.time)))
-
-{- | What a review run reviews: its PR's url, or the base its diff is from.
-Flat keys beside @flow@ admit exactly the valid runs, so the wire needs no
-nesting.
--}
-reviewsData :: RunFlow -> Series
-reviewsData = \case
-    Leads _ -> mempty
-    Reviews _ (ReviewsPr (Url url)) -> "review_pr" .= url
-    Reviews _ (ReviewsFrom (Branch base)) -> "review_base" .= base
-
-{- | A review run's one target; any other run has none. Which review flow
-it is comes from @flow@ itself, so an old @"review"@ start reads as one.
--}
-runFlowOf :: Object -> FlowName -> Parser RunFlow
-runFlowOf obj name = do
-    pr <- obj .:? "review_pr"
-    base <- obj .:? "review_base"
-    case (flowKind name, pr, base) of
-        (Left reviewed, Just url, Nothing) -> pure (Reviews reviewed (ReviewsPr (Url url)))
-        (Left reviewed, Nothing, Just ref) -> pure (Reviews reviewed (ReviewsFrom (Branch ref)))
-        (Left _, _, _) -> fail "a review run reviews one PR or one base"
-        (Right led, Nothing, Nothing) -> pure (Leads led)
-        (Right _, _, _) -> fail "only a review run reviews a PR or a base"
-
--- | An absolute, normalised path, as 'absPath' takes it.
-pathOf :: Text -> Parser AbsPath
-pathOf = named "absolute normalised path" (absPath . Text.unpack)
-
--- | A run's GitHub repo, @OWNER/REPO@: left out when it has none.
-repoData :: Maybe Repo -> Series
-repoData = foldMap (("repo" .=) . repoText)
-
-repoOf :: Object -> Parser (Maybe Repo)
-repoOf obj = obj .:? "repo" >>= traverse (named "repo" parseRepo)
 
 {- | An artifact's kind and its @location@, the union by @kind@: a file's
 path and digest (the OCI descriptor's), or a URL. The kind is read as one
@@ -2757,37 +2590,6 @@ askingOf obj = do
     from <- obj .: "from" >>= askerOf
     pure Asking {question = Question qid kind question, step, from}
 
-{- | An event's labels, an optional key: none is left out, so a log written
-before labels reads as none, and an event with none writes as it did then.
--}
-labelsData :: Set RunLabel -> Series
-labelsData labels
-    | Set.null labels = mempty
-    | otherwise = "labels" .= map runLabelText (Set.toList labels)
-
-labelsOf :: Object -> Parser (Set RunLabel)
-labelsOf obj =
-    Set.fromList . fromMaybe []
-        <$> (obj .:? "labels" >>= traverse (traverse (named "label" parseRunLabel)))
-
-tierData :: Tier -> Series
-tierData tier = "tier" .= tierText tier
-
-{- | A note's or an artifact's tier, written always: a log written before
-tiers has no key, and its items read as 'Useful' (#651).
--}
-tierOf :: Object -> Parser Tier
-tierOf obj = fromMaybe Useful <$> (obj .:? "tier" >>= traverse tierNamed)
-
-tierNamed :: Text -> Parser Tier
-tierNamed = named "tier" (parseByName tierText)
-
-qidData :: QId -> Series
-qidData qid = "qid" .= qidText qid
-
-qidOf :: Object -> Parser QId
-qidOf obj = obj .: "qid" >>= named "question id" parseQId
-
 -- | A retag to any other kind is refused: no event lowers a 'Security' question.
 security :: Text -> Parser ()
 security raw
@@ -2912,22 +2714,6 @@ aboutEncoding about = pairs (qidData about.question <> replyData about.reply)
 aboutOf :: Value -> Parser About
 aboutOf = withObject "about" $ \obj -> About <$> qidOf obj <*> replyOf obj
 
-verbatimAt :: Aeson.Key -> Object -> Parser Verbatim
-verbatimAt key obj = obj .: key >>= named "verbatim words" parseVerbatim
-
--- | @"reply": "chose"@ or @"other"@, beside the @answer@ text.
-replyData :: Reply -> Series
-replyData = \case
-    Chose answer -> "reply" .= ("chose" :: Text) <> "answer" .= answer
-    Other answer -> "reply" .= ("other" :: Text) <> "answer" .= answer
-
-replyOf :: Object -> Parser Reply
-replyOf obj =
-    obj .: "reply" >>= \case
-        "chose" -> Chose <$> obj .: "answer"
-        "other" -> Other <$> obj .: "answer"
-        other -> fail ("reply \"chose\" or \"other\", not " <> show (other :: Text))
-
 -- | A ruling with no basis is @{kind: none}@, never null.
 basisEncoding :: Maybe Basis -> Encoding
 basisEncoding =
@@ -2942,19 +2728,6 @@ basisOf = tagged "basis" $ \obj -> \case
     "event" -> Just . AnsweredBy <$> (obj .: "event" >>= named "event id" parseEventId)
     "obvious" -> Just . Obvious <$> oneLineAt "reason" obj
     other -> unknownCase "basis" other
-
-oneLineAt :: Aeson.Key -> Object -> Parser OneLine
-oneLineAt key obj = obj .: key >>= oneLineOf
-
-oneLineOf :: Text -> Parser OneLine
-oneLineOf raw = maybe (fail (show raw <> " holds a line break")) pure (parseOneLine raw)
-
-runIdOf :: Text -> Parser RunId
-runIdOf raw =
-    maybe
-        (fail ("run id " <> show raw <> " is empty, h, or holds a colon or a line break"))
-        pure
-        (parseRunId raw)
 
 opText :: Op -> Text
 opText = \case
