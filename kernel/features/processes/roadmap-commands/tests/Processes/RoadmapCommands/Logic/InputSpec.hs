@@ -42,13 +42,15 @@ spec = describe "the flags of the roadmap's commands" $ do
             `shouldBe` Right ("10x-engineer", Just "read --role 10x as 10x-engineer")
 
     it "reads the other names of a role in any letter case" $
-        (fst <$> reading RoleFlag (pure "TenX-Engineer")) `shouldBe` Right "10x-engineer"
+        (fst <$> reading RoleFlag (pure "TenX-Engineer"))
+            `shouldBe` Right "10x-engineer"
 
     it "takes an exact name before one in another letter case" $
         reading ItemName (pure "app") `shouldBe` Right ("app", Nothing)
 
     it "still reads the name of a dropped item" $
-        reading TookOutFlag (pure "Gone") `shouldBe` Right ("gone", Just "read --took-out Gone as gone")
+        reading TookOutFlag (pure "Gone")
+            `shouldBe` Right ("gone", Just "read --took-out Gone as gone")
 
     describe "refuses" $ do
         for_
@@ -61,7 +63,12 @@ spec = describe "the flags of the roadmap's commands" $ do
             , ("a pull request as an issue", IssueFlag, onePull, NotAForm IssueFlag onePull)
             , ("an issue as a pull request", PrFlag, oneIssue, NotAForm PrFlag oneIssue)
             , ("another host", PrFlag, elsewhere, NotAForm PrFlag elsewhere)
-            , ("a brief that is no stored line", BriefFlag, "brief.md", NotAForm BriefFlag "brief.md")
+            ,
+                ( "a brief that is no stored line"
+                , BriefFlag
+                , "brief.md"
+                , NotAForm BriefFlag "brief.md"
+                )
             ]
             $ \(name, flag, given, refusal) ->
                 it name $ reading flag (pure given) `shouldBe` Left refusal
@@ -113,7 +120,8 @@ genCanonical = \case
     UntilFlag -> untilText <$> Gen.enumBounded
     IssueFlag -> do
         pr <- genPr
-        pure ("https://github.com/" <> repoText pr.repo <> "/issues/" <> tshow pr.number)
+        pure
+            ("https://github.com/" <> repoText pr.repo <> "/issues/" <> tshow pr.number)
     PrFlag -> urlText . prUrl <$> genPr
     BriefFlag -> eventRefText . at <$> Gen.integral (Range.linear 0 1000)
   where

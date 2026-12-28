@@ -49,7 +49,8 @@ data EditRefusal
 {- | An event per flag given, to log in one append. The code goes out first: a
 link to an item whose code is in the branch cannot be dropped.
 -}
-changeEvents :: ItemId -> ChangeFlags -> Either EditRefusal (NonEmpty RoadmapEvent)
+changeEvents ::
+    ItemId -> ChangeFlags -> Either EditRefusal (NonEmpty RoadmapEvent)
 changeEvents item flags =
     maybe (Left (NothingToChange item)) Right . nonEmpty . catMaybes $
         [ uncurry (CodeTakenOut item) <$> flags.tookOut
@@ -74,7 +75,11 @@ unchanged =
 theirs is open, and any retry of a dropped item.
 -}
 retry ::
-    Map SessionId Ended -> Roadmap -> ItemId -> Release -> Either EditRefusal RoadmapEvent
+    Map SessionId Ended ->
+    Roadmap ->
+    ItemId ->
+    Release ->
+    Either EditRefusal RoadmapEvent
 retry ended roadmap item release = case (release, standing ended roadmap item) of
     (UserDid _, _) -> released
     (Changed _, Nothing) -> released

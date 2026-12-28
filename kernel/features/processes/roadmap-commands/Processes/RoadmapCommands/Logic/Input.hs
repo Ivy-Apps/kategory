@@ -150,7 +150,8 @@ readNewItem given =
 {- | The items every @--after@ of the command names together. Their order means
 nothing, so another order alone is no repair.
 -}
-readAfter :: Roadmap -> NonEmpty Text -> Either InputRefusal (Repaired (Set ItemId))
+readAfter ::
+    Roadmap -> NonEmpty Text -> Either InputRefusal (Repaired (Set ItemId))
 readAfter roadmap texts =
     readAs (flagText AfterFlag) written given
         <$> parseNamesOrNone (itemNamed AfterFlag roadmap) (Text.intercalate "," names)
@@ -191,7 +192,11 @@ readBrief = readForm BriefFlag eventRefText parseEventRef
 
 -- | A flag that needs no roadmap: spaces around its text never count.
 readForm ::
-    Flag -> (a -> Text) -> (Text -> Maybe a) -> Text -> Either InputRefusal (Repaired a)
+    Flag ->
+    (a -> Text) ->
+    (Text -> Maybe a) ->
+    Text ->
+    Either InputRefusal (Repaired a)
 readForm flag written parse given =
     maybe
         (Left (NotAForm flag given))
