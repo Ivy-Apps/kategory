@@ -307,6 +307,15 @@ spec = describe "how the roadmap reads" $ do
                 )
                 `shouldBe` ["roadmap: 1 ready, 1 merge first", "merge first: lower", "ready: other"]
 
+        it "gives one item's facts and next step on one line" $ do
+            let roadmap = roadmapOf (single <> [building "one" lower []])
+                runOver = endedStarts (Map.singleton (SessionId "one") OwnRunOver)
+            nextStepOf roadmap runOver Set.empty lower
+                `shouldBe` ( "its agent ended, and the work is not finished; start it again, on main: "
+                                <> start "lower"
+                           )
+            nextStepOf roadmap runOver Set.empty other `shouldBe` ""
+
         it "names the mode and its guide only while the mode is on" $ do
             hubLines emptyRoadmap Map.empty Set.empty (Just 7)
                 `shouldBe` ["mode: autonomous", "  read references/autonomous.md"]

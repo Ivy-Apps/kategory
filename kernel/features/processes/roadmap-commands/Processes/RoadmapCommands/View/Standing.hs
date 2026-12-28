@@ -1,7 +1,8 @@
 {- | Where each item stands, in words: chief's hub with the next step of each
-item, and the list any run shows its user. One function words them both.
+item, the list any run shows its user, and the one line the watch prints of an
+item. One function words them all.
 -}
-module Processes.RoadmapCommands.View.Standing (hubLines, listLines) where
+module Processes.RoadmapCommands.View.Standing (hubLines, listLines, nextStepOf) where
 
 import Data.List.NonEmpty (NonEmpty (..), groupAllWith)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -58,6 +59,14 @@ listLines roadmap ended noRun = case wordedItems roadmap ended noRun of
                     <> ["needs: " <> names item.after | not (Set.null item.after)]
                     <> foldMap (pure . ("pull request: " <>) . urlText . prUrl) item.pr
                 )
+
+-- | What the hub says of this item and what chief does next, on one line. Empty for one the roadmap does not have.
+nextStepOf :: Roadmap -> Map SessionId Ended -> Set SessionId -> ItemId -> Text
+nextStepOf roadmap ended noRun item =
+    Text.replace ":; " ": " . Text.intercalate "; " $
+        foldMap
+            (\(_, words') -> words'.facts <> words'.next)
+            (filter ((== item) . (.id) . fst) (wordedItems roadmap ended noRun))
 
 wordedItems ::
     Roadmap -> Map SessionId Ended -> Set SessionId -> [(Item, Words)]
