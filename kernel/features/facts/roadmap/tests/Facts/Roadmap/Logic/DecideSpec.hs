@@ -5,7 +5,6 @@ import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Set (Set)
 import Data.Set qualified as Set
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api
@@ -14,7 +13,6 @@ import Facts.Roadmap.Testlib.RoadmapGen (Accepted (..), genAccepted)
 import Hedgehog (cover, diff, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (Sha, knownNonBlank)
 import Test.Hspec (
     Expectation,
@@ -86,18 +84,18 @@ spec = describe "what may be logged of a roadmap" $ do
 
         it "refuses it as a base too" $ do
             ([alone], takenOut) `refusedAs` ItemGraph (Work.Unknown lower)
-            ([alone], building upper [other])
+            ([alone], building "one" upper [other])
                 `refusedAs` ItemGraph (Work.Unknown other)
 
     describe "of a merged item" $ do
         it "refuses every edit, drop and start"
             $ for_
-                [ ItemChanged lower (needing [])
+                [ needing [] lower
                 , ItemDropped lower
                 , ItemMovedFirst lower
                 , ItemPrSet lower otherUrl
                 , CodeTakenOut lower other (knownNonBlank "rebased")
-                , building lower []
+                , building "one" lower []
                 , leftOpenThere
                 ]
             $ \event -> (merged, event) `refusedAs` AlreadyMerged lower
@@ -107,17 +105,19 @@ spec = describe "what may be logged of a roadmap" $ do
 
     describe "of a start" $ do
         it "refuses the branch of an item it does not need" $
-            ([added, ItemAdded (itemOf other), addedUpper], building upper [lower, other])
+            ( [added, ItemAdded (itemOf other), addedUpper]
+            , building "one" upper [lower, other]
+            )
                 `refusedAs` BaseNotNeeded upper (pure other)
 
         it "refuses the branch of an item whose code was taken out" $
-            (stacked <> [takenOut], building upper [lower])
+            (stacked <> [takenOut], building "one" upper [lower])
                 `refusedAs` BaseTakenOut upper (pure lower)
 
     describe "of the needs" $ do
         it "refuses to drop one whose code is in the branch, no needs at all included" $
             for_ [[], [other]] $ \needs ->
-                (ItemAdded (itemOf other) : stacked, ItemChanged upper (needing needs))
+                (ItemAdded (itemOf other) : stacked, needing needs upper)
                     `refusedAs` CodeInBranch upper (pure lower)
 
         it "names every item whose code is in the branch" $
@@ -125,17 +125,17 @@ spec = describe "what may be logged of a roadmap" $ do
                 [ added
                 , ItemAdded (itemOf other)
                 , ItemAdded (itemWith Engineer [lower, other] upper)
-                , building upper [lower, other]
+                , building "one" upper [lower, other]
                 ]
-            , ItemChanged upper (needing [])
+            , needing [] upper
             )
                 `refusedAs` CodeInBranch upper (lower :| [other])
 
         it "drops one once its code was taken out" $
-            needsAfter [takenOut, ItemChanged upper (needing [])] `shouldBe` Right [[], []]
+            needsAfter [takenOut, needing [] upper] `shouldBe` Right [[], []]
 
         it "never drops one that merged with its code in the branch" $
-            (stackedOnMerged, ItemChanged upper (needing []))
+            (stackedOnMerged, needing [] upper)
                 `refusedAs` BaseMerged upper (pure lower)
 
     describe "of code taken out" $ do
@@ -174,14 +174,15 @@ spec = describe "what may be logged of a roadmap" $ do
 
         it "refuses a started item while its pull request is open, seen or not" $
             for_ [[], [seenAs CanMerge]] $ \sightings ->
-                ([added, prSet, building lower []] <> sightings, ItemDropped lower)
+                ([added, prSet, building "one" lower []] <> sightings, ItemDropped lower)
                     `refusedAs` AlreadyStarted lower url
 
         it "takes a started item with no pull request" $
-            prsAfter [added, building lower [], ItemDropped lower] `shouldBe` Right []
+            prsAfter [added, building "one" lower [], ItemDropped lower] `shouldBe` Right []
 
         it "takes a started item whose pull request was seen closed" $
-            prsAfter [added, prSet, building lower [], seenAs Closed, ItemDropped lower]
+            prsAfter
+                [added, prSet, building "one" lower [], seenAs Closed, ItemDropped lower]
                 `shouldBe` Right []
 
     describe "of a park" $ do
@@ -219,7 +220,7 @@ spec = describe "what may be logged of a roadmap" $ do
 
         it "refuses an item that is done once merged, before its merge and after" $
             for_ deploys $ \deploy ->
-                for_ [[added, endsAtMerge], mergedAtEnd] $ \before ->
+                for_ [[added, endsAtMerge lower], mergedAtEnd] $ \before ->
                     (before, deploy) `refusedAs` EndsAtMerge lower
 
         it "takes a live one with no request before it, and after one" $
@@ -227,12 +228,12 @@ spec = describe "what may be logged of a roadmap" $ do
                 landingAfter events `shouldBe` Right (Landed (Landing sha Nothing Live))
   where
     ofLower =
-        [ ItemChanged lower (needing [])
+        [ needing [] lower
         , ItemDropped lower
         , ItemMovedFirst lower
         , prSet
         , CodeTakenOut lower other (knownNonBlank "rebased")
-        , building lower []
+        , building "one" lower []
         , seenAs Merged
         , leftOpenThere
         , needsUser
@@ -242,12 +243,11 @@ spec = describe "what may be logged of a roadmap" $ do
     deploys = [DeployRequested lower, DeployLive lower]
     alone = ItemAdded (itemOf upper)
     addedUpper = ItemAdded (itemWith Engineer [lower] upper)
-    stacked = [added, prSet, addedUpper, building upper [lower]]
+    stacked = [added, prSet, addedUpper, building "one" upper [lower]]
     stackedOnMerged = stacked <> [seenAs Merged]
     takenOut = CodeTakenOut upper lower (knownNonBlank "rebased")
     merged = [added, prSet, seenAs Merged]
-    endsAtMerge = ItemChanged lower (Change Nothing Nothing Nothing Nothing (Just UntilMerged))
-    mergedAtEnd = [added, endsAtMerge, prSet, seenAs Merged]
+    mergedAtEnd = [added, endsAtMerge lower, prSet, seenAs Merged]
     stepOpen = UserStepOpen lower (knownNonBlank "log in")
     needsAfter events = map (Set.toList . (.after)) . items <$> decided (stacked <> events)
     prsAfter events = map (.pr) . items <$> decided events
@@ -263,12 +263,6 @@ refusedAs (before, event) why = case decided before of
     Left early -> expectationFailure ("refused too early: " <> show early)
     Right roadmap -> decide (at 100) event roadmap `shouldBe` Left why
 
--- | The roadmap of these events, each at its place in the list, or the first refusal.
-decided :: [RoadmapEvent] -> Either Refusal Roadmap
-decided =
-    foldM (\roadmap (n, event) -> decide (at n) event roadmap) emptyRoadmap
-        . zip [0 ..]
-
 progresses :: Roadmap -> [(Item, Progress)]
 progresses roadmap = [(item, progressOf roadmap item.id) | item <- items roadmap]
 
@@ -276,10 +270,3 @@ mergedItems :: Roadmap -> Map ItemId (Item, Sha)
 mergedItems roadmap =
     Map.fromList
         [(item.id, (item, landing.head)) | (item, Landed landing) <- progresses roadmap]
-
-building :: ItemId -> [ItemId] -> RoadmapEvent
-building item = ItemBuilding item (SessionId "one") . Set.fromList
-
-needing :: [ItemId] -> Change
-needing needs =
-    Change Nothing Nothing Nothing (Just (Set.fromList needs :: Set ItemId)) Nothing

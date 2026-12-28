@@ -160,20 +160,5 @@ openPark = \case
     Unmerged underway -> underway.park
     Landed landing -> landing.park
 
-isDone :: Until -> Progress -> Bool
-isDone until' = \case
-    Unmerged _ -> False
-    Landed landing -> case until' of
-        UntilMerged -> True
-        UntilLive -> landing.deploy == Live
-
-hasMerged :: Roadmap -> ItemId -> Bool
-hasMerged roadmap item = case progressOf roadmap item of
-    Unmerged _ -> False
-    Landed _ -> True
-
-seenClosed :: Underway -> Bool
-seenClosed underway = ((.seen) <$> underway.sighting) == Just Closed
-
 refuseAny :: (NonEmpty ItemId -> Refusal) -> Set ItemId -> Either Refusal ()
 refuseAny why = traverse_ (Left . why) . nonEmpty . Set.toList
