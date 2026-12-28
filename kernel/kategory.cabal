@@ -468,6 +468,7 @@ library facts-review
     Facts.Review.Api
     Facts.Review.Data.Stored.BodyKind
     Facts.Review.Data.Stored.Cause
+    Facts.Review.Data.Stored.Codec
     Facts.Review.Data.Stored.Conversation
     Facts.Review.Data.Stored.Event
     Facts.Review.Data.Stored.Finding

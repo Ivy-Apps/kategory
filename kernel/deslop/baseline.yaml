@@ -154,7 +154,6 @@
 - kernel#a-stored-event-has-a-codec#lib/facts-feedback/Facts/Feedback/Data/Stored/Event
 - kernel#a-stored-event-has-a-codec#lib/facts-notes/Facts/Notes/Data/Stored/Event
 - kernel#a-stored-event-has-a-codec#lib/facts-requirements/Facts/Requirements/Data/Stored/Event
-- kernel#a-stored-event-has-a-codec#lib/facts-review/Facts/Review/Data/Stored/Event
 - kernel#a-stored-event-has-a-codec#lib/processes-chief-stored/Processes/Chief/Data/Stored/Event
 - kernel#data-is-lowest#lib/facts-review/Facts/Review/Data/Stored/Slot
 - kernel#data-is-lowest#lib/facts-review/Facts/Review/Data/Stored/Step/ReviewRun

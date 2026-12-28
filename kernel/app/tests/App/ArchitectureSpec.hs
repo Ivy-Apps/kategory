@@ -981,6 +981,7 @@ inLayer = \case
         , "Facts.Requirements.Api"
         , "Facts.Requirements.Data.Stored.Event"
         , "Facts.Review.Api"
+        , "Facts.Review.Data.Stored.Codec"
         , "Facts.Review.Data.Stored.Event"
         , "Facts.Review.Data.Stored.ReviewerMove"
         , "Facts.Review.Logic.Evolve"
