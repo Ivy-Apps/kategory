@@ -49,10 +49,10 @@ import Run.Testlib.Store.Fixtures (
     record,
     writeLogs,
  )
-import Shared.Show (tshow)
 import Shared.Stored.Id (AgentId (..), SessionId (..), SpanId (..), runIdText)
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (run, runId)
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn)
