@@ -990,6 +990,7 @@ library processes-poster-testlib
     , kategory:facts-review-testlib
     , kategory:joined-run
     , kategory:shared
+    , kategory:shared-testlib
     , text
     , time
 

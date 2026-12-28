@@ -10,8 +10,8 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Shared.Github.Answer (Hint (..), NotDone (..), classify, serverWait)
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
-import Shared.Stored.HttpStatus (parseHttpStatus)
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Spelled (httpStatus)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -106,9 +106,7 @@ respond :: Natural -> [(Text, Text)] -> ByteString -> RestResult
 respond code fields payload = Responded (response code fields payload)
 
 response :: Natural -> [(Text, Text)] -> ByteString -> RestResponse
-response code fields payload = case parseHttpStatus code of
-    Just status -> RestResponse status (headers fields) payload
-    Nothing -> error ("not an HTTP status: " <> show code)
+response code fields = RestResponse (httpStatus code) (headers fields)
 
 -- | A 429 with this Retry-After, classified.
 retryAfter :: Text -> Either NotDone RestResponse

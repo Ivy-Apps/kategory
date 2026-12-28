@@ -16,7 +16,7 @@ import Facts.Review.Logic.Post (
     PostPlan (..),
     partInline,
  )
-import Facts.Review.Testlib.Fixtures (known, line, round')
+import Facts.Review.Testlib.Fixtures (line, round')
 import Hedgehog (
     Gen,
     annotate,
@@ -90,9 +90,9 @@ import Shared.Effects.Github (Gh, restList, restPost)
 import Shared.Github.Answer (NotDone (Unknown), classify)
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Github.Rest qualified as Rest
-import Shared.Stored.HttpStatus (parseHttpStatus)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Clock (runClockFake)
+import Shared.Testlib.Spelled (httpStatus)
 import Test.Hspec (
     Spec,
     describe,
@@ -544,13 +544,13 @@ stoppedNote comments parts =
 notFound :: RestResponse
 notFound =
     RestResponse
-        (known (parseHttpStatus 404))
+        (httpStatus 404)
         (headers [])
         "{\"message\": \"Not Found\"}"
 
 invalid :: RestResponse
 invalid =
     RestResponse
-        (known (parseHttpStatus 422))
+        (httpStatus 422)
         (headers [])
         "{\"message\": \"Validation Failed\"}"
