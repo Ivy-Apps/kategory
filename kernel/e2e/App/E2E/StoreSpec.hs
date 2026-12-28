@@ -20,7 +20,8 @@ import Data.Time (NominalDiffTime)
 import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Engine.Store.Effects.Impl.Connection (busyWait)
-import Run.Testlib.Projected (projectionRows, projectionTables)
+import Engine.Store.Relation qualified as Relation
+import Run.Testlib.Projected (projectionRows, projectionTables, relationsHeld)
 import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Show (jsonText)
 import Shared.Testlib.Concurrently (allAtOnce, bothAtOnce)
@@ -579,6 +580,33 @@ spec = stateSpec $ \bin hookBin -> do
             schema <-
                 called bin repo ["sql", "SELECT sql FROM sqlite_schema WHERE name = 'runs'"]
             schema `shouldSatisfy` any ("-- One row per run." `Text.isInfixOf`)
+
+        it "answers a query with a wrong column with every table's columns" $ \repo -> do
+            _ <- startedRun bin repo
+            held <- onStore repo relationsHeld
+            let line :: Relation.Relation -> Text
+                line relation =
+                    relation.name <> ": " <> Text.intercalate ", " relation.columns
+            unknown <- state bin repo ["sql", "SELECT nope FROM runs"]
+            (unknown.code, unknown.err)
+                `shouldBe` ( 2
+                           , ["state sql: sql_unknown_name - no such column: nope"]
+                                <> map line held
+                                <> [ "fix: state sql \"SELECT * FROM v_steps LIMIT 5\"  # or any table and columns listed above"
+                                   ]
+                           )
+            Text.length (Text.unlines unknown.err) `shouldSatisfy` (< 10000)
+
+        it "answers a query with a syntax error with SQLite's words alone" $ \repo -> do
+            _ <- startedRun bin repo
+            unparsed <- state bin repo ["sql", "SELECT id FORM runs x"]
+            (unparsed.code, unparsed.err)
+                `shouldBe` ( 2
+                           ,
+                               [ "state sql: sql_error - near \"runs\": syntax error"
+                               , "fix: state sql \"SELECT sql FROM sqlite_schema\"  # it prints every table and view"
+                               ]
+                           )
 
         it "refuses every write, and an ATTACH read-write leaves the log as it was" $ \repo -> do
             _ <- startedRun bin repo

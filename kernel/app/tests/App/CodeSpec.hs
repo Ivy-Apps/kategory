@@ -37,6 +37,7 @@ import Engine.Plan.Work qualified as Work
 import Engine.Run.Rung (Rung (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Store.Query (SqlRefusal (..))
+import Engine.Store.Relation (Relation (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..), Reply (..))
@@ -367,6 +368,7 @@ exceptions =
     [ "sql_not_read_only"
     , "sql_not_one_statement"
     , "sql_error"
+    , "sql_unknown_name"
     , "unknown_event"
     , "file_unreadable"
     , "unknown_item"
@@ -498,7 +500,9 @@ constructorSamples given =
                 [EventRef (runId "a1b2") 3]
            , SqlRefused SqlNotReadOnly
            , SqlRefused SqlNotOneStatement
-           , SqlRefused (SqlError "no such table: nope")
+           , SqlRefused (SqlError "near \"FORM\": syntax error")
+           , SqlRefused
+                (SqlUnknownName "no such table: nope" [Relation "runs" ["id", "flow"]])
            , ReReviewLeft (requirementId 2 :| [])
            , NoRequirement
            , ReviewersPastCap (Reviewer.PastCap 9 8) 1

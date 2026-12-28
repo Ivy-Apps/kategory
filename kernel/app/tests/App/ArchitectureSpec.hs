@@ -998,9 +998,13 @@ inLayer = \case
         [ "Engine.Store.Effects."
         , "Engine.Store.Open"
         ]
-    StoreQuery -> ["Engine.Store.Query"]
+    StoreQuery ->
+        [ "Engine.Store.Query"
+        , "Engine.Store.Relation"
+        ]
     LogEffect ->
-        [ "App.Reports"
+        [ "App.Relations"
+        , "App.Reports"
         , "App.Store.Log"
         ]
     Protocol ->
@@ -1049,6 +1053,7 @@ inLayer = \case
         , "App.Render.Mermaid"
         , "App.Shell"
         , "App.Show"
+        , "App.SqlHelp"
         , "Processes.Chief.View.Inbox"
         , "Processes.Chief.View.Open"
         , "Processes.Chief.View.PullState"

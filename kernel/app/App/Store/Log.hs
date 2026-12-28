@@ -51,9 +51,10 @@ module App.Store.Log (
 ) where
 
 import App.Projections qualified as Registry
+import App.Relations (relations)
 import App.Reports qualified as Report
 import Control.Exception (IOException, throw)
-import Data.Bifunctor (bimap, first)
+import Data.Bifunctor (first)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (traverse_)
 import Data.Int (Int64)
@@ -100,6 +101,7 @@ import Engine.Store.Query (
     groupName,
  )
 import Engine.Store.Refused (Refused (..))
+import Engine.Store.Relation (namesUnknown)
 import Engine.Store.Tsv (Result, terminalLines, tsv)
 import Engine.Store.Upcast (Upcasts, shipped)
 import Facts.Gaps.Data.Stored.Gap (gapSourceText, parseGapText)
@@ -531,7 +533,13 @@ overRows upcasts = \case
             >>= orThrow . first (("a report's gaps: " <>) . Text.unpack) . GapsReport.reported
     ReportUsage bounds run groups ->
         send (Store.Reading (fmap tsv . usageOf bounds run groups))
-    Sql text -> send (Store.Reading (\ro -> bimap sqlRefusal tsv <$> ro.select text []))
+    Sql text ->
+        send
+            ( Store.Reading
+                ( \ro ->
+                    ro.select text [] >>= either (fmap Left . sqlRefusal ro) (pure . Right . tsv)
+                )
+            )
   where
     orThrow = either (throwIO . userError) pure
     logged (raw, stored) = (idIn raw, loggedOf upcasts stored)
@@ -569,11 +577,13 @@ filterOf since run =
         , run = runIdText <$> run
         }
 
-sqlRefusal :: Refused -> SqlRefusal
-sqlRefusal = \case
-    NotReadOnly -> SqlNotReadOnly
-    NotOneStatement -> SqlNotOneStatement
-    Failed why -> SqlError why
+sqlRefusal :: (Monad n) => Store.Reader n -> Refused -> n SqlRefusal
+sqlRefusal ro = \case
+    NotReadOnly -> pure SqlNotReadOnly
+    NotOneStatement -> pure SqlNotOneStatement
+    Failed why
+        | namesUnknown why -> SqlUnknownName why <$> relations ro
+        | otherwise -> pure (SqlError why)
 
 {- | The projections the store keeps, a run's rows in them folded from its
 rows read through these upcasts: none for a run with a row it cannot read
