@@ -382,8 +382,10 @@ library processes-evals
     Processes.Evals.Data.Derived.Run
     Processes.Evals.Logic.Compare
     Processes.Evals.Logic.ExactTest
+    Processes.Evals.View.Baseline
 
   build-depends:
+    , aeson
     , containers
     , kategory:joined-engine
     , kategory:shared
@@ -1164,6 +1166,7 @@ library processes-evals-tests
   other-modules:
     Processes.Evals.Logic.CompareSpec
     Processes.Evals.Logic.ExactTestSpec
+    Processes.Evals.View.BaselineSpec
 
   build-depends:
     , containers
@@ -1174,6 +1177,7 @@ library processes-evals-tests
     , kategory:processes-evals
     , kategory:processes-evals-testlib
     , kategory:shared
+    , kategory:testlib
     , text
 
 library processes-handbacks-tests
