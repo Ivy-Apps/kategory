@@ -129,12 +129,3 @@ reads_only_its_own() {
   [ "$stderr" = "harness-dry-run: no such directory to hide from an eval turn: $skills/gone" ]
   [ ! -e "$dir/ran" ]
 }
-
-@test "without bubblewrap one line says so" {
-  without_bwrap() { PATH=/nonexistent in_wall "$dir" "$dir/repo" "$closure" "$hidden" touch "$dir/ran"; }
-
-  run --separate-stderr without_bwrap
-
-  [ "$status" -eq 1 ]
-  [ "$stderr" = "harness-dry-run: an eval turn needs bubblewrap (bwrap), which runs on Linux only" ]
-}

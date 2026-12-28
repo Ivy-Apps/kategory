@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154,SC2312 # the suite sets eval_tools; a masked failure fails the test around it
 # What the suites here share: the cli as default.nix assembles it, and the
-# programs behind an eval turn's wall. Named probe-* so a change here never splits the probe's key,
-# which leaves out probe* files and suites.
+# programs behind an eval turn's wall. Named probe-* so a change here never
+# splits the probe's key, which leaves out probe* files and suites.
 
 # Writes the fragments, then the cli, under writeShellApplication's options,
 # once per test in setup: a detached run starts it again by its path while

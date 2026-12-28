@@ -17,23 +17,6 @@ eval_env=(
   ANTHROPIC_DEFAULT_FABLE_MODEL=claude-haiku-5-5
 )
 
-# The one row suite $1 has: the turns of a trial, their effort, the harness's
-# programs and skills they must not reach, and their environment.
-suite_settings() {
-  hidden_programs=(tmux) hidden_skills=()
-  case $1 in
-    first-call)
-      turns=(act) effort=low suite_env=(HARNESS_DRY_RUN_CI=red-once)
-      ;;
-    reviewer)
-      turns=(bug twin) effort=medium suite_env=(CLAUDE_CODE_DISABLE_CLAUDE_MDS=1)
-      # A reviewer that starts or messages other agents is no lone reviewer.
-      hidden_programs+=(chief claude-relay) hidden_skills+=(chief)
-      ;;
-    *) refuse_eval "no eval suite $1" ;;
-  esac
-}
-
 # eval_turns <harness> <suite dir> <out dir> <trials>
 # Runs every case of the suite <trials> times, six trials at once, and prints
 # `<case>/<trial>/<turn> <ending>` as each turn ends. A graded turn leaves
@@ -48,7 +31,7 @@ suite_settings() {
 eval_turns() {
   local harness=$1 suite_dir=$2 out=$3 trials=$4
   local turns effort hidden_programs hidden_skills suite_env
-  local runtime_path skills_dir scratch held case_file trial started=0
+  local runtime_path skills_dir scratch held case_file trial running=0
 
   mkdir -p "$out"
   held=$(ls -A "$out")
@@ -71,16 +54,36 @@ eval_turns() {
   set -m
   for case_file in "$suite_dir"/*/case.json; do
     for ((trial = 1; trial <= trials; trial++)); do
-      if ((started >= 6)); then wait -n || exit 1; fi
+      if ((running == 6)); then
+        wait -n || exit 1
+        running=$((running - 1))
+      fi
       # 9: the caller's config lock, which no turn may hold on to.
       eval_trial "${case_file%/*}" "$trial" 9>&- &
-      started=$((started + 1))
+      running=$((running + 1))
     done
   done
-  for ((trial = started < 6 ? started : 6; trial > 0; trial--)); do wait -n || exit 1; done
+  for (( ; running > 0; running--)); do wait -n || exit 1; done
   set +m
   trap - EXIT
   stop_trials "$scratch"
+}
+
+# The one row suite $1 has: the turns of a trial, their effort, the harness's
+# programs and skills they must not reach, and their environment.
+suite_settings() {
+  hidden_programs=(tmux) hidden_skills=()
+  case $1 in
+    first-call)
+      turns=(act) effort=low suite_env=(HARNESS_DRY_RUN_CI=red-once)
+      ;;
+    reviewer)
+      turns=(bug twin) effort=medium suite_env=(CLAUDE_CODE_DISABLE_CLAUDE_MDS=1)
+      # A reviewer that starts or messages other agents is no lone reviewer.
+      hidden_programs+=(chief claude-relay) hidden_skills+=(chief)
+      ;;
+    *) refuse_eval "no eval suite $1" ;;
+  esac
 }
 
 # Ends the run, before a paid turn, when the wall does not start or a command

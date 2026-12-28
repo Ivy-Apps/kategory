@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# shellcheck disable=SC2016,SC2154,SC2312 # eval_setup sets the paths;a stub's body expands when the stub runs; a masked failure fails the assertion around it
+# shellcheck disable=SC2016,SC2030,SC2031,SC2154,SC2312 # eval_setup sets the paths; run sets status and stderr in the test's own shell; a stub's body expands when the stub runs; a masked failure fails the assertion around it
 # Whole eval runs behind a fake bwrap, so CI can run them: how turns end, what
 # they run under and what the runner refuses. What the wall hides is
 # eval-wall.bats.
@@ -138,14 +138,14 @@ every_world_has() {
   done
 }
 
-@test "each suite's every turn and subagent runs on Haiku, at the suite's effort and as its role" {
-  local haiku=(ANTHROPIC_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1
-    ANTHROPIC_DEFAULT_{OPUS,SONNET,FABLE}_MODEL=claude-haiku-5-5)
+haiku=(ANTHROPIC_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1
+  ANTHROPIC_DEFAULT_{OPUS,SONNET,FABLE}_MODEL=claude-haiku-5-5)
+
+@test "a first-call turn and its subagents run on Haiku, at low effort" {
   a_case first-call c clean
-  a_case reviewer c clean
-  echo '{"role":"blockers-reviewer"}' >"$BATS_TEST_TMPDIR/evals/reviewer/c/case.json"
 
   run eval_run first-call
+
   [ "$output" = "c/1/act ended" ]
   every_world_has env "${haiku[@]}" CLAUDE_CODE_EFFORT_LEVEL=low HARNESS_DRY_RUN_CI=red-once
   [ "$(cat "$TMPDIR"/*/argv)" = "--model
@@ -157,9 +157,14 @@ auto
 --output-format
 stream-json
 --verbose" ]
+}
 
-  rm -r "${TMPDIR:?}"/* "$out"
+@test "a reviewer's turns and their subagents run on Haiku, at medium effort and as its role" {
+  a_case reviewer c clean
+  echo '{"role":"blockers-reviewer"}' >"$BATS_TEST_TMPDIR/evals/reviewer/c/case.json"
+
   run eval_run reviewer
+
   [ "$output" = "c/1/bug ended
 c/1/twin ended" ]
   every_world_has env "${haiku[@]}" CLAUDE_CODE_EFFORT_LEVEL=medium CLAUDE_CODE_DISABLE_CLAUDE_MDS=1
@@ -184,67 +189,74 @@ c/1/twin ended" ]
   run -1 grep -qx 9 "$TMPDIR"/*/fds
 }
 
-@test "a harness without what the suite hides is refused before a seed" {
-  a_case reviewer c clean
-  mv "$harness/skills/chief" "$harness/skills/renamed"
-  run --separate-stderr eval_run reviewer
-  [ "$status" -eq 1 ]
-  [ "$stderr" = "harness-dry-run: no such directory to hide from an eval turn: $harness/skills/chief" ]
+# --- refusals
 
-  rm "$BATS_TEST_TMPDIR/chief/bin/chief"
-  run --separate-stderr eval_run reviewer
+# Runs suite $1 and expects it refused before a seed, with $2 alone on stderr.
+refused_with() {
+  a_case "$1" c clean
+  run --separate-stderr eval_run "$1"
   [ "$status" -eq 1 ]
-  [ "$stderr" = "harness-dry-run: the harness has no chief to hide from an eval turn" ]
-  [ ! -e "$BATS_TEST_TMPDIR/evals/reviewer/c/bug.tries" ]
+  [ "$stderr" = "$2" ] || fail "stderr: $stderr"
+  run ! ls "$BATS_TEST_TMPDIR/evals/$1/c"/*.tries
 }
 
-@test "a wall that hides nothing is refused before a seed" {
+@test "an unknown suite is refused" {
+  refused_with nope "harness-dry-run: no eval suite nope"
+}
+
+@test "an out dir that holds files is refused" {
+  mkdir "$out"
+  touch "$out/meta.json"
+
+  refused_with first-call "harness-dry-run: $out holds files already"
+}
+
+@test "a harness that names no runtime is refused" {
+  echo "exit 1" >"$harness/bin/claude-kategory"
+
+  refused_with first-call "harness-dry-run: $harness/bin/claude-kategory names no runtime_path or no skills_dir"
+}
+
+@test "a harness without a skill the suite hides is refused" {
+  mv "$harness/skills/chief" "$harness/skills/renamed"
+
+  refused_with reviewer "harness-dry-run: no such directory to hide from an eval turn: $harness/skills/chief"
+}
+
+@test "a harness without a program the suite hides is refused" {
+  rm "$BATS_TEST_TMPDIR/chief/bin/chief"
+
+  refused_with reviewer "harness-dry-run: the harness has no chief to hide from an eval turn"
+}
+
+@test "a wall that hides nothing is refused, and nothing stays behind" {
   fake_wall leaks
-  a_case first-call c clean
 
-  run --separate-stderr eval_run first-call
+  refused_with first-call "harness-dry-run: the wall hides nothing: a file planted outside the trial can be read inside"
 
-  [ "$status" -eq 1 ]
-  [ "$stderr" = "harness-dry-run: the wall hides nothing: a file planted outside the trial can be read inside" ]
-  [ ! -e "$BATS_TEST_TMPDIR/evals/first-call/c/act.tries" ]
-  # Nothing stays behind, the planted file neither.
   [ -z "$(ls -A "$TMPDIR")" ]
   [ -z "$(ls -A "$out")" ]
 }
 
-@test "a wall that does not start is refused before a seed, not taken for one that hides" {
+@test "a wall that does not start is refused, not taken for one that hides" {
   stub bwrap 'echo "bwrap: no namespaces here" >&2; exit 1'
-  a_case first-call c clean
 
-  run --separate-stderr eval_run first-call
+  refused_with first-call "bwrap: no namespaces here"
+}
+
+@test "a machine without bubblewrap is refused" {
+  # shellcheck source=apps/harness-dry-run/wall.sh
+  source "$BATS_TEST_DIRNAME/wall.sh"
+  # Not a whole run, which could find the machine's own bwrap.
+  without_bwrap() { PATH=/nonexistent in_wall "$TMPDIR" "$TMPDIR" /dev/null /dev/null true; }
+
+  run --separate-stderr without_bwrap
 
   [ "$status" -eq 1 ]
-  [ "$stderr" = "bwrap: no namespaces here" ]
-  [ ! -e "$BATS_TEST_TMPDIR/evals/first-call/c/act.tries" ]
+  [ "$stderr" = "harness-dry-run: an eval turn needs bubblewrap (bwrap), which runs on Linux only" ]
 }
 
 # --- the run
-
-@test "a harness that names no runtime, an unknown suite and a filled out dir are refused before a seed" {
-  a_case first-call c clean
-  a_case nope c clean
-  run --separate-stderr eval_run nope
-  [ "$status" -eq 1 ]
-  [ "$stderr" = "harness-dry-run: no eval suite nope" ]
-
-  mkdir -p "$out"
-  touch "$out/meta.json"
-  run --separate-stderr eval_run first-call
-  [ "$status" -eq 1 ]
-  [ "$stderr" = "harness-dry-run: $out holds files already" ]
-
-  rm "$out/meta.json"
-  echo "exit 1" >"$harness/bin/claude-kategory"
-  run --separate-stderr eval_run first-call
-  [ "$status" -eq 1 ]
-  [ "$stderr" = "harness-dry-run: $harness/bin/claude-kategory names no runtime_path or no skills_dir" ]
-  [ ! -e "$BATS_TEST_TMPDIR/evals/first-call/c/act.tries" ]
-}
 
 @test "six trials run at once and never a seventh" {
   # Each waits until six run, stays a while beside them and notes how many.

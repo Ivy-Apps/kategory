@@ -21,13 +21,14 @@ eval_setup() {
   mkdir -p "$harness/bin" "$harness/skills/chief" "$harness/skills/other"
   echo "chief text" >"$harness/skills/chief/SKILL.md"
   echo "other text" >"$harness/skills/other/SKILL.md"
-  local name runtime_path=$harness/bin
+  local name package runtime_path=$harness/bin
   for name in chief claude-relay tmux; do
-    mkdir -p "$BATS_TEST_TMPDIR/$name/bin"
-    printf '#!%s\necho %s runs\n' "$BASH" "$name" >"$BATS_TEST_TMPDIR/$name/bin/$name"
-    chmod +x "$BATS_TEST_TMPDIR/$name/bin/$name"
-    runtime_path+=:$BATS_TEST_TMPDIR/$name/bin
-    echo "$BATS_TEST_TMPDIR/$name" >>"$BATS_TEST_TMPDIR/closure"
+    package=$BATS_TEST_TMPDIR/$name
+    mkdir -p "$package/bin"
+    printf '#!%s\necho %s runs\n' "$BASH" "$name" >"$package/bin/$name"
+    chmod +x "$package/bin/$name"
+    runtime_path+=:$package/bin
+    echo "$package" >>"$BATS_TEST_TMPDIR/closure"
   done
   echo "$harness" >>"$BATS_TEST_TMPDIR/closure"
   {
