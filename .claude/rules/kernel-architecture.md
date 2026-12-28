@@ -67,7 +67,8 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- No feature has an `Api.hs`: callers import the modules inside it.
+- Only `processes/handover` has an `Api.hs`, and only for its pages. Callers of
+  anything else import the modules inside the feature.
 - No feature has a `Logic/Decide`, only `facts/review` has a `Logic/Evolve`,
   and only `facts/questions` a `Data/Derived/`: `Run.Fold` still does that work.
 - A few modules import a rank above their own, such as `Run.Caller`.
