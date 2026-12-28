@@ -31,13 +31,10 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
         traverse_ (roadmap repo . add) ["log", "handover --after log", "docs"]
 
         listed repo
-            `shouldReturn` [ "log: ready"
-                           , "  on main"
-                           , "handover: waiting"
-                           , "  waits for log"
+            `shouldReturn` [ "log: no draft PR"
+                           , "handover: no draft PR"
                            , "  needs: log"
-                           , "docs: ready"
-                           , "  on main"
+                           , "docs: no draft PR"
                            ]
 
     it "gives chief the same roadmap when it takes an architect's twice" $ \repo -> do
@@ -51,7 +48,7 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
 
         first `shouldBe` ["added log", "added handover"]
         again `shouldBe` ["no new items in run " <> Text.pack run]
-        statuses once `shouldBe` ["log: ready", "handover: waiting"]
+        statuses once `shouldBe` ["log: no draft PR", "handover: no draft PR"]
         listed repo `shouldReturn` once
 
     it
@@ -72,7 +69,9 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
                            , "  role here: engineer; there: 10x-engineer"
                            , "  to make it as there: state roadmap change log --role 10x-engineer"
                            ]
-            statuses <$> listed repo `shouldReturn` ["log: ready", "docs: ready"]
+            statuses
+                <$> listed repo
+                    `shouldReturn` ["log: no draft PR", "docs: no draft PR"]
 
     it "refuses a cycle, an unknown item and a reused id, each with its fix" $ \repo -> do
         _ <- flowRun bin repo "architect"
@@ -82,7 +81,7 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
 
         for_
             [ ("change log --after handover", "in a cycle", "state roadmap change ")
-            , ("change nope --first", "it is not in the roadmap", "state roadmap  # ")
+            , ("change nope --first", "the roadmap never had this item", "state roadmap  # ")
             , (add "log", "an item of that id already", "state roadmap change log ")
             , (add "old", "a dropped id is never used again", "state roadmap add ")
             ]
@@ -103,7 +102,9 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
             , add "ui --after api"
             , add "docs --after ui"
             , add "old"
-            , "change api --pr " <> prUrlString
+            , drafted "api" 1
+            , drafted "ui" 2
+            , drafted "docs" 3
             ]
         loggedByHand bin repo run $
             OlderEvent
@@ -112,18 +113,22 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
                 "{\"item\":\"api\",\"session_id\":\"s9\",\"bases\":[]}"
         statuses
             <$> listed repo
-                `shouldReturn` ["api: started", "ui: waiting", "docs: waiting", "old: ready"]
+                `shouldReturn` ["api: started", "ui: waiting", "docs: waiting", "old: no draft PR"]
 
         traverse_
             (roadmap repo)
-            [add "cli", "change docs --after none --first", "drop old"]
+            [ add "cli"
+            , drafted "cli" 4
+            , "change docs --after none --first"
+            , "drop old"
+            ]
         statuses
             <$> listed repo
                 `shouldReturn` ["docs: ready", "api: started", "ui: waiting", "cli: ready"]
 
         loggedByHand bin repo run . OlderEvent 1 "roadmap_pr_seen" $
             "{\"item\":\"api\",\"pr_url\":\""
-                <> prUrl
+                <> Text.pack (pullUrl 1)
                 <> "\",\"head_sha\":\"0123456789abcdef0123456789abcdef01234567\",\"seen\":{\"kind\":\"merged\"}}"
         statuses
             <$> listed repo
@@ -150,6 +155,13 @@ briefedAdd :: FilePath -> Repo -> IO (String -> String)
 briefedAdd bin repo = do
     brief <- storedBrief bin repo
     pure (\item -> "add " <> item <> " --role engineer --brief " <> brief)
+
+-- | The @change@ that gives an item its draft pull request, of this number: without one, none is ready.
+drafted :: String -> Int -> String
+drafted item number = "change " <> item <> " --pr " <> pullUrl number
+
+pullUrl :: Int -> String
+pullUrl number = "https://github.com/o/r/pull/" <> show number
 
 -- | A brief the worktree's run stored, as its log line names it.
 storedBrief :: FilePath -> Repo -> IO String
