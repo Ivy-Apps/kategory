@@ -84,7 +84,8 @@ flowchart LR
   on a neutral contract: one event in as JSON, one result or nothing out
   (`agent_hook.py`). One dispatcher per event runs the matching hooks in
   `order` and folds their results as a monoid: deny wins, contexts join, a
-  rewritten input reaches the next hook. `.claude/rules/agents-frontend.md`
+  rewritten input reaches the next hook. After the answer, each blocker of a
+  call becomes its own `toolDenied` event. `.claude/rules/agents-frontend.md`
   holds the details.
 - **Each backend maps its events onto the contract.** Claude Code's mapping
   and adapter are `programs/claude-code/codegen/hooks.nix` and

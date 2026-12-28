@@ -67,7 +67,12 @@ eval error. A profile's `hooks` lists module files; `fold` turns them into each
 event's hooks in order. `agent_hook.py` is the neutral contract and the
 dispatcher a backend's adapter calls once per event: deny wins, contexts join,
 rewritten input reaches the next hook, and so does `denied`, whether a hook
-before it denied the call. A hook fails open and tells. A backend
+before it denied the call. A hook fails open and tells, but a `toolDenied`
+hook's failure is dropped: the agent has its answer. `toolDenied` is a blocked
+call, one event per blocker with its own `reason`, sent after the answer is
+flushed. Its `denier` is a `guard` (any hook that denied) or the harness's own
+`reviewer`; its `denied` is the shell command as asked, or another tool's name
+without its input. A backend
 fills `history`, `context`, a subagent's `agent.prompt` (the text it was
 spawned with, the kernel's bind key), `response_model` (the
 model that answered, `gen_ai.response.model`; null when only the requested
