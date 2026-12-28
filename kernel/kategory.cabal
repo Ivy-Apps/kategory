@@ -72,6 +72,7 @@ library shared
     Shared.Effects.Impl.Github
     Shared.Effects.Impl.Random
     Shared.Effects.Random
+    Shared.Github.Answer
     Shared.Github.GraphQl
     Shared.Github.PrView
     Shared.Github.Rest
@@ -1005,6 +1006,7 @@ library shared-tests
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
     Shared.Effects.RandomSpec
+    Shared.Github.AnswerSpec
     Shared.ShellCommandSpec
     Shared.ShowSpec
     Shared.Stored.ArtifactSpec

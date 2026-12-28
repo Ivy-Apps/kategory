@@ -44,21 +44,20 @@ import Processes.Poster.Logic.Ledger (
     postedRounds,
  )
 import Processes.Poster.Logic.Wait (
-    Class (..),
     Deadline,
     Failures,
-    Hint (NoHint),
     Reason,
     Wait (..),
-    classify,
     failedAgain,
     next,
     oneFailure,
  )
 import Processes.Poster.Workflows.GitHub (Write (..))
 import Shared.Backoff (Fraction)
-import Shared.Github.Rest (RestResponse, RestResult)
+import Shared.Github.Answer (Hint (NoHint), NotDone (..), classify, says)
+import Shared.Github.Rest (RestResponse (..), RestResult)
 import Shared.Show (counted)
+import Shared.Stored.HttpStatus (HttpStatus (statusCode))
 
 -- | The poster's next move. Each continuation takes the time its result came.
 data Action
@@ -220,13 +219,13 @@ paced at lastWrite action = case lastWrite of
 wrote ::
     Poster -> PartPlan -> [PartPlan] -> UTCTime -> Fraction -> RestResult -> Action
 wrote poster part rest at share result = case classify result of
-    Ok _ -> proceed at settled (advance part rest)
-    RateLimited hint -> retry hint (\woke again -> proceed woke again (part : rest)) stop
+    Right _ -> proceed at settled (advance part rest)
+    Left (RateLimited hint) -> retry hint (\woke again -> proceed woke again (part : rest)) stop
     -- It may have landed: list again before the next try, or before the last
     -- try of a review, which must not repeat a landed one. A list that shows
     -- it landed ends its tries: the next write starts afresh, or the poster
     -- is done.
-    Unknown hint ->
+    Left (Unknown hint) ->
         retry
             hint
             ( \_ again -> relist (\listedAt parts -> proceed listedAt (tries parts again) parts)
@@ -235,10 +234,11 @@ wrote poster part rest at share result = case classify result of
                 [] -> Done
                 parts -> giveUp listedAt written parts why
             )
-    Unresolvable response -> case split part of
-        Just smaller -> proceed at settled (smaller : rest)
-        Nothing -> stop (Refused response)
-    Failed response -> stop (Refused response)
+    Left (Failed response)
+        | unresolvable response
+        , Just smaller <- split part ->
+            proceed at settled (smaller : rest)
+        | otherwise -> stop (Refused response)
   where
     written = poster {lastWrite = Just at}
     settled = written {failures = Nothing}
@@ -265,6 +265,11 @@ advance part rest = maybe rest (\tasks -> part {next = Commenting tasks} : rest)
     after = case part.next of
         Reviewing _ _ tasks -> tasks
         Commenting (_ :| tasks) -> tasks
+
+-- | Whether GitHub could not place a comment: its anchor is not in the diff.
+unresolvable :: RestResponse -> Bool
+unresolvable response =
+    response.status.statusCode == 422 && says "could not be resolved" response
 
 {- | The part with its next write split as GitHub could not place it, or
 nothing when the write holds no anchor to split.
@@ -327,12 +332,11 @@ lastReview why try' = \case
     inline -> Write (try' inline) $ \wroteAt _ result ->
         let alonePaced = paced wroteAt (Just wroteAt) alone
          in case classify result of
-                Ok _ -> GaveUp why
+                Right _ -> GaveUp why
                 -- It may have landed: a second try could post the summary twice.
-                Unknown _ -> GaveUp why
-                RateLimited _ -> alonePaced
-                Unresolvable _ -> alonePaced
-                Failed _ -> alonePaced
+                Left (Unknown _) -> GaveUp why
+                Left (RateLimited _) -> alonePaced
+                Left (Failed _) -> alonePaced
   where
     alone = Write (try' []) (lastTry why)
 

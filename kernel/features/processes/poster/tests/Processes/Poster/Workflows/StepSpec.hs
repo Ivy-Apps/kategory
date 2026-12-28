@@ -1,6 +1,7 @@
 module Processes.Poster.Workflows.StepSpec (spec) where
 
 import Data.Bifunctor (first)
+import Data.Either (isLeft)
 import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -39,10 +40,8 @@ import Processes.Poster.Logic.Ledger (
     partsCap,
  )
 import Processes.Poster.Logic.Wait (
-    Class (..),
     Deadline (..),
     Reason (..),
-    classify,
  )
 import Processes.Poster.Testlib.Fixtures (
     Place (..),
@@ -88,6 +87,7 @@ import Processes.Poster.Workflows.Step (Action (..), Stopped (..), post)
 import Shared.Backoff (fraction)
 import Shared.Effects.Clock (Clock, now, sleep)
 import Shared.Effects.Github (Gh, restList, restPost)
+import Shared.Github.Answer (NotDone (Unknown), classify)
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Github.Rest qualified as Rest
 import Shared.Stored.HttpStatus (parseHttpStatus)
@@ -284,6 +284,20 @@ spec = do
                                 _ -> expectationFailure "a paced last try"
                         _ -> expectationFailure "a write of part 2"
                     _ -> expectationFailure "a list first"
+        it "gives up on a 422 about anything but an anchor, splitting nothing" $
+            case post deadline (capPlan onePart) of
+                List continue -> case continue midnight (fraction 0) (Right (Observed [] [])) of
+                    Write _ refuse -> case refuse midnight (fraction 0) (Responded invalid) of
+                        Sleep _ andThen -> case andThen midnight of
+                            Write lastTry _ ->
+                                lastTry
+                                    `shouldBe` Review
+                                        ("Summary 1\n\n" <> stoppedNote 0 0)
+                                        [inlineAt 1 "a.hs" (oneLine (line 2))]
+                            _ -> expectationFailure "a last try of part 1's review"
+                        _ -> expectationFailure "a paced last try"
+                    _ -> expectationFailure "a write of part 1"
+                _ -> expectationFailure "a list first"
         it
             "places every comment where GitHub can, each once, splitting at most 2k times"
             $ hedgehog
@@ -439,14 +453,7 @@ writesWithLines = length . filter carries . writes
 
 -- | Whether GitHub refused the run's last write.
 lastRefused :: Run -> Bool
-lastRefused run = any (refused . classify) (lastN 1 [result | Wrote {result} <- run.events])
-  where
-    refused = \case
-        Ok _ -> False
-        RateLimited _ -> True
-        Unresolvable _ -> True
-        Unknown _ -> True
-        Failed _ -> True
+lastRefused run = any (isLeft . classify) (lastN 1 [result | Wrote {result} <- run.events])
 
 -- | Whether the run's last write is a review naming what is not posted.
 lastIsNote :: Run -> Bool
@@ -478,7 +485,7 @@ listsAfterUnknown = \case
     [] -> True
   where
     unknown result = case classify result of
-        Unknown _ -> True
+        Left (Unknown _) -> True
         _ -> False
     isWriteOrList = \case
         Slept _ -> False
@@ -540,3 +547,10 @@ notFound =
         (known (parseHttpStatus 404))
         (headers [])
         "{\"message\": \"Not Found\"}"
+
+invalid :: RestResponse
+invalid =
+    RestResponse
+        (known (parseHttpStatus 422))
+        (headers [])
+        "{\"message\": \"Validation Failed\"}"
