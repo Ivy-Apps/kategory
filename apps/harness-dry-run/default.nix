@@ -3,6 +3,7 @@
 # login` logs it in once; `--detach` and `wait` run one past a tool call's
 # time limit. `harness-dry-run probe <flow> <fuel>` diffs the committed HEAD's
 # checks with main's stored runs, running main only when none are stored.
+# `harness-dry-run eval <suite>` compares its evals with main's baseline.
 # Linux only, like the factory that installs it.
 {
   pkgs,
@@ -10,7 +11,8 @@
   claude-code,
   # claude-kategory, overridable: the dry run's harness is it with the fake gh.
   kategory,
-  # The grader's path, as a string. For the evals check alone: no harness has it.
+  # The grader's path, as a string. For the cli and the evals check: no harness
+  # has it.
   harnessEval,
 }:
 
@@ -146,12 +148,14 @@ rec {
         (pkgs.lib.toShellVars {
           claude_bin = "${claude-code}/bin/claude";
           eval_tools = "${evalTools}";
+          harness_eval = harnessEval;
         })
       ]
       ++ map shellCheck.fragment [
         ./drive.sh
         ./wall.sh
         ./eval.sh
+        ./eval-suite.sh
         ./probe-store.sh
         ./probe.sh
         ./harness-dry-run.sh

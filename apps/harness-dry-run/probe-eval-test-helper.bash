@@ -1,11 +1,12 @@
 # shellcheck shell=bash disable=SC2016,SC2034,SC2154,SC2312 # a stub's body expands when the stub runs; the suites read the variables; bats sets output and stderr; a masked failure fails the test around it
-# What the two eval suites share: whole eval runs with a fake client, whose
+# What the eval suites share: whole eval runs with a fake client, whose
 # prompt is the script of what it does. The suite picks the wall. Named probe-*
 # for the reason probe-test-helper.bash gives.
 
 # The bash the cli has, which the two checks name in RUNTIME_SHELL. bats runs on
 # another one, whose readline builtins, such as compgen, the cli's lacks.
-setup_file() {
+setup_file() { find_runtime_shell; }
+find_runtime_shell() {
   if [[ -z ${RUNTIME_SHELL-} ]]; then
     RUNTIME_SHELL=$(nix build --no-link --print-out-paths --inputs-from "$BATS_TEST_DIRNAME/../.." \
       'nixpkgs#runtimeShellPackage^out')/bin/bash
@@ -29,18 +30,57 @@ eval_setup() {
   # A harness, and the tmux a turn must not reach in a store path of its own.
   harness="$BATS_TEST_TMPDIR/harness"
   local tmux=$BATS_TEST_TMPDIR/tmux
-  mkdir -p "$harness/bin" "$tmux/bin"
+  mkdir -p "$tmux/bin"
   printf '#!%s\necho tmux runs\n' "$BASH" >"$tmux/bin/tmux"
-  {
-    printf '#!%s\nruntime_path=%s\n' "$BASH" "$harness/bin:$tmux/bin"
-    client
-  } >"$harness/bin/claude-kategory"
-  chmod +x "$tmux/bin/tmux" "$harness/bin/claude-kategory"
+  chmod +x "$tmux/bin/tmux"
+  make_harness "$harness" "$tmux"
   printf '%s\n' "$harness" "$tmux" >>"$BATS_TEST_TMPDIR/closure"
 
   stub nix-store "cat '$BATS_TEST_TMPDIR/closure'"
   # The wait before a second try.
   stub sleep "echo \"\$*\" >>'$BATS_TEST_TMPDIR/slept'"
+}
+
+# A harness at $1 with the fake client and the tmux of $2. $3: script that the
+# client runs first, such as a function for its prompts.
+make_harness() {
+  mkdir -p "$1/bin"
+  {
+    printf '#!%s\nruntime_path=%s\n' "$BASH" "$1/bin:$2/bin"
+    echo "${3-}"
+    client
+  } >"$1/bin/claude-kategory"
+  chmod +x "$1/bin/claude-kategory"
+}
+
+# bwrap without its namespaces, which GitHub's runner refuses: the command runs
+# in --chdir's folder and dies with its caller, and so does all it started.
+# With $1 `hides`, a file named to the command is not there, as all files of
+# the machine; with `leaks` it is. eval-wall.bats and wall.bats have the real one.
+fake_wall() {
+  cat >"$BATS_TEST_TMPDIR/fake-bwrap" <<'EOF'
+wall=$1
+shift
+# The mount options, which bwrap reads to their end.
+mapfile -d '' -t _ <&3
+while [[ $1 != -- ]]; do
+  if [[ $1 == --chdir ]]; then cd "$2"; fi
+  shift
+done
+command=("$2")
+for arg in "${@:3}"; do
+  if [[ $wall == hides && -f $arg ]]; then arg=/hidden; fi
+  command+=("$arg")
+done
+# A process group of its own, so that one signal stops all of it. None is left
+# when the command ended with all it started.
+set -m
+trap 'kill -KILL -- "-$!" 2>/dev/null' EXIT
+trap 'exit 143' TERM
+"${command[@]}" 3<&- 4<&- &
+wait "$!"
+EOF
+  stub bwrap "exec '$(type -P setpriv)' --pdeathsig TERM '$BASH' '$BATS_TEST_TMPDIR/fake-bwrap' $1 \"\$@\""
 }
 
 # The fake client: it records how it was started in its world, then runs its
@@ -50,9 +90,10 @@ client() {
 cd "$HOME/.."
 env >env
 printf '%s\n' "$@" >argv
-init() { echo '{"type":"system","subtype":"init"}'; }
+init() { echo '{"type":"system","subtype":"init","model":"claude-haiku-5-5","claude_code_version":"2.1.357"}'; }
 text() { echo '{"type":"assistant","message":{"content":[{"type":"text","text":"a  b"}]},"parent_tool_use_id":null}'; }
 call() { echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]},"parent_tool_use_id":null}'; }
+runs() { printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"%s"}}]},"parent_tool_use_id":null}\n' "$1"; }
 two_calls() { echo '{"type":"assistant","message":{"content":[{"type":"tool_use"},{"type":"tool_use"}]},"parent_tool_use_id":null}'; }
 subagent_call() { echo '{"type":"assistant","message":{"content":[{"type":"tool_use"}]},"parent_tool_use_id":"toolu_1"}'; }
 api_retry() { echo '{"type":"system","subtype":"api_retry","error":"overloaded"}'; }

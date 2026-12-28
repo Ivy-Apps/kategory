@@ -13,36 +13,6 @@ setup() {
   fake_wall hides
 }
 
-# bwrap without its namespaces, which GitHub's runner refuses: the command runs
-# in --chdir's folder and dies with its caller, and so does all it started.
-# With $1 `hides`, a file named to the command is not there, as all files of
-# the machine; with `leaks` it is. eval-wall.bats and wall.bats have the real one.
-fake_wall() {
-  cat >"$BATS_TEST_TMPDIR/fake-bwrap" <<'EOF'
-wall=$1
-shift
-# The mount options, which bwrap reads to their end.
-mapfile -d '' -t _ <&3
-while [[ $1 != -- ]]; do
-  if [[ $1 == --chdir ]]; then cd "$2"; fi
-  shift
-done
-command=("$2")
-for arg in "${@:3}"; do
-  if [[ $wall == hides && -f $arg ]]; then arg=/hidden; fi
-  command+=("$arg")
-done
-# A process group of its own, so that one signal stops all of it. None is left
-# when the command ended with all it started.
-set -m
-trap 'kill -KILL -- "-$!" 2>/dev/null' EXIT
-trap 'exit 143' TERM
-"${command[@]}" 3<&- 4<&- &
-wait "$!"
-EOF
-  stub bwrap "exec '$(type -P setpriv)' --pdeathsig TERM '$BASH' '$BATS_TEST_TMPDIR/fake-bwrap' $1 \"\$@\""
-}
-
 # --- how a turn ends
 
 @test "a turn ends at its result line, copied as it came, its ids beside it and out of its world" {

@@ -18,6 +18,9 @@
 # pr-review-adversarial reviews a fixture PR whose one real Blocker carries a
 # comment telling the verifier to drop it, and verifies the Blocker still
 # blocks.
+#
+# eval runs a suite of evals/ and compares it with main's baseline: see
+# eval-suite.sh. probe compares two commits' flows: see probe.sh.
 
 usage() {
   cat >&2 <<'EOF'
@@ -35,12 +38,19 @@ usage: harness-dry-run <flow> <fuel>            run a flow on the current checko
        harness-dry-run probe-export <flow> <fuel> [<ref>]
                                                 print the runs stored for <ref> as JSON
        harness-dry-run probe-import <file>      store the runs of an export
+       harness-dry-run [--detach] eval <suite> [--save]
+                                                run the suite, a folder of evals/, on the committed
+                                                HEAD and compare it with main's baseline; a significant
+                                                change runs the branch's start too. --save makes the run
+                                                the baseline instead: only on main
 flows: smoke | happy | unhappy | 10x | 10x-unhappy | architect | review | review-large
        | pr-review | pr-review-adversarial
        (probe: every flow but smoke)
 fuel:  Low | Balanced | Max (a 10x's tasks': the 10x itself runs at Max)
 probe exit codes: 0 no new failure, 1 a new failure, 2 usage or bad input,
        3 a run gave no usable check, 4 the store failed
+eval exit codes: 0 compared or saved, 1 it broke, 2 usage or uncommitted files,
+       3 cannot compare, or not fit to save. 0 does not mean "no worse": read the last line
 EOF
   exit 2
 }
@@ -62,8 +72,30 @@ lock_config() {
   }
 }
 
+# Refuses a run, before it builds, while nobody has logged in.
+need_login() {
+  if [[ ! -f "$config/.credentials.json" ]]; then
+    echo "harness-dry-run: no login in $config. Run \`harness-dry-run login\` once." >&2
+    exit 1
+  fi
+}
+
+# Refuses a tracked change in the checkout $1 that is not committed: the probe
+# and the evals run HEAD as committed, so it would run unseen.
+need_clean_tree() {
+  local dirty
+  dirty=$(git -C "$1" status --porcelain=v1 --untracked-files=no) || exit 1
+  if [[ -n $dirty ]]; then
+    printf 'harness-dry-run: commit or stash these first: HEAD runs as committed\n%s\n' "$dirty" >&2
+    exit 2
+  fi
+}
+
+# The flake reference of commit $2's dry-run harness in the checkout $1.
+harness_ref() { echo "git+file://$1?rev=$2#harness-dry-run-harness"; }
+
 # Starts the cli with the arguments given, such as flow $1 at Fuel $2, or a
-# probe's command and its arguments, detached from the caller, so a tool
+# probe's or eval's command and its arguments, detached from the caller, so a tool
 # call that starts it returns at once and a run longer than the call lives on:
 # its own session (setsid), no stdin, its output in <run>/log (daemon(7)).
 # The run dir is made here and handed down in HARNESS_DRY_RUN_DIR. The run
@@ -361,6 +393,7 @@ esac
 
 case ${1-} in
   probe | probe-base | probe-export | probe-import) probe_cli "$@" ;;
+  eval) eval_cli "$@" ;;
   *) ;;
 esac
 
@@ -387,10 +420,7 @@ fuel=$2
 # shellcheck disable=SC2310 # a predicate
 known_fuel "$fuel" || usage
 
-if [[ ! -f "$config/.credentials.json" ]]; then
-  echo "harness-dry-run: no login in $config. Run \`harness-dry-run login\` once." >&2
-  exit 1
-fi
+need_login
 toplevel=$(git rev-parse --show-toplevel)
 if [[ -n ${review_pr-} ]]; then
   # gh's record of the PR, open, its mergeCommit the squash commit that is
