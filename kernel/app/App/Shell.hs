@@ -559,6 +559,7 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     actEvent,
     editEvents,
     endedStarts,
+    hubLines,
     listLines,
     parksRefused,
     takeEvents,
@@ -7765,6 +7766,7 @@ nextStep ::
 nextStep steps shown format = do
     -- Read before the lock: GitHub may take its whole timeout.
     (facts, told) <- readFacts
+    starts <- startsHere
     top <- either (const Nothing) Just <$> Git.toplevel
     tools <- harnessTools
     -- Next reads no registered file: what it decides comes from the fold.
@@ -7773,7 +7775,15 @@ nextStep steps shown format = do
         let shownAfter stamp written after = case format of
                 NextLines ->
                     let (new, advice, out) =
-                            adviceOf steps shown facts (told <> gatherTold) top tools stamp after
+                            adviceOf
+                                steps
+                                shown
+                                facts
+                                (told <> gatherTold <> chiefsHub starts after.state)
+                                top
+                                tools
+                                stamp
+                                after
                      in ( new
                         , Right
                             ( printed (recordedLines written)
@@ -7790,6 +7800,25 @@ nextStep steps shown format = do
                 (logged, Left failure) -> (eventsOnly logged, Left failure)
                 (logged, Right (written, after)) ->
                     Bifunctor.first (eventsOnly . (logged <>)) (shownAfter stamp written after)
+
+{- | The sessions of the starts in the roadmap of the run here. A log that does
+not replay has none: the locked read tells it.
+-}
+startsHere :: (Shell es) => Eff es (Map SessionId Roadmap.StartSession)
+startsHere =
+    onRun (\_ run -> ([], Right run.state.roadmap))
+        >>= either (const (pure mempty)) startSessions . orNoRun
+
+-- | Where chief's roadmap stands and what each item needs next, in chief's own run alone.
+chiefsHub :: Map SessionId Roadmap.StartSession -> RunState -> [Text]
+chiefsHub starts state
+    | Fold.leadsFleet state =
+        Roadmap.hubLines
+            state.roadmap
+            (Roadmap.endedStarts starts)
+            (Roadmap.withNoRun starts)
+            (State.autonomousNow state)
+    | otherwise = []
 
 {- | The longest one @state await@ blocks: under a typical agent shell's
 foreground timeout, so the call returns in the foreground and the lead

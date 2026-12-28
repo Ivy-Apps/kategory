@@ -2,6 +2,7 @@
 module App.Shell.RoadmapSpec (spec) where
 
 import App.Testlib.World
+import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef)
 import Data.List (sort)
@@ -34,6 +35,7 @@ import Test.Hspec (
     shouldBe,
     shouldContain,
     shouldReturn,
+    shouldSatisfy,
  )
 
 spec :: Spec
@@ -231,7 +233,54 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
                     refusal world "" (onItem "park" ["--failed", "the build broke"])
 
             said `shouldSay` "it started or took over no fleet run"
+
+    describe "chief's hub" $ do
+        it "is in state next of chief's run, the same in a fresh session" $ \world -> do
+            brief <- briefedIn chiefOf world
+            succeeds world (adding "lower" brief)
+            succeeds world (adding "upper" brief <> ["--after", "lower"])
+
+            printed <- called world ["next"]
+            exported world "STATE_SESSION" "s2"
+            takenOverBy world "s2" Null =<< runOf world
+            fresh <- called world ["next"]
+
+            for_ [printed, fresh] (`shouldContain` hub)
+
+        it "is not in state show" $ \world -> do
+            chiefsItem world []
+
+            shown <- called world ["show"]
+
+            shown `shouldSatisfy` all (not . isHub)
+
+        it "is not in another flow's run" $ \world -> do
+            brief <- briefed world
+            succeeds world (adding "lower" brief)
+
+            printed <- called world ["next"]
+
+            printed `shouldSatisfy` all (not . isHub)
+
+        it "names the guide only while the autonomous mode is on" $ \world -> do
+            chiefsItem world []
+
+            off <- called world ["next"]
+            editLog world (appendEvent autonomousMode)
+            on <- called world ["next"]
+
+            off `shouldSatisfy` all (not . Text.isInfixOf "autonomous")
+            on `shouldContain` ["  mode: autonomous", "    read references/autonomous.md"]
   where
+    hub =
+        [ "  roadmap: 1 waiting, 1 ready"
+        , "  ready: lower"
+        , "    on main"
+        , "    chief start item lower --fuel \"<fuel>\""
+        , "  waiting: upper"
+        , "    waits for lower"
+        ]
+    isHub line = any (`Text.isPrefixOf` line) ["  roadmap: ", "  ready: "]
     said `shouldSay` part = (part `Text.isInfixOf` said, said) `shouldBe` (True, said)
 
 -- | A run here that is not chief's, and the stored file an item is briefed with.

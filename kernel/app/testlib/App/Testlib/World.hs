@@ -90,6 +90,7 @@ module App.Testlib.World (
     atWorktree,
     briefStored,
     adding,
+    autonomousMode,
     later,
     clockOf,
     cdInto,
@@ -304,6 +305,11 @@ import Engine.Store.Testlib.Doubles.Log (
     withAccess,
  )
 import Engine.Store.Upcast (shipped)
+import Facts.Notes.Api (NoteEvent (Instructed))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (AutonomousInstruction),
+ )
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Conversation qualified as Conversation (
     Conversation (..),
@@ -406,7 +412,7 @@ import Shared.Testlib.Doubles.Github (
     runGhScripted,
  )
 import Shared.Testlib.Doubles.Random (runRandomFixed)
-import Shared.Testlib.Spelled (absolutePath)
+import Shared.Testlib.Spelled (absolutePath, verbatim)
 import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
@@ -989,6 +995,14 @@ briefStored world top dir run' = do
 -- | @state roadmap add@ of this item, with this brief.
 adding :: Text -> Text -> [Text]
 adding item brief = ["roadmap", "add", item, "--brief", brief, "--role", "engineer"]
+
+-- | The user turned the autonomous mode on.
+autonomousMode :: Event
+autonomousMode =
+    OfNote $
+        Instructed
+            (Instruction AutonomousInstruction (verbatim "decide for me") Nothing)
+            Nothing
 
 -- | A file deleted outside @state@.
 removeFile :: IORef World -> FilePath -> IO ()

@@ -72,6 +72,7 @@ module Run.Fold (
     awaitedOpen,
     awaitedBy,
     leadsChildRuns,
+    leadsFleet,
     childRunsAwaited,
     inScope,
     plantedBy,

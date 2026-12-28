@@ -571,10 +571,10 @@ esac'
 <two  words, "quoted">' ] || fail "$output $stderr"
 }
 
-@test "seen, take, tell and answer are the kernel's, each argument as it was given" {
+@test "roadmap, seen, take, tell and answer are the kernel's, each argument as it was given" {
   stub_told
   local verb
-  for verb in seen take tell answer; do
+  for verb in roadmap seen take tell answer; do
     run --separate-stderr chief "$verb" abc "two  words"
     [ "$output" = "</store/claude-sessions>
 <chief>
@@ -595,7 +595,7 @@ esac'
   stub state '[ "$2" != check ] || { echo abc123; exit; }
 echo said; echo why >&2; exit 7'
   local verb
-  for verb in open acts watch merge seen take tell answer; do
+  for verb in open acts watch merge roadmap seen take tell answer; do
     run --separate-stderr chief "$verb"
     [ "$status $output $stderr" = "7 said why" ] || fail "$verb: $status $output $stderr"
   done
@@ -639,5 +639,5 @@ echo said; echo why >&2; exit 7'
 
   run --separate-stderr chief stop
   [ "$status$output" = 2 ] || fail "$status $output"
-  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief admin "*"chief open "*"chief acts"*"chief watch"*"chief merge "*"chief seen "*"chief take "*"chief tell "*"chief answer "*"chief sessions "* ]] || fail "$stderr"
+  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief admin "*"chief open "*"chief acts"*"chief watch"*"chief merge "*"chief roadmap "*"chief seen "*"chief take "*"chief tell "*"chief answer "*"chief sessions "* ]] || fail "$stderr"
 }

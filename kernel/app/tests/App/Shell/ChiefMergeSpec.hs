@@ -12,11 +12,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
-import Facts.Notes.Api (NoteEvent (Instructed, Noted))
-import Facts.Notes.Data.Stored.Instruction (
-    Instruction (..),
-    InstructionKind (AutonomousInstruction),
- )
+import Facts.Notes.Api (NoteEvent (Noted))
 import Facts.Roadmap.Api (RoadmapEvent (ItemPrSet, PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
 import Facts.Roadmap.Testlib.Fixtures (
@@ -72,7 +68,6 @@ import Shared.Stored.StepArtifact (
     shaText,
  )
 import Shared.Testlib.Doubles.Git (Trees (..))
-import Shared.Testlib.Spelled (verbatim)
 import Shared.Testlib.TaskFixtures (plainTask)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
@@ -490,13 +485,7 @@ roadmapLogs world = chiefLogs world . map Roadmap
 -- | The user turned the autonomous mode on in chief's run: the seq of its line.
 autonomousOn :: IORef World -> IO Natural
 autonomousOn world = do
-    chiefLogs
-        world
-        [ OfNote $
-            Instructed
-                (Instruction AutonomousInstruction (verbatim "decide for me") Nothing)
-                Nothing
-        ]
+    chiefLogs world [autonomousMode]
     maybe (fail "chief's run is empty") (pure . (.seq) . snd) . unsnoc
         =<< logged world
 
