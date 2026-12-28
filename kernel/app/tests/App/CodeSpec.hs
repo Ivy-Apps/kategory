@@ -4,8 +4,6 @@ slots are filled.
 -}
 module App.CodeSpec (spec) where
 
-import Shared.Stored.Problem qualified as Problem
-import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import App.Command (
     Command (OnRun),
     CommandRefusal (..),
@@ -61,6 +59,7 @@ import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Verification (VerifierGroup (..))
 import Facts.Review.Testlib.FindingGen (requirementId)
 import Facts.Review.Testlib.Fixtures qualified as Review
+import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Task qualified as Task
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
@@ -105,6 +104,7 @@ import Shared.Stored.Id (
     SpanId (..),
     sliceIdText,
  )
+import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (

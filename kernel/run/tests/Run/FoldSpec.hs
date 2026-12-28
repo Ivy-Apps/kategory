@@ -54,6 +54,7 @@ import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), Sing (PlanS))
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
+import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (

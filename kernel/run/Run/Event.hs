@@ -194,7 +194,8 @@ import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Verification (Quote, Verification, VerifierGroup)
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
-    SliceMove (..))
+    SliceMove (..),
+ )
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Numeric.Natural (Natural)

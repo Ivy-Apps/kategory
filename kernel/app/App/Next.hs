@@ -67,9 +67,6 @@ module App.Next (
     missedShown,
 ) where
 
-import Facts.Questions.Data.Stored.Asking qualified as Asking
-import Facts.Review.Data.Stored.ReviewerMove qualified as ReviewerMove
-import Shared.Stored.Problem qualified as Problem
 import App.Record (
     Option (..),
     Slot (..),
@@ -207,6 +204,7 @@ import Facts.Questions.Data.Stored.Asking (
     Asker (Itself, Subagent),
     Asking (..),
  )
+import Facts.Questions.Data.Stored.Asking qualified as Asking
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Delivery (..),
@@ -227,6 +225,7 @@ import Facts.Review.Data.Stored.Finding (
     concernIdText,
     findingIdText,
  )
+import Facts.Review.Data.Stored.ReviewerMove qualified as ReviewerMove
 import Facts.Review.Data.Stored.Slot (placedSlot, slotText)
 import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Step.Review (Sing (ReReview))
@@ -362,6 +361,7 @@ import Shared.Stored.Id (
     shardIdText,
     sliceIdText,
  )
+import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.RequirementId (requirementIdText)
 import Shared.Stored.StepArtifact (

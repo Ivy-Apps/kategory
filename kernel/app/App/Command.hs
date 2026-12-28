@@ -69,7 +69,6 @@ module App.Command (
     roleFamilies,
 ) where
 
-import Shared.Stored.Problem qualified as Problem
 import App.Record (
     Args (..),
     Arity (..),
@@ -390,6 +389,7 @@ import Shared.Stored.Id (
     sliceIdText,
  )
 import Shared.Stored.Problem (Problem)
+import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, parseQId, qidText)
 import Shared.Stored.StepArtifact (
     Base,

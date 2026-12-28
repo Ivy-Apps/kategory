@@ -43,7 +43,7 @@ import Engine.Run.Stored.Principal (
     Principal (..),
  )
 import Engine.Store.Batch (Batch (..), Write (Append))
-import Engine.Store.Effects.Log (Position (..))
+import Engine.Store.Batch qualified as Batch (Write (Start))
 import Engine.Store.Effects.Impl.Connection (
     Bound (..),
     Durability (Full),
@@ -52,6 +52,7 @@ import Engine.Store.Effects.Impl.Connection (
     withStore,
  )
 import Engine.Store.Effects.Impl.Events qualified as Store
+import Engine.Store.Effects.Log (Position (..))
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
@@ -301,7 +302,7 @@ inMemory upcasts seeded byHand program =
 runOf :: Write -> Text.Text
 runOf = \case
     Append (row :| _) -> row.runId
-    Store.Start _ (row :| _) -> row.runId
+    Batch.Start _ (row :| _) -> row.runId
 
 contract :: Backend -> Spec
 contract on = do
@@ -531,7 +532,7 @@ contract on = do
             on
                 shipped
                 [started top]
-                [ Store.Start index (unknownStart :| [])
+                [ Batch.Start index (unknownStart :| [])
                 | Just index <- [runRow (childOf top child)]
                 ]
                 (children top)

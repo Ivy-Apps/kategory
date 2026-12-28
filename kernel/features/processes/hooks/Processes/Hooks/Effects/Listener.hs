@@ -30,7 +30,8 @@ import Effectful (
     Effect,
     IOE,
     liftIO,
-    (:>))
+    (:>),
+ )
 import Effectful.Dispatch.Dynamic (interpret, send)
 import Engine.Store.Open (OpenRefusal)
 import Facts.Usage.Data.Stored.Usage (OtlpUsage (..), UsageRow)

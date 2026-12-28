@@ -6,6 +6,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Review.Logic.Verification (Quote (..))
 import Facts.Review.Testlib.Fixtures qualified as Review

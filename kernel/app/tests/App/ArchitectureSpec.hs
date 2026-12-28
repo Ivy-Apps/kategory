@@ -390,7 +390,10 @@ liftedSpecs =
     , -- Its values are drawn by the events' generator.
       ("facts-questions-tests", ["run-testlib"])
     , -- A requirement is judged in a run's log.
-      ("facts-requirements-tests", ["facts-review-testlib", "joined-run", "run-testlib"])
+
+        ( "facts-requirements-tests"
+        , ["facts-review-testlib", "joined-run", "run-testlib"]
+        )
     , -- The review's fold is tried on logged runs.
       ("facts-review-tests", ["joined-run", "run-testlib"])
     , -- Its generator takes ids and models from the events' one.

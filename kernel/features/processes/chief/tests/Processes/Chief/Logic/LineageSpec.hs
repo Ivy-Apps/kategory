@@ -1,7 +1,6 @@
 -- | A root run with its child runs: the PRs they hold, and who works for them.
 module Processes.Chief.Logic.LineageSpec (spec) where
 
-import Facts.Workgraph.Data.Stored.TaskState qualified as TaskState
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
@@ -46,7 +45,6 @@ import Processes.Hooks.Data.Stored.Observation (
 import Run.Event hiding (Resumed, Url)
 import Run.Event qualified as Event (
     Start (..),
-    TaskState (Merged),
     Url (..),
  )
 import Run.Fold (ChildId (..), Open (..))
@@ -99,7 +97,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 [ InCi one
                 , InReview one
                 , Delivered one
-                , TaskState.Merged one
+                , Merged one
                 , Parked "later" (Just one)
                 , Parked "later" Nothing
                 ]
@@ -149,7 +147,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
         it "keeps a merged PR merged under a later plan's round and its child" $
             claims
                 ( tenX
-                    [ t1Moved (TaskState.Merged one)
+                    [ t1Moved (Merged one)
                     , Overridden (StateName "breakdown") "a new plan"
                     , stepTook
                         (BreakdownDone engineers (listedOf (roundTask "t9" (urlText one) :| [])))
@@ -188,7 +186,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 [ ([spawned, saidReady one], [engineer "c1" (ready one)])
                 , ([spawned, saidReady one], [Unread (runId "c1")])
                 , ([t1Moved (InReview one)], [])
-                , ([t1Moved (TaskState.Merged one)], [])
+                , ([t1Moved (Merged one)], [])
                 ]
             ]
                 `shouldBe` [ [(one, PrSetAside)]
@@ -217,7 +215,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
         it "holds each PR once, whatever the case of its URL" . hedgehog $ do
             tracked <- forAll genPr
             status <-
-                forAll (Gen.element [InCi tracked, InReview tracked, TaskState.Merged tracked])
+                forAll (Gen.element [InCi tracked, InReview tracked, Merged tracked])
             named <- forAll (Gen.list (Range.constant 0 4) genPr)
             let prs =
                     map (lowerUrl . fst) . claims . tenX [t1Moved status] $
@@ -246,7 +244,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 [ ([], InReview one)
                 , ([stopped], InReview one)
                 , (ready one, InReview one)
-                , ([], TaskState.Merged one)
+                , ([], Merged one)
                 ]
             ]
                 `shouldBe` map
@@ -276,7 +274,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
 
         it "keeps a PR merged that any root logged so" $
             across
-                [ tenX [t1Moved (TaskState.Merged one)] []
+                [ tenX [t1Moved (Merged one)] []
                 , later 10 (onRound "r2" one [])
                 ]
                 `shouldBe` [(runId "r2", PrMerged)]

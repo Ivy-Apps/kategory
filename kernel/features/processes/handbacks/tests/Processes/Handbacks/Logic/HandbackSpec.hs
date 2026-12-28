@@ -1,7 +1,5 @@
 module Processes.Handbacks.Logic.HandbackSpec (spec) where
 
-import Shared.Stored.Problem qualified as Problem
-import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isLeft)
 import Data.Foldable (for_)
@@ -35,6 +33,7 @@ import Facts.Workgraph.Data.Stored.Slice (
     SliceEnding (..),
     SliceMove (..),
  )
+import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Hedgehog (Gen, forAll, tripping, (===))
@@ -88,6 +87,7 @@ import Run.Testlib.RunGen (
  )
 import Shared.Stored.Fuel (Area (..), Fuel (Balanced))
 import Shared.Stored.Id (AgentId (..))
+import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (
     Commit (..),

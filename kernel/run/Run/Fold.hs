@@ -132,9 +132,6 @@ module Run.Fold (
     picksFrom,
 ) where
 
-import Facts.Review.Data.Stored.ReviewerMove qualified as ReviewerMove
-import Facts.Workgraph.Data.Stored.TaskState qualified as TaskState
-import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, mfilter, void, when)
 import Data.Bifunctor qualified as Bifunctor
@@ -270,6 +267,7 @@ import Facts.Review.Data.Stored.Reviewer (
     Reviewer (..),
     laneOf,
  )
+import Facts.Review.Data.Stored.ReviewerMove qualified as ReviewerMove
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot)
 import Facts.Review.Data.Stored.Step.Review (
     Outcome (..),
@@ -291,6 +289,7 @@ import Facts.Review.Logic.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers (VerifierWork)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
+import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Data.Stored.Step.Build (BuildStep, Outcome (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (
     Awaited (..),
@@ -304,6 +303,7 @@ import Facts.Workgraph.Data.Stored.Step.Fan (
 import Facts.Workgraph.Data.Stored.TaskState (
     TaskState (Delivered, InCi, InReview, Kept, Merged, Parked),
  )
+import Facts.Workgraph.Data.Stored.TaskState qualified as TaskState
 import Facts.Workgraph.Logic.Epic (Epic)
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Slice (SliceWork)
