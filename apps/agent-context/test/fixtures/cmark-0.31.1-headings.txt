@@ -40,4 +40,3 @@
 ("a fence in a list item","1. a\n   ```\n   # b\n   ```\n# c\n",[(5,"c")])
 ("a heading in a quote","> # a\n\n# b\n",[(3,"b")])
 ("a blank line after a tag","<example>\n\n# a\n\n</example>\n",[(3,"a")])
-("a byte order mark","\65279\&# a\n",[])

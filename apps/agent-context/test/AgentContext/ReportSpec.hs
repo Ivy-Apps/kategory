@@ -5,11 +5,16 @@ import AgentContext.Lock
 import AgentContext.LockGen (genLockPair, lockOf)
 import AgentContext.Report
 import AgentContext.Section
+import Data.Bifunctor (bimap)
+import Data.Containers.ListUtils (nubOrd)
 import Data.List (sort)
 import Data.List.NonEmpty (nonEmpty)
+import Data.Map.Strict qualified as Map
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Hedgehog (assert, cover, forAll, (===))
+import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -30,9 +35,17 @@ spec = do
             cover 5 "has a moved section" (any isMoved (report old new))
             sort (report new old) === sort (map mirrored (report old new))
 
+        it "names each text that changed, not only as lost or gained" $ hedgehog $ do
+            (old, new) <- forAll (bimap readOnce readOnce <$> genLockPair)
+            let changed =
+                    Map.keysSet . Map.filter id $
+                        Map.intersectionWith (/=) old.texts new.texts
+            cover 10 "a changed text" (not (null changed))
+            changed `Set.difference` foldMap partlyNamed (report old new) === Set.empty
+
         it "has only moves for a file cut in two" $ hedgehog $ do
             sections <- forAll genSections
-            cut <- forAll (Gen.int (Range.constant 0 (length sections)))
+            cut <- forAll (genCut (length sections))
             let (top, bottom) = splitAt cut sections
             cover 30 "both have a section" (not (null top || null bottom))
             assert . all isMoved $
@@ -84,6 +97,14 @@ spec = do
                     )
                     contexts
                     []
+        golden "renamed-reader" $
+            rendered
+                (lockOf texts [("role/researcher", [common, researching])] [])
+                ( lockOf
+                    (edit researching (const "# Researching\nr\n") texts)
+                    [("role/scout", [common, researching])]
+                    []
+                )
         golden "split-file" $
             rendered base $
                 lockOf
@@ -124,6 +145,24 @@ isMoved = \case
     Reaches (Moved _ _) _ -> True
     _ -> False
 
+-- | The texts an entry tells more of than that a reader lost or gained them.
+partlyNamed :: Entry -> Set Key
+partlyNamed = \case
+    Reaches change _ -> case change of
+        WholeText _ _ -> Set.empty
+        OneSection _ place _ -> Set.singleton place.key
+        Edited place _ _ -> Set.singleton place.key
+        Moved from to -> Set.fromList [from.key, to.key]
+        SectionOrder key -> Set.singleton key
+        TextOrder -> Set.empty
+    Context _ _ -> Set.empty
+    WholeFlavor _ _ -> Set.empty
+    Listed {} -> Set.empty
+
+-- | No context reads a text twice, as in a real lock.
+readOnce :: Lock -> Lock
+readOnce lock = lock {contexts = nubOrd <$> lock.contexts}
+
 -- | What the same change is, seen from the other side.
 mirrored :: Entry -> Entry
 mirrored = \case
@@ -142,6 +181,14 @@ mirrored = \case
         Moved from to -> Moved to from
         SectionOrder key -> SectionOrder key
         TextOrder -> TextOrder
+
+-- | Mostly inside, so both halves have a section. At an end one has none.
+genCut :: Int -> Gen Int
+genCut size =
+    Gen.frequency
+        [ (1, Gen.element [0, size])
+        , (9, Gen.int (Range.constant (min 1 size) (max 1 size - 1)))
+        ]
 
 {- | One role reads a file of each list of sections, less the empty ones. A file
 ends in one newline, as an editor leaves it.

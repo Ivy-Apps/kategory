@@ -36,20 +36,15 @@
     { self, ... }@inputs:
     let
       lib = import ./lib { inherit inputs; };
-      # `olog` (apps/olog), its tooling in `passthru.tooling`.
-      ologOf =
-        pkgs:
-        import ./apps/olog {
+      # A Haskell app, its tooling in `passthru.tooling`.
+      haskellApp =
+        app: pkgs:
+        app {
           inherit pkgs;
           haskell = import ./tools/haskell { inherit pkgs; };
         };
-      # `agent-context` (apps/agent-context), the same.
-      agentContextOf =
-        pkgs:
-        import ./apps/agent-context {
-          inherit pkgs;
-          haskell = import ./tools/haskell { inherit pkgs; };
-        };
+      ologOf = haskellApp (import ./apps/olog);
+      agentContextOf = haskellApp (import ./apps/agent-context);
     in
     {
       # The adapters for another flake, such as a host config:
