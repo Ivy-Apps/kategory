@@ -5333,13 +5333,16 @@ answersRelayed ::
 answersRelayed relayed = runExceptT $ do
     chief <- ExceptT chiefRunHere
     members <- lift (traverse memberOf =<< Log.roots)
-    let resolved = except . RelayedAnswer.resolve members
+    let resolved reach = except . RelayedAnswer.resolve reach members
     case relayed of
         InTheirWords said answers -> do
-            relays <- resolved answers
+            relays <- resolved RelayedAnswer.SentUp answers
             lift (toList <$> traverse (written (UserSaid said) "") relays)
         OnProof claim to picked -> do
-            relay :| _ <- resolved (pure (to, Ask.Chose (ProvenAnswer.pickedText picked)))
+            relay :| _ <-
+                resolved
+                    RelayedAnswer.InTriageToo
+                    (pure (to, Ask.Chose (ProvenAnswer.pickedText picked)))
             (proof, line) <- ExceptT (outageAware (provenFor chief claim picked relay))
             lift (pure <$> written (ByProof proof) (Proven.evidenceLine proof line) relay)
   where
@@ -5383,7 +5386,7 @@ writtenAtRoot decider relay stamp run = case landed of
   where
     qid = relay.question.qid
     landed =
-        RelayedAnswer.takesUsers run.state run.logged qid
+        RelayedAnswer.takesUsers (RelayedAnswer.reachOf decider) run.state run.logged qid
             *> relayedInto decider relay stamp run
 
 -- | What was recorded, then this, and why each other answer was not.
@@ -8723,12 +8726,9 @@ refuses the forward ('Ask.passOn'), and so does a confirmed run one bound
 for the user ('forwardable').
 -}
 forwardedFirst :: RunState -> QId -> Either Unplanned [Event]
-forwardedFirst state qid = case (.waits) <$> Fold.pendingAt state qid of
-    Just ForTriage ->
-        [Forwarded qid (Ask.deliver state.start.principal)] <$ forwardable state qid
-    Just ForAnswer -> Right []
-    Just (ForLater _) -> Right []
-    Nothing -> Right []
+forwardedFirst state qid = case RelayedAnswer.forwardDue state qid of
+    [] -> Right []
+    forward -> forward <$ forwardable state qid
 
 {- | The shell's refusal of a forward the fold would replay: once the run's
 plan is confirmed, the run rules on a question bound for the user.
