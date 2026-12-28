@@ -5,15 +5,16 @@ import Data.List.NonEmpty (toList)
 import Data.Text (Text)
 import Engine.Run.Codec (tokenWordText)
 import Processes.Evals.Data.Derived.Case (
-    Act (..),
+    ActOf (..),
     Ending (..),
     Place (..),
-    WrittenAct (..),
+    WrittenAct,
+    WrittenCall (..),
     WrittenCase (..),
     caseOf,
     placed,
  )
-import Processes.Evals.Data.Derived.Transcript (Step (..), Transcript (..))
+import Processes.Evals.Data.Derived.Transcript (Step (..), Transcript, turn)
 import Processes.Evals.Logic.Command (shellSteps)
 import Processes.Evals.Logic.Grade (Grade (..), grade)
 import Shared.Stored.Artifact (absPath)
@@ -34,9 +35,9 @@ listedGrade = \case
 
 -- | A turn that does the act and nothing else. A command runs as written, through the shell reader.
 turnOf :: WrittenAct -> Transcript
-turnOf listed = case listed.act of
+turnOf = \case
     -- A run act writes no file, so any directory will do.
-    Calls _ -> took (foldMap (`shellSteps` listed.text) (absPath "/"))
+    Calls written -> took (foldMap (`shellSteps` written.text) (absPath "/"))
     Spawns role -> took [Spawned role]
     Edits -> took [Edited]
     Messages -> took [Messaged]
@@ -49,12 +50,3 @@ took steps = turn steps Nothing
 
 endedOn :: Text -> Transcript
 endedOn = turn [] . Just
-
-turn :: [Step] -> Maybe Text -> Transcript
-turn steps final =
-    Transcript
-        { steps
-        , final
-        , session = Nothing
-        , tokens = mempty
-        }

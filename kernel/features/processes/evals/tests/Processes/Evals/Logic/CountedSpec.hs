@@ -12,7 +12,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Evals.Api
 import Processes.Evals.Testlib.RunGen (genRun, genTokens)
-import Processes.Evals.Testlib.Turns (genCase, genFinal, genSteps, ran, turn)
+import Processes.Evals.Testlib.Turns (genCase, genFinal, genSteps, ran)
 import Shared.Stored.StepArtifact (Sha (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

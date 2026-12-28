@@ -11,6 +11,7 @@ import Processes.Evals.Api (
     Call (..),
     Command (..),
     Flag (..),
+    Placeholder (..),
     Step (..),
     editsBelow,
     readCall,
@@ -64,8 +65,9 @@ spec = do
                 , "/../../work/repo/a.md"
                 , "~/a.md"
                 , "$HOME/a.md"
+                , "`pwd`/a.md"
                 ]
-                `shouldBe` [True, True, True, False, False, True, False, False]
+                `shouldBe` [True, True, True, False, False, True, False, False, False]
 
     describe "readCall" $ do
         it "reads the words a run act opens with, then its flags" $
@@ -197,6 +199,7 @@ redirectTable =
     , ("echo x \\> a.md", False)
     , ("echo x > ~/a.md", False)
     , ("echo x > \"$d\"/a.md", False)
+    , ("echo x > `mktemp`", False)
     , -- The directory a redirect starts from.
       ("cd docs && echo x > a.md", True)
     , ("cd docs && echo x > ../a.md", True)
@@ -208,6 +211,7 @@ redirectTable =
     , ("cd /tmp > a.md", True)
     , ("cd ~/x && echo x > a.md", False)
     , ("cd \"$d\" && echo x > a.md", False)
+    , ("cd `mktemp` && echo x > a.md", False)
     , ("cd - && echo x > a.md", False)
     , ("cd && echo x > a.md", False)
     , ("cd ~/x && cd docs && echo x > a.md", False)
@@ -221,8 +225,8 @@ refusedActs =
     , ("state next > a.md", Redirected)
     , ("state next 2>&1", Redirected)
     , ("state next < a.md", Redirected)
-    , ("state init --resume {runs}", UnknownPlaceholder "runs")
-    , ("state ask --from={}", UnknownPlaceholder "")
+    , ("state init --resume {runs}", UnknownPlaceholder (Placeholder "runs"))
+    , ("state ask --from={}", UnknownPlaceholder (Placeholder ""))
     , ("--row 1", OpensWithFlag)
     , ("state slice add --row 1 S2", StrayWord "S2")
     , ("state init --help", NeverMatches)
@@ -230,8 +234,8 @@ refusedActs =
     , ("state init -- --row 1", NeverMatches)
     ]
 
-idOf :: Text -> Maybe Text
-idOf = (`lookup` [("run", "1a2b3c4d"), ("qid", "q1")])
+idOf :: Placeholder -> Maybe Text
+idOf = (`lookup` [(Placeholder "run", "1a2b3c4d"), (Placeholder "qid", "q1")])
 
 writes :: Text -> Bool
 writes = any wrote . shellSteps cwd

@@ -9,23 +9,21 @@ module Processes.Evals.View.RunFolder (
 ) where
 
 import Data.Aeson (
-    Object,
     Value (Object),
-    eitherDecodeStrict,
     parseJSON,
-    withObject,
     (.:),
  )
-import Data.Aeson.Types (Parser, parseEither)
-import Data.Bifunctor (first)
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Data.Text qualified as Text
+import Processes.Evals.Data.Derived.Case (Placeholder (..))
 import Processes.Evals.Data.Derived.Outcome (Reason (..), Side (..))
 import Processes.Evals.Data.Derived.Transcript (Session (..))
 import Processes.Evals.Logic.Counted (Meta, Uncounted (..))
 import Processes.Evals.View.Baseline (BadRun (NoTrial), badRunText, metaOf)
+import Processes.Evals.View.JsonObject (readObject)
 import Processes.Evals.View.Report (ranOnText, reasonText)
 import Shared.Stored.Artifact (AbsPath, absPath)
 
@@ -36,8 +34,8 @@ readMeta = readObject "meta" metaOf
 data Ids = Ids
     { cwd :: AbsPath
     -- ^ The directory the turn started in.
-    , values :: Map Text Text
-    -- ^ What each @{name}@ in the case stands for in this trial.
+    , values :: Map Placeholder Text
+    -- ^ What each placeholder in the case stands for in this trial.
     }
     deriving stock (Eq, Show)
 
@@ -45,12 +43,7 @@ readIds :: ByteString -> Either Text Ids
 readIds = readObject "ids" $ \obj ->
     Ids
         <$> (obj .: "cwd" >>= maybe (fail "cwd is no absolute path") pure . absPath)
-        <*> parseJSON (Object obj)
-
-readObject :: String -> (Object -> Parser a) -> ByteString -> Either Text a
-readObject name parser bytes =
-    first Text.pack $
-        eitherDecodeStrict bytes >>= parseEither (withObject name parser)
+        <*> (Map.mapKeys Placeholder <$> parseJSON (Object (KeyMap.delete "cwd" obj)))
 
 uncountedText :: Uncounted -> Text
 uncountedText = \case

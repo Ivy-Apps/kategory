@@ -9,7 +9,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.LineOne (lineOneWord)
 import Processes.Evals.Data.Derived.Case (
-    Act (..),
+    Act,
+    ActOf (..),
     Call (..),
     Case (..),
     Ending (..),

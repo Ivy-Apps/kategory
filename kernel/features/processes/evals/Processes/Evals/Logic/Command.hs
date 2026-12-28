@@ -13,7 +13,7 @@ import Data.List (dropWhileEnd, mapAccumL)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Processes.Evals.Data.Derived.Case (Call (..), Flag (..))
+import Processes.Evals.Data.Derived.Case (Call (..), Flag (..), Placeholder (..))
 import Processes.Evals.Data.Derived.Transcript (Command (..), Step (..))
 import Processes.Evals.Logic.Grade (isCall, isFlag)
 import Shared.ShellCommand (Segment (..), segments)
@@ -33,8 +33,8 @@ shellSteps cwd call = case segments call of
         | otherwise -> []
 
 {- | Whether a file written at this path, given from the working directory, is
-an edit there. One the shell would expand, by @~@ or @$@, is none: where it
-lies is not known.
+an edit there. One the shell would expand, by @~@, @$@ or a backtick, is none:
+where it lies is not known.
 -}
 editsBelow :: AbsPath -> Text -> Bool
 editsBelow cwd = liesBelow cwd (absPathText cwd)
@@ -42,7 +42,7 @@ editsBelow cwd = liesBelow cwd (absPathText cwd)
 {- | The command a @run@ act names, its placeholders such as @{run}@ filled by
 the lookup. An act that no command could match is refused.
 -}
-readCall :: (Text -> Maybe Text) -> Text -> Either BadCall Call
+readCall :: (Placeholder -> Maybe Text) -> Text -> Either BadCall Call
 readCall valueOf text = do
     segment <- oneCommand =<< maybe (Left Unreadable) Right (segments text)
     unless (null (redirections (Text.unpack segment.written))) (Left Redirected)
@@ -65,8 +65,7 @@ data BadCall
     | -- | It holds no command, or more than one.
       NotOneCommand
     | Redirected
-    | -- | The name between the braces.
-      UnknownPlaceholder Text
+    | UnknownPlaceholder Placeholder
     | OpensWithFlag
     | -- | A word that is neither a flag nor a flag's value, after the first flag.
       StrayWord Text
@@ -97,9 +96,9 @@ liesBelow cwd dir path =
     isLiteral path
         && any (`isBelow` cwd) (absPath (collapsed (dir </> Text.unpack path)))
 
--- | Whether the shell takes the path as written: no home and no variable.
+-- | Whether the shell takes the path as written: no home, no variable and no command's output.
 isLiteral :: Text -> Bool
-isLiteral path = not ("~" `Text.isPrefixOf` path || Text.any (== '$') path)
+isLiteral path = not ("~" `Text.isPrefixOf` path || Text.any (`elem` ['$', '`']) path)
 
 -- | An absolute path with each @..@ taken back, by names alone.
 collapsed :: FilePath -> FilePath
@@ -164,10 +163,10 @@ namesState = elem "state" . Text.split endsWord
     endsWord c = isSpace c || c `elem` ("\"'`$(){};|&<>" :: String)
 
 -- | The word with the value of each @{name}@ in it.
-filled :: (Text -> Maybe Text) -> Text -> Either BadCall Text
+filled :: (Placeholder -> Maybe Text) -> Text -> Either BadCall Text
 filled valueOf word = case Text.breakOn "}" <$> Text.breakOn "{" word of
     (before, (opened, closed))
-        | Just name <- Text.stripPrefix "{" opened
+        | Just name <- Placeholder <$> Text.stripPrefix "{" opened
         , Just after <- Text.stripPrefix "}" closed -> do
             value <- maybe (Left (UnknownPlaceholder name)) Right (valueOf name)
             ((before <> value) <>) <$> filled valueOf after

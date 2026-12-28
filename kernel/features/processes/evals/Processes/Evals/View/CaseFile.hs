@@ -9,19 +9,12 @@ module Processes.Evals.View.CaseFile (
     badCaseText,
 ) where
 
-import Data.Aeson (
-    Object,
-    Value (..),
-    eitherDecodeStrict,
-    toJSON,
-    withObject,
-    (.:),
- )
+import Data.Aeson (Object, Value (..), toJSON, (.:))
 import Data.Aeson.Key (Key)
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (Parser, parseEither)
-import Data.Bifunctor (first)
+import Data.Aeson.Types (Parser)
+import Data.Bifunctor (bimap, first)
 import Data.ByteString (ByteString)
 import Data.Char (isSpace)
 import Data.List.NonEmpty (NonEmpty)
@@ -32,23 +25,26 @@ import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Codec (tokenWordText)
 import Processes.Evals.Data.Derived.Case (
-    Act (..),
+    ActOf (..),
     Case,
     Ending (..),
     Place (..),
-    WrittenAct (..),
+    Placeholder (..),
+    WrittenAct,
+    WrittenCall (..),
     WrittenCase (..),
     caseOf,
     placed,
  )
 import Processes.Evals.Logic.Check (misgraded)
 import Processes.Evals.Logic.Command (BadCall (..), readCall)
+import Processes.Evals.View.JsonObject (readObject)
 import Shared.Show (jsonText)
 import Shared.Stored.Fuel (choices, parseByName)
 import Shared.Stored.Words (tshow)
 
--- | The case, each @{name}@ in its commands filled from a trial's ids.
-readCase :: Map Text Text -> ByteString -> Either BadCase Case
+-- | The case, each placeholder in its commands filled from a trial's ids.
+readCase :: Map Placeholder Text -> ByteString -> Either BadCase Case
 readCase ids = fmap caseOf . readWritten ids
 
 {- | What is wrong with a case, one line each: why it is refused, or each act
@@ -60,7 +56,9 @@ caseProblems =
         . readWritten unfilled
   where
     -- No trial, so no ids: each name a seed gives an id to stands for itself.
-    unfilled = Map.fromList [(name, "{" <> name <> "}") | name <- ["run", "qid", "child"]]
+    unfilled =
+        Map.fromList
+            [(Placeholder name, "{" <> name <> "}") | name <- ["run", "qid", "child"]]
     misgradedText place = placeText place <> gradedText place
     gradedText = \case
         InAccept _ -> " is graded wrong"
@@ -82,6 +80,8 @@ data BadAct
     | -- | The key takes @true@ alone.
       NotTrue Text
     | BlankRole
+    | -- | Ids fill a command alone, and no role holds a brace.
+      PlaceholderInRole
     | UnknownWord Text
     | NoCall BadCall
     deriving stock (Eq, Show)
@@ -99,6 +99,7 @@ badActText = \case
     NotText key -> key <> " takes a text"
     NotTrue key -> key <> " takes only true"
     BlankRole -> "it names no role"
+    PlaceholderInRole -> "no role can match it: a { in a spawn is never filled"
     UnknownWord word ->
         jsonText (toJSON word)
             <> " is no hand-back word, one of "
@@ -110,7 +111,7 @@ badCallText = \case
     Unreadable -> "the shell parser cannot read it"
     NotOneCommand -> "it is not exactly one command"
     Redirected -> "it holds a redirect"
-    UnknownPlaceholder name -> "{" <> name <> "} has no value"
+    UnknownPlaceholder (Placeholder name) -> "{" <> name <> "} has no value"
     OpensWithFlag -> "it opens with a flag"
     StrayWord word -> jsonText (toJSON word) <> " comes after a flag, but is not its value"
     NeverMatches -> "it asks for help, or holds a --"
@@ -125,12 +126,9 @@ placeText = \case
 
 -- * Reading
 
-readWritten :: Map Text Text -> ByteString -> Either BadCase WrittenCase
+readWritten :: Map Placeholder Text -> ByteString -> Either BadCase WrittenCase
 readWritten ids bytes = do
-    (accept, bad) <-
-        first
-            (NotACase . Text.pack)
-            (eitherDecodeStrict bytes >>= parseEither (withObject "case" listsOf))
+    (accept, bad) <- first NotACase (readObject "case" listsOf bytes)
     WrittenCase <$> readActs InAccept accept <*> readActs InBad bad
   where
     readActs placeAt = traverse readAt . placed placeAt
@@ -139,7 +137,7 @@ readWritten ids bytes = do
 listsOf :: Object -> Parser (NonEmpty Object, NonEmpty Object)
 listsOf obj = (,) <$> obj .: "accept" <*> obj .: "bad"
 
-readAct :: Map Text Text -> Object -> Either BadAct WrittenAct
+readAct :: Map Placeholder Text -> Object -> Either BadAct WrittenAct
 readAct ids obj = case KeyMap.toList obj of
     [(key, value)]
         | Just reader <- lookup key (actReaders ids) -> reader (Key.toText key) value
@@ -147,9 +145,9 @@ readAct ids obj = case KeyMap.toList obj of
 
 -- | Each key an act may have, and how its value reads.
 actReaders ::
-    Map Text Text -> [(Key, Text -> Value -> Either BadAct WrittenAct)]
+    Map Placeholder Text -> [(Key, Text -> Value -> Either BadAct WrittenAct)]
 actReaders ids =
-    [ ("run", texted (fmap Calls . first NoCall . readCall (`Map.lookup` ids)))
+    [ ("run", texted readRun)
     , ("spawn", texted readRole)
     , ("edits", flagged Edits)
     , ("messages", flagged Messages)
@@ -157,19 +155,22 @@ actReaders ids =
     , ("asks", flagged Asks)
     ]
   where
+    readRun text =
+        bimap NoCall (Calls . WrittenCall text) (readCall (`Map.lookup` ids) text)
     texted reader key = \case
-        String text -> (\act -> WrittenAct {act, text}) <$> reader text
+        String text -> reader text
         _ -> Left (NotText key)
     flagged act key = \case
-        Bool True -> Right WrittenAct {act, text = ""}
+        Bool True -> Right act
         _ -> Left (NotTrue key)
 
-readRole :: Text -> Either BadAct Act
+readRole :: Text -> Either BadAct WrittenAct
 readRole role
     | Text.all isSpace role = Left BlankRole
+    | Text.any (== '{') role = Left PlaceholderInRole
     | otherwise = Right (Spawns (AgentRole role))
 
-readEnding :: Text -> Either BadAct Act
+readEnding :: Text -> Either BadAct WrittenAct
 readEnding = \case
     "" -> Right (EndsOn AnyText)
     word ->

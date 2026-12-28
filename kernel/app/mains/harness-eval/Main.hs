@@ -24,6 +24,7 @@ import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import Options.Applicative qualified as Optparse
 import Processes.Evals.Api
 import System.Directory (
+    canonicalizePath,
     doesDirectoryExist,
     doesFileExist,
     listDirectory,
@@ -32,7 +33,6 @@ import System.Directory (
  )
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath (
-    dropTrailingPathSeparator,
     takeDirectory,
     takeFileName,
     (</>),
@@ -114,6 +114,7 @@ reportOptions =
 
 answer :: Report -> ExceptT Stop IO Text
 answer wanted = do
+    suite <- suiteName wanted.suite
     cases <- readCaseFiles wanted.suite
     meta <- readAs readMeta (wanted.run </> "meta.json")
     tried <- traverse (readTrials wanted.run) cases
@@ -128,8 +129,6 @@ answer wanted = do
             start <- traverse readRun startFile
             except (compared wanted.run Runs {now, baseline, start})
   where
-    suite =
-        SuiteName . Text.pack . takeFileName . dropTrailingPathSeparator $ wanted.suite
     uncounted why = case why of
         AllBroke _ -> refused (uncountedText why)
         Untried _ -> broken wanted.run (uncountedText why)
@@ -155,30 +154,38 @@ compared out runs = case result of
 check :: FilePath -> ExceptT Stop IO Text
 check suite = do
     cases <- readCaseFiles suite
+    let counted = Text.pack . show . length $ cases
     case foldMap problems cases of
-        [] -> pure ("cases checked: " <> Text.pack (show (length cases)) <> "\n")
+        [] -> pure ("cases checked: " <> counted <> "\n")
         found -> throwE (Broken (Text.unlines found))
   where
     problems (CaseId name, bytes) = map ((name <> ": ") <>) (caseProblems bytes)
 
 -- * Files
 
+-- | The folder's own name, however its path is typed. Resolving also drops a slash at the end.
+suiteName :: FilePath -> ExceptT Stop IO SuiteName
+suiteName suite =
+    orBroken (canonicalizePath suite) >>= \path ->
+        case takeFileName path of
+            "" -> throwE (misused suite "a suite needs a folder with a name")
+            name -> pure (SuiteName (Text.pack name))
+
 -- | Each @case.json@ of the suite, one folder a case, under the folder's name.
 readCaseFiles :: FilePath -> ExceptT Stop IO (NonEmpty (CaseId, ByteString))
 readCaseFiles suite = do
     isFolder <- orBroken (doesDirectoryExist suite)
-    unless isFolder . throwE $ misused "no such folder"
+    unless isFolder . throwE $ misused suite "no such folder"
     names <-
         orBroken (listDirectory suite >>= filterM (doesFileExist . caseFile) . sort)
     maybe
-        (throwE (misused "it holds no case"))
+        (throwE (misused suite "it holds no case"))
         (traverse readNamed)
         (nonEmpty names)
   where
     caseFile name = suite </> name </> "case.json"
     readNamed name =
         (CaseId (Text.pack name),) <$> orBroken (ByteString.readFile (caseFile name))
-    misused why = BadUsage (Text.pack suite <> ": " <> why <> "\n")
 
 -- | The case's trials in the run's folder, one folder a trial. None when the case has no folder there.
 readTrials ::
@@ -222,6 +229,9 @@ readAs parse file = orBroken (ByteString.readFile file) >>= parsed file . parse
 -- | What was read at this path, or why it is broken.
 parsed :: FilePath -> Either Text a -> ExceptT Stop IO a
 parsed path = except . first (broken path)
+
+misused :: FilePath -> Text -> Stop
+misused path why = BadUsage (Text.pack path <> ": " <> why <> "\n")
 
 broken :: FilePath -> Text -> Stop
 broken path why = Broken (Text.pack path <> ": " <> why <> "\n")

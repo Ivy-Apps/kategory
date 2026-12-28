@@ -1,12 +1,15 @@
 -- | What a case takes for a right and for a wrong first act.
 module Processes.Evals.Data.Derived.Case (
     Case (..),
-    Act (..),
+    Act,
+    ActOf (..),
     Call (..),
     Flag (..),
+    Placeholder (..),
     Ending (..),
     WrittenCase (..),
-    WrittenAct (..),
+    WrittenAct,
+    WrittenCall (..),
     Place (..),
     placed,
     caseOf,
@@ -21,16 +24,18 @@ import Engine.Run.Stored.Span (TokenWord)
 data Case = Case {accept :: NonEmpty Act, bad :: NonEmpty Act}
     deriving stock (Eq, Show)
 
--- | Something an agent can do that a case names.
-data Act
-    = Calls Call
+type Act = ActOf Call
+
+-- | Something an agent can do that a case names, a command by this type.
+data ActOf call
+    = Calls call
     | Spawns AgentRole
     | Edits
     | Messages
     | EndsOn Ending
     | -- | Its final text holds a question mark.
       Asks
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Functor, Show)
 
 {- | A command by the words it opens with and the flags it must hold, such as
 @state init --resume 1a2b3c4d@. The ids of the trial are already in it.
@@ -41,6 +46,10 @@ data Call = Call {leading :: NonEmpty Text, flags :: [Flag]}
 -- | A flag as typed, its dashes included. With no value, any value will do.
 data Flag = Flag {name :: Text, value :: Maybe Text}
     deriving stock (Eq, Show)
+
+-- | The name between the braces of @{run}@, which a trial's id fills.
+newtype Placeholder = Placeholder Text
+    deriving stock (Eq, Ord, Show)
 
 -- | What the final text is.
 data Ending
@@ -57,11 +66,10 @@ data WrittenCase = WrittenCase
     }
     deriving stock (Eq, Show)
 
-data WrittenAct = WrittenAct
-    { act :: Act
-    , text :: Text
-    -- ^ What the file gives the act: a command, a role or a word. Empty for a flag.
-    }
+type WrittenAct = ActOf WrittenCall
+
+-- | A command as the file gives it, and the call it was read as.
+data WrittenCall = WrittenCall {text :: Text, call :: Call}
     deriving stock (Eq, Show)
 
 -- | Where a case's file lists an act: under which key, and how many acts are before it there.
@@ -75,4 +83,6 @@ placed placeAt = NonEmpty.zip (placeAt <$> 0 :| [1 ..])
 -- | What the grader needs of it.
 caseOf :: WrittenCase -> Case
 caseOf written =
-    Case {accept = (.act) <$> written.accept, bad = (.act) <$> written.bad}
+    Case {accept = acts written.accept, bad = acts written.bad}
+  where
+    acts = fmap (fmap (.call))

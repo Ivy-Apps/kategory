@@ -21,25 +21,16 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Evals.Api (
-    Act (..),
+    Act,
+    ActOf (..),
     Call (..),
     Case (..),
     Command (..),
     Ending (..),
     Flag (..),
     Step (..),
-    Transcript (..),
+    turn,
  )
-
--- | A turn of these steps, then this final text.
-turn :: [Step] -> Maybe Text -> Transcript
-turn steps final =
-    Transcript
-        { steps
-        , final
-        , session = Nothing
-        , tokens = mempty
-        }
 
 -- | A command that wrote no file.
 ran :: [Text] -> Step

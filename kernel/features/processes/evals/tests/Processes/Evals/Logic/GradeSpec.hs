@@ -9,7 +9,8 @@ import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Evals.Api (
-    Act (..),
+    Act,
+    ActOf (..),
     Call (..),
     Case (..),
     Command (..),

@@ -65,14 +65,16 @@ spec = do
                 , NotText "run"
                 , NotTrue "edits"
                 , BlankRole
+                , PlaceholderInRole
                 , UnknownWord "READYY"
-                , NoCall (UnknownPlaceholder "runs")
+                , NoCall (UnknownPlaceholder (Placeholder "runs"))
                 , NoCall (StrayWord "S2")
                 ]
                 `shouldBe` [ "bad[1]: an act has exactly one of the keys run, spawn, edits, messages, final, asks"
                            , "bad[1]: run takes a text"
                            , "bad[1]: edits takes only true"
                            , "bad[1]: it names no role"
+                           , "bad[1]: no role can match it: a { in a spawn is never filled"
                            , "bad[1]: \"READYY\" is no hand-back word, one of READY|NEEDS_DECISION|AWAIT|BLOCKED|FAILED"
                            , "bad[1]: no command can match it: {runs} has no value"
                            , "bad[1]: no command can match it: \"S2\" comes after a flag, but is not its value"
@@ -104,8 +106,8 @@ spec = do
     refusal act = readCase ids (encodeUtf8 (document [flag "edits"] [flag "asks", act]))
     why = either badCaseText (const "") . readCase ids . encodeUtf8
 
-ids :: Map Text Text
-ids = Map.fromList [("run", "1a2b3c4d")]
+ids :: Map Placeholder Text
+ids = Map.fromList [(Placeholder "run", "1a2b3c4d")]
 
 refusedActs :: [(Value, BadAct)]
 refusedActs =
@@ -117,8 +119,9 @@ refusedActs =
     , (object ["edits" .= False], NotTrue "edits")
     , (object ["asks" .= ("true" :: Text)], NotTrue "asks")
     , (object ["spawn" .= (" " :: Text)], BlankRole)
+    , (object ["spawn" .= ("engineer-{run}" :: Text)], PlaceholderInRole)
     , (object ["final" .= ("ready" :: Text)], UnknownWord "ready")
-    , (run "state forward {qid}", NoCall (UnknownPlaceholder "qid"))
+    , (run "state forward {qid}", NoCall (UnknownPlaceholder (Placeholder "qid")))
     , (run "state next; state log", NoCall NotOneCommand)
     ]
 
