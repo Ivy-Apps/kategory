@@ -317,6 +317,7 @@ import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Data.Stored.Slice (SliceMove (..))
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Facts.Workgraph.Logic.Task qualified as Task
+import GHC.Records (HasField)
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
 import Processes.Chief.Data.Stored.Event (
@@ -376,6 +377,7 @@ import Processes.Chief.Logic.Pull (
     Gated (..),
     Hold (..),
     OwnerAtWork (..),
+    PullState,
     parseApprover,
     settle,
  )
@@ -5472,19 +5474,21 @@ settledBy atWork ((owner, pr), stands) = case stands of
     Nothing -> PullNow (PullRead owner pr.url NotFound) Nothing
     Just found ->
         PullNow
-            (PullRead owner pr.url (Found found.head (state found.gated)))
+            (PullRead owner pr.url (Found found.head (stateBy atWork pr.url found.gated)))
             found.awaited
-  where
-    state = \case
-        Settled known -> known
-        NeedsOwner approvable ->
-            settle approvable (fromMaybe (OnHold SessionUnreadable) (lookup pr.url atWork))
+
+-- | How far this PR's gates let it, given who may be at work on each approved one.
+stateBy :: [(Artifact.Url, OwnerAtWork)] -> Artifact.Url -> Gated -> PullState
+stateBy atWork url = \case
+    Settled known -> known
+    NeedsOwner approvable ->
+        settle approvable (fromMaybe (OnHold SessionUnreadable) (lookup url atWork))
 
 -- | Who may be at work on each approved PR. Its sessions are asked for only when nothing else holds it up.
 ownersAtWork ::
-    (Sessions :> es) =>
+    (HasField "url" pr Artifact.Url, Sessions :> es) =>
     Runs ->
-    [((Lineage, HeldPr), Maybe Reads.Stands)] ->
+    [((owner, pr), Maybe Reads.Stands)] ->
     Eff es [(Artifact.Url, OwnerAtWork)]
 ownersAtWork runs pulls =
     sequenceA
