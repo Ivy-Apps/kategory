@@ -73,7 +73,6 @@ import Facts.Review.Testlib.Fixtures (
     findingId,
     line,
     no,
-    path,
     round',
     text,
  )
