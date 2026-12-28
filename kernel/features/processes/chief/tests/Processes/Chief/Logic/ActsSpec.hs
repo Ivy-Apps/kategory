@@ -19,17 +19,13 @@ import Processes.Chief.Logic.Inbox (
  )
 import Processes.Chief.Testlib.InboxGen (r1)
 import Processes.Chief.Testlib.LineageGen (engineer, rootOf)
-import Run.Event (
-    Envelope (..),
-    Event (Chief, OfQuestion),
-    Source (Cli, Hook),
- )
-import Run.Event qualified as Event (SessionId (..))
+import Run.Event (Envelope (..), Event (Chief, OfQuestion), Source (Cli, Hook))
 import Run.Testlib.ChiefGen (genDeed)
 import Run.Testlib.EventGen (actOn, asksWhich, provenBy)
 import Run.Testlib.LogLines (lineOf)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Id (Digest (..), EventRef (..))
+import Shared.Stored.Id qualified as Event (SessionId (..))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))

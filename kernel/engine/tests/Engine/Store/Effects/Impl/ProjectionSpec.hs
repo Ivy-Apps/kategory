@@ -204,7 +204,7 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (
     Envelope (..),
-    Event (OfEngine, OfFeedback, OfQuestion, OfReview, OfWorkgraph),
+    Event (OfEngine, OfFeedback, OfNote, OfQuestion, OfReview, OfWorkgraph),
     Source (..),
     stepTook,
  )
@@ -232,6 +232,7 @@ import Shared.Stored.Artifact (Artifact (File), FileArtifact (..))
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.FlowName (FlowName (TenXFlow), ReviewedFlow (..))
+import Shared.Stored.FlowName qualified as Event (LedFlow (..))
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (
     AgentId (..),
@@ -256,6 +257,10 @@ import Shared.Stored.StepArtifact (
     TaskId (..),
     Url (..),
     shaText,
+ )
+import Shared.Stored.StepArtifact qualified as Event (
+    ReviewTarget (..),
+    RunFlow (..),
  )
 import Shared.Stored.Tier (Tier (..))
 import Shared.Testlib.Concurrently (bothAtOnce)
@@ -357,7 +362,7 @@ spec = describe "Engine.Store.Effects.Impl.Projection" $ do
                     store
                     ( line
                         3
-                        (Event.OfEngine (Event.Stopped (Stop ClosedByChief "its session is gone")))
+                        (OfEngine (Event.Stopped (Stop ClosedByChief "its session is gone")))
                     )
 
             raw dir (`query_` "SELECT status, stop_reason, stop_detail FROM run_states")
@@ -1024,10 +1029,12 @@ genReview = do
     reads' <-
         Gen.list
             (Range.linear 1 4)
-            ( (\a b c -> OfReview (FileReviewed a b c))
-                <$> FindingGen.genReviewerId
-                <*> genSplitRef split
-                <*> FindingGen.genPath
+            ( OfReview
+                <$> ( FileReviewed
+                        <$> FindingGen.genReviewerId
+                        <*> genSplitRef split
+                        <*> FindingGen.genPath
+                    )
             )
     raises <-
         Map.fromList
@@ -1043,9 +1050,11 @@ genReview = do
                     <*> FindingGen.genFinding FindingGen.genFindingId FindingGen.genLocation
                 )
     let triage =
-            (\a b -> OfReview (FindingTriaged a b))
-                <$> Gen.element (Map.keys raises)
-                <*> FindingGen.genDecision
+            OfReview
+                <$> ( FindingTriaged
+                        <$> Gen.element (Map.keys raises)
+                        <*> FindingGen.genDecision
+                    )
     (map (OfReview . ShardPlanned) (splitPlan split) <>) . afterRaised
         <$> Gen.list
             (Range.linear 1 30)
@@ -1073,7 +1082,7 @@ anyColumn column logged =
 -- | A question of the log's is pending when its stop ends it.
 stopEnded :: NonEmpty Envelope -> Bool
 stopEnded logged = case (NonEmpty.last logged).event of
-    Event.OfEngine (Event.Stopped _) -> any (\(_, state) -> not (null state.pending)) (lastTwo logged)
+    OfEngine (Event.Stopped _) -> any (\(_, state) -> not (null state.pending)) (lastTwo logged)
     _ -> False
   where
     lastTwo = either (const []) (take 1 . drop 1 . reverse . toList) . Fold.trace g
@@ -1883,7 +1892,7 @@ tenXRun =
                 , OfQuestion (Forwarded (q 22) TheUser)
                 , OfQuestion (QuestionParked (q 22) (oneLine "after the release"))
                 , asked 25 Confirm Itself
-                , Event.OfEngine (Event.Stopped (Stop (Gave Blocked) "out of options"))
+                , OfEngine (Event.Stopped (Stop (Gave Blocked) "out of options"))
                 ]
         )
   where
@@ -1918,7 +1927,7 @@ childRun = lineOf c1 1 started :| []
 -- | The user's instruction of this kind, in these words, retiring the one at this seq if named.
 instructed :: Event.InstructionKind -> Text -> Maybe Natural -> Event
 instructed kind words' =
-    Event.OfNote
+    OfNote
         . Event.Instructed (Event.Instruction kind (verbatim words') Nothing)
 
 -- | The line as the lead's root session writes it, when it starts a span.

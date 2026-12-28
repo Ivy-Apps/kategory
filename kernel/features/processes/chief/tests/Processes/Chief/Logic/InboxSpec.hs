@@ -11,6 +11,7 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Engine.Graph.Effect qualified as Event (Waiting (..))
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Child (
@@ -107,7 +108,6 @@ import Run.Event (
         Roadmap
     ),
  )
-import Run.Event qualified as Event (Event (OfQuestion), Waiting (..))
 import Run.Fold (replay)
 import Run.Testlib.EventGen (actOn, asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf, start)
@@ -1164,8 +1164,8 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
         it
             "keeps the key of an unused answer when older words on its question are retired"
             $ do
-                let words' =
-                        (\a b -> OfNote (Instructed a b)) . Instruction RuleInstruction (verbatim "B")
+                let words' about replaces =
+                        OfNote (Instructed (Instruction RuleInstruction (verbatim "B") about) replaces)
                     unused events =
                         [ keyOf item
                         | item@(UnmovedItem _) <- items (hours 1) (alive Resting) [owner events] []
@@ -1300,7 +1300,7 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
     asked = [asksWhich question Ask.Pick Itself, OfQuestion (Forwarded question TheUser)]
     answered =
         asked
-            <> [ Event.OfQuestion
+            <> [ OfQuestion
                     (Event.Answered question (Chose "A") TheUser (UserSaid (verbatim "K2 A")))
                ]
     question = QId (runId "r1") 2
@@ -1476,7 +1476,7 @@ after step moment = case step of
     lastOf is = listToMaybe [line.seq | line <- newestFirst, is line.event]
     newestFirst = reverse (keptLines root)
     isNewest = \case
-        AnAnswer -> \case Event.OfQuestion Event.Answered {} -> True; _ -> False
+        AnAnswer -> \case OfQuestion Event.Answered {} -> True; _ -> False
         SomeWords -> isWords
         AStop -> \case OfEngine (Stopped _) -> True; _ -> False
         AReopen -> \case OfEngine (Reopened _) -> True; _ -> False
@@ -1502,7 +1502,7 @@ answeredBy = logging chief' . theAnswer
 
 theAnswer :: QId -> Event
 theAnswer qid =
-    Event.OfQuestion
+    OfQuestion
         (Event.Answered qid (Chose "A") TheUser (UserSaid (verbatim "A")))
 
 -- | 20 minutes after its last line, so every wait for an item to show is over but none that makes one old.

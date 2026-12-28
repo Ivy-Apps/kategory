@@ -20,10 +20,10 @@ import Engine.Store.Effects.Impl.Connection (
 import Engine.Store.Effects.Impl.Events qualified as Store
 import Engine.Store.Open (OpenRefusal)
 import Engine.Store.Upcast (shipped)
-import Run.Event qualified as Event
 import Run.Testlib.RunGen (resumeTail)
 import Shared.Stored.Fuel (Fuel (Low))
 import Shared.Stored.StepArtifact (Base (OnEpic), Task (base, fuel, repo))
+import Shared.Stored.StepArtifact qualified as Event (Repo (..))
 import Shared.Testlib.Spelled (epicNamed)
 import Shared.Testlib.TaskFixtures (plainTask, roundTask)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldContain, shouldSatisfy)

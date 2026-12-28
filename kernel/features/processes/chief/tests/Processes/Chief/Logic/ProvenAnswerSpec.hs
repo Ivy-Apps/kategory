@@ -7,8 +7,17 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start)
 import Engine.Run.Stored.Event qualified as Event (Start (..))
+import Engine.Run.Stored.Span (
+    SpanEnding (..),
+    TokenWord (..),
+    Told (..),
+    unreported,
+ )
+import Engine.Run.Stored.Span qualified as Event (SpanStart (..))
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
     Instruction (..),
@@ -27,8 +36,7 @@ import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
 import Processes.Chief.Logic.ProvenAnswer
 import Processes.Chief.Testlib.LineageGen (led, logsFile, rootOf)
-import Run.Event hiding (Task (..))
-import Run.Event qualified as Event (SpanStart (..))
+import Run.Event
 import Run.Testlib.EventGen (answeredHere, asksAt, asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead)
@@ -36,10 +44,13 @@ import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Stored.Artifact (FileKind (Notes, Plan), sha256Of)
 import Shared.Stored.FilePath (FileAt (..), Path)
+import Shared.Stored.FlowName (LedFlow (..))
+import Shared.Stored.Id (SessionId (..), SpanId (..))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.Reply (Reply (..))
+import Shared.Stored.StepArtifact (Repo (..), RunFlow (..), Sha (..))
 import Shared.Testlib.Spelled (absolutePath, oneLine, runId, titled, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

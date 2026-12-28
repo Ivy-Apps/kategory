@@ -51,11 +51,7 @@ import Hedgehog qualified
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Event (
-    Envelope (..),
-    Event (OfEngine, OfWorkgraph),
-    Source (..),
- )
+import Run.Event (Envelope (..), Event (OfEngine, OfWorkgraph), Source (..))
 import Run.Fold (replay)
 import Run.Revisions qualified as Revisions
 import Run.State (RunState (..))

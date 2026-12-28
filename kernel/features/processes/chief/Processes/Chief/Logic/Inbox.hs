@@ -60,7 +60,7 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (utctDay), addUTCTime)
 import Engine.Run.Stored.Child (Stop (..), StopCause (..))
 import Engine.Run.Stored.Event (Start (..))
-import Facts.Questions.Data.Stored.Question (Question (qid))
+import Facts.Questions.Api (Question (qid))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (
     ChiefEvent (..),

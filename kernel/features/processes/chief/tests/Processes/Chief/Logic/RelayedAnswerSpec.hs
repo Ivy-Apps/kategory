@@ -9,6 +9,11 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
+import Engine.Run.Stored.Child (
+    Stop (..),
+    StopCause (..),
+    StopReason (..),
+ )
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
@@ -40,6 +45,7 @@ import Run.State qualified as State
 import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
 import Run.Testlib.LogLines (fuelSet, line, logOf, start)
 import Run.Testlib.RunGen (childLead, flowGraph, replayedOn, toSlice)
+import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))

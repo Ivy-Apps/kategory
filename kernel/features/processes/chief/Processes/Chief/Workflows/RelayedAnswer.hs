@@ -39,13 +39,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (..))
 import Engine.Run.Stored.Event (EngineEvent (Voided), Start (..))
-import Facts.Questions.Api (QuestionEvent (Answered))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asking (..))
-import Facts.Questions.Data.Stored.Decider (Decider (..))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Questions.Api (
     Above (TheUser),
+    Asking (..),
+    Decider (..),
+    Pending (..),
     Question (..),
+    QuestionEvent (Answered),
+    Waits (..),
     deliver,
     replyWords,
  )

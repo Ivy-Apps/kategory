@@ -48,7 +48,6 @@ import Processes.Chief.Testlib.LineageGen (
  )
 import Processes.Chief.Testlib.PullGen (api, web)
 import Run.Event (Event (OfQuestion))
-import Run.Event qualified as Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.QId (QId (..))
@@ -314,7 +313,7 @@ asked = [asksWhich qid Pick Itself, OfQuestion (Forwarded qid TheUser)]
 -- | The answer to 'asked', given through chief.
 answer :: Event
 answer =
-    Event.OfQuestion
+    OfQuestion
         (Event.Answered (QId run 2) (Chose "A") TheUser (UserSaid (verbatim "A")))
 
 distinct :: [Text] -> [Text]
