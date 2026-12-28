@@ -1,6 +1,6 @@
 ---
 paths:
-  - "programs/agents/roles/**"
+  - "frontend/roles/**"
 ---
 
 ## Agents: roles
@@ -42,7 +42,7 @@ prose defines each term it uses, so a worker never needs it.
   (`families` in `lib/role.nix`). A role name holds no `:`. The families
   reach the kernel as `roles.json`, baked into the `state` wrapper
   (`STATE_ROLES`), so `env -i state roles` lists them; the kernel refuses a
-  list missing a family it names (`heads` in `State/Table.hs`).
+  list missing a family it names (`heads` in `kernel/run/Run/Table.hs`).
 - What a role may do is its steps' rows, never its `role.nix`. `delegate`
   comes from a `spawn:` op: `review-lead` spawns `reviewer`s, `engineer` its
   flow's runners. `skill` is a step's tool, but no step needs it: a step
@@ -51,8 +51,8 @@ prose defines each term it uses, so a worker never needs it.
   change to what a role may do.
 - Every spawn site in a skill or shared instruction names a role, never
   `general-purpose`: research and probes `researcher`; derisk's pre-mortem
-  `skeptic`; chief's blind check on an answer it gives alone
-  `second-opinion`; the 10x spike
+  `skeptic`; chief's blind check on an answer it gives alone,
+  and its advice on a permission of the user's, `second-opinion`; the 10x spike
   `spike`; the simplify, generalize, standards and align refine passes
   `simplify-plan`, `generalizer`, `standards-plan` and `align-plan`; slices `implementer`;
   `refactor` `refactorer`; a delegated `engineer` `engineer`; review passes,

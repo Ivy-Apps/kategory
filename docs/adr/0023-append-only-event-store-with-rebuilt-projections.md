@@ -65,7 +65,7 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   last part, so no row counts twice. A span's context peak is not
   derived: a new span leaves it null. The old keys still decode, so no event version changes.
 - **Harness token quirks live in one kernel module.** Each harness counts
-  tokens its own way. `State.Protocol.Usage` normalizes every source to
+  tokens its own way. `Facts.Usage.Data.Stored.Usage` normalizes every source to
   the OpenTelemetry GenAI conventions (input includes the cache, output
   the reasoning) and holds the harness event names. This deviates from the
   kernel's vendor-free rule (`.claude/rules/agents-kernel.md`) on purpose:
@@ -105,9 +105,13 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   type's version and adds one total upcaster. A renamed type adds an
   alias. Upcasting runs at read time only: a stored event never changes.
   A new type or a bump adds its fixture under the kernel's
-  `test/golden/events/<type>/v<N>.json`; an old fixture never changes.
+  `golden/events/<type>/v<N>.json`; an old fixture never changes.
+  `golden/event-cases.tsv` beside them freezes every shape the kernel
+  writes, one case per line. It is append-only: a new shape or a bump adds
+  its lines, an old line never changes, and `kernel-accept` never touches it.
   One narrow exception: a type that never reached main and has no row in a
-  real store may change its v1 in place, fixture included. Both must hold.
+  real store may change its v1 in place, fixture and lines included. Both
+  must hold.
   An optional key that changes what an older kernel's fold makes of the
   event is safe only beside a type that kernel cannot read. So
   `span_started`'s `continues` (an OpenTelemetry span Link to the span a
@@ -130,21 +134,22 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   transaction from the fold's trace, and rebuilt whole at an open that
   finds them stale. They take no writes of their own, so dropping one
   loses nothing.
-- **Three layers, each pure but the last**, all in the kernel's `log`
-  feature:
+- **Three layers, each pure but the last**:
 
   ```text
-  Domain  <-  Data  <-  Effects/Store
-   pure       pure       IO, SQL only
+  Domain  <-  Rows  <-  Effects/Impl
+   pure       pure      IO, SQL only
   ```
 
-  - `State/` is the domain: the events and states the fold decides on.
-  - `log/Data/` is the database's shape: column codecs, one row type per
-    table (`Entity/`), the shared DDL and triggers, the alias table and
-    upcasters (`Payload/Upcast.hs`), the pure mapping between events and
-    rows (`Payload/`), and the projections' and reports' rows.
-  - `log/Effects/Store/` runs SQL on rows. It holds no row type and no
-    mapping.
+  - The domain is the events and states the fold decides on
+    (`Run/Event.hs`).
+  - The rows are the database's shape: column codecs, one row type per
+    table (such as `Engine/Store/EventRow.hs`), the shared DDL and triggers
+    (`Engine/Store/Table.hs`), the alias table and upcasters
+    (`Engine/Store/Upcast.hs`), the pure mapping between events and rows
+    (`Run/EventCodec.hs`), and the projections' and reports' rows.
+  - `Engine/Store/Effects/Impl/` runs SQL on rows. It holds no row type and
+    no mapping.
 
   `ArchitectureSpec` holds the rule, as it holds the kernel's other
   layers. Every mapping is pure, so round trips are property tests with
@@ -192,8 +197,8 @@ The log laws and their tests:
   unreadable.
 - **Migrate stored events in place.** Rejected: it edits facts. Upcasting
   on read keeps every stored byte and gives the same events.
-- **Row types and mappings inside `Effects/Store/`.** Rejected: the
-  mappings would need a database to test. In `Data/` they are pure.
+- **Row types and mappings inside `Effects/Impl/`.** Rejected: the
+  mappings would need a database to test. Outside it they are pure.
 - **A JSONL file per run, with a lock file.** Rejected: linking runs by
   path breaks when a worktree moves, listing a run's children means
   scanning every notes directory, and the lock would be ours to get right,

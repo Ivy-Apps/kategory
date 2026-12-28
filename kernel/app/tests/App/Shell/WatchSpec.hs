@@ -1,0 +1,644 @@
+-- | @state chief watch@ over the doubles: what ends it, when, and how.
+module App.Shell.WatchSpec (spec) where
+
+import App.Shell qualified as Shell
+import App.Store.Log (Log (LastPosition, Roots, RootsMovedSince), Position (..))
+import App.Store.Log qualified as RunLog
+import App.Testlib.ChiefWorld
+import App.Testlib.World
+import Control.Monad (replicateM, when)
+import Data.Aeson (Value (Null))
+import Data.Foldable (for_)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
+import Effectful (Eff, (:>))
+import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Effectful.Exception (throwIO)
+import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
+import Facts.Questions.Data.Stored.Question (
+    Above (TheUser),
+    Kind (Pick),
+    Reply (Chose),
+ )
+import Hedgehog (Gen, annotateShow, cover, evalIO, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
+import Processes.Chief.Data.Stored.Event (ChiefEvent (..))
+import Processes.Chief.Effects.Sessions (Sessions (Live))
+import Processes.Chief.Logic.LiveSessions (
+    Activity (Resting, Working),
+    Listing (Partial, Whole),
+    LiveSession (since),
+ )
+import Processes.Chief.Logic.Pull hiding (PullState (..))
+import Processes.Chief.Testlib.GithubPulls (GitHub (..))
+import Processes.Chief.Testlib.LineageGen qualified as LineageGen
+import Processes.Chief.Testlib.PullGen (
+    agent,
+    approvable,
+    approval,
+    approver,
+    blocked,
+    check,
+    says,
+ )
+import Processes.Chief.Testlib.PullGen qualified as PullGen (at)
+import Run.Event (
+    Asker (Itself),
+    Decider (UserSaid),
+    Envelope (..),
+    Event (Chief, Forwarded, Started),
+ )
+import Run.Event qualified as Event (Event (Answered), Start (..))
+import Run.Testlib.EventGen (asksWhich, inSession, lineOf, runId, verbatim)
+import Run.Testlib.EventGen qualified as EventGen (start)
+import Shared.Effects.Clock (Clock, now)
+import Shared.Effects.Console (Console (Out))
+import Shared.Effects.Github (RateLimit (..))
+import Shared.Stored.Id (RunId, SessionId (..), runIdText)
+import Shared.Stored.QId (QId (..))
+import Shared.Stored.StepArtifact (Shape (OwnPr))
+import Shared.Stored.Trigger (Trigger (ByInit))
+import System.Exit (ExitCode)
+import Test.Hspec (
+    Expectation,
+    Spec,
+    before,
+    describe,
+    it,
+    shouldBe,
+    shouldSatisfy,
+ )
+import Test.Hspec.Hedgehog (hedgehog)
+
+spec :: Spec
+spec = describe "state chief watch over the doubles" $ before newWorld $ do
+    it
+        "prints an open question at once, whole, with its item, though GitHub is down"
+        $ \world -> do
+            _ <- chiefOf world
+            (_, qid) <- inLaunchedRun world (askedHere world)
+            change world (\hub -> hub {down = Just "HTTP 502"})
+
+            (watched, took) <- timedWatch world
+
+            (watched.code, took) `shouldBe` (0, 0)
+            watched.out `startsWith` toAnswer
+            filter (qid `Text.isInfixOf`) watched.out `shouldSatisfy` (not . null)
+
+    it
+        "prints the same bytes again until chief acts, and from the third time sends it to the user"
+        $ \world -> do
+            _ <- chiefOf world
+            _ <- inOtherRun world (askedHere world)
+
+            prints <- replicateM 3 ((.out) <$> state world ["chief", "watch"])
+
+            case prints of
+                [first', second, third] -> do
+                    second `shouldBe` first'
+                    third `startsWith` toShow
+                _ -> fail "not three prints"
+
+    it "counts what GitHub tells once a second read, a minute later, tells it too" $ \world -> do
+        _ <- handedOver world
+
+        (watched, took) <- timedWatch world
+
+        (watched.code, filter ("a PR" `Text.isPrefixOf`) watched.out)
+            `shouldBe` (0, ["a PR is approved: chief merge " <> prUrl])
+        took `shouldSatisfy` (\t -> t >= 60 && t <= 130)
+
+    it "asks GitHub at most once a minute, and keeps what it told while it fails" $ \world -> do
+        _ <- rested world
+        plan
+            world
+            [(5, \hub -> hub {down = Just "HTTP 502"}), (300, \hub -> hub {down = Nothing})]
+
+        (watched, took) <- timedWatch world
+
+        -- One read before the outage and one after it, at 480 seconds, tell of the PR.
+        readAt <- readsOf world
+        (headings watched.out, took) `shouldBe` (["a PR is approved"], 490)
+        gapsBetween readAt `shouldSatisfy` all (>= 60)
+
+    for_
+        [ ("GitHub answers", const id)
+        , ("GitHub fails", \_ hub -> hub {down = Just "HTTP 502"})
+        ,
+            ( "GitHub's limit is spent"
+            , \from hub -> hub {down = Just "limited", limit = RateLimit 0 (addUTCTime 5000 from)}
+            )
+        ]
+        $ \(name, github) ->
+            it
+                ("prints a question asked while it watches within 30 seconds, while " <> name)
+                $ \world -> do
+                    _ <- workedOn world
+                    asker <- otherRun world
+                    start' <- clockOf world
+                    change world (github start')
+
+                    (watched, took) <-
+                        timed world $
+                            ranFor 300 world $
+                                during (addUTCTime 95 start') (asksIn asker) (Shell.main ["chief", "watch"])
+
+                    (watched.code, headings watched.out)
+                        `shouldBe` (0, ["an agent asks a question"])
+                    took `shouldSatisfy` (\t -> t >= 90 && t <= 120)
+
+    it "asks GitHub nothing until its spent limit resets" $ \world -> do
+        _ <- workedOn world
+        start' <- clockOf world
+        let reset = addUTCTime 1000 start'
+        change world (\hub -> hub {down = Just "limited", limit = RateLimit 0 reset})
+        plan
+            world
+            [(1000, \hub -> conflicted hub {down = Nothing, limit = RateLimit 5000 reset})]
+
+        watched <- state world ["chief", "watch"]
+
+        readAt <- readsOf world
+        headings watched.out `shouldBe` ["a PR has a conflict"]
+        map (>= reset) readAt `shouldBe` [False, True, True]
+
+    it "waits 1, 2, 4, then 5 minutes after each failure in a row" $ \world -> do
+        _ <- workedOn world
+        change world (\hub -> hub {down = Just "HTTP 502"})
+        plan world [(1000, \hub -> conflicted hub {down = Nothing})]
+
+        watched <- state world ["chief", "watch"]
+
+        readAt <- readsOf world
+        headings watched.out `shouldBe` ["a PR has a conflict"]
+        gapsBetween readAt
+            `shouldBe` [60, 120, 240, 300, 300, 60]
+
+    it "asks for one repository a tick, and for each once a minute" $ \world -> do
+        _ <- workedOn world
+        addWorktree world "/third"
+        atWorktree world "/third"
+        third <- startedIn world ["--notes", "/third-notes"]
+        takenOverBy world "s2" Null third
+        for_
+            [ ["record", "fuel.set", "max"]
+            , ["override", "ready", "to", "hand", "over"]
+            , ["record", "ready.done", "https://github.com/o/other/pull/2"]
+            ]
+            (called world)
+        atWorktree world "/work"
+
+        watched <- state world ["chief", "watch"]
+
+        readAt <- readsOf world
+        headings watched.out `shouldBe` ["GitHub does not show a PR"]
+        gapsBetween readAt `shouldBe` [10, 50]
+
+    it "wakes for no conflict that one read alone found" $ \world -> do
+        _ <- workedOn world
+        plan
+            world
+            [ (50, conflicted)
+            , (100, onOpen (\o -> o {mergeability = Mergeable}))
+            , (290, conflicted)
+            ]
+
+        (watched, took) <- timedWatch world
+
+        (headings watched.out, took) `shouldBe` (["a PR has a conflict"], 370)
+
+    it
+        "prints an item again when it was killed after it logged the item, before the print"
+        $ \world -> do
+            _ <- chiefOf world
+            _ <- inLaunchedRun world (askedHere world)
+
+            killed <- ranProgram world (unheard (Shell.main ["chief", "watch"]))
+            next <- watchedAWhile world
+            third <- watchedAWhile world
+
+            killed.out `shouldBe` []
+            next.out `startsWith` toAnswer
+            third.out `startsWith` toShow
+
+    describe "once another session took chief over" $ do
+        it "ends as not chief at the next tick" $ \world -> do
+            chief <- parsedRunId =<< workedOn world
+            start' <- clockOf world
+
+            (watched, took) <-
+                timed world $
+                    ranProgram
+                        world
+                        ( during
+                            (addUTCTime 95 start')
+                            (takenOver "s3" chief)
+                            (Shell.main ["chief", "watch"])
+                        )
+
+            (watched.code, watched.out, last watched.err, took)
+                `shouldBe` (2, [], "watch: not chief", 100)
+
+        it
+            "prints and logs nothing, though a question is open and it was chief a moment before"
+            $ \world -> do
+                chief <- parsedRunId =<< chiefOf world
+                _ <- inOtherRun world (askedHere world)
+
+                watched <-
+                    ranProgram world $
+                        asSessionsAreRead (takenOver "s3" chief) (Shell.main ["chief", "watch"])
+
+                shown <- filter isShown . map (.event) <$> logged world
+                (watched.code, watched.out, last watched.err, shown)
+                    `shouldBe` (2, [], "watch: not chief", [])
+
+    it "says the sessions cannot be read once that lasts 5 minutes" $ \world -> do
+        _ <- handedOverThen world []
+
+        (watched, took) <- timedWatch world
+
+        (headings watched.out, took)
+            `shouldBe` (["the sessions cannot all be read"], 300)
+
+    it "wakes for no short failure to read the sessions, however long after another" $ \world -> do
+        _ <- workedOn world
+        start' <- clockOf world
+        let from `to` until' = (addUTCTime from start', addUTCTime until' start')
+
+        (watched, took) <-
+            timed world $
+                ranFor 600 world $
+                    unlistedIn [0 `to` 60, 400 `to` 460] (Shell.main ["chief", "watch"])
+
+        (watched.out, took) `shouldBe` ([], 600)
+
+    it "says GitHub gives no answer once that lasts 30 minutes" $ \world -> do
+        _ <- workedOn world
+        change world (\hub -> hub {down = Just "HTTP 502"})
+
+        (watched, took) <-
+            timed world (ranFor 2400 world (Shell.main ["chief", "watch"]))
+
+        (headings watched.out, took) `shouldBe` (["GitHub gives no answer"], 1800)
+
+    it "offers to revive an agent chief launched once its session is gone" $ \world -> do
+        _ <- chiefOf world
+        approverSet world
+        launchedS2 world
+        addWorktree world "/other"
+        run' <- byOthersSession world "/other" $ do
+            started <- startedIn world ["--notes", Text.pack otherNotes]
+            started <$ takenOverBy world "s2" Null started
+        besideChief world []
+
+        watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+        watched.out
+            `startsWith` ("the session of an agent you started is gone: chief start revive " <> run')
+
+    it "says a check has no result an hour after the push" $ \world -> do
+        _ <- workedOn world
+        pushedAt <- addUTCTime (-3300) <$> clockOf world
+        change world . onOpen $ \o ->
+            (blocked [check "ci-ok" Unfinished] o) {pushes = [(agent, pushedAt)]}
+
+        (watched, took) <-
+            timed world (ranFor 600 world (Shell.main ["chief", "watch"]))
+
+        (headings watched.out, took)
+            `shouldBe` (["a check of a PR has no result after 1 h"], 300)
+
+    it "counts that hour from the start of a check run again long after the push" $ \world -> do
+        _ <- workedOn world
+        start' <- clockOf world
+        let ago seconds = addUTCTime (-seconds) start'
+            rerun = (check "ci-ok" Unfinished) {started = Just (ago 3300)}
+        change world (onOpen (\o -> (blocked [rerun] o) {pushes = [(agent, ago 7200)]}))
+
+        (watched, took) <-
+            timed world (ranFor 600 world (Shell.main ["chief", "watch"]))
+
+        (headings watched.out, took)
+            `shouldBe` (["a check of a PR has no result after 1 h"], 300)
+
+    it "wakes chief once for a quiet agent, and once more past 6 hours" $ \world -> do
+        sessionExported world
+        chief <- startedIn world ["--flow", "fleet"]
+        takenOverBy world "s1" Null chief
+        inOtherRun world $
+            takenOverBy world "s2" Null . runIdText =<< otherRun world
+        approverSet world
+        restsSince <- clockOf world
+        besideChief world [(LineageGen.live "s2" Resting) {since = Just restsSince}]
+        let after wait = do
+                modifyIORef' world $ \w -> w {clock = addUTCTime wait restsSince}
+                ran <- watchedAWhile world
+                headings ran.out <$ when (headings ran.out /= []) (sawAll world)
+
+        woken <- traverse after [2000, 3000, 9000, 22000, 30000]
+
+        woken
+            `shouldBe` [[], ["an agent went quiet"], [], ["an agent is quiet for 6 h"], []]
+
+    it "wakes nobody for a question that is answered while it watches" $ \world -> do
+        _ <- workedOn world
+        asker <- otherRun world
+        inWorld world (asksIn asker)
+        open <- state world ["chief", "watch"]
+        sawAll world
+        start' <- clockOf world
+
+        left <-
+            ranFor 300 world $
+                during (addUTCTime 95 start') (answersIn asker) (Shell.main ["chief", "watch"])
+
+        headings open.out `shouldBe` ["an agent asks a question"]
+        left.out `shouldBe` []
+
+    for_
+        [ ("missing", Nothing, "not named")
+        , ("empty", Just " \n", "not named")
+        , ("malformed", Just "a/b\n", "not one login")
+        , ("of two logins", Just "ana\nbob\n", "not one login")
+        , ("the agents' own login", Just "Acme-Agent\n", "is the agents' own account")
+        ]
+        $ \(name, text, why) ->
+            it ("says nobody can approve with an approver file that is " <> name) $ \world -> do
+                _ <- rested world
+                maybe (removeFile world approverFile) (putFile world approverFile) text
+
+                watched <- watchedAWhile world
+
+                headings watched.out `shouldBe` ["nobody is set to approve PRs"]
+                filter ("  why: " `Text.isPrefixOf`) watched.out `shouldBe` ["  why: " <> why]
+
+    it "wakes for a red default branch, which holds back no approved PR" $ \world -> do
+        _ <- rested world
+        change
+            world
+            (\hub -> hub {facts = hub.facts {mainChecks = [check "ci-ok" Failed]}})
+
+        watched <- watchedAWhile world
+
+        headings watched.out `shouldBe` ["a PR is approved", "the main branch is red"]
+
+    for_
+        [
+            ( "a comment"
+            , "the user wrote on a PR"
+            , \o -> o {said = [says approver 200]}
+            , []
+            )
+        ,
+            ( "a request for changes"
+            , "the user wrote on a PR"
+            , \o -> o {opinions = [approval {verdict = WantsChanges}]}
+            , []
+            )
+        ,
+            ( "an approval and words an agent answered"
+            , "a PR is approved"
+            , \o -> o {said = [says agent 201, says approver 200]}
+            , [says agent 301]
+            )
+        ]
+        $ \(name, heading, wrote, reply) ->
+            it ("wakes again for more words of the approver after " <> name <> " chief saw") $ \world -> do
+                _ <- rested world
+                change world (onOpen wrote)
+                first' <- watchedAWhile world
+                sawAll world
+                plan
+                    world
+                    [(90, onOpen (\o -> o {said = reply <> [says approver 300] <> o.said}))]
+
+                (second, took) <- timed world (watchedAWhile world)
+
+                map (headings . (.out)) [first', second] `shouldBe` [[heading], [heading]]
+                took `shouldSatisfy` (>= 90)
+
+    it "wakes for no closed PR, and again once it is back" $ \world -> do
+        _ <- workedOn world
+        change world conflicted
+        open <- watchedAWhile world
+        change world (onPull ClosedUnmerged)
+        plan world [(100, conflicted . onPull (UpForMerge approvable))]
+
+        (back, took) <- timed world (watchedAWhile world)
+
+        map (headings . (.out)) [open, back]
+            `shouldBe` [["a PR has a conflict"], ["a PR has a conflict"]]
+        took `shouldSatisfy` (>= 100)
+
+    it "prints what a watch that reads every run at each tick prints" $ \_ -> hedgehog $ do
+        moves <- forAll (Gen.list (Range.linear 1 8) genMove)
+        cover
+            20
+            "a run begins while it watches"
+            (any (\(tick, _, _, _) -> tick > 0) moves)
+        cover 20 "a child run moves after its root was read" $
+            or
+                [ tick > before'
+                | (tick, root, Just _, _) <- moves
+                , (before', root', _, _) <- moves
+                , root' == root
+                ]
+        cover 10 "a question stays open" (or [True | (_, _, _, Asks) <- moves])
+
+        (cached, full) <- evalIO $ do
+            world <- newWorld
+            _ <- chiefOf world
+            approverSet world
+            modifyIORef' world $ \w ->
+                w {live = Whole (LineageGen.running "/t" [LineageGen.live "s1" Resting])}
+            other <- newIORef =<< readIORef world
+            start' <- clockOf world
+            (,)
+                <$> ended world (amid start' moves (Shell.main ["chief", "watch"]))
+                <*> ended other (amid start' moves (readingAll (Shell.main ["chief", "watch"])))
+
+        cached === full
+        let (code, printed, shown, _) = cached
+        annotateShow printed
+        (code, length shown) === (0, 1)
+
+    it "ends with exit 1 when the store fails" $ \world -> do
+        _ <- handedOver world
+
+        watched <- ranProgram world (brokenStore (Shell.main ["chief", "watch"]))
+
+        (watched.code, last watched.err) `shouldBe` (1, "watch: error")
+
+    it "tells a session that is not chief so" $ \world -> do
+        sessionExported world
+
+        watched <- state world ["chief", "watch"]
+
+        (watched.code, last watched.err) `shouldBe` (2, "watch: not chief")
+
+    it "refuses an old digest, naming the new form" $ \world -> do
+        refused <- refusal world "" ["chief", "watch", "94669a5bf6b95d8b"]
+        fst refused
+            `shouldSatisfy` ("a watch takes no digest any more" `Text.isInfixOf`)
+
+-- | What the calls give, and how long they took on the world's clock.
+timed :: IORef World -> IO a -> IO (a, NominalDiffTime)
+timed world calls = do
+    before' <- clockOf world
+    done <- calls
+    after' <- clockOf world
+    pure (done, diffUTCTime after' before')
+
+-- | 'timed', of one @state chief watch@.
+timedWatch :: IORef World -> IO (Ran, NominalDiffTime)
+timedWatch world = timed world (state world ["chief", "watch"])
+
+-- | The time from each of these to the next.
+gapsBetween :: [UTCTime] -> [NominalDiffTime]
+gapsBetween times = zipWith (flip diffUTCTime) times (drop 1 times)
+
+-- | The disk fails each list of the root runs.
+brokenStore :: (Log :> es) => Eff es a -> Eff es a
+brokenStore = interpose $ \env -> \case
+    Roots -> throwIO (userError "disk I/O error")
+    other -> passthrough env other
+
+-- | The first line printed starts so.
+startsWith :: [Text] -> Text -> Expectation
+startsWith out start' = map (Text.take (Text.length start')) (take 1 out) `shouldBe` [start']
+
+-- | An open question, for chief to answer, then for the user. A golden holds the rest.
+toAnswer, toShow :: Text
+toAnswer =
+    "an agent asks a question: if a permission covers it, or it is small and you have proof: chief answer '"
+toShow = "an agent asks a question: show the user, then chief seen "
+
+-- | 'handedOverThen', the run of @s2@ going on and its session at work: a PR held, that wakes nobody.
+workedOn :: IORef World -> IO Text
+workedOn world =
+    handedOverThen world []
+        <* besideChief world [LineageGen.live "s2" (Working "busy")]
+
+-- | 'handedOver', only chief's session and that of @s2@ running, which rests.
+rested :: IORef World -> IO Text
+rested world =
+    handedOver world <* besideChief world [LineageGen.live "s2" Resting]
+
+conflicted :: GitHub -> GitHub
+conflicted = onOpen (\o -> o {mergeability = Conflicted})
+
+-- | When GitHub was asked, the first first.
+readsOf :: IORef World -> IO [UTCTime]
+readsOf world = reverse . map fst . (.github.reads) <$> readIORef world
+
+isShown :: Event -> Bool
+isShown = \case
+    Chief (ItemsShown _) -> True
+    _ -> False
+
+-- | This is done each time the sessions are read, so after the runs are.
+asSessionsAreRead :: (Sessions :> es) => Eff es () -> Eff es a -> Eff es a
+asSessionsAreRead act = interpose $ \env -> \case
+    Live -> act *> passthrough env Live
+    other -> passthrough env other
+
+-- | The sessions cannot all be read in these stretches, each up to its second time.
+unlistedIn ::
+    (Clock :> es, Sessions :> es) => [(UTCTime, UTCTime)] -> Eff es a -> Eff es a
+unlistedIn stretches = interpose $ \env -> \case
+    Live -> do
+        at' <- now
+        if any (\(from, until') -> from <= at' && at' < until') stretches
+            then pure (Partial "a session file does not read" [])
+            else passthrough env Live
+    other -> passthrough env other
+
+-- | Killed as it prints: nobody reads what it says.
+unheard :: (Console :> es) => Eff es a -> Eff es a
+unheard = interpose $ \env -> \case
+    Out _ -> pure ()
+    other -> passthrough env other
+
+answersIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
+answersIn asker = appendsIn asker $ \line ->
+    [answeredA (QId asker (line - 2))]
+
+answeredA :: QId -> Event
+answeredA qid = Event.Answered qid (Chose "A") TheUser (UserSaid (verbatim "K2 A"))
+
+{- | At this tick, the root run of this name, or its child run of this one, logs
+something. A run that is not there yet begins then, a child's root before it.
+-}
+type Move = (Natural, Text, Maybe Text, Does)
+
+data Does = Notes | Asks | AsksAndHears
+    deriving stock (Show)
+
+genMove :: Gen Move
+genMove =
+    (,,,)
+        <$> Gen.integral (Range.constant 0 40)
+        <*> Gen.element ["r1", "r2"]
+        <*> Gen.element [Nothing, Just "c1", Just "c2"]
+        <*> Gen.frequency [(4, pure Notes), (1, pure Asks), (3, pure AsksAndHears)]
+
+-- | The program, each move made just before the sleep of its tick.
+amid :: (Clock :> es, Log :> es) => UTCTime -> [Move] -> Eff es a -> Eff es a
+amid start' moves program = foldr duringTick program moves
+  where
+    duringTick (tick, root, child, does) =
+        during (addUTCTime (10 * fromIntegral tick + 5) start') $ do
+            let rootRun = runId root
+                childRun' = runId . (root <>) <$> child
+            begins rootRun (ByUser OwnPr)
+            for_ childRun' (`begins` ByRole (Parent rootRun Direct) OwnPr minBound)
+            let mover = fromMaybe rootRun childRun'
+            appendsIn mover (logsAs does . QId mover)
+
+-- | What a move logs, a question of its own under this id.
+logsAs :: Does -> QId -> [Event]
+logsAs does qid = case does of
+    Notes -> [LineageGen.note]
+    Asks -> asks
+    AsksAndHears -> asks <> [answeredA qid]
+  where
+    asks = [asksWhich qid Pick Itself, Forwarded qid TheUser]
+
+begins :: (Clock :> es, Log :> es) => RunId -> Principal -> Eff es ()
+begins run' principal = do
+    ts <- now
+    RunLog.locked run' $ \before' ->
+        ( [ (inSession (SessionId "gone") (lineOf run' seq' event)) {ts}
+          | null (foldMap (.events) before')
+          , (seq', event) <-
+                [ (1, Started EventGen.start {Event.principal = principal})
+                , (2, LineageGen.sessionBy (ByInit Nothing))
+                ]
+          ]
+        , ()
+        )
+
+-- | How a watch ends: its code, what it prints and logs as shown, and after how long.
+ended ::
+    IORef World ->
+    (forall es. (Shell.Shell es) => Eff es ExitCode) ->
+    IO (Int, [Text], [Event], NominalDiffTime)
+ended world watch = do
+    (watched, took) <- timed world (ranFor 1500 world watch)
+    shown <- filter isShown . map (.event) <$> logged world
+    pure (watched.code, watched.out <> watched.err, shown, took)
+
+-- | Every root run counts as moved at each tick, though the store stands still.
+readingAll :: (Clock :> es, Log :> es) => Eff es a -> Eff es a
+readingAll = interpose $ \env -> \case
+    LastPosition -> do
+        _ <- passthrough env LastPosition
+        Just . Position . round . (`diffUTCTime` PullGen.at 0) <$> now
+    RootsMovedSince _ -> passthrough env Roots
+    other -> passthrough env other

@@ -15,9 +15,10 @@ flowchart TD
 | **Prose-only Claude** | Claude Code with good skills, a shared `CLAUDE.md` and subagents, but no program that holds the rules |
 | **Bare Claude Code** | Claude Code as installed |
 
-Why moving rules from prose into programs matters:
-[README](README.md#why-it-is-different). This page is the detail, row by
-row.
+When a rule moves from prose into a program: the vision's principle
+[Text first, code once understood](../../frontend/VISION.md#principles).
+What that changes: [README](README.md#why-it-is-different). This page is the
+detail, row by row.
 
 ## Side by side
 
@@ -28,7 +29,7 @@ Every claude-kategory cell links the code or the test behind it.
 | Follows the predefined flow | Agents follow the flow more often: `state` and hooks push them to it. The `state-route` hook denies a lead's write (edit, commit, push, PR, spawn) before `state init` ([hook][routehook], [`gate`][gate]), so every lead talks to `state` at least once. `state next` then prints the next action, and the agent treats it as the authority ([`advise`][advise], [`deliver`][deliverline]). Hooks are best effort: a skipped hook pushes nothing. | A skill lists the steps. The model may skip or reorder them; nothing notices. | No flow. The model picks each step. |
 | Context for the agent | On a fresh, resumed or compacted session, the `state-resume` hook prints `state show` and `state next` as context ([hook][resumehook], [`ResumeHook`][resumehookhs], [output][resumeanswer]). Each command's output says what to do next: an action line, or a refusal as `what - why` then `fix:` ([`failureText`][failuretext]). The resume hook is best effort too. | Context is what the model wrote down and the next one finds. | The conversation, or its compacted summary. |
 | Resume after context loss | The run is its log. A fresh agent reads `state show` and `state next` and goes on; a session that lost its agents records `Restarted` and sends them again ([`restartOf`][restartOf], [test][hookspec231]). The context guard asks for a commit and hand-back before the limit ([limits][ctxlimits]). | A skill can ask the agent to keep a progress file. Recovery works if the model wrote it and the next one reads it. | `--resume` and `--continue` restore the conversation; auto-compaction summarises it. What the summary drops is lost. |
-| Bounded loops | Each loop holds a capped step, with a limit per Fuel level; past it the kernel refuses, stops or asks ([`Limit`][limit], [`AtCap`][atcap]). A loop with no cap is refused when the flow is built ([test][graph74]); no run spends past a cap ([test][fold228]). | "At most 3 review rounds" in a skill. The model counts; nothing checks. | No loop budget. The user interrupts, or a headless run's turn limit ends it. |
+| Bounded loops | Every loop is bounded between overrides. Each holds a capped step, with a limit per Fuel level; past it the kernel refuses, stops or asks ([`Limit`][limit], [`AtCap`][atcap]). A loop with no cap is refused when the flow is built ([test][graph74]); no run spends past a cap the kernel counts ([test][fold228]). | "At most 3 review rounds" in a skill. The model counts; nothing checks. | No loop budget. The user interrupts, or a headless run's turn limit ends it. |
 | Named waits | Every wait is a line: `AWAIT` on CI, a merge, a worker or children, or `HANDBACK` to the run above ([`deliver`][deliver], [test][advice439]). The wait guard denies blind sleeps and polling ([guard][waitguard], [tests][waittest]). | "Do not poll; wait for the notification." Usually obeyed. | The model may sleep, poll or end its turn with no reason given. Background tasks can notify it. |
 | Who answers which question | A question has a kind (Fact, Pick, Design, Scope, Confirm, Security, Stuck); a kernel table says which rung may answer it ([`authority`][authority]). A parent rules on what a child forwards ([test][askspec32]); nothing lowers a Security question ([test][askspec49]). | `CLAUDE.md` says "ask before design changes". The model judges what counts. | The model decides when to ask. Tool permission prompts are the fixed check. |
 | Replay from a log | What a run knows is a pure fold over its log. Replaying a prefix, then the rest, equals replaying the whole ([test][fold458]); a voided line replays as if never logged ([test][fold436]). | Transcripts exist, but the state is in the model's context; reading them back is a new judgment. | Sessions are saved as transcripts and can be resumed, not folded into a state. |
@@ -40,8 +41,8 @@ Every claude-kategory cell links the code or the test behind it.
 
 ## Planned, not built
 
-From the vision's [Direction](../../programs/agents/VISION.md#direction) and
-[Providers](../../programs/agents/VISION.md#providers). None of these hold
+From the vision's [Direction](../../frontend/VISION.md#direction) and
+[Providers](../../frontend/VISION.md#providers). None of these hold
 today.
 
 | Planned | Today |
@@ -64,7 +65,7 @@ Fair to the other columns:
   fires it; only the kernel's rules always hold ([ARCHITECTURE](ARCHITECTURE.md#the-logic-ladder)).
 - **Built for this repo first.** It serves this repository and the
   author's headless server first; anyone with Nix can use it
-  ([Scope](../../programs/agents/VISION.md#scope)).
+  ([Scope](../../frontend/VISION.md#scope)).
 - **No benchmarks yet.** No measured comparison is committed. The session
   analyzer (`python3 -I programs/agents/analyze/analyze.py`) could produce one.
 
@@ -77,8 +78,8 @@ Fair to the other columns:
 [fold228]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Run/FoldSpec.hs#L461
 [deliver]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L1239
 [advice439]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Protocol/AdviceSpec.hs#L878
-[waitguard]: ../../programs/agents/hooks/guards/wait-guard/wait-guard.py
-[waittest]: ../../programs/agents/hooks/guards/wait-guard/test_wait-guard.py
+[waitguard]: ../../frontend/hooks/guards/wait-guard/wait-guard.py
+[waittest]: ../../frontend/hooks/guards/wait-guard/test_wait-guard.py
 [authority]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Ask.hs#L131
 [askspec32]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Run/AskSpec.hs#L42
 [askspec49]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Run/AskSpec.hs#L62
@@ -87,18 +88,18 @@ Fair to the other columns:
 [series]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Category/Flow.hs#L162
 [flowspec42]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Category/FlowSpec.hs#L49
 [laws42]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Category/LawsSpec.hs#L94
-[guardshooks]: ../../programs/agents/hooks/guards/hooks.nix
-[secrettest]: ../../programs/agents/hooks/guards/secret-guard/test_secret-guard.py
-[readtest]: ../../programs/agents/hooks/guards/read-guard/test_read-guard.py
-[ctxtest]: ../../programs/agents/hooks/guards/context-guard/test_context-guard.py
+[guardshooks]: ../../frontend/hooks/guards/hooks.nix
+[secrettest]: ../../frontend/hooks/guards/secret-guard/test_secret-guard.py
+[readtest]: ../../frontend/hooks/guards/read-guard/test_read-guard.py
+[ctxtest]: ../../frontend/hooks/guards/context-guard/test_context-guard.py
 [tenx]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Flow/Role/TenX.hs#L39
 [tenxspec15]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Flow/Role/TenXSpec.hs#L15
 [flakepkg]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/flake.nix#L272
 [linksh]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/claude-code/kategory/link.sh#L9
-[katcheck]: ../../programs/claude-code/kategory/check.nix
+[katcheck]: ../../backends/claude-code/kategory/check.nix
 [derive106]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/lib/derive.nix#L125
 [derive109]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/lib/derive.nix#L128
-[route]: ../../programs/agents/kernel/cli/State/Cli/Route.hs
+[route]: ../../kernel/features/processes/hooks/Processes/Hooks/Logic/Route.hs
 [routehook]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/hooks.nix#L37-L49
 [gate]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Cli/Route.hs#L241-L261
 [advise]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L454-L455

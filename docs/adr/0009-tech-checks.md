@@ -4,8 +4,9 @@
 
 Agents here maintain Haskell, Python, shell and TypeScript as well as Nix.
 `just check` sees them all but takes minutes, so an agent editing one script
-needs a faster answer. The factory runs x86_64-linux, while the main CI job
-runs on aarch64-linux.
+needs a faster answer. A pull request waits for CI, so a check that runs in
+two jobs or on two systems makes every pull request slower. The factory runs
+x86_64-linux, and aarch64-linux is supported too.
 
 ## Decision
 
@@ -20,14 +21,21 @@ runs on aarch64-linux.
 - **Fast by construction.** A tech check takes its source through
   `lib.fileset`, evaluates no host and uses no import from derivation. A
   commit that touches none of its files reuses the store path.
-- **CI.** The `tech` job in `check.yml` runs one `just tech` per technology
-  (`shell`, `ts`, `python`, `haskell`) in parallel, with no path filter: a
-  filter would have to list `flake.lock`, `flake.nix` and
-  `programs/tech-checks/` too, and forgetting one hides a failure. The
-  `checks-x86_64` job runs `just quick-check` on the factory's system. `ci-ok`
-  needs `check`, `checks-x86_64` and `tech`, and is the one status check
-  branch protection requires. Every job sets `allow-import-from-derivation =
-  false`.
+- **CI builds each check once, on x86_64-linux.** The `tech` job in
+  `check.yml` runs one `just tech` per matrix row in parallel: `shell`, `ts`,
+  `python`, `haskell` and `rest`. `just tech rest` builds every check no other
+  row takes, computed from the matrix itself, so a check without a row still
+  runs. It also runs what is no flake check: statix, deadnix, Deslop, the
+  format check and `nix flake check --no-build --all-systems`.
+- **No path filter on `tech`.** It would have to list `flake.lock`,
+  `flake.nix` and `programs/tech-checks/` too, and forgetting one hides a
+  failure.
+- **The `arm` job builds the same checks on aarch64-linux**, on main and on a
+  manual run. On a pull request it builds only when `flake.lock` or
+  `check.yml` changed, and else ends green and says so. A filter is fine here:
+  what it misses is no hidden failure, as main builds everything and shows it.
+- **`ci-ok`** needs `tech` and `arm`, and is the one status check branch
+  protection requires. Every job sets `allow-import-from-derivation = false`.
 - **One formatter door.** `formatter` is `pkgs.treefmt.withConfig` in
   `programs/tech-checks/formatter.nix`. A language adds an entry, not a flake
   input or a git hook, and `just format --ci` in `just check` enforces all of
@@ -112,13 +120,25 @@ the kernel; `.claude/rules/haskell.md` says how to run them.
   through the same `_build-checks` as `just tech`: a few seconds of duplicate
   lint, and a failure prints its whole `nix log`. A tech check outside
   `checks` would gate nothing, so none lives anywhere else.
-- A new `<tech>` joins the `tech` matrix in `check.yml`; a new job joins
-  `ci-ok`'s `needs`.
+- A new `<tech>` joins the `tech` matrix in `check.yml`; until then `rest`
+  builds its checks. A new job joins `ci-ok`'s `needs`.
+- Nothing stops someone from deleting `rest` from the matrix but a comment.
+  `arm` on main would still build its checks.
+- A break on aarch64-linux alone can reach main when neither `flake.lock` nor
+  `check.yml` changed. Main then shows red.
+- `just check` evaluates all systems, which takes more time and memory than
+  this system alone.
 - `.claude/rules/tech-checks.md` holds the working rules: naming, the `just
   tech` contract, the limits and test companions.
 
 ## Considered options
 
+- **ARM in its own workflow with a `paths` filter.** Rejected: a required check
+  of a workflow its path filter skips
+  [stays Pending and blocks the merge](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks),
+  and `ci-ok` cannot need a job of another workflow.
+- **Both systems on every pull request.** Rejected: it builds every check
+  twice, and main shows an ARM break anyway.
 - **treefmt-nix.** Rejected: a new input for presets worth three lines each.
 - **Git hooks for formatting.** Rejected: hooks can be skipped, so CI must run
   the check anyway.

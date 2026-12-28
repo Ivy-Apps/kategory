@@ -19,16 +19,18 @@ many times. But a program can also get in the way of an agent.
 - **Functional shape.** A `ctx` kind resolves its request against git, then
   builds a folder that is a function of its content-addressed key, cached
   under `/tmp/ctx`. Same key, same folder.
-- **Claims are measured first.** A program is built only when session data
-  shows a net saving over its complexity and risk.
+- **Claims are measured first.** A program that saves tokens is built only
+  when session data shows a net saving over its complexity and risk. A rule
+  for correctness follows the vision's principle
+  [Text first, code once understood](../../frontend/VISION.md#principles).
 
 ## Consequences
 
-- A new `ctx` kind, hook or script states the measured cost it removes.
-- `.claude/rules/agents-frontend.md` points here, so a proposal from it meets
-  the rule.
+- A new `ctx` kind, hook or script that saves tokens states the measured cost
+  it removes. One for correctness needs no such number: it follows the
+  vision's principle.
 - `.claude/rules/agents-logic-ladder.md` refines this rule: it says which
-  rung holds a rule, from pure kernel code down to prose.
+  rung holds a rule that belongs in code.
 - A strict review run limits the lead on purpose
   ([ADR 0026](0026-strict-review-runs.md)).
 

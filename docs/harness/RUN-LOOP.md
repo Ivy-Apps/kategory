@@ -28,9 +28,9 @@ sequenceDiagram
 ```
 
 Every run moves the same way: the lead asks `state` what to do, does it,
-records what happened, and asks again. `state` keeps one event log per run
-and decides the next step from that log alone. Five things make the loop
-safe:
+records what happened, and asks again. `state` keeps one event log per run:
+the next action is a function of the log and the facts read at that moment.
+Five things make the loop safe:
 
 - **One step at a time.** `state next` prints one action. The lead never
   decides the order of steps; the flow's graph does.
@@ -168,7 +168,7 @@ To look inside a run, or keep what a fresh agent needs:
 | `state dump <run>` | prints the run's raw rows, as JSON Lines: one object per `events` row, every column but `position` (store-internal append order) a key, `data` as stored |
 | `state pending` | prints the questions awaiting an answer |
 | `state answer "<code> <answer>, <code> <answer>" --said "<the user's words>"` | chief only: writes the user's answers into the root runs that asked, then down to each child that asked. A question is named by its code (`chief open`) or full qid; with `--other "<answer>"` the text is one answer. Every question is resolved before the first write. It replaces chief's own answer; the user's earlier, different answer stands and the words are logged beside it. `state show` in the run says who decided. The same command again logs nothing new |
-| `state answer "<code> <option>" --quote "<line>" [--file <path>] [--plan-sha256 <hex>]` | chief only: its own answer to one Pick, Design or Scope question of a run it launched, on proof. The quote stands in the user's own words in chief's run, or with `--file` in a file of the asking run's repo on origin's main. Each `second-opinion` agent that handed back on the question must agree. It also takes the Confirm of an engineer's own current plan, while that run is at `confirm`: the quote is then of a permission line of the user in force, never `--file`. `--plan-sha256` is then required: the sha256 of the plan file chief read. A plan edited since is refused, and the refusal prints the new sha256. The answer keeps the plan's path and sha256. Anything else is refused and goes to the user. It is written down the same way, and the user's later answer replaces it. A check on chief's mistakes only |
+| `state answer "<code> <option>" --quote "<line>" [--file <path>]` | chief only: its own answer to one open question. When the quote is on a permission line of the user in force, that is all it takes: any run, any kind, a plan confirm included, and no second opinion is needed. For a run's own plan the answer keeps the plan's path and sha256, which the kernel reads itself. Without a permission it takes only a Pick, Design or Scope question of a run chief launched, on proof: the quote stands in the user's own words in chief's run, or with `--file` in a file of the asking run's repo on origin's main, and each `second-opinion` agent that handed back on the question must agree. Anything else is refused and goes to the user. It is written down the same way, and the user's later answer replaces it. A check on chief's mistakes only |
 | `state tasks` | prints each request's card, then each child run, with resume advice for a stopped one |
 | `state render mermaid --flow <f>` | prints the flow's graph (the flow, not one run's walk through it) |
 | `state init --goal "<goal>"` | logs `started` with the git top as `worktree` and `origin`'s GitHub `owner/name` as `repo`, then the goal word for word as an `instructed` goal |
@@ -209,8 +209,8 @@ To read every run at once, and never to decide (`state next`, `show`,
 | Command | Does |
 |---|---|
 | `state report <runs\|steps\|signals\|gaps\|waits> [--since <RFC 3339>] [--run <id>]` | prints a fixed report as TSV, header first: one row per run, step visit, signal, gap, or run and step. `--since` keeps rows at or after that time, by each row's own time: a run's is its last event. `--run` keeps the rows of that run's tree: the run and every run below it. A gap's row names its source: who owns the fix, and a duplicate's row its root's status |
-| `state report gaps [--since <RFC 3339>] [--run <id>] [--repo <owner/name>] [--json]` | the gaps report, with two flags of its own. `--repo` keeps the gaps of runs in that GitHub repo, compared case-insensitively; a run with no repo never matches. `--json` prints the versioned report ([`gaps-report.v1.schema.json`](../../programs/agents/kernel/schema/gaps-report.v1.schema.json)): one row per gap with `ref`, `run`, `repo`, `kind`, `source`, `severity`, `status`, `root` and `text`, where `status` is its root's and `root` is its own ref for a root |
-| `state report review --pr <url> [--json [--sha <sha>]\|--markdown]` | prints the report of the review run started last on that PR: status, head sha, verdict and counts; the verdict is `incomplete` when the review lacks the data one needs (no plan, a failed or unsettled reviewer, under 70% of the files read, a run not finished, or in a pr-review a blocker or major no verifier settled); `--json` the versioned report ([`review-report.v3.schema.json`](../../programs/agents/kernel/schema/review-report.v3.schema.json)): the post plan of the latest stage the run reached, with its run, PR, verdict, `shortfalls`, `uncovered` and SARIF-shaped findings. Its `headSha` is the head the run stored, else `--sha`; with neither, exit 2. `--markdown` the summary the review posts. Exit 0 once the run finished. An active or stopped run still prints its report, with the reason on stderr, exit 3; no review run of the PR prints nothing, exit 3. Run it with the store the review ran in: the launcher sets `XDG_STATE_HOME` |
+| `state report gaps [--since <RFC 3339>] [--run <id>] [--repo <owner/name>] [--json]` | the gaps report, with two flags of its own. `--repo` keeps the gaps of runs in that GitHub repo, compared case-insensitively; a run with no repo never matches. `--json` prints the versioned report ([`gaps-report.v1.schema.json`](../../kernel/schema/gaps-report.v1.schema.json)): one row per gap with `ref`, `run`, `repo`, `kind`, `source`, `severity`, `status`, `root` and `text`, where `status` is its root's and `root` is its own ref for a root |
+| `state report review --pr <url> [--json [--sha <sha>]\|--markdown]` | prints the report of the review run started last on that PR: status, head sha, verdict and counts; the verdict is `incomplete` when the review lacks the data one needs (no plan, a failed or unsettled reviewer, under 70% of the files read, a run not finished, or in a pr-review a blocker or major no verifier settled); `--json` the versioned report ([`review-report.v3.schema.json`](../../kernel/schema/review-report.v3.schema.json)): the post plan of the latest stage the run reached, with its run, PR, verdict, `shortfalls`, `uncovered` and SARIF-shaped findings. Its `headSha` is the head the run stored, else `--sha`; with neither, exit 2. `--markdown` the summary the review posts. Exit 0 once the run finished. An active or stopped run still prints its report, with the reason on stderr, exit 3; no review run of the PR prints nothing, exit 3. Run it with the store the review ran in: the launcher sets `XDG_STATE_HOME` |
 | `chief open [<owner/name>...]` | chief only, `state chief open` behind it: prints what is open now, over every root run the user started, the sessions that run (but one whose run it cannot read) and GitHub. It appends nothing. One line per row, no header, its first cell the kind: a `question` or a `parked` one, an `unmoved` answer given through chief, an `agent`, the `dead` runs, an open `pr`, and what could not be read as an `error`. `--help` lists each kind's columns. It asks GitHub about the repositories named and those of the PRs the runs handed over. A part it cannot read exits 1, and the other rows still print |
 | `chief acts` | chief only, `state chief acts` behind it: prints what chief did for the user, newest first, from its own run's log alone. It appends nothing. One line per act, no header, its first cell the act: an answer, a plan it approved, a message, a merge, an archived or revived run, a closed issue or a launched agent. `--help` lists each act's columns. A last `more` line counts the older acts it left out |
 | `state sql "<select>"` | runs one read-only SELECT on a second, read-only connection and prints its rows as TSV (PostgreSQL COPY text: NULL is `\N`). A write, ATTACH, PRAGMA or recursive CTE is refused as `sql_not_read_only`, a second statement as `sql_not_one_statement` |
@@ -297,7 +297,8 @@ from the same state.
   run's goal when the session binds; `/<role> resume <run>` never is. A
   lead spawned in the background gets its brief as its goal.
 - **A context past its warn limit.** The context guard tells the agent
-  to hand over ([what it says](GUARDRAILS.md#guards)). A `state` lead
+  to hand over ([what it says](GUARDRAILS.md#guards)). For chief the
+  `state-context` notice does, at chief's own lower limit. A `state` lead
   enters handover mode there, and may run past the limit while its agents
   hand back. A top-level lead's hard stop lies far beyond, and is no dead
   stop: it is told again to hand over and relay. A `state` lead runs
@@ -369,17 +370,17 @@ record; PR state comes from GitHub) and
 [upto]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L1259
 [tokenword]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Handback.hs#L146
 [runstore]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Binding.hs#L94
-[connection]: ../../programs/agents/kernel/log/Effects/Store/Connection.hs
-[events]: ../../programs/agents/kernel/log/Effects/Store/Events.hs
-[migration]: ../../programs/agents/kernel/log/Effects/Store/Migration.hs
-[appendonly]: ../../programs/agents/kernel/log/Data/Table.hs
+[connection]: ../../kernel/engine/Engine/Store/Effects/Impl/Connection.hs
+[events]: ../../kernel/engine/Engine/Store/Effects/Impl/Events.hs
+[migration]: ../../kernel/engine/Engine/Store/Effects/Impl/Migration.hs
+[appendonly]: ../../kernel/engine/Engine/Store/Table.hs
 [unvoided]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L462
 [source]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Event.hs#L145
 [append]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L495
-[codec]: ../../programs/agents/kernel/run/State/Run/Codec.hs
-[foldhs]: ../../programs/agents/kernel/run/State/Run/Fold.hs
+[codec]: ../../kernel/run/Run/Codec.hs
+[foldhs]: ../../kernel/run/Run/Fold.hs
 [replay]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L434
 [fold]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L486
 [resumehook]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/hooks.nix#L13
 [restartof]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Hook.hs#L676
-[lifecycle]: ../../programs/agents/kernel/run/State/Run/Lifecycle.hs
+[lifecycle]: ../../kernel/run/Run/Lifecycle.hs
