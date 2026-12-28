@@ -9,7 +9,15 @@ import Data.Foldable (for_, traverse_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import System.FilePath ((</>))
-import Test.Hspec (Spec, describe, it, shouldBe, shouldContain, shouldReturn, shouldSatisfy)
+import Test.Hspec (
+    Spec,
+    describe,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldReturn,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
@@ -46,23 +54,25 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
         statuses once `shouldBe` ["log: ready", "handover: waiting"]
         listed repo `shouldReturn` once
 
-    it "brings chief a later item with the next take, and tells what the architect changed" $ \repo -> do
-        (architect, run) <- chiefAndArchitect bin repo
-        add <- briefedAdd bin architect
-        _ <- roadmap architect (add "log")
-        _ <- roadmap repo ("take " <> run)
-        _ <- roadmap architect (add "docs")
-        _ <- roadmap architect "change log --role 10x-engineer"
+    it
+        "brings chief a later item with the next take, and tells what the architect changed"
+        $ \repo -> do
+            (architect, run) <- chiefAndArchitect bin repo
+            add <- briefedAdd bin architect
+            _ <- roadmap architect (add "log")
+            _ <- roadmap repo ("take " <> run)
+            _ <- roadmap architect (add "docs")
+            _ <- roadmap architect "change log --role 10x-engineer"
 
-        taken <- roadmap repo ("take " <> run)
+            taken <- roadmap repo ("take " <> run)
 
-        taken
-            `shouldBe` [ "added docs"
-                       , "log differs, and stays as it is here"
-                       , "  role here: engineer; there: 10x-engineer"
-                       , "  to make it as there: state roadmap change log --role 10x-engineer"
-                       ]
-        statuses <$> listed repo `shouldReturn` ["log: ready", "docs: ready"]
+            taken
+                `shouldBe` [ "added docs"
+                           , "log differs, and stays as it is here"
+                           , "  role here: engineer; there: 10x-engineer"
+                           , "  to make it as there: state roadmap change log --role 10x-engineer"
+                           ]
+            statuses <$> listed repo `shouldReturn` ["log: ready", "docs: ready"]
 
     it "refuses a cycle, an unknown item and a reused id, each with its fix" $ \repo -> do
         _ <- flowRun bin repo "architect"
