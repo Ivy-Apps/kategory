@@ -955,6 +955,7 @@ library shared-tests
     Shared.Effects.ClockSpec
     Shared.Effects.FileSystemSpec
     Shared.Effects.GithubRestSpec
+    Shared.Effects.GithubSpec
     Shared.Effects.RandomSpec
     Shared.ShowSpec
     Shared.Stored.ArtifactSpec
