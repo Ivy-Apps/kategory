@@ -4,6 +4,7 @@ the real `claude`: default.nix's `captures`, which `probe-agents-hooks` builds."
 import pytest
 from capture import (
     CaptureError,
+    FlowSkill,
     Lead,
     Name,
     PlainLead,
@@ -123,7 +124,7 @@ RUN: list[Payload] = [
     answered(child(ENGINEER), "done"),
     answered(request(text(brief(PlainLead()))), "spawn"),
     child(CHECKER),
-    request(text(f"<command-args>{brief(Skill('engineer'))}</command-args>")),
+    request(text(f"<command-args>{brief(FlowSkill('engineer'))}</command-args>")),
     request(text(brief(Lead("engineer")))),
 ]
 
@@ -136,7 +137,7 @@ def test_each_name_finds_its_own_first_request_in_any_order(
         (PlainLead(), RUN[0]),
         (ENGINEER, RUN[2]),
         (CHECKER, RUN[5]),
-        (Skill("engineer"), RUN[6]),
+        (FlowSkill("engineer"), RUN[6]),
         (Lead("engineer"), RUN[7]),
     ]
 
@@ -160,8 +161,10 @@ def test_a_name_without_exactly_one_first_request_fails_naming_it(copies: int) -
         (CHECKER, ["brief"]),
         (PlainLead(), ["brief"]),
         (Lead("engineer"), ["brief"]),
-        (Skill("engineer"), ["kernel", "brief"]),
-        (Skill("chief"), ["kernel", "brief", "brief"]),
+        (FlowSkill("engineer"), ["kernel", "brief"]),
+        (FlowSkill("chief"), ["kernel", "brief", "brief"]),
+        (Skill("qa"), ["brief"]),
+        (Skill("grilling"), ["brief", "brief"]),
     ],
 )
 def test_sent_names_who_adds_each_text(name: Name, owners: list[str]) -> None:
@@ -171,10 +174,9 @@ def test_sent_names_who_adds_each_text(name: Name, owners: list[str]) -> None:
     assert brief(name) in [entry["text"] for entry in added]
 
 
-def test_a_skill_with_no_placeholder_is_sent_its_arguments_line() -> None:
-    chief = Skill("chief")
-
-    assert sent(chief)[-1] == {"owner": "brief", "text": f"ARGUMENTS: {brief(chief)}"}
+@pytest.mark.parametrize("name", [FlowSkill("chief"), Skill("grilling")])
+def test_a_skill_with_no_placeholder_is_sent_its_arguments_line(name: Name) -> None:
+    assert sent(name)[-1] == {"owner": "brief", "text": f"ARGUMENTS: {brief(name)}"}
 
 
 def test_the_plain_lead_spawns_each_role_in_its_turn_then_ends() -> None:

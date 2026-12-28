@@ -1,10 +1,10 @@
-"""What every role, lead and flow skill receives from the real Claude Code.
+"""What every role, lead and skill receives from the real Claude Code.
 
     capture.py <config.json> <out>   writes <out>/<flavor>/<name>.json
 
 Runs each flavor's shipped wrapper against model.py: one plain lead that spawns
 every role, one session per role that leads a flow (`--agent <role>`) and one
-per flow skill (`/<skill> <brief>`). A capture is the first request a name
+per skill (`/<skill> <brief>`). A capture is the first request a name
 sent, raw: some values in it vary by run, day and machine. default.nix derives
 the names from what is installed; one with no request, or with several, fails
 the run.
@@ -21,7 +21,7 @@ from functools import partial
 from pathlib import Path
 from typing import TypedDict, cast
 
-from client import AUTO_MODE_RUN, claude, offline_env, read_jsonl
+from client import AUTO_MODE_RUN, PINNED_CLOCK, claude, offline_env, read_jsonl
 from model import (
     ALLOW,
     Json,
@@ -54,8 +54,8 @@ SKILL_START = (
 # The role whose start the kernel answers with LEAD_ROLE_START.
 STATE_LED_ROLE = "engineer"
 # Claude Code appends `ARGUMENTS: <args>` to a typed skill's text only when no
-# `$` placeholder in it takes an argument.
-SKILLS_WITHOUT_PLACEHOLDER = ("chief", "upgrader")
+# `$` placeholder in it takes an argument. These have one.
+SKILLS_WITH_PLACEHOLDER = ("10x-engineer", "architect", "engineer", "qa")
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,13 +78,21 @@ class Lead:
 
 
 @dataclass(frozen=True, slots=True)
-class Skill:
-    """A session whose person typed a flow skill."""
+class FlowSkill:
+    """A session whose person typed a skill that leads a flow: the kernel
+    answers it with SKILL_START."""
 
     name: str
 
 
-type Session = PlainLead | Lead | Skill
+@dataclass(frozen=True, slots=True)
+class Skill:
+    """A session whose person typed any other skill."""
+
+    name: str
+
+
+type Session = PlainLead | Lead | FlowSkill | Skill
 type Name = Role | Session
 
 
@@ -96,6 +104,7 @@ class Flavor(TypedDict):
     links: dict[str, str]
     roles: list[str]
     leads: list[str]
+    flowSkills: list[str]
     skills: list[str]
 
 
@@ -138,7 +147,12 @@ def run(work: Path, log: Path, flavor: Flavor) -> list[Payload]:
     try:
         for session in sessions_of(flavor):
             make_home(home, flavor["links"])
-            argv = [flavor["program"], *AUTO_MODE_RUN, *arguments(session)]
+            argv = [
+                *PINNED_CLOCK,
+                flavor["program"],
+                *AUTO_MODE_RUN,
+                *arguments(session),
+            ]
             _ = claude(argv, project, env, TIMEOUT_SECONDS)
     finally:
         server.shutdown()
@@ -153,6 +167,7 @@ def sessions_of(flavor: Flavor) -> list[Session]:
     return [
         PlainLead(),
         *(Lead(role) for role in flavor["leads"]),
+        *(FlowSkill(skill) for skill in flavor["flowSkills"]),
         *(Skill(skill) for skill in flavor["skills"]),
     ]
 
@@ -196,7 +211,7 @@ def arguments(session: Session) -> list[str]:
             return ["--", brief(session)]
         case Lead(role):
             return ["--agent", role, "--", brief(session)]
-        case Skill(name):
+        case FlowSkill(name) | Skill(name):
             return ["--", f"/{name} {brief(session)}"]
 
 
@@ -301,13 +316,19 @@ def sent(name: Name) -> list[Json]:
             return [{"owner": "kernel", "text": LEAD_ROLE_START}, briefed]
         case Role() | PlainLead() | Lead():
             return [briefed]
+        case FlowSkill(skill):
+            begins: Json = {"owner": "kernel", "text": SKILL_START}
+            return [begins, *typed(skill, brief(name))]
         case Skill(skill):
-            appended: list[Json] = (
-                [{"owner": "brief", "text": f"ARGUMENTS: {brief(name)}"}]
-                if skill in SKILLS_WITHOUT_PLACEHOLDER
-                else []
-            )
-            return [{"owner": "kernel", "text": SKILL_START}, briefed, *appended]
+            return typed(skill, brief(name))
+
+
+def typed(skill: str, arguments: str) -> list[Json]:
+    """What the person's own line adds to a session."""
+    briefed: Json = {"owner": "brief", "text": arguments}
+    if skill in SKILLS_WITH_PLACEHOLDER:
+        return [briefed]
+    return [briefed, {"owner": "brief", "text": f"ARGUMENTS: {arguments}"}]
 
 
 def brief(name: Name) -> str:
@@ -324,7 +345,7 @@ def label(name: Name) -> str:
             return "lead/plain"
         case Lead(role):
             return f"lead/{role}"
-        case Skill(skill):
+        case FlowSkill(skill) | Skill(skill):
             return f"skill/{skill}"
 
 
