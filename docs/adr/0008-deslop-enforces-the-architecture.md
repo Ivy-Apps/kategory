@@ -11,13 +11,20 @@ repo as an import edge and checks the resulting graph against rules.
 ## Decision
 
 - **Deslop checks the import graph.** `just architecture` runs `deslop check
-  .` against `deslop/rules/architecture.yaml`, and `just check` runs it, so CI
-  fails on a violation.
+  .` against `deslop/rules/architecture.yaml`, and both `just check` and
+  CI's `rest` job run it, so CI fails on a violation.
+- **The kernel has its own rule set.** The same recipe runs `deslop check
+  kernel` against `kernel/deslop/rules/`: its ranks, layers and test code, as
+  `.claude/rules/kernel-architecture.md` describes them. Each rule has a
+  planted fault in `kernel/deslop/faults.yaml`. `kernel/deslop/baseline.yaml`
+  lists the known breaks and only shrinks. Prelude's IO needs no import, so an
+  hlint rule covers it.
 - **Imports flow one way:**
 
   ```
   flake.nix -> lib/, shells/ and adapters/ -> modules/ and programs/
   modules/ -> programs/
+  programs/agents/ -> kernel/
   ```
 
 - **`adapters/` is its own layer.** An adapter takes `inputs`, picks what a
@@ -28,6 +35,7 @@ repo as an import edge and checks the resulting graph against rules.
   (an adapter imports only flake inputs, other adapters and a program's or
   module's `default.nix`), `modules-use-only-programs` (a module imports
   only its own folder and a program's `default.nix`, ADR 0030),
+  `the-kernel-stands-alone` (the kernel imports only its own folder),
   `lib-is-private-to-the-flake` and `nothing-imports-the-flake`.
 - **`deslop/rules/tests.yaml` makes every script keep its test.** Deslop lists
   every file as a module, so `exists` rules can ask for a companion. It has no
@@ -39,6 +47,8 @@ repo as an import edge and checks the resulting graph against rules.
 
 ## Consequences
 
+- **A kernel baseline row names a rule and a module, not the import.** A
+  second break of that rule in a listed module passes.
 - **Dynamic paths cannot be judged.** `builtins.readDir dir` or `readFile
   file` with a computed path names no file Deslop can resolve. They are
   accepted in `deslop/baseline.yaml`, which `deslop baseline .` regenerates

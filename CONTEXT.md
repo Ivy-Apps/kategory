@@ -51,25 +51,25 @@ _Avoid_: password
 ### Agents
 
 The agents' own words (brief, slice, profile, tier and the rest) are their
-own context: `programs/agents/instructions/topics/glossary.md`, which every
+own context: `frontend/instructions/topics/glossary.md`, which every
 lead loads. It may use a word this file avoids.
 
 **Skill**:
 A `SKILL.md` directory installed into an agent's skill directory, sourced either
-from a pinned third-party set or from `programs/agents/skills/custom/`.
+from a pinned third-party set or from `frontend/skills/custom/`.
 
 **Catalog**:
 The declared set of things a flavor may draw from - MCP servers in
-`programs/claude-code`, skills in `programs/agents/skills`. Naming something
+`backends/claude-code`, skills in `frontend/skills`. Naming something
 absent from a catalog aborts evaluation; a catalog entry filtered out by
 availability is silently absent instead.
 _Avoid_: registry (reserved for `myConfig.secrets`), list
 
 **Hook**:
 A vendor-free program an agent runs at a session start or around a tool call,
-declared in `programs/agents/hooks` and attached by a profile. It reads one
+declared in `frontend/hooks` and attached by a profile. It reads one
 event and returns allow or deny, context and rewritten input.
-_Avoid_: guard (a Claude-native hook in `programs/claude-code/hooks`)
+_Avoid_: guard (a Claude-native hook in `backends/claude-code/hooks`)
 
 **Dispatcher**:
 The frontend's one entry point per event that runs that event's hooks in order

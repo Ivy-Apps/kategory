@@ -5,16 +5,16 @@
   lib ? pkgs.lib,
   theme ? "auto",
   # name -> decrypted-file path, for the secrets THIS host provides. Paths only,
-  # never values. programs/agents drops what needs a secret this host lacks.
+  # never values. frontend drops what needs a secret this host lacks.
   secrets ? { },
-  # `{ local, factory }` profile lists: see programs/agents.
+  # `{ local, factory }` profile lists: see frontend.
   profiles ? { },
   # The absolute path of the folder `chief admin` opens its session in, as a
   # string. Null: chief opens none.
   adminFolder ? null,
 }:
 
-import "${root}/programs/claude-code" {
+import "${root}/backends/claude-code" {
   inherit
     pkgs
     lib

@@ -243,6 +243,6 @@ Reading it:
 [c835]: https://github.com/ILIYANGERMANOV/nixos/issues/835#issuecomment-7657121173
 [i838]: https://github.com/ILIYANGERMANOV/nixos/issues/838
 [i851]: https://github.com/ILIYANGERMANOV/nixos/issues/851
-[metrics]: ../../programs/agents/analyze/metrics.md
+[metrics]: ../../backends/claude-code/analyze/metrics.md
 [dog852]: https://github.com/ILIYANGERMANOV/nixos/actions/runs/48999516935
 [dog826]: https://github.com/ILIYANGERMANOV/nixos/actions/runs/48797637766

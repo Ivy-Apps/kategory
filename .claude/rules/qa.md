@@ -1,12 +1,12 @@
 ---
 paths:
-  - "programs/playwright/**"
-  - "programs/agents/skills/custom/qa/**"
+  - "apps/playwright/**"
+  - "frontend/skills/custom/qa/**"
 ---
 
-## QA tooling (`programs/playwright`)
+## QA tooling (`apps/playwright`)
 
-The `qa` profile (`programs/agents/profiles/qa`) puts `programs/playwright`'s
+The `qa` profile (`frontend/profiles/qa`) puts `apps/playwright`'s
 `qa` on PATH: `qa-node` (Node resolving
 `playwright` with nixpkgs' Chromium, `viem` and the `qa-wallet` helper from any
 directory) and `qa-mp4` (ffmpeg). The environment lives inside `qa-node`, never
@@ -17,7 +17,7 @@ compiled to ES modules in the derivation, because Node refuses type stripping
 under `node_modules`. Libraries come from `pnpm-lock.yaml` at exact versions;
 `tsgo` and Biome from nixpkgs. After changing the lock file (`pnpm install
 --lockfile-only` in the dev shell), update `pnpmDeps.hash` in
-`programs/playwright/default.nix`. `playwright` in `package.json` is for types
+`apps/playwright/default.nix`. `playwright` in `package.json` is for types
 only: keep it at nixpkgs' `playwright-test` version. `checks.ts-test` is the
 unit layer, `checks.qa` the end-to-end one.
 
