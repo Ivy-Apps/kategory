@@ -19,4 +19,6 @@ does not hold. Only the words tell: the result code is the generic
 -}
 namesUnknown :: Text -> Bool
 namesUnknown words' =
-    any (`Text.isPrefixOf` words') ["no such column: ", "no such table: "]
+    any
+        (`Text.isPrefixOf` words')
+        ["no such column: ", "no such table: ", "cannot join using column "]

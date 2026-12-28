@@ -11,7 +11,6 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
 import Engine.Store.Effects.Impl.Sql qualified as Sql
@@ -43,6 +42,7 @@ import Run.Event qualified as Event (Start (..))
 import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
 import Run.Testlib.LogLines (fuelSet, lineOf, start, started)
+import Run.Testlib.Projected (relationsHeld)
 import Run.Testlib.RunGen (g, genAccepted)
 import Run.Testlib.Store.Fixtures (
     asking,
@@ -84,7 +84,7 @@ spec = describe "the store's read side" $ do
         it "leaves the log as it was after an ATTACH read-write and a DELETE through it" $
             withSystemTempDirectory "state-read" $ \dir -> do
                 seed dir
-                let db = Text.pack (dir </> "state" </> "kernel-v2.db")
+                let db = Text.pack (storeIn dir)
                     probe = "ATTACH 'file:" <> db <> "?mode=rw' AS w; DELETE FROM w.events"
                 before <- atStore dir (Log.rows run)
                 atStore dir (traverse Log.sql [probe, "DELETE FROM main.events"])
@@ -109,12 +109,18 @@ spec = describe "the store's read side" $ do
         it "tells every table and view with its columns for an unknown column or table" $
             withSystemTempDirectory "state-read" $ \dir -> do
                 seed dir
-                held <- relationsIn dir
+                held <- SQLite.withConnection (storeIn dir) relationsHeld
                 map (.name) held `shouldSatisfy` \names -> all (`elem` names) ["runs", "v_steps"]
-                atStore dir (traverse Log.sql ["SELECT nope FROM runs", "SELECT id FROM nope"])
-                    `shouldReturn` [ Left (SqlUnknownName "no such column: nope" held)
-                                   , Left (SqlUnknownName "no such table: nope" held)
-                                   ]
+                let named =
+                        [ ("SELECT nope FROM runs", "no such column: nope")
+                        , ("SELECT id FROM nope", "no such table: nope")
+                        ,
+                            ( "SELECT * FROM runs JOIN events USING (nope)"
+                            , "cannot join using column nope - column not present in both tables"
+                            )
+                        ]
+                atStore dir (traverse (Log.sql . fst) named)
+                    `shouldReturn` [Left (SqlUnknownName why held) | (_, why) <- named]
 
         modifyMaxSuccess (const 50) $
             it "tells a table's columns whatever its name holds" . hedgehog $ do
@@ -354,7 +360,7 @@ spec = describe "the store's read side" $ do
                             <*> Log.report WaitsReport everything
                             <*> Log.report SignalsReport everything
                 counted <-
-                    SQLite.withConnection (dir </> "state" </> "kernel-v2.db") $ \c ->
+                    SQLite.withConnection (storeIn dir) $ \c ->
                         traverse
                             (fmap (\rows -> sum [n | SQLite.Only n <- rows]) . SQLite.query_ c)
                             [ "SELECT count(*) FROM events"
@@ -400,20 +406,6 @@ withFixture program = withSystemTempDirectory "state-read" $ \dir -> seed dir >>
 
 storeIn :: FilePath -> FilePath
 storeIn dir = dir </> "state" </> "kernel-v2.db"
-
--- | The store's tables and views, read past the kernel on a plain connection.
-relationsIn :: FilePath -> IO [Relation]
-relationsIn dir = SQLite.withConnection (storeIn dir) $ \c -> do
-    names <-
-        SQLite.query_
-            c
-            "SELECT name FROM pragma_table_list WHERE schema = 'main' AND substr(name, 1, 7) <> 'sqlite_' ORDER BY name"
-    for names $ \(SQLite.Only name) ->
-        Relation name . map SQLite.fromOnly
-            <$> SQLite.query
-                c
-                "SELECT name FROM pragma_table_info(?) ORDER BY cid"
-                (SQLite.Only name)
 
 -- | A name holding what an SQL identifier must quote.
 genName :: Gen Text
