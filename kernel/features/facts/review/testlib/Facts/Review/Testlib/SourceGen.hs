@@ -3,6 +3,7 @@ module Facts.Review.Testlib.SourceGen (
     genSource,
     genSourceOf,
     genDiffFile,
+    genFiltered,
 ) where
 
 import Facts.Review.Data.Stored.Source (Hunk (..))
@@ -10,6 +11,7 @@ import Facts.Review.Data.Stored.Source qualified as Log (
     Change (..),
     Diff (..),
     DiffFile (..),
+    Filter,
     Source (..),
     SourceKind (..),
  )
@@ -75,3 +77,7 @@ genDiffFile =
         <*> Gen.maybe Gen.enumBounded
         <*> Review.genTestMarks
         <*> Gen.list (Range.linear 0 3) (Hunk <$> genIJsonNatural <*> genIJsonNatural)
+
+-- | A file's filter: none as often as one, as a reviewer reads half the diff.
+genFiltered :: Gen (Maybe Log.Filter)
+genFiltered = Gen.choice [pure Nothing, Just <$> Gen.enumBounded]

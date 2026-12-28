@@ -504,6 +504,7 @@ library facts-review
     Facts.Review.Logic.Cause
     Facts.Review.Logic.Clamp
     Facts.Review.Logic.Conversation
+    Facts.Review.Logic.Decide
     Facts.Review.Logic.DiffLines
     Facts.Review.Logic.Evolve
     Facts.Review.Logic.Fence
@@ -978,6 +979,7 @@ library facts-review-testlib
     Facts.Review.Testlib.Doubles.Ctx
     Facts.Review.Testlib.FindingGen
     Facts.Review.Testlib.Fixtures
+    Facts.Review.Testlib.Planted
     Facts.Review.Testlib.PostPlanGen
     Facts.Review.Testlib.ReviewerGen
     Facts.Review.Testlib.ShardGen
@@ -987,6 +989,7 @@ library facts-review-testlib
     , containers
     , effectful
     , hedgehog
+    , kategory:engine
     , kategory:facts-review
     , kategory:shared
     , kategory:shared-testlib
@@ -1494,6 +1497,7 @@ library facts-review-tests
     Facts.Review.Logic.CauseSpec
     Facts.Review.Logic.ClampSpec
     Facts.Review.Logic.ConversationSpec
+    Facts.Review.Logic.DecideSpec
     Facts.Review.Logic.DiffLinesSpec
     Facts.Review.Logic.EvolveSpec
     Facts.Review.Logic.FingerprintSpec
@@ -1523,8 +1527,6 @@ library facts-review-tests
     , kategory:engine
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:run
-    , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
     , kategory:testlib
