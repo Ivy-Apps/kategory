@@ -90,11 +90,13 @@ a changed output, run the suite, then `just kernel accept`, then read
 `git diff`.
 
 The frozen events are no goldens, and `accept` never touches them:
-`golden/events/` holds one payload per event type and version, and
+`golden/events/<type>/v<N>.json` holds one payload per event type and version,
+`golden/events/<type>/v<N>/<case>.json` more payloads of that version, and
 `golden/event-cases.tsv` one case per line for every shape the kernel
-writes. Both are append-only. A red `SnapshotSpec` on an old line means stored
+writes. All are append-only. A red `SnapshotSpec` on an old one means stored
 rows no longer read the same: fix the code, or bump the type's version with an
-upcaster (ADR 0023). For a new shape it prints the line to append.
+upcaster (ADR 0023). For a new shape it prints the line to append. A version the
+kernel no longer reads leaves with an entry in `golden/CHANGELOG.md`.
 
 A new Haskell package gets the whole toolset from one call in its
 `default.nix`, as `kernel/default.nix` does:

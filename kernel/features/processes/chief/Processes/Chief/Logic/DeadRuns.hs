@@ -58,11 +58,12 @@ import Processes.Chief.Logic.Waiting (
 import Run.Event (Envelope (..), Event (SessionStarted), Start (..))
 import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
-import Shared.Show (onOneLine, spanText, timeText)
+import Shared.Show (onOneLine, spanText)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Id (SessionId, runIdText)
 import Shared.Stored.StepArtifact (RunFlow (..), Url, urlText)
+import Shared.Stored.Words (timeText)
 
 data DeadRuns = DeadRuns
     { closable :: [DeadRun]

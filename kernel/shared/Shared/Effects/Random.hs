@@ -2,23 +2,11 @@
 module Shared.Effects.Random (
     Random (..),
     randomBytes,
-    runRandomIO,
-    randomBytesIO,
 ) where
 
 import Data.ByteString (ByteString)
-import Data.ByteString qualified as BS
-import Effectful (
-    Dispatch (Dynamic),
-    DispatchOf,
-    Eff,
-    Effect,
-    IOE,
-    liftIO,
-    (:>),
- )
-import Effectful.Dispatch.Dynamic (interpret, send)
-import System.IO (IOMode (ReadMode), withBinaryFile)
+import Effectful (Dispatch (Dynamic), DispatchOf, Eff, Effect, (:>))
+import Effectful.Dispatch.Dynamic (send)
 
 data Random :: Effect where
     RandomBytes :: Int -> Random m ByteString
@@ -27,11 +15,3 @@ type instance DispatchOf Random = Dynamic
 
 randomBytes :: (Random :> es) => Int -> Eff es ByteString
 randomBytes = send . RandomBytes
-
-runRandomIO :: (IOE :> es) => Eff (Random : es) a -> Eff es a
-runRandomIO = interpret $ \_ -> \case
-    RandomBytes n -> liftIO (randomBytesIO n)
-
--- | That many bytes of @/dev/urandom@, for a caller below the effect stack (the store's retry).
-randomBytesIO :: Int -> IO ByteString
-randomBytesIO n = withBinaryFile "/dev/urandom" ReadMode (`BS.hGet` n)

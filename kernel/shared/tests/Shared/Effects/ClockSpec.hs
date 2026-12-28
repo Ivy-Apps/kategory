@@ -12,7 +12,8 @@ import Effectful (runEff, runPureEff)
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Effects.Clock (now, runClockIO, sleep, within)
+import Shared.Effects.Clock (now, sleep, within)
+import Shared.Effects.Impl.Clock (runClockIO)
 import Shared.Testlib.Doubles.Clock (runClockFake)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)

@@ -2,11 +2,13 @@ module Processes.Hooks.Logic.BindingSpec (spec) where
 
 import Data.Char (isSpace)
 import Data.Text qualified as Text
+import Engine.Testlib.SpanGen (genModel)
 import Hedgehog (Gen, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.Hooks.Logic.Binding
-import Run.Testlib.EventGen (genModel, genRunId, runId)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
+import Shared.Testlib.IdGen (genRunId)
+import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -74,16 +76,6 @@ spec = describe "the agent-to-run binding" $ do
                 `shouldBe` [ Just "/xdg/state/bindings"
                            , Just "/home/me/.local/state/state/bindings"
                            , Just "/home/me/.local/state/state/bindings"
-                           , Nothing
-                           ]
-
-        it "keeps the run store beside the bindings, in one file" $
-            [ runStore (Just "/xdg") (Just "/home/me")
-            , runStore Nothing (Just "/home/me")
-            , runStore Nothing Nothing
-            ]
-                `shouldBe` [ Just "/xdg/state/kernel-v2.db"
-                           , Just "/home/me/.local/state/state/kernel-v2.db"
                            , Nothing
                            ]
 

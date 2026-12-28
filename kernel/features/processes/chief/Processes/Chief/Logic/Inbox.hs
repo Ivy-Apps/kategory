@@ -162,7 +162,7 @@ import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity)
-import Shared.Show (spanText, timeText, tshow)
+import Shared.Show (spanText)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Id (
@@ -185,6 +185,7 @@ import Shared.Stored.StepArtifact (
     shaText,
     urlText,
  )
+import Shared.Stored.Words (timeText, tshow)
 
 -- * What there is
 

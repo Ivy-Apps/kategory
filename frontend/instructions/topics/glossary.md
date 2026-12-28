@@ -9,7 +9,11 @@ meaning.
 **Flow**:
 A typed graph of steps the `state` kernel drives, such as `engineer`, `10x`,
 `architect` or `review`. The role named after one leads it.
-_Avoid_: workflow, pipeline
+_Avoid_: workflow, pipeline. A workflow is the other thing: see its entry
+
+**Workflow**:
+A kernel layer: one feature's use case that runs steps with side effects,
+such as posting a review. It never holds a flow, and a flow never calls one.
 
 **Run**:
 One execution of a flow: an append-only event log that `state init` starts

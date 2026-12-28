@@ -31,21 +31,16 @@ import Hedgehog (Gen, PropertyT, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Testlib.EventGen (
-    genAbsPath,
-    genNonBlank,
-    genText,
-    lenient,
-    oneLine,
-    runId,
- )
-import Shared.Show (tshow)
 import Shared.Stored.Artifact (absPath, absPathText)
 import Shared.Stored.Fuel (Fuel (..), PerFuel (..), always, atFuel)
 import Shared.Stored.Id (RunId, TaskRef (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (TaskId (..), Url (..))
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.ArtifactGen (genSha)
+import Shared.Testlib.PathGen (genAbsPath)
+import Shared.Testlib.Spelled (lenient, oneLine, runId)
+import Shared.Testlib.TextGen (genNonBlank, genText)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

@@ -2,7 +2,7 @@
 module App.Shell.WatchSpec (spec) where
 
 import App.Shell qualified as Shell
-import App.Store.Log (Log (LastPosition, Roots, RootsMovedSince), Position (..))
+import App.Store.Log (Log (LastPosition, Roots, RootsMovedSince))
 import App.Store.Log qualified as RunLog
 import App.Testlib.ChiefWorld
 import App.Testlib.World
@@ -18,6 +18,8 @@ import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
+import Engine.Store.Effects.Log (Position (..))
+import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
     Kind (Pick),
@@ -48,14 +50,14 @@ import Processes.Chief.Testlib.PullGen (
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (at)
 import Run.Event (
-    Asker (Itself),
     Decider (UserSaid),
     Envelope (..),
     Event (Chief, Forwarded, Started),
  )
 import Run.Event qualified as Event (Event (Answered), Start (..))
-import Run.Testlib.EventGen (asksWhich, inSession, lineOf, runId, verbatim)
-import Run.Testlib.EventGen qualified as EventGen (start)
+import Run.Testlib.EventGen (asksWhich)
+import Run.Testlib.LogLines (inSession, lineOf)
+import Run.Testlib.LogLines qualified as LogLines (start)
 import Shared.Effects.Clock (Clock, now)
 import Shared.Effects.Console (Console (Out))
 import Shared.Effects.Github (RateLimit (..))
@@ -63,6 +65,7 @@ import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))
+import Shared.Testlib.Spelled (runId, verbatim)
 import System.Exit (ExitCode)
 import Test.Hspec (
     Expectation,
@@ -617,7 +620,7 @@ begins run' principal = do
         ( [ (inSession (SessionId "gone") (lineOf run' seq' event)) {ts}
           | null (foldMap (.events) before')
           , (seq', event) <-
-                [ (1, Started EventGen.start {Event.principal = principal})
+                [ (1, Started LogLines.start {Event.principal = principal})
                 , (2, LineageGen.sessionBy (ByInit Nothing))
                 ]
           ]

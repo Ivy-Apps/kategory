@@ -19,7 +19,7 @@ module Run.Testlib.Store.Fixtures (
     column,
 ) where
 
-import App.Store.Log (Log, locked, projected, runLogIO)
+import App.Store.Log (Log, locked, projected, runLogWith)
 import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -46,6 +46,7 @@ import Engine.Run.Stored.Span (
     Told (..),
     unreported,
  )
+import Engine.Store.Batch (Batch (..), Write (..))
 import Engine.Store.Effects.Impl.Connection (
     Durability (Full, Unsynced),
     OnStale (Refresh),
@@ -53,20 +54,28 @@ import Engine.Store.Effects.Impl.Connection (
     patience,
     withStore,
  )
-import Engine.Store.Effects.Impl.Events (Batch (..), Write (..))
 import Engine.Store.Effects.Impl.Events qualified as Store
-import Engine.Store.Effects.Impl.Migration (OpenRefusal)
+import Engine.Store.Open (OpenRefusal)
 import Engine.Store.Projection (Projections)
 import Engine.Store.Upcast (Upcasts, shipped)
+import Engine.Testlib.SpanGen (
+    genCheckout,
+    genModel,
+    genResponse,
+    genSpanEnding,
+ )
+import Facts.Gaps.Testlib.GapGen (genGap, genGapMove)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
+import Facts.Notes.Testlib.StopgapGen (stopgapKey)
+import Facts.Questions.Data.Derived.Pending (Pending (..))
+import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Question (..))
+import Facts.Questions.Testlib.QuestionGen (genProposal, genReply)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (
-    Asker (..),
-    Asking (..),
     Envelope (..),
     Event (
         Answered,
@@ -97,39 +106,13 @@ import Run.Event (
  )
 import Run.Event qualified as Event
 import Run.EventCodec (eventRow, runRow)
-import Run.Fold (Pending (..), RunState (..), Worker (..))
+import Run.Fold (RunState (..), Worker (..))
 import Run.Fold qualified as Fold
-import Run.Testlib.EventGen (
-    absolutePath,
-    fuelSet,
-    genArtifact,
-    genCheckout,
-    genDecider,
-    genGap,
-    genGapMove,
-    genIJson,
-    genModel,
-    genNonBlank,
-    genObservation,
-    genOneLine,
-    genProposal,
-    genReply,
-    genResponse,
-    genRunLabels,
-    genSpanEnding,
-    genText,
-    genVerbatim,
-    ijson,
-    line,
-    run,
-    runId,
-    started,
-    stopgapKey,
-    titled,
-    uri,
-    verbatim,
- )
+import Run.Testlib.EventGen (genDecider)
+import Run.Testlib.LogLines (fuelSet, line, started)
+import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (g)
+import Run.Testlib.SessionGen (genRunLabels)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -154,6 +137,18 @@ import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Trigger (StartSource (Startup), Trigger (..))
 import Shared.Testlib.ArtifactGen (genSha)
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
+import Shared.Testlib.JsonGen (genIJson)
+import Shared.Testlib.PathGen (genArtifact)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    ijson,
+    run,
+    runId,
+    titled,
+    uri,
+    verbatim,
+ )
+import Shared.Testlib.TextGen (genNonBlank, genOneLine, genText, genVerbatim)
 import System.FilePath ((</>))
 
 {- | The log of these events with questions and context put between them.
@@ -439,7 +434,7 @@ atStoreWith upcasts dir program =
     runEff
         ( runErrorNoCallStack @OpenRefusal
             . runEnvironmentGiven (Map.fromList [("XDG_STATE_HOME", dir)])
-            . runLogIO upcasts Refresh Full
+            . runLogWith upcasts Refresh Full
             $ program
         )
         >>= either (fail . show) pure

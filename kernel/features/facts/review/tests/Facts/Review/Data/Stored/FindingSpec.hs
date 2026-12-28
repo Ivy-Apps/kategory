@@ -92,7 +92,6 @@ import Hedgehog (Gen, annotate, assert, cover, failure, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Shared.Show (tshow)
 import Shared.Stored.FilePath (Path, parsePath, pathText)
 import Shared.Stored.StepArtifact (
     Judgement (..),
@@ -100,6 +99,7 @@ import Shared.Stored.StepArtifact (
     Sha (..),
     nonBlankText,
  )
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

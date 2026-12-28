@@ -6,10 +6,10 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Facts.Workgraph.Logic.Epic
+import Facts.Workgraph.Testlib.EpicGen (genEpicMove)
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Testlib.EventGen (epicNamed, genEpicMove)
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch (..),
@@ -18,6 +18,7 @@ import Shared.Stored.StepArtifact (
     TaskId (..),
     Url (..),
  )
+import Shared.Testlib.Spelled (epicNamed)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

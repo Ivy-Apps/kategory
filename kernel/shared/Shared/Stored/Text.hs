@@ -14,7 +14,7 @@ import Data.Char (isSpace)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Shared.Show (breaksLine)
+import Shared.Stored.Words (breaksLine)
 
 {- | Text with no line break, so a hand-back line that quotes it stays one
 line (#360's wire format). Only 'parseOneLine' builds one.

@@ -4,7 +4,6 @@ which a close and a comment change.
 -}
 module Shared.Testlib.Doubles.Github (
     runGhScripted,
-    printedPr,
     Tracker (..),
     Entry (..),
     Tracked (..),
@@ -14,12 +13,18 @@ module Shared.Testlib.Doubles.Github (
     noTracker,
 ) where
 
-import App.Next (PullRequest (..), Readiness (..), pullRequestOf)
 import Control.Applicative ((<|>))
 import Control.Monad (guard)
-import Data.Aeson (Key, Value (Null), encode, object, withObject, (.:), (.=))
+import Data.Aeson (
+    Key,
+    Value (Null),
+    decodeStrictText,
+    object,
+    withObject,
+    (.:),
+    (.=),
+ )
 import Data.Aeson.Types (parseMaybe)
-import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (find)
 import Data.Function (on)
 import Data.Functor (($>))
@@ -27,7 +32,6 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpret)
 import Effectful.Exception (throwIO)
@@ -42,16 +46,15 @@ import Shared.Github.Rest (
     RestResult (..),
     headers,
  )
-import Shared.Show (tshow)
 import Shared.Stored.HttpStatus (parseHttpStatus)
 import Shared.Stored.StepArtifact (
     Branch (..),
-    DraftPr (..),
     Repo (..),
     Url (..),
     repoText,
-    shaText,
+    urlOf,
  )
+import Shared.Stored.Words (tshow)
 
 {- | GitHub holding this PR view, read in a worktree on this branch, or on a
 detached HEAD for 'Nothing'. A branch read on a detached HEAD fails as gh
@@ -71,9 +74,7 @@ runGhScripted ::
 runGhScripted branch reply replies = interpret $ \_ -> \case
     GraphQlQuery query -> maybe (askTracker query) pure (lookup query replies)
     PrView BranchPr -> pure $ maybe onDetachedHead (const reply) branch
-    PrView (PrAt url) -> pure $ case pullRequestOf reply of
-        Right (Just pr) | pr.draft.url /= url -> notFound url
-        _ -> reply
+    PrView (PrAt url) -> pure $ if any (/= url) (printedUrl reply) then notFound url else reply
     RestPost path payload ->
         gets (commentedOn path payload) >>= \case
             Just (result, after) -> put after $> result
@@ -270,6 +271,13 @@ withIssue :: Natural -> Tracked -> Tracker -> Tracker
 withIssue number issue tracker =
     tracker {entries = Map.insert number (AnIssue issue) tracker.entries}
 
+-- | The URL of the PR this view prints. Nothing for a view that names no PR.
+printedUrl :: PrView -> Maybe Url
+printedUrl = \case
+    PrViewPrinted printed -> decodeStrictText printed >>= parseMaybe urlOf
+    PrViewFailed _ -> Nothing
+    PrViewTimedOut _ -> Nothing
+
 -- | What gh prints for a PR URL that names no PR.
 notFound :: Url -> PrView
 notFound (Url url) =
@@ -278,26 +286,3 @@ notFound (Url url) =
             <> Text.takeWhileEnd (/= '/') url
             <> ". (repository.pullRequest)\n"
         )
-
--- | What @gh pr view --json url,baseRefName,baseRefOid,headRefName,isDraft,state@ prints for this PR.
-printedPr :: PullRequest -> PrView
-printedPr pr =
-    PrViewPrinted . decodeUtf8 . LBS.toStrict . encode $
-        object
-            [ "url" .= url
-            , "baseRefName" .= base
-            , "baseRefOid" .= shaText pr.baseOid
-            , "headRefName" .= branch
-            , "isDraft" .= (pr.readiness == IsDraft)
-            , "state" .= prState
-            ]
-  where
-    Url url = pr.draft.url
-    Branch base = pr.draft.base
-    Branch branch = pr.draft.branch
-    prState :: Text
-    prState = case pr.readiness of
-        IsDraft -> "OPEN"
-        IsReady -> "OPEN"
-        IsMerged -> "MERGED"
-        IsClosed -> "CLOSED"

@@ -80,12 +80,13 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Event (Event (..))
 import Run.Fold (RunState (..), replay)
-import Run.Testlib.EventGen (fromRight', logOf, shardId, started, titled)
+import Run.Testlib.LogLines (logOf, started)
 import Run.Testlib.RunGen (g)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Id (RunId, ShardId)
 import Shared.Stored.StepArtifact (parseSha)
 import Shared.Testlib.Golden (golden)
+import Shared.Testlib.Spelled (fromRight', shardId, titled)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

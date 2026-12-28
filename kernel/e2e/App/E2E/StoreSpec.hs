@@ -21,7 +21,7 @@ import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Engine.Store.Effects.Impl.Connection (busyWait)
 import Run.Testlib.Projected (projectionRows, projectionTables)
-import Shared.Effects.Clock (sleepIO)
+import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Show (jsonText)
 import Shared.Testlib.Concurrently (allAtOnce, bothAtOnce)
 import System.Directory (
