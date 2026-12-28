@@ -32,6 +32,20 @@ spec = describe "rules-check" $ do
             result <- inTree (ruleSet "../docs/x.nix") (run "faults")
             result
                 `shouldBe` (ExitFailure 1, "rules-check: lib-is-low stayed green on + lib/a.nix\n", "")
+        it "exits 1 on a fault that only an import Deslop cannot resolve turns red" $ do
+            result <- inTree (ruleSet "../kernel/gone.nix") (run "faults")
+            result
+                `shouldBe` (ExitFailure 1, "rules-check: lib-is-low stayed green on + lib/a.nix\n", "")
+        it "exits 1 and names a rule with no fault, in a book of any file name" $ do
+            let other = ("deslop/rules/b.yml", bookOf "unproven")
+            result <- inTree (other : ruleSet "../kernel/x.nix") (run "faults")
+            result
+                `shouldBe` (ExitFailure 1, "rules-check: unproven has no planted fault\n", "")
+        it "exits 1 and names an id that two books use" $ do
+            let other = ("deslop/rules/b.yaml", bookOf "lib-is-low")
+            result <- inTree (other : ruleSet "../kernel/x.nix") (run "faults")
+            result
+                `shouldBe` (ExitFailure 1, "rules-check: lib-is-low is the id of more than one rule\n", "")
         it "exits 1 when the rules do not load" $ do
             (exit, out, _) <- inTree (broken : ruleSet "../kernel/x.nix") (run "faults")
             ( exit
@@ -51,6 +65,14 @@ spec = describe "rules-check" $ do
             (_, out, _) <- inTree (sly : drop 1 (ruleSet "")) (run "faults")
             filter (not . ("rules-check: " `isPrefixOf`)) (lines out) `shouldBe` []
             out `shouldSatisfy` notElem '\r'
+        it "breaks up the older form of a command, which counts anywhere in a line" $ do
+            let sly =
+                    ( "deslop/faults.yaml"
+                    , "tree: {lib/a.nix: []}\nfaults: [{rule: \"###[error]x\", add: {}}]\n"
+                    )
+            (_, out, _) <- inTree (sly : drop 1 (ruleSet "")) (run "faults")
+            out `shouldSatisfy` ("##\\[error]x" `isInfixOf`)
+            out `shouldSatisfy` not . ("##[" `isInfixOf`)
 
     describe "alive" $ do
         it "exits 0 in silence when each pattern names a file git lists" $ do
@@ -102,6 +124,15 @@ spec = describe "rules-check" $ do
                              \CHANGELOG.md marks it DROPPED\n"
                            , ""
                            )
+        it "exits 1 when a DROPPED version still has a sample at HEAD" $ do
+            result <-
+                samples . golden "new/" "{\"a\":2}\n" $
+                    "\n## [security/pick.final v1] - 2026-12-28 [DROPPED]\n\nNo row holds it.\n"
+            result `shouldBe` (ExitFailure 1, changed, "")
+        it "reads a sample whose file name git would quote" $ do
+            let cased = "new/golden/events/security/pick.final/v1/caf\233 \"1\".json"
+            result <- samples ((cased, "2") : golden "new/" "{\"a\":1}\n" "")
+            result `shouldBe` (ExitSuccess, "", "")
         it "exits 2 when HEAD has no CHANGELOG.md" $ do
             (exit, out, err) <-
                 samples
@@ -161,27 +192,30 @@ ruleSet :: Text -> [(FilePath, Text)]
 ruleSet imported =
     [
         ( "deslop/faults.yaml"
-        , "tree: {lib/a.nix: [], kernel/x.nix: []}\nfaults: [{rule: lib-is-low, add: {lib/a.nix: ["
+        , "tree: {lib/a.nix: [], kernel/x.nix: [], docs/x.nix: []}\nfaults: [{rule: lib-is-low, add: {lib/a.nix: ["
             <> imported
             <> "]}}]\n"
         )
-    ,
-        ( "deslop/rules/a.yaml"
-        , Text.unlines
-            [ "id: book"
-            , "rules:"
-            , "  - id: lib-is-low"
-            , "    target: \"lib/**\""
-            , "    exclude: [\"kernel/**\"]"
-            , "    forbids: [{import: \"kernel/**\"}]"
-            ]
-        )
+    , ("deslop/rules/a.yaml", bookOf "lib-is-low")
     ]
+
+-- | A book of one rule with this id: @lib@ imports nothing of @kernel@.
+bookOf :: Text -> Text
+bookOf rule =
+    Text.unlines
+        [ "id: book"
+        , "rules:"
+        , "  - id: " <> rule
+        , "    target: \"lib/**\""
+        , "    exclude: [\"kernel/**\"]"
+        , "    forbids: [{import: \"kernel/**\"}]"
+        ]
 
 {- | Deslop 0.13.0 as the checks see it: the verdict on stdout, the findings on
 stderr behind a colour, and no verdict for a book that does not load. It knows
-the rule of 'ruleSet', and a book that wants a module that is not there, where a
-target is a folder.
+the rule of 'ruleSet', an import of a file that is not there, which it reports as
+unresolved, and a book that wants a module that is not there, where a target is
+a folder.
 -}
 fakeDeslop :: String
 fakeDeslop =
@@ -202,7 +236,12 @@ fakeDeslop =
         , "      target:) dir=${value%/\\*\\*}; [ -d \"$dir\" ] && finding \"$id\" \"$dir\" ;;"
         , "    esac"
         , "  done < deslop/rules/alive.yaml"
-        , "elif grep -q kernel lib/a.nix; then finding lib-is-low lib/a.nix; fi"
+        , "else"
+        , "  for import in $(grep -o '\\.\\./[^ ]*' lib/a.nix); do"
+        , "    if [ ! -e \"lib/$import\" ]; then finding lib-is-low \"lib/a.nix#unresolved#$import\""
+        , "    else case \"$import\" in ../kernel/*) finding lib-is-low lib/a.nix ;; esac; fi"
+        , "  done"
+        , "fi"
         , "printf 'Checked 2 modules enforcing 1 rule in 1ms\\n'"
         , "exit $red"
         ]

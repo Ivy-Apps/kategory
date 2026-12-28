@@ -7,6 +7,7 @@ module App.RulesCheck.Alive (Question, questions, askingBook, aliveProblems) whe
 
 import App.RulesCheck.Book (
     DeslopRun (..),
+    Finding (..),
     Pattern (..),
     Rule (..),
     RuleId (..),
@@ -16,9 +17,10 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 
-data Question = Question {asker :: RuleId, about :: Rule, place :: Place, pattern :: Pattern}
+data Question = Question {asker :: RuleId, about :: Rule, place :: Place}
 
-data Place = Target | Forbidden
+-- | Where in its rule a pattern stands.
+data Place = Target | Forbidden Pattern
 
 {- | Each rule's target, and each pattern it forbids that names our own modules:
 one of a package, such as @Effectful@, names none here. A ban's target matches
@@ -27,15 +29,15 @@ nothing by design, so it is not asked.
 questions :: [Rule] -> [Question]
 questions rules = zipWith numbered [0 :: Int ..] (foldMap asked rules)
   where
-    numbered n (about, place, pattern) =
-        Question {asker = RuleId ("r" <> Text.pack (show n)), about, place, pattern}
+    numbered n (about, place) =
+        Question {asker = RuleId ("r" <> Text.pack (show n)), about, place}
     asked rule =
-        [(rule, Target, rule.target) | not (isBan rule)]
-            <> [(rule, Forbidden, pattern) | pattern <- rule.forbids, isOurs pattern]
+        [(rule, Target) | not (isBan rule)]
+            <> [(rule, Forbidden pattern) | pattern <- rule.forbids, isOurs pattern]
     isOurs pattern = isWild (firstPart pattern) || Set.member (firstPart pattern) ourFolders
     ourFolders =
-        Set.fromList
-            (map firstPart (foldMap (\rule -> rule.target : rule.exclude) rules))
+        Set.fromList . map firstPart $
+            foldMap (\rule -> rule.target : rule.exclude) rules
 
 firstPart :: Pattern -> Text
 firstPart pattern = Text.takeWhile (/= '/') pattern.text
@@ -68,11 +70,11 @@ askingBook asked =
             , "fix" .= text "none"
             ]
     target question = case question.place of
-        Target -> question.pattern
-        Forbidden -> Pattern (withoutNames question.pattern.text)
+        Target -> question.about.target
+        Forbidden pattern -> Pattern (withoutNames pattern.text)
     exclude question = case question.place of
         Target -> question.about.exclude
-        Forbidden -> []
+        Forbidden _ -> []
     text = id :: Text -> Text
 
 -- | The pattern with a @*@ for each @{{Name}}@: only a rule's own target binds a name.
@@ -85,15 +87,14 @@ aliveProblems :: [Question] -> DeslopRun -> [Text]
 aliveProblems [] _ = ["there is no rule to ask about"]
 aliveProblems asked run = case run of
     NotLoaded printed -> ["the asking rules did not load:\n" <> printed]
-    Checked _ red -> map dead (filter ((`Set.notMember` red) . (.asker)) asked)
+    Checked _ findings ->
+        map dead (filter ((`Set.notMember` findings) . Broken . (.asker)) asked)
   where
     dead question =
         question.about.id.text
             <> ": "
-            <> placeText question.place
-            <> " "
-            <> question.pattern.text
+            <> placeText question
             <> " names no module"
-    placeText = \case
-        Target -> "target"
-        Forbidden -> "forbids"
+    placeText question = case question.place of
+        Target -> "target " <> question.about.target.text
+        Forbidden pattern -> "forbids " <> pattern.text

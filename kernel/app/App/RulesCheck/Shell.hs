@@ -14,6 +14,7 @@ run: git or deslop is missing, BASE is no commit, or a file does not parse.
 -}
 module App.RulesCheck.Shell (runRulesCheck) where
 
+import App.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
 import App.RulesCheck.Alive (aliveProblems, askingBook, questions)
 import App.RulesCheck.Book (Book (..), DeslopRun, Rule (..), parseRun)
 import App.RulesCheck.Faults (
@@ -31,21 +32,18 @@ import App.RulesCheck.Samples (
     samplesIn,
     skippedLines,
  )
-import App.Upgrader.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
 import Control.Exception (IOException, displayException, try)
 import Control.Monad (filterM)
 import Control.Monad.Trans.State.Strict (StateT (..), evalStateT)
 import Data.Aeson (FromJSON)
-import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Char (isControl)
 import Data.Foldable (for_, traverse_)
-import Data.List (isSuffixOf, sort)
+import Data.List (sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
@@ -75,7 +73,7 @@ runRulesCheck = do
 report :: IO [Text] -> IO ()
 report check =
     try @IOException check >>= \case
-        Left failure -> exitWithLine 2 (printable (Text.pack (displayException failure)))
+        Left failure -> exitWithLine 2 . printable . Text.pack . displayException $ failure
         Right [] -> pure ()
         Right problems -> do
             traverse_ printLine problems
@@ -86,15 +84,17 @@ printLine = TextIO.putStrLn . printable
 
 {- | Each line behind our name, a control character escaped: the text can come
 from a pull request, and no line of it may read as a GitHub workflow command.
+The runner takes @::command::@ at the start of a line, and its older form
+@##[command]@ anywhere in one, so that form is broken up.
 -}
 printable :: Text -> Text
 printable =
     Text.intercalate "\n"
-        . map (("rules-check: " <>) . Text.concatMap escaped)
+        . map (("rules-check: " <>) . Text.replace "##[" "##\\[" . Text.concatMap escaped)
         . Text.lines
   where
     escaped char
-        | isControl char = Text.pack (drop 1 (init (show char)))
+        | isControl char = Text.pack . drop 1 . init . show $ char
         | otherwise = Text.singleton char
 
 checkFaults :: FilePath -> IO [Text]
@@ -104,7 +104,7 @@ checkFaults dir = do
     clean <- checkTree (unplanted set)
     runs <-
         traverse (\fault -> (fault,) <$> checkTree (planted set fault)) set.faults
-    pure (faultProblems (Set.fromList (map (.id) rules)) clean runs)
+    pure (faultProblems (map (.id) rules) clean runs)
   where
     checkTree :: Map TreePath Text -> IO DeslopRun
     checkTree files = deslopOn $ \root -> do
@@ -132,31 +132,23 @@ checkSamples base = do
             "."
             ["rev-parse", "--verify", "--end-of-options", base <> "^{commit}"]
             ""
-    old <- goldenAt (Text.unpack (Text.strip (decodeUtf8Lenient commit)))
+    old <- goldenAt . Text.unpack . Text.strip . decodeUtf8Lenient $ commit
     new <- goldenAt "HEAD"
     changelog <-
         maybe (refused "HEAD: there is no golden/CHANGELOG.md") pure new.changelog
-    dropped <- parsed "HEAD" (droppedVersions (decodeUtf8Lenient changelog))
+    dropped <- parsed "HEAD" . droppedVersions . decodeUtf8Lenient $ changelog
     oldSamples <- parsed base (samplesIn old)
     newSamples <- parsed "HEAD" (samplesIn new)
-    traverse_ printLine (skippedLines dropped oldSamples)
+    traverse_ printLine (skippedLines dropped oldSamples newSamples)
     pure (goneLines dropped oldSamples newSamples)
   where
     goldenAt commit = do
-        files <-
-            git
-                "."
-                [ "ls-tree"
-                , "-r"
-                , "-z"
-                , "--full-tree"
-                , "--format=%(path)%x09%(objectname)"
-                , commit
-                ]
-                ""
+        files <- git "." ["ls-tree", "-r", "-z", "--full-tree", commit] ""
         blobsOf =<< parsed commit (goldenIn (map treeFile (nulSeparated files)))
-    -- An id holds no tab, but a path can.
-    treeFile = first (decodeUtf8Lenient . ByteString.dropEnd 1) . Char8.breakEnd (== '\t')
+    -- @mode type id\<TAB>path@. No --format: git quotes a path in one, despite -z.
+    treeFile entry =
+        let (object, path) = Char8.break (== '\t') entry
+         in (decodeUtf8Lenient (ByteString.drop 1 path), Char8.takeWhileEnd (/= ' ') object)
     parsed commit = either (refused . ((commit <> ": ") <>) . Text.unpack) pure
 
 -- | Each blob in place of its id, read by one git: a commit holds hundreds.
@@ -179,11 +171,10 @@ readRules :: FilePath -> IO [Rule]
 readRules dir =
     foldMap (.rules) <$> (traverse (readYaml @Book . (dir </>)) =<< ruleFiles dir)
 
--- | The rule books of DIR, as paths below it.
+-- | The rule books of DIR, as paths below it: each file, whatever its name, as Deslop does.
 ruleFiles :: FilePath -> IO [FilePath]
 ruleFiles dir =
-    map ("deslop/rules" </>) . sort . filter (".yaml" `isSuffixOf`)
-        <$> listDirectory (dir </> "deslop/rules")
+    map ("deslop/rules" </>) . sort <$> listDirectory (dir </> "deslop/rules")
 
 {- | A warning fails too: on a key given twice the last one wins, so a rule
 could lose what it forbids in silence.

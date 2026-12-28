@@ -162,7 +162,7 @@ spec = describe "kernel architecture" $ do
     -- Read, decide in pure code, write: only the effects and "App.Shell" do
     -- IO or name an effect; the mains, under @app/mains@, only interpret. The
     -- upgrader and rules-check run no effectful shell: their IO is plain, in
-    -- "App.Upgrader.Shell", "App.Upgrader.Cli" and "App.RulesCheck.Shell".
+    -- "App.Upgrader.Shell", "App.RulesCheck.Shell" and "App.Cli".
     it "keeps IO and effects out of every module but the effects' and the shell's" $ do
         kernel <- kernelModules
         shells <- named kernel ["App.Shell"]
@@ -971,8 +971,8 @@ inLayer = \case
         , "Shared.Github.Rest"
         ]
     Upgrader ->
-        [ "App.RulesCheck."
-        , "App.Upgrader.Cli"
+        [ "App.Cli"
+        , "App.RulesCheck."
         , "App.Upgrader.Shell"
         , "Flows.Upgrader.Logic.Adr"
         , "Flows.Upgrader.Logic.Detect"

@@ -175,6 +175,7 @@ library joined-run
     features/processes/poster
 
   exposed-modules:
+    App.Cli
     App.Command
     App.Next
     App.Projections
@@ -196,7 +197,6 @@ library joined-run
     App.Store.Log
     App.Store.Runs
     App.Store.Spans
-    App.Upgrader.Cli
     App.Upgrader.Shell
     App.Views
     Facts.Feedback.Data.Stored.Feedback

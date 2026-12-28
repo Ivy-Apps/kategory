@@ -4,6 +4,7 @@ import App.RulesCheck.Alive (aliveProblems, askingBook, questions)
 import App.RulesCheck.Book (
     Book (..),
     DeslopRun (..),
+    Finding (..),
     Pattern (..),
     Rule (..),
     RuleId (..),
@@ -93,7 +94,8 @@ Deslop finds each rule that targets one.
 problemsAmong :: Set Pattern -> [Rule] -> [Text]
 problemsAmong live rules =
     aliveProblems (questions rules) . Checked [] $
-        Set.fromList [rule.id | rule <- askingRules rules, Set.member rule.target live]
+        Set.fromList
+            [Broken rule.id | rule <- askingRules rules, Set.member rule.target live]
 
 patternsOf :: [Rule] -> Set Pattern
 patternsOf = foldMap (\rule -> Set.fromList (rule.target : rule.forbids))

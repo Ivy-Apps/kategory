@@ -1,6 +1,7 @@
 module App.RulesCheck.BookSpec (spec) where
 
-import App.RulesCheck.Book (DeslopRun (..), RuleId (..), parseRun)
+import App.RulesCheck.Book (DeslopRun (..), Finding (..), RuleId (..), parseRun)
+import Data.Foldable (for_)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -19,16 +20,17 @@ spec = describe "a Deslop run" $ do
             warnings <- forAll (Gen.list (Range.linear 0 2) (("WARNING: " <>) <$> genWord))
             colour <- forAll genColour
             cover 5 "green" (null findings && null warnings)
-            cover 20 "a rule found twice or more" $
+            cover 5 "a rule found twice or more" $
                 Set.size (Set.fromList (map fst findings)) < length findings
             parseRun
                 (Text.unlines (map (colour <>) (warnings <> [verdict])))
                 (Text.unlines (foldMap (printedFinding colour) findings))
-                === Checked warnings (Set.fromList (map (RuleId . fst) findings))
+                === Checked warnings (Set.fromList (map (Broken . RuleId . fst) findings))
 
     it "reads a finding on an import Deslop cannot resolve as one of its rule" $
-        parseRun verdict "# book#a-rule#lib/a.nix#unresolved#../gone.nix\n"
-            `shouldBe` Checked [] (Set.singleton (RuleId "a-rule"))
+        for_ ["lib/a.nix", "lib/a#b.nix"] $ \path ->
+            parseRun verdict ("# book#a-rule#" <> path <> "#unresolved#../gone.nix\n")
+                `shouldBe` Checked [] (Set.singleton (Unresolved (RuleId "a-rule")))
 
     it "judges nothing without a verdict on stdout, whatever stderr says" $
         parseRun

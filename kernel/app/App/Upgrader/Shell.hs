@@ -14,7 +14,7 @@ Prints one line per problem; exit 0 with none, 1 with any.
 -}
 module App.Upgrader.Shell (runDetect, runScrub, runAdrCheck) where
 
-import App.Upgrader.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
+import App.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
 import Control.Exception (
     IOException,
     SomeAsyncException,

@@ -38,13 +38,24 @@ spec = describe "the frozen samples" $ do
         it "are each missed when deleted, unless their version is DROPPED" . hedgehog $ do
             base <- forAll genTree
             (sample, cut) <- forAll (Gen.element (cuts base))
-            isDropped <- forAll Gen.bool
+            other <- forAll (Gen.element (filter (/= fst sample) versions))
+            entries <- forAll (Gen.element ["", entryFor sample, entryFor (other, "")])
             cover 20 "one of a duplicate" (length (filter (== sample) (samplesOf base)) > 1)
             cover 20 "of a scoped type" ("/" `Text.isInfixOf` typeOf sample)
-            cover 20 "DROPPED" isDropped
-            let changelog = if isDropped then entryFor sample else ""
-            fmap (map subject) (gone changelog (atRoot base) (atRoot cut))
-                === Right [subjectOf sample | not isDropped]
+            let isDropped = entries == entryFor sample
+                isLast = fst sample `notElem` map fst (samplesOf cut)
+            cover 1 "the last of a DROPPED version" (isDropped && isLast)
+            cover 1 "one of a DROPPED version still in use" (isDropped && not isLast)
+            cover 10 "another version is DROPPED" (entries == entryFor (other, ""))
+            fmap (map subject) (gone entries (atRoot base) (atRoot cut))
+                === Right [subjectOf sample | not (isDropped && isLast)]
+
+        it "are compared as usual when changed in a DROPPED version still in use" $
+            gone
+                (entry "a" 1)
+                (folder [("a/v1.json", "1"), ("a/v1/two.json", "2")] [("b", 1, "3")])
+                (folder [("a/v1.json", "1"), ("a/v1/two.json", "9")] [("b", 1, "3")])
+                `shouldBe` Right ["a v1: a sample was changed or deleted, 0 of 1 left: 2"]
 
         it "are each missed when changed, also when another sample repeats them"
             . hedgehog
@@ -73,11 +84,16 @@ spec = describe "the frozen samples" $ do
 
         it "are skipped by name when their version is DROPPED, and by the exact type" $ do
             let base = folder [("a/b/v1.json", "1")] [("b", 1, "2")]
-                skipped changelog =
-                    skippedLines <$> droppedVersions changelog <*> (samplesIn =<< goldenIn base)
-            skipped (entry "b" 1)
+                without = folder [("a/b/v1.json", "1")] [("c", 1, "2")]
+                skipped changelog new =
+                    skippedLines
+                        <$> droppedVersions changelog
+                        <*> (samplesIn =<< goldenIn base)
+                        <*> (samplesIn =<< goldenIn new)
+            skipped (entry "b" 1) without
                 `shouldBe` Right ["b v1: skipped, CHANGELOG.md marks it DROPPED"]
-            skipped (entry "gone-long-ago" 1) `shouldBe` Right []
+            skipped (entry "b" 1) base `shouldBe` Right []
+            skipped (entry "gone-long-ago" 1) without `shouldBe` Right []
 
     describe "of one commit" $ do
         it "are refused when a part is missing, empty or there twice" $ do
@@ -237,6 +253,16 @@ entryFor (version, _) = "## [" <> version <> "] - 2026-12-28 [DROPPED]\n\nNo row
 entry :: Text -> Int -> Text
 entry name version = entryFor (versioned name version, "")
 
+-- | Each version 'genTree' draws from.
+versions :: [Text]
+versions = versioned <$> types <*> numbers
+
+types :: [Text]
+types = ["pick.final", "security/pick.final"]
+
+numbers :: [Int]
+numbers = [1, 2]
+
 genRoot :: Gen Text
 genRoot = Gen.element ["", "kernel/", "programs/agents/kernel/test/"]
 
@@ -254,6 +280,6 @@ genTree =
         file <- Gen.element ["", "/one", "/two"]
         pure (name <> "/v" <> Text.pack (show version) <> file <> ".json")
     genRow = (,,) <$> genType <*> genVersion <*> genPayload
-    genType = Gen.element ["pick.final", "security/pick.final"]
-    genVersion = Gen.int (Range.constant 1 2)
+    genType = Gen.element types
+    genVersion = Gen.element numbers
     genPayload = Gen.element ["{}", "{\"a\":\"\195\169\"}"]

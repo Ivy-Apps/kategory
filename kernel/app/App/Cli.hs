@@ -1,5 +1,5 @@
 -- | What the commands that read a repository share: their streams, exits and processes.
-module App.Upgrader.Cli (setUtf8, exitWithLine, readProcessBytes, decodePath) where
+module App.Cli (setUtf8, exitWithLine, readProcessBytes, decodePath) where
 
 import Control.Concurrent (forkIOWithUnmask, killThread)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar)
