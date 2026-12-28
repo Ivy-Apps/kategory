@@ -58,7 +58,11 @@ spec = describe "the notes after an event" $ do
         let after = evolve before logged event
             replaced = case event of
                 Instructed _ replaces -> replaces
-                _ -> Nothing
+                ArtifactLogged {} -> Nothing
+                Noted {} -> Nothing
+                Retiered _ _ -> Nothing
+                StopgapSet {} -> Nothing
+                StopgapUnset _ _ -> Nothing
         cover 2 "an instruction replaced" (isJust replaced)
         fmap
             (\old -> (Map.lookup old after.instructions, Map.lookup old after.tiers))

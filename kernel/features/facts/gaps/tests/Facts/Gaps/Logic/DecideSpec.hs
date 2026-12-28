@@ -125,4 +125,6 @@ spec = do
         Linked root -> Just (GapSame n root)
     isMove = \case
         GapMoved _ _ -> True
-        _ -> False
+        Gapped _ -> False
+        GapSourced _ _ -> False
+        GapSame _ _ -> False

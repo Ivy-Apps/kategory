@@ -27,10 +27,9 @@ import Facts.Requirements.Data.Stored.Requirement (
     Source (Plan),
  )
 import Facts.Requirements.Logic.Decide (added, changed, dropped)
-import Facts.Requirements.Testlib.RequirementGen (genRequirement)
+import Facts.Requirements.Testlib.RequirementGen (genLowId, genRequirement)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
-import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (NonBlank)
@@ -84,8 +83,6 @@ genEdit :: Gen Edit
 genEdit =
     Gen.frequency
         [ (3, Add <$> genRequirement)
-        , (2, Change <$> genId <*> genNonBlank)
-        , (2, Drop <$> genId)
+        , (2, Change <$> genLowId <*> genNonBlank)
+        , (2, Drop <$> genLowId)
         ]
-  where
-    genId = requirementId <$> Gen.integral (Range.linear 1 6)

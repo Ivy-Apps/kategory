@@ -8,6 +8,7 @@ import Data.Set qualified as Set
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Rung (Rung (..))
 import Engine.Run.Stored.Principal (Principal (..))
+import Engine.Testlib.ChildGen (genPrincipal)
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Derived.Routing (Delivery (..))
 import Facts.Questions.Data.Derived.Ruling (Refusal (..))
@@ -30,7 +31,6 @@ import Facts.Questions.Logic.Decide (decide)
 import Facts.Questions.Testlib.QuestionGen (askedQid, asking, yesOn)
 import Facts.Questions.Testlib.QuestionsGen (
     genNeeds,
-    genPrincipal,
     genQuestionEvent,
     genQuestions,
  )

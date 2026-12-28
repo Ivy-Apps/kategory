@@ -2,7 +2,6 @@
 module Facts.Notes.Logic.DecideSpec (spec) where
 
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust)
 import Facts.Notes.Data.Derived.State (Notes (..), Refusal (..))
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
@@ -39,24 +38,27 @@ spec = describe "a note's event" $ do
             notes <- forAll genNotes
             goals <- forAll (Gen.list (Range.linear 0 3) genSeq)
             event <- forAll genNoteEvent
-            let refusedItem = \case
-                    Left (UnknownItem n) -> Just n
-                    _ -> Nothing
-                refusedReplace = \case
-                    Left (NoActiveInstruction n _ _) -> Just n
-                    _ -> Nothing
-                verdict = decide goals notes event
-                noItem = case event of
+            let inForce = Map.keys notes.instructions
+                refused = case event of
                     Retiered n Archive | n `elem` goals -> Nothing
-                    Retiered n _ | n `notElem` Map.keys notes.tiers -> Just n
-                    _ -> Nothing
-                noInstruction = case event of
-                    Instructed _ (Just n) | n `notElem` Map.keys notes.instructions -> Just n
-                    _ -> Nothing
-            cover 3 "no item" (isJust noItem)
-            cover 2 "no instruction in force" (isJust noInstruction)
-            cover 30 "taken" (verdict == Right ())
-            (refusedItem verdict, refusedReplace verdict) === (noItem, noInstruction)
+                    Retiered n _
+                        | n `elem` Map.keys notes.tiers -> Nothing
+                        | otherwise -> Just (UnknownItem n)
+                    Instructed _ Nothing -> Nothing
+                    Instructed instruction (Just n)
+                        | n `elem` inForce -> Nothing
+                        | otherwise -> Just (NoActiveInstruction n instruction.kind inForce)
+                    ArtifactLogged {} -> Nothing
+                    Noted {} -> Nothing
+                    StopgapSet {} -> Nothing
+                    StopgapUnset _ _ -> Nothing
+            cover 3 "no item" (or [True | Just (UnknownItem _) <- [refused]])
+            cover
+                2
+                "no instruction in force"
+                (or [True | Just NoActiveInstruction {} <- [refused]])
+            cover 30 "taken" (null refused)
+            either Just (const Nothing) (decide goals notes event) === refused
   where
     none = Notes Map.empty Map.empty Map.empty
     goal = Instruction GoalInstruction (verbatim "ship it") Nothing

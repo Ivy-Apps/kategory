@@ -7,6 +7,7 @@ import Engine.Run.Stored.Principal (
     Parent (..),
     Principal (..),
  )
+import Engine.Testlib.ChildGen (genPrincipal)
 import Facts.Questions.Data.Derived.Routing (
     Delivery (..),
     PlanStage (..),
@@ -26,7 +27,6 @@ import Facts.Questions.Testlib.QuestionGen (
     genAbove,
     genQuestion,
  )
-import Facts.Questions.Testlib.QuestionsGen (genPrincipal)
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Shared.Stored.StepArtifact (PlanCall (..), Shape (..), TaskId (..))

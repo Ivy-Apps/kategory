@@ -14,7 +14,6 @@ import Facts.Questions.Data.Stored.Event (QuestionEvent (..))
 import Facts.Questions.Data.Stored.Need (Need)
 import Facts.Questions.Data.Stored.Question (Kind (Security), Question (..))
 import Numeric.Natural (Natural)
-import Shared.Stored.QId (QId)
 
 -- | The questions after the event. A need's event leaves them: 'evolveNeeds' takes it.
 evolve :: Questions -> QuestionEvent -> Questions
@@ -47,12 +46,14 @@ evolve questions = \case
     UserNeeded _ -> questions
     UserNeededDone _ _ -> questions
   where
-    adjusted qid change = questions {pending = adjust qid change questions.pending}
+    adjusted qid change =
+        questions
+            { pending =
+                [ if isOn qid open then change open else open
+                | open <- questions.pending
+                ]
+            }
     closed qid = questions {pending = filter (not . isOn qid) questions.pending}
-
-adjust :: QId -> (Pending -> Pending) -> [Pending] -> [Pending]
-adjust qid change =
-    map (\pending -> if isOn qid pending then change pending else pending)
 
 {- | What the user has yet to do by hand after the event logged at this seq.
 Apart from 'evolve', as a question's event needs no seq. A question's event

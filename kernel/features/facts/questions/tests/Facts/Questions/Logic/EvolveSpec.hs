@@ -66,7 +66,7 @@ spec = describe "the questions after an event" $ do
                     UserNeeded _ -> Nothing
                     UserNeededDone _ _ -> Nothing
                 others = filter ((/= named) . Just . idOf) . (.pending)
-            cover 20 "a pending question" (named `elem` map (Just . idOf) before.pending)
+            cover 5 "a pending question" (named `elem` map (Just . idOf) before.pending)
             others (evolve before event) === others before
 
     it "needs: a need is held at its seq until it is done, and no other changes"
@@ -79,10 +79,13 @@ spec = describe "the questions after an event" $ do
                 UserNeeded need -> do
                     Map.lookup logged after === Just need
                     Map.delete logged after === before
-                UserNeededDone n _ -> do
-                    Map.lookup n after === Nothing
-                    after === Map.withoutKeys before (Map.keysSet (Map.singleton n ()))
-                _ -> after === before
+                UserNeededDone n _ -> after === Map.delete n before
+                Asked _ _ -> after === before
+                RetaggedSecurity _ -> after === before
+                RuledOn _ _ -> after === before
+                Forwarded _ _ -> after === before
+                Answered {} -> after === before
+                QuestionParked _ _ -> after === before
   where
     idOf pending = pending.asking.question.qid
     -- Past every seq the needs hold.

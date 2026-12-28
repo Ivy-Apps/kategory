@@ -2,6 +2,7 @@
 module Facts.Requirements.Testlib.RequirementGen (
     genRequirement,
     genRequirementEvent,
+    genLowId,
     eventId,
 ) where
 
@@ -22,12 +23,14 @@ genRequirement = Requirement.Requirement <$> Gen.enumBounded <*> genNonBlank
 genRequirementEvent :: Gen RequirementEvent
 genRequirementEvent =
     Gen.choice
-        [ RequirementAdded <$> genId <*> genRequirement
-        , RequirementChanged <$> genId <*> genNonBlank
-        , RequirementDropped <$> genId
+        [ RequirementAdded <$> genLowId <*> genRequirement
+        , RequirementChanged <$> genLowId <*> genNonBlank
+        , RequirementDropped <$> genLowId
         ]
-  where
-    genId = requirementId <$> Gen.integral (Range.constant 1 6)
+
+-- | One of R1 to R6: few enough that edits and events often meet on one.
+genLowId :: Gen RequirementId
+genLowId = requirementId <$> Gen.integral (Range.constant 1 6)
 
 -- | The requirement an event is about.
 eventId :: RequirementEvent -> RequirementId
