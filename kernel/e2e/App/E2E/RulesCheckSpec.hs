@@ -135,8 +135,8 @@ spec = describe "rules-check" $ do
             result `shouldBe` (ExitSuccess, "", "")
         it "exits 2 when HEAD has no CHANGELOG.md" $ do
             (exit, out, err) <-
-                samples
-                    (filter (not . ("CHANGELOG.md" `isSuffixOf`) . fst) (golden "new/" "1" ""))
+                samples . filter (not . ("CHANGELOG.md" `isSuffixOf`) . fst) $
+                    golden "new/" "1" ""
             (exit, out) `shouldBe` (ExitFailure 2, "")
             err `shouldSatisfy` ("there is no golden/CHANGELOG.md" `isInfixOf`)
         it "exits 2 on a BASE that is no commit, or an option" $

@@ -25,17 +25,22 @@ architecture: _quiet && _prelude-io-fault
 # `deslop check .`, and red where Deslop exits 0 all the same: on a WARNING,
 # such as no rules loaded, and on a break its baseline accepts. Colour codes
 # come before WARNING, so it is matched anywhere.
+# `quoted`: a path, an import or a baseline entry is pull request text, so no
+# line of it may read as a GitHub workflow command. The runner takes `::command::`
+# at a line's start, past blanks and after a carriage return too, and `##[command]`
+# anywhere in a line.
 [private]
 _quiet:
     #!/usr/bin/env bash
     set -euo pipefail
-    out=$(deslop check . 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }
+    quoted='s/\r/\\r/g; s/##\[/##\\[/g; s/^/| /'
+    out=$(deslop check . 2>&1 | sed "$quoted") || { printf '%s\n' "$out" >&2; exit 1; }
     printf '%s\n' "$out"
     [[ $out == *Checked* && $out != *WARNING* ]] || {
       echo "ERROR: deslop check . must check the modules and warn of nothing." >&2
       exit 1
     }
-    accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml)
+    accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml | sed "$quoted")
     [[ -z $accepted ]] || {
       printf 'ERROR: deslop/baseline.yaml may accept only a path Deslop cannot resolve. Fix these:\n%s\n' "$accepted" >&2
       exit 1

@@ -76,7 +76,7 @@ parseRun out err
         Checked
             (filter ("WARNING" `Text.isInfixOf`) printed)
             (Set.fromList (foldMap finding printed))
-    | otherwise = NotLoaded (Text.strip (plainOut <> plainErr))
+    | otherwise = NotLoaded . Text.strip $ plainOut <> plainErr
   where
     plainOut = withoutColour out
     plainErr = withoutColour err

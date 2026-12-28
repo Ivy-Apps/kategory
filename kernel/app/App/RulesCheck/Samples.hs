@@ -166,9 +166,10 @@ withoutNewline bytes = fromMaybe bytes (Char8.stripSuffix "\n" bytes)
 -}
 droppedVersions :: Text -> Either Text (Set EventVersion)
 droppedVersions changelog = do
-    (versions, days) <- unzip <$> traverse entry (sections (Text.lines changelog))
+    (versions, days) <-
+        fmap unzip . traverse entry . sections . Text.lines $ changelog
     traverse_ (Left . listedTwice) (versions \\ nubOrd versions)
-    unless (and (zipWith (>=) days (drop 1 days))) $
+    unless (and . zipWith (>=) days . drop 1 $ days) $
         Left "CHANGELOG.md does not list the newest version first"
     pure (Set.fromList versions)
   where
@@ -191,7 +192,7 @@ sections = unfoldr section . dropWhile (not . isHeading)
   where
     section = \case
         [] -> Nothing
-        heading : rest -> Just (first (heading,) (break isHeading rest))
+        heading : rest -> Just . first (heading,) . break isHeading $ rest
     isHeading = ("##" `Text.isPrefixOf`) . Text.stripStart
 
 droppedIn :: Text -> Maybe (EventVersion, Day)
@@ -217,7 +218,7 @@ versionsOf = Set.map (.version) . Map.keysSet
 skippedLines :: Set EventVersion -> Samples -> Samples -> [Text]
 skippedLines dropped base new =
     [ versionText version <> ": skipped, CHANGELOG.md marks it DROPPED"
-    | version <- Set.toList (Set.intersection (letGo dropped new) (versionsOf base))
+    | version <- Set.toList . Set.intersection (letGo dropped new) . versionsOf $ base
     ]
 
 -- | A line for each sample of the base the head holds fewer of, its version not let go.

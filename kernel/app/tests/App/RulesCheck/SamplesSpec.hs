@@ -29,7 +29,7 @@ spec = describe "the frozen samples" $ do
         it "are all there in a head that only adds, in any order and folder" . hedgehog $ do
             base <- forAll genTree
             more <- forAll genTree
-            rows <- forAll (Gen.shuffle (base.rows <> more.rows))
+            rows <- forAll . Gen.shuffle $ base.rows <> more.rows
             [old, new] <- forAll (traverse (const genRoot) [(), ()])
             cover 20 "a renamed folder" (old /= new)
             let grown = Tree {files = base.files <> more.files, rows}
@@ -37,10 +37,10 @@ spec = describe "the frozen samples" $ do
 
         it "are each missed when deleted, unless their version is DROPPED" . hedgehog $ do
             base <- forAll genTree
-            (sample, cut) <- forAll (Gen.element (cuts base))
-            other <- forAll (Gen.element (filter (/= fst sample) versions))
+            (sample, cut) <- forAll . Gen.element . cuts $ base
+            other <- forAll . Gen.element . filter (/= fst sample) $ versions
             entries <- forAll (Gen.element ["", entryFor sample, entryFor (other, "")])
-            cover 20 "one of a duplicate" (length (filter (== sample) (samplesOf base)) > 1)
+            cover 20 "one of a duplicate" (timesIn base sample > 1)
             cover 20 "of a scoped type" ("/" `Text.isInfixOf` typeOf sample)
             let isDropped = entries == entryFor sample
                 isLast = fst sample `notElem` map fst (samplesOf cut)
@@ -61,10 +61,10 @@ spec = describe "the frozen samples" $ do
             . hedgehog
             $ do
                 base <- forAll genTree
-                (path, payload) <- forAll (Gen.element (Map.toList base.files))
+                (path, payload) <- forAll . Gen.element . Map.toList $ base.files
                 let sample = (versionOf path, payload)
                     changed = base {files = Map.insert path "{\"changed\":1}" base.files}
-                cover 20 "one of a duplicate" (length (filter (== sample) (samplesOf base)) > 1)
+                cover 20 "one of a duplicate" (timesIn base sample > 1)
                 fmap (map subject) (gone "" (atRoot base) (atRoot changed))
                     === Right [subjectOf sample]
 
@@ -144,10 +144,10 @@ spec = describe "the frozen samples" $ do
             fmap null (droppedVersions header) `shouldBe` Right True
 
         it "passes with entries, newest first, two on a day" $
-            fmap length (droppedVersions (Text.unlines newestFirst)) `shouldBe` Right 3
+            fmap length (droppedIn newestFirst) `shouldBe` Right 3
 
         it "is refused when it lists the oldest first, or a version twice" $ do
-            droppedVersions (Text.unlines (reverse newestFirst))
+            droppedIn (reverse newestFirst)
                 `shouldBe` Left "CHANGELOG.md does not list the newest version first"
             droppedVersions (entry "a" 1 <> entry "b" 1 <> entry "a" 1)
                 `shouldBe` Left "CHANGELOG.md lists a v1 twice"
@@ -175,6 +175,7 @@ spec = describe "the frozen samples" $ do
                 (heading, droppedVersions (heading <> "\n\nWhy.\n"))
                     `shouldSatisfy` isLeft . snd
   where
+    droppedIn = droppedVersions . Text.unlines
     bare = "## [a v1] - 2026-12-28 [DROPPED]"
     newestFirst =
         [ "## [a v2] - 2026-12-28 [DROPPED]\n\nWhy."
@@ -218,6 +219,9 @@ treeIn root tree =
 
 samplesOf :: Tree -> [Sample]
 samplesOf = map fst . cuts
+
+timesIn :: Tree -> Sample -> Int
+timesIn tree sample = length . filter (== sample) . samplesOf $ tree
 
 -- | Each sample with the tree that lacks it alone.
 cuts :: Tree -> [(Sample, Tree)]

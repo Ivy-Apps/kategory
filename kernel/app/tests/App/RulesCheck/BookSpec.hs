@@ -20,23 +20,24 @@ spec = describe "a Deslop run" $ do
             warnings <- forAll (Gen.list (Range.linear 0 2) (("WARNING: " <>) <$> genWord))
             colour <- forAll genColour
             cover 5 "green" (null findings && null warnings)
-            cover 5 "a rule found twice or more" $
-                Set.size (Set.fromList (map fst findings)) < length findings
-            parseRun
-                (Text.unlines (map (colour <>) (warnings <> [verdict])))
-                (Text.unlines (foldMap (printedFinding colour) findings))
-                === Checked warnings (Set.fromList (map (Broken . RuleId . fst) findings))
+            let broken = Set.fromList . map (Broken . RuleId . fst) $ findings
+                out = Text.unlines . map (colour <>) $ warnings <> [verdict]
+                err = Text.unlines . foldMap (printedFinding colour) $ findings
+            cover 5 "a rule found twice or more" (Set.size broken < length findings)
+            parseRun out err === Checked warnings broken
 
     it "reads a finding on an import Deslop cannot resolve as one of its rule" $
         for_ ["lib/a.nix", "lib/a#b.nix"] $ \path ->
             parseRun verdict ("# book#a-rule#" <> path <> "#unresolved#../gone.nix\n")
-                `shouldBe` Checked [] (Set.singleton (Unresolved (RuleId "a-rule")))
+                `shouldBe` Checked [] (Set.singleton unresolved)
 
     it "judges nothing without a verdict on stdout, whatever stderr says" $
         parseRun
             "\ESC[94;1mChecking project: x\n\ESC[0m"
             ("\ESC[31mCould not load\n" <> verdict)
             `shouldBe` NotLoaded ("Checking project: x\nCould not load\n" <> verdict)
+  where
+    unresolved = Unresolved (RuleId "a-rule")
 
 -- | A rule, and the module that breaks it.
 genFinding :: Gen (Text, Text)
