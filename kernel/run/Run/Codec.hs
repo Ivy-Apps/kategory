@@ -16,7 +16,6 @@ module Run.Codec (
     outcomeParsers,
 ) where
 
-import Control.Monad (when)
 import Data.Aeson (
     Object,
     Value,
@@ -43,7 +42,6 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -101,39 +99,11 @@ import Engine.Store.Upcast (
     upcastFrom,
     versionOf,
  )
-import Facts.Feedback.Api (FeedbackEvent (..))
-import Facts.Feedback.Data.Stored.Feedback (sentimentText)
+import Facts.Feedback.Api (feedbackEventData, feedbackEventReaders)
 import Facts.Gaps.Api (gapEventData, gapEventReaders)
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
-    About (..),
-    Instruction (..),
-    InstructionKind (RuleInstruction),
-    instructionKindText,
- )
-import Facts.Notes.Data.Stored.Stopgap (
-    StopgapAt (..),
-    parseStopgapKey,
-    stopgapKeyText,
- )
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Codec (questionKindName)
-import Facts.Questions.Data.Stored.Decider (
-    Decider (..),
-    Proof (..),
-    ProofSource (..),
- )
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (
-    Above (..),
-    Basis (..),
-    Kind (..),
-    Proposal (..),
-    Question (..),
- )
-import Facts.Requirements.Api (RequirementEvent (..))
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Notes.Api (noteEventData, noteEventReaders)
+import Facts.Questions.Api (questionEventData, questionEventReaders)
+import Facts.Requirements.Api (requirementEventData, requirementEventReaders)
 import Facts.Review.Api (
     findingIdAt,
     findingIdData,
@@ -144,7 +114,6 @@ import Facts.Review.Api (
     reviewEventReaders,
     threadOwner,
  )
-import Facts.Review.Data.Stored.Finding qualified as Review
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Data.Stored.Codec (sliceEndingText, taskStateKind)
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
@@ -186,19 +155,9 @@ import Run.Catalog (AnyOutcome, outcomeData, outcomeDecoders)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Run.Role (drawnDecoders)
 import Shared.Stored.Artifact (
-    Artifact (File),
-    FileArtifact (..),
-    FileRef (..),
-    Size (..),
     absPathText,
-    fileKindText,
-    parseSha256,
-    parseUri,
     sha256Text,
-    uriText,
-    urlKindText,
  )
-import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
 import Shared.Stored.Codec (
     bothOrNeither,
     breakdownSeqOf,
@@ -207,14 +166,10 @@ import Shared.Stored.Codec (
     headShaAt,
     headShaIn,
     ijsonNatural,
-    labelsData,
-    labelsOf,
-    lineKeyAt,
     linesData,
     linesOf,
     nonBlankAt,
     oneLineAt,
-    pathNamed,
     pathOf,
     planFileAt,
     qidData,
@@ -223,8 +178,6 @@ import Shared.Stored.Codec (
     replyOf,
     repoData,
     repoOf,
-    requirementIdAt,
-    requirementIdData,
     reviewsData,
     runFlowOf,
     runIdOf,
@@ -233,25 +186,18 @@ import Shared.Stored.Codec (
     taskOf,
     taskRefData,
     taskRefOf,
-    tierData,
-    tierNamed,
-    tierOf,
     verbatimAt,
  )
 import Shared.Stored.Field qualified as Field
-import Shared.Stored.FilePath qualified as Review (lineNumber)
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.Fuel (Area, parseByName)
-import Shared.Stored.IJson (ijsonOf, ijsonValue)
 import Shared.Stored.Id (
     AgentId (..),
     Digest,
     Key (..),
     SliceId,
     SpanId (..),
-    eventIdText,
     eventRefText,
-    parseEventId,
     parseEventRef,
     parseSliceId,
     runIdText,
@@ -261,7 +207,6 @@ import Shared.Stored.LineCounts (LineCounts (..))
 import Shared.Stored.PlanFile qualified as Chief (PlanFile (..))
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.QId (qidText)
-import Shared.Stored.Quote qualified as Verification (Quote (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     Check (..),
@@ -1149,437 +1094,6 @@ taskStateOf = tagged "task state" $ \obj -> \case
     other -> unknownCase "task state" other
   where
     prUrlOf obj = Url <$> obj .: "pr_url"
-
-questionEventData :: QuestionEvent -> Series
-questionEventData = \case
-    Asked Asking {question, step = StateName step, from} labels ->
-        qidData question.qid
-            <> "question_kind" .= questionKindName question.kind
-            <> "question" .= oneLineText question.text
-            <> "step" .= step
-            <> pair "from" (askerEncoding from)
-            <> labelsData labels
-    -- #360 writes the kind, though it is only ever Security.
-    RetaggedSecurity qid -> qidData qid <> "question_kind" .= questionKindName Security
-    RuledOn qid proposal ->
-        qidData qid
-            <> "answer" .= oneLineText proposal.answer
-            <> "reason" .= oneLineText proposal.why
-            <> "cost" .= oneLineText proposal.cost
-            <> pair "basis" (basisEncoding proposal.basis)
-            <> weightData proposal.weight
-    Forwarded qid to -> qidData qid <> pair "to" (partyEncoding to)
-    Answered qid reply by decider ->
-        qidData qid
-            <> replyData reply
-            <> pair "by" (partyEncoding by)
-            <> deciderData decider
-    QuestionParked qid why -> qidData qid <> "reason" .= oneLineText why
-    UserNeeded need ->
-        "text" .= Artifact.nonBlankText need.text
-            <> pair "blocks" (list (pairs . taskRefData) (Set.toList need.blocks))
-            <> foldMap (("url" .=) . uriText) need.url
-    UserNeededDone n note -> "need" .= n <> foldMap (("note" .=) . Artifact.nonBlankText) note
-
-questionEventReaders :: [(Text, Object -> Parser QuestionEvent)]
-questionEventReaders =
-    [
-        ( "asked"
-        , \obj -> Asked <$> askingOf obj <*> labelsOf obj
-        )
-    ,
-        ( "retagged"
-        , \obj ->
-            RetaggedSecurity
-                <$> qidOf obj
-                <* (obj .: "question_kind" >>= security)
-        )
-    ,
-        ( "ruled"
-        , \obj ->
-            RuledOn
-                <$> qidOf obj
-                <*> ( Proposal
-                        <$> oneLineAt "answer" obj
-                        <*> oneLineAt "reason" obj
-                        <*> oneLineAt "cost" obj
-                        <*> (obj .: "basis" >>= basisOf)
-                        <*> weightOf obj
-                    )
-        )
-    ,
-        ( "forwarded"
-        , \obj ->
-            Forwarded <$> qidOf obj <*> (obj .: "to" >>= partyOf)
-        )
-    ,
-        ( "answered"
-        , \obj ->
-            Answered
-                <$> qidOf obj
-                <*> replyOf obj
-                <*> (obj .: "by" >>= partyOf)
-                <*> deciderOf obj
-        )
-    ,
-        ( "parked"
-        , \obj ->
-            QuestionParked
-                <$> qidOf obj
-                <*> oneLineAt "reason" obj
-        )
-    ,
-        ( "user_needed"
-        , \obj ->
-            UserNeeded
-                <$> ( Need
-                        <$> nonBlankAt "text" obj
-                        <*> (Set.fromList <$> (obj .: "blocks" >>= traverse (withObject "block" taskRefOf)))
-                        <*> (obj .:? "url" >>= traverse (named "absolute URI" parseUri))
-                    )
-        )
-    ,
-        ( "user_needed_done"
-        , \obj ->
-            UserNeededDone
-                <$> (obj .: "need" >>= ijsonNatural)
-                <*> (obj .:? "note" >>= traverse (named "note" Artifact.parseNonBlank))
-        )
-    ]
-
-askingOf :: Object -> Parser Asking
-askingOf obj = do
-    qid <- qidOf obj
-    kind <-
-        obj .: "question_kind" >>= named "question kind" (parseByName questionKindName)
-    question <- oneLineAt "question" obj
-    step <- StateName <$> obj .: "step"
-    from <- obj .: "from" >>= askerOf
-    pure Asking {question = Question qid kind question, step, from}
-
--- | A retag to any other kind is refused: no event lowers a 'Security' question.
-security :: Text -> Parser ()
-security raw
-    | raw == questionKindName Security = pure ()
-    | otherwise =
-        fail ("a question is only ever re-tagged as security, not " <> show raw)
-
-askerEncoding :: Asker -> Encoding
-askerEncoding =
-    pairs . \case
-        Itself -> tag "self"
-        Subagent (AgentRole role) -> tag "subagent" <> "role" .= role
-        ChildRun run -> tag "child_run" <> "run" .= runIdText run
-
-askerOf :: Value -> Parser Asker
-askerOf = tagged "asker" $ \obj -> \case
-    "self" -> pure Itself
-    "subagent" -> Subagent . AgentRole <$> obj .: "role"
-    "child_run" -> ChildRun <$> (obj .: "run" >>= runIdOf)
-    other -> unknownCase "asker" other
-
--- | Who a question goes to, or who answered it.
-partyEncoding :: Above -> Encoding
-partyEncoding =
-    pairs . \case
-        TheUser -> tag "user"
-        ParentRun run -> tag "parent_run" <> "run" .= runIdText run
-        TheCaller -> tag "caller"
-
-partyOf :: Value -> Parser Above
-partyOf = tagged "party" $ \obj -> \case
-    "user" -> pure TheUser
-    "parent_run" -> ParentRun <$> (obj .: "run" >>= runIdOf)
-    "caller" -> pure TheCaller
-    other -> unknownCase "party" other
-
-{- | Who decided an answer, an optional key: one given in the run's own
-session leaves it out, so a log written before the key reads as that. An
-older kernel ignores the key and folds the answer the same.
--}
-deciderData :: Decider -> Series
-deciderData = \case
-    InAgentSession -> mempty
-    UserSaid said ->
-        pair "decided_by" . pairs $ tag "user_said" <> "words" .= verbatimText said
-    ByProof (Proof {chief, foundIn, quote = Verification.Quote quote, opinion}) ->
-        pair "decided_by" . pairs $
-            tag "proven"
-                <> "run" .= runIdText chief
-                <> pair "source" (proofSourceEncoding foundIn)
-                <> "quote" .= Artifact.nonBlankText quote
-                <> foldMap ("opinion" .=) opinion
-
-deciderOf :: Object -> Parser Decider
-deciderOf obj = obj .:? "decided_by" >>= maybe (pure InAgentSession) relayed
-  where
-    relayed = tagged "decider" $ \by -> \case
-        "user_said" -> UserSaid <$> verbatimAt "words" by
-        "proven" ->
-            fmap ByProof $
-                Proof
-                    <$> (by .: "run" >>= runIdOf)
-                    <*> (by .: "source" >>= proofSourceOf)
-                    <*> (Verification.Quote <$> nonBlankAt "quote" by)
-                    <*> (by .:? "opinion" >>= traverse ijsonNatural)
-        other -> unknownCase "decider" other
-
-{- | Where a quote stands. @plan_sha256@ and @plan_path@ are optional keys, both
-or neither: only a plan's confirm has them, and an older kernel ignores them.
--}
-proofSourceEncoding :: ProofSource -> Encoding
-proofSourceEncoding =
-    pairs . \case
-        InstructedLine n -> instructed n
-        PermittedPlan n plan ->
-            instructed n
-                <> "plan_path" .= absPathText plan.path
-                <> "plan_sha256" .= sha256Text plan.sha256
-        RepoFile repo revision path at ->
-            tag "repo_file"
-                <> "repo" .= repoText repo
-                <> "revision" .= Field.encode Field.sha revision
-                <> "path" .= Review.pathText path
-                <> "line" .= Review.lineNumber at
-  where
-    instructed n = tag "instructed" <> "seq" .= n
-
-proofSourceOf :: Value -> Parser ProofSource
-proofSourceOf = tagged "proof source" $ \obj -> \case
-    "instructed" -> do
-        sha <- obj .:? "plan_sha256" :: Parser (Maybe Text)
-        maybe InstructedLine (flip PermittedPlan)
-            <$> traverse (const (planFileAt "plan_path" "plan_sha256" obj)) sha
-            <*> (obj .: "seq" >>= ijsonNatural)
-    "repo_file" ->
-        RepoFile
-            <$> (obj .: "repo" >>= named "repo" parseRepo)
-            <*> (obj .: "revision" >>= named "revision" (Field.decode Field.sha))
-            <*> (obj .: "path" >>= pathNamed)
-            <*> lineKeyAt obj
-    other -> unknownCase "proof source" other
-
--- | A ruling with no basis is @{kind: none}@, never null.
-basisEncoding :: Maybe Basis -> Encoding
-basisEncoding =
-    pairs . \case
-        Nothing -> tag "none"
-        Just (AnsweredBy event) -> tag "event" <> "event" .= eventIdText event
-        Just (Obvious why) -> tag "obvious" <> "reason" .= oneLineText why
-
-basisOf :: Value -> Parser (Maybe Basis)
-basisOf = tagged "basis" $ \obj -> \case
-    "none" -> pure Nothing
-    "event" -> Just . AnsweredBy <$> (obj .: "event" >>= named "event id" parseEventId)
-    "obvious" -> Just . Obvious <$> oneLineAt "reason" obj
-    other -> unknownCase "basis" other
-
-requirementEventData :: RequirementEvent -> Series
-requirementEventData = \case
-    RequirementAdded rid requirement ->
-        requirementIdData rid
-            <> "source" .= Requirement.sourceText requirement.source
-            <> "text" .= Artifact.nonBlankText requirement.text
-    RequirementChanged rid text ->
-        requirementIdData rid <> "text" .= Artifact.nonBlankText text
-    RequirementDropped rid -> requirementIdData rid
-
-requirementEventReaders :: [(Text, Object -> Parser RequirementEvent)]
-requirementEventReaders =
-    [
-        ( "requirement_added"
-        , \obj ->
-            RequirementAdded
-                <$> requirementIdAt obj
-                <*> ( Requirement.Requirement
-                        <$> ( obj .: "source"
-                                >>= named "requirement source" (parseByName Requirement.sourceText)
-                            )
-                        <*> nonBlankAt "text" obj
-                    )
-        )
-    ,
-        ( "requirement_changed"
-        , \obj ->
-            RequirementChanged
-                <$> requirementIdAt obj
-                <*> nonBlankAt "text" obj
-        )
-    ,
-        ( "requirement_dropped"
-        , fmap RequirementDropped . requirementIdAt
-        )
-    ]
-
-noteEventData :: NoteEvent -> Series
-noteEventData = \case
-    ArtifactLogged artifact from by labels tier ->
-        artifactData artifact
-            <> foldMap ("derived_from" .=) from
-            <> foldMap (("span" .=) . (.spanSeq)) by
-            <> labelsData labels
-            <> tierData tier
-    Noted topic text labels tier ->
-        "topic" .= topic <> "text" .= text <> labelsData labels <> tierData tier
-    -- The target is its line's seq in this run, as a void names its line.
-    Retiered n tier -> "target" .= n <> tierData tier
-    Instructed instruction replaces ->
-        "instruction_kind" .= instructionKindText instruction.kind
-            <> "text" .= verbatimText instruction.text
-            <> foldMap (pair "about" . aboutEncoding) instruction.about
-            <> foldMap ("replaces" .=) replaces
-    StopgapSet at value reason ->
-        stopgapAtData at
-            <> "value" .= ijsonValue value
-            <> "reason" .= Artifact.nonBlankText reason
-    StopgapUnset at reason -> stopgapAtData at <> "reason" .= Artifact.nonBlankText reason
-
-noteEventReaders :: [(Text, Object -> Parser NoteEvent)]
-noteEventReaders =
-    [
-        ( "artifact"
-        , \obj ->
-            ArtifactLogged
-                <$> artifactOf obj
-                <*> (obj .:? "derived_from" >>= traverse ijsonNatural)
-                <*> (obj .:? "span" >>= traverse spanIdOf)
-                <*> labelsOf obj
-                <*> tierOf obj
-        )
-    ,
-        ( "note"
-        , \obj ->
-            Noted
-                <$> obj .: "topic"
-                <*> obj .: "text"
-                <*> labelsOf obj
-                <*> tierOf obj
-        )
-    ,
-        ( "retiered"
-        , \obj ->
-            Retiered
-                <$> (obj .: "target" >>= ijsonNatural)
-                <*> (obj .: "tier" >>= tierNamed)
-        )
-    ,
-        ( "instructed"
-        , \obj ->
-            Instructed
-                <$> instructionOf obj
-                <*> (obj .:? "replaces" >>= traverse ijsonNatural)
-        )
-    ,
-        ( "stopgap_set"
-        , \obj ->
-            StopgapSet
-                <$> stopgapAtOf obj
-                <*> (obj .: "value" >>= either (fail . show) pure . ijsonOf)
-                <*> nonBlankAt "reason" obj
-        )
-    ,
-        ( "stopgap_unset"
-        , \obj ->
-            StopgapUnset
-                <$> stopgapAtOf obj
-                <*> nonBlankAt "reason" obj
-        )
-    ]
-
--- | A stopgap's key, and its task when it is a task's, as a child's task is written.
-stopgapAtData :: StopgapAt -> Series
-stopgapAtData at = "key" .= stopgapKeyText at.key <> foldMap taskRefData at.scope
-
-stopgapAtOf :: Object -> Parser StopgapAt
-stopgapAtOf obj =
-    flip StopgapAt
-        <$> (obj .: "key" >>= named "stopgap key" parseStopgapKey)
-        <*> childTaskRefOf obj
-
-{- | An artifact's kind and its @location@, the union by @kind@: a file's
-path and digest (the OCI descriptor's), or a URL. The kind is read as one
-of its location's, so a kind that fits none is refused.
--}
-artifactData :: Artifact -> Series
-artifactData = \case
-    File file ->
-        "artifact_kind" .= fileKindText file.kind
-            <> pair
-                "location"
-                ( pairs
-                    ( tag "file"
-                        <> "path" .= absPathText file.ref.path
-                        <> "sha256" .= sha256Text file.ref.sha256
-                        <> "size_bytes" .= file.ref.size.bytes
-                    )
-                )
-    Registry.Url kind uri ->
-        "artifact_kind" .= urlKindText kind
-            <> pair "location" (pairs (tag "url" <> "url" .= uriText uri))
-
-artifactOf :: Object -> Parser Artifact
-artifactOf obj = do
-    kind <- obj .: "artifact_kind"
-    obj .: "location"
-        >>= tagged
-            "location"
-            ( \location -> \case
-                "file" ->
-                    fmap File $
-                        FileArtifact
-                            <$> named "file artifact kind" (parseByName fileKindText) kind
-                            <*> ( FileRef
-                                    <$> (location .: "path" >>= pathOf)
-                                    <*> (location .: "sha256" >>= named "sha256" parseSha256)
-                                    <*> (Size <$> (location .: "size_bytes" >>= ijsonNatural))
-                                )
-                "url" ->
-                    Registry.Url
-                        <$> named "url artifact kind" (parseByName urlKindText) kind
-                        <*> (location .: "url" >>= named "absolute URI" parseUri)
-                other -> unknownCase "location" other
-            )
-
-instructionOf :: Object -> Parser Instruction
-instructionOf obj = do
-    kind <-
-        obj .: "instruction_kind"
-            >>= named "instruction kind" (parseByName instructionKindText)
-    text <- verbatimAt "text" obj
-    about <- obj .:? "about" >>= traverse aboutOf
-    when (isJust about && kind /= RuleInstruction) $
-        fail
-            (Text.unpack (instructionKindText kind) <> ": only a rule is about a question")
-    pure (Instruction kind text about)
-
-{- | The question an instruction is about, with the reply it gives, spelled
-as an @answered@ line spells both. An older kernel ignores the key: its fold
-keeps the instruction like any other.
--}
-aboutEncoding :: About -> Encoding
-aboutEncoding about = pairs (qidData about.question <> replyData about.reply)
-
-aboutOf :: Value -> Parser About
-aboutOf = withObject "about" $ \obj -> About <$> qidOf obj <*> replyOf obj
-
-feedbackEventData :: FeedbackEvent -> Series
-feedbackEventData = \case
-    FedBack sentiment text ->
-        "sentiment" .= sentimentText sentiment <> "text" .= Artifact.nonBlankText text
-
-feedbackEventReaders :: [(Text, Object -> Parser FeedbackEvent)]
-feedbackEventReaders =
-    [ {- The @feedback@ shape changes v1 in place, as @refused@'s @code@ does:
-      no store with the older shape shipped.
-      -}
-
-        ( "feedback"
-        , \obj ->
-            FedBack
-                <$> (obj .: "sentiment" >>= named "sentiment" (parseByName sentimentText))
-                <*> nonBlankAt "text" obj
-        )
-    ]
 
 -- | A line of chief's inbox ('Processes.Chief.Data.Stored.Event').
 chiefEventData :: Chief.ChiefEvent -> Series
