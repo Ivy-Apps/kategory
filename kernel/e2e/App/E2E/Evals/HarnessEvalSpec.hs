@@ -1,4 +1,4 @@
--- | The built @harness-eval@ (@$HARNESS_EVAL_BIN@) on made-up counts and cases.
+-- | The built @harness-eval@ (@$HARNESS_EVAL_BIN@) on made-up runs and cases.
 module App.E2E.Evals.HarnessEvalSpec (spec) where
 
 import App.E2E.Effects.TempRepo (writeIn)
@@ -28,8 +28,14 @@ spec = describe "harness-eval" $ do
         reportOn files args =
             inTree files $ \root -> harnessEval root (against "baseline.json" <> args)
 
+        savedOf files = inTree files $ \root -> do
+            result <- harnessEval root (against "baseline.json" <> ["--save"])
+            result `shouldBe` (ExitSuccess, "saved baseline.json\n", "")
+            ByteString.readFile (root </> "baseline.json")
+        sixTimes = "\"input\":72,\"cacheRead\":42,\"cacheWrite\":12,\"output\":30"
+
     it "compares a run with the baseline and exits 0" $ do
-        result <- reportOn [now 1, baseline 6] []
+        result <- reportOn (baseline 6 : now 1) []
         result
             `shouldBe` ( ExitSuccess
                        , unlines
@@ -43,7 +49,7 @@ spec = describe "harness-eval" $ do
                        )
 
     it "confirms a change that the run of the branch's start shows too" $ do
-        result <- reportOn [now 1, baseline 6, start 6] ["--start", "start.json"]
+        result <- reportOn (baseline 6 : start 6 : now 1) ["--start", "start.json"]
         result
             `shouldBe` ( ExitSuccess
                        , unlines
@@ -61,7 +67,7 @@ spec = describe "harness-eval" $ do
                        )
 
     it "cannot compare without a baseline file, and exits 3" $ do
-        result <- reportOn [now 1] []
+        result <- reportOn (now 1) []
         result
             `shouldBe` ( ExitFailure 3
                        , unlines
@@ -72,7 +78,7 @@ spec = describe "harness-eval" $ do
                        )
 
     it "saves a run that a later one is compared with" $
-        inTree [now 4] $ \root -> do
+        inTree (now 4) $ \root -> do
             saved <- harnessEval root (against "baseline.json" <> ["--save"])
             saved `shouldBe` (ExitSuccess, "saved baseline.json\n", "")
 
@@ -81,16 +87,16 @@ spec = describe "harness-eval" $ do
                 `shouldBe` (ExitSuccess, [sameModel, "moved: none"], "")
 
     it "saves over an old baseline, in UTF-8 and with no other file left" $
-        inTree [("out/run.json", document 'a' "sp\233cial" 4 0), baseline 6] $ \root -> do
+        inTree (baseline 6 : runOf [("spawn", trialsOn "2.1.357-\233" 4 0)]) $ \root -> do
             _ <- harnessEval root (against "baseline.json" <> ["--save"])
             saved <- ByteString.readFile (root </> "baseline.json")
             saved
-                `shouldSatisfy` ByteString.isInfixOf (encodeUtf8 "\"id\":\"sp\233cial\",\"pass\":4")
+                `shouldSatisfy` ByteString.isInfixOf (encodeUtf8 "\"client\":\"2.1.357-\233\"")
             files <- listDirectory root
-            length files `shouldBe` 2
+            length files `shouldBe` 3
 
     it "refuses to save a run with too many errors, and keeps the old baseline" $
-        inTree [("out/run.json", document 'a' "spawn" 5 1), baseline 6] $ \root -> do
+        inTree (baseline 6 : runOf [("spawn", trialsOn "2.1.357" 5 1)]) $ \root -> do
             before <- ByteString.readFile (root </> "baseline.json")
             result <- harnessEval root (against "baseline.json" <> ["--save"])
             result
@@ -101,28 +107,79 @@ spec = describe "harness-eval" $ do
             after <- ByteString.readFile (root </> "baseline.json")
             after `shouldBe` before
 
+    it "saves the tokens of all turns, summed" $
+        savedOf (now 4) >>= (`shouldSatisfy` ByteString.isInfixOf sixTimes)
+
+    it "grades each trial by its own ids" $ do
+        let resumed trial run typed =
+                turnOf trial run "2.1.357" ("state init --notes n --resume " <> typed)
+            resumeCase =
+                ( "evals/first/resume/case.json"
+                , caseOn "state init --resume {run}" "state init --resume"
+                )
+        saved <-
+            savedOf $
+                [resumeCase, meta]
+                    <> foldMap
+                        (inCase "resume")
+                        [ resumed 1 "1a2b3c4d" "1a2b3c4d"
+                        , resumed 2 "5e6f7a8b" "5e6f7a8b"
+                        , resumed 3 "5e6f7a8b" "1a2b3c4d"
+                        ]
+        saved
+            `shouldSatisfy` ByteString.isInfixOf "\"id\":\"resume\",\"pass\":2,\"fail\":1,\"error\":0"
+
+    it "exits 3 when every trial ended in an error" $ do
+        result <-
+            reportOn (baseline 6 : runOf [("spawn", foldMap brokenTrial [1 .. 6])]) []
+        result
+            `shouldBe` ( ExitFailure 3
+                       , "cannot compare: 6 of 6 trials of this run ended in an error, more than 1 in 10\n"
+                       , ""
+                       )
+
     describe "exits 1 and names the path" $ do
         let broken file files args = inTree files $ \root -> do
                 (code, out, err) <- harnessEval root args
                 (code, out) `shouldBe` (ExitFailure 1, "")
                 err `shouldSatisfy` (file `isInfixOf`)
         it "when there is no run" $
-            broken "out/run.json" [baseline 6] (against "baseline.json")
+            broken "out/meta.json" [baseline 6, spawnCase] (against "baseline.json")
+        it "when a case has no trial" $
+            broken
+                "out: case \"spawn\" has no trial"
+                [spawnCase, meta]
+                (against "baseline.json")
+        it "when a turn has no ids" $
+            broken
+                "out/spawn/1/act.ids.json"
+                [spawnCase, meta, ("out/spawn/1/act.jsonl", "")]
+                (against "baseline.json")
+        it "when the ids lack one that the case names" $
+            broken
+                "out/spawn/1: accept[0]"
+                ( ( "evals/first/spawn/case.json"
+                  , caseOn "state init --resume {child}" "state next"
+                  )
+                    : meta
+                    : inCase "spawn" (turnOf 1 "1a2b3c4d" "2.1.357" "state next")
+                )
+                (against "baseline.json")
         it "when there is no run of the branch's start" $
             broken
                 "start.json"
-                [now 1, baseline 6]
+                (baseline 6 : now 1)
                 (against "baseline.json" <> ["--start", "start.json"])
         it "when the baseline is no run" $
             broken
                 "baseline.json"
-                [now 1, ("baseline.json", "{}")]
+                (("baseline.json", "{}") : now 1)
                 (against "baseline.json")
         it "when the baseline's folder is not there to save in" $
-            broken "none: " [now 1] (against "none/baseline.json" <> ["--save"])
+            broken "none: " (now 1) (against "none/baseline.json" <> ["--save"])
 
     describe "exits 2 on bad usage" $ do
-        let misused named args = inTree [now 1, baseline 6, start 6] $ \root -> do
+        let misused named args = inTree (baseline 6 : start 6 : now 1) $ \root -> do
                 (code, out, err) <- harnessEval root args
                 (code, out) `shouldBe` (ExitFailure 2, "")
                 err `shouldSatisfy` (named `isInfixOf`)
@@ -132,8 +189,8 @@ spec = describe "harness-eval" $ do
             misused
                 "--start"
                 (against "baseline.json" <> ["--save", "--start", "start.json"])
-        it "of a suite that is not the run's" $
-            misused "the run is of first" (reportOf "evals/other" "baseline.json")
+        it "of a suite that is not there" $
+            misused "evals/other: no such folder" (reportOf "evals/other" "baseline.json")
 
     describe "check" $ do
         let checking files =
@@ -190,30 +247,85 @@ inTree :: [(FilePath, Text)] -> (FilePath -> IO a) -> IO a
 inTree files act = withSystemTempDirectory "harness-eval-e2e" $ \root ->
     traverse_ (writeIn root) files *> act root
 
--- | A run whose one case passed this many of 6 trials: the one to judge.
-now :: Int -> (FilePath, Text)
-now pass = ("out/run.json", document 'a' "spawn" pass 0)
+-- | A run whose one case passed this many of 6 trials, and that case: the one to judge.
+now :: Int -> [(FilePath, Text)]
+now pass = runOf [("spawn", trialsOn "2.1.357" pass 0)]
+
+-- | The run folder of these trials by case, each judged as 'spawnCase' is.
+runOf :: [(FilePath, [(FilePath, Text)])] -> [(FilePath, Text)]
+runOf cases = spawnCase : meta : foldMap (uncurry inCase) cases
+
+spawnCase :: (FilePath, Text)
+spawnCase = ("evals/first/spawn/case.json", caseOn "state brief" "state answer")
+
+meta :: (FilePath, Text)
+meta =
+    ( "out/meta.json"
+    , "{\"mainCommit\":\""
+        <> Text.replicate 40 "a"
+        <> "\",\"casesTree\":\""
+        <> Text.replicate 40 "d"
+        <> "\"}"
+    )
+
+inCase :: FilePath -> [(FilePath, Text)] -> [(FilePath, Text)]
+inCase name files = [("out" </> name </> path, content) | (path, content) <- files]
+
+-- | Six trials on this client, the first of them right and the last of them broken.
+trialsOn :: Text -> Int -> Int -> [(FilePath, Text)]
+trialsOn client pass broke = foldMap trialAt [1 .. 6]
+  where
+    trialAt trial
+        | trial <= pass = took trial "state brief"
+        | trial <= 6 - broke = took trial "state answer"
+        | otherwise = brokenTrial trial
+    took trial = turnOf trial "1a2b3c4d" client
+
+-- | As the runner leaves a trial that the service failed: a part of a turn, for a person.
+brokenTrial :: Int -> [(FilePath, Text)]
+brokenTrial trial = [(show trial </> "act.part", "")]
+
+-- | A trial in the world of this run, whose agent made one call on this client.
+turnOf :: Int -> Text -> Text -> Text -> [(FilePath, Text)]
+turnOf trial run client typed =
+    [
+        ( show trial </> "act.ids.json"
+        , "{\"cwd\":\"/w/repo\",\"run\":\"" <> run <> "\"}"
+        )
+    ,
+        ( show trial </> "act.jsonl"
+        , Text.unlines
+            [ "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"claude-haiku-5-5\",\"claude_code_version\":\""
+                <> client
+                <> "\"}"
+            , "{\"type\":\"assistant\",\"parent_tool_use_id\":null,\"message\":{\"id\":\"m1\",\"usage\":{\"input_tokens\":3,\"cache_read_input_tokens\":7,\"cache_creation_input_tokens\":2},\"content\":[{\"type\":\"tool_use\",\"name\":\"Bash\",\"input\":{\"command\":\""
+                <> typed
+                <> "\"}}]}}"
+            , "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"usage\":{\"output_tokens\":5}}"
+            ]
+        )
+    ]
 
 -- | The same, on main.
 baseline :: Int -> (FilePath, Text)
-baseline pass = ("baseline.json", document 'b' "spawn" pass 0)
+baseline pass = ("baseline.json", document 'b' pass)
 
 -- | The same, at the branch's start.
 start :: Int -> (FilePath, Text)
-start pass = ("start.json", document 'c' "spawn" pass 0)
+start pass = ("start.json", document 'c' pass)
 
--- | A run of 6 trials of one case, by its commit's digit, its passes and its errors.
-document :: Char -> Text -> Int -> Int -> Text
-document digit name pass broke =
+-- | A run of 6 trials of one case, by its commit's digit and its passes.
+document :: Char -> Int -> Text
+document digit pass =
     Text.unlines
         [ "{\"suite\":\"first\","
         , "\"mainCommit\":\"" <> Text.replicate 40 (Text.singleton digit) <> "\","
         , "\"model\":\"claude-haiku-5-5\",\"client\":\"2.1.357\","
         , "\"casesTree\":\"" <> Text.replicate 40 "d" <> "\",\"graderVersion\":1,"
-        , "\"cases\":[{\"id\":\"" <> name <> "\","
+        , "\"cases\":[{\"id\":\"spawn\","
         , "\"pass\":" <> tshow pass <> ","
-        , "\"fail\":" <> tshow (6 - pass - broke) <> ","
-        , "\"error\":" <> tshow broke <> "}],"
+        , "\"fail\":" <> tshow (6 - pass) <> ","
+        , "\"error\":0}],"
         , "\"tokens\":{\"input\":12,\"cacheRead\":7,\"cacheWrite\":2,\"output\":3}}"
         ]
 

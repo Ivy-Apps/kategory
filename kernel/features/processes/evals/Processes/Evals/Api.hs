@@ -1,4 +1,4 @@
--- | The door of the evals: how a turn is read and graded, what a run is, how it is saved and compared, and the report.
+-- | The door of the evals: how a turn is read and graded, how trials make a run, how it is saved and compared, and the report.
 module Processes.Evals.Api (
     module Processes.Evals.Data.Derived.Case,
     module Processes.Evals.Data.Derived.Outcome,
@@ -6,10 +6,12 @@ module Processes.Evals.Api (
     module Processes.Evals.Data.Derived.Transcript,
     module Processes.Evals.Logic.Command,
     module Processes.Evals.Logic.Compare,
+    module Processes.Evals.Logic.Counted,
     module Processes.Evals.Logic.Grade,
     module Processes.Evals.View.Baseline,
     module Processes.Evals.View.CaseFile,
     module Processes.Evals.View.Report,
+    module Processes.Evals.View.RunFolder,
     module Processes.Evals.View.Stream,
 ) where
 
@@ -19,8 +21,10 @@ import Processes.Evals.Data.Derived.Run
 import Processes.Evals.Data.Derived.Transcript
 import Processes.Evals.Logic.Command
 import Processes.Evals.Logic.Compare
+import Processes.Evals.Logic.Counted
 import Processes.Evals.Logic.Grade
-import Processes.Evals.View.Baseline
+import Processes.Evals.View.Baseline hiding (metaOf)
 import Processes.Evals.View.CaseFile
 import Processes.Evals.View.Report
+import Processes.Evals.View.RunFolder
 import Processes.Evals.View.Stream
