@@ -71,12 +71,14 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
                            ]
             statuses
                 <$> listed repo
-                    `shouldReturn` ["log: no draft PR", "docs: no draft PR"]
+                `shouldReturn` ["log: no draft PR", "docs: no draft PR"]
 
     it "refuses a cycle, an unknown item and a reused id, each with its fix" $ \repo -> do
         _ <- flowRun bin repo "architect"
         add <- briefedAdd bin repo
-        traverse_ (roadmap repo) [add "log", add "handover --after log", add "old", "drop old"]
+        traverse_
+            (roadmap repo)
+            [add "log", add "handover --after log", add "old", "drop old"]
         before' <- listed repo
 
         for_
@@ -113,7 +115,7 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
                 "{\"item\":\"api\",\"session_id\":\"s9\",\"bases\":[]}"
         statuses
             <$> listed repo
-                `shouldReturn` ["api: started", "ui: waiting", "docs: waiting", "old: no draft PR"]
+            `shouldReturn` ["api: started", "ui: waiting", "docs: waiting", "old: no draft PR"]
 
         traverse_
             (roadmap repo)
@@ -124,7 +126,7 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
             ]
         statuses
             <$> listed repo
-                `shouldReturn` ["docs: ready", "api: started", "ui: waiting", "cli: ready"]
+            `shouldReturn` ["docs: ready", "api: started", "ui: waiting", "cli: ready"]
 
         loggedByHand bin repo run . OlderEvent 1 "roadmap_pr_seen" $
             "{\"item\":\"api\",\"pr_url\":\""
@@ -132,7 +134,7 @@ spec = stateSpec $ \bin _ -> describe "state roadmap" $ do
                 <> "\",\"head_sha\":\"0123456789abcdef0123456789abcdef01234567\",\"seen\":{\"kind\":\"merged\"}}"
         statuses
             <$> listed repo
-                `shouldReturn` ["docs: ready", "api: merged", "ui: ready", "cli: ready"]
+            `shouldReturn` ["docs: ready", "api: merged", "ui: ready", "cli: ready"]
 
     it "says how it read a role in a short form" $ \repo -> do
         _ <- flowRun bin repo "architect"
@@ -147,7 +149,8 @@ chiefAndArchitect :: FilePath -> Repo -> IO (Repo, String)
 chiefAndArchitect bin repo = do
     _ <- flowRun bin repo "fleet"
     architect <- worktree repo "w1"
-    run <- startedIn bin architect ["--notes", repo.root </> "n1", "--flow", "architect"]
+    run <-
+        startedIn bin architect ["--notes", repo.root </> "n1", "--flow", "architect"]
     pure (architect, Text.unpack run)
 
 -- | The @add@ of an item, and the flags after its id, for an engineer with a brief this run stored.
@@ -167,7 +170,11 @@ pullUrl number = "https://github.com/o/r/pull/" <> show number
 storedBrief :: FilePath -> Repo -> IO String
 storedBrief bin repo = do
     writeFile (repo.work </> "brief.md") "the brief\n"
-    _ <- called bin repo ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+    _ <-
+        called
+            bin
+            repo
+            ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
     run <- runOf bin repo
     line <- logLines bin repo
     pure (Text.unpack run <> ":" <> show line)
