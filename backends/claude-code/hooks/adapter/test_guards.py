@@ -2,11 +2,12 @@
 as the contract snapshot or the live probe recorded it, through the hook
 commands its settings.json holds, against a transcript on disk: the guards, and
 the state hooks that bind an agent to its run, deny a `state` call at another
-run and tell how work begins."""
+run, tell how work begins and log each blocked call."""
 
 import json
 import os
 import re
+import sqlite3
 import subprocess
 from pathlib import Path
 from typing import cast
@@ -14,7 +15,7 @@ from typing import cast
 import pytest
 from agent_hook import JsonObject
 from recorded_events import recorded
-from transcript_fixtures import bash, model_call, write_transcript
+from transcript_fixtures import bash, model_call, prompt, write_transcript
 
 # Flavor name -> its settings.json, as installed.
 SETTINGS = cast("dict[str, str]", json.loads(os.environ["CLAUDE_SETTINGS"]))
@@ -24,6 +25,7 @@ SNAPSHOT = cast("JsonObject", json.loads((CONTRACT / "snapshot.json").read_text(
 # The synthetic secret file every test build gives the base profile.
 QA_KEY_FILE = "/run/secrets/qa-sepolia-key"
 WORKER = "a1b2"
+REFACTORER = "c3d4"
 
 flavors = pytest.mark.parametrize("flavor", sorted(SETTINGS))
 
@@ -264,6 +266,121 @@ def test_a_called_engineer_skill_is_told_it_begins_with_state(
     assert "`state init ...`" in told
 
 
+@flavors
+def test_a_call_a_guard_denies_is_one_logged_denial_with_its_whole_command(
+    flavor: str, tmp_path: Path
+) -> None:
+    _, foreign = bound_engineer(flavor, tmp_path)
+    command = f"sleep 60; echo {'x' * 5_000}"
+
+    told = denied(flavor, shell_call(foreign, command, agent=WORKER, role="engineer"))
+
+    assert "run_in_background" in told
+    assert blocks_logged(tmp_path) == [
+        (
+            "tool_denied",
+            {
+                "agent": WORKER,
+                "tool_call_id": "toolu_now",
+                "denied": {"kind": "shell", "command": command},
+                "denier": {"kind": "guard", "hook": "wait-guard"},
+                "denial_reason": told,
+            },
+        )
+    ]
+
+
+@flavors
+def test_a_call_auto_mode_blocks_is_one_logged_denial_with_its_rule(
+    flavor: str, tmp_path: Path
+) -> None:
+    _, foreign = bound_engineer(flavor, tmp_path)
+    reason = "[Destructive or Unwanted Actions] It deploys unreviewed code."
+    blocked: JsonObject = {"hook_event_name": "PermissionDenied", "reason": reason}
+    call = shell_call(foreign, "make deploy", agent=WORKER, role="engineer")
+
+    said = answer(flavor, "PermissionDenied", snapshot_shaped(call | blocked))
+
+    assert said == {}
+    assert blocks_logged(tmp_path) == [
+        (
+            "tool_denied",
+            {
+                "agent": WORKER,
+                "tool_call_id": "toolu_now",
+                "denied": {"kind": "shell", "command": "make deploy"},
+                "denier": {
+                    "kind": "reviewer",
+                    "verdict": "denied",
+                    "rule": "Destructive or Unwanted Actions",
+                },
+                "denial_reason": reason,
+            },
+        )
+    ]
+
+
+# The kernel's own hooks log what they refuse, so `state-hook denied` skips
+# their denials by the hooks' names. These three hold the names that
+# Processes.Hooks.Logic.Denied matches to the installed manifest's.
+
+
+@flavors
+def test_a_refused_hand_back_is_logged_as_that_alone(
+    flavor: str, tmp_path: Path
+) -> None:
+    own, _ = bound_engineer(flavor, tmp_path)
+    _ = state_run(own, "state override refactor tested")
+    task = "Refactor the diff."
+    _ = answer(flavor, "PreToolUse", engineers_spawn(own, "refactorer", task))
+    write_transcript(
+        subagent_transcript(own, REFACTORER), [prompt("2026-12-28T10:00:00.000Z", task)]
+    )
+    handback: JsonObject = {
+        "tool_name": "SubagentHandback",
+        "tool_input": {"message": "Done, all green."},
+    }
+
+    _ = denied(
+        flavor, shell_call(own, "", agent=REFACTORER, role="refactorer") | handback
+    )
+
+    assert [event for event, _ in blocks_logged(tmp_path)] == ["handback_refused"]
+
+
+@flavors
+def test_a_spawn_the_spawn_hook_refuses_is_logged_as_that_alone(
+    flavor: str, tmp_path: Path
+) -> None:
+    own, _ = bound_engineer(flavor, tmp_path)
+
+    _ = denied(
+        flavor, engineers_spawn(own, "verifier", "Verifier: 1\nCheck the finding.\n")
+    )
+
+    assert [event for event, _ in blocks_logged(tmp_path)] == ["spawn_refused"]
+
+
+@flavors
+def test_a_spawn_held_at_the_leads_context_limit_is_logged_as_that_alone(
+    flavor: str, tmp_path: Path
+) -> None:
+    own, _ = bound_engineer(flavor, tmp_path)
+    write_transcript(
+        worker_transcript(own),
+        [
+            *model_call("m1", 250_000, bash("toolu_m1", "ls")),
+            *model_call("m2", 270_000, bash("toolu_m2", "ls")),
+        ],
+    )
+    crossing = shell_ran(own, "ls", "", agent=WORKER, role="engineer")
+    _ = answer(flavor, "PostToolUse", crossing)
+
+    _ = denied(flavor, engineers_spawn(own, "implementer", "Build it."))
+
+    assert [event for event, _ in blocks_logged(tmp_path)] == ["spawn_refused"]
+
+
 # ---- Claude's side ------------------------------------------------------------------
 
 
@@ -363,6 +480,20 @@ def spawn_call(
     return snapshot_shaped(shell_call(root, "", agent) | spawn)
 
 
+def engineers_spawn(root: Path, role: str, task: str) -> JsonObject:
+    """`bound_engineer`'s own spawn of a subagent of this role and prompt."""
+    spawn: JsonObject = {
+        "agent_type": "engineer",
+        "tool_input": {
+            "description": "d",
+            "prompt": task,
+            "subagent_type": role,
+            "run_in_background": False,
+        },
+    }
+    return spawn_call(root, background=False, agent=WORKER) | spawn
+
+
 def shell_ran(
     root: Path, command: str, stdout: str, agent: str | None, role: str
 ) -> JsonObject:
@@ -442,6 +573,22 @@ def state_run(cwd: Path, command: str) -> str:
     return done.stdout
 
 
+def blocks_logged(tmp_path: Path) -> list[tuple[str, JsonObject]]:
+    """Each refusal and denial the test's run store holds, its type and data,
+    oldest first: read from the table, as a recorder's failure is silent."""
+    store = tmp_path / "state-home" / "state" / "kernel-v2.db"
+    with sqlite3.connect(store) as connection:
+        rows = cast(
+            "list[tuple[str, str]]",
+            connection.execute(
+                """SELECT type, data FROM events
+                WHERE type IN ('tool_denied', 'spawn_refused', 'handback_refused')
+                ORDER BY position"""
+            ).fetchall(),
+        )
+    return [(event, cast("JsonObject", json.loads(data))) for event, data in rows]
+
+
 # ---- The transcript, in Claude's layout ---------------------------------------------
 
 
@@ -450,4 +597,8 @@ def lead_transcript(root: Path) -> Path:
 
 
 def worker_transcript(root: Path) -> Path:
-    return root / "abc123" / "subagents" / f"agent-{WORKER}.jsonl"
+    return subagent_transcript(root, WORKER)
+
+
+def subagent_transcript(root: Path, agent: str) -> Path:
+    return root / "abc123" / "subagents" / f"agent-{agent}.jsonl"
