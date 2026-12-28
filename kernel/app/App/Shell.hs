@@ -387,6 +387,7 @@ import Processes.Handover.View.Resume (
     missingOf,
  )
 import Processes.Handover.View.Resume qualified as Resume
+import Processes.Hooks.Api (Bound (..), denialRun)
 import Processes.Hooks.Data.Stored.Denial (
     Denial (..),
     ToolCallId,
@@ -420,7 +421,6 @@ import Processes.Hooks.Logic.Binding (
     stopFile,
     storeRoot,
  )
-import Processes.Hooks.Logic.Denied (Bound (..), denialRun)
 import Processes.Hooks.Logic.Hook (
     Bind (..),
     Call (..),

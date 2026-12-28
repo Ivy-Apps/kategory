@@ -265,6 +265,7 @@ data Library
     | ChiefStored
     | HandbacksStored
     | HandoverStored
+    | Hooks
     | HooksStored
     | Run
     deriving stock (Eq, Ord, Show, Enum, Bounded)
@@ -298,6 +299,7 @@ featureDirs = \case
     ChiefStored -> ["features/processes/chief/stored"]
     HandbacksStored -> ["features/processes/handbacks/stored"]
     HandoverStored -> ["features/processes/handover/stored"]
+    Hooks -> ["features/processes-hooks"]
     HooksStored -> ["features/processes/hooks/stored"]
     Run ->
         [ "run"
@@ -336,12 +338,14 @@ allowed =
         ChiefStored -> Questions : core
         HandbacksStored -> core
         HandoverStored -> core
-        HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
+        Hooks -> HooksStored : inHooksStored
+        HooksStored -> inHooksStored
         Run -> filter (/= Run) libraries
   where
     core = [Shared, Engine]
     inBlocks = [Delivery, Planning, ReviewFacts, Workgraph] <> core
     inFlow = Blocks : inBlocks
+    inHooksStored = HandbacksStored : HandoverStored : ReviewFacts : core
 
 -- | One source dir of the kernel's code, and the library that builds it.
 data Feature = Feature {dir :: FilePath, library :: Library}
@@ -352,7 +356,7 @@ features = [Feature {dir, library} | library <- libraries, dir <- featureDirs li
 
 {- | The features with no specs of their own. Specs of other features cover
 them: a flow's and a step's those of @engine@ and @run@, a stored type's those
-of its process or of @run@.
+of its process or of @run@, and @processes-hooks@'s those of the joined hooks.
 -}
 untested :: [FilePath]
 untested =
@@ -364,6 +368,7 @@ untested =
     , "features/processes/chief/stored"
     , "features/processes/handbacks/stored"
     , "features/processes/handover/stored"
+    , "features/processes-hooks"
     , "features/processes/hooks/stored"
     ]
 
@@ -1023,6 +1028,7 @@ inLayer = \case
         , "Processes.Chief.View.Acts"
         , "Processes.Handbacks.Logic."
         , "Processes.Handover.Logic.Relay"
+        , "Processes.Hooks.Api"
         , "Processes.Hooks.Logic.Binding"
         , "Processes.Hooks.Logic.Denied"
         , "Processes.Hooks.Logic.Hook"

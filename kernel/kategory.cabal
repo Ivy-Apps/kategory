@@ -251,7 +251,6 @@ library joined-run
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
-    Processes.Hooks.Logic.Denied
     Processes.Hooks.Logic.Hook
     Processes.Hooks.Logic.Route
     Processes.Hooks.Workflows.Listener
@@ -307,6 +306,7 @@ library joined-run
     , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
+    , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:shared
     , network
@@ -598,6 +598,19 @@ library processes-handover-stored
     , kategory:engine
     , kategory:shared
     , text
+
+-- The hooks code outside the loop. Its folder is not
+-- `features/processes/hooks`, as `joined-run` builds from that one.
+library processes-hooks
+  import:          shared-properties
+  hs-source-dirs:  features/processes-hooks
+  exposed-modules:
+    Processes.Hooks.Api
+    Processes.Hooks.Logic.Denied
+
+  build-depends:
+    , kategory:processes-hooks-stored
+    , kategory:shared
 
 library processes-hooks-stored
   import:          shared-properties
@@ -1671,6 +1684,7 @@ library processes-hooks-tests
     , kategory:processes-chief-stored
     , kategory:processes-handbacks-stored
     , kategory:processes-handover-stored
+    , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:run-testlib
     , kategory:shared

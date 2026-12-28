@@ -67,8 +67,8 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- Only `facts/gaps` and `facts/review` have an `Api.hs`, and older callers go
-  past it: they import the modules inside a feature.
+- Only `facts/gaps`, `facts/review` and hooks have an `Api.hs`, and older
+  callers go past it: they import the modules inside a feature.
 - No feature has a `Logic/Decide`, only `facts/review` has a `Logic/Evolve`,
   and only `facts/questions` a `Data/Derived/`: `Run.Fold` still does that work.
 - A few modules import a rank above their own, such as `Run.Caller`.
@@ -77,6 +77,9 @@ Copy the target above, not these:
 - Folders that import each other in a loop share one Cabal library.
   `joined-run` holds `run`, `app` and every process. Inside it, Cabal refuses
   no import.
+- Hooks is split: its `Api` and what that exports are the library
+  `processes-hooks`, in `features/processes-hooks/`, as `joined-run` builds
+  from `features/processes/hooks/`. Their specs stay with the other hooks'.
 
 Never add an import that needs a new folder in a joined library.
 
