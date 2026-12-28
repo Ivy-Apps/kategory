@@ -636,6 +636,9 @@ library processes-roadmap-commands
     Processes.RoadmapCommands.Logic.Edit
     Processes.RoadmapCommands.Logic.Ended
     Processes.RoadmapCommands.Logic.Input
+    Processes.RoadmapCommands.View.Command
+    Processes.RoadmapCommands.View.Refusal
+    Processes.RoadmapCommands.View.Taken
 
   build-depends:
     , containers
@@ -1783,12 +1786,16 @@ library processes-roadmap-commands-tests
     Processes.RoadmapCommands.Logic.EditSpec
     Processes.RoadmapCommands.Logic.EndedSpec
     Processes.RoadmapCommands.Logic.InputSpec
+    Processes.RoadmapCommands.View.CommandSpec
+    Processes.RoadmapCommands.View.RefusalSpec
+    Processes.RoadmapCommands.View.TakenSpec
 
   build-depends:
     , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
+    , kategory:engine
     , kategory:facts-roadmap
     , kategory:facts-roadmap-testlib
     , kategory:processes-roadmap-commands

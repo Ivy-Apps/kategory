@@ -1,0 +1,104 @@
+-- | How a line spells a command of the roadmap, so that it runs as printed once the agent filled its blanks.
+module Processes.RoadmapCommands.View.Command (
+    RoadmapCommand (..),
+    Flag (..),
+    Given (..),
+    commandText,
+    inOneLine,
+) where
+
+import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty)
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Facts.Roadmap.Api
+import Shared.Stored.Id (EventRef, RunId, eventRefText, runIdText)
+import Shared.Stored.StepArtifact (Url, shellWord, urlText)
+
+data RoadmapCommand
+    = ShowRoadmap
+    | AddItem (Given ItemId) [Flag]
+    | ChangeItem ItemId (NonEmpty Flag)
+    | DropItem ItemId
+    | -- | From a run the agent names.
+      TakeItems
+    | -- | Chief's: the user's step is done, by their words.
+      RetryAsUserDid ItemId
+    | -- | Chief's: something changed since the failure.
+      RetryAsChanged ItemId
+    | -- | Chief's: the next step is the user's.
+      ParkForUser ItemId
+    | -- | Chief's.
+      RequestDeploy ItemId
+    | ResumeRun RunId
+    deriving stock (Eq, Show)
+
+-- | A flag of an add or a change.
+data Flag
+    = BriefIs (Given EventRef)
+    | RoleIs Role
+    | IssueIs Url
+    | -- | The whole new list.
+      AfterAll (Given (Set ItemId))
+    | UntilIs Until
+    | -- | A pull request the agent names.
+      PrIs
+    | -- | The code of this item is out of the branch: the agent says how. Only chief's run takes it.
+      TookOut ItemId
+    deriving stock (Eq, Show)
+
+-- | A value the kernel knows, or a blank the agent fills.
+data Given a = Known a | Blank
+    deriving stock (Eq, Show)
+
+-- | The commands as one line that stops at the first refused one.
+inOneLine :: NonEmpty RoadmapCommand -> Text
+inOneLine = Text.intercalate " && " . map commandText . toList
+
+commandText :: RoadmapCommand -> Text
+commandText =
+    Text.unwords . \case
+        ShowRoadmap -> roadmap []
+        AddItem item flags -> roadmap $ ["add", itemWord item] <> foldMap flagWords flags
+        ChangeItem item flags -> roadmap $ ["change", itemWord (Known item)] <> foldMap flagWords flags
+        DropItem item -> roadmap ["drop", itemWord (Known item)]
+        TakeItems -> roadmap ["take", blank "<run>"]
+        RetryAsUserDid item -> chief ["retry", itemWord (Known item), "--user-did", blank "<answer>"]
+        RetryAsChanged item -> chief ["retry", itemWord (Known item), "--changed", blank "<why>"]
+        ParkForUser item -> chief ["park", itemWord (Known item), "--needs-user", blank "<text>"]
+        RequestDeploy item -> chief ["deploy", itemWord (Known item), "requested"]
+        ResumeRun run -> ["state", "init", "--resume", shellWord (runIdText run)]
+  where
+    roadmap = (["state", "roadmap"] <>)
+    chief = (["state", "chief", "roadmap"] <>)
+
+flagWords :: Flag -> [Text]
+flagWords = \case
+    BriefIs brief -> ["--brief", given "<run>:<seq>" eventRefText brief]
+    RoleIs role -> ["--role", shellWord (roleText role)]
+    IssueIs url -> ["--issue", shellWord (urlText url)]
+    AfterAll needs -> ["--after", given "<id>" listed needs]
+    UntilIs end -> ["--until", shellWord (untilText end)]
+    PrIs -> ["--pr", blank "<pr-url>"]
+    TookOut lower -> ["--took-out", itemWord (Known lower), blank "<why>"]
+  where
+    listed needs
+        | Set.null needs = "none"
+        | otherwise = Text.intercalate "," . map itemIdText . Set.toList $ needs
+
+itemWord :: Given ItemId -> Text
+itemWord = given "<id>" itemIdText
+
+given :: Text -> (a -> Text) -> Given a -> Text
+given name written = \case
+    Known value -> shellWord (written value)
+    Blank -> blank name
+
+{- | A blank as one word. Its name is one that @App.Record.slotName@ knows, so
+what fills the kernel's other lines fills this one. The double quotes keep the
+value one word, and its @<@ no redirection.
+-}
+blank :: Text -> Text
+blank name = "\"" <> name <> "\""

@@ -2,8 +2,8 @@
 we write it is read all the same, and 'Repaired' says as what.
 -}
 module Processes.RoadmapCommands.Logic.Input (
-    Flag (..),
-    flagText,
+    Input (..),
+    inputText,
     AcceptedForm (..),
     acceptedForms,
     InputRefusal (..),
@@ -46,7 +46,7 @@ import Shared.Stored.StepArtifact (
 import Shared.Stored.Words (parsePositive)
 
 -- | What of a command is read here.
-data Flag
+data Input
     = -- | An item the roadmap has.
       ItemName
     | NewItemName
@@ -60,8 +60,8 @@ data Flag
     deriving stock (Bounded, Enum, Eq, Show)
 
 -- | As the usage spells it.
-flagText :: Flag -> Text
-flagText = \case
+inputText :: Input -> Text
+inputText = \case
     ItemName -> "<item>"
     NewItemName -> "<item>"
     TookOutFlag -> "--took-out"
@@ -74,7 +74,7 @@ flagText = \case
 
 -- | An example of a text a flag takes beside the way we write it.
 data AcceptedForm = AcceptedForm
-    { flag :: Flag
+    { flag :: Input
     , given :: NonEmpty Text
     -- ^ More than one where the flag is given again.
     , form :: Text
@@ -120,13 +120,13 @@ acceptedForms =
 -- | Why a flag's text is not read. Each holds the text it is about.
 data InputRefusal
     = -- | The roadmap never had this item.
-      UnknownItem Flag Text
+      UnknownItem Input Text
     | -- | It is these items but for the letter case, and none exactly.
-      SeveralItems Flag Text (NonEmpty ItemId)
+      SeveralItems Input Text (NonEmpty ItemId)
     | -- | No id of a new item, and why.
       BadNewItem Text Text
     | -- | None of the forms the flag takes.
-      NotAForm Flag Text
+      NotAForm Input Text
     deriving stock (Eq, Show)
 
 -- | An item the roadmap has. A dropped one reads too: the roadmap's own rules say what it still allows.
@@ -137,14 +137,14 @@ readItem = readKnown ItemName
 readTookOut :: Roadmap -> Text -> Either InputRefusal (Repaired ItemId)
 readTookOut = readKnown TookOutFlag
 
-readKnown :: Flag -> Roadmap -> Text -> Either InputRefusal (Repaired ItemId)
+readKnown :: Input -> Roadmap -> Text -> Either InputRefusal (Repaired ItemId)
 readKnown flag roadmap given =
-    readAs (flagText flag) itemIdText given <$> itemNamed flag roadmap given
+    readAs (inputText flag) itemIdText given <$> itemNamed flag roadmap given
 
 -- | Only its spaces are repaired: nothing tells what else its author meant.
 readNewItem :: Text -> Either InputRefusal (Repaired ItemId)
 readNewItem given =
-    readAs (flagText NewItemName) itemIdText given
+    readAs (inputText NewItemName) itemIdText given
         <$> first (BadNewItem given) (newItemId (Text.strip given))
 
 {- | The items every @--after@ of the command names together. Their order means
@@ -153,7 +153,7 @@ nothing, so another order alone is no repair.
 readAfter ::
     Roadmap -> NonEmpty Text -> Either InputRefusal (Repaired (Set ItemId))
 readAfter roadmap texts =
-    readAs (flagText AfterFlag) written given
+    readAs (inputText AfterFlag) written given
         <$> parseNamesOrNone (itemNamed AfterFlag roadmap) (Text.intercalate "," names)
   where
     given = Text.intercalate "," (toList texts)
@@ -192,7 +192,7 @@ readBrief = readForm BriefFlag eventRefText parseEventRef
 
 -- | A flag that needs no roadmap: spaces around its text never count.
 readForm ::
-    Flag ->
+    Input ->
     (a -> Text) ->
     (Text -> Maybe a) ->
     Text ->
@@ -200,11 +200,11 @@ readForm ::
 readForm flag written parse given =
     maybe
         (Left (NotAForm flag given))
-        (Right . readAs (flagText flag) written given)
+        (Right . readAs (inputText flag) written given)
         (parse (Text.strip given))
 
 -- | An exact match goes first: ids are kept in the case their author gave, so @App@ and @app@ can both exist.
-itemNamed :: Flag -> Roadmap -> Text -> Either InputRefusal ItemId
+itemNamed :: Input -> Roadmap -> Text -> Either InputRefusal ItemId
 itemNamed flag roadmap given = case (called id, called Text.toCaseFold) of
     (exact : _, _) -> Right exact
     ([], []) -> Left (UnknownItem flag given)

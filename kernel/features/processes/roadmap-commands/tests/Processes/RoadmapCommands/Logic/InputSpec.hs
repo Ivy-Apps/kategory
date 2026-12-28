@@ -23,7 +23,7 @@ spec :: Spec
 spec = describe "the flags of the roadmap's commands" $ do
     describe "the accepted forms" $ do
         for_ acceptedForms $ \row ->
-            it (Text.unpack (flagText row.flag) <> " " <> show (toList row.given)) $
+            it (Text.unpack (inputText row.flag) <> " " <> show (toList row.given)) $
                 (fst <$> reading row.flag row.given) `shouldBe` Right row.form
 
         it "name every flag" $
@@ -90,7 +90,7 @@ spec = describe "the flags of the roadmap's commands" $ do
     elsewhere = "https://example.com/o/r/pull/1"
 
 -- | What the flag's reader makes of these texts: the value as we write it, and its repair line.
-reading :: Flag -> NonEmpty Text -> Either InputRefusal (Text, Maybe Text)
+reading :: Input -> NonEmpty Text -> Either InputRefusal (Text, Maybe Text)
 reading flag texts@(text :| _) = case flag of
     ItemName -> written itemIdText <$> readItem roadmap text
     NewItemName -> written itemIdText <$> readNewItem text
@@ -110,7 +110,7 @@ needsText needs = case toList needs of
     [] -> "none"
     ids -> Text.intercalate "," (map itemIdText ids)
 
-genCanonical :: Flag -> Gen Text
+genCanonical :: Input -> Gen Text
 genCanonical = \case
     ItemName -> genKnown
     NewItemName -> Gen.element ["search", "Ci-speed", "h\228ndover"]
