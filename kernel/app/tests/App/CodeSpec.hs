@@ -60,6 +60,8 @@ import Facts.Review.Logic.Verification (VerifierGroup (..))
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genShard)
+import Facts.Roadmap.Api qualified as Roadmap (Refusal (NoPr))
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (lower)
 import Facts.Workgraph.Data.Stored.Slice qualified as Slice
 import Facts.Workgraph.Logic.Epic qualified as Epic
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -244,8 +246,8 @@ hatchesIn steps at refusal =
     ]
 
 {- | Whether a strict review run can meet this refusal: not one only a hatch
-meets, which the run refuses first (an override's, a void's), nor a slice's
-or a task's, which a review run has none of.
+meets, which the run refuses first (an override's, a void's), nor a slice's,
+a task's or a roadmap's, which a review run has none of.
 -}
 reachableWhenStrict :: CommandRefusal -> Bool
 reachableWhenStrict = \case
@@ -276,6 +278,7 @@ foldReachableWhenStrict = \case
     VoidBreaks {} -> False
     SliceRefused {} -> False
     FanRefused {} -> False
+    RoadmapRefused {} -> False
     NotStarted -> True
     StartedTwice -> True
     OtherRun {} -> True
@@ -697,6 +700,7 @@ constructorSamples given =
         , NoActiveInstruction 7 GoalInstruction [3, 6]
         , NoOpenNeed 8 [EventRef run 2]
         , UnknownItem given.run 9 NotesAndArtifacts
+        , RoadmapRefused (Roadmap.NoPr Roadmap.lower)
         ]
     live = [requirement, requirementId 2]
     cap = case Map.elems g.caps of

@@ -64,6 +64,7 @@ import Engine.Run.Stored.Span (
  )
 import Facts.Gaps.Data.Stored.Gap (Closure (..), GapMove (..))
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
+import Facts.Roadmap.Api (roadmapEventType, roadmapEventTypeText)
 import Facts.Workgraph.Data.Stored.Slice (SliceEnding (..), SliceMove (..))
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
@@ -188,6 +189,7 @@ eventType = \case
     Observed observation -> observationType observation
     SelfResumed step -> selfResumeType step
     Chief event -> chiefEventType event
+    Roadmap event -> roadmapEventTypeText (roadmapEventType event)
 
 {- | The event type of a gap's link to the gap it duplicates: the store reads
 every run holding one to resolve a link.
@@ -195,13 +197,14 @@ every run holding one to resolve a link.
 linkingType :: Text
 linkingType = "gap_same"
 
--- | An instruction's kind, as @state record instructed@ and the log spell it.
+-- | An instruction's kind, as the commands and the log spell it.
 instructionKindText :: InstructionKind -> Text
 instructionKindText = \case
     GoalInstruction -> "goal"
     ScopeInstruction -> "scope"
     RuleInstruction -> "rule"
     PermissionInstruction -> "permission"
+    AutonomousInstruction -> "autonomous"
 
 -- | A hand-over's reason, as the log and the CLI spell it.
 handoverReasonText :: HandoverReason -> Text

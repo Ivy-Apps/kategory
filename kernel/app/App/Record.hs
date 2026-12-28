@@ -163,7 +163,12 @@ import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
 import Run.Codec qualified as Codec
-import Run.Event (Event (..), Instruction (..), tookIn)
+import Run.Event (
+    Event (..),
+    Instruction (..),
+    InstructionKind (AutonomousInstruction),
+    tookIn,
+ )
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
 import Run.Strictness (Strictness (..), byHand)
@@ -932,7 +937,7 @@ recordables =
     , atRoot
         $ Recordable
             "instructed"
-            ("<" <> choices Codec.instructionKindText <> "> <verbatim>")
+            ("<" <> recordedKindChoices <> "> <verbatim>")
             []
             [Flag "replaces" (slotName SeqSlot) Optional]
         $ \a -> case a.positional of
@@ -943,11 +948,11 @@ recordables =
                             ( "no instruction kind "
                                 <> raw
                                 <> ": one of "
-                                <> choices Codec.instructionKindText
+                                <> recordedKindChoices
                             )
                         )
                         Right
-                        (parseByName Codec.instructionKindText raw)
+                        (lookup raw recordedKinds)
                 text <-
                     maybe
                         (Left "the user's words")
@@ -1350,6 +1355,20 @@ draftOf words' a = do
         (Just ref, _) -> Right (OfEvent ref)
         (Nothing, Just uri) -> Right (OfUrl uri)
         (Nothing, Nothing) -> Left (raw <> " is no <run>:<seq>, nor " <> uriRule)
+
+-- | The kinds @state record instructed@ takes, as its usage offers them.
+recordedKindChoices :: Text
+recordedKindChoices = Text.intercalate "|" (map fst recordedKinds)
+
+{- | The instruction kinds a lead records, each by its name: all but the
+autonomous mode, which only chief's own command switches.
+-}
+recordedKinds :: [(Text, InstructionKind)]
+recordedKinds =
+    [ (Codec.instructionKindText kind, kind)
+    | kind <- [minBound .. maxBound]
+    , kind /= AutonomousInstruction
+    ]
 
 -- | The value @--source@ takes on a gap.
 gapSourceUsage :: Text

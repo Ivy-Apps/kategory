@@ -291,6 +291,7 @@ library joined-run
     , kategory:facts-questions
     , kategory:facts-requirements
     , kategory:facts-review
+    , kategory:facts-roadmap
     , kategory:facts-usage
     , kategory:facts-workgraph
     , kategory:flows-architect
@@ -1236,6 +1237,8 @@ library app-tests
     , kategory:facts-requirements
     , kategory:facts-review
     , kategory:facts-review-testlib
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-usage-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib

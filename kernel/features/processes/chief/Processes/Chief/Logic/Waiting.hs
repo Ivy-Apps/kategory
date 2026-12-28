@@ -121,6 +121,7 @@ import Run.Event (
         GapSourced,
         Observed,
         Overridden,
+        Roadmap,
         SessionStarted,
         Took
     ),
@@ -450,6 +451,8 @@ lastProgress lineage = maximum (map newest (everyRun lineage))
     goesOn = \case
         -- What chief did about other agents.
         Chief _ -> False
+        -- What chief did about its items, or what its watch saw of their pull requests.
+        Roadmap _ -> False
         -- What another run may write of a gap of this one.
         GapMoved _ _ -> False
         GapSourced _ _ -> False
