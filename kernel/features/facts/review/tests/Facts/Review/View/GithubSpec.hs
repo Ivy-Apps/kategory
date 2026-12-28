@@ -19,7 +19,7 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
+import Data.Time (addUTCTime, fromGregorian)
 import Facts.Review.Data.Stored.BodyKind (BodyKind (..), bodyCap)
 import Facts.Review.Data.Stored.Conversation (
     Anchor (..),
@@ -52,7 +52,7 @@ import Facts.Review.Data.Stored.Source qualified as Log (
  )
 import Facts.Review.Logic.Conversation (capped, render)
 import Facts.Review.Logic.Conversation qualified as Conversation
-import Facts.Review.Testlib.ConversationGen (conversationBodies)
+import Facts.Review.Testlib.ConversationGen (conversationBodies, epoch)
 import Facts.Review.Testlib.Fixtures (findingId, known, line, path, text)
 import Facts.Review.View.Github (
     Earlier (..),
@@ -976,10 +976,6 @@ genAuthor = do
         , viewer
         , viewer || association `elem` ["OWNER", "MEMBER", "COLLABORATOR"]
         )
-
--- | 2026-01-02T03:04:05Z, as the comments show it.
-epoch :: UTCTime
-epoch = UTCTime (fromGregorian 2026 1 2) (3 * 3600 + 4 * 60 + 5)
 
 -- * Order
 

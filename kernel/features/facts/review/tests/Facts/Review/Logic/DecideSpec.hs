@@ -21,7 +21,6 @@ import Facts.Review.Data.Stored.Reviewer (
     laneOf,
     reviewerId,
  )
-import Facts.Review.Data.Stored.Reviewer qualified as Lane (Lane (TestsLane))
 import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (..))
 import Facts.Review.Data.Stored.Slot (
     Placed (..),
@@ -60,7 +59,9 @@ import Facts.Review.Testlib.Planted (
     groupsTo,
     planted,
     planting,
+    r,
     seams,
+    tests,
     ui,
     wholeOnly,
  )
@@ -80,7 +81,7 @@ import Shared.Stored.FilePath (Path)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Spelled (fromRight', requirementId, shardId, titled)
+import Shared.Testlib.Spelled (fromRight', shardId, titled)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -560,9 +561,3 @@ namedShards n = [Slot.Planned (shardId ("s" <> tshow k)) | k <- [1 .. n]]
 
 db :: ShardRef
 db = Slot.Planned (shardId "db")
-
-tests :: ReviewerId
-tests = LaneId Lane.TestsLane
-
-r :: Natural -> RequirementId
-r = requirementId

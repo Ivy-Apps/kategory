@@ -159,9 +159,9 @@ lockedNames :: NonEmpty LockedReviewer -> Text
 lockedNames = Text.intercalate ", " . map lockedText . toList
 
 {- | How many shards one reviewer reads: one, or two adjacent ones
-('readings'). A bug hides in detail, so a bug lane reads
-one; the repo's rules and the tests read alike across files, so house-rules
-and tests read two, and a big plan takes fewer slots.
+('readings'). A bug hides in detail, so a bug lane reads one; the repo's
+rules and the tests read alike across files, so house-rules and tests read
+two, and a big plan takes fewer slots.
 -}
 data Reach = Single | Paired
     deriving stock (Eq, Show)

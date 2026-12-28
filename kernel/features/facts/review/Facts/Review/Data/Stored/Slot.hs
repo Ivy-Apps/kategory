@@ -1,7 +1,7 @@
 {- | A review's slot: one reviewer on one shard of the diff, the key of its
 work graph's node and of the files it read. A paired reviewer's slot reads
-the next shard too ('Facts.Review.Logic.Seed.readings'). A review that plans no shards reviews the
-whole diff, so its slots are its reviewers.
+the next shard too ('Facts.Review.Logic.Seed.readings'). A review that plans
+no shards reviews the whole diff, so its slots are its reviewers.
 -}
 module Facts.Review.Data.Stored.Slot (
     ShardRef (..),

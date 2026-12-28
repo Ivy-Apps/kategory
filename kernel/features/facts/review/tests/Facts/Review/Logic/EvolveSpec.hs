@@ -1,6 +1,7 @@
 {- | A review run's reviewers: locked ones the kernel's rule seeds and no
 drop removes, group ones a regroup replaces under fresh ids, each slot's
-lifecycle off its workers, and its caps.
+lifecycle off its workers, and its caps; and what each of the review's
+events changes.
 -}
 module Facts.Review.Logic.EvolveSpec (spec) where
 
@@ -99,7 +100,9 @@ import Facts.Review.Testlib.Planted (
     groupsTo,
     planted,
     planting,
+    r,
     seams,
+    tests,
     ui,
     wholeOnly,
  )
@@ -113,7 +116,7 @@ import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (Judgement (Met))
-import Shared.Testlib.Spelled (fromRight', requirementId, shardId, titled)
+import Shared.Testlib.Spelled (fromRight', shardId, titled)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -669,7 +672,7 @@ genOp =
     genGroup =
         Gen.nonEmpty
             (Range.linear 1 3)
-            (requirementId <$> Gen.integral (Range.linear 1 5))
+            (r <$> Gen.integral (Range.linear 1 5))
 
 {- | An op on a worker of the tests lane's or group 1's slot on the whole
 diff, by its hook or the lead: a start or a respawn, a hand-back, a failure,
@@ -870,12 +873,6 @@ genSlot =
 whole :: Lane -> Slot
 whole lane = Slot (LaneId lane) WholeDiff
 
-tests :: ReviewerId
-tests = LaneId TestsLane
-
 -- | The slot of the tests lane's reviewer on the whole diff.
 testsSlot :: Slot
 testsSlot = Slot tests WholeDiff
-
-r :: Natural -> RequirementId
-r = requirementId

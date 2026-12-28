@@ -197,8 +197,8 @@ data Refusal
     | -- | A 'seamsShard' planned tests-only: it reviews where shards meet, whole.
       SeamsTests Shard
     | {- | A read of these files of the diff to plan ('toPlan'), more than
-      "Facts.Review.Logic.Decide.maxShardFiles": a shard's, or the whole diff's while no shard is
-      planned. Its reviewers could not read them all.
+      'Facts.Review.Logic.Decide.maxShardFiles': a shard's, or the whole
+      diff's while no shard is planned. Its reviewers could not read them all.
       -}
       ShardTooLarge ReadOf (NonEmpty Path)
     | -- | A shard porting code from these paths, neither in the checkout nor deleted by the diff.

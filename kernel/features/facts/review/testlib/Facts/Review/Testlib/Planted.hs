@@ -8,7 +8,9 @@ module Facts.Review.Testlib.Planted (
     groupsTo,
     planted,
     planting,
+    r,
     seams,
+    tests,
     ui,
     wholeOnly,
 ) where
@@ -18,7 +20,11 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Engine.Plan.Work qualified as Work
 import Facts.Review.Data.Derived.ReviewLog (OrderedShard (..))
 import Facts.Review.Data.Derived.Work (ReviewerWork)
-import Facts.Review.Data.Stored.Reviewer (Reviewer (..), ReviewerId (GroupId))
+import Facts.Review.Data.Stored.Reviewer (
+    Lane (TestsLane),
+    Reviewer (..),
+    ReviewerId (..),
+ )
 import Facts.Review.Data.Stored.Shard (ShardScope (Whole))
 import Facts.Review.Data.Stored.Slot (
     Placed,
@@ -28,6 +34,7 @@ import Facts.Review.Data.Stored.Slot (
  )
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Numeric.Natural (Natural)
+import Shared.Stored.RequirementId (RequirementId)
 import Shared.Testlib.Spelled (fromRight', requirementId, shardId)
 
 -- | The reviewers planted in order on the whole diff, from an empty plan.
@@ -60,12 +67,19 @@ gid n = Slot (GroupId n) WholeDiff
 g1 :: Slot
 g1 = gid 1
 
+-- | The tests lane's reviewer.
+tests :: ReviewerId
+tests = LaneId TestsLane
+
 api, ui, seams :: ShardRef
 api = Planned (shardId "api")
 ui = Planned (shardId "ui")
 seams = Planned (shardId "seams")
 
 group :: Natural -> [Natural] -> Reviewer
-group n requirements = case map requirementId requirements of
+group n requirements = case map r requirements of
     first' : rest -> Grouped n (first' :| rest)
     [] -> error "a group reviews one requirement at least"
+
+r :: Natural -> RequirementId
+r = requirementId

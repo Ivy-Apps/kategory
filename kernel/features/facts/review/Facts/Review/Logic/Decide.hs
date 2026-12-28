@@ -182,7 +182,7 @@ unmatched files shards =
     ]
 
 {- | The events that plant a review's plan, its shards in order each with
-its scope ("Facts.Review.Logic.Log.shardOrder"): each live group reviewer
+its scope ('Facts.Review.Logic.Log.shardOrder'): each live group reviewer
 dropped, then on each shard in order a reviewer for each locked lane it
 lacks there whose slots start on it ('readings') and that 'plants' on its
 scope, and, on 'seamsShard', else on the only shard, one per group,
@@ -265,9 +265,9 @@ shardsFit fuel locked groups =
 
 {- | A worker's record naming this slot, refused when the plan holds
 reviewers but not this slot: checked as it is recorded, since the fold
-skips it ("Facts.Review.Logic.Evolve.sent"). A run with no reviewer planted refuses none: a
-review-lead working as another run's worker spawns reviewers its run never
-planted.
+skips it ('Facts.Review.Logic.Evolve.sent'). A run with no reviewer planted
+refuses none: a review-lead working as another run's worker spawns reviewers
+its run never planted.
 -}
 unplanned :: Slot -> ReviewerWork -> Maybe ReviewerRefusal
 unplanned slot work = case (work.breakdown, Work.lookupNode kind work slot) of
@@ -275,7 +275,9 @@ unplanned slot work = case (work.breakdown, Work.lookupNode kind work slot) of
     (Just _, Just _) -> Nothing
     (Nothing, _) -> Nothing
 
--- | Why the slot takes no further worker, as "Facts.Review.Logic.Evolve.sent" refuses one before its span is logged.
+{- | Why the slot takes no further worker, as 'Facts.Review.Logic.Evolve.sent'
+refuses one before its span is logged.
+-}
 spent :: Fuel -> Slot -> ReviewerWork -> Maybe ReviewerRefusal
 spent fuel reviewer work = case Work.lookupNode kind work reviewer of
     Just _ ->

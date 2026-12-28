@@ -46,8 +46,9 @@ sweepOf = \case
     Sensitive -> SweepClean
 
 {- | The tier of this name at this sweep, as a log reads it back. A tier
-drops what it cannot carry: logs from before 'Facts.Review.Logic.Seed.SweepOffDocs' was refused hold
-a sweep hit off docs-only, which the seed rule ignored then too.
+drops what it cannot carry: logs from before
+'Facts.Review.Logic.Seed.SweepOffDocs' was refused hold a sweep hit off
+docs-only, which the seed rule ignored then too.
 -}
 tierNamed :: Sweep -> Text -> Maybe Tier
 tierNamed sweep raw =

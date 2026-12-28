@@ -1259,8 +1259,9 @@ exposureToken :: Text
 exposureToken = " exposure:"
 
 {- | A title as two findings compare it: case-folded, trimmed, inner
-whitespace one space. No Unicode normalisation: 'Facts.Review.Logic.Fingerprint.fingerprint' hashes this
-text, and its recipe v1 is frozen byte for byte.
+whitespace one space. No Unicode normalisation:
+'Facts.Review.Logic.Fingerprint.fingerprint' hashes this text, and its
+recipe v1 is frozen byte for byte.
 -}
 newtype TitleKey = TitleKey Text
     deriving stock (Eq, Ord, Show)

@@ -25,7 +25,7 @@ data Shard = Shard
     deriving stock (Eq, Show)
 
 {- | What of a shard's code its reviewers judge: all of it, or only its
-tests, which the single lanes skip ("Facts.Review.Logic.Seed.plants"), as
+tests, which the single lanes skip ('Facts.Review.Logic.Seed.plants'), as
 tests hold none of their bugs. The lead judges a shard tests-only: one
 holding goldens, schemas, fixtures that encode behaviour, seed data or
 credential-like files is not, as the blockers lane's sweep would skip them.

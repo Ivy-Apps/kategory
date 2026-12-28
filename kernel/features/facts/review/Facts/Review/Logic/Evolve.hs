@@ -1,9 +1,9 @@
 {-# LANGUAGE PatternSynonyms #-}
 
 {- | How an event changes a review's state ('evolve'), and its reviewers as a
-kind of work ("Engine.Plan.Work"): a
-slot per node, a reviewer on a shard ("Facts.Review.Data.Stored.Slot"), each a span of
-the lead's session. Every slot starts at once, waiting on none.
+kind of work ("Engine.Plan.Work"): a slot per node, a reviewer on a shard
+("Facts.Review.Data.Stored.Slot"), each a span of the lead's session. Every
+slot starts at once, waiting on none.
 
 A reviewer moves Planned, Running, then Done or Failed, read off its
 workers alone: no status is recorded. Its workers move by their spans, each
@@ -12,10 +12,10 @@ span a worker ('sent'), or by the lead's record when a hook missed one
 completed it, it is then settled. Failed once it took its cap of workers in
 all, none running and none completed: it settles as dropped ('unsettled').
 
-The kernel's rule plants the locked reviewers, one per lane on each shard,
-or on each pair of shards for a paired lane ("Facts.Review.Logic.Seed.Reach"),
-and the lead's requirement groups one reviewer each, on seams or the only
-shard. A locked reviewer is never dropped. A regroup drops the live group
+The kernel's rule ('Facts.Review.Logic.Decide.planting') plants the locked
+reviewers, one per lane on each shard, or on each pair of shards for a paired
+lane ('Facts.Review.Logic.Seed.Reach'), and the lead's requirement groups one
+reviewer each, on seams or the only shard. A locked reviewer is never dropped. A regroup drops the live group
 reviewers and plants one per new group, numbered past every group the plan
 ever had, so no id comes back.
 -}
@@ -225,8 +225,8 @@ roleOf = \case
     GroupId _ -> Roles.groupRole
 
 {- | A slot per node, as a span. Its caps by Fuel: live slots per plan
-("Facts.Review.Logic.Decide.pastCap"). At every Fuel: 4 workers in all, the first included, and at
-most 24 workers at once ('sendable').
+('Facts.Review.Logic.Decide.pastCap'). At every Fuel: 4 workers in all, the
+first included, and at most 24 workers at once ('sendable').
 -}
 kind :: Kind AsSpan Slot Placed Void
 kind =
@@ -261,9 +261,9 @@ data ReviewerRefusal
     deriving stock (Eq, Show)
 
 {- | A slot planted at seq @n@ joins the plan, last: refused under an id the
-plan has or had. No cap refuses it here:
-"Facts.Review.Logic.Decide.pastCap" is checked as the plants are recorded, so a log planted past
-today's cap still replays.
+plan has or had. No cap refuses it here: 'Facts.Review.Logic.Decide.pastCap'
+is checked as the plants are recorded, so a log planted past today's cap
+still replays.
 -}
 planted ::
     Natural -> Placed -> ReviewerWork -> Either ReviewerRefusal ReviewerWork
@@ -333,9 +333,9 @@ a respawn while another runs too, refused once the slot took its cap of
 workers. A brief naming no slot of the plan moves none: a review-lead
 working as another run's worker spawns reviewers the run never planted, and
 an older log may hold such a span. The record of one is refused instead
-("Facts.Review.Logic.Decide.unplanned"). A span after the lead's record of the same spawn counts as
-a second worker: the lead records one only when its hook missed it
-('moved').
+('Facts.Review.Logic.Decide.unplanned'). A span after the lead's record of
+the same spawn counts as a second worker: the lead records one only when its
+hook missed it ('moved').
 -}
 sent ::
     Fuel -> Slot -> SpanId -> ReviewerWork -> Either ReviewerRefusal ReviewerWork
