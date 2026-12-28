@@ -2,7 +2,12 @@
 module Shared.Testlib.Files (packageFiles, modeOf) where
 
 import System.Directory (doesDirectoryExist, listDirectory)
-import System.Posix.Files (accessModes, fileMode, getFileStatus, intersectFileModes)
+import System.Posix.Files (
+    accessModes,
+    fileMode,
+    getFileStatus,
+    intersectFileModes,
+ )
 import System.Posix.Types (FileMode)
 
 -- | Every file under a directory of the package; the suite runs from the package root.
