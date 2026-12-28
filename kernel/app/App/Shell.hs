@@ -313,10 +313,10 @@ import Facts.Roadmap.Api qualified as Roadmap (
     RoadmapEvent (PrLeftOpen),
     Start (..),
     Underway (..),
-    take,
     allStarts,
     items,
     progressOf,
+    take,
  )
 import Facts.Usage.Data.Stored.Usage (parseUsageRow)
 import Facts.Usage.Data.Stored.Usage qualified as Usage
@@ -3439,7 +3439,9 @@ chiefActedOnItem item act = runExceptT $ do
         let (repairs, made) = Roadmap.actEvent ended run.state.roadmap item act
             leftAt =
                 Text.unlines
-                    ["left open at head " <> Artifact.shaText sha | Right (Roadmap.PrLeftOpen _ sha _) <- [made]]
+                    [ "left open at head " <> Artifact.shaText sha
+                    | Right (Roadmap.PrLeftOpen _ sha _) <- [made]
+                    ]
          in fmap (<> leftAt)
                 <$> roadmapSaved
                     stamp

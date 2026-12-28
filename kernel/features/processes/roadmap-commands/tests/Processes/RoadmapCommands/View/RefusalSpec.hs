@@ -37,8 +37,9 @@ spec = do
             it ("says why, and what leads on: " <> Text.unpack why) $
                 takeRefused there refusal `shouldRead` (code, why, commands)
 
-        it "that brings a park is refused outside chief's run, and an add by hand leads on" $
-            parksRefused there
+        it
+            "that brings a park is refused outside chief's run, and an add by hand leads on"
+            $ parksRefused there
                 `shouldRead` ( "not_chiefs_run"
                              , "a new item is parked in run there, a take brings its park too, and only chief's own run logs a park: nothing was taken"
                              , [addNew]

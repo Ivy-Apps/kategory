@@ -2045,7 +2045,8 @@ commandInfo steps scope argv =
             (Optparse.hsubparser (itemPark <> itemRetry <> itemLeaveOpen <> itemDeploy))
     itemPark =
         sub "park" "The item waits: for a step of the user, or as it failed" . onItem $
-            fmap (Roadmap.Parks . Roadmap.NeedsUser) . itemWords "--needs-user" parseNonBlank
+            fmap (Roadmap.Parks . Roadmap.NeedsUser)
+                . itemWords "--needs-user" parseNonBlank
                 <$> textOption "needs-user" "<step>" "what the user has to do"
                 <|> fmap (Roadmap.Parks . Roadmap.Failed) . itemWords "--failed" parseNonBlank
                     <$> textOption "failed" "<why>" "why its work failed"
@@ -2056,9 +2057,12 @@ commandInfo steps scope argv =
                 <|> fmap (Roadmap.Releases . Roadmap.Changed) . itemWords "--changed" parseNonBlank
                     <$> textOption "changed" "<what>" "what changed since it failed"
     itemLeaveOpen =
-        sub "leave-open" "Its finished pull request stays open, at the head the watch saw last"
+        sub
+            "leave-open"
+            "Its finished pull request stays open, at the head the watch saw last"
             . onItem
-            $ fmap Roadmap.LeavesOpen . itemWords "<why>" parseNonBlank <$> textArgument "<why>"
+            $ fmap Roadmap.LeavesOpen . itemWords "<why>" parseNonBlank
+                <$> textArgument "<why>"
     itemDeploy =
         sub "deploy" "A deploy of the merged item was asked for, or is live" . onItem $
             ( \raw ->

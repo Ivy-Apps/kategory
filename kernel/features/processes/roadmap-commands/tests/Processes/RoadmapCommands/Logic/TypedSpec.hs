@@ -87,7 +87,12 @@ spec = describe "a typed edit of the roadmap" $ do
     it "reads the item of chief's act as an edit reads it" $
         first
             (map repairLine)
-            (actEvent mempty (either (error . show) id (decided stacked)) "UPPER" (Deploys WentLive))
+            ( actEvent
+                mempty
+                (either (error . show) id (decided stacked))
+                "UPPER"
+                (Deploys WentLive)
+            )
             `shouldBe` (["read <item> UPPER as upper"], Right (DeployLive upper))
 
     it "logs a take's adds first, in their order, then its parks" $

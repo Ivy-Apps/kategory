@@ -800,7 +800,10 @@ goingOn =
         , \code world -> do
             brief <- briefStored world "/work" notes =<< startedRun world
             for_ ["lower", "upper"] $ \item -> succeeds world (adding item brief)
-            fixedAfter world code ["roadmap", "change", "upper", "--took-out", "lower", "rebased"]
+            fixedAfter
+                world
+                code
+                ["roadmap", "change", "upper", "--took-out", "lower", "rebased"]
         )
     ]
 

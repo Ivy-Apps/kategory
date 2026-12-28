@@ -21,7 +21,11 @@ import Facts.Roadmap.Testlib.Fixtures (
     sha,
  )
 import Run.Event (Event (Roadmap))
-import Shared.Stored.StepArtifact qualified as Artifact (prUrl, shaText, urlText)
+import Shared.Stored.StepArtifact qualified as Artifact (
+    prUrl,
+    shaText,
+    urlText,
+ )
 import Test.Hspec (
     Spec,
     before,
