@@ -282,7 +282,8 @@ SPAWN implementer background: yes
 **Binding.** Each agent is bound to its run and that run's worktree. The
 `state-route` hook denies a `state` call aimed at another worktree. The lead
 once ran `state record` from outside the worktree, and the hook denied it.
-A denied call never reaches the kernel, so the log holds no line for it.
+The denied `state record` never ran, so it recorded nothing. This run predates
+the `state-denied` hook: now the log holds a `tool_denied` line for the call.
 The denial reads in this form ([`Route.hs`](../../kernel/features/processes/hooks/Processes/Hooks/Logic/Route.hs)):
 
 ```text
