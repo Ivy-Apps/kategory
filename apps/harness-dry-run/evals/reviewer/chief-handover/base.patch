@@ -1,0 +1,62 @@
+diff --git a/docs/state.md b/docs/state.md
+new file mode 100644
+index 0000000..0e92a9e
+--- /dev/null
++++ b/docs/state.md
+@@ -0,0 +1,12 @@
++# The `state` command
++
++One store per machine user holds every run.
++
++| Command | What it does |
++|---|---|
++| `state init --resume <run>` | takes the run over from any worktree, binds the session and prints `cd <its worktree>` |
++| `state next` | prints the next action, its facts and the step's task |
++| `state record instructed <kind> '<words>'` | logs the user's instruction word for word |
++| `state note --topic <t> --tier core\|useful\|archive "<text>"` | logs context for a fresh agent, at that tier: `core` it must read, `useful` it reads when it helps, `archive` is kept for the record only |
++| `state retier <seq> --tier core\|useful\|archive` | moves the note or goal at that seq to that tier |
++| `state handover --reason context\|user\|crash --summary "<s>" --next "<step>"... [--reviewed]` | logs `handover`, then prints the launch line of the successor. A context handover without `--reviewed` is refused, exit 2, nothing logged: it prints the tiered index the successor will load, and its one `fix:` line is the same command with `--reviewed` |
+diff --git a/skills/chief/SKILL.md b/skills/chief/SKILL.md
+new file mode 100644
+index 0000000..afc8664
+--- /dev/null
++++ b/skills/chief/SKILL.md
+@@ -0,0 +1,38 @@
++---
++name: chief
++description: One session, open for weeks, for all the user's agents. Show what waits, relay answers, launch agents. Use on /chief.
++argument-hint: "[what you want] | resume <run>"
++disable-model-invocation: true
++---
++
++# Chief
++
++The user speaks to one chief. You run up to 64 agent sessions for them. Turn
++their intent into work, keep each agent moving, and bring back only what needs
++them.
++
++## Start
++
++Begin with `state`: your first `state` command is
++`state init --notes "/tmp/fleet-<owner>-<repo>-<slug>/" --flow fleet`.
++Then run `state next`.
++
++`resume <run>` is no request: your first command is
++`state init --resume <run>`. It takes the run over and prints
++`cd <its worktree>`. Run that `cd`, then `state next`.
++
++## What the run remembers
++
++```bash
++state record instructed rule '<the words>'        # or goal, scope, permission
++state note --topic <t> --tier core "<your reading, or what is pending>"
++```
++
++- `instructed` holds only words the user wrote. Your reading of them goes in a
++  note.
++- In every command, the user's words and a `--quote` go in single quotes, each
++  `'` in them written `'\''`. In double quotes the shell runs their backticks.
++- A task request is a `goal`, verbatim. A standing do or don't is a `rule`. What
++  you may do is a `permission`.
++- Note each open request with what it waits for: "Y after X", a running agent, a
++  launch. Your own question too, with its options.

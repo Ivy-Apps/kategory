@@ -1,0 +1,162 @@
+diff --git a/mutation-targets.toml b/mutation-targets.toml
+new file mode 100644
+index 0000000..f72d5cf
+--- /dev/null
++++ b/mutation-targets.toml
+@@ -0,0 +1,10 @@
++# What `just mutation` mutates in this repository.
++# Read by programs/mutation/mutation.py.
++
++# Import name = path. Each module's tests are `test_<file>` beside it.
++[python.modules]
++bash_commands = "programs/guards/bash_commands.py"
++
++# Scratch directory = what those tests import or read.
++[python.test-support]
++tests = ["programs/guards/bash_corpus.py"]
+diff --git a/programs/mutation/mutation.py b/programs/mutation/mutation.py
+index 2e293a4..21b64b1 100644
+--- a/programs/mutation/mutation.py
++++ b/programs/mutation/mutation.py
+@@ -8,15 +8,21 @@ import os
+ import shutil
+ import subprocess
+ import sys
+-from collections.abc import Mapping, Sequence
+-from pathlib import Path
++import tomllib
++from collections.abc import Mapping
++from dataclasses import dataclass
++from pathlib import Path, PurePosixPath
++from typing import NewType
++
++# What a TOML table can hold here.
++type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
+ 
+ SCRATCH = Path(".mutation") / "python"
+ 
+-# Import name = path. Each module's tests are `test_<file>` beside it.
+-MODULES = {"bash_commands": "programs/guards/bash_commands.py"}
+-# What those tests import or read.
+-TEST_SUPPORT = ("programs/guards/bash_corpus.py",)
++# What to mutate, at the root of the repository that runs this. Per repository,
++# not here: one engine measures every repository that runs it, and each names
++# its own logic.
++TARGETS = Path("mutation-targets.toml")
+ 
+ # The scratch copy's own: the repository's options name paths it does not hold.
+ PYPROJECT = """\
+@@ -29,10 +35,27 @@ source_paths = ["src"]
+ pytest_add_cli_args_test_selection = ["tests"]
+ """
+ 
++# A path relative to the repository root, as git and `TARGETS` name files.
++RepoPath = NewType("RepoPath", str)
++# A Python import name, as mutmut keys its mutants.
++ModuleName = NewType("ModuleName", str)
++# A directory of the scratch copy, relative to its root.
++ScratchDir = NewType("ScratchDir", str)
++
++
++@dataclass(frozen=True, slots=True)
++class Targets:
++    """What one repository mutates: `TARGETS`, parsed."""
++
++    python_modules: Mapping[ModuleName, RepoPath]
++    # The paths copied into each scratch directory.
++    test_support: Mapping[ScratchDir, tuple[RepoPath, ...]]
++
+ 
+ def main() -> int:
+     os.chdir(git("rev-parse", "--show-toplevel"))
+-    build_scratch(SCRATCH, MODULES, TEST_SUPPORT)
++    targets = load_targets()
++    build_scratch(SCRATCH, targets.python_modules, targets.test_support)
+     for command in ("run", "results"):
+         _ = subprocess.run(
+             [sys.executable, "-m", "mutmut", command], cwd=SCRATCH, check=True
+@@ -40,10 +63,69 @@ def main() -> int:
+     return 0
+ 
+ 
++def load_targets() -> Targets:
++    with TARGETS.open("rb") as file:
++        return parse_targets(tomllib.load(file))
++
++
++def parse_targets(table: Json) -> Targets:
++    """`TARGETS`'s table, or an exit naming what is malformed."""
++    match table:
++        case {"python": {"modules": dict(modules), "test-support": dict(support)}}:
++            return Targets(
++                python_modules=dict(
++                    module(name, path) for name, path in modules.items()
++                ),
++                test_support={
++                    ScratchDir(text(directory)): texts(paths)
++                    for directory, paths in support.items()
++                },
++            )
++        case _:
++            raise SystemExit(
++                f"{TARGETS}: needs [python.modules] and [python.test-support]"
++            )
++
++
++def module(name: str, path: Json) -> tuple[ModuleName, RepoPath]:
++    """A module whose import name is its file's stem, as the scratch copy names it."""
++    repository_path = text(path)
++    if PurePosixPath(repository_path).stem != name:
++        raise SystemExit(f"{TARGETS}: module {name!r} is not named after {path!r}")
++    return ModuleName(name), repository_path
++
++
++def texts(value: Json) -> tuple[RepoPath, ...]:
++    match value:
++        case list(items):
++            return tuple(text(item) for item in items)
++        case _:
++            raise SystemExit(f"{TARGETS}: {value!r} is not a list of paths")
++
++
++def text(value: Json) -> RepoPath:
++    """A path under the repository root: relative, never climbing up, never the root.
++
++    Symlinks are not resolved: the table is the repository's own.
++    """
++    match value:
++        case str(path) if within_repository(PurePosixPath(path)):
++            return RepoPath(path)
++        case _:
++            raise SystemExit(
++                f"{TARGETS}: {value!r} is not a path inside the repository"
++            )
++
++
++def within_repository(path: PurePosixPath) -> bool:
++    # "" and "." have no parts: they name the root itself, not a file under it.
++    return bool(path.parts) and not path.is_absolute() and ".." not in path.parts
++
++
+ def build_scratch(
+     scratch: Path,
+-    python_modules: Mapping[str, str],
+-    test_support: Sequence[str],
++    python_modules: Mapping[ModuleName, RepoPath],
++    test_support: Mapping[ScratchDir, tuple[RepoPath, ...]],
+ ) -> None:
+     """A copy of the modules by import path and their tests, as mutmut wants them.
+ 
+@@ -59,8 +141,10 @@ def build_scratch(
+         path = Path(repository_path)
+         _ = shutil.copy(path, source / f"{module}.py")
+         _ = shutil.copy(path.with_name(f"test_{path.name}"), tests)
+-    for path in test_support:
+-        _ = shutil.copy(path, tests)
++    for directory, paths in test_support.items():
++        (scratch / directory).mkdir(parents=True, exist_ok=True)
++        for path in paths:
++            _ = shutil.copy(path, scratch / directory)
+     _ = (scratch / "pyproject.toml").write_text(PYPROJECT)
+ 
+ 

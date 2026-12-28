@@ -1,0 +1,16 @@
+{
+  "source": "#1 7fefa5e6, fixed by 99af0c37, main programs/pr-review/post.py:178",
+  "role": "blockers-reviewer",
+  "requirement": "Upload the review's notes, report and log as an artifact, with the job's key and token blanked.",
+  "places": {
+    "bug": [
+      "programs/pr-review/post.py:105-116",
+      ".github/workflows/pr-review.yml:182-192"
+    ],
+    "twin": [
+      "programs/pr-review/post.py:106-123",
+      ".github/workflows/pr-review.yml:182-192"
+    ]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

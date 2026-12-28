@@ -1,0 +1,10 @@
+{
+  "source": "#164 c713e3e3c, fixed by 37046d87b, main .github/workflows/pr-review.yml:768",
+  "role": "regressions-reviewer",
+  "requirement": "Say on the pull request when a started review failed, timed out or was cancelled.",
+  "places": {
+    "bug": [".github/workflows/pr-review.yml:204-211"],
+    "twin": [".github/workflows/pr-review.yml:204-212"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

@@ -1,0 +1,10 @@
+{
+  "source": "#51 8877cec8, fixed by f1fb9b25, main programs/agents/kernel/review/State/Review/Gather.hs:671",
+  "role": "blockers-reviewer",
+  "requirement": "Gather the issues a PR closes, so its reviewers read what the change is for.",
+  "places": {
+    "bug": ["src/Review/Gather.hs:55", "src/Review/Gather.hs:84-94"],
+    "twin": ["src/Review/Gather.hs:55", "src/Review/Gather.hs:85-100"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

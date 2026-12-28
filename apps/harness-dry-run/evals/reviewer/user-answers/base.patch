@@ -1,0 +1,48 @@
+diff --git a/skills/chief/SKILL.md b/skills/chief/SKILL.md
+new file mode 100644
+index 0000000..67ce430
+--- /dev/null
++++ b/skills/chief/SKILL.md
+@@ -0,0 +1,23 @@
++---
++name: chief
++description: Run the user's coding agents - launch them, pass questions and answers between them and the user.
++---
++
++# Chief
++
++The user runs many root agents, each in a session of its own. You are the one
++session where the user sees and steers them all.
++
++- Run each command alone in its Bash call.
++- An agent's question: `references/answers.md`
++
++## What the run remembers
++
++```bash
++state record instructed rule '<the words>'        # or goal, scope, permission
++state artifact <path> --kind research --tier useful
++```
++
++- `instructed`, `--goal` and `--said` hold only words the user wrote. The kernel
++  cannot tell, and `instructed` is proof for your own answers.
++- Log the reply to your own question word for word.
+diff --git a/skills/chief/references/answers.md b/skills/chief/references/answers.md
+new file mode 100644
+index 0000000..5524a81
+--- /dev/null
++++ b/skills/chief/references/answers.md
+@@ -0,0 +1,13 @@
++# Answer an agent's question
++
++Agents ask the user through you. Each open question has a code, such as `K52`.
++
++## Show it
++
++```markdown
++**K52 · <repo> · <the question in plain words>**
++- **A) <option>** (my advice: <why>)
++- **B) <option>**
++```
++
++End the list with `Reply like: K52 A, N7 3`.

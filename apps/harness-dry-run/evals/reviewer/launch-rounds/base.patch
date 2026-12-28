@@ -1,0 +1,82 @@
+diff --git a/docs/state.md b/docs/state.md
+new file mode 100644
+index 0000000..735851a
+--- /dev/null
++++ b/docs/state.md
+@@ -0,0 +1,12 @@
++# The `state` command
++
++One SQLite store per machine user holds every run (`store/schema.sql`).
++
++| Command | What it does |
++|---|---|
++| `state record instructed <goal\|scope\|rule\|permission> '<words>' [--replaces <seq>]` | logs the user's words as an `instructed` event, `{"instruction_kind", "text", "replaces"?}`; `--replaces` retires an earlier one |
++| `state void <seq> "<why>"` | voids a line logged in error, by its seq: a `voided` event, `{"seq"}` |
++| `state sql "<query>"` | runs a read-only query on the store |
++
++A run's first goal is logged when it starts. The user may change it at any
++time: the newest goal that no later line replaced or voided is the one in force.
+diff --git a/skills/chief/references/launch.md b/skills/chief/references/launch.md
+new file mode 100644
+index 0000000..48abfd6
+--- /dev/null
++++ b/skills/chief/references/launch.md
+@@ -0,0 +1,24 @@
++# Launch an agent
++
++## The brief
++
++Write it to `<notes>/brief-<new branch>.md`, the user's words first. Register it
++with `state artifact <path> --kind brief --tier useful`. It prints
++`artifact <run>:<seq>`: that is `--brief`.
++
++## Start it
++
++One line, alone in its Bash call:
++
++```bash
++chief start new --repo ~/repos/<repo> --base main --branch <new> --role engineer --title "<topic first>" --brief <run>:<seq> --goal '<the user's words>' --fuel max
++```
++
++- `--goal` is only the user's words, each `'` in them written `'\''`. Too long:
++  put them in the brief and keep the core line.
++
++## Traps
++
++- Exit 2 started nothing: do what its `fix:` line says.
++- "is not trusted": ask the user to trust the repo once, in the folder the
++  `fix:` line names. Then rerun the same command.
+diff --git a/store/schema.sql b/store/schema.sql
+new file mode 100644
+index 0000000..9ed3c95
+--- /dev/null
++++ b/store/schema.sql
+@@ -0,0 +1,28 @@
++CREATE TABLE runs (
++  -- One row per run. Never updated, never deleted.
++  id            TEXT NOT NULL PRIMARY KEY,
++  -- The run that started this one. Optional: a top-level run has no parent.
++  parent_run_id TEXT REFERENCES runs (id),
++  -- The flow the run follows: engineer, 10x or fleet today.
++  flow          TEXT NOT NULL,
++  -- The directory that holds the run's notes, as given to state init.
++  notes_dir     TEXT NOT NULL,
++  created_at    TEXT NOT NULL
++) STRICT;
++CREATE TABLE events (
++  -- The log: one row per event, append-only. The only truth.
++  -- The order of appends across all runs. SQLite sets it: the writer never does.
++  position       INTEGER PRIMARY KEY,
++  -- The run this event belongs to.
++  run_id         TEXT    NOT NULL REFERENCES runs (id),
++  -- The event's place inside its run: dense from 1, checked by the writer.
++  seq            INTEGER NOT NULL CHECK (seq >= 1),
++  -- What happened: a fixed name such as asked, or <step>.<outcome>.
++  type           TEXT    NOT NULL CHECK (type <> ''),
++  time           TEXT    NOT NULL,
++  -- The harness session that wrote the event. Optional: a plain shell has no session.
++  session_id     TEXT,
++  -- The event's payload, as JSON.
++  data           TEXT    NOT NULL,
++  UNIQUE (run_id, seq)
++) STRICT;
