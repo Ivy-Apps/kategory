@@ -1,6 +1,6 @@
 {- | Which tiers a line may take. The retier command, the replay of its event
 and the list before a handover all ask here, so none offers a move another
-refuses. 'Run.Fold.movableAt' says what a line of a run is.
+refuses. 'Run.State.movableAt' says what a line of a run is.
 -}
 module Run.Tiers (
     Movable (..),

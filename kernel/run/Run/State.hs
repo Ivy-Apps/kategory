@@ -40,6 +40,7 @@ module Run.State (
     verifiedOf,
     goalOf,
     currentGoal,
+    isCurrentGoal,
     movableAt,
 ) where
 
@@ -595,6 +596,9 @@ currentGoal state = find ((/= Just Archive) . tierOf . fst) (goalsOf state)
   where
     tierOf n = Map.lookup n state.tiers
 
+isCurrentGoal :: RunState -> Natural -> Bool
+isCurrentGoal state n = Just n == fmap fst (currentGoal state)
+
 {- | What the line at this seq is to a retier, as the run stands before the
 move: none where it logged no live note, artifact or instruction in force.
 -}
@@ -603,10 +607,13 @@ movableAt state n = case Map.lookup n state.instructions of
     Just instruction -> Just (instructionAs instruction.kind)
     Nothing -> Item <$ Map.lookup n state.tiers
   where
-    instructionAs kind = case (kind, isFleet, isCurrent) of
-        (GoalInstruction, True, True) -> CurrentFleetGoal
-        (GoalInstruction, True, False) -> PastFleetGoal
-        (GoalInstruction, False, True) -> CurrentGoal
-        _ -> Rule
-    isFleet = state.start.flow == Leads Fleet
-    isCurrent = (fst <$> currentGoal state) == Just n
+    instructionAs = \case
+        GoalInstruction -> aGoal
+        ScopeInstruction -> Rule
+        RuleInstruction -> Rule
+        PermissionInstruction -> Rule
+    aGoal = case (state.start.flow == Leads Fleet, isCurrentGoal state n) of
+        (True, True) -> CurrentFleetGoal
+        (True, False) -> PastFleetGoal
+        (False, True) -> CurrentGoal
+        (False, False) -> Rule

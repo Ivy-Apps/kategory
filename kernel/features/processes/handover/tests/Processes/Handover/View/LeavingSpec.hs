@@ -86,14 +86,15 @@ spec = describe "Processes.Handover.View.Leaving" $ do
         it "repeats a typed command of 2,000 characters" $ do
             let command = Text.replicate 2_000 "x"
 
-            drop 3 (leavingList (typing command))
+            drop 3 (leavingList (typing command (leaving [])))
                 `shouldBe` ["state record title \"<words>\"", command]
 
         it "asks to fill in the slots of a command over 2,000 characters" $
-            drop 4 (leavingList (typing (Text.replicate 2_001 "x"))) `shouldBe` slotted
+            drop 4 (leavingList (typing (Text.replicate 2_001 "x") (leaving [])))
+                `shouldBe` slotted
 
         it "asks to fill in the slots of a command that spans lines" $
-            drop 4 (leavingList (typing "state handover --summary \"a\nb\""))
+            drop 4 (leavingList (typing "state handover --summary \"a\nb\"" (leaving [])))
                 `shouldBe` slotted
 
         it "stays under one page, whatever the rows and the command say" . hedgehog $ do
@@ -133,13 +134,12 @@ slotted =
     , "state handover --reason context --summary \"<where the work stands>\" --reviewed"
     ]
 
-typing :: Text -> Leaving
-typing command =
-    let base = leaving []
-     in base
-            { lastCommand =
-                LastCommand {typed = command, withSlots = base.lastCommand.withSlots}
-            }
+-- | The same list, its command typed so.
+typing :: Text -> Leaving -> Leaving
+typing typed given =
+    given
+        { lastCommand = LastCommand {typed, withSlots = given.lastCommand.withSlots}
+        }
 
 leaving :: [LeavingRow] -> Leaving
 leaving rows =
@@ -172,12 +172,7 @@ genLeaving = do
         traverse (genRow width) (zip (scanl (\n gap -> n + 4 + gap) 1 gaps) gaps)
     typed <- genLong 1_000 Gen.unicode
     archived <- Gen.int (Range.linear 0 10_000)
-    let base = leaving rows
-    pure
-        base
-            { archived
-            , lastCommand = LastCommand {typed, withSlots = base.lastCommand.withSlots}
-            }
+    pure (typing typed (leaving rows)) {archived}
 
 -- | A row and its digests, numbered right after it. Its name is quoted, as the caller hands it in.
 genRow :: Int -> (Natural, Natural) -> Gen LeavingRow

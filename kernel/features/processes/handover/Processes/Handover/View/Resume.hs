@@ -160,6 +160,7 @@ import Run.State (
     currentGoal,
     fuelOf,
     goalOf,
+    isCurrentGoal,
     recordedPr,
     standingOf,
  )
@@ -453,18 +454,11 @@ apartFromFacts :: RunState -> [Item] -> [Item]
 apartFromFacts state = filter (not . isFact)
   where
     isFact item = case item.ref of
-        InstructionItem n _ -> inFacts state n
+        InstructionItem n _ -> item.tier == Core || isCurrentGoal state n
         NoteItem _ _ -> False
         FileItem _ _ -> False
         UrlItem {} -> False
         SpanItem _ -> False
-
--- | Whether the facts print the instruction in force at this seq.
-inFacts :: RunState -> Natural -> Bool
-inFacts state n = Map.lookup n state.tiers == Just Core || isCurrentGoal state n
-
-isCurrentGoal :: RunState -> Natural -> Bool
-isCurrentGoal state n = Just n == fmap fst (currentGoal state)
 
 -- | Whether a core item is a file whose stored text is the current goal's, outer blanks aside.
 repeatsGoal :: Input -> Item -> Bool
@@ -772,7 +766,7 @@ instructions input =
     active =
         [ (n, instruction)
         | (n, instruction) <- Map.toDescList input.state.instructions
-        , inFacts input.state n
+        , Map.lookup n input.state.tiers == Just Core
         , not (isCurrentGoal input.state n)
         ]
 

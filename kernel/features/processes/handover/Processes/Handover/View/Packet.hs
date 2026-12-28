@@ -79,7 +79,7 @@ data Freshness = Fresh | Stale
 
 {- | Every item of the run's kept lines (voided ones out), by tier, then by
 seq. A note's, an artifact's and an instruction's tier is the fold's
-('Run.Fold.tiers' holds every live one, so a replaced instruction is no
+('Run.State.tiers' holds every live one, so a replaced instruction is no
 item); a span's is 'spanTier''s. A digest lists under its
 source, whatever its own tier, and not again on its own ('digestsOf').
 -}
