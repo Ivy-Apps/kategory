@@ -636,7 +636,7 @@ awaitedRefs = \case
     MergeOf refs -> refs
 
 {- | The command that waits on one PR's CI and always ends, its last line
-@ci: <outcome> <url>@ (@programs/agents/pr-ci-wait@).
+@ci: <outcome> <url>@ (@frontend/pr-ci-wait@).
 -}
 ciWaitCommand :: Text
 ciWaitCommand = "pr-ci-wait"

@@ -160,7 +160,7 @@ data Case
       TakesOver RunId [NonBlank]
     deriving stock (Eq, Show)
 
--- | The start as the launcher reads it (@programs/claude-code/chief/chief.sh@), every key always there.
+-- | The start as the launcher reads it (@backends/claude-code/chief/chief.sh@), every key always there.
 startingJson :: Starting -> Value
 startingJson start =
     object

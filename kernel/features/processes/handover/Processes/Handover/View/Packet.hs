@@ -246,7 +246,7 @@ coreTokens facts items =
         )
 
 {- | About 4 bytes per token for English across modern tokenizers: the
-ratio @programs/claude-code/budget/budget-compare.sh@ counts with too. It
+ratio @backends/claude-code/budget/budget-compare.sh@ counts with too. It
 undercounts code by about 1.5x, accepted as a first ratio (#651).
 -}
 bytesPerToken :: Natural

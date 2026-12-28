@@ -1,8 +1,8 @@
-{- | The step table, @programs/agents/flows/steps.nix@ written as JSON: who
+{- | The step table, @frontend/flows/steps.nix@ written as JSON: who
 runs each step and the task text @state next@ prints for it. A step's types
 and outcomes are the layers' ("Run.Catalog") alone: the table holds
 only what they lack. Beside it, each role's family
-(@programs/agents/roles@): a role runs the steps its family runs.
+(@frontend/roles@): a role runs the steps its family runs.
 -}
 module Run.Table (
     Steps,
