@@ -14,9 +14,7 @@ module Engine.Store.Effects.Impl.Events (
     placedAt,
     placeOf,
     lastAt,
-    placingTypes,
     blob,
-    misnumbered,
     children,
     roots,
     lastPosition,
@@ -43,13 +41,13 @@ import Database.SQLite.Simple (
     query_,
     withImmediateTransaction,
  )
-import Engine.Store.Batch (Batch (..), Write (..))
+import Engine.Store.Batch (Batch (..), Write (..), misnumbered)
 import Engine.Store.Blob (BlobRow (..), blobInsert)
 import Engine.Store.Effects.Impl.Connection (Store (..))
 import Engine.Store.Effects.Impl.EventRows (selectRows)
 import Engine.Store.Effects.Impl.Projection (insert, replace)
 import Engine.Store.Effects.Log (StartedKey (..))
-import Engine.Store.EventRow (EventRow (..), eventInsert)
+import Engine.Store.EventRow (EventRow, eventInsert, placingTypes)
 import Engine.Store.Projection (enumIn)
 import Engine.Store.RunRow (runInsert)
 import Engine.Store.Table (Insert)
@@ -162,12 +160,6 @@ lastAt (Store conn _) worktree =
             )
             worktree
 
-{- | The event types that place a run at a worktree: its start, then each
-move. A run's latest is the one that placed it where it is now.
--}
-placingTypes :: [Text]
-placingTypes = ["started", "worktree_moved"]
-
 {- | The worktree the projection places the run at; none for a run the
 store lacks or the projection holds no row of.
 -}
@@ -192,26 +184,6 @@ blob (Store conn _) key =
             (Only key)
   where
     blobRow (sha256, sizeBytes, content) = BlobRow {sha256, sizeBytes, content}
-
-{- | Why these rows cannot follow a log of this many: seqs run densely from
-1, so a duplicate or a gap is a writer's bug. The unique key alone refuses
-only the duplicate.
--}
-misnumbered :: Int -> NonEmpty EventRow -> Maybe String
-misnumbered count new =
-    told
-        <$> listToMaybe
-            [ (row.seq, next)
-            | (row, next) <- zip (toList new) [fromIntegral count + 1 ..]
-            , row.seq /= next
-            ]
-  where
-    told (got, next) =
-        "seq "
-            <> show got
-            <> " where "
-            <> show next
-            <> " is next: a log's seqs run densely from 1"
 
 {- | The runs started as children of this one, oldest first: in the order
 their starts were written, the rowid's, as two in one millisecond tie on

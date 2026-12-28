@@ -5,7 +5,7 @@ module Facts.Usage.View.TableSpec (spec) where
 
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
-import App.Testlib.Doubles.Log (noRuns, runLogInMemory)
+import App.Testlib.Doubles.Log (runLogInMemory)
 import Data.Either (isRight)
 import Data.Foldable (traverse_)
 import Data.List (nub, sort)
@@ -25,6 +25,7 @@ import Engine.Store.Query (
     Window (..),
  )
 import Engine.Store.Query qualified as Query
+import Engine.Store.Testlib.Doubles.Log (noRuns)
 import Engine.Store.Upcast (shipped)
 import Facts.Usage.Data.Stored.Usage (Raw (..), Source (..), parseUsageRow)
 import Facts.Usage.Testlib.UsageGen (genRaw)
