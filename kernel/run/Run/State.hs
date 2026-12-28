@@ -91,6 +91,7 @@ import Facts.Questions.Api qualified as Ask
 import Facts.Requirements.Api (Requirements)
 import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
+    FindingId,
     Lane,
     ReviewerWork,
     Slot,
@@ -98,7 +99,6 @@ import Facts.Review.Api (
     VerifierGroup,
     VerifierWork,
  )
-import Facts.Review.Api qualified as Finding
 import Facts.Review.Api qualified as Log
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Workgraph.Api (Epic, SliceWork, TaskWork, fanOf)
@@ -575,7 +575,7 @@ fuelOf :: RunState -> Fuel
 fuelOf state = fromMaybe unrecorded state.fuel
 
 -- | The review's findings with a verdict: none is checked again.
-verifiedOf :: RunState -> Set Finding.FindingId
+verifiedOf :: RunState -> Set FindingId
 verifiedOf state = Map.keysSet state.review.verifications
 
 {- | The run's goal: the newest instructed goal in force, word for word, by

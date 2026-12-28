@@ -667,7 +667,7 @@ extend =
             "<why>"
             [WhySlot]
             []
-            (fmap (Plain . (OfEngine . Extended)) . because . (.positional))
+            (fmap (Plain . OfEngine . Extended) . because . (.positional))
         )
 
 {- | An event of the run, not of a step, as @fuel@ or @task@: no scope
@@ -923,7 +923,7 @@ recordables =
            , named "gone" "<child run> <why>" $ \case
                 child : why@(_ : _) -> do
                     run <- childRun child
-                    Plain . (OfWorkgraph . Gone run) . Released . flattened . nonBlankText
+                    Plain . OfWorkgraph . Gone run . Released . flattened . nonBlankText
                         <$> oneLine "why its agent is gone" (Text.unwords why)
                 _ -> Left "the child run whose agent is gone, and why"
            ]

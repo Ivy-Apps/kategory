@@ -89,9 +89,7 @@ import Processes.Handbacks.Logic.Handback (
     tokenPayload,
  )
 import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRepaired))
-import Run.Event (
-    Event (Observed, OfReview),
- )
+import Run.Event (Event (Observed, OfReview))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Fuel (Fuel, UnreadFiles, atFuel, unreadFiles)
 import Shared.Stored.Fuel qualified as Fuel

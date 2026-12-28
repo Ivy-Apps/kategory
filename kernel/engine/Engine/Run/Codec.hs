@@ -22,8 +22,6 @@ module Engine.Run.Codec (
     parseStopLine,
     tokenWordName,
     tokenWordText,
-    responseData,
-    responseOf,
     responseModelOf,
     modelData,
     modelOf,
@@ -33,9 +31,8 @@ module Engine.Run.Codec (
     weightOf,
 ) where
 
-import Data.Aeson (Object, Value, (.:), (.:?), (.=))
+import Data.Aeson (Key, Object, Value, (.:), (.:?), (.=))
 import Data.Aeson.Encoding (Encoding, pair, pairs)
-import Data.Aeson.Key qualified as Aeson (Key)
 import Data.Aeson.Types (Parser, Series)
 import Data.Functor ((<&>))
 import Data.List (sortOn)
@@ -337,7 +334,7 @@ endingOf obj =
                    )
         other -> unknownCase "status code" other
   where
-    absent :: Aeson.Key -> Parser ()
+    absent :: Key -> Parser ()
     absent key =
         (obj .:? key :: Parser (Maybe Value)) >>= \case
             Nothing -> pure ()

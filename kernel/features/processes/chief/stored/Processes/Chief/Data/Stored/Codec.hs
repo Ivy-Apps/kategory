@@ -26,7 +26,7 @@ import Shared.Stored.Codec (
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (eventRefText, parseEventRef, runIdText)
-import Shared.Stored.PlanFile qualified as Chief (PlanFile (..))
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.StepArtifact (
     Url (..),
     named,

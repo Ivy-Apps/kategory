@@ -51,7 +51,6 @@ import Processes.Chief.Testlib.PullGen (
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (at)
 import Run.Event (Envelope (..), Event (Chief, OfEngine, OfQuestion))
-import Run.Event qualified as Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf)
 import Run.Testlib.LogLines qualified as LogLines (start)
@@ -572,7 +571,7 @@ answersIn asker = appendsIn asker $ \line ->
 
 answeredA :: QId -> Event
 answeredA qid =
-    Event.OfQuestion
+    OfQuestion
         (Event.Answered qid (Chose "A") TheUser (UserSaid (verbatim "K2 A")))
 
 {- | At this tick, the root run of this name, or its child run of this one, logs

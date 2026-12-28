@@ -60,7 +60,7 @@ import Hedgehog.Range qualified as Range
 import Processes.Handbacks.Logic.Handback
 import Run.Catalog (outcome)
 import Run.Event (
-    Event (OfGap, OfQuestion, OfWorkgraph, Took),
+    Event (OfEngine, OfGap, OfQuestion, OfWorkgraph, Took),
     stepTook,
     tookIn,
  )
@@ -231,7 +231,7 @@ typing = describe "typeHandback" $ do
     it "reads FAILED as the version failed" $
         (.events) <$> typed atImplement "implementer" "FAILED tests red"
             `shouldBe` Right
-                [ Event.OfEngine
+                [ OfEngine
                     (Event.WorkerHandedBack (AgentRole "implementer") (oneLine "FAILED tests red"))
                 , slicesEnd 1 BriefFailed
                 ]
@@ -288,7 +288,7 @@ typing = describe "typeHandback" $ do
 
     it
         "ends no span for a hand-back by a known agent, whose span ends through its link"
-        $ (\result -> [ended | ended@(Event.OfEngine Event.SpanEnded {}) <- result.events])
+        $ (\result -> [ended | ended@(OfEngine Event.SpanEnded {}) <- result.events])
             <$> typedFrom (Just (AgentId "a1")) steps Nothing fixing "fixer" "READY fixed"
             `shouldBe` Right []
 
@@ -296,7 +296,7 @@ typing = describe "typeHandback" $ do
         "ends the oldest open span of the role by the hand-back's token, with the hand-back in full"
         $ do
             let ending message =
-                    (\result -> [end | Event.OfEngine (Event.SpanEnded _ end _ _) <- result.events])
+                    (\result -> [end | OfEngine (Event.SpanEnded _ end _ _) <- result.events])
                         <$> typedOn Nothing fixing "fixer" message
             map ending ["READY fixed", "BLOCKED no access\nmore"]
                 `shouldBe` [ Right [Event.WithHandback (Event.Told Event.ReadyWord) "READY fixed"]
@@ -725,7 +725,7 @@ typing = describe "typeHandback" $ do
             , OfWorkgraph (SliceMoved s1 (WorkerSent 1))
             ]
     -- This role's worker handed back this line 1.
-    saysOf role = (Event.OfEngine . Event.WorkerHandedBack (AgentRole role)) . oneLine
+    saysOf role = (OfEngine . Event.WorkerHandedBack (AgentRole role)) . oneLine
     -- The implementer's stuck question, under the id of the run's next line.
     stuckAsked text =
         OfQuestion
@@ -756,7 +756,7 @@ typing = describe "typeHandback" $ do
     fixing =
         runAt
             ( fixSliced
-                <> [ Event.OfEngine
+                <> [ OfEngine
                         ( Event.SpanStarted
                             ( Event.SpanStart
                                 (AgentRole "fixer")

@@ -18,7 +18,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Codec (toldData, toldOf)
-import Facts.Review.Data.Stored.BodyKind qualified as Log (BodyKind (..))
+import Facts.Review.Data.Stored.BodyKind (BodyKind (..))
 import Facts.Review.Data.Stored.Cause qualified as Cause (
     Listing (..),
     Owner (..),
@@ -68,14 +68,16 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Shard (Shard (..))
-import Facts.Review.Data.Stored.Shard qualified as Log (ShardScope (..))
+import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), ShardRef (..), Slot (..))
 import Facts.Review.Data.Stored.Source (
+    AttrState (..),
     Change (..),
     ChangeCase (..),
+    Diff (..),
     DiffFile (..),
     Hunk (..),
+    Source (..),
     SourceKind (..),
     TestMarks (..),
     changeCase,
@@ -85,8 +87,6 @@ import Facts.Review.Data.Stored.Source (
     sourceKindText,
     sourceOriginText,
  )
-import Facts.Review.Data.Stored.Source qualified as Log (Diff (..), Source (..))
-import Facts.Review.Data.Stored.Source qualified as Noise (AttrState (..))
 import Facts.Review.Data.Stored.Verification qualified as Verification (
     Evidence (..),
     FixVerdict (..),
@@ -118,7 +118,7 @@ import Shared.Stored.Field qualified as Field
 import Shared.Stored.FilePath qualified as Review (lineFrom, lineNumber)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (ShardId, SpanId (..), parseShardId, shardIdText)
-import Shared.Stored.Quote qualified as Verification (Quote (..))
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.StepArtifact (Branch (..), named)
 import Shared.Stored.StepArtifact qualified as Artifact
 
@@ -610,7 +610,7 @@ verificationAt obj =
 
 -- | A verdict's evidence, flat: @path@, @line@ and @quote@.
 verdictEvidenceData :: Verification.Evidence -> Series
-verdictEvidenceData (Verification.Evidence path line (Verification.Quote quote)) =
+verdictEvidenceData (Verification.Evidence path line (Quote quote)) =
     "path" .= Review.pathText path
         <> "line" .= Review.lineNumber line
         <> "quote" .= Artifact.nonBlankText quote
@@ -620,7 +620,7 @@ verdictEvidenceAt obj =
     Verification.Evidence
         <$> (obj .: "path" >>= pathNamed)
         <*> lineKeyAt obj
-        <*> (Verification.Quote <$> nonBlankAt "quote" obj)
+        <*> (Quote <$> nonBlankAt "quote" obj)
 
 -- | The whole diff leaves the @shard@ key out: a review that plans no shards names none.
 shardRefData :: ShardRef -> Series
@@ -694,39 +694,39 @@ shardIdNamed :: Text -> Parser ShardId
 shardIdNamed = either (fail . Text.unpack) pure . parseShardId
 
 -- | What a gathered source read, beside its kind.
-sourceData :: (Conversation.Conversation -> Text) -> Log.Source -> Series
+sourceData :: (Conversation.Conversation -> Text) -> Source -> Series
 sourceData render = \case
-    Log.DiffIndex diff ->
+    DiffIndex diff ->
         foldMap (\(Branch base) -> "base" .= base) diff.base
             <> foldMap (("head_sha" .=) . Field.encode Field.sha) diff.headSha
             <> foldMap (("posted" .=) . Review.roundNumber) diff.lastPosted
             <> pair "files" (list diffFileEncoding diff.files)
             <> foldMap linesData diff.lines
-    Log.Body _ body -> "body" .= body
+    Body _ body -> "body" .= body
     -- The rendered text stays the body, so an older kernel still reads the line.
     {- The app bots' comments under a key of their own: an older
     kernel, which knows no bot author, reads the rest.
     -}
-    Log.Conversation c ->
+    Conversation c ->
         "body" .= render c
             <> pair "conversation" (conversationEncoding c)
             <> case c.bots of
                 [] -> mempty
                 bots -> pair "bots" (list (pairs . botData) bots)
     -- An optional key: an older kernel reads the body alone.
-    Log.Description author association body ->
+    Description author association body ->
         "body" .= body <> pair "author" (pairs (bylineData author association))
 
 sourceOf ::
-    ([Conversation.Comment] -> Conversation.Owner) -> Object -> Parser Log.Source
+    ([Conversation.Comment] -> Conversation.Owner) -> Object -> Parser Source
 sourceOf threadOwner obj =
     obj .: "source" >>= named "source" (parseByName sourceKindText) >>= \case
-        DiffIndexKind -> Log.DiffIndex <$> diffOf obj
+        DiffIndexKind -> DiffIndex <$> diffOf obj
         BodyOf kind -> bodyOf threadOwner kind obj
 
-diffOf :: Object -> Parser Log.Diff
+diffOf :: Object -> Parser Diff
 diffOf obj =
-    Log.Diff . fmap Branch
+    Diff . fmap Branch
         <$> obj .:? "base"
         <*> headShaIn obj
         <*> (obj .:? "posted" >>= traverse roundOf)
@@ -736,32 +736,32 @@ diffOf obj =
 -- | A body of this kind: only the earlier threads hold a conversation, and only the PR's own body an author.
 bodyOf ::
     ([Conversation.Comment] -> Conversation.Owner) ->
-    Log.BodyKind ->
+    BodyKind ->
     Object ->
-    Parser Log.Source
+    Parser Source
 bodyOf threadOwner kind obj =
     (,) <$> obj .:? "conversation" <*> obj .:? "author" >>= \case
-        (Nothing, Nothing) -> Log.Body kind <$> obj .: "body"
+        (Nothing, Nothing) -> Body kind <$> obj .: "body"
         (Just threads, Nothing) -> case kind of
-            Log.EarlierThreads -> Log.Conversation <$> conversationWithBots threads
-            Log.PrBody -> noConversation
-            Log.Risk -> noConversation
-            Log.RepoRules -> noConversation
-            Log.CodeContext -> noConversation
-            Log.LinkedIssue -> noConversation
-            Log.SimilarPrs -> noConversation
-            Log.AdrIndex -> noConversation
+            EarlierThreads -> Conversation <$> conversationWithBots threads
+            PrBody -> noConversation
+            Risk -> noConversation
+            RepoRules -> noConversation
+            CodeContext -> noConversation
+            LinkedIssue -> noConversation
+            SimilarPrs -> noConversation
+            AdrIndex -> noConversation
         (Nothing, Just author) -> case kind of
-            Log.PrBody -> do
+            PrBody -> do
                 (by, association) <- withObject "author" bylineOf author
-                Log.Description by association <$> obj .: "body"
-            Log.EarlierThreads -> noAuthor
-            Log.Risk -> noAuthor
-            Log.RepoRules -> noAuthor
-            Log.CodeContext -> noAuthor
-            Log.LinkedIssue -> noAuthor
-            Log.SimilarPrs -> noAuthor
-            Log.AdrIndex -> noAuthor
+                Description by association <$> obj .: "body"
+            EarlierThreads -> noAuthor
+            Risk -> noAuthor
+            RepoRules -> noAuthor
+            CodeContext -> noAuthor
+            LinkedIssue -> noAuthor
+            SimilarPrs -> noAuthor
+            AdrIndex -> noAuthor
         (Just _, Just _) -> noAuthor
   where
     conversationWithBots threads = do
@@ -822,7 +822,7 @@ testMarksOf :: Object -> Parser TestMarks
 testMarksOf obj =
     TestMarks
         <$> ( obj .:? "test_attr"
-                >>= maybe (pure Noise.Unspecified) (named "test attribute" testAttrNamed)
+                >>= maybe (pure Unspecified) (named "test attribute" testAttrNamed)
             )
         <*> (obj .:? "test_spans" >>= maybe (pure []) (traverse testSpanOf))
   where
@@ -830,11 +830,11 @@ testMarksOf obj =
         find ((== Just raw) . testAttrName) [minBound .. maxBound]
 
 -- | Unspecified, the default, is never written.
-testAttrName :: Noise.AttrState -> Maybe Text
+testAttrName :: AttrState -> Maybe Text
 testAttrName = \case
-    Noise.Set -> Just "set"
-    Noise.Unset -> Just "unset"
-    Noise.Unspecified -> Nothing
+    Set -> Just "set"
+    Unset -> Just "unset"
+    Unspecified -> Nothing
 
 testSpanEncoding :: Review.Lines -> Encoding
 testSpanEncoding span' =
@@ -865,17 +865,17 @@ hunkOf = withObject "hunk" $ \obj ->
 so it writes what an older kernel wrote, and every older shard reads
 'Whole'. A third scope would need a key of its own.
 -}
-shardScopeData :: Log.ShardScope -> Series
+shardScopeData :: ShardScope -> Series
 shardScopeData = \case
-    Log.Whole -> mempty
-    Log.TestsOnly -> "tests" .= True
+    Whole -> mempty
+    TestsOnly -> "tests" .= True
 
-shardScopeOf :: Object -> Parser Log.ShardScope
+shardScopeOf :: Object -> Parser ShardScope
 shardScopeOf obj =
     obj .:? "tests" <&> \case
-        Just True -> Log.TestsOnly
-        Just False -> Log.Whole
-        Nothing -> Log.Whole
+        Just True -> TestsOnly
+        Just False -> Whole
+        Nothing -> Whole
 
 {- | The PR's conversation, optional beside the gathered @body@ of
 @earlier_threads@. Each comment's author and association are stored, so the

@@ -51,7 +51,8 @@ spec = describe "an answer chief relayed" $ do
             ( answeredIn
                 . (forwarded Itself <>)
                 . pure
-                . (OfQuestion . Answered asked b TheUser)
+                . OfQuestion
+                . Answered asked b TheUser
             )
             [ InAgentSession
             , said "K52 B"

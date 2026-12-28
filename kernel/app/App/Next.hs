@@ -287,7 +287,7 @@ import Run.Commands (
     slotName,
     voidCommand,
  )
-import Run.Event (Envelope (..), Event (OfQuestion))
+import Run.Event (Envelope (..), Event (OfEngine, OfQuestion, OfReview))
 import Run.Event qualified as Event
 import Run.Fold (
     Budget (..),
@@ -1743,12 +1743,12 @@ windowPassed now logged state slot = all ((<= now) . addUTCTime resumeWindow) ha
     handBacks =
         [ line.ts
         | line <- toList logged
-        , Event.OfEngine (Event.SpanEnded span' _ _ _) <- [line.event]
+        , OfEngine (Event.SpanEnded span' _ _ _) <- [line.event]
         , Just span' == Reviewer.lastSent state.reviewers slot
         ]
             <> [ line.ts
                | line <- toList logged
-               , Event.OfReview (Event.ReviewerMoved moved (ReviewerMove.ReviewerHandedBack _ _)) <-
+               , OfReview (Event.ReviewerMoved moved (ReviewerMove.ReviewerHandedBack _ _)) <-
                     [line.event]
                , moved == slot
                ]

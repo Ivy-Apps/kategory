@@ -7903,7 +7903,7 @@ filedRef written =
     listToMaybe
         [ EventRef w.envelope.run w.envelope.seq
         | w <- written
-        , Event.OfGap (Event.Gapped _) <- [w.envelope.event]
+        , OfGap (Event.Gapped _) <- [w.envelope.event]
         ]
 
 {- | An open gap the new one may repeat, @similar: <run:seq> <score> <text>@,
@@ -8034,80 +8034,80 @@ ownersRefusal state = \case
         | Event.tookEvent scope took == ownersDone ->
             unownedAt ownersDone state (Set.fromList (Reviewer.liveSlots state.reviewers))
         | otherwise -> Nothing
-    Event.OfEngine Event.Started {} -> Nothing
-    Event.OfEngine Event.Extended {} -> Nothing
-    Event.OfGap Event.Gapped {} -> Nothing
-    Event.OfEngine Event.Stopped {} -> Nothing
-    Event.OfEngine Event.Reopened {} -> Nothing
-    Event.OfEngine Event.Overridden {} -> Nothing
-    Event.OfEngine Event.Refused {} -> Nothing
-    Event.OfQuestion Event.Asked {} -> Nothing
-    Event.OfQuestion Event.RetaggedSecurity {} -> Nothing
-    Event.OfQuestion Event.RuledOn {} -> Nothing
-    Event.OfQuestion Event.Forwarded {} -> Nothing
-    Event.OfQuestion Event.Answered {} -> Nothing
-    Event.OfQuestion Event.QuestionParked {} -> Nothing
-    Event.OfWorkgraph Event.Spawning {} -> Nothing
-    Event.OfWorkgraph Event.Spawned {} -> Nothing
-    Event.OfWorkgraph Event.Resumed {} -> Nothing
-    Event.OfWorkgraph Event.Gone {} -> Nothing
-    Event.OfWorkgraph Event.HandedBack {} -> Nothing
-    Event.OfWorkgraph Event.TaskMoved {} -> Nothing
-    Event.OfWorkgraph Event.Held {} -> Nothing
-    Event.OfWorkgraph Event.ActedOn {} -> Nothing
-    Event.OfWorkgraph Event.TaskAdded {} -> Nothing
-    Event.OfWorkgraph Event.TaskChanged {} -> Nothing
-    Event.OfWorkgraph Event.TaskDropped {} -> Nothing
-    Event.OfEngine Event.Restarted {} -> Nothing
-    Event.OfEngine Event.WorkerHandedBack {} -> Nothing
-    Event.OfEngine Event.AgentEnded {} -> Nothing
-    Event.OfEngine Event.Voided {} -> Nothing
-    Event.OfEngine Event.WorktreeMoved {} -> Nothing
-    Event.OfNote Event.ArtifactLogged {} -> Nothing
-    Event.OfNote Event.Noted {} -> Nothing
-    Event.OfNote Event.Retiered {} -> Nothing
+    OfEngine Event.Started {} -> Nothing
+    OfEngine Event.Extended {} -> Nothing
+    OfGap Event.Gapped {} -> Nothing
+    OfEngine Event.Stopped {} -> Nothing
+    OfEngine Event.Reopened {} -> Nothing
+    OfEngine Event.Overridden {} -> Nothing
+    OfEngine Event.Refused {} -> Nothing
+    OfQuestion Event.Asked {} -> Nothing
+    OfQuestion Event.RetaggedSecurity {} -> Nothing
+    OfQuestion Event.RuledOn {} -> Nothing
+    OfQuestion Event.Forwarded {} -> Nothing
+    OfQuestion Event.Answered {} -> Nothing
+    OfQuestion Event.QuestionParked {} -> Nothing
+    OfWorkgraph Event.Spawning {} -> Nothing
+    OfWorkgraph Event.Spawned {} -> Nothing
+    OfWorkgraph Event.Resumed {} -> Nothing
+    OfWorkgraph Event.Gone {} -> Nothing
+    OfWorkgraph Event.HandedBack {} -> Nothing
+    OfWorkgraph Event.TaskMoved {} -> Nothing
+    OfWorkgraph Event.Held {} -> Nothing
+    OfWorkgraph Event.ActedOn {} -> Nothing
+    OfWorkgraph Event.TaskAdded {} -> Nothing
+    OfWorkgraph Event.TaskChanged {} -> Nothing
+    OfWorkgraph Event.TaskDropped {} -> Nothing
+    OfEngine Event.Restarted {} -> Nothing
+    OfEngine Event.WorkerHandedBack {} -> Nothing
+    OfEngine Event.AgentEnded {} -> Nothing
+    OfEngine Event.Voided {} -> Nothing
+    OfEngine Event.WorktreeMoved {} -> Nothing
+    OfNote Event.ArtifactLogged {} -> Nothing
+    OfNote Event.Noted {} -> Nothing
+    OfNote Event.Retiered {} -> Nothing
     Event.HandedOver {} -> Nothing
-    Event.OfEngine Event.SessionStarted {} -> Nothing
-    Event.OfGap Event.GapMoved {} -> Nothing
-    Event.OfGap Event.GapSourced {} -> Nothing
-    Event.OfGap Event.GapSame {} -> Nothing
-    Event.OfEngine Event.SpanStarted {} -> Nothing
-    Event.OfEngine Event.SpanEnded {} -> Nothing
-    Event.OfEngine Event.SpanBound {} -> Nothing
-    Event.OfWorkgraph Event.EpicMoved {} -> Nothing
-    Event.OfWorkgraph Event.TaskHead {} -> Nothing
-    Event.OfWorkgraph Event.TaskBaseChanged {} -> Nothing
-    Event.OfNote Event.Instructed {} -> Nothing
-    Event.OfEngine Event.Launched {} -> Nothing
-    Event.OfQuestion Event.UserNeeded {} -> Nothing
-    Event.OfQuestion Event.UserNeededDone {} -> Nothing
-    Event.OfNote Event.StopgapSet {} -> Nothing
-    Event.OfNote Event.StopgapUnset {} -> Nothing
-    Event.OfWorkgraph Event.SliceAdded {} -> Nothing
-    Event.OfWorkgraph Event.SliceChanged {} -> Nothing
-    Event.OfWorkgraph Event.SliceDropped {} -> Nothing
-    Event.OfWorkgraph Event.SliceMoved {} -> Nothing
-    Event.OfRequirement Event.RequirementAdded {} -> Nothing
-    Event.OfRequirement Event.RequirementChanged {} -> Nothing
-    Event.OfRequirement Event.RequirementDropped {} -> Nothing
-    Event.OfFeedback Event.FedBack {} -> Nothing
-    Event.OfReview Event.ReviewerMoved {} -> Nothing
-    Event.OfReview Event.ReviewerPlanted {} -> Nothing
-    Event.OfReview Event.ReviewerDropped {} -> Nothing
-    Event.OfReview Event.ReviewGathered {} -> Nothing
-    Event.OfReview Event.CausesListed {} -> Nothing
-    Event.OfReview Event.CauseOwned {} -> Nothing
-    Event.OfReview Event.ShardPlanned {} -> Nothing
-    Event.OfReview Event.ShardDropped {} -> Nothing
-    Event.OfReview Event.FileDeferred {} -> Nothing
-    Event.OfReview Event.FileReviewed {} -> Nothing
-    Event.OfReview Event.ConcernDropped {} -> Nothing
-    Event.OfReview Event.FindingRaised {} -> Nothing
-    Event.OfReview Event.FindingTriaged {} -> Nothing
-    Event.OfReview Event.FindingVerified {} -> Nothing
-    Event.OfReview Event.VerifierPlanted {} -> Nothing
-    Event.OfReview Event.VerifiersPastCap {} -> Nothing
-    Event.OfReview Event.RequirementJudged {} -> Nothing
+    OfEngine Event.SessionStarted {} -> Nothing
+    OfGap Event.GapMoved {} -> Nothing
+    OfGap Event.GapSourced {} -> Nothing
+    OfGap Event.GapSame {} -> Nothing
+    OfEngine Event.SpanStarted {} -> Nothing
+    OfEngine Event.SpanEnded {} -> Nothing
+    OfEngine Event.SpanBound {} -> Nothing
+    OfWorkgraph Event.EpicMoved {} -> Nothing
+    OfWorkgraph Event.TaskHead {} -> Nothing
+    OfWorkgraph Event.TaskBaseChanged {} -> Nothing
+    OfNote Event.Instructed {} -> Nothing
+    OfEngine Event.Launched {} -> Nothing
+    OfQuestion Event.UserNeeded {} -> Nothing
+    OfQuestion Event.UserNeededDone {} -> Nothing
+    OfNote Event.StopgapSet {} -> Nothing
+    OfNote Event.StopgapUnset {} -> Nothing
+    OfWorkgraph Event.SliceAdded {} -> Nothing
+    OfWorkgraph Event.SliceChanged {} -> Nothing
+    OfWorkgraph Event.SliceDropped {} -> Nothing
+    OfWorkgraph Event.SliceMoved {} -> Nothing
+    OfRequirement Event.RequirementAdded {} -> Nothing
+    OfRequirement Event.RequirementChanged {} -> Nothing
+    OfRequirement Event.RequirementDropped {} -> Nothing
+    OfFeedback Event.FedBack {} -> Nothing
+    OfReview Event.ReviewerMoved {} -> Nothing
+    OfReview Event.ReviewerPlanted {} -> Nothing
+    OfReview Event.ReviewerDropped {} -> Nothing
+    OfReview Event.ReviewGathered {} -> Nothing
+    OfReview Event.CausesListed {} -> Nothing
+    OfReview Event.CauseOwned {} -> Nothing
+    OfReview Event.ShardPlanned {} -> Nothing
+    OfReview Event.ShardDropped {} -> Nothing
+    OfReview Event.FileDeferred {} -> Nothing
+    OfReview Event.FileReviewed {} -> Nothing
+    OfReview Event.ConcernDropped {} -> Nothing
+    OfReview Event.FindingRaised {} -> Nothing
+    OfReview Event.FindingTriaged {} -> Nothing
+    OfReview Event.FindingVerified {} -> Nothing
+    OfReview Event.VerifierPlanted {} -> Nothing
+    OfReview Event.VerifiersPastCap {} -> Nothing
+    OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
     Event.Chief {} -> Nothing
@@ -8446,7 +8446,7 @@ parkPlan state raw why = do
 stopPlan :: Event.Stop Event.StopCause -> Plan
 stopPlan stop =
     Plan
-        [Event.OfEngine (Event.Stopped stop)]
+        [OfEngine (Event.Stopped stop)]
         ( \after _ ->
             printed "stopped\n"
                 <> delivered after (deliver Map.empty after.start (Advice.Stopped stop))
@@ -8653,7 +8653,7 @@ retryPlan state next task retrying why = case (retrying, retryOf retrying state 
             ( ruled
                 "reopen"
                 "the stopped child run again, under its id"
-                [Event.OfWorkgraph (Event.Resumed child.run (Fold.childRefIn state child.run))]
+                [OfWorkgraph (Event.Resumed child.run (Fold.childRefIn state child.run))]
                 stopped
             )
     (Reopen, Left failure) ->
@@ -10600,7 +10600,7 @@ relocatedIf check what run reopen top = do
                     Moves -> logging (reopening <> [OfEngine (WorktreeMoved top repo)])
                     Place.Refused refusal -> ([], Left (placeRefused what refusal))
       where
-        reopening = maybe [] (pure . (OfEngine . Reopened)) reopen
+        reopening = maybe [] (pure . OfEngine . Reopened) reopen
         logging events =
             (loaded <$)
                 <$> record stamp loaded (repeat Cli) (Right (Plan events (\_ _ -> mempty)))
@@ -10748,7 +10748,7 @@ reopenedFirst task why = runExceptT $ do
             ( const
                 ( listToMaybe
                     [ (run.state.run, child)
-                    | Event.OfWorkgraph (Event.Resumed child _) <- plan.events
+                    | OfWorkgraph (Event.Resumed child _) <- plan.events
                     ]
                 )
             )

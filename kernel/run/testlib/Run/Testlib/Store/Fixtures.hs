@@ -34,10 +34,16 @@ import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason (..))
 import Engine.Run.Stored.Event (
-    EngineEvent (Overridden, SessionStarted, SpanBound, SpanEnded, SpanStarted),
+    EngineEvent (
+        Overridden,
+        SessionStarted,
+        SpanBound,
+        SpanEnded,
+        SpanStarted,
+        Stopped
+    ),
     Session (..),
  )
-import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     HandoverReason (Context),
@@ -83,9 +89,15 @@ import Facts.Questions.Api (
     Asking (..),
     Pending (..),
     Question (..),
-    QuestionEvent (Answered, Asked, Forwarded, QuestionParked, RuledOn),
+    QuestionEvent (
+        Answered,
+        Asked,
+        Forwarded,
+        QuestionParked,
+        RetaggedSecurity,
+        RuledOn
+    ),
  )
-import Facts.Questions.Api qualified as Event (QuestionEvent (..))
 import Facts.Questions.Testlib.QuestionGen (genProposal, genReply)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
@@ -97,7 +109,6 @@ import Run.Event (
     Envelope (..),
     Event (HandedOver, Observed, OfEngine, OfFeedback, OfGap, OfNote, OfQuestion),
  )
-import Run.Event qualified as Event
 import Run.Fold qualified as Fold
 import Run.State (RunState (..), Worker (..))
 import Run.State qualified as State
@@ -160,7 +171,7 @@ asking events = do
         if State.over (replayed (first :| rest))
             then pure []
             else
-                Gen.element [[], [Event.OfEngine (Event.Stopped (Stop (Gave Blocked) "stuck"))]]
+                Gen.element [[], [OfEngine (Stopped (Stop (Gave Blocked) "stuck"))]]
     pure
         (first :| rest <> [line (seqAfter rest) event | not (null rest), event <- stop])
   where
@@ -199,11 +210,14 @@ questionOn state n =
             <*> genOneLine
             <*> Gen.element [Itself, Subagent (AgentRole "researcher")]
             <*> genRunLabels
-    ask kind text =
-        (\a b -> OfQuestion (Asked a b))
-            . Asking (Question (QId run n) kind text) (State.nodeName state.at)
+    ask kind text from labels =
+        OfQuestion
+            ( Asked
+                (Asking (Question (QId run n) kind text) (State.nodeName state.at) from)
+                labels
+            )
     stepsOf qid =
-        [ pure (Event.OfQuestion (Event.RetaggedSecurity qid))
+        [ pure (OfQuestion (RetaggedSecurity qid))
         , OfQuestion . RuledOn qid <$> genProposal
         , pure (OfQuestion (Forwarded qid TheUser))
         , (\reply -> OfQuestion . Answered qid reply TheUser) <$> genReply <*> genDecider
@@ -217,10 +231,12 @@ contextOn :: RunState -> [Envelope] -> Gen Event
 contextOn state before =
     Gen.choice . concat $
         [ anyTime
-        , [ (\a b c -> OfEngine (SpanEnded (SpanId open) a b c))
-                <$> genSpanEnding
-                <*> genResponse
-                <*> Gen.maybe genSha
+        , [ OfEngine
+                <$> ( SpanEnded (SpanId open)
+                        <$> genSpanEnding
+                        <*> genResponse
+                        <*> Gen.maybe genSha
+                    )
           | open <- take 1 [w.spawnedAt | w <- state.workers]
           ]
         , [ OfGap . GapMoved gap <$> genGapMove | (gap, _) <- take 1 (reverse state.gaps)
@@ -232,32 +248,38 @@ contextOn state before =
         , [ OfNote . StopgapUnset place <$> genNonBlank
           | place <- take 1 (Map.keys state.stopgaps)
           ]
-        , [ (\a b -> OfNote (Retiered a b)) <$> Gen.element items <*> Gen.enumBounded
+        , [ OfNote <$> (Retiered <$> Gen.element items <*> Gen.enumBounded)
           | Just items <- [nonEmpty (Map.keys state.tiers)]
           ]
         ]
   where
     anyTime =
-        [ (\a b c d -> OfNote (Noted a b c d))
-            <$> genText
-            <*> genText
-            <*> genRunLabels
-            <*> Gen.enumBounded
-        , (\a b -> OfFeedback (FedBack a b)) <$> Gen.enumBounded <*> genNonBlank
+        [ OfNote
+            <$> ( Noted
+                    <$> genText
+                    <*> genText
+                    <*> genRunLabels
+                    <*> Gen.enumBounded
+                )
+        , OfFeedback <$> (FedBack <$> Gen.enumBounded <*> genNonBlank)
         , Observed <$> genObservation
-        , (\a b c d e -> OfNote (ArtifactLogged a b c d e))
-            <$> genArtifact
-            <*> Gen.maybe (Gen.element (dangling : artifacts))
-            <*> earlierSpan
-            <*> genRunLabels
-            <*> Gen.enumBounded
+        , OfNote
+            <$> ( ArtifactLogged
+                    <$> genArtifact
+                    <*> Gen.maybe (Gen.element (dangling : artifacts))
+                    <*> earlierSpan
+                    <*> genRunLabels
+                    <*> Gen.enumBounded
+                )
         , HandedOver <$> handover
         , OfEngine . SpanStarted <$> spanStart
         , OfGap . Gapped <$> genGap
-        , (\a b c -> OfNote (StopgapSet a b c))
-            <$> Gen.element stopgapPool
-            <*> genIJson
-            <*> genNonBlank
+        , OfNote
+            <$> ( StopgapSet
+                    <$> Gen.element stopgapPool
+                    <*> genIJson
+                    <*> genNonBlank
+                )
         ]
     handover =
         Handover
@@ -429,7 +451,7 @@ contextRun =
                         )
                    )
                , (Nothing, OfEngine (Overridden (StateName "plan") "the research is in"))
-               , (Nothing, Event.OfEngine (Event.Stopped (Stop (Gave Blocked) "out of options")))
+               , (Nothing, OfEngine (Stopped (Stop (Gave Blocked) "out of options")))
                , (Nothing, OfNote (Retiered 5 Archive))
                , (Nothing, OfEngine (SpanBound (SpanId 3) (AgentId "a-rebound")))
                , (Nothing, OfEngine (SpanBound (SpanId 3) (AgentId "a0123456789abcdef")))

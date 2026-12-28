@@ -53,11 +53,11 @@ import Shared.Stored.Codec (
     verbatimAt,
  )
 import Shared.Stored.Field qualified as Field
-import Shared.Stored.FilePath qualified as Review (lineNumber, pathText)
+import Shared.Stored.FilePath (lineNumber, pathText)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (eventIdText, parseEventId, runIdText)
 import Shared.Stored.PlanFile (PlanFile (..))
-import Shared.Stored.Quote qualified as Verification (Quote (..))
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.StepArtifact (
     named,
     parseRepo,
@@ -221,7 +221,7 @@ deciderData = \case
     InAgentSession -> mempty
     UserSaid said ->
         pair "decided_by" . pairs $ tag "user_said" <> "words" .= verbatimText said
-    ByProof (Proof {chief, foundIn, quote = Verification.Quote quote, opinion}) ->
+    ByProof (Proof {chief, foundIn, quote = Quote quote, opinion}) ->
         pair "decided_by" . pairs $
             tag "proven"
                 <> "run" .= runIdText chief
@@ -239,7 +239,7 @@ deciderOf obj = obj .:? "decided_by" >>= maybe (pure InAgentSession) relayed
                 Proof
                     <$> (by .: "run" >>= runIdOf)
                     <*> (by .: "source" >>= proofSourceOf)
-                    <*> (Verification.Quote <$> nonBlankAt "quote" by)
+                    <*> (Quote <$> nonBlankAt "quote" by)
                     <*> (by .:? "opinion" >>= traverse ijsonNatural)
         other -> unknownCase "decider" other
 
@@ -258,8 +258,8 @@ proofSourceEncoding =
             tag "repo_file"
                 <> "repo" .= repoText repo
                 <> "revision" .= Field.encode Field.sha revision
-                <> "path" .= Review.pathText path
-                <> "line" .= Review.lineNumber at
+                <> "path" .= pathText path
+                <> "line" .= lineNumber at
   where
     instructed n = tag "instructed" <> "seq" .= n
 

@@ -1793,7 +1793,7 @@ spec = describe "Run.Fold" $ do
         loggedOnly <-
             forAll
                 ( Gen.choice
-                    [ (\a b -> OfFeedback (FedBack a b)) <$> Gen.enumBounded <*> genNonBlank
+                    [ OfFeedback <$> (FedBack <$> Gen.enumBounded <*> genNonBlank)
                     , Observed <$> genObservation
                     ]
                 )
@@ -4094,19 +4094,21 @@ genAskLog = do
                         <*> genOneLine
                     )
                 , (10, same (OfQuestion . RetaggedSecurity <$> known))
-                , (40, same ((\a b -> OfQuestion (RuledOn a b)) <$> known <*> genProposal))
-                , (30, same ((\a b -> OfQuestion (Forwarded a b)) <$> known <*> above))
+                , (40, same (OfQuestion <$> (RuledOn <$> known <*> genProposal)))
+                , (30, same (OfQuestion <$> (Forwarded <$> known <*> above)))
                 ,
                     ( 20
                     , same
-                        ( (\a b c d -> OfQuestion (Answered a b c d))
-                            <$> known
-                            <*> genReply
-                            <*> above
-                            <*> genDecider
+                        ( OfQuestion
+                            <$> ( Answered
+                                    <$> known
+                                    <*> genReply
+                                    <*> above
+                                    <*> genDecider
+                                )
                         )
                     )
-                , (10, same ((\a b -> OfQuestion (QuestionParked a b)) <$> known <*> genOneLine))
+                , (10, same (OfQuestion <$> (QuestionParked <$> known <*> genOneLine)))
                 , (1, same (pure (OfEngine (Stopped halt))))
                 ]
         case append g state (line n event) of

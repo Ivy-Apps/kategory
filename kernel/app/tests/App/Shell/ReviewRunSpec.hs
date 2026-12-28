@@ -2966,7 +2966,7 @@ groupedReviewers = [("a0", "house-rules"), ("a1", "blockers"), ("a2", "G1")]
 
 -- | This finding raised so in the log by hand, with no hand-back.
 raisedAt :: IORef World -> Log.RaisedIn -> Finding FindingId -> IO ()
-raisedAt world raisedIn = editLog world . appendEvent . (OfReview . FindingRaised (Log.At raisedIn))
+raisedAt world raisedIn = editLog world . appendEvent . OfReview . FindingRaised (Log.At raisedIn)
 
 -- | 'raisedAt' this round, by a reviewer of the whole diff.
 raisedThisRound :: IORef World -> Finding FindingId -> IO ()

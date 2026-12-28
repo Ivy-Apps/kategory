@@ -1977,12 +1977,14 @@ genFanOutEvents tasks = do
         Gen.choice
             [ OfWorkgraph . Spawned <$> (childOf <$> child <*> task)
             , pure (OfEngine Restarted)
-            , (\a b -> OfWorkgraph (Resumed a b)) . runId <$> child <*> pure Nothing
-            , (\a b c -> OfWorkgraph (HandedBack a b c)) . runId
-                <$> child
-                <*> pure Nothing
-                <*> genSaid
-            , (\a b -> OfWorkgraph (TaskMoved a b)) . refTo <$> task <*> genTaskState
+            , OfWorkgraph <$> (Resumed . runId <$> child <*> pure Nothing)
+            , OfWorkgraph
+                <$> ( HandedBack . runId
+                        <$> child
+                        <*> pure Nothing
+                        <*> genSaid
+                    )
+            , OfWorkgraph <$> (TaskMoved . refTo <$> task <*> genTaskState)
             ]
     accepted kept e = either (const kept) (const (kept <> [e])) (tenXReplay tasks (kept <> [e]))
 

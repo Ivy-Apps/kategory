@@ -41,10 +41,7 @@ import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
 import Engine.Graph.Flow (unqualify)
 import Engine.Graph.Step (eventText)
-import Engine.Run.Codec (
-    engineEventData,
-    engineEventReaders,
- )
+import Engine.Run.Codec (engineEventData, engineEventReaders)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Engine.Store.EventRow (EventRow (..))
@@ -82,9 +79,7 @@ import Run.Role (drawnDecoders)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.Id (Digest)
-import Shared.Stored.StepArtifact (
-    runFlowName,
- )
+import Shared.Stored.StepArtifact (runFlowName)
 
 eventRow :: Envelope -> EventRow
 eventRow e =

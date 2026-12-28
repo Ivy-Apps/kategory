@@ -2,7 +2,6 @@
 module Processes.Hooks.Data.Stored.Codec (
     observationData,
     observationReaders,
-    watchdogWaitData,
     watchdogWaitOf,
 ) where
 

@@ -24,7 +24,7 @@ import Facts.Notes.Data.Stored.Stopgap (
     stopgapKeyText,
  )
 import Shared.Stored.Artifact (
-    Artifact (File),
+    Artifact (..),
     FileArtifact (..),
     FileRef (..),
     Size (..),
@@ -36,7 +36,6 @@ import Shared.Stored.Artifact (
     uriText,
     urlKindText,
  )
-import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
 import Shared.Stored.Codec (
     childTaskRefOf,
     ijsonNatural,
@@ -164,7 +163,7 @@ artifactData = \case
                         <> "size_bytes" .= file.ref.size.bytes
                     )
                 )
-    Registry.Url kind uri ->
+    Url kind uri ->
         "artifact_kind" .= urlKindText kind
             <> pair "location" (pairs (tag "url" <> "url" .= uriText uri))
 
@@ -185,7 +184,7 @@ artifactOf obj = do
                                     <*> (Size <$> (location .: "size_bytes" >>= ijsonNatural))
                                 )
                 "url" ->
-                    Registry.Url
+                    Url
                         <$> named "url artifact kind" (parseByName urlKindText) kind
                         <*> (location .: "url" >>= named "absolute URI" parseUri)
                 other -> unknownCase "location" other

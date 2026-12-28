@@ -142,7 +142,7 @@ import Numeric.Natural (Natural)
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
 import Run.Catalog (AnyStep (..), KnownLayer, Layer (..), stepNamed)
 import Run.Event (
-    Event (OfGap, OfQuestion, OfWorkgraph),
+    Event (OfEngine, OfGap, OfQuestion, OfWorkgraph),
     tookIn,
  )
 import Run.Event qualified as Event
@@ -870,7 +870,7 @@ runsStep steps agent (AnyStep _ (SomeStep s)) = case (row steps s).runner of
 triage :: AgentRole -> Token -> Either Refusal Typed
 triage agent token = do
     line <- tokenAsLine token
-    Right (Typed [Event.OfEngine (Event.WorkerHandedBack agent line)] (Just line))
+    Right (Typed [OfEngine (Event.WorkerHandedBack agent line)] (Just line))
 
 -- | The token as line 1 says it.
 tokenAsLine :: Token -> Either Refusal OneLine
