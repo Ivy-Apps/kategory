@@ -28,6 +28,7 @@ import Data.Text (Text)
 import Engine.Graph.Step (EventName, Outcome, SomeOutcome (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
 import Engine.Graph.Stored.Step.Pick qualified as Pick
+import Engine.Run.Stored.Event (Note (..), RefusalCode (..))
 import Engine.Testlib.ChildGen (genChild, genSaid, genStop)
 import Engine.Testlib.SpanGen (
     genAgentGone,
@@ -38,6 +39,11 @@ import Engine.Testlib.SpanGen (
  )
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
 import Facts.Gaps.Testlib.GapGen (genGap, genGapMove)
+import Facts.Notes.Data.Stored.Instruction (
+    About (..),
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Notes.Testlib.StopgapGen (genStopgapAt)
 import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
 import Facts.Planning.Data.Stored.Step.Plan (
@@ -47,6 +53,11 @@ import Facts.Planning.Data.Stored.Step.Plan (
  )
 import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Decider (
+    Decider (..),
+    Proof (..),
+    ProofSource (..),
+ )
 import Facts.Questions.Data.Stored.Question (Above (..), Kind, Question (..))
 import Facts.Questions.Testlib.QuestionGen (
     genAbove,
@@ -61,7 +72,7 @@ import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (..))
 import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
 import Facts.Review.Logic.Seed (Tier (..), Tiered (..), noFacts)
-import Facts.Review.Logic.Verification (Quote (..), VerifierGroup (..))
+import Facts.Review.Logic.Verification (VerifierGroup (..))
 import Facts.Review.Testlib.CauseGen (genCauseId, genListing, genOwner)
 import Facts.Review.Testlib.FindingGen qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genFacts, genPlaced, genSlot, genTier)
@@ -96,6 +107,8 @@ import Run.Testlib.SessionGen (
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (EventRef (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Quote (Quote (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (nonBlankText)
 import Shared.Testlib.ArtifactGen (genEpicName, genSha)
 import Shared.Testlib.IdGen (

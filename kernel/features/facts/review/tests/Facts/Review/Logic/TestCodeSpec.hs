@@ -6,7 +6,6 @@ import Data.Text qualified as Text
 import Facts.Review.Data.Stored.Finding (
     Lines,
     Location (..),
-    lineNumber,
     linesEnd,
     linesStart,
     locationPath,
@@ -28,7 +27,7 @@ import Hedgehog (Gen, assert, eval, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Path, parsePath)
+import Shared.Stored.FilePath (Path, lineNumber, parsePath)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

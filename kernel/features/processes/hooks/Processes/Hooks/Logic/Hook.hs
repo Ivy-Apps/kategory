@@ -180,6 +180,7 @@ import Engine.Graph.Step (
     stepName,
  )
 import Engine.Plan.Work (Kind (..))
+import Engine.Run.Stored.Event (Session (..))
 import Engine.Run.Stored.Span (
     Checkout,
     Harness,
@@ -231,7 +232,6 @@ import Run.Codec (ijsonNatural, modelOf, responseModelOf, watchdogWaitOf)
 import Run.Event (
     Envelope (..),
     Event (HandedOver, Observed, Restarted, SessionStarted, Took),
-    Session (..),
     Source (..),
     tookEvent,
     tookIn,

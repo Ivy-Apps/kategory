@@ -36,6 +36,7 @@ import Effectful (Eff, runPureEff, (:>))
 import Effectful.Exception (throwIO, try)
 import Effectful.State.Static.Local (evalState, get, put)
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (Note (..), RefusalCode (..), Start (..))
 import Engine.Run.Stored.Principal (
     ChildTask (..),
     Link (..),
@@ -65,14 +66,7 @@ import Hedgehog (PropertyT, annotateShow, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Run.Codec (eventType)
-import Run.Event (
-    Envelope (..),
-    Event (..),
-    Note (..),
-    RefusalCode (..),
-    Source (..),
-    Start (..),
- )
+import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.EventCodec (eventRow, runRow)
 import Run.Fold (Append (..), append, replay)
 import Run.Fold qualified as Fold

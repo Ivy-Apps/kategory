@@ -6,6 +6,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (Note (..), RefusalCode (..))
 import Facts.Notes.Data.Stored.Stopgap
 import Facts.Notes.Testlib.StopgapGen (
     genStopgapAt,
@@ -15,7 +16,7 @@ import Facts.Notes.Testlib.StopgapGen (
 import Hedgehog (Gen, PropertyT, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Event (Event (..), Note (..), RefusalCode (..))
+import Run.Event (Event (..))
 import Run.Fold (Refusal (..), RunState (..), replay)
 import Run.Lifecycle (Barred (..))
 import Run.Testlib.LogLines (logOf, started)

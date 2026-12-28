@@ -111,6 +111,7 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Notes.Data.Stored.Instruction (Instruction (..))
 import Facts.Notes.Data.Stored.Stopgap (
     StopgapAt (..),
     parseStopgapKey,
@@ -163,7 +164,7 @@ import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
 import Run.Codec qualified as Codec
-import Run.Event (Event (..), Instruction (..), tookIn)
+import Run.Event (Event (..), tookIn)
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
 import Run.Strictness (Strictness (..), byHand)
@@ -171,6 +172,7 @@ import Shared.List (lastMaybe)
 import Shared.Show (spanText)
 import Shared.Stored.Artifact (FileKind, parseUri, uriRule)
 import Shared.Stored.Artifact qualified as Artifact
+import Shared.Stored.FilePath qualified as Finding (parseLine)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Fuel (Area, choices, parseByName, parseFuel)
 import Shared.Stored.IJson (IJsonRefusal (..), ijsonCap, parseIJson)

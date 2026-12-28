@@ -75,6 +75,7 @@ import Engine.Graph.Step (
 import Engine.Plan.Work (Breakdown (..), ChildRun (child), Work (..), asWork)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (run))
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Principal (
     ChildTask (..),
     Link (..),
@@ -94,8 +95,14 @@ import Facts.Gaps.Data.Stored.Gap (
     severityText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Notes.Data.Stored.Instruction (Instruction (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Decider (
+    Decider (..),
+    Proof (..),
+    ProofSource (..),
+ )
 import Facts.Questions.Data.Stored.Question (
     Question (..),
     byWeight,
@@ -110,7 +117,6 @@ import Facts.Review.Data.Stored.Finding (
     Decision (..),
     Finding (..),
     findingIdText,
-    lineText,
     locationPath,
     locationText,
  )
@@ -160,18 +166,7 @@ import Processes.Hooks.Logic.Hook (
  )
 import Run.Catalog (AnyStep (..))
 import Run.Codec (stopText)
-import Run.Event (
-    Decider (..),
-    Envelope (..),
-    Event (Observed, SelfResumed),
-    Instruction (..),
-    Proof (..),
-    ProofSource (..),
-    RunLabel,
-    Start (..),
-    labelsOf,
-    runLabelText,
- )
+import Run.Event (Envelope (..), Event (Observed, SelfResumed), labelsOf)
 import Run.Fold (
     Answer (..),
     Holder (..),
@@ -203,7 +198,7 @@ import Run.Table (
  )
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (AbsPath, absPathText, uriText)
-import Shared.Stored.FilePath (pathText)
+import Shared.Stored.FilePath (lineText, pathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (Fleet),
@@ -223,6 +218,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.Problem (problemText)
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch,

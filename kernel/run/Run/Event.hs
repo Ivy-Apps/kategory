@@ -24,13 +24,8 @@ module Run.Event (
     sessionText,
     Digest (..),
     Event (..),
-    Start (..),
-    epochDeadline,
-    childDeadline,
-    Handover (..),
     HandoverReason (..),
     AgentGone (..),
-    Session (..),
     Harness (..),
     parseHarness,
     Model (..),
@@ -56,14 +51,11 @@ module Run.Event (
     Parent (..),
     Link (..),
     Op (..),
-    Reply (..),
     AgentRole (..),
     roleText,
     Stop (..),
     StopCause (..),
     StopReason (..),
-    Note (..),
-    RefusalCode (..),
     AnyOutcome,
     stepTook,
     tookIn,
@@ -101,24 +93,14 @@ module Run.Event (
     tasksInOrder,
     builtOn,
     Child (..),
-    AgentLaunch (..),
     launches,
     ChildTask (..),
     Said (..),
     Waiting (..),
     SliceId,
-    Decider (..),
-    Proof (..),
-    ProofSource (..),
-    Instruction (..),
-    About (..),
-    InstructionKind (..),
     Verbatim,
     parseVerbatim,
     verbatimText,
-    RunLabel,
-    parseRunLabel,
-    runLabelText,
     labelsOf,
     isObservation,
     artifactsOf,
@@ -129,15 +111,12 @@ module Run.Event (
     placeOf,
 ) where
 
-import Data.Char (isAlphaNum, isAscii, isDigit)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
-import Data.Text qualified as Text
-import Data.Time (UTCTime, addUTCTime, diffUTCTime)
-import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
+import Data.Time (UTCTime)
 import Engine.Graph.Effect (Waiting (..))
 import Engine.Graph.Flow (AgentRole (..), ScopePath, qualifyEvent, roleText)
 import Engine.Graph.Step (EventName, Outcome, StateName (..))
@@ -147,6 +126,15 @@ import Engine.Run.Stored.Child (
     Stop (..),
     StopCause (..),
     StopReason (..),
+ )
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    Note (..),
+    RefusalCode (..),
+    Session (..),
+    Start (..),
+    childDeadline,
+    epochDeadline,
  )
 import Engine.Run.Stored.Principal (
     ChildTask (..),
@@ -180,10 +168,20 @@ import Engine.Run.Stored.Span (
  )
 import Facts.Feedback.Data.Stored.Feedback (Sentiment)
 import Facts.Gaps.Data.Stored.Gap (Gap, GapMove, GapSource)
+import Facts.Notes.Data.Stored.Instruction (
+    About (..),
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt)
 import Facts.Questions.Data.Stored.Asking (Asking (..))
+import Facts.Questions.Data.Stored.Decider (
+    Decider (..),
+    Proof (..),
+    ProofSource (..),
+ )
 import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (Above, Proposal, Reply (..))
+import Facts.Questions.Data.Stored.Question (Above, Proposal)
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
 import Facts.Review.Data.Stored.Finding qualified as Review
 import Facts.Review.Data.Stored.Reviewer (ReviewerId)
@@ -191,15 +189,13 @@ import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Review.Data.Stored.Slot (Placed, Slot)
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Verification (Quote, Verification, VerifierGroup)
-import Facts.Workgraph.Data.Stored.Slice (
-    Slice (..),
-    SliceMove (..),
- )
+import Facts.Review.Logic.Verification (Verification, VerifierGroup)
+import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceMove (..))
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Epic (EpicMove (..))
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (ChiefEvent, PlanFile)
+import Processes.Chief.Data.Stored.Event (ChiefEvent)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (SelfResume)
 import Processes.Hooks.Data.Stored.Observation (Observation)
 import Run.Catalog (AnyOutcome, KnownLayer, outcome, outcomeEvent)
@@ -225,6 +221,8 @@ import Shared.Stored.Id (
     sessionText,
  )
 import Shared.Stored.QId (QId)
+import Shared.Stored.Reply (Reply (..))
+import Shared.Stored.RunLabel (RunLabel (..), parseRunLabel, runLabelText)
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch (..),
@@ -258,8 +256,6 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.Text (OneLine, Verbatim, parseVerbatim, verbatimText)
 import Shared.Stored.Tier (Tier)
-import Shared.Stored.Trigger (Trigger)
-import Text.Read (readMaybe)
 
 {- | The id is not stored: a CLI record's is its run and seq, so only a hook
 record carries one of its own.
@@ -548,174 +544,6 @@ tookIn scope = Took scope . outcome
 tookEvent :: ScopePath -> AnyOutcome -> EventName
 tookEvent scope = qualifyEvent scope . outcomeEvent
 
-{- | The run's environment is data here, read by whoever delivers advice, never
-by the flow: a flow does not branch on who runs it (law Principal-blind).
--}
-data Start = Start
-    { flow :: RunFlow
-    , notes :: FilePath
-    , principal :: Principal
-    , interface :: Set Op
-    , worktree :: AbsPath
-    -- ^ The git top of the directory @init@ ran in.
-    , repo :: Maybe Repo
-    -- ^ The worktree's GitHub repo, when its @origin@ names one.
-    , deadline :: Maybe UTCTime
-    {- ^ When the job that runs it is killed, as @REVIEW_DEADLINE@ told
-    @init@: none for a run with no time budget.
-    -}
-    }
-    deriving stock (Eq, Show)
-
-{- | A run's deadline from @REVIEW_DEADLINE@'s text: whole seconds since
-the Unix epoch, digits only. Any other text is none, which @init@ refuses.
--}
-epochDeadline :: Text -> Maybe UTCTime
-epochDeadline raw
-    -- readMaybe alone takes a sign and spaces.
-    | Text.all isDigit raw =
-        posixSecondsToUTCTime . fromInteger <$> readMaybe (Text.unpack raw)
-    | otherwise = Nothing
-
-{- | When each child of a run that started at this time must have ended,
-under the run's deadline: three quarters of the way there, so the lead
-keeps the last quarter to triage and report. A deadline already past gives
-one past too.
--}
-childDeadline :: UTCTime -> UTCTime -> UTCTime
-childDeadline started deadline =
-    addUTCTime (diffUTCTime deadline started * 3 / 4) started
-
--- | A hand-over to a fresh agent: why, where the work stands, and what to do next.
-data Handover = Handover
-    { reason :: HandoverReason
-    , summary :: Verbatim
-    , next :: NonEmpty Verbatim
-    }
-    deriving stock (Eq, Show)
-
--- | A harness session as its session-start hook saw it.
-data Session = Session
-    { harness :: Harness
-    -- ^ The harness's own name for itself, its adapter's constant.
-    , transcript :: Maybe AbsPath
-    {- ^ The session's transcript file. Optional, unlike #552's Appendix B:
-    a harness that writes none (OpenCode) leaves the key out.
-    -}
-    , launchDir :: Maybe AbsPath
-    {- ^ The directory the session was launched in, which stays put when its
-    shell changes directory: OpenTelemetry's @process.working_directory@ of
-    the harness. A harness that names none leaves the key out. The run's
-    first one is its origin ('Processes.Handover.Logic.Relay.origin').
-    -}
-    , trigger :: Trigger
-    -- ^ Why the session started on this run. Not @source@: an envelope's is who wrote it.
-    , model :: Maybe Model
-    -- ^ The model the harness asked for, when the hook names it.
-    }
-    deriving stock (Eq, Show)
-
--- | A refusal as the reader saw it: its code, what was wrong, and the fix.
-data Note = Note {code :: RefusalCode, message :: Text, fix :: Text}
-    deriving stock (Eq, Show)
-
-{- | A refusal's stable snake_case name, low-cardinality like OpenTelemetry's
-@error.type@: one per refusal constructor, never @other@.
--}
-newtype RefusalCode = RefusalCode {codeText :: Text}
-    deriving stock (Eq, Ord, Show)
-
-{- | An agent launched in a session of its own: the repo and worktree it
-works in, its branch, its session's title and id. The id ties it to the runs
-it starts: it may leave its worktree.
--}
-data AgentLaunch = AgentLaunch
-    { repo :: Repo
-    , worktree :: AbsPath
-    , branch :: Branch
-    , title :: NonBlank
-    -- ^ As logged: an older one may be no title a launcher can pass on.
-    , session :: SessionId
-    }
-    deriving stock (Eq, Show)
-
--- | Who decided an answer, whoever wrote it down.
-data Decider
-    = -- | Given in the run's own session, or handed down by its parent run: not relayed by chief.
-      InAgentSession
-    | -- | The user, through chief, in these words.
-      UserSaid Verbatim
-    | -- | Chief on its own, on this proof.
-      ByProof Proof
-    deriving stock (Eq, Show)
-
-{- | Why chief may answer for the user: a quote of the user's from a source,
-and the opinion chief asked for. The run is stored once, so the source and
-the opinion are never of two runs.
--}
-data Proof = Proof
-    { chief :: RunId
-    , foundIn :: ProofSource
-    -- ^ Not @source@: that is the 'Envelope' field.
-    , quote :: Quote
-    , opinion :: Maybe Natural
-    -- ^ The seq of the opinion's line in chief's run. None: a permission carried it.
-    }
-    deriving stock (Eq, Show)
-
--- | Where a proof's quote stands.
-data ProofSource
-    = -- | The 'Instructed' line at this seq of chief's run.
-      InstructedLine Natural
-    | {- | The permission line at this seq of chief's run, for a plan's confirm,
-      with the plan file as it was when the answer was recorded.
-      -}
-      PermittedPlan Natural PlanFile
-    | -- | A line of a file, as the repo holds it at this commit.
-      RepoFile Repo Sha Review.Path Review.Line
-    deriving stock (Eq, Show)
-
-{- | What the user told the run to keep to, of this kind, in the user's own
-words, and the question it is about, if chief relayed it as a reply to one.
-Only a rule is about a question: the decoder refuses any other kind.
--}
-data Instruction = Instruction
-    { kind :: InstructionKind
-    , text :: Verbatim
-    , about :: Maybe About
-    }
-    deriving stock (Eq, Show)
-
--- | The question the user's words are about, and the reply they give it.
-data About = About {question :: QId, reply :: Reply}
-    deriving stock (Eq, Show)
-
-{- | A label on a note, question or artifact, which a later read selects by
-(@state sql@ over @labels@). Its syntax is a Kubernetes label value's, though
-never empty: 1 to 63 ASCII letters, digits, @-@, @_@ or @.@, a letter or digit
-at each end. Case counts. Built by 'parseRunLabel' alone. Named apart from
-the @Label@ of a summand in a flow ("Engine.Graph.Flow") and of a picked
-row ('Label').
--}
-newtype RunLabel = RunLabel Text
-    deriving stock (Eq, Ord, Show)
-
-parseRunLabel :: Text -> Maybe RunLabel
-parseRunLabel raw = case (Text.uncons raw, Text.unsnoc raw) of
-    (Just (first, _), Just (_, final))
-        | Text.length raw <= 63
-        , alphaNum first
-        , alphaNum final
-        , Text.all inner raw ->
-            Just (RunLabel raw)
-    _ -> Nothing
-  where
-    alphaNum c = isAscii c && isAlphaNum c
-    inner c = alphaNum c || c `elem` ['-', '_', '.']
-
-runLabelText :: RunLabel -> Text
-runLabelText (RunLabel text) = text
-
 -- | The labels an event carries: a note's, a question's or an artifact's; none on any other.
 labelsOf :: Event -> Set RunLabel
 labelsOf = \case
@@ -879,14 +707,6 @@ isObservation = \case
     RequirementJudged {} -> False
     SelfResumed {} -> False
     Chief {} -> False
-
--- | What an instruction sets: the run's goal, its scope, a rule to keep, or a permission.
-data InstructionKind
-    = GoalInstruction
-    | ScopeInstruction
-    | RuleInstruction
-    | PermissionInstruction
-    deriving stock (Bounded, Enum, Eq, Show)
 
 -- | The artifacts these lines log, each with its seq.
 artifactsOf :: (Foldable t) => t Envelope -> [(Natural, Artifact)]

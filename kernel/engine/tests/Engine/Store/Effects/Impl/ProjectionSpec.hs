@@ -58,6 +58,7 @@ import Engine.Run.Stored.Child (
     StopCause (..),
     StopReason (..),
  )
+import Engine.Run.Stored.Event qualified as Started (Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
@@ -92,6 +93,10 @@ import Facts.Gaps.Data.Stored.Gap (Evidence (..), Gap (..), Tracked (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Gaps.View.Table (GapRow (..), evidenceInserts, gapInsert)
+import Facts.Notes.Data.Stored.Instruction qualified as Event (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Notes.Data.Stored.Stopgap (Stopgap (..), StopgapAt (..))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Data.Derived.Pending (Waits (..))
@@ -103,7 +108,6 @@ import Facts.Questions.Data.Stored.Question (
     Kind (..),
     Proposal (..),
     Question (..),
-    Reply (..),
  )
 import Facts.Questions.View.Table (
     AnswerRow (..),
@@ -158,6 +162,7 @@ import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Codec (taskStateKind)
 import Run.Event (
     Envelope (..),
@@ -186,12 +191,10 @@ import Run.Event (
         TaskMoved,
         UserNeeded
     ),
-    Handover (..),
     Source (..),
     stepTook,
  )
 import Run.Event qualified as Event
-import Run.Event qualified as Started (Start (..))
 import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
 import Run.Role (graphOf)
@@ -228,6 +231,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.LineCounts (LineCounts (LineCounts), Lines (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch (..),

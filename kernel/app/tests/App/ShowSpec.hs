@@ -25,6 +25,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf16LE)
 import Engine.Graph.Flow (AgentRole (..), Runner (..))
 import Engine.Graph.Step (StateName (..))
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -65,7 +66,6 @@ import Run.Event (
         Started,
         Took
     ),
-    Start (..),
  )
 import Run.Fold (RunState (..), Worker (..))
 import Run.Job (BriefPart (..), Job (..), Prompted (..))

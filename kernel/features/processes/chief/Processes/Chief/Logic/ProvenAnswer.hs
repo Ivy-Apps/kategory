@@ -41,31 +41,30 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..))
+import Engine.Run.Stored.Event (AgentLaunch (..))
 import Engine.Run.Stored.Span (
     SpanEnding (..),
     SpanStart (..),
     TokenWord (ReadyWord),
  )
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (PermissionInstruction),
+ )
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself), Asking (..))
+import Facts.Questions.Data.Stored.Decider (Proof (..), ProofSource (..))
 import Facts.Questions.Data.Stored.Question (Kind (..), Question (..))
-import Facts.Review.Data.Stored.Finding (lineFrom)
-import Facts.Review.Logic.Verification (Quote, quotes)
+import Facts.Review.Logic.Verification (quotes)
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), everyRun, keptLines, unread)
 import Processes.Chief.Logic.RelayedAnswer (askingOf)
 import Processes.Chief.Logic.Waiting (Typed (..), TypedAnswer (..), wholeAnswer)
 import Processes.Handbacks.Logic.Handback (lineOneWord, tokenPayload)
 import Run.Caller (OwnRun (..), ownRun)
 import Run.Event (
-    AgentLaunch (..),
     Envelope (..),
     Event (RetaggedSecurity),
-    Instruction (..),
-    InstructionKind (PermissionInstruction),
-    Proof (..),
-    ProofSource (..),
     artifactsOf,
     endsOf,
     launches,
@@ -80,9 +79,11 @@ import Shared.Stored.Artifact (
     FileRef (..),
  )
 import Shared.Stored.Artifact qualified as Artifact (FileKind (Plan))
-import Shared.Stored.FilePath (FileAt (..), Path)
+import Shared.Stored.FilePath (FileAt (..), Path, lineFrom)
 import Shared.Stored.Id (RunId, SessionId)
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.Quote (Quote)
 import Shared.Stored.StepArtifact (
     NonBlank,
     Repo,

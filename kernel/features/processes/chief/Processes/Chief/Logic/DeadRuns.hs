@@ -25,6 +25,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
+import Engine.Run.Stored.Event (Start (..))
 import Facts.Questions.Data.Stored.Question (Question (qid))
 import Processes.Chief.Logic.ChiefArchive (
     Kept,
@@ -55,7 +56,7 @@ import Processes.Chief.Logic.Waiting (
     unmoved,
     usersRoots,
  )
-import Run.Event (Envelope (..), Event (SessionStarted), Start (..))
+import Run.Event (Envelope (..), Event (SessionStarted))
 import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold
 import Shared.Show (onOneLine, spanText)

@@ -55,7 +55,6 @@ import Facts.Review.Logic.Handback (
 import Facts.Review.Logic.Verification (
     Evidence (..),
     FixVerdict (..),
-    Quote (..),
     Reach (..),
     Verification (..),
     quoteRefusal,
@@ -87,6 +86,7 @@ import Hedgehog (Gen, forAll, tripping, (/==), (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Shared.Stored.FilePath (Path, pathText)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Judgement (..),

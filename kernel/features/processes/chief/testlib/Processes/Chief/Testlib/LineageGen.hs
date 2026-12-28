@@ -37,6 +37,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Weight (Weight (Important))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone, ReadyDone))
@@ -59,7 +60,7 @@ import Processes.Hooks.Data.Stored.Observation (
     SessionEndReason (EndedByChiefsClose, EndedByLogout),
  )
 import Run.Event hiding (Url)
-import Run.Event qualified as Event (Start (..), Url (..))
+import Run.Event qualified as Event (Url (..))
 import Run.Fold (RunState (..))
 import Run.Fold qualified as Fold (over)
 import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)

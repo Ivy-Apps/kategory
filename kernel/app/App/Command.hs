@@ -162,6 +162,12 @@ import Engine.Graph.Step (
  )
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopReason)
+import Engine.Run.Stored.Event (
+    AgentLaunch (AgentLaunch),
+    Note (..),
+    RefusalCode (..),
+    Start (flow),
+ )
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Query (
@@ -188,7 +194,6 @@ import Facts.Questions.Data.Stored.Question (
     Kind,
     Proposal (..),
     Question (..),
-    Reply (..),
     Route (..),
     kindName,
     replyWords,
@@ -201,7 +206,6 @@ import Facts.Review.Data.Stored.Finding (
     Undecided (..),
     concernIdText,
     findingIdText,
-    lineText,
     locationText,
     parseConcernId,
     pathFromTop,
@@ -222,7 +226,7 @@ import Facts.Review.Logic.Seed (
     tierChoices,
     tieredBy,
  )
-import Facts.Review.Logic.Verification (Quote (..), VerifierGroup)
+import Facts.Review.Logic.Verification (VerifierGroup)
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Workgraph.Data.Stored.Slice (
     Slice (Slice, id, job),
@@ -273,6 +277,7 @@ import Processes.Chief.Logic.Waiting qualified as Waiting
 import Processes.Chief.View.Inbox qualified as Inbox (help)
 import Processes.Chief.View.Open qualified as Open (help)
 import Processes.Chief.View.RenderActs qualified as Acts (help)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Logic.Relay (
     EndWait,
     endWaitName,
@@ -293,7 +298,6 @@ import Run.Catalog qualified as Catalog
 import Run.Codec (handoverReasonText, reasonText, stopText)
 import Run.Codec qualified as Codec
 import Run.Event (
-    AgentLaunch (AgentLaunch),
     Event (
         CauseOwned,
         FedBack,
@@ -309,12 +313,6 @@ import Run.Event (
         TaskDropped,
         Took
     ),
-    Handover (..),
-    Note (..),
-    RefusalCode (..),
-    RunLabel,
-    Start (flow),
-    parseRunLabel,
  )
 import Run.Event qualified as Event
 import Run.Fold (
@@ -351,7 +349,7 @@ import Shared.Stored.Artifact (
     uriText,
     urlKindText,
  )
-import Shared.Stored.FilePath (pathText)
+import Shared.Stored.FilePath (lineText, pathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     ReviewedFlow (..),
@@ -392,6 +390,9 @@ import Shared.Stored.Id (
 import Shared.Stored.Problem (Problem)
 import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, parseQId, qidText)
+import Shared.Stored.Quote (Quote (..))
+import Shared.Stored.Reply (Reply (..))
+import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.StepArtifact (
     Base,
     Branch (..),

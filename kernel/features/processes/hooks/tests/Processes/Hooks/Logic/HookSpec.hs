@@ -29,6 +29,7 @@ import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (Node (..), OpenGraph (..), Place (..))
 import Engine.Graph.Step (StateName (..), stepName)
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (Session (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -80,7 +81,6 @@ import Run.Event (
         Took,
         Voided
     ),
-    Session (..),
     Source (..),
     stepTook,
  )

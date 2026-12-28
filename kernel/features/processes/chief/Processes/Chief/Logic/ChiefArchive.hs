@@ -101,6 +101,7 @@ import Engine.Run.Stored.Child (
     StopCause (..),
     StopReason (..),
  )
+import Engine.Run.Stored.Event (AgentLaunch (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (Harness (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
@@ -130,14 +131,7 @@ import Processes.Handover.Data.Stored.SelfResume (
  )
 import Processes.Hooks.Logic.Hook (Claim (..), latestClaim)
 import Run.Codec (reasonText, stopText)
-import Run.Event (
-    AgentLaunch (..),
-    Envelope (..),
-    Event (SelfResumed, SessionStarted),
-    Session (..),
-    Start (..),
-    placeOf,
- )
+import Run.Event (Envelope (..), Event (SelfResumed, SessionStarted), placeOf)
 import Run.Fold (ChildId (..), Open (..), RunState (..))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))

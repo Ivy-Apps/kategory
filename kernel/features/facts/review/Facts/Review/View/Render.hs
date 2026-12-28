@@ -80,7 +80,6 @@ import Facts.Review.Data.Stored.Finding (
     DropReason (..),
     Finding (..),
     FindingId,
-    Line,
     Lines,
     Location (..),
     Marker (..),
@@ -104,9 +103,6 @@ import Facts.Review.Data.Stored.Finding (
     dropsOutside,
     firstRound,
     judgementVerdict,
-    lineFrom,
-    lineNumber,
-    lineText,
     linesEnd,
     linesStart,
     linesText,
@@ -144,7 +140,6 @@ import Facts.Review.Logic.Verification (
     Evidence (..),
     GroupStanding,
     Proof (..),
-    Quote (..),
     Reach (..),
     Treatment,
     Unchecked (..),
@@ -166,9 +161,18 @@ import Network.URI (escapeURIString, isUnreserved, unEscapeString)
 import Numeric.Natural (Natural)
 import Shared.Show (counted)
 import Shared.Stored.Artifact (sha256Of, sha256Text)
-import Shared.Stored.FilePath (Path, parsePath, pathText)
+import Shared.Stored.FilePath (
+    Line,
+    Path,
+    lineFrom,
+    lineNumber,
+    lineText,
+    parsePath,
+    pathText,
+ )
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel, fuelLabel, parseByName)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.RequirementId (RequirementId, requirementIdText)
 import Shared.Stored.StepArtifact (
     Judgement (..),

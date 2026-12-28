@@ -11,7 +11,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Questions.Data.Stored.Question (Question (..), kindName)
-import Processes.Chief.Data.Stored.Event (ItemKey (..), PlanFile (..))
+import Processes.Chief.Data.Stored.Event (ItemKey (..))
 import Processes.Chief.Logic.Inbox (
     Answerer (..),
     Item (..),
@@ -46,6 +46,7 @@ import Shared.Show (onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.Id (Digest (..), SessionId (..), runIdText)
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (repoText, shaText, urlText)
 import Shared.Stored.Text (oneLineText)

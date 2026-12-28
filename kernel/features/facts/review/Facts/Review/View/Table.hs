@@ -38,7 +38,6 @@ import Facts.Review.Data.Stored.Finding (
     dropReasonCaseText,
     findingIdText,
     lane,
-    lineNumber,
     linesStart,
     roundNumber,
     severityName,
@@ -56,7 +55,7 @@ import Facts.Review.Logic.Log (
     ReviewLog (..),
     Triage (..),
  )
-import Shared.Stored.FilePath (pathText)
+import Shared.Stored.FilePath (lineNumber, pathText)
 import Shared.Stored.Id (RunId, SpanId (..))
 import Shared.Stored.StepArtifact (nonBlankText)
 

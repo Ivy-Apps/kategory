@@ -90,10 +90,14 @@ library shared
     Shared.Stored.LineCounts
     Shared.Stored.Login
     Shared.Stored.MergedTree
+    Shared.Stored.PlanFile
     Shared.Stored.Problem
     Shared.Stored.PrSource
     Shared.Stored.QId
+    Shared.Stored.Quote
+    Shared.Stored.Reply
     Shared.Stored.RequirementId
+    Shared.Stored.RunLabel
     Shared.Stored.StepArtifact
     Shared.Stored.Text
     Shared.Stored.Tier
@@ -136,6 +140,7 @@ library engine
     Engine.Run.Rung
     Engine.Run.Stored.Child
     Engine.Run.Stored.Concern
+    Engine.Run.Stored.Event
     Engine.Run.Stored.Principal
     Engine.Run.Stored.Span
     Engine.Run.Stored.Weight
@@ -358,7 +363,10 @@ library facts-gaps
 library facts-notes
   import:          shared-properties
   hs-source-dirs:  features/facts/notes
-  exposed-modules: Facts.Notes.Data.Stored.Stopgap
+  exposed-modules:
+    Facts.Notes.Data.Stored.Instruction
+    Facts.Notes.Data.Stored.Stopgap
+
   build-depends:
     , kategory:shared
     , text
@@ -384,6 +392,7 @@ library facts-questions
     Facts.Questions.Data.Derived.Pending
     Facts.Questions.Data.Stored.Asking
     Facts.Questions.Data.Stored.Codec
+    Facts.Questions.Data.Stored.Decider
     Facts.Questions.Data.Stored.Need
     Facts.Questions.Data.Stored.Question
     Facts.Questions.View.Table
@@ -568,7 +577,6 @@ library processes-chief-stored
   hs-source-dirs:  features/processes/chief/stored
   exposed-modules: Processes.Chief.Data.Stored.Event
   build-depends:
-    , kategory:facts-questions
     , kategory:shared
     , text
     , time
@@ -584,7 +592,10 @@ library processes-handbacks-stored
 library processes-handover-stored
   import:          shared-properties
   hs-source-dirs:  features/processes/handover/stored
-  exposed-modules: Processes.Handover.Data.Stored.SelfResume
+  exposed-modules:
+    Processes.Handover.Data.Stored.Handover
+    Processes.Handover.Data.Stored.SelfResume
+
   build-depends:
     , kategory:engine
     , kategory:shared
@@ -804,6 +815,7 @@ library facts-questions-testlib
     , hedgehog
     , kategory:engine
     , kategory:facts-questions
+    , kategory:shared
     , kategory:shared-testlib
 
 library facts-requirements-testlib
@@ -1041,6 +1053,7 @@ library engine-tests
     , kategory:flows-engineer
     , kategory:flows-tenx
     , kategory:joined-run
+    , kategory:processes-handover-stored
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
@@ -1538,9 +1551,9 @@ library processes-chief-tests
     , kategory:facts-delivery
     , kategory:facts-gaps
     , kategory:facts-gaps-testlib
+    , kategory:facts-notes
     , kategory:facts-questions
     , kategory:facts-questions-testlib
-    , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib

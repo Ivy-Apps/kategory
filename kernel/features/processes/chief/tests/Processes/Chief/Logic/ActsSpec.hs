@@ -3,11 +3,8 @@ module Processes.Chief.Logic.ActsSpec (spec) where
 
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Facts.Questions.Data.Stored.Asking (Asker (ChildRun))
-import Facts.Questions.Data.Stored.Question (
-    Above (TheUser),
-    Kind (Pick),
-    Reply (Chose),
- )
+import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
+import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -22,10 +19,8 @@ import Processes.Chief.Logic.Inbox (
 import Processes.Chief.Testlib.InboxGen (r1)
 import Processes.Chief.Testlib.LineageGen (engineer, rootOf)
 import Run.Event (
-    Decider (..),
     Envelope (..),
     Event (Answered, Chief, Forwarded),
-    ProofSource (..),
     Source (Cli, Hook),
  )
 import Run.Event qualified as Event (SessionId (..))
@@ -35,6 +30,7 @@ import Run.Testlib.LogLines (lineOf)
 import Shared.Stored.Artifact (sha256Of)
 import Shared.Stored.Id (Digest (..), EventRef (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Testlib.Spelled (absolutePath, oneLine, runId, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

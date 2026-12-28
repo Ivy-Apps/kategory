@@ -6,24 +6,20 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..))
+import Facts.Questions.Data.Stored.Decider qualified as Event (Proof (..))
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
-import Facts.Review.Logic.Verification (Quote (..))
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (PlanFile (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
 import Processes.Chief.Logic.ProvenAnswer
 import Processes.Chief.Testlib.LineageGen (led, logsFile, rootOf)
 import Run.Event hiding (Proof (..), Task (..))
-import Run.Event qualified as Event (
-    Proof (..),
-    SpanStart (..),
-    Start (..),
- )
+import Run.Event qualified as Event (SpanStart (..))
 import Run.Testlib.EventGen (answeredHere, asksAt, asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead)
@@ -31,7 +27,9 @@ import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Stored.Artifact (FileKind (Notes, Plan), sha256Of)
 import Shared.Stored.FilePath (FileAt (..), Path)
+import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
+import Shared.Stored.Quote (Quote (..))
 import Shared.Testlib.Spelled (absolutePath, oneLine, runId, titled, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

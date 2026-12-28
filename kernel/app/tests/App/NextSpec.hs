@@ -24,6 +24,7 @@ import Engine.Graph.Graph (Node (..), Place (..), placeName, places)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Lead))
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf, genSaid)
 import Engine.Testlib.SpanGen (genAgentGone)
@@ -61,7 +62,6 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handover.Logic.Relay qualified as Relay
 import Run.Event hiding (Stopped)
-import Run.Event qualified as Event (Start (..))
 import Run.Fold (
     RunState (..),
     Triaging (..),

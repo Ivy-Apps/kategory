@@ -66,6 +66,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason)
+import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Facts.Review.Logic.Gather (repoNamed)
 import Facts.Workgraph.Logic.Epic (OpenEpic (..))
@@ -90,13 +91,7 @@ import Processes.Hooks.Logic.Hook (
     resumePrompt,
  )
 import Run.Caller (OwnRun (..))
-import Run.Event (
-    AgentLaunch (..),
-    Envelope (..),
-    Event (SelfResumed),
-    Start (..),
-    placeOf,
- )
+import Run.Event (Envelope (..), Event (SelfResumed), placeOf)
 import Run.Fold (RunState (..), standingOf)
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))

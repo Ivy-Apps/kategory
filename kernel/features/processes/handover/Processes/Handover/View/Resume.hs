@@ -72,6 +72,7 @@ import Engine.Run.Stored.Child (
     Stop (..),
     StopCause (..),
  )
+import Engine.Run.Stored.Event (Session (..), Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
 import Engine.Run.Stored.Span (Harness (..), SpanStart (..), TokenWord (..))
 import Facts.Gaps.Data.Stored.Gap (
@@ -79,6 +80,11 @@ import Facts.Gaps.Data.Stored.Gap (
     Severity (Blocker),
     Tracked (..),
     isOpen,
+ )
+import Facts.Notes.Data.Stored.Instruction (
+    About (..),
+    Instruction (..),
+    InstructionKind (GoalInstruction),
  )
 import Facts.Notes.Data.Stored.Stopgap (
     Stopgap (..),
@@ -100,6 +106,7 @@ import Facts.Workgraph.Logic.Epic (Epic (..), ReadyEpic (..), stageName)
 import Facts.Workgraph.Logic.Task (TaskWork, childTaskId, pullRequest)
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.View.Packet (
     Cost (..),
@@ -134,20 +141,7 @@ import Run.Codec (
     stopToken,
     taskStateKind,
  )
-import Run.Event (
-    About (..),
-    Envelope (..),
-    Event (..),
-    Handover (..),
-    Instruction (..),
-    InstructionKind (GoalInstruction),
-    Session (..),
-    Start (..),
-    artifactsOf,
-    placeOf,
-    runLabelText,
-    spansOf,
- )
+import Run.Event (Envelope (..), Event (..), artifactsOf, placeOf, spansOf)
 import Run.Fold (
     Answer (..),
     RunState (..),
@@ -187,6 +181,7 @@ import Shared.Stored.Id (
     runIdText,
  )
 import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.RunLabel (runLabelText)
 import Shared.Stored.StepArtifact (
     RunFlow (Leads),
     Task (..),

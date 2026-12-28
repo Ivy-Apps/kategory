@@ -7,6 +7,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
 import Facts.Questions.Data.Stored.Asking (Asker (..))
 import Facts.Questions.Data.Stored.Question (
@@ -50,9 +51,6 @@ import Processes.Hooks.Data.Stored.Observation (
     Quiet (..),
  )
 import Run.Event hiding (Resumed, Url)
-import Run.Event qualified as Event (
-    Start (..),
- )
 import Run.Fold (RunState (..))
 import Run.Testlib.EventGen (actOn, asksAt, provenBy, ruleAbout)
 import Run.Testlib.LogLines (inSession, lineOf, start)

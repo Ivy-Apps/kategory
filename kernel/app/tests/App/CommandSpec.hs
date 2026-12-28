@@ -51,6 +51,10 @@ import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Store.Query (Group (..), Period (..), Range (..), parseBound)
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
@@ -59,7 +63,6 @@ import Facts.Questions.Data.Stored.Question (
     Above (..),
     Kind (..),
     Proposal (..),
-    Reply (..),
     Route (..),
  )
 import Facts.Review.Data.Stored.Finding qualified as Review
@@ -75,7 +78,6 @@ import Facts.Review.Logic.Seed (
     Tiered (..),
     noFacts,
  )
-import Facts.Review.Logic.Verification (Quote (..))
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Workgraph.Logic.Task qualified as Task
 import Hedgehog (forAll, (===))
@@ -89,6 +91,7 @@ import Processes.Chief.Logic.ProvenAnswer (
     pickedText,
  )
 import Processes.Chief.Logic.Waiting (typedText)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Catalog (
     AnyStep (..),
     historicalSteps,
@@ -99,15 +102,7 @@ import Run.Catalog (
     stepEvents,
     unrecordedEvents,
  )
-import Run.Event (
-    Event (..),
-    Handover (..),
-    Instruction (..),
-    InstructionKind (..),
-    RunLabel,
-    stepTook,
-    tookIn,
- )
+import Run.Event (Event (..), stepTook, tookIn)
 import Run.Fold (Break (..), Refusal (..), RunState (..), childFlowAt)
 import Run.Job (BriefPart (..))
 import Run.Role (drawnDecoders)
@@ -121,6 +116,9 @@ import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (EventRef (..), RunId, SpanId (..), TaskRef (..))
+import Shared.Stored.Quote (Quote (..))
+import Shared.Stored.Reply (Reply (..))
+import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
     Branch (..),
     Commit (..),

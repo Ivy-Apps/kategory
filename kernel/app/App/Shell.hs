@@ -200,6 +200,13 @@ import Engine.Graph.Step (
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    RefusalCode (..),
+    Session (..),
+    Start (..),
+    epochDeadline,
+ )
 import Engine.Run.Stored.Principal (
     ChildTask (..),
     Link (..),
@@ -224,11 +231,17 @@ import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..))
 import Facts.Gaps.Logic.Similar qualified as GapSimilar
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (GoalInstruction),
+ )
 import Facts.Questions.Data.Derived.Pending (
     Pending (asking, waits),
     Waits (..),
  )
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
+import Facts.Questions.Data.Stored.Decider (Decider (..))
+import Facts.Questions.Data.Stored.Decider qualified as Event (Proof (..))
 import Facts.Questions.Data.Stored.Question (
     Above (ParentRun),
     Proposal (..),
@@ -371,6 +384,7 @@ import Processes.Handbacks.Logic.Handback (
     typeHandback,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handover.Data.Stored.Handover (Handover)
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
     SelfResume (..),
@@ -509,20 +523,10 @@ import Run.Codec (eventType, stopText)
 import Run.Codec qualified as Codec
 import Run.Edits qualified as Edits
 import Run.Event (
-    AgentLaunch (..),
-    Decider (..),
     Envelope (..),
     Event (..),
-    Handover,
-    Instruction (..),
-    InstructionKind (GoalInstruction),
-    RefusalCode (..),
-    RunLabel,
-    Session (..),
     Source (..),
-    Start (..),
     artifactsOf,
-    epochDeadline,
     launches,
     placeOf,
     spansOf,
@@ -613,6 +617,7 @@ import Shared.Stored.Artifact (
     urlKindText,
  )
 import Shared.Stored.FilePath (Path)
+import Shared.Stored.FilePath qualified as Finding (Line)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (Fleet),
@@ -640,8 +645,11 @@ import Shared.Stored.Id (
     shardIdText,
  )
 import Shared.Stored.LineCounts (LineCounts (..), changed)
+import Shared.Stored.PlanFile qualified as ChiefEvent (PlanFile (..))
 import Shared.Stored.Problem (Problem (Row, Unmet))
 import Shared.Stored.QId (QId (..), qidText)
+import Shared.Stored.Reply qualified as Ask (Reply (..))
+import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
     Base (OnEpic),
     Branch (..),

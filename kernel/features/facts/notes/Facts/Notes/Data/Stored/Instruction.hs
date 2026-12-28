@@ -1,0 +1,33 @@
+-- | What the user told a run to keep to.
+module Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    About (..),
+    InstructionKind (..),
+) where
+
+import Shared.Stored.QId (QId)
+import Shared.Stored.Reply (Reply)
+import Shared.Stored.Text (Verbatim)
+
+{- | What the user told the run to keep to, of this kind, in the user's own
+words, and the question it is about, if chief relayed it as a reply to one.
+Only a rule is about a question: the decoder refuses any other kind.
+-}
+data Instruction = Instruction
+    { kind :: InstructionKind
+    , text :: Verbatim
+    , about :: Maybe About
+    }
+    deriving stock (Eq, Show)
+
+-- | The question the user's words are about, and the reply they give it.
+data About = About {question :: QId, reply :: Reply}
+    deriving stock (Eq, Show)
+
+-- | What an instruction sets: the run's goal, its scope, a rule to keep, or a permission.
+data InstructionKind
+    = GoalInstruction
+    | ScopeInstruction
+    | RuleInstruction
+    | PermissionInstruction
+    deriving stock (Bounded, Enum, Eq, Show)

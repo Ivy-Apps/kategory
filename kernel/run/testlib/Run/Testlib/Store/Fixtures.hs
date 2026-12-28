@@ -33,6 +33,7 @@ import Effectful.Error.Static (runErrorNoCallStack)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason (..))
+import Engine.Run.Stored.Event (Session (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     HandoverReason (Context),
@@ -75,6 +76,7 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Event (
     Envelope (..),
     Event (
@@ -101,8 +103,6 @@ import Run.Event (
         StopgapSet,
         StopgapUnset
     ),
-    Handover (..),
-    Session (..),
  )
 import Run.Event qualified as Event
 import Run.EventCodec (eventRow, runRow)

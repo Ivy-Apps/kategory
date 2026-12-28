@@ -79,6 +79,7 @@ import Run.Testlib.RunGen (
  )
 import Shared.Show (jsonText)
 import Shared.Stored.Fuel (Fuel (Max))
+import Shared.Stored.Quote qualified as Verification (Quote (..))
 import Shared.Stored.StepArtifact (Picks (..))
 import Shared.Testlib.Golden (golden)
 import Shared.Testlib.Spelled (shardId)

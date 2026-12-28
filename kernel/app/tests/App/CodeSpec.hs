@@ -36,10 +36,12 @@ import Engine.Graph.Step (EventName (..), OutcomeName (..), StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Rung (Rung (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (RefusalCode (..))
 import Engine.Store.Query (SqlRefusal (..))
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
-import Facts.Questions.Data.Stored.Question (Above (..), Kind (..), Reply (..))
+import Facts.Notes.Data.Stored.Instruction (InstructionKind (GoalInstruction))
+import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Questions.Data.Stored.Question qualified as Ask
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
 import Facts.Review.Data.Stored.Finding (
@@ -67,11 +69,7 @@ import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Hooks.Logic.Route (Segment (..), segments, stateCommands)
-import Run.Event (
-    Event (ShardPlanned),
-    InstructionKind (GoalInstruction),
-    RefusalCode (..),
- )
+import Run.Event (Event (ShardPlanned))
 import Run.Fold (Break (..), Refusal (..), Retierable (..), RunState (..))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
@@ -93,6 +91,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId (..), qidText)
+import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (
     EpicName,

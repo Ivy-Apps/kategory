@@ -11,7 +11,6 @@ import Facts.Review.Data.Stored.Finding (
     LineCount (..),
     Location (..),
     atLine,
-    lineNumber,
     spanning,
  )
 import Facts.Review.Logic.DiffLines (
@@ -28,7 +27,7 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Path)
+import Shared.Stored.FilePath (Path, lineNumber)
 import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

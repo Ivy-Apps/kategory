@@ -7,6 +7,7 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (DraftDone))
 import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
@@ -44,10 +45,7 @@ import Processes.Hooks.Data.Stored.Observation (
     WakeReason (Silent),
  )
 import Run.Event hiding (Resumed, Url)
-import Run.Event qualified as Event (
-    Start (..),
-    Url (..),
- )
+import Run.Event qualified as Event (Url (..))
 import Run.Fold (ChildId (..), Open (..))
 import Run.Fold qualified as Fold (RunState (run), over)
 import Run.Testlib.EventGen (genEvent)

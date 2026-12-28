@@ -15,6 +15,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Engine.Graph.Step (stateNameText)
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Store.Projection (Projection)
 import Engine.Store.Table (Insert)
 import Facts.Feedback.View.Table qualified as Feedback
@@ -23,7 +24,7 @@ import Facts.Questions.View.Table qualified as Questions
 import Facts.Review.View.Table qualified as Review
 import Facts.Workgraph.View.Table qualified as Tasks
 import Numeric.Natural (Natural)
-import Run.Event (Envelope (..), Event (..), Source (..), Start (..))
+import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.Fold (
     RunState (..),
     ScopedFan (..),

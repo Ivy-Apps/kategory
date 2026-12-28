@@ -14,7 +14,6 @@ module Facts.Review.Logic.Verification (
     fixVerdictCaseText,
     Evidence (..),
     evidenceLocation,
-    Quote (..),
     quoteText,
     quotes,
     Reason (..),
@@ -50,7 +49,6 @@ import Facts.Review.Data.Stored.Finding (
     Confidence (..),
     Decision (..),
     FindingId,
-    Line,
     Location,
     Severity (..),
     Stage (..),
@@ -65,7 +63,8 @@ import Facts.Review.Data.Stored.Finding (
 import Facts.Review.Logic.Clamp (Capped (..), capped, cappedSeverity, clamp)
 import Facts.Review.Logic.TestCode (Code)
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Path, pathText)
+import Shared.Stored.FilePath (Line, Path, pathText)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.StepArtifact (NonBlank, nonBlankText)
 
 {- | What a verifier found. The severity is its own; a change from triage's
@@ -133,10 +132,6 @@ data Evidence = Evidence {path :: Path, line :: Line, quote :: Quote}
 
 evidenceLocation :: Evidence -> Location
 evidenceLocation evidence = atLine evidence.path evidence.line
-
--- | Text the verifier copied from the evidence's line: one line, not blank.
-newtype Quote = Quote NonBlank
-    deriving stock (Eq, Show)
 
 newtype Reason = Reason NonBlank
     deriving stock (Eq, Show)

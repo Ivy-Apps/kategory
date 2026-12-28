@@ -7,6 +7,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Store.Effects.Impl.Connection (Durability (..))
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Gaps.Testlib.GapGen (bareGap)
@@ -20,7 +21,6 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event
-import Run.Event qualified as Event (Start (..))
 import Run.Fold (RunState (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet, logOf, start)

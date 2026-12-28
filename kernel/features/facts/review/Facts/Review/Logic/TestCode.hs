@@ -31,7 +31,6 @@ import Data.Text qualified as Text
 import Facts.Review.Data.Stored.Finding (
     Lines,
     Location (..),
-    lineFrom,
     linesEnd,
     linesStart,
     locationPath,
@@ -44,7 +43,7 @@ import Facts.Review.Logic.Noise (
     segments,
  )
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Path, pathText)
+import Shared.Stored.FilePath (Path, lineFrom, pathText)
 
 data Code = Test | Production
     deriving stock (Eq, Show)

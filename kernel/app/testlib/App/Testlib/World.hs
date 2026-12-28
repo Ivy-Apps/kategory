@@ -283,6 +283,7 @@ import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Effectful.State.Static.Local (runState)
 import Engine.Graph.Flow (AgentRole (..), roleText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
+import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -332,7 +333,7 @@ import Processes.Hooks.Data.Stored.Observation (
 import Processes.Hooks.Logic.Route (Segment (..), segments)
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
 import Run.Codec (eventType)
-import Run.Event (Envelope (..), Event (..), Source (..), Start (..))
+import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.Event qualified as Task (Task (flow))
 import Run.EventCodec (Decoded (..), decodeRow, eventRow)
 import Shared.Effects.Clock (Clock (..))

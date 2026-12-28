@@ -59,7 +59,6 @@ import Facts.Review.Data.Stored.Finding (
     Finding (..),
     FindingId,
     FindingNo,
-    Line,
     Location (..),
     PlaceRead (..),
     Severity (..),
@@ -72,7 +71,6 @@ import Facts.Review.Data.Stored.Finding (
     findingNoFrom,
     findingNoText,
     findingNosPast,
-    lineFrom,
     linesStart,
     locationPath,
     locationText,
@@ -88,7 +86,6 @@ import Facts.Review.Logic.Verification (
     Evidence (..),
     FixVerdict (..),
     FixVerdictCase (..),
-    Quote (..),
     Reach (..),
     Reason (..),
     Verification (..),
@@ -100,8 +97,9 @@ import Facts.Review.Logic.Verification (
     verificationCaseText,
  )
 import Shared.List (repeated)
-import Shared.Stored.FilePath (Path, parsePath, pathText)
+import Shared.Stored.FilePath (Line, Path, lineFrom, parsePath, pathText)
 import Shared.Stored.Fuel (parseByName)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.RequirementId (
     RequirementId,
     firstId,

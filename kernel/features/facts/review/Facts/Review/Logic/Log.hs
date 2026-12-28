@@ -122,7 +122,6 @@ import Facts.Review.Data.Stored.Finding (
     Finding (..),
     FindingId (..),
     FindingNo,
-    Line,
     LineCount (..),
     Location,
     Round,
@@ -156,7 +155,7 @@ import Facts.Review.Logic.TestCode (Code, TestMarks, codeIn)
 import Facts.Review.Logic.Verification (GroupStanding, Verification)
 import Facts.Review.View.Render (Hunk, Hunks, ReviewView (..), RunFacts)
 import Facts.Review.View.Render qualified as Render (Place (Outside), place)
-import Shared.Stored.FilePath (FileAt (..), Path, pathText)
+import Shared.Stored.FilePath (FileAt (..), Line, Path, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel)
 import Shared.Stored.Id (ShardId, SpanId, seamsShard, shardIdText)

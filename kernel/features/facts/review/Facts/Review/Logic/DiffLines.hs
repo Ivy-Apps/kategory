@@ -21,11 +21,8 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Review.Data.Stored.Finding (
-    Line,
     LineCount (..),
     Location (..),
-    lineFrom,
-    lineNumber,
     linesEnd,
     linesStart,
     spanning,
@@ -39,7 +36,7 @@ import Facts.Review.Logic.Gather (
  )
 import Facts.Review.View.Render (Hunk (..), Hunks, Place (..), place)
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Path, parsePath)
+import Shared.Stored.FilePath (Line, Path, lineFrom, lineNumber, parsePath)
 
 -- | The diff file's section of each source file that was read.
 type Sections = Map Path Section

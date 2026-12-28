@@ -26,7 +26,6 @@ import Facts.Review.Data.Stored.Finding (
     Exposure (..),
     Finding (..),
     FindingId (..),
-    Line,
     Lines,
     Location (..),
     Marker (..),
@@ -41,7 +40,6 @@ import Facts.Review.Data.Stored.Finding (
     categoryCase,
     categoryConfidence,
     enoughCoverage,
-    lineNumber,
     linesEnd,
     linesStart,
     linesText,
@@ -141,7 +139,7 @@ import Hedgehog.Range qualified as Range
 import Network.URI (unEscapeString)
 import Numeric (readDec, readHex)
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Path, parsePath, pathText)
+import Shared.Stored.FilePath (Line, Path, lineNumber, parsePath, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (seamsShard)

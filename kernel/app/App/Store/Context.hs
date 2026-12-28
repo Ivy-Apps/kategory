@@ -49,15 +49,9 @@ import Facts.Notes.Data.Stored.Stopgap (
     stopgapKeyText,
  )
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Codec (handoverReasonText)
-import Run.Event (
-    Envelope (..),
-    Event (..),
-    Handover (..),
-    RunLabel,
-    labelsOf,
-    runLabelText,
- )
+import Run.Event (Envelope (..), Event (..), labelsOf)
 import Run.Fold (RunState (..))
 import Shared.Json (jsonText)
 import Shared.Stored.Artifact (
@@ -73,6 +67,7 @@ import Shared.Stored.Artifact (
  )
 import Shared.Stored.IJson (ijsonValue)
 import Shared.Stored.Id (RunId, SpanId (..), TaskRef (..))
+import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (nonBlankText, taskIdText)
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Tier (Tier, tierText)

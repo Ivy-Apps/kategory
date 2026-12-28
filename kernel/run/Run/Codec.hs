@@ -63,6 +63,7 @@ import Engine.Run.Stored.Span (
     parseModelId,
  )
 import Facts.Gaps.Data.Stored.Gap (Closure (..), GapMove (..))
+import Facts.Notes.Data.Stored.Instruction (InstructionKind (..))
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
 import Facts.Workgraph.Data.Stored.Slice (SliceEnding (..), SliceMove (..))
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
@@ -77,7 +78,7 @@ import Processes.Hooks.Data.Stored.Observation (
     parseAttempts,
     watchdogWait,
  )
-import Run.Event (Event (..), InstructionKind (..), tookEvent)
+import Run.Event (Event (..), tookEvent)
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.IJson (maxIJsonInteger)

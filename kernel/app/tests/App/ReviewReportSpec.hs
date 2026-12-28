@@ -92,7 +92,6 @@ import Facts.Review.Logic.Verification (
     FixVerdict (..),
     GroupStanding (..),
     Proof (..),
-    Quote (..),
     Reason (..),
     Treatment (..),
     Unchecked (..),
@@ -135,6 +134,7 @@ import Shared.Show (jsonText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..), parseRunId)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.StepArtifact (parseSha)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Golden (golden)

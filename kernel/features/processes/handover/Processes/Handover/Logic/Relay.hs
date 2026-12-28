@@ -99,6 +99,7 @@ import Data.Time (Day, defaultTimeLocale, formatTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Plan.Work (Work (..))
+import Engine.Run.Stored.Event (Session (..))
 import Engine.Run.Stored.Span (SpanStart (..), isSpawn)
 import Numeric.Natural (Natural, minusNaturalMaybe)
 import Processes.Handover.Data.Stored.SelfResume (
@@ -121,7 +122,6 @@ import Run.Event (
         SpanStarted,
         Spawning
     ),
-    Session (..),
  )
 import Run.Fold (RunState (..), Worker)
 import Run.Lifecycle (Standing (..))
