@@ -35,7 +35,7 @@ import Facts.Roadmap.Api (
     Why (HasObstacle),
  )
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
-import Facts.Roadmap.Testlib.Fixtures (added, endsAtMerge, lower)
+import Facts.Roadmap.Testlib.Fixtures (added, building, endsAtMerge, lower)
 import Hedgehog (Gen, annotateShow, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -489,7 +489,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             (watched, took) <- timedWatch world
 
             (headings watched.out, took) `shouldBe` ([itemWaits], 70)
-            watched.out `tells` "chief merge it"
+            watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
             seenOf world `shouldReturn` [SeenUnmerged CanMerge]
 
         it "gives an item's approved PR that a run holds no row of its own" $ \world -> do
@@ -502,7 +502,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         it "prints an approved PR outside the roadmap as it does with none" $ \world -> do
             _ <- rested world
-            roadmapLogs world [added, ItemPrSet lower (inRepo 2)]
+            roadmapLogs world [added, building "s2" lower [], ItemPrSet lower (inRepo 2)]
             change world $ \hub ->
                 hub {pulls = Map.insert 2 (pull notApproved) hub.pulls}
 
@@ -575,7 +575,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
             watched <- ranFor 600 world (Shell.main ["chief", "watch"])
 
-            watched.out `tells` "chief merge it"
+            watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
             (last <$> seenOf world) `shouldReturn` SeenUnmerged CanMerge
 
         it "says GitHub gives no answer, and logs no merge, while git cannot read the lower head" $ \world -> do
@@ -585,6 +585,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             watched <- ranFor 2400 world (Shell.main ["chief", "watch"])
 
             headings watched.out `shouldBe` ["GitHub gives no answer"]
+            watched.err `tells` shaText lowerHead
             seenOf world `shouldReturn` [Seen.Merged]
 
         it "asks GitHub once a tick at most, for the runs' PRs and the items' in turn" $ \world -> do
@@ -658,31 +659,32 @@ rested :: IORef World -> IO Text
 rested world =
     handedOver world <* besideChief world [LineageGen.live "s2" Resting]
 
--- | Chief alone, its roadmap of these events, and GitHub's one PR at this stage: no run holds it.
+{- | Chief's roadmap of these events, @s2@ at work on it with no run of its own,
+and GitHub's one PR at this stage: no run holds it.
+-}
 onRoadmap :: IORef World -> [RoadmapEvent] -> Stage -> IO ()
 onRoadmap world events stage = do
     _ <- chiefOf world
     approverSet world
-    besideChief world []
+    besideChief world [LineageGen.live "s2" (Working "busy")]
     roadmapLogs world events
     change world (\hub -> hub {pulls = Map.singleton 1 (pull stage)})
 
 {- | 'onRoadmap', the one PR approved and of an item built on a lower one that is
-merged and done. Its session is at work, and origin serves both heads.
+merged and done. Origin serves both heads.
 -}
 stackedOnMerged :: IORef World -> IO ()
 stackedOnMerged world = do
+    withOrigin world "https://github.com/o/r.git"
     onRoadmap
         world
         (upperOnLower (inRepo 1) <> [endsAtMerge lower, lowerMerged])
         (UpForMerge approvable)
-    besideChief world [LineageGen.live "s2" (Working "busy")]
-    withOrigin world "https://github.com/o/r.git"
     modifyIORef' world $ \w -> w {originShas = [headSha, lowerHead]}
 
--- | An item with the one PR, then the same merged, its deploy still to come.
+-- | An item @s2@ builds with the one PR, then the same merged, its deploy still to come.
 withPr, deployDue :: [RoadmapEvent]
-withPr = [added, ItemPrSet lower (inRepo 1)]
+withPr = [added, building "s2" lower [], ItemPrSet lower (inRepo 1)]
 deployDue = withPr <> [PrSeen lower (inRepo 1) headSha Seen.Merged]
 
 notApproved :: Stage
