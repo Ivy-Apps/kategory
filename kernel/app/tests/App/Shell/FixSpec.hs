@@ -797,13 +797,14 @@ goingOn =
         )
     ,
         ( "not_chiefs_run"
-        , \code world -> do
+        , \_ world -> do
             brief <- briefStored world "/work" notes =<< startedRun world
             for_ ["lower", "upper"] $ \item -> succeeds world (adding item brief)
-            fixedAfter
-                world
-                code
-                ["roadmap", "change", "upper", "--took-out", "lower", "rebased"]
+            -- A refused edit of the roadmap logs nothing, so its words tell it.
+            (said, fixes) <-
+                refusal world "" ["roadmap", "change", "upper", "--took-out", "lower", "rebased"]
+            said `shouldSatisfy` Text.isInfixOf "only chief's own run logs"
+            traverse_ (ranAsWritten world) (take 1 fixes)
         )
     ]
 
