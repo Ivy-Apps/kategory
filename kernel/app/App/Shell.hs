@@ -4792,7 +4792,8 @@ notHeldByRoadmap pr members head' = do
     for_ (MergeGuard.itemOfPr pr roadmap) $ \item -> do
         held <-
             orStop
-                . Bifunctor.first (mergeFailed url . ("what its branch holds could not be read: " <>))
+                . Bifunctor.first
+                    (mergeFailed url . ("what its branch holds could not be read: " <>))
                 =<< MergeGuard.mergeGuard branchHolds roadmap item
         for_ held $ throwError . mergeHeld url (Roadmap.finalHeads roadmap item)
   where
@@ -4990,7 +4991,8 @@ mergeRefused =
         ("chief watch" `commented` "it prints a PR that can be merged as approved")
 
 -- | The roadmap holds the PR for this, given the final heads its branch must hold.
-mergeHeld :: Artifact.Url -> Map Roadmap.ItemId Artifact.Sha -> Roadmap.HeldWhy -> Failure
+mergeHeld ::
+    Artifact.Url -> Map Roadmap.ItemId Artifact.Sha -> Roadmap.HeldWhy -> Failure
 mergeHeld url heads why =
     maybe mergeRefused mergeRefusedWith (Roadmap.heldFix heads why) url $
         Roadmap.heldWhyText heads why

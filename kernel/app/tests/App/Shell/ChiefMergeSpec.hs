@@ -13,7 +13,13 @@ import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Facts.Roadmap.Api (RoadmapEvent (ItemPrSet, PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
-import Facts.Roadmap.Testlib.Fixtures (added, addedUpper, building, lower, upper)
+import Facts.Roadmap.Testlib.Fixtures (
+    added,
+    addedUpper,
+    building,
+    lower,
+    upper,
+ )
 import Hedgehog (PropertyT, cover, evalIO, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -238,39 +244,44 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 `shouldReturn` (2, False)
 
     describe "a PR of chief's roadmap, built on a lower one" $ do
-        it "waits for the lower one, then merges on the same approval once its branch took that in" $ \world -> do
-            stackedOnLower world
-            early <- merge world []
-            unmerged <- isMerged world
+        it
+            "waits for the lower one, then merges on the same approval once its branch took that in"
+            $ \world -> do
+                stackedOnLower world
+                early <- merge world []
+                unmerged <- isMerged world
 
-            roadmapLogs world [lowerMerged]
-            modifyIORef' world $ \w ->
-                let tookIn = pushedOnto (Clean headTree) w
-                 in tookIn
-                        { originShas = lowerHead : tookIn.originShas
-                        , mergeBases = [((newHead, Branch (shaText lowerHead)), lowerHead)]
+                roadmapLogs world [lowerMerged]
+                modifyIORef' world $ \w ->
+                    let tookIn = pushedOnto (Clean headTree) w
+                     in tookIn
+                            { originShas = lowerHead : tookIn.originShas
+                            , mergeBases = [((newHead, Branch (shaText lowerHead)), lowerHead)]
+                            }
+                landed <- mergeOutcome world []
+
+                (early.code, unmerged, landed) `shouldBe` (2, False, (0, True))
+                early `complainsOf` "it merges after lower, not merged yet"
+                early `complainsOf` "fix: chief watch"
+
+        it
+            "is refused while its branch lacks the final head of a lower one merged by hand"
+            $ \world -> do
+                stackedOnLower world
+                roadmapLogs world [lowerMerged]
+                modifyIORef' world $ \w ->
+                    w
+                        { originShas = [approvedSha, lowerHead]
+                        , mergeBases = [((approvedSha, Branch (shaText lowerHead)), mainSha)]
                         }
-            landed <- mergeOutcome world []
 
-            (early.code, unmerged, landed) `shouldBe` (2, False, (0, True))
-            early `complainsOf` "it merges after lower, not merged yet"
-            early `complainsOf` "fix: chief watch"
+                ran <- merge world []
 
-        it "is refused while its branch lacks the final head of a lower one merged by hand" $ \world -> do
-            stackedOnLower world
-            roadmapLogs world [lowerMerged]
-            modifyIORef' world $ \w ->
-                w
-                    { originShas = [approvedSha, lowerHead]
-                    , mergeBases = [((approvedSha, Branch (shaText lowerHead)), mainSha)]
-                    }
-
-            ran <- merge world []
-
-            merged' <- isMerged world
-            (ran.code, merged') `shouldBe` (2, False)
-            ran `complainsOf` ("its branch lacks the final head of lower (" <> shaText lowerHead <> ")")
-            ran `complainsOf` "fix: merge into its branch, never rebase"
+                merged' <- isMerged world
+                (ran.code, merged') `shouldBe` (2, False)
+                ran
+                    `complainsOf` ("its branch lacks the final head of lower (" <> shaText lowerHead <> ")")
+                ran `complainsOf` "fix: merge into its branch, never rebase"
 
         for_
             [ ("a head cannot be fetched", \w -> w {originShas = [approvedSha]})
