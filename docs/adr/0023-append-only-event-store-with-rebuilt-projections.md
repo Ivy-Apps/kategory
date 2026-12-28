@@ -88,10 +88,11 @@ usage, projections --best row, its run--> v_usage                a view, resolve
     are stored.
   - **200 after the commit**, so a row is in the store once Claude Code's
     export returns.
-  - **A newer kernel stops it.** Its start opens the store as every command
+  - **A newer schema stops it.** Its start opens the store as every command
     does: it migrates and rebuilds stale projections. Each batch's open
-    refuses a newer schema or other projections instead. The batch gets
-    503, and the listener exits non-zero. Its next start runs the new
+    still migrates but leaves the projections alone: `usage` needs none, and
+    an old binary must not rebuild a newer kernel's. A newer schema gets the
+    batch 503, and the listener exits non-zero. Its next start runs the new
     binary.
   - **A taken port** makes it exit 1 with one stderr line naming the port.
   - **Six hours idle** and it exits 0: far above the lead's 31 minute wake

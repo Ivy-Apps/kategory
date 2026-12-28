@@ -8,9 +8,8 @@ kernel's store, or is a newer kernel's, before anything writes to it
 for another writer, and a store still busy after that is retried within a
 bound ('withStore'). It runs in WAL mode, so readers never block the writer,
 enforces foreign keys and runs the delete triggers on @INSERT OR REPLACE@
-(@recursive_triggers@), as the DDL's header asks. Last, the projections
-are rebuilt if stale ("Engine.Store.Effects.Impl.Projection"), or the open refused
-('OnStale').
+(@recursive_triggers@), as the DDL's header asks. Last, stale projections
+are rebuilt ("Engine.Store.Effects.Impl.Projection") or left alone ('OnStale').
 -}
 module Engine.Store.Effects.Impl.Connection (
     Store (..),
@@ -24,9 +23,8 @@ module Engine.Store.Effects.Impl.Connection (
 ) where
 
 import Control.Exception (throwIO, try)
-import Control.Monad (unless)
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE)
+import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Foldable (traverse_)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -40,7 +38,7 @@ import Database.SQLite.Simple (
     withConnection,
  )
 import Engine.Store.Effects.Impl.Migration (check, migrate)
-import Engine.Store.Effects.Impl.Projection (current, refresh)
+import Engine.Store.Effects.Impl.Projection (refresh)
 import Engine.Store.Open (OpenRefusal (..))
 import Engine.Store.Projection (Projections (..))
 import GHC.Clock (getMonotonicTime)
@@ -52,8 +50,9 @@ import System.Directory (createDirectoryIfMissing)
 import System.FilePath (takeDirectory)
 import System.IO (hPutStrLn, stderr)
 
-{- | An open store: one connection, its pragmas set and its schema and
-projections current, and the projections each append replaces a run's rows in.
+{- | An open store: one connection, its pragmas set and its schema current,
+its projections as 'OnStale' left them, and the projections each append
+replaces a run's rows in.
 -}
 data Store = Store {connection :: Connection, projections :: Projections}
 
@@ -67,12 +66,13 @@ data Durability = Full | Unsynced
     deriving stock (Eq, Show)
 
 {- | What an open does when the stored projections are not these, by DDL or
-version. 'Refresh' rebuilds them, as every @state@ call does. 'RefuseStale'
-rebuilds nothing and refuses with 'StaleProjections': a long-lived process,
-whose binary a newer kernel may have replaced, must not rebuild a store back
-to its own projections. Both still migrate an older schema and refuse a newer.
+version. 'Refresh' rebuilds them, as every @state@ call does. 'LeaveStale'
+does not look at them: a long-lived process, whose binary a newer kernel may
+have replaced, must not rebuild a store back to its own projections. It is
+only for an action that touches no projection, as 'Engine.Store.Effects.Log.Locked'
+would write them. Both still migrate an older schema and refuse a newer.
 -}
-data OnStale = Refresh | RefuseStale
+data OnStale = Refresh | LeaveStale
     deriving stock (Eq, Show)
 
 {- | How long one statement waits for another connection's write lock
@@ -194,9 +194,7 @@ opened onStale durability path projections act =
         ExceptT $ migrate projections.kept path conn
         case onStale of
             Refresh -> lift $ refresh projections conn
-            RefuseStale -> do
-                upToDate <- lift $ current projections conn
-                unless upToDate . throwE $ StaleProjections path
+            LeaveStale -> pure ()
         lift . act $ Store conn projections
   where
     synchronous = case durability of
