@@ -77,6 +77,7 @@ library shared
     Shared.Github.Rest
     Shared.Json
     Shared.List
+    Shared.Repaired
     Shared.ShellCommand
     Shared.Show
     Shared.Stored.Artifact
@@ -734,6 +735,26 @@ library processes-hooks-stored
     , text
     , time
 
+library processes-roadmap-commands
+  import:          shared-properties
+  hs-source-dirs:  features/processes/roadmap-commands
+  exposed-modules:
+    Processes.RoadmapCommands.Api
+    Processes.RoadmapCommands.Logic.Edit
+    Processes.RoadmapCommands.Logic.Ended
+    Processes.RoadmapCommands.Logic.Input
+    Processes.RoadmapCommands.View.Command
+    Processes.RoadmapCommands.View.Refusal
+    Processes.RoadmapCommands.View.Standing
+    Processes.RoadmapCommands.View.Taken
+
+  build-depends:
+    , containers
+    , kategory:engine
+    , kategory:facts-roadmap
+    , kategory:shared
+    , text
+
 library processes-roadmap-watch
   import:          shared-properties
   hs-source-dirs:  features/processes/roadmap-watch
@@ -1141,6 +1162,7 @@ library shared-tests
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
     Shared.Effects.RandomSpec
+    Shared.RepairedSpec
     Shared.ShellCommandSpec
     Shared.ShowSpec
     Shared.Stored.ArtifactSpec
@@ -1916,6 +1938,33 @@ library processes-poster-tests
     , text
     , time
 
+library processes-roadmap-commands-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/roadmap-commands/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesRoadmapCommandsSpecs
+  other-modules:
+    Processes.RoadmapCommands.Logic.EditSpec
+    Processes.RoadmapCommands.Logic.EndedSpec
+    Processes.RoadmapCommands.Logic.InputSpec
+    Processes.RoadmapCommands.View.CommandSpec
+    Processes.RoadmapCommands.View.RefusalSpec
+    Processes.RoadmapCommands.View.StandingSpec
+    Processes.RoadmapCommands.View.TakenSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:engine
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
+    , kategory:processes-roadmap-commands
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 library processes-roadmap-watch-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/processes/roadmap-watch/tests
@@ -2086,6 +2135,13 @@ test-suite processes-poster-test
   main-is:        Main.hs
   build-depends:  kategory:processes-poster-tests
 
+test-suite processes-roadmap-commands-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-roadmap-commands-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-roadmap-commands-tests
+
 test-suite processes-roadmap-watch-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -2120,6 +2176,7 @@ test-suite unit-test
     , kategory:processes-handover-tests
     , kategory:processes-hooks-tests
     , kategory:processes-poster-tests
+    , kategory:processes-roadmap-commands-tests
     , kategory:processes-roadmap-watch-tests
     , kategory:run-tests
     , kategory:shared-tests
