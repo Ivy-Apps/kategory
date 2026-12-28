@@ -578,6 +578,8 @@ spawnHeldText strictness mode ending = \case
             <> " child leads are at work, the most at once\nfix: wait for one to hand back, then spawn"
     SpawnerOnly -> spawnerOnlyText
     NotReady -> notReadyText
+    -- Total only: the spawn hook alone finds a verifier off its brief, and tells its group.
+    OffBrief -> "state: the verifier's prompt is not its brief\nfix: spawn it again with the whole output of `state brief verifier --verifier <n>` as its prompt, as printed"
   where
     drainingText =
         "state: the lead hands its run over, its context past its handover limit: "
@@ -588,7 +590,8 @@ spawnHeldText strictness mode ending = \case
 
 {- | Why the spawn hook denies a spawn its spawner run does not admit
 ("App.Ready"'s @admit@), and the fix: none for a relay's
-refusal, which the route hook tells.
+refusal, which the route hook tells, nor for a verifier off its brief, whose
+own text names its group.
 -}
 unadmittedText :: SpawnRefusal -> Maybe Text
 unadmittedText = \case
@@ -596,6 +599,7 @@ unadmittedText = \case
     AtCap -> Nothing
     SpawnerOnly -> Just spawnerOnlyText
     NotReady -> Just notReadyText
+    OffBrief -> Nothing
 
 spawnerOnlyText :: Text
 spawnerOnlyText =

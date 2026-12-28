@@ -46,7 +46,8 @@ flowchart LR
     spawn); a spawn its run holds back while it drains for a handover
     (`Processes.Handover.Logic.Relay`).
   - `spawn`: in a run whose spawner starts its spawns, a spawn its ready
-    list does not admit, logged as `spawn_refused` in the same write.
+    list does not admit; in any run, a verifier whose prompt is not its
+    brief. Each is logged as `spawn_refused` in the same write.
   - `handback`: a worker's hand-back whose line 1 opens with no token, once
     per agent (`handbackVerdict`). The worker fixes it itself; its retry goes
     through.

@@ -5,7 +5,7 @@ remembering to (#360's hooks contract): the neutral hook event in
 @
 resume    sessionStart          records session_started, and restarted for a fresh or resumed session; context: show and next
 spawn     beforeTool delegate   records span_started, and a slice's worker sent when its brief names the slice; to the lead, context: next, and a warning off the advice
-                                denies, in a spawner's run, a spawn its ready list does not admit, recording spawn_refused
+                                denies, in a spawner's run, a spawn its ready list does not admit, and in any run a verifier off its brief, recording spawn_refused
 handback  beforeTool handback   records span_ended and a worker's hand-back, an implementer's for the slice its span's brief names; context: what it recorded
 bind      afterTool shell       binds the agent to the run its @state init@ started or resumed; records session_started when another session bound it last
           afterTool delegate    links a subagent to its span, binds a worker to its spawner's run; records a hand-back or stop it made first
@@ -34,7 +34,8 @@ says nothing at an agent's stop, as any context there keeps the agent going.
 bound to, a lead's write before its run exists, and a lead's spawn its run
 holds ("Processes.Handover.Logic.Relay"). @spawn@ denies, in a run whose spawner starts
 its spawns, a lead's spawn the ready list does not admit
-("App.Ready"'s @admit@): it decides and logs that in one write, so
+("App.Ready"'s @admit@), and in any run a verifier whose prompt is not its
+brief: it decides and logs that in one write, so
 two starts of one slot never both pass. None rewrites a call:
 what a hook says is context, a refusal or an error too (fail open and tell);
 auto mode denies a call a hook rewrote. Only the lead steers: a subagent's
