@@ -10,7 +10,6 @@ reached. Every other fix is parse-checked over a sample per code (CodeSpec).
 -}
 module App.Shell.FixSpec (spec) where
 
-import App.Record (Slot (..))
 import App.Testlib.Continues (continues)
 import App.Testlib.SlotFill (filler)
 import App.Testlib.World
@@ -26,6 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Store.EventRow (EventRow (..))
+import Run.Commands (Slot (..))
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.TaskFixtures (plainTask, taskAddArgs)
@@ -878,6 +878,22 @@ neverReached =
     ,
         ( "not_this_round"
         , "no command raises a finding yet: k6 parses the reviewers' findings"
+        )
+    ,
+        ( "no_active_instruction"
+        , "its fix goes on only for the autonomous mode's line, which no command writes yet"
+        )
+    ,
+        ( "roadmap_refused"
+        , "a placeholder no command reaches yet: the commands task replaces it"
+        )
+    ,
+        ( "not_chiefs_run"
+        , "no command writes the autonomous mode or a roadmap event yet"
+        )
+    ,
+        ( "revives_mode"
+        , "no command writes the autonomous mode yet, so no void brings it back"
         )
     ]
 

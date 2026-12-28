@@ -8,8 +8,8 @@ The pattern, for a new observation:
 * a case here, its data in nominal types and closed SUMs, never a bare
   string for a kind;
 * its own wire type in 'observationType', version 1, and its payload in
-  "Run.EventCodec" ('Run.EventCodec.eventData', and its decoder in
-  'Run.EventCodec.eventDecoders');
+  "Run.Codec" ('Run.Codec.observationData', and its decoder in
+  'Run.Codec.observationReaders');
 * a generator in @run/testlib/Run/Testlib/ObservationGen.hs@ and a payload golden
   @golden/payload/<type>.json@ with one line per case of its unions;
 * its frozen fixture @golden/events/<type>/v1.json@, one payload, and its
@@ -42,6 +42,8 @@ module Processes.Hooks.Data.Stored.Observation (
     decisionReasonText,
     Quiet (..),
     quietText,
+    InputRepair (..),
+    FlagName (..),
 ) where
 
 import Data.Text (Text)
@@ -49,7 +51,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Engine.Graph.Flow (AgentRole (..))
 import Facts.Review.Data.Stored.Finding (FindingId, findingIdText)
-import Facts.Review.Logic.Handback (Repair, repairCase, repairCaseText)
+import Facts.Review.Data.Stored.Repair (Repair, repairCase, repairCaseText)
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Data.Stored.Refusal (
     Refusal,
@@ -106,10 +108,8 @@ data Observation
       only after this repair: its id names the raise, and so its span.
       -}
       HandbackRepaired AgentRole FindingId Repair
-    | {- | A command read this flag's value in another form than it was typed:
-      the flag, the text it was given, and the form it was read as.
-      -}
-      InputRepaired Text Text Text
+    | -- | A command read a flag's value in another form than it was typed.
+      InputRepaired InputRepair
     deriving stock (Eq, Show)
 
 -- | An observation's event type, as the log and @state sql@'s @events.type@ spell it.
@@ -125,7 +125,7 @@ observationType = \case
     ItemLoaded _ _ -> "item_loaded"
     HandbackRefused {} -> "handback_refused"
     HandbackRepaired {} -> "handback_repaired"
-    InputRepaired {} -> "input_repaired"
+    InputRepaired _ -> "input_repaired"
 
 -- | An observation as @state show@ lists it: one line.
 observationLine :: Observation -> Text
@@ -180,8 +180,13 @@ observationLine = \case
             <> findingIdText finding
             <> "): "
             <> repairCaseText (repairCase repair)
-    InputRepaired flag given readAs ->
-        "input repaired: " <> flag <> " " <> tshow given <> " read as " <> tshow readAs
+    InputRepaired repair ->
+        "input repaired: "
+            <> repair.flag.flagNameText
+            <> " "
+            <> tshow repair.given
+            <> " read as "
+            <> tshow repair.readAs
   where
     agentKeyText = \case
         Main -> "main agent"
@@ -316,3 +321,15 @@ newtype Quiet = Quiet {quietSeconds :: Natural}
 -- | A quiet in whole minutes, as a line shows it: @31m@.
 quietText :: Quiet -> Text
 quietText quiet = tshow (quiet.quietSeconds `div` 60) <> "m"
+
+-- | A flag's value in the two forms: as it was typed, and as the command read it.
+data InputRepair = InputRepair
+    { flag :: FlagName
+    , given :: Text
+    , readAs :: Text
+    }
+    deriving stock (Eq, Show)
+
+-- | A flag as it is typed, its dashes too: @--tasks@.
+newtype FlagName = FlagName {flagNameText :: Text}
+    deriving stock (Eq, Show)

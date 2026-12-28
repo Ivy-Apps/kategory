@@ -10,13 +10,14 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Tuple (swap)
 import Engine.Graph.Flow (AgentRole (..))
+import Facts.Notes.Api (NoteEvent (..))
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.View.Packet
-import Run.Event (Envelope (..), Event (..), RunLabel, Source (..))
+import Run.Event (Envelope (..), Event (..), Source (..))
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),
@@ -27,6 +28,7 @@ import Shared.Stored.Artifact (
     sizeOf,
  )
 import Shared.Stored.Id (SpanId (..))
+import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.Tier (Tier (..))
 import Shared.Testlib.Spelled (absolutePath, run, uri)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -210,7 +212,7 @@ tiered :: [Natural] -> Tier -> Map Natural Tier
 tiered seqs tier = Map.fromSet (const tier) (Set.fromList seqs)
 
 noted :: Natural -> Text.Text -> Envelope
-noted n text = line n (Noted "traps" text mempty Useful)
+noted n text = line n (OfNote (Noted "traps" text mempty Useful))
 
 -- | A file of this many bytes at this path.
 filed :: Natural -> FilePath -> Int -> Envelope
@@ -225,7 +227,8 @@ derived ::
     Natural -> FilePath -> Int -> Maybe Natural -> Set.Set RunLabel -> Envelope
 derived n path size from labels =
     line n $
-        ArtifactLogged (File (FileArtifact Plan ref)) from Nothing labels Useful
+        OfNote
+            (ArtifactLogged (File (FileArtifact Plan ref)) from Nothing labels Useful)
   where
     ref = FileRef (absolutePath path) (sha256Of bytes) (sizeOf bytes)
     bytes = encodeUtf8 (Text.replicate size "x")
@@ -233,12 +236,14 @@ derived n path size from labels =
 linked :: Natural -> Envelope
 linked n =
     line n $
-        ArtifactLogged
-            (Url Issue (uri "https://github.com/o/r/issues/7"))
-            Nothing
-            Nothing
-            mempty
-            Useful
+        OfNote
+            ( ArtifactLogged
+                (Url Issue (uri "https://github.com/o/r/issues/7"))
+                Nothing
+                Nothing
+                mempty
+                Useful
+            )
 
 line :: Natural -> Event -> Envelope
 line n event =

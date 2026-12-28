@@ -1,0 +1,4 @@
+[
+{"item":"upper","issues":["https://github.com/acme/widgets/issues/272"],"brief":"r7f2:14","role":"10x-engineer","after":["lower","other"],"until":"live"},
+{"item":"upper","issues":[],"role":"engineer","after":[],"until":"merged"}
+]

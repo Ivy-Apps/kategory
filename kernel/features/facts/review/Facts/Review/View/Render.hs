@@ -8,7 +8,6 @@ back.
 Markdown is CommonMark 0.31.2 with GitHub's extensions.
 -}
 module Facts.Review.View.Render (
-    Hunk (..),
     Hunks,
     ReviewView (..),
     RunFacts (..),
@@ -80,7 +79,6 @@ import Facts.Review.Data.Stored.Finding (
     DropReason (..),
     Finding (..),
     FindingId,
-    Line,
     Lines,
     Location (..),
     Marker (..),
@@ -104,9 +102,6 @@ import Facts.Review.Data.Stored.Finding (
     dropsOutside,
     firstRound,
     judgementVerdict,
-    lineFrom,
-    lineNumber,
-    lineText,
     linesEnd,
     linesStart,
     linesText,
@@ -130,6 +125,15 @@ import Facts.Review.Data.Stored.Finding qualified as Finding (
     Finding (location),
  )
 import Facts.Review.Data.Stored.Reviewer (ReviewerId)
+import Facts.Review.Data.Stored.Source (Hunk (..), TestMarks, filterName)
+import Facts.Review.Data.Stored.Verification (
+    Evidence (..),
+    Reach (..),
+    Verification (..),
+    VerificationCase,
+    verificationCase,
+    verificationCaseText,
+ )
 import Facts.Review.Logic.Clamp (cappedSeverity)
 import Facts.Review.Logic.Post (
     bodyBytes,
@@ -137,19 +141,14 @@ import Facts.Review.Logic.Post (
     commentsPerReview,
     prefixWithin,
  )
-import Facts.Review.Logic.Skip (Skip (..), filterName)
-import Facts.Review.Logic.TestCode (TestMarks, codeIn)
+import Facts.Review.Logic.Skip (Skip (..))
+import Facts.Review.Logic.TestCode (codeIn)
 import Facts.Review.Logic.Verification (
     Dropped (..),
-    Evidence (..),
     GroupStanding,
     Proof (..),
-    Quote (..),
-    Reach (..),
     Treatment,
     Unchecked (..),
-    Verification (..),
-    VerificationCase,
     checking,
     countedSeverity,
     evidenceLocation,
@@ -157,8 +156,6 @@ import Facts.Review.Logic.Verification (
     shownSeverity,
     stageOf,
     treatment,
-    verificationCase,
-    verificationCaseText,
  )
 import Facts.Review.Logic.Verification qualified as Treatment (Treatment (..))
 import GHC.Generics (Generic, Generically (..))
@@ -166,9 +163,18 @@ import Network.URI (escapeURIString, isUnreserved, unEscapeString)
 import Numeric.Natural (Natural)
 import Shared.Show (counted)
 import Shared.Stored.Artifact (sha256Of, sha256Text)
-import Shared.Stored.FilePath (Path, parsePath, pathText)
+import Shared.Stored.FilePath (
+    Line,
+    Path,
+    lineFrom,
+    lineNumber,
+    lineText,
+    parsePath,
+    pathText,
+ )
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel, fuelLabel, parseByName)
+import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.RequirementId (RequirementId, requirementIdText)
 import Shared.Stored.StepArtifact (
     Judgement (..),
@@ -188,13 +194,6 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Words (tshow)
-
-{- | One hunk's new (right) side, from its @\@\@ -a,b +start,count \@\@@
-header in the GNU diffutils unified format: lines @start@ to
-@start + count - 1@. A count of 0, a deletion alone, holds no line.
--}
-data Hunk = Hunk {start :: Natural, count :: Natural}
-    deriving stock (Eq, Show)
 
 -- | The diff's hunks by file. A file with none, or not in the map, anchors no comment.
 type Hunks = Map Path [Hunk]

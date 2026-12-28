@@ -29,11 +29,12 @@ module Processes.Chief.Logic.ChiefMerge (
 import Data.List (nub)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (AgentLaunch (..))
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..), everyRun)
 import Processes.Chief.Logic.Pull (Approval (..), PullState (..), Said)
 import Processes.Chief.Logic.Snapshot (Found (..))
-import Run.Event (AgentLaunch (..), Envelope (..), launches, placeOf)
-import Run.Fold (RunState (..))
+import Run.Event (Envelope (..), launches, placeOf)
+import Run.State (RunState (..))
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.MergedTree (Merged (..), TreeId)
 import Shared.Stored.StepArtifact (

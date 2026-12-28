@@ -51,6 +51,7 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
+import Facts.Questions.Api (QuestionEvent (Forwarded))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Numeric.Natural (Natural)
@@ -72,7 +73,7 @@ import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (approvable, pull)
 import Processes.Chief.View.Inbox (handleText)
-import Run.Event (Envelope (..), Event (Chief, Forwarded), Source (Cli))
+import Run.Event (Envelope (..), Event (Chief, OfQuestion), Source (Cli))
 import Run.Testlib.EventGen (asksText)
 import Shared.Effects.Clock (Clock (..), now)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
@@ -249,7 +250,7 @@ asksIn = asksTextIn "Which?"
 asksTextIn :: (Clock :> es, Log :> es) => Text -> RunId -> Eff es ()
 asksTextIn text asker = appendsIn asker $ \line ->
     let qid = QId asker line
-     in [asksText text qid Pick Itself, Forwarded qid TheUser]
+     in [asksText text qid Pick Itself, OfQuestion (Forwarded qid TheUser)]
 
 -- | This is done just before the sleep that passes this time.
 during :: (Clock :> es) => UTCTime -> Eff es () -> Eff es a -> Eff es a

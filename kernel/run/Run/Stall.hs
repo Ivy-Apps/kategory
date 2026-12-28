@@ -17,7 +17,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
 import Engine.Graph.Flow (AgentRole)
-import Facts.Roadmap.Api (Writer (ChiefsWatch), loggedBy, roadmapEventType)
+import Facts.Roadmap.Api (Writer (..), loggedBy, roadmapEventType)
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (Roadmap), isObservation)
 import Shared.Stored.Id (RunId)
@@ -42,7 +42,10 @@ lastActivity logged =
         (find (active . (.event)) (NonEmpty.reverse logged))
   where
     active = \case
-        Roadmap event -> loggedBy (roadmapEventType event) /= ChiefsWatch
+        Roadmap event -> case loggedBy (roadmapEventType event) of
+            AnyRun -> True
+            ChiefsAgent -> True
+            ChiefsWatch -> False
         event -> not (isObservation event)
 
 -- | What a live run's log and its running children's logs say of when each last logged.

@@ -20,19 +20,30 @@ import Engine.Run.Stored.Child (
     Stop (..),
     StopCause (ClosedByChief),
  )
+import Engine.Run.Stored.Event (
+    EngineEvent (Overridden, Reopened, SessionStarted, Stopped, Voided),
+    Session (..),
+ )
+import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Principal (ByCaller))
 import Engine.Run.Stored.Span (HandoverReason (Context), Harness (..))
+import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, GapSourced, Gapped))
 import Facts.Gaps.Data.Stored.Gap (Closure (WontFix), GapMove (Close))
 import Facts.Gaps.Testlib.GapGen (bareGap)
+import Facts.Notes.Api (NoteEvent (Instructed))
+import Facts.Notes.Data.Stored.Instruction (
+    About (..),
+    Instruction (..),
+    InstructionKind (RuleInstruction),
+ )
+import Facts.Questions.Api (QuestionEvent (Asked, Forwarded, QuestionParked))
+import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Facts.Questions.Data.Stored.Asking (
     Asker (ChildRun, Itself),
     Asking (question),
  )
-import Facts.Questions.Data.Stored.Question (
-    Above (TheUser),
-    Question (qid),
-    Reply (Chose),
- )
+import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
+import Facts.Questions.Data.Stored.Question (Above (TheUser), Question (qid))
 import Facts.Questions.Data.Stored.Question qualified as Ask (
     Kind (Confirm, Design, Fact, Pick, Scope, Security),
  )
@@ -42,7 +53,16 @@ import Facts.Roadmap.Api (
     Seen (SeenUnmerged),
     UnmergedPr (CanMerge),
  )
-import Facts.Roadmap.Testlib.Fixtures (draft, lower, onePr, other, sha, upper)
+import Facts.Roadmap.Testlib.Fixtures (
+    added,
+    draft,
+    lower,
+    onePr,
+    other,
+    sha,
+    upper,
+ )
+import Facts.Workgraph.Api (WorkgraphEvent (HandedBack, TaskDropped, TaskMoved))
 import Facts.Workgraph.Data.Stored.TaskState (
     TaskState (InCi, InReview, Parked),
  )
@@ -81,6 +101,7 @@ import Processes.Chief.Logic.Waiting (
 import Processes.Chief.Testlib.InboxGen
 import Processes.Chief.Testlib.LineageGen
 import Processes.Chief.Testlib.PullGen (headSha)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (RateLimited),
     Observation (AgentErrored, WakeArmed, WakeChecked),
@@ -89,37 +110,20 @@ import Processes.Hooks.Data.Stored.Observation (
     WakeReason (Silent),
  )
 import Run.Event (
-    About (..),
-    Decider (UserSaid),
     Envelope (..),
     Event (
-        Asked,
         Chief,
-        Forwarded,
-        GapMoved,
-        GapSame,
-        GapSourced,
-        Gapped,
-        HandedBack,
         HandedOver,
-        Instructed,
         Observed,
-        Overridden,
-        QuestionParked,
-        Reopened,
-        Roadmap,
-        SessionStarted,
-        Stopped,
-        TaskDropped,
-        TaskMoved,
-        Voided
+        OfEngine,
+        OfGap,
+        OfNote,
+        OfQuestion,
+        OfWorkgraph,
+        Roadmap
     ),
-    Handover (..),
-    Instruction (..),
-    InstructionKind (RuleInstruction),
-    Session (..),
  )
-import Run.Event qualified as Event (Event (Answered), Start (..), Waiting (..))
+import Run.Event qualified as Event (Event (OfQuestion), Waiting (..))
 import Run.Fold (replay)
 import Run.Testlib.EventGen (actOn, asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf, start)
@@ -139,6 +143,7 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.Login (Login (..))
 import Shared.Stored.QId (QId (..), qidText)
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (
     PrAddress,
     RunFlow (Leads),
@@ -254,7 +259,7 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
             | root <-
                 [ owner finished
                 , with10x []
-                , with10x [TaskDropped (refTo "t1")]
+                , with10x [OfWorkgraph (TaskDropped (refTo "t1"))]
                 ]
             ]
                 `shouldBe` [[AgentAtWork, RunDone], [AgentAtWork], [AgentAtWork]]
@@ -385,7 +390,7 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
               | here <- [False, True]
               , -- A run hears no Fact it is to answer itself.
               kind <- filter (/= Ask.Fact) [minBound .. maxBound]
-              , let question' = [asksWhich question kind Itself, Forwarded question TheUser]
+              , let question' = [asksWhich question kind Itself, OfQuestion (Forwarded question TheUser)]
                     launchedHere = if here then theRun else mempty
               , QuestionItem _ ChiefOnProof <-
                     itemsOf
@@ -401,9 +406,9 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
             "takes chief's word on a plan its run logged, whoever launched it, and keys the item without it"
             $ do
                 let asksConfirm =
-                        [ Overridden (StateName "confirm") "a test"
+                        [ OfEngine (Overridden (StateName "confirm") "a test")
                         , asksWhich question Ask.Confirm Itself
-                        , Forwarded question TheUser
+                        , OfQuestion (Forwarded question TheUser)
                         ]
                     onConfirm launchedHere before' =
                         [ (answerer, keyOf item == keyOf (QuestionItem open ChiefOnPermission))
@@ -422,8 +427,10 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
         it "takes chief's word on a question that waits, and not on a parked one" $
             [ answerer
             | kind <- [Ask.Pick, Ask.Security]
-            , parked <- [[], [QuestionParked question (oneLine "later")]]
-            , let events = [asksWhich question kind Itself, Forwarded question TheUser] <> parked
+            , parked <- [[], [OfQuestion (QuestionParked question (oneLine "later"))]]
+            , let events =
+                    [asksWhich question kind Itself, OfQuestion (Forwarded question TheUser)]
+                        <> parked
             , QuestionItem _ answerer <-
                 itemsOf
                     (at 9)
@@ -545,8 +552,8 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
         it "wakes again for a lost lead each time voids took back every stop of its run" $ do
             let voiding taken =
                     owner
-                        ( [stopped, Reopened "go on", stopped]
-                            <> map (`Voided` "a mistake") taken
+                        ( [stopped, OfEngine (Reopened "go on"), stopped]
+                            <> map (OfEngine . (`Voided` "a mistake")) taken
                         )
                 again = [voiding [4], voiding [4, 3, 2]]
             map (length . lostKeys) again `shouldBe` [1, 1]
@@ -667,14 +674,19 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                 `shouldBe` [[QuietUnasked], [QuietAgent]]
 
         it
-            "counts what an agent did in a wake turn as progress, the wake's own and a gap sweep's lines as none"
+            "counts what an agent did in a wake turn or to the roadmap as progress, the wake's own and a gap sweep's lines as none"
             $ [ [ progress
                 | QuietItem _ _ _ progress _ _ <-
                     items (hours 9) (alive Resting) [owner events] []
                 ]
-              | events <- [note : wakeTurn, Gapped (bareGap "slow") : gapSweep, helped]
+              | events <-
+                    [ note : wakeTurn
+                    , OfGap (Gapped (bareGap "slow")) : gapSweep
+                    , helped
+                    , [note, Roadmap added]
+                    ]
               ]
-                `shouldBe` [[at 2], [at 2], [at 4]]
+                `shouldBe` [[at 2], [at 2], [at 4], [at 3]]
 
         it "calls no run quiet for progress in place of a line that is none" $ hedgehog $ do
             linesBefore <- forAll genLines
@@ -763,7 +775,7 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
             shown
                 (hours 7)
                 (alive Resting)
-                [owner (asked <> [QuestionParked question (oneLine "later")])]
+                [owner (asked <> [OfQuestion (QuestionParked question (oneLine "later"))])]
                 `shouldBe` [Question, AgentAtWork, QuietSixHours]
 
         it "is not quiet while a child run moves, or cannot be read" $
@@ -809,8 +821,8 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                     inOrder = plainTask "t1" [] :| [plainTask "t2" ["t1"]]
               , (tasks, moves) <-
                     [ (inOrder, [])
-                    , (alone, [TaskMoved (refTo "t1") (InReview one)])
-                    , (inOrder, [TaskMoved (refTo "t1") (InCi one)])
+                    , (alone, [OfWorkgraph (TaskMoved (refTo "t1") (InReview one))])
+                    , (inOrder, [OfWorkgraph (TaskMoved (refTo "t1") (InCi one))])
                     , (alone, [spawned, childAwaits Event.Ci])
                     , (alone, [spawned, childAwaits Event.Merge])
                     ]
@@ -1203,31 +1215,34 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                     items (hours 1) (alive Resting) [root] [pullOf root (Merged (at 20))]
               ]
                 == [keyOf item | item@PullItem {} <- itemsOfMerged (by10x [])]
-            | root <- [by10x [note], by10x [stopped, Reopened "go on"]]
+            | root <- [by10x [note], by10x [stopped, OfEngine (Reopened "go on")]]
             ]
                 `shouldBe` [True, False]
 
         it "gives two questions a reopen brings back two keys" $ do
             let second = QId (runId "r1") 4
-                both = asked <> [asksWhich second Ask.Pick Itself, Forwarded second TheUser]
+                both =
+                    asked
+                        <> [asksWhich second Ask.Pick Itself, OfQuestion (Forwarded second TheUser)]
                 keys =
                     [ keyOf item
                     | item@QuestionItem {} <-
-                        items (at 9) [] [owner (both <> [stopped, Reopened "go on"])] []
+                        items (at 9) [] [owner (both <> [stopped, OfEngine (Reopened "go on")])] []
                     ]
             (length keys, distinct keys) `shouldBe` (2, 2)
 
         it
             "keeps the key of an unused answer when older words on its question are retired"
             $ do
-                let words' = Instructed . Instruction RuleInstruction (verbatim "B")
+                let words' =
+                        (\a b -> OfNote (Instructed a b)) . Instruction RuleInstruction (verbatim "B")
                     unused events =
                         [ keyOf item
                         | item@(UnmovedItem _) <- items (hours 1) (alive Resting) [owner events] []
                         ]
                     before' =
                         [ asksWhich question Ask.Pick Itself
-                        , Forwarded question TheUser
+                        , OfQuestion (Forwarded question TheUser)
                         , words' (Just (About question (Chose "B"))) Nothing
                         , theAnswer question
                         ]
@@ -1241,16 +1256,19 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                     childAsks =
                         [ spawned
                         , asksWhich qid Ask.Pick (ChildRun (runId "c1"))
-                        , Forwarded qid TheUser
+                        , OfQuestion (Forwarded qid TheUser)
                         ]
-                    parked = childAsks <> [TaskMoved (refTo "t1") (Parked "later" Nothing)]
+                    parked = childAsks <> [OfWorkgraph (TaskMoved (refTo "t1") (Parked "later" Nothing))]
                     questions events =
                         [ keyOf (QuestionItem open ChiefOnPermission)
                         | open <- openQuestions (rootOf (tenX events []))
                         ]
-                map (length . questions) [childAsks, parked, parked <> [Voided 7 "go on"]]
+                map
+                    (length . questions)
+                    [childAsks, parked, parked <> [OfEngine (Voided 7 "go on")]]
                     `shouldBe` [1, 0, 1]
-                questions childAsks == questions (parked <> [Voided 7 "go on"]) `shouldBe` False
+                questions childAsks == questions (parked <> [OfEngine (Voided 7 "go on")])
+                    `shouldBe` False
 
     describe "shownAs" $
         it "keeps what an item was beside its key, which hashes just that" $
@@ -1317,9 +1335,9 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
     with10x dropped =
         foldl
             (flip (logging leadSession))
-            (tenX (TaskMoved (refTo "t1") (InReview one) : dropped) [])
+            (tenX (OfWorkgraph (TaskMoved (refTo "t1") (InReview one)) : dropped) [])
             (sessionBy (ByInit Nothing) : finished)
-    atConfirm = [Overridden (StateName "confirm") "a test's plan"]
+    atConfirm = [OfEngine (Overridden (StateName "confirm") "a test's plan")]
     quietRuns sessions members =
         [root.run | QuietItem root _ _ _ _ _ <- items (hours 7) sessions members []]
     -- The lead's session after a /clear: it leads the run, and binds nothing.
@@ -1329,19 +1347,21 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
         led (runId "r1") start [cleared', (SessionId "c", sessionBy (ByHarness Clear))]
     restingLong name = (live name Resting) {since = Just (at 9)}
     childAwaits awaited =
-        HandedBack
-            (runId "c1")
-            (Just (refTo "t1"))
-            (Awaits awaited (oneLine "https://pr/1"))
+        OfWorkgraph
+            ( HandedBack
+                (runId "c1")
+                (Just (refTo "t1"))
+                (Awaits awaited (oneLine "https://pr/1"))
+            )
     genLines = Gen.list (Range.constant 0 4) (Gen.element (note : wakeTurn))
     -- Its wake and the end of its turn.
     wakeTurn = [woken, armed]
     armed = Observed (WakeArmed (Quiet 1860))
     -- What a sweep in another run logs of a gap of this one.
     gapSweep =
-        [ GapSourced 2 minBound
-        , GapSame 2 (EventRef (runId "r2") 2)
-        , GapMoved 2 (Close (WontFix (oneLine "no")))
+        [ OfGap (GapSourced 2 minBound)
+        , OfGap (GapSame 2 (EventRef (runId "r2") 2))
+        , OfGap (GapMoved 2 (Close (WontFix (oneLine "no"))))
         ]
     -- One whose wake got it to go on.
     helped = [note, woken, note, armed]
@@ -1349,10 +1369,12 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
     failures events =
         [ item | item@ErroredItem {} <- items (hours 1) (alive Resting) [owner events] []
         ]
-    asked = [asksWhich question Ask.Pick Itself, Forwarded question TheUser]
+    asked = [asksWhich question Ask.Pick Itself, OfQuestion (Forwarded question TheUser)]
     answered =
         asked
-            <> [Event.Answered question (Chose "A") TheUser (UserSaid (verbatim "K2 A"))]
+            <> [ Event.OfQuestion
+                    (Event.Answered question (Chose "A") TheUser (UserSaid (verbatim "K2 A")))
+               ]
     question = QId (runId "r1") 2
     theRun = Set.singleton (runId "r1")
     distinct xs = length (Set.fromList xs)
@@ -1481,13 +1503,14 @@ weight = \case
 after :: Step -> Moment -> Maybe Moment
 after step moment = case step of
     Asks -> byLead (asksWhich (QId (runId "r1") (newest.seq + 1)) Ask.Pick Itself)
-    Forwards -> (\qid -> byLead (Forwarded qid TheUser)) =<< lastAsked
+    Forwards -> (\qid -> byLead (OfQuestion (Forwarded qid TheUser))) =<< lastAsked
     IsAnswered ->
         (\open -> outside (theAnswer open.question.qid))
             =<< listToMaybe (openQuestions root)
     GetsWords -> (\qid -> outside (words' (Just qid) Nothing)) =<< lastAsked
     WordsRetired -> outside . words' Nothing . Just =<< lastOf isWords
-    Voids named -> (\n -> outside (Voided n "a mistake")) =<< lastOf (isNewest named)
+    Voids named ->
+        (\n -> outside (OfEngine (Voided n "a mistake"))) =<< lastOf (isNewest named)
     Notes -> byLead note
     Fails -> (\now' -> now' {failure = Just (newest.seq + 1)}) <$> byLead failed
     FailsAwoken ->
@@ -1495,8 +1518,8 @@ after step moment = case step of
             <$> (inTurn failed =<< byLead woken)
     HandsOver -> byLead handover
     Stops -> byLead stopped
-    IsClosed -> outside (Stopped (Stop ClosedByChief "gone"))
-    IsReopened -> outside (Reopened "go on")
+    IsClosed -> outside (OfEngine (Stopped (Stop ClosedByChief "gone")))
+    IsReopened -> outside (OfEngine (Reopened "go on"))
     Finishes ->
         foldM (flip inTurn) moment finished
     Dies -> if moment.runs then Just moment {runs = False} else Nothing
@@ -1520,20 +1543,22 @@ after step moment = case step of
             Just from {member = logging by' event from.member, failure = Nothing}
         | otherwise = Nothing
     lastAsked =
-        listToMaybe [asking.question.qid | Asked asking _ <- map (.event) newestFirst]
+        listToMaybe
+            [asking.question.qid | OfQuestion (Asked asking _) <- map (.event) newestFirst]
     lastOf is = listToMaybe [line.seq | line <- newestFirst, is line.event]
     newestFirst = reverse (keptLines root)
     isNewest = \case
-        AnAnswer -> \case Event.Answered {} -> True; _ -> False
+        AnAnswer -> \case Event.OfQuestion Event.Answered {} -> True; _ -> False
         SomeWords -> isWords
-        AStop -> \case Stopped _ -> True; _ -> False
-        AReopen -> \case Reopened _ -> True; _ -> False
+        AStop -> \case OfEngine (Stopped _) -> True; _ -> False
+        AReopen -> \case OfEngine (Reopened _) -> True; _ -> False
         AFinish -> (== last finished)
         ANote -> (== note)
-    isWords = \case Instructed _ _ -> True; _ -> False
+    isWords = \case OfNote (Instructed _ _) -> True; _ -> False
     words' qid =
-        Instructed
-            (Instruction RuleInstruction (verbatim "B") ((`About` Chose "B") <$> qid))
+        OfNote
+            . Instructed
+                (Instruction RuleInstruction (verbatim "B") ((`About` Chose "B") <$> qid))
 
 -- | Whether the run takes this line, a void too.
 takes :: Event -> Member -> Bool
@@ -1548,7 +1573,9 @@ answeredBy :: QId -> Member -> Member
 answeredBy = logging chief' . theAnswer
 
 theAnswer :: QId -> Event
-theAnswer qid = Event.Answered qid (Chose "A") TheUser (UserSaid (verbatim "A"))
+theAnswer qid =
+    Event.OfQuestion
+        (Event.Answered qid (Chose "A") TheUser (UserSaid (verbatim "A")))
 
 -- | 20 minutes after its last line, so every wait for an item to show is over but none that makes one old.
 nowIn :: Moment -> UTCTime
@@ -1651,11 +1678,13 @@ startedAs harness transcript = Read lineage {logged = rebound <$> lineage.logged
   where
     lineage = rootOf (owner [stopped])
     rebound line = case line.event of
-        SessionStarted (Session _ _ dir trigger model) ->
+        OfEngine (SessionStarted (Session _ _ dir trigger model)) ->
             line
                 { event =
-                    SessionStarted
-                        (Session (Harness harness) (absolutePath <$> transcript) dir trigger model)
+                    OfEngine
+                        ( SessionStarted
+                            (Session (Harness harness) (absolutePath <$> transcript) dir trigger model)
+                        )
                 }
         _ -> line
 

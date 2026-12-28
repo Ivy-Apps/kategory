@@ -15,25 +15,26 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Engine.Graph.Step (stateNameText)
+import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Store.Projection (Projection)
 import Engine.Store.Table (Insert)
+import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Feedback.View.Table qualified as Feedback
+import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.View.Table qualified as Gaps
+import Facts.Notes.Api (NoteEvent (..))
+import Facts.Questions.Api (QuestionEvent (..))
 import Facts.Questions.View.Table qualified as Questions
+import Facts.Requirements.Api (RequirementEvent (..))
+import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.View.Table qualified as Review
+import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.View.Table qualified as Tasks
 import Numeric.Natural (Natural)
-import Run.Event (Envelope (..), Event (..), Source (..), Start (..))
-import Run.Fold (
-    RunState (..),
-    ScopedFan (..),
-    nodeName,
-    recordedPr,
-    runStart,
-    trace,
-    traceLenient,
- )
+import Run.Event (Envelope (..), Event (..), Source (..))
+import Run.Fold (runStart, trace, traceLenient)
 import Run.Role (graphOf)
+import Run.State (RunState (..), ScopedFan (..), nodeName, recordedPr)
 import Shared.Stored.StepArtifact (
     DraftPr (..),
     branchText,
@@ -131,81 +132,81 @@ data Line
 -- | Each event is spelled, so a new one says here whether a table reads it.
 lineOf :: Event -> Line
 lineOf = \case
-    Started {} -> NoLine
-    Extended {} -> NoLine
-    Gapped {} -> NoLine
+    OfEngine Started {} -> NoLine
+    OfEngine Extended {} -> NoLine
+    OfGap Gapped {} -> NoLine
     Took {} -> NoLine
-    Stopped {} -> NoLine
-    Reopened {} -> NoLine
-    Asked asking _ -> QuestionLine (Questions.AskedAt asking)
-    RetaggedSecurity {} -> NoLine
-    RuledOn qid proposal -> QuestionLine (Questions.RuledAt qid proposal)
-    Forwarded {} -> NoLine
-    Answered qid reply by _ -> QuestionLine (Questions.AnsweredAt qid reply by)
-    QuestionParked {} -> NoLine
-    Overridden {} -> NoLine
-    Refused {} -> NoLine
-    Spawning {} -> NoLine
-    Spawned child -> TaskLine (Tasks.SpawnedAt child)
-    Resumed {} -> NoLine
-    HandedBack {} -> NoLine
-    TaskMoved {} -> NoLine
-    Held ref url -> TaskLine (Tasks.HeldAt ref url)
-    ActedOn {} -> NoLine
-    TaskAdded {} -> NoLine
-    TaskChanged {} -> NoLine
-    TaskDropped {} -> NoLine
-    Restarted -> NoLine
-    WorkerHandedBack {} -> NoLine
-    AgentEnded {} -> NoLine
-    Gone {} -> NoLine
-    Voided {} -> NoLine
-    WorktreeMoved {} -> NoLine
-    ArtifactLogged {} -> NoLine
-    Noted {} -> NoLine
-    Retiered {} -> NoLine
+    OfEngine Stopped {} -> NoLine
+    OfEngine Reopened {} -> NoLine
+    OfQuestion (Asked asking _) -> QuestionLine (Questions.AskedAt asking)
+    OfQuestion RetaggedSecurity {} -> NoLine
+    OfQuestion (RuledOn qid proposal) -> QuestionLine (Questions.RuledAt qid proposal)
+    OfQuestion Forwarded {} -> NoLine
+    OfQuestion (Answered qid reply by _) -> QuestionLine (Questions.AnsweredAt qid reply by)
+    OfQuestion QuestionParked {} -> NoLine
+    OfEngine Overridden {} -> NoLine
+    OfEngine Refused {} -> NoLine
+    OfWorkgraph Spawning {} -> NoLine
+    OfWorkgraph (Spawned child) -> TaskLine (Tasks.SpawnedAt child)
+    OfWorkgraph Resumed {} -> NoLine
+    OfWorkgraph HandedBack {} -> NoLine
+    OfWorkgraph TaskMoved {} -> NoLine
+    OfWorkgraph (Held ref url) -> TaskLine (Tasks.HeldAt ref url)
+    OfWorkgraph ActedOn {} -> NoLine
+    OfWorkgraph TaskAdded {} -> NoLine
+    OfWorkgraph TaskChanged {} -> NoLine
+    OfWorkgraph TaskDropped {} -> NoLine
+    OfEngine Restarted -> NoLine
+    OfEngine WorkerHandedBack {} -> NoLine
+    OfEngine AgentEnded {} -> NoLine
+    OfWorkgraph Gone {} -> NoLine
+    OfEngine Voided {} -> NoLine
+    OfEngine WorktreeMoved {} -> NoLine
+    OfNote ArtifactLogged {} -> NoLine
+    OfNote Noted {} -> NoLine
+    OfNote Retiered {} -> NoLine
     HandedOver {} -> NoLine
-    SessionStarted {} -> NoLine
-    GapMoved {} -> NoLine
-    GapSourced {} -> NoLine
-    GapSame {} -> NoLine
-    SpanStarted {} -> NoLine
-    SpanEnded {} -> NoLine
-    SpanBound {} -> NoLine
-    EpicMoved {} -> NoLine
-    TaskHead {} -> NoLine
-    TaskBaseChanged {} -> NoLine
-    Instructed {} -> NoLine
-    Launched {} -> NoLine
-    UserNeeded {} -> NoLine
-    UserNeededDone {} -> NoLine
-    StopgapSet {} -> NoLine
-    StopgapUnset {} -> NoLine
-    SliceAdded {} -> NoLine
-    SliceChanged {} -> NoLine
-    SliceDropped {} -> NoLine
-    SliceMoved {} -> NoLine
-    RequirementAdded {} -> NoLine
-    RequirementChanged {} -> NoLine
-    RequirementDropped {} -> NoLine
-    FedBack sentiment words' -> FeedbackLine (feedbackRow sentiment words')
-    ReviewerPlanted {} -> NoLine
-    ReviewerDropped {} -> NoLine
-    ReviewerMoved {} -> NoLine
-    ReviewGathered {} -> NoLine
-    CausesListed {} -> NoLine
-    CauseOwned {} -> NoLine
-    ShardPlanned {} -> NoLine
-    ShardDropped {} -> NoLine
-    FileDeferred {} -> NoLine
-    FileReviewed {} -> NoLine
-    FindingRaised {} -> NoLine
-    FindingTriaged {} -> NoLine
-    FindingVerified {} -> NoLine
-    VerifierPlanted {} -> NoLine
-    VerifiersPastCap {} -> NoLine
-    ConcernDropped {} -> NoLine
-    RequirementJudged {} -> NoLine
+    OfEngine SessionStarted {} -> NoLine
+    OfGap GapMoved {} -> NoLine
+    OfGap GapSourced {} -> NoLine
+    OfGap GapSame {} -> NoLine
+    OfEngine SpanStarted {} -> NoLine
+    OfEngine SpanEnded {} -> NoLine
+    OfEngine SpanBound {} -> NoLine
+    OfWorkgraph EpicMoved {} -> NoLine
+    OfWorkgraph TaskHead {} -> NoLine
+    OfWorkgraph TaskBaseChanged {} -> NoLine
+    OfNote Instructed {} -> NoLine
+    OfEngine Launched {} -> NoLine
+    OfQuestion UserNeeded {} -> NoLine
+    OfQuestion UserNeededDone {} -> NoLine
+    OfNote StopgapSet {} -> NoLine
+    OfNote StopgapUnset {} -> NoLine
+    OfWorkgraph SliceAdded {} -> NoLine
+    OfWorkgraph SliceChanged {} -> NoLine
+    OfWorkgraph SliceDropped {} -> NoLine
+    OfWorkgraph SliceMoved {} -> NoLine
+    OfRequirement RequirementAdded {} -> NoLine
+    OfRequirement RequirementChanged {} -> NoLine
+    OfRequirement RequirementDropped {} -> NoLine
+    OfFeedback (FedBack sentiment words') -> FeedbackLine (feedbackRow sentiment words')
+    OfReview ReviewerPlanted {} -> NoLine
+    OfReview ReviewerDropped {} -> NoLine
+    OfReview ReviewerMoved {} -> NoLine
+    OfReview ReviewGathered {} -> NoLine
+    OfReview CausesListed {} -> NoLine
+    OfReview CauseOwned {} -> NoLine
+    OfReview ShardPlanned {} -> NoLine
+    OfReview ShardDropped {} -> NoLine
+    OfReview FileDeferred {} -> NoLine
+    OfReview FileReviewed {} -> NoLine
+    OfReview FindingRaised {} -> NoLine
+    OfReview FindingTriaged {} -> NoLine
+    OfReview FindingVerified {} -> NoLine
+    OfReview VerifierPlanted {} -> NoLine
+    OfReview VerifiersPastCap {} -> NoLine
+    OfReview ConcernDropped {} -> NoLine
+    OfReview RequirementJudged {} -> NoLine
     Observed {} -> NoLine
     SelfResumed {} -> NoLine
     Chief {} -> NoLine

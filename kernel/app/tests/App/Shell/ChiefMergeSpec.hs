@@ -6,14 +6,38 @@ import App.Testlib.ChiefWorld
 import App.Testlib.World
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.List (unsnoc)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Facts.Notes.Api (NoteEvent (Instructed, Noted))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (AutonomousInstruction),
+ )
+import Facts.Roadmap.Api (RoadmapEvent (ItemPrSet, PrSeen))
+import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
+import Facts.Roadmap.Testlib.Fixtures (
+    added,
+    addedUpper,
+    building,
+    lower,
+    upper,
+ )
 import Hedgehog (PropertyT, cover, evalIO, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
+import Processes.Chief.Data.Stored.Event (
+    Deed,
+    MergeFacts (Recorded),
+    MergeMode (..),
+    MergeRecord (..),
+    MergedAs (..),
+ )
+import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Deed (Merged))
 import Processes.Chief.Effects.Sessions (SessionState (..))
 import Processes.Chief.Logic.Pull hiding (PullState (..))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
@@ -29,15 +53,26 @@ import Processes.Chief.Testlib.PullGen (
     repo,
     says,
  )
-import Run.Event (Envelope (event), Event (Noted))
+import Run.Event (
+    Envelope (event, seq),
+    Event (OfNote, Roadmap),
+ )
 import Shared.Effects.Clock (Clock, sleep)
 import Shared.Effects.Git (DiffShape (..), Reapply (..))
 import Shared.Effects.Github (Gh (..))
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.MergedTree (Merged (Clean), TreeId (..))
 import Shared.Stored.MergedTree qualified as Tree
-import Shared.Stored.StepArtifact (Branch (..), Sha (..), shaText)
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    PrAddress (..),
+    Repo (..),
+    Sha (..),
+    Url (..),
+    shaText,
+ )
 import Shared.Testlib.Doubles.Git (Trees (..))
+import Shared.Testlib.Spelled (verbatim)
 import Shared.Testlib.TaskFixtures (plainTask)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
@@ -229,6 +264,94 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
             mergeOutcome world ["--judged", shaText (Sha (Text.replicate 40 "e")), "fine"]
                 `shouldReturn` (2, False)
 
+    describe "a PR of chief's roadmap, built on a lower one" $ do
+        it
+            "waits for the lower one, then merges on the same approval once its branch took that in"
+            $ \world -> do
+                stackedOnLower world
+                early <- merge world []
+                unmerged <- isMerged world
+
+                tookLowerIn world
+                landed <- mergeOutcome world []
+
+                (early.code, unmerged, landed) `shouldBe` (2, False, (0, True))
+                early `complainsOf` "it merges after lower, not merged yet"
+                early `complainsOf` "fix: chief watch"
+
+        it
+            "is refused while its branch lacks the final head of a lower one merged by hand"
+            $ \world -> do
+                stackedOnLower world
+                roadmapLogs world [lowerMerged]
+                modifyIORef' world $ \w ->
+                    w
+                        { originShas = [approvedSha, lowerHead]
+                        , mergeBases = [((approvedSha, Branch (shaText lowerHead)), mainSha)]
+                        }
+
+                ran <- merge world []
+
+                merged' <- isMerged world
+                (ran.code, merged') `shouldBe` (2, False)
+                ran
+                    `complainsOf` ("its branch lacks the final head of lower (" <> shaText lowerHead <> ")")
+                ran `complainsOf` "fix: merge into its branch, never rebase"
+
+        for_
+            [ ("a head cannot be fetched", \w -> w {originShas = [approvedSha]})
+            , ("no worktree of its repository stands", \w -> w {origin = Nothing})
+            ]
+            $ \(name, broken) -> it ("fails, never told to lack the head, when " <> name) $ \world -> do
+                stackedOnLower world
+                roadmapLogs world [lowerMerged]
+                modifyIORef' world broken
+
+                ran <- merge world []
+
+                merged' <- isMerged world
+                (ran.code, merged') `shouldBe` (1, False)
+                ran `complainsOf` "what its branch holds could not be read"
+
+    it "merges a PR outside chief's roadmap, whatever the roadmap holds" $ \world -> do
+        approvedAsIs world
+        roadmapLogs world (upperOnLower (inRepo 3))
+        mergeOutcome world [] `shouldReturn` (0, True)
+
+    describe "logs why the merge was right" $ do
+        for_
+            [ ("with the user", const (pure WithUser))
+            , ("in the autonomous mode", fmap Autonomous . autonomousOn)
+            ]
+            $ \(name, modeOf) -> do
+                it ("an item's, at another head than the approved one, " <> name) $ \world -> do
+                    stackedOnLower world
+                    tookLowerIn world
+                    mode <- modeOf world
+
+                    ran <- merge world []
+
+                    ran.code `shouldBe` 0
+                    deeds world
+                        `shouldReturn` [ mergedAt
+                                            newHead
+                                            MergeRecord {approved = approvedSha, mergedAs = AsItem upper, mode}
+                                       ]
+
+                it ("one's outside the roadmap, " <> name) $ \world -> do
+                    approvedAsIs world
+                    roadmapLogs world (upperOnLower (inRepo 3))
+                    mode <- modeOf world
+
+                    ran <- merge world []
+
+                    ran.code `shouldBe` 0
+                    deeds world
+                        `shouldReturn` [ mergedAt
+                                            approvedSha
+                                            MergeRecord {approved = approvedSha, mergedAs = OutsideRoadmap, mode}
+                                       ]
+
     describe "names as the way on a command of chief's own program" $ do
         for_
             [
@@ -322,6 +445,72 @@ mergesAsWatched approvedWorld = do
 -- | 'handedOver', the PR's head being the very commit approved.
 approvedAsIs :: IORef World -> IO ()
 approvedAsIs world = handedOver world *> change world (onHead approvedSha)
+
+-- | 'approvedHere', the PR being the upper item's, built on the open one of the lower item.
+stackedOnLower :: IORef World -> IO ()
+stackedOnLower world = approvedHere world *> roadmapLogs world (upperOnLower (inRepo 1))
+
+-- | The lower item merged, and the upper one's branch took its final head in: a new head.
+tookLowerIn :: IORef World -> IO ()
+tookLowerIn world = do
+    roadmapLogs world [lowerMerged]
+    modifyIORef' world $ \w ->
+        let tookIn = pushedOnto (Clean headTree) w
+         in tookIn
+                { originShas = lowerHead : tookIn.originShas
+                , mergeBases = [((newHead, Branch (shaText lowerHead)), lowerHead)]
+                }
+
+-- | Two items, the upper one with this PR and built on the branch of the lower one.
+upperOnLower :: PrAddress -> [RoadmapEvent]
+upperOnLower pr =
+    [ added
+    , ItemPrSet lower lowerPr
+    , addedUpper
+    , building "s2" upper [lower]
+    , ItemPrSet upper pr
+    ]
+
+-- | The lower PR as the watch saw it, whoever merged it.
+lowerMerged :: RoadmapEvent
+lowerMerged = PrSeen lower lowerPr lowerHead Seen.Merged
+
+lowerPr :: PrAddress
+lowerPr = inRepo 2
+
+lowerHead :: Sha
+lowerHead = Sha (Text.replicate 40 "e")
+
+-- | The PR of this number in the approved one's repository.
+inRepo :: Natural -> PrAddress
+inRepo = PrAddress (Repo "o" "r")
+
+-- | Chief's run logs these of its roadmap now.
+roadmapLogs :: IORef World -> [RoadmapEvent] -> IO ()
+roadmapLogs world = chiefLogs world . map Roadmap
+
+-- | The user turned the autonomous mode on in chief's run: the seq of its line.
+autonomousOn :: IORef World -> IO Natural
+autonomousOn world = do
+    chiefLogs
+        world
+        [ OfNote $
+            Instructed
+                (Instruction AutonomousInstruction (verbatim "decide for me") Nothing)
+                Nothing
+        ]
+    maybe (fail "chief's run is empty") (pure . (.seq) . snd) . unsnoc
+        =<< logged world
+
+-- | Chief's run logs these now.
+chiefLogs :: IORef World -> [Event] -> IO ()
+chiefLogs world events = do
+    chief <- parsedRunId =<< runOf world
+    inWorld world (appendsIn chief (const events))
+
+-- | The PR merged at this head, and what chief tells of why.
+mergedAt :: Sha -> MergeRecord -> Deed
+mergedAt head' = ChiefEvent.Merged (Url prUrl) head' . Recorded
 
 -- | 'approvedAsIs', a 10x having logged the PR as merged by its task.
 loggedMerged :: IORef World -> IO ()
@@ -451,7 +640,7 @@ judgement = ["--judged", shaText newHead, "only a typo"]
 
 notesOf :: IORef World -> IO [Text]
 notesOf world =
-    (\events -> [text | Noted "chief-merge" text _ _ <- map (.event) events])
+    (\events -> [text | OfNote (Noted "chief-merge" text _ _) <- map (.event) events])
         <$> logged world
 
 judgedText :: Text

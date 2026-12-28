@@ -16,7 +16,7 @@ import Data.Traversable (for)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
-import Facts.Questions.Data.Stored.Question (Reply (Chose))
+import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Processes.Chief.Data.Stored.Event (
     ActCase (..),
     AnswerBy (UsersWords),
@@ -28,7 +28,10 @@ import Processes.Chief.Data.Stored.Event (
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (
     Deed (Merged),
-    MergeFacts (NotRecorded),
+    MergeFacts (Recorded),
+    MergeMode (WithUser),
+    MergeRecord (..),
+    MergedAs (OutsideRoadmap),
  )
 import Processes.Chief.Effects.Sessions (SessionState (CannotTell, Dead, Idle))
 import Processes.Chief.Logic.LiveSessions (Activity (Resting))
@@ -36,8 +39,9 @@ import Processes.Chief.Logic.Pull (Outcome (Failed), Stage (InDraft))
 import Processes.Chief.Testlib.LineageGen (live)
 import Processes.Chief.Testlib.PullGen (approvedSha, blocked, check)
 import Run.Event (Envelope (..), Event (Chief))
-import Run.Event qualified as Event (Event (Answered))
+import Run.Event qualified as Event (Event (OfQuestion))
 import Shared.Stored.Id (Digest (..), EventRef (..), SessionId (..), runIdText)
+import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Url (..))
 import Shared.Testlib.Spelled (oneLine, runId)
 import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)
@@ -436,7 +440,12 @@ spec = before newWorld . describe "chief's acts" $ do
                     _ <- printed world
                     pure
                         ( ["merge", prUrl]
-                        , ChiefEvent.Merged (Url prUrl) approvedSha ChiefEvent.NotRecorded
+                        , ChiefEvent.Merged (Url prUrl) approvedSha . ChiefEvent.Recorded $
+                            ChiefEvent.MergeRecord
+                                { approved = approvedSha
+                                , mergedAs = ChiefEvent.OutsideRoadmap
+                                , mode = ChiefEvent.WithUser
+                                }
                         )
                 )
             ,
@@ -482,7 +491,7 @@ spec = before newWorld . describe "chief's acts" $ do
                                     , by = UsersWords
                                     }
                            | row <- stored
-                           , Event.Answered qid _ _ _ <- [row.event]
+                           , Event.OfQuestion (Event.Answered qid _ _ _) <- [row.event]
                            ]
                     <> [toldS2 asker (Text.intercalate "\n" (drop 1 (dropWhile (/= "text:") sent)))]
 
