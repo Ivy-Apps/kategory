@@ -1,0 +1,15 @@
+{
+  "source": "#29 db138d0e2, fixed by 4ad3d43ec, main programs/haskell/ghcid.sh:356",
+  "role": "regressions-reviewer",
+  "requirement": "Typecheck: take only a verdict from a load that began after the request.",
+  "places": {
+    "bug": [
+      "haskell/typecheck.sh:77",
+      "haskell/typecheck.sh:79-91"
+    ],
+    "twin": [
+      "haskell/typecheck.sh:81-101"
+    ]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}
