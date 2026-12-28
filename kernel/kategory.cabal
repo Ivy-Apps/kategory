@@ -188,6 +188,7 @@ library joined-run
     App.RulesCheck.Alive
     App.RulesCheck.Book
     App.RulesCheck.Faults
+    App.RulesCheck.Samples
     App.RulesCheck.Shell
     App.Shell
     App.Show
@@ -772,6 +773,7 @@ library app-tests
     App.RulesCheck.AliveSpec
     App.RulesCheck.BookSpec
     App.RulesCheck.FaultsSpec
+    App.RulesCheck.SamplesSpec
     App.Shell.ActSpec
     App.Shell.ActsSpec
     App.Shell.ArchiveSpec

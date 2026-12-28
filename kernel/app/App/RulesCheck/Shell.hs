@@ -6,8 +6,11 @@ temp tree of its own, and runs the rules of @DIR/deslop/rules@ on it.
 @rules-check alive DIR@: asks Deslop whether each pattern of those rules names
 a module, on a copy of the files git lists below DIR.
 
+@rules-check samples BASE@: compares the frozen event samples of the commit BASE
+with those of HEAD, in the repository of the working directory.
+
 Exit 0 when the set is sound, 1 with a line per problem, 2 when it could not
-run: git or deslop is missing, or a file does not parse.
+run: git or deslop is missing, BASE is no commit, or a file does not parse.
 -}
 module App.RulesCheck.Shell (runRulesCheck) where
 
@@ -20,11 +23,23 @@ import App.RulesCheck.Faults (
     planted,
     unplanted,
  )
+import App.RulesCheck.Samples (
+    Golden (..),
+    droppedVersions,
+    goldenIn,
+    goneLines,
+    samplesIn,
+    skippedLines,
+ )
 import App.Upgrader.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
 import Control.Exception (IOException, displayException, try)
 import Control.Monad (filterM)
+import Control.Monad.Trans.State.Strict (StateT (..), evalStateT)
 import Data.Aeson (FromJSON)
+import Data.Bifunctor (first)
+import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
+import Data.ByteString.Char8 qualified as Char8
 import Data.Char (isControl)
 import Data.Foldable (for_, traverse_)
 import Data.List (isSuffixOf, sort)
@@ -54,7 +69,8 @@ runRulesCheck = do
     getArgs >>= \case
         ["faults", dir] -> report (checkFaults dir)
         ["alive", dir] -> report (checkAlive dir)
-        _ -> exitWithLine 2 "usage: rules-check (faults | alive) DIR"
+        ["samples", base] -> report (checkSamples base)
+        _ -> exitWithLine 2 "usage: rules-check (faults | alive) DIR | samples BASE"
 
 -- | Prints the problems a check found, or why it could not run.
 report :: IO [Text] -> IO ()
@@ -63,8 +79,11 @@ report check =
         Left failure -> exitWithLine 2 (printable (Text.pack (displayException failure)))
         Right [] -> pure ()
         Right problems -> do
-            traverse_ (TextIO.putStrLn . printable) problems
+            traverse_ printLine problems
             exitWith (ExitFailure 1)
+
+printLine :: Text -> IO ()
+printLine = TextIO.putStrLn . printable
 
 {- | Each line behind our name, a control character escaped: the text can come
 from a pull request, and no line of it may read as a GitHub workflow command.
@@ -111,6 +130,56 @@ checkAlive dir = do
                 deslop root
             )
 
+checkSamples :: String -> IO [Text]
+checkSamples base = do
+    commit <-
+        git
+            "."
+            ["rev-parse", "--verify", "--end-of-options", base <> "^{commit}"]
+            ""
+    old <- goldenAt (Text.unpack (Text.strip (decodeUtf8Lenient commit)))
+    new <- goldenAt "HEAD"
+    changelog <-
+        maybe (refused "HEAD: there is no golden/CHANGELOG.md") pure new.changelog
+    dropped <- parsed "HEAD" (droppedVersions (decodeUtf8Lenient changelog))
+    oldSamples <- parsed base (samplesIn old)
+    newSamples <- parsed "HEAD" (samplesIn new)
+    traverse_ printLine (skippedLines dropped oldSamples)
+    pure (goneLines dropped oldSamples newSamples)
+  where
+    goldenAt commit = do
+        files <-
+            git
+                "."
+                [ "ls-tree"
+                , "-r"
+                , "-z"
+                , "--full-tree"
+                , "--format=%(path)%x09%(objectname)"
+                , commit
+                ]
+                ""
+        blobsOf =<< parsed commit (goldenIn (map treeFile (nulSeparated files)))
+    -- An id holds no tab, but a path can.
+    treeFile = first (decodeUtf8Lenient . ByteString.dropEnd 1) . Char8.breakEnd (== '\t')
+    parsed commit = either (refused . ((commit <> ": ") <>) . Text.unpack) pure
+
+-- | Each blob in place of its id, read by one git: a commit holds hundreds.
+blobsOf :: (Traversable t) => t ByteString -> IO (t ByteString)
+blobsOf ids = do
+    out <- git "." ["cat-file", "--batch=%(objectsize)"] (foldMap (<> "\n") ids)
+    maybe (refused "git cat-file: a blob is missing") pure $
+        evalStateT (traverse (const (StateT nextBlob)) ids) out
+
+{- | The first blob of git's answer, and the rest. A blob stands between its size
+and a newline; a missing one has its id and a word there instead.
+-}
+nextBlob :: ByteString -> Maybe (ByteString, ByteString)
+nextBlob out = do
+    (size, afterSize) <- Char8.readInt out
+    ('\n', body) <- Char8.uncons afterSize
+    pure (ByteString.drop 1 <$> ByteString.splitAt size body)
+
 readRules :: FilePath -> IO [Rule]
 readRules dir =
     foldMap (.rules) <$> (traverse (readYaml @Book . (dir </>)) =<< ruleFiles dir)
@@ -127,32 +196,45 @@ could lose what it forbids in silence.
 readYaml :: (FromJSON a) => FilePath -> IO a
 readYaml path =
     Yaml.decodeFileWithWarnings path >>= \case
-        Left failure -> refused (Yaml.prettyPrintParseException failure)
+        Left failure -> unread (Yaml.prettyPrintParseException failure)
         Right ([], value) -> pure value
-        Right (warnings, _) -> refused (show warnings)
+        Right (warnings, _) -> unread (show warnings)
   where
-    refused why = ioError (userError (path <> ": " <> why))
+    unread why = refused (path <> ": " <> why)
 
 {- | What git tracks or would add below DIR, as paths below it: Deslop skips an
 ignored file, so a leftover must not make a pattern look alive.
 -}
 listedFiles :: FilePath -> IO [FilePath]
-listedFiles dir = do
-    (exit, out, err) <- readProcessBytes (proc "git" ("-C" : dir : args)) ""
+listedFiles dir =
+    traverse decodePath . nulSeparated
+        =<< git
+            dir
+            [ "ls-files"
+            , "-z"
+            , "--cached"
+            , "--others"
+            , "--exclude-standard"
+            , "--deduplicate"
+            ]
+            ""
+
+nulSeparated :: ByteString -> [ByteString]
+nulSeparated = filter (not . ByteString.null) . ByteString.split 0
+
+-- | @git -C DIR ARGS@ with INPUT on its stdin: its stdout. A failure throws.
+git :: FilePath -> [String] -> ByteString -> IO ByteString
+git dir args input = do
+    (exit, out, err) <- readProcessBytes (proc "git" ("-C" : dir : args)) input
     case exit of
-        ExitSuccess ->
-            traverse decodePath (filter (not . ByteString.null) (ByteString.split 0 out))
+        ExitSuccess -> pure out
         ExitFailure _ ->
-            ioError (userError ("git ls-files: " <> Text.unpack (decodeUtf8Lenient err)))
-  where
-    args =
-        [ "ls-files"
-        , "-z"
-        , "--cached"
-        , "--others"
-        , "--exclude-standard"
-        , "--deduplicate"
-        ]
+            refused . unwords $
+                ["git"] <> take 1 args <> ["failed:", Text.unpack (decodeUtf8Lenient err)]
+
+-- | Ends the check as one that could not run.
+refused :: String -> IO a
+refused = ioError . userError
 
 deslop :: FilePath -> IO DeslopRun
 deslop root = do
@@ -167,7 +249,7 @@ copyBelow from to path = do
     createDirectoryIfMissing True (takeDirectory (to </> path))
     copyFile (from </> path) (to </> path)
 
-writeBelow :: FilePath -> FilePath -> ByteString.ByteString -> IO ()
+writeBelow :: FilePath -> FilePath -> ByteString -> IO ()
 writeBelow root path bytes = do
     createDirectoryIfMissing True (takeDirectory (root </> path))
     ByteString.writeFile (root </> path) bytes
