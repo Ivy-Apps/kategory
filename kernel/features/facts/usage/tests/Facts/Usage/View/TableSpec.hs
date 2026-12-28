@@ -8,15 +8,17 @@ import App.Store.Log qualified as Log
 import App.Testlib.Doubles.Log (noRuns, runLogInMemory)
 import Data.Either (isRight)
 import Data.Foldable (traverse_)
-import Data.List (nub, sort)
+import Data.List (nub, sort, unsnoc)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
+import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Effectful (Eff, runPureEff, (:>))
 import Effectful.State.Static.Local (evalState)
+import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
 import Engine.Store.Query (
     Bounds (..),
@@ -28,12 +30,12 @@ import Engine.Store.Query qualified as Query
 import Engine.Store.Upcast (shipped)
 import Facts.Usage.Data.Stored.Usage (Raw (..), Source (..), parseUsageRow)
 import Facts.Usage.Testlib.UsageGen (genRaw)
-import Hedgehog (Gen, assert, evalIO, forAll, (===))
+import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (
-    Event (Extended, SessionStarted, SpanEnded, Started),
+    Event (Extended, Overridden, SessionStarted, SpanEnded, Started),
     Start (..),
  )
 import Run.Event qualified as Event
@@ -119,7 +121,7 @@ spec = describe "v_usage" $ do
             `shouldBe` [["otel"], ["7"]]
 
     it
-        "puts a lead's row in the latest root run its session was in by the row's time"
+        "puts a lead's row in the latest root run its session was in by the row's time, at that run's step"
         $ withSystemTempDirectory "state-usage"
         $ \dir -> do
             atStore dir $
@@ -137,11 +139,11 @@ spec = describe "v_usage" $ do
                     , lead "in-second" "s1" 200 (Hook Nothing Nothing)
                     , lead "other-session" "s2" 200 (Hook Nothing Nothing)
                     ]
-            zip (column "request_id" view) (column "run_id" view)
-                `shouldBe` [ ("before", "\\N")
-                           , ("in-first", runIdText first)
-                           , ("in-second", runIdText second)
-                           , ("other-session", "\\N")
+            zip3 (column "request_id" view) (column "run_id" view) (column "step" view)
+                `shouldBe` [ ("before", "\\N", "\\N")
+                           , ("in-first", runIdText first, "fuel")
+                           , ("in-second", runIdText second, "fuel")
+                           , ("other-session", "\\N", "\\N")
                            ]
 
     it
@@ -178,23 +180,72 @@ spec = describe "v_usage" $ do
                 `shouldBe` [[runIdText run], ["researcher"], ["research"]]
 
     it
-        "puts a child run's lead's row in the child run, with its span's role, step and id from the parent run"
+        "puts a child run's lead's row in the child run at that run's step, with its span's role and id from the parent run"
+        $ withSystemTempDirectory "state-usage"
+        $ \dir -> do
+            atStore dir $ do
+                writeLogs [contextRun]
+                record child $
+                    childLedBy "a0123456789abcdef" <> [line child 3 1 (movedTo "plan")]
+            view <- viewAt dir [boundAgentRow]
+            map (`column` view) ["run_id", "role", "step", "span_id"]
+                `shouldBe` [[runIdText child], ["researcher"], ["plan"], ["3"]]
+
+    it
+        "puts a child run's lead's row from before its state init in the child run, at the step that spawned it"
         $ withSystemTempDirectory "state-usage"
         $ \dir -> do
             atStore dir $ do
                 writeLogs [contextRun]
                 record child (childLedBy "a0123456789abcdef")
-            view <- viewAt dir [boundAgentRow]
-            map (`column` view) ["run_id", "role", "step", "span_id"]
-                `shouldBe` [[runIdText child], ["researcher"], ["research"], ["3"]]
-
-    it "puts a child run's lead's row from before its state init in the child run" $
-        withSystemTempDirectory "state-usage" $ \dir -> do
-            atStore dir $ do
-                writeLogs [contextRun]
-                record child (childLedBy "a0123456789abcdef")
             view <- viewAt dir [boundAgentRow {time = addUTCTime (-10) epoch}]
-            column "run_id" view `shouldBe` [runIdText child]
+            map (`column` view) ["run_id", "step"]
+                `shouldBe` [[runIdText child], ["research"]]
+
+    it "reads the later of two steps a run moved to in one instant" $
+        withSystemTempDirectory "state-usage" $ \dir -> do
+            atStore dir $
+                record
+                    first
+                    [ begin first 0 (ByUser OwnPr)
+                    , line first 2 50 (movedTo "review")
+                    , line first 3 50 (movedTo "plan")
+                    ]
+            view <- viewAt dir [lead "r1" "s1" 50 (Hook Nothing Nothing)]
+            column "step" view `shouldBe` ["plan"]
+
+    modifyMaxSuccess (const 30)
+        $ it
+            "gives a root lead's row the step of its run's last visit begun by the row's time"
+            . hedgehog
+        $ do
+            moves <-
+                forAll . Gen.list (Range.linear 0 6) $
+                    (,)
+                        <$> Gen.int (Range.linear 0 2)
+                        <*> Gen.element ["research", "plan", "review"]
+            times <-
+                forAll (Gen.list (Range.linear 1 8) (Gen.int (Range.linearFrom 0 (-3) 12)))
+            let entered = scanl1 (+) (map fst moves)
+                events =
+                    begin first 0 (ByUser OwnPr)
+                        : [ line first n (fromIntegral at) (movedTo step)
+                          | (n, at, (_, step)) <- zip3 [2 ..] entered moves
+                          ]
+                rows =
+                    [ lead ("r" <> Text.pack (show i)) "s1" (fromIntegral at) (Hook Nothing Nothing)
+                    | (i, at) <- zip [1 :: Int ..] times
+                    ]
+            (view, visits) <- evalIO . withSystemTempDirectory "state-usage" $ \dir -> do
+                atStore dir (record first events)
+                (,) <$> viewAt dir rows <*> visitsIn dir
+            let begunBy at = [visit | visit@(enteredAt, _) <- visits, enteredAt <= at]
+                chosen = map (unsnoc . begunBy . (.time)) rows
+                sharesInstant (earlier, (enteredAt, _)) = enteredAt `elem` map fst earlier
+            cover 10 "two visits share the chosen instant" (any (any sharesInstant) chosen)
+            cover 10 "before the first visit" (any null chosen)
+            zip (column "request_id" view) (column "step" view)
+                === zip (map (.requestId) rows) (map (maybe "\\N" (snd . snd)) chosen)
 
     describe "v_spans totals" $ do
         it "sums a span's tokens over its requests in v_usage" $
@@ -431,25 +482,26 @@ spec = describe "v_usage" $ do
                             , "researcher\tresearch\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
                             ]
 
-        it "names the lead's role lead, apart from an agent no span binds" $
-            withSystemTempDirectory "state-usage" $
-                \dir -> do
-                    atStore dir (writeLogs [contextRun])
-                    stored
-                        dir
-                        [ boundAgentRow
-                        , lead "lead" "s1" 0 (Hook Nothing Nothing)
-                        , (lead "sub" "s1" 0 (Hook Nothing Nothing)) {agent = Just "a-unbound"}
+        it
+            "names the lead's role lead, apart from an agent no span binds, both at their run's step"
+            $ withSystemTempDirectory "state-usage"
+            $ \dir -> do
+                atStore dir (writeLogs [contextRun])
+                stored
+                    dir
+                    [ boundAgentRow
+                    , lead "lead" "s1" 0 (Hook Nothing Nothing)
+                    , (lead "sub" "s1" 0 (Hook Nothing Nothing)) {agent = Just "a-unbound"}
+                    ]
+                atStore
+                    dir
+                    (Log.usageReport (Bounds Nothing Nothing) Nothing [Query.ByRole, ByStep])
+                    `shouldReturn` Text.unlines
+                        [ "role\tstep\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
+                        , "\\N\tplan\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
+                        , "lead\tplan\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
+                        , "researcher\tresearch\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
                         ]
-                    atStore
-                        dir
-                        (Log.usageReport (Bounds Nothing Nothing) Nothing [Query.ByRole])
-                        `shouldReturn` Text.unlines
-                            [ "role\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
-                            , "\\N\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
-                            , "lead\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
-                            , "researcher\t100\t10\t0\t\\N\t\\N\t20\t\\N\t1"
-                            ]
 
         it
             "sums each group's tokens over the requests at or after --since and before --until"
@@ -534,6 +586,7 @@ spec = describe "v_usage" $ do
                 (ByInit (Just (AgentId agent)))
                 Nothing
         ]
+    movedTo step = Overridden (StateName step) "moved"
     -- A run's first line, written in session s1 this many seconds after 'epoch'.
     begin ofRun at principal = line ofRun 1 at (Started start {principal})
     -- A run's line at this seq, written in session s1 this many seconds after 'epoch'.
@@ -591,6 +644,17 @@ spanTotals dir =
             ( Log.sql
                 "SELECT id, total_input_tokens, total_output_tokens, total_cache_read_input_tokens, total_cache_write_input_tokens FROM v_spans ORDER BY id"
             )
+
+-- | Each step visit in the store, by its id: when the run moved in, and the step.
+visitsIn :: FilePath -> IO [(UTCTime, Text)]
+visitsIn dir = do
+    visits <-
+        either (error . show) id
+            <$> atStore
+                dir
+                (Log.sql "SELECT entered_at, step FROM v_steps ORDER BY step_visit_id")
+    entered <- traverse (iso8601ParseM . Text.unpack) (column "entered_at" visits)
+    pure (zip entered (column "step" visits))
 
 -- | These columns of the runs report over this window.
 runsColumns :: FilePath -> Window -> [Text] -> IO [[Text]]
