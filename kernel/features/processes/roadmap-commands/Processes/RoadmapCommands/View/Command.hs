@@ -3,8 +3,11 @@ module Processes.RoadmapCommands.View.Command (
     RoadmapCommand (..),
     Flag (..),
     Given (..),
+    ChiefCommand (..),
     commandText,
     inOneLine,
+    chiefText,
+    names,
 ) where
 
 import Data.Foldable (toList)
@@ -14,8 +17,8 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Roadmap.Api
-import Shared.Stored.Id (EventRef, RunId, eventRefText, runIdText)
-import Shared.Stored.StepArtifact (Url, shellWord, urlText)
+import Shared.Stored.Id (EventRef, RunId, SessionId (..), eventRefText, runIdText)
+import Shared.Stored.StepArtifact (PrAddress, Url, prUrl, shellWord, urlText)
 
 data RoadmapCommand
     = ShowRoadmap
@@ -30,9 +33,24 @@ data RoadmapCommand
       RetryAsChanged ItemId
     | -- | Chief's: the next step is the user's.
       ParkForUser ItemId
+    | -- | Chief's: it failed, and why.
+      ParkAsFailed ItemId
+    | -- | Chief's: opens its empty draft pull request.
+      OpenDraft ItemId
     | -- | Chief's.
       RequestDeploy ItemId
+    | -- | Chief's.
+      DeployIsLive ItemId
     | ResumeRun RunId
+    deriving stock (Eq, Show)
+
+-- | What chief types at its hub. A start is no 'RoadmapCommand': @state chief start@ only prints a plan.
+data ChiefCommand
+    = OnRoadmap RoadmapCommand
+    | StartItem ItemId
+    | MergePr PrAddress
+    | -- | Whether a process of the session is left.
+      AskAlive SessionId
     deriving stock (Eq, Show)
 
 -- | A flag of an add or a change.
@@ -57,22 +75,38 @@ data Given a = Known a | Blank
 inOneLine :: NonEmpty RoadmapCommand -> Text
 inOneLine = Text.intercalate " && " . map commandText . toList
 
+-- | As any agent runs it.
 commandText :: RoadmapCommand -> Text
-commandText =
+commandText = Text.unwords . spelled ["state", "chief"]
+
+-- | As chief runs it: its own acts by the @chief@ program.
+chiefText :: ChiefCommand -> Text
+chiefText =
     Text.unwords . \case
-        ShowRoadmap -> roadmap []
-        AddItem item flags -> roadmap $ ["add", itemWord item] <> foldMap flagWords flags
-        ChangeItem item flags -> roadmap $ ["change", itemWord (Known item)] <> foldMap flagWords flags
-        DropItem item -> roadmap ["drop", itemWord (Known item)]
-        TakeItems -> roadmap ["take", blank "<run>"]
-        RetryAsUserDid item -> chief ["retry", itemWord (Known item), "--user-did", blank "<answer>"]
-        RetryAsChanged item -> chief ["retry", itemWord (Known item), "--changed", blank "<why>"]
-        ParkForUser item -> chief ["park", itemWord (Known item), "--needs-user", blank "<text>"]
-        RequestDeploy item -> chief ["deploy", itemWord (Known item), "requested"]
-        ResumeRun run -> ["state", "init", "--resume", shellWord (runIdText run)]
+        OnRoadmap command -> spelled ["chief"] command
+        StartItem item -> ["chief", "start", "item", itemWord (Known item), "--fuel", blank "<fuel>"]
+        MergePr pr -> ["chief", "merge", shellWord (urlText (prUrl pr))]
+        AskAlive (SessionId session) -> ["chief", "sessions", "alive", shellWord session]
+
+-- | The words of the command, those of chief's acts after this program.
+spelled :: [Text] -> RoadmapCommand -> [Text]
+spelled program = \case
+    ShowRoadmap -> roadmap []
+    AddItem item flags -> roadmap $ ["add", itemWord item] <> foldMap flagWords flags
+    ChangeItem item flags -> roadmap $ ["change", itemWord (Known item)] <> foldMap flagWords flags
+    DropItem item -> roadmap ["drop", itemWord (Known item)]
+    TakeItems -> roadmap ["take", blank "<run>"]
+    RetryAsUserDid item -> chief ["retry", itemWord (Known item), "--user-did", blank "<answer>"]
+    RetryAsChanged item -> chief ["retry", itemWord (Known item), "--changed", blank "<why>"]
+    ParkForUser item -> chief ["park", itemWord (Known item), "--needs-user", blank "<text>"]
+    ParkAsFailed item -> chief ["park", itemWord (Known item), "--failed", blank "<why>"]
+    OpenDraft item -> chief ["draft", itemWord (Known item), "--repo", blank "<owner>/<repo>"]
+    RequestDeploy item -> chief ["deploy", itemWord (Known item), "requested"]
+    DeployIsLive item -> chief ["deploy", itemWord (Known item), "live"]
+    ResumeRun run -> ["state", "init", "--resume", shellWord (runIdText run)]
   where
     roadmap = (["state", "roadmap"] <>)
-    chief = (["state", "chief", "roadmap"] <>)
+    chief = ((program <> ["roadmap"]) <>)
 
 flagWords :: Flag -> [Text]
 flagWords = \case
@@ -102,3 +136,7 @@ value one word, and its @<@ no redirection.
 -}
 blank :: Text -> Text
 blank name = "\"" <> name <> "\""
+
+-- | Items as prose names them.
+names :: Foldable list => list ItemId -> Text
+names = Text.intercalate ", " . map itemIdText . toList

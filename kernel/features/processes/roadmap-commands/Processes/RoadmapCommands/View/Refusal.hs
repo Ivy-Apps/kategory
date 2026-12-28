@@ -9,11 +9,9 @@ module Processes.RoadmapCommands.View.Refusal (
     takeOfOwnRun,
 ) where
 
-import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api hiding (bases)
 import Processes.RoadmapCommands.View.Command
@@ -323,6 +321,3 @@ newItem = [BriefIs Blank, RoleIs Engineer]
 
 change :: ItemId -> NonEmpty Flag -> Text
 change item = commandText . ChangeItem item
-
-names :: NonEmpty ItemId -> Text
-names = Text.intercalate ", " . map itemIdText . toList

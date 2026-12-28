@@ -1,5 +1,5 @@
 -- | What a take prints: the items it added, and each one that stays otherwise here than in the other run.
-module Processes.RoadmapCommands.View.Taken (takenLines) where
+module Processes.RoadmapCommands.View.Taken (takenLines, parkText) where
 
 import Data.List.NonEmpty (nonEmpty)
 import Data.Maybe (catMaybes)

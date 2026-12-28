@@ -10,6 +10,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.RoadmapCommands.Api
 import Shared.ShellCommand (Segment (..), segments)
+import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (prUrl)
 import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -52,10 +53,23 @@ spec = describe "a printed command of the roadmap" $ do
         , (RetryAsChanged lower, "state chief roadmap retry lower --changed \"<why>\"")
         , (ParkForUser lower, "state chief roadmap park lower --needs-user \"<text>\"")
         , (RequestDeploy lower, "state chief roadmap deploy lower requested")
+        , (DeployIsLive lower, "state chief roadmap deploy lower live")
+        , (ParkAsFailed lower, "state chief roadmap park lower --failed \"<why>\"")
+        , (OpenDraft lower, "state chief roadmap draft lower --repo \"<owner>/<repo>\"")
         , (ResumeRun (runId "one"), "state init --resume one")
         ]
         $ \(command, line) ->
             it ("reads " <> show line) $ commandText command `shouldBe` line
+
+    for_
+        [ (OnRoadmap (RequestDeploy lower), "chief roadmap deploy lower requested")
+        , (OnRoadmap (DropItem lower), "state roadmap drop lower")
+        , (StartItem lower, "chief start item lower --fuel \"<fuel>\"")
+        , (MergePr onePr, "chief merge 'https://github.com/acme/widgets/pull/1'")
+        , (AskAlive (SessionId "one"), "chief sessions alive one")
+        ]
+        $ \(command, line) ->
+            it ("reads for chief " <> show line) $ chiefText command `shouldBe` line
 
     it "stops at the first refused one of several" $
         inOneLine (DropItem upper :| [DropItem lower])
