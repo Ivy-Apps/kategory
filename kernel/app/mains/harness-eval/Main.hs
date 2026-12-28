@@ -184,9 +184,9 @@ readTrials ::
     FilePath -> (CaseId, ByteString) -> ExceptT Stop IO (CaseId, [Trial])
 readTrials run (caseId@(CaseId name), caseFile) = do
     entries <- fold <$> ifThere (listDirectory folder)
-    trials <-
+    folders <-
         orBroken . filterM doesDirectoryExist . map (folder </>) . sort $ entries
-    (caseId,) <$> traverse (readTrial caseFile) trials
+    (caseId,) <$> traverse (readTrial caseFile) folders
   where
     folder = run </> Text.unpack name
 

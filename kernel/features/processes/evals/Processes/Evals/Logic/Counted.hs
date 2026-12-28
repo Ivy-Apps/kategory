@@ -9,6 +9,7 @@ module Processes.Evals.Logic.Counted (
 import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Numeric.Natural (Natural)
 import Processes.Evals.Data.Derived.Case (Case)
 import Processes.Evals.Data.Derived.Run (
@@ -66,11 +67,13 @@ countRun suite meta tried = do
 
 -- | The one model and client that all turns ran on. A turn that names none says nothing against it.
 sessionOf :: [Trial] -> Either Uncounted Session
-sessionOf trials = case (turnsOf trials, [session | Just session <- map (.session) (turnsOf trials)]) of
+sessionOf trials = case (turns, mapMaybe (.session) turns) of
     ([], _) -> Left (AllBroke (fromIntegral (length trials)))
     (_, []) -> Left NoSession
     (_, one : others) ->
         one <$ traverse_ (Left . TwoSessions one) (filter (/= one) others)
+  where
+    turns = turnsOf trials
 
 turnsOf :: [Trial] -> [Transcript]
 turnsOf trials = [turn | Graded _ turn <- trials]
