@@ -648,6 +648,8 @@ data ChiefStep
     | ArchiveDead
     | -- | On the roadmap's item of this name, as typed.
       ActOnItem Text Roadmap.ChiefAct
+    | -- | The empty draft pull request of the roadmap's item of this name, as typed, in this repository.
+      DraftItem Text Repo
     deriving stock (Eq, Show)
 
 -- | How the wrapper that ended a session names it.
@@ -2044,8 +2046,18 @@ commandInfo steps scope argv =
     chiefRoadmap =
         sub
             "roadmap"
-            "Log in chief's run what became of an item of its roadmap"
-            (Optparse.hsubparser (itemPark <> itemRetry <> itemLeaveOpen <> itemDeploy))
+            "Open the draft pull request of an item of chief's roadmap, or log in chief's run what became of the item"
+            ( Optparse.hsubparser
+                (itemDraft <> itemPark <> itemRetry <> itemLeaveOpen <> itemDeploy)
+            )
+    itemDraft =
+        sub
+            "draft"
+            "Open the item's empty draft pull request and set it on the item: run again, it makes only what is missing"
+            ( (\item repo -> Chief . DraftItem item <$> repoOf repo)
+                <$> textArgument "<item>"
+                <*> textOption "repo" "<owner/name>" "the GitHub repo the item is built in"
+            )
     itemPark =
         sub "park" "The item waits: for a step of the user, or as it failed" . onItem $
             fmap (Roadmap.Parks . Roadmap.NeedsUser)
