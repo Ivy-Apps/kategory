@@ -141,6 +141,7 @@ library engine
     Engine.Plan.Work
     Engine.Run.Codec
     Engine.Run.Deadline
+    Engine.Run.DecidedLine
     Engine.Run.Rung
     Engine.Run.Stored.Child
     Engine.Run.Stored.Concern
@@ -1124,6 +1125,7 @@ library engine-tests
     Engine.Graph.GraphSpec
     Engine.Graph.PathSpec
     Engine.Plan.WorkSpec
+    Engine.Run.DecidedLineSpec
     Engine.Run.Stored.DecisionSpec
     Engine.Store.Effects.Impl.MigrationSpec
     Engine.Store.Effects.Impl.ProjectionSpec
@@ -1544,10 +1546,8 @@ library facts-workgraph-tests
     , hspec-hedgehog
     , kategory:engine
     , kategory:engine-testlib
-    , kategory:facts-questions
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
-    , kategory:processes-handbacks
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -1780,6 +1780,7 @@ library processes-hooks-tests
     , http-types
     , kategory:engine
     , kategory:engine-testlib
+    , kategory:facts-gaps
     , kategory:facts-review
     , kategory:facts-usage
     , kategory:facts-workgraph
