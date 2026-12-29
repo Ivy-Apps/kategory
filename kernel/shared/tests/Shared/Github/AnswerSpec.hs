@@ -8,7 +8,13 @@ import Hedgehog (annotateShow, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Shared.Github.Answer (Hint (..), NotDone (..), classify, serverWait)
+import Shared.Github.Answer (
+    Hint (..),
+    NoWord (..),
+    NotDone (..),
+    classify,
+    serverWait,
+ )
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (httpStatus)
@@ -43,16 +49,21 @@ spec = do
         it "fails on another 4xx" $
             classify (respond 404 [] "Not Found")
                 `shouldBe` Left (Failed (response 404 [] "Not Found"))
-        it "takes a 5xx as unknown" $
-            classify (respond 502 [] "") `shouldBe` Left (Unknown NoHint)
+        it "takes a 5xx as unknown, and keeps the response" $
+            classify (respond 502 [] "Bad Gateway")
+                `shouldBe` Left (Unknown (ServerFailed (response 502 [] "Bad Gateway")) NoHint)
         it "keeps a 5xx's Retry-After" $
             classify (respond 503 [("retry-after", "120")] "")
-                `shouldBe` Left (Unknown (RetryIn 120))
+                `shouldBe` Left
+                    ( Unknown
+                        (ServerFailed (response 503 [("retry-after", "120")] ""))
+                        (RetryIn 120)
+                    )
         it "takes a timeout as unknown" $
-            classify RestTimeout `shouldBe` Left (Unknown NoHint)
-        it "takes no response at all as unknown" $
+            classify RestTimeout `shouldBe` Left (Unknown TimedOut NoHint)
+        it "takes no response at all as unknown, and keeps gh's error" $
             classify (RestFailed "gh api x: error connecting")
-                `shouldBe` Left (Unknown NoHint)
+                `shouldBe` Left (Unknown (GhFailed "gh api x: error connecting") NoHint)
         it "ignores the reset while requests remain" $
             classify (respond 429 [remaining "3", reset 1765800000] "")
                 `shouldBe` Left (RateLimited NoHint)

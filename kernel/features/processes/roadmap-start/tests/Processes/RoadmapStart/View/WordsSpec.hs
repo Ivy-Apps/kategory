@@ -16,7 +16,7 @@ import Hedgehog (Gen, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.RoadmapStart.Api
-import Shared.Github.Answer (Hint (..), NotDone (..))
+import Shared.Github.Answer (Hint (..), NoWord (..), NotDone (..))
 import Shared.Github.Rest (RestResponse (..), headers)
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -93,13 +93,23 @@ spec = do
             notDoneText now (RateLimited (RetryIn 0))
                 `shouldBe` "GitHub limits how fast we write. Wait at least 1 min, then run the same command again."
 
-        it "runs again after a server error" $
-            notDoneText now (Unknown NoHint)
-                `shouldBe` "GitHub did not say whether the write is done. Run the same command again."
+        it "runs again after a timeout" $
+            notDoneText now (Unknown TimedOut NoHint)
+                `shouldBe` "GitHub did not say whether the write is done. Run the same command again. Why: no reply in time"
 
-        it "waits as long as a server error asks" $
-            notDoneText now (Unknown (RetryIn 120))
-                `shouldBe` "GitHub did not say whether the write is done. Wait at least 2 min, then run the same command again."
+        it "says gh's own error, on one line" $
+            notDoneText
+                now
+                (Unknown (GhFailed "gh api x: error connecting\ncheck your connection\n") NoHint)
+                `shouldBe` "GitHub did not say whether the write is done. Run the same command again. Why: gh api x: error connecting check your connection"
+
+        it "waits as long as a server error asks, and names its status and its words" $
+            notDoneText now (Unknown (serverError "Bad Gateway") (RetryIn 120))
+                `shouldBe` "GitHub did not say whether the write is done. Wait at least 2 min, then run the same command again. Why: HTTP 502: Bad Gateway"
+
+        it "names the status alone where a server error says nothing" $
+            notDoneText now (Unknown (serverError "") NoHint)
+                `shouldBe` "GitHub did not say whether the write is done. Run the same command again. Why: HTTP 502"
 
         it "names GitHub's status and its words, on one line" $
             notDoneText
@@ -110,6 +120,7 @@ spec = do
                 `shouldBe` "GitHub refused the write: HTTP 404: { \"message\": \"Not Found\" }"
   where
     now = UTCTime (fromGregorian 2026 12 28) 0
+    serverError = ServerFailed . RestResponse (httpStatus 502) (headers [])
     reasons =
         [
             ( EndedEarly

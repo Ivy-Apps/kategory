@@ -218,7 +218,7 @@ wrote poster part rest at share result = case classify result of
     -- try of a review, which must not repeat a landed one. A list that shows
     -- it landed ends its tries: the next write starts afresh, or the poster
     -- is done.
-    Left (Unknown hint) ->
+    Left (Unknown _ hint) ->
         retry
             hint
             ( \_ again -> relist (\listedAt parts -> proceed listedAt (tries parts again) parts)
@@ -327,7 +327,7 @@ lastReview why try' = \case
          in case classify result of
                 Right _ -> GaveUp why
                 -- It may have landed: a second try could post the summary twice.
-                Left (Unknown _) -> GaveUp why
+                Left (Unknown _ _) -> GaveUp why
                 Left (RateLimited _) -> alonePaced
                 Left (Failed _) -> alonePaced
   where

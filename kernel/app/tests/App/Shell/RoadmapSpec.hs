@@ -347,7 +347,6 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
         , "    waits for lower"
         ]
     isHub line = any (`Text.isPrefixOf` line) ["  roadmap: ", "  ready: "]
-    said `shouldSay` part = (part `Text.isInfixOf` said, said) `shouldBe` (True, said)
 
 -- | A run here that is not chief's, and the stored file an item is briefed with.
 briefed :: IORef World -> IO Text
