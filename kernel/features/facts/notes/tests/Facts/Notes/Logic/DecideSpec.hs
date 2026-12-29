@@ -50,16 +50,21 @@ spec = describe "a note's event" $ do
     -- 100 runs miss a cover on some seeds.
     modifyMaxSuccess (const 400)
         . it
-            "refusal: only a retier of no item or to a tier it may not take and a replace of no instruction in force are refused"
+            "refusal: only a retier of no item or to a tier it may not take, a replace of no instruction in force and one of the mode by neither a rule nor the mode are refused"
         . hedgehog
         $ do
             notes <- forAll genNotes
             movables <- forAll genMovables
             event <- forAll (Gen.frequency [(2, genNoteEvent), (1, genRetierOf movables)])
-            let inForce = Map.keys notes.instructions
+            let inForce =
+                    [ n
+                    | (n, instruction) <- Map.toList notes.instructions
+                    , instruction.kind /= AutonomousInstruction
+                    ]
+                endsMode kind = kind `elem` [AutonomousInstruction, RuleInstruction]
                 refused = case event of
                     Retiered n tier -> case Map.lookup n movables of
-                        Nothing -> Just (UnknownItem n inForce)
+                        Nothing -> Just (UnknownItem n (Map.keys notes.instructions))
                         Just Free -> Nothing
                         Just (Bound bound)
                             | tier `elem` tiersFor (Bound bound) -> Nothing
@@ -67,6 +72,9 @@ spec = describe "a note's event" $ do
                     Instructed _ Nothing -> Nothing
                     Instructed instruction (Just n)
                         | n `elem` inForce -> Nothing
+                        | endsMode instruction.kind
+                        , n `elem` Map.keys notes.instructions ->
+                            Nothing
                         | otherwise -> Just (NoActiveInstruction n instruction.kind inForce)
                     ArtifactLogged {} -> Nothing
                     Noted {} -> Nothing

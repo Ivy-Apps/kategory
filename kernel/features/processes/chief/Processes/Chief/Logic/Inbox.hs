@@ -8,6 +8,7 @@ module Processes.Chief.Logic.Inbox (
     Sessions (..),
     GitHub (..),
     PullNow (..),
+    RoadmapNow (..),
     Presence (..),
     Item (..),
     Answerer (..),
@@ -33,6 +34,7 @@ module Processes.Chief.Logic.Inbox (
     shownAs,
     Showing (..),
     openAt,
+    lastRoadmapEvent,
     plansIn,
     printsForChief,
 
@@ -61,6 +63,7 @@ import Data.Time (NominalDiffTime, UTCTime (utctDay), addUTCTime)
 import Engine.Run.Stored.Child (Stop (..), StopCause (..))
 import Engine.Run.Stored.Event (Start (..))
 import Facts.Questions.Api (Question (qid))
+import Facts.Roadmap.Api (ItemId, aboutItem)
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Derived.LiveSessions (
     Activity (..),
@@ -74,6 +77,7 @@ import Processes.Chief.Data.Stored.Event (
     Settling (..),
     Shown (..),
     actItems,
+    claimFor,
     settles,
  )
 import Processes.Chief.Data.Stored.Event qualified as Chief (
@@ -117,6 +121,7 @@ import Processes.Chief.Logic.ProvenAnswer (
     answerable,
     openQuestion,
     planToConfirm,
+    waitingQuestion,
  )
 import Processes.Chief.Logic.Pull (
     Approval (..),
@@ -162,8 +167,9 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (AgentErrored, WakeChecked),
     WakeDecision (..),
  )
+import Processes.RoadmapWatch.Api (Wake (..), wakeKey)
 import Run.Commands (hungAfter)
-import Run.Event (Envelope (..), Event (Chief, Observed))
+import Run.Event (Envelope (..), Event (Chief, Observed, Roadmap))
 import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity)
 import Run.State (RunState (..))
@@ -182,11 +188,13 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (
+    PrAddress,
     Repo,
     RunFlow (Leads),
     Sha,
     Url (..),
     nonBlankText,
+    prUrl,
     repoText,
     shaText,
     urlText,
@@ -206,6 +214,17 @@ data Facts = Facts
     , unreadRoots :: [UnreadRoot]
     , listing :: Sessions
     , github :: GitHub
+    , roadmap :: RoadmapNow
+    }
+
+-- | What the roadmap of chief's run needs now.
+data RoadmapNow = RoadmapNow
+    { wakes :: [(Wake, Text)]
+    -- ^ Each with what chief does next, as one line.
+    , prs :: Map ItemId PrAddress
+    -- ^ The PR of every item that has one, whether it wakes chief or not.
+    , unshown :: [Url]
+    -- ^ The PRs of items that GitHub does not show, by two replies.
     }
 
 -- | The sessions that run, as their program last told.
@@ -248,6 +267,8 @@ data Answerer
       ChiefOnPermission
     | -- | The user's alone: it waits for no answer now, as when parked, so the kernel refuses chief's.
       UserAlone
+    | -- | Chief's own, parked or not: the autonomous mode is on by the line at this seq. With the path of the plan it confirms, if it asks that.
+      ChiefInMode Natural (Maybe AbsPath)
     deriving stock (Eq, Show)
 
 -- | On whose word chief may start a new session for a run, once its own is gone.
@@ -279,6 +300,8 @@ data Item
     | PullItem PullRow Presence MayRevive
     | -- | A required check that runs, or did not report, for long.
       SlowCheck PullRow Presence MayRevive
+    | -- | With its PR, and what chief does next.
+      RoadmapItem Wake (Maybe Url) Text
     | MainRed Repo Sha
     | PrNotFound Url
     | ApproverMissing WhyNoApprover
@@ -303,7 +326,7 @@ itemsOf :: UTCTime -> Facts -> [Item]
 itemsOf time facts = exact <> mapMaybe quiet (filter mayBeQuiet leads)
   where
     exact =
-        [ QuestionItem open (answererOf (startedHere root) root open.question.qid)
+        [ QuestionItem open (answererOf mode (startedHere root) root open.question.qid)
         | root <- leads
         , open <- openQuestions root
         ]
@@ -314,11 +337,22 @@ itemsOf time facts = exact <> mapMaybe quiet (filter mayBeQuiet leads)
                ]
             <> foldMap ofLead leads
             <> lost
-            <> mapMaybe ofPull facts.github.pulls
+            <> filter (not . isRoadmapMerge) (mapMaybe ofPull facts.github.pulls)
+            <> [ RoadmapItem due (prUrl <$> Map.lookup due.item facts.roadmap.prs) next
+               | (due, next) <- facts.roadmap.wakes
+               ]
+            <> map PrNotFound (filter (not . isAskedForARun) facts.roadmap.unshown)
             <> map (uncurry MainRed) facts.github.redMains
             <> [ApproverMissing why | NoApprover why <- [facts.github.approver]]
             <> blindItems time facts.listing facts.github.failing
     now = Now time
+    mode =
+        listToMaybe
+            [ line
+            | Read root <- facts.members
+            , root.state.run == facts.chiefRun
+            , Just line <- [State.autonomousNow root.state]
+            ]
     leads =
         [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
     ledRuns = Map.fromList [(root.state.run, root) | root <- leads]
@@ -364,6 +398,14 @@ itemsOf time facts = exact <> mapMaybe quiet (filter mayBeQuiet leads)
 
     ofPull pull = pullItem now (presence pull.read.owner) (mayRevive pull.read.owner) pull
 
+    -- An approval is not yet the go for an item's PR: its own item says when to merge it.
+    isRoadmapMerge item =
+        kindOf item == PrApproved && any (`Set.member` roadmapPrs) (prKey =<< prIn item)
+    roadmapPrs = Set.fromList . mapMaybe (prKey . prUrl) . toList $ facts.roadmap.prs
+
+    -- The runs' own replies tell of it then.
+    isAskedForARun url = prKey url `elem` map (prKey . (.read.url)) facts.github.pulls
+
     quiet root = quietItem now sessions (archivable root) root
     -- One silent agent is one item, the most exact one: an open question is
     -- its own item. Any doubt means not quiet.
@@ -382,13 +424,18 @@ newtype Now = Now UTCTime
 past :: Now -> NominalDiffTime -> UTCTime -> Bool
 past (Now now) wait since = addUTCTime wait since <= now
 
-answererOf :: Bool -> Lineage -> QId -> Answerer
-answererOf startedHere root qid = case openQuestion root.state qid of
-    Left _ -> UserAlone
-    Right asking
-        | Just path <- planToConfirm root asking -> ChiefOnPlan path
-        | startedHere, Right _ <- answerable root qid -> ChiefOnProof
-        | otherwise -> ChiefOnPermission
+-- | By the seq of the autonomous mode's line, if the mode is on, and whether chief started the run.
+answererOf :: Maybe Natural -> Bool -> Lineage -> QId -> Answerer
+answererOf mode startedHere root qid = case mode of
+    Just line -> case waitingQuestion root.state qid of
+        Left _ -> UserAlone
+        Right asking -> ChiefInMode line (planToConfirm root asking)
+    Nothing -> case openQuestion root.state qid of
+        Left _ -> UserAlone
+        Right asking
+            | Just path <- planToConfirm root asking -> ChiefOnPlan path
+            | startedHere, Right _ <- answerable root qid -> ChiefOnProof
+            | otherwise -> ChiefOnPermission
 
 -- | For chief's own run, and the runs of the agents a chief started.
 mayReviveOf :: RunId -> Set RunId -> Lineage -> MayRevive
@@ -601,6 +648,8 @@ itemsToldTwice now facts before =
         OverItem {} -> False
         ErroredItem {} -> False
         QuietItem {} -> False
+        -- The watch logs a sighting only after two replies that agree.
+        RoadmapItem {} -> False
         ApproverMissing _ -> False
         SessionsUnread _ _ -> False
         GitHubUnread _ _ -> False
@@ -618,6 +667,7 @@ rootIn = \case
     QuietItem root _ _ _ _ _ -> Just root
     PullItem row _ _ -> Just row.root
     SlowCheck row _ _ -> Just row.root
+    RoadmapItem {} -> Nothing
     MainRed _ _ -> Nothing
     PrNotFound _ -> Nothing
     ApproverMissing _ -> Nothing
@@ -638,7 +688,28 @@ prIn = \case
     OverItem {} -> Nothing
     ErroredItem {} -> Nothing
     QuietItem {} -> Nothing
+    RoadmapItem _ pr _ -> pr
     MainRed _ _ -> Nothing
+    ApproverMissing _ -> Nothing
+    SessionsUnread _ _ -> Nothing
+    GitHubUnread _ _ -> Nothing
+
+-- | The wake of a roadmap item, if it is one.
+wakeIn :: Item -> Maybe Wake
+wakeIn = \case
+    RoadmapItem due _ _ -> Just due
+    QuestionItem _ _ -> Nothing
+    AgentItem {} -> Nothing
+    UnmovedItem _ -> Nothing
+    LostLead {} -> Nothing
+    QuietLead _ _ -> Nothing
+    OverItem {} -> Nothing
+    ErroredItem {} -> Nothing
+    QuietItem {} -> Nothing
+    PullItem {} -> Nothing
+    SlowCheck {} -> Nothing
+    MainRed _ _ -> Nothing
+    PrNotFound _ -> Nothing
     ApproverMissing _ -> Nothing
     SessionsUnread _ _ -> Nothing
     GitHubUnread _ _ -> Nothing
@@ -715,7 +786,7 @@ phaseOf = \case
     Closed -> ClosedPhase
     ChecksRunning -> ChecksOpen
     CheckMissing _ -> ChecksOpen
-    OtherBase -> StillOpen
+    OtherBase _ -> StillOpen
     Draft -> StillOpen
     Conflicting -> StillOpen
     Red _ -> StillOpen
@@ -805,6 +876,7 @@ data Kind
     | NoApproverSet
     | SessionsBlind
     | GitHubBlind
+    | RoadmapWaits
     | AgentAtWork
     | PrWaiting
     deriving stock (Bounded, Enum, Eq, Ord, Show)
@@ -835,7 +907,7 @@ kindOf = \case
     PullItem row _ _ -> case row.state of
         Merged _ -> PrMergedUntold
         Closed -> PrWaiting
-        OtherBase -> PrWaiting
+        OtherBase _ -> PrWaiting
         Draft -> PrWaiting
         ChecksRunning -> PrWaiting
         CheckMissing _ -> PrWaiting
@@ -854,6 +926,7 @@ kindOf = \case
     ApproverMissing _ -> NoApproverSet
     SessionsUnread _ _ -> SessionsBlind
     GitHubUnread _ _ -> GitHubBlind
+    RoadmapItem {} -> RoadmapWaits
 
 -- | What it is, in chief's words.
 kindText :: Kind -> Text
@@ -861,6 +934,8 @@ kindText = fst . described
 
 data Todo
     = AnswerOrShow
+    | -- | However often it was printed: in the autonomous mode no question is the user's.
+      AnswerInMode
     | ShowUser
     | TellAgain
     | Revive
@@ -873,6 +948,8 @@ data Todo
     | MayStop
     | StartFix
     | Merge
+    | -- | Never becomes 'ShowUser'.
+      NextStep
     | -- | Never wakes chief.
       LeaveAlone
     deriving stock (Bounded, Enum, Eq, Ord, Show)
@@ -911,6 +988,7 @@ described = \case
     NoApproverSet -> ("nobody is set to approve PRs", ShowUser)
     SessionsBlind -> ("the sessions cannot all be read", ShowUser)
     GitHubBlind -> ("GitHub gives no answer", ShowUser)
+    RoadmapWaits -> ("a roadmap item waits for you", NextStep)
     AgentAtWork -> ("an agent works or rests", LeaveAlone)
     PrWaiting -> ("a PR is closed, a draft, held or has checks running", LeaveAlone)
 
@@ -918,6 +996,7 @@ todoText :: Todo -> Text
 todoText = \case
     AnswerOrShow ->
         "answer it " <> mayAnswer <> ", else show the user"
+    AnswerInMode -> "answer it"
     ShowUser -> "show the user, then `chief seen <handle>`"
     TellAgain -> "tell the agent again"
     Revive -> "revive it"
@@ -931,6 +1010,7 @@ todoText = \case
     MayStop -> "find the cause and tell the agent, or stop and archive it as the item says"
     StartFix -> "tell the agent that broke it, or start a fix"
     Merge -> "merge it"
+    NextStep -> "do the next step the item names, or park it"
     LeaveAlone -> "nothing"
 
 -- | When chief may answer a question itself, for one it can also answer on proof.
@@ -992,7 +1072,7 @@ textsOf item = case item of
     PullItem row _ _ -> case row.state of
         Merged _ -> ["pr_merged", ofPr row.url, tshow row.going]
         Closed -> "pr_waiting" : atHead row
-        OtherBase -> "pr_waiting" : atHead row
+        OtherBase _ -> "pr_waiting" : atHead row
         Draft -> "pr_waiting" : atHead row
         ChecksRunning -> "pr_waiting" : atHead row
         CheckMissing _ -> "pr_waiting" : atHead row
@@ -1016,6 +1096,7 @@ textsOf item = case item of
         IsTheAgent -> ["no_approver", "is_the_agent"]
     SessionsUnread now _ -> ["sessions_blind", tshow (utctDay now)]
     GitHubUnread now _ -> ["github_blind", tshow (utctDay now)]
+    RoadmapItem due _ _ -> NonEmpty.toList (wakeKey due)
   where
     lostLead root line = ["lost", ofRun root, tshow line]
     ofRun root = runIdText root.run
@@ -1084,12 +1165,12 @@ resolved logged (Handle handle) = case filter starts (Set.toList shownKeys) of
     shownKeys = Map.keysSet (printsOf logged)
     settled = Map.keysSet . Map.filter ((== ForGood) . fst) $ newestActs logged
 
--- | How many times a watch printed each item.
-printsOf :: [Envelope] -> Map ItemKey Int
+-- | The lines that say a watch printed each item, the oldest first.
+printsOf :: [Envelope] -> Map ItemKey (NonEmpty Envelope)
 printsOf logged =
     Map.fromListWith
-        (+)
-        [ (key, 1)
+        (flip (<>))
+        [ (key, pure line)
         | line <- logged
         , Chief (ItemsShown items) <- [line.event]
         , Shown key _ _ _ <- NonEmpty.toList items
@@ -1135,7 +1216,8 @@ data Showing = Showing {todo :: Todo, items :: NonEmpty (ItemKey, Item)}
 
 {- | What to print now, for the chief of this session with this log, in the
 order of the items. One printed 'printsForChief' times before goes to the user:
-chief alone does not get it done.
+chief alone does not get it done. Not so a question while the mode is on, nor a
+roadmap item.
 -}
 openAt :: UTCTime -> SessionId -> [Envelope] -> [Item] -> [Showing]
 openAt now session logged items =
@@ -1146,14 +1228,27 @@ openAt now session logged items =
     (lostQuiet, others) = partition (\(_, (_, item)) -> kindOf item == LostQuiet) (filter isDue open)
     isDue (_, (_, item)) = not (hasTimeLeft now logged item)
     open =
-        [ (if printed key >= printsForChief then ShowUser else actOf kind, (key, item))
+        [ (todoNow key item, (key, item))
         | item <- items
         , let kind = kindOf item
         , actOf kind /= LeaveAlone
         , let key = keyOf item
-        , not (any (hides item) (Map.lookup key acts))
+        , not (isHidden key item)
         ]
-    printed key = Map.findWithDefault 0 key prints
+    isHidden key item = case wakeIn item of
+        Just due -> any (isFresh due item . NonEmpty.last) (Map.lookup key prints)
+        Nothing -> any (hides item) (Map.lookup key acts)
+    -- A print claims a roadmap item as a take does, until the item changes.
+    isFresh due item line =
+        hides item (ClaimsFor claimFor, line)
+            && all ((< line.seq) . (.seq)) (lastRoadmapEvent due.item logged)
+    -- A roadmap item stays chief's: to park it is what gives it to the user.
+    todoNow key = \case
+        QuestionItem _ (ChiefInMode _ _) -> AnswerInMode
+        item
+            | printed key >= printsForChief && kindOf item /= RoadmapWaits -> ShowUser
+            | otherwise -> actOf (kindOf item)
+    printed key = maybe 0 length (Map.lookup key prints)
     prints = printsOf logged
     acts = newestActs logged
     hides item (settling, line) = case settling of
@@ -1163,13 +1258,31 @@ openAt now session logged items =
       where
         within wait = stillWithin now wait line
 
+-- | The newest line of chief's log about this item of its roadmap: the item stands as it does since then.
+lastRoadmapEvent :: ItemId -> [Envelope] -> Maybe Envelope
+lastRoadmapEvent item logged =
+    listToMaybe
+        [ line
+        | line <- reverse logged
+        , Roadmap event <- [line.event]
+        , aboutItem event == item
+        ]
+
 -- | The plans chief may confirm among these: whoever prints them reads each file.
 plansIn :: [Showing] -> [AbsPath]
 plansIn showings =
     [ path
     | showing <- showings
-    , (_, QuestionItem _ (ChiefOnPlan path)) <- NonEmpty.toList showing.items
+    , (_, QuestionItem _ answerer) <- NonEmpty.toList showing.items
+    , Just path <- [planOf answerer]
     ]
+  where
+    planOf = \case
+        ChiefOnPlan path -> Just path
+        ChiefInMode _ plan -> plan
+        ChiefOnProof -> Nothing
+        ChiefOnPermission -> Nothing
+        UserAlone -> Nothing
 
 -- | How many times a watch prints an item for chief to act on, before it is for the user.
 printsForChief :: Int
@@ -1203,7 +1316,7 @@ toldLeadOf = \case
                 Chief.LeadOf run _ -> Just run
                 Chief.SentTo _ -> Nothing
             Chief.Answered _ -> Nothing
-            Chief.Merged _ _ -> Nothing
+            Chief.Merged {} -> Nothing
             Chief.Archived _ _ -> Nothing
             Chief.Revived _ _ -> Nothing
             Chief.IssueClosed _ -> Nothing
@@ -1221,6 +1334,7 @@ agentWorks = \case
     LostLead {} -> False
     QuietLead _ _ -> False
     ErroredItem {} -> False
+    RoadmapItem {} -> False
     MainRed _ _ -> False
     PrNotFound _ -> False
     ApproverMissing _ -> False

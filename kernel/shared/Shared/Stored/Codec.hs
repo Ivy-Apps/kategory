@@ -35,6 +35,7 @@ module Shared.Stored.Codec (
     tierNamed,
     qidData,
     qidOf,
+    itemIdNamed,
     verbatimAt,
     replyData,
     replyOf,
@@ -152,6 +153,7 @@ import Shared.Stored.Id (
     TaskRef (..),
     parseRunId,
  )
+import Shared.Stored.ItemId (ItemId, parseItemId)
 import Shared.Stored.LineCounts (Lines (..))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, parseQId, qidText)
@@ -371,6 +373,9 @@ qidData qid = "qid" .= qidText qid
 
 qidOf :: Object -> Parser QId
 qidOf obj = obj .: "qid" >>= named "question id" parseQId
+
+itemIdNamed :: Text -> Parser ItemId
+itemIdNamed = either (fail . Text.unpack) pure . parseItemId
 
 verbatimAt :: Key -> Object -> Parser Verbatim
 verbatimAt key obj = obj .: key >>= named "verbatim words" parseVerbatim

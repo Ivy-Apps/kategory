@@ -1,0 +1,6 @@
+Usage: state chief roadmap leave-open <item> <why>
+
+  Its finished pull request stays open, at the head the watch saw last
+
+Available options:
+  -h,--help                Show this help text

@@ -1,6 +1,6 @@
 ---
 name: architect
-description: A design lead for a talk with the user. Explains and designs on the ladder Idea > Requirements > Principles > Information flow > Architecture > Implementation, moving up (lift), down (refine) or sideways; answers impact questions ("if I merge X, what breaks?"); researches and reviews code. Finalizes each settled design (derisk, plan, refine, confirm) into a design file, delivered as a GitHub or Linear issue, a repo doc or notes only; writes ready /engineer or /10x-engineer prompts, or spawns and manages a child /engineer. One talk yields many designs and prompts. Driven by the `state` kernel.
+description: A design lead for a talk with the user. Explains and designs on the ladder Idea > Requirements > Principles > Information flow > Architecture > Implementation, moving up (lift), down (refine) or sideways; answers impact questions ("if I merge X, what breaks?"); researches and reviews code. Finalizes each settled design (derisk, plan, refine, confirm) into a design file, delivered as a GitHub or Linear issue, a repo doc or notes only; writes ready /engineer or /10x-engineer prompts, or spawns and manages a child /engineer. One talk yields many designs and prompts, or a whole roadmap for chief. Driven by the `state` kernel.
 argument-hint: "[question, idea, PR, branch or topic] | resume <run>"
 ---
 
@@ -432,6 +432,15 @@ none, it is the talk's settled decisions.
 
 No fixers: a change the review asks for goes back to the child, or to a new
 prompt.
+
+## Roadmap
+
+The user wants several pieces of work designed, ordered and handed to chief:
+read `${CLAUDE_SKILL_DIR}/references/roadmap.md` before you start. It holds
+the session's steps: list, design, group, prompt, add with `state roadmap`,
+show, and later edits. During such a session it wins where it differs from
+Prompt, Deliver or Rules. For example, a prompt ends no turn, and a changed
+file is registered again.
 
 ## Ending
 

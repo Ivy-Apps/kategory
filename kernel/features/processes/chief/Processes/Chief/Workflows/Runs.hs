@@ -8,6 +8,7 @@ module Processes.Chief.Workflows.Runs (
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Engine.Store.Effects.Log (Position)
+import Facts.Roadmap.Api qualified as Roadmap
 import Processes.Chief.Logic.ChiefStart qualified as ChiefStart
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
 import Processes.Chief.Logic.Pull.Reads qualified as Reads
@@ -19,6 +20,8 @@ data Runs = Runs
     { position :: Maybe Position
     , chief :: SessionId
     , chiefLog :: NonEmpty Envelope
+    , roadmap :: Roadmap.Roadmap
+    -- ^ As chief's log leaves it.
     , launched :: [ChiefStart.Launched]
     , roots :: [(RunId, Root)]
     }

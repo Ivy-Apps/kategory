@@ -12,6 +12,7 @@ import Control.Monad (replicateM, when)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -30,6 +31,23 @@ import Facts.Questions.Api (
     QuestionEvent (Forwarded),
  )
 import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
+import Facts.Roadmap.Api (
+    ItemId,
+    Obstacle (..),
+    RoadmapEvent (DeployRequested, ItemDropped, ItemPrSet, PrSeen),
+    Seen (SeenUnmerged),
+    UnmergedPr (CanMerge, Cannot, Closed),
+    Why (HasObstacle),
+ )
+import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
+import Facts.Roadmap.Testlib.Fixtures (
+    added,
+    building,
+    endsAtMerge,
+    lacksLower,
+    lower,
+    upper,
+ )
 import Hedgehog (Gen, annotateShow, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -48,7 +66,10 @@ import Processes.Chief.Api (
     ReviewVerdict (..),
     Stage (..),
  )
-import Processes.Chief.Effects.Sessions (SessionState (Idle), Sessions (Live))
+import Processes.Chief.Effects.Sessions (
+    SessionState (Dead, Idle),
+    Sessions (Live),
+ )
 import Processes.Chief.Testlib.Doubles.Sessions (interceptingSessions)
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen
@@ -59,22 +80,25 @@ import Processes.Chief.Testlib.PullGen (
     approver,
     blocked,
     check,
+    headSha,
+    pull,
     says,
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (at)
-import Run.Event (Envelope (..), Event (Chief, OfEngine, OfQuestion))
+import Run.Event (Envelope (..), Event (Chief, OfEngine, OfQuestion, Roadmap))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf)
 import Run.Testlib.LogLines qualified as LogLines (start)
 import Shared.Effects.Clock (Clock, now)
 import Shared.Effects.Console (Console (Out))
-import Shared.Effects.Github (RateLimit (..))
+import Shared.Effects.Github (Gh (GraphQlQuery), RateLimit (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))
-import Shared.Stored.StepArtifact (Shape (OwnPr))
+import Shared.Stored.StepArtifact (Branch (..), Shape (OwnPr), shaText)
 import Shared.Stored.Trigger (Trigger (ByInit))
 import Shared.Testlib.Doubles.Console (interceptingConsole)
+import Shared.Testlib.Doubles.Github (interceptingGh)
 import Shared.Testlib.Spelled (runId, verbatim)
 import System.Exit (ExitCode)
 import Test.Hspec (
@@ -84,6 +108,7 @@ import Test.Hspec (
     describe,
     it,
     shouldBe,
+    shouldReturn,
     shouldSatisfy,
  )
 import Test.Hspec.Hedgehog (hedgehog)
@@ -372,7 +397,10 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         left <-
             ranFor 300 world $
-                during (addUTCTime 95 start') (answersIn asker) (Shell.main ["chief", "watch"])
+                during
+                    (addUTCTime 95 start')
+                    (answersItsOwn asker)
+                    (Shell.main ["chief", "watch"])
 
         headings open.out `shouldBe` ["an agent asks a question"]
         left.out `shouldBe` []
@@ -484,6 +512,225 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
         annotateShow printed
         (code, length shown) === (0, 1)
 
+    describe "for the items of chief's roadmap" $ do
+        it "wakes for the merge of an item's approved PR, though no run holds that PR" $ \world -> do
+            onRoadmap world withPr (UpForMerge approvable)
+
+            (watched, took) <- timedUpTo 2400 world
+
+            (headings watched.out, took) `shouldBe` ([itemWaits], 70)
+            watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
+            seenOf world `shouldReturn` [SeenUnmerged CanMerge]
+
+        it "gives an item's approved PR that a run holds no row of its own" $ \world -> do
+            _ <- rested world
+            roadmapLogs world withPr
+
+            watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+            headings watched.out `shouldBe` [itemWaits]
+            watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
+
+        it "has an item built on once its engineer is gone, after two replies on its PR" $ \world -> do
+            onRoadmap world withPr InDraft
+            engineerGone world
+
+            (watched, took) <- timedUpTo 600 world
+
+            (headings watched.out, took) `shouldBe` ([itemWaits], 70)
+            watched.out `tells` "start it again"
+
+        it "has no item built on whose engineer made its PR ready and ended" $ \world -> do
+            onRoadmap world withPr (UpForMerge approvable)
+            engineerGone world
+
+            (watched, took) <- timedUpTo 600 world
+
+            (headings watched.out, took) `shouldBe` ([itemWaits], 70)
+            watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
+
+        for_
+            [
+                ( "merges first a PR its engineer made ready"
+                , UpForMerge approvable
+                , "next step: chief merge '"
+                )
+            , ("has an item built on whose PR is still a draft", InDraft, "start it again")
+            ]
+            $ \(name, stage, nextStep) ->
+                it (name <> ", after two replies since its run ended") $ \world -> do
+                    onRoadmap world withPr InDraft
+                    inWorld world $ begins (SessionId "s2") s2Run (ByUser OwnPr)
+                    plan world [(75, onPull stage)]
+                    start' <- clockOf world
+
+                    (watched, took) <-
+                        timed world $
+                            ranFor 600 world $
+                                during
+                                    (addUTCTime 85 start')
+                                    (appendsIn s2Run (const [LineageGen.stopped]))
+                                    (Shell.main ["chief", "watch"])
+
+                    (headings watched.out, took) `shouldBe` ([itemWaits], 190)
+                    watched.out `tells` nextStep
+
+        it "says GitHub does not show an item's PR once a second reply says so" $ \world -> do
+            onRoadmap world withPr notApproved
+            change world (\hub -> hub {pulls = Map.empty})
+
+            (watched, took) <- timedUpTo 600 world
+
+            (headings watched.out, took) `shouldBe` (["GitHub does not show a PR"], 70)
+            watched.out `tells` prUrl
+
+        it "logs nothing of an item dropped while GitHub answers, and goes on" $ \world -> do
+            onRoadmap world withPr notApproved
+            chief <- parsedRunId =<< runOf world
+            start' <- clockOf world
+
+            (watched, took) <-
+                timed world $
+                    ranFor 300 world $
+                        asGitHubAnswers
+                            (addUTCTime 60 start')
+                            (appendsIn chief (const (map Roadmap (closedAndDropped lower))))
+                            (Shell.main ["chief", "watch"])
+
+            (watched.out, took) `shouldBe` ([], 300)
+            seenOf world `shouldReturn` [SeenUnmerged Closed]
+
+        it "prints an approved PR outside the roadmap as it does with none" $ \world -> do
+            _ <- rested world
+            roadmapLogs world [added, building "s2" lower [], ItemPrSet lower (inRepo 2)]
+            change world $ \hub ->
+                hub {pulls = Map.insert 2 (pull notApproved) hub.pulls}
+
+            watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+            headings watched.out `shouldBe` ["a PR is approved"]
+            watched.out `tells` ("chief merge " <> prUrl)
+
+        it "logs what a reply repeats once, and a change once more" $ \world -> do
+            onRoadmap world withPr notApproved
+            plan world [(400, conflicted)]
+
+            watched <- ranFor 900 world (Shell.main ["chief", "watch"])
+
+            watched.out `shouldBe` []
+            seenOf world
+                `shouldReturn` map (SeenUnmerged . Cannot . HasObstacle) [NotApproved, Conflicting]
+
+        it "wakes to deploy an item once its PR is merged by hand" $ \world -> do
+            onRoadmap world withPr notApproved
+            plan world [(100, onPull (MergedAt (PullGen.at 0)))]
+
+            watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+            headings watched.out `shouldBe` [itemWaits]
+            watched.out `tells` "log it before you deploy"
+            (last <$> seenOf world) `shouldReturn` Seen.Merged
+
+        it "parks an item whose PR is closed, and wakes" $ \world -> do
+            onRoadmap world withPr ClosedUnmerged
+
+            watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+            headings watched.out `shouldBe` [itemWaits]
+            watched.out `tells` "its pull request was closed without a merge"
+            seenOf world `shouldReturn` [SeenUnmerged Closed]
+
+        it "wakes for a deploy 30 minutes after it was asked for" $ \world -> do
+            onRoadmap world (deployDue <> [DeployRequested lower]) notApproved
+
+            (watched, took) <- timedUpTo 2400 world
+
+            (headings watched.out, took) `shouldBe` ([itemWaits], 1800)
+            watched.out `tells` "look at the result, never ask again"
+
+        it "prints a ready item every 30 minutes, and never sends it to the user" $ \world -> do
+            onRoadmap world [added] notApproved
+
+            prints <- replicateM 4 (timedUpTo 2400 world)
+
+            map snd prints `shouldBe` [0, 1800, 1800, 1800]
+            for_ prints $ \(watched, _) -> do
+                headings watched.out `shouldBe` [itemWaits]
+                filter ("show the user" `Text.isInfixOf`) watched.out `shouldBe` []
+
+        it "prints an item again within the 30 minutes once it stands otherwise" $ \world -> do
+            onRoadmap world [added] notApproved
+            _ <- timedUpTo 2400 world
+            roadmapLogs world (drop 1 deployDue)
+
+            (watched, took) <- timedUpTo 2400 world
+
+            (headings watched.out, took) `shouldBe` ([itemWaits], 0)
+            watched.out `tells` "log it before you deploy"
+
+        it "logs that a stacked PR can merge once git tells it holds the lower head" $ \world -> do
+            stackedOnMerged world
+            modifyIORef' world $ \w ->
+                w {mergeBases = [((headSha, Branch (shaText lowerHead)), lowerHead)]}
+
+            watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+            watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
+            (last <$> seenOf world) `shouldReturn` SeenUnmerged CanMerge
+
+        it
+            "wakes for a stacked PR that git tells lacks the lower head, its engineer gone"
+            $ \world -> do
+                stackedOnMerged world
+                engineerGone world
+                modifyIORef' world $ \w ->
+                    w {mergeBases = [((headSha, Branch (shaText lowerHead)), headSha)]}
+
+                watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+                headings watched.out `shouldBe` [itemWaits]
+                watched.out `tells` "its branch lacks the final head of lower"
+                seenOf world `shouldReturn` [Seen.Merged, SeenUnmerged lacksLower]
+
+        it
+            "says GitHub gives no answer, and logs no merge, while git cannot read the lower head"
+            $ \world -> do
+                stackedOnMerged world
+                modifyIORef' world $ \w -> w {originShas = [headSha]}
+
+                watched <- ranFor 2400 world (Shell.main ["chief", "watch"])
+
+                headings watched.out `shouldBe` ["GitHub gives no answer"]
+                watched.err `tells` shaText lowerHead
+                seenOf world `shouldReturn` [Seen.Merged]
+
+        it "reads no branch of an item dropped since, nor says that it cannot" $ \world -> do
+            stackedOnMerged world
+            modifyIORef' world $ \w -> w {originShas = [headSha]}
+            chief <- parsedRunId =<< runOf world
+            start' <- clockOf world
+
+            (watched, took) <-
+                timed world $
+                    ranFor 2400 world $
+                        during
+                            (addUTCTime 95 start')
+                            (appendsIn chief (const (map Roadmap (closedAndDropped upper))))
+                            (Shell.main ["chief", "watch"])
+
+            (watched.out, took) `shouldBe` ([], 2400)
+            filter (shaText lowerHead `Text.isInfixOf`) watched.err
+                `shouldSatisfy` ((== 1) . length)
+
+        it "asks GitHub once a tick at most, for the runs' PRs and the items' in turn" $ \world -> do
+            _ <- workedOn world
+            roadmapLogs world withPr
+
+            _ <- ranFor 300 world (Shell.main ["chief", "watch"])
+
+            readAt <- readsOf world
+            gapsBetween readAt `shouldBe` [10, 50, 10, 50, 10, 50, 10, 50, 10]
+
     it "ends with exit 1 when the store fails" $ \world -> do
         _ <- handedOver world
 
@@ -514,6 +761,11 @@ timed world calls = do
 -- | 'timed', of one @state chief watch@.
 timedWatch :: IORef World -> IO (Ran, NominalDiffTime)
 timedWatch world = timed world (state world ["chief", "watch"])
+
+-- | 'timedWatch', ended after so many seconds with nothing to print.
+timedUpTo :: NominalDiffTime -> IORef World -> IO (Ran, NominalDiffTime)
+timedUpTo limit world =
+    timed world (ranFor limit world (Shell.main ["chief", "watch"]))
 
 -- | The time from each of these to the next.
 gapsBetween :: [UTCTime] -> [NominalDiffTime]
@@ -567,6 +819,64 @@ rested :: IORef World -> IO Text
 rested world =
     handedOver world <* besideChief world [LineageGen.live "s2" Resting]
 
+{- | Chief's roadmap of these events, @s2@ at work on it with no run of its own,
+and GitHub's one PR at this stage: no run holds it.
+-}
+onRoadmap :: IORef World -> [RoadmapEvent] -> Stage -> IO ()
+onRoadmap world events stage = do
+    _ <- chiefOf world
+    approverSet world
+    besideChief world [LineageGen.live "s2" (Working "busy")]
+    roadmapLogs world events
+    change world (\hub -> hub {pulls = Map.singleton 1 (pull stage)})
+
+{- | 'onRoadmap', the one PR approved and of an item built on a lower one that is
+merged and done. Origin serves both heads.
+-}
+stackedOnMerged :: IORef World -> IO ()
+stackedOnMerged world = do
+    withOrigin world "https://github.com/o/r.git"
+    onRoadmap
+        world
+        (upperOnLower (inRepo 1) <> [endsAtMerge lower, lowerMerged])
+        (UpForMerge approvable)
+    modifyIORef' world $ \w -> w {originShas = [headSha, lowerHead]}
+
+-- | The item with the one PR leaves the roadmap, as chief may once that is closed.
+closedAndDropped :: ItemId -> [RoadmapEvent]
+closedAndDropped item = [PrSeen item (inRepo 1) headSha (SeenUnmerged Closed), ItemDropped item]
+
+-- | The session @s2@ is proven dead, and it opened no run.
+engineerGone :: IORef World -> IO ()
+engineerGone world = do
+    besideChief world []
+    modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Dead)]}
+
+-- | A run @s2@ starts for itself.
+s2Run :: RunId
+s2Run = runId "r2"
+
+-- | An item @s2@ builds with the one PR, then the same merged, its deploy still to come.
+withPr, deployDue :: [RoadmapEvent]
+withPr = [added, building "s2" lower [], ItemPrSet lower (inRepo 1)]
+deployDue = withPr <> [PrSeen lower (inRepo 1) headSha Seen.Merged]
+
+notApproved :: Stage
+notApproved = UpForMerge approvable {opinions = []}
+
+itemWaits :: Text
+itemWaits = "a roadmap item waits for you"
+
+-- | One of the lines printed holds this.
+tells :: [Text] -> Text -> Expectation
+tells out part = out `shouldSatisfy` any (part `Text.isInfixOf`)
+
+-- | What chief's log says was seen of the items' PRs, the first first.
+seenOf :: IORef World -> IO [Seen]
+seenOf world = do
+    events <- map (.event) <$> logged world
+    pure [seen | Roadmap (PrSeen _ _ _ seen) <- events]
+
 conflicted :: GitHub -> GitHub
 conflicted = onOpen (\o -> o {mergeability = Conflicted})
 
@@ -583,6 +893,16 @@ isShown = \case
 asSessionsAreRead :: (Sessions :> es) => Eff es () -> Eff es a -> Eff es a
 asSessionsAreRead act = interceptingSessions $ \below -> \case
     Live -> act *> below Live
+    other -> below other
+
+-- | This is done while GitHub answers each query from this time on.
+asGitHubAnswers ::
+    (Clock :> es, Gh :> es) => UTCTime -> Eff es () -> Eff es a -> Eff es a
+asGitHubAnswers from act = interceptingGh $ \below -> \case
+    GraphQlQuery query -> do
+        at' <- now
+        when (at' >= from) act
+        below (GraphQlQuery query)
     other -> below other
 
 -- | The sessions cannot all be read in these stretches, each up to its second time.
@@ -602,8 +922,8 @@ unheard = interceptingConsole $ \below -> \case
     Out _ -> pure ()
     other -> below other
 
-answersIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
-answersIn asker = appendsIn asker $ \line ->
+answersItsOwn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
+answersItsOwn asker = appendsIn asker $ \line ->
     [answeredA (QId asker (line - 2))]
 
 answeredA :: QId -> Event
@@ -631,12 +951,15 @@ genMove =
 amid :: (Clock :> es, Log :> es) => UTCTime -> [Move] -> Eff es a -> Eff es a
 amid start' moves program = foldr duringTick program moves
   where
+    gone = SessionId "gone"
     duringTick (tick, root, child, does) =
         during (addUTCTime (10 * fromIntegral tick + 5) start') $ do
             let rootRun = runId root
                 childRun' = runId . (root <>) <$> child
-            begins rootRun (ByUser OwnPr)
-            for_ childRun' (`begins` ByRole (Parent rootRun Direct) OwnPr minBound)
+            begins gone rootRun (ByUser OwnPr)
+            for_
+                childRun'
+                (\child' -> begins gone child' (ByRole (Parent rootRun Direct) OwnPr minBound))
             let mover = fromMaybe rootRun childRun'
             appendsIn mover (logsAs does . QId mover)
 
@@ -649,11 +972,13 @@ logsAs does qid = case does of
   where
     asks = [asksWhich qid Pick Itself, OfQuestion (Forwarded qid TheUser)]
 
-begins :: (Clock :> es, Log :> es) => RunId -> Principal -> Eff es ()
-begins run' principal = do
+-- | A run starts now, in this session.
+begins ::
+    (Clock :> es, Log :> es) => SessionId -> RunId -> Principal -> Eff es ()
+begins session run' principal = do
     ts <- now
     RunLog.locked run' $ \before' ->
-        ( [ (inSession (SessionId "gone") (lineOf run' seq' event)) {ts}
+        ( [ (inSession session (lineOf run' seq' event)) {ts}
           | null (foldMap (.events) before')
           , (seq', event) <-
                 [ (1, OfEngine (Started LogLines.start {Event.principal = principal}))

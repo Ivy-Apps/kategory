@@ -50,12 +50,13 @@ again.
 |---|---|
 | you answer or confirm a plan by yourself, an odd line of `chief answer` | `${CLAUDE_SKILL_DIR}/references/answers.md` |
 | each launch or round, new work for a running agent | `${CLAUDE_SKILL_DIR}/references/launch.md` |
-| an approval `with words` or with an edit first, a merge that fails, a blocked PR, a refused archive, a red main, whom a merge affects | `${CLAUDE_SKILL_DIR}/references/pull-requests.md` |
+| an approval `with words` or with an edit first, a roadmap item to merge, a merge that fails, a blocked PR, a refused archive, a red main, whom a merge affects | `${CLAUDE_SKILL_DIR}/references/pull-requests.md` |
 | a PR to show for review | `~/.claude/skills/presenting/SKILL.md` |
 | a message that does not arrive, an agent to stop, a restart or a reboot, many sessions gone at once | `${CLAUDE_SKILL_DIR}/references/agents.md` |
 | what each run is about, one agent in depth, a remark you cannot place | `${CLAUDE_SKILL_DIR}/references/state.md` |
 | a handover, a hub ended by mistake | `${CLAUDE_SKILL_DIR}/references/handover.md` |
 | triage, closing issues | `${CLAUDE_SKILL_DIR}/references/triage.md` |
+| `state next` says `mode: autonomous`, the user switches that mode, a roadmap item is parked (Stuck and parked) | `${CLAUDE_SKILL_DIR}/references/autonomous.md` |
 
 ## At a wake
 
@@ -66,7 +67,10 @@ In this order, in few turns:
    over this file, but for an approval `with words`.
 3. The user is needed: notify once.
 4. `chief seen <handle>` for each item you are about to show. Any other item not
-   settled this turn: `chief take <handle>`.
+   settled this turn: `chief take <handle>`. An item that says
+   `a roadmap item waits for you` needs neither: do what it prints. If you
+   cannot do it now, park it: `chief roadmap park <item> --failed "<why>"`, or
+   `--needs-user "<step>"` for a step only the user can do.
 5. Start `chief watch` only when none runs, alone in a Bash call with
    `run_in_background: true, timeout: 7200000` and no `&`.
 6. Write your final text.
@@ -81,7 +85,8 @@ confirm or a PR to review, to show it (Everyday acts).
 
 **Idle ends the turn.** A hand-back, a watch, the user or `No run event for
 <time>. Run state next.` wakes you. On that line run `state next` once, and
-start a watch if none runs. At the hub take neither option it lists.
+start a watch if none runs. At the hub take neither option it lists. Still start
+each roadmap item it names as ready (Everyday acts, A roadmap).
 Draining: see Handover.
 
 ## Write to the user
@@ -162,6 +167,7 @@ Reply like: `K52 A`
   fill it from the body's facts, never the diff. Name what is missing.
 - **An approved PR:** the approval is the go: `chief merge <url>`. `with words`:
   read them first. A change they ask for goes to the agent, and nothing merges.
+  On a roadmap item also run `chief roadmap leave-open <item> "<why>"`.
 - **A PR its agent must fix:** send the fact with the command the item prints. A
   conflict takes the Both sides line. The user's words on a PR: answer them there.
   Red or conflicting, but approved (`gh pr view <url> --json latestReviews`): say
@@ -172,6 +178,23 @@ Reply like: `K52 A`
   `<urls> merged to main. Bring main in when it suits you, by rebase or merge, as
   you see fit. Your step does not change. Then state next.` They are in the
   `agent` rows of `chief open`.
+  - An agent on a roadmap item: write "by merge, never rebase or force push" in
+    place of "by rebase or merge, as you see fit".
+  - Its item is stacked on the merged PR: send this instead. `<sha>` is that PR's
+    `headRefOid`, from `gh pr view <url> --json headRefOid`:
+
+    ```text
+    <url> is merged. Merge its final head <sha> into your branch (git fetch origin pull/<n>/head), then main. Never rebase or force push: that takes the approved commit and the lower PR's head out of your branch. Your step does not change. Then state next.
+    ```
+
+- **A roadmap:** an architect's roadmap is ready: `state roadmap take <run>`.
+  - Before any start, link the items of different roadmaps that need each other:
+    `state roadmap change <item> --after <every item it needs, comma-separated>`.
+  - `chief roadmap draft <item> --repo <owner/name>` for each item: the
+    repository its prompt names. Show the user the drafts, so they can approve
+    them in advance.
+  - `state next` names an item as ready: start it as `launch.md`, A roadmap item,
+    says.
 - **Done or stopped:** `chief archive <run>`, without asking. While its PR is
   open, only on the user's word. Tell the user what you closed, why it had
   stopped and the way back it prints.

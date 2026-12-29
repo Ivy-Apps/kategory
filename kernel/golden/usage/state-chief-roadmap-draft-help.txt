@@ -1,0 +1,8 @@
+Usage: state chief roadmap draft <item> --repo <owner/name>
+
+  Open the item's empty draft pull request and set it on the item: run again, it
+  makes only what is missing
+
+Available options:
+  --repo <owner/name>      the GitHub repo the item is built in
+  -h,--help                Show this help text

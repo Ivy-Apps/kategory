@@ -5,6 +5,7 @@ module App.Shell.Commit (
     loggedOnRun,
     loggedAs,
     loggedAll,
+    loggedOr,
     Plan (..),
     Output (..),
     printed,
@@ -26,6 +27,7 @@ module App.Shell.Commit (
     record,
     strictHatch,
     explainIn,
+    explainedIn,
     Unplanned (..),
     unlogged,
     nextSeq,
@@ -142,8 +144,17 @@ loggedAll ::
     Loaded ->
     [(Source, Event)] ->
     ([Envelope], Either Failure ([Written], Loaded))
-loggedAll stamp run events = case commit stamp run events of
-    Left refusal -> ([], Left (explainIn run.g run.state refusal))
+loggedAll stamp run = loggedOr (explainIn run.g run.state) stamp run
+
+-- | 'loggedAll', a refusal told by this.
+loggedOr ::
+    (State.Refusal -> Failure) ->
+    Stamp ->
+    Loaded ->
+    [(Source, Event)] ->
+    ([Envelope], Either Failure ([Written], Loaded))
+loggedOr inWords stamp run events = case commit stamp run events of
+    Left refusal -> ([], Left (inWords refusal))
     Right (written, after) -> (map (.envelope) written, Right (written, after))
 
 -- | What a command appends, and what it prints from the state reached and the lines written.
@@ -387,7 +398,7 @@ record stamp run sources = \case
                 (nextSeq run)
                 (OfEngine (Refused (refusedNote g strict fuel at refusal)))
             ]
-        , Left (explainRefusal g strict fuel at refusal)
+        , Left (explainedIn run refusal)
         )
     g = run.g
     strict = strictness run.state.start
@@ -403,6 +414,15 @@ strictHatch start command = case strictness start of
 -- | Why the fold refused, told from where the run is and at its Fuel.
 explainIn :: OpenGraph -> RunState -> State.Refusal -> Failure
 explainIn g state = explain g (strictness state.start) (State.fuelOf state) state.at
+
+-- | A command's refusal, told from where the run is and at its Fuel.
+explainedIn :: Loaded -> CommandRefusal -> Failure
+explainedIn run =
+    explainRefusal
+        run.g
+        (strictness run.state.start)
+        (State.fuelOf run.state)
+        run.state.at
 
 {- | Why a command plans no events: a failure it only tells, or a refusal it
 also logs as @refused@.

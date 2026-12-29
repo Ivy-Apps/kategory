@@ -27,6 +27,7 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Notes.Api (NoteEvent (..))
+import Facts.Roadmap.Api (RoadmapEvent (PrSeen))
 import Facts.Workgraph.Api (
     EpicMove (..),
     Outcome (BreakdownDone, DraftDone),
@@ -365,6 +366,7 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                     === [ case event of
                             Observed _ -> False
                             Chief (ItemsShown _) -> False
+                            Roadmap (PrSeen {}) -> False
                             OfEngine (SessionStarted session) -> case session.trigger of
                                 ByInit _ -> True
                                 ByHarness _ -> False

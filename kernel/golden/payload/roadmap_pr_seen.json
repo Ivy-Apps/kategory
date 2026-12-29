@@ -1,0 +1,15 @@
+[
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"merged"}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"unfinished","pending":"needs_work"}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"unfinished","pending":"checks_running"}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"can_merge"}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"closed"}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"lacks_head_of","items":["lower","other"]}}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"not_approved"}}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"changes_requested"}}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"commented"}}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"conflicting"}}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"blocked"}}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"other_base"}}},
+{"item":"lower","pr_url":"https://github.com/acme/widgets/pull/1","head_sha":"0123456789abcdef0123456789abcdef01234567","seen":{"kind":"cannot","why":{"kind":"agent_at_work"}}}
+]

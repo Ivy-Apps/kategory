@@ -9,14 +9,18 @@ import Data.Text (Text)
 import Processes.Chief.Logic.Pull.Reads (UnreadRoot (..))
 import Shared.Stored.Id (RunId, SessionId (..))
 
-{- | The run of these rows ('App.Effects.Log.rows'). A session that only wrote to it
-does not lead it: chief relays answers into the runs of others.
+{- | The run of these rows ('App.Effects.Log.rows'). The session of its first row
+started it, so it led it, as in 'Processes.Chief.Logic.Lineage.leadersOf'. One that
+only wrote to it later does not: chief relays answers into the runs of others.
 -}
 unreadRoot :: RunId -> [Text] -> UnreadRoot
 unreadRoot run rows =
-    UnreadRoot {run, leads = mapMaybe (ledBy <=< decodeStrictText) rows, rows}
+    UnreadRoot {run, leads = told sessionOf first <> told boundTo later, rows}
   where
-    ledBy = parseMaybe . withObject "row" $ \row ->
+    (first, later) = splitAt 1 rows
+    told parse = mapMaybe (parseMaybe (withObject "row" parse) <=< decodeStrictText)
+    sessionOf row = SessionId <$> row .: "session_id"
+    boundTo row =
         row .: "type" >>= \case
-            ("session_started" :: Text) -> SessionId <$> row .: "session_id"
+            ("session_started" :: Text) -> sessionOf row
             _ -> fail "it binds no session"

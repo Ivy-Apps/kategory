@@ -27,11 +27,24 @@ module App.Testlib.ChiefWorld (
     asksTextIn,
     during,
     appendsIn,
+    chiefLogs,
+    roadmapLogs,
+    upperOnLower,
+    lowerMerged,
+    lowerHead,
+    inRepo,
+    modeWords,
+    switchedOn,
+    switchedOff,
+    byMode,
+    answersIn,
     change,
     plan,
     onPull,
     onOpen,
     onHead,
+    gitHubShowsPr,
+    shownPr,
 ) where
 
 import App.Effects.Log (Log (LastPosition))
@@ -42,7 +55,7 @@ import App.Testlib.Doubles.Log (interceptingLog)
 import App.Testlib.World
 import Control.Arrow ((&&&))
 import Control.Monad (when)
-import Data.Aeson (Value (Null))
+import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
@@ -57,8 +70,18 @@ import Effectful.Exception (throwIO)
 import Facts.Questions.Api (
     Above (TheUser),
     Asker (Itself),
+    Decider,
     Kind (Pick),
-    QuestionEvent (Forwarded),
+    QuestionEvent (Answered, Forwarded),
+ )
+import Facts.Roadmap.Api (RoadmapEvent (ItemPrSet, PrSeen))
+import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
+import Facts.Roadmap.Testlib.Fixtures (
+    added,
+    addedUpper,
+    building,
+    lower,
+    upper,
  )
 import Numeric.Natural (Natural)
 import Processes.Chief.Api (
@@ -76,17 +99,30 @@ import Processes.Chief.Api (
     actCase,
     actItems,
     handleText,
+    prQuery,
  )
 import Processes.Chief.Api qualified as ChiefEvent (Act)
 import Processes.Chief.Effects.Sessions (SessionState (..))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (approvable, pull)
-import Run.Event (Envelope (..), Event (Chief, OfQuestion), Source (Cli))
+import Run.Event (
+    Envelope (..),
+    Event (Chief, OfQuestion, Roadmap),
+    Source (Cli),
+ )
 import Run.Testlib.EventGen (asksText)
 import Shared.Effects.Clock (Clock (..), now)
+import Shared.Github.GraphQl (GraphQl)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
-import Shared.Stored.StepArtifact (Sha)
+import Shared.Stored.Reply (Reply)
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    PrAddress (..),
+    Repo (..),
+    Sha (..),
+    branchText,
+ )
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Clock (interceptingClock)
 import Shared.Testlib.Spelled (verbatim)
@@ -283,6 +319,67 @@ appendsIn run' events = do
         , ()
         )
 
+-- | Chief's run logs these now.
+chiefLogs :: IORef World -> [Event] -> IO ()
+chiefLogs world events = do
+    chief <- parsedRunId =<< runOf world
+    inWorld world (appendsIn chief (const events))
+
+-- | Chief's run logs these of its roadmap now.
+roadmapLogs :: IORef World -> [RoadmapEvent] -> IO ()
+roadmapLogs world = chiefLogs world . map Roadmap
+
+-- | Two items, the upper one with this PR and built on the branch of the lower one.
+upperOnLower :: PrAddress -> [RoadmapEvent]
+upperOnLower pr =
+    [ added
+    , ItemPrSet lower lowerPr
+    , addedUpper
+    , building "s2" upper [lower]
+    , ItemPrSet upper pr
+    ]
+
+-- | The lower PR as the watch saw it, whoever merged it.
+lowerMerged :: RoadmapEvent
+lowerMerged = PrSeen lower lowerPr lowerHead Seen.Merged
+
+lowerPr :: PrAddress
+lowerPr = inRepo 2
+
+lowerHead :: Sha
+lowerHead = Sha (Text.replicate 40 "e")
+
+-- | The PR of this number in the one repository GitHub shows.
+inRepo :: Natural -> PrAddress
+inRepo = PrAddress (Repo "o" "r")
+
+-- | The user's words 'switchedOn' logs.
+modeWords :: Text
+modeWords = "go on in autonomous mode"
+
+-- | The user switched the autonomous mode on, off until now: the seq of its line.
+switchedOn :: IORef World -> IO Natural
+switchedOn world = do
+    succeeds world ["chief", "autonomous", "on", modeWords]
+    (.seq) . last <$> logged world
+
+-- | The user is back: the autonomous mode is off.
+switchedOff :: IORef World -> IO ()
+switchedOff world = succeeds world ["chief", "autonomous", "off", "I'm back"]
+
+-- | The words after @answer@ that answer this question A on the mode's line.
+byMode :: Text -> [Text]
+byMode qid = [qid <> " A", "--quote", "autonomous mode"]
+
+-- | The answers the run of these notes logged, and who decided each.
+answersIn :: IORef World -> FilePath -> IO [(Reply, Decider)]
+answersIn world dir = do
+    run <- loggedIn world dir
+    pure
+        [ (reply, decider)
+        | Envelope {event = OfQuestion (Answered _ reply _ decider)} <- run
+        ]
+
 -- | GitHub changes so, now.
 change :: IORef World -> (GitHub -> GitHub) -> IO ()
 change world f = modifyIORef' world $ \w -> w {github = f w.github}
@@ -297,6 +394,21 @@ plan world changes = modifyIORef' world $ \w ->
                 }
         }
 
+-- | The query for the branches of this PR, and GitHub's reply: in this state, its head this branch of this repository.
+shownPr :: PrAddress -> Branch -> Text -> Text -> (GraphQl, Value)
+shownPr pr head' standing from =
+    ( prQuery pr
+    , object ["data" .= object ["repository" .= object ["pullRequest" .= shown]]]
+    )
+  where
+    shown =
+        object
+            [ "state" .= standing
+            , "headRefName" .= branchText head'
+            , "baseRefName" .= ("main" :: Text)
+            , "headRepository" .= object ["nameWithOwner" .= from]
+            ]
+
 -- | The one PR at another stage.
 onPull :: Stage -> GitHub -> GitHub
 onPull stage = onPulls (\pr -> pr {stage})
@@ -309,7 +421,7 @@ onOpen f = onPulls (\pr -> pr {stage = opened pr.stage})
         UpForMerge facts -> UpForMerge (f facts)
         MergedAt at' -> MergedAt at'
         ClosedUnmerged -> ClosedUnmerged
-        BasedOn base -> BasedOn base
+        BasedOn base there -> BasedOn base there
         InDraft -> InDraft
 
 -- | The one PR at another head.
@@ -318,6 +430,14 @@ onHead sha = onPulls (\pr -> PullFacts sha pr.stage)
 
 onPulls :: (PullFacts -> PullFacts) -> GitHub -> GitHub
 onPulls f hub = hub {pulls = Map.map f hub.pulls}
+
+-- | GitHub shows this PR to @main@ in this state, its head this branch of this repository, and origin has that branch.
+gitHubShowsPr :: IORef World -> PrAddress -> Branch -> Text -> Text -> IO ()
+gitHubShowsPr world pr head' standing from = modifyIORef' world $ \w ->
+    w
+        { graphql = shownPr pr head' standing from : w.graphql
+        , originBranches = w.originBranches <> [head']
+        }
 
 -- | A call of each chief command that waits until its session has every page of a handover.
 heldActs :: [[Text]]
@@ -338,7 +458,9 @@ heldActs =
           ]
             <> asked
         , ["start", "round", "--repo", "/work", "--pr", prUrl] <> asked
+        , ["start", "item", "lower", "--repo", "/work", "--fuel", "max"]
         , ["start", "revive", "0a1b2c3d"]
+        , ["roadmap", "draft", "lower", "--repo", "acme/widget"]
         , ["admin", "--order", "5", "/deploy web"]
         , ["tell", "0a1b2c3d", "go on"]
         , ["answer", "K52 A", "--said", "A"]
@@ -349,7 +471,7 @@ heldActs =
   where
     asked = ["--title", "fix it", "--brief", "0a1b2c3d:5", "--goal", "fix the parser"]
 
--- | A call of @chief check@ and of each chief command that records an act already done: none waits.
+-- | A call of @chief check@ and of each chief command that only writes to chief's log: none waits.
 neverHeld :: [[Text]]
 neverHeld =
     [ ["chief", "check"]
@@ -357,4 +479,6 @@ neverHeld =
     , ["chief", "revived", "0a1b2c3d", "--session", "s7"]
     , ["chief", "round-started", "ab00"]
     , ["chief", "archive", "0a1b2c3d", "--ended", "gone", "--session", "s7"]
+    , ["chief", "roadmap", "deploy", "lower", "requested"]
+    , ["chief", "autonomous", "off", "I'm back"]
     ]

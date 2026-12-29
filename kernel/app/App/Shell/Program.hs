@@ -145,6 +145,10 @@ outcomes ("Run.Wake"), which are no failures.
 -}
 data Told
     = Said Text
+    | {- | The first on stdout, for a program that parses it, and on stderr what
+      the caller should know beside it. Exit 0.
+      -}
+      SaidWith Text Text
     | -- | Wake the lead, exit 2: what to tell it, on stderr, as its hook hands it back.
       Woken Text
     | {- | No live run to arm a sleeper for or to check, no child ended since
@@ -170,6 +174,7 @@ saying = fmap (fmap Said)
 toldOut :: (Console :> es) => Told -> Eff es ExitCode
 toldOut = \case
     Said out -> Console.out out $> ExitSuccess
+    SaidWith out note -> Console.out out *> Console.err note $> ExitSuccess
     Woken reminder -> Console.err reminder $> ExitFailure 2
     Unwatched why -> Console.err why $> ExitFailure 1
     Unfinished out why -> Console.out out *> Console.err why $> ExitFailure 3

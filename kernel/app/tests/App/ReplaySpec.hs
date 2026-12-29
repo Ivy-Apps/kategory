@@ -65,11 +65,18 @@ import Facts.Review.Api qualified as Verification (
  )
 import Facts.Review.Testlib.Fixtures (findingId, prUrl, text)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
+import Facts.Roadmap.Api (emptyRoadmap)
 import Facts.Workgraph.Api qualified as Tasks
 import Run.Event (Envelope (..), Event (OfReview), eventType, stepTook)
 import Run.Fold (replay, replayLenient)
 import Run.Lifecycle (Standing (RunActive, RunFinished))
-import Run.State (Refusal (NoEdge), RunState (..), nodeName, standingOf)
+import Run.State (
+    Refusal (NoEdge),
+    RunState (..),
+    autonomousNow,
+    nodeName,
+    standingOf,
+ )
 import Run.Table (Steps)
 import Run.Testlib.RunGen (
     architectGraph,
@@ -98,6 +105,10 @@ spec = describe "an in-flight log, as stored" $ do
     restart and a resume.
     -}
     tenXLog <- runIO (stored "10x-inflight")
+    it
+        "replays a log from before the roadmap to an empty one, the autonomous mode off"
+        $ let (_, state) = replayed tenXGraph tenXLog
+           in (state.roadmap, autonomousNow state) `shouldBe` (emptyRoadmap, Nothing)
     {- Written before verdicts were keyed by requirement id: an engineer run
     at its second fix, its two picks at version 1, each judging the
     requirements by their text, the same row and one not met in both.

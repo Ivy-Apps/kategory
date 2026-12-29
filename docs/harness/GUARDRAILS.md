@@ -97,6 +97,14 @@ They sit in each kind of work:
 [`Verifiers.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Verifiers.hs). The
 groups cap is in [`Grouping.hs`](../../kernel/features/facts/requirements/Facts/Requirements/Logic/Grouping.hs).
 
+A roadmap item has a cap on its starts, the same at every Fuel: 3. A start
+counts once its run is over and it never had a finished PR. A session that died
+before it opened a run does not count. At the cap the item is parked, so
+`chief start item` refuses it. No override or `extend` lifts that: only
+`chief roadmap retry <item> --changed "<what>"` does, and each one allows one
+more such start. The cap is in
+[`Standing.hs`](../../kernel/features/facts/roadmap/Facts/Roadmap/Logic/Standing.hs).
+
 Every cap the kernel counts, but the in-flight one, refuses the spend past
 it, whatever its mode
 ([`spend`](https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Run/Fold.hs#L1285)).

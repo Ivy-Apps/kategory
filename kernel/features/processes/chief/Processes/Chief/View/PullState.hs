@@ -25,7 +25,7 @@ stateName :: PullState -> Text
 stateName = \case
     Merged _ -> "merged"
     Closed -> "closed"
-    OtherBase -> "other_base"
+    OtherBase _ -> "other_base"
     Draft -> "draft"
     Conflicting -> "conflicting"
     Red _ -> "red"
@@ -50,7 +50,7 @@ stateDetail = \case
         Just (shortSha approval.commit <> foldMap wordsNote (NonEmpty.nonEmpty words'))
     Merged _ -> Nothing
     Closed -> Nothing
-    OtherBase -> Nothing
+    OtherBase _ -> Nothing
     Draft -> Nothing
     Conflicting -> Nothing
     ChecksRunning -> Nothing

@@ -11,6 +11,7 @@ import Processes.Chief.Data.Stored.Event (
     Act (..),
     ChiefEvent (Acted),
     Deed (Merged),
+    MergeFacts (NotRecorded),
  )
 import Processes.Chief.View.Acts
 import Run.Codec (Decoded (..), decodeRow, eventRow)
@@ -41,7 +42,7 @@ spec = describe "Processes.Chief.View.Acts" $ do
     it "lists the newest line first, whatever their times" . hedgehog $ do
         logged <- forAll (Gen.shuffle =<< mergesInOrder)
         cover 20 "a clock that stepped back" (steppedBack logged)
-        [url | DeedRow _ (Merged (Url url) _) <- actsDone logged]
+        [url | DeedRow _ (Merged (Url url) _ _) <- actsDone logged]
             === map tshow (reverse [1 .. length logged])
 
     it "is moved by no line but a deed or a launch" . hedgehog $ do
@@ -83,9 +84,9 @@ genLog most event =
 mergesInOrder :: Gen [Envelope]
 mergesInOrder = do
     count <- Gen.integral (Range.linear 0 20)
-    traverse
-        (\n -> lineAt n . Chief . Acted . (`Did` []) . Merged (Url (tshow n)) =<< genSha)
-        (take count [1 ..])
+    traverse (\n -> lineAt n . merged n =<< genSha) (take count [1 ..])
+  where
+    merged n sha = Chief (Acted (Did (Merged (Url (tshow n)) sha NotRecorded) []))
 
 lineAt :: Natural -> Event -> Gen Envelope
 lineAt n event = (\ts -> (lineOf (runId "f1") n event) {ts}) <$> genTime

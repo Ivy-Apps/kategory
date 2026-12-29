@@ -7,6 +7,8 @@ import Data.Either (isRight)
 import Data.List (inits)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -35,7 +37,7 @@ import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Notes.Api (
     About (..),
     Instruction (..),
-    InstructionKind (RuleInstruction),
+    InstructionKind (AutonomousInstruction, RuleInstruction),
     NoteEvent (Instructed),
  )
 import Facts.Questions.Api (
@@ -50,6 +52,21 @@ import Facts.Questions.Api qualified as Ask (
     Kind (Confirm, Design, Fact, Pick, Scope, Security),
  )
 import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
+import Facts.Roadmap.Api (
+    ItemId,
+    RoadmapEvent (PrSeen),
+    Seen (SeenUnmerged),
+    UnmergedPr (CanMerge),
+ )
+import Facts.Roadmap.Testlib.Fixtures (
+    added,
+    draft,
+    lower,
+    onePr,
+    other,
+    sha,
+    upper,
+ )
 import Facts.Workgraph.Api (
     TaskState (InCi, InReview, Parked),
     WorkgraphEvent (HandedBack, TaskDropped, TaskMoved),
@@ -116,7 +133,8 @@ import Run.Event (
         OfGap,
         OfNote,
         OfQuestion,
-        OfWorkgraph
+        OfWorkgraph,
+        Roadmap
     ),
  )
 import Run.Fold (replay)
@@ -135,10 +153,12 @@ import Shared.Stored.Login (Login (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (
+    PrAddress,
     RunFlow (Leads),
     Shape (OwnPr),
     Url (..),
     knownNonBlank,
+    prAddress,
  )
 import Shared.Stored.Trigger (
     StartSource (Clear, Compact, Resumed, Startup),
@@ -426,6 +446,32 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
             ]
                 `shouldBe` [ChiefOnProof, UserAlone, ChiefOnPermission, UserAlone]
 
+        it "takes chief's word on every question while its autonomous mode is on" $ do
+            let sentUp = OfQuestion (Forwarded question TheUser)
+                pick = [asksWhich question Ask.Pick Itself, sentUp]
+                parked = pick <> [OfQuestion (QuestionParked question (oneLine "later"))]
+                confirm =
+                    [ logsFile Plan "/w/plan.md"
+                    , OfEngine (Overridden (StateName "confirm") "a test")
+                    , asksWhich question Ask.Confirm Itself
+                    , sentUp
+                    ]
+                said kind words' = OfNote . Instructed (Instruction kind (verbatim words') Nothing)
+                modeOn = said AutonomousInstruction "go on" Nothing
+                modeOff = said RuleInstruction "I am back" (Just 2)
+                chiefs = led (runId "c1") start {Event.flow = Leads Fleet} . map (chief',)
+                answerers lines' =
+                    [ answerer
+                    | events <- [pick, parked, confirm]
+                    , QuestionItem _ answerer <- items (at 9) [] [owner events, chiefs lines'] []
+                    ]
+                plan = absolutePath "/w/plan.md"
+            map answerers [[modeOn], [modeOn, modeOff], []]
+                `shouldBe` [ [ChiefInMode 2 Nothing, ChiefInMode 2 Nothing, ChiefInMode 2 (Just plan)]
+                           , [ChiefOnPermission, UserAlone, ChiefOnPlan plan]
+                           , [ChiefOnPermission, UserAlone, ChiefOnPlan plan]
+                           ]
+
         it
             "has an agent log what its last text asks only if it launched it and its run goes on"
             $ [ map kindOf . filter ((/= RunDone) . kindOf) $
@@ -662,14 +708,19 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                 `shouldBe` [[QuietUnasked], [QuietAgent]]
 
         it
-            "counts what an agent did in a wake turn as progress, the wake's own and a gap sweep's lines as none"
+            "counts what an agent did in a wake turn or to the roadmap as progress, the wake's own and a gap sweep's lines as none"
             $ [ [ progress
                 | QuietItem _ _ _ progress _ _ <-
                     items (hours 9) (alive Resting) [owner events] []
                 ]
-              | events <- [note : wakeTurn, OfGap (Gapped (bareGap "slow")) : gapSweep, helped]
+              | events <-
+                    [ note : wakeTurn
+                    , OfGap (Gapped (bareGap "slow")) : gapSweep
+                    , helped
+                    , [note, Roadmap added]
+                    ]
               ]
-                `shouldBe` [[at 2], [at 2], [at 4]]
+                `shouldBe` [[at 2], [at 2], [at 4], [at 3]]
 
         it "calls no run quiet for progress in place of a line that is none" $ hedgehog $ do
             linesBefore <- forAll genLines
@@ -874,7 +925,7 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
 
     describe "openAt" $ do
         it "shows an item until an act consumes it, for good" $ hedgehog $ do
-            item <- forAll genItem
+            item <- forAll genSettled
             wait <- forAll genWait
             act <- forAll (Gen.element [AnsweredCase, MergedCase, ArchivedCase, SeenCase])
             visible wait [] item === True
@@ -926,7 +977,10 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
         it "shows one quiet for 6 hours whatever chief sent to others" $
             [ visible 21601 [toldAt 5 to []] (sixHoursQuiet 0)
             | to <-
-                [LeadOf r1.run address, LeadOf (runId "r2") address, SentTo (Recipient "a")]
+                [ LeadOf r1.run leadAddress
+                , LeadOf (runId "r2") leadAddress
+                , SentTo (Recipient "a")
+                ]
             ]
                 `shouldBe` [False, True, True]
 
@@ -943,7 +997,7 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
             "shows one that ignored the stop again after 15 minutes at rest, after 6 hours at work"
             $ [ visible
                     (30000 + wait)
-                    [toldLead 5, toldAt 30000 (LeadOf r1.run address) [keyOf item]]
+                    [toldLead 5, toldAt 30000 (LeadOf r1.run leadAddress) [keyOf item]]
                     item
               | (seen, around) <- [(Idle Nothing, [899, 900]), (AtWork, [21599, 21600])]
               , let item = QuietItem r1 leadSession (StillSixHours (at 0)) (at 0) seen False
@@ -1050,6 +1104,7 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                     QuietItem {} -> []
                     PullItem {} -> []
                     SlowCheck {} -> []
+                    RoadmapItem {} -> []
                     MainRed _ _ -> []
                     PrNotFound _ -> []
                     ApproverMissing _ -> []
@@ -1059,25 +1114,126 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
             filter (\item -> keyOf item `notElem` named item) printed === []
 
         it "holds a claim for 30 minutes, for its own session alone" $ hedgehog $ do
-            item <- forAll genItem
+            item <- forAll genSettled
             wait <- forAll genWait
             session <- forAll (Gen.element [chief', SessionId "older"])
             cover 10 "held" (wait < 1800 && session == chief')
             visible wait [by session (acted TakenCase (keyOf item))] item
                 === (wait >= 1800 || session /= chief')
 
-        it "sends an item to the user from its third print on" $ hedgehog $ do
+        it "sends an item to the user from its third print on, but never a roadmap item" $ hedgehog $ do
             item <- forAll genItem
             prints <- forAll (Gen.int (Range.linear 0 5))
+            let kind = kindOf item
+            cover 1 "a roadmap item for long" (kind == RoadmapWaits && prints >= 2)
             map
                 (.todo)
-                ( openAt
-                    (at 9)
-                    chief'
-                    (replicate prints (by chief' (ItemsShown (pure (shownAs item)))))
-                    [item]
+                (openAt (hours 1) chief' (replicate prints (by chief' (printOf item))) [item])
+                === [if prints < 2 || kind == RoadmapWaits then actOf kind else ShowUser]
+
+    describe "a roadmap item" $ do
+        it
+            "is printed at most once in 30 minutes, unless an event of the item came between"
+            $ hedgehog
+            $ do
+                steps' <- forAll (Gen.list (Range.linear 0 40) genRoadmapStep)
+                let logged = watched steps'
+                    prints = [line | line@Envelope {event = Chief (ItemsShown _)} <- logged]
+                    pairs = zip prints (drop 1 prints)
+                    movedIn (first', second') =
+                        or
+                            [ first'.seq < line.seq && line.seq < second'.seq
+                            | line@Envelope {event = Roadmap (PrSeen item _ _ _)} <- logged
+                            , item == lower
+                            ]
+                    isLong (first', second') = second'.ts >= addUTCTime 1800 first'.ts
+                cover 20 "again after a change" (any (not . isLong) pairs)
+                cover 20 "again after 30 minutes" (any isLong pairs)
+                filter (\pair -> not (isLong pair || movedIn pair)) pairs === []
+
+        it "is printed again once it changed and came back" $
+            [ map kindShown (openAt (at 9) chief' (numbered logged) [mergeFirst])
+            | let printed = Chief (printOf mergeFirst)
+            , logged <-
+                [ []
+                , [printed]
+                , [printed, sighting lower draft, sighting lower CanMerge]
+                , [sighting lower CanMerge, printed]
+                , [printed, sighting upper draft]
+                ]
+            ]
+                `shouldBe` [[RoadmapWaits], [], [RoadmapWaits], [], []]
+
+        it "is hidden by its print to this session, and by no act" $
+            [ visible 0 [by session event] mergeFirst
+            | (session, event) <-
+                [(chief', printOf mergeFirst), (SessionId "older", printOf mergeFirst)]
+                    <> [ (chief', acted act (keyOf mergeFirst))
+                       | act <- [SeenCase, TakenCase, ToldCase, MergedCase]
+                       ]
+            ]
+                `shouldBe` [False, True, True, True, True, True]
+
+        it "takes the place of the approved row of its PR, and of no other row or PR" $
+            [ [kindOf item | item@PullItem {} <- itemsOf (at 30) (roadmapFacts state prs)]
+            | state <- [Approved (Approval headSha (at 10)) [], Conflicting]
+            , prs <-
+                [ []
+                , ["https://github.com/Acme/API/pull/1"]
+                , ["https://github.com/acme/api/pull/2"]
+                ]
+            ]
+                `shouldBe` [ [PrApproved]
+                           , []
+                           , [PrApproved]
+                           , [PrConflict]
+                           , [PrConflict]
+                           , [PrConflict]
+                           ]
+
+        it "carries its wake, its PR and the next step" $
+            [ itemsOf (at 30) (facts [] [] []) {roadmap = RoadmapNow [(due, next)] prs []}
+            | RoadmapItem due _ next <- [mergeFirst]
+            , prs <- [prsAt ["https://github.com/acme/api/pull/1"], mempty]
+            ]
+                `shouldBe` [ [mergeFirst]
+                           , [RoadmapItem due Nothing next | RoadmapItem due _ next <- [mergeFirst]]
+                           ]
+
+        it "tells of a PR GitHub does not show, unless a run's own reply tells of it" $ do
+            let known = Url "https://github.com/acme/api/pull/1"
+                hidden = Url "https://github.com/acme/api/pull/99"
+                told =
+                    (roadmapFacts ChecksRunning [])
+                        { roadmap = RoadmapNow [] mempty [known, hidden]
+                        }
+
+            [url | PrNotFound url <- itemsOf (at 30) told] `shouldBe` [hidden]
+
+        it "has the time of its own newest event, whatever else is logged" $
+            map
+                ( \item ->
+                    (.ts)
+                        <$> lastRoadmapEvent
+                            item
+                            ( numbered
+                                [ sighting lower draft
+                                , sighting upper draft
+                                , sighting lower CanMerge
+                                , Chief (printOf mergeFirst)
+                                ]
+                            )
                 )
-                === [if prints < 2 then actOf (kindOf item) else ShowUser]
+                [lower, upper, other]
+                `shouldBe` [Just (at 2), Just (at 1), Nothing]
+
+        it
+            "keeps a question chief's own while the autonomous mode is on, however often printed"
+            $ do
+                let item = QuestionItem (openQuestion question Nothing) (ChiefInMode 2 Nothing)
+                    printed n = replicate n (by chief' (ItemsShown (pure (shownAs item))))
+                [map (.todo) (openAt (at 9) chief' (printed n) [item]) | n <- [0, 1, 2, 5]]
+                    `shouldBe` replicate 4 [AnswerInMode]
 
     describe "keyOf" $ do
         it
@@ -1125,6 +1281,8 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                            , (PrCheckSlow, "0dc9e3261c1819f3")
                            , (MainBroken, "97100f76036ead27")
                            , (PrMissing, "e74748e564e94931")
+                           , (RoadmapWaits, "4bac19a285f2d62b")
+                           , (RoadmapWaits, "a36e80857e50aa7c")
                            , (NoApproverSet, "def8a7e8ceb9e601")
                            , (SessionsBlind, "3d664eddbbe3612e")
                            , (GitHubBlind, "207def02c3c0e0b8")
@@ -1264,6 +1422,8 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
     two = ItemKey (Digest "ab10000000000000")
     shownKeys = ItemsShown ((\key -> Shown key [] Nothing Nothing) <$> one' :| [two])
     genItem = Gen.element samples
+    -- Those an act of chief hides.
+    genSettled = Gen.element (filter ((/= RoadmapWaits) . kindOf) samples)
     lostKinds = [LostLaunched, LostOther, LostQuiet]
     textKinds = [AskedInText, AskedUnlogged]
     waits said since = AgentItem r1 (agent (Asking said) since) False
@@ -1555,6 +1715,7 @@ what moment item = (kindOf item,) $ case item of
     QuietItem {} -> ""
     PullItem {} -> ""
     SlowCheck {} -> ""
+    RoadmapItem {} -> ""
     MainRed _ _ -> ""
     PrNotFound _ -> ""
     ApproverMissing _ -> ""
@@ -1574,6 +1735,7 @@ archivables = mapMaybe $ \case
     ErroredItem {} -> Nothing
     PullItem {} -> Nothing
     SlowCheck {} -> Nothing
+    RoadmapItem {} -> Nothing
     MainRed _ _ -> Nothing
     PrNotFound _ -> Nothing
     ApproverMissing _ -> Nothing
@@ -1597,7 +1759,8 @@ wakes =
 -- | The other states.
 silent :: [PullState]
 silent =
-    [Closed, OtherBase, Draft, ChecksRunning, CheckMissing ("ci-ok" :| [])]
+    [Closed, Draft, ChecksRunning, CheckMissing ("ci-ok" :| [])]
+        <> map OtherBase [minBound ..]
         <> map Held [minBound ..]
 
 pull :: PullState -> PullNow
@@ -1659,7 +1822,56 @@ facts sessions members pulls =
         , unreadRoots = []
         , listing = allTold sessions
         , github = GitHub (Approver (Login "maria")) [] pulls Nothing
+        , roadmap = RoadmapNow [] mempty []
         }
+
+-- | A run whose PR stands so, while the lower item of the roadmap has the PR at these URLs.
+roadmapFacts :: PullState -> [Text] -> Facts
+roadmapFacts state urls =
+    (facts (alive Resting) [owner (ready one)] [pull state])
+        { roadmap = RoadmapNow [] (prsAt urls) []
+        }
+
+prsAt :: [Text] -> Map ItemId PrAddress
+prsAt urls = Map.fromList [(lower, address) | Just address <- map (prAddress . Url) urls]
+
+data RoadmapStep = Later NominalDiffTime | Logged Event
+    deriving stock (Show)
+
+genRoadmapStep :: Gen RoadmapStep
+genRoadmapStep =
+    Gen.choice
+        [ Later <$> Gen.element [10, 600, 1799, 1800]
+        , Logged
+            <$> (sighting <$> Gen.element [lower, upper] <*> Gen.element [draft, CanMerge])
+        , Logged . Chief . (`acted` keyOf mergeFirst)
+            <$> Gen.element [SeenCase, TakenCase, ToldCase]
+        ]
+
+-- | The log of chief's run after these steps, with a watch that looks after each of them.
+watched :: [RoadmapStep] -> [Envelope]
+watched = snd . foldl' step (at 0, [])
+  where
+    step (now, logged) = \case
+        Later wait -> let then' = addUTCTime wait now in (then', look then' logged)
+        Logged event -> (now, look now (append now event logged))
+    look now logged
+        | null (openAt now chief' logged [mergeFirst]) = logged
+        | otherwise = append now (Chief (printOf mergeFirst)) logged
+    append now event logged =
+        logged
+            <> [ (inSession chief' (lineOf run (fromIntegral (length logged)) event)) {ts = now}
+               ]
+
+-- | These events of chief's session, a second apart.
+numbered :: [Event] -> [Envelope]
+numbered = zipWith (\n -> inSession chief' . lineOf run n) [0 ..]
+
+sighting :: ItemId -> UnmergedPr -> Event
+sighting item = Roadmap . PrSeen item onePr sha . SeenUnmerged
+
+printOf :: Item -> ChiefEvent
+printOf = ItemsShown . pure . shownAs
 
 -- | Every session that runs, all of them told.
 allTold :: [LiveSession] -> Sessions
@@ -1692,7 +1904,7 @@ by session = inSession session . lineOf run 0 . Chief
 
 -- | Chief told the lead of 'r1' to go on, this many seconds from the start.
 toldLead :: NominalDiffTime -> Envelope
-toldLead wait = toldAt wait (LeadOf r1.run address) []
+toldLead wait = toldAt wait (LeadOf r1.run leadAddress) []
 
 -- | Chief sent a message for these items, this many seconds from the start.
 toldAt :: NominalDiffTime -> Receiver -> [ItemKey] -> Envelope
@@ -1701,8 +1913,8 @@ toldAt wait to about =
         { ts = addUTCTime wait (at 0)
         }
 
-address :: Address
-address = Address "uds:/a"
+leadAddress :: Address
+leadAddress = Address "uds:/a"
 
 -- | An agent at rest for 6 hours, its last progress this many seconds from the start.
 sixHoursQuiet :: NominalDiffTime -> Item

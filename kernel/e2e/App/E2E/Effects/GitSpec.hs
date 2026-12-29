@@ -41,6 +41,7 @@ import Shared.Effects.Git (
     defaultBranch,
     diffCounts,
     fetchCommit,
+    fetchCommits,
     fileAt,
     findBranch,
     headBranch,
@@ -60,7 +61,7 @@ import Shared.Effects.Git (
     worktreeUnlock,
  )
 import Shared.Effects.Impl.FileSystem (runFileSystemIO)
-import Shared.Effects.Impl.Git (runGitIO)
+import Shared.Effects.Impl.Git (runGitIO, runGitWithin)
 import Shared.Stored.FilePath (FileAt (..), Path)
 import Shared.Stored.GitTree (Listed (Listed), Mode (..))
 import Shared.Stored.GitTree qualified as Adr (Spec (..))
@@ -106,6 +107,7 @@ spec = describe "Shared.Effects.Git" $ do
     around withOrigin found
     around withRepo names
     around withOrigin fetches
+    around withOrigin fetchesOfMany
     around withOrigin works
     around withRepo unlocks
     around withRepo filesAt
@@ -337,6 +339,56 @@ fetches = describe "fetchCommit" $ do
 
             real `shouldBe` inDoubleOn (clonedDouble cloned) program
             real `shouldBe` [Done, Done, Refused, Done, Refused, Refused]
+
+fetchesOfMany :: SpecWith Cloned
+fetchesOfMany = describe "fetchCommits" $ do
+    it "asks origin once for two missing commits, never once here" $ \cloned -> do
+        let asked = cloned.repo.home <> "-asked"
+            both = fetchCommits [cloned.onBase, cloned.prHead]
+        writeFile asked ""
+        uploadPack cloned ("echo asked >> " <> asked <> "; git-upload-pack")
+
+        fetched <- inRepo cloned.repo both
+        again <- inRepo cloned.repo both
+
+        (fetched, again) `shouldBe` (Right (), Right ())
+        readFile asked `shouldReturn` "asked\n"
+
+    it "answers as git does, one commit origin lacks failing them all" $ \cloned -> do
+        let program :: (Git :> es) => Eff es [Outcome]
+            program =
+                traverse
+                    (fmap outcome . fetchCommits)
+                    [ []
+                    , [cloned.repo.head]
+                    , [cloned.onBase, missing]
+                    , [cloned.onBase, cloned.prHead]
+                    ]
+            double = (clonedDouble cloned) {onOrigin = [cloned.onBase, cloned.prHead]}
+
+        real <- inRepo cloned.repo program
+
+        real `shouldBe` inDoubleOn double program
+        real `shouldBe` [Done, Done, Refused, Done]
+
+    it "ends as an error where origin does not answer in time" $ \cloned -> do
+        -- The comment sign cuts off the path git adds.
+        uploadPack cloned "exec sleep 30 #"
+
+        fetched <-
+            runEff . runFileSystemIO . runGitWithin 1 . inDirectory cloned.repo.work $
+                fetchCommits [cloned.onBase, cloned.prHead]
+
+        fetched
+            `shouldBe` Left
+                ( "git fetch --quiet --no-write-fetch-head origin "
+                    <> Text.unwords (map shaText [cloned.onBase, cloned.prHead])
+                    <> ": no reply in 1 s"
+                )
+  where
+    -- What git runs, by a shell, as origin's side of a fetch.
+    uploadPack cloned command =
+        void (gitIn cloned.repo.work ["config", "remote.origin.uploadpack", command])
 
 -- | The double of the clone: origin serves its base commit by sha and its PR head as PR 7.
 clonedDouble :: Cloned -> Worktree

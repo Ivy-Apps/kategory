@@ -28,7 +28,7 @@ setup() {
 
   stub state 'echo "state $*" >>"$CALLS"
 case "$1 $2" in
-  "chief start") cat "$PLANNED" ;;
+  "chief start") echo "$CHIEF_SESSIONS" >"$WORK/sessions-program"; cat "$PLANNED" ;;
   "chief launched") echo "logged: launched"; exit "${LAUNCHED_EXIT:-0}" ;;
   "chief check") echo abc123 ;;
   "chief close-issue")
@@ -76,7 +76,7 @@ plan() {
   jq -n --arg session "$new_id" --arg worktree "$WORK/worktree" --arg prompt "$prompt" '{
     session: $session, title: "fix the parser", worktree: $worktree,
     prompt: $prompt, dead: [], tmux_gone: [], item: null,
-    case: {kind: "launch", repo: "Owner/name", branch: "b"}
+    case: {kind: "launch", repo: "Owner/name", branch: "b", roadmap: null}
   } | '"$1" >"$PLANNED"
 }
 
@@ -121,6 +121,38 @@ state chief start new --repo /r --goal two  words
 state chief launched --repo Owner/name --worktree $WORK/worktree --branch b --title fix the parser --session $new_id
 tmux -L $tmux new-session -d -s $tmux -c $WORK/worktree -x 200 -y 50 claude --flavor-flag --session-id $new_id --name fix the parser --remote-control fix the parser $prompt
 END
+}
+
+@test "a start on a roadmap item reaches the kernel as typed" {
+  run --separate-stderr chief start item lower --repo /r --fuel max
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  grep -qxF "state chief start item lower --repo /r --fuel max" "$CALLS" || fail_showing "$CALLS" "not the typed words"
+}
+
+@test "a launch for a roadmap item is recorded with the item and each of its bases" {
+  local bases flags
+  while IFS='|' read -r bases flags; do
+    : >"$CALLS"
+    rm -f "$ALIVE"/* "$TMUX_SESSIONS"/*
+    plan ".case.roadmap = {item: \"upper\", bases: $bases}"
+
+    run --separate-stderr chief start new
+
+    [ "$status" -eq 0 ] || fail "$bases: exit $status: $stderr"
+    grep -qxF "state chief launched --repo Owner/name --worktree $WORK/worktree --branch b --title fix the parser --session $new_id $flags" "$CALLS" ||
+      fail_showing "$CALLS" "$bases: not recorded with $flags"
+  done <<END
+[]|--roadmap-item=upper
+["lower", "-v1.2"]|--roadmap-item=upper --base=lower --base=-v1.2
+END
+}
+
+@test "the kernel's start is told which program answers for a session, whatever the caller's environment says" {
+  CHIEF_SESSIONS=/tmp/always-idle run --separate-stderr chief start new
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  [ "$(cat "$WORK/sessions-program")" = /store/claude-sessions ] || fail_showing "$WORK/sessions-program" "another program"
 }
 
 @test "a revive starts in a tmux session named after its run, and records no launch" {
@@ -179,6 +211,38 @@ END
   [[ "$stderr" == *"start Claude Code once in $WORK/repo and trust it"* ]] || fail "$stderr"
 }
 
+@test "an item in an untrusted clone is refused before the kernel, which would merge, however --repo is given" {
+  echo '{}' >"$config"
+
+  local flags
+  while read -r -a flags; do
+    run --separate-stderr chief start item "${flags[@]}"
+
+    refused "is not trusted"
+    [[ "$stderr" == *"start Claude Code once in $WORK/repo and trust it"* ]] || fail "${flags[*]}: $stderr"
+    [ ! -s "$CALLS" ] || fail_showing "$CALLS" "${flags[*]}: the kernel was called"
+  done <<END
+lower --repo $WORK/repo --fuel max
+--fuel max --repo=$WORK/repo lower
+lower --fuel max --repo $WORK/worktree
+END
+}
+
+@test "an item whose --repo is missing or no repository is the kernel's to refuse" {
+  echo '{}' >"$config"
+  stub state 'echo "not a repository" >&2; exit 2'
+  cd "$WORK/repo"
+
+  local flags
+  for flags in "" "--repo" "--repo=" "--repo $WORK/none"; do
+    # shellcheck disable=SC2086 # the flags are words
+    run --separate-stderr chief start item lower $flags
+
+    [ "$status" -eq 2 ] || fail "$flags: exit $status"
+    [ "$stderr" = "not a repository" ] || fail "$flags: $stderr"
+  done
+}
+
 @test "the kernel's refusal ends the start with its exit and words" {
   stub state 'echo "not chief" >&2; exit 2'
 
@@ -191,7 +255,8 @@ END
 
 @test "an answer without a field, or of an unknown kind, starts nothing" {
   local broken
-  for broken in 'del(.dead)' '.prompt = null' '.case.kind = "move"' 'del(.case.branch)' '.dead = ["a b"]'; do
+  for broken in 'del(.dead)' '.prompt = null' '.case.kind = "move"' 'del(.case.branch)' '.dead = ["a b"]' \
+    'del(.case.roadmap)' '.case.roadmap = {item: "upper"}' '.case.roadmap = {item: "upper", bases: ["a b"]}'; do
     plan "$broken"
     run --separate-stderr chief start new
     [ "$status" -eq 1 ] || fail "$broken: exit $status: $stderr"
@@ -571,10 +636,10 @@ esac'
 <two  words, "quoted">' ] || fail "$output $stderr"
 }
 
-@test "seen, take, tell and answer are the kernel's, each argument as it was given" {
+@test "roadmap, seen, take, tell, answer and autonomous are the kernel's, each argument as it was given" {
   stub_told
   local verb
-  for verb in seen take tell answer; do
+  for verb in roadmap seen take tell answer autonomous; do
     run --separate-stderr chief "$verb" abc "two  words"
     [ "$output" = "</store/claude-sessions>
 <chief>
@@ -595,7 +660,7 @@ esac'
   stub state '[ "$2" != check ] || { echo abc123; exit; }
 echo said; echo why >&2; exit 7'
   local verb
-  for verb in open acts watch merge seen take tell answer; do
+  for verb in open acts watch merge roadmap seen take tell answer autonomous; do
     run --separate-stderr chief "$verb"
     [ "$status $output $stderr" = "7 said why" ] || fail "$verb: $status $output $stderr"
   done
@@ -639,5 +704,5 @@ echo said; echo why >&2; exit 7'
 
   run --separate-stderr chief stop
   [ "$status$output" = 2 ] || fail "$status $output"
-  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief admin "*"chief open "*"chief acts"*"chief watch"*"chief merge "*"chief seen "*"chief take "*"chief tell "*"chief answer "*"chief sessions "* ]] || fail "$stderr"
+  [[ "$stderr" == "usage: chief start "*"chief archive "*"chief close-issue "*"chief admin "*"chief open "*"chief acts"*"chief watch"*"chief merge "*"chief roadmap draft "*"chief roadmap park|"*"chief seen "*"chief take "*"chief tell "*"chief answer "*"chief autonomous "*"chief sessions "* ]] || fail "$stderr"
 }

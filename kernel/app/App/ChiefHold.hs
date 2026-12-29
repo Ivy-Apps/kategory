@@ -19,8 +19,11 @@ waitsForPages = \case
     MergeChief _ _ -> True
     StartNew _ -> True
     StartRound _ -> True
+    StartItem _ -> True
     StartRevive _ -> True
     StartAdmin _ -> True
+    -- It opens a pull request, which GitHub never deletes.
+    DraftItem _ _ -> True
     TellRun {} -> True
     AnswerChief _ -> True
     CloseIssue _ -> True
@@ -28,7 +31,7 @@ waitsForPages = \case
     -- With no end to record it only reads, but its caller then ends the session.
     ArchiveRun _ ended -> isNothing ended
     CheckChief -> False
-    LogLaunch _ -> False
+    LogLaunch _ _ -> False
     LogRevive {} -> False
     LogRound _ -> False
     OpenChief _ -> False
@@ -36,6 +39,9 @@ waitsForPages = \case
     WatchChief -> False
     SeeItems _ -> False
     TakeItem _ -> False
+    -- Both only write to chief's own log.
+    ActOnItem _ _ -> False
+    SwitchMode _ -> False
 
 -- | The refusal of an act while this page of the run is due, given the shell line that prints it.
 pageFirst :: RunId -> Text -> PageDue -> Failure

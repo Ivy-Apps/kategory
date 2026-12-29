@@ -5,6 +5,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (AgentLaunch (..))
 import Engine.Store.Tsv (terminalLines)
+import Facts.Roadmap.Testlib.Fixtures (itemId)
 import Processes.Chief.Data.Stored.Event
 import Processes.Chief.Testlib.HelpColumns (linesUnlikeHelp)
 import Processes.Chief.Testlib.LineageGen (at)
@@ -17,7 +18,7 @@ import Shared.Stored.Id (Digest (..), EventRef (..), SessionId (..))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.StepArtifact (branchText, nonBlankText)
+import Shared.Stored.StepArtifact (Sha (..), Url (..), branchText, nonBlankText)
 import Shared.Testlib.Spelled (absolutePath, oneLine, runId, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
@@ -30,7 +31,10 @@ spec = describe "Processes.Chief.View.RenderActs" $ do
                        , ["plan_approved", time, "z9:5", "approve", "/w/plan.md"]
                        , ["told", time, "z9", "go on"]
                        , ["told", time, "uds:/s7", "one\\ntwo"]
-                       , ["merged", time, "https://github.com/o/r/pull/1", head']
+                       , ["merged", time, mergedPr, head', "lower", "the user"]
+                       , ["merged", time, mergedPr, head', "lower", "autonomous mode"]
+                       , ["merged", time, mergedPr, head', "\\N", "the user"]
+                       , ["merged", time, mergedPr, head', "\\N", "\\N"]
                        , ["archived", time, "z9"]
                        , ["revived", time, "z9"]
                        , ["issue_closed", time, "https://github.com/o/r/issues/7"]
@@ -45,9 +49,15 @@ spec = describe "Processes.Chief.View.RenderActs" $ do
         [said | said <- help, "told: " `Text.isPrefixOf` said]
             `shouldBe` [ "told: time, run or receiver, text. The message was printed or sent. That does not say it arrived."
                        ]
+
+    it "says in its help what an absent item and decider of a merge mean" $
+        [said | said <- help, "merged: " `Text.isPrefixOf` said]
+            `shouldBe` [ "merged: time, PR url, head, item, decided by. Decided by the user or autonomous mode. An item alone \\N: the PR is outside the roadmap. Both \\N: an old merge, logged without them."
+                       ]
   where
     time = "2025-11-21T00:00:00.000Z"
     head' = "0123456789abcdef0123456789abcdef01234567"
+    mergedPr = "https://github.com/o/r/pull/1"
     launch = launchIn (SessionId "s2")
 
     printed :: Text
@@ -60,9 +70,18 @@ spec = describe "Processes.Chief.View.RenderActs" $ do
               , sample ToldCase
               , deedRow (Told (SentTo (Recipient "uds:/s7")) (verbatim "one\ntwo"))
               ]
-                <> map sample [MergedCase, ArchivedCase, RevivedCase, IssueClosedCase]
+                <> map
+                    (deedRow . merged)
+                    [ Recorded (MergeRecord approvedHead (AsItem (itemId "lower")) WithUser)
+                    , Recorded (MergeRecord approvedHead (AsItem (itemId "lower")) (Autonomous 7))
+                    , Recorded (MergeRecord approvedHead OutsideRoadmap WithUser)
+                    , NotRecorded
+                    ]
+                <> map sample [ArchivedCase, RevivedCase, IssueClosedCase]
                 <> [LaunchRow (at 0) launch, MoreRow 12]
     deedRow = DeedRow (at 0)
+    merged = Merged (Url mergedPr) (Sha head')
+    approvedHead = Sha "89abcdef0123456789abcdef0123456789abcdef"
     answer line question reply by =
         Answered
             ( AnswerGiven
