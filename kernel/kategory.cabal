@@ -310,6 +310,7 @@ library app
     , kategory:processes-poster
     , kategory:processes-roadmap-commands
     , kategory:processes-roadmap-start
+    , kategory:processes-roadmap-watch
     , kategory:run
     , kategory:shared
     , optparse-applicative
@@ -799,6 +800,7 @@ library processes-chief
     , kategory:processes-handover
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-watch
     , kategory:run
     , kategory:shared
     , process
@@ -988,6 +990,7 @@ library processes-roadmap-commands
     , kategory:facts-roadmap
     , kategory:shared
     , text
+    , time
     , transformers
 
 library processes-roadmap-start
@@ -1004,6 +1007,22 @@ library processes-roadmap-start
 
   build-depends:
     , aeson
+    , containers
+    , kategory:facts-roadmap
+    , kategory:shared
+    , text
+    , time
+
+library processes-roadmap-watch
+  import:          shared-properties
+  hs-source-dirs:  features/processes/roadmap-watch
+  exposed-modules:
+    Processes.RoadmapWatch.Api
+    Processes.RoadmapWatch.Data.Derived.Wake
+    Processes.RoadmapWatch.Logic.Sightings
+    Processes.RoadmapWatch.Logic.Wake
+
+  build-depends:
     , containers
     , kategory:facts-roadmap
     , kategory:shared
@@ -1182,6 +1201,7 @@ library app-testlib
     , kategory:facts-review
     , kategory:facts-review-testlib
     , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
@@ -1393,10 +1413,13 @@ library processes-chief-testlib
     , kategory:facts-delivery
     , kategory:facts-notes
     , kategory:facts-questions
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
     , kategory:facts-workgraph
     , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-watch
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -1431,6 +1454,15 @@ library processes-poster-testlib
     , kategory:shared
     , kategory:shared-testlib
     , text
+    , time
+
+library processes-roadmap-commands-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/roadmap-commands/testlib
+  exposed-modules: Processes.RoadmapCommands.Testlib.StartSessionGen
+  build-depends:
+    , hedgehog
+    , kategory:processes-roadmap-commands
     , time
 
 library processes-roadmap-start-testlib
@@ -2323,6 +2355,7 @@ library processes-roadmap-commands-tests
     , kategory:facts-roadmap
     , kategory:facts-roadmap-testlib
     , kategory:processes-roadmap-commands
+    , kategory:processes-roadmap-commands-testlib
     , kategory:shared
     , kategory:shared-testlib
     , text
@@ -2354,6 +2387,27 @@ library processes-roadmap-start-tests
     , kategory:processes-roadmap-start-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , text
+    , time
+
+library processes-roadmap-watch-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/roadmap-watch/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesRoadmapWatchSpecs
+  other-modules:
+    Processes.RoadmapWatch.Logic.SightingsSpec
+    Processes.RoadmapWatch.Logic.WakeSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
+    , kategory:processes-roadmap-watch
+    , kategory:shared
     , text
     , time
 
@@ -2534,6 +2588,13 @@ test-suite processes-roadmap-start-test
   main-is:        Main.hs
   build-depends:  kategory:processes-roadmap-start-tests
 
+test-suite processes-roadmap-watch-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-roadmap-watch-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-roadmap-watch-tests
+
 -- Every folder's unit specs in one binary: CI's suite, and the quick
 -- runners' first GHCi unit.
 test-suite unit-test
@@ -2565,6 +2626,7 @@ test-suite unit-test
     , kategory:processes-poster-tests
     , kategory:processes-roadmap-commands-tests
     , kategory:processes-roadmap-start-tests
+    , kategory:processes-roadmap-watch-tests
     , kategory:run-tests
     , kategory:shared-tests
 

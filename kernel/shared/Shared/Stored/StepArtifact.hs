@@ -203,7 +203,7 @@ data Judgement = Met | NotMet | Unverified
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 newtype Sha = Sha Text
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Ord, Show)
 
 -- | The text, when it is lowercase hex of one of these lengths: how the log spells a digest.
 lowerHex :: [Int] -> Text -> Maybe Text

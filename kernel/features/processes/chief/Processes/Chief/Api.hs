@@ -227,6 +227,7 @@ module Processes.Chief.Api (
     -- * Pull: the query
     PullsQuery (..),
     pullsQueries,
+    parseItemPulls,
     parsePulls,
 
     -- * Pull: the reads
@@ -234,13 +235,13 @@ module Processes.Chief.Api (
     Replied (..),
     Stands (..),
     replied,
-    Pace,
-    freshPace,
+    Paces,
+    freshPaces,
     pollGap,
-    Call (..),
-    nextCall,
-    answered,
-    limitTold,
+    TickCall (..),
+    tickCall,
+    listAnswered,
+    limitToldBoth,
     nowAndBefore,
     failingSince,
     holdInLogs,
@@ -489,22 +490,22 @@ import Processes.Chief.Logic.Pull.Query (
     pullsQueries,
  )
 import Processes.Chief.Logic.Pull.Reads (
-    Call (..),
-    Pace,
+    Paces,
     Replied (..),
     Stands (..),
+    TickCall (..),
     UnreadRoot (leads, run),
-    answered,
     failingSince,
-    freshPace,
+    freshPaces,
     holdInLogs,
     leadsOf,
-    limitTold,
-    nextCall,
+    limitToldBoth,
+    listAnswered,
     nowAndBefore,
     pollGap,
     pullsAsked,
     replied,
+    tickCall,
     unloggedOn,
  )
 import Processes.Chief.Logic.RelayedAnswer (
@@ -561,6 +562,7 @@ import Processes.Chief.View.Pull.OpenPrs (
     parseOpenPrs,
  )
 import Processes.Chief.View.Pull.Query (
+    parseItemPulls,
     parsePulls,
  )
 import Processes.Chief.View.Pull.Reads (

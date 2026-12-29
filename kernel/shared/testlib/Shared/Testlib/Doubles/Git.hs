@@ -16,11 +16,13 @@ module Shared.Testlib.Doubles.Git (
     Checkouts (..),
     noCheckouts,
     runGitScripted,
+    Fetched (..),
+    runGitFetching,
     runGitMissing,
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (guard)
+import Control.Monad (filterM, guard)
 import Data.ByteString qualified as ByteString
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (find, toList)
@@ -37,7 +39,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpret, reinterpret)
 import Effectful.Exception (throwIO)
-import Effectful.State.Static.Local (State, evalState, get, gets, modify, put)
+import Effectful.State.Static.Local (State, get, gets, modify, put, runState)
 import Numeric (readHex, showHex)
 import Numeric.Natural (Natural)
 import Shared.Effects.Git (
@@ -142,7 +144,15 @@ runGitScripted ::
     Worktree ->
     Eff (Git : es) a ->
     Eff es a
-runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
+runGitScripted worktree = fmap fst . runGitFetching worktree
+
+-- | The same, with what 'FetchCommit' and 'FetchCommits' brought.
+runGitFetching ::
+    (State Disk :> es, State OtherTops :> es, State Checkouts :> es) =>
+    Worktree ->
+    Eff (Git : es) a ->
+    Eff es (a, Fetched)
+runGitFetching worktree = reinterpret (runState (Fetched [])) $ \_ -> \case
     -- A main worktree's git dir is its top's @.git@.
     Toplevel -> fmap takeDirectory <$> gitDirHere worktree
     HeadSha ->
@@ -205,10 +215,11 @@ runGitScripted worktree = reinterpret (evalState (Fetched [])) $ \_ -> \case
     FetchCommit sha from ->
         has worktree sha >>= \case
             True -> pure (Right ())
-            False ->
-                traverse
-                    (\() -> modify (\(Fetched shas) -> Fetched (sha : shas)))
-                    (fromOrigin worktree sha from)
+            False -> traverse (\() -> fetchedNow [sha]) (fromOrigin worktree sha from)
+    FetchCommits shas ->
+        filterM (fmap not . has worktree) shas >>= \case
+            [] -> pure (Right ())
+            lacking -> traverse (\() -> fetchedNow lacking) (servedBySha worktree lacking)
     ListBlobs sha@(Sha text) specs ->
         whenHeld worktree sha ("git ls-tree: fatal: not a tree object " <> text) $
             listBlobs worktree sha specs
@@ -589,28 +600,48 @@ refName name =
             && not ("." `Text.isPrefixOf` part)
             && not (".lock" `Text.isSuffixOf` part)
 
--- | The commits origin sent this run of the double: the repo has each one since.
-newtype Fetched = Fetched [Sha]
+{- | The commits origin sent this run of the double, one list per git fetch, the
+first one first: the repo has each commit since.
+-}
+newtype Fetched = Fetched [[Sha]]
+    deriving stock (Eq, Show)
+
+fetchedNow :: (State Fetched :> es) => [Sha] -> Eff es ()
+fetchedNow shas = modify (\(Fetched before) -> Fetched (before <> [shas]))
 
 -- | Whether the repo holds the commit: one it was given or one it fetched.
 has :: (State Fetched :> es) => Worktree -> Sha -> Eff es Bool
-has worktree sha = (hasCommit worktree sha ||) <$> gets (\(Fetched shas) -> sha `elem` shas)
+has worktree sha =
+    (hasCommit worktree sha ||)
+        <$> gets (\(Fetched fetches) -> any (sha `elem`) fetches)
 
 -- | Origin's answer to a fetch of a commit the repo lacks.
 fromOrigin :: Worktree -> Sha -> Fetch -> Either Text ()
 fromOrigin worktree sha@(Sha text) from = case (worktree.origin, from) of
-    (Nothing, _) -> fetchFailed noOrigin
-    (Just _, ShaOnOrigin)
-        | sha `elem` worktree.onOrigin -> Right ()
-        | otherwise ->
-            fetchFailed (": fatal: remote error: upload-pack: not our ref " <> text)
+    (_, ShaOnOrigin) -> servedBySha worktree [sha]
+    (Nothing, PullHead _) -> fetchFailed [ref] noOrigin
     (Just _, PullHead n) -> case lookup n worktree.pullHeads of
         Just tip | tip == sha -> Right ()
         Just _ -> Left (text <> " is not on origin's " <> ref)
-        Nothing -> fetchFailed (": fatal: couldn't find remote ref " <> ref)
+        Nothing -> fetchFailed [ref] (": fatal: couldn't find remote ref " <> ref)
   where
     ref = fetchRef sha from
-    fetchFailed why = Left ("git fetch --quiet --no-write-fetch-head origin " <> ref <> why)
+
+-- | Origin's answer to one fetch of these commits by sha: all of them, or none.
+servedBySha :: Worktree -> [Sha] -> Either Text ()
+servedBySha worktree shas = case (worktree.origin, filter (`notElem` worktree.onOrigin) shas) of
+    (Nothing, _) -> failing noOrigin
+    (Just _, []) -> Right ()
+    (Just _, Sha gone : _) ->
+        failing (": fatal: remote error: upload-pack: not our ref " <> gone)
+  where
+    failing = fetchFailed (map (`fetchRef` ShaOnOrigin) shas)
+
+-- | Git's error for a fetch of these refs, ended by why.
+fetchFailed :: [Text] -> Text -> Either Text a
+fetchFailed refs why =
+    Left
+        ("git fetch --quiet --no-write-fetch-head origin " <> Text.unwords refs <> why)
 
 {- | Each text committed, once. Its blob is its place here, in hex: one
 text has one blob, as git names a blob by its content.

@@ -11,6 +11,7 @@ module Facts.Roadmap.Data.Stored.Event (
     Obstacle (..),
     Park (..),
     Release (..),
+    aboutItem,
     RoadmapEventType (..),
     roadmapEventType,
     roadmapEventTypeText,
@@ -19,7 +20,7 @@ module Facts.Roadmap.Data.Stored.Event (
 import Data.List.NonEmpty (NonEmpty)
 import Data.Set (Set)
 import Data.Text (Text)
-import Facts.Roadmap.Data.Stored.Item (Item, ItemId, Role, Until)
+import Facts.Roadmap.Data.Stored.Item (Item (id), ItemId, Role, Until)
 import Shared.Stored.Id (EventRef, SessionId)
 import Shared.Stored.StepArtifact (NonBlank, PrAddress, Sha, Url)
 import Shared.Stored.Text (Verbatim)
@@ -109,6 +110,23 @@ data Release
     | -- | What changed since it failed.
       Changed NonBlank
     deriving stock (Eq, Show)
+
+-- | The item an event is logged for: of two, the one that changes.
+aboutItem :: RoadmapEvent -> ItemId
+aboutItem = \case
+    ItemAdded item -> item.id
+    ItemChanged item _ -> item
+    ItemDropped item -> item
+    ItemMovedFirst item -> item
+    ItemPrSet item _ -> item
+    CodeTakenOut item _ _ -> item
+    ItemBuilding item _ _ -> item
+    PrSeen item _ _ _ -> item
+    PrLeftOpen item _ _ -> item
+    ItemParked item _ -> item
+    ItemReleased item _ -> item
+    DeployRequested item -> item
+    DeployLive item -> item
 
 -- | An event without its data: the log's event type.
 data RoadmapEventType

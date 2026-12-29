@@ -333,10 +333,11 @@ import Facts.Workgraph.Api (
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
+import GHC.Records (HasField)
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
 import Processes.Autonomous.Api qualified as Autonomous
-import Processes.Chief.Api (parseOpenPrs, parsePulls)
+import Processes.Chief.Api (parseItemPulls, parseOpenPrs, parsePulls)
 import Processes.Chief.Api qualified as ChiefAdmin (deploySentence, startJson)
 import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
 import Processes.Chief.Api qualified as ChiefStart (
@@ -403,13 +404,15 @@ import Processes.Chief.Logic.Pull (
     Gated (..),
     Hold (..),
     OwnerAtWork (..),
+    PullState,
     parseApprover,
+    seenAs,
     settle,
  )
 import Processes.Chief.Logic.Pull qualified as Pull (Said (..), lastTouched)
 import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery)
-import Processes.Chief.Logic.Pull.Query (PullsQuery (..))
-import Processes.Chief.Logic.Pull.Reads (Pace)
+import Processes.Chief.Logic.Pull.Query (ItemAnswer (Known), PullsQuery (..))
+import Processes.Chief.Logic.Pull.Reads (Paces)
 import Processes.Chief.Logic.Pull.Reads qualified as Reads
 import Processes.Chief.Logic.RelayedAnswer (
     Decided (..),
@@ -572,13 +575,18 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     endedStarts,
     hubLines,
     listLines,
+    nextStepOf,
     readItem,
+    retryText,
+    runEnds,
+    stoppedText,
     takeEvents,
     takenLines,
     typedBrief,
  )
 import Processes.RoadmapStart.Api qualified as RoadmapStart
 import Processes.RoadmapStart.Workflows.Merging qualified as Merging
+import Processes.RoadmapWatch.Api qualified as RoadmapWatch
 import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Claim (Claim (..), latestClaim)
@@ -3661,24 +3669,32 @@ startSessions ::
 startSessions roadmap = sequenceA (Map.fromSet known sessions)
   where
     sessions =
-        Set.fromList
-            [ start.session
-            | item <- Roadmap.items roadmap
-            , Roadmap.Unmerged underway <- [Roadmap.progressOf roadmap item.id]
-            , start <- Roadmap.allStarts underway.starts
-            ]
+        Set.fromList (foldMap (itemSessions roadmap . (.id)) (Roadmap.items roadmap))
     known session = do
         opened <- firstEventsOf session
         case Caller.ownRun session opened of
-            Caller.OwnRun run -> either (const Roadmap.OwnRunGoesOn) overOrOn <$> replayedRun run
+            Caller.OwnRun run ->
+                fromRight Roadmap.OwnRunGoesOn . (overOrOn run =<<) <$> wholeLog run
             Caller.OwnRunUnread -> pure Roadmap.OwnRunGoesOn
             Caller.NoOwnRun -> unopened <$> sessionState session
-    overOrOn state = if State.over state then Roadmap.OwnRunOver else Roadmap.OwnRunGoesOn
+    overOrOn run logged =
+        replayed run logged <&> \(_, state) ->
+            if State.over state
+                then Roadmap.OwnRunOver (NonEmpty.last logged).ts
+                else Roadmap.OwnRunGoesOn
     unopened = \case
         Dead -> Roadmap.NoRunAndDead
         Idle -> Roadmap.NoRunMaybeAlive
         AtWork _ -> Roadmap.NoRunMaybeAlive
         CannotTell _ -> Roadmap.NoRunMaybeAlive
+
+-- | The session of each start of this item, while it is not merged.
+itemSessions :: Roadmap.Roadmap -> Roadmap.ItemId -> [SessionId]
+itemSessions roadmap item =
+    [ start.session
+    | Roadmap.Unmerged underway <- [Roadmap.progressOf roadmap item]
+    , start <- Roadmap.allStarts underway.starts
+    ]
 
 -- | A command on the run here: what it needs read first, then planned and recorded under the lock.
 onRunCommand ::
@@ -5166,29 +5182,32 @@ loggedOr inWords stamp run events = case commit stamp run events of
     Right (written, after) -> (map (.envelope) written, Right (written, after))
 
 {- | @state chief merge@: merge the PR at the head this call read, if it reads
-as approved then ('ChiefMerge.verdict') and the roadmap does not hold it. A
-change since the approval is written to a file first, for chief to judge.
+as approved then ('ChiefMerge.verdict') and the roadmap does not hold it. A run
+of the user's handed it over, or an item of chief's roadmap where no run holds
+it. A change since the approval is written to a file first, for chief to judge.
 -}
 chiefMerge ::
     (Shell es) => PrAddress -> Maybe Judged -> Eff es (Either Failure Text)
 chiefMerge pr judged = runErrorNoCallStack $ do
     runs <- orStop =<< foldedRuns Nothing
-    held <-
-        maybe (throwError notHandedOver) pure
-            . find ((== prKey url) . prKey . (.url) . snd)
-            . Waiting.usersPrs
-            . membersOf
-            $ runs
-    case (snd held).claim of
-        PrMerged -> mergeBy ChiefMerge.verdictOnceLogged runs held
-        PrReady -> mergeBy (ChiefMerge.verdict judged) runs held
-        PrWorking -> throwError notHandedOver
-        PrSetAside -> throwError notHandedOver
+    let held =
+            find ((== prKey url) . prKey . (.url) . snd)
+                . Waiting.usersPrs
+                . membersOf
+                $ runs
+    case held of
+        Just (root, byRun) ->
+            let handed = HandedPr (ByRun root) byRun.url
+             in case byRun.claim of
+                    PrMerged -> mergeBy ChiefMerge.verdictOnceLogged runs handed
+                    PrReady -> mergeBy (ChiefMerge.verdict judged) runs handed
+                    PrWorking -> throwError (notHandedOver url)
+                    PrSetAside -> throwError (notHandedOver url)
+        Nothing -> mergeBy (ChiefMerge.verdict judged) runs =<< handedOverByItem pr runs
   where
     url = Artifact.prUrl pr
-    notHandedOver = mergeRefused url "no run holds it handed over"
-    mergeBy verdict runs held = do
-        now' <- heldPullNow url runs held
+    mergeBy verdict runs handed = do
+        now' <- handedPullNow url runs handed
         case verdict (foundIn now') of
             ChiefMerge.Refuse why -> throwError . mergeRefused url . mergeRefusedText $ why
             ChiefMerge.AlreadyMerged head' -> pure (mergedLine url head')
@@ -5208,10 +5227,152 @@ chiefMerge pr judged = runErrorNoCallStack $ do
                 mergeNow
                     url
                     runs
-                    held
+                    handed
                     mergeable
                     (mergeRecord mergeable.commits.approved item (State.autonomousNow chief))
-                    (foldMap (Inbox.pullKeys . (.read)) now'.pulls)
+                    (itemsShowing handed (foundIn now'))
+
+-- | A PR that waits for chief's merge, and what handed it over.
+data HandedPr = HandedPr {by :: HandedBy, url :: Artifact.Url}
+
+data HandedBy
+    = ByRun Lineage
+    | -- | A live item of chief's roadmap, of a PR that no run holds.
+      ByItem
+
+-- | The watch's items of the PR. The roadmap's own events settle those of an item.
+itemsShowing :: HandedPr -> Found -> [ItemKey]
+itemsShowing handed found = case handed.by of
+    ByRun root -> Inbox.pullKeys (PullRead root handed.url found)
+    ByItem -> []
+
+{- | The PR as its live item on chief's roadmap hands it over. Refused when any
+run holds it, whoever started that one, has its branch open as an epic, or may
+hold it unread, while a run of the item goes on that a session may lead which is
+not proven dead, and while the item is parked, by chief or by what its log tells.
+Merged already, no park of its deploy matters.
+-}
+handedOverByItem ::
+    (Error Failure :> es, Shell es) => PrAddress -> Runs -> Eff es HandedPr
+handedOverByItem pr runs = do
+    item <-
+        maybe (throwError (notHandedOver url)) pure $
+            Monad.guard (null (Reads.holdersOf members url))
+                *> Roadmap.itemOfPr pr runs.roadmap
+    for_ (ChiefStart.mayHold pr roots) $ \(root, child) ->
+        throwError . mergeRefused url $ maybeHeldText root child
+    unread <- unreadHolders pr runs
+    for_ unread $ \run ->
+        throwError
+            . mergeRefusedWith
+                ( ("state dump " <> runIdText run)
+                    `commented` "it has the event that does not read: upgrade state"
+                )
+                url
+            $ "run " <> runIdText run <> ", which may have it, does not read"
+    started <- startSessions runs.roadmap
+    for_ (stoppedBeforeMerge (Roadmap.endedStarts started) item) $ \stopped ->
+        throwError . mergeRefusedWith (Roadmap.retryText item stopped) url $
+            "its roadmap item "
+                <> Roadmap.itemIdText item
+                <> " is parked ("
+                <> Roadmap.stoppedText stopped
+                <> ")"
+    goingOn <- itemRunsGoingOn runs item
+    for_ goingOn $ \ongoing ->
+        throwError
+            . mergeRefusedWith
+                ( ("chief merge " <> Artifact.urlText url)
+                    `commented` ( "once run "
+                                    <> runIdText ongoing.run
+                                    <> " is over or session "
+                                    <> sessionText ongoing.leader
+                                    <> " has ended"
+                                )
+                )
+                url
+            $ "run "
+                <> runIdText ongoing.run
+                <> " of its roadmap item "
+                <> Roadmap.itemIdText item
+                <> " goes on, and session "
+                <> sessionText ongoing.leader
+                <> " leads it and "
+                <> ongoing.how
+    shown <-
+        orStop
+            . Bifunctor.first (mergeFailed url . ("GitHub did not tell its branch: " <>))
+            =<< gitHubTells (ChiefStart.prQuery pr) ChiefStart.parsePullRequest
+    for_ shown $ \pull ->
+        for_ (ChiefStart.epicOpenOn pr.repo pull.head roots) $ \run ->
+            throwError . mergeRefused url $
+                "run "
+                    <> runIdText run
+                    <> " is not over and has its branch "
+                    <> Artifact.branchText pull.head
+                    <> " open as an epic"
+    pure (HandedPr ByItem url)
+  where
+    url = Artifact.prUrl pr
+    members = membersOf runs
+    roots = [root | Read root <- members]
+    stoppedBeforeMerge ended item =
+        [ stopped
+        | Roadmap.Unmerged _ <- [Roadmap.progressOf runs.roadmap item]
+        , Just (Roadmap.Parked stopped) <- [Roadmap.standing ended runs.roadmap item]
+        ]
+
+{- | Each root run that does not read and may have the PR: it names the PR, or a
+session that led it is not proven dead.
+-}
+unreadHolders :: (Sessions :> es) => PrAddress -> Runs -> Eff es [RunId]
+unreadHolders pr runs =
+    map (.run) <$> Monad.filterM mayHave (unreadRootsOf runs)
+  where
+    mayHave root =
+        (Reads.namesPr pr root ||) . any (/= Dead) <$> traverse sessionState root.leads
+
+-- | A run that goes on, a session that may lead it, and how that one stands.
+data GoingOn = GoingOn {run :: RunId, leader :: SessionId, how :: Text}
+
+{- | The runs that the sessions of this item's starts opened, still going on, each
+with every session that may lead it and is not proven dead. One may be about to
+log the item's PR. Known gap: a run opened after a @/clear@, by a session that no
+start names, is not found here.
+-}
+itemRunsGoingOn ::
+    (Sessions :> es) => Runs -> Roadmap.ItemId -> Eff es [GoingOn]
+itemRunsGoingOn runs item =
+    catMaybes
+        <$> traverse
+            (\(run, leader) -> fmap (GoingOn run leader) . unlessDead <$> sessionState leader)
+            goingOn
+  where
+    goingOn =
+        [ (root.state.run, leader)
+        | session <- itemSessions runs.roadmap item
+        , Read root <- membersOf runs
+        , (NonEmpty.head root.logged).session == Just session
+        , not (State.over root.state)
+        , leader <- maybe [session] toList (nonEmpty (DeadRuns.leadSessions root.logged))
+        ]
+    unlessDead = \case
+        Dead -> Nothing
+        Idle -> Just "is idle"
+        AtWork _ -> Just "is at work"
+        CannotTell why -> Just ("may be at work: " <> why)
+
+-- | That this child run of this root run may have a PR.
+maybeHeldText :: RunId -> RunId -> Text
+maybeHeldText root child =
+    "run "
+        <> runIdText root
+        <> " is not over, and its child run "
+        <> runIdText child
+        <> ", which may have it, does not read"
+
+notHandedOver :: Artifact.Url -> Failure
+notHandedOver url = mergeRefused url "no run holds it handed over"
 
 -- | Why the merge is right: the head approved, the PR's item if it has one, and the mode's line if it is on.
 mergeRecord ::
@@ -5239,13 +5400,22 @@ notHeldByRoadmap pr members head' roadmap item = do
         orStop
             . Bifunctor.first
                 (mergeFailed url . ("what its branch holds could not be read: " <>))
-            =<< MergeGuard.mergeGuard branchHolds roadmap item
+            =<< MergeGuard.mergeGuard (branchHoldsIn pr.repo members head') roadmap item
     for_ held $ throwError . mergeHeld url (Roadmap.finalHeads roadmap item)
   where
     url = Artifact.prUrl pr
-    branchHolds lower = runExceptT $ do
-        top <- ExceptT (standingWorktree pr.repo members)
-        ExceptT (gitIn top (MergeGuard.branchHolds head' lower))
+
+-- | 'MergeGuard.branchHolds', the branch's head first, in a worktree of the repository that still stands.
+branchHoldsIn ::
+    (Git :> es, RoFileSystem :> es) =>
+    Repo ->
+    [Member] ->
+    Artifact.Sha ->
+    Artifact.Sha ->
+    Eff es (Either Text Roadmap.Holds)
+branchHoldsIn repo members head' lower = runExceptT $ do
+    top <- ExceptT (standingWorktree repo members)
+    ExceptT (gitIn top (MergeGuard.branchHolds head' lower))
 
 {- | Chief's judgement of the change since the approval, noted if there is one: a
 change it did not judge ends the merge.
@@ -5265,14 +5435,14 @@ mergeNow ::
     (Error Failure :> es, Shell es) =>
     Artifact.Url ->
     Runs ->
-    (Lineage, HeldPr) ->
+    HandedPr ->
     Mergeable ->
     ChiefEvent.MergeRecord ->
     [ItemKey] ->
     Eff es Text
-mergeNow url runs held mergeable why approved = do
-    gh <- Gh.prMerge (snd held).url head'
-    after' <- heldPullNow url runs held
+mergeNow url runs handed mergeable why approved = do
+    gh <- Gh.prMerge handed.url head'
+    after' <- handedPullNow url runs handed
     case ChiefMerge.landed head' (foundIn after') of
         ChiefMerge.Landed ->
             (wordsText mergeable.words <> mergedLine url head')
@@ -5290,17 +5460,17 @@ mergeNow url runs held mergeable why approved = do
   where
     head' = mergeable.commits.head
 
--- | Where the held PR stands on GitHub now, or the failure that it did not tell.
-heldPullNow ::
+-- | Where the PR handed over stands on GitHub now, or the failure that it did not tell.
+handedPullNow ::
     (Error Failure :> es, Shell es) =>
-    Artifact.Url -> Runs -> (Lineage, HeldPr) -> Eff es (Reads.Replied PullNow)
-heldPullNow url runs held =
+    Artifact.Url -> Runs -> HandedPr -> Eff es (Reads.Replied Found)
+handedPullNow url runs handed =
     orStop
         . Bifunctor.first (mergeFailed url . ("GitHub did not tell where it stands: " <>))
-        =<< readPulls runs [held]
+        =<< readPull runs handed
 
-foundIn :: Reads.Replied PullNow -> Found
-foundIn = maybe NotFound (.read.found) . listToMaybe . (.pulls)
+foundIn :: Reads.Replied Found -> Found
+foundIn = fromMaybe NotFound . listToMaybe . (.pulls)
 
 mergedLine :: Artifact.Url -> Artifact.Sha -> Text
 mergedLine url head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
@@ -5478,11 +5648,13 @@ mergeOutage advice url why =
 {- | @state chief watch@: wait until something is open for chief to act on
 ('Inbox.openAt'), and print it. Each tick reads the store and the sessions, and
 makes at most one call to GitHub after it, so a slow GitHub delays no question
-by more than one call. Only a store that fails, or a session that is chief no
-more, ends it with nothing to print.
+by more than one call. What that call told of an item's PR is logged at once, so
+the next tick wakes chief for it. Only a store that fails, or a session that is
+chief no more, ends it with nothing to print.
 -}
 chiefWatch ::
     ( Clock :> es
+    , Console :> es
     , Environment :> es
     , Error OpenRefusal :> es
     , Gh :> es
@@ -5492,29 +5664,33 @@ chiefWatch ::
     , Sessions :> es
     ) =>
     Eff es Told
-chiefWatch = ticking Nothing Nothing Reads.freshPace
+chiefWatch = ticking Nothing Nothing Reads.freshPaces
   where
-    ticking before blind pace =
-        outageAware (refusalAware (Right <$> tick before blind pace)) >>= \case
+    ticking before blind known =
+        outageAware (refusalAware (Right <$> tick before blind known)) >>= \case
             -- Exit 2 says that this session is not chief, so a store or a disk that fails exits 1.
             Left failure ->
                 pure (Unwatched (failureText "chief" failure <> "watch: error\n"))
             Right (Left ended) -> pure ended
-            Right (Right (runs, blind', pace')) ->
-                Clock.sleep 10 *> ticking (Just runs) blind' pace'
+            Right (Right (runs, blind', known')) ->
+                Clock.sleep 10 *> ticking (Just runs) blind' known'
     notChiefNow failure = Woken (failureText "chief" failure <> "watch: not chief\n")
     -- What ends the watch, or what the next tick starts from.
-    tick before blind pace =
+    tick before blind known =
         foldedRuns before >>= \case
             Left failure -> pure (Left (notChiefNow failure))
             Right runs -> do
                 listing <- liveSessions
                 at <- Clock.now
+                judged <- itemsJudged runs known
                 let sessions = sessionsTold at blind listing
                     prs = Waiting.readyPrs (membersOf runs)
-                found <- openNow at runs sessions prs pace
+                    sighted = judged runs.roadmap
+                found <- openNow at runs sessions prs sighted known
                 case nonEmpty found of
-                    Nothing -> Right . (runs,blindSince sessions,) <$> gitHubAsked at prs pace
+                    Nothing ->
+                        Bifunctor.bimap notChiefNow (runs,blindSince sessions,)
+                            <$> gitHubAsked at runs prs (Map.toList sighted.toRead) known
                     -- Logged first: it settles no item, so one killed before the print shows it again.
                     Just showings ->
                         Left
@@ -5534,25 +5710,37 @@ chiefWatch = ticking Nothing Nothing Reads.freshPace
         onChiefInbox . ItemsShown $
             sconcat (fmap (fmap (Inbox.shownAs . snd) . (.items)) showings)
 
--- | What is open for chief now, by the runs, the sessions and GitHub's last good replies.
+-- | What a watch knows between two calls of the PRs, and of what the items' branches hold.
+type GitHubKnown = Paces RoadmapWatch.HeadPair Roadmap.Holds
+
+{- | What is open for chief now, by the runs, the sessions, GitHub's last good
+replies and what those come to on the roadmap.
+-}
 openNow ::
-    (Environment :> es, RoFileSystem :> es, Sessions :> es) =>
+    (Environment :> es, Log :> es, RoFileSystem :> es, Sessions :> es) =>
     UTCTime ->
     Runs ->
     Inbox.Sessions ->
     [(Lineage, HeldPr)] ->
-    Pace ->
+    RoadmapWatch.Sightings ->
+    GitHubKnown ->
     Eff es [Inbox.Showing]
-openNow at runs listing prs pace = do
+openNow at runs listing prs sighted known = do
     named <- approverNamed
-    let (latest, before) = Reads.nowAndBefore named prs pace
+    let (latest, before) = Reads.nowAndBefore named prs (Reads.ofRuns known)
     atWork <- ownersAtWork runs latest.pulls
+    roadmap <- roadmapNow at named runs sighted.settled known
     let gitHub told =
             Inbox.GitHub
                 { approver = told.approver
                 , redMains = told.redMains
                 , pulls = map (settledBy atWork) told.pulls
-                , failing = Reads.failingSince prs pace
+                , failing =
+                    Reads.failingSince
+                        prs
+                        (RoadmapWatch.openPrs runs.roadmap)
+                        (Map.keys sighted.toRead)
+                        known
                 }
         facts =
             Inbox.Facts
@@ -5564,6 +5752,7 @@ openNow at runs listing prs pace = do
                 , unreadRoots = unreadRootsOf runs
                 , listing
                 , github = gitHub latest
+                , roadmap
                 }
     pure . Inbox.openAt at runs.chief (keptOf runs.chiefLog) $
         Inbox.itemsToldTwice at facts (gitHub before)
@@ -5578,21 +5767,171 @@ openNow at runs listing prs pace = do
     ownOf session = Map.findWithDefault Caller.NoOwnRun session owns
     owns = Map.fromList [(agent.launch.session, agent.own) | agent <- runs.launched]
 
--- | The one call to GitHub that is due, if any, and what it told.
+{- | What the roadmap of chief's run needs now, by its log, the items whose
+PR it is up to date on ('settled') and GitHub's last good replies.
+-}
+roadmapNow ::
+    (Log :> es, Sessions :> es) =>
+    UTCTime ->
+    Approver ->
+    Runs ->
+    Set Roadmap.ItemId ->
+    GitHubKnown ->
+    Eff es Inbox.RoadmapNow
+roadmapNow at named runs settled known = do
+    started <- startSessions runs.roadmap
+    let ended = Roadmap.endedStarts started
+        next = Roadmap.nextStepOf runs.roadmap started
+        lastChanged item = (.ts) <$> Inbox.lastRoadmapEvent item (toList runs.chiefLog)
+        (latest, before) = itemsTold named runs.roadmap known
+        asked =
+            Reads.askedSince (RoadmapWatch.openPrs runs.roadmap) (Reads.ofItems known)
+    pure
+        Inbox.RoadmapNow
+            { wakes =
+                map
+                    (\woken -> (woken, next woken.item))
+                    ( RoadmapWatch.wakesOf
+                        at
+                        lastChanged
+                        (Reads.ancestryTold known)
+                        (Map.restrictKeys asked settled)
+                        (Roadmap.runEnds started)
+                        ended
+                        runs.roadmap
+                    )
+            , prs =
+                Map.fromList
+                    [(item.id, pr) | item <- Roadmap.items runs.roadmap, Just pr <- [item.pr]]
+            , unshown = filter (`elem` notShown before) (notShown latest)
+            }
+  where
+    notShown told = [pr.url | ((_, pr), Nothing) <- told.pulls]
+
+-- | What GitHub's last replies, and those before them, tell of the PRs of the items not merged yet.
+itemsTold ::
+    Approver ->
+    Roadmap.Roadmap ->
+    Paces pair answer ->
+    ( Reads.Replied ((Roadmap.ItemId, RoadmapWatch.ItemPr), Maybe Reads.Stands)
+    , Reads.Replied ((Roadmap.ItemId, RoadmapWatch.ItemPr), Maybe Reads.Stands)
+    )
+itemsTold named roadmap paces =
+    Reads.nowAndBefore named (RoadmapWatch.openPrs roadmap) (Reads.ofItems paces)
+
+{- | The one call that is due, if any, and what it told. What it told of the
+items' PRs is logged, unless this session is not chief any more.
+-}
 gitHubAsked ::
-    (Clock :> es, Gh :> es) => UTCTime -> [(Lineage, HeldPr)] -> Pace -> Eff es Pace
-gitHubAsked at prs pace = case Reads.nextCall at prs pace of
-    Nothing -> pure pace
-    Just (Reads.AskPulls key _ query) -> do
-        told <- gitHubTells query.request (parsePulls query.numbers)
-        done <- Clock.now
-        pure (Reads.answered done key told pace)
-    Just Reads.AskLimit -> do
-        limit <- Gh.rateLimit
-        done <- Clock.now
-        pure $ case limit of
-            Right spent | spent.remaining == 0 -> Reads.limitTold done (Just spent.resetsAt) pace
-            _ -> Reads.limitTold done Nothing pace
+    ( Clock :> es
+    , Console :> es
+    , Environment :> es
+    , Gh :> es
+    , Git :> es
+    , Log :> es
+    , RoFileSystem :> es
+    , Sessions :> es
+    ) =>
+    UTCTime ->
+    Runs ->
+    [(Lineage, HeldPr)] ->
+    [(RoadmapWatch.HeadPair, PrAddress)] ->
+    GitHubKnown ->
+    Eff es (Either Failure GitHubKnown)
+gitHubAsked at runs prs unread known =
+    case Reads.tickCall at prs items unread known of
+        Nothing -> pure (Right known)
+        Just Reads.CheckLimit -> do
+            limit <- Gh.rateLimit
+            done <- Clock.now
+            let spent = [told.resetsAt | Right told <- [limit], told.remaining == 0]
+            pure (Right (Reads.limitToldBoth done (listToMaybe spent) known))
+        Just (Reads.ReadPulls list key _ query) -> do
+            told <- gitHubTells query.request (parserOf query.numbers list)
+            done <- Clock.now
+            let after' = Reads.listAnswered done list key (Reads.Heard at <$> told) known
+            case list of
+                Reads.OfRuns -> pure (Right after')
+                Reads.OfItems -> sightingsLogged runs after'
+        Just (Reads.ReadAncestry pair pr) -> ancestryRead runs known pair pr
+  where
+    items = RoadmapWatch.openPrs runs.roadmap
+    parserOf numbers = \case
+        Reads.OfRuns -> fmap (fmap Known) . parsePulls numbers
+        Reads.OfItems -> parseItemPulls numbers
+
+-- | Git's answer to this open question, or that it gave none, which is said on stderr too.
+ancestryRead ::
+    ( Clock :> es
+    , Console :> es
+    , Environment :> es
+    , Git :> es
+    , Log :> es
+    , RoFileSystem :> es
+    , Sessions :> es
+    ) =>
+    Runs ->
+    GitHubKnown ->
+    RoadmapWatch.HeadPair ->
+    PrAddress ->
+    Eff es (Either Failure GitHubKnown)
+ancestryRead runs known pair pr =
+    branchHoldsIn pr.repo (membersOf runs) pair.branch pair.lower >>= \case
+        Right answer ->
+            sightingsLogged runs (Reads.ancestryAnswered pair answer known)
+        Left why -> do
+            let said =
+                    Artifact.urlText (Artifact.prUrl pr)
+                        <> ": what its branch holds could not be read: "
+                        <> why
+            Console.err ("watch: " <> said <> "\n")
+            done <- Clock.now
+            pure (Right (Reads.ancestryFailed done pair said known))
+
+{- | What two replies agree on of the items' PRs, logged where it changes the
+roadmap: judged here first, so a tick with no news takes no lock, then once
+more under it, on the roadmap as it is there.
+-}
+sightingsLogged ::
+    ( Clock :> es
+    , Environment :> es
+    , Git :> es
+    , Log :> es
+    , RoFileSystem :> es
+    , Sessions :> es
+    ) =>
+    Runs -> GitHubKnown -> Eff es (Either Failure GitHubKnown)
+sightingsLogged runs known = do
+    judged <- itemsJudged runs known
+    let logged stamp run _ =
+            Monad.void <$> loggedAll stamp run (map (Cli,) (changes run))
+        changes run = map Event.Roadmap (judged run.state.roadmap).toLog
+    (known <$)
+        <$> if null (judged runs.roadmap).toLog then pure (Right ()) else onChiefLog logged
+
+{- | What the last two replies on the items' PRs and git's answers come to on a
+roadmap: the sightings to log, and the ancestry reads still to make.
+-}
+itemsJudged ::
+    (Environment :> es, RoFileSystem :> es, Sessions :> es) =>
+    Runs ->
+    GitHubKnown ->
+    Eff es (Roadmap.Roadmap -> RoadmapWatch.Sightings)
+itemsJudged runs known = do
+    named <- approverNamed
+    let (latest, before) = itemsTold named runs.roadmap known
+    atWork <- ownersAtWork runs latest.pulls
+    let looks told =
+            Map.fromList
+                [ (item, RoadmapWatch.Look pr.address stands.head (seenAs state))
+                | ((item, pr), Just stands) <- told.pulls
+                , let state = stateBy atWork pr.url stands.gated
+                ]
+    pure $
+        RoadmapWatch.sightings
+            (EventRef (NonEmpty.head runs.chiefLog).run 0)
+            (Reads.ancestryTold known)
+            (RoadmapWatch.agreed (looks before) (looks latest))
 
 {- | @state chief open@: what is open now ('Open.openRows'), the PRs those of
 these repositories and of each run that handed one over. Read only. A part that
@@ -5656,6 +5995,8 @@ data Runs = Runs
     { position :: Maybe Position
     , chief :: SessionId
     , chiefLog :: NonEmpty Envelope
+    , roadmap :: Roadmap.Roadmap
+    -- ^ As chief's log leaves it.
     , launched :: [ChiefStart.Launched]
     , roots :: [(RunId, Root)]
     }
@@ -5690,14 +6031,16 @@ foldedRuns before = do
     readAnew position = runExceptT $ do
         chief <-
             ExceptT $ maybe (Left (notChief Caller.NoSession)) Right <$> stateSession
-        chiefLog <- ExceptT . wholeLog =<< ExceptT chiefRunHere
+        chiefRun <- ExceptT chiefRunHere
+        chiefLog <- ExceptT (wholeLog chiefRun)
+        (_, state) <- except (replayed chiefRun chiefLog)
         launched <- lift $ traverse withOwnRun =<< fleetLaunches
         still <- lift (unmovedSince before)
         roots <-
             lift $
                 traverse (\run -> (run,) <$> maybe (rootRead run) pure (Map.lookup run still))
                     =<< Log.roots
-        pure Runs {position, chief, chiefLog, launched, roots}
+        pure Runs {position, chief, chiefLog, roadmap = state.roadmap, launched, roots}
     unmovedSince = \case
         Just runs | Just at <- runs.position -> do
             moved <- Log.rootsMovedSince at
@@ -5708,16 +6051,17 @@ foldedRuns before = do
             Left _ -> UnreadableRoot . Reads.unreadRoot run <$> Log.rows run
             Right root -> pure (ReadRoot root)
 
--- | Where these PRs stand now, or which repository GitHub did not answer for and why.
-readPulls ::
+-- | Where this PR stands now, or why GitHub did not answer for its repository.
+readPull ::
     (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
-    Runs -> [(Lineage, HeldPr)] -> Eff es (Either Text (Reads.Replied PullNow))
-readPulls runs prs = do
+    Runs -> HandedPr -> Eff es (Either Text (Reads.Replied Found))
+readPull runs handed = do
     named <- approverNamed
     replies <- runErrorNoCallStack (traverse (uncurry asked) (Reads.pullsAsked prs))
     for (Reads.replied named prs <$> replies) $ \told ->
-        (<$> told) . settledBy <$> ownersAtWork runs told.pulls
+        (<$> told) . foundBy <$> ownersAtWork runs told.pulls
   where
+    prs = [(handed.by, handed)]
     asked repo query =
         fmap (repo,)
             . orStop
@@ -5729,23 +6073,33 @@ settledBy ::
     [(Artifact.Url, OwnerAtWork)] ->
     ((Lineage, HeldPr), Maybe Reads.Stands) ->
     PullNow
-settledBy atWork ((owner, pr), stands) = case stands of
-    Nothing -> PullNow (PullRead owner pr.url NotFound) Nothing
-    Just found ->
-        PullNow
-            (PullRead owner pr.url (Found found.head (state found.gated)))
-            found.awaited
-  where
-    state = \case
-        Settled known -> known
-        NeedsOwner approvable ->
-            settle approvable (fromMaybe (OnHold SessionUnreadable) (lookup pr.url atWork))
+settledBy atWork pull@((owner, pr), stands) =
+    PullNow (PullRead owner pr.url (foundBy atWork pull)) ((.awaited) =<< stands)
+
+-- | What GitHub shows of the PR, given who may be at work on each approved one.
+foundBy ::
+    (HasField "url" pr Artifact.Url) =>
+    [(Artifact.Url, OwnerAtWork)] ->
+    ((owner, pr), Maybe Reads.Stands) ->
+    Found
+foundBy atWork ((_, pr), stands) =
+    maybe
+        NotFound
+        (\found -> Found found.head (stateBy atWork pr.url found.gated))
+        stands
+
+-- | How far this PR's gates let it, given who may be at work on each approved one.
+stateBy :: [(Artifact.Url, OwnerAtWork)] -> Artifact.Url -> Gated -> PullState
+stateBy atWork url = \case
+    Settled known -> known
+    NeedsOwner approvable ->
+        settle approvable (fromMaybe (OnHold SessionUnreadable) (lookup url atWork))
 
 -- | Who may be at work on each approved PR. Its sessions are asked for only when nothing else holds it up.
 ownersAtWork ::
-    (Sessions :> es) =>
+    (HasField "url" pr Artifact.Url, Sessions :> es) =>
     Runs ->
-    [((Lineage, HeldPr), Maybe Reads.Stands)] ->
+    [((owner, pr), Maybe Reads.Stands)] ->
     Eff es [(Artifact.Url, OwnerAtWork)]
 ownersAtWork runs pulls =
     sequenceA
@@ -7603,14 +7957,7 @@ roundRefused on = \case
             run
             ("run " <> runIdText run <> " has it and is not over: message its session")
     ChiefStart.MaybeHeldBy run child ->
-        heldBy
-            run
-            ( "run "
-                <> runIdText run
-                <> " is not over, and its child run "
-                <> runIdText child
-                <> ", which may have it, does not read: message its session"
-            )
+        heldBy run (maybeHeldText run child <> ": message its session")
     ChiefStart.InMain at ->
         onPr
             ( "its head is checked out in the main checkout "

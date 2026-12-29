@@ -27,7 +27,7 @@ covers the act.**
 | Pass on the user's answer | the question is open and is the user's to answer | which question the words answer |
 | Answer alone, without a permission | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
 | Decide on a permission, a plan confirm included | the question is open; the quote is on a permission line of the user in force. On the autonomous mode's line: the question waits, open, parked or not yet handed up | that the permission covers it, and what the right answer is |
-| Merge a PR | the approver approved it, GitHub allows the merge, no run holds it; a roadmap PR has all it needs merged and in its branch | a change made after the approval |
+| Merge a PR | the approver approved it, GitHub allows the merge, nobody is at work on it; a run handed it over, or no run holds it and it is the PR of a roadmap item that is not parked; a roadmap PR has all it needs merged and in its branch | a change made after the approval |
 | End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open but one that its run, now over, marked ready and chief watches, no work is only local | that no work is left for it, and that the user asked when a PR is open |
 | Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
 | Revive a run | its session is dead; a stopped run was closed by chief as dead | that its work is still wanted |
@@ -154,7 +154,9 @@ setting and never dismisses a review. The mode changes nothing about that.
   folder, set at build.
 - What waits for chief is derived, never stored. Chief's run logs what a wake
   printed (`items_shown`, each item with the words its key hashes) and each act
-  (`chief_acted`). An item stays open until an act hides it.
+  (`chief_acted`). An item stays open until an act hides it. The exception
+  is a wake for a roadmap item: no act hides it. Only its newest print does, for
+  30 minutes at most, until the roadmap item changes.
 - A new act is one case of `Mark` or `Deed`, its codec and its `settles` row.
 - Every act can be read later in chief's own run: `chief acts` lists the
   newest, and the same log gives the same list. An answer's proof is in the run that asked.

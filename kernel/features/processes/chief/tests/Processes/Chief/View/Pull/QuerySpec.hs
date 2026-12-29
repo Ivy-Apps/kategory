@@ -10,7 +10,6 @@ import Data.Aeson.Types (Pair)
 import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Hedgehog (Gen, assert, forAll)
@@ -29,7 +28,7 @@ import Processes.Chief.Testlib.PullGen (
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen
 import Processes.Chief.Testlib.PullReply
-import Processes.Chief.View.Pull.Query (parsePulls)
+import Processes.Chief.View.Pull.Query (parseItemPulls, parsePulls)
 import Shared.Github.GraphQl (GraphQl (..))
 import Shared.Stored.StepArtifact (Branch (..), Repo (..), shaText)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
@@ -86,12 +85,31 @@ spec = describe "Processes.Chief.View.Pull.Query" $ do
             $ map
                 (stageWith . (("mergeStateStatus" .= t "UNKNOWN") :))
                 [["state" .= t "CLOSED"], ["isDraft" .= True], ["baseRefName" .= t "epic/x"]]
-                `shouldBe` [Right ClosedUnmerged, Right InDraft, Right (BasedOn (Branch "epic/x"))]
-        it "reads a PR on another base as that, merged, closed or a draft" $
+                `shouldBe` [ Right ClosedUnmerged
+                           , Right InDraft
+                           , Right (BasedOn (Branch "epic/x") OpenThere)
+                           ]
+        it "reads a PR on another base as that, and whether it is over or a draft there" $
             map
                 (stageWith . (["baseRefName" .= t "epic/x", "mergedAt" .= at 300] <>))
                 [["state" .= t "MERGED"], ["state" .= t "CLOSED"], ["isDraft" .= True]]
-                `shouldBe` replicate 3 (Right (BasedOn (Branch "epic/x")))
+                `shouldBe` map
+                    (Right . BasedOn (Branch "epic/x"))
+                    [OverThere, OverThere, DraftThere]
+        it
+            "tells of an unknown merge state for that item's PR alone, and refuses today's list whole"
+            $ do
+                let told parse =
+                        parsedBy parse (7 :| [9]) [] $
+                            repository someRules [("p7", inMergeState "UNKNOWN"), ("p9", mergedPull)]
+                    mergedPull = with ["state" .= t "MERGED", "mergedAt" .= at 300]
+                fmap answersOf (told parseItemPulls)
+                    `shouldBe` Right
+                        [ (7, NotToldYet)
+                        , (9, Known (Told (PullGen.pull (MergedAt (at 300)))))
+                        ]
+                fmap answersOf (told parsePulls)
+                    `shouldBe` Left "Error in $: GitHub has not computed yet whether the PR merges"
         it "reads a dismissed review as no opinion" $
             fmap
                 opinionsOf
@@ -243,7 +261,7 @@ readOne :: Value -> Either String (RepoFacts, [(Bool, Stage)])
 readOne node =
     parsed (7 :| []) [] (repository someRules [("p7", node)]) >>= \case
         RepoNotFound -> Left "no repository"
-        PullsRead facts pulls -> Right (facts, [(pr.head == headSha, pr.stage) | (_, Just pr) <- pulls])
+        PullsRead facts pulls -> Right (facts, [(pr.head == headSha, pr.stage) | (_, Told pr) <- pulls])
 
 stageOf :: Value -> Either String Stage
 stageOf node =
@@ -255,10 +273,15 @@ stageOf node =
 stageWith :: [Pair] -> Either String Stage
 stageWith = stageOf . with
 
-pullsOf :: PullsReply -> [(Integer, Bool)]
+pullsOf :: PullsReply PullAnswer -> [(Integer, Bool)]
 pullsOf = \case
     RepoNotFound -> []
-    PullsRead _ pulls -> [(toInteger number, isJust found) | (number, found) <- pulls]
+    PullsRead _ pulls -> [(toInteger number, found /= NotShown) | (number, found) <- pulls]
+
+answersOf :: PullsReply answer -> [(Natural, answer)]
+answersOf = \case
+    RepoNotFound -> []
+    PullsRead _ pulls -> pulls
 
 -- | Where the PR stands with nobody at work on it.
 stateOf :: Value -> Either String PullState
@@ -288,7 +311,7 @@ openOf = \case
     UpForMerge facts -> Just facts
     MergedAt _ -> Nothing
     ClosedUnmerged -> Nothing
-    BasedOn _ -> Nothing
+    BasedOn _ _ -> Nothing
     InDraft -> Nothing
 
 checksOutcome :: Value -> Maybe [Outcome]
@@ -302,9 +325,18 @@ ciRun = PullGen.check "ci-ok"
 -- * The reply GitHub gives
 
 -- | What the query for these PRs reads of this repository, with these errors.
-parsed :: NonEmpty Natural -> [Value] -> Value -> Either String PullsReply
-parsed numbers errors =
-    parsePulls numbers . reply query.request.document agent errors
+parsed ::
+    NonEmpty Natural -> [Value] -> Value -> Either String (PullsReply PullAnswer)
+parsed = parsedBy parsePulls
+
+parsedBy ::
+    (NonEmpty Natural -> Value -> Either String (PullsReply answer)) ->
+    NonEmpty Natural ->
+    [Value] ->
+    Value ->
+    Either String (PullsReply answer)
+parsedBy parse numbers errors =
+    parse numbers . reply query.request.document agent errors
   where
     query = NonEmpty.head (pullsQueries (Repo "acme" "api") numbers)
 

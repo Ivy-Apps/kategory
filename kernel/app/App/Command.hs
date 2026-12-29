@@ -2639,7 +2639,8 @@ commandInfo steps scope argv =
         , "Never a secret in any row. Single quotes keep the words verbatim in the shell."
         ]
     mergeFooter =
-        [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`."
+        [ "It also takes the PR of a live roadmap item that no run holds."
+        , "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`."
         , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
         , "Exit 1 with `it is not merged`: run it once more. If it is still not merged, show the user. Any other exit 1 is an outage, safe to run again: it reads where the PR stands first."
         ]

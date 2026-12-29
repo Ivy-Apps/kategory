@@ -31,6 +31,7 @@ module Shared.Effects.Git (
     branchNamed,
     Fetch (..),
     fetchCommit,
+    fetchCommits,
     fetchBranch,
     fetchRef,
     listBlobs,
@@ -84,6 +85,7 @@ data Git :: Effect where
     OriginTip :: Branch -> Git m (Either Text Sha)
     BranchNamed :: Text -> Git m (Maybe Branch)
     FetchCommit :: Sha -> Fetch -> Git m (Either Text ())
+    FetchCommits :: [Sha] -> Git m (Either Text ())
     FetchBranch :: Branch -> Git m (Either Text ())
     ListBlobs :: Sha -> NonEmpty Spec -> Git m [Listed]
     BlobText :: BlobId -> Git m Text
@@ -273,6 +275,13 @@ not, as for a ref origin lacks or one that no longer reaches the commit.
 -}
 fetchCommit :: (Git :> es) => Sha -> Fetch -> Eff es (Either Text ())
 fetchCommit sha = send . FetchCommit sha
+
+{- | The commits in this repo: those it lacks come from origin by their shas in
+one fetch, and there is none when it has them all. Or why not: origin does not
+serve one of them, and then none came, or it did not answer in time.
+-}
+fetchCommits :: (Git :> es) => [Sha] -> Eff es (Either Text ())
+fetchCommits = send . FetchCommits
 
 {- | Origin's branch fetched, its remote-tracking ref (@origin/<branch>@)
 moved to it; or why not, as for no origin or no network.
