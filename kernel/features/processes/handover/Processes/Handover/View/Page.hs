@@ -17,8 +17,9 @@ module Processes.Handover.View.Page (
     LogPoint (..),
     cursorText,
     parseCursor,
+    atCursor,
     resumeCommand,
-    resumePage,
+    pagedBy,
 ) where
 
 import Data.Foldable (find)
@@ -53,12 +54,13 @@ newtype PageNo = PageNo {no :: Natural}
 newtype Bytes = Bytes {count :: Natural}
     deriving stock (Eq, Ord, Show)
 
-{- | The page of this run's packet the cursor names, as @state resume@ prints
-it: each page before the last ends with the command that prints the next one.
-Past the last page, that page's number.
+{- | The page of a text the cursor names, given the command that prints the
+text at a cursor: each page before the last ends with the command for the next
+one. Past the last page, that page's number.
 -}
-resumePage :: RunId -> Cursor -> NonEmpty Section -> Either PageNo Text
-resumePage run cursor sections =
+pagedBy ::
+    (Maybe Cursor -> Text) -> Cursor -> NonEmpty Section -> Either PageNo Text
+pagedBy command cursor sections =
     maybe
         (Left (NonEmpty.head cut).total)
         (Right . printed)
@@ -71,7 +73,7 @@ resumePage run cursor sections =
         Only -> []
         Before next -> [commandOf next]
         Last -> [lastPageLine]
-    commandOf page = resumeCommand (Just run) (Just Cursor {page, at = cursor.at})
+    commandOf page = command (Just Cursor {page, at = cursor.at})
 
 -- | What the last of several pages says under it.
 lastPageLine :: Text
@@ -79,13 +81,13 @@ lastPageLine = "this is the last page"
 
 -- | @state resume@ of this run, or of the caller's own, at this cursor, or at page 1 of the whole log.
 resumeCommand :: Maybe RunId -> Maybe Cursor -> Text
-resumeCommand run cursor =
-    Text.unwords $
-        ["state", "resume"]
-            <> foldMap (pure . runIdText) run
-            <> foldMap (\given -> ["--page", cursorText given]) cursor
+resumeCommand run = atCursor (Text.unwords ("state resume" : foldMap (pure . runIdText) run))
 
--- | One page of the packet at one point of the log.
+-- | A command that prints in pages, at this cursor, or at page 1 of the whole log.
+atCursor :: Text -> Maybe Cursor -> Text
+atCursor command cursor = command <> foldMap ((" --page " <>) . cursorText) cursor
+
+-- | One page of a text at one point of the log.
 data Cursor = Cursor {page :: PageNo, at :: LogPoint}
     deriving stock (Eq, Show)
 

@@ -1123,6 +1123,7 @@ inLayer = \case
         , "App.Route"
         , "App.Shell"
         , "App.Show"
+        , "App.ShowTarget"
         , "App.SqlHelp"
         , "Processes.Chief.View.Inbox"
         , "Processes.Chief.View.Open"

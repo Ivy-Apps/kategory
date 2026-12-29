@@ -893,7 +893,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             for_ ["2", "18446744073709551617"] $ \page -> do
                 ran <- state world ["resume", "--page", page <> "@1"]
                 ran
-                    `shouldRefuseWith` [ "state resume: the packet has no page "
+                    `shouldRefuseWith` [ "state resume: state resume "
+                                            <> run
+                                            <> " has no page "
                                             <> page
                                             <> " - its last page is 1"
                                        , "fix: state resume " <> run <> " --page 1@1"

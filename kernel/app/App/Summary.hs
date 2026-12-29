@@ -6,6 +6,7 @@ module App.Summary (
     summary,
     Part (..),
     partName,
+    summaryCommand,
     partCommand,
     partSections,
 ) where
@@ -34,7 +35,14 @@ import Facts.Questions.Api (
     QuestionEvent (..),
  )
 import Numeric.Natural (Natural, minusNaturalMaybe)
-import Processes.Handover.Api (Section (..), blocked, fileLoad, storedLoad)
+import Processes.Handover.Api (
+    Cursor,
+    Section (..),
+    atCursor,
+    blocked,
+    fileLoad,
+    storedLoad,
+ )
 import Run.Event
 import Run.Fold (unvoided)
 import Shared.Show (controlsEscaped, onOneLine, prefixWithin, utf8Bytes)
@@ -75,7 +83,11 @@ summary logged@(first' :| _) =
         , field "repo: " (repoText <$> (texts.origin >>= (.repo)))
         , field "title: " texts.title
         , foldMap (pure . parentLine) (texts.origin >>= (.parent))
-        , listed 5_000 "links:" (partCommand run Events) (map oneLined texts.links)
+        , listed
+            5_000
+            "links:"
+            (partCommand run Events Nothing)
+            (map oneLined texts.links)
         , foldMap (pure . goalLine) texts.goal
         , part 6_000 Decisions (map decisionRow (decisionsIn kept))
         , part 4_000 Notes (map noteRow texts.notes)
@@ -94,18 +106,18 @@ summary logged@(first' :| _) =
         cutTo 300 decision.question <> " -> " <> cutTo 500 decision.answer
     noteRow note = cutTo 300 (note.topic <> ": " <> note.text)
     fileName = snd . Text.breakOnEnd "/" . pathText . (.ref.path)
-    part room name rows = listed room (partLine name (length rows)) (partCommand run name) rows
+    part room name rows = listed room (partLine name (length rows)) (partCommand run name Nothing) rows
     onlyCounted name count = [partLine name count | count > 0]
     partLine name count =
-        partName name <> " (" <> tshow count <> "): " <> partCommand run name
+        partName name <> " (" <> tshow count <> "): " <> partCommand run name Nothing
 
 -- | Where a child run's other answers are: its log cannot tell the user's from its parent's own.
 parentLine :: RunId -> Text
 parentLine parent =
     "parent: "
         <> runIdText parent
-        <> ", whose answers are not among the decisions here: state show "
-        <> runIdText parent
+        <> ", whose answers are not among the decisions here: "
+        <> summaryCommand parent
 
 -- | A part of a run that prints in full.
 data Part = Decisions | Notes | Files | Agents | Events
@@ -119,9 +131,12 @@ partName = \case
     Agents -> "agents"
     Events -> "events"
 
--- | The command that prints a part of this run, from its first page.
-partCommand :: RunId -> Part -> Text
-partCommand run part = "state show " <> runIdText run <> " " <> partName part
+summaryCommand :: RunId -> Text
+summaryCommand run = "state show " <> runIdText run
+
+-- | The command that prints a part of this run, at this cursor, or from its first page as the log stands.
+partCommand :: RunId -> Part -> Maybe Cursor -> Text
+partCommand run part = atCursor (summaryCommand run <> " " <> partName part)
 
 {- | A part in full. A voided line is in none but 'Events', which marks it. No
 control character is left raw but a tab and a line break.
@@ -144,7 +159,7 @@ partSections part logged@(first' :| _) =
             Agents -> rowsUnder "agents:" (agentRows run kept)
             Events ->
                 rowsUnder
-                    ("events, one in full: state show " <> runIdText run <> ":<number>")
+                    ("events, one in full: " <> summaryCommand run <> ":<number>")
                     (map (eventRow (Set.fromList (map (.seq) dropped))) (toList logged))
   where
     run = first'.run

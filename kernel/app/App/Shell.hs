@@ -140,8 +140,10 @@ import App.Show (
     workerBegin,
  )
 import App.Show qualified as View
+import App.ShowTarget (ShowTarget (..), lineCommand)
 import App.Store.Log (Appending (..), Log, eventsOnly, runLogIO)
 import App.Store.Log qualified as Log
+import App.Summary (Part, partCommand, partSections, summary)
 import Control.Applicative ((<|>))
 import Control.Exception (Exception, IOException)
 import Control.Monad ((<=<))
@@ -437,10 +439,12 @@ import Processes.Handover.Api (
     Cursor (..),
     LogPoint (..),
     PageNo (..),
+    pagedBy,
     resumeCommand,
-    resumePage,
     storedLoad,
  )
+import Processes.Handover.Api qualified as Page (Section (..))
+
 import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
@@ -3200,7 +3204,10 @@ execute steps = \case
     RelaySuccessor site -> saying $ relaySuccessor steps site
     RelayEnded run -> saying $ relayEnded run
     RelayAwait wait seconds -> relayAwait wait seconds
-    ShowLine ref -> saying $ showLine ref
+    ShowStored target -> saying $ case target of
+        SummaryOf run -> fmap summary <$> wholeLog run
+        PartOf run part cursor -> showPart run part cursor
+        LineOf ref cursor -> showLine ref cursor
     ChangeGap ref change -> saying $ changeGap ref change
     OnRun (Record (NeedDone ref note)) -> saying $ closeNeed ref note
     Register location from by labels tier -> saying $ registerArtifact location from by labels tier
@@ -3932,11 +3939,26 @@ replayedRun run = (>>= fmap snd . replayed run) <$> wholeLog run
 
 -- | The run's whole log, read without the lock: one that does not read, or holds nothing, refuses.
 wholeLog :: (Log :> es) => RunId -> Eff es (Either Failure (NonEmpty Envelope))
-wholeLog run =
-    Log.readUntil run Nothing <&> \case
-        Left unread -> Left (unreadRefusal run unread)
-        Right Log.Logged {events = []} -> Left (noSuchRun run)
-        Right Log.Logged {events = first : rest} -> Right (first :| rest)
+wholeLog run = fmap snd <$> logUntil (resumeCommand (Just run)) run Nothing
+
+{- | The run's lines up to this one, else all, and the last one's number, read
+in one statement without the lock. It is cut before any line is read: a line
+this state cannot read refuses only when the cut keeps it. The command prints
+at a cursor what the lines are read for: a line past the last is refused with it.
+-}
+logUntil ::
+    (Log :> es) =>
+    (Maybe Cursor -> Text) ->
+    RunId ->
+    Maybe LogPoint ->
+    Eff es (Either Failure (LogPoint, NonEmpty Envelope))
+logUntil command run point =
+    Log.readUntil run ((.seq) <$> point) <&> \stored' -> do
+        stored <- Bifunctor.first (unreadRefusal run) stored'
+        logged <- maybe (Left (noSuchRun run)) Right (nonEmpty stored.events)
+        let end = LogPoint stored.rows
+        withinLog command run end point
+        pure (end, logged)
 
 {- | The paths a shard the command plans ports from that are not in the
 checkout, read before the lock: each, with no checkout here.
@@ -7598,30 +7620,60 @@ file's stored bytes, once the store checked they hash to its key, go out as
 stored, in no encoding; any other line prints as "App.LineText" says. A file
 whose bytes were not stored exits 3 and a line no run stores 4. A voided line
 says so on stderr. In a run with a row this state cannot read, no line does, and
-an agent's hand-back is not known.
+an agent's hand-back is not known. All but a file prints in pages, from the log
+as it was at the cursor, so a later line changes no page.
 -}
-showLine :: (Shell es) => EventRef -> Eff es (Either Failure Text)
-showLine ref = do
+showLine ::
+    (Shell es) => EventRef -> Maybe Cursor -> Eff es (Either Failure Text)
+showLine ref cursor = runExceptT $ do
+    end <- lift (LogPoint . genericLength <$> Log.rows ref.run)
+    let at = maybe end (.at) cursor
+        paged text = except $ do
+            withinLog command ref.run end (Just at)
+            pageOr command at cursor (Page.Section Nothing (Text.lines text) :| [])
+        row = paged =<< ExceptT (storedRow ref)
     whole <-
-        either (const Nothing) (Just . Fold.unvoided . toList) <$> wholeLog ref.run
-    stored <- storedLine ref
-    traverse_
-        (Console.err . ("state show: " <>) . (<> "\n"))
-        (voidMark ref . snd =<< whole)
+        lift $
+            either (const Nothing) (Just . Fold.unvoided . (.events))
+                <$> Log.readUntil ref.run (Just at.seq)
+    stored <- lift (storedLine ref)
+    lift $
+        traverse_
+            (Console.err . ("state show: " <>) . (<> "\n"))
+            (voidMark ref . snd =<< whole)
     case stored of
-        Left _ -> storedRow ref
+        Left _ -> row
         -- A retired row is no line of the log, yet it is stored.
-        Right NoSuchRun -> storedRow ref
-        Right NoSuchLine -> storedRow ref
+        Right NoSuchRun -> row
+        Right NoSuchLine -> row
         Right (StoredLine line) -> case lineText line of
-            AnArtifact artifact -> artifactBytes artifact >>= traverse artifactOut
-            InWords text -> pure (Right text)
-            AnAgent spanId start -> pure (Right (agentText spanId start whole))
-            AsRow -> storedRow ref
+            AnArtifact artifact ->
+                ExceptT (artifactBytes artifact) >>= \case
+                    StoredUrl uri -> paged (uriText uri <> "\n")
+                    StoredFile (Blob bytes) -> do
+                        except (traverse_ (Left . pagedFile) cursor)
+                        lift (Console.outBytes bytes $> "")
+            InWords text -> paged text
+            AnAgent spanId start -> paged (agentText spanId start whole)
+            AsRow -> row
   where
-    artifactOut = \case
-        StoredUrl uri -> pure (uriText uri <> "\n")
-        StoredFile (Blob bytes) -> Console.outBytes bytes $> ""
+    command = lineCommand ref
+    pagedFile given =
+        Failure
+            BadInput
+            (command (Just given))
+            "a file goes out whole, as stored, in no pages"
+            (pure (command Nothing))
+
+-- | @state show <run> <part>@: a page of that part of any run, one that no longer replays too.
+showPart ::
+    (Log :> es) => RunId -> Part -> Maybe Cursor -> Eff es (Either Failure Text)
+showPart run part cursor =
+    logUntil command run ((.at) <$> cursor) <&> \stored -> do
+        (at, logged) <- stored
+        pageOr command at cursor (partSections part logged)
+  where
+    command = partCommand run part
 
 -- | The row of this seq as @state dump@ prints it, of any type or version.
 storedRow :: (Log :> es) => EventRef -> Eff es (Either Failure Text)
@@ -7770,17 +7822,23 @@ resumedPage named cursor = runExceptT $ do
     run <-
         maybe (except . maybe (Left noRun) Right =<< ExceptT resumedRun) pure named
     (at, input) <- ExceptT (resumeInput run ((.at) <$> cursor))
-    let asked = fromMaybe Cursor {page = PageNo 1, at} cursor
-    except
-        . Bifunctor.first (pastLastPage run asked)
-        . resumePage run asked
-        . Resume.packetSections
-        $ input
+    except . pageOr (resumeCommand (Just run)) at cursor $
+        Resume.packetSections input
+
+-- | The page of a text the cursor names, else page 1 of it at this point of the log.
+pageOr ::
+    (Maybe Cursor -> Text) ->
+    LogPoint ->
+    Maybe Cursor ->
+    NonEmpty Page.Section ->
+    Either Failure Text
+pageOr command at cursor =
+    Bifunctor.first (pastLastPage command asked) . pagedBy command asked
+  where
+    asked = fromMaybe Cursor {page = PageNo 1, at} cursor
 
 {- | The run's packet as it was after this line of its log, else after its
-last, and that line's seq ("App.Resume"). Read in one
-statement without the lock, and cut before any line is read: a line this state
-cannot read refuses the packet only when the cut keeps it. Each child run's
+last, and that line's seq ("App.Resume"), read by 'logUntil'. Each child run's
 notes dir is read from its first line alone, so a child's unreadable line
 refuses nothing here.
 -}
@@ -7788,30 +7846,32 @@ resumeInput ::
     (Shell es) =>
     RunId -> Maybe LogPoint -> Eff es (Either Failure (LogPoint, Resume.Input))
 resumeInput run point = runExceptT $ do
-    stored <-
-        ExceptT
-            ( Bifunctor.first (unreadRefusal run)
-                <$> Log.readUntil run ((.seq) <$> point)
-            )
-    logged <- except (maybe (Left (noSuchRun run)) Right (nonEmpty stored.events))
-    let end = LogPoint stored.rows
-    except . traverse_ (Left . pastLogEnd run end) $
-        Monad.mfilter (> end) point
+    (end, logged) <- ExceptT (logUntil (resumeCommand (Just run)) run point)
     (_, state) <-
         except
             (Bifunctor.first (maybe id (cutUnreplayed run) point) (replayed run logged))
     beside <- lift (besideOf state logged)
     -- Cut here too: a line logged since the first read is none of this packet's.
-    rows <- genericTake stored.rows <$> lift (Log.rows run)
+    rows <- genericTake end.seq <$> lift (Log.rows run)
     pure (end, packetInput beside rows state logged)
 
-pastLogEnd :: RunId -> LogPoint -> LogPoint -> Failure
-pastLogEnd run end point =
+-- | That the log, which ends at the first point, holds the second.
+withinLog ::
+    (Maybe Cursor -> Text) ->
+    RunId ->
+    LogPoint ->
+    Maybe LogPoint ->
+    Either Failure ()
+withinLog command run end =
+    traverse_ (Left . pastLogEnd command run end) . Monad.mfilter (> end)
+
+pastLogEnd :: (Maybe Cursor -> Text) -> RunId -> LogPoint -> LogPoint -> Failure
+pastLogEnd command run end point =
     Failure
         BadInput
         ("run " <> runIdText run <> " has no line " <> tshow point.seq)
         ("its log ends at line " <> tshow end.seq)
-        (pure (resumeCommand (Just run) Nothing))
+        (pure (command Nothing))
 
 -- | A log cut after this line that does not replay: the whole one may, as a later line can void the one refused.
 cutUnreplayed :: RunId -> LogPoint -> Failure -> Failure
@@ -7821,13 +7881,13 @@ cutUnreplayed run point refusal =
         , fixes = pure (resumeInit run)
         }
 
-pastLastPage :: RunId -> Cursor -> PageNo -> Failure
-pastLastPage run asked total =
+pastLastPage :: (Maybe Cursor -> Text) -> Cursor -> PageNo -> Failure
+pastLastPage command asked total =
     Failure
         BadInput
-        ("the packet has no page " <> tshow asked.page.no)
+        (command Nothing <> " has no page " <> tshow asked.page.no)
         ("its last page is " <> tshow total.no)
-        (pure (resumeCommand (Just run) (Just asked {page = PageNo 1})))
+        (pure (command (Just asked {page = PageNo 1})))
 
 {- | What a packet reads beside its log: each child run's notes dir, from its
 first line, and the stored bytes of the core files, under their keys.

@@ -271,6 +271,7 @@ library app
     App.Search
     App.Shell
     App.Show
+    App.ShowTarget
     App.SqlHelp
     App.Store.Context
     App.Store.Log
@@ -1474,6 +1475,7 @@ library app-tests
     App.Shell.ReviewerSpec
     App.Shell.ReviewRunSpec
     App.Shell.SelfResumeSpec
+    App.Shell.ShowRunSpec
     App.Shell.SizesSpec
     App.Shell.SliceSpec
     App.Shell.TitleSpec
@@ -1484,6 +1486,7 @@ library app-tests
     App.ShellSpec
     App.Show.RelayedAnswerSpec
     App.ShowSpec
+    App.ShowTargetSpec
     App.Store.ChiefQueriesSpec
     App.Store.LogSpec
     App.Store.UsageSpec
@@ -2273,6 +2276,7 @@ test-suite state-e2e
     App.E2E.ReviewerResumeSpec
     App.E2E.RulesCheckSpec
     App.E2E.SearchSpec
+    App.E2E.ShowRunSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
     App.E2E.TenXSpec

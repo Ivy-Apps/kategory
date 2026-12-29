@@ -30,7 +30,7 @@ module App.Resume (
 ) where
 
 import App.Command (
-    Command (HandOver, InitResume, Resume, ShowLine),
+    Command (HandOver, InitResume, Resume, ShowStored),
  )
 import App.Render (fuelBlock)
 import App.Route qualified as Route
@@ -44,6 +44,7 @@ import App.Show (
     pendingLines,
     replacedNote,
  )
+import App.ShowTarget (ShowTarget (LineOf))
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Foldable (toList)
 import Data.List (find, sortOn, transpose)
@@ -256,7 +257,7 @@ contextCalls steps = \case
             [ [HandoverCall | HandOver {} <- [c]]
                 <> [ResumeCall | InitResume {} <- [c]]
                 <> [ResumeCall | Resume {} <- [c]]
-                <> [LoadCall | ShowLine _ <- [c]]
+                <> [LoadCall | ShowStored (LineOf _ Nothing) <- [c]]
             | c <- stateCalls steps command
             ]
     CalledTool _ -> []
@@ -330,8 +331,8 @@ loadedItems steps run items called =
         CalledShell command ->
             any (`elem` shown command) (shown (itemLoad run ref))
         CalledTool _ -> False
-    -- The lines a command's @state@ calls show.
-    shown command = [ref | ShowLine ref <- stateCalls steps command]
+    -- The lines a command's @state@ calls show. A later page is the same load, going on.
+    shown command = [ref | ShowStored (LineOf ref Nothing) <- stateCalls steps command]
 
 -- | The @state@ calls of a shell command that parse, in order.
 stateCalls :: Steps -> Text -> [Command]

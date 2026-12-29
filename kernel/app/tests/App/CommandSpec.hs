@@ -21,6 +21,7 @@ import App.Command (
 import App.Command qualified as Command
 import App.Record (Recordable (..), Recording (..), recordables, usageOf)
 import App.Render (fuelRoleName, fuelRoles)
+import App.ShowTarget (ShowTarget (LineOf))
 import App.Testlib.World (saysAll)
 import Control.Monad ((>=>))
 import Data.Bifunctor (first)
@@ -1757,18 +1758,27 @@ spec = describe "App.Command" $ do
     describe "show <run:seq>" $ do
         it "names the line to show by its run and seq" $
             ( case parse ["show", "r1:4"] of
-                Right (ShowLine ref) -> Right (ref.run, ref.seq)
+                Right (ShowStored (LineOf ref Nothing)) -> Right (ref.run, ref.seq)
                 Right _ -> Left "not a show"
                 Left why -> Left why
-            , failureWhat (parse ["show", "r1"])
+            , failureWhat (parse ["show", "r1:"])
             )
-                `shouldBe` (Right (runId "r1", 4), Just "line r1")
+                `shouldBe` (Right (runId "r1", 4), Just "line r1:")
         it "refuses a search's options beside it, with the show that runs" $
             [ (\failure -> (failure.exit, failure.fixes))
                 <$> refusal ["show", "r1:4", option, "2026-12-01"]
             | option <- ["--find", "--since", "--until"]
             ]
                 `shouldBe` replicate 3 (Right (BadInput, pure "state show r1:4"))
+
+    describe "show --page" $
+        it "is refused where nothing prints in pages, with a show that runs" $
+            map
+                (\argv -> (.fixes) <$> refusal ("show" : argv <> ["--page", "1@2"]))
+                [[], ["--find", "issues"], ["r1"]]
+                `shouldBe` map
+                    (Right . pure)
+                    ["state show", "state show --find \"issues roadmap\"", "state show r1"]
 
     describe "show --find" $ do
         let searchOf argv =
@@ -1853,12 +1863,12 @@ spec = describe "App.Command" $ do
         it "of a surplus argument, is the usage of the command it follows" $
             map
                 (take 3 . Text.lines . usageError "state" . parseCommand steps)
-                [["record", "gather.enough", "nope"], ["show", "r1:4", "nope"]]
+                [["record", "gather.enough", "nope"], ["show", "r1", "notes", "nope"]]
                 `shouldBe` [ ["Invalid argument `nope'", "", "Usage: state record gather.enough"]
                            ,
                                [ "Invalid argument `nope'"
                                , ""
-                               , "Usage: state show [<run:seq>] [--find <words>] [--since <time>] [--until <time>]"
+                               , "Usage: state show [<run>|<run:seq> [<decisions|notes|files|agents|events>]] [--page <n>@<seq>] [--find <words>] [--since <time>] [--until <time>]"
                                ]
                            ]
 

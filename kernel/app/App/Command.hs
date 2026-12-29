@@ -89,7 +89,9 @@ import App.Record (
  )
 import App.Render (FuelRole, fuelRoleName, fuelRoles)
 import App.ReviewReport qualified as Review
+import App.ShowTarget (ShowTarget, parseCursorOr, showTarget, targetCommand)
 import App.SqlHelp (relationFix, relationLines)
+import App.Summary (partName)
 import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Control.Monad (guard)
 import Data.Bifunctor (first)
@@ -286,7 +288,6 @@ import Processes.Handover.Api (
     Cursor,
     EndWait,
     endWaitName,
-    parseCursor,
     parseTitle,
     resumeCommand,
     storedLoad,
@@ -519,8 +520,8 @@ data Command
       drive between turns, while this blocks inside a subagent's own turn.
       -}
       AwaitResumes
-    | -- | Any run's line in full: a file's bytes, a line's text, or its row.
-      ShowLine EventRef
+    | -- | Any run's summary, one of its parts, or one of its lines.
+      ShowStored ShowTarget
     | {- | A file or URL the worktree's run registers, derived from its
       artifact of this seq, and made by the agent of this span, if any, under
       these labels, at this tier.
@@ -982,7 +983,7 @@ commandInfo steps scope argv =
                 )
             , sub
                 "show"
-                "Print where the run is and what it holds; with <run:seq>, that line or file in full, exit 3 when a file's bytes were not stored, 4 when there is no such line; with --find, the past runs by words"
+                "Print where the run is and what it holds; with <run>, that run in one page; with a part too, that part in full; with <run:seq>, that line or file in full, exit 3 when a file's bytes were not stored, 4 when there is no such line; with --find, the past runs by words"
                 showOrSearch
             , freeText "override" "Move the run to a state by hand, saying why" $
                 (\target why -> Right (OnRun (Override (StateName target) why)))
@@ -1362,7 +1363,17 @@ commandInfo steps scope argv =
             ]
     showOrSearch =
         shownOf
-            <$> optional (textArgument "<run:seq>")
+            <$> optional
+                ( (,)
+                    <$> textArgument "<run>|<run:seq>"
+                    <*> optional (textArgument ("<" <> choices partName <> ">"))
+                )
+            <*> optional
+                ( textOption
+                    "page"
+                    "<n>@<seq>"
+                    "the page of a part or a line, as the page before it names it"
+                )
             <*> optional
                 ( textOption
                     "find"
@@ -1373,28 +1384,34 @@ commandInfo steps scope argv =
                 (sinceOption searchExample "with --find, only runs active at or after this time")
             <*> optional
                 (untilOption searchExample "with --find, only runs active before this time")
-    shownOf line words' since to = case (line, words', since, to) of
-        (Nothing, Nothing, Nothing, Nothing) -> Right (OnRun ShowRun)
-        (Just raw, Nothing, Nothing, Nothing) ->
-            ShowLine
-                <$> parsedOr
-                    ("line " <> raw)
-                    "a line is named <run:seq>, as state resume prints it"
-                    (parseEventRef raw)
-        (Just raw, _, _, _) ->
+    shownOf target page words' since to = case (target, words', since, to) of
+        (Nothing, Nothing, Nothing, Nothing) ->
+            maybe (Right (OnRun ShowRun)) (Left . pageOfNone "state show") page
+        (Just (raw, part), Nothing, Nothing, Nothing) ->
+            ShowStored <$> showTarget raw part page
+        (Just (raw, part), _, _, _) ->
             Left
                 ( Failure
                     BadInput
                     (raw <> " with --find, --since or --until")
-                    "those search past runs, and a <run:seq> names one line"
-                    (pure (showing (parseEventRef raw)))
+                    "those search past runs, and a <run> or <run:seq> names one"
+                    ( pure
+                        (either (const "state show <run>") targetCommand (showTarget raw part page))
+                    )
                 )
         (Nothing, Nothing, Just _, _) -> Left (lone "--since")
         (Nothing, Nothing, Nothing, Just _) -> Left (lone "--until")
+        (Nothing, Just _, _, _) | Just typed <- page -> Left (pageOfNone searchExample typed)
         (Nothing, Just raw, _, _) ->
             Search
                 <$> maybe (Left blankSearch) Right (Search.searchWords raw)
                 <*> (Bounds <$> sequenceA since <*> sequenceA to)
+    pageOfNone fix typed =
+        Failure
+            BadInput
+            ("--page " <> typed <> " without a run's part or line")
+            "only those print in pages"
+            (pure fix)
     lone option =
         Failure
             BadInput
@@ -3198,16 +3215,7 @@ seqOf raw =
 resumeOf :: Maybe Text -> Maybe Text -> Either Failure Command
 resumeOf typedRun typedPage = do
     run <- traverse runId typedRun
-    Resume run <$> traverse (cursorOf run) typedPage
-  where
-    cursorOf run raw =
-        maybe (Left (noCursor run raw)) Right (parseCursor raw)
-    noCursor run raw =
-        Failure
-            BadInput
-            ("--page " <> raw)
-            "a page is <n>@<seq>: its number and a line's number in the log, both from 1"
-            (pure (resumeCommand run Nothing))
+    Resume run <$> traverse (parseCursorOr (resumeCommand run)) typedPage
 
 -- | A kind in any case: the hand-back's @NEEDS_DECISION <Kind>@ alone is spelled exactly.
 kindOf :: Text -> Either Failure Kind
@@ -3406,7 +3414,7 @@ hatchOf = \case
     Wake {} -> Nothing
     Chief {} -> Nothing
     AwaitResumes -> Nothing
-    ShowLine {} -> Nothing
+    ShowStored {} -> Nothing
     Register {} -> Nothing
     Resume {} -> Nothing
     ChangeGap {} -> Nothing

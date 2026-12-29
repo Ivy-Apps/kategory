@@ -123,8 +123,9 @@ module Processes.Handover.Api (
     LogPoint (..),
     cursorText,
     parseCursor,
+    atCursor,
     resumeCommand,
-    resumePage,
+    pagedBy,
 ) where
 
 import Processes.Handover.Data.Stored.Handover (Handover (..))
@@ -222,15 +223,16 @@ import Processes.Handover.View.Page (
     Page (..),
     PageNo (..),
     Place (..),
+    atCursor,
     cursorText,
     pageAt,
     pageLimit,
     pageText,
+    pagedBy,
     pages,
     parseCursor,
     placeOf,
     resumeCommand,
-    resumePage,
     widest,
  )
 import Processes.Handover.View.Section (
