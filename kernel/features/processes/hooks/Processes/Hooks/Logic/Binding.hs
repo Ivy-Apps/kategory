@@ -45,15 +45,21 @@ module Processes.Hooks.Logic.Binding (
     slottedAgents,
     Lookup (..),
     resolve,
+    boundToOthers,
 ) where
 
 import Data.Char (isSpace)
+import Data.Foldable (toList)
 import Data.List (isPrefixOf)
 import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Store.Path (stateHome)
 import Processes.Hooks.Data.Derived.Call (Agent (..))
+import Run.Event (Envelope (..), Event (..))
 import Shared.Stored.Artifact (pathComponent)
 import Shared.Stored.Id (
     AgentId (..),
@@ -223,3 +229,13 @@ resolve key bound cwd = case (bound, key) of
     (Just run, _) -> Just (BoundRun run)
     (Nothing, Main) -> Just (RunAt cwd)
     (Nothing, AgentKey _) -> Nothing
+
+-- | The spans these lines bind to an agent other than this one: theirs to keep.
+boundToOthers :: (Foldable t) => Key -> t Envelope -> Set SpanId
+boundToOthers key logged =
+    Set.fromList
+        [ spanId
+        | e <- toList logged
+        , OfEngine (SpanBound spanId bound) <- [e.event]
+        , AgentKey bound /= key
+        ]

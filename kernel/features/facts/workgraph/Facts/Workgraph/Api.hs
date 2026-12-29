@@ -189,6 +189,9 @@ module Facts.Workgraph.Api (
     explainSlice,
     explainTask,
     noSlice,
+
+    -- * A slice's move, as text
+    sliceMoveText,
 ) where
 
 import Facts.Workgraph.Data.Derived.Epic (Epic, OpenEpic (..), ReadyEpic (..))
@@ -368,6 +371,7 @@ import Facts.Workgraph.View.Slices (
     closedOn,
     drawnSliceLine,
     sliceLine,
+    sliceMoveText,
  )
 import Facts.Workgraph.View.Tasks (
     agentLost,

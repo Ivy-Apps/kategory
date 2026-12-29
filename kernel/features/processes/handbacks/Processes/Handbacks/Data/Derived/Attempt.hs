@@ -5,6 +5,7 @@ module Processes.Handbacks.Data.Derived.Attempt (
     Continuing (..),
     Settled (..),
     Checked (..),
+    ReadAhead (..),
 ) where
 
 import Data.Set (Set)
@@ -19,7 +20,9 @@ import Facts.Review.Api (
     Verification,
     VerifyRefusal,
  )
+import Facts.Review.Api qualified as DiffLines
 import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Verification
 import Run.Event (Event)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Id (AgentId, SpanId)
@@ -74,3 +77,9 @@ data Checked
     = Checked [(FindingId, Either VerifyRefusal Verification)]
     | Unread Text
     deriving stock (Eq, Show)
+
+-- | What a hand-back needs read before the lock, by the node its worker ran on.
+data ReadAhead
+    = NoneAhead
+    | VerdictsAhead Verification.VerifierGroup Checked
+    | SectionsAhead DiffLines.Sections

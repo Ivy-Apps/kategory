@@ -139,6 +139,29 @@ module Processes.Hooks.Api (
     -- * Commands
     hookInfo,
     listenerInfo,
+
+    -- * What a hook told
+    HookSpawn (..),
+    GrownContext (..),
+    HookHandback (..),
+
+    -- * What a spawn asks and logs
+    spawnCallOf,
+    verifierUnbriefed,
+    reviewerSlot,
+    reviewerUnplanned,
+    reviewerSpent,
+    spanStarted,
+    spanIn,
+
+    -- * A stop and its hand-back
+    HandbackSpan (..),
+    spanEnd,
+    handbackAsked,
+    stopTold,
+
+    -- * Spans bound to others
+    boundToOthers,
 ) where
 
 import Processes.Hooks.Data.Derived.Call (
@@ -166,6 +189,9 @@ import Processes.Hooks.Data.Derived.Job (
     Called (..),
     End (..),
     Gate (..),
+    GrownContext (..),
+    HookHandback (..),
+    HookSpawn (..),
     Job (..),
     LeadSkill (..),
     Send (..),
@@ -186,6 +212,7 @@ import Processes.Hooks.Logic.Binding (
     SpanLink (..),
     bindingFile,
     bindingIn,
+    boundToOthers,
     goalFile,
     keyOf,
     leadFile,
@@ -205,10 +232,14 @@ import Processes.Hooks.Logic.Binding (
  )
 import Processes.Hooks.Logic.Handback (
     Delivery (..),
+    HandbackSpan (..),
     HandbackVerdict (..),
     delivery,
     followedAt,
+    handbackAsked,
     handbackVerdict,
+    spanEnd,
+    stopTold,
     wantRun,
  )
 import Processes.Hooks.Logic.Hook (wants)
@@ -262,8 +293,15 @@ import Processes.Hooks.Logic.Source (
 import Processes.Hooks.Logic.Spawn (
     offAdvice,
     opensChild,
+    reviewerSlot,
+    reviewerSpent,
+    reviewerUnplanned,
+    spanIn,
     spanStartOf,
+    spanStarted,
+    spawnCallOf,
     spawnedAt,
+    verifierUnbriefed,
  )
 import Processes.Hooks.View.Command (hookInfo, listenerInfo)
 import Processes.Hooks.View.Event (modelIn, parseHookEvent, renderModel)

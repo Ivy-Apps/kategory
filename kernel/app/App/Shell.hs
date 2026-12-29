@@ -240,7 +240,6 @@ import Facts.Gaps.Api (
     OpenRoot (..),
     Scored (..),
     gapSameLine,
-    recordGapCommand,
  )
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
@@ -272,8 +271,10 @@ import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
     ConcernId,
     PostPlan (..),
+    Quoted (..),
     ReviewEvent (..),
     ReviewerMove (..),
+    Ruling (..),
     Shard (..),
     Tiered (..),
     VerdictBlock (..),
@@ -285,7 +286,9 @@ import Facts.Review.Api (
     foundVerdict,
     lockedNames,
     lockedReviewers,
+    quoteRefusalIn,
     renderBlock,
+    rulingOf,
     slotText,
  )
 import Facts.Review.Api qualified as Adr
@@ -309,7 +312,7 @@ import Facts.Workgraph.Api (
     SliceMove (..),
     WorkgraphEvent (..),
     recordGone,
-    sliceEndingText,
+    sliceMoveText,
     taskStateArgs,
  )
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
@@ -442,14 +445,24 @@ import Processes.Chief.View.Open qualified as OpenText (fixes, row)
 import Processes.Chief.View.RenderActs qualified as ActsText (row)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.RelayedAnswer qualified as RelayedAnswer
-import Processes.Handbacks.Api (Worked (..), failedPipe)
-import Processes.Handbacks.Data.Stored.Refusal (Refusal (..), refusalCase)
+import Processes.Handbacks.Api (
+    PipedIn (..),
+    ReadAhead (..),
+    Worked (..),
+    endedWithHandback,
+    endingOf,
+    failedPipe,
+    handbackFailure,
+    sectionsAhead,
+    tokenOf,
+    unloggedGaps,
+    verifierTold,
+ )
+import Processes.Handbacks.Data.Stored.Refusal (refusalCase)
 import Processes.Handbacks.Logic.Attempt qualified as Attempt
 import Processes.Handbacks.Logic.Handback (
     Handback (..),
     Typed (..),
-    areaNames,
-    handbackEnding,
     handbackWord,
     parseHandback,
     refusalText,
@@ -459,18 +472,21 @@ import Processes.Handbacks.Logic.Handback (
 import Processes.Handbacks.Logic.Handback qualified as Handback
 import Processes.Handover.Api (
     ContextLimits,
+    GoneUp (..),
     LaunchSite (..),
     Review (..),
+    relayOutcome,
+    relayPoll,
+    stillAtWork,
+    unreviewed,
     utf8Bytes,
  )
 import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
-    RelayRefusal (..),
     SelfResume (..),
     SpawnRefusal,
     Successor (..),
-    Tokens,
  )
 import Processes.Hooks.Api (
     Bind (..),
@@ -480,8 +496,12 @@ import Processes.Hooks.Api (
     Earlier (..),
     End (..),
     Gate (..),
+    GrownContext (..),
+    HandbackSpan (..),
     HandbackVerdict (..),
+    HookHandback (..),
     HookName (..),
+    HookSpawn (..),
     Job (..),
     LeadSkill (..),
     Lookup (..),
@@ -497,12 +517,14 @@ import Processes.Hooks.Api (
     aboutRun,
     bindingFile,
     bindingIn,
+    boundToOthers,
     callOf,
     delivery,
     drainOf,
     encodeReply,
     followedAt,
     goalFile,
+    handbackAsked,
     handbackRefusedSource,
     handbackVerdict,
     hookName,
@@ -526,6 +548,9 @@ import Processes.Hooks.Api (
     resolve,
     restartOf,
     resumePrompt,
+    reviewerSlot,
+    reviewerSpent,
+    reviewerUnplanned,
     runsNoStep,
     selfResumeSource,
     sessionDir,
@@ -536,18 +561,22 @@ import Processes.Hooks.Api (
     slotOf,
     slottedAgents,
     spanContinuedSource,
+    spanEnd,
     spanEndedSource,
     spanFile,
+    spanIn,
     spanLinkIn,
     spanOfCall,
-    spanReplacedSource,
-    spanStartOf,
+    spanStarted,
     spanStartedSource,
+    spawnCallOf,
     spawnedAt,
     stashFile,
     stopFile,
+    stopTold,
     storeRoot,
     toldOf,
+    verifierUnbriefed,
     wantRun,
     wants,
  )
@@ -1232,16 +1261,6 @@ spawnUnadmitted run toolCall =
                     ]
         Left _ -> Nothing
 
--- | The call of a lead's spawn, when it names one: the spawn hook may deny it.
-spawnCallOf :: Want -> Maybe ToolCallId
-spawnCallOf = \case
-    SpawnRole _ spawn _ _ -> (.toolCall) <$> spawn
-    ResumeRun _ -> Nothing
-    StartsSpan _ -> Nothing
-    Hook.HandedBack {} -> Nothing
-    SpanHandback {} -> Nothing
-    ContextGrew {} -> Nothing
-
 {- | The deadline @REVIEW_DEADLINE@ gives the run: none when unset. A
 value that is no deadline is refused, never read as none: a run would
 then outlive its job.
@@ -1555,14 +1574,6 @@ wantAt steps name call want bound linked = case want of
     StartsSpan _ -> atRun steps name call want bound
     ContextGrew {} -> atRun steps name call want bound
 
--- | How a hand-back of this text ends its agent's span: by the token its line 1 opens with, if any.
-endingOf :: Text -> SpanEnding
-endingOf message = handbackEnding (tokenOf message) message
-
--- | The token a hand-back of this text opens line 1 with, if any.
-tokenOf :: Text -> Maybe Handback.Token
-tokenOf message = either (const Nothing) (.token) (parseHandback message)
-
 {- | A hand-back no step of the run reads, its report its spawner's alone: it
 ends its worker's span ('Fold.returnOf'), at its node if it names one,
 whatever its report says (one with no token reads as ready). A role of no
@@ -1667,14 +1678,6 @@ reviewerTold stamp run role reviewer by ahead message =
             let failure = explainIn run.g run.state refused'
              in Just (failure.what <> " - " <> failure.why)
 
--- | The span ended with a hand-back in this log.
-endedWithHandback :: [Envelope] -> SpanId -> Bool
-endedWithHandback logged span' =
-    or
-        [ ended == span'
-        | OfEngine (SpanEnded ended (WithHandback _ _) _ _) <- map (.event) logged
-        ]
-
 {- | Ends the span so, logged once ('spanEndedSource') and only while it is
 open ('Fold.endSpan'): what was recorded, or why not.
 -}
@@ -1713,24 +1716,6 @@ endLinkedWith also session spanEnding usage link = do
                         (\_ written -> printed (aboutRun link.run (recordedLines written)))
                     )
                 )
-
-{- | The span's end so, with its id, when 'Fold.endSpan' takes it: logged
-once ('spanEndedSource'), and once more for a real hand-back replacing the
-hand-back-less end it had ('spanReplacedSource').
--}
-spanEnd ::
-    RunState ->
-    SpanId ->
-    SpanEnding ->
-    Event.Response ->
-    Maybe Sha ->
-    Maybe (Source, Event)
-spanEnd state span' spanEnding usage head' =
-    (endSource,) <$> Fold.endSpan state span' spanEnding usage head'
-  where
-    endSource
-        | State.spanOpen state span' = spanEndedSource state.run span'
-        | otherwise = spanReplacedSource state.run span'
 
 {- | A slice's worker stopped with its span, as @state slice stopped@
 records it: none when the span works no slice of the plan, so a brief
@@ -2159,32 +2144,6 @@ replayStash steps name slot = do
                 linked
     pure (handedBack <> stoppedSo)
 
--- | What a stashed hand-back asks of a run: none for an event that is no hand-back.
-handbackAsked :: Steps -> Hook.HookEvent -> Maybe Want
-handbackAsked steps event =
-    either (const Nothing) (>>= asked) (wants steps HandbackHook event)
-  where
-    asked = \case
-        Asks want -> Just want
-        Binds _ -> Nothing
-        Routes _ -> Nothing
-        Begins _ -> Nothing
-        Ends _ -> Nothing
-        Sends _ -> Nothing
-
--- | A stashed stop's closing message and usage: none for an event that is no stop.
-stopTold :: Hook.HookEvent -> Maybe (Maybe Text, Event.Response)
-stopTold = \case
-    Hook.AgentStop _ _ usage message _ _ -> Just (message, usage)
-    -- A failed agent's stashed error ends its span as a stop with no message.
-    Hook.AgentError {} -> Just (Nothing, Event.unreported)
-    Hook.SessionStart _ _ -> Nothing
-    Hook.BeforeTool {} -> Nothing
-    Hook.AfterTool {} -> Nothing
-    Hook.AgentStart _ -> Nothing
-    Hook.PromptExpansion {} -> Nothing
-    Hook.SessionEnded {} -> Nothing
-
 -- | The hook event stashed in this file, recorded by this act, then removed; one the act takes not is told.
 replayFile ::
     (Shell es) =>
@@ -2424,16 +2383,6 @@ bindStarting steps agent role slot =
                 )
         Nothing -> Job.Unprompted
 
--- | The spans these lines bind to an agent other than this one: theirs to keep.
-boundToOthers :: (Foldable t) => Key -> t Envelope -> Set SpanId
-boundToOthers key logged =
-    Set.fromList
-        [ spanId
-        | e <- toList logged
-        , OfEngine (SpanBound spanId bound) <- [e.event]
-        , AgentKey bound /= key
-        ]
-
 -- | A worker's start at a run, holding its span or not.
 workerAt ::
     Steps ->
@@ -2516,13 +2465,6 @@ runAnswer steps call found want = case want of
     -}
     ContextGrew toolCall called tokens ->
         Says <$> contextTold steps call found (GrownContext toolCall called tokens)
-
--- | A role the lead spawns, as its hook told it ('SpawnRole').
-data HookSpawn = HookSpawn
-    { role :: Maybe AgentRole
-    , origin :: Hook.Origin
-    , earlier :: Earlier
-    }
 
 -- | A lead's spawn, if its hook read one, and what is read for it before its run is locked.
 data SpawnReads = SpawnReads
@@ -2688,63 +2630,6 @@ sliceSent steps state spawn =
     , not (Slice.holds (State.fuelOf state) slice sent state.slices)
     ]
 
--- | The reviewer's slot a spawn's brief names, if its role takes one.
-reviewerSlot :: Steps -> Spawn -> Maybe Review.Slot
-reviewerSlot steps spawn = Reviewer.briefSlot (familyOf steps spawn.role) spawn.brief
-
-{- | A reviewer briefed for a slot the run's plan lacks, refused as it is
-recorded: the fold skips such a span, so the lead would never learn its
-brief names no slot.
--}
-reviewerUnplanned :: Reviewer.ReviewerWork -> Review.Slot -> Maybe State.Refusal
-reviewerUnplanned reviewers slot =
-    State.ReviewerRefused <$> Reviewer.unplanned slot reviewers
-
-{- | A reviewer's worker its slot takes no more, as one past its cap of
-workers, refused as it starts and never logged: the fold skips such a
-span ('Facts.Review.Logic.Evolve.spanned'), so an older log written under
-looser caps replays.
--}
-reviewerSpent :: RunState -> Review.Slot -> Maybe State.Refusal
-reviewerSpent state slot =
-    State.ReviewerRefused
-        <$> Reviewer.spent (State.fuelOf state) slot state.reviewers
-
-{- | A verifier spawned on a prompt the lead wrote itself, not its brief as
-printed, refused as it starts and never logged: the lead's own brief
-drops the gathered sources the verifier checks against.
--}
-verifierUnbriefed :: Steps -> Spawn -> Maybe State.Refusal
-verifierUnbriefed steps spawn =
-    State.VerifierUnbriefed
-        <$> Verifier.unbriefed (familyOf steps spawn.role) spawn.brief
-
-{- | The span a spawn starts. The caller's own span is the parent only in this
-run ('spanIn'). Its step is the run's before the batch: the step that
-spawned it, not one the spawn's own events move to.
--}
-spanStarted ::
-    Steps ->
-    Event.Harness ->
-    RunState ->
-    Maybe SpanLink ->
-    (Spawn, Checkout) ->
-    (Source, Event)
-spanStarted steps harness state parent (spawn, checkout) =
-    ( spanStartedSource state.run spawn.toolCall
-    , OfEngine
-        ( SpanStarted
-            ( spanStartOf
-                steps
-                harness
-                (spanIn state.run parent)
-                (askedAt state)
-                checkout
-                spawn
-            )
-        )
-    )
-
 -- | A subagent's own spawn: only its span is logged.
 subagentSpan :: (Shell es) => Steps -> Call -> RunId -> Spawn -> Eff es Answer
 subagentSpan steps call found spawn = do
@@ -2758,13 +2643,6 @@ subagentSpan steps call found spawn = do
             [spanStarted steps call.harness run.state parent (spawn, checkout)] of
             Left refusal -> ([], refusedText "spawn" run refusal)
             Right (written, _) -> (map (.envelope) written, "")
-
--- | A lead's context after a tool's call, as its hook told it ('ContextGrew').
-data GrownContext = GrownContext
-    { toolCall :: Maybe ToolCallId
-    , called :: Called
-    , tokens :: Tokens
-    }
 
 -- | What a lead's grown context says: its own line, then what the run it leads says.
 contextTold ::
@@ -2865,10 +2743,6 @@ hookAdvice steps reads' = adviceOf steps id reads'.facts reads'.told Nothing rea
 -- | A run as a hook or a command found it under its lock, and the stamp of the lines it logs there.
 data LockedRun = LockedRun Stamp Loaded
 
--- | The span a link names in this run: a span names none of another run.
-spanIn :: RunId -> Maybe SpanLink -> Maybe SpanId
-spanIn run = fmap (.spanId) . Monad.mfilter ((== run) . (.run))
-
 -- | A refusal of the run's own as a hook tells it.
 refusedText :: Text -> Loaded -> State.Refusal -> Text
 refusedText sub run = failureText sub . explainIn run.g run.state
@@ -2919,21 +2793,6 @@ resumeAnswer steps call found opened = do
         foldMap
             ("\n" <>)
             (Render.fuelBlock (runFlowName state.start.flow) =<< state.fuel)
-
--- | A step runner's hand-back, as its hook told it ('Hook.HandedBack').
-data HookHandback = HookHandback
-    { message :: Text
-    , agent :: Hook.Agent
-    , role :: AgentRole
-    , usage :: Event.Response
-    }
-
--- | What is read of a hand-back's span before its run is locked.
-data HandbackSpan = HandbackSpan
-    { link :: SpanLink
-    , head :: Maybe Sha
-    , ahead :: ReadAhead
-    }
 
 -- | A step runner's hand-back, recorded in the run found: its span is read first, then the run is locked.
 handbackAnswer ::
@@ -3279,14 +3138,6 @@ executeChief = \case
     CloseIssue closing -> saying $ chiefCloseIssue closing
     ArchiveRun run ended -> saying $ chiefArchive run ended
     ArchiveDead -> chiefArchiveDead
-
--- | A worker's hand-back piped in by hand: what its command line names, and its message.
-data PipedIn = PipedIn
-    { role :: AgentRole
-    , child :: Maybe RunId
-    , worked :: Maybe Worked
-    , message :: Text
-    }
 
 {- | @state handback@: the message on stdin recorded on the run here, then the
 worktrees of a run it ended removed.
@@ -3677,38 +3528,11 @@ checkVerdicts head' base files decisions verdicts = do
                 >>= maybe (pure NoBaseCommit) (fmap ReadAt . (`Git.fileAt` evidence.path))
         | otherwise = ReadAt <$> Git.fileAt head' evidence.path
 
--- | A verdict ruled on before any file is read, or the evidence it still must quote.
-data Ruling
-    = Ruled (Either Verification.VerifyRefusal Verification.Verification)
-    | ToQuote Verification.Evidence Verification.Verification
-
-rulingOf :: Maybe Finding.Decision -> Verification.Verification -> Ruling
-rulingOf decision verdict = case (Verification.verdictRefusal decision verdict, Verification.evidenceOf verdict) of
-    (Just refusal, _) -> Ruled (Left refusal)
-    (Nothing, Nothing) -> Ruled (Right verdict)
-    (Nothing, Just evidence) -> ToQuote evidence verdict
-
--- | The file a quote is read in: at a commit, or none as no base commit is known.
-data Quoted = NoBaseCommit | ReadAt Finding.FileAt
-
-quoteRefusalIn ::
-    Verification.Evidence -> Quoted -> Maybe Verification.VerifyRefusal
-quoteRefusalIn evidence = \case
-    NoBaseCommit -> Just (Verification.NoBase evidence)
-    ReadAt Finding.Absent -> Just (Verification.FileAbsent evidence)
-    ReadAt (Finding.Present fileLines) -> Verification.quoteRefusal evidence fileLines
-
 -- | Why the verdicts' check read nothing: the head did not fetch.
 newtype VerdictsUnread = VerdictsUnread Text
     deriving stock (Show)
 
 instance Exception VerdictsUnread
-
--- | What a hand-back needs read before the lock, by the node its worker ran on.
-data ReadAhead
-    = NoneAhead
-    | VerdictsAhead Verification.VerifierGroup Attempt.Checked
-    | SectionsAhead DiffLines.Sections
 
 {- | What this hand-back needs read, for the node the run names, the run
 read without the lock as 'reviewingHere' reads. None for no node, or a
@@ -3734,12 +3558,6 @@ readAhead runId nodeIn message =
         OnReviewer _ -> SectionsAhead <$> sectionsCited state.review message
         OnSlice _ -> pure NoneAhead
         OnNoNode -> pure NoneAhead
-
-sectionsAhead :: ReadAhead -> DiffLines.Sections
-sectionsAhead = \case
-    SectionsAhead sections -> sections
-    NoneAhead -> mempty
-    VerdictsAhead _ _ -> mempty
 
 {- | The sections of the diff file a reviewer's hand-back may count its lines
 in ('DiffLines.sourcePlace'), from the @ctx diff@ the gather took, which
@@ -3830,22 +3648,6 @@ verifierHandback run group ahead message =
             ("verifier " <> Verifier.groupText group)
             "no worker of this group is running: its hand-back is recorded, or the run never planted it"
             (pure "state next")
-
-{- | What a verifier's hand-back tells, and the verdicts it adds, by its
-group's findings and the verdicts logged before ('Attempt.settleVerdicts'):
-none for a group the run lacks.
--}
-verifierTold ::
-    RunState ->
-    ReadAhead ->
-    Text ->
-    Maybe ([Event], Event.Told)
-verifierTold state ahead message = case ahead of
-    VerdictsAhead group checks ->
-        Verifier.groupFindings group state.verifiers <&> \findings ->
-            Attempt.settleVerdicts findings state.review.verifications message checks
-    NoneAhead -> Nothing
-    SectionsAhead _ -> Nothing
 
 -- | The requirements the run's review is checked against, where it keeps them.
 reviewRequirements :: RequirementsAt ParentReview -> RunState -> Requirements
@@ -4619,14 +4421,6 @@ goneAlong run reason (new, result) =
         ByUser _ -> Nothing
         ByCaller _ -> Nothing
 
--- | A tasked child's handover on its way up: its parent, the child, its handover's line and reason.
-data GoneUp = GoneUp
-    { parent :: RunId
-    , child :: RunId
-    , at :: Natural
-    , reason :: Event.HandoverReason
-    }
-
 {- | The child's agent gone, appended to its parent's log under the parent's
 lock by an id hashed from the child's run and its handover's line: the same
 handover is appended once. A refusal or an outage does not fail the
@@ -4671,24 +4465,6 @@ reviewIndex beside rows bytesRead written after =
             (rows <> map (Log.dumpedRow . (.envelope)) written)
             after.state
             after.logged
-
-{- | A context handover refused until its caller saw the index its successor
-loads, shown above the fix: exit 2. The fix is its own command line, with
-@--reviewed@. The first line says the run is not handed over yet: the index
-holds a @handover <ref>@ line, which a lead that read no further took for
-the handover itself.
--}
-unreviewed :: Text -> Text -> Failure
-unreviewed index fix =
-    Showing
-        { exit = BadInput
-        , what =
-            "not handed over yet: review the index below, which your successor loads, then run the fix line, with --reviewed"
-        , why =
-            "promote what it must read and demote what went stale, with state retier <seq> --tier <tier>, then hand over"
-        , shown = index
-        , fixes = pure fix
-        }
 
 {- | What a handover says to run next. A context handover whose launcher
 starts the successor ends with the launch line @state next@ prints, so the
@@ -4758,17 +4534,6 @@ leadsWhileAtWork agents =
             <> agentsNamed agents
         )
         []
-
--- | A context handover refused while agents are at work, why so, the @state next@ its fix runs first, then these.
-stillAtWork :: Text -> Text -> [Text] -> Failure
-stillAtWork why prose more =
-    Showing
-        { exit = BadInput
-        , what = "agents are at work"
-        , why = why
-        , shown = ""
-        , fixes = ("state next" `commented` prose) :| more
-        }
 
 agentsNamed :: NonEmpty Relay.AtWork -> Text
 agentsNamed = Text.intercalate ", " . map Advice.atWorkName . toList
@@ -6913,54 +6678,6 @@ mainBranch = Branch "main"
 relayBase :: Branch
 relayBase = Branch ("origin/" <> Artifact.branchText mainBranch)
 
--- | What @state relay successor@ prints, or why it refuses.
-relayOutcome ::
-    RunId -> (Natural -> NonBlank) -> Relay.Relay -> Either Failure Text
-relayOutcome run title = \case
-    Relay.Relay n ->
-        Right
-            ( "relay: restart "
-                <> tshow n
-                <> " of run "
-                <> runIdText run
-                <> "\nsession name: "
-                <> nonBlankText (title n)
-                <> "\nresume with: "
-                <> resumeInit run
-                <> "\n"
-            )
-    Relay.NothingToRelay ->
-        Left
-            ( Failure
-                BadInput
-                ("no handover to relay in run " <> runIdText run)
-                "a successor starts once per handover"
-                ( pure
-                    "state handover --reason context --summary \"<s>\" --next \"<step>\", then rerun"
-                )
-            )
-    Relay.Refuse why ->
-        Left
-            ( uncurry
-                (Failure BadInput ("no successor for run " <> runIdText run))
-                (refusalOf why)
-            )
-  where
-    refusalOf = \case
-        StoppedRun ->
-            ( "the run is stopped (state stop)"
-            , pure ("the user resumes it by hand, if at all: " <> reopenInit run "\"<why>\"")
-            )
-        FinishedRun -> ("the run finished", pure "nothing to resume")
-        AgentsAtWork ->
-            ( "agents are at work: a fresh session would lose them"
-            , pure "wait for their hand-backs, record them, then rerun"
-            )
-        RestartCap ->
-            ( "the run restarted " <> tshow Relay.maxRestarts <> " times, the most it relays"
-            , pure ("ask the user: they resume it by hand with " <> resumeInit run)
-            )
-
 {- | @state relay ended <run>@: the predecessor session ended, logged once per
 successor launched. By the run's id: the predecessor's worktree may be gone
 once it ended.
@@ -7001,10 +6718,6 @@ relayAwait wait seconds =
     (held, notYet) = case wait of
         Relay.Bound -> ("the successor bound the run", "the successor did not bind the run")
         Relay.Idle -> ("the predecessor's turn ended", "the predecessor's turn did not end")
-
--- | How long @state relay await@ sleeps between two polls of the run.
-relayPoll :: NominalDiffTime
-relayPoll = 1
 
 {- | @state wake arm|ended|check@, on the run 'resumedRun' names: the
 session's, else the worktree's. Arming logs @wake_armed@ in a live run; a run
@@ -7571,16 +7284,6 @@ raisedFrom flow review cid input = do
                     finding.location
                 )
     diffPaths = Set.fromList (map (.path) (ReviewLog.diffFiles review))
-
--- | A slice's move as @state slice@ spells it, its version after a spawn.
-sliceMoveText :: SliceMove -> Text
-sliceMoveText = \case
-    WorkerSent version -> "spawned v" <> tshow version
-    WorkerStopped -> "stopped"
-    WorkerEnded version end _ ->
-        "handed back v" <> tshow version <> " " <> sliceEndingText end
-    SliceMerged sha _ -> "merged " <> shaText sha
-    WorktreeCut worktree -> "worktree " <> Text.pack (absPathText worktree)
 
 -- | What a command needs, read before the lock.
 data CommandReads = CommandReads
@@ -8448,59 +8151,6 @@ typedAlready state child typed = sliceHeld <|> childHeld
         Monad.guard (null typed.events)
         over <- find (Handback.childOver state) child
         Just (heldAlready ("child " <> runIdText over <> " handed back"))
-
-{- | Each malformed @Gap:@ line, which logs no gap and never refuses its
-hand-back: its text, the words it lacks and the fix that logs it.
--}
-unloggedGaps :: [Gap.GapLine] -> Text
-unloggedGaps gapLines =
-    Text.concat
-        [ "gap not logged: "
-            <> Gap.gapTextText text
-            <> ", its words not "
-            <> Gap.gapLineRule
-            <> "\nfix: "
-            <> recordGapCommand text
-            <> "\n"
-        | Gap.Malformed text <- gapLines
-        ]
-
--- | Why this role's hand-back records nothing, with its fix: the hook and @state handback@ both tell it.
-handbackFailure ::
-    RunState -> AgentRole -> Maybe RunId -> Handback.Refusal -> Failure
-handbackFailure state role child refusal =
-    Failure BadInput "the hand-back" (refusalText refusal) (pure (fixOf refusal))
-  where
-    fixOf = \case
-        NoToken -> again "a token added as line 1"
-        NoArea _ -> again ("its Touches: line bare names only, comma-separated: " <> areaNames)
-        -- The shape the simplify_pr row's task asks for (flows/steps.nix), the sha
-        -- filled in. A Shell MainSpec test fails when the two differ.
-        NoSimplified head' ->
-            again
-                ( "READY on line 1, then a blank line, then Simplified: "
-                    <> maybe "<head sha>" shaText head'
-                    <> " as the last line"
-                )
-        {- A tasked child awaits only CI or a merge: an AWAIT of anything else
-        (its own handover) reads as its agent gone. An untasked child's hand-back ends it. -}
-        NotAwaitable _ named ->
-            maybe
-                "state help"
-                recordGone
-                (find (isJust . Fold.childRefIn state) (named <|> child))
-        Why _ -> "state help"
-    -- The hook calls this too: a strict run's fix pipes nothing in.
-    again what =
-        failedHandback
-            (strictness state.start)
-            ( "state handback "
-                <> roleText role
-                <> foldMap ((" --child " <>) . runIdText) child
-                <> " < <the hand-back, "
-                <> what
-                <> ">"
-            )
 
 {- | What @state next@ records and prints, and the advice's action: what GitHub
 and the run's Fuel already decide is recorded first, then the advice: its line,

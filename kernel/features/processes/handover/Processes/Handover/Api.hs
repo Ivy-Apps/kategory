@@ -109,6 +109,19 @@ module Processes.Handover.Api (
     RelayAsk (..),
     LaunchSite (..),
     relayInfo,
+
+    -- * A tasked child's handover on its way to its parent
+    GoneUp (..),
+
+    -- * How often a relay polls
+    relayPoll,
+
+    -- * What a relay prints
+    relayOutcome,
+
+    -- * Why a handover is refused, with its fix
+    unreviewed,
+    stillAtWork,
 ) where
 
 import Processes.Handover.Data.Derived.Drain (
@@ -119,6 +132,7 @@ import Processes.Handover.Data.Derived.Drain (
     Mode (..),
     Owing (..),
  )
+import Processes.Handover.Data.Derived.GoneUp (GoneUp (..))
 import Processes.Handover.Data.Derived.Packet (
     Cost (..),
     Digest (..),
@@ -173,6 +187,7 @@ import Processes.Handover.Logic.Relay (
     predecessorEnded,
     relay,
     relayLogged,
+    relayPoll,
  )
 import Processes.Handover.Logic.Spawn (
     childLeadRoom,
@@ -222,4 +237,5 @@ import Processes.Handover.View.Packet (
     loadingRule,
     usefulTier,
  )
-import Processes.Handover.View.Relay (endingCommand, launchLine)
+import Processes.Handover.View.Refusal (stillAtWork, unreviewed)
+import Processes.Handover.View.Relay (endingCommand, launchLine, relayOutcome)

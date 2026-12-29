@@ -38,10 +38,12 @@ module Processes.Handover.Logic.Relay (
     endWaitHolds,
     origin,
     maxRestarts,
+    relayPoll,
 ) where
 
 import Data.List (find)
 import Data.Maybe (listToMaybe)
+import Data.Time (NominalDiffTime)
 import Engine.Run.Stored.Event (EngineEvent (SessionStarted), Session (..))
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Derived.Drain (Drain (..))
@@ -153,3 +155,7 @@ origin events =
         | OfEngine (SessionStarted session) <- events
         , Just dir <- [session.launchDir]
         ]
+
+-- | How long @state relay await@ sleeps between two polls of the run.
+relayPoll :: NominalDiffTime
+relayPoll = 1

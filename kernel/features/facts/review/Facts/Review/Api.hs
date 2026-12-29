@@ -530,6 +530,12 @@ module Facts.Review.Api (
     -- * Refusals
     explainReview,
     explainReviewer,
+
+    -- * The ruling on a verdict
+    Ruling (..),
+    rulingOf,
+    Quoted (..),
+    quoteRefusalIn,
 ) where
 
 import Facts.Review.Data.Derived.PostPlan (
@@ -785,6 +791,8 @@ import Facts.Review.Logic.Clamp (
 import Facts.Review.Logic.Conversation (render)
 import Facts.Review.Logic.Decide (
     LineAtHead (LineAtHead),
+    Quoted (..),
+    Ruling (..),
     TriageRefusal (..),
     VerifyRefusal (..),
     deferrable,
@@ -796,7 +804,9 @@ import Facts.Review.Logic.Decide (
     plannable,
     planting,
     quoteRefusal,
+    quoteRefusalIn,
     renderRefusal,
+    rulingOf,
     shardsFit,
     spent,
     triageRefusal,

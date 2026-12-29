@@ -826,6 +826,7 @@ library processes-handbacks
     Processes.Handbacks.Logic.Attempt
     Processes.Handbacks.Logic.Child
     Processes.Handbacks.Logic.Done
+    Processes.Handbacks.Logic.Ending
     Processes.Handbacks.Logic.Handback
     Processes.Handbacks.Logic.Refusal
     Processes.Handbacks.Logic.Step
@@ -833,6 +834,7 @@ library processes-handbacks
     Processes.Handbacks.Logic.Typing
     Processes.Handbacks.View.Command
     Processes.Handbacks.View.Lines
+    Processes.Handbacks.View.Refusal
 
   build-depends:
     , containers
@@ -868,6 +870,7 @@ library processes-handover
   exposed-modules:
     Processes.Handover.Api
     Processes.Handover.Data.Derived.Drain
+    Processes.Handover.Data.Derived.GoneUp
     Processes.Handover.Data.Derived.Packet
     Processes.Handover.Data.Derived.Relay
     Processes.Handover.Logic.Context
@@ -881,6 +884,7 @@ library processes-handover
     Processes.Handover.View.Context
     Processes.Handover.View.Drain
     Processes.Handover.View.Packet
+    Processes.Handover.View.Refusal
     Processes.Handover.View.Relay
 
   build-depends:

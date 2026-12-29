@@ -61,6 +61,25 @@ module Processes.Handbacks.Api (
     Worked (..),
     handbackInfo,
     failedPipe,
+
+    -- * What a hand-back needs read ahead
+    ReadAhead (..),
+
+    -- * What was read ahead, and what a verifier tells
+    sectionsAhead,
+    verifierTold,
+
+    -- * How a hand-back ends its agent's span
+    endingOf,
+    tokenOf,
+    endedWithHandback,
+
+    -- * A hand-back piped in
+    PipedIn (..),
+
+    -- * Why a hand-back records nothing or logs no gap, with the fix
+    unloggedGaps,
+    handbackFailure,
 ) where
 
 import Processes.Handbacks.Data.Derived.Attempt (
@@ -68,6 +87,7 @@ import Processes.Handbacks.Data.Derived.Attempt (
     Checked (..),
     Continuing,
     Cover (..),
+    ReadAhead (..),
     Settled (..),
  )
 import Processes.Handbacks.Data.Derived.Handback (
@@ -88,15 +108,18 @@ import Processes.Handbacks.Logic.Attempt (
     continuing,
     cover,
     kernelDrop,
+    sectionsAhead,
     settleAttempt,
     settleVerdicts,
     verdictsOf,
+    verifierTold,
  )
 import Processes.Handbacks.Logic.Child (
     childGone,
     childOver,
     typeDirectHandback,
  )
+import Processes.Handbacks.Logic.Ending (endedWithHandback, endingOf, tokenOf)
 import Processes.Handbacks.Logic.Handback (
     handoverHandback,
     lineOneWord,
@@ -117,7 +140,9 @@ import Processes.Handbacks.Logic.TokenLine (
 import Processes.Handbacks.Logic.Typing (typeHandback)
 import Processes.Handbacks.View.Command (
     HandedBack (..),
+    PipedIn (..),
     Worked (..),
     handbackInfo,
  )
 import Processes.Handbacks.View.Lines (failedPipe)
+import Processes.Handbacks.View.Refusal (handbackFailure, unloggedGaps)

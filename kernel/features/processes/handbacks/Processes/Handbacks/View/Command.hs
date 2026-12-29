@@ -3,11 +3,12 @@ module Processes.Handbacks.View.Command (
     HandedBack (..),
     Worked (..),
     handbackInfo,
+    PipedIn (..),
 ) where
 
 import Control.Applicative (optional, (<|>))
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole, roleText)
+import Engine.Graph.Flow (AgentRole (..), roleText)
 import Facts.Review.Api (Slot (..), VerifierGroup, groupOf, roleOf, slotOf)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
@@ -78,3 +79,11 @@ reviewerWorked role raw =
                             <> raw
                         )
                     )
+
+-- | A worker's hand-back piped in by hand: what its command line names, and its message.
+data PipedIn = PipedIn
+    { role :: AgentRole
+    , child :: Maybe RunId
+    , worked :: Maybe Worked
+    , message :: Text
+    }
