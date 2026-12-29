@@ -113,8 +113,8 @@ import Facts.Review.Api qualified as Adr
 import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api (EpicMove (..), Retrying (..), WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
+import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api qualified as Relay
@@ -590,7 +590,7 @@ namedEvent g state reviewed judged touched worktreeHead n = \case
             <*> refusedAs
                 ( Bifunctor.first
                     (State.SliceRefused . Work.SpanGraph)
-                    (Work.known Slice.kind slice state.slices)
+                    (Work.known Slice.sliceKind slice state.slices)
                 )
     MovesSlice slice move ->
         Right . OfWorkgraph . SliceMoved slice . move $

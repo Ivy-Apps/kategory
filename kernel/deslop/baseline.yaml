@@ -47,7 +47,6 @@
 - kernel#a-feature-has-one-door#lib/app/App/Shell/Commit
 - kernel#a-feature-has-one-door#lib/app/App/Shell/Handback
 - kernel#a-feature-has-one-door#lib/app/App/Shell/HookStart
-- kernel#a-feature-has-one-door#lib/app/App/Shell/PlanOf
 - kernel#a-feature-has-one-door#lib/app/App/Shell/Plans
 - kernel#a-feature-has-one-door#lib/app/App/Shell/Replay
 - kernel#a-feature-has-one-door#lib/app/App/Store/Log
