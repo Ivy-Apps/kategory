@@ -19,6 +19,7 @@ import Engine.Store.Effects.Impl.Sql qualified as Sql
 import Engine.Store.Effects.Log
 import Engine.Store.Open (OpenRefusal)
 import Engine.Store.Projection (Projections)
+import Engine.Store.Reader (Reader (..))
 
 runLogIO ::
     (Error OpenRefusal :> es, IOE :> es) =>

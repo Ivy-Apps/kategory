@@ -475,7 +475,9 @@ spec = describe "Facts.Review.Data.Stored.Finding" $ do
         it "spells a part's marker with its head, progress, place and comment count" $
             map
                 (fmap renderMarker)
-                [ PartMarker sha round2 (InProgress Triaged) <$> partIndex 1 2 <*> pure Uncounted
+                [ PartMarker sha round2 (InProgress TriagedStage)
+                    <$> partIndex 1 2
+                    <*> pure Uncounted
                 , PartMarker sha round2 Complete <$> partIndex 2 2 <*> pure (Counted 3)
                 ]
                 `shouldBe` map

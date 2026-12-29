@@ -11,7 +11,7 @@ import Data.Map.Strict (Map)
 import Facts.Notes.Data.Stored.Instruction (Instruction, InstructionKind)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt)
 import Numeric.Natural (Natural)
-import Shared.Stored.IJson (IJson)
+import Shared.Stored.Codec (IJson)
 import Shared.Stored.StepArtifact (NonBlank)
 import Shared.Stored.Tier (Tier)
 

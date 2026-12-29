@@ -20,7 +20,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (roleText)
+import Engine.Graph.Stored.AgentRole (roleText)
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..))
 import Engine.Run.Stored.Span (SpanEnding (..), SpanStart (..), toldWord)

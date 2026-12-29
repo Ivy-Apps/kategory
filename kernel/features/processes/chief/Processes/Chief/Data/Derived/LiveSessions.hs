@@ -1,8 +1,8 @@
 {- | The sessions a harness runs right now, as its session program told.
 
-No log gives this listing, though @Derived@ holds what a log gives. It sits here
-because it is plain data the kernel never saves: @Stored@ would call it saved,
-and in @Logic@ the double of the sessions could not import it.
+No log gives this listing. @Data/Derived@ holds plain data the kernel never
+saves, from a log or not. @Stored@ would call it saved, and in @Logic@ the
+double of the sessions could not import it.
 -}
 module Processes.Chief.Data.Derived.LiveSessions (
     Listing (..),

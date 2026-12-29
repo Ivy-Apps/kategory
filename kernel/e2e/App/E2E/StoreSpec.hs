@@ -5,6 +5,14 @@ module App.E2E.StoreSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
+import App.E2E.Testlib.StoreRows (
+    OlderEvent (..),
+    appendByHand,
+    olderEvent,
+    olderOf,
+    storedRows,
+ )
+import App.Testlib.Projected (projectionRows, projectionTables, relationsHeld)
 import Control.Monad (replicateM_, void)
 import Data.Aeson (Value (Number, String), object, (.=))
 import Data.Aeson qualified as Aeson
@@ -21,7 +29,6 @@ import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Engine.Store.Effects.Impl.Connection (busyWait)
 import Engine.Store.Relation qualified as Relation
-import Run.Testlib.Projected (projectionRows, projectionTables, relationsHeld)
 import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Show (jsonText)
 import Shared.Testlib.Concurrently (allAtOnce, bothAtOnce)
@@ -61,8 +68,8 @@ spec = stateSpec $ \bin hookBin -> do
                     elsewhere <- worktree repo "w1"
                     let other = elsewhere {notes = repo.root </> "n1"}
                     otherRun <- startedRun bin other
-                    appendByHand repo run 2 bad
-                    before <- storedRows repo run
+                    appendByHand (storeOf repo) run 2 bad
+                    before <- storedRows (storeOf repo) run
 
                     for_ [("next", []), ("show", []), ("record", ["fuel.set", "max"])] $ \(sub, args) -> do
                         refused <- state bin repo (sub : args)
@@ -83,7 +90,7 @@ spec = stateSpec $ \bin hookBin -> do
                                        )
                     worked <- driveOn bin other [Record ["fuel.set", "max"]]
 
-                    storedRows repo run `shouldReturn` before
+                    storedRows (storeOf repo) run `shouldReturn` before
                     runOf bin other `shouldReturn` otherRun
                     worked `shouldSatisfy` any ("fuel.set -> " `Text.isPrefixOf`)
 
@@ -146,7 +153,7 @@ spec = stateSpec $ \bin hookBin -> do
     it "dumps a row it cannot read raw, its columns as stored" $ \repo -> do
         _ <- drive bin repo []
         run <- runOf bin repo
-        appendByHand repo run 2 olderEvent
+        appendByHand (storeOf repo) run 2 olderEvent
         rows <- dumpOf bin repo run
         drop 1 rows
             `shouldBe` [ "{\"run_id\":\""
@@ -179,7 +186,7 @@ spec = stateSpec $ \bin hookBin -> do
                     , OlderEvent 1 "focused" "{\"request\":\"r2\"}"
                     ]
                 )
-                (uncurry (appendByHand repo "chief-run"))
+                (uncurry (appendByHand (storeOf repo) "chief-run"))
             runs <-
                 called bin repo ["sql", "SELECT id, flow FROM runs ORDER BY created_at"]
             tasks <- called bin repo ["tasks"]
@@ -202,7 +209,7 @@ spec = stateSpec $ \bin hookBin -> do
                 , OlderEvent 1 "target" "{}"
                 ]
             )
-            (uncurry (appendByHand repo run))
+            (uncurry (appendByHand (storeOf repo) run))
         tasks <- state bin repo ["tasks"]
         (tasks.code, tasks.err) `shouldBe` (0, [])
 
@@ -216,7 +223,9 @@ spec = stateSpec $ \bin hookBin -> do
                 SQLite.execute_
                     c
                     "INSERT INTO runs (id, flow, notes_dir, created_at) VALUES ('old-review', 'review', '/elsewhere/old-review','2026-11-13T00:00:00.000Z')"
-            for_ (zip [1 ..] rows) (uncurry (appendByHand repo "old-review") . fmap olderOf)
+            for_
+                (zip [1 ..] rows)
+                (uncurry (appendByHand (storeOf repo) "old-review") . fmap olderOf)
             reports <- traverse (\name -> state bin repo ["report", name]) ["runs", "steps"]
             [(ran.code, ran.err) | ran <- reports] `shouldBe` replicate 2 (0, [])
             oldRows <- dumpOf bin repo "old-review"
@@ -541,7 +550,7 @@ spec = stateSpec $ \bin hookBin -> do
                         , Just (String kind) <- field "type" row
                         , Just payload <- field "data" row ->
                             appendByHand
-                                repo
+                                (storeOf repo)
                                 "00010203"
                                 (truncate n)
                                 (OlderEvent 1 kind (jsonText payload))

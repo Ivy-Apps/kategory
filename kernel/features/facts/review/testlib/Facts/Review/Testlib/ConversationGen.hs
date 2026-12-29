@@ -50,7 +50,7 @@ GitHub stamps them.
 -}
 genConversation :: Gen Text -> Gen Conversation
 genConversation genBody =
-    Conversation
+    ReadConversation
         <$> Gen.list (Range.linear 0 4) (Entry <$> Gen.enumBounded <*> genTrusted genBody)
         <*> Gen.list (Range.linear 0 3) (genThread genBody)
         <*> Gen.list (Range.linear 0 2) (genBot genBody)
@@ -197,7 +197,7 @@ something of each kind left out.
 -}
 limiterConversation :: Conversation
 limiterConversation =
-    Conversation
+    ReadConversation
         { entries =
             [ Entry PrComment (member "alice" 0 "Why not Redis?" Shown)
             , Entry ReviewBody (member "bob" 30 "Looks fine, one nit." Shown)

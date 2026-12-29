@@ -20,6 +20,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
+import Shared.Stored.Codec (taskEncoding)
 import Shared.Stored.FlowName (FlowName (..), flowText)
 import Shared.Stored.Fuel (Fuel (..), fuelName)
 import Shared.Stored.Id (TaskRef (..))
@@ -39,7 +40,6 @@ import Shared.Stored.StepArtifact (
     planName,
     repoText,
     shellPathText,
-    taskEncoding,
     taskIdText,
     topicText,
     urlText,

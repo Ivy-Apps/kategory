@@ -6,8 +6,8 @@ import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (Link (..), Parent (..), Principal (..))
 import Engine.Run.Stored.Span (

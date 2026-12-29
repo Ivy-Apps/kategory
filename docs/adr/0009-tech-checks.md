@@ -11,7 +11,7 @@ x86_64-linux, and aarch64-linux is supported too.
 ## Decision
 
 - **Groups are a name prefix.** Each check is `<tech>-<kind>`, such as
-  `shell-actionlint`, in `programs/tech-checks/`. `checks.<system>.<name>`
+  `shell-actionlint`, in `tools/tech-checks/`. `checks.<system>.<name>`
   must be a derivation, so a nested group is not possible: the prefix is the
   group.
 - **`just tech <tech>`** builds every `<tech>-*` check for this system. It
@@ -28,7 +28,7 @@ x86_64-linux, and aarch64-linux is supported too.
   runs. It also runs what is no flake check: statix, deadnix, Deslop, the
   format check and `nix flake check --no-build --all-systems`.
 - **No path filter on `tech`.** It would have to list `flake.lock`,
-  `flake.nix` and `programs/tech-checks/` too, and forgetting one hides a
+  `flake.nix` and `tools/tech-checks/` too, and forgetting one hides a
   failure.
 - **The `arm` job builds the same checks on aarch64-linux**, on main and on a
   manual run. On a pull request it builds only when `flake.lock` or
@@ -40,7 +40,7 @@ x86_64-linux, and aarch64-linux is supported too.
 - **`ci-ok`** needs `tech`, `arm` and `guards`, and is the one status check
   branch protection requires. Every job sets `allow-import-from-derivation = false`.
 - **One formatter door.** `formatter` is `pkgs.treefmt.withConfig` in
-  `programs/tech-checks/formatter.nix`. A language adds an entry, not a flake
+  `tools/tech-checks/formatter.nix`. A language adds an entry, not a flake
   input or a git hook, and `just format --ci` in `just check` enforces all of
   them.
 
@@ -51,7 +51,7 @@ x86_64-linux, and aarch64-linux is supported too.
 no `{{ }}` on a sudo line), `shell-limits`, `shell-script-tests` (every bats
 suite, each running the `.sh` beside it with stubs for what it calls) and
 `shell-embedded` (the `writeShellApplication` wrappers no other check builds).
-The lint rules live in `programs/shell-check`, shared with
+The lint rules live in `tools/shell-check`, shared with
 `writeShellApplication`. `shell-script-tests` and `shell-embedded` exist on
 Linux only, as `llm-agents` has no x86_64-darwin package.
 
@@ -88,7 +88,7 @@ the root `pyproject.toml`.
 - `bash_corpus.py` holds what `bash_commands.parse` must read, and `bash -n`
   judges each parse verdict. shfmt's JSON is no stable format and a guard
   fails open on a broken adapter, so this table catches a shfmt change. It
-  needs real shfmt: `programs/agents/conftest.py` takes it from `$SHFMT`.
+  needs real shfmt: the root `conftest.py` takes it from `$SHFMT`.
 - `analyze.py` reads Bash with regexes, since a single stdlib file cannot
   import the adapter. A differential test in `test_analyze.py` compares it
   with shfmt's reading; a difference is allowlisted with its reason, and an
@@ -101,7 +101,7 @@ the root `pyproject.toml`.
 
 ### TypeScript
 
-`ts-lint`, `ts-types` and `ts-test` cover `programs/playwright`.
+`ts-lint`, `ts-types` and `ts-test` cover `apps/playwright`.
 
 - `verbatimModuleSyntax` refuses `import` in a CommonJS file, so the sources
   are ES modules. The compiled packages sit side by side in

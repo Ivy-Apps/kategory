@@ -11,6 +11,8 @@ module App.Shell.HookAnswer (
 ) where
 
 import App.Command (failureText)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Next (Advice (..), Facts (..), handsBackOn, nothingRead)
 import App.Render qualified as Render
 import App.Resume qualified as Resume
@@ -51,14 +53,10 @@ import App.Shell.HookStart (
     workerStarted,
  )
 import App.Shell.OnRun (Ran (..), leaving, onLog, onRunLog, runWorktreesRemoved)
-import App.Shell.Program (
-    Shell,
- )
+import App.Shell.Program (Shell)
 import App.Shell.Replay (standingRun, startedAs, unreadText, worktreeOf)
 import App.Shell.Settled (relayEnding, settledAdvice)
 import App.Show (beginText, showRun)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Monad qualified as Monad
 import Data.ByteString qualified as BS
@@ -74,7 +72,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Effectful (Eff, (:>))
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Engine.Run.Stored.Span (Model, SpanEnding (NoHandback))
@@ -83,10 +81,9 @@ import Facts.Usage.Api (parseUsageRow)
 import Facts.Usage.Api qualified as Usage
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api (endingOf)
-import Processes.Handover.Api (drainPace)
+import Processes.Handover.Api (SelfResume (..), drainPace)
 import Processes.Handover.Api qualified as Handover
 import Processes.Handover.Api qualified as Relay
-import Processes.Handover.Data.Stored.SelfResume (SelfResume (..))
 import Processes.Hooks.Api (
     Answer (..),
     Bind (..),
@@ -134,7 +131,7 @@ import Processes.Hooks.Api (
     wantRun,
  )
 import Processes.Hooks.Api qualified as Hook
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Api qualified as Observation
 import Processes.Hooks.Workflows.Slot (
     callerBinding,
     ledRun,
@@ -278,7 +275,7 @@ markLead call skill =
         writeWhole (leadFile slot) (leadSkillName skill <> "\n")
 
 {- | Keeps the goal typed with a lead skill in the caller's slot, for the
-bind of its @state init@ to log ('sessionBound'). A take-over, or no words,
+bind of its @state init@ to log ('App.Shell.HookStart.sessionBound'). A take-over, or no words,
 removes an older one, so a stale goal never reaches a run. A disk error is
 told.
 -}
@@ -290,7 +287,7 @@ stashGoal call typed =
         Nothing -> FileSystem.removeFile (goalFile slot)
 
 {- | Keeps the model a session started with in the caller's slot, for the
-bind of its @state init@ to log ('sessionBound'): the session starts before
+bind of its @state init@ to log ('App.Shell.HookStart.sessionBound'): the session starts before
 its run does. A start that names none removes an older one. A disk error is
 told.
 -}
@@ -367,7 +364,7 @@ wantAt steps name call want bound linked = case want of
     StartsSpan _ -> atRun steps name call want bound
     ContextGrew {} -> atRun steps name call want bound
 
-{- | Ends the span so, logged once ('spanEndedSource') and only while it is
+{- | Ends the span so, logged once ('Processes.Hooks.Logic.Source.spanEndedSource') and only while it is
 open ('Fold.endSpan'): what was recorded, or why not.
 -}
 endLinked ::
@@ -612,7 +609,7 @@ agentEnded steps session under agent =
             [Hook.agentReturnedSource run.state.run agent]
             (noted (maybeToList (Fold.agentEndedIn run.state child agent)))
 
--- | Whether the run's @state next@ hands it back now, read with no GitHub facts: what it delivers ('handsBack').
+-- | Whether the run's @state next@ hands it back now, read with no GitHub facts: what it delivers ('App.Next.handsBack').
 handsBackNow :: Steps -> Stamp -> Loaded -> Bool
 handsBackNow steps stamp run = handsBackOn settled.state.start advice.action
   where
@@ -621,7 +618,7 @@ handsBackNow steps stamp run = handsBackOn settled.state.start advice.action
 {- | The hand-back, then the stop, stashed in a subagent's slot, recorded
 where its binding and span are now, each then removed; nothing when none is.
 Recorded twice when two hooks replay them at once, each is logged once
-('loggedAlready', 'spanEndedSource'), and a stop after its hand-back ends no
+("Processes.Hooks.Logic.Source"'s 'loggedAlready' and 'spanEndedSource'), and a stop after its hand-back ends no
 span.
 -}
 replayStash :: (Shell es) => Steps -> HookName -> Slot -> Eff es Text

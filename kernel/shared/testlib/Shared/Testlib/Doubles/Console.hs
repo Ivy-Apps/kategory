@@ -5,13 +5,14 @@ module Shared.Testlib.Doubles.Console (
     Stdout (..),
     Streams (..),
     runConsoleCaptured,
+    interceptingConsole,
 ) where
 
 import Data.ByteString (ByteString)
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (reinterpret)
+import Effectful.Dispatch.Dynamic (interpose, passthrough, reinterpret)
 import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, modify, runState, state)
 import Shared.Effects.Console (Console (..), StdoutKind (..))
@@ -49,3 +50,13 @@ kindOf = \case
     ToFile -> NotFifo
     ToPipe -> Fifo
     ToFullDisk -> NotFifo
+
+{- | The console as this handler answers: it takes each call, and the console
+below, to pass a call on to.
+-}
+interceptingConsole ::
+    (Console :> es) =>
+    (forall m b. (Console m b -> Eff es b) -> Console m b -> Eff es b) ->
+    Eff es a ->
+    Eff es a
+interceptingConsole handler = interpose $ \env -> handler (passthrough env)

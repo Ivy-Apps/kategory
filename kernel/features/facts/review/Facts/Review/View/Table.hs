@@ -47,7 +47,6 @@ import Facts.Review.Data.Stored.Finding (
     roundNumber,
     severityName,
  )
-import Facts.Review.Data.Stored.Finding qualified as Review
 import Facts.Review.Data.Stored.Raise (RaisedIn (..))
 import Facts.Review.Data.Stored.Reviewer (
     ReviewerId,
@@ -56,6 +55,7 @@ import Facts.Review.Data.Stored.Reviewer (
  )
 import Facts.Review.Data.Stored.Slot (ShardRef, Slot (..), shardRefText)
 import Shared.Stored.FilePath (lineNumber, pathText)
+import Shared.Stored.FilePath qualified as Review (Path)
 import Shared.Stored.Id (RunId, SpanId (..))
 import Shared.Stored.StepArtifact (nonBlankText)
 

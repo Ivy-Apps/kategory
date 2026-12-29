@@ -9,6 +9,7 @@ module App.Shell.Handover (
 ) where
 
 import App.Command (NextFormat (..), WakeStep (..))
+import App.Effects.Log (Appending (..), eventsOnly)
 import App.Next (deliver)
 import App.Next qualified as Advice
 import App.Resume (missingOf)
@@ -67,7 +68,6 @@ import App.Shell.Reading (
 import App.Shell.Replay (worktreeOf)
 import App.Shell.Settled (relayEnding)
 import App.Shell.Takeover (afterPages, nextStep)
-import App.Store.Log (Appending (..), eventsOnly)
 import Control.Exception (IOException)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
@@ -106,6 +106,7 @@ import Processes.Handbacks.Api (failedPipe)
 import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api (
     GoneUp (..),
+    Handover (..),
     ItemRef (..),
     LastCommand (..),
     LaunchSite (..),
@@ -114,6 +115,8 @@ import Processes.Handover.Api (
     LogPoint (..),
     Note (..),
     Review (..),
+    SelfResume (..),
+    Successor (..),
     costText,
     drainPace,
     itemName,
@@ -127,14 +130,9 @@ import Processes.Handover.Api (
     stillAtWork,
  )
 import Processes.Handover.Api qualified as Relay
-import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Processes.Handover.Data.Stored.SelfResume (
-    SelfResume (..),
-    Successor (..),
- )
 import Processes.Hooks.Api (drainOf, loggedAlready)
 import Processes.Hooks.Api qualified as Hook
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Api qualified as Observation
 import Run.Commands (failedHandback, resumeInit)
 import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.Fold qualified as Fold

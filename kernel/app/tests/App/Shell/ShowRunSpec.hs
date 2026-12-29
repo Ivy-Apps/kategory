@@ -5,7 +5,7 @@ import App.Testlib.World
 import Data.IORef (IORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
 import Engine.Run.Stored.Span (
     SpanEnding (WithHandback),

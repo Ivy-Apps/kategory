@@ -11,7 +11,6 @@ module Processes.Handbacks.Logic.Step (
 import Control.Applicative ((<|>))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
-import Engine.Graph.Flow (AgentRole, roleText)
 import Engine.Graph.Graph (
     GroupAt (..),
     Metered (..),
@@ -19,7 +18,9 @@ import Engine.Graph.Graph (
     OpenGraph (..),
     Place (..),
  )
-import Engine.Graph.Step (SomeStep (..), StateName, stateNameText, stepName)
+import Engine.Graph.Step (SomeStep (..), stepName)
+import Engine.Graph.Stored.AgentRole (AgentRole, roleText)
+import Engine.Graph.Stored.StateName (StateName, stateNameText)
 import Facts.Gaps.Api (GapArea (..), GapEvent (Gapped), GapLine, lineGap)
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
 import Run.Catalog (AnyStep (..), stepNamed)

@@ -10,12 +10,12 @@ import Engine.Run.Stored.Span (Harness (..))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Logic.DeadRuns
-import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
-import Processes.Chief.Logic.LiveSessions (
+import Processes.Chief.Data.Derived.LiveSessions (
     Activity (Resting),
     LiveSessions,
  )
+import Processes.Chief.Logic.DeadRuns
+import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
 import Processes.Chief.Testlib.LineageGen (
     at,
     closedByChief,

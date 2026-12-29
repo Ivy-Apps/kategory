@@ -160,7 +160,7 @@ stateCalls steps cwd command =
 {- | Why a subagent's command is denied: a @state init@ in it starts a user's
 run, which may spawn in the background and ask the user, neither of which a
 subagent can (#459). Its run is a child: of its fan-out's run, or, spawned
-outside one, of its caller ('FromCaller').
+outside one, of its caller ('App.Command.FromCaller').
 -}
 parentlessInit :: Steps -> Text -> Maybe Text
 parentlessInit steps command =
@@ -363,7 +363,7 @@ route bound at calls =
             )
 
 {- | Why a session's first call is denied once another session's
-@state init@ bound its run since ('Hook.latestClaim'): the run is that
+@state init@ bound its run since ('Run.Claim.latestClaim'): the run is that
 session's now, as a take-over means the old agent stopped. It names no
 directory to follow the run to, so two sessions never lead one run.
 Nothing for the session whose bind is the run's latest, or a run no

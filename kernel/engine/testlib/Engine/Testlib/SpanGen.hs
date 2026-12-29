@@ -11,8 +11,8 @@ module Engine.Testlib.SpanGen (
     genAgentGone,
 ) where
 
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Span (
     AgentGone (..),

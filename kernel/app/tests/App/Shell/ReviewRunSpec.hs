@@ -23,50 +23,45 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (addUTCTime, diffUTCTime)
 import Data.Traversable (for)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanEnded, SpanStarted))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback), SpanStart (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Table (Insert (..), Value (..))
 import Facts.Review.Api (
+    DiffFolder (..),
+    Exposure (Stored),
+    Finding (..),
+    FindingId (..),
+    Hunk (..),
+    Location (InFile),
+    Outcome (ReviewPlanDone),
     ReviewEvent (FindingRaised, ReviewGathered, ReviewerPlanted, ShardPlanned),
+    Reviewer (Grouped),
+    Severity (Major, Minor, Nit),
+    Stated (Stated),
+    Tier (Code),
+    Tiered (..),
+    atLine,
+    findingIdText,
+    noFacts,
+    severityText,
+    wholeDiff,
  )
-import Facts.Review.Data.Stored.Conversation qualified as Conversation (
+import Facts.Review.Api qualified as Conversation (
     Conversation (threads),
     ReviewThread (file),
     ThreadFile (AtPath),
  )
-import Facts.Review.Data.Stored.Finding (
-    Exposure (Stored),
-    Finding (..),
-    FindingId (..),
-    Location (InFile),
-    Severity (Major, Minor, Nit),
-    Stated (Stated),
-    atLine,
-    findingIdText,
-    severityText,
- )
-import Facts.Review.Data.Stored.Raise qualified as Log (
+import Facts.Review.Api qualified as Log (
+    BodyKind (..),
     Raise (..),
     RaisedIn (..),
- )
-import Facts.Review.Data.Stored.Reviewer (Reviewer (Grouped))
-import Facts.Review.Data.Stored.Slot (wholeDiff)
-import Facts.Review.Data.Stored.Source (Hunk (..))
-import Facts.Review.Data.Stored.Source qualified as Log (
+    ShardRef (..),
     Source (..),
     SourceOrigin (..),
  )
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Logic.Gather (DiffFolder (..))
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Seed (
-    Tier (Code),
-    Tiered (..),
-    noFacts,
- )
-import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Review.Api qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (plannedShard)

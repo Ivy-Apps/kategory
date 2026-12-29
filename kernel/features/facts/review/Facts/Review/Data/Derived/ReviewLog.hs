@@ -37,18 +37,18 @@ import Shared.Stored.StepArtifact (Judgement, NonBlank)
 -- | A review run's log of its review: empty before its first review event.
 data ReviewLog = ReviewLog
     { sources :: Map SourceKind (SourceOrigin, Source)
-    -- ^ Each kind gathered once a round: only 'gathered' writes it, so a key matches its source's kind.
+    -- ^ Each kind gathered once a round: only 'Facts.Review.Logic.Log.gathered' writes it, so a key matches its source's kind.
     , plan :: Map ShardId Shard
     -- ^ The shards the lead split the diff into: none when it reviews the diff whole.
     , deferred :: Map Path NonBlank
-    -- ^ The paths whose files of the diff the lead left out of the plan, and why ('skip').
+    -- ^ The paths whose files of the diff the lead left out of the plan, and why ('Facts.Review.Logic.Log.skip').
     , coverage :: Map Slot (Set Path)
     -- ^ The files each reviewer read in each shard it reviewed.
     , rejected :: Map Slot NonBlank
-    -- ^ Why the kernel rejected each slot's latest hand-back: none once a later one is taken ('handedBack').
+    -- ^ Why the kernel rejected each slot's latest hand-back: none once a later one is taken ('Facts.Review.Logic.Log.handedBack').
     , found :: Map FindingId Logged
     , verifications :: Map FindingId Verification
-    -- ^ The latest verifier's verdict on each finding 'found' holds ('verified').
+    -- ^ The latest verifier's verdict on each finding 'found' holds ('Facts.Review.Logic.Log.verified').
     , concerns :: Map ConcernId LoggedConcern
     -- ^ What reviewers' hand-backs said that the kernel did not read: apart from 'found', as a concern has no place nor severity.
     , judged :: Map RequirementId (Judgement, NonBlank)
@@ -56,7 +56,7 @@ data ReviewLog = ReviewLog
     , causes :: Listing
     -- ^ The causes the risk's skeptics listed: none in a log older than causes.
     , owners :: Map CauseId Owner
-    -- ^ The latest owner the lead gave each listed cause ('causeOwned').
+    -- ^ The latest owner the lead gave each listed cause ('Facts.Review.Logic.Log.causeOwned').
     }
     deriving stock (Eq, Show)
 
@@ -74,11 +74,11 @@ data ConcernState = Open | RaisedAs (NonEmpty FindingId) | DroppedFor Discard
 data Logged = Logged {finding :: Finding FindingId, place :: RaisedIn, triage :: Triage}
     deriving stock (Eq, Show)
 
--- | The latest call on a finding, the lead's or the kernel's drop ('outsideDiff'): a re-triage replaces it.
+-- | The latest call on a finding, the lead's or the kernel's drop ('Facts.Review.Logic.Log.outsideDiff'): a re-triage replaces it.
 data Triage = Untriaged | Triaged Decision
     deriving stock (Eq, Show)
 
--- | A shard as 'shardOrder' lists it: its slot reference and scope.
+-- | A shard as 'Facts.Review.Logic.Log.shardOrder' lists it: its slot reference and scope.
 data OrderedShard = OrderedShard
     { ref :: ShardRef
     , shardScope :: ShardScope
@@ -87,7 +87,7 @@ data OrderedShard = OrderedShard
 
 {- | Whether a slot's next attempt is told the files left to read: a locked
 lane's slot on a planned shard reads every file assigned it, so a successor
-takes what its attempts left ('remaining'). A requirement group's slot and a
+takes what its attempts left ('Facts.Review.Logic.Log.remaining'). A requirement group's slot and a
 lane reading the whole diff never hand over: they read what their calls
 allow, and their coverage is taken as they claim it.
 -}

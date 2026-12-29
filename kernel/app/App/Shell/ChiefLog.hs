@@ -20,6 +20,8 @@ module App.Shell.ChiefLog (
 ) where
 
 import App.Command (RunCommand (..), failureText)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Shell.Commit (
     Loaded (..),
     Stamp (..),
@@ -32,8 +34,6 @@ import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell, outageAware, refusalAware)
 import App.Shell.Reads (Answerer (..))
 import App.Shell.Replay (lineageOf, replayed, startedAs, wholeLog, withOwnRun)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
@@ -52,6 +52,10 @@ import Effectful.Error.Static (Error)
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))
 import Engine.Store.Open (OpenRefusal (..))
 import Processes.Chief.Api (
+    Act (..),
+    ChiefEvent (Acted, ItemsShown),
+    Handle (..),
+    ItemKey,
     Lineage (..),
     itemNamed,
     launchedItself,
@@ -60,19 +64,13 @@ import Processes.Chief.Api (
     notChief,
  )
 import Processes.Chief.Api qualified as Acts
+import Processes.Chief.Api qualified as ChiefEvent
 import Processes.Chief.Api qualified as ChiefStart
 import Processes.Chief.Api qualified as Inbox
 import Processes.Chief.Api qualified as InboxText (handleText)
 import Processes.Chief.Api qualified as Lineage
 import Processes.Chief.Api qualified as ProvenAnswer
 import Processes.Chief.Api qualified as Reads
-import Processes.Chief.Data.Stored.Event (
-    Act (..),
-    ChiefEvent (Acted, ItemsShown),
-    Handle (..),
-    ItemKey,
- )
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.Runs (Root (..), Runs (..))
 import Run.Caller qualified as Caller
@@ -101,8 +99,8 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 
-{- | Who answers or parks a question, read without the lock as 'reviewingHere'
-reads; for any other command, no run is read. A fleet run that does not read
+{- | Who answers or parks a question, read without the lock as
+'App.Shell.Reads.reviewingHere' reads; for any other command, no run is read. A fleet run that does not read
 proves nothing, so it never keeps an agent from answering.
 -}
 answererHere ::

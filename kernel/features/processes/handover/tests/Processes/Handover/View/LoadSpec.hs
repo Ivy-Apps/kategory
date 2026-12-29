@@ -1,16 +1,15 @@
 module Processes.Handover.View.LoadSpec (spec) where
 
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Facts.Notes.Api (Instruction (..), InstructionKind (RuleInstruction))
 import Processes.Handover.Data.Derived.Packet
 import Processes.Handover.View.Load
+import Shared.Artifact (sha256Of, sizeOf)
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileKind (Plan, Transcript),
     FileRef (..),
     UrlKind (Issue),
-    sha256Of,
-    sizeOf,
  )
 import Shared.Stored.Id (SpanId (..))
 import Shared.Testlib.Spelled (absolutePath, uri, verbatim)

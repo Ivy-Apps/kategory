@@ -3,9 +3,10 @@ usage report over it, and the span and run totals derived from it.
 -}
 module App.Store.UsageSpec (spec) where
 
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Testlib.Doubles.Log (runLogInMemory)
+import App.Testlib.Store (atStore, cellsOf, column, record, writeLogs)
 import Data.Either (isRight)
 import Data.Foldable (traverse_)
 import Data.List (nub, sort)
@@ -46,15 +47,8 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (Event (OfEngine))
 import Run.Event qualified as Event
+import Run.Testlib.ContextRun (contextRun)
 import Run.Testlib.LogLines (start)
-import Run.Testlib.Store.Fixtures (
-    atStore,
-    cellsOf,
-    column,
-    contextRun,
-    record,
-    writeLogs,
- )
 import Shared.Stored.Id (AgentId (..), SessionId (..), SpanId (..), runIdText)
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))

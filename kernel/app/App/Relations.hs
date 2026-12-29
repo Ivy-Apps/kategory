@@ -7,7 +7,7 @@ module App.Relations (relations) where
 import App.Reports (fixed)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Store.Effects.Log (Reader)
+import Engine.Store.Reader (Reader)
 import Engine.Store.Relation (Relation (..))
 import Engine.Store.Tsv (Cell (..), Result (..))
 

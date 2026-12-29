@@ -4,31 +4,17 @@ loopback, each scenario on its own free port and its own store.
 module App.E2E.ListenerSpec (spec) where
 
 import App.E2E.Harness (Ran (..), Repo (..), state, stateSpec, storeOf)
-import Codec.Compression.GZip qualified as GZip
-import Control.Exception (IOException, bracket, onException, try)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Char8 qualified as BS8
-import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
-import Network.Socket (
-    Family (AF_INET),
-    SockAddr (SockAddrInet),
-    SocketType (Stream),
-    close,
-    connect,
-    defaultProtocol,
-    socket,
-    tupleToHostAddress,
- )
-import Network.Socket qualified as Socket
-import Network.Socket.ByteString (recv, sendAll)
-import Shared.Effects.Impl.Clock (sleepIO)
+import Network.Socket (PortNumber)
 import Shared.Testlib.Concurrently (allAtOnce)
 import Shared.Testlib.FreePort (freePort)
+import Shared.Testlib.Http (accepting, bomb, exchange, request)
 import System.Exit (ExitCode (..))
 import System.IO (hGetContents)
 import System.Process (
@@ -42,7 +28,6 @@ import System.Process (
 import Test.Hspec (
     Spec,
     describe,
-    expectationFailure,
     it,
     shouldBe,
     shouldContain,
@@ -79,7 +64,7 @@ spec = stateSpec $ \bin _ -> describe "state listener" $ do
 
     it "answers each refused request its status and stores nothing" $ \repo ->
         listening bin repo $ \port _ -> do
-            for_ (refused port) $ \(request, status) -> exchange port request `shouldReturn` status
+            for_ (refused port) $ \(asked, status) -> answered port asked `shouldReturn` status
             stored bin repo `shouldReturn` []
 
     it "exits 1 naming the port when another listener holds it" $ \repo ->
@@ -123,9 +108,10 @@ newerSchema repo =
 {- | The listener on a free port of this repo's store, for one action, which
 also gets a wait for its exit code and stderr. Ready once it accepts.
 -}
-listening :: FilePath -> Repo -> (Int -> IO (ExitCode, String) -> IO a) -> IO a
+listening ::
+    FilePath -> Repo -> (PortNumber -> IO (ExitCode, String) -> IO a) -> IO a
 listening bin repo act = do
-    port <- fromIntegral <$> freePort
+    port <- freePort
     withCreateProcess
         (proc bin ["--store-durability", "unsynced", "listener", "--port", show port])
             { cwd = Just repo.work
@@ -133,51 +119,27 @@ listening bin repo act = do
             , std_err = CreatePipe
             }
         $ \_ _ err process -> do
-            accepting port (50 :: Int)
+            accepting port
             let ended = (,) <$> waitForProcess process <*> maybe (pure "") hGetContents err
             act port ended <* terminateProcess process
-  where
-    accepting port = \case
-        0 -> expectationFailure "the listener never accepted"
-        n ->
-            try (bracket (opened port) close (const (pure ()))) >>= \case
-                Right () -> pure ()
-                Left (_ :: IOException) -> sleepIO 0.1 >> accepting port (n - 1)
 
-{- | The request's status line's code, its connection closed after the answer.
-A listener may answer before the body ends and close, so a send cut short
-(EPIPE, a reset) still reads the answer, and a reset ends what was received.
--}
-exchange :: Int -> ByteString -> IO Int
-exchange port request = bracket (opened port) close $ \sock -> do
-    _ <- try @IOException (sendAll sock request)
-    answer <- received sock
+-- | The code of the answer's status line.
+answered :: PortNumber -> ByteString -> IO Int
+answered port asked = do
+    answer <- exchange port asked
     case BS8.words (BS8.takeWhile (/= '\r') answer) of
         _ : code : _ | Just (n, _) <- BS8.readInt code -> pure n
         _ -> fail ("no status line: " <> show answer)
-  where
-    received sock =
-        try @IOException (recv sock 65536) >>= \case
-            Right chunk | not (BS.null chunk) -> (chunk <>) <$> received sock
-            _ -> pure BS.empty
 
-posted :: Int -> ByteString -> IO Int
-posted port = exchange port . post port "127.0.0.1" ["Content-Type: application/json"]
+posted :: PortNumber -> ByteString -> IO Int
+posted port = answered port . post port "127.0.0.1" ["Content-Type: application/json"]
 
 -- | A POST to /v1/logs naming this host, with these extra header lines.
-post :: Int -> ByteString -> [ByteString] -> ByteString -> ByteString
-post port host extra body =
-    BS8.intercalate "\r\n" $
-        [ "POST /v1/logs HTTP/1.1"
-        , "Host: " <> host <> ":" <> BS8.pack (show port)
-        , "Content-Length: " <> BS8.pack (show (BS.length body))
-        , "Connection: close"
-        ]
-            <> extra
-            <> ["", body]
+post :: PortNumber -> ByteString -> [ByteString] -> ByteString -> ByteString
+post port host = request "POST /v1/logs" host port
 
 -- | Requests the listener refuses, each with its status; the last two store nothing though valid.
-refused :: Int -> [(ByteString, Int)]
+refused :: PortNumber -> [(ByteString, Int)]
 refused port =
     [
         ( post
@@ -204,10 +166,6 @@ refused port =
     , (post port "127.0.0.1" ["Content-Type: application/json"] otherEvent, 200)
     , (post port "127.0.0.1" ["Content-Type: application/json"] "{}", 200)
     ]
-
--- | A small gzip body that inflates past the listener's 64 MiB cap.
-bomb :: ByteString
-bomb = LBS.toStrict (GZip.compress (LBS.replicate (64 * 1024 * 1024 + 1) 32))
 
 -- | The request ids and sources of the usage rows, one TSV line each.
 stored :: FilePath -> Repo -> IO [Text]
@@ -245,12 +203,3 @@ record body requestId =
            \{\"key\":\"request_id\",\"value\":{\"stringValue\":\""
         <> requestId
         <> "\"}}]}"
-
-opened :: Int -> IO Socket.Socket
-opened port = do
-    sock <- socket AF_INET Stream defaultProtocol
-    connect
-        sock
-        (SockAddrInet (fromIntegral port) (tupleToHostAddress (127, 0, 0, 1)))
-        `onException` close sock
-    pure sock

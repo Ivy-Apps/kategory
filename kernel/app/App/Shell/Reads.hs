@@ -27,14 +27,14 @@ module App.Shell.Reads (
 ) where
 
 import App.Command (RunCommand (..), noReviewedHead, reviewInitFix)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Record (Recording (..))
 import App.Resume qualified as Resume
 import App.ReviewReport qualified as Review
 import App.Shell.Commit (Loaded (..), Plan (..), printed, recordedLines)
 import App.Shell.Program (Told (..))
 import App.Shell.Replay (replayed, replayedRun, runHere, startedAs, wholeLog)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Exception (IOException)
 import Control.Monad qualified as Monad
@@ -77,6 +77,7 @@ import Run.Fold qualified as Fold
 import Run.Lifecycle (statusName)
 import Run.State (RunState (..), WorkerNode (..))
 import Run.State qualified as State
+import Shared.Artifact (Contents (..))
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Console (Console)
 import Shared.Effects.Console qualified as Console
@@ -84,7 +85,7 @@ import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
-import Shared.Stored.Artifact (AbsPath, Contents (..))
+import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FilePath qualified as Finding (
     FileAt (..),

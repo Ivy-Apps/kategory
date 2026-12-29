@@ -10,6 +10,8 @@ module App.Shell.Takeover (
 
 import App.ChiefHold (pageFirst)
 import App.Command (NextFormat (..))
+import App.Effects.Log (Log, eventsOnly)
+import App.Effects.Log qualified as Log
 import App.Next (Advice)
 import App.Resume qualified as Resume
 import App.Shell.Artifacts (keptFiles)
@@ -28,8 +30,6 @@ import App.Shell.PlanOf (untaken)
 import App.Shell.Program (Shell)
 import App.Shell.Reading (resumeInput, stepHere)
 import App.Shell.Replay (worktreeOf)
-import App.Store.Log (Log, eventsOnly)
-import App.Store.Log qualified as Log
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Foldable (traverse_)
@@ -41,14 +41,14 @@ import Data.Text (Text)
 import Effectful (Eff, (:>))
 import Engine.Run.Stored.Event (Start (..))
 import Numeric.Natural (Natural)
-import Processes.Handover.Api (LogPoint (..))
+import Processes.Handover.Api (Handout (..), LogPoint (..))
 import Processes.Handover.Api qualified as Handover
-import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Hooks.Api (restartAtBind)
 import Run.Event (Source (..))
 import Run.Event qualified as Event (Event (..))
 import Run.State (RunState (..))
 import Run.Table (Steps)
+import Shared.Artifact (Blob (..))
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Clock (Clock)
 import Shared.Effects.Console (StdoutKind (..))
@@ -57,7 +57,6 @@ import Shared.Effects.Environment (Environment)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Stored.Artifact (
-    Blob (..),
     FileArtifact (..),
     FileRef (..),
     absPathText,

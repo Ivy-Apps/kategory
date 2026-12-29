@@ -22,8 +22,6 @@ by its spawner's hook to the spawner's run.
 -}
 module Processes.Hooks.Logic.Binding (
     bindingIn,
-    AgentId (..),
-    Key (..),
     Slot,
     storeRoot,
     slotOf,

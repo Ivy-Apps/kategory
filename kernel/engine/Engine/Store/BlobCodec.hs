@@ -6,7 +6,7 @@ module Engine.Store.BlobCodec (blobRow, blobOf) where
 
 import Data.ByteString qualified as ByteString
 import Engine.Store.Blob (BlobRow (..))
-import Shared.Stored.Artifact (Blob (..), blobKey)
+import Shared.Artifact (Blob (..), blobKey)
 import Shared.Stored.Field qualified as Field
 
 blobRow :: Blob -> BlobRow

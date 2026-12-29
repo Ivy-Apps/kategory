@@ -43,6 +43,20 @@
           inherit pkgs;
           haskell = import ./tools/haskell { inherit pkgs; };
         };
+      # `same-kernel` (apps/same-kernel), likewise. Linux only.
+      sameKernelOf =
+        pkgs:
+        import ./apps/same-kernel {
+          inherit pkgs;
+          haskell = import ./tools/haskell { inherit pkgs; };
+          inherit
+            (import ./adapters/agents.nix {
+              inherit inputs pkgs;
+              root = self;
+            })
+            state
+            ;
+        };
     in
     {
       # The adapters for another flake, such as a host config:
@@ -435,13 +449,15 @@
             state
             ;
           ologDev = (ologOf pkgs).tooling;
+          sameKernelDev = (sameKernelOf pkgs).tooling;
           inherit (ours) hoogle;
         }
       );
 
       # The kernel's runners, such as `nix run .#kernel-quick-test`,
       # `kernel-test-<feature>` (one feature's unit suite), `kernel-lint` and
-      # `kernel-accept`, and olog's, `olog-<call>`. The full ladder:
+      # `kernel-accept`, olog's, `olog-<call>`, and on Linux same-kernel's,
+      # `same-kernel-<call>`. The full ladder:
       # .claude/rules/haskell.md. And `rules-check`, which holds the Deslop
       # rules and the frozen event samples to their word: `just architecture`
       # and check.yml's `guards` run it.
@@ -459,6 +475,7 @@
         in
         kernelDev.apps
         // (ologOf pkgs).tooling.apps
+        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux (sameKernelOf pkgs).tooling.apps
         // {
           rules-check = {
             type = "app";
@@ -499,6 +516,8 @@
           # apps/pr-review/review-loop.sh.
           review-loop = (import ./apps/pr-review { inherit pkgs state; }).reviewLoop;
         }
+        # Proves that two builds of `state` behave alike.
+        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux { same-kernel = sameKernelOf pkgs; }
         # `just probe-agents-hooks --live` runs it, see its default.nix. Not on
         # x86_64-darwin: `llm-agents` has no package there.
         // pkgs.lib.optionalAttrs (inputs.llm-agents.packages ? ${system}) {
@@ -588,6 +607,10 @@
               ];
             }
           );
+        }
+        # same-kernel's, for its quick runners.
+        // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          same-kernel = (sameKernelOf pkgs).tooling.shell;
         }
       );
     };

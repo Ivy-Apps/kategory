@@ -5,7 +5,7 @@ import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Effect (Waiting (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Run.Codec (parseStopLine)
 import Engine.Run.Stored.Child qualified as Event (
     Stop (..),
@@ -14,10 +14,13 @@ import Engine.Run.Stored.Child qualified as Event (
  )
 import Engine.Run.Stored.Span qualified as Event (HandoverReason (..))
 import Engine.Run.Stored.Weight (Weight (..))
-import Facts.Gaps.Api (GapSource (Code), Severity (Blocker, Papercut))
+import Facts.Gaps.Api (
+    GapKind (Process, Tool),
+    GapLine (..),
+    GapSource (Code),
+    Severity (Blocker, Papercut),
+ )
 import Facts.Gaps.Api qualified as Gap
-import Facts.Gaps.Data.Derived.Draft (GapLine (..))
-import Facts.Gaps.Data.Stored.Gap (GapKind (Process, Tool))
 import Facts.Gaps.Testlib.GapGen (gapText, genGapLine)
 import Facts.Questions.Api (Kind (..), Question (..))
 import Facts.Questions.Api qualified as Questions

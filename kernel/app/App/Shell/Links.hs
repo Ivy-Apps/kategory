@@ -6,6 +6,8 @@ module App.Shell.Links (
 ) where
 
 import App.Command (CommandRefusal (..), outsideRunTree, refusalCode)
+import App.Effects.Log (Appending (..), Log, eventsOnly)
+import App.Effects.Log qualified as Log
 import App.Shell.Commit (
     Loaded (..),
     Output (..),
@@ -25,8 +27,6 @@ import App.Shell.Replay (
     replayedRun,
     startedAs,
  )
-import App.Store.Log (Appending (..), Log, eventsOnly)
-import App.Store.Log qualified as Log
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)

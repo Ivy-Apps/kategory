@@ -4,6 +4,7 @@ module App.Shell.ChiefArchive (
     chiefArchiveDead,
 ) where
 
+import App.Effects.Log qualified as Log
 import App.Shell.ChiefLog (chiefHere, noteActed)
 import App.Shell.Commit (
     Loaded (..),
@@ -16,7 +17,6 @@ import App.Shell.HookAnswer (observedInSession)
 import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell, Told (..), outageAware, refusalAware)
 import App.Shell.Replay (lineageOf, memberOf)
-import App.Store.Log qualified as Log
 import Control.Monad qualified as Monad
 import Data.Bifunctor (bimap)
 import Data.Bifunctor qualified as Bifunctor
@@ -34,22 +34,21 @@ import Effectful.Error.Static (runErrorNoCallStack, throwError)
 import Engine.Run.Stored.Child qualified as Event (Stop (..), StopCause (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))
 import Processes.Chief.Api (Lineage (..), archiveRefused)
-import Processes.Chief.Api qualified as ChiefArchive (passJson)
+import Processes.Chief.Api qualified as ChiefArchive
+import Processes.Chief.Api qualified as ChiefEvent
+import Processes.Chief.Api qualified as DeadRuns
 import Processes.Chief.Api qualified as Inbox
 import Processes.Chief.Api qualified as Lineage
 import Processes.Chief.Api qualified as LiveSessions (
     Listing (..),
  )
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (liveSessions)
-import Processes.Chief.Logic.ChiefArchive qualified as ChiefArchive
-import Processes.Chief.Logic.DeadRuns qualified as DeadRuns
 import Processes.Chief.Workflows.ChiefArchive (gitIn, localWorkAt)
 import Processes.Chief.Workflows.ChiefStart (byChief)
 import Processes.Chief.Workflows.Failing (orStop)
 import Processes.Chief.Workflows.ReadNow (prStateOf)
 import Processes.Hooks.Api qualified as Hook
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Api qualified as Observation
 import Run.Commands (reviveForm)
 import Run.Event (Event (..), Source (..))
 import Run.State (RunState (..))
@@ -159,7 +158,7 @@ chiefArchiveDead = runErrorNoCallStack $ do
             "fix: to bring one back: " <> reviveForm "<run>" Nothing <> "\n"
         | otherwise = ""
 
-{- | One dead run closed, as 'Outcome' says, and its line. Its worktrees, and
+{- | One dead run closed, as 'DeadOutcome' says, and its line. Its worktrees, and
 those of the runs below it, are unlocked first, then its session's end and its
 stop are logged in one append, so the next sweep finishes one cut short: a run
 over whose session's end is logged is dead no more. It is read again before the
@@ -176,7 +175,7 @@ closeDead ::
     (Shell es) =>
     [AgentLaunch] ->
     DeadRuns.DeadRun ->
-    Eff es (Either Failure (DeadRuns.Outcome, Text))
+    Eff es (Either Failure (DeadRuns.DeadOutcome, Text))
 closeDead launched aim = runErrorNoCallStack $ do
     let scope = ChiefArchive.treeOf aim.named aim.session launched
     (prs, work) <- toEnd scope
@@ -240,7 +239,7 @@ toEnd scope = do
   where
     mergedHeads prs =
         [ (sha, pr.number)
-        | (url, ChiefArchive.PrMerged sha) <- prs
+        | (url, ChiefArchive.PrMergedAt sha) <- prs
         , Just pr <- [prAddress url]
         ]
 

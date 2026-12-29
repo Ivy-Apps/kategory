@@ -40,9 +40,9 @@ import Engine.Run.Stored.Event (
     EngineEvent (..),
     Start (..),
  )
-import Engine.Store.Effects.Log (Reader)
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Query (Bounds (..))
+import Engine.Store.Reader (Reader)
 import Engine.Store.Search (Doc (..), Word, wordText)
 import Engine.Store.Table (Value (..))
 import Engine.Store.Tsv (terminalLines)

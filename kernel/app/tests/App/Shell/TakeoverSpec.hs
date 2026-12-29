@@ -11,7 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (EngineEvent (Reopened, Voided))
 import Engine.Store.EventRow (EventRow (eventType))
-import Processes.Handover.Data.Stored.Handout (Handout (PageOut))
+import Processes.Handover.Api (Handout (PageOut))
 import Run.Event (Event (HandedOut, OfEngine))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Console (Stdout (..))

@@ -36,7 +36,7 @@ import Facts.Review.Data.Stored.Finding (
  )
 import Facts.Review.Data.Stored.Finding qualified as Finding
 import Facts.Review.View.FixLines (concernDropFlag)
-import Shared.Stored.FilePath qualified as Finding (parseLine)
+import Shared.Stored.FilePath qualified as Finding (parseLine, parsePath)
 import Shared.Stored.Fuel (choices, parseByName)
 import Shared.Stored.RequirementId qualified as Requirement (parseRequirementId)
 import Shared.Stored.StepArtifact (NonBlank, parseNonBlank)
@@ -125,7 +125,7 @@ parseCategory raw =
         PerformanceCase -> Finding.Performance <$ noData rest
         DesignCase -> Finding.Design <$ noData rest
         RuleCase -> Finding.Rule <$> (Finding.parsePath =<< Text.stripPrefix ":" rest)
-        TestsCase -> Finding.Tests <$ noData rest
+        TestsCase -> Finding.TestGap <$ noData rest
         OtherCase -> Finding.Other <$ noData rest
 
 -- | A drop reason as it follows @dropped:@.

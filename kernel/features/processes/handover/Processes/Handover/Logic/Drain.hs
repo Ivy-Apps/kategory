@@ -58,7 +58,7 @@ paceOf = \case
 drainPace :: RunFlow -> DrainPace
 drainPace = paceOf . runFlowName
 
-{- | The mode a spawn is judged in ('spawnRefusal'): a lead that paces its own
+{- | The mode a spawn is judged in ('Processes.Handover.Logic.Spawn.spawnRefusal'): a lead that paces its own
 drain spawns as one that leads, until it handed over.
 -}
 spawnMode :: DrainPace -> Mode -> Mode

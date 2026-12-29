@@ -28,9 +28,9 @@ module App.Shell.Replay (
 ) where
 
 import App.Command (explain, notStarted)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Shell.Here (toplevelAt, worktreeHere)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
@@ -43,8 +43,8 @@ import Data.Text (Text)
 import Effectful (Eff, (:>))
 import Engine.Graph.Graph (Node (..), OpenGraph (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
+import Processes.Chief.Api (Lineage (..), Member (..))
 import Processes.Chief.Api qualified as ChiefStart
-import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
 import Processes.Handover.Api (Cursor, LogPoint (..), resumeCommand)
 import Run.Caller qualified as Caller
 import Run.Event (Envelope (..), placeOf)

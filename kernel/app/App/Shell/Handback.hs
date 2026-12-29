@@ -12,6 +12,7 @@ import App.Command (
     RunCommand (..),
     failureText,
  )
+import App.Effects.Log (Appending (..), Log, eventsOnly)
 import App.Next (pullRequestOf)
 import App.Shell.Artifacts (Reread, ending, readBytes)
 import App.Shell.Commit (
@@ -48,7 +49,6 @@ import App.Shell.Reads (
  )
 import App.Shell.Replay (runHere)
 import App.Shell.Settled (dueBefore, settledFirst)
-import App.Store.Log (Appending (..), Log, eventsOnly)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Bifunctor qualified as Bifunctor
@@ -58,8 +58,8 @@ import Data.Functor ((<&>))
 import Data.Maybe (maybeToList)
 import Data.Text (Text)
 import Effectful (Eff, (:>))
-import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (OpenGraph (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback))
 import Engine.Run.Stored.Span qualified as Event (Told (..))
@@ -76,6 +76,7 @@ import Processes.Handbacks.Api (
     endingOf,
     handbackFailure,
     handbackWord,
+    refusalCase,
     sectionsAhead,
     tokenOf,
     unloggedGaps,
@@ -83,7 +84,6 @@ import Processes.Handbacks.Api (
  )
 import Processes.Handbacks.Api qualified as Attempt
 import Processes.Handbacks.Api qualified as Handback
-import Processes.Handbacks.Data.Stored.Refusal (refusalCase)
 import Processes.Hooks.Api (
     Answer (..),
     Call (..),
@@ -102,7 +102,7 @@ import Processes.Hooks.Api (
     spanIn,
  )
 import Processes.Hooks.Api qualified as Hook
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Api qualified as Observation
 import Processes.Hooks.Workflows.Slot (callerSpan)
 import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.Fold qualified as Fold
@@ -146,7 +146,7 @@ ends that reviewer's worker as the kernel settles it ('reviewerTold'), with
 the events its block adds first, and keeps the text on the event. It ends
 the span the slot's worker holds too, if one is open ('Fold.returnOf'), so
 no span stays open past its hand-back; a hook's later end of it writes
-nothing ('plannedSource'). One the hook or the lead recorded already logs
+nothing ('Processes.Hooks.Logic.Source.plannedSource'). One the hook or the lead recorded already logs
 nothing.
 -}
 reviewerHandback ::
@@ -161,7 +161,7 @@ reviewerHandback stamp run role reviewer ahead message
                 printed (recordedLines new <> unloggedGaps (Handback.messageGapLines message))
             )
   where
-    -- Piped in by hand, it names no span: its findings name none ('Log.RaisedIn').
+    -- Piped in by hand, it names no span: its findings name none ('Facts.Review.Data.Stored.Raise.RaisedIn').
     (added, told') = reviewerTold stamp run role reviewer Nothing ahead message
     move = ReviewerHandedBack told' (Just message)
     {- A known gap: this end has no usage to report, and a hook's later end

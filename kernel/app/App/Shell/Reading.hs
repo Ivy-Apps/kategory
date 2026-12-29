@@ -20,6 +20,8 @@ module App.Shell.Reading (
 ) where
 
 import App.Command (Block (..), NextFormat (..), initLineOf)
+import App.Effects.Log (Log, eventsOnly)
+import App.Effects.Log qualified as Log
 import App.LineText (LineText (..), agentText, lineText, voidMark)
 import App.Next (Advice (..), deliver)
 import App.Next qualified as Advice
@@ -48,8 +50,6 @@ import App.Shell.Replay (
 import App.Shell.Settled (adviceOf, fuelSetText, gatheredText, readyOf)
 import App.Show qualified as View
 import App.ShowTarget (lineCommand)
-import App.Store.Log (Log, eventsOnly)
-import App.Store.Log qualified as Log
 import App.Summary (partSections, summary)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
@@ -66,7 +66,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Effectful (Eff, (:>))
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (Start (..))
@@ -88,6 +88,7 @@ import Run.Role qualified as Role
 import Run.State (RunState (..), askedAt)
 import Run.State qualified as State
 import Run.Table (Steps)
+import Shared.Artifact (Blob (..))
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Console qualified as Console
@@ -96,7 +97,6 @@ import Shared.Layout qualified as Layout
 import Shared.Show (controlsEscaped, jsonText, utf8Bytes)
 import Shared.Stored.Artifact (
     Artifact (..),
-    Blob (..),
     FileArtifact (..),
     FileRef (..),
     Sha256,

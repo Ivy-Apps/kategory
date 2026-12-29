@@ -56,7 +56,7 @@ import Shared.Stored.Id (
  )
 import System.FilePath (takeDirectory)
 
--- | The lead skill the slot's agent began, if any ('markLead').
+-- | The lead skill the slot's agent began, if any ('App.Shell.HookAnswer.markLead').
 skillBegun :: (RoFileSystem :> es) => Maybe Slot -> Eff es (Maybe LeadSkill)
 skillBegun = slotRead leadFile (leadSkill . Text.strip)
 

@@ -63,9 +63,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Effectful (Eff, (:>))
-import Engine.Graph.Flow (AgentRole (..), roleText)
 import Engine.Graph.Graph (OpenGraph (..))
-import Engine.Graph.Step (StateName)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
+import Engine.Graph.Stored.StateName (StateName)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
@@ -190,7 +190,7 @@ heldAlready move =
     Plan [] (\_ _ -> printed (move <> " already: nothing written\n" <> nextLine))
 
 {- | A worker's hand-back as the run records it, or why it records nothing
-('handbackFailure' tells it). One with no kind on its question, or a
+('Processes.Handbacks.View.Refusal.handbackFailure' tells it). One with no kind on its question, or a
 worker's BLOCKED or FAILED, is the run's to triage.
 -}
 handbackPlan ::

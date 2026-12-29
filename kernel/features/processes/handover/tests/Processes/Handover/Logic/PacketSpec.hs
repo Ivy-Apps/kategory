@@ -9,7 +9,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Tuple (swap)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (RuleInstruction),
@@ -23,14 +23,13 @@ import Processes.Handover.Data.Derived.Packet
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.Logic.Packet
 import Run.Event (Envelope (..), Event (..), Source (..))
+import Shared.Artifact (sha256Of, sizeOf)
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),
     FileKind (..),
     FileRef (..),
     UrlKind (..),
-    sha256Of,
-    sizeOf,
  )
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.RunLabel (RunLabel)

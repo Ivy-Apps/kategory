@@ -5,6 +5,7 @@ module App.E2E.HooksSpansSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
+import App.E2E.Testlib.StoreRows (storedRows)
 import App.Testlib.World (
     childHandback,
     plantedReviewers,
@@ -528,7 +529,7 @@ spec = stateSpec $ \bin hookBin -> do
                         (reportedBy session (worker "e1" "Explore") (ready ""))
                 _ <- called bin session contextHandover
 
-                rows <- storedRows repo run
+                rows <- storedRows (storeOf repo) run
                 ( length rows > 5
                     , [ (kind, sessionId)
                       | (_, _, kind, _, sessionId, _, _, _) <- rows

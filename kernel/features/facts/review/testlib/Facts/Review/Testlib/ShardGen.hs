@@ -29,6 +29,7 @@ import Facts.Review.Data.Stored.Shard qualified as Log (
     Shard (..),
     ShardScope (..),
  )
+import Facts.Review.Data.Stored.Slot qualified as Log (ShardRef (..))
 import Facts.Review.Data.Stored.Source (
     Change (Modified),
     Diff (..),

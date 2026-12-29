@@ -9,7 +9,7 @@ module Facts.Workgraph.Data.Derived.Epic (
 import Shared.Stored.StepArtifact (Branch, Repo, Url)
 
 -- | An epic by where it stands, each stage with what it knows.
-data Epic = Open OpenEpic | Ready ReadyEpic | Merged MergedEpic
+data Epic = Open OpenEpic | Ready ReadyEpic | MergedInto MergedEpic
     deriving stock (Eq, Show)
 
 -- | Opened on its branch of the repo: its tasks build on the branch.

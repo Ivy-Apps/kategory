@@ -1,7 +1,7 @@
 -- | The words no golden and no spec of the app shows: @App.NextSpec@ and @replay/@ pin the others.
 module Facts.Workgraph.View.TasksSpec (spec) where
 
-import Engine.Graph.Effect (Waiting (Ci, Merge))
+import Engine.Graph.Stored.Waiting (Waiting (Ci, Merge))
 import Engine.Plan.Work (Stamp (..))
 import Engine.Run.Stored.Child (Said (..), Stop (..), StopReason (..))
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (Kept, Round))

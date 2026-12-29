@@ -20,7 +20,7 @@ import Shared.Stored.Words (tshow)
 {- | The line that runs the launcher: @<launcher> <run> <restart> '<prompt>'@,
 the prompt the successor starts with (@/engineer resume <run>@). The
 launcher asks @state relay successor@ before it starts one, which names its
-session ('sessionTitle'). The prompt holds no quote.
+session ('Processes.Handover.Logic.Title.sessionTitle'). The prompt holds no quote.
 -}
 launchLine :: Text -> Text -> Natural -> Text -> Text
 launchLine launcher run restart prompt =

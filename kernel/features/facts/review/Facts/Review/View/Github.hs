@@ -4,9 +4,6 @@ The shell runs the queries; nothing here does IO.
 -}
 module Facts.Review.View.Github (
     -- * Queries
-    GraphQl (..),
-    Variable (..),
-    repoVariables,
     gatherQuery,
     similarPrsQuery,
     repoNamed,
@@ -19,7 +16,6 @@ module Facts.Review.View.Github (
     Posted (..),
     parseGather,
     Readable (..),
-    ErrorType (..),
     readableBody,
     FromPr (..),
     Earlier (..),
@@ -107,13 +103,13 @@ import Shared.Github.GraphQl (
     repoVariables,
  )
 import Shared.Show (onOneLine)
+import Shared.Stored.Codec (named)
 import Shared.Stored.FilePath (parsePath)
 import Shared.Stored.StepArtifact (
     PrAddress (..),
     Repo (..),
     Sha,
     knownNonBlank,
-    named,
     parseRepo,
     parseSha,
     shaText,
@@ -568,7 +564,7 @@ sort: comments stamped alike keep the order given.
 -}
 conversationOf :: GatherReply -> [Text] -> Conversation
 conversationOf reply unread =
-    Conversation
+    ReadConversation
         { entries = sortOn ((.createdAt) . trustedValue . (.comment)) entries
         , threads = map reviewThread reply.threads.nodes
         , bots =

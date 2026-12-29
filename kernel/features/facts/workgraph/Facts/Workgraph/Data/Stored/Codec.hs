@@ -48,11 +48,19 @@ import Shared.Stored.Codec (
     ijsonNatural,
     linesData,
     linesOf,
+    named,
     nonBlankAt,
     pathOf,
+    tag,
+    tagged,
+    taskEncoding,
     taskRefData,
     taskRefOf,
+    unknownCase,
+    urlData,
+    urlOf,
  )
+import Shared.Stored.Codec qualified as Artifact
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.Fuel (Area, parseByName)
 import Shared.Stored.Id (SliceId, parseSliceId, runIdText, sliceIdText)
@@ -66,16 +74,9 @@ import Shared.Stored.StepArtifact (
     TaskId (..),
     Url (..),
     areaName,
-    named,
     parseRepo,
     repoText,
-    tag,
-    tagged,
-    taskEncoding,
     taskIdText,
-    unknownCase,
-    urlData,
-    urlOf,
     urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact

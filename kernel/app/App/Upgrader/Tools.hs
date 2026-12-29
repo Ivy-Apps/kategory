@@ -31,7 +31,6 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', decodeUtf8Lenient, encodeUtf8)
 import Flows.Upgrader.Api (Span (..), Visibility (..))
 import Shared.Stored.Words (tshow)
-import System.Exit (ExitCode (..))
 
 {- | @gitleaks ARGS@ with the body on stdin prints its JSON report on stdout
 and nothing on stderr unless it fails. @--ignore-gitleaks-allow@: a body
@@ -64,12 +63,10 @@ the columns of a @Secret@ the body lacks. Fails closed: an unknown exit
 code, an unreadable report or a column outside the body is an error, never
 a clean body. No error text holds a secret.
 -}
-gitleaksSpans :: Text -> ExitCode -> ByteString -> Either Text [Span]
-gitleaksSpans body exit report = case exit of
-    ExitSuccess -> spans
-    ExitFailure code
-        | code == findingsExit -> spans
-        | otherwise -> Left ("gitleaks exited " <> tshow code)
+gitleaksSpans :: Text -> Int -> ByteString -> Either Text [Span]
+gitleaksSpans body exit report
+    | exit `elem` [0, findingsExit] = spans
+    | otherwise = Left ("gitleaks exited " <> tshow exit)
   where
     spans = do
         findings <-
@@ -161,19 +158,19 @@ token cannot see too, so that one is left like a public one. Any other
 failure (no auth exits 4, a network error 1) is our error text: an
 unanswered check must never let a body through.
 -}
-ghAnswer :: ExitCode -> ByteString -> ByteString -> Either Text Visibility
+ghAnswer :: Int -> ByteString -> ByteString -> Either Text Visibility
 ghAnswer exit out err = case exit of
-    ExitSuccess -> case parseEither (withObject "repository" (.: "visibility"))
+    0 -> case parseEither (withObject "repository" (.: "visibility"))
         =<< eitherDecodeStrict out of
         Right ("PUBLIC" :: Text) -> Right Public
         Right "PRIVATE" -> Right Private
         Right "INTERNAL" -> Right Internal
         Right other -> Left ("gh answered visibility " <> other)
         Left reason -> Left ("unreadable gh answer: " <> Text.pack reason)
-    ExitFailure 1
+    1
         | "GraphQL: Could not resolve to a Repository" `Text.isPrefixOf` stderr ->
             Right NotFound
-    ExitFailure code ->
+    code ->
         Left $
             "gh exited "
                 <> tshow code

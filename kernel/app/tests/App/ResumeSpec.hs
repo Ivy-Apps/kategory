@@ -64,7 +64,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Traversable (for)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (Reopened, SpanEnded))
 import Engine.Run.Stored.Event qualified as Event
 import Engine.Run.Stored.Span (
@@ -85,23 +85,22 @@ import Processes.Handover.Api (
     Item (..),
     ItemRef (..),
     Span (..),
+    Tokens (..),
     itemLoad,
  )
 import Processes.Handover.Api qualified as Load
-import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Hooks.Api (Called (..))
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Event (OfEngine))
 import Run.Testlib.Payload.Fixtures (dropping)
 import Run.Testlib.RunGen (loadSteps)
+import Shared.Artifact (sha256Of, sizeOf)
 import Shared.Show (utf8Bytes)
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileKind (..),
     FileRef (..),
     UrlKind (..),
-    sha256Of,
-    sizeOf,
  )
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Tier (Tier (..), tierText)

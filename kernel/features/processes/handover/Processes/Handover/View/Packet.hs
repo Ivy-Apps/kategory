@@ -22,7 +22,7 @@ import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
-import Engine.Graph.Flow (roleText)
+import Engine.Graph.Stored.AgentRole (roleText)
 import Engine.Run.Codec (handoverReasonText)
 import Facts.Notes.Api (
     Instruction (..),
@@ -51,6 +51,7 @@ import Processes.Handover.Logic.Packet (
  )
 import Processes.Handover.View.Context (tokensText)
 import Processes.Handover.View.Load (fileLoad, itemLoad)
+import Shared.Artifact (Blob (..))
 import Shared.Layout (
     Section (..),
     blocked,
@@ -61,7 +62,6 @@ import Shared.Layout (
  )
 import Shared.Show (clippedLine, onOneLine, quoted)
 import Shared.Stored.Artifact (
-    Blob (..),
     FileArtifact (..),
     FileRef (..),
     absPathText,

@@ -10,8 +10,8 @@ import Data.Aeson.Encoding (Encoding, list, pair, pairs)
 import Data.Aeson.Types (Parser, Series)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Codec (weightData, weightOf)
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Decider (
@@ -39,6 +39,7 @@ import Shared.Stored.Codec (
     labelsData,
     labelsOf,
     lineKeyAt,
+    named,
     nonBlankAt,
     oneLineAt,
     pathNamed,
@@ -48,8 +49,11 @@ import Shared.Stored.Codec (
     replyData,
     replyOf,
     runIdOf,
+    tag,
+    tagged,
     taskRefData,
     taskRefOf,
+    unknownCase,
     verbatimAt,
  )
 import Shared.Stored.Field qualified as Field
@@ -58,14 +62,7 @@ import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (eventIdText, parseEventId, runIdText)
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.Quote (Quote (..))
-import Shared.Stored.StepArtifact (
-    named,
-    parseRepo,
-    repoText,
-    tag,
-    tagged,
-    unknownCase,
- )
+import Shared.Stored.StepArtifact (parseRepo, repoText)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (oneLineText, verbatimText)
 

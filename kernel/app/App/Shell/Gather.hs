@@ -10,13 +10,13 @@ module App.Shell.Gather (
     gatherSources,
 ) where
 
+import App.Effects.Log qualified as Log
 import App.Next (Facts (..), PullRequest (..), prRef, pullRequestOf)
 import App.Shell.Commit (Loaded (..))
 import App.Shell.Here (relayLauncher)
 import App.Shell.OnRun (Ran (..), onLog, onRun)
 import App.Shell.Program (Shell)
 import App.Shell.Replay (parentLog, replayedRun, runHere, startedAs)
-import App.Store.Log qualified as Log
 import Control.Exception (Exception, IOException)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Bifunctor qualified as Bifunctor

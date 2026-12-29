@@ -21,6 +21,8 @@ module App.Shell.OnRun (
 ) where
 
 import App.Command (initFix)
+import App.Effects.Log (Appending (..), Log, eventsOnly)
+import App.Effects.Log qualified as Log
 import App.Route (cdThen)
 import App.Route qualified as Route
 import App.Shell.Commit (
@@ -57,8 +59,6 @@ import App.Shell.Replay (
     standingRun,
     unreadRefusal,
  )
-import App.Store.Log (Appending (..), Log, eventsOnly)
-import App.Store.Log qualified as Log
 import Control.Exception (IOException)
 import Control.Monad qualified as Monad
 import Data.Bifunctor qualified as Bifunctor
@@ -89,11 +89,16 @@ import Processes.Handbacks.Api (
  )
 import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api qualified as Relay
-import Processes.Hooks.Api (LeadSkill (..), ParentChild (..), loggedAlready)
+import Processes.Hooks.Api (
+    LeadSkill (..),
+    ParentChild (..),
+    Port,
+    loggedAlready,
+    portText,
+ )
 import Processes.Hooks.Api qualified as Hook
 import Processes.Hooks.Effects.Listener (Ended (..))
 import Processes.Hooks.Effects.Listener qualified as Listener
-import Processes.Hooks.Workflows.Listener (Port, portText)
 import Processes.Hooks.Workflows.Slot (skillBegun, slotBinding, slotFor)
 import Run.Event (Envelope (..))
 import Run.Fold (replay)
@@ -139,7 +144,7 @@ listenOn port = do
 {- | 'onRun' for a command that may hand back or answer. A hand-back it
 delivers under a parent is recorded in the parent's run too, and an answer
 it gives is written down to the child that asked, once this run's lock is
-released, as init's spawn is ('spawnedIn').
+released, as init's spawn is ('App.Shell.Init.spawnedIn').
 -}
 handingBack ::
     (Shell es) =>

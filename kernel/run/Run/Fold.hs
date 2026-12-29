@@ -111,7 +111,6 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Engine.Graph.Effect (Eff (..), Handler (..))
 import Engine.Graph.Flow (
-    AgentRole,
     FanEvent (..),
     Name (..),
     Runner (..),
@@ -122,7 +121,6 @@ import Engine.Graph.Flow (
     namedState,
     qualify,
     qualifyText,
-    roleText,
     scopeNames,
     scopePath,
  )
@@ -157,12 +155,12 @@ import Engine.Graph.Step (
     OutcomeName (..),
     SomeOutcome (..),
     SomeStep (..),
-    StateName (..),
     StepSet (stepName),
     exitEvent,
-    stateNameText,
     stepAwaits,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole, roleText)
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Graph.Stored.Step.Fuel (FuelStep, Outcome (..), Sing (Skip))
 import Engine.Graph.Stored.Step.Pick (PickStep)
 import Engine.Graph.Stored.Step.Pick qualified as Pick

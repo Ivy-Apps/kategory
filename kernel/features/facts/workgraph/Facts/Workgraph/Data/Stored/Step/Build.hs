@@ -11,11 +11,9 @@ module Facts.Workgraph.Data.Stored.Step.Build (
 ) where
 
 import Engine.Graph.Step
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..))
-import Shared.Stored.StepArtifact (
-    Commit,
-    DraftPr,
-    Sha,
+import Shared.Stored.Codec (
     commitData,
     commitOf,
     draftData,
@@ -23,6 +21,7 @@ import Shared.Stored.StepArtifact (
     headData,
     headOf,
  )
+import Shared.Stored.StepArtifact (Commit, DraftPr, Sha)
 
 type data BuildStep = Draft | SliceS | ImplementSlice | Implement | Refactor
 

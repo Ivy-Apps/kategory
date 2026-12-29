@@ -8,6 +8,8 @@ module App.Shell.ChiefStart (
     chiefStartsAdmin,
 ) where
 
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Resume (keptOf)
 import App.Shell.ChiefLog (
     chiefHere,
@@ -35,8 +37,6 @@ import App.Shell.Replay (
     replayed,
     wholeLog,
  )
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Monad ((<=<))
 import Control.Monad qualified as Monad
@@ -56,7 +56,14 @@ import Engine.Run.Codec (stopText)
 import Engine.Run.Stored.Child qualified as Event (StopCause (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Processes.Chief.Api (
+    Ask (..),
+    Handle (..),
+    Lineage (..),
+    Member (..),
     NamedRepo (..),
+    NewAgent (..),
+    Revive (..),
+    Round (..),
     adminRefused,
     branchUnnamed,
     commitUnnamed,
@@ -71,20 +78,11 @@ import Processes.Chief.Api (
     startText,
     worktreeFailed,
  )
-import Processes.Chief.Api qualified as ChiefAdmin (startJson)
+import Processes.Chief.Api qualified as ChiefAdmin
+import Processes.Chief.Api qualified as ChiefEvent
+import Processes.Chief.Api qualified as ChiefStart
 import Processes.Chief.Api qualified as Inbox
 import Processes.Chief.Api qualified as ProvenAnswer
-import Processes.Chief.Data.Stored.Event (Handle (..))
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
-import Processes.Chief.Logic.ChiefAdmin qualified as ChiefAdmin
-import Processes.Chief.Logic.ChiefStart (
-    Ask (..),
-    NewAgent (..),
-    Revive (..),
-    Round (..),
- )
-import Processes.Chief.Logic.ChiefStart qualified as ChiefStart
-import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
 import Processes.Chief.Workflows.ChiefStart (
     atPath,
     branchFound,
@@ -100,8 +98,8 @@ import Processes.Chief.Workflows.Failing (
     roundAllowed,
  )
 import Processes.Chief.Workflows.GitHub (prShown)
+import Processes.Handover.Api (SelfResume (..))
 import Processes.Handover.Api qualified as Relay
-import Processes.Handover.Data.Stored.SelfResume (SelfResume (..))
 import Run.Caller qualified as Caller
 import Run.Commands (reopenInit, reviveForm)
 import Run.Event (Envelope (..), Event (..))
@@ -549,11 +547,11 @@ reviveRefused asking run = \case
 
 {- | @state chief admin@: the start of the one admin session, as the JSON
 object its launcher starts it from. It logs nothing. Chief's run is read under
-its lock, as 'chiefCloseIssue' reads it.
+its lock, as 'App.Shell.ChiefGitHub.chiefCloseIssue' reads it.
 -}
 chiefStartsAdmin ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es, Random :> es) =>
-    ChiefAdmin.Ask -> Eff es (Either Failure Text)
+    ChiefAdmin.AdminAsk -> Eff es (Either Failure Text)
 chiefStartsAdmin ask = runErrorNoCallStack $ do
     run <- orStop =<< chiefRunHere
     session <- newSession

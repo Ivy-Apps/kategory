@@ -11,7 +11,7 @@ import Data.IORef (IORef)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Facts.Review.Data.Stored.Step.Review (Outcome (PickFinal))
+import Facts.Review.Api (Outcome (PickFinal))
 import Run.Event (Envelope (..), stepTook)
 import Shared.Stored.RequirementId (Version (..))
 import Shared.Stored.StepArtifact (

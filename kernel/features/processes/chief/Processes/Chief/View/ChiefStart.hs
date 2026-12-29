@@ -25,12 +25,12 @@ import Processes.Handover.Api (titleText)
 import Processes.Handover.Api qualified as Relay
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (AbsPath, absPathText)
+import Shared.Stored.Codec (named)
 import Shared.Stored.Id (Digest (..), SessionId (..), runIdText, sessionText)
 import Shared.Stored.StepArtifact (
     Branch (..),
     Repo,
     branchText,
-    named,
     nonBlankText,
     repoText,
  )
@@ -63,7 +63,7 @@ startingJson start =
             , object ["kind" .= ("revive" :: Text), "run" .= runIdText run]
             )
 
-{- | 'prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
+{- | 'Processes.Chief.Logic.ChiefStart.prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
 show, which it says by a null beside its errors. Another shape is 'Left'.
 -}
 parsePullRequest :: Value -> Either String (Maybe PullRequest)
