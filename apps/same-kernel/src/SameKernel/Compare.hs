@@ -236,6 +236,9 @@ compareMoment bench context moment =
                 {- One moment at a time, to its last character: about one run in
                 fifty that built hooks on several threads at once hung or died
                 of <<loop>>, on GHC 9.10.3 at -O0 too. The cause is not known.
+                https://github.com/Ivy-Apps/kategory/issues/373 has a hang of
+                threads that share one `encode`. We found no such sharing here,
+                so it does not explain this one.
                 -}
                 commands <- withMVar context.building $ \() -> do
                     let built = commandsAt (headOf bench.fixture) context at parts moment

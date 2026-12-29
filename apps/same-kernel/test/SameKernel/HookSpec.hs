@@ -21,7 +21,8 @@ import Test.Hspec (Spec, describe, it, sequential, shouldBe)
 spec :: Spec
 -- Sequential: the examples share the lazy list below. On GHC 9.10.3 threads that
 -- force one `encode` at the same time can block for good, when that is what
--- forces the `formatTime` in its value. A value forced before is safe.
+-- forces the `formatTime` in its value. A value forced before is safe. A program
+-- that shows it: https://github.com/Ivy-Apps/kategory/issues/373
 spec = sequential . describe "the hooks of a moment" $ do
     it "tell each event where and in which session it happened" $
         [KeyMap.lookup key event | (_, event) <- told, key <- ["session", "cwd"]]
