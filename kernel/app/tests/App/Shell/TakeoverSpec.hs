@@ -8,6 +8,7 @@ import Data.IORef (IORef, modifyIORef')
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (EngineEvent (Reopened, Voided))
+import Engine.Store.EventRow (EventRow (eventType))
 import Processes.Handover.Data.Stored.Handout (Handout (PageOut))
 import Run.Event (Event (HandedOut, OfEngine))
 import Shared.Stored.Words (tshow)
@@ -140,6 +141,32 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
             again <- called world plainInit
             again `shouldBe` ["resumed " <> run, "run " <> run, "next: state next"]
             handouts world `shouldReturn` ["taken_over", "last_page_out"]
+
+        it "puts back a file the run's notes dir lost" $ \world -> do
+            _ <- startedIn world ["--goal", "ship"]
+            putFile world "/notes/plan.md" "the plan\n"
+            succeeds
+                world
+                ["artifact", "/notes/plan.md", "--kind", "notes", "--tier", "useful"]
+            succeeds world userHandover
+            removeFile world "/notes/plan.md"
+            taken <- called world plainInit
+            taken `shouldContain` ["restored 1 files"]
+            fileBytes world "/notes/plan.md" `shouldReturn` Just "the plan\n"
+
+        it "takes no child over that its parent refuses" $ \world -> do
+            parent <- tenXAtFanOut world
+            _ <- spawnedChildOf world parent
+            succeeds world userHandover
+            atWorktree world "/work"
+            succeeds world ["stop", "failed", "the", "plan", "is", "wrong"]
+            -- As when the parent's log failed at the first init: the retry tells it again.
+            editLog world (filter (\row -> row.eventType /= ("spawned" :: Text)))
+            atWorktree world childWorktree
+            refused <- state world (childInit parent)
+            (refused.code, refused.out) `shouldBe` (2, [])
+            events <- loggedEventsIn world "/child"
+            events `shouldSatisfy` notElem "taken_over"
 
     it "restarts the agents of another session's lead as it takes the run over" $ \world -> do
         run <- tenXAtFanOut world
