@@ -53,6 +53,7 @@ let
       ];
       passthru = {
         inherit (target) skillFarm instructions settingsFile;
+        inherit (target) profile;
       };
       text = lib.concatLines (
         [

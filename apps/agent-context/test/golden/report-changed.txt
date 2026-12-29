@@ -1,0 +1,10 @@
+agent-context: what agents read changed.
+  topics/engineering.md > Coding style
+    22 -> 24 bytes
+    reaches: the lead, 3 roles, skill ship
+  topics/researching.md > Researching
+    changed, still 17 bytes
+    reaches: role researcher, role skeptic
+  topics/engineering/tests.md > Tests
+    10 -> 14 bytes
+    in no start context: read on demand

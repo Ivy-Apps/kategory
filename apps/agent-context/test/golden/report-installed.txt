@@ -1,0 +1,7 @@
+agent-context: what agents read changed.
+  flavor claude-code: no longer installs topics/engineering/tests.md
+  flavor claude-code: now installs topics/researching.md
+  lost roles/shared/common.md
+    in no start context: read on demand
+  gained topics/engineering.md
+    in no start context: read on demand

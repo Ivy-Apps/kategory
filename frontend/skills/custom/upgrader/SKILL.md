@@ -329,7 +329,7 @@ Step `ticket`. File one epic issue on the repo. Its body is the confirmed plan.
    ```bash
    (umask 077; f=~/.config/typos/typos.toml
     if [ -f "$f" ]; then
-      awk -F= '/^\[/{s=$0} s=="[default.extend-words]" && NF==2 {k=$1; v=$2; gsub(/[ \t"]/,"",k); gsub(/[ \t"]/,"",v); if (k!="" && tolower(k)==tolower(v)) print k}' "$f"
+      awk -F= '/^\[/{s=$(0)} s=="[default.extend-words]" && NF==2 {k=$(1); v=$(2); gsub(/[ \t"]/,"",k); gsub(/[ \t"]/,"",v); if (k!="" && tolower(k)==tolower(v)) print k}' "$f" # keep the parentheses: a bare dollar-digit is replaced by the typed arguments
     fi > <notes>/deny.txt)
    ```
 

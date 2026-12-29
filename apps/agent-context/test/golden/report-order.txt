@@ -1,0 +1,11 @@
+agent-context: what agents read changed.
+  topics/engineering.md > Coding style
+    22 -> 23 bytes
+    reaches: the lead, 3 roles, skill ship
+  topics/engineering.md > Engineering
+    17 -> 16 bytes
+    reaches: the lead, 3 roles, skill ship
+  topics/engineering.md
+    same sections in another order
+    reaches: the lead, 3 roles, skill ship
+  role skeptic: same texts in another order
