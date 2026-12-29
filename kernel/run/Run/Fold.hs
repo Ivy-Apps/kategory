@@ -65,7 +65,6 @@ module Run.Fold (
     usedUp,
     budgetsHere,
     askedStuck,
-    outcomeOf,
     pickedProblems,
     forks,
     awaitedOpen,

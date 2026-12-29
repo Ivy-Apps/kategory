@@ -21,7 +21,7 @@ import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (Outcome (..), ReviewStep, Sing (PickRows))
 import Facts.Workgraph.Api qualified as Slice
 import Run.Catalog (AnyOutcome (..), Layer (..))
-import Run.Event (Event)
+import Run.Event (Event (..))
 import Run.Fold qualified as Fold
 import Run.State (RunState (..))
 import Shared.Stored.Id (SliceId)
@@ -41,8 +41,8 @@ unmetWithReReviewLeft g state event =
     [ rid
     | reReviewsLeft g state
     , not (Fold.askedStuck state.askedHere)
-    , Just (_, AnyOutcome ReviewLayer (SomeOutcome PickRows _ (PickFinal picks))) <-
-        [Fold.outcomeOf event]
+    , Took _ (AnyOutcome ReviewLayer (SomeOutcome PickRows _ (PickFinal picks))) <-
+        [event]
     , (Keyed rid _, NotMet) <- Map.toList picks.verdicts
     ]
 
@@ -71,8 +71,7 @@ fixSlicing :: OpenGraph -> RunState -> Event -> Maybe FixSlicing
 fixSlicing g state event =
     listToMaybe
         [ refusal
-        | Just (_, AnyOutcome ReviewLayer (SomeOutcome _ _ outcome)) <-
-            [Fold.outcomeOf event]
+        | Took _ (AnyOutcome ReviewLayer (SomeOutcome _ _ outcome)) <- [event]
         , Just refusal <-
             [pickSlicing (reReviewsLeft g state) (Slice.liveFixes state.slices) outcome]
         ]
