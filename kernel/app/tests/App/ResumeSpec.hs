@@ -1,6 +1,7 @@
 -- | @state resume@ over the doubles: the packet a fresh agent takes a run up from.
-module Processes.Handover.View.ResumeSpec (spec) where
+module App.ResumeSpec (spec) where
 
+import App.Resume (loadedItems)
 import App.Testlib.World (
     Act (..),
     Ran (..),
@@ -76,12 +77,16 @@ import Hedgehog (Gen, annotateShow, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Handover.Api (
+    Cost (..),
+    Item (..),
+    ItemRef (..),
+    Span (..),
+    itemLoad,
+ )
+import Processes.Handover.Api qualified as Load
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Processes.Handover.View.Load (ItemRef (..), Span (..), itemLoad)
-import Processes.Handover.View.Load qualified as Load
-import Processes.Handover.View.Packet (Cost (..), Item (..))
-import Processes.Handover.View.Resume (loadedItems)
-import Processes.Hooks.Logic.Hook (Called (..))
+import Processes.Hooks.Api (Called (..))
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Event (OfEngine))
 import Run.Testlib.RunGen (loadSteps)

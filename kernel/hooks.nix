@@ -39,7 +39,7 @@ in
     };
     # Denies a `state` call aimed at another run than the agent is bound to,
     # and a lead's write (an edit, a commit, a push, a PR, a spawn) before its
-    # `state init` (Processes.Hooks.Logic.Route.gate).
+    # `state init` (App.Route.gate).
     state-route = {
       on = "beforeTool";
       tools = [

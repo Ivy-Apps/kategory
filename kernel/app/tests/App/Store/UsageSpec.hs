@@ -1,7 +1,7 @@
 {- | @v_usage@: each request's best usage row, and the run it belongs to; the
 usage report over it, and the span and run totals derived from it.
 -}
-module Facts.Usage.View.TableSpec (spec) where
+module App.Store.UsageSpec (spec) where
 
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
@@ -38,7 +38,7 @@ import Engine.Store.Query (
 import Engine.Store.Query qualified as Query
 import Engine.Store.Testlib.Doubles.Log (noRuns)
 import Engine.Store.Upcast (shipped)
-import Facts.Usage.Data.Stored.Usage (Raw (..), Source (..), parseUsageRow)
+import Facts.Usage.Api (Raw (..), Source (..), parseUsageRow)
 import Facts.Usage.Testlib.UsageGen (genRaw)
 import Hedgehog (Gen, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen

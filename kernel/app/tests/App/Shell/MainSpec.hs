@@ -4,7 +4,6 @@ the log it writes. The e2e specs prove the same over a real repo and binary.
 module App.Shell.MainSpec (spec) where
 
 import App.Command (help)
-import App.Next (Readiness (..))
 import App.Render qualified as Render
 import App.Testlib.World
 import Data.Foldable (for_, traverse_)
@@ -21,6 +20,7 @@ import Engine.Run.Stored.Event (EngineEvent (WorktreeMoved))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Sing (SimplifyPR))
 import Facts.Questions.Api (QuestionEvent (Asked))
 import Facts.Questions.Data.Stored.Asking (Asking (..))

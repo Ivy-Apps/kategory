@@ -26,7 +26,9 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   It stands alone or runs as a child, each the same graph. The verdict and
   the report are pure functions of the log, not steps.
 - **CI's `pr-review` flow is the same core with three more steps**
-  (`prReview` in the same file): the skeptic forks beside `review_plan`,
+  (`prReview` in
+  [`Flow.hs`](../../kernel/features/flows/review/Flows/Review/Logic/Flow.hs)):
+  the skeptic forks beside `review_plan`,
   an `owners` step gives each risk cause a lane before the reviewers
   spawn, and after triage the kernel plants the kept findings in verifier
   groups (`verify_plan`, `verifiers`). Drawn in

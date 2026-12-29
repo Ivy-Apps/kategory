@@ -1,7 +1,6 @@
 -- | @state@'s context facts over the doubles: init's goal and repo, artifacts, show, notes and handovers.
 module App.Shell.ContextSpec (spec) where
 
-import App.Next (Readiness (..))
 import App.Testlib.World (
     Act (..),
     Ran (..),
@@ -55,6 +54,7 @@ import Engine.Run.Stored.Event (
  )
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.EventRow qualified as Row
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),

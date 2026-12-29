@@ -85,7 +85,7 @@ import Processes.Chief.Logic.Waiting (
 import Processes.Chief.Testlib.InboxGen
 import Processes.Chief.Testlib.LineageGen
 import Processes.Chief.Testlib.PullGen (headSha)
-import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Handover.Api (Handover (..))
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (RateLimited),
     Observation (AgentErrored, WakeArmed, WakeChecked),
