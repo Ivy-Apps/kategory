@@ -1,0 +1,84 @@
+-- | What a hook prints, and its JSON.
+module Processes.Hooks.View.Reply (
+    Reply (..),
+    replyOf,
+    toldOf,
+    encodeReply,
+    aboutRun,
+    aboutKnown,
+) where
+
+import Data.Aeson (encode, object, (.=))
+import Data.ByteString.Lazy qualified as LBS
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Processes.Hooks.Data.Derived.Job (
+    Begin (..),
+    End (..),
+    Job (..),
+    Want (..),
+ )
+import Shared.Stored.Id (RunId, runIdText)
+
+-- | What a hook prints: nothing, or the result of its event.
+data Reply
+    = Quiet
+    | -- | @beforeTool@'s context.
+      Allow Text
+    | -- | @beforeTool@'s refusal of the call, and why: @route@'s, and @spawn@'s in a spawner's run.
+      Deny Text
+    | -- | The context of every other event.
+      Note Text
+    deriving stock (Eq, Show)
+
+-- | The reply carrying what the run said; an empty text is nothing to say.
+replyOf :: Job -> Text -> Reply
+replyOf job said
+    | Text.null said = Quiet
+    | otherwise = toldOf job said
+
+-- | Context only: what a refusal or an error says, never a deny.
+toldOf :: Job -> Text -> Reply
+toldOf job said = case job of
+    Asks (ResumeRun _) -> Note said
+    Asks (SpawnRole {}) -> Allow said
+    Asks (StartsSpan _) -> Allow said
+    Asks (HandedBack {}) -> Allow said
+    Asks (SpanHandback {}) -> Allow said
+    Asks (ContextGrew {}) -> Note said
+    Binds _ -> Note said
+    Routes _ -> Allow said
+    Begins SpawnedLead -> Note said
+    Begins (SpawnedWorker _) -> Note said
+    Begins (TypedSkill _ _) -> Note said
+    Begins (CalledSkill _) -> Allow said
+    -- Any context at an agent's stop keeps it going: a failure there is told nowhere.
+    Ends (Stops {}) -> Quiet
+    Ends (StopsAgent _) -> Note said
+    -- The harness drops what a hook says at an error or a session's end.
+    Ends (Fails {}) -> Quiet
+    Ends (EndsSession {}) -> Quiet
+    -- A record chief never asked for: it is best effort, and its failure is no news.
+    Sends _ -> Quiet
+    -- The harness drops what a hook says at a blocked call.
+    Records _ -> Quiet
+
+-- | @agent_hook.py@'s @emit_result@: nothing when there is nothing to say.
+encodeReply :: Reply -> Maybe LBS.ByteString
+encodeReply = \case
+    Quiet -> Nothing
+    Allow context -> printed ["decision" .= ("allow" :: Text), "context" .= context]
+    Deny reason -> printed ["decision" .= ("deny" :: Text), "reason" .= reason]
+    Note context -> printed ["context" .= context]
+  where
+    printed = Just . encode . object
+
+-- | A hook's text, naming the run it acted on; nothing said is nothing.
+aboutRun :: RunId -> Text -> Text
+aboutRun run said
+    | Text.null said = said
+    | otherwise = "run " <> runIdText run <> ": " <> said
+
+-- | A hook's text, naming the run when one is known: none is before the hook found it.
+aboutKnown :: Maybe RunId -> Text -> Text
+aboutKnown = maybe id aboutRun

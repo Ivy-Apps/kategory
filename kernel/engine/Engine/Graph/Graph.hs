@@ -28,6 +28,7 @@ module Engine.Graph.Graph (
     innermost,
     leaving,
     outOf,
+    pickInto,
     eventLabel,
 ) where
 
@@ -777,6 +778,20 @@ outOf place =
         . Map.toAscList
         . Map.takeWhileAntitone ((== place) . fst)
         . Map.dropWhileAntitone ((< place) . fst)
+
+{- | The event that leads from this node into the forking step, when exactly
+one does: the pick the spawn hook records before a spawn there. With two,
+which one the lead meant is a guess, so the hook records none.
+-}
+pickInto :: OpenGraph -> Node -> Place -> Maybe EventName
+pickInto g at forking =
+    case [ into
+         | ((from, into), edge) <- Map.toList g.edges
+         , At from == at
+         , edge.to == At forking
+         ] of
+        [into] -> Just into
+        _ -> Nothing
 
 -- | The states these edges leave.
 sources :: Map (Place, EventName) a -> Set Place

@@ -24,8 +24,6 @@ import App.Command (
     ChiefStep (..),
     Command (..),
     CommandRefusal (..),
-    Exit (..),
-    Failure (..),
     InitArgs (..),
     LaunchSite (..),
     Location (..),
@@ -37,7 +35,6 @@ import App.Command (
     Review (..),
     RunCommand (..),
     Until (..),
-    Usage (..),
     WakeStep (..),
     Worked (..),
     answeredQid,
@@ -57,14 +54,12 @@ import App.Command (
     notStarted,
     noteLines,
     openQid,
-    optparseText,
     outsideRunTree,
     parseCommand,
     parseHook,
     pathWord,
     refusalCode,
     refusedNote,
-    relayForm,
     reopenedAlready,
     rerunWith,
     retryOf,
@@ -112,7 +107,24 @@ import App.Record (
 import App.Recorded qualified as Recorded
 import App.Render qualified as Render
 import App.Render.Mermaid (mermaid)
+import App.Resume (
+    Missing (..),
+    keptOf,
+    missingFix,
+    missingOf,
+ )
+import App.Resume qualified as Resume
 import App.ReviewReport qualified as Review
+import App.Route (
+    Lead (..),
+    StateCall (..),
+    Target (..),
+    cdThen,
+    leadOf,
+    route,
+    stateCalls,
+ )
+import App.Route qualified as Route
 import App.Show (
     BriefRefusal (..),
     Holding (..),
@@ -325,6 +337,15 @@ import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
+import Processes.Chief.Api (parseOpenPrs, parsePulls)
+import Processes.Chief.Api qualified as ChiefAdmin (startJson)
+import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
+import Processes.Chief.Api qualified as ChiefStart (
+    parsePullRequest,
+    startingJson,
+ )
+import Processes.Chief.Api qualified as CloseIssue (parseCloseReply, parseIssue)
+import Processes.Chief.Api qualified as Reads (unreadRoot)
 import Processes.Chief.Data.Stored.Event (
     Act (..),
     Address (..),
@@ -386,8 +407,8 @@ import Processes.Chief.Logic.Pull (
     settle,
  )
 import Processes.Chief.Logic.Pull qualified as Pull (Said (..), lastTouched)
-import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery, parseOpenPrs)
-import Processes.Chief.Logic.Pull.Query (PullsQuery (..), parsePulls)
+import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery)
+import Processes.Chief.Logic.Pull.Query (PullsQuery (..))
 import Processes.Chief.Logic.Pull.Reads (Pace)
 import Processes.Chief.Logic.Pull.Reads qualified as Reads
 import Processes.Chief.Logic.RelayedAnswer (
@@ -410,6 +431,7 @@ import Processes.Chief.View.PullState (pullStateText)
 import Processes.Chief.View.RenderActs qualified as ActsText (row)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.RelayedAnswer qualified as RelayedAnswer
+import Processes.Handbacks.Api (UnloggedLine (..))
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..), refusalCase)
 import Processes.Handbacks.Logic.Attempt qualified as Attempt
 import Processes.Handbacks.Logic.Handback (
@@ -424,6 +446,8 @@ import Processes.Handbacks.Logic.Handback (
     typeHandback,
  )
 import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handover.Api (ContextLimits, utf8Bytes)
+import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
@@ -432,52 +456,9 @@ import Processes.Handover.Data.Stored.SelfResume (
     Successor (..),
     Tokens,
  )
-import Processes.Handover.Logic.Relay (ContextLimits)
-import Processes.Handover.Logic.Relay qualified as Relay
-import Processes.Handover.View.Packet qualified as Packet
-import Processes.Handover.View.Resume (
-    Missing (..),
-    keptOf,
-    missingFix,
-    missingOf,
- )
-import Processes.Handover.View.Resume qualified as Resume
-import Processes.Hooks.Api (Bound (..), denialRun)
-import Processes.Hooks.Data.Stored.Denial (
-    Denial (..),
-    ToolCallId,
-    ToolName (..),
- )
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
-import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
-import Processes.Hooks.Effects.Listener (Ended (..), Listener)
-import Processes.Hooks.Effects.Listener qualified as Listener
-import Processes.Hooks.Logic.Binding (
-    Lookup (..),
-    Slot,
-    SpanLink (..),
-    bindingFile,
-    bindingIn,
-    goalFile,
-    leadFile,
-    ledFile,
-    modelFile,
-    modelIn,
-    renderBinding,
-    renderModel,
-    renderSpanLink,
-    resolve,
-    sessionDir,
-    slotOf,
-    slottedAgents,
-    spanFile,
-    spanLinkIn,
-    stashFile,
-    stopFile,
-    storeRoot,
- )
-import Processes.Hooks.Logic.Hook (
+import Processes.Hooks.Api (
     Bind (..),
+    Bound (..),
     Call (..),
     Called (..),
     Delivery (..),
@@ -488,19 +469,27 @@ import Processes.Hooks.Logic.Hook (
     HookName (..),
     Job (..),
     LeadSkill (..),
+    Lookup (..),
     ParentChild (..),
     Reply (..),
     Requests (..),
+    Slot,
+    SpanLink (..),
     Spawn (..),
+    ToolCallId,
     Want (..),
     aboutKnown,
     aboutRun,
+    bindingFile,
+    bindingIn,
     callOf,
     delivery,
+    denialRun,
     drainOf,
     encodeReply,
     flowSkill,
     followedAt,
+    goalFile,
     handbackRefusedSource,
     handbackVerdict,
     hookName,
@@ -508,43 +497,54 @@ import Processes.Hooks.Logic.Hook (
     initSession,
     isLead,
     keyOf,
+    leadFile,
     leadSkill,
     leadSkillName,
+    ledFile,
     loggedAlready,
+    modelFile,
+    modelIn,
     observedSource,
     offAdvice,
     parseHookEvent,
+    renderBinding,
+    renderModel,
+    renderSpanLink,
     replyOf,
+    resolve,
     restartOf,
     resumePrompt,
     runsNoStep,
     selfResumeSource,
+    sessionDir,
     sessionOf,
     silent,
     sliceSentSource,
     sliceStoppedSource,
+    slotOf,
+    slottedAgents,
     spanContinuedSource,
     spanEndedSource,
+    spanFile,
+    spanLinkIn,
     spanOfCall,
     spanReplacedSource,
     spanStartOf,
     spanStartedSource,
     spawnedAt,
+    stashFile,
+    stopFile,
+    storeRoot,
     toldOf,
     wantRun,
     wants,
  )
-import Processes.Hooks.Logic.Hook qualified as Hook
-import Processes.Hooks.Logic.Route (
-    Lead (..),
-    StateCall (..),
-    Target (..),
-    cdThen,
-    leadOf,
-    route,
-    stateCalls,
- )
-import Processes.Hooks.Logic.Route qualified as Route
+import Processes.Hooks.Api qualified as Hook
+import Processes.Hooks.Data.Stored.Denial (Denial (..), ToolName (..))
+import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
+import Processes.Hooks.Effects.Listener (Ended (..), Listener)
+import Processes.Hooks.Effects.Listener qualified as Listener
 import Processes.Hooks.Workflows.Listener (Port, portText)
 import Processes.Poster.Logic.Ledger (PrNumber, capPlan)
 import Processes.Poster.Logic.Ledger qualified as Ledger
@@ -568,6 +568,7 @@ import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (
     commented,
     failedHandback,
+    relayForm,
     reopenInit,
     resumeInit,
     reviveForm,
@@ -609,6 +610,7 @@ import Run.Strictness (Hatch, Strictness (..), spawning, strictness)
 import Run.Table (Steps, familyOf, parseRoles, parseSteps)
 import Run.Wake qualified as Wake
 import Shared.Backoff (fractionOf)
+import Shared.Console (Exit (..), Failure (..), Usage (..), optparseText)
 import Shared.Effects.Clock (Clock)
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Console (Console)
@@ -3026,9 +3028,9 @@ linesLogged steps agent role message locked@(LockedRun stamp run) =
     untold = foldMap unloggedText (Handback.unloggedLines message)
 
 -- | Why a line logs nothing, and the fix that logs it.
-unloggedText :: Handback.UnloggedLine -> Text
+unloggedText :: UnloggedLine -> Text
 unloggedText = \case
-    Handback.MalformedGap text ->
+    MalformedGap text ->
         "gap not logged: "
             <> Gap.gapTextText text
             <> ", its words not "
@@ -3036,7 +3038,7 @@ unloggedText = \case
             <> "\nfix: "
             <> recordGapCommand text
             <> "\n"
-    Handback.BlankDecision ->
+    BlankDecision ->
         "decision not logged: its Decided: line holds no words\nfix: state record decision '<words>'\n"
 
 -- | What a hand-back's route logs, on the run after its lines, and what its hook answers.
@@ -7859,7 +7861,7 @@ noSuchRun run =
         (pure "state show names the worktree's run")
 
 {- | @state resume [<run>] [--until <seq>]@: the packet a fresh agent takes
-the run up from ("Processes.Handover.View.Resume"), of the run named, else the run the
+the run up from ("App.Resume"), of the run named, else the run the
 session (@STATE_SESSION@) is bound to, else the worktree's. Read in one
 statement without the lock, and cut at @--until@ before any line is read: a
 line this state cannot read refuses the packet only when the cut keeps it.
@@ -7925,7 +7927,7 @@ packetInput beside rows state logged =
                 | (n, file) <- Resume.coreFiles state logged
                 , Just blob <- [Map.lookup file.ref.sha256 beside.blobs]
                 ]
-        , logBytes = Packet.utf8Bytes (dumpText rows)
+        , logBytes = utf8Bytes (dumpText rows)
         }
 
 -- | The run the session is bound to, else the worktree's run, if any.
@@ -11064,8 +11066,8 @@ newRunId = do
     hex <- hexText . BS.unpack <$> randomBytes 4
     maybe (throwIO (userError "a hex run id did not parse")) pure (parseRunId hex)
 
-{- | A run holding a row this state cannot read, as a newer state wrote it:
-every append to it is refused until state is upgraded.
+{- | A run holding a row this state cannot read: every append to it is refused.
+A newer state reads what a newer state wrote, but none reads a dropped version.
 -}
 unreadRefusal :: RunId -> Log.Unread -> Failure
 unreadRefusal run unread =
@@ -11073,7 +11075,11 @@ unreadRefusal run unread =
         BadInput
         ("run " <> runIdText run <> " has an event this state cannot read")
         (unreadText unread)
-        (pure "upgrade state")
+        (pure fix)
+  where
+    fix = case Log.droppedFor unread of
+        Nothing -> "upgrade state"
+        Just _ -> "state dump " <> runIdText run
 
 unreadText :: Log.Unread -> Text
 unreadText unread =
@@ -11084,6 +11090,7 @@ unreadText unread =
         <> " (schema_version "
         <> tshow unread.schemaVersion
         <> ")"
+        <> foldMap (", dropped: " <>) (Log.droppedFor unread)
 
 -- | A log whose events read but the flow refuses: written by another kernel, or edited by hand.
 unreplayed :: RunId -> Failure -> Failure

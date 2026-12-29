@@ -6,7 +6,13 @@ module Processes.Hooks.Effects.Impl.Listener (
 
 import Control.Arrow ((&&&))
 import Control.Concurrent.Async (race)
-import Control.Concurrent.MVar (newEmptyMVar, takeMVar, tryPutMVar)
+import Control.Concurrent.MVar (
+    newEmptyMVar,
+    newMVar,
+    takeMVar,
+    tryPutMVar,
+    withMVar,
+ )
 import Control.Exception (IOException, bracketOnError, finally, throwIO, try)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
@@ -19,6 +25,17 @@ import Effectful.Dispatch.Dynamic (interpret)
 import Engine.Store.Open (OpenRefusal)
 import Facts.Usage.Api (OtlpUsage (..), UsageRow)
 import GHC.Clock (getMonotonicTime)
+import Network.HTTP.Types (
+    status200,
+    status400,
+    status403,
+    status404,
+    status405,
+    status413,
+    status415,
+    status503,
+ )
+import Network.HTTP.Types qualified as HTTP
 import Network.Socket (
     Family (AF_INET),
     SockAddr (SockAddrInet),
@@ -41,21 +58,19 @@ import Network.Wai (
  )
 import Network.Wai.Handler.Warp (defaultSettings, runSettingsSocket)
 import Numeric.Natural (Natural)
+import Processes.Hooks.Data.Derived.Port (Port, portNumber)
 import Processes.Hooks.Effects.Listener (Ended (..), Listener (..))
-import Processes.Hooks.Workflows.Listener (
+import Processes.Hooks.Logic.Listener (
     Answer (..),
     BodyRefusal (..),
     Head (..),
-    Port,
     Refusal (..),
-    Reply (..),
     Verdict (..),
     batch,
     decide,
-    portNumber,
-    reply,
     wireCap,
  )
+import Processes.Hooks.View.Listener (Reply (..), Status (..), reply)
 import Shared.Effects.Impl.Clock (sleepIO)
 import System.IO (hPutStrLn, stderr)
 
@@ -83,7 +98,11 @@ serve append idle port =
         Right sock -> flip finally (Socket.close sock) $ do
             stop <- newEmptyMVar
             seen <- newIORef =<< getMonotonicTime
-            let app = answering append port seen (void . tryPutMVar stop)
+            -- One batch at a time: `state` runs on one OS thread, and SQLite waits for
+            -- its lock in C, which would also stop the batch that holds that lock.
+            gate <- newMVar ()
+            let store = withMVar gate . const . append
+                app = answering store port seen (void . tryPutMVar stop)
             race
                 (either id id <$> race (takeMVar stop) (idled idle seen))
                 (runSettingsSocket defaultSettings sock app)
@@ -136,7 +155,19 @@ answering append port seen stop request respond = do
                 Left refusal -> pure (Refused (BodyRefused refusal), Nothing)
                 Right usage -> (storeAnswer &&& storeEnded) <$> stored append usage
     let Reply {status, headers, body} = reply answer
-    respond (responseLBS status headers body) <* traverse stop ended
+    respond (responseLBS (httpStatus status) headers body) <* traverse stop ended
+
+-- | The status as HTTP writes it, its reason phrase with it.
+httpStatus :: Status -> HTTP.Status
+httpStatus = \case
+    Status200 -> status200
+    Status400 -> status400
+    Status403 -> status403
+    Status404 -> status404
+    Status405 -> status405
+    Status413 -> status413
+    Status415 -> status415
+    Status503 -> status503
 
 -- | The body, read until it ends or passes 'wireCap'.
 capped :: IO BS.ByteString -> IO (Either BodyRefusal LBS.ByteString)

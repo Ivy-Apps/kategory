@@ -164,6 +164,7 @@ import Facts.Workgraph.Testlib.SliceGen (genTaskState, sliceOf)
 import Flows.Blocks.Api qualified as Block
 import Flows.Blocks.Testlib.Collect (Sing (Collect))
 import Flows.Engineer.Api (engineer)
+import Flows.Review.Api (prReview)
 import Hedgehog (
     Gen,
     PropertyT,
@@ -401,6 +402,13 @@ spec = describe "Run.Fold" $ do
         it "refuses a decision on a finding the review never raised" $
             reviewed [OfReview (FindingTriaged fid (Review.Kept Review.Minor Review.Other))]
                 `shouldBe` Left (ReviewRefused (Log.UnknownFinding fid))
+        it "refuses a drop of a locked reviewer" $
+            let slot = Slot (Review.LaneId Review.RegressionsLane) WholeDiff
+             in reviewed
+                    [ OfReview (ReviewerPlanted (wholeDiff Review.regressions))
+                    , OfReview (ReviewerDropped slot)
+                    ]
+                    `shouldBe` Left (ReviewerRefused (Reviewer.KeptLocked slot))
         it "refuses another finding under a raised finding's id" $
             reviewed
                 [raised, raisedAt (Review.atLine (Review.path "src/Main.hs") (Review.line 3))]
@@ -651,7 +659,7 @@ spec = describe "Run.Fold" $ do
                 )
                     <$> replayed events
             -- The pr-review graph, each write as the shell logs it.
-            prGraph = graphed Block.prReview
+            prGraph = graphed prReview
             prReplayed = replayRun prGraph . gatheredOn prGraph
             skepticSpawn = tookIn (scopePath "risk") DeriskResearchSpawned
             -- The skeptic spawned at seq 10, its span 11, handing back after the plan or before it.

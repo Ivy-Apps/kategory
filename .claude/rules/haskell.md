@@ -95,8 +95,10 @@ The frozen events are no goldens, and `accept` never touches them:
 `golden/event-cases.tsv` one case per line for every shape the kernel
 writes. All are append-only. A red `SnapshotSpec` on an old one means stored
 rows no longer read the same: fix the code, or bump the type's version with an
-upcaster (ADR 0023). For a new shape it prints the line to append. A version the
-kernel no longer reads leaves with an entry in `golden/CHANGELOG.md`.
+upcaster (ADR 0023). For a new shape it prints the line to append. When the
+owner drops a version, `Dropped <reason>` replaces its upcaster and is never
+removed: its place holds the version number. The samples of that version and of
+each one below it go, with one entry per version in `golden/CHANGELOG.md`.
 
 A new Haskell package gets the whole toolset from one call in its
 `default.nix`, as `kernel/default.nix` does:

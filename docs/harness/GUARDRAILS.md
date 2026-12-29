@@ -67,6 +67,7 @@ The fourteen meter rows, and one cap of the whole run:
 | Rounds | `merge.next_round` | 10x | 9 | 15 | 50 | Stop: one more round in all than the cap |
 
 The limits sit in the flow terms: [`Block.hs`](../../kernel/features/flows/blocks/Flows/Blocks/Logic/Block.hs),
+[`Review/Logic/Flow.hs`](../../kernel/features/flows/review/Flows/Review/Logic/Flow.hs),
 [`Tenx/Logic/Flow.hs`](../../kernel/features/flows/tenx/Flows/Tenx/Logic/Flow.hs),
 [`Architect/Logic/Flow.hs`](../../kernel/features/flows/architect/Flows/Architect/Logic/Flow.hs) and
 [`Chief/Logic/Flow.hs`](../../kernel/features/flows/chief/Flows/Chief/Logic/Flow.hs).
@@ -249,7 +250,7 @@ Ten state hooks, each `state-hook <name>`
 | `state-denied` | after a guard or auto mode blocked a call | logs one `tool_denied` per blocker: the agent, the tool, a shell call's full command, the blocker and its reason. It goes in the agent's own run, else in the run its session's lead is bound to, a run that is over too. With neither, nothing is logged. It skips a denial the kernel's own hook logged already, as `handback_refused` or `spawn_refused`. It tells the agent nothing | `denialRun` | best effort |
 
 `state-route` is the only state hook that denies a call outright
-([`Route.hs`](../../kernel/features/processes/hooks/Processes/Hooks/Logic/Route.hs));
+([`Route.hs`](../../kernel/app/App/Route.hs));
 `state-handback` only denies a token-less line 1 once. `state-route` denies:
 
 - a subagent's `state init` with no `--parent`;

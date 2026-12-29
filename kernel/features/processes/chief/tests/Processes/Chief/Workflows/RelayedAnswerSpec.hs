@@ -1,14 +1,16 @@
 -- | Which run an answer goes to when chief names its question by a code.
 module Processes.Chief.Workflows.RelayedAnswerSpec (spec) where
 
-import App.Command (Failure)
 import Data.Either (isRight)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Engine.Run.Stored.Event (Start (..))
-import Facts.Questions.Api (QuestionEvent (Forwarded))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Design))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (Itself),
+    Kind (Design),
+    QuestionEvent (Forwarded),
+ )
 import Hedgehog (Gen, cover, evalMaybe, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -20,6 +22,7 @@ import Processes.Chief.Workflows.RelayedAnswer (Relay (..), resolve)
 import Run.Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (start)
+import Shared.Console (Failure)
 import Shared.Stored.Id (RunId)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))

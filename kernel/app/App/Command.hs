@@ -1,5 +1,3 @@
-{-# LANGUAGE PatternSynonyms #-}
-
 {- | The @state@ command line (#360's CLI contract): argv parsed into a
 'Command' before any effect, the usage text generated from the same tables,
 and every failure in the shape the session analyzer
@@ -28,14 +26,9 @@ module App.Command (
     defaultFlow,
     Raise (..),
     Block (..),
-    Failure (.., Failure),
-    Exit (..),
-    Usage (..),
     argvText,
     parseCommand,
     parseHook,
-    runCli,
-    optparseText,
     failureText,
     initFix,
     pathWord,
@@ -58,9 +51,6 @@ module App.Command (
     unknownEvent,
     anyEvent,
     openQid,
-    questionInRun,
-    relayForm,
-    relayOtherForm,
     notOpenYet,
     retryOf,
     reopenedAlready,
@@ -293,15 +283,15 @@ import Processes.Chief.Logic.Waiting qualified as Waiting
 import Processes.Chief.View.Inbox qualified as Inbox (help)
 import Processes.Chief.View.Open qualified as Open (help)
 import Processes.Chief.View.RenderActs qualified as Acts (help)
-import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Processes.Handover.Logic.Relay (
+import Processes.Handover.Api (
     EndWait,
     endWaitName,
     parseTitle,
     titleRule,
     titleText,
  )
-import Processes.Hooks.Logic.Hook (HookName, hookName, hookPurpose)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Hooks.Api (HookName, hookName, hookPurpose)
 import Processes.Hooks.Workflows.Listener (
     Port,
     defaultPort,
@@ -317,6 +307,8 @@ import Run.Commands (
     commented,
     failedHandback,
     forwardCommand,
+    relayForm,
+    relayOtherForm,
     reopenInit,
     resumeInit,
     slot,
@@ -358,6 +350,14 @@ import Run.Strictness (
  )
 import Run.Strictness qualified as Strictness
 import Run.Table (Steps, agentRoles, families, familyOf)
+import Shared.Console (
+    Exit (..),
+    Failure (..),
+    Usage,
+    cliPrefs,
+    optparseText,
+    runCli,
+ )
 import Shared.Show (spanText, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -743,40 +743,6 @@ data Block
     | SeverityCaps
     deriving stock (Eq, Show, Enum, Bounded)
 
-{- | Why a command did nothing, as @state <sub>: what - why@ and a @fix:@
-line naming the command to run instead.
--}
-
-{- | A failure, and the commands that fix it: each one shell line that runs
-as written, the likeliest first, a choice between them in its @# when@
-comment.
--}
-data Failure = Showing
-    { exit :: Exit
-    , what :: Text
-    , why :: Text
-    , shown :: Text
-    -- ^ What the agent reads before it runs a fix, printed between the why and the fixes: none on most.
-    , fixes :: NonEmpty Text
-    }
-    deriving stock (Eq, Show)
-
-{- | A failure that shows nothing before its fixes, as nearly all do. No
-COMPLETE pragma: a match on it drops what a 'Showing' shows, so match
-'Showing'.
--}
-pattern Failure :: Exit -> Text -> Text -> NonEmpty Text -> Failure
-pattern Failure exit what why fixes <- Showing exit what why _ fixes
-    where
-        Failure exit what why fixes = Showing exit what why "" fixes
-
-{- | Exit 2 for bad usage, a bad log line or a refused event; exit 1 for git
-or disk; for @state artifact show@, exit 3 for an artifact whose bytes were
-not stored and exit 4 for a line that is no artifact (#552's Appendix B E).
--}
-data Exit = BadInput | Outage | NotStored | NotAnArtifact
-    deriving stock (Eq, Show)
-
 failureText :: Text -> Failure -> Text
 failureText sub failure =
     "state "
@@ -859,11 +825,6 @@ reviewedNames :: Text
 reviewedNames =
     Text.intercalate " or " (map (flowText . reviewedFlow) [minBound .. maxBound])
 
-{- | Help asked for, or argv the grammar rejects: optparse's verdict. Its
-exit code tells the two apart, so the shell, which owns exit codes, renders it.
--}
-newtype Usage = Usage (Optparse.ParserFailure Optparse.ParserHelp)
-
 {- | argv as the process got it, bytes, decoded as UTF-8 whatever the locale.
 An argument that is not UTF-8 is refused by its position from 1, its bytes
 never echoed: a lossy decode would store words nobody wrote.
@@ -928,35 +889,6 @@ roleFamilies :: Steps -> Text
 roleFamilies steps =
     Text.unlines
         [roleText member <> " " <> roleText family | (member, family) <- families steps]
-
-{- | optparse's own parse: a misuse prints its error, then the help of the
-command it reached, so @state record nope@ lists every event. The completion
-it answers is refused: this CLI offers none, and only a shell asks for it.
--}
-runCli :: ParserInfo a -> [Text] -> Either Usage a
-runCli pinfo argv = case Optparse.execParserPure cliPrefs pinfo (map Text.unpack argv) of
-    Optparse.Success parsed -> Right parsed
-    Optparse.Failure failure -> Left (Usage failure)
-    Optparse.CompletionInvoked _ ->
-        Left
-            ( Usage
-                ( Optparse.parserFailure
-                    cliPrefs
-                    pinfo
-                    (Optparse.ErrorMsg "shell completion is not offered")
-                    []
-                )
-            )
-
-{- | No backtracking: a surplus argument fails in the subcommand it follows,
-so its help, not the top-level one, follows the error.
--}
-cliPrefs :: Optparse.ParserPrefs
-cliPrefs = Optparse.prefs (Optparse.showHelpOnError <> Optparse.noBacktrack)
-
--- | optparse's text, less the trailing spaces it leaves where it wraps a usage line.
-optparseText :: String -> Text
-optparseText = Text.unlines . map Text.stripEnd . Text.lines . Text.pack
 
 hookInfo :: ParserInfo HookName
 hookInfo =
@@ -5641,31 +5573,8 @@ openQid state raw = case parseQId raw of
         [] -> "no question is open"
         _ -> "it is not open; open: " <> Text.unwords (map qidText open)
 
--- | A question and the root run it goes to, where a code alone does not tell it.
-questionInRun :: QId -> RunId -> Text
-questionInRun qid root = qidText qid <> " in run " <> runIdText root
-
--- | An answer through chief to the question named so, as a fix line shows it.
-relayForm :: Text -> Text
-relayForm question =
-    "state answer \""
-        <> question
-        <> " "
-        <> slotName AnswerSlot
-        <> "\""
-        <> saidWords
-
--- | 'relayForm' for a reply taken whole: what looks like another question's name is part of it.
-relayOtherForm :: Text -> Text
-relayOtherForm question =
-    ("state answer " <> question <> " --other " <> slot AnswerSlot <> saidWords)
-        `commented` "when the name is part of the answer"
-
 -- | Chief's own answer, on proof, as a fix line shows it.
 provenForm :: Text
 provenForm =
     "state answer \"<qid> <option>\" --quote \"<line>\""
         `commented` "with --file <path> when the line is in a file of the asking run's repo"
-
-saidWords :: Text
-saidWords = " --said \"<the user's words>\""

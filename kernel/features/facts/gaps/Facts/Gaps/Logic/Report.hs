@@ -6,11 +6,8 @@ recursive CTE a chain of links needs. "Facts.Gaps.View.Report" reads the rows in
 and prints the report as TSV or as the versioned JSON 'schemaName' states.
 -}
 module Facts.Gaps.Logic.Report (
-    LoggedGap (..),
-    ReportedGap (..),
     reported,
     ofRepo,
-    Format (..),
     reportVersion,
     schemaName,
 ) where
@@ -18,9 +15,9 @@ module Facts.Gaps.Logic.Report (
 import Data.List (sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
-import Facts.Gaps.Data.Stored.Gap (GapKind, GapSource, GapStatus, Severity)
+import Facts.Gaps.Data.Derived.Cluster (ClusterStatus)
+import Facts.Gaps.Data.Derived.Report (LoggedGap (..), ReportedGap (..))
 import Facts.Gaps.Logic.Cluster (
-    ClusterStatus,
     clusterStatus,
     linksAmong,
     rootOf,
@@ -28,38 +25,6 @@ import Facts.Gaps.Logic.Cluster (
 import Shared.Stored.Id (EventRef (..), eventRefText)
 import Shared.Stored.StepArtifact (Repo, sameRepo)
 import Shared.Stored.Words (tshow)
-
-{- | A gap as its run logged it: its own status, its run's repo, which a run
-outside a GitHub clone has none of, and whether the report's filter keeps it.
--}
-data LoggedGap = LoggedGap
-    { ref :: EventRef
-    , status :: GapStatus
-    , kept :: Bool
-    , repo :: Maybe Repo
-    , source :: GapSource
-    , kind :: GapKind
-    , severity :: Severity
-    , area :: Text
-    , reporterRole :: Text
-    , text :: Text
-    }
-    deriving stock (Eq, Show)
-
--- | A gap as the report shows it: its cluster's root and that root's status.
-data ReportedGap = ReportedGap
-    { ref :: EventRef
-    , root :: EventRef
-    , status :: ClusterStatus
-    , repo :: Maybe Repo
-    , source :: GapSource
-    , kind :: GapKind
-    , severity :: Severity
-    , area :: Text
-    , reporterRole :: Text
-    , text :: Text
-    }
-    deriving stock (Eq, Show)
 
 {- | The kept gaps, in run then seq order, each with its cluster's root and
 status over every gap logged. 'Left' names a gap whose root is no logged
@@ -92,10 +57,6 @@ reportedAs root status gap =
 -- | The gaps of this repo's runs ('sameRepo'). A run with no repo is of none.
 ofRepo :: Repo -> [ReportedGap] -> [ReportedGap]
 ofRepo repo = filter (\gap -> any (sameRepo repo) gap.repo)
-
--- | How the report prints: TSV for people and @state sql@ habits, or the versioned JSON.
-data Format = Tsv | Json
-    deriving stock (Eq, Show)
 
 -- | The JSON's version: a change of a field's meaning makes the next, in a new schema file.
 reportVersion :: Int

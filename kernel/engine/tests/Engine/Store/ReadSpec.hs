@@ -38,14 +38,17 @@ import Engine.Store.Query (
  )
 import Facts.Feedback.Api (FeedbackEvent (FedBack))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (Negative))
-import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, Gapped))
-import Facts.Gaps.Data.Stored.Gap (
-    Closure (..),
-    GapMove (..),
+import Facts.Gaps.Api (
+    Format (Tsv),
+    GapEvent (GapMoved, GapSame, Gapped),
     Tracked (..),
     isOpen,
  )
-import Facts.Gaps.Logic.Report (Format (Tsv), ReportedGap (..))
+import Facts.Gaps.Data.Derived.Report (ReportedGap (..))
+import Facts.Gaps.Data.Stored.Gap (
+    Closure (..),
+    GapMove (..),
+ )
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Questions.Api (QuestionEvent (Answered, Forwarded, RuledOn))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))

@@ -5,8 +5,8 @@ unlocks. Pure: the caller gathers the facts in this order.
 target    the named run and its session, or why it is not to be ended
 scopeOf   all the session leads: 'prsToAsk' and 'placesToCheck' say what to read
           ('treeOf' a run whose session is gone, for "Processes.Chief.Logic.DeadRuns")
-gate      every reason to refuse, or a 'Pass', whose 'passJson' the wrapper reads
-          (the wrapper ends the session)
+gate      every reason to refuse, or a 'Pass', which the wrapper reads as the JSON
+          of "Processes.Chief.View.ChiefArchive" (the wrapper ends the session)
 unlocks, endLogged, outputLine
 @
 
@@ -30,7 +30,6 @@ module Processes.Chief.Logic.ChiefArchive (
     prsToAsk,
     PrState (..),
     prStateQuery,
-    parsePrState,
     Place (..),
     Check (..),
     placesToCheck,
@@ -46,8 +45,8 @@ module Processes.Chief.Logic.ChiefArchive (
     worded,
     Fix (..),
     fixLines,
-    Pass,
-    passJson,
+    Pass (session, harness, transcript, unfinished, working, releasable),
+    atWorkText,
 
     -- * After the end
     endLogged,
@@ -64,8 +63,6 @@ module Processes.Chief.Logic.ChiefArchive (
 ) where
 
 import Control.Monad (when)
-import Data.Aeson (Value, object, withObject, (.:), (.=))
-import Data.Aeson.Types (parseEither)
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.Foldable (toList)
@@ -97,7 +94,7 @@ import Engine.Run.Stored.Event (
     Start (..),
  )
 import Engine.Run.Stored.Principal (ChildTask (..))
-import Engine.Run.Stored.Span (Harness (..))
+import Engine.Run.Stored.Span (Harness)
 import Facts.Questions.Api (
     Asking (..),
     Pending (..),
@@ -123,7 +120,7 @@ import Processes.Chief.Logic.Lineage (
 import Processes.Chief.Logic.LiveSessions (Activity)
 import Processes.Chief.Logic.LiveSessions qualified as LiveSessions
 import Processes.Chief.Logic.Waiting (readyPrs)
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     SelfResume (SuccessorLaunched),
  )
 import Run.Claim (Claim (..), latestClaim)
@@ -145,7 +142,7 @@ import Run.Lifecycle (Standing (..))
 import Run.State (RunState (..))
 import Run.State qualified as State
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
-import Shared.Show (jsonText, onOneLine)
+import Shared.Show (onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)
 import Shared.Stored.FlowName (FlowName, LedFlow (..), flowText)
 import Shared.Stored.Id (RunId, SessionId, SpanId (..), runIdText, sessionText)
@@ -155,7 +152,6 @@ import Shared.Stored.StepArtifact (
     RunFlow (..),
     Sha,
     Url,
-    parseSha,
     runFlowName,
     shellWord,
     urlText,
@@ -287,22 +283,6 @@ prStateQuery pr =
                 ]
         , variables = repoVariables pr.repo <> [("number", IntVariable pr.number)]
         }
-
--- | 'prStateQuery''s reply. One that shows no PR is unknown, never closed.
-parsePrState :: Value -> PrState
-parsePrState =
-    either (PrUnknown . ("its reply shows no PR: " <>) . Text.pack) id
-        . parseEither shown
-  where
-    shown = withObject "reply" $ \o -> do
-        pr <- o .: "data" >>= (.: "repository") >>= (.: "pullRequest")
-        (pr .: "state") >>= \case
-            "OPEN" -> pure PrOpen
-            "CLOSED" -> pure PrClosed
-            "MERGED" ->
-                pr .: "headRefOid"
-                    >>= maybe (fail "its head is no sha") (pure . PrMerged) . parseSha
-            other -> fail ("no PR state: " <> Text.unpack other)
 
 -- | A worktree to read the 'LocalWork' of.
 data Place = Place {path :: AbsPath, check :: Check}
@@ -708,23 +688,6 @@ stopLine stop = "state stop " <> reasonText reason <> " " <> slot WhySlot
     reason = case stop.reason of
         Gave given -> given
         ClosedByChief -> Blocked
-
-{- | The one JSON object the wrapper reads, every key always there:
-@refuse_if_live@ refuses only while the session lives, as a dead one works on
-nothing.
--}
-passJson :: Pass -> Text
-passJson pass =
-    jsonText
-        ( object
-            [ "session" .= sessionText pass.session
-            , "harness" .= ((\(Harness name) -> name) <$> pass.harness)
-            , "transcript" .= (pathText <$> pass.transcript)
-            , "unfinished" .= pass.unfinished
-            , "refuse_if_live"
-                .= (atWorkText pass.releasable <$> NonEmpty.nonEmpty pass.working)
-            ]
-        )
 
 atWorkText :: Map RunId Release -> NonEmpty (RunId, AtWork) -> Text
 atWorkText releasable working =

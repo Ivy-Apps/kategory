@@ -67,23 +67,18 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- Among the processes only hooks has an `Api.hs`: callers import the modules
-  inside the others. Each fact and flow has one. Some callers still import an
-  inner module, as when two modules of a feature export the same name.
-- No feature has a `Logic/Decide`, only `facts/review` has a `Logic/Evolve`,
-  and only `facts/questions` a `Data/Derived/`: `Run.Fold` still does that work.
-- A few modules import a rank above their own, such as
-  `Processes.Hooks.Logic.Hook`.
+- Of the processes only handover and hooks have an `Api.hs`: callers of the
+  others import the modules inside. Each fact and flow has one. Some callers
+  still import an inner module, as when two modules of a feature export the
+  same name.
+- No feature has a `Logic/Decide`. Only `facts/planning`, `facts/review` and
+  `facts/workgraph` have a `Logic/Evolve`, and only `facts/delivery`,
+  `facts/questions` and `facts/workgraph` a `Data/Derived/`: `Run.Fold` still
+  does that work.
+- Some specs and test helpers import a rank above their own, such as
+  `Run.Testlib.Projected`.
 - No `Workflows/` module names an effect: `Step` returns the next action and
   `posting` in `App.Shell` runs it.
-- Folders that import each other in a loop share one Cabal library.
-  `joined-app` holds `app` and every process but handbacks. Inside it,
-  Cabal refuses no import.
-- Hooks is split: its `Api` and what that exports are the library
-  `processes-hooks`, in `features/processes-hooks/`, as `joined-app` builds
-  from `features/processes/hooks/`. Their specs stay with the other hooks'.
-
-Never add an import that needs a new folder in a joined library.
 
 ### What holds it
 
@@ -105,7 +100,7 @@ Never add an import that needs a new folder in a joined library.
    needs, with an `Api.hs` for its callers. A process's saved types go in
    `features/processes/<name>/stored/`, their own library
    `processes-<name>-stored`, which `run` imports.
-3. Add `library <rank>-<name>` to `kategory.cabal`, never to a joined library.
+3. Add `library <rank>-<name>` to `kategory.cabal`.
    `kernel/default.nix` reads the libraries from there. In
    `App.ArchitectureSpec` add its `Library` case with its folder and what it
    may import, and each new module to its list in `inLayer`.

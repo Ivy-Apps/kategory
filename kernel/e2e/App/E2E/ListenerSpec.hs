@@ -27,6 +27,7 @@ import Network.Socket (
 import Network.Socket qualified as Socket
 import Network.Socket.ByteString (recv, sendAll)
 import Shared.Effects.Impl.Clock (sleepIO)
+import Shared.Testlib.Concurrently (allAtOnce)
 import Shared.Testlib.FreePort (freePort)
 import System.Exit (ExitCode (..))
 import System.IO (hGetContents)
@@ -45,6 +46,7 @@ import Test.Hspec (
     it,
     shouldBe,
     shouldContain,
+    shouldNotContain,
     shouldReturn,
  )
 
@@ -55,6 +57,25 @@ spec = stateSpec $ \bin _ -> describe "state listener" $ do
             posted port exported `shouldReturn` 200
             posted port exported `shouldReturn` 200
             stored bin repo `shouldReturn` ["req_011CVe2e\totel"]
+
+    it "stores the batches of many clients at once, never waiting on itself" $ \repo ->
+        listening bin repo $ \port ended -> do
+            let clients = 4
+                perBatch = 500
+                batches =
+                    [ batchOf
+                        [record "claude_code.api_request" (requestId client n) | n <- [1 .. perBatch]]
+                    | client <- [1 .. clients]
+                    ]
+            statuses <- allAtOnce (map (posted port) batches)
+            statuses `shouldBe` replicate clients 200
+            rows <- stored bin repo
+            length rows `shouldBe` clients * perBatch
+            -- Its stderr is whole only once it stopped.
+            newerSchema repo
+            _ <- posted port exported
+            (_, err) <- ended
+            err `shouldNotContain` "the run store is busy"
 
     it "answers each refused request its status and stores nothing" $ \repo ->
         listening bin repo $ \port _ -> do
@@ -69,9 +90,7 @@ spec = stateSpec $ \bin _ -> describe "state listener" $ do
 
     it "answers 503 and exits when a newer kernel's schema took the store" $ \repo ->
         listening bin repo $ \port ended -> do
-            SQLite.withConnection
-                (storeOf repo)
-                (`SQLite.execute_` "PRAGMA user_version = 9999")
+            newerSchema repo
             posted port exported `shouldReturn` 503
             (code, err) <- ended
             code `shouldBe` ExitFailure 2
@@ -101,6 +120,14 @@ spec = stateSpec $ \bin _ -> describe "state listener" $ do
             posted port (BS.replicate (16 * 1024 * 1024 + 1) 32) `shouldReturn` 413
   where
     shouldContain' haystack needle = Text.unpack haystack `shouldContain` Text.unpack needle
+    requestId client n = BS8.pack ("req_" <> show @Int client <> "_" <> show @Int n)
+
+-- | Marks the store as a newer kernel's: the listener's next batch stops it.
+newerSchema :: Repo -> IO ()
+newerSchema repo =
+    SQLite.withConnection
+        (storeOf repo)
+        (`SQLite.execute_` "PRAGMA user_version = 9999")
 
 {- | The listener on a free port of this repo's store, for one action, which
 also gets a wait for its exit code and stderr. Ready once it accepts.
@@ -208,18 +235,25 @@ projectionsOf repo = SQLite.withConnection (storeOf repo) $ \conn ->
                     "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name"
             )
 
--- | One api_request record, as Claude Code 2.1.348 exports it.
+-- | A batch of one api_request, as Claude Code 2.1.348 exports it.
 exported :: ByteString
-exported = record "claude_code.api_request"
+exported = batchOf [record "claude_code.api_request" "req_011CVe2e"]
 
 -- | Another event Claude Code exports, which holds no request's counts.
 otherEvent :: ByteString
-otherEvent = record "claude_code.tool_result"
+otherEvent = batchOf [record "claude_code.tool_result" "req_011CVe2e"]
 
-record :: ByteString -> ByteString
-record body =
-    "{\"resourceLogs\":[{\"scopeLogs\":[{\"logRecords\":[{\"timeUnixNano\":\"1797451137896000000\",\
-    \\"body\":{\"stringValue\":\""
+-- | The export envelope around these log records.
+batchOf :: [ByteString] -> ByteString
+batchOf records =
+    "{\"resourceLogs\":[{\"scopeLogs\":[{\"logRecords\":["
+        <> BS8.intercalate "," records
+        <> "]}]}]}"
+
+-- | One log record: its event name and its request id.
+record :: ByteString -> ByteString -> ByteString
+record body requestId =
+    "{\"timeUnixNano\":\"1797451137896000000\",\"body\":{\"stringValue\":\""
         <> body
         <> "\"},\"attributes\":[\
            \{\"key\":\"session.id\",\"value\":{\"stringValue\":\"f9e3dddf-28a3-4322-807d-48c82d520706\"}},\
@@ -228,7 +262,9 @@ record body =
            \{\"key\":\"output_tokens\",\"value\":{\"intValue\":20}},\
            \{\"key\":\"cache_read_tokens\",\"value\":{\"intValue\":50}},\
            \{\"key\":\"cache_creation_tokens\",\"value\":{\"intValue\":40}},\
-           \{\"key\":\"request_id\",\"value\":{\"stringValue\":\"req_011CVe2e\"}}]}]}]}]}"
+           \{\"key\":\"request_id\",\"value\":{\"stringValue\":\""
+        <> requestId
+        <> "\"}}]}"
 
 opened :: Int -> IO Socket.Socket
 opened port = do

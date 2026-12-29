@@ -4,7 +4,6 @@ the log it writes. The e2e specs prove the same over a real repo and binary.
 module App.Shell.MainSpec (spec) where
 
 import App.Command (help)
-import App.Next (Readiness (..))
 import App.Render qualified as Render
 import App.Testlib.World
 import Data.Foldable (for_, traverse_)
@@ -21,10 +20,11 @@ import Engine.Run.Stored.Event (EngineEvent (WorktreeMoved))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Delivery.Data.Stored.Step.Ship (Sing (SimplifyPR))
-import Facts.Questions.Api (QuestionEvent (Asked))
+import Facts.Questions.Api (Question (qid), QuestionEvent (Asked))
 import Facts.Questions.Data.Stored.Asking (Asking (..))
-import Facts.Questions.Data.Stored.Question qualified as Ask
+import Facts.Questions.View.Lines qualified as Ask (replyNote)
 import Facts.Workgraph.Api (
     WorkgraphEvent (HandedBack, Spawned, Spawning, TaskHead),
  )
@@ -42,11 +42,13 @@ import Run.Event (
  )
 import Run.Role (leadOf)
 import Run.Table qualified as Table
+import Run.Testlib.Payload.Fixtures (dropping)
 import Run.Testlib.RunGen (loadSteps, refinedTranscript, resumeTail)
 import Shared.Github.PrView (PrView (..))
 import Shared.Stored.FlowName (FlowName (EngineerFlow, TenXFlow))
 import Shared.Stored.Fuel (Fuel (Balanced, Max))
 import Shared.Stored.Id (Key (..), SessionId (..), TaskRef (..), numberedText)
+import Shared.Stored.QId qualified as Ask (QId (..), qidText)
 import Shared.Stored.StepArtifact (
     Base (..),
     Branch (..),
@@ -497,6 +499,24 @@ spec = describe "state over the doubles" $ do
                                        ]
 
         describe "record" $ do
+            it "refuses to append to a run holding a dropped version, giving the reason" $ \world -> do
+                _ <- drive world []
+                run <- runOf world
+                editLog world appendUnread
+                modifyIORef' world (\w -> w {upcasts = dropping})
+                before' <- logRows world
+
+                refused <- state world ["record", "fuel.set", "max"]
+
+                refused
+                    `shouldRefuseSaying` ( "state record: run "
+                                            <> run
+                                            <> " has an event this state cannot read - seq 2"
+                                            <> ", type no_such_event (schema_version 1), dropped: its shape held no owner"
+                                         )
+                after <- logRows world
+                after `shouldBe` before'
+
             it
                 "refuses an event with no arrow: exit 2, a fix line, the refusal logged, and next warns"
                 $ \world -> do

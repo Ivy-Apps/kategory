@@ -103,7 +103,7 @@ data Observation
     | {- | This agent, a worker of this role, handed back what the run refused,
       so it recorded nothing: its span when the hand-back was linked to one,
       why, and the hand-back as sent. The refusal's text is derived
-      ('Processes.Handbacks.Logic.Handback.refusalText'), never stored.
+      ('Processes.Handbacks.Logic.Refusal.refusalText'), never stored.
       -}
       HandbackRefused Key AgentRole (Maybe SpanId) Refusal Text
     | {- | A worker of this role handed back this finding, which the run took

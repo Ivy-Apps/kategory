@@ -22,6 +22,7 @@ module App.Store.Log (
     open,
     Logged (..),
     Unread (..),
+    droppedFor,
     children,
     roots,
     lastPosition,
@@ -106,7 +107,7 @@ import Engine.Store.Query (
  )
 import Engine.Store.Refused (Refused (..))
 import Engine.Store.Tsv (Result, terminalLines, terminalTsv, tsv)
-import Engine.Store.Upcast (Upcasts, shipped)
+import Engine.Store.Upcast (Cause (..), DropReason (..), Upcasts, shipped)
 import Facts.Gaps.Api (
     Format,
     GapEvent (GapSame),
@@ -247,8 +248,19 @@ eventsOnly :: [Envelope] -> Appending
 eventsOnly events = Appending events []
 
 -- | A row this state cannot read, which refuses every append to its run.
-data Unread = Unread {seq :: Int64, eventType :: Text, schemaVersion :: Int64}
+data Unread = Unread
+    { seq :: Int64
+    , eventType :: Text
+    , schemaVersion :: Int64
+    , cause :: Cause
+    }
     deriving stock (Eq, Show)
+
+-- | The reason the row's version is no longer read, if it was dropped.
+droppedFor :: Unread -> Maybe Text
+droppedFor row = case row.cause of
+    NotReadable -> Nothing
+    DroppedFor (DropReason why) -> Just why
 
 -- | Whether the run was started.
 exists :: (Log :> es) => RunId -> Eff es Bool
@@ -678,10 +690,15 @@ firstOf upcasts =
         Retired _ -> Nothing
         Unknown u -> Just (Left (unread row u))
 
--- | The row this state cannot read, named by its seq and type.
+-- | The row this state cannot read, named by its seq and type, and why.
 unread :: EventRow -> UnknownEvent -> Unread
 unread row u =
-    Unread {seq = row.seq, eventType = u.eventType, schemaVersion = u.schemaVersion}
+    Unread
+        { seq = row.seq
+        , eventType = u.eventType
+        , schemaVersion = u.schemaVersion
+        , cause = u.cause
+        }
 
 {- | A domain decision over a run's rows: it gets the log, or the first row
 that does not read, and its events become the write.
