@@ -22,8 +22,9 @@ read git and GitHub, append, print     effect shell
 - **Pure core, effects at the edge.** The functions that decide what a run
   does are pure: no clock, no file, no network. Reading git and GitHub, the
   clock, the store and printing are effects, each an `effectful` effect run
-  by the shell. IO is only in the `Effects` modules and in `app`, where
-  `App/Store/Log.hs` holds the log's effect.
+  by the shell. IO is only in the `Effects/Impl` modules and in `app`, where
+  `App/Store/Log.hs` holds the log's effect. Which layer may know an effect
+  is [ADR 0032](0032-kernel-ranks-and-layers.md).
 - **Algebraic data, total functions.** Events, states and advice are sum
   types. Untrusted text is parsed into them once, at the edge. Every
   function on (state, event) is defined on every pair: a pair with no edge
@@ -40,6 +41,9 @@ read git and GitHub, append, print     effect shell
   refused: `state` exits 2 and prints `fix: <command>`. The refusal is
   logged as a `Refused` event, so the next `state next`, `state show` and
   hook warn of it. It never moves the run.
+- **Some rules hold for a new event only.** They need the log or several facts
+  at once, and `Processes.Steps.Logic.Check` checks them before the append.
+  The fold takes what most of them refuse, so a stored log still replays.
 - **Loops are bounded.** Every loop is bounded between overrides: it holds a
   capped step ([ADR 0020](0020-flow-core-from-sums-and-elgot.md)), and the
   stuck rule stops a loop that meets the same problem two rounds in a row.
@@ -55,9 +59,9 @@ read git and GitHub, append, print     effect shell
   call that spawned it. A hook that fires twice appends once.
 - **Outside reads enter as events.** Before it advises, the shell records
   the one outcome the facts or the Fuel already decide (`due` in
-  `App.Next`): a draft or ready PR seen on GitHub, a skip the
-  Fuel makes, the present and confirm of a plan a parent settled, an
-  architect's adopt. So a replay never reads the world: same log, same
+  `App.Next`): a draft or ready PR seen on GitHub, the CI of a PR into an
+  epic left to the epic's own, a skip the Fuel makes, the present and
+  confirm of a plan settled without the user, an architect's adopt. So a replay never reads the world: same log, same
   state.
 - **Advice is a function.** `state next` prints what the flow suggests now,
   with its mechanical payload filled in, from the run state and a few facts
