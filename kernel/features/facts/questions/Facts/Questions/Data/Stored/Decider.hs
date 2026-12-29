@@ -1,6 +1,7 @@
 -- | Who decided an answer, and on what proof.
 module Facts.Questions.Data.Stored.Decider (
     Decider (..),
+    isUsersWord,
     Proof (..),
     ProofSource (..),
 ) where
@@ -22,6 +23,13 @@ data Decider
     | -- | Chief on its own, on this proof.
       ByProof Proof
     deriving stock (Eq, Show)
+
+-- | Whether the decision counts as the user's word: every one does but chief's own.
+isUsersWord :: Decider -> Bool
+isUsersWord = \case
+    InAgentSession -> True
+    UserSaid _ -> True
+    ByProof _ -> False
 
 {- | Why chief may answer for the user: a quote of the user's from a source,
 and the opinion chief asked for. The run is stored once, so the source and

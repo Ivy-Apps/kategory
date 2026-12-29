@@ -10,6 +10,8 @@ module App.E2E.Harness (
     stateIn,
     hook,
     called,
+    pagesFrom,
+    followedPages,
     ruleOn,
     hooked,
     sessionStart,
@@ -101,7 +103,7 @@ module App.E2E.Harness (
     keysUrl,
 ) where
 
-import App.Testlib.World (ready)
+import App.Testlib.World (nextPage, ready)
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson qualified as Aeson
@@ -205,6 +207,20 @@ hook bin repo name stdin = stateIn bin repo stdin [name]
 -- | What a @state@ call that must succeed printed.
 called :: FilePath -> Repo -> [String] -> IO [Text]
 called bin repo = succeeded <=< state bin repo
+
+-- | What this call prints, then what each command under a page prints ('followedPages').
+pagesFrom :: FilePath -> Repo -> [String] -> IO [[Text]]
+pagesFrom bin repo =
+    followedPages (succeeded <=< shellLine bin repo) <=< called bin repo
+
+{- | This output, then what this shell prints for the line that ends each page, up
+to the last page. A takeover's last page has such a line too, so its step is last.
+-}
+followedPages :: (Text -> IO [Text]) -> [Text] -> IO [[Text]]
+followedPages shell page =
+    (page :) <$> case nextPage page of
+        [] -> pure []
+        _ -> followedPages shell =<< shell (last page)
 
 -- | What this hook, which must succeed, printed on the event.
 hooked :: FilePath -> Repo -> String -> String -> IO [Text]

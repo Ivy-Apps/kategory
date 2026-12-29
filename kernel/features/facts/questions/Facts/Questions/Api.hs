@@ -17,6 +17,7 @@ module Facts.Questions.Api (
     Decider (..),
     Proof (..),
     ProofSource (..),
+    isUsersWord,
     proofSourceText,
 
     -- * Need
@@ -101,6 +102,7 @@ import Facts.Questions.Data.Stored.Decider (
     Decider (..),
     Proof (..),
     ProofSource (..),
+    isUsersWord,
  )
 import Facts.Questions.Data.Stored.Event (QuestionEvent (..), questionEventType)
 import Facts.Questions.Data.Stored.Need (Need (..))

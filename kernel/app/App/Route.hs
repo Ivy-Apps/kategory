@@ -105,7 +105,7 @@ stateCalls steps cwd command =
         Tasks -> True
         -- It names its run and writes nothing, whatever directory it runs in.
         Dump _ -> False
-        ShowLine _ -> False
+        ShowStored _ -> False
         -- It names the gap's run, whatever directory it runs in.
         ChangeGap _ _ -> False
         HandOver _ _ -> True
