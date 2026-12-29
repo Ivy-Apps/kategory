@@ -1,8 +1,9 @@
 -- | Upcasts of kernels that renamed, retired or dropped what this one never did.
-module Run.Testlib.Payload.Fixtures (retiring, dropping) where
+module Run.Testlib.Payload.Fixtures (retiring, dropping, droppingFirst) where
 
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Data.Text (Text)
 import Engine.Store.Upcast (
     DropReason (..),
     Upcaster (..),
@@ -20,11 +21,15 @@ retiring =
 
 -- | Version 1 of @no_such_event@, a type no kernel reads, is dropped.
 dropping :: Upcasts
-dropping =
+dropping = droppingFirst "no_such_event"
+
+-- | Version 1 of this type is dropped, and is its only step.
+droppingFirst :: Text -> Upcasts
+droppingFirst name =
     shipped
         { upcasters =
             Map.insert
-                "no_such_event"
+                name
                 [Dropped (DropReason "its shape held no owner")]
                 shipped.upcasters
         }

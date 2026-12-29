@@ -37,8 +37,6 @@ import Engine.Graph.Flow (unqualify)
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Upcast (
     Cause (..),
-    DropReason (..),
-    Upcaster (..),
     Upcasts (..),
     shipped,
     upcastFrom,
@@ -55,6 +53,7 @@ import Run.Codec (
 import Run.Codec qualified as Payload
 import Run.Event (Envelope (..))
 import Run.Testlib.EventGen (genEnvelope)
+import Run.Testlib.Payload.Fixtures (droppingFirst)
 import Shared.Testlib.Files (packageFiles)
 import System.FilePath (takeDirectory, takeExtension)
 import Test.Hspec (
@@ -124,10 +123,7 @@ spec = describe "event payload corpus" $ do
 
 -- | The fixtures no longer asked for once version 1 of this type is dropped.
 letGoBy :: Text -> [FilePath]
-letGoBy name = Map.keys (Map.difference fixtures (fixturesOf dropped))
-  where
-    dropped = shipped {upcasters = Map.insert name [Dropped why] shipped.upcasters}
-    why = DropReason "its shape held no owner"
+letGoBy = Map.keys . Map.difference fixtures . fixturesOf . droppingFirst
 
 {- | One type and version the kernel reads: a live type at one of its
 versions, an old name read as another, or a type that left the domain.
