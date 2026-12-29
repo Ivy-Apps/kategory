@@ -23,7 +23,6 @@ module App.Testlib.Night (
     pullStands,
     gained,
     tookIn,
-    synced,
     sessionIs,
 ) where
 
@@ -44,7 +43,7 @@ import Control.Exception (
     fromException,
     tryJust,
  )
-import Control.Monad (when)
+import Control.Monad (unless, when)
 import Data.Aeson ((.:))
 import Data.Aeson.Types (parseMaybe)
 import Data.Foldable (for_)
@@ -238,7 +237,7 @@ watchedUntil world wanted = go (5 :: Int) []
             (False, _) -> do
                 ran <- watchedAWhile world
                 for_ (map (snd . Text.breakOnEnd "then chief seen ") ran.out) $ \shown ->
-                    when (shown `notElem` ran.out) $ succeeds world ["chief", "seen", shown]
+                    unless (shown `elem` ran.out) $ succeeds world ["chief", "seen", shown]
                 go (left - 1) ran.out
 
 -- | The PR of this number is at this stage now, to every reader of GitHub.

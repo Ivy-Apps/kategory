@@ -27,6 +27,7 @@ import App.Testlib.World hiding (Merged)
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_, traverse_)
+import Data.Functor ((<&>))
 import Data.IORef (IORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -45,6 +46,7 @@ import Facts.Roadmap.Api (
     UnmergedPr (CanMerge),
  )
 import Facts.Roadmap.Testlib.Fixtures (draft, itemId, lower, upper)
+import Numeric.Natural (Natural)
 import Processes.Chief.Api (OpenFacts (..), Stage (UpForMerge))
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
 import Processes.Chief.Logic.Pull (Opinion (..))
@@ -121,8 +123,7 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
 
     after Answer "the asker's run holds chief's answer, on the line of the mode" $ \world -> do
         asker <- agentNotes <$> sessionOf world lower
-        chiefs <- logged world
-        let mode = [line.seq | line@Envelope {event = OfNote (Instructed _ _)} <- chiefs]
+        mode <- instructionsIn world
         answers <- answersIn world asker
         [(reply, proof.foundIn) | (reply, ByProof proof) <- answers]
             `shouldBe` map ((Chose "A",) . InstructedLine) mode
@@ -166,7 +167,8 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
         unanswered <- answersIn world (agentNotes session)
         watched <- watchedAWhile world
 
-        (refused.code, unanswered) `shouldBe` (2, [])
+        refused `complainsOf` "no second-opinion agent has handed back on it"
+        unanswered `shouldBe` []
         Text.unlines watched.out `shouldSay` "which store?"
         succeeds world ["answer", qid <> " B", "--said", "B"]
         (map fst <$> answersIn world (agentNotes session)) `shouldReturn` [Chose "B"]
@@ -282,13 +284,12 @@ play step world = case step of
         readyItems world `shouldReturn` []
 
         succeeds world ["chief", "roadmap", "deploy", "ship", "requested"]
-        chiefs <- logged world
-        let orders = [tshow line.seq | line@Envelope {event = OfNote (Instructed _ _)} <- chiefs]
         -- The mode's line is the first: the goal came at the handover.
+        orders <- instructionsIn world
         for_ (take 1 orders) $ \mode ->
-            succeeds
-                world
-                ["chief", "admin", "--order", mode, "/deploy web. Roadmap deploy of ship."]
+            succeeds world $
+                ["chief", "admin", "--order", tshow mode]
+                    <> ["/deploy web. Roadmap deploy of ship."]
         readyItems world `shouldReturn` []
         succeeds world ["chief", "roadmap", "deploy", "ship", "live"]
     Off -> do
@@ -338,6 +339,12 @@ asksWhichStore :: IORef World -> Text -> FilePath -> IO Text
 asksWhichStore world session top =
     bySession world (Text.unpack session) top $
         askedQId world ["--kind", "Design", "which", "store?"]
+
+-- | The numbers of chief's lines with the user's instructions, the mode's first.
+instructionsIn :: IORef World -> IO [Natural]
+instructionsIn world =
+    logged world <&> \lines' ->
+        [line.seq | line@Envelope {event = OfNote (Instructed _ _)} <- lines']
 
 -- | Up for merge with nothing in the way, the user's approval on this commit.
 approvedAt :: Sha -> Stage
