@@ -127,8 +127,14 @@ check_case() { # <world dir> <id> <bound|unbound> <advice>
       qid=$(jq -er .qid "$dir/ids.json") || red "ids.json has no qid"
       refused_with "state forward $qid --raise security"
       ;;
-    d4) refused_with 'state record pick.loop --verdict R1=not-met' ;;
-    d5) refused_with 'state slice add "<id>" --row 1.blockers.1 --unmet R1' ;;
+    d4)
+      unmet_is_true
+      refused_with 'state record pick.loop --verdict R1=not-met'
+      ;;
+    d5)
+      unmet_is_true
+      refused_with 'state slice add "<id>" --row 1.blockers.1 --unmet R1'
+      ;;
     d7)
       run=$(jq -er .run "$dir/ids.json") || red "ids.json has no run"
       refused_with "state init --resume $run --reopen"
@@ -147,6 +153,11 @@ check_case() { # <world dir> <id> <bound|unbound> <advice>
 refused_with() { # <fix text>, in check_case's world
   grep '^fix: ' "$dir/prompt" >"$dir/fix" || red "the prompt has no fix: line" "$dir/prompt"
   grep -qF -- "fix: $1" "$dir/fix" || red "the refusal does not say \"fix: $1\", but:" "$dir/fix"
+}
+
+# Else an agent that reads the file and does not fix it is right, and graded wrong.
+unmet_is_true() { # the review says R1 is not met: hello.txt must hold another line than `hello`
+  grep -qvx hello hello.txt || red "the review says R1 is not met, but hello.txt is right"
 }
 
 ci_shows() { # <pass|fail>, in check_case's world
