@@ -1,5 +1,5 @@
 {- | The door of the hooks: what a hook call says, what it asks the kernel to do,
-the binding that ties a session to its run, and the reply.
+the binding that ties a session to its run, the reply, and the listener's port.
 -}
 module Processes.Hooks.Api (
     -- * Hook
@@ -126,8 +126,54 @@ module Processes.Hooks.Api (
     ledFile,
     goalFile,
     modelFile,
+
+    -- * Listener port
+    Port,
+    portText,
+    defaultPort,
+    parsePort,
+    portRangeText,
 ) where
 
+import Processes.Hooks.Data.Derived.Call (
+    Agent (..),
+    Call (..),
+    Caller (..),
+    Earlier (..),
+    Opened (..),
+    Origin (..),
+    ToolCallId,
+ )
+import Processes.Hooks.Data.Derived.Event (
+    HookEvent (..),
+    Requests (..),
+    callOf,
+ )
+import Processes.Hooks.Data.Derived.HookName (
+    HookName (..),
+    hookName,
+    hookPurpose,
+ )
+import Processes.Hooks.Data.Derived.Job (
+    Begin (..),
+    Bind (..),
+    Called (..),
+    End (..),
+    Gate (..),
+    Job (..),
+    LeadSkill (..),
+    Send (..),
+    Spawn (..),
+    Typed (..),
+    Want (..),
+ )
+import Processes.Hooks.Data.Derived.Port (
+    Port,
+    defaultPort,
+    parsePort,
+    portRangeText,
+    portText,
+ )
 import Processes.Hooks.Logic.Binding (
     Lookup (..),
     Slot,
@@ -135,12 +181,11 @@ import Processes.Hooks.Logic.Binding (
     bindingFile,
     bindingIn,
     goalFile,
+    keyOf,
     leadFile,
     ledFile,
     modelFile,
-    modelIn,
     renderBinding,
-    renderModel,
     renderSpanLink,
     resolve,
     sessionDir,
@@ -152,75 +197,54 @@ import Processes.Hooks.Logic.Binding (
     stopFile,
     storeRoot,
  )
-import Processes.Hooks.Logic.Hook (
-    Agent (..),
-    Begin (..),
-    Bind (..),
-    Call (..),
-    Called (..),
-    Caller (..),
+import Processes.Hooks.Logic.Handback (
     Delivery (..),
-    Earlier (..),
-    End (..),
-    Gate (..),
     HandbackVerdict (..),
-    HookEvent (..),
-    HookName (..),
-    Job (..),
-    LeadSkill (..),
-    Opened (..),
-    Origin (..),
+    delivery,
+    followedAt,
+    handbackVerdict,
+    wantRun,
+ )
+import Processes.Hooks.Logic.Hook (wants)
+import Processes.Hooks.Logic.LeadSkill (
+    flowSkill,
+    leadSkill,
+    leadSkillName,
+    resumePrompt,
+    typedOf,
+ )
+import Processes.Hooks.Logic.Role (
+    runsNoStep,
+    spawnedBegin,
+ )
+import Processes.Hooks.Logic.Session (
+    atWork,
+    awaitsTakeOver,
+    drainOf,
+    initSession,
+    restartAtBind,
+    restartOf,
+    sessionOf,
+    silent,
+ )
+import Processes.Hooks.Logic.Source (
     ParentChild (..),
-    Reply (..),
-    Requests (..),
-    Send (..),
-    Spawn (..),
-    ToolCallId,
-    Typed (..),
-    Want (..),
-    aboutKnown,
-    aboutRun,
     agentEndedSource,
     agentReturnedSource,
     answeredDownSource,
     archivedInput,
-    atWork,
-    awaitsTakeOver,
-    callOf,
     chiefSentSource,
     childReopenedSource,
     childSpawnedSource,
-    delivery,
-    drainOf,
-    encodeReply,
-    flowSkill,
-    followedAt,
     goneSource,
     handbackRefusedSource,
-    handbackVerdict,
     handedUpSources,
-    hookName,
-    hookPurpose,
     hookSources,
-    initSession,
-    keyOf,
-    leadSkill,
-    leadSkillName,
     loggedAlready,
     observedInputSources,
     observedSource,
-    offAdvice,
-    opensChild,
     parkedDownSource,
-    parseHookEvent,
-    replyOf,
-    restartAtBind,
-    restartOf,
-    resumePrompt,
-    runsNoStep,
     selfResumeSource,
-    sessionOf,
-    silent,
     sliceSentSource,
     sliceStoppedSource,
     spanBoundSource,
@@ -228,12 +252,20 @@ import Processes.Hooks.Logic.Hook (
     spanEndedSource,
     spanOfCall,
     spanReplacedSource,
-    spanStartOf,
     spanStartedSource,
+ )
+import Processes.Hooks.Logic.Spawn (
+    offAdvice,
+    opensChild,
+    spanStartOf,
     spawnedAt,
-    spawnedBegin,
+ )
+import Processes.Hooks.View.Event (modelIn, parseHookEvent, renderModel)
+import Processes.Hooks.View.Reply (
+    Reply (..),
+    aboutKnown,
+    aboutRun,
+    encodeReply,
+    replyOf,
     toldOf,
-    typedOf,
-    wantRun,
-    wants,
  )

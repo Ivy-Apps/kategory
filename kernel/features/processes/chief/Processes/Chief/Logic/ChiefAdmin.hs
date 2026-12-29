@@ -8,13 +8,11 @@ module Processes.Chief.Logic.ChiefAdmin (
     Opening,
     parseOpening,
     Start (..),
-    startJson,
     Refusal (..),
     admitted,
 ) where
 
 import Control.Monad (guard)
-import Data.Aeson (Value, object, (.=))
 import Data.Bifunctor (first)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
@@ -27,7 +25,6 @@ import Processes.Chief.Logic.ChiefStart (
     Prompt,
     PromptTooLong,
     bounded,
-    promptText,
     usersWords,
  )
 import Shared.Stored.Id (
@@ -35,7 +32,6 @@ import Shared.Stored.Id (
     RunId,
     SessionId,
     eventRefText,
-    sessionText,
  )
 import Shared.Stored.Text (Verbatim, parseVerbatim, verbatimText)
 
@@ -61,15 +57,6 @@ data Start = Start
     , prompt :: Prompt
     }
     deriving stock (Eq, Show)
-
--- | The start as the launcher reads it, every key always there.
-startJson :: Start -> Value
-startJson start =
-    object
-        [ "session" .= sessionText start.session
-        , "order" .= eventRefText start.order
-        , "prompt" .= promptText start.prompt
-        ]
 
 data Refusal
     = -- | No instruction in force has this seq.

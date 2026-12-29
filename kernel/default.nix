@@ -114,6 +114,7 @@ let
       async,
       base,
       bytestring,
+      case-insensitive,
       containers,
       cryptohash-sha256,
       direct-sqlite,
@@ -169,6 +170,7 @@ let
         async
         base
         bytestring
+        case-insensitive
         containers
         cryptohash-sha256
         direct-sqlite

@@ -19,10 +19,10 @@ import Processes.Poster.Logic.Ledger (PrNumber, parsePrNumber)
 import Processes.Poster.Logic.Wait (
     Deadline (..),
     Reason (..),
+    Stopped (..),
     maxServerWait,
     maxTries,
  )
-import Processes.Poster.Workflows.Step (Stopped (..))
 import Shared.Console (Usage, runCli)
 import Shared.Github.Rest (RestResponse (..))
 import Shared.Stored.HttpStatus (HttpStatus (statusCode))

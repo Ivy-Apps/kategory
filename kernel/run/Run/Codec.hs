@@ -21,7 +21,6 @@ import Control.Applicative ((<|>))
 import Data.Aeson (
     Object,
     eitherDecodeStrictText,
-    withObject,
     (.=),
  )
 import Data.Aeson.Encoding (
@@ -49,6 +48,7 @@ import Engine.Run.Stored.Principal (parentRun)
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Upcast (
+    Cause (..),
     Upcasts (..),
     shipped,
     typeOf,
@@ -125,7 +125,7 @@ data Decoded
     | -- | A type that left the domain: the fold skips it.
       Retired RetiredEvent
     | {- | A row this kernel cannot read: an unknown type, another payload
-      version, or a column or payload that does not fit.
+      version, a dropped one, or a column or payload that does not fit.
       -}
       Unknown UnknownEvent
     deriving stock (Eq, Show)
@@ -141,41 +141,45 @@ data RetiredEvent = RetiredEvent
     deriving stock (Eq, Show)
 
 data UnknownEvent = UnknownEvent
-    {eventType :: Text, schemaVersion :: Int64, payload :: Text}
+    { eventType :: Text
+    , schemaVersion :: Int64
+    , payload :: Text
+    , cause :: Cause
+    }
     deriving stock (Eq, Show)
 
 {- | The row read through these upcasts: its type renamed by the alias table
-first, then retired, read, or not readable.
+first, then retired, read, or unknown with its cause. The payload comes
+before the other columns, so a bad column never hides a drop.
 -}
 decodeRow :: Upcasts -> EventRow -> Decoded
 decodeRow upcasts row
     | Set.member kind upcasts.retired =
-        maybe unknown Retired $ do
+        maybe (unknown NotReadable) Retired $ do
             digest <- hookDigest
             pure RetiredEvent {eventType = kind, payload = row.payload, digest}
-    | otherwise = maybe unknown Known $ do
+    | otherwise = either unknown Known $ do
+        event <- decodePayload upcasts kind row.schemaVersion row.payload
+        maybe (Left NotReadable) Right (envelopeOf event)
+  where
+    kind = typeOf upcasts row.eventType
+    envelopeOf event = do
         run <- Field.decode Field.runId row.runId
         n <- Field.natural row.seq
         ts <- Field.decode Field.time row.time
         session <- traverse (Field.decode Field.session) row.sessionId
         sha <- traverse (Field.decode Field.sha) row.headSha
         source <- maybe Cli Hook <$> hookDigest
-        event <-
-            either
-                (const Nothing)
-                Just
-                (decodePayload upcasts kind row.schemaVersion row.payload)
         pure Envelope {source, seq = n, ts, run, head = sha, session, event}
-  where
-    kind = typeOf upcasts row.eventType
     -- Nothing when the column holds text that is no digest.
     hookDigest = traverse (Field.decode Field.digest) row.hookDigest
-    unknown =
+    unknown cause =
         Unknown
             UnknownEvent
                 { eventType = row.eventType
                 , schemaVersion = row.schemaVersion
                 , payload = row.payload
+                , cause
                 }
 
 {- | The row as one JSON Lines line (jsonlines.org), without its newline:
@@ -206,15 +210,13 @@ payloadText =
 at the type's version today; or why it does not read. A key no case names
 is ignored (RFC 7493 s4.2, Must-Ignore).
 -}
-decodePayload :: Upcasts -> Text -> Int64 -> Text -> Either Text Event
-decodePayload upcasts kind version raw =
-    first
-        Text.pack
-        (eitherDecodeStrictText raw >>= parseEither (withObject "data" upcastThenRead))
+decodePayload :: Upcasts -> Text -> Int64 -> Text -> Either Cause Event
+decodePayload upcasts kind version raw = do
+    stored <- readable (eitherDecodeStrictText raw)
+    today <- upcastFrom upcasts kind version stored
+    readable (parseEither (eventOf kind) today)
   where
-    upcastThenRead obj = case upcastFrom upcasts kind version obj of
-        Just today -> eventOf kind today
-        Nothing -> fail ("no version " <> show version <> " of " <> show kind)
+    readable = first (const NotReadable)
 
 eventData :: Event -> Series
 eventData = \case

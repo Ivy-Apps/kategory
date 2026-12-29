@@ -139,6 +139,31 @@ module Processes.Handover.Api (
     nextText,
 ) where
 
+import Processes.Handover.Data.Derived.Drain (
+    AtWork (..),
+    Drain (..),
+    DrainPace (..),
+    Handing (..),
+    Mode (..),
+    Owing (..),
+ )
+import Processes.Handover.Data.Derived.Packet (
+    Cost (..),
+    Digest (..),
+    Freshness (..),
+    Item (..),
+    ItemRef (..),
+    Note (..),
+    Span (..),
+    costTokens,
+    itemSeq,
+ )
+import Processes.Handover.Data.Derived.Relay (
+    EndWait (..),
+    Ending (..),
+    Relay (..),
+    endWaitName,
+ )
 import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
@@ -148,87 +173,69 @@ import Processes.Handover.Data.Stored.SelfResume (
     Tokens (..),
     selfResumeType,
  )
-import Processes.Handover.Logic.Handout (due, takeoverOf)
-import Processes.Handover.Logic.Relay (
-    AtWork (..),
-    ContextLimits (..),
+import Processes.Handover.Logic.Context (
     Crossing (..),
-    Drain (..),
-    DrainPace (..),
-    EndWait (..),
-    Ending (..),
-    Handing (..),
     Limits (..),
-    Mode (..),
-    Owing (..),
-    Relay (..),
-    Title,
-    childLeadRoom,
-    childLeadTasks,
-    childLeadsAtWork,
-    contextLine,
     crossedStep,
-    crossingText,
     crossings,
-    drainFact,
-    drainFix,
-    drainRule,
-    draining,
-    endWaitHolds,
-    endWaitName,
-    endingCommand,
-    engineerDir,
-    flowLimits,
-    handoverCommand,
-    launchLine,
-    limitsFor,
-    maxRestarts,
-    modeOf,
-    origin,
-    owing,
-    paceOf,
-    parseTitle,
-    predecessorEnded,
     reached,
-    relay,
-    relayLogged,
-    restarts,
-    sessionTitle,
-    spawnHeldText,
-    spawnMode,
-    spawnRefusal,
-    spawnsInHandover,
-    titleRule,
-    titleText,
-    unadmittedText,
  )
-import Processes.Handover.View.Load (
-    ItemRef (..),
-    Note (..),
-    Span (..),
-    fileLoad,
-    itemLoad,
-    itemSeq,
-    storedLoad,
- )
-import Processes.Handover.View.Packet (
-    Cost (..),
-    Digest (..),
-    Freshness (..),
-    Item (..),
+import Processes.Handover.Logic.Drain (modeOf, paceOf, spawnMode)
+import Processes.Handover.Logic.Handout (due, takeoverOf)
+import Processes.Handover.Logic.Marks (draining, restarts)
+import Processes.Handover.Logic.Packet (
     big,
     bigCutoff,
     coreBudget,
     coreTokens,
     cost,
-    costTokens,
     digestLabel,
     fileCost,
     index,
     overBudget,
     textCost,
+ )
+import Processes.Handover.Logic.Relay (
+    endWaitHolds,
+    maxRestarts,
+    origin,
+    predecessorEnded,
+    relay,
+    relayLogged,
+ )
+import Processes.Handover.Logic.Spawn (
+    childLeadRoom,
+    childLeadTasks,
+    childLeadsAtWork,
+    owing,
+    spawnRefusal,
+    spawnsInHandover,
+ )
+import Processes.Handover.Logic.Title (
+    Title,
+    engineerDir,
+    parseTitle,
+    sessionTitle,
+    titleRule,
+    titleText,
+ )
+import Processes.Handover.View.Context (
+    ContextLimits (..),
+    contextLine,
+    flowLimits,
+    limitsFor,
     tokensText,
  )
+import Processes.Handover.View.Drain (
+    crossingText,
+    drainFact,
+    drainFix,
+    drainRule,
+    handoverCommand,
+    spawnHeldText,
+    unadmittedText,
+ )
+import Processes.Handover.View.Load (fileLoad, itemLoad, storedLoad)
 import Processes.Handover.View.Page (
     Bytes (..),
     Cursor (..),
@@ -247,6 +254,7 @@ import Processes.Handover.View.Page (
     resumePage,
     widest,
  )
+import Processes.Handover.View.Relay (endingCommand, launchLine)
 import Processes.Handover.View.Section (
     Section (..),
     blocked,

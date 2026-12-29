@@ -1,7 +1,7 @@
 {- | A review's slot: one reviewer on one shard of the diff, the key of its
 work graph's node and of the files it read. A paired reviewer's slot reads
-the next shard too ('readings'). A review that plans no shards reviews the
-whole diff, so its slots are its reviewers.
+the next shard too ('Facts.Review.Logic.Seed.readings'). A review that plans
+no shards reviews the whole diff, so its slots are its reviewers.
 -}
 module Facts.Review.Data.Stored.Slot (
     ShardRef (..),
@@ -12,14 +12,8 @@ module Facts.Review.Data.Stored.Slot (
     Placed (..),
     placedSlot,
     wholeDiff,
-    readings,
-    slotReads,
 ) where
 
-import Data.Foldable (find)
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Review.Data.Stored.Reviewer (
@@ -29,8 +23,7 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerId,
     reviewerIdText,
  )
-import Facts.Review.Logic.Seed (Reach (..))
-import Shared.Stored.Id (ShardId, parseShardId, seamsShard, shardIdText)
+import Shared.Stored.Id (ShardId, parseShardId, shardIdText)
 
 {- | The shard a file is read or a finding raised in: the whole diff, when
 the lead plans no shards, or one it planned. A review never holds both.
@@ -83,36 +76,3 @@ placedSlot placed = Slot (reviewerId placed.reviewer) placed.shard
 -- | The reviewer planted on the whole diff, as a review that plans no shards plants it.
 wholeDiff :: Reviewer -> Placed
 wholeDiff reviewer = Placed reviewer WholeDiff
-
-{- | The shards each slot of this reach reads, over the plan's shards in
-this order, the slot on the first: each shard alone, or for 'Paired' two
-consecutive named ones together. 'seamsShard' and an odd last named shard
-stay alone. Seams pairs with none and splits no pair, wherever the plan's
-order puts it. Each shard sits in exactly one.
-Derived, so slot ids and the store hold a slot's first shard alone.
--}
-readings :: Reach -> [ShardRef] -> [NonEmpty ShardRef]
-readings = \case
-    Single -> map pure
-    Paired -> paired
-  where
-    paired = \case
-        first : rest
-            | pairable first
-            , (between, second : after) <- break pairable rest ->
-                (first :| [second]) : map pure between <> paired after
-        shard : rest -> pure shard : paired rest
-        [] -> []
-    pairable = \case
-        Planned shard -> shard /= seamsShard
-        WholeDiff -> False
-
-{- | The shards a slot of this reach on this shard reads ('readings'): the
-shard alone when no reading starts there, as for a slot planted before the
-plan changed.
--}
-slotReads :: Reach -> [ShardRef] -> ShardRef -> NonEmpty ShardRef
-slotReads reach order shard =
-    fromMaybe
-        (pure shard)
-        (find ((== shard) . NonEmpty.head) (readings reach order))

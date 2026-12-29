@@ -1,8 +1,7 @@
 -- | When chief may end an agent's session, and which worktrees it then unlocks.
 module Processes.Chief.Logic.ChiefArchiveSpec (spec) where
 
-import Data.Aeson (Value (..), decodeStrictText, object, (.=))
-import Data.Aeson.Types (Pair)
+import Data.Aeson (Value (..), decodeStrictText)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
 import Data.Foldable (for_, toList)
@@ -46,6 +45,7 @@ import Processes.Chief.Logic.Lineage (
     PrClaim (PrReady),
  )
 import Processes.Chief.Testlib.LineageGen
+import Processes.Chief.View.ChiefArchive (passJson)
 import Processes.Handover.Api (
     Launch (..),
     SelfResume (SuccessorLaunched),
@@ -69,7 +69,6 @@ import Shared.Stored.Id (RunId, SessionId (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (
     RunFlow (..),
-    Sha (..),
  )
 import Shared.Stored.StepArtifact qualified as Event (Url (..))
 import Shared.Stored.Trigger (Trigger (..))
@@ -265,30 +264,6 @@ spec = describe "Processes.Chief.Logic.ChiefArchive" $ do
                                    ]
                            , "ask the user to end the session by hand" :| []
                            ]
-
-    describe "parsePrState" $ do
-        it "reads each state, a merged PR with its head" $
-            map
-                (parsePrState . pullRequest)
-                [ ["state" .= String "OPEN", "headRefOid" .= commit]
-                , ["state" .= String "CLOSED", "headRefOid" .= commit]
-                , ["state" .= String "MERGED", "headRefOid" .= commit]
-                ]
-                `shouldBe` [PrOpen, PrClosed, PrMerged (Sha commit)]
-
-        it "knows no state from a reply that shows none"
-            $ for_
-                [ Null
-                , object ["data" .= object ["repository" .= Null]]
-                , object ["data" .= object ["repository" .= object ["pullRequest" .= Null]]]
-                , pullRequest ["state" .= String "QUEUED", "headRefOid" .= commit]
-                , pullRequest ["state" .= String "MERGED"]
-                , pullRequest ["state" .= String "MERGED", "headRefOid" .= String "main"]
-                ]
-            $ \reply ->
-                parsePrState reply `shouldSatisfy` \case
-                    PrUnknown why -> "its reply shows no PR: " `Text.isPrefixOf` why
-                    _ -> False
 
     describe "placesToCheck" $ do
         it "names each run's place, the launch and where the session began, each once" $
@@ -688,21 +663,11 @@ handover =
 asks :: RunId -> Natural -> Event
 asks asker n = asksAt (StateName "context") "Which?" (QId asker n) Pick Itself
 
--- | A commit as GitHub writes it, in full.
-commit :: Text
-commit = Text.replicate 40 "a"
-
 -- | A question of the run @r@, waiting so.
 asksIn :: Standing -> Waits -> Refusal
 asksIn standing waits = Asks run leadSession question waits standing
   where
     question = Question (QId run 2) Pick (oneLine "Which?")
-
--- | GitHub's reply to 'prStateQuery' with these fields of the PR.
-pullRequest :: [Pair] -> Value
-pullRequest fields =
-    object
-        ["data" .= object ["repository" .= object ["pullRequest" .= object fields]]]
 
 genLocalWork :: Gen LocalWork
 genLocalWork =

@@ -7,14 +7,18 @@ parameter, so a test can pass a table of its own.
 module Engine.Store.Upcast (
     Upcasts (..),
     Upcaster (..),
+    DropReason (..),
+    Cause (..),
     shipped,
     typeOf,
     versionOf,
     upcastFrom,
 ) where
 
+import Control.Monad (foldM)
 import Data.Aeson (Key, Object, Value (..))
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Bifunctor (first)
 import Data.Int (Int64)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -34,7 +38,7 @@ data Upcasts = Upcasts
     }
     deriving stock (Eq, Show)
 
--- | One total step of a type's payload from a version to the next.
+-- | One step of a type's payload from a version to the next.
 data Upcaster
     = {- | @pick.*@ v1 to v2: a verdict keyed by the requirement's text is a
       @legacy@ one, its @requirement@ key its @text@.
@@ -59,6 +63,21 @@ data Upcaster
       trivial review tier, so a Low review seats as a Balanced one.
       -}
       TrivialRetired
+    | {- | The version at this place in the chain is no longer read, nor any
+      below it. The step is never removed: its place holds the version number.
+      -}
+      Dropped DropReason
+    deriving stock (Eq, Show)
+
+-- | Why a version is no longer read, in the words a refusal prints.
+newtype DropReason = DropReason Text
+    deriving stock (Eq, Show)
+
+-- | Why a row does not read.
+data Cause
+    = -- | An unknown type or version, or a column or payload that does not fit.
+      NotReadable
+    | DroppedFor DropReason
     deriving stock (Eq, Show)
 
 {- | What this kernel ships: @context_warned@ read as @hard_stop_crossed@,
@@ -110,30 +129,29 @@ versionOf :: Upcasts -> Text -> Int64
 versionOf upcasts kind = 1 + fromIntegral (length (upcastersOf upcasts kind))
 
 {- | The payload of a row of the type at this version, read at the type's
-version today; none for a version under 1 or past today's.
+version today. A version under 1 or past today's is not readable, and one at or
+below a dropped step is dropped for the first such step's reason.
 -}
-upcastFrom :: Upcasts -> Text -> Int64 -> Object -> Maybe Object
+upcastFrom :: Upcasts -> Text -> Int64 -> Object -> Either Cause Object
 upcastFrom upcasts kind version payload
-    | version < 1 || version > versionOf upcasts kind = Nothing
+    | version < 1 || version > versionOf upcasts kind = Left NotReadable
     | otherwise =
-        Just
-            ( foldl'
-                (flip upcast)
-                payload
-                (drop (fromIntegral (version - 1)) (upcastersOf upcasts kind))
-            )
+        first DroppedFor
+            . foldM (flip upcast) payload
+            . drop (fromIntegral (version - 1))
+            $ upcastersOf upcasts kind
 
 upcastersOf :: Upcasts -> Text -> [Upcaster]
 upcastersOf upcasts kind =
     Map.findWithDefault [] (snd (unqualify kind)) upcasts.upcasters
 
 {- | Total: a payload of another shape passes as it is, and its decode
-refuses it.
+refuses it. Only a dropped step gives no payload, whatever it is handed.
 -}
-upcast :: Upcaster -> Object -> Object
+upcast :: Upcaster -> Object -> Either DropReason Object
 upcast = \case
-    PickVerdictsByText -> overKey "verdicts" (overArray legacyVerdict)
-    TriagedWithCategory -> \payload -> case (KeyMap.lookup "decision" payload, KeyMap.lookup "reason" payload) of
+    PickVerdictsByText -> Right . overKey "verdicts" (overArray legacyVerdict)
+    TriagedWithCategory -> \payload -> Right $ case (KeyMap.lookup "decision" payload, KeyMap.lookup "reason" payload) of
         (Just (String "kept"), _) -> KeyMap.insert "category" (String "other") payload
         (Just (String "dropped"), Just (String word)) -> case word of
             "out_of_scope" -> KeyMap.insert "reason" (String "outside_diff") payload
@@ -145,9 +163,10 @@ upcast = \case
                         (KeyMap.insert "reason" (String "disputed") payload)
                 | otherwise -> payload
         _ -> payload
-    FilesFiltered -> overKey "files" (overArray filtered)
-    AfterRetired -> KeyMap.delete "after"
-    TrivialRetired -> KeyMap.delete "trivial"
+    FilesFiltered -> Right . overKey "files" (overArray filtered)
+    AfterRetired -> Right . KeyMap.delete "after"
+    TrivialRetired -> Right . KeyMap.delete "trivial"
+    Dropped why -> const (Left why)
   where
     overArray f = \case
         Array verdicts -> Array (fmap (overObject f) verdicts)
