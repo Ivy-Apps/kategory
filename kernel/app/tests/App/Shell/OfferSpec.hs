@@ -22,13 +22,18 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Data.Traversable (for)
 import Processes.Chief.Api (
     Activity (..),
+    Block (..),
     Listing (Partial),
+    Mergeability (..),
+    OpenFacts (..),
+    Outcome (..),
+    RepoFacts (..),
+    Stage (..),
     prQuery,
     prStateQuery,
  )
 import Processes.Chief.Api qualified as LiveSessions (LiveSession (..))
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
-import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen (live)
 import Processes.Chief.Testlib.PullGen (

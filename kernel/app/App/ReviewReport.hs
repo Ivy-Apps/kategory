@@ -63,6 +63,7 @@ import Facts.Review.Api (
     Location (..),
     MergeVerdict (..),
     NonBlocking (..),
+    Origin (..),
     PartFile (..),
     PartInline (..),
     Placement (..),
@@ -86,6 +87,7 @@ import Facts.Review.Api (
     Tokens (..),
     Treatment (..),
     Unverdicted (..),
+    Verdict (..),
     VerificationCase (..),
     aspectText,
     blocking,
@@ -127,7 +129,6 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as Verifier
-import Facts.Review.Data.Stored.Finding (Origin (..), Verdict (..))
 import Run.Event (Envelope (..), spansOf)
 import Run.Lifecycle (Standing (..), StatusCase (..), statusName)
 import Run.State (RunState (..), fuelOf, standingOf)

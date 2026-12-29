@@ -39,9 +39,16 @@ import Processes.Chief.Api (
     ChiefEvent (..),
     Listing (Partial, Whole),
     LiveSession (since),
+    Mergeability (..),
+    OpenFacts (..),
+    Opinion (..),
+    Outcome (..),
+    RepoFacts (..),
+    Reported (..),
+    ReviewVerdict (..),
+    Stage (..),
  )
 import Processes.Chief.Effects.Sessions (Sessions (Live))
-import Processes.Chief.Logic.Pull hiding (PullState (..))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen
 import Processes.Chief.Testlib.PullGen (

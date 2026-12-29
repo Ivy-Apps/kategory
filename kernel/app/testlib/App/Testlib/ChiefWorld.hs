@@ -66,15 +66,17 @@ import Processes.Chief.Api (
     ChiefEvent (Acted, ItemsShown),
     Deed (Told),
     Mark (Seen),
+    OpenFacts (..),
+    PullFacts (..),
     Receiver (LeadOf),
     Shown (..),
+    Stage (..),
     actCase,
     actItems,
     handleText,
  )
 import Processes.Chief.Api qualified as ChiefEvent (Act)
 import Processes.Chief.Effects.Sessions (SessionState (..))
-import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (approvable, pull)
 import Run.Event (Envelope (..), Event (Chief, OfQuestion), Source (Cli))

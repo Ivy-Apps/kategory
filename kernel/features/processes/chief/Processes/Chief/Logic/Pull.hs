@@ -13,7 +13,7 @@ module Processes.Chief.Logic.Pull (
     Mergeability (..),
     Block (..),
     Opinion (..),
-    Verdict (..),
+    ReviewVerdict (..),
     Said (..),
     lastTouched,
 
@@ -124,13 +124,13 @@ data Block
 
 data Opinion = Opinion
     { author :: Maybe Login
-    , verdict :: Verdict
+    , verdict :: ReviewVerdict
     , at :: UTCTime
     , commit :: Maybe Sha
     }
     deriving stock (Eq, Show)
 
-data Verdict = Approves | WantsChanges
+data ReviewVerdict = Approves | WantsChanges
     deriving stock (Eq, Show)
 
 -- | One comment, or one review with words. An account since deleted has no login.
@@ -391,7 +391,7 @@ unanswered viewer open at = not (any (> at) (replies <> pushed))
             (pure . minimum)
             (NonEmpty.nonEmpty [time | (login, time) <- open.pushes, login == viewer])
 
-opinionOf :: Verdict -> Maybe Login -> OpenFacts -> Maybe Opinion
+opinionOf :: ReviewVerdict -> Maybe Login -> OpenFacts -> Maybe Opinion
 opinionOf verdict approver open = do
     login <- approver
     find (\o -> o.author == Just login && o.verdict == verdict) open.opinions

@@ -4,10 +4,11 @@ starts, revives and ends, the issues it closes, and the answers it relays.
 A name two of its modules share is of one of them here, the only one others use:
 'leadOf', 'Revive' and 'Ask' are those of a start, 'Ending' and 'Ended' those of an
 archive, 'Row' and 'row' are of the open list, 'Sessions' are those the inbox reads,
-'Outcome' is of a pull request, 'Verdict' of a merge and 'Refusal' of a proven answer.
+'Outcome' is of a pull request, 'ReviewVerdict' of a review of one, 'Verdict' of a
+merge and 'Refusal' of a proven answer.
 
 The effects and the workflows are left out, as a door is pure. So are 'Check',
-'Mergeability', 'SplitFault', 'Unusable' and the 'help' of each view, as no one else
+'SplitFault', 'Unusable' and the 'help' of each view, as no one else
 uses them.
 -}
 module Processes.Chief.Api (
@@ -210,6 +211,8 @@ module Processes.Chief.Api (
     launchedBy,
 
     -- * Pull
+    ReviewVerdict (..),
+    Mergeability (..),
     Outcome (..),
     RepoFacts (..),
     PullFacts (..),
@@ -604,6 +607,7 @@ import Processes.Chief.Logic.Pull (
     Block (..),
     Gated (..),
     Hold (..),
+    Mergeability (..),
     OpenFacts (..),
     Opinion (..),
     Outcome (..),
@@ -611,6 +615,7 @@ import Processes.Chief.Logic.Pull (
     PullFacts (..),
     RepoFacts (..),
     Reported (..),
+    ReviewVerdict (..),
     Said (..),
     Stage (..),
     lastTouched,

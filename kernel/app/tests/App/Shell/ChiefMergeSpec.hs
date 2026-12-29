@@ -15,8 +15,19 @@ import Facts.Notes.Api (NoteEvent (Noted))
 import Hedgehog (PropertyT, cover, evalIO, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Processes.Chief.Api (
+    Block (..),
+    Mergeability (..),
+    OpenFacts (..),
+    Opinion (..),
+    Outcome (..),
+    PullFacts (..),
+    RepoFacts (..),
+    ReviewVerdict (..),
+    Said (..),
+    Stage (..),
+ )
 import Processes.Chief.Effects.Sessions (SessionState (..))
-import Processes.Chief.Logic.Pull hiding (PullState (..))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (
     approval,

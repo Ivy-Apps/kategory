@@ -3,13 +3,13 @@ and its ticket, and settle them with the user.
 -}
 module Facts.Planning.Api (
     -- * Gather
-    GatherStep,
+    GatherStep (..),
     Outcome (..),
     Sing (..),
 
     -- * Plan
     Correction,
-    PlanStep,
+    PlanStep (..),
     correctionText,
     parseCorrection,
 
@@ -24,14 +24,14 @@ module Facts.Planning.Api (
 ) where
 
 import Facts.Planning.Data.Stored.Step.Gather (
-    GatherStep,
+    GatherStep (..),
     Outcome (..),
     Sing (..),
  )
 import Facts.Planning.Data.Stored.Step.Plan (
     Correction,
     Outcome (..),
-    PlanStep,
+    PlanStep (..),
     Sing (..),
     correctionText,
     parseCorrection,
