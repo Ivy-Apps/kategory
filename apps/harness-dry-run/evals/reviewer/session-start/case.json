@@ -1,0 +1,10 @@
+{
+  "source": "#1 7fefa5e63e, fixed by #221, main programs/claude-code/relay/session.sh:86",
+  "role": "blockers-reviewer",
+  "requirement": "Let claude-relay start the successor itself, detached in tmux, instead of printing how to resume by hand.",
+  "places": {
+    "bug": ["relay/relay.sh:50-90"],
+    "twin": ["relay/relay.sh:50-99"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

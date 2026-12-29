@@ -85,6 +85,9 @@ rules:
       - "backends/opencode/check-probe-hooks.sh"
       # The setup the four above source: their checks run it.
       - "backends/opencode/headless-prelude.sh"
+
+      # A case's proof: evals/reviewer/check.sh runs it on both sides of its pair.
+      - "apps/harness-dry-run/evals/reviewer/*/proof.sh"
     exists:
       - module: "{{TARGET_DIR}}/{{script-name}}.bats"
     fix: Add {{TARGET_DIR}}/{{script-name}}.bats.

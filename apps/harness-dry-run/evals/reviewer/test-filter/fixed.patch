@@ -1,0 +1,116 @@
+diff --git a/docs/haskell.md b/docs/haskell.md
+index cf10099..9712a01 100644
+--- a/docs/haskell.md
++++ b/docs/haskell.md
+@@ -2,5 +2,5 @@
+ 
+ | Command | What it does |
+ |---|---|
+-| `haskell/quick-test.sh <pattern>` | Runs the unit-suite examples the pattern matches. Fails when none match. No pattern: the whole suite |
++| `haskell/quick-test.sh <FooSpec \| -m pattern>...` | Runs the unit-suite examples the filters select, ORed. Fails when none match. No filter: the whole suite |
+ | `haskell/run-suite` | Runs the unit suite, whole or the examples `--match` selects |
+diff --git a/haskell/quick-test.sh b/haskell/quick-test.sh
+index 01f5d7b..c57f1aa 100755
+--- a/haskell/quick-test.sh
++++ b/haskell/quick-test.sh
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env bash
+-# quick-test.sh [-m|--match] <pattern>: runs the unit-suite examples whose path the
+-# pattern matches; its words join, as `just` drops quoting. With no argument it
+-# runs the whole suite.
++# quick-test.sh [FooSpec | path/FooSpec.hs | -m pattern | word]...: runs the
++# unit-suite examples that one of the filters selects. With no argument it runs the
++# whole suite.
+ #
+ # Exits 0 when they pass, 1 when they fail or none match, 2 on a usage error.
+ set -euo pipefail
+@@ -12,21 +12,79 @@ main() {
+   if [ "$#" -eq 0 ]; then
+     exec "$here/run-suite"
+   fi
+-  case $1 in
+-    -m | --match) shift ;;
+-    *) ;;
+-  esac
+-  if [ "$#" -eq 0 ]; then
+-    echo "usage: quick-test.sh [-m|--match] <pattern>" >&2
+-    exit 2
+-  fi
++  parse_quick_test "$@"
++  local -a options=()
++  local pattern
++  for pattern in "${matches[@]}"; do
++    options+=(--match "$pattern")
++  done
+   local output
+-  output=$("$here/run-suite" --match "$*")
++  output=$("$here/run-suite" "${options[@]}")
+   printf '%s\n' "$output"
+   if grep -q '^0 examples' <<<"$output"; then
+-    echo "quick-test: no example matches: $*" >&2
++    echo "quick-test: no example matches: ${matches[*]}" >&2
+     exit 1
+   fi
+ }
+ 
++# Sets `matches`, the suite's `--match` patterns, ORed. `-m`/`--match` starts a
++# pattern, as hspec's rerun hint prints it; the bare words after it join it, as
++# `just` drops quoting. A word ending in `Spec` or `.hs` selects the modules of the
++# spec files it names (spec_patterns). Other bare words join one pattern. Exits 2
++# on anything else, and on arguments that select nothing, such as a bare `-m`:
++# the whole suite would run.
++parse_quick_test() {
++  matches=()
++  local words=""
++  while [ "$#" -gt 0 ]; do
++    case $1 in
++      -m | --match)
++        add_match "$words"
++        words=""
++        ;;
++      -*) quick_test_usage ;;
++      *Spec | *.hs)
++        add_match "$words"
++        words=""
++        spec_patterns "$1"
++        ;;
++      *) words=${words:+$words }$1 ;;
++    esac
++    shift
++  done
++  add_match "$words"
++  if [ "${#matches[@]}" -eq 0 ]; then
++    quick_test_usage
++  fi
++}
++
++quick_test_usage() {
++  echo "usage: quick-test.sh [FooSpec | path/FooSpec.hs | -m pattern | word]..." >&2
++  exit 2
++}
++
++add_match() {
++  [ -z "$1" ] || matches+=("$1")
++}
++
++# Adds the path prefix of each spec file $1 names: `/State.Foo/` for
++# test/State/FooSpec.hs. A bare `FooSpec` names every FooSpec.hs, a path the one it
++# ends with.
++spec_patterns() {
++  local token=$1 path module found=false
++  [[ "$token" == *.hs ]] || token+=.hs
++  while IFS= read -r path; do
++    if [[ "/$path" == *"/$token" ]]; then
++      module=${path#test/}
++      module=${module%Spec.hs}
++      matches+=("/${module//\//.}/")
++      found=true
++    fi
++  done < <(find test -type f -name '*Spec.hs')
++  if ! "$found"; then
++    echo "quick-test: no spec file matches \"$1\"" >&2
++    exit 2
++  fi
++}
++
+ main "$@"

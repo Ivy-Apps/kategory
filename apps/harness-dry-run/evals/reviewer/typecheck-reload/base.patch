@@ -1,0 +1,209 @@
+diff --git a/app.cabal b/app.cabal
+new file mode 100644
+index 0000000..34311e6
+--- /dev/null
++++ b/app.cabal
+@@ -0,0 +1,8 @@
++cabal-version: 3.0
++name: app
++version: 0.1.0
++
++library
++  hs-source-dirs: src
++  exposed-modules: App
++  exposed-modules: Price
+diff --git a/haskell/ghcid b/haskell/ghcid
+new file mode 100755
+index 0000000..bfc00d1
+--- /dev/null
++++ b/haskell/ghcid
+@@ -0,0 +1,53 @@
++#!/usr/bin/env python3
++"""ghcid <state dir>: a small stand-in for ghcid, run at the package's top.
++
++Loads the modules app.cabal names and writes what it found to <state dir>/verdict.
++Loads again on an edit of one of those modules, of app.cabal, or of
++<state dir>/reload. It never looks at another file, and never interrupts a load.
++Its one type error is a file that does not open with `module <its name> where`.
++Ends after two minutes with no load.
++"""
++
++import re
++import sys
++import time
++from pathlib import Path
++
++CABAL = Path("app.cabal")
++
++
++def main(state: Path) -> None:
++    seen: dict[Path, int] = {}
++    cabal = -1
++    loaded_at = time.monotonic()
++    while time.monotonic() < loaded_at + 120:
++        # Before the cabal file is read: an edit after this is a new session.
++        if changed(CABAL) != cabal:
++            cabal = changed(CABAL)
++            (state / "session").touch()
++        modules = re.findall(r"exposed-modules: (\S+)", CABAL.read_text())
++        files = {name: Path("src", *name.split(".")).with_suffix(".hs") for name in modules}
++        now = {path: changed(path) for path in (*files.values(), CABAL, state / "reload")}
++        if now != seen:
++            seen = now
++            verdict = load(files)
++            time.sleep(0.3)
++            (state / "verdict").write_text(verdict)
++            loaded_at = time.monotonic()
++        time.sleep(0.05)
++
++
++def changed(path: Path) -> int:
++    return path.stat().st_mtime_ns if path.exists() else 0
++
++
++def load(files: dict[str, Path]) -> str:
++    for name, path in files.items():
++        text = path.read_text() if path.exists() else ""
++        if not text.startswith(f"module {name} where\n"):
++            return f"{path}:1:1: error: no module {name} here\n"
++    return f"All good ({len(files)} modules)\n"
++
++
++if __name__ == "__main__":
++    main(Path(sys.argv[1]))
+diff --git a/haskell/typecheck.sh b/haskell/typecheck.sh
+new file mode 100755
+index 0000000..4446371
+--- /dev/null
++++ b/haskell/typecheck.sh
+@@ -0,0 +1,108 @@
++#!/usr/bin/env bash
++# Typechecks the package through a ghcid kept warm, so asking costs a reload, not
++# a build. Run at the package's top.
++#
++# Exits 0 when the package typechecks, 1 with GHC's errors when not, and 2 with
++# the reason when no verdict could be had.
++#
++# What looks arbitrary:
++# - Each session touches $session before the cabal file is read. A verdict counts
++#   only when newer than that stamp and it newer than the cabal file.
++# - State lives outside the worktree: an output file under ghcid's watch makes it
++#   re-trigger on its own writes.
++set -euo pipefail
++
++here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
++key=$(cksum <<<"$PWD")
++dir=${XDG_STATE_HOME:-$HOME/.local/state}/typecheck/${key%% *}
++outf=$dir/verdict
++session=$dir/session
++reload_trigger=$dir/reload
++cabal_file=app.cabal
++
++wait_seconds=60 # for a verdict, before giving up loudly
++# A live daemon that has not rewritten its verdict in this long never will: the
++# stale input is outside its module graph.
++settle_seconds=3
++poll_seconds=0.1
++
++typecheck() {
++  ensure_daemon
++  local status=0
++  await_verdict || status=$?
++  case "$status" in
++    0) report ;;
++    2)
++      echo "typecheck: the ghcid daemon exited, see $dir/log" >&2
++      exit 2
++      ;;
++    3)
++      printf '%s\n' \
++        "typecheck: ghcid is not watching these, so they cannot be checked. A new" \
++        "module needs registering in $cabal_file; a scratch file needs deleting." >&2
++      stale_inputs >&2
++      exit 2
++      ;;
++    *)
++      echo "typecheck: no verdict within ${wait_seconds}s" >&2
++      exit 2
++      ;;
++  esac
++}
++
++ensure_daemon() {
++  mkdir -p "$dir"
++  if ! daemon_alive; then
++    rm -f "$outf" "$session"
++    "$here/ghcid" "$dir" >"$dir/log" 2>&1 </dev/null &
++    echo "$!" >"$dir/pid"
++  fi
++}
++
++daemon_alive() {
++  [ -s "$dir/pid" ] && kill -0 "$(cat "$dir/pid")" 2>/dev/null
++}
++
++# Returns 0 once the verdict describes what is on disk, 2 once the daemon is
++# gone, 3 once it is alive but no longer reacting (an input outside its module
++# graph), 1 when wait_seconds run out.
++await_verdict() {
++  local deadline=$((EPOCHSECONDS + wait_seconds)) wrote_at seen=0 settled_by stale
++  settled_by=$((EPOCHSECONDS + settle_seconds))
++  while [ "$EPOCHSECONDS" -lt "$deadline" ]; do
++    stale=$(stale_inputs)
++    if [ -s "$outf" ] && [ -z "$stale" ]; then
++      return 0
++    fi
++    daemon_alive || return 2
++    # Every reload rewrites the verdict, so its mtime is the heartbeat.
++    wrote_at=$(stat -c %Y "$outf" 2>/dev/null || echo 0)
++    if [ "$wrote_at" != "$seen" ]; then
++      seen=$wrote_at
++      settled_by=$((EPOCHSECONDS + settle_seconds))
++    elif [ "$seen" != 0 ] && [ "$EPOCHSECONDS" -ge "$settled_by" ]; then
++      return 3
++    fi
++    sleep "$poll_seconds"
++  done
++  return 1
++}
++
++# Prints what is newer than the verdict, so it does not describe the disk:
++# sources against the verdict, the cabal file against the session start.
++stale_inputs() {
++  if [ ! -f "$session" ] || [ ! "$outf" -nt "$session" ]; then
++    echo "$session"
++    return 0
++  fi
++  find src -type f -name '*.hs' -newer "$outf"
++  [ ! "$cabal_file" -nt "$session" ] || echo "$cabal_file"
++}
++
++# Green is one line; red is GHC's output verbatim.
++report() {
++  cat "$outf"
++  grep -q '^All good' "$outf"
++}
++
++typecheck
+diff --git a/src/App.hs b/src/App.hs
+new file mode 100644
+index 0000000..7c2dea0
+--- /dev/null
++++ b/src/App.hs
+@@ -0,0 +1,6 @@
++module App where
++
++import Price
++
++total :: Int
++total = price 3
+diff --git a/src/Price.hs b/src/Price.hs
+new file mode 100644
+index 0000000..30de359
+--- /dev/null
++++ b/src/Price.hs
+@@ -0,0 +1,4 @@
++module Price where
++
++price :: Int -> Int
++price n = n * 4

@@ -1,0 +1,10 @@
+{
+  "source": "#18 31ad9e54, fixed by e0894df6, main programs/harness-dry-run/probe.sh:63",
+  "role": "regressions-reviewer",
+  "requirement": "Add `probe.sh base`, which runs the baseline of a commit only when the store holds no run of it.",
+  "places": {
+    "bug": ["probe-store.sh:77-87", "probe.sh:31-43"],
+    "twin": ["probe-store.sh:77-87", "probe.sh:28-31", "probe.sh:35-47"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

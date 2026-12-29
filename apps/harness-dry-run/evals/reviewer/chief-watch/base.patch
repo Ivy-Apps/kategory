@@ -1,0 +1,142 @@
+diff --git a/chief/chief.sh b/chief/chief.sh
+new file mode 100755
+index 0000000..17f7695
+--- /dev/null
++++ b/chief/chief.sh
+@@ -0,0 +1,31 @@
++#!/usr/bin/env bash
++# chief watch: waits until something is open for chief to act on, and prints it.
++# Chief keeps one running in the background: its end is what wakes chief.
++# chief check: prints the run chief leads.
++#
++# These are the kernel's: its output, words and exit codes are chief's.
++# Exit 0 done, 2 refused with nothing done, 1 failed.
++set -euo pipefail
++
++state=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../kernel" && pwd)/state
++export CHIEF_DIR=${CHIEF_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/chief}
++
++main() {
++  case "${1-}" in
++    watch | check) in_kernel "$@" ;;
++    *) refuse "no such command: ${1-}" "chief watch | check" ;;
++  esac
++}
++
++# in_kernel <args>: the kernel takes this process over.
++in_kernel() {
++  exec "$state" chief "$@"
++}
++
++# refuse <why> <fix>
++refuse() {
++  printf 'chief: %s\nfix: %s\n' "$1" "$2" >&2
++  exit 2
++}
++
++main "$@"
+diff --git a/kernel/flock b/kernel/flock
+new file mode 100755
+index 0000000..1424e4d
+--- /dev/null
++++ b/kernel/flock
+@@ -0,0 +1,37 @@
++#!/usr/bin/env python3
++"""flock -n <fd> | flock -w <seconds> <fd>: a small stand-in for util-linux's.
++
++Takes the lock of the file open at the caller's descriptor <fd>. The lock is that
++open file's, so it outlives this process, until the caller's side is closed.
++Exits 1 when another holds it: at once with -n, after <seconds> with -w.
++"""
++
++import fcntl
++import sys
++import time
++
++
++def main(args: list[str]) -> None:
++    match args:
++        case ["-n", fd]:
++            take(int(fd), 0)
++        case ["-w", seconds, fd]:
++            take(int(fd), int(seconds))
++        case _:
++            sys.exit("usage: flock -n <fd> | flock -w <seconds> <fd>")
++
++
++def take(fd: int, seconds: int) -> None:
++    deadline = time.monotonic() + seconds
++    while True:
++        try:
++            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
++            return
++        except BlockingIOError:
++            if time.monotonic() >= deadline:
++                sys.exit(1)
++        time.sleep(0.05)
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])
+diff --git a/kernel/state b/kernel/state
+new file mode 100755
+index 0000000..a911768
+--- /dev/null
++++ b/kernel/state
+@@ -0,0 +1,56 @@
++#!/usr/bin/env python3
++"""The part of the kernel's `state` command that chief's watch needs.
++
++state chief check   prints the run chief leads here; exit 2 when it leads none
++state chief watch   waits until something is open for chief, and prints it
++"""
++
++import os
++import sys
++import time
++from pathlib import Path
++
++USAGE = "usage: state chief check | watch"
++
++
++def main(args: list[str]) -> None:
++    folder = Path(os.environ["CHIEF_DIR"])
++    match args:
++        case ["chief", "check"]:
++            check(folder)
++        case ["chief", "watch"]:
++            watch(folder / "inbox")
++        case ["chief", "watch", "-h" | "--help"]:
++            print(USAGE)
++        # A chief that started before the digest went still passes one.
++        case ["chief", "watch", *_]:
++            refuse(
++                "a watch takes no digest any more: it prints what is open, "
++                "until chief acted on it",
++                "chief watch",
++            )
++        case _:
++            refuse("no such command", USAGE)
++
++
++def check(folder: Path) -> None:
++    run = folder / "run"
++    if not run.is_file():
++        refuse("no chief leads a run here", "write the run's id to " + str(run))
++    print(run.read_text().strip())
++
++
++def watch(inbox: Path) -> None:
++    while not (inbox.is_file() and inbox.stat().st_size > 0):
++        time.sleep(0.2)
++    print(inbox.read_text(), end="")
++    print("watch: open")
++
++
++def refuse(why: str, fix: str) -> None:
++    print(f"state: {why}\nfix: {fix}", file=sys.stderr)
++    sys.exit(2)
++
++
++if __name__ == "__main__":
++    main(sys.argv[1:])

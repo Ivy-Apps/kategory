@@ -1,0 +1,87 @@
+diff --git a/.github/workflows/pr-review.yml b/.github/workflows/pr-review.yml
+index 8817bc7..a927e7f 100644
+--- a/.github/workflows/pr-review.yml
++++ b/.github/workflows/pr-review.yml
+@@ -57,8 +57,8 @@ jobs:
+           PR_URL: ${{ needs.gate.outputs.url }}
+         run: |
+           export PATH="$PWD/bin:$PATH" XDG_STATE_HOME="$RUNNER_TEMP/review-state"
+-          nix run .#review -- run --auto --agent review-lead \
+-            "state init --flow pr-review --pr $PR_URL" </dev/null >>"$RUNNER_TEMP/run.log" 2>&1
++          programs/pr-review/review-loop.sh --store "$XDG_STATE_HOME" --pr "$PR_URL" \
++            --log "$RUNNER_TEMP/run.log" -- nix run .#review -- run --auto --agent review-lead
+ 
+       # The gate's head is the reviewed commit when the run stored none. A
+       # stored run exits 0 when finished, 3 when not.
+diff --git a/programs/pr-review/review-loop.sh b/programs/pr-review/review-loop.sh
+new file mode 100755
+index 0000000..10b8e35
+--- /dev/null
++++ b/programs/pr-review/review-loop.sh
+@@ -0,0 +1,66 @@
++#!/usr/bin/env bash
++# review-loop: runs a pr-review run to its end in fresh agent sessions, at
++# most four.
++#
++#   review-loop.sh --store <dir> --pr <url> --log <file> -- <session command>...
++#
++# After each session the loop reads the run's report from the run store <dir>.
++# A run still active, as after a context handover, gets a fresh session:
++# `state init --resume <id>`. Each session's output is appended to <file>, its
++# stdin is /dev/null (an open one stalls `opencode run`), and its exit code is
++# ignored: the report says how the run stands.
++#
++# It ends 0 once a run is stored, finished or not, so the job goes on to
++# report it. It exits 1 when no run is stored, or when the report cannot be
++# read.
++set -euo pipefail
++
++max_sessions=4
++
++usage() {
++  echo "review-loop: $1" >&2
++  exit 2
++}
++
++store="" pr="" log=""
++while (($# > 0)) && [[ $1 != -- ]]; do
++  (($# >= 2)) || usage "$1 needs a value"
++  case $1 in
++    --store) store=$2 ;;
++    --pr) pr=$2 ;;
++    --log) log=$2 ;;
++    *) usage "unknown option $1" ;;
++  esac
++  shift 2
++done
++[[ -n $store && -n $pr && -n $log ]] || usage "missing an option"
++(($# > 1)) || usage "missing -- and the session command"
++shift
++
++line="state init --flow pr-review --pr $pr"
++for ((session = 1; ; session++)); do
++  "$@" "$line" </dev/null >>"$log" 2>&1 ||
++    echo "review-loop: session $session exited $?" >&2
++  code=0
++  report=$(XDG_STATE_HOME=$store state report review --pr "$pr" --json 2>>"$log") || code=$?
++  status=$(jq -r '.run.status // empty' <<<"$report")
++  case $code:$status in
++    0:finished) exit 0 ;;
++    3:active)
++      if ((session == max_sessions)); then
++        echo "review-loop: the run is unfinished after $max_sessions sessions"
++        exit 0
++      fi
++      line="state init --resume $(jq -r .run.id <<<"$report")"
++      ;;
++    3:stopped) exit 0 ;;
++    3:)
++      echo "review-loop: no run is stored after session $session" >&2
++      exit 1
++      ;;
++    *)
++      echo "review-loop: state report review exited $code" >&2
++      exit 1
++      ;;
++  esac
++done

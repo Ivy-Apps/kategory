@@ -1,0 +1,31 @@
+diff --git a/skills/chief/references/answers.md b/skills/chief/references/answers.md
+index 5524a81..de49d56 100644
+--- a/skills/chief/references/answers.md
++++ b/skills/chief/references/answers.md
+@@ -11,3 +11,26 @@ Agents ask the user through you. Each open question has a code, such as `K52`.
+ ```
+ 
+ End the list with `Reply like: K52 A, N7 3`.
++
++## The user's answer
++
++Store first, then message.
++
++```bash
++state answer "K52 A, N7 3" --said '<the user's words>'
++state answer K52 --other '<the whole answer>' --said '<the user's words>'
++```
++
++- Put a comma before each code. `--other` takes one question and never splits
++  the text.
++- The words go in single quotes, each `'` in them written `'\''`.
++- Codes are used again once a question closes. So show the user each line the
++  command prints: it names the question that was answered.
++- Some lines may land while others fail. Fix those and run it again: that is
++  safe.
++
++| It prints | Do |
++|---|---|
++| `answered:` | tell the agent |
++| `recorded already:` | nothing new: tell the agent only if you never did |
++| its agent has yet to rule on it or forward it | wait |

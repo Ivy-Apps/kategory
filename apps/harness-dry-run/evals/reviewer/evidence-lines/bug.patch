@@ -1,0 +1,145 @@
+diff --git a/src/Review/Finding.hs b/src/Review/Finding.hs
+index 454baeb..4aae454 100644
+--- a/src/Review/Finding.hs
++++ b/src/Review/Finding.hs
+@@ -5,11 +5,17 @@ module Review.Finding (
+     lineNumber,
+     lineText,
+     parseLine,
++    FileAt (..),
++    LineCount (..),
++    lineAt,
++    lineCount,
+     Location (..),
+     locationText,
+     parseLocation,
+ ) where
+ 
++import Data.List (genericLength)
++import Data.Maybe (listToMaybe)
+ import Data.Text (Text)
+ import Data.Text qualified as Text
+ import Data.Text.Read (decimal)
+@@ -40,6 +46,24 @@ parseLine raw = case decimal raw of
+     Right (n, "") | Text.pack (show n) == raw -> lineFrom n
+     _ -> Nothing
+ 
++{- | A path at a commit as git reads it: no file there, or a file and its
++lines, as an editor numbers them: a last line with no newline counts, an
++empty file has none.
++-}
++data FileAt = Absent | Present [Text]
++    deriving stock (Eq, Show)
++
++-- | How many lines a file holds.
++newtype LineCount = LineCount Natural
++    deriving stock (Eq, Ord, Show)
++
++lineCount :: [Text] -> LineCount
++lineCount = LineCount . genericLength
++
++-- | The text of a line among a file's lines, or nothing past the end.
++lineAt :: Line -> [Text] -> Maybe Text
++lineAt (Line line) = listToMaybe . drop (fromIntegral line - 1)
++
+ -- | Where a finding sits: a whole file, or one line of it.
+ data Location = InFile Path | AtLine Path Line
+     deriving stock (Eq, Show)
+diff --git a/src/Review/Handback.hs b/src/Review/Handback.hs
+index 7781b01..1a5d376 100644
+--- a/src/Review/Handback.hs
++++ b/src/Review/Handback.hs
+@@ -3,9 +3,9 @@ module Review.Handback (checked) where
+ 
+ import Data.Text (Text)
+ import Data.Text qualified as Text
+-import Review.Finding (Location (..), parseLocation)
++import Review.Finding (FileAt, Location (..), parseLocation)
+ import Review.Path (Path)
+-import Review.Verification (Evidence (..), FileAt, quoteFound)
++import Review.Verification (Evidence (..), evidenceRefusal, refusalText)
+ 
+ {- | One evidence line, @path:line quote@, or one sentence the verifier reads
+ to fix its verdict.
+@@ -13,9 +13,7 @@ to fix its verdict.
+ checked :: (Path -> FileAt) -> Text -> Either Text Evidence
+ checked fileAt typed = do
+     evidence <- parsed typed
+-    if quoteFound (fileAt evidence.path) evidence
+-        then Right evidence
+-        else Left "the quote is not on that line"
++    maybe (Right evidence) (Left . refusalText) (evidenceRefusal fileAt [evidence])
+ 
+ parsed :: Text -> Either Text Evidence
+ parsed typed = case parseLocation place of
+diff --git a/src/Review/Verification.hs b/src/Review/Verification.hs
+index 71f3717..6566bf9 100644
+--- a/src/Review/Verification.hs
++++ b/src/Review/Verification.hs
+@@ -4,14 +4,16 @@ refuses a verdict by.
+ module Review.Verification (
+     Evidence (..),
+     Verdict (..),
+-    FileAt (..),
+-    quoteFound,
++    Refusal (..),
++    evidenceRefusal,
++    refusalText,
+     verdictText,
+ ) where
+ 
++import Data.Maybe (listToMaybe, mapMaybe)
+ import Data.Text (Text)
+ import Data.Text qualified as Text
+-import Review.Finding (Line, lineNumber, lineText)
++import Review.Finding (FileAt (..), Line, LineCount (..), lineAt, lineCount, lineText)
+ import Review.Path (Path, pathText)
+ 
+ -- | A quoted line of real code a verdict rests on.
+@@ -29,17 +31,37 @@ data Verdict
+     | Unproven Text
+     deriving stock (Eq, Show)
+ 
+--- | A path at the reviewed commit: no file there, or a file and its lines.
+-data FileAt = Absent | Present [Text]
++-- | Why the kernel refuses one piece of evidence.
++data Refusal
++    = NoFile Evidence
++    | PastFileEnd Evidence LineCount
++    | -- | The quote is not on that line.
++      QuoteNotAt Evidence
+     deriving stock (Eq, Show)
+ 
+--- | Whether the quote, trimmed, is part of its line.
+-quoteFound :: FileAt -> Evidence -> Bool
+-quoteFound file evidence = case file of
+-    Absent -> False
+-    Present fileLines ->
+-        any (Text.strip evidence.quote `Text.isInfixOf`) $
+-            lookup (lineNumber evidence.line) (zip [1 ..] fileLines)
++{- | The first refusal the evidence of a verdict meets, each file read at the
++reviewed commit. The quote, trimmed, must be part of its line. A CRLF file's
++line keeps its carriage return, which no quote can hold.
++-}
++evidenceRefusal :: (Path -> FileAt) -> [Evidence] -> Maybe Refusal
++evidenceRefusal fileAt = listToMaybe . mapMaybe refusal
++  where
++    refusal evidence = case fileAt evidence.path of
++        Absent -> Just (NoFile evidence)
++        Present fileLines -> case lineAt evidence.line fileLines of
++            Nothing -> Just (PastFileEnd evidence (lineCount fileLines))
++            Just text
++                | Text.strip evidence.quote `Text.isInfixOf` text -> Nothing
++                | otherwise -> Just (QuoteNotAt evidence)
++
++-- | One sentence a verifier reads to fix its verdict.
++refusalText :: Refusal -> Text
++refusalText = \case
++    NoFile evidence -> "no file " <> pathText evidence.path <> " at the reviewed commit"
++    PastFileEnd evidence (LineCount count) ->
++        evidenceAt evidence <> " is past the file's end: it has " <> Text.pack (show count) <> " lines"
++    QuoteNotAt evidence ->
++        "the quote `" <> Text.strip evidence.quote <> "` is not on " <> evidenceAt evidence
+ 
+ verdictText :: Verdict -> Text
+ verdictText = \case

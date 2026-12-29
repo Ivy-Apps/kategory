@@ -1,0 +1,100 @@
+diff --git a/haskell/typecheck.sh b/haskell/typecheck.sh
+index 4446371..3f0553e 100755
+--- a/haskell/typecheck.sh
++++ b/haskell/typecheck.sh
+@@ -10,6 +10,12 @@
+ #   only when newer than that stamp and it newer than the cabal file.
+ # - State lives outside the worktree: an output file under ghcid's watch makes it
+ #   re-trigger on its own writes.
++# - A typecheck first waits for a verdict newer than every source, then touches the
++#   reload trigger twice and takes only a verdict written after the second touch:
++#   ghcid never interrupts a running load, so a load that began before the first
++#   touch still writes after it, with the old sources. Its rounds only move
++#   forward: 0, 1, 2, then accept. Only round 0 compares sources with the verdict:
++#   a forced reload rewrites it, which hides a new module ghcid does not watch.
+ set -euo pipefail
+ 
+ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+@@ -65,15 +71,34 @@ daemon_alive() {
+ 
+ # Returns 0 once the verdict describes what is on disk, 2 once the daemon is
+ # gone, 3 once it is alive but no longer reacting (an input outside its module
+-# graph), 1 when wait_seconds run out.
++# graph), 1 when wait_seconds run out. Round 0 waits for a verdict newer than
++# every source, round 1 for a load that ends after the first request, round 2 for
++# one that ends after the second.
+ await_verdict() {
+-  local deadline=$((EPOCHSECONDS + wait_seconds)) wrote_at seen=0 settled_by stale
++  local deadline=$((EPOCHSECONDS + wait_seconds)) wrote_at seen=0 settled_by stale round=0
+   settled_by=$((EPOCHSECONDS + settle_seconds))
+   while [ "$EPOCHSECONDS" -lt "$deadline" ]; do
+-    stale=$(stale_inputs)
+-    if [ -s "$outf" ] && [ -z "$stale" ]; then
+-      return 0
+-    fi
++    case "$round" in
++      0)
++        stale=$(stale_inputs)
++        if [ -s "$outf" ] && [ -z "$stale" ]; then
++          request_reload
++          round=1
++        fi
++        ;;
++      1)
++        if fresh; then
++          request_reload
++          round=2
++        fi
++        ;;
++      2)
++        stale=$(stale_session)
++        if fresh && [ -s "$outf" ] && [ -z "$stale" ]; then
++          return 0
++        fi
++        ;;
++    esac
+     daemon_alive || return 2
+     # Every reload rewrites the verdict, so its mtime is the heartbeat.
+     wrote_at=$(stat -c %Y "$outf" 2>/dev/null || echo 0)
+@@ -88,15 +113,37 @@ await_verdict() {
+   return 1
+ }
+ 
++# ghcid reloads on a change to the trigger.
++request_reload() {
++  touch "$reload_trigger"
++}
++
++# Whether a load ended after the last request.
++fresh() {
++  [ "$outf" -nt "$reload_trigger" ]
++}
++
+ # Prints what is newer than the verdict, so it does not describe the disk:
+ # sources against the verdict, the cabal file against the session start.
+ stale_inputs() {
+-  if [ ! -f "$session" ] || [ ! "$outf" -nt "$session" ]; then
++  stale_session
++  if verdict_in_session; then
++    find src -type f -name '*.hs' -newer "$outf"
++  fi
++}
++
++# Prints the session stamp when the verdict predates the session, else the cabal
++# file when it was edited after the session started.
++stale_session() {
++  if ! verdict_in_session; then
+     echo "$session"
+-    return 0
++  elif [ "$cabal_file" -nt "$session" ]; then
++    echo "$cabal_file"
+   fi
+-  find src -type f -name '*.hs' -newer "$outf"
+-  [ ! "$cabal_file" -nt "$session" ] || echo "$cabal_file"
++}
++
++verdict_in_session() {
++  [ -f "$session" ] && [ "$outf" -nt "$session" ]
+ }
+ 
+ # Green is one line; red is GHC's output verbatim.

@@ -1,0 +1,83 @@
+diff --git a/.github/workflows/pr-review.yml b/.github/workflows/pr-review.yml
+index c494c59..3631fc6 100644
+--- a/.github/workflows/pr-review.yml
++++ b/.github/workflows/pr-review.yml
+@@ -2,6 +2,10 @@ name: PR review
+ 
+ # Reviews one pull request and posts one review on the reviewed commit. Usage:
+ # docs/KATEGORY.md.
++#
++# Two jobs split the privileges. `review` holds the LLM key and reads the
++# untrusted pull request, but its token is read-only. `post` holds the only
++# write token, but no key: it parses the review artifact as data.
+ on:
+   workflow_dispatch:
+     inputs:
+@@ -21,7 +25,14 @@ jobs:
+       cancel-in-progress: false
+     permissions:
+       contents: read # the checkout
+-      pull-requests: write # the one review
++      pull-requests: read # the pull request, its reviews and comments
++    outputs:
++      # The post job downloads the artifact by this name, not by its own
++      # run_attempt: a rerun of the failed post alone runs in a later attempt
++      # than the review that uploaded it.
++      artifact: ${{ env.ARTIFACT }}
++    env:
++      ARTIFACT: pr-review-${{ inputs.pr }}-${{ github.run_attempt }}
+     steps:
+       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         with:
+@@ -43,14 +54,37 @@ jobs:
+       - if: always()
+         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+         with:
+-          name: pr-review-${{ inputs.pr }}-${{ github.run_attempt }}
++          name: ${{ env.ARTIFACT }}
+           path: ${{ runner.temp }}/review
+           if-no-files-found: warn
+           retention-days: 14
+ 
++  post:
++    needs: review
++    runs-on: ubuntu-24.04
++    timeout-minutes: 10
++    concurrency:
++      group: pr-review-post-${{ inputs.pr }}
++      cancel-in-progress: false
++    permissions:
++      contents: read # the checkout of post.py
++      pull-requests: write # the one review
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          sparse-checkout: programs/pr-review
++          persist-credentials: false
++
++      # Outside the workspace that holds post.py, so the artifact cannot
++      # replace it. post.py only parses it as data.
++      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
++        with:
++          name: ${{ needs.review.outputs.artifact }}
++          path: ${{ runner.temp }}/review-artifact
++
+       - name: Post the review
+         env:
+           GH_TOKEN: ${{ github.token }}
+           GH_REPO: ${{ github.repository }}
+           PR: ${{ inputs.pr }}
+-        run: python3 -I programs/pr-review/post.py --pr "$PR" --report "$RUNNER_TEMP/review/review.json"
++        run: python3 -I programs/pr-review/post.py --pr "$PR" --report "$RUNNER_TEMP/review-artifact/review.json"
+diff --git a/docs/KATEGORY.md b/docs/KATEGORY.md
+index d300ec1..c076733 100644
+--- a/docs/KATEGORY.md
++++ b/docs/KATEGORY.md
+@@ -1,6 +1,7 @@
+ # Review pull requests in GitHub Actions
+ 
+ Dispatch `.github/workflows/pr-review.yml` with the pull request's number.
++Its review job is read-only. Only the post job writes.
+ 
+ - It posts one review on the reviewed commit: a summary with the verdict,
+   plus inline comments. It never approves. A second run on the same commit

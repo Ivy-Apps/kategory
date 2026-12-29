@@ -1,0 +1,16 @@
+{
+  "source": "#35 f739bbecd, fixed by 359fc0a8e, main programs/haskell/ghcid.sh:98",
+  "role": "regressions-reviewer",
+  "requirement": "quick-test: take a FooSpec and several -m filters, ORed.",
+  "places": {
+    "bug": [
+      "haskell/quick-test.sh:15-20",
+      "haskell/quick-test.sh:30-83"
+    ],
+    "twin": [
+      "haskell/quick-test.sh:15-20",
+      "haskell/quick-test.sh:30-89"
+    ]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

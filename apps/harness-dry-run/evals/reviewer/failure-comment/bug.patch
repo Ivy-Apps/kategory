@@ -1,0 +1,57 @@
+diff --git a/.github/workflows/pr-review.yml b/.github/workflows/pr-review.yml
+index 4451ea73c24e21eaed6ae8c3730eac26e33115e5..8cf6ba0f53cfcf2a242275d258a75aa55507e9b9 100644
+--- a/.github/workflows/pr-review.yml
++++ b/.github/workflows/pr-review.yml
+@@ -27,7 +27,8 @@ on:
+         default: 90
+       status-comments:
+         description: >-
+-          Comment on the pull request what the run does.
++          Comment on the pull request when a review starts, when it is not
++          started because the head was already reviewed, and when it fails.
+           A fork's pull request gets none.
+         type: boolean
+         default: true
+@@ -199,3 +200,29 @@ jobs:
+           PR: ${{ inputs.pr }}
+         run: |
+           gh api "repos/$GH_REPO/pulls/$PR/reviews" --input "$RUNNER_TEMP/review-artifact/review.json"
++
++  # Says on the pull request that a started review failed, timed out or was
++  # cancelled. always(), not !cancelled(): a cancelled run must still say so.
++  failed:
++    needs: [gate, review, post]
++    if: >-
++      always() && inputs.status-comments && needs.gate.outputs.decision == 'review'
++      && (contains(fromJSON('["failure", "cancelled"]'), needs.review.result)
++      || contains(fromJSON('["failure", "cancelled"]'), needs.post.result))
++    runs-on: ubuntu-24.04
++    continue-on-error: true
++    # Short: the run-wide concurrency group holds the pull request's next run
++    # until this ends.
++    timeout-minutes: 5
++    permissions:
++      pull-requests: write # the failure comment
++    steps:
++      - name: Comment the failure
++        env:
++          GH_TOKEN: ${{ github.token }} # github.token only: see the header
++          GH_REPO: ${{ github.repository }}
++          PR: ${{ inputs.pr }}
++          HEAD_SHA: ${{ needs.gate.outputs.head }}
++        run: |
++          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
++          gh pr comment "$PR" --body "Review failed at $HEAD_SHA. Run: $run_url"
+diff --git a/docs/pr-review.md b/docs/pr-review.md
+index 0311af237adb6e465faccb04570d043dc4817419..10792d8228b8a64dd872f0039d7abf15140ac83a 100644
+--- a/docs/pr-review.md
++++ b/docs/pr-review.md
+@@ -22,5 +22,7 @@ jobs:
+ - Status comments, on by default, tell the pull request what the run does.
+   The status job comments "Review started at `<sha>`, Fuel `<fuel>`" with
+   the run's link, or "Review not started: `<sha>` was already reviewed. Push
+-  a new commit first." A failed status comment never fails the run. A fork's
++  a new commit first." The failed job comments "Review failed at `<sha>`"
++  with the run's link when the review or post job failed, timed out or was
++  cancelled. A failed status comment never fails the run. A fork's
+   pull request gets none. `status-comments: false` turns them all off.

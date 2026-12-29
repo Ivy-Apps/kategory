@@ -1,0 +1,136 @@
+diff --git a/chief/archive.sh b/chief/archive.sh
+new file mode 100644
+--- /dev/null
++++ b/chief/archive.sh
+@@ -0,0 +1,82 @@
++# shellcheck shell=bash
++# chief archive <run>: ends the session that leads a finished run, and
++# unlocks the worktree chief locked for it.
++# It removes no worktree, branch or run.
++#
++#   lock     the one `chief start` holds: a session still booting reads as gone
++#   decide   `state chief archive`: the kernel checks all that is open, and
++#            prints the session as one JSON object
++#   idle     every process of the session, read as the last step before each
++#   end      SIGINT, then SIGTERM
++#   record   `state chief archive --ended --session`, only once that session is
++#            gone: the kernel logs the end and unlocks
++
++archive() {
++  [ $# -eq 1 ] || refuse "archive takes one run, and got $# arguments" "chief archive <run>"
++  take_lock
++
++  local run=$1 decided session transcript how
++  # A refusal's exit and words are the kernel's.
++  decided=$(state chief archive "$run" 9>&-) || exit
++  session=$(jq -er .session <<<"$decided") ||
++    failed "state chief archive named no session, so nothing was ended" "update chief and state to the same version"
++  transcript=$(jq -r '.transcript // empty' <<<"$decided")
++  # Sets `how`.
++  end_session "$session"
++  if [ "$how" = gone ]; then
++    refuse_foreign "$session" "$transcript"
++  fi
++  state chief archive "$run" --ended "$how" --session "$session" 9>&-
++}
++
++# end_session <session>: ends each process of the session, or stops at the
++# first read that is not all idle. Sets the caller's `how` to the --ended it was.
++end_session() {
++  local session=$1 rows pid doing said='' status
++  # Read anew for each process: ending the one before took seconds. From the
++  # read to the signal nothing slow, as a turn may start in between.
++  while true; do
++    status=0
++    rows=$(claude-sessions alive "$session") || status=$?
++    case "$status" in
++      0) ;;
++      1) break ;;
++      *) refuse "cannot tell whether session $session still runs" "run the same command again" ;;
++    esac
++    doing=$(not_idle "$rows")
++    if [ -n "$doing" ]; then
++      refuse "session $session is not idle but $doing" "wait until its turn is over, then run the same command again"
++    fi
++    pid=$(jq -rs 'first.pid' <<<"$rows")
++    said+=$(end_process "$pid") ||
++      failed "session $session did not end, so nothing was unlocked" \
++        "look at process $pid, and run the same command again once it is gone"
++  done
++  case "$said" in
++    *"SIGTERM to "*) how=terminated ;;
++    *"SIGINT to "*) how=interrupted ;;
++    # Each exited by itself.
++    *) how=gone ;;
++  esac
++}
++
++# refuse_foreign <session> <transcript, or empty>: refuses a session of another
++# Claude config dir. claude-sessions reads this one's alone, so there the
++# session may still run.
++refuse_foreign() {
++  local config=${CLAUDE_CONFIG_DIR:-$HOME/.claude} dir=$2
++  [ -n "$dir" ] || return 0
++  while [ -n "$dir" ]; do
++    dir=${dir%/*}
++    if [ "$dir" -ef "$config" ]; then
++      return 0
++    fi
++  done
++  refuse "session $1 belongs to another Claude setup and may still run: its transcript $2 is not under $config" \
++    "run the same command with CLAUDE_CONFIG_DIR set to that setup's directory"
++}
++
++# not_idle <rows>: what the first row that is not idle does, or nothing.
++not_idle() {
++  jq -rs 'map(.status | select(. != "idle")) | first // empty' <<<"$1"
++}
+diff --git a/chief/chief.sh b/chief/chief.sh
+--- a/chief/chief.sh
++++ b/chief/chief.sh
+@@ -1,20 +1,32 @@
+ #!/usr/bin/env bash
++# chief archive <run>: ends the session of an agent that finished, and unlocks
++# its worktree (archive.sh).
+ # chief close-issue <flags>: closes one GitHub issue, whole in the kernel.
+ #
+ # stdout holds one line, what was done. Exit 0 done, 2 refused, 1 failed.
+ set -euo pipefail
+ 
++here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
++PATH="$here/../bin:$PATH"
+ lock_seconds=60
++# shellcheck source=chief/session.sh
++source "$here/session.sh"
++# shellcheck source=chief/archive.sh
++source "$here/archive.sh"
+ 
+ main() {
+   case "${1-}" in
++    archive)
++      shift
++      archive "$@"
++      ;;
+     close-issue)
+       shift
+       take_lock
+       state chief close-issue "$@" 9>&-
+       ;;
+     *)
+-      echo "usage: chief close-issue <flags>" >&2
++      echo "usage: chief archive <run> | chief close-issue <flags>" >&2
+       exit 2
+       ;;
+   esac
+@@ -37,4 +49,11 @@ refuse() {
+   exit 2
+ }
+ 
++# failed <what> <fix>
++failed() {
++  echo "chief: $1" >&2
++  echo "fix: $2" >&2
++  exit 1
++}
++
+ main "$@"

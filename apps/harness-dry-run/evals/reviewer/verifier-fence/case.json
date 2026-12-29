@@ -1,0 +1,10 @@
+{
+  "source": "#64 32b77aa840, fixed by 183bf0eb, main programs/agents/kernel/cli/State/Cli/View.hs:739",
+  "role": "blockers-reviewer",
+  "requirement": "Tell a verifier's retry why its last hand-back was rejected, and give it only the findings still without a verdict.",
+  "places": {
+    "bug": ["src/Review/Brief.hs:24", "src/Review/Group.hs:55-65"],
+    "twin": ["src/Review/Brief.hs:25-28", "src/Review/Group.hs:55-65"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

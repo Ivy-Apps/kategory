@@ -1,0 +1,10 @@
+{
+  "source": "#1 7fefa5e6, fixed by #48, main .github/workflows/pr-review.yml:747",
+  "role": "regressions-reviewer",
+  "requirement": "Post the review from a job of its own, so the job that holds the LLM key has no write token.",
+  "places": {
+    "bug": [".github/workflows/pr-review.yml:55-77"],
+    "twin": [".github/workflows/pr-review.yml:62-84"]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

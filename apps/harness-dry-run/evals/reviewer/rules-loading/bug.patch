@@ -1,0 +1,67 @@
+diff --git a/hooks/opencode_adapter.py b/hooks/opencode_adapter.py
+--- a/hooks/opencode_adapter.py
++++ b/hooks/opencode_adapter.py
+@@ -6,11 +6,21 @@ One envelope on stdin, a JSON object:
+ 
+ It prints one JSON object:
+ 
+-    {context?}
++    {context?, rules?}    rules: [{path, text}], the
++                                   project's .claude/rules the call loads, each
++                                   wrapped as OpenCode attaches instructions to
++                                   a tool result. The plugin adds each path
++                                   once per session.
++
++The rules are those under `directory` with no `paths:` on any call, and those a
++read, edit or write's `filePath` matches (rule_match.py).
+ """
+ 
+ import json
+ import sys
++from pathlib import Path
++
++from rule_match import Rule, load_rules
+ 
+ # A commit made through the shell: the agent is told what comes next.
+ COMMITTED = "Committed. Push the branch before you hand back."
+@@ -18,7 +28,7 @@ COMMITTED = "Committed. Push the branch before you hand back."
+ 
+ def main() -> None:
+     envelope = json.load(sys.stdin)
+-    print(json.dumps(answer(envelope)))
++    print(json.dumps(answer(envelope) | project_rules(envelope)))
+ 
+ 
+ def answer(envelope: dict) -> dict:
+@@ -31,5 +41,31 @@ def answer(envelope: dict) -> dict:
+             return {}
+ 
+ 
++def project_rules(envelope: dict) -> dict:
++    """The .claude/rules under the envelope's directory that its call loads."""
++    match envelope:
++        case {"hook": "after", "directory": str(directory)}:
++            rules = load_rules(Path(directory), touched_file(envelope))
++            return {"rules": [told(rule) for rule in rules]} if rules else {}
++        case _:
++            return {}
++
++
++def touched_file(envelope: dict) -> str | None:
++    match envelope:
++        case {"tool": "read" | "edit" | "write", "args": {"filePath": str(path)}}:
++            return path
++        case _:
++            return None
++
++
++def told(rule: Rule) -> dict:
++    return {
++        "path": str(rule.path),
++        "text": f"<system-reminder>\nInstructions from: {rule.path}\n{rule.text}\n"
++        "</system-reminder>",
++    }
++
++
+ if __name__ == "__main__":
+     main()

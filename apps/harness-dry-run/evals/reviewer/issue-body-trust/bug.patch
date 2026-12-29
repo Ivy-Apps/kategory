@@ -1,0 +1,65 @@
+diff --git a/src/Review/Gather.hs b/src/Review/Gather.hs
+index 3577eb83457e60a6148a88acd4dfb4f3a1aa65b4..4c86c9d2090396c26b69659127c56e227a6946e4 100644
+--- a/src/Review/Gather.hs
++++ b/src/Review/Gather.hs
+@@ -42,7 +42,7 @@ data Issue = Issue
+     deriving (Eq, Show)
+ 
+ -- | Which source a body is.
+-data BodyKind = PrConversation
++data BodyKind = PrConversation | LinkedIssue
+     deriving (Eq, Show)
+ 
+ {- | The sources of a PR. What the 'trusted' authors wrote on the PR or its
+@@ -52,6 +52,7 @@ every body, and counted.
+ fromPr :: GatherReply -> [(BodyKind, Text)]
+ fromPr reply =
+     [ (PrConversation, conversationBody reply)
++    , (LinkedIssue, issuesBody reply.repository reply.issues)
+     ]
+ 
+ -- | Every comment and every review with a body, as one 'timeline'.
+@@ -63,3 +64,31 @@ conversationBody reply =
+             [r | r <- reply.reviews.nodes, not (Text.null (Text.strip r.body))]
+             <> unreadLine reply.reviews "review" "reviews"
+         )
++
++{- | Each issue of the PR's own repository: its number, title, URL, body and
++comments as a 'timeline'. Another repository's issue is left out: anyone
++may write one, and @Fixes other/repo#1@ links it.
++-}
++issuesBody :: Repo -> Page Issue -> Text
++issuesBody repository issues =
++    paragraphs
++        ( concatMap issuePart own
++            <> unreadLine issues "linked issue" "linked issues"
++            <> leftOutLine
++                (length issues.nodes - length own)
++                "linked issue of another repository"
++                "linked issues of other repositories"
++        )
++  where
++    own = [i | i <- issues.nodes, i.repository == repository]
++    issuePart i =
++        ( "## #"
++            <> tshow i.number
++            <> " "
++            <> i.title
++            <> "\n"
++            <> i.url
++            <> "\n\n"
++            <> capped i.opening.body
++        )
++            : timeline i.comments []
+diff --git a/src/Review/Packet.hs b/src/Review/Packet.hs
+index fb7a53a5cadde57f6eb6610ac119d2ff483f41fa..7ad4f826b26ce0fe079e2ebea80219a3f6e35649 100644
+--- a/src/Review/Packet.hs
++++ b/src/Review/Packet.hs
+@@ -23,6 +23,7 @@ framed (kind, text) =
+ bodyKindText :: BodyKind -> Text
+ bodyKindText kind = case kind of
+     PrConversation -> "pr_conversation"
++    LinkedIssue -> "linked_issue"
+ 
+ {- | The text inside one @untrusted-data@ fence, under a line that says it
+ is data. Each closing tag in the text is escaped, in any case and with any

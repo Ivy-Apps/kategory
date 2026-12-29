@@ -1,0 +1,331 @@
+diff --git a/VISION.md b/VISION.md
+new file mode 100644
+--- /dev/null
++++ b/VISION.md
+@@ -0,0 +1,7 @@
++# Vision
++
++- **Ask, never guess** *(guide)*: before the plan is confirmed, an open decision goes to the user, never to a guess.
++  Planning is always driven: an interview and a plan the user confirms.
++  One exception: a small question of an agent chief started may take chief's proven answer, a real quote and an agreeing second opinion.
++- **Never block after confirm** *(guide)*: after the plan is confirmed, the run decides alone and logs each decision.
++  It is one simple rule, easy for a weak model to follow.
+diff --git a/kernel.cabal b/kernel.cabal
+new file mode 100644
+--- /dev/null
++++ b/kernel.cabal
+@@ -0,0 +1,18 @@
++cabal-version: 3.0
++name: kernel
++version: 0.1.0
++build-type: Simple
++
++library
++  hs-source-dirs: src
++  exposed-modules:
++    Effects.Git
++    State.Protocol.ProvenAnswer
++  build-depends:
++    base,
++    bytestring,
++    process,
++    text,
++    transformers,
++  default-language: GHC2021
++  ghc-options: -Wall
+diff --git a/src/Effects/Git.hs b/src/Effects/Git.hs
+new file mode 100644
+--- /dev/null
++++ b/src/Effects/Git.hs
+@@ -0,0 +1,133 @@
++{-# LANGUAGE LambdaCase #-}
++{-# LANGUAGE OverloadedStrings #-}
++
++-- | What the kernel asks git. Each call takes the top of the worktree it runs in.
++module Effects.Git (
++    Sha (..),
++    Branch (..),
++    FileAt (..),
++    commitAt,
++    originUrl,
++    originTip,
++    fetchCommit,
++    fetchBranch,
++    fileAt,
++) where
++
++import Data.Bifunctor (first)
++import Data.ByteString qualified as ByteString
++import Data.Foldable (find)
++import Data.Functor (void, (<&>))
++import Data.Text (Text)
++import Data.Text qualified as Text
++import Data.Text.Encoding (decodeUtf8Lenient)
++import System.Exit (ExitCode (..))
++import System.IO (hSetBinaryMode)
++import System.Process (
++    CreateProcess (std_out),
++    StdStream (CreatePipe),
++    proc,
++    readProcessWithExitCode,
++    waitForProcess,
++    withCreateProcess,
++ )
++
++newtype Sha = Sha Text
++    deriving (Eq, Show)
++
++newtype Branch = Branch Text
++    deriving (Eq, Show)
++
++-- | A path at a commit.
++data FileAt
++    = Absent
++    | -- | Its lines.
++      Present [Text]
++    deriving (Eq, Show)
++
++-- | The commit a ref names, as git reads it (@origin/main@ a remote branch); 'Nothing' for none.
++commitAt :: FilePath -> Branch -> IO (Maybe Sha)
++commitAt top (Branch ref) =
++    either (const Nothing) (Just . Sha . Text.strip)
++        <$> git top ["rev-parse", "--verify", "--quiet", ref <> "^{commit}"]
++
++{- | The URL of the remote @origin@, as git expands it (@insteadOf@ applied),
++or why git has none.
++-}
++originUrl :: FilePath -> IO (Either Text Text)
++originUrl top = fmap Text.strip <$> git top ["remote", "get-url", "origin"]
++
++{- | The commit origin's branch is at now, asked of origin itself: this repo
++may lack it. Or why there is none.
++-}
++originTip :: FilePath -> Branch -> IO (Either Text Sha)
++originTip top (Branch name) =
++    git top ["ls-remote", "origin", ref] <&> (>>= maybe missing (Right . Sha . fst) . tip)
++  where
++    ref = "refs/heads/" <> name
++    missing = Left ("no branch " <> name <> " on origin")
++    tip = find ((== ref) . snd) . map (fmap (Text.drop 1) . Text.breakOn "\t") . Text.lines
++
++{- | The commit in this repo: already here, or fetched from origin. Or why
++not, as for a commit origin lacks.
++-}
++fetchCommit :: FilePath -> Sha -> IO (Either Text ())
++fetchCommit top (Sha sha) =
++    git top ["cat-file", "-e", sha <> "^{commit}"] >>= \case
++        Right _ -> pure (Right ())
++        Left _ -> fetch top sha
++
++{- | Origin's branch fetched, its remote-tracking ref (@origin/<branch>@)
++moved to it; or why not, as for no origin or no network.
++-}
++fetchBranch :: FilePath -> Branch -> IO (Either Text ())
++fetchBranch top (Branch branch) = fetch top branch
++
++fetch :: FilePath -> Text -> IO (Either Text ())
++fetch top ref =
++    void <$> git top ["fetch", "--quiet", "--no-write-fetch-head", "origin", ref]
++
++{- | The path at the commit, from the repo's top: a file and its lines, or
++'Absent' where no file is, a directory included. A commit the repo lacks,
++or any other failure of git, throws.
++-}
++fileAt :: FilePath -> Sha -> Text -> IO FileAt
++fileAt top (Sha sha) path =
++    git top ["--literal-pathspecs", "ls-tree", "-z", "--full-tree", sha, "--", path] >>= \case
++        Left why -> ioError (userError (Text.unpack why))
++        Right listed -> case Text.words <$> lookup path (map entry (Text.splitOn "\0" listed)) of
++            Just [_, "blob", blob] -> Present . Text.lines <$> blobText top blob
++            _ -> pure Absent
++  where
++    entry line = let (object, name) = Text.breakOn "\t" line in (Text.drop 1 name, object)
++
++{- | A blob's text, read whole and decoded leniently: a file's bytes need not
++be UTF-8. A blob the repo lacks throws.
++-}
++blobText :: FilePath -> Text -> IO Text
++blobText top blob =
++    withCreateProcess (proc "git" args) {std_out = CreatePipe} $ \_ out _ process -> case out of
++        Nothing -> ioError (userError "git cat-file blob: no stdout")
++        Just handle -> do
++            hSetBinaryMode handle True
++            bytes <- ByteString.hGetContents handle
++            waitForProcess process >>= \case
++                ExitSuccess -> pure (decodeUtf8Lenient bytes)
++                ExitFailure code ->
++                    ioError (userError ("git cat-file blob " <> Text.unpack blob <> ": exit " <> show code))
++  where
++    args = arguments top ["cat-file", "blob", blob]
++
++-- | Stdout, or the first line of why git failed.
++git :: FilePath -> [Text] -> IO (Either Text Text)
++git top args =
++    readProcessWithExitCode "git" (arguments top args) "" <&> \case
++        (ExitSuccess, out, _) -> Right (Text.pack out)
++        (ExitFailure code, _, err) ->
++            first (("git " <> Text.unwords args <> ": ") <>) (Left (orExit code (firstLine err)))
++  where
++    firstLine = Text.takeWhile (/= '\n') . Text.pack
++    orExit code line = if Text.null line then "exit " <> Text.pack (show code) else line
++
++arguments :: FilePath -> [Text] -> [String]
++arguments top args = ["--no-replace-objects", "-C", top] <> map Text.unpack args
+diff --git a/src/State/Protocol/ProvenAnswer.hs b/src/State/Protocol/ProvenAnswer.hs
+new file mode 100644
+--- /dev/null
++++ b/src/State/Protocol/ProvenAnswer.hs
+@@ -0,0 +1,153 @@
++{-# LANGUAGE DuplicateRecordFields #-}
++{-# LANGUAGE LambdaCase #-}
++{-# LANGUAGE OverloadedRecordDot #-}
++
++{- | Whether chief may answer an agent's question alone, on proof: a quote of
++the user's own words or of a file on main, and a blind second opinion that
++agrees. Pure: the caller reads the evidence and words the refusal.
++
++This checks chief's mistakes. It is no two-person control: chief spawns the
++opinion and could type its hand-back.
++-}
++module State.Protocol.ProvenAnswer (
++    -- * The question
++    QId (..),
++    Kind (..),
++    Question (..),
++
++    -- * What chief claims
++    Claim (..),
++    ClaimedSource (..),
++    Quote,
++    parseQuote,
++
++    -- * The judgment
++    Evidence (..),
++    Opinion (..),
++    Searched (..),
++    Repo (..),
++    ProofSource (..),
++    Proven (..),
++    Refusal (..),
++    prove,
++) where
++
++import Data.Foldable (find)
++import Data.Text (Text)
++import Data.Text qualified as Text
++import Effects.Git (FileAt (..), Sha)
++import Numeric.Natural (Natural)
++
++newtype QId = QId Text
++    deriving (Eq, Show)
++
++data Kind = Pick | Design | Scope | Fact | Confirm | Security | Stuck
++    deriving (Eq, Show)
++
++data Question = Question {qid :: QId, kind :: Kind}
++    deriving (Eq, Show)
++
++-- | The proof as chief types it: a quote, and where it says the quote stands.
++data Claim = Claim {quote :: Quote, from :: ClaimedSource}
++    deriving (Eq, Show)
++
++data ClaimedSource
++    = -- | A line of the user's own words, in force in chief's run.
++      UsersOwnLine
++    | -- | A file of the asked run's repo on origin's main, from the repo's top.
++      FileOnMain Text
++    deriving (Eq, Show)
++
++-- | Part of one line, not blank, trimmed.
++newtype Quote = Quote Text
++    deriving (Eq, Show)
++
++parseQuote :: Text -> Maybe Quote
++parseQuote raw = case Text.lines (Text.strip raw) of
++    [line] -> Just (Quote line)
++    _ -> Nothing
++
++-- | What the caller read to judge a claim on a question.
++data Evidence = Evidence
++    { waiting :: [Question]
++    -- ^ The questions the asked run waits on.
++    , opinions :: [Opinion]
++    -- ^ Every second opinion that handed back in chief's run.
++    , instructions :: [Text]
++    -- ^ The user's own words in force in chief's run, line by line.
++    , searched :: Searched
++    }
++
++-- | A blind second opinion: the option it picked for the question.
++data Opinion = Opinion {on :: QId, picked :: Text}
++    deriving (Eq, Show)
++
++-- | Where to look for the quote.
++data Searched
++    = InstructedLines
++    | -- | The file as the repo holds it at this commit of origin's main.
++      FileLines Repo Sha Text FileAt
++    deriving (Eq, Show)
++
++-- | A repo, by the URL its clones have as @origin@.
++newtype Repo = Repo Text
++    deriving (Eq, Show)
++
++-- | Where a quote stands, with the number of its line.
++data ProofSource
++    = InstructedLine Natural
++    | RepoFile Repo Sha Text Natural
++    deriving (Eq, Show)
++
++-- | The proof, and the whole line its quote stands on.
++data Proven = Proven {source :: ProofSource, line :: Text}
++    deriving (Eq, Show)
++
++data Refusal
++    = -- | It is answered, closed or was never asked in this run.
++      NotWaiting
++    | -- | Its run holds the question as a kind only the user answers.
++      UsersKind Kind
++    | -- | No second opinion on the question has handed back.
++      NoOpinion
++    | -- | This second opinion picked another option.
++      NotAgreed Opinion
++    | QuoteNotFound
++    deriving (Eq, Show)
++
++-- | The proof that this pick answers the question, or the first reason it does not.
++prove :: Evidence -> QId -> Text -> Quote -> Either Refusal Proven
++prove evidence qid pick quote = do
++    question <- maybe (Left NotWaiting) Right (find ((== qid) . (.qid)) evidence.waiting)
++    if provable question.kind then Right () else Left (UsersKind question.kind)
++    agreed [opinion | opinion <- evidence.opinions, opinion.on == qid]
++    maybe
++        (Left QuoteNotFound)
++        (Right . uncurry Proven)
++        (findQuote quote (linesOf evidence.instructions evidence.searched))
++  where
++    agreed = \case
++        [] -> Left NoOpinion
++        asked -> maybe (Right ()) (Left . NotAgreed) (find ((/= pick) . (.picked)) asked)
++
++-- | Whether proof may answer a question of this kind.
++provable :: Kind -> Bool
++provable = \case
++    Pick -> True
++    Design -> True
++    Scope -> True
++    Fact -> False
++    Confirm -> False
++    Security -> False
++    Stuck -> False
++
++-- | The lines a quote may stand on, each with the source it proves.
++linesOf :: [Text] -> Searched -> [(ProofSource, Text)]
++linesOf instructions = \case
++    InstructedLines -> zip (map InstructedLine [1 ..]) instructions
++    FileLines _ _ _ Absent -> []
++    FileLines repo sha path (Present texts) -> zip (map (RepoFile repo sha path) [1 ..]) texts
++
++-- | The first line that holds the quote.
++findQuote :: Quote -> [(ProofSource, Text)] -> Maybe (ProofSource, Text)
++findQuote (Quote quote) = find ((quote `Text.isInfixOf`) . snd)

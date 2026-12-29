@@ -1,0 +1,15 @@
+{
+  "source": "#222 5794ffb64e, fixed by f7b41c3b, main programs/claude-code/chief/archive.sh:126",
+  "role": "blockers-reviewer",
+  "requirement": "Let `chief archive` end the processes of an idle session itself, instead of refusing while it still runs.",
+  "places": {
+    "bug": [
+      "chief/archive.sh:32-37",
+      "chief/archive.sh:39-64"
+    ],
+    "twin": [
+      "chief/archive.sh:32-59"
+    ]
+  },
+  "proof": "bash \"$PAIR/proof.sh\""
+}

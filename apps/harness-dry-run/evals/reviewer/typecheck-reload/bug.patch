@@ -1,0 +1,64 @@
+diff --git a/haskell/typecheck.sh b/haskell/typecheck.sh
+index 4446371..56e1907 100755
+--- a/haskell/typecheck.sh
++++ b/haskell/typecheck.sh
+@@ -10,6 +10,10 @@
+ #   only when newer than that stamp and it newer than the cabal file.
+ # - State lives outside the worktree: an output file under ghcid's watch makes it
+ #   re-trigger on its own writes.
++# - A typecheck touches the reload trigger twice and takes only a verdict written
++#   after the second touch: ghcid never interrupts a running load, so a load that
++#   began before the first touch still writes after it, with the old sources. Its
++#   rounds only move forward: 1, 2, then accept.
+ set -euo pipefail
+ 
+ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+@@ -65,14 +69,26 @@ daemon_alive() {
+ 
+ # Returns 0 once the verdict describes what is on disk, 2 once the daemon is
+ # gone, 3 once it is alive but no longer reacting (an input outside its module
+-# graph), 1 when wait_seconds run out.
++# graph), 1 when wait_seconds run out. Round 1 waits for a load that ends after
++# the first request, round 2 for one that ends after the second.
+ await_verdict() {
+-  local deadline=$((EPOCHSECONDS + wait_seconds)) wrote_at seen=0 settled_by stale
++  local deadline=$((EPOCHSECONDS + wait_seconds)) wrote_at seen=0 settled_by stale round=1
+   settled_by=$((EPOCHSECONDS + settle_seconds))
++  request_reload
+   while [ "$EPOCHSECONDS" -lt "$deadline" ]; do
+-    stale=$(stale_inputs)
+-    if [ -s "$outf" ] && [ -z "$stale" ]; then
+-      return 0
++    if fresh; then
++      case "$round" in
++        1)
++          request_reload
++          round=2
++          ;;
++        2)
++          stale=$(stale_inputs)
++          if [ -s "$outf" ] && [ -z "$stale" ]; then
++            return 0
++          fi
++          ;;
++      esac
+     fi
+     daemon_alive || return 2
+     # Every reload rewrites the verdict, so its mtime is the heartbeat.
+@@ -88,6 +104,16 @@ await_verdict() {
+   return 1
+ }
+ 
++# ghcid reloads on a change to the trigger.
++request_reload() {
++  touch "$reload_trigger"
++}
++
++# Whether a load ended after the last request.
++fresh() {
++  [ "$outf" -nt "$reload_trigger" ]
++}
++
+ # Prints what is newer than the verdict, so it does not describe the disk:
+ # sources against the verdict, the cabal file against the session start.
+ stale_inputs() {
