@@ -192,8 +192,21 @@ import Engine.Run.Stored.Span (
  )
 import Facts.Delivery.Api (Outcome (..), Readiness (..), Sing (AwaitCi, Ready))
 import Facts.Planning.Api (
+    GatherStep,
     Outcome (..),
-    Sing (Adopt, Confirm, DeriskResearch, PlanS, Present),
+    Sing (
+        Adopt,
+        Confirm,
+        DeriskInterview,
+        DeriskResearch,
+        Detect,
+        Discuss,
+        Interview,
+        Notes,
+        PlanS,
+        Present,
+        Research
+    ),
     correctionText,
  )
 import Facts.Questions.Api (
@@ -219,7 +232,19 @@ import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
     FindingId,
     Reader (PlanLead),
-    Sing (ReReview, ReviewGroup, ReviewPlanS, TriageS, Verify),
+    ReviewRunStep,
+    Sing (
+        GatherSources,
+        HandBack,
+        Owners,
+        ReReview,
+        ReviewGroup,
+        ReviewPlanS,
+        TriageS,
+        Verified,
+        Verify,
+        VerifyPlan
+    ),
     VerifierGroup,
     VerifierWork,
     atReviewersLine,
@@ -260,7 +285,6 @@ import Facts.Workgraph.Api (
     drawnSliceLine,
     fanNamed,
     handbackMissing,
-    reviewAgents,
     sliceLine,
     sliceText,
     taskStateArgs,
@@ -282,7 +306,13 @@ import Processes.Handbacks.Logic.Handback (
  )
 import Processes.Handover.Api (childLeadRoom)
 import Processes.Handover.Api qualified as Relay
-import Run.Catalog (AnyOutcome (..), AnyStep (..), shownEdges, stepNamed)
+import Run.Catalog (
+    AnyOutcome (..),
+    AnyStep (..),
+    Layer (..),
+    shownEdges,
+    stepNamed,
+ )
 import Run.Catalog qualified as Catalog
 import Run.Commands (
     Slot (..),
@@ -346,7 +376,7 @@ import Run.Table (
 import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
 import Shared.Show (firstLine)
 import Shared.Stored.FilePath (Path)
-import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (PrReview))
+import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
 import Shared.Stored.Fuel (
     Fuel,
     SkipWhen (..),
@@ -809,11 +839,11 @@ awaitedFan = \case
 
 -- | What the lead can do at once beside the action.
 besides :: [RunId] -> RunState -> Action -> [Action]
-besides ended state action = case (state.stopped, awaitedFan state.at, state.at) of
-    (Just _, _, _) -> []
-    (Nothing, Just fan, _) -> alsoAtFan fan ended state action
-    (Nothing, Nothing, At place)
-        | Fan.awaitsSlices place.name ->
+besides ended state action = case (state.stopped, state.at) of
+    (Just _, _) -> []
+    (Nothing, At place) -> case Fan.awaitedNamed place.name of
+        Just (Fan.Tasks fan) -> alsoAtFan (ScopedFan place.scope fan) ended state action
+        Just Fan.Slices ->
             others
                 ( slicesAtOnce
                     (fuelOf state)
@@ -821,12 +851,12 @@ besides ended state action = case (state.stopped, awaitedFan state.at, state.at)
                     state.endedUnreported
                     state.slices
                 )
-        | place.name == reviewersAwait -> others (reviewersAtOnce state)
-        | place.name == verifiersAwait ->
+        Just Fan.Reviewers -> others (reviewersAtOnce state)
+        Just Fan.Verifiers ->
             others (verifiersAtOnce (fuelOf state) (verifiedOf state) state.verifiers)
-        | otherwise -> []
-    (Nothing, Nothing, Out) -> []
-    (Nothing, Nothing, Exit) -> []
+        Nothing -> []
+    (Nothing, Out) -> []
+    (Nothing, Exit) -> []
   where
     others = filter (/= action)
 
@@ -935,28 +965,9 @@ atPlaceNext steps g facts state place
     , Map.member (place, EventName (placeName place) enoughOutcome) g.edges =
         (atChoice steps g state place, choicePrompt steps g place)
     | isPick place.name = (Run (recordsWhere (const True)), routePrompt asked)
-    | Just fan <- awaitedFan (At place) = plain (atFan fan facts.ended state)
+    | Just awaited <- Fan.awaitedNamed place.name = atAwaited awaited
     | place.name == stepName SliceS =
         (atSlicing g place state.slices, promptOf (row steps SliceS))
-    | Fan.awaitsSlices place.name =
-        ( atSlices
-            (addUsageAt place.name)
-            (fuelOf state)
-            asked
-            state.endedUnreported
-            (sliceWorkersRunning state)
-            state.slices
-        , -- The forked work's row: implement_slice's, or fix_slice's.
-          foldMap
-            (\(_, AnyStep _ (SomeStep s)) -> promptOf (row steps s))
-            (awaitedStep g state)
-        )
-    | place.name == reviewersAwait =
-        (atReviewers state, promptOf (row steps ReviewGroup))
-    | place.name == verifiersAwait =
-        ( atVerifiers (fuelOf state) (verifiedOf state) state.verifiers
-        , promptOf (row steps Verify)
-        )
     | Just (Awaiting _) <- Map.lookup place g.groupStates =
         plain (atAwait (awaitedOpen g state place))
     | place.name == stepName Fuel =
@@ -977,6 +988,26 @@ atPlaceNext steps g facts state place
         Just (AnyStep _ (SomeStep s)) -> (atStep steps g facts state place s, promptOf (row steps s))
         Nothing -> plain (Run (atNoStep g state.start.flow place))
   where
+    atAwaited = \case
+        Fan.Tasks fan -> plain (atFan (ScopedFan place.scope fan) facts.ended state)
+        Fan.Slices ->
+            ( atSlices
+                (addUsageAt place.name)
+                (fuelOf state)
+                asked
+                state.endedUnreported
+                (sliceWorkersRunning state)
+                state.slices
+            , -- The forked work's row: implement_slice's, or fix_slice's.
+              foldMap
+                (\(_, AnyStep _ (SomeStep s)) -> promptOf (row steps s))
+                (awaitedStep g state)
+            )
+        Fan.Reviewers -> (atReviewers state, promptOf (row steps ReviewGroup))
+        Fan.Verifiers ->
+            ( atVerifiers (fuelOf state) (verifiedOf state) state.verifiers
+            , promptOf (row steps Verify)
+            )
     plain next = (next, "")
     asked = askedKinds state.askedHere
     recordsWhere takes =
@@ -1557,10 +1588,6 @@ addUsageAt name
     | name == namedState Fan.fixers = fixSliceAddUsage
     | otherwise = sliceAddUsage
 
--- | The reviewers' await: the state of a review run's group of reviewers.
-reviewersAwait :: StateName
-reviewersAwait = namedState reviewAgents
-
 {- | At @review_agents@, the reviewers' await: send a worker to each
 reviewer that takes one, all at once ('reviewersAtOnce'); else end the turn
 while one runs. A failed reviewer settles as dropped
@@ -1734,10 +1761,6 @@ windowPassed now logged state slot = all ((<= now) . addUTCTime resumeWindow) ha
                     [line.event]
                , moved == slot
                ]
-
--- | The verifiers' await: the state of a pr-review run's group of verifiers.
-verifiersAwait :: StateName
-verifiersAwait = namedState Fan.verifiers
 
 {- | At @verifiers@, the verifiers' await: send a worker to each group that
 takes one, all at once ('verifiersAtOnce'); else wait while one runs. A
@@ -2753,8 +2776,9 @@ atLine ::
     [Action] ->
     (NonEmpty Text, Maybe Text)
 atLine steps g state action more = case state.at of
-    At place
-        | Fan.awaitsSlices place.name ->
+    At place -> case Fan.awaitedNamed place.name of
+        Just (Fan.Tasks _) -> atStepHere place
+        Just Fan.Slices ->
             atSlicesLine
                 (atPlace place)
                 (batchLines Slice.kind.noun)
@@ -2763,7 +2787,7 @@ atLine steps g state action more = case state.at of
                 (spawnedId spawned)
                 (sliceWorkersRunning state)
                 state.slices
-        | place.name == reviewersAwait ->
+        Just Fan.Reviewers ->
             atReviewersLine
                 (atPlace place)
                 (batchLines Reviewer.kind.noun)
@@ -2774,7 +2798,7 @@ atLine steps g state action more = case state.at of
                 (fuelOf state)
                 state.review
                 state.reviewers
-        | place.name == verifiersAwait ->
+        Just Fan.Verifiers ->
             atVerifiersLine
                 (atPlace place)
                 (batchLines Verifier.kind.noun)
@@ -2786,10 +2810,17 @@ atLine steps g state action more = case state.at of
                 (fuelOf state)
                 (verifiedOf state)
                 state.verifiers
-        | otherwise -> atStepLine steps g action place (stepFacts state place.name)
+        Nothing -> atStepHere place
     Out -> ended
     Exit -> ended
   where
+    atStepHere place =
+        atStepLine
+            steps
+            g
+            action
+            place
+            (foldMap (stepFacts state) (stepNamed place.name))
     ended = ("at the end: the flow is done" :| [], Nothing)
     spawned = case [(role, assigned) | Spawn role (Just assigned) <- action : more] of
         [roleAndWork] -> Just roleAndWork
@@ -2817,9 +2848,52 @@ sliceRole spawned work = case (spawned, nubOrd (map (Slice.roleOf . (.job)) slic
     slices = Work.nodesOf Slice.kind work
 
 -- | The facts of the run a step's lines add to what the step is.
-stepFacts :: RunState -> StateName -> [Text]
-stepFacts state name
-    | name == stepName ReviewPlanS =
+stepFacts :: RunState -> AnyStep -> [Text]
+stepFacts state (AnyStep l (SomeStep s)) = case l of
+    GatherLayer -> gatherFacts (fuelOf state) state.start.flow s
+    ReviewRunLayer -> reviewFacts state s
+    PlanLayer -> []
+    BuildLayer -> []
+    ReviewLayer -> []
+    ShipLayer -> []
+    TicketLayer -> []
+    FanLayer -> []
+    PickLayer -> []
+    FuelLayer -> []
+
+-- | A gather step's facts: only a pr-review bounds its skeptics' calls.
+gatherFacts :: Fuel -> RunFlow -> Sing (s :: GatherStep) -> [Text]
+gatherFacts fuel flow = \case
+    DeriskResearch -> case flow of
+        Reviews PrReview _ -> [skepticBudgetLine fuel]
+        Reviews Review _ -> []
+        Leads _ -> []
+    Research -> []
+    Interview -> []
+    DeriskInterview -> []
+    Discuss -> []
+    Notes -> []
+    Detect -> []
+
+-- | A review run's step's facts.
+reviewFacts :: RunState -> Sing (s :: ReviewRunStep) -> [Text]
+reviewFacts state = \case
+    ReviewPlanS -> planLines
+    TriageS ->
+        triageLines
+            decisionUsage
+            (concernRaiseCommand (slotName IdSlot))
+            (concernDropFlag (slotName IdSlot) (slotName DropReasonSlot))
+            state.review
+    GatherSources -> []
+    Owners -> []
+    ReviewGroup -> []
+    VerifyPlan -> []
+    Verify -> []
+    Verified -> []
+    HandBack -> []
+  where
+    planLines =
         reviewsLines state.start.flow
             <> [ seededLine
                , groupsCapLine
@@ -2832,17 +2906,6 @@ stepFacts state name
                 (causeSettledCommand (slotName IdSlot))
                 state.review.causes
                 state.review.owners
-    | name == stepName TriageS =
-        triageLines
-            decisionUsage
-            (concernRaiseCommand (slotName IdSlot))
-            (concernDropFlag (slotName IdSlot) (slotName DropReasonSlot))
-            state.review
-    | name == stepName DeriskResearch
-    , Reviews PrReview _ <- state.start.flow =
-        [skepticBudgetLine (fuelOf state)]
-    | otherwise = []
-  where
     liveRequirements = genericLength (Requirement.live state.requirements)
 
 -- | What kind of step the run is at, what to do there, its facts; and what to do if a hook missed.
