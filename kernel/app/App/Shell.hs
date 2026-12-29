@@ -19,6 +19,7 @@ module App.Shell (
     VerdictsUnread (..),
 ) where
 
+import App.ChiefHold (pageFirst, waitsForPages)
 import App.Command (
     Block (..),
     ChiefStep (..),
@@ -3265,7 +3266,27 @@ execute steps = \case
     RelayAnswers relayed -> relayAnswers relayed
 
 executeChief :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
-executeChief = \case
+executeChief step = runExceptT $ do
+    Monad.when (waitsForPages step) (ExceptT everyPageRead)
+    ExceptT (chiefStep step)
+
+{- | Refused while this session has a page of chief's run due. A session that
+leads no fleet run is let through: the act itself then says why it is refused.
+-}
+everyPageRead ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
+    Eff es (Either Failure ())
+everyPageRead = chiefRunHere >>= either (const . pure $ Right ()) (onLog noneDue)
+  where
+    noneDue stamp run =
+        ( []
+        , traverse_
+            (Left . pageFirst run.state.run (nextAt (worktreeOf run.state.start run.logged)))
+            (Handover.due stamp.session (keptLines run))
+        )
+
+chiefStep :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
+chiefStep = \case
     CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     LogLaunch launch -> saying $ chiefLaunched launch
     LogRevive run session item -> saying $ chiefRevived run session item

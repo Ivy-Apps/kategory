@@ -28,6 +28,7 @@ The slug is a short name for the run, each character but `[A-Za-z0-9._-]` a
 after `/clear`, run `state chief check`. It prints the run this session leads,
 or how to list the live ones. Several: ask the user which.
 
+After a handover, first read every page: run `state next` until it prints a step.
 At a start, a resume and after a handover: `chief archive --dead`, then
 `chief open` once, then the watch (Everyday acts). After a handover, also start
 what its `--next` names and each topic noted for the next chief.
@@ -203,6 +204,7 @@ reach it. For news no item names, take the first row that fits:
 |---|---|
 | its run finished | a round whose brief holds the news and the PR link (`launch.md`) |
 | any other | `chief tell <run> [--item <handle>] '<text>'`, the item when one is the reason, then SendMessage (load it with ToolSearch) with the address and text it prints, once, word for word |
+| `tell` exits 2 and names a due page | run its `fix:` line until no page is due, then tell again. Never revive |
 | `tell` exits 2, twice | its session is gone: run the revive it prints, then tell it. You did not launch it, or chief closed it: only on the user's word |
 
 The text: `<the fact, with its link>. <The act>. Then state next.` For an answer

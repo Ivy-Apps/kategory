@@ -249,6 +249,7 @@ library app
   hs-source-dirs:  app
   exposed-modules:
     App.Argument
+    App.ChiefHold
     App.Cli
     App.Command
     App.LineText
@@ -1600,6 +1601,7 @@ library app-tests
     App.AdviceLintSpec
     App.ArchitectureSpec
     App.CategoryLawsSpec
+    App.ChiefHoldSpec
     App.CodeSpec
     App.CommandSpec
     App.LineTextSpec
@@ -1623,6 +1625,7 @@ library app-tests
     App.Shell.ActsSpec
     App.Shell.ArchiveSpec
     App.Shell.ChiefAdminSpec
+    App.Shell.ChiefHoldSpec
     App.Shell.ChiefMergeSpec
     App.Shell.ChiefSpec
     App.Shell.ChiefStartSpec
