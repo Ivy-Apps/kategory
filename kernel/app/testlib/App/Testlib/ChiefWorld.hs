@@ -333,7 +333,7 @@ heldActs =
         , ["start", "revive", "0a1b2c3d"]
         , ["admin", "--order", "5", "/deploy web"]
         , ["tell", "0a1b2c3d", "go on"]
-        , ["answer", "ab1 A", "--said", "A"]
+        , ["answer", "K52 A", "--said", "A"]
         , ["close-issue", "acme/widget#1", "--reason", "completed", "--why", "done"]
         , ["archive", "0a1b2c3d"]
         , ["archive", "--dead"]
