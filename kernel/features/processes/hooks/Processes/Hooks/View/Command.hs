@@ -38,7 +38,7 @@ hookInfo =
 listenerInfo :: ParserInfo (Either Failure Port)
 listenerInfo =
     Optparse.info
-        ( maybe (Right defaultPort) (portOf)
+        ( maybe (Right defaultPort) portOf
             <$> optional
                 ( textOption
                     "port"
