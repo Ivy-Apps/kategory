@@ -37,7 +37,7 @@ spec = describe "merging a start's heads" $ do
 
     it "stops where the merge may have landed unheard" $
         merging [(one, merged), (two, RestTimeout), (three, merged)]
-            `shouldBe` ([one, two], Stopped (Unknown TimedOut NoHint))
+            `shouldBe` ([one, two], Stopped (Unknown TimedOut))
 
     it "stops at a refusal that is no conflict" $
         merging [(one, answered 404 "Not Found"), (two, merged)]

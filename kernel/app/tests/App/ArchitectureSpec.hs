@@ -1119,6 +1119,7 @@ inLayer = \case
         , "Processes.RoadmapWatch."
         , "Run.Caller"
         , "Shared.Github.PrView"
+        , "Shared.Github.PullRequest"
         ]
     Effects ->
         [ "Shared.Backoff"

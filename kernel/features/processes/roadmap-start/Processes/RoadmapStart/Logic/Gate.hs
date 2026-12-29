@@ -33,12 +33,12 @@ import Facts.Roadmap.Api (
     basesOf,
  )
 import Processes.RoadmapStart.Logic.Base (openNeeds)
+import Shared.Github.PullRequest (PrBranches (..))
 import Shared.Stored.StepArtifact (
     Branch,
     EpicName,
     NonBlank,
     PrAddress,
-    PrBranches (..),
     epicOnBranch,
  )
 

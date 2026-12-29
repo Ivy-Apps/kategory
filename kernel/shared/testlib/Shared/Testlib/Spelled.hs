@@ -1,5 +1,6 @@
 -- | Values a test spells as text, parsed: a bad one is the test's bug, so it errors.
 module Shared.Testlib.Spelled (
+    text,
     requirementId,
     fromRight',
     lenient,
@@ -51,6 +52,10 @@ import Shared.Stored.StepArtifact (
     parseEpicName,
  )
 import Shared.Stored.Text (OneLine, Verbatim, parseOneLine, parseVerbatim)
+
+-- | A literal as text, where nothing else gives its type, as after @.=@.
+text :: Text -> Text
+text = id
 
 -- | @R<n>@, n from 1.
 requirementId :: Natural -> RequirementId

@@ -12,13 +12,9 @@ import Facts.Roadmap.Testlib.RoadmapGen (genEndedRoadmap)
 import Hedgehog (annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.RoadmapStart.Api
-import Shared.Stored.Id (SessionId (..))
-import Shared.Stored.StepArtifact (
-    Branch (..),
-    PrAddress,
-    PrBranches (..),
-    parseEpicName,
- )
+import Shared.Github.PullRequest (PrBranches (..))
+import Shared.Stored.StepArtifact (Branch (..), PrAddress, parseEpicName)
+import Shared.Testlib.Spelled (fromRight')
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -193,14 +189,9 @@ startOf ::
     [(Text, Ended)] ->
     [RoadmapEvent] ->
     Maybe (Either StartRefusal Planned)
-startOf name ends events = mayStart (prOf name roadmap) <$> stands
-  where
-    roadmap = known events
-    stands =
-        standing
-            (Map.fromList [(SessionId session, end) | (session, end) <- ends])
-            roadmap
-            name
+startOf name ends events =
+    mayStart (prOf name (roadmapOf events))
+        <$> fromRight' (standsAs name ends events)
 
 {- | What the upper item's start says when every merge changed nothing, its one
 session over. Nothing where it has no start at all.
@@ -211,10 +202,7 @@ bringingNothing events = do
     start <- either (const Nothing) Just =<< startOf upper [("one", RunOver)] events
     pure (mayBringNothing roadmap item start)
   where
-    roadmap = known events
+    roadmap = roadmapOf events
 
 prOf :: ItemId -> Roadmap -> Maybe PrAddress
 prOf name roadmap = (.pr) =<< find ((== name) . (.id)) (items roadmap)
-
-known :: [RoadmapEvent] -> Roadmap
-known = either (error . show) id . decided

@@ -27,7 +27,6 @@ module Processes.Chief.Logic.ChiefStart (
     maybeLive,
     launchedTo,
     PullRequest (..),
-    PrState (..),
     prQuery,
     RoundRefusal (..),
     ofRepository,
@@ -97,6 +96,7 @@ import Run.Place (claudeWorktreeIn)
 import Run.State (RunState (..), standingOf)
 import Run.State qualified as State
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
+import Shared.Github.PullRequest (PrBranches (..), PrState (..))
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (..), fixedFuel, ledFlow)
 import Shared.Stored.Fuel (Fuel, fuelName)
@@ -111,7 +111,6 @@ import Shared.Stored.StepArtifact (
     Branch (..),
     NonBlank,
     PrAddress (..),
-    PrBranches (..),
     Repo,
     RunFlow (..),
     Sha,
@@ -332,9 +331,6 @@ data PullRequest = PullRequest
     , headRepo :: Maybe Repo
     -- ^ None once the fork it came from is deleted.
     }
-    deriving stock (Eq, Show)
-
-data PrState = OpenPr | ClosedPr | MergedPr
     deriving stock (Eq, Show)
 
 -- | 'PullRequest' of this PR. @gh pr view@ names no head repository on a PR of its own.

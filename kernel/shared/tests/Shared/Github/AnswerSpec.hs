@@ -13,6 +13,7 @@ import Shared.Github.Answer (
     NoWord (..),
     NotDone (..),
     classify,
+    hintOf,
     serverWait,
  )
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
@@ -51,19 +52,12 @@ spec = do
                 `shouldBe` Left (Failed (response 404 [] "Not Found"))
         it "takes a 5xx as unknown, and keeps the response" $
             classify (respond 502 [] "Bad Gateway")
-                `shouldBe` Left (Unknown (ServerFailed (response 502 [] "Bad Gateway")) NoHint)
-        it "keeps a 5xx's Retry-After" $
-            classify (respond 503 [("retry-after", "120")] "")
-                `shouldBe` Left
-                    ( Unknown
-                        (ServerFailed (response 503 [("retry-after", "120")] ""))
-                        (RetryIn 120)
-                    )
+                `shouldBe` Left (Unknown (ServerFailed (response 502 [] "Bad Gateway")))
         it "takes a timeout as unknown" $
-            classify RestTimeout `shouldBe` Left (Unknown TimedOut NoHint)
+            classify RestTimeout `shouldBe` Left (Unknown TimedOut)
         it "takes no response at all as unknown, and keeps gh's error" $
             classify (RestFailed "gh api x: error connecting")
-                `shouldBe` Left (Unknown (GhFailed "gh api x: error connecting") NoHint)
+                `shouldBe` Left (Unknown (GhFailed "gh api x: error connecting"))
         it "ignores the reset while requests remain" $
             classify (respond 429 [remaining "3", reset 1765800000] "")
                 `shouldBe` Left (RateLimited NoHint)
@@ -101,6 +95,14 @@ spec = do
         it "skips a negative or fractional value" $
             (retryAfter "-5", retryAfter "1.5")
                 `shouldBe` (Left (RateLimited NoHint), Left (RateLimited NoHint))
+
+    describe "hintOf" $ do
+        it "is a 5xx's Retry-After" $
+            hintOf (ServerFailed (response 503 [("retry-after", "120")] ""))
+                `shouldBe` RetryIn 120
+        it "is none without a response" $
+            map hintOf [TimedOut, GhFailed "gh api x: error connecting"]
+                `shouldBe` [NoHint, NoHint]
 
     describe "serverWait" $ do
         it "waits as Retry-After's seconds say" $

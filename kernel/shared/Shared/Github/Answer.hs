@@ -11,6 +11,7 @@ module Shared.Github.Answer (
     classify,
     says,
     Hint (..),
+    hintOf,
     serverWait,
     leastWait,
 ) where
@@ -38,7 +39,7 @@ data NotDone
     = -- | Throttled: wait, then try the same write again.
       RateLimited Hint
     | -- | No answer or a server error: the write may have landed.
-      Unknown NoWord Hint
+      Unknown NoWord
     | -- | Refused: the same write again gets the same answer.
       Failed RestResponse
     deriving stock (Eq, Show)
@@ -71,8 +72,8 @@ submitted too quickly").
 -}
 classify :: RestResult -> Either NotDone RestResponse
 classify = \case
-    RestTimeout -> Left (Unknown TimedOut NoHint)
-    RestFailed why -> Left (Unknown (GhFailed why) NoHint)
+    RestTimeout -> Left (Unknown TimedOut)
+    RestFailed why -> Left (Unknown (GhFailed why))
     Responded response -> classifyResponse response
 
 classifyResponse :: RestResponse -> Either NotDone RestResponse
@@ -80,7 +81,7 @@ classifyResponse response
     | code >= 200 && code < 300 = Right response
     | code == 429 || (code `elem` [403, 422] && throttled) =
         Left (RateLimited (hint response.headers))
-    | code >= 500 = Left (Unknown (ServerFailed response) (hint response.headers))
+    | code >= 500 = Left (Unknown (ServerFailed response))
     | otherwise = Left (Failed response)
   where
     code = response.status.statusCode
@@ -94,6 +95,13 @@ classifyResponse response
 says :: Text -> RestResponse -> Bool
 says phrase response =
     phrase `Text.isInfixOf` Text.toLower (decodeUtf8Lenient response.body)
+
+-- | How long the server asked a client to wait: only a response can.
+hintOf :: NoWord -> Hint
+hintOf = \case
+    TimedOut -> NoHint
+    GhFailed _ -> NoHint
+    ServerFailed response -> hint response.headers
 
 {- | Retry-After, else the reset when none remain. An invalid Retry-After is
 skipped, as RFC 9110 s10.2.3 gives it no meaning.

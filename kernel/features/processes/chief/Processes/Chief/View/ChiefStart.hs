@@ -15,12 +15,12 @@ import Processes.Chief.Data.Stored.Event (ItemKey (..))
 import Processes.Chief.Logic.ChiefStart (
     Building (..),
     Case (..),
-    PrState (..),
     PullRequest (..),
     Starting (..),
     promptText,
  )
 import Processes.Handover.Api (titleText)
+import Shared.Github.PullRequest (parsePrState)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.Id (Digest (..), runIdText, sessionText)
 import Shared.Stored.ItemId (itemIdText)
@@ -78,14 +78,9 @@ parsePullRequest = parseEither . withObject "reply" $ \reply -> do
     pullRequest :: Value -> Parser PullRequest
     pullRequest = withObject "pull request" $ \pr ->
         PullRequest
-            <$> (pr .: "state" >>= named "pull request state" prState)
+            <$> (pr .: "state" >>= named "pull request state" parsePrState)
             <*> (Branch <$> pr .: "headRefName")
             <*> (Branch <$> pr .: "baseRefName")
             <*> ( pr .:? "headRepository"
                     >>= traverse (withObject "repository" repoNamed)
                 )
-    prState = \case
-        "OPEN" -> Just OpenPr
-        "CLOSED" -> Just ClosedPr
-        "MERGED" -> Just MergedPr
-        _ -> Nothing

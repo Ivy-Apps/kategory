@@ -40,7 +40,7 @@ import Shared.Testlib.Doubles.Github (
     runGhScripted,
     tipOf,
  )
-import Shared.Testlib.Spelled (httpStatus)
+import Shared.Testlib.Spelled (httpStatus, text)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -278,6 +278,3 @@ shaIn = \case
     RestFailed _ -> Nothing
   where
     json response = decodeStrict response.body :: Maybe Value
-
-text :: Text -> Text
-text = id

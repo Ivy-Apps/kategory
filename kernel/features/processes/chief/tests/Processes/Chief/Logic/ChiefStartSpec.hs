@@ -52,6 +52,7 @@ import Run.Event qualified as Envelope (Envelope (..))
 import Run.State (RunState (..))
 import Run.Testlib.EventGen (answeredHere, asksWhich)
 import Run.Testlib.LogLines (start)
+import Shared.Github.PullRequest (PrBranches (..), PrState (..))
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (Engineer))
 import Shared.Stored.Fuel (Fuel (..))
@@ -63,7 +64,6 @@ import Shared.Stored.StepArtifact (
     NonBlank,
     PlanCall (ChildConfirms),
     PrAddress (..),
-    PrBranches (..),
     Repo (..),
     Sha (..),
     Shape (OwnPr),

@@ -98,21 +98,21 @@ spec = do
                 `shouldBe` "GitHub limits how fast we write. Wait at least 1 min, then run the same command again."
 
         it "runs again after a timeout" $
-            notDoneText now (Unknown TimedOut NoHint)
+            notDoneText now (Unknown TimedOut)
                 `shouldBe` "GitHub did not say whether the write is done. Run the same command again. Why: no reply in time"
 
         it "says gh's own error, on one line" $
             notDoneText
                 now
-                (Unknown (GhFailed "gh api x: error connecting\ncheck your connection\n") NoHint)
+                (Unknown (GhFailed "gh api x: error connecting\ncheck your connection\n"))
                 `shouldBe` "GitHub did not say whether the write is done. Run the same command again. Why: gh api x: error connecting check your connection"
 
         it "waits as long as a server error asks, and names its status and its words" $
-            notDoneText now (Unknown (serverError "Bad Gateway") (RetryIn 120))
+            notDoneText now (Unknown (serverError [("retry-after", "120")] "Bad Gateway"))
                 `shouldBe` "GitHub did not say whether the write is done. Wait at least 2 min, then run the same command again. Why: HTTP 502: Bad Gateway"
 
         it "names the status alone where a server error says nothing" $
-            notDoneText now (Unknown (serverError "") NoHint)
+            notDoneText now (Unknown (serverError [] ""))
                 `shouldBe` "GitHub did not say whether the write is done. Run the same command again. Why: HTTP 502"
 
         it "names GitHub's status and its words, on one line" $
@@ -124,7 +124,7 @@ spec = do
                 `shouldBe` "GitHub refused the write: HTTP 404: { \"message\": \"Not Found\" }"
   where
     now = UTCTime (fromGregorian 2026 12 28) 0
-    serverError = ServerFailed . RestResponse (httpStatus 502) (headers [])
+    serverError fields = ServerFailed . RestResponse (httpStatus 502) (headers fields)
     reasons =
         [
             ( EndedEarly

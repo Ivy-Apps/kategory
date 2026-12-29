@@ -25,7 +25,7 @@ import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Roadmap.Api (Item (..), itemIdText)
+import Facts.Roadmap.Api (Item (..), ItemId, itemIdText)
 import Processes.RoadmapStart.Logic.Draft
 import Shared.Github.GraphQl (
     GraphQl (..),
@@ -34,19 +34,20 @@ import Shared.Github.GraphQl (
     optionalErrors,
     repoVariables,
  )
+import Shared.Github.PullRequest (parsePrState)
 import Shared.Github.Rest (ApiPath, RestResponse (..), inRepo)
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
     Repo,
     Sha,
+    Url,
     branchText,
     headRef,
     named,
     parseRepo,
     parseSha,
     shaText,
-    unknownCase,
     urlText,
  )
 
@@ -100,14 +101,9 @@ parseShown value = do
     branchPull pull =
         BranchPull
             <$> pull .: "number"
-            <*> (pull .: "state" >>= pullStage)
+            <*> (pull .: "state" >>= named "PR state" parsePrState)
             <*> (Branch <$> pull .: "baseRefName")
             <*> pull .: "isCrossRepository"
-    pullStage = \case
-        "OPEN" -> pure PullOpen
-        "CLOSED" -> pure PullClosed
-        "MERGED" -> pure PullMerged
-        other -> unknownCase "PR state" other
     treeOf commit = objectAt ["tree"] commit >>= shaAt
     shaAt :: Object -> Parser Sha
     shaAt o = o .: "oid" >>= named "commit sha" parseSha
@@ -130,7 +126,7 @@ postOf item branch shown = \case
     OpenPull ->
         ( at "pulls"
         , object
-            [ "title" .= title item
+            [ "title" .= title item.id
             , "body" .= pullBody item
             , "head" .= branchText branch
             , "base" .= branchText shown.main.name
@@ -161,15 +157,15 @@ mergeOf repo branch head' =
     , object ["base" .= branchText branch, "head" .= shaText head']
     )
 
-title :: Item -> Text
-title item = "Roadmap item " <> itemIdText item.id
+title :: ItemId -> Text
+title item = "Roadmap item " <> itemIdText item
 
 {- | The issues come before the trailer, each on a line of its own: right after
 an item named @fixes@ GitHub would close them.
 -}
 commitMessage :: Item -> Text
 commitMessage item =
-    paragraphs $ [title item] <> issueList item <> [itemTrailer item.id]
+    paragraphs $ [title item.id] <> issueList item.issues <> [itemTrailer item.id]
 
 pullBody :: Item -> Text
 pullBody item =
@@ -178,13 +174,13 @@ pullBody item =
             <> itemIdText item.id
             <> "`. It is empty until its build starts."
         ]
-            <> issueList item
+            <> issueList item.issues
 
--- | The item's issues, if it has any, by plain urls and no word that closes one.
-issueList :: Item -> [Text]
-issueList item =
-    [ Text.intercalate "\n" ("Issues:" : map (("- " <>) . urlText) item.issues)
-    | not (null item.issues)
+-- | An item's issues, if it has any, by plain urls and no word that closes one.
+issueList :: [Url] -> [Text]
+issueList issues =
+    [ Text.intercalate "\n" ("Issues:" : map (("- " <>) . urlText) issues)
+    | not (null issues)
     ]
 
 paragraphs :: [Text] -> Text

@@ -71,7 +71,7 @@ import Shared.Stored.StepArtifact (
     urlOf,
  )
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Spelled (httpStatus)
+import Shared.Testlib.Spelled (httpStatus, text)
 
 {- | GitHub holding this PR view, read in a worktree on this branch, or on a
 detached HEAD for 'Nothing'. A branch read on a detached HEAD fails as gh
@@ -318,9 +318,6 @@ failing field kind why =
 
 errorOf :: Text -> Text -> Value
 errorOf kind why = object ["type" .= kind, "message" .= why]
-
-text :: Text -> Text
-text = id
 
 {- | GitHub's response to a POST at this path, or its scripted fault, and the
 tracker after. Nothing for a path or a payload the double does not know.

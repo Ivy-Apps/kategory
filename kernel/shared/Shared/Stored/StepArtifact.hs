@@ -15,7 +15,6 @@ module Shared.Stored.StepArtifact (
     shaRule,
     Url (..),
     Branch (..),
-    PrBranches (..),
     Label (..),
     Check (..),
     TaskId (..),
@@ -228,10 +227,6 @@ newtype Url = Url Text
     deriving stock (Eq, Show)
 
 newtype Branch = Branch Text
-    deriving stock (Eq, Show)
-
--- | The branches of a pull request: its own, and the one it merges into.
-data PrBranches = PrBranches {head :: Branch, base :: Branch}
     deriving stock (Eq, Show)
 
 newtype Label = Label Text
