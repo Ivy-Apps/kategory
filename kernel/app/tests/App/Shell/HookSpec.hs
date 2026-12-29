@@ -236,6 +236,40 @@ spec = describe "state-hook over the doubles" $ do
                 after <- logged world
                 (said.code, said.out, length after) `shouldBe` (0, [], length before')
 
+            it "says which page is due in place of the next step, and counts no page" $ \world -> do
+                sessionExported world
+                run <- longRun world
+                step <- Text.unlines <$> called world ["next"]
+                takenOverBy world "s1" Null run
+
+                early <- hook world "resume" sessionStart
+                pages <- replicateM 2 (called world ["next"])
+                late <- hook world "resume" sessionStart
+
+                map pageLines pages `shouldBe` [["page 2 of 3"], ["page 3 of 3"]]
+                take 1 (contextLines early)
+                    `shouldBe` ["run " <> run <> ": page 2 is due: run state next"]
+                contextLines early `shouldSatisfy` any ("session_started" `Text.isInfixOf`)
+                map (fmap (step `Text.isInfixOf`) . contextOf) [early, late]
+                    `shouldBe` [Just False, Just True]
+
+            it
+                "names state resume after a compaction, before the page due and the run's facts"
+                $ \world -> do
+                    sessionExported world
+                    run <- longRun world
+                    takenOverBy world "s1" Null run
+
+                    said <-
+                        hook
+                            world
+                            "resume"
+                            (editedEvent (KeyMap.insert "source" "compact") sessionStart)
+
+                    take 1 (contextLines said)
+                        `shouldSatisfy` any (("state resume " <> run) `Text.isInfixOf`)
+                    take 1 (drop 1 (contextLines said)) `shouldBe` ["page 2 is due: run state next"]
+
         describe "handback" $ do
             it "records a hand-back seen twice once, telling what it recorded as context" $ \world -> do
                 sliceBound world
@@ -2183,6 +2217,10 @@ goalsLogged world =
         , OfNote (Instructed (Instruction GoalInstruction text Nothing) _) <-
             [envelope.event]
         ]
+
+-- | The lines a hook gave as context.
+contextLines :: Ran -> [Text]
+contextLines = foldMap Text.lines . contextOf
 
 -- | The model an OpenCode lead asks for in CI.
 leadModel :: Model

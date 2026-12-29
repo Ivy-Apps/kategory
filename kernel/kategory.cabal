@@ -862,6 +862,7 @@ library processes-handover
     Processes.Handover.View.Packet
     Processes.Handover.View.Page
     Processes.Handover.View.Relay
+    Processes.Handover.View.SessionStart
     Processes.Handover.View.Takeover
 
   build-depends:
@@ -2163,6 +2164,7 @@ library processes-handover-tests
     Processes.Handover.View.LeavingSpec
     Processes.Handover.View.LoadSpec
     Processes.Handover.View.PageSpec
+    Processes.Handover.View.SessionStartSpec
     Processes.Handover.View.TakeoverSpec
 
   build-depends:

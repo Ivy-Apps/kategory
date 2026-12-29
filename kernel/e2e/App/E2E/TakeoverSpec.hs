@@ -4,7 +4,7 @@ module App.E2E.TakeoverSpec (spec) where
 import App.E2E.Drive
 import App.E2E.Harness
 import App.Testlib.World (fixLines, longNote, nextAt, pageLines)
-import Control.Monad (void)
+import Control.Monad (void, when)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.Text (Text)
@@ -24,6 +24,7 @@ import Test.Hspec (
     shouldBe,
     shouldContain,
     shouldReturn,
+    shouldSatisfy,
  )
 
 spec :: Spec
@@ -86,11 +87,12 @@ spec = stateSpec $ \bin hookBin -> do
                     step `shouldBe` before'
 
 -- | Which hooks a harness fails to fire.
-data HooksOff = EveryHook | BindHook
-    deriving stock (Bounded, Enum)
+data HooksOff = EveryHook | BindHook | NoHook
+    deriving stock (Bounded, Enum, Eq)
 
 {- | A run of this flow, handed over and taken over with these hooks off, gives
-its successor every page in order, then the step its predecessor stood at.
+its successor every page in order, then the step its predecessor stood at. With
+no hook off its session is also compacted between two pages.
 -}
 reachesNextStep :: FilePath -> FilePath -> FlowName -> HooksOff -> SpecWith Repo
 reachesNextStep bin hookBin flow off =
@@ -100,17 +102,32 @@ reachesNextStep bin hookBin flow off =
             firing name event = case off of
                 EveryHook -> pure []
                 BindHook -> hooked hookBin new name event
+                NoHook -> hooked hookBin new name event
+            resumed run = called bin old ["init", "--resume", Text.unpack run]
             shell line = do
                 firing "route" (ranIn new Null line) `shouldReturn` []
-                succeeded =<< shellLine bin new line
+                printed <- succeeded =<< shellLine bin new line
+                when (off == NoHook) $
+                    firing "bind" (ranShellIn "s1" new Null (Text.unpack line) printed)
+                        `shouldReturn` []
+                pure printed
         run <- startedIn bin old (startOf repo flow)
         -- With no bind, only a takeover of its own tells the run which session led.
-        _ <- called bin old ["init", "--resume", Text.unpack run]
+        _ <- case off of
+            NoHook -> resumedBy "s0" bin hookBin old run
+            EveryHook -> resumed run
+            BindHook -> resumed run
         step <- called bin old ["next"]
         handOver bin old
 
         void $ firing "resume" (sessionIn "s1" "startup" new)
-        printed <- followedPages shell =<< shell ("state init --resume " <> run)
+        first <- shell ("state init --resume " <> run)
+        second <- shell (last first)
+        when (off == NoHook) $ do
+            told <- Text.concat <$> firing "resume" (sessionIn "s1" "compact" new)
+            for_ ["page 3 is due: run state next", "state resume " <> run] $ \line ->
+                told `shouldSatisfy` (line `Text.isInfixOf`)
+        printed <- (first :) <$> followedPages shell second
 
         map pageLines printed
             `shouldBe` [["page 1 of 3"], ["page 2 of 3"], ["page 3 of 3"], []]
@@ -120,9 +137,11 @@ reachesNextStep bin hookBin flow off =
     offText = case off of
         EveryHook -> "every hook off"
         BindHook -> "only the bind hook off"
+        NoHook -> "no hook off, compacted between two pages"
     inSession session = case off of
         EveryHook -> id
         BindHook -> exporting "STATE_SESSION" session
+        NoHook -> exporting "STATE_SESSION" session
 
 {- | The flags that start a run of this flow, with the goal a handover needs. A
 new flow has no row until it is named here.
