@@ -32,8 +32,9 @@ records what happened, and asks again. `state` keeps one event log per run:
 the next action is a function of the log and the facts read at that moment.
 Five things make the loop safe:
 
-- **One step at a time.** `state next` prints one action. The lead never
-  decides the order of steps; the flow's graph does.
+- **One step at a time.** `state next` prints one action, or a page of the
+  packet while a takeover has pages left. The lead never decides the order
+  of steps; the flow's graph does.
 - **Recording is checked.** `state record <step>.<outcome>` is refused (exit
   2, with a `fix:` line) unless that outcome is an arrow out of the state the
   run is in and no cap refuses it. A refused step is not stored; the refusal
@@ -74,10 +75,25 @@ Five things make the loop safe:
   its reader needs.
 
 ```text
-state next = load the log -> settledAdvice (record due events) -> advise -> heldBy -> deliver
+state next = load the log -> a page due? print it, log it, stop
+                          -> settledAdvice (record due events) -> advise -> heldBy -> deliver
 ```
 
 ## What `state next` prints
+
+After a takeover it first prints the packet's pages, one per call. Page 1
+comes from the `state init` that took the run over. Each page ends with
+`cd <worktree> && state next`, the last one too: run it until a step comes.
+
+- Pages are due only to the session that took the run over. The log counts
+  them, so no hook has to work. A new takeover starts again at page 1.
+- `state await` prints a due page before it waits.
+- A pipe can cut a page. With a page due and stdout a pipe or `$(...)`,
+  `state next` prints no page: it exits 2 and names the command to run
+  alone. The call after it prints the page, piped or not.
+- `state next --json` prints the step as always and counts no page.
+
+With no page due it prints the step:
 
 | Line | Means | The lead then |
 |---|---|---|
@@ -92,10 +108,10 @@ state next = load the log -> settledAdvice (record due events) -> advise -> held
 | `AWAIT <ci\|merge\|worker\|children> <refs>` | the run waits on something outside it | ends its turn; a hook or the parent wakes it |
 | `RESUME <child> <with>` | a child run can go on: its answer came, or its CI | resumes that child |
 | `STOP <reason> <why>` | the run stopped (`blocked`, `failed`, `replan`, `rounds`, or `closed` by chief): a stop freezes it, for a reopen | reports it |
-| `DONE <refs>` | the run reached its end | reports what it names (a PR url, notes) |
+| `DONE <refs>` | the run reached its end; a line below it prints `state record title "<words>"` | reports what it names (a PR url, notes) and titles the run |
 | `HANDBACK <line>` | a run with a caller: its own form of ASK, AWAIT, STOP or DONE | hands back to its caller with `<line>` |
 
-The first line of `state next` is one action; its first word says what
+The first line of a step is one action; its first word says what
 kind. Each kind is a case of [`Action`][action], printed by
 [`deliver`][deliver]. Lines below it give where the run is (`at <state>:`),
 the options or outcomes, the Fuel, the meters and the step's task.
@@ -165,6 +181,7 @@ To look inside a run, or keep what a fresh agent needs:
 | Command | Does |
 |---|---|
 | `state show` | prints where the run is and what it holds: step, facts, questions, rulings, gaps |
+| `state show --find <words> [--since <RFC 3339 or date>] [--until <RFC 3339 or date>]` | lists the 20 past runs that match these words best, in any repo: run, last event's time, status, repo, flow, parent, title. The words rank the runs, so one of them is enough. `--since` and `--until` keep the runs with an event in that window: a `--since` date is from the start of that UTC day, an `--until` date that whole UTC day, the end included. It counts the runs it cannot read. With no hit it prints a `state sql` query over every stored text |
 | `state dump <run>` | prints the run's raw rows, as JSON Lines: one object per `events` row, every column but `position` (store-internal append order) a key, `data` as stored |
 | `state pending` | prints the questions awaiting an answer |
 | `state answer "<code> <answer>, <code> <answer>" --said "<the user's words>"` | chief only: writes the user's answers into the root runs that asked, then down to each child that asked. A question is named by its code (`chief open`) or full qid; with `--other "<answer>"` the text is one answer. Every question is resolved before the first write. It replaces chief's own answer; the user's earlier, different answer stands and the words are logged beside it. `state show` in the run says who decided. The same command again logs nothing new |
@@ -172,13 +189,16 @@ To look inside a run, or keep what a fresh agent needs:
 | `state tasks` | prints each request's card, then each child run, with resume advice for a stopped one |
 | `state render mermaid --flow <f>` | prints the flow's graph (the flow, not one run's walk through it) |
 | `state init --goal "<goal>"` | logs `started` with the git top as `worktree` and `origin`'s GitHub `owner/name` as `repo`, then the goal word for word as an `instructed` goal |
-| `state init --resume <run> [--reopen "<why>"]` | takes the run over from any worktree. While the worktree the run is placed at still is one, the run stays there and the output prints `cd <it>`: only `state move` moves it. A run whose worktree was removed moves to this one and logs `worktree_moved`; a child whose own worktree was removed is refused, naming the `git worktree add` that brings it back. It restores the registered files its notes dir lost, binds the session and prints the resume packet. A stopped run is refused unless `--reopen` names why: then `reopened` is logged first, in the same transaction, and the run goes on where it stopped. A live run given `--reopen`, or a finished run, is refused |
+| `state init --notes <dir> [--parent <run>] [...]`, run again | rejoins the live run of that notes dir. A run handed over and not taken over since, or with pages left, is taken over: it logs `taken_over` and prints page 1. So a respawned child lead gets the packet from the `state init` line in its old prompt |
+| `state init --resume <run> [--reopen "<why>"]` | takes the run over from any worktree. While the worktree the run is placed at still is one, the run stays there and the output prints `cd <it>`: only `state move` moves it. A run whose worktree was removed moves to this one and logs `worktree_moved`; a child whose own worktree was removed is refused, naming the `git worktree add` that brings it back. It restores the registered files its notes dir lost, binds the session, logs `taken_over` and prints page 1 of the packet; `state next` prints the rest (above). Piped, its page 1 does not count, and `state next` prints it again. A stopped run is refused unless `--reopen` names why: then `reopened` is logged first, in the same transaction, and the run goes on where it stopped. A live run given `--reopen`, or a finished run, is refused |
 | `state move <dir>` | logs `worktree_moved`: the run now lives in that worktree |
 | `state artifact <path\|url> --kind <k> --tier core\|useful\|archive [--span <seq>]` | logs `artifact` at that tier, made by that span when `--span` names one. With no `--tier` it exits 2, logs nothing and prints one `fix:` line per tier. The kernel tiers its own: a plan `core`, a transcript `archive`, a snapshot its source's. A file's bytes are a snapshot in `blobs` (up to 1 MiB, never a transcript's); a handover and the run's end snapshot each registered file that changed |
-| `state artifact show <run:seq>` | prints an artifact's stored bytes or its URL; exit 3 when its bytes were not stored, 4 when the line is no artifact |
+| `state show <run>` | prints one page about any past run, also one whose log no longer replays: status, dates, repo, title, links, goal, the user's decisions, notes and files. A long list keeps its newest rows and names the command for the rest. A run with a row this `state` cannot read is refused, exit 2 |
+| `state show <run> decisions\|notes\|files\|agents\|events [--page <n>@<seq>]` | prints that part of any run in full, in pages of at most 25,000 bytes. Each page but the last ends with the command for the next one, cut at the same log line, so later events change no page |
+| `state show <run:seq> [--page <n>@<seq>]` | prints that line or file in full, a line longer than a page in pages, a file whole: a file's stored bytes, a URL, the text of a note or an instruction (with the question and reply it is about, if any), an agent's brief and then its hand-back, or the line that voided it, any other line as its row in `state dump`. A voided line also says so on stderr, naming the line that voided it. In a run with a row this `state` cannot read, the hand-back is said to be not known and no line is marked void. Exit 3 when a file's bytes were not stored, 4 when there is no such line. With `--find`, `--since` or `--until` it is refused, exit 2 |
 | `state note --topic <t> --tier core\|useful\|archive "<text>"` | logs `note`, context for a fresh agent, at that tier: `core` a fresh agent must read, `useful` it reads when it helps, `archive` kept for the record only. With no `--tier` it exits 2, logs nothing and prints one `fix:` line per tier |
-| `state retier <seq> --tier core\|useful\|archive` | logs `retiered`: the note or artifact at that seq moves to that tier, and the latest retier wins. In a fleet run a goal goes to `archive` too: `state resume` leaves it out, and a later retier moves it back. Any other seq is refused. A log with no tier on a note or artifact reads it as `useful` |
-| `state handover --reason context\|user\|crash --summary "<s>" --next "<step>"... [--reviewed]` | logs `handover`, after a fresh snapshot of each changed file; names each file it could not read, then prints `resume with: state init --resume <run>`. A run the user started with no goal, or a written plan not registered, is refused with one `fix:` line per missing item, and nothing is logged. A context handover without `--reviewed` is refused last, exit 2, nothing logged: it prints the tiered index the successor will load, so the agent can `state retier` first, and its one `fix:` line is the same command with `--reviewed`. A user or crash handover ignores `--reviewed` |
+| `state retier <seq> --tier core\|useful\|archive` | logs `retiered`: the item at that seq moves to that tier, and the latest retier wins. A note or artifact takes any tier. A user's instruction starts as `core`, a replacement too. A rule, a permission or an old goal may move to `useful` and back: it stays in force, and a moved permission still proves the user's yes. In a fleet run a goal goes to `archive` too: `state resume` leaves it out, and a later retier moves it back. The current goal never goes to `useful`; a fleet run's is its newest goal in force that is not archived. Any other move or seq is refused, with a `fix:` line per tier when the item may take more than one. A log with no tier on a note or artifact reads it as `useful` |
+| `state handover --reason context\|user\|crash --summary "<s>" --next "<step>"... [--reviewed]` | logs `handover`, after a fresh snapshot of each changed file; names each file it could not read, then prints `resume with: state init --resume <run>`. A run the user started with no goal, or a written plan not registered, is refused with one `fix:` line per missing item, and nothing is logged. A context handover that passes these checks but has no `--reviewed` hands nothing over: it logs nothing and exits 0. It prints one short list, so the agent can `state retier` first: core's size in tokens and pages, a line for each item that can move, newest kept, with its seq, tier and cost, a count of the older ones and of the archive, and the command that sets the title. Its last line is the handover command with `--reviewed`, with slots to fill in when the typed one is long. A user or crash handover ignores `--reviewed` |
 | `state epic open <name> --repo <owner/name> --branch <b>`, `state epic ready <name> --pr <url>`, `state epic merged <name>` | logs `epic_opened`, `epic_ready`, `epic_merged`: an epic opens, its final PR opens, it merges. `ready` again names a replacement final PR; `merged` again succeeds, as the goal holds. Every other move is refused |
 | `state task add <id> <title> --base <base> --branch <b> --fuel <f> [...]` | logs `task_added`: at the breakdown step it drafts the plan, past it the task joins the plan. An id the run ever used, dropped included, is refused, and so is an unknown dep or a cycle (`task_cycle`). `state task add --help` lists the flags |
 | `state task change <id> [--base <base>] [--after <task>,...\|none] [...]` | logs `task_changed`: each flag given replaces its field, at any step; a cycle is refused `task_cycle` |
@@ -197,10 +217,11 @@ To look inside a run, or keep what a fresh agent needs:
 | `state record task head <id> <sha>`, `state record task <id> delivered <pr>` | logs `task_head` and `task`: the task's branch is at that commit, its work is done and its PR is left open for the user |
 | `state record instructed <goal\|scope\|rule\|permission> '<words>' [--replaces <seq>]` | logs `instructed`: the user's instruction word for word; `--replaces` retires an earlier one. `goal` only when the user changes the goal. `state record --help` glosses each kind and says which row holds which fact |
 | `state record user_needed '<text>' [--blocks t3,t4] [--url <u>]`, `state record user_needed <run:seq> --done [--note <n>]` | logs `user_needed` the moment the user must do something by hand, and `user_needed_done` in the need's own run once it is done. It tells no one: still ask or hand back |
+| `state record title "<words>"` | logs `titled`: the run's title, on one line, on a live run or after its end. The newest one not voided wins |
 | `state record stopgap <key> <json>\|--unset [--task <id>] --reason <r>` | logs `stopgap_set` or `stopgap_unset`: a keyed value read back later, `--unset` when it ends. Last resort: only when no typed command fits; prose context is a `note`. Never a secret. The value is I-JSON (RFC 7493), at most 1024 bytes; the kernel never reads it |
 | `state record gap --source <harness\|code\|setup> --kind <k> --severity <s> "<text>" [--area <a>] [--evidence <ref>]` | logs `gap`: friction the run hit, the source naming who owns its fix. Then prints up to 3 open gaps of the same source like it (code and setup ones of the same repo only), each as `similar: <run:seq> <score> <text>` with its `fix: state gap same <new> <root>`. A worker's hand-back `Gap: <source> <kind> <severity> <text>` line logs one too; a line without a valid source is not logged, and recording the hand-back prints it with a `fix: state record gap` line |
 | `state gap proposed\|fixed <run:seq> --pr <url>`, `state gap wontfix <run:seq> "<reason>"`, `state gap source <run:seq> <source>`, `state gap same <dup> <root>` | logs `gap_fix_proposed`, `gap_fixed`, `gap_wont_fix`, `gap_sourced` or `gap_same` on the gap's own run, finished or not. `same` links a duplicate to its root, across runs: the dup must be exactly open, the root neither fixed nor won't fix, and no cycle may form. Linking again to the same root writes nothing. A member shows its root's status; its own `proposed`, `fixed` or `wontfix` is refused, naming its root. `state void` acts only on the run here, so voiding the `gap_same` line undoes a link only on one of this run's own gaps; a link on another run's gap stays |
-| `state resume [<run>] [--until <seq>]` | prints the packet a fresh agent resumes from, by tier. Its first line says the context size prints right below it; then the take-over command (with `--reopen` for a stopped run). `core [1.0]` prints in full with its cost in tokens (bytes / 4): the goal (a spawned lead's is its brief), the user's instructions, the last handover's summary and next steps, what moved since it, where the run works, owed work (with what the user must do by hand), epics, tasks with their base, PR and head (a replaced breakdown's too, as they stood), questions, every decision oldest first, open workers, blocker gaps, stopgaps, labels, child runs and sessions, then each core note's text and core file's stored bytes. Past core's soft budget (~10k tokens) it names the notes and files to demote, largest first, each with its `state retier <seq> --tier useful`. `useful [0.5]` lists each note, file, URL and span (one that ended after the last handover, all of them before one) on a line with its cost and the command that loads it. `archive [0.0]` is a count with its cost and `state dump <run>`. An item over 10k tokens is marked BIG. It ends with the loading rule. With no run named, the run `STATE_SESSION` is bound to, else the live run the run store places at this worktree. The harness's adapter sets `STATE_SESSION` for each shell. `--until <seq>` prints it as it was after that line. A line it cannot read refuses it |
+| `state resume [<run>] [--page <n>@<seq>]` | prints one page of the packet a fresh agent resumes from, and logs nothing. A page is at most 25,000 bytes. A packet of one page prints no page line. Else each page opens with `page <n> of <m>`, repeats the title of a section it goes on with, and ends with the command that prints the next one, `state resume <run> --page <n>@<seq>`; the last page says that it is the last. `<seq>` is a line's number in the log: the packet is as it was after that line, so later events change no page. With no `--page` it prints page 1 as of the log's last line. What an agent needs to act comes first: the take-over command (with `--reopen` for a stopped run), the last handover's summary and next steps, what moved since it, where the run works and the open questions. Then the goal (a spawned lead's is its brief), the user's instructions still in core and every decision, oldest first. Then owed work (with what the user must do by hand), epics, tasks with their base, PR and head (a replaced breakdown's too, as they stood), held wakes, open workers, blocker gaps, stopgaps, labels, child runs, sessions, the live state and the Fuel rows. Then each core note's text, the plan and the other core files' stored bytes (a file equal to the goal only on a line). Last is what loads on demand. `useful [0.5]` lists each note, file, URL, moved instruction and span (one that ended after the last handover, all of them before one) on a line with its cost in tokens (bytes / 4) and the command that loads it. `archive [0.0]` is a count with its cost and `state dump <run>`. An item over 10k tokens is marked BIG. It ends with the loading rule. With no run named, the run `STATE_SESSION` is bound to, else the live run the run store places at this worktree. The harness's adapter sets `STATE_SESSION` for each shell. Refused, exit 2, with a `fix:` line: a line it cannot read, a `<seq>` past the log's end, a log cut at `<seq>` that stops replaying (the fix is `state init --resume <run>`) and a page past the last |
 | `state listener [--port N]` | serves OTLP/HTTP JSON logs on `127.0.0.1`, port 4318 by default, and logs a `usage` row with source `otel` for each `claude_code.api_request` record; a repeat of a request id adds none. It answers 200 after the commit, with `partialSuccess` naming the records it rejected. It refuses a request with an `Origin` header, a Host other than `127.0.0.1:<port>` or `localhost:<port>` (403), a path other than `/v1/logs` (404), a method other than POST (405), a Content-Type other than JSON (415), a body over 16 MiB or one that inflates past 64 MiB (413), and a corrupt gzip or envelope (400); each storing nothing. A busy store answers 503. A store a newer kernel's schema took answers 503, then the listener exits 2. A port already bound exits 1 naming it. Six hours with no request exits 0. A host runs it always by importing `homeModules.state-listener` ([how-to](../KATEGORY.md#run-the-usage-listener-home-manager)) |
 
 To read every run at once, and never to decide (`state next`, `show`,
@@ -208,12 +229,12 @@ To read every run at once, and never to decide (`state next`, `show`,
 
 | Command | Does |
 |---|---|
-| `state report <runs\|steps\|signals\|gaps\|waits> [--since <RFC 3339>] [--run <id>]` | prints a fixed report as TSV, header first: one row per run, step visit, signal, gap, or run and step. `--since` keeps rows at or after that time, by each row's own time: a run's is its last event. `--run` keeps the rows of that run's tree: the run and every run below it. A gap's row names its source: who owns the fix, and a duplicate's row its root's status |
-| `state report gaps [--since <RFC 3339>] [--run <id>] [--repo <owner/name>] [--json]` | the gaps report, with two flags of its own. `--repo` keeps the gaps of runs in that GitHub repo, compared case-insensitively; a run with no repo never matches. `--json` prints the versioned report ([`gaps-report.v1.schema.json`](../../kernel/schema/gaps-report.v1.schema.json)): one row per gap with `ref`, `run`, `repo`, `kind`, `source`, `severity`, `status`, `root` and `text`, where `status` is its root's and `root` is its own ref for a root |
+| `state report <runs\|steps\|signals\|gaps\|waits> [--since <RFC 3339 or date>] [--run <id>]` | prints a fixed report as TSV, header first: one row per run, step visit, signal, gap, or run and step. `--since` keeps rows at or after that time, by each row's own time: a run's is its last event. A date is from the start of that UTC day. `--run` keeps the rows of that run's tree: the run and every run below it. A gap's row names its source: who owns the fix, and a duplicate's row its root's status |
+| `state report gaps [--since <RFC 3339 or date>] [--run <id>] [--repo <owner/name>] [--json]` | the gaps report, with two flags of its own. `--repo` keeps the gaps of runs in that GitHub repo, compared case-insensitively; a run with no repo never matches. `--json` prints the versioned report ([`gaps-report.v1.schema.json`](../../kernel/schema/gaps-report.v1.schema.json)): one row per gap with `ref`, `run`, `repo`, `kind`, `source`, `severity`, `status`, `root` and `text`, where `status` is its root's and `root` is its own ref for a root |
 | `state report review --pr <url> [--json [--sha <sha>]\|--markdown]` | prints the report of the review run started last on that PR: status, head sha, verdict and counts; the verdict is `incomplete` when the review lacks the data one needs (no plan, a failed or unsettled reviewer, under 70% of the files read, a run not finished, or in a pr-review a blocker or major no verifier settled); `--json` the versioned report ([`review-report.v3.schema.json`](../../kernel/schema/review-report.v3.schema.json)): the post plan of the latest stage the run reached, with its run, PR, verdict, `shortfalls`, `uncovered` and SARIF-shaped findings. Its `headSha` is the head the run stored, else `--sha`; with neither, exit 2. `--markdown` the summary the review posts. Exit 0 once the run finished. An active or stopped run still prints its report, with the reason on stderr, exit 3; no review run of the PR prints nothing, exit 3. Run it with the store the review ran in: the launcher sets `XDG_STATE_HOME` |
 | `chief open [<owner/name>...]` | chief only, `state chief open` behind it: prints what is open now, over every root run the user started, the sessions that run (but one whose run it cannot read) and GitHub. It appends nothing. One line per row, no header, its first cell the kind: a `question` or a `parked` one, an `unmoved` answer given through chief, an `agent`, the `dead` runs, an open `pr`, and what could not be read as an `error`. `--help` lists each kind's columns. It asks GitHub about the repositories named and those of the PRs the runs handed over. A part it cannot read exits 1, and the other rows still print |
 | `chief acts` | chief only, `state chief acts` behind it: prints what chief did for the user, newest first, from its own run's log alone. It appends nothing. One line per act, no header, its first cell the act: an answer, a plan it approved, a message, a merge, an archived or revived run, a closed issue or a launched agent. `--help` lists each act's columns. A last `more` line counts the older acts it left out |
-| `state sql "<select>"` | runs one read-only SELECT on a second, read-only connection and prints its rows as TSV (PostgreSQL COPY text: NULL is `\N`). A write, ATTACH, PRAGMA or recursive CTE is refused as `sql_not_read_only`, a second statement as `sql_not_one_statement` |
+| `state sql "<select>"` | runs one read-only SELECT on a second, read-only connection and prints its rows as TSV (PostgreSQL COPY text: NULL is `\N`). A write, ATTACH, PRAGMA or recursive CTE is refused as `sql_not_read_only`, a second statement as `sql_not_one_statement`. An unknown column or table is refused as `sql_unknown_name`, and every table and view prints with its columns |
 
 The `v_` views are the read API:
 
@@ -273,6 +294,13 @@ sequenceDiagram
   New->>Hook: session starts
   Hook->>State: record restarted, if agents were at work
   Hook-->>New: state show and state next, as context
+  New->>State: state init --resume run
+  State->>State: log taken_over
+  State-->>New: page 1 of the packet
+  loop while a page is left
+    New->>State: state next
+    State-->>New: the next page
+  end
   New->>State: state next
   State-->>New: the same next action, e.g. SPAWN implementer --slice S1 background: no
 ```
@@ -282,7 +310,9 @@ from the same state.
 
 - **A crash or a new session.** At session start the
   [`state-resume`][resumehook] hook prints the run's `state show` and
-  `state next`. A fresh or resumed session has lost the agents the lead had
+  `state next`. While a page of a takeover is due it names that page in place
+  of `state next`'s output, and after a compaction it names `state resume`.
+  A fresh or resumed session has lost the agents the lead had
   at work, so the hook records `Restarted` and the advice sends them again;
   a compacted session lost none and records nothing
   ([`restartOf`][restartof]). With no binding yet, the hook takes the live
@@ -290,8 +320,9 @@ from the same state.
   it: the store places each run at its start's worktree, then its last
   `worktree_moved`. `state init --resume <run>` binds a new session to
   the run from any worktree, and leaves the run where it is while that
-  worktree exists. Its bind logs
-  `session_started` (trigger `init`), so the take-over is in the log. The
+  worktree exists. It logs `taken_over`, and its bind logs
+  `session_started` (trigger `init`). It prints page 1 of the packet, and
+  `state next` hands out the rest before the next step. The
   old session's next `state` call is denied: it stops.
 - **The user's request.** A typed `/<role> <request>` is logged as the
   run's goal when the session binds; `/<role> resume <run>` never is. A
@@ -310,7 +341,9 @@ from the same state.
 - **A child run.** A 10x or an architect wakes a child that waits with `RESUME
   <child>`; the parent's log records `Resumed`. A stopped child takes no
   `Resumed` this way: `state record resumed <child>` is refused, and its
-  `fix:` names the reopen (A stopped child, below).
+  `fix:` names the reopen (A stopped child, below). A task's child whose
+  agent handed over gets a `RESUME` too: a fresh agent with the same spawn
+  prompt. Its plain `state init` line takes the run over and prints page 1.
 - **A stopped run.** A stop freezes the run: its questions (pending,
   forwarded, parked), tasks and place stay as they were. After a stop the
   run still logs a refusal, feedback, what the harness saw, a self-resume's
@@ -319,7 +352,8 @@ from the same state.
   too: a session's start and its restart, a span's start and end, an agent
   ended with no hand-back. Any other event is refused `after_stop`.
   `state init --resume <run> --reopen "<why>"` logs `reopened` and takes the
-  run over: `state next` gives the action at the step where it stopped. Any
+  run over: after its pages, `state next` gives the action at the step where
+  it stopped. Any
   stop reason reopens. A finished run never does: it takes only those logged
   facts, and anything else is refused `after_finish`. Reopening a lead
   leaves its children stopped: the lead reopens each itself (next). One

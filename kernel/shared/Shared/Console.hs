@@ -56,8 +56,9 @@ choose :: Text -> Text -> NonEmpty Text -> Failure
 choose = Failure BadInput
 
 {- | Exit 2 for bad usage, a bad log line or a refused event; exit 1 for git
-or disk; for @state artifact show@, exit 3 for an artifact whose bytes were
-not stored and exit 4 for a line that is no artifact (#552's Appendix B E).
+or disk; for @state show <run:seq>@, exit 3 for a file whose bytes were not
+stored and exit 4 when there is no such line (#552's Appendix B E). Chief's
+brief check exits 4 for a line that is no artifact too.
 -}
 data Exit = BadInput | Outage | NotStored | NotAnArtifact
     deriving stock (Eq, Show)

@@ -10,7 +10,6 @@ module App.Shell.Handover (
 
 import App.Command (NextFormat (..), WakeStep (..))
 import App.Effects.Log (Appending (..), eventsOnly)
-import App.Effects.Log qualified as Log
 import App.Next (deliver)
 import App.Next qualified as Advice
 import App.Resume (missingOf)
@@ -18,7 +17,6 @@ import App.Resume qualified as Resume
 import App.Shell.Artifacts (
     Reread (..),
     artifactsWritten,
-    readBytes,
     recordedWithBlobs,
     rereadable,
     resnapshotted,
@@ -64,19 +62,20 @@ import App.Shell.Reading (
     awaitPoll,
     besideHere,
     incomplete,
-    nextStep,
     packetInput,
     resumedRun,
  )
 import App.Shell.Replay (worktreeOf)
 import App.Shell.Settled (relayEnding)
+import App.Shell.Takeover (afterPages, nextStep)
 import Control.Exception (IOException)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
-import Data.ByteString (ByteString)
 import Data.Foldable (toList)
 import Data.Functor ((<&>))
+import Data.List (partition, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
@@ -98,7 +97,7 @@ import Engine.Run.Stored.Span qualified as Event (
     AgentGone (..),
     HandoverReason (..),
  )
-import Facts.Notes.Api (artifactLine)
+import Facts.Notes.Api (artifactLine, tiersFor)
 import Facts.Review.Api (ReviewEvent (..), ReviewerMove (..))
 import Facts.Workgraph.Api (WorkgraphEvent (..), recordGone)
 import Facts.Workgraph.Api qualified as Task
@@ -108,16 +107,27 @@ import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api (
     GoneUp (..),
     Handover (..),
+    ItemRef (..),
+    LastCommand (..),
     LaunchSite (..),
+    Leaving (..),
+    LeavingRow (..),
+    LogPoint (..),
+    Note (..),
     Review (..),
     SelfResume (..),
     Successor (..),
+    costText,
     drainPace,
+    itemName,
+    itemSeq,
+    leavingList,
     relayBase,
     relayOutcome,
     relayPoll,
+    resumePages,
+    shortName,
     stillAtWork,
-    unreviewed,
  )
 import Processes.Handover.Api qualified as Relay
 import Processes.Hooks.Api (drainOf, loggedAlready)
@@ -133,26 +143,37 @@ import Run.State (RunState (..))
 import Run.State qualified as State
 import Run.Strictness (strictness)
 import Run.Table (Steps)
+import Run.Title (titleCommand)
 import Run.Wake qualified as Wake
-import Shared.Artifact (blobsByKey)
 import Shared.Console (Failure (..))
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
-import Shared.Stored.Artifact (AbsPath, absPath, absPathText, pathText)
+import Shared.Stored.Artifact (
+    AbsPath,
+    FileArtifact (..),
+    absPath,
+    absPathText,
+    fileKindText,
+    pathText,
+    uriText,
+    urlKindText,
+ )
 import Shared.Stored.Id (RunId, SpanId (..), numberedText, runIdText)
 import Shared.Stored.StepArtifact (mainBranch, runFlowName)
 import Shared.Stored.StepArtifact qualified as Artifact
+import Shared.Stored.Text (OneLine, flattened)
+import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Words (tshow)
 
 {- | @state handover@: the worktree's run handed over to a fresh agent. Each
 registered file whose bytes changed is registered again first, in the same
 append; one gone or unreadable is skipped and named, and never refuses the
 handover (R7). A packet that lacks what a fresh agent needs ('missingOf') is
-refused first, one fix line per item. A context handover not yet reviewed is
-refused last, showing the index its successor would load ('unreviewed').
+refused first, one fix line per item. A context handover not yet reviewed
+only prints what can move ('leavingOf') and logs nothing, exit 0.
 -}
 handOver ::
     (Shell es) => Steps -> Handover -> Review -> Eff es (Either Failure Text)
@@ -168,7 +189,7 @@ handOver steps handover review = runExceptT $ do
 data HandoverReads = HandoverReads
     { again :: Reread
     , beside :: (Beside, [Text])
-    -- ^ What the review's packet prints beside the log, and the log's rows.
+    -- ^ What the packet reads beside the log, to size its core, and the log's rows.
     , launcher :: Maybe Text
     }
 
@@ -205,14 +226,14 @@ handoverSettled steps reads' handover review (LockedRun stamp run) =
                 Relay.LeadPaces -> drainsWhileAtWork pace run.state agents
         Relay.Drained -> case review of
             Reviewed -> accepted
-            Unreviewed fix -> case commit stamp run (map (Cli,) plan.events) of
-                Right (written, after) -> refusing (unreviewed (indexOf written after) fix)
+            Unreviewed typed -> case commit stamp run (map (Cli,) plan.events) of
+                Right _ -> (eventsOnly [], Right (listed typed))
                 -- A handover the fold refuses is refused as the accept does, logged.
                 Left _ -> accepted
-    indexOf = uncurry reviewIndex reads'.beside (readBytes reads'.again.files)
+    listed = printed . Text.unlines . leavingList . leavingOf asItStands
+    asItStands = uncurry packetInput reads'.beside run.state run.logged
     drain = drainOf steps run.state
     pace = drainPace run.state.start.flow
-    -- Computed once: the review shows the log these events make, and the accept appends them.
     plan =
         resnapshotted
             stamp
@@ -304,19 +325,51 @@ goneUp up =
             <> recordGone up.child
             <> "\n"
 
-{- | The index a context handover shows before it is taken: the packet's
-tiers over the log with the handover's own events written, from what was
-read before the lock, so it is what the successor loads. A file registered
-again prints the bytes just read.
+{- | What the agent may move before it hands over ('leavingList'), numbered by
+the log as it stands: a file changed on disk keeps the line its snapshot has, so
+'retier' takes every number shown. A row is an item that may take a tier other
+than its own ('tiersFor'); the archive is a count, its digests in it.
 -}
-reviewIndex :: Beside -> [Text] -> [ByteString] -> [Written] -> Loaded -> Text
-reviewIndex beside rows bytesRead written after =
-    Text.unlines . Resume.tieredIndex $
-        packetInput
-            (Beside beside.notesDirs (beside.blobs <> blobsByKey bytesRead))
-            (rows <> map (Log.dumpedRow . (.envelope)) written)
-            after.state
-            after.logged
+leavingOf :: Resume.Input -> Text -> Leaving
+leavingOf input typed =
+    Leaving
+        { run = input.state.run
+        , coreTokens = Resume.coreSize input
+        , corePages =
+            length . resumePages input.state.run (LogPoint (NonEmpty.last input.logged).seq) $
+                Resume.coreSections input
+        , rows = map row (sortOn (itemSeq . (.ref)) shown)
+        , archived = length archive + length (foldMap (.digests) archive)
+        , titleCommand
+        , lastCommand =
+            LastCommand {typed, withSlots = Relay.handoverCommand <> " --reviewed"}
+        }
+  where
+    (archive, shown) = partition ((== Archive) . (.tier)) (filter moves (Resume.indexOf input))
+    moves item =
+        any
+            (any (/= item.tier) . tiersFor)
+            (State.movableAt input.state (itemSeq item.ref))
+    row item =
+        LeavingRow
+            { seq = itemSeq item.ref
+            , tier = item.tier
+            , name = leavingName item.ref
+            , cost = costText item.cost
+            , digests = map (.seq) item.digests
+            }
+
+-- | An item's kind and its short name.
+leavingName :: ItemRef -> OneLine
+leavingName ref = flattened $ case ref of
+    NoteItem _ note -> "note " <> shortName note.topic
+    FileItem _ file ->
+        fileKindText file.kind
+            <> " "
+            <> shortName (itemName ref)
+    UrlItem _ kind uri -> urlKindText kind <> " " <> shortName (uriText uri)
+    InstructionItem _ _ -> itemName ref
+    SpanItem _ -> itemName ref
 
 {- | What a handover says to run next. A context handover whose launcher
 starts the successor ends with the launch line @state next@ prints, so the
@@ -587,10 +640,12 @@ before it awaits, so it awaits again ('Advice.resumesSent'). A resume
 past its window is stopped first, a @reviewer_stopped@ per reviewer, so
 that step sends its successor. Each poll takes the run's lock and releases
 it before it sleeps: the resumed agent's hooks append its hand-back
-meanwhile.
+meanwhile. A page of a takeover the caller has due goes out before any wait
+('afterPages').
 -}
 awaitResumes :: (Shell es) => Steps -> Eff es (Either Failure Told)
-awaitResumes steps = Clock.now >>= saying . runExceptT . poll . addUTCTime awaitFor
+awaitResumes steps =
+    saying . afterPages $ Clock.now >>= runExceptT . poll . addUTCTime awaitFor
   where
     poll ends =
         ExceptT (orNoRun <$> onRun polled) >>= \case

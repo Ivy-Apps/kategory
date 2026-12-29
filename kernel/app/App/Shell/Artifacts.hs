@@ -70,7 +70,7 @@ import Shared.Stored.Artifact (
     newest,
     pathText,
  )
-import Shared.Stored.Id (SpanId (..), numberedText, runIdText)
+import Shared.Stored.Id (EventRef (..), SpanId (..), runIdText, storedLoad)
 import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.Tier (Tier (..), tierChoice)
 import Shared.Stored.Words (tshow)
@@ -128,8 +128,8 @@ registerPlan run found from by labels tier = do
   where
     registeredLines n logged =
         artifactLine run.state.run n logged
-            <> "show: state artifact show "
-            <> numberedText run.state.run n
+            <> "show: "
+            <> storedLoad (EventRef run.state.run n)
             <> "\n"
     derivable n
         | n `elem` map fst (artifactsOf run.logged) = Right ()

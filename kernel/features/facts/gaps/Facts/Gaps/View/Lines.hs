@@ -27,7 +27,7 @@ import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..))
 import Facts.Gaps.Logic.Status (isOpen)
 import Facts.Gaps.View.Refusal (gapSameLine)
 import Numeric.Natural (Natural)
-import Shared.Layout (section)
+import Shared.Layout (Section, titled)
 import Shared.Stored.Artifact (uriText)
 import Shared.Stored.Id (EventRef (..), RunId, eventRefText, numberedText)
 import Shared.Stored.Text (oneLineText)
@@ -66,9 +66,9 @@ gapShown n tracked =
 blocker in full, oldest first and once per text, then a count of the rest. The
 header counts them all, and the blockers among them.
 -}
-openGaps :: RunId -> [(Natural, Tracked)] -> [Text]
+openGaps :: RunId -> [(Natural, Tracked)] -> [Section]
 openGaps run gaps =
-    section
+    titled
         ( "open gaps ("
             <> tshow (length open)
             <> ", "

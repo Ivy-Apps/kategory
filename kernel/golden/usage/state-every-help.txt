@@ -57,6 +57,14 @@ Usage: state record user_needed [<text> | <run:seq>] [--blocks <task>,...]
 Available options:
   -h,--help                Show this help text
 
+$ state record title --help
+Usage: state record title [<words>]
+
+  <words>
+
+Available options:
+  -h,--help                Show this help text
+
 $ state record research.spawned --help
 Usage: state record research.spawned
 
@@ -847,11 +855,26 @@ Available options:
   -h,--help                Show this help text
 
 $ state show --help
-Usage: state show
+Usage: state show [<run>|<run:seq> [<decisions|notes|files|agents|events>]]
+                  [--page <n>@<seq>] [--find <words>] [--since <time>]
+                  [--until <time>]
 
-  Print where the run is and what it holds
+  Print where the run is and what it holds; with <run>, that run in one page;
+  with a part too, that part in full; with <run:seq>, that line or file in full,
+  exit 3 when a file's bytes were not stored, 4 when there is no such line; with
+  --find, the past runs by words
 
 Available options:
+  --page <n>@<seq>         the page of a part or a line, as the page before it
+                           names it
+  --find <words>           list the past runs that hold any of these words, the
+                           best match first
+  --since <time>           with --find, only runs active at or after this time;
+                           an RFC 3339 time, or a date, from the start of that
+                           UTC day
+  --until <time>           with --find, only runs active before this time; an
+                           RFC 3339 time, or a date for that whole UTC day, the
+                           end included
   -h,--help                Show this help text
 
 $ state override --help
@@ -995,11 +1018,10 @@ Available options:
   -h,--help                Show this help text
 
 $ state artifact --help
-Usage: state artifact (COMMAND | <path|url> --kind <kind> [--from <seq>]
-                        [--span <seq>] [--label <l>]
-                        [--tier core|useful|archive])
+Usage: state artifact <path|url> --kind <kind> [--from <seq>] [--span <seq>]
+                        [--label <l>] [--tier core|useful|archive]
 
-  Register a file or URL; 'artifact show' prints one
+  Register a file or URL
 
 Available options:
   --kind <kind>            a file's kind,
@@ -1011,20 +1033,6 @@ Available options:
                            labels table; repeatable
   --tier core|useful|archive
                            how much it matters to a fresh agent resuming the run
-  -h,--help                Show this help text
-
-Available commands:
-  show                     Print an artifact's stored bytes or its URL; exit 3
-                           when its bytes were not stored, 4 when the line is no
-                           artifact
-
-$ state artifact show --help
-Usage: state artifact show <run:seq>
-
-  Print an artifact's stored bytes or its URL; exit 3 when its bytes were not
-  stored, 4 when the line is no artifact
-
-Available options:
   -h,--help                Show this help text
 
 $ state note --help
@@ -1283,22 +1291,6 @@ Usage: state reviewer spawned <id>
 Available options:
   -h,--help                Show this help text
 
-$ state handover --help
-Usage: state handover --reason context|user|crash --summary <s> --next <step>
-                      [--reviewed]
-
-  Hand the run over to a fresh agent
-
-Available options:
-  --reason context|user|crash
-                           why the agent hands over
-  --summary <s>            where the work stands
-  --next <step>            a next step, once per step
-  --next <step>            a next step, once per step
-  --reviewed               a context handover's index, which it prints first,
-                           was seen; a user's or crash handover ignores it
-  -h,--help                Show this help text
-
 $ state relay --help
 Usage: state relay COMMAND
 
@@ -1394,12 +1386,13 @@ Available options:
   -h,--help                Show this help text
 
 $ state resume --help
-Usage: state resume [<run>] [--until <seq>]
+Usage: state resume [<run>] [--page <n>@<seq>]
 
-  Print the packet a fresh agent resumes the run from
+  Print a page of the packet a fresh agent resumes from
 
 Available options:
-  --until <seq>            the packet as it was after the line of this seq
+  --page <n>@<seq>         page n of the packet as it was after the line of this
+                           seq, both from 1; default: page 1 after the last line
   -h,--help                Show this help text
 
 $ state gap --help
@@ -1461,16 +1454,6 @@ Usage: state gap same <run:seq> <root run:seq>
 Available options:
   -h,--help                Show this help text
 
-$ state retier --help
-Usage: state retier <seq> [--tier core|useful|archive]
-
-  Move a note, an artifact or a fleet run's goal, by its seq, to another tier
-
-Available options:
-  --tier core|useful|archive
-                           how much it matters to a fresh agent resuming the run
-  -h,--help                Show this help text
-
 $ state report --help
 Usage: state report COMMAND
 
@@ -1506,8 +1489,9 @@ Usage: state report runs [--since <time>] [--run <run>]
   tokens no run claims, as unattributed
 
 Available options:
-  --since <time>           only rows at or after this RFC 3339 time, by each
-                           row's own time
+  --since <time>           only rows at or after this time, by each row's own
+                           time; an RFC 3339 time, or a date, from the start of
+                           that UTC day
   --run <run>              only the rows of this run's tree: it and every run
                            below it
   -h,--help                Show this help text
@@ -1518,8 +1502,9 @@ Usage: state report steps [--since <time>] [--run <run>]
   Each step visit: its length and the agent time in it (v_steps)
 
 Available options:
-  --since <time>           only rows at or after this RFC 3339 time, by each
-                           row's own time
+  --since <time>           only rows at or after this time, by each row's own
+                           time; an RFC 3339 time, or a date, from the start of
+                           that UTC day
   --run <run>              only the rows of this run's tree: it and every run
                            below it
   -h,--help                Show this help text
@@ -1530,8 +1515,9 @@ Usage: state report signals [--since <time>] [--run <run>]
   Each refusal, stop, override, void, extension and stuck question (v_signals)
 
 Available options:
-  --since <time>           only rows at or after this RFC 3339 time, by each
-                           row's own time
+  --since <time>           only rows at or after this time, by each row's own
+                           time; an RFC 3339 time, or a date, from the start of
+                           that UTC day
   --run <run>              only the rows of this run's tree: it and every run
                            below it
   -h,--help                Show this help text
@@ -1542,8 +1528,9 @@ Usage: state report feedback [--since <time>] [--run <run>]
   Each recorded feedback: its sentiment, words, and where the run stood
 
 Available options:
-  --since <time>           only rows at or after this RFC 3339 time, by each
-                           row's own time
+  --since <time>           only rows at or after this time, by each row's own
+                           time; an RFC 3339 time, or a date, from the start of
+                           that UTC day
   --run <run>              only the rows of this run's tree: it and every run
                            below it
   -h,--help                Show this help text
@@ -1554,8 +1541,9 @@ Usage: state report waits [--since <time>] [--run <run>]
   Per run and step: visits, time, agent time and time with no agent
 
 Available options:
-  --since <time>           only rows at or after this RFC 3339 time, by each
-                           row's own time
+  --since <time>           only rows at or after this time, by each row's own
+                           time; an RFC 3339 time, or a date, from the start of
+                           that UTC day
   --run <run>              only the rows of this run's tree: it and every run
                            below it
   -h,--help                Show this help text
@@ -1567,8 +1555,9 @@ Usage: state report gaps [--since <time>] [--run <run>] [--repo <owner/name>]
   Each gap: who owns its fix, where it stands, and who reported it
 
 Available options:
-  --since <time>           only rows at or after this RFC 3339 time, by each
-                           row's own time
+  --since <time>           only rows at or after this time, by each row's own
+                           time; an RFC 3339 time, or a date, from the start of
+                           that UTC day
   --run <run>              only the rows of this run's tree: it and every run
                            below it
   --repo <owner/name>      only the gaps of runs in this GitHub repo, in any
