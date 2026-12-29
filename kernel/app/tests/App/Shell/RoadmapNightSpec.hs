@@ -17,19 +17,22 @@ import App.Testlib.ChiefWorld (
 import App.Testlib.ItemDrafts (
     agentNotes,
     blockedBy,
+    itemsIn,
     lowerBranch,
     lowerHead,
     lowerTop,
     newerHead,
+    worktreeOn,
  )
 import App.Testlib.Night
 import App.Testlib.World hiding (Merged)
-import Control.Monad (void, (<=<))
+import Control.Monad (void, (>=>))
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_, traverse_)
 import Data.Functor ((<&>))
 import Data.IORef (IORef)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Notes.Api (NoteEvent (Instructed))
@@ -113,12 +116,10 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
 
     after On "chief's next step reads the guide of the mode" $ \world -> do
         next <- called world ["next"]
-        next `shouldContain` ["  mode: autonomous", "    read references/autonomous.md"]
+        next `shouldContain` modeWithGuide
 
-    after Start "each ready item has an agent at work in a run of its own" $ \world -> do
-        listed <- called world ["roadmap"]
-        filter (Text.isSuffixOf ": building") listed
-            `shouldBe` ["lower: building", "ship: building"]
+    after Start "each ready item has an agent at work in a run of its own" $ \world ->
+        itemsBuilding world `shouldReturn` ["lower", "ship"]
 
     after Answer "the asker's run holds chief's answer, on the line of the mode" $ \world -> do
         asker <- agentNotes <$> sessionOf world lower
@@ -129,9 +130,7 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
         mode `shouldSatisfy` ((== 1) . length)
 
     after Stack "upper's agent works on the branch of lower, not merged yet" $ \world -> do
-        listed <- called world ["roadmap"]
-        filter (Text.isSuffixOf ": building") listed
-            `shouldBe` ["upper: building", "ship: building"]
+        itemsBuilding world `shouldReturn` ["upper", "ship"]
         tip <- tipOf world upperEpic
         tracker <- trackerNow world
         isWithin lowerHead tip tracker `shouldBe` True
@@ -146,7 +145,7 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
         old <- worldAfter Merge night
         fresh <- worldAfter Handover night
         next <- called fresh ["next"]
-        next `shouldContain` ["  mode: autonomous", "    read references/autonomous.md"]
+        next `shouldContain` modeWithGuide
         listed <- called old ["roadmap"]
         called fresh ["roadmap"] `shouldReturn` listed
 
@@ -160,7 +159,7 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
         next <- called world ["next"]
         next `shouldSatisfy` all (not . Text.isInfixOf "autonomous")
         session <- sessionOf world (itemId "after-ship")
-        qid <- asksWhichStore world session (topOf "roadmap-after-ship")
+        qid <- asksWhichStore world session (worktreeOn (Branch "roadmap-after-ship"))
 
         refused <- state world ("answer" : byMode qid)
         unanswered <- answersIn world (agentNotes session)
@@ -194,15 +193,16 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
         "the mode switched the other way leaves the same roadmap and the same ready items"
         $ for_ [minBound ..]
         $ \step ->
-            after step "" $ \world -> do
-                items <- readyItems world
-                listed <- called world ["roadmap"]
+            it (show step) $
+                worldAfter step >=> \world -> do
+                    items <- readyItems world
+                    listed <- called world ["roadmap"]
 
-                modeSwitched world
+                    modeSwitched world
 
-                items `shouldBe` readyAfter step
-                readyItems world `shouldReturn` items
-                called world ["roadmap"] `shouldReturn` listed
+                    items `shouldBe` readyAfter step
+                    readyItems world `shouldReturn` items
+                    called world ["roadmap"] `shouldReturn` listed
 
 -- | What chief and the agents do in this step.
 play :: Step -> IORef World -> IO ()
@@ -242,7 +242,7 @@ play step world = case step of
     Merge -> do
         draftHead <- tipOf world upperEpic
         -- A 10x flow has no @ready@ step, so its lead goes to its last one.
-        itemFinished world upper (topOf "epic-upper") $
+        itemFinished world upper (worktreeOn upperEpic) $
             succeeds world ["override", "gaps", "the", "epic", "is", "merged"]
         gained world upperEpic upperHead
         -- The user approved upper's plan, its empty draft, and lower after one more fix.
@@ -274,8 +274,8 @@ play step world = case step of
         sessionIs world "chief-2" Idle
     Deploy -> do
         let ship = itemId "ship"
-        itemFinished world ship (topOf "roadmap-ship") (readiedWith world (pullUrl 3))
-        gained world (Branch "roadmap-ship") shipHead
+        itemFinished world ship (worktreeOn shipBranch) (readiedWith world (pullUrl 3))
+        gained world shipBranch shipHead
         pullStands world 3 (approvedAt shipHead)
         sees world ship shipHead (SeenUnmerged CanMerge)
         shouldSucceedCleanly =<< chiefMerges world 3 [] shipOnMain
@@ -284,11 +284,15 @@ play step world = case step of
 
         succeeds world ["chief", "roadmap", "deploy", "ship", "requested"]
         -- The mode's line is the first: the goal came at the handover.
-        orders <- instructionsIn world
-        for_ (take 1 orders) $ \mode ->
-            succeeds world $
-                ["chief", "admin", "--order", tshow mode]
-                    <> ["/deploy web. Roadmap deploy of ship."]
+        mode : _ <- instructionsIn world
+        succeeds
+            world
+            [ "chief"
+            , "admin"
+            , "--order"
+            , tshow mode
+            , "/deploy web. Roadmap deploy of ship."
+            ]
         readyItems world `shouldReturn` []
         succeeds world ["chief", "roadmap", "deploy", "ship", "live"]
     Off -> do
@@ -339,7 +343,7 @@ asksWhichStore world session top =
     bySession world (Text.unpack session) top $
         askedQId world ["--kind", "Design", "which", "store?"]
 
--- | The numbers of chief's lines with the user's instructions, the mode's first.
+-- | The numbers of chief's lines with the user's instructions, in order.
 instructionsIn :: IORef World -> IO [Natural]
 instructionsIn world =
     logged world <&> \lines' ->
@@ -360,12 +364,9 @@ mergesListed world = do
     listed <- called world ["chief", "acts"]
     pure [drop 3 cells | cells@("merged" : _) <- map (Text.splitOn "\t") listed]
 
--- | Where a start places the worktree of this branch.
-topOf :: FilePath -> FilePath
-topOf = ("/work/.claude/worktrees/chief-" <>)
-
-upperEpic :: Branch
+upperEpic, shipBranch :: Branch
 upperEpic = Branch "epic-upper"
+shipBranch = Branch "roadmap-ship"
 
 -- | What the agents pushed; 'upperWhole' has the last of lower in it.
 upperHead, upperWhole, shipHead :: Sha
@@ -382,8 +383,7 @@ shipOnMain = Sha (Text.replicate 40 "d")
 -- | An example on a copy of the world this step left.
 after :: Step -> String -> (IORef World -> IO ()) -> SpecWith (Night Step)
 after step says example =
-    it (show step <> (if null says then "" else ": " <> says)) $
-        example <=< worldAfter step
+    it (show step <> ": " <> says) $ worldAfter step >=> example
 
 -- | The autonomous mode on where it was off, and off where it was on.
 modeSwitched :: IORef World -> IO ()
@@ -398,12 +398,11 @@ architectOne, architectTwo :: (String, FilePath)
 architectOne = ("architect-1", "/architect-1")
 architectTwo = ("architect-2", "/architect-2")
 
--- | The items of a listing, in its order: each starts a line that is not indented.
-itemsIn :: [Text] -> [Text]
-itemsIn listed =
-    [ item
-    | line <- listed
-    , not (" " `Text.isPrefixOf` line)
-    , (item, rest) <- [Text.breakOn ":" line]
-    , not (Text.null rest)
-    ]
+-- | The items an agent is at work on, in the roadmap's order.
+itemsBuilding :: IORef World -> IO [Text]
+itemsBuilding world =
+    mapMaybe (Text.stripSuffix ": building") <$> called world ["roadmap"]
+
+-- | What @state next@ prints while the mode is on.
+modeWithGuide :: [Text]
+modeWithGuide = ["  mode: autonomous", "    read references/autonomous.md"]

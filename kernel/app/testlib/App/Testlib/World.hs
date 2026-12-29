@@ -45,6 +45,7 @@ module App.Testlib.World (
     chiefOf,
     chiefElsewhere,
     besideChief,
+    onlyRunning,
     addRequirements,
     requirementAdded,
     requirementsAdded,
@@ -867,12 +868,12 @@ chiefElsewhere world = do
 
 -- | Only these sessions run, and chief's own.
 besideChief :: IORef World -> [LiveSession] -> IO ()
-besideChief world beside = modifyIORef' world $ \w ->
-    w
-        { live =
-            Whole . LineageGen.running "/home/u/.claude" $
-                LineageGen.live "s1" Resting : beside
-        }
+besideChief world = onlyRunning world . (LineageGen.live "s1" Resting :)
+
+-- | Only these sessions run.
+onlyRunning :: IORef World -> [LiveSession] -> IO ()
+onlyRunning world sessions = modifyIORef' world $ \w ->
+    w {live = Whole (LineageGen.running "/home/u/.claude" sessions)}
 
 -- | Later calls run in this directory, as a @cd@ moves them: git finds the worktree it is in.
 cdInto :: IORef World -> FilePath -> IO ()

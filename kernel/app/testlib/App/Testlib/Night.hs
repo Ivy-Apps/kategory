@@ -43,7 +43,7 @@ import Control.Exception (
     fromException,
     tryJust,
  )
-import Control.Monad (unless, when)
+import Control.Monad (when)
 import Data.Aeson ((.:))
 import Data.Aeson.Types (parseMaybe)
 import Data.Foldable (for_)
@@ -57,7 +57,6 @@ import Facts.Roadmap.Api (ItemId, RoadmapEvent (ItemBuilding))
 import Numeric.Natural (Natural)
 import Processes.Chief.Api (
     Activity (Resting, Working),
-    Listing (Whole),
     PullFacts (..),
     RepoFacts (..),
     Stage (..),
@@ -236,8 +235,12 @@ watchedUntil world wanted = go (5 :: Int) []
             (False, 0) -> fail ("no watch logged the sighting: " <> show said)
             (False, _) -> do
                 ran <- watchedAWhile world
-                for_ (map (snd . Text.breakOnEnd "then chief seen ") ran.out) $ \shown ->
-                    unless (shown `elem` ran.out) $ succeeds world ["chief", "seen", shown]
+                let toShow =
+                        [ shown
+                        | (upTo, shown) <- map (Text.breakOnEnd "then chief seen ") ran.out
+                        , not (Text.null upTo)
+                        ]
+                for_ toShow $ \shown -> succeeds world ["chief", "seen", shown]
                 go (left - 1) ran.out
 
 -- | The PR of this number is at this stage now, to every reader of GitHub.
@@ -361,18 +364,17 @@ mergeBasesOf tracker =
 
 -- | This session is in this state now, to a merge, a start and a watch.
 sessionIs :: IORef World -> Text -> SessionState -> IO ()
-sessionIs world session now = modifyIORef' world $ \w ->
-    let sessions =
-            (SessionId session, now) : filter ((/= SessionId session) . fst) w.sessions
-     in w
-            { sessions
-            , live =
-                Whole . LineageGen.running "/home/u/.claude" $
-                    [ LineageGen.live name activity
-                    | (SessionId name, its) <- sessions
-                    , Just activity <- [activityOf its]
-                    ]
-            }
+sessionIs world session now = do
+    others <-
+        filter ((/= SessionId session) . fst) . (.sessions) <$> readIORef world
+    let sessions = (SessionId session, now) : others
+    modifyIORef' world $ \w -> w {sessions}
+    onlyRunning
+        world
+        [ LineageGen.live name activity
+        | (SessionId name, its) <- sessions
+        , Just activity <- [activityOf its]
+        ]
   where
     activityOf = \case
         Idle -> Just Resting

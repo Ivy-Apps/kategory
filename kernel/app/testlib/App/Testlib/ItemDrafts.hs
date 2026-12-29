@@ -6,6 +6,7 @@ module App.Testlib.ItemDrafts (
     unchanged,
 
     -- * Items
+    itemsIn,
     chiefsItem,
     drafted,
     draftedOnLower,
@@ -20,6 +21,7 @@ module App.Testlib.ItemDrafts (
     agentEnded,
     runOpened,
     agentNotes,
+    worktreeOn,
     lowerTop,
 
     -- * GitHub
@@ -63,6 +65,7 @@ import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
     Sha (..),
+    branchText,
     repoText,
     shaText,
  )
@@ -91,6 +94,16 @@ unchanged world act = do
     trackerNow world `shouldReturn` tracker
     made world `shouldReturn` checkouts
     pure done
+
+-- | The items of a @state roadmap@ listing, in its order: each starts a line that is not indented.
+itemsIn :: [Text] -> [Text]
+itemsIn listed =
+    [ item
+    | line <- listed
+    , not (" " `Text.isPrefixOf` line)
+    , (item, rest) <- [Text.breakOn ":" line]
+    , not (Text.null rest)
+    ]
 
 -- | Chief's run here, its roadmap this item for this role.
 chiefsItem :: IORef World -> Text -> Text -> IO ()
@@ -137,9 +150,7 @@ mainGained world = tracking world (pushed (Branch "main") newMain)
 upperBuilt :: IORef World -> IO ()
 upperBuilt world = do
     succeeds world (starting "upper")
-    agentEnded world "s2" upperTop "upper" ["lower"]
-  where
-    upperTop = "/work/.claude/worktrees/chief-roadmap-upper"
+    agentEnded world "s2" (worktreeOn upperBranch) "upper" ["lower"]
 
 drafting :: Text -> [Text]
 drafting item = ["chief", "roadmap", "draft", item, "--repo", repoText acme]
@@ -181,9 +192,12 @@ agentEnded world session top item bases = do
     bySession world (Text.unpack session) top $
         succeeds world ["stop", "failed", "no access"]
 
--- | Where the start places the worktree of 'lowerBranch'.
+-- | Where a start places the worktree of this branch.
+worktreeOn :: Branch -> FilePath
+worktreeOn branch = "/work/.claude/worktrees/chief-" <> Text.unpack (branchText branch)
+
 lowerTop :: FilePath
-lowerTop = "/work/.claude/worktrees/chief-roadmap-lower"
+lowerTop = worktreeOn lowerBranch
 
 -- | The PR the first draft opens.
 firstPull :: PrAddress

@@ -8,7 +8,7 @@ import App.Testlib.ItemDrafts
 import App.Testlib.Starts
 import App.Testlib.World
 import Control.Monad ((<=<), (>=>))
-import Data.Aeson (Value (Null), object, (.:), (.=))
+import Data.Aeson (object, (.:), (.=))
 import Data.Aeson.Types (parseMaybe)
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
@@ -252,8 +252,7 @@ tenXConflicts world = do
         )
             <> ["--roadmap-item", "log"]
     bySession world "s2" logTop $ do
-        lead <- startedIn world ["--notes", "/log-notes", "--flow", "10x"]
-        takenOverBy world "s2" Null lead
+        _ <- runOpened world "s2" ["--flow", "10x"]
         succeeds world ["override", "gaps", "the", "epic", "is", "merged"]
         succeeds world ["record", "gaps.done"]
     tracking world (pushed logBranch finishedHead)
@@ -272,9 +271,8 @@ tenXConflicts world = do
   where
     finishedHead = Sha (Text.replicate 40 "6")
 
--- | Where the start places the worktree of 'logBranch'.
 logTop :: FilePath
-logTop = "/work/.claude/worktrees/chief-epic-log"
+logTop = worktreeOn logBranch
 
 logBranch :: Branch
 logBranch = Branch "epic-log"
