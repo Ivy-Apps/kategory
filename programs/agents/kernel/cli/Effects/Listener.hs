@@ -15,7 +15,13 @@ module Effects.Listener (
 
 import Control.Arrow ((&&&))
 import Control.Concurrent.Async (race)
-import Control.Concurrent.MVar (newEmptyMVar, takeMVar, tryPutMVar)
+import Control.Concurrent.MVar (
+    newEmptyMVar,
+    newMVar,
+    takeMVar,
+    tryPutMVar,
+    withMVar,
+ )
 import Control.Exception (IOException, bracketOnError, finally, throwIO, try)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
@@ -119,7 +125,11 @@ serve durability idle port =
         Right sock -> flip finally (Socket.close sock) $ do
             stop <- newEmptyMVar
             seen <- newIORef =<< getMonotonicTime
-            let app = answering durability port seen (void . tryPutMVar stop)
+            -- One batch at a time: `state` runs on one OS thread, and SQLite waits for
+            -- its lock in C, which would also stop the batch that holds that lock.
+            gate <- newMVar ()
+            let store = withMVar gate . const . appended durability
+                app = answering store port seen (void . tryPutMVar stop)
             race
                 (either id id <$> race (takeMVar stop) (idled idle seen))
                 (runSettingsSocket defaultSettings sock app)
@@ -155,14 +165,14 @@ idled idle seen = do
 answers 503 first, then stops the listener.
 -}
 answering ::
-    Durability ->
+    (NonEmpty UsageRow -> IO (Either OpenRefusal ())) ->
     Port ->
     IORef Double ->
     (Ended -> IO ()) ->
     Request ->
     (Response -> IO ResponseReceived) ->
     IO ResponseReceived
-answering durability port seen stop request respond = do
+answering store port seen stop request respond = do
     writeIORef seen =<< getMonotonicTime
     (answer, ended) <- case decide port (Head request.requestMethod request.pathInfo request.requestHeaders) of
         Refuse refusal -> pure (Refused (HeadRefused refusal), Nothing)
@@ -170,7 +180,7 @@ answering durability port seen stop request respond = do
             body <- capped (getRequestBodyChunk request)
             case body >>= batch encoding of
                 Left refusal -> pure (Refused (BodyRefused refusal), Nothing)
-                Right usage -> (storeAnswer &&& storeEnded) <$> stored durability usage
+                Right usage -> (storeAnswer &&& storeEnded) <$> stored store usage
     let Reply {status, headers, body} = reply answer
     respond (responseLBS status headers body) <* traverse stop ended
 
@@ -197,11 +207,12 @@ data Storing
       Refusing OpenRefusal
 
 -- | The batch's rows stored, or why the store took none.
-stored :: Durability -> OtlpUsage -> IO Storing
-stored durability usage = case nonEmpty usage.rows of
+stored ::
+    (NonEmpty UsageRow -> IO (Either OpenRefusal ())) -> OtlpUsage -> IO Storing
+stored store usage = case nonEmpty usage.rows of
     Nothing -> pure (Took usage.rejected)
     Just rows ->
-        try (appended durability rows) >>= \case
+        try (store rows) >>= \case
             Right (Right ()) -> pure (Took usage.rejected)
             Right (Left refusal) -> pure (Refusing refusal)
             Left (e :: IOException) -> do
