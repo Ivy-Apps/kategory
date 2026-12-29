@@ -14,7 +14,7 @@ Prints one line per problem; exit 0 with none, 1 with any.
 -}
 module App.Upgrader.Shell (runDetect, runScrub, runAdrCheck) where
 
-import App.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
+import App.Cli (decodePath, exitNumber, exitWithLine, readProcessBytes, setUtf8)
 import App.Upgrader.Tools (ghAnswer, gitleaksArgs, gitleaksSpans)
 import Control.Exception (
     IOException,
@@ -301,11 +301,6 @@ askGh name = do
                 }
             ""
     pure (ghAnswer (exitNumber exit) out err)
-
-exitNumber :: ExitCode -> Int
-exitNumber = \case
-    ExitSuccess -> 0
-    ExitFailure code -> code
 
 environmentWithout :: [String] -> IO [(String, String)]
 environmentWithout names =

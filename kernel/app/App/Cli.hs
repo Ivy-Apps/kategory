@@ -1,5 +1,5 @@
 -- | What the commands that read a repository share: their streams, exits and processes.
-module App.Cli (setUtf8, exitWithLine, readProcessBytes, decodePath) where
+module App.Cli (setUtf8, exitWithLine, exitNumber, readProcessBytes, decodePath) where
 
 import Control.Concurrent (forkIOWithUnmask, killThread)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, readMVar)
@@ -36,6 +36,11 @@ setUtf8 = do
 
 exitWithLine :: Int -> Text -> IO a
 exitWithLine code line = TextIO.hPutStrLn stderr line >> exitWith (ExitFailure code)
+
+exitNumber :: ExitCode -> Int
+exitNumber = \case
+    ExitSuccess -> 0
+    ExitFailure code -> code
 
 {- | Runs the process with INPUT on its stdin, and returns its exit code,
 stdout and stderr. Writer and stderr reader run beside the stdout reader, so

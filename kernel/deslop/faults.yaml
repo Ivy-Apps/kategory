@@ -161,6 +161,7 @@ faults:
   - {rule: io-lives-in-effects-impl, add: {engine/Engine/Graph.hs: [Data.IORef]}}
   - {rule: pure-code-knows-no-effect, add: {app/App/Next.hs: [Effectful]}}
   - {rule: pure-code-knows-no-effect, add: {app/App/Next.hs: [Engine.Store.Effects.Log]}}
+  - {rule: pure-code-knows-no-effect, add: {app/App/Reports.hs: [Engine.Store.Effects.Log]}}
   - {rule: pure-code-knows-no-effect, add: {app/App/Shell/Plans.hs: [Effectful]}}
   - {rule: io-lives-in-effects-impl, add: {app/App/Next.hs: [System.Process]}}
   - {rule: io-lives-in-effects-impl, add: {app/App/Shell/Plans.hs: [System.IO]}}
@@ -168,6 +169,11 @@ faults:
   - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Impl/Log.hs: [Engine.Run.Codec], engine/Engine/Run/Codec.hs: []}}
   - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Log.hs: [Engine.Plan.Work], engine/Engine/Plan/Work.hs: []}}
   - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Impl/Log.hs: [Engine.Store.Upcast], engine/Engine/Store/Upcast.hs: [Engine.Graph.Flow], engine/Engine/Graph/Flow.hs: []}}
+  - {rule: the-engine-core-knows-no-store, add: {engine/Engine/Graph.hs: [Engine.Store.Effects.Log]}}
+  - {rule: the-engine-core-knows-no-store, add: {engine/Engine/Run/Codec.hs: [Engine.Store.Effects.Log]}}
+  - {rule: the-engine-core-knows-no-store, add: {engine/Engine/Plan/Work.hs: [Engine.Store.Effects.Log]}}
+  - {rule: the-upgrader-knows-no-run, add: {app/App/Upgrader/Shell.hs: [Run.Fold]}}
+  - {rule: the-upgrader-knows-no-run, add: {app/App/Upgrader/Shell.hs: [App.Next]}}
   - {rule: only-the-app-picks-effects, add: {features/facts/gaps/Facts/Gaps/Workflows/Close.hs: [Facts.Gaps.Effects.Impl.Asker]}}
   - {rule: an-api-only-re-exports, add: {features/facts/gaps/Facts/Gaps/Api.hs: [Shared.Stored.Id]}}
   - {rule: data-is-lowest, add: {features/facts/gaps/Facts/Gaps/Data/Derived/State.hs: [Facts.Gaps.Logic.Words], features/facts/gaps/Facts/Gaps/Logic/Words.hs: []}}

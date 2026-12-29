@@ -90,6 +90,7 @@ import Engine.Store.Query (
     Window (..),
     groupName,
  )
+import Engine.Store.Reader (Reader (select))
 import Engine.Store.Refused (Refused (..))
 import Engine.Store.Tsv (Result, tsv)
 import Engine.Store.Upcast (Cause (..), DropReason (..), Upcasts)
@@ -513,7 +514,7 @@ overRows upcasts = \case
 active :: Store.RunStatus
 active = Store.RunStatus (statusName ActiveCase)
 
-reportOf :: (Monad n) => Report -> Store.Reader n -> Report.Filter -> n Result
+reportOf :: (Monad n) => Report -> Reader n -> Report.Filter -> n Result
 reportOf = \case
     RunsReport -> Report.runs Gaps.openStatuses
     StepsReport -> Report.steps
@@ -522,7 +523,7 @@ reportOf = \case
     WaitsReport -> Report.waits
 
 usageOf ::
-    (Monad n) => Bounds -> Maybe RunId -> [Group] -> Store.Reader n -> n Result
+    (Monad n) => Bounds -> Maybe RunId -> [Group] -> Reader n -> n Result
 usageOf bounds run groups ro =
     Report.usage
         (map groupName groups)

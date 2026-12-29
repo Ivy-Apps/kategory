@@ -239,6 +239,7 @@ module App.Testlib.World (
     ownWorktreeNamed,
 ) where
 
+import App.Cli (exitNumber)
 import App.Effects.Log qualified as RunLog
 import App.Next (PullRequest (..))
 import App.Record (fillWith)
@@ -564,10 +565,6 @@ run world input program = atomicModifyIORef' world $ \w ->
             (Text.lines streams.stderr)
             streams.stdout
         )
-  where
-    exitNumber = \case
-        ExitSuccess -> 0
-        ExitFailure n -> n
 
 -- | A shell program run in the world, as a call runs it but for its streams: what it returns.
 inWorld :: IORef World -> (forall es. (Program.Shell es) => Eff es a) -> IO a

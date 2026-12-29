@@ -61,7 +61,7 @@ rules:
   - id: pure-code-knows-no-effect
     description: Only Workflows, Effects and the app modules named here know an effect. Api, data, logic, view, flows, run and the rest of the app are pure
     target: "**"
-    exclude: ["**/Workflows/**", "**/Effects/**", "App/Reports", "App/Shell", "App/Shell/Artifacts", "App/Shell/ChiefArchive", "App/Shell/ChiefGitHub", "App/Shell/ChiefInbox", "App/Shell/ChiefLog", "App/Shell/ChiefStart", "App/Shell/Commit", "App/Shell/Gather", "App/Shell/Handback", "App/Shell/Handover", "App/Shell/Here", "App/Shell/HookAnswer", "App/Shell/HookStart", "App/Shell/Init", "App/Shell/Links", "App/Shell/OnRun", "App/Shell/Poster", "App/Shell/Program", "App/Shell/Reading", "App/Shell/Reads", "App/Shell/Replay", "Main", "**/Testlib/**", "**/*Spec", "**/*Specs"]
+    exclude: ["**/Workflows/**", "**/Effects/**", "App/Shell", "App/Shell/Artifacts", "App/Shell/ChiefArchive", "App/Shell/ChiefGitHub", "App/Shell/ChiefInbox", "App/Shell/ChiefLog", "App/Shell/ChiefStart", "App/Shell/Commit", "App/Shell/Gather", "App/Shell/Handback", "App/Shell/Handover", "App/Shell/Here", "App/Shell/HookAnswer", "App/Shell/HookStart", "App/Shell/Init", "App/Shell/Links", "App/Shell/OnRun", "App/Shell/Poster", "App/Shell/Program", "App/Shell/Reading", "App/Shell/Reads", "App/Shell/Replay", "Main", "**/Testlib/**", "**/*Spec", "**/*Specs"]
     forbids: [{import: "**/Workflows/**"}, {import: "**/Effects/**"}, {import: "Effectful"}, {import: "Effectful/**"}]
     fix: Take the value as an argument, or move the code to Workflows. An app module that runs an effect is named in this rule's exclude (see .claude/rules/kernel-architecture.md)
   - id: io-lives-in-effects-impl
@@ -84,6 +84,17 @@ rules:
     exclude: ["Engine/Store/Upcast", "**/*Spec"]
     forbids: [{import: "Engine/Run/**", transitive: true}, {import: "Engine/Graph/**", transitive: true}, {import: "Engine/Plan/**", transitive: true}]
     fix: Take a row, and map the run to it where the store is called (see .claude/rules/kernel-architecture.md)
+  - id: the-engine-core-knows-no-store
+    description: The flow graph, the plan and the run words do not know how a run is saved. In the engine only the store names itself
+    target: "Engine/**"
+    exclude: ["Engine/Store/**"]
+    forbids: [{import: "Engine/Store/**"}]
+    fix: Take the value as an argument, or map it to a row in the app (see .claude/rules/kernel-architecture.md)
+  - id: the-upgrader-knows-no-run
+    description: The upgrader's commands read a repository. They reach no run, also not through another module
+    target: "App/Upgrader/**"
+    forbids: [{import: "Run/**", transitive: true}]
+    fix: Take the value as an argument, or move what both need to a flow, the engine or shared (see .claude/rules/kernel-architecture.md)
   - id: only-the-app-picks-effects
     description: Only the app chooses an implementation
     target: "**"

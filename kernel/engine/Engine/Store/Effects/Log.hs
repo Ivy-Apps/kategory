@@ -7,8 +7,6 @@ module Engine.Store.Effects.Log (
     RunStatus (..),
     Worktree (..),
     StartedKey (..),
-    Reader (..),
-    giveUp,
     Position (..),
 ) where
 
@@ -19,9 +17,8 @@ import Effectful (Dispatch (Dynamic), DispatchOf, Effect)
 import Engine.Store.Batch (Batch)
 import Engine.Store.Blob (BlobRow)
 import Engine.Store.EventRow (EventRow)
-import Engine.Store.Refused (Refused)
-import Engine.Store.Table (Insert, Value)
-import Engine.Store.Tsv (Result)
+import Engine.Store.Reader (Reader)
+import Engine.Store.Table (Insert)
 
 data Log :: Effect where
     Exists :: Text -> Log m Bool
@@ -72,16 +69,6 @@ newtype Worktree = Worktree Text
 -- | A top-level key of a @started@ row's JSON.
 newtype StartedKey = StartedKey Text
 
--- | What a report reads with: a statement, or giving up, as the store broke a promise.
-data Reader n = Reader
-    { select :: Text -> [Value] -> n (Either Refused Result)
-    , broken :: forall x. String -> n x
-    }
-
 -- | An event's place in the append order over all runs.
 newtype Position = Position Int64
     deriving stock (Eq, Ord, Show)
-
--- | 'broken', which no dot selects: its type is rank 2.
-giveUp :: Reader n -> String -> n x
-giveUp Reader {broken} = broken
