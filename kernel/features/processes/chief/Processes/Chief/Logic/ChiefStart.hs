@@ -31,7 +31,6 @@ module Processes.Chief.Logic.ChiefStart (
     prQuery,
     RoundRefusal (..),
     ofRepository,
-    RoundBranches (..),
     takesRound,
     notHeld,
     AtPath (..),
@@ -110,6 +109,7 @@ import Shared.Stored.StepArtifact (
     Branch (..),
     NonBlank,
     PrAddress (..),
+    PrBranches (..),
     Repo,
     RunFlow (..),
     Sha,
@@ -379,18 +379,14 @@ ofRepository repo pr
     | sameRepo repo pr.repo = Right ()
     | otherwise = Left (PrElsewhere repo)
 
--- | The PR's head, which the round works on, and the base it merges into.
-data RoundBranches = RoundBranches {head :: Branch, base :: Branch}
-    deriving stock (Eq, Show)
-
 -- | The branches of a PR that takes a round: open, its head in this repository.
-takesRound :: Repo -> Maybe PullRequest -> Either RoundRefusal RoundBranches
+takesRound :: Repo -> Maybe PullRequest -> Either RoundRefusal PrBranches
 takesRound repo = \case
     Nothing -> Left NoSuchPr
     Just pr -> case (pr.state, pr.headRepo) of
         (ClosedPr, _) -> Left PrIsClosed
         (MergedPr, _) -> Left PrIsMerged
-        (OpenPr, Just at) | sameRepo repo at -> Right (RoundBranches pr.head pr.base)
+        (OpenPr, Just at) | sameRepo repo at -> Right PrBranches {head = pr.head, base = pr.base}
         (OpenPr, at) -> Left (HeadElsewhere at)
 
 {- | Whether none of these root runs still has the PR of this head. One that holds it is
@@ -631,24 +627,23 @@ Fuel is named even where the flow fixes it.
 itemPrompt ::
     SessionId ->
     Repo ->
-    Branch ->
-    Branch ->
+    PrBranches ->
     Lead ->
     EventRef ->
     ItemId ->
     [Url] ->
     [Text] ->
     Either PromptTooLong Prompt
-itemPrompt session repo base branch (Lead role fuel) brief item issues startLines =
+itemPrompt session repo branches (Lead role fuel) brief item issues startLines =
     bounded $
-        commandLine role base
+        commandLine role branches.base
             :| startLines
             <> fuelLine (fuel <|> roleFuel role)
             <> ["Repository: " <> repoText repo, goalLine, briefLine brief]
   where
     goal = itemGoal item issues
     goalLine = case role of
-        EngineerRole -> initLine Nothing session repo branch goal
+        EngineerRole -> initLine Nothing session repo branches.head goal
         TenXRole -> typed
         ArchitectRole -> typed
     typed = "Goal: " <> verbatimText goal
@@ -665,7 +660,7 @@ itemGoal item issues =
 roundPrompt ::
     SessionId ->
     Repo ->
-    RoundBranches ->
+    PrBranches ->
     Url ->
     Maybe Fuel ->
     EventRef ->

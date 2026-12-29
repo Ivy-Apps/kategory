@@ -63,6 +63,7 @@ import Shared.Stored.StepArtifact (
     NonBlank,
     PlanCall (ChildConfirms),
     PrAddress (..),
+    PrBranches (..),
     Repo (..),
     Sha (..),
     Shape (OwnPr),
@@ -252,7 +253,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                 ( roundPrompt
                     session
                     repo
-                    RoundBranches {head = branch, base = Branch "epic/x"}
+                    PrBranches {head = branch, base = Branch "epic/x"}
                     one
                     (Just Low)
                     (EventRef run 7)
@@ -270,7 +271,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
         let prIn state = PullRequest state branch (Branch "main")
         it "takes an open PR, its head's repository in any case" $
             takesRound repo (Just (prIn OpenPr (Just (Repo "Acme" "Widget"))))
-                `shouldBe` Right (RoundBranches branch (Branch "main"))
+                `shouldBe` Right PrBranches {head = branch, base = Branch "main"}
 
         for_
             [ ("no PR", Nothing, NoSuchPr)
@@ -512,8 +513,7 @@ itemPromptOf role fuel =
     itemPrompt
         session
         repo
-        (Branch "main")
-        branch
+        PrBranches {head = branch, base = Branch "main"}
         (either (error . show) id (leadOf role fuel))
         (EventRef run 7)
         (itemId "log")

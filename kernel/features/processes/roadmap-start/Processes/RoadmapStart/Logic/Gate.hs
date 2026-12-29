@@ -8,7 +8,6 @@ module Processes.RoadmapStart.Logic.Gate (
     mayBringNothing,
     leadOn,
     Lead (..),
-    PrBranches (..),
     StartRefusal (..),
 ) where
 
@@ -36,6 +35,7 @@ import Shared.Stored.StepArtifact (
     EpicName,
     NonBlank,
     PrAddress,
+    PrBranches (..),
     epicOnBranch,
  )
 
@@ -121,10 +121,6 @@ mayBringNothing roadmap item start =
             | start.onto `Set.isSubsetOf` basesOf roadmap item.id ->
                 Left (NothingToBring open)
         _ -> Right ()
-
--- | The branches of a pull request: its own, and the one it merges into.
-data PrBranches = PrBranches {head :: Branch, base :: Branch}
-    deriving stock (Eq, Show)
 
 -- | Who builds the item. A 10x builds it as the epic of its branch.
 data Lead = LeadsPr | LeadsEpic EpicName

@@ -13,7 +13,12 @@ import Hedgehog (annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.RoadmapStart.Api
 import Shared.Stored.Id (SessionId (..))
-import Shared.Stored.StepArtifact (Branch (..), PrAddress, parseEpicName)
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    PrAddress,
+    PrBranches (..),
+    parseEpicName,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

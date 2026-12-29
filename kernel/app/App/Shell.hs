@@ -7011,7 +7011,7 @@ itemStarted asked run item = do
         allowed $
             RoadmapStart.leadOn
                 shown.main.name
-                (RoadmapStart.PrBranches branches.head branches.base)
+                branches
                 item.role
     (path, placing) <- roundPlacing onItem asked.dir mainCheckout branches.head
     earlier <- launchedOn repo branches.head
@@ -7021,8 +7021,7 @@ itemStarted asked run item = do
                 $ ChiefStart.itemPrompt
                     session
                     repo
-                    branches.base
-                    branches.head
+                    branches
                     lead
                     item.brief
                     item.id
@@ -7186,7 +7185,7 @@ data StartOn = StartOn {asking :: Text, subject :: Text}
 -- | The branches of the PR, once GitHub shows it can take a round and no run at work holds it.
 roundBranches ::
     (Error Failure :> es, Shell es) =>
-    StartOn -> PrAddress -> Repo -> Eff es ChiefStart.RoundBranches
+    StartOn -> PrAddress -> Repo -> Eff es Artifact.PrBranches
 roundBranches on pr repo = do
     roundAllowed on (ChiefStart.ofRepository repo pr)
     branches <-
