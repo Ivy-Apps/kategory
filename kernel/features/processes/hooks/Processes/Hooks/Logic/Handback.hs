@@ -167,6 +167,7 @@ handbackAsked steps event =
         Begins _ -> Nothing
         Ends _ -> Nothing
         Sends _ -> Nothing
+        Records _ -> Nothing
 
 -- | A stashed stop's closing message and usage: none for an event that is no stop.
 stopTold :: Hook.HookEvent -> Maybe (Maybe Text, Event.Response)
@@ -180,6 +181,7 @@ stopTold = \case
     Hook.AgentStart _ -> Nothing
     Hook.PromptExpansion {} -> Nothing
     Hook.SessionEnd {} -> Nothing
+    Hook.ToolDenied {} -> Nothing
 
 -- | What is read of a hand-back's span before its run is locked.
 data HandbackSpan = HandbackSpan

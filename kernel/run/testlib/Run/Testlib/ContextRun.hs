@@ -1,6 +1,9 @@
 -- | Runs whose logs hold every kind of context: spans, notes, artifacts, gaps, questions and stopgaps.
 module Run.Testlib.ContextRun (
     contextRun,
+    balancedRun,
+    refusedRun,
+    deniedRun,
     fileRef,
     asking,
     movesIn,
@@ -24,6 +27,7 @@ import Engine.Run.Stored.Event (
     ),
     Session (..),
  )
+import Engine.Run.Stored.Event qualified as Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     HandoverReason (Context),
@@ -72,16 +76,42 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Handbacks.Data.Stored.Refusal (Refusal (Why))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Handover.Data.Stored.SelfResume (
+    SelfResume (SpawnRefused),
+    SpawnRefusal (Draining),
+ )
+import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
+    DeniedCall (..),
+    Denier (..),
+    GuardName (..),
+    RuleName (..),
+    Verdict (..),
+ )
+import Processes.Hooks.Data.Stored.Observation (
+    ErrorKind (RateLimited),
+    Observation (AgentErrored, CallDenied, HandbackRefused),
+ )
 import Run.Event (
     Envelope (..),
-    Event (HandedOver, Observed, OfEngine, OfFeedback, OfGap, OfNote, OfQuestion),
+    Event (
+        HandedOver,
+        Observed,
+        OfEngine,
+        OfFeedback,
+        OfGap,
+        OfNote,
+        OfQuestion,
+        SelfResumed
+    ),
  )
 import Run.Fold qualified as Fold
 import Run.State (RunState (..), Worker (..))
 import Run.State qualified as State
 import Run.Testlib.EventGen (genDecider)
-import Run.Testlib.LogLines (fuelSet, line, started)
+import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
 import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genRunLabels)
@@ -97,6 +127,8 @@ import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (
     AgentId (..),
     EventRef (..),
+    Key (Main),
+    RunId,
     SessionId (..),
     SpanId (..),
     TaskRef (..),
@@ -413,6 +445,58 @@ contextRun =
             (Just (StateName "research"))
             NoRepo
             Fresh
+
+-- | A run's log: its start, its Fuel Balanced, then these events from seq 3 on.
+balancedRun :: RunId -> Event.Start -> [Event] -> NonEmpty Envelope
+balancedRun ofRun how events =
+    NonEmpty.zipWith
+        (lineOf ofRun)
+        (1 :| [2 ..])
+        (OfEngine (Event.Started how) :| fuelSet Balanced : events)
+
+{- | A run whose log shows the agents' own friction: a hand-back refused at
+seq 3, a spawn refused at seq 4 and an agent's error at seq 5, its text of two
+lines.
+-}
+refusedRun :: RunId -> NonEmpty Envelope
+refusedRun ofRun =
+    balancedRun
+        ofRun
+        start
+        [ Observed
+            ( HandbackRefused
+                Main
+                (AgentRole "implementer")
+                Nothing
+                (Why "the run stopped")
+                "READY the hand-back as sent"
+            )
+        , SelfResumed (SpawnRefused Nothing Draining)
+        , Observed (AgentErrored Main RateLimited "You've hit\nyour limit")
+        ]
+
+{- | A run whose lead had one shell call blocked by each kind of blocker: a
+guard at seq 3, then the reviewer by a rule, by none, with no verdict and
+while it was out.
+-}
+deniedRun :: RunId -> NonEmpty Envelope
+deniedRun ofRun =
+    balancedRun ofRun start . map (Observed . CallDenied . blockedBy) $
+        [ Guard (GuardName "wait-guard")
+        , Reviewer (Denied (Just (RuleName "Push To Main")))
+        , Reviewer (Denied Nothing)
+        , Reviewer NoVerdict
+        , Reviewer Unavailable
+        ]
+  where
+    blockedBy denier =
+        Denial
+            { caller = Main
+            , toolCall = Nothing
+            , denied = ShellCall "sleep 60"
+            , denier
+            , reason = "no waiting"
+            }
 
 -- | The file the fixtures' plan artifact registers.
 fileRef :: FileRef

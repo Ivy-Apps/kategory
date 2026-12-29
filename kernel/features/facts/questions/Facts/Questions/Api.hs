@@ -42,7 +42,6 @@ module Facts.Questions.Api (
     answerCommand,
     answerLine,
     authority,
-    byWeight,
     deliver,
     forwardCommand,
     handback,
@@ -192,7 +191,6 @@ import Facts.Questions.View.Command (
  )
 import Facts.Questions.View.Lines (
     answerCommand,
-    byWeight,
     forwardCommand,
     handback,
     otherNote,

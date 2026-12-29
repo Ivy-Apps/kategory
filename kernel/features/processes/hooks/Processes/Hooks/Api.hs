@@ -14,7 +14,7 @@ module Processes.Hooks.Api (
     Call (..),
     Caller (..),
     callOf,
-    ToolCallId,
+    ToolCallId (..),
     Origin (..),
     Earlier (..),
     Spawn (..),
@@ -23,6 +23,18 @@ module Processes.Hooks.Api (
     sessionOf,
     initSession,
     awaitsTakeOver,
+
+    -- * Blocked call
+    Bound (..),
+    denialRun,
+    isLead,
+    Denial (..),
+    DeniedCall (..),
+    Denier (..),
+    GuardName (..),
+    RuleName (..),
+    ToolName (..),
+    Verdict (..),
 
     -- * Want
     Job (..),
@@ -73,6 +85,8 @@ module Processes.Hooks.Api (
     loggedAlready,
 
     -- * Event source
+    lineSource,
+    unheldLines,
     spanStartedSource,
     spanContinuedSource,
     spanEndedSource,
@@ -193,7 +207,6 @@ import Processes.Hooks.Data.Derived.Call (
     Earlier (..),
     Opened (..),
     Origin (..),
-    ToolCallId,
  )
 import Processes.Hooks.Data.Derived.Event (
     HookEvent (..),
@@ -227,6 +240,16 @@ import Processes.Hooks.Data.Derived.Port (
     parsePort,
     portRangeText,
     portText,
+ )
+import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
+    DeniedCall (..),
+    Denier (..),
+    GuardName (..),
+    RuleName (..),
+    ToolCallId (..),
+    ToolName (..),
+    Verdict (..),
  )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
@@ -263,6 +286,7 @@ import Processes.Hooks.Logic.Binding (
     stopFile,
     storeRoot,
  )
+import Processes.Hooks.Logic.Denied (Bound (..), denialRun)
 import Processes.Hooks.Logic.Handback (
     Delivery (..),
     HandbackSpan (..),
@@ -284,6 +308,7 @@ import Processes.Hooks.Logic.LeadSkill (
     typedOf,
  )
 import Processes.Hooks.Logic.Role (
+    isLead,
     runsNoStep,
     spawnedBegin,
  )
@@ -311,6 +336,7 @@ import Processes.Hooks.Logic.Source (
     handbackRefusedSource,
     handedUpSources,
     hookSources,
+    lineSource,
     loggedAlready,
     observedInputSources,
     observedSource,
@@ -325,6 +351,7 @@ import Processes.Hooks.Logic.Source (
     spanOfCall,
     spanReplacedSource,
     spanStartedSource,
+    unheldLines,
  )
 import Processes.Hooks.Logic.Spawn (
     offAdvice,

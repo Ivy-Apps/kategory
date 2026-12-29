@@ -107,5 +107,12 @@ in
       on = "afterTool";
       command = command "context";
     };
+    # A call a guard or the harness's reviewer blocked is logged, once per
+    # blocker. Processes.Hooks.Logic.Denied skips the denials state-handback,
+    # state-spawn and state-route logged already, by those names.
+    state-denied = {
+      on = "toolDenied";
+      command = command "denied";
+    };
   };
 }

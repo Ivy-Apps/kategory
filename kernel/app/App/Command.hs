@@ -43,6 +43,7 @@ module App.Command (
     roleFamilies,
 ) where
 
+import App.Friction.Window qualified as Friction
 import App.Record (
     Args (..),
     Arity (..),
@@ -81,6 +82,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
+import Data.Time (UTCTime)
 import Data.Version (showVersion)
 import Engine.Graph.Flow (
     ScopePath,
@@ -119,6 +121,7 @@ import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Store.Query (
     Bounds (..),
+    DecisionsForm (..),
     Group,
     Range (..),
     Report (..),
@@ -451,6 +454,10 @@ data Command
       if one is given, summed by these groups in this order, as TSV.
       -}
       ReportUsage Range (Maybe RunId) [Group]
+    | -- | What slowed agents down, ranked by runs hit, since this time, else over 'Friction.defaultDays'.
+      ReportFriction (Maybe UTCTime)
+    | -- | What agents decided without the user: every run's as a table, or one tree's as its PR's block.
+      ReportDecisions DecisionsForm
     | -- | The past runs active in this window that hold any of these words, best first.
       Search (NonEmpty Search.Word) Bounds
     | {- | The report of the review run started last on this PR, in this
@@ -866,6 +873,30 @@ commandInfo steps scope argv =
                                 "Per group, the tokens of every model request (v_usage), with --run only its tree's; estimated 1: some counts are estimates"
                                 usageReportOf
                             <> sub
+                                "friction"
+                                "What slowed agents down, by runs hit: the signals (v_signals) by code, then the open gap clusters"
+                                ( fmap ReportFriction . sequenceA
+                                    <$> optional
+                                        ( sinceOption
+                                            "state report friction"
+                                            ( "only what came at or after this time, else the last "
+                                                <> show Friction.defaultDays
+                                                <> " days"
+                                            )
+                                        )
+                                )
+                            <> sub
+                                "decisions"
+                                "What agents decided without the user, important first (v_decisions); with --pr, as the block of a PR's body"
+                                ( (\window forPr -> ReportDecisions <$> (decisionsForm forPr =<< window))
+                                    <$> windowOf
+                                    <*> Optparse.switch
+                                        ( Optparse.long "pr"
+                                            <> Optparse.help
+                                                "print the tree's list for a pull request's body. Takes no value, needs --run, and not with --since"
+                                        )
+                                )
+                            <> sub
                                 "review"
                                 "A PR's latest review run: exit 0 once it finished, else 3"
                                 ( ( \pr format ->
@@ -901,7 +932,7 @@ commandInfo steps scope argv =
                         )
                     )
                     ( Optparse.progDesc
-                        "Print a fixed report as TSV, or a PR's review"
+                        "Print a fixed report as TSV, what slowed agents down, or a PR's review"
                     )
                 )
             , -- A statement may open with a comment's dashes.
@@ -995,6 +1026,23 @@ commandInfo steps scope argv =
                 "<run>"
                 "only the rows of this run's tree: it and every run below it"
             )
+    decisionsForm forPr window = case (forPr, window) of
+        (False, _) -> Right (DecisionsTable window)
+        (True, Window Nothing (Just run)) -> Right (DecisionsBlock run)
+        (True, Window Nothing Nothing) ->
+            Left
+                ( blockRefused
+                    "--pr without --run"
+                    "the block is of one run and every run below it"
+                )
+        (True, Window (Just _) _) ->
+            Left
+                ( blockRefused
+                    "--pr with --since"
+                    "the block lists every decision of the run's tree"
+                )
+    blockRefused what why =
+        Failure BadInput what why (pure "state report decisions --run <run> --pr")
     usageReportOf =
         ( \since to window run by ->
             ReportUsage
@@ -1060,7 +1108,7 @@ commandInfo steps scope argv =
             "One row per run: its status, counts, tokens, open gaps and signals; then the tokens no run claims, as unattributed"
         StepsReport -> "Each step visit: its length and the agent time in it (v_steps)"
         SignalsReport ->
-            "Each refusal, stop, override, void, extension and stuck question (v_signals)"
+            "Each refusal, refused hand-back or spawn, blocked call, agent error, stop, override, void, extension and stuck question (v_signals)"
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
     -- Each end of a range with its own parser: a date is another time at each.
@@ -1131,6 +1179,7 @@ commandInfo steps scope argv =
         [ "A commit event records HEAD. Record a fact by the first row that fits:"
         , "- user_needed '<text>' the moment the user must act by hand. It tells no one: still ask or hand back. Then user_needed <run:seq> --done once done."
         , "- instructed <kind> '<words>' for the user's words verbatim. goal: what to build, only when the user changes it; scope: what is in or out; rule: a standing do or don't; permission: what the user allows. --replaces <seq> retires an earlier one."
+        , "- decision '<words>' for what you decided without the user. --important: risky or hard to undo. An unfixed security hole is never logged: tell it in the session."
         , "- state note --topic <topic> " <> tierChoice <> " '<text>' for prose context."
         , "- stopgap <key> <json> --reason "
             <> slotName WhySlot
@@ -1636,6 +1685,8 @@ hatchOf = \case
     Report {} -> Nothing
     ReportGaps {} -> Nothing
     ReportUsage {} -> Nothing
+    ReportFriction _ -> Nothing
+    ReportDecisions _ -> Nothing
     Search {} -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing

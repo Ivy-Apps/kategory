@@ -41,6 +41,7 @@ import Engine.Run.Stored.Child (
     StopReason (..),
  )
 import Engine.Run.Stored.Concern (Concern (..))
+import Engine.Run.Stored.Decision (DecidedBy (..), Decision (..))
 import Engine.Run.Stored.Event (
     EngineEvent (..),
     Note (..),
@@ -247,6 +248,16 @@ import Processes.Handover.Data.Stored.SelfResume (
     Tokens (..),
     relayRefusalText,
     spawnRefusalText,
+ )
+import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
+    DeniedCall (..),
+    Denier (..),
+    GuardName (..),
+    RuleName (..),
+    ToolCallId (..),
+    ToolName (..),
+    Verdict (..),
  )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
@@ -2570,6 +2581,34 @@ eventGoldens =
                 )
            ]
     , Observed
+        ( DecisionMade
+            (Decision Lead Important (verbatim "Kept SQLite, a server adds a service"))
+        )
+        :| [ Observed
+                ( DecisionMade
+                    (Decision (Worker implementer) Routine (verbatim "One table\nper fact"))
+                )
+           ]
+    , Observed
+        ( CallDenied
+            ( Denial
+                (AgentKey agent)
+                (Just (ToolCallId "toolu_1"))
+                (ShellCall "git push")
+                (Guard (GuardName "wait-guard"))
+                "that blocker's own text"
+            )
+        )
+        :| [ Observed
+                (CallDenied (Denial Main Nothing (OtherCall (ToolName "WebFetch")) denier "no"))
+           | denier <-
+                [ Reviewer (Denied (Just (RuleName "Push To Main")))
+                , Reviewer (Denied Nothing)
+                , Reviewer NoVerdict
+                , Reviewer Unavailable
+                ]
+           ]
+    , Observed
         ( InputRepaired
             InputRepair {flag = FlagName "--tasks", given = "t1, t2", readAs = "t1,t2"}
         )
@@ -2580,6 +2619,7 @@ eventGoldens =
         :| [ SelfResumed (SpawnRefused Nothing AtCap)
            , SelfResumed (SpawnRefused (Just (AgentRole "reviewer")) SpawnerOnly)
            , SelfResumed (SpawnRefused (Just (AgentRole "researcher")) NotReady)
+           , SelfResumed (SpawnRefused (Just (AgentRole "verifier")) OffBrief)
            ]
     , SelfResumed DrainFinished :| []
     , SelfResumed

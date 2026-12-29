@@ -23,7 +23,7 @@ the Nix sandbox, the factory's too, against `model.py`, a scripted Messages
 API on 127.0.0.1. It runs in auto mode, the one mode that offers
 `SubagentHandback`, with `CLAUDE_CODE_AUTO_MODE_SERVER=0` in the probe's env
 alone: the mock cannot answer the server's review. Its settings are the shipped
-`withHooks` (`codegen/hooks.nix`) over every vocabulary event, so all ten
+`withHooks` (`codegen/hooks.nix`) over every vocabulary event, so all eleven
 Claude events fire with the shipped matchers and timeouts. The shipped
 telemetry env (`telemetry.nix`) goes to a `state listener` of the run's own on
 a free port, and the record counts how each transcript `requestId` meets its
@@ -68,9 +68,10 @@ go on.
 | Claude event | Neutral event | Output |
 |---|---|---|
 | `SessionStart` | `sessionStart` | `additionalContext` |
-| `PreToolUse` | `beforeTool` | `permissionDecision: deny` and its reason, or `additionalContext` |
+| `PreToolUse` | `beforeTool` | `permissionDecision: deny` and its reason, or `additionalContext`; then one `toolDenied` per denying hook |
 | `PostToolUse` | `afterTool` | `additionalContext` |
 | `PostToolUseFailure` (the `afterTool` matcher) | none: no hook runs on a failed call | `{}` |
+| `PermissionDenied` (no matcher), auto mode's block | `toolDenied`, its reviewer verdict parsed from `reason`, an unseen text a denial with no rule | `{}`, never `retry` |
 | `SubagentStart` (no matcher) | `agentStart`, `agent_type` as the role | `additionalContext` |
 | `UserPromptExpansion` (no matcher) | `promptExpansion`, `command_name` as the skill | `additionalContext` |
 | `SubagentStop` and `Stop` (no matcher) | `agentStop`, the lead's with no agent; `running`: the `background_tasks` of type `subagent` with status `running` | nothing: any context or decision there keeps the agent going |
@@ -81,8 +82,8 @@ Every event names the session's `transcript_path`, and its `launch_dir`:
 `CLAUDE_PROJECT_DIR` from the hook's env, which a `cd` leaves put. Every
 event of the lead names its `lead_role`: under `--agent <role>` (or settings'
 `agent`) Claude sends that role as `agent_type` with no `agent_id` on each of
-the lead's hooks; with none, `lead_role` is null. The lead stays no `agent`. A `PreToolUse` or
-`PostToolUse` names its `tool_use_id` as `call`. After its answer, flushed,
+the lead's hooks; with none, `lead_role` is null. The lead stays no `agent`. A `PreToolUse`,
+`PostToolUse` or `PermissionDenied` names its `tool_use_id` as `call`. After its answer, flushed,
 each `PostToolUse` and `PostToolUseFailure` appends the call's timing line
 (`ToolCallEnded`) to `$XDG_STATE_HOME/agents/tool-calls/<UTC date>.jsonl`:
 the raw `tool_name`, `duration_ms`, a Bash `command` cut to 200 characters,
@@ -243,6 +244,15 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   naming one, tell it to begin with `state` and mark it a lead. The typed
   expansion's `command_args` are stashed as the run's goal, logged when its
   `state init` binds; `resume <run>` never is.
+- **Denied.** `toolDenied` comes from two Claude events: a `PreToolUse` a guard
+  denied, one per denying hook, and auto mode's `PermissionDenied`. Each is one
+  `tool_denied` line, keyed by its `tool_use_id`, in the caller's bound run,
+  else the run the session's lead is bound to, never the `cwd`'s. A denial by
+  `state-handback`, `state-spawn`, or `state-route` of a bound lead's spawn is
+  skipped, as that refusal is logged already. A settings deny rule or the
+  person's "no" at a prompt fires no `PermissionDenied`: no line.
+  `adapter/test_guards.py` reads the lines back from the store: the
+  dispatcher drops a recorder's output, so its failure shows nowhere else.
 
 ### Resuming a subagent
 

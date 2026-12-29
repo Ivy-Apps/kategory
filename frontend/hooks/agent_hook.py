@@ -8,10 +8,11 @@ as JSON on stdout, or nothing, which allows:
              transcript_path, launch_dir, tool, call, input, output, source,
              request_model, provider_name, origin, history, context,
              skill, running, response_model, final_message, error_type,
-             detail, reason, context_peak_tokens, waits, requests}
+             detail, reason, context_peak_tokens, waits, requests, denied,
+             denier}
     stdout: beforeTool: {decision: allow | deny, reason, context, updatedInput}
             sessionStart, afterTool, agentStart, promptExpansion: {context}
-            agentStop, agentError, sessionEnded: dropped
+            agentStop, agentError, sessionEnded, toolDenied: dropped
 
 `agent` is null for the lead; a subagent's `id` is null when its agent gives
 none, and its `role` null when its agent names none. Its `prompt` is the text
@@ -105,20 +106,33 @@ ending, its `agent` null and its `reason` one of the vocabulary's
 `null` when unknown. None of these has a tool, so none has `tool`, `input` or
 `output`.
 
+`toolDenied` is a tool call that was blocked, one event per blocker, its
+`call` the call's id and its `reason` that blocker's own text. `denied` is
+the call as the agent asked for it, a shell call's whole command or the
+harness's own name of any other tool, never that one's input. `denier` is a
+beforeTool hook that denied, or the harness's own reviewer: it denied, by
+`rule` when it names one, gave no verdict, or could not be reached:
+
+    denied: {type: shell, command} | {type: other, tool_name}
+    denier: {type: guard, hook}
+            | {type: reviewer, verdict: denied, rule}
+            | {type: reviewer, verdict: no_verdict | unavailable}
+
 A sessionStart, afterTool, agentStart or promptExpansion hook only adds
 context: the session or subagent has started and the tool has run, so there
 is nothing left to deny or rewrite, and a typed skill is the person's own
 request, which no hook refuses. Each kind of event has its own result type,
-so a deny there cannot even be built. An agentStop, agentError or
-sessionEnded hook runs for its effect alone: the agent has stopped, or the
-session ended, so the backend hands no context on and what the hook prints is
-dropped.
+so a deny there cannot even be built. An agentStop, agentError, sessionEnded
+or toolDenied hook runs for its effect alone: the agent has stopped, the
+session ended, or the agent has its answer, so the backend hands no context
+on and what the hook prints is dropped.
 
 An agent's backend translates its own hook format to an `Event`, hands it to
 `dispatch_verdict` or `dispatch_note` with the hooks declared for that event,
-and translates the result back. So every backend runs the same hooks in the
-same order with the same outcome, whatever its own hooks do with order or
-parallelism.
+and translates the result back. Once the agent has its answer, the backend
+hands what was denied to `record_denials`. So every backend runs the same
+hooks in the same order with the same outcome, whatever its own hooks do with
+order or parallelism.
 
 The names an event, tool or source can take are `vocabulary.json`'s, which the
 Nix declarations read too; a test holds the enums below to it.
@@ -128,8 +142,10 @@ import json
 import os
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from functools import reduce
 from pathlib import Path
@@ -150,6 +166,10 @@ ModelId = NewType("ModelId", str)
 ProviderName = NewType("ProviderName", str)
 RequestId = NewType("RequestId", str)
 Effort = NewType("Effort", str)
+# The harness's own name of a tool, such as WebFetch.
+ToolName = NewType("ToolName", str)
+# The rule a harness's reviewer denied a call by, in its own words.
+RuleName = NewType("RuleName", str)
 
 
 class EventName(StrEnum):
@@ -161,6 +181,7 @@ class EventName(StrEnum):
     AGENT_STOP = "agentStop"
     AGENT_ERROR = "agentError"
     SESSION_ENDED = "sessionEnded"
+    TOOL_DENIED = "toolDenied"
 
 
 class Tool(StrEnum):
@@ -475,6 +496,79 @@ class SessionEnded:
     context_peak: int | None = field(default=None, kw_only=True)
 
 
+@dataclass(frozen=True, slots=True)
+class ShellCall:
+    """A denied shell call: its whole command."""
+
+    command: str
+
+
+@dataclass(frozen=True, slots=True)
+class OtherCall:
+    """A denied call of any other tool: its name alone, as its input may hold
+    a secret."""
+
+    tool: ToolName
+
+
+type DeniedCall = ShellCall | OtherCall
+
+
+@dataclass(frozen=True, slots=True)
+class Denied:
+    """The reviewer judged the call and refused it, by `rule` when it named
+    one."""
+
+    rule: RuleName | None
+
+
+@dataclass(frozen=True, slots=True)
+class NoVerdict:
+    """The reviewer ran and gave no verdict on the call."""
+
+
+@dataclass(frozen=True, slots=True)
+class Unavailable:
+    """The reviewer could not be reached."""
+
+
+type ReviewerVerdict = Denied | NoVerdict | Unavailable
+
+
+@dataclass(frozen=True, slots=True)
+class Guard:
+    """A beforeTool hook that denied, by its name in the manifest."""
+
+    hook: HookName
+
+
+@dataclass(frozen=True, slots=True)
+class Reviewer:
+    """The harness's own reviewer of its agents' calls, such as auto mode."""
+
+    verdict: ReviewerVerdict
+
+
+type Denier = Guard | Reviewer
+
+
+@dataclass(frozen=True, slots=True)
+class ToolDenied:
+    """A tool call was blocked: one event per blocker, `reason` that one's own
+    text."""
+
+    session: SessionId
+    cwd: Path
+    caller: Caller
+    denied: DeniedCall
+    denier: Denier
+    reason: str
+    harness: Harness = field(kw_only=True)
+    transcript: Path | None = field(default=None, kw_only=True)
+    launch_dir: Path | None = field(default=None, kw_only=True)
+    call: CallId | None = field(default=None, kw_only=True)
+
+
 type Event = (
     SessionStart
     | BeforeTool
@@ -484,9 +578,12 @@ type Event = (
     | AgentStop
     | AgentError
     | SessionEnded
+    | ToolDenied
 )
 
-# The events a hook cannot deny: it adds context, or at an end nothing.
+# The events `dispatch_note` runs hooks at before the agent is answered. No
+# hook can deny one: it adds context, or at an end nothing. ToolDenied is not
+# one: its hooks run only after the answer.
 type Observed = (
     SessionStart
     | AfterTool
@@ -547,19 +644,34 @@ type Manifest = Mapping[EventName, tuple[Hook, ...]]
 RESULT_FIELDS = frozenset({"decision", "reason", "context", "updatedInput"})
 NOTE_FIELDS = frozenset({"context"})
 
+# How long each toolDenied hook may run. Claude Code waits for the adapter to
+# exit and drops the answer of one past its own hook timeout, 600 s by
+# default, so keep this far below it.
+RECORD_LIMIT = timedelta(seconds=45)
+
+
+@dataclass(frozen=True, slots=True)
+class Denial:
+    """One hook's deny, before the verdicts join: `reason` is its own."""
+
+    hook: HookName
+    reason: str
+
 
 def dispatch_verdict(
     hooks: Sequence[Hook],
     event: BeforeTool,
     run: Callable[[Hook, BeforeTool], Verdict],
-) -> Verdict:
-    """Runs the hooks that match `event` in order and folds their verdicts.
+) -> tuple[Verdict, tuple[Denial, ...]]:
+    """Runs the hooks that match `event` in order and folds their verdicts;
+    beside the fold, each deny apart, in order.
 
     Each hook sees the input the hooks before it rewrote, and whether one of
     them denied the call. A deny does not stop the chain: every hook runs, so
     the agent learns every reason at once rather than one per retry.
     """
     verdict: Verdict = Allow()
+    denials: list[Denial] = []
     seen = event
     for hook in hooks:
         if not matches(hook, event):
@@ -567,7 +679,12 @@ def dispatch_verdict(
         result = run(hook, replace(seen, denied=isinstance(verdict, Deny)))
         verdict = combine_verdicts(verdict, result)
         seen = threaded(seen, result)
-    return verdict
+        match result:
+            case Deny(reason=reason):
+                denials.append(Denial(hook.name, reason))
+            case Allow():
+                pass
+    return verdict, tuple(denials)
 
 
 def dispatch_note(
@@ -576,6 +693,78 @@ def dispatch_note(
     """Runs the hooks that match `event` in order and joins their notes."""
     notes = (run(hook, event) for hook in hooks if matches(hook, event))
     return reduce(combine_notes, notes, Note())
+
+
+def record_denials(
+    manifest: Manifest,
+    build: Callable[[], Sequence[ToolDenied]],
+    limit: timedelta = RECORD_LIMIT,
+) -> None:
+    """Runs every toolDenied hook on each event `build` gives, all at once,
+    each for at most `limit`. Call it once the answer is flushed.
+
+    It never raises, and drops any fault, `build`'s too: the agent has its
+    answer, and an adapter that then exits non-zero would make OpenCode run
+    the denied call.
+    """
+    with suppress(Exception):
+        runs = [
+            (hook, event) for event in build() for hook in hooks_for(manifest, event)
+        ]
+        if not runs:
+            return
+        # A worker per run: a queued one would start past the limit.
+        with ThreadPoolExecutor(max_workers=len(runs)) as pool:
+            for hook, event in runs:
+                # Its fault stays in the future, so it stops no other run.
+                _ = pool.submit(run_recorder, hook, event, limit)
+
+
+def run_recorder(hook: Hook, event: ToolDenied, limit: timedelta) -> None:
+    """Runs one toolDenied hook for its effect alone. Its output goes to no
+    pipe, which a child it leaves behind could hold open past the limit."""
+    _ = subprocess.run(
+        hook.command,
+        input=emit_event(event),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        check=False,
+        timeout=limit.total_seconds(),
+    )
+
+
+def guard_denials(
+    event: BeforeTool, tool: ToolName, denials: Sequence[Denial]
+) -> tuple[ToolDenied, ...]:
+    """One event per hook that denied `event`, the call as the agent asked for
+    it, before any hook rewrote it. `tool` is the harness's name of its tool."""
+    denied = denied_call(event.tool, event.input, tool)
+    return tuple(
+        ToolDenied(
+            event.session,
+            event.cwd,
+            event.caller,
+            denied,
+            Guard(denial.hook),
+            denial.reason,
+            harness=event.harness,
+            transcript=event.transcript,
+            launch_dir=event.launch_dir,
+            call=event.call,
+        )
+        for denial in denials
+    )
+
+
+def denied_call(tool: Tool, tool_input: JsonObject, name: ToolName) -> DeniedCall:
+    """What a denied call tells: a shell call's command, else only `name`, the
+    harness's name of the tool."""
+    match tool_shape(tool, tool_input):
+        case Shell(cmd=command):
+            return ShellCall(command)
+        case OtherTool():
+            return OtherCall(name)
 
 
 def combine_verdicts(first: Verdict, second: Verdict) -> Verdict:
@@ -620,6 +809,7 @@ def matches(hook: Hook, event: Event) -> bool:
             | AgentStop()
             | AgentError()
             | SessionEnded()
+            | ToolDenied()
         ):
             return True
         case BeforeTool(tool=tool) | AfterTool(tool=tool):
@@ -702,6 +892,8 @@ def event_name(event: Event) -> EventName:  # noqa: PLR0911 - one return per eve
             return EventName.AGENT_ERROR
         case SessionEnded():
             return EventName.SESSION_ENDED
+        case ToolDenied():
+            return EventName.TOOL_DENIED
 
 
 def parse_manifest(text: str) -> Manifest:
@@ -928,9 +1120,35 @@ def parse_event(text: str) -> Event:  # noqa: PLR0911 - one return per event
                 launch_dir=parse_launch_dir(launch_dir),
                 context_peak=parse_count(peak),
             )
+        case {
+            "event": "toolDenied",
+            "session": str(session),
+            "cwd": str(cwd),
+            "agent": agent,
+            "harness": str(harness),
+            "transcript_path": transcript,
+            "launch_dir": launch_dir,
+            "lead_role": lead_role,
+            "call": None | str() as call,
+            "denied": denied,
+            "denier": denier,
+            "reason": str(reason),
+        }:
+            return ToolDenied(
+                SessionId(session),
+                Path(cwd),
+                parse_caller(agent, lead_role),
+                parse_denied_call(denied),
+                parse_denier(denier),
+                reason,
+                harness=Harness(harness),
+                transcript=parse_transcript(transcript),
+                launch_dir=parse_launch_dir(launch_dir),
+                call=None if call is None else CallId(call),
+            )
         case _:
             raise ValueError(
-                "not a sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError or sessionEnded event"
+                "not a sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError, sessionEnded or toolDenied event"
             )
 
 
@@ -1029,6 +1247,31 @@ def parse_denied(denied: Json) -> bool:
             return denied
         case _:
             raise ValueError(f"denied {denied!r} is not a boolean")
+
+
+def parse_denied_call(denied: Json) -> DeniedCall:
+    """Its error never shows the call: a command may hold a secret."""
+    match denied:
+        case {"type": "shell", "command": str(command)}:
+            return ShellCall(command)
+        case {"type": "other", "tool_name": str(tool)}:
+            return OtherCall(ToolName(tool))
+        case _:
+            raise ValueError("denied is no shell or other call")
+
+
+def parse_denier(denier: Json) -> Denier:
+    match denier:
+        case {"type": "guard", "hook": str(hook)}:
+            return Guard(HookName(hook))
+        case {"type": "reviewer", "verdict": "denied", "rule": None | str() as rule}:
+            return Reviewer(Denied(None if rule is None else RuleName(rule)))
+        case {"type": "reviewer", "verdict": "no_verdict"}:
+            return Reviewer(NoVerdict())
+        case {"type": "reviewer", "verdict": "unavailable"}:
+            return Reviewer(Unavailable())
+        case _:
+            raise ValueError(f"not a denier: {denier!r}")
 
 
 def parse_spawn_provider(model: Json, provider: Json) -> ProviderName | None:
@@ -1211,6 +1454,16 @@ def emit_event(event: Event) -> str:  # noqa: PLR0911 - one return per event
             return json.dumps(
                 common | {"reason": reason.value, "context_peak_tokens": peak}
             )
+        case ToolDenied(call=call, denied=blocked, denier=denier, reason=text):
+            return json.dumps(
+                common
+                | {
+                    "call": call,
+                    "denied": emit_denied_call(blocked),
+                    "denier": emit_denier(denier),
+                    "reason": text,
+                }
+            )
         case PromptExpansion(skill=skill, args=args):
             return json.dumps(common | {"skill": skill, "args": args})
         case AgentStop(
@@ -1284,6 +1537,7 @@ def caller(event: Event) -> Caller | None:
             | PromptExpansion()
             | AgentStop()
             | AgentError()
+            | ToolDenied()
         ):
             return event.caller
 
@@ -1337,6 +1591,28 @@ def emit_request(request: Request) -> Json:
             return counts | {"source": "hook", "effort": effort}
         case ByPlugin():
             return counts | {"source": "plugin", "effort": None}
+
+
+def emit_denied_call(denied: DeniedCall) -> Json:
+    match denied:
+        case ShellCall(command=command):
+            return {"type": "shell", "command": command}
+        case OtherCall(tool=tool):
+            return {"type": "other", "tool_name": tool}
+
+
+def emit_denier(denier: Denier) -> Json:
+    match denier:
+        case Guard(hook=hook):
+            return {"type": "guard", "hook": hook}
+        case Reviewer(verdict=verdict):
+            match verdict:
+                case Denied(rule=rule):
+                    return {"type": "reviewer", "verdict": "denied", "rule": rule}
+                case NoVerdict():
+                    return {"type": "reviewer", "verdict": "no_verdict"}
+                case Unavailable():
+                    return {"type": "reviewer", "verdict": "unavailable"}
 
 
 def emit_context_size(context: ContextSize | None) -> Json:
@@ -1465,8 +1741,6 @@ def parse_json(text: str) -> Json:
 # wire rather than on it. A backend builds the record and appends its line; no
 # hook sees it.
 
-ToolName = NewType("ToolName", str)
-
 
 @dataclass(frozen=True, slots=True)
 class ExitCode:
@@ -1515,6 +1789,16 @@ class OtherTool:
 
 
 type ToolShape = Shell | OtherTool
+
+
+def tool_shape(tool: Tool, tool_input: JsonObject) -> ToolShape:
+    """A shell call's command and background flag; a command that is no
+    string makes it a tool like any other."""
+    match tool, tool_input:
+        case Tool.SHELL, {"command": str(cmd)}:
+            return Shell(cmd, tool_input.get("run_in_background") is True)
+        case _:
+            return OtherTool()
 
 
 @dataclass(frozen=True, slots=True)

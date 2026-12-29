@@ -439,6 +439,7 @@ spawn_refused	1	{"reason":"at_cap"}
 spawn_refused	1	{"role":"engineer","reason":"draining"}
 spawn_refused	1	{"role":"researcher","reason":"not_ready"}
 spawn_refused	1	{"role":"reviewer","reason":"spawner_only"}
+spawn_refused	1	{"role":"verifier","reason":"off_brief"}
 spawned	1	{"kind":"tasked","child":"c1","worktree":"/wt/t1","task":"t1","breakdown":9}
 spawned	1	{"kind":"untasked","child":"c1","worktree":"/wt/c1"}
 spawning	1	{"task":"t1","breakdown":9}
@@ -556,3 +557,10 @@ page_out	1	{}
 page_refused	1	{}
 last_page_out	1	{}
 titled	1	{"title":"Add the title event"}
+decision	1	{"by":{"kind":"lead"},"words":"Kept SQLite"}
+decision	1	{"by":{"kind":"worker","role":"implementer"},"important":true,"words":"One table\nper fact"}
+tool_denied	1	{"agent":"a1b2","tool_call_id":"toolu_1","denied":{"kind":"shell","command":"git push"},"denier":{"kind":"guard","hook":"wait-guard"},"denial_reason":"that blocker's own text"}
+tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"denied","rule":"Push To Main"},"denial_reason":"no"}
+tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"denied"},"denial_reason":"no"}
+tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"no_verdict"},"denial_reason":"no"}
+tool_denied	1	{"denied":{"kind":"other","tool_name":"WebFetch"},"denier":{"kind":"reviewer","verdict":"unavailable"},"denial_reason":"no"}

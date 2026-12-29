@@ -22,8 +22,8 @@ import Processes.Hooks.Data.Derived.Call (
     Opened,
     Origin,
     Tool,
-    ToolCallId,
  )
+import Processes.Hooks.Data.Stored.Denial (DeniedCall, Denier, ToolCallId)
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind,
     SessionEndReason,
@@ -79,6 +79,11 @@ data HookEvent
       its main agent's requests sent, when the harness reports it.
       -}
       SessionEnd Call SessionEndReason (Maybe Natural)
+    | {- | The caller's tool call was blocked: the call as the agent asked for
+      it, one of its blockers, and that blocker's own text. A call several
+      block is one event for each.
+      -}
+      ToolDenied Call (Maybe ToolCallId) DeniedCall Denier Text
     deriving stock (Eq, Show)
 
 callOf :: HookEvent -> Call
@@ -91,6 +96,7 @@ callOf = \case
     AgentStop call _ _ _ _ _ -> call
     AgentError call _ _ -> call
     SessionEnd call _ _ -> call
+    ToolDenied call _ _ _ _ -> call
 
 {- | The model requests an agent's stop reported, and how many of its items
 were no request: counted, so an adapter's bug never reads as no usage.
@@ -109,6 +115,7 @@ eventName = \case
     AgentStop {} -> "agentStop"
     AgentError {} -> "agentError"
     SessionEnd {} -> "sessionEnded"
+    ToolDenied {} -> "toolDenied"
 
 {- | A payload's text values, by key. A key left out and one whose value is no
 text read the same: absent.

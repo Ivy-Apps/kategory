@@ -30,6 +30,7 @@ import Data.Traversable (for)
 import Engine.Graph.Flow (scopePath)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Run.Stored.Decision (decisionLine)
 import Engine.Run.Stored.Event (
     EngineEvent (SessionStarted, SpanBound, SpanEnded, SpanStarted),
     Session (..),
@@ -48,23 +49,24 @@ import Engine.Run.Stored.Span (
     Told (Told),
  )
 import Facts.Delivery.Api (Readiness (..))
-import Facts.Gaps.Api (Gap (..), GapEvent (Gapped), gapTextText)
+import Facts.Gaps.Api (Gap (..), GapEvent (Gapped), gapAreaText, gapTextText)
 import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (GoalInstruction),
     NoteEvent (Instructed),
  )
 import Facts.Planning.Api (Outcome (ResearchSpawned))
+import Facts.Questions.Api (Asking (..), Question (..), QuestionEvent (Asked))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Chief.Api qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
 import Processes.Handbacks.Api (Refusal (NoArea, NoToken, Why))
-import Processes.Hooks.Api (Observation (HandbackRefused))
+import Processes.Hooks.Api (Observation (DecisionMade, HandbackRefused))
 import Run.Event (
     Envelope (..),
-    Event (Observed, OfEngine, OfGap, OfNote),
+    Event (Observed, OfEngine, OfGap, OfNote, OfQuestion),
     tookIn,
  )
 import Run.Event qualified as Event
@@ -80,6 +82,7 @@ import Shared.Stored.Id (
     SpanId (..),
     runIdText,
  )
+import Shared.Stored.QId (qidText)
 import Shared.Stored.StepArtifact (Branch (..), Sha)
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Trigger (StartSource (Startup), Trigger (..))
@@ -479,6 +482,78 @@ spec = describe "state-hook over the doubles" $ do
                         [(gap.reporter, gapTextText gap.text) | OfGap (Gapped gap) <- events]
                             `shouldBe` [(AgentRole "ci-fixer", "the CI log is cut")]
 
+            let byHook report world =
+                    hook world "handback" (handedBackBy "implementer" "a1" report)
+                byPipe report world =
+                    stateIn world (encodeUtf8 report) ["handback", "implementer", "--slice", "s1"]
+                noted = "Gap: harness tool papercut slow grep\nDecided: kept SQLite\n" :: Text
+                refusedReport = "READY done\nTouches: kernel src\n" <> noted
+                linesIn events =
+                    [ gapAreaText gap.area <> ": " <> gapTextText gap.text
+                    | OfGap (Gapped gap) <- events
+                    ]
+                        <> [decisionLine decision | Observed (DecisionMade decision) <- events]
+            for_
+                [ ("the hook, then the hook", byHook, byHook)
+                , ("the hook, then the lead's pipe", byHook, byPipe)
+                , ("the lead's pipe, then the lead's pipe", byPipe, byPipe)
+                ]
+                $ \(routes, refusedBy, retriedBy) ->
+                    it
+                        ("logs a refused hand-back's lines, and its retry's new one alone, by " <> routes)
+                        $ \world -> do
+                            sliceBound world
+                            before' <- logged world
+
+                            _ <- refusedBy refusedReport world
+                            refused <- map (.event) <$> logged world `gainedSince` before'
+                            _ <-
+                                retriedBy
+                                    ("READY done\n" <> noted <> "Decided IMPORTANT: no cache\n")
+                                    world
+                            both <- map (.event) <$> logged world `gainedSince` before'
+
+                            let once = ["implement_slice: slow grep", "by worker implementer: kept SQLite"]
+                            (linesIn refused, linesIn both)
+                                `shouldBe` (once, once <> ["by worker implementer, important: no cache"])
+
+            it "tells a blank Decided: line's fix, logging nothing for it" $ \world -> do
+                sliceBound world
+
+                said <- byHook "READY done\nDecided:\n" world
+                events <- map (.event) <$> logged world
+
+                linesIn events `shouldBe` []
+                contextOf said
+                    `shouldSatisfy` any
+                        ("state: fix: state record decision '<words>'" `Text.isInfixOf`)
+
+            it "names a question by its own row, past the lines logged before it" $ \world -> do
+                sliceBound world
+
+                _ <- byHook ("NEEDS_DECISION stuck: two stores\n" <> noted) world
+                envelopes <- logged world
+
+                [ (qidText asking.question.qid, tshow envelope.seq)
+                  | envelope <- envelopes
+                  , OfQuestion (Asked asking _) <- [envelope.event]
+                  ]
+                    `shouldSatisfy` \case
+                        [(qid, seq')] -> (":" <> seq') `Text.isSuffixOf` qid
+                        _ -> False
+
+            it "logs the same line of two roles piped with no agent id, once each" $ \world -> do
+                _ <- tenXAtFanOutOf world [plainTask "t1" []]
+                before' <- logged world
+
+                for_ ["ci-fixer", "fixer", "fixer"] $ \role ->
+                    succeeded
+                        =<< stateIn world "READY fixed\nDecided: kept SQLite\n" ["handback", role]
+                events <- map (.event) <$> logged world `gainedSince` before'
+
+                linesIn events
+                    `shouldBe` ["by worker ci-fixer: kept SQLite", "by worker fixer: kept SQLite"]
+
             it "refuses a fixer's hand-back in an engineer run at a step no fixer runs" $ \world -> do
                 implementing world
                 agentBound world "fixer" "f1"
@@ -636,21 +711,23 @@ spec = describe "state-hook over the doubles" $ do
                         length after `shouldBe` length before'
 
                 it
-                    "logs no gap again by the fallback for a child that handed back already"
+                    "logs a line new in the fallback for a child that handed back already, once"
                     $ \world -> do
                         engineer <- reviewSpawned world
                         child <- childReviewed world engineer
                         before' <- logged world
 
-                        _ <-
+                        replicateM_ 2 $
                             succeeded
                                 =<< reviewPiped
                                     world
                                     child
                                     "READY\nReviewed.\nGap: harness tool papercut the review tool is slow\n"
 
-                        after <- logged world
-                        length after `shouldBe` length before'
+                        gained <- map (.event) <$> logged world `gainedSince` before'
+                        [gapTextText gap.text | OfGap (Gapped gap) <- gained]
+                            `shouldBe` ["the review tool is slow"]
+                        length gained `shouldBe` 1
 
                 it
                     "takes the lead's fallback for a child that handed back already as done"
@@ -1198,9 +1275,9 @@ spec = describe "state-hook over the doubles" $ do
                 _ <- drive world [Record ["fuel.set", "balanced"]]
                 agentBound world "implementer" "a1"
                 before' <- logged world
-                let byWorker = KeyMap.insert "agent" (subagentOf "implementer" "a1")
+                let byWorker = byAgent (subagentOf "implementer" "a1")
 
-                said <- hook world "spawn" (editedEvent byWorker (spawnedAs "explorer" "a2"))
+                said <- hook world "spawn" (byWorker (spawnedAs "explorer" "a2"))
 
                 new <- logged world `gainedSince` before'
                 (said.code, said.out) `shouldBe` (0, [])
@@ -2038,22 +2115,6 @@ spec = describe "state-hook over the doubles" $ do
 
                 after <- logRows world
                 after `shouldBe` before'
-
--- | 'sliceSpawned', the implementer bound.
-sliceBound :: IORef World -> IO ()
-sliceBound world = do
-    sliceSpawned world
-    hookSucceeds world "bind" (spawnResult "implementer")
-
--- | 'implementing', slice s1's implementer @a1@ spawned, its spawner's bind yet to come.
-sliceSpawned :: IORef World -> IO ()
-sliceSpawned world = do
-    implementing world
-    hookSucceeds world "spawn" (spawnedSlice "s1")
-
--- | A Balanced engineer run at its implement step, slice s1 there to build.
-implementing :: IORef World -> IO ()
-implementing world = void $ drive world (Record ["fuel.set", "balanced"] : atImplement)
 
 -- | Binds session @s1@'s agent, @main@ for the session itself, to this run.
 boundTo :: IORef World -> FilePath -> Text -> IO ()

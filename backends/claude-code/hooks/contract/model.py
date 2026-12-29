@@ -66,6 +66,9 @@ HANDBACK_MESSAGE = "PROBE-HANDBACK"
 # A call the probe's settings allow that fails: the client sends a
 # PostToolUseFailure for it, its error's first line the exit code.
 FAILING_COMMAND = "cd missing"
+# A scripted call no rule allows, which the mock's classifier blocks: the
+# client sends a PermissionDenied for it.
+BLOCKED_COMMAND = "make probe-blocked"
 # Every request id the mock sends starts with it.
 REQUEST_ID_PREFIX = "req_011CProbe"
 
@@ -127,15 +130,16 @@ def spawn(subagent_type: str, description: str, prompt: str) -> ToolUse:
     )
 
 
-# The two conversations, one turn per request. Each Bash call is one the
-# probe's settings allow, and the lead spawns in the foreground, so the run
-# needs no permission prompt and ends when the lead does.
+# The conversations, one turn per request. Each Bash call but BLOCKED_COMMAND is
+# one the probe's settings allow, and the lead spawns in the foreground, so the
+# run needs no permission prompt and ends when the lead does.
 SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
     Speaker.LEAD: (
         bash(ORIGINAL_COMMAND),
         bash("cd sub"),
         bash("pwd"),
         bash(FAILING_COMMAND),
+        bash(BLOCKED_COMMAND),
         spawn(SUBAGENT_TYPE, "Probe the subagent's hooks", "Run the probe."),
         spawn(FAILING_SUBAGENT_TYPE, "Probe a subagent's failure", "Fail on purpose."),
         spawn(SUBLEAD_TYPE, "Probe a subagent's resume", "Resume your subagent."),
@@ -145,6 +149,7 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
         bash("pwd"),
         bash("cd .."),
         bash("pwd"),
+        bash(BLOCKED_COMMAND),
         ToolUse("SubagentHandback", {"message": HANDBACK_MESSAGE}),
     ),
     # It waits for the resume inside its turn: one that ends its turn
@@ -192,7 +197,9 @@ class Seen:
 def reply(request: dict[str, Json]) -> Turn | Unscripted | Rejected:
     match speaker(request):
         case Speaker.CLASSIFIER:
-            return ALLOW if unscripted_call(request) is None else BLOCK
+            scripted_block = BLOCKED_COMMAND in judged_call(request)
+            unscripted = unscripted_call(request) is not None
+            return BLOCK if scripted_block or unscripted else ALLOW
         case Speaker.COMPACT:
             return SUMMARY
         case Speaker.FAILING_SUBAGENT:
@@ -253,15 +260,20 @@ def unscripted_call(request: dict[str, Json]) -> str | None:
     hand-back message after a prefix, with the tag the probe's hook appended.
     So a call is scripted when a scripted call of its tool has an input value
     that ends its untagged summary."""
-    transcript = text_of(request.get("messages")).partition("<transcript>")[2]
-    entries = transcript.partition("</transcript>")[0].splitlines()
-    call = next((entry for entry in reversed(entries) if entry), "")
+    call = judged_call(request)
     match cast("Json", json.loads(call)) if call.startswith("{") else None:
         case {**entry} if len(entry) == 1:
             [(name, summary)] = entry.items()
             return None if scripted(name, untagged(str(summary))) else call
         case _:
             return call or "<no call in the classifier's transcript>"
+
+
+def judged_call(request: dict[str, Json]) -> str:
+    """The transcript's last entry, a JSON line, or "" when it holds none."""
+    transcript = text_of(request.get("messages")).partition("<transcript>")[2]
+    entries = transcript.partition("</transcript>")[0].splitlines()
+    return next((entry for entry in reversed(entries) if entry), "")
 
 
 def scripted(name: str, summary: str) -> bool:

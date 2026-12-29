@@ -24,6 +24,7 @@ import Shared.Effects.FileSystem (
     WorkDir (..),
     WrFileSystem (..),
  )
+import Shared.Effects.Impl.PrivateDirectory (createPrivateDirectory)
 import Shared.Stored.Artifact (absPath, absPathText)
 import System.Directory (
     createDirectoryIfMissing,
@@ -135,6 +136,7 @@ written here = \case
     WriteNew path bytes -> linkNew (here path) bytes
     RemoveFile path -> orIfAbsent () (Directory.removeFile (here path))
     CreateDirectory path -> createDirectoryIfMissing True (here path)
+    CreatePrivateDirectory path -> createPrivateDirectory (here path)
 
 {- | Replace the file's text by a rename. The temp file is in the same
 directory, so the rename stays on one file system.

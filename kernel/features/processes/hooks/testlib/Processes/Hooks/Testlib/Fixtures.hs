@@ -36,6 +36,7 @@ import Facts.Usage.Api qualified as Usage
 import Processes.Hooks.Data.Derived.Call
 import Processes.Hooks.Data.Derived.Event
 import Processes.Hooks.Data.Derived.Job
+import Processes.Hooks.Data.Stored.Denial (ToolCallId (..))
 import Processes.Hooks.Data.Stored.Observation (WatchdogWait)
 import Processes.Hooks.View.Event (fieldsOf)
 import Run.Testlib.ObservationGen (aWait)

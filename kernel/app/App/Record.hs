@@ -58,8 +58,10 @@ import Engine.Graph.Step (EventName (..), builtEvent, eventText)
 import Engine.Graph.Stored.AgentRole (roleText)
 import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
+import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (Decision))
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (AgentGone (..))
+import Engine.Run.Stored.Weight (Weight (..))
 import Facts.Delivery.Api (Outcome (..), Sing (..))
 import Facts.Gaps.Api (
     Evidence (..),
@@ -116,7 +118,7 @@ import Facts.Workgraph.Api (
 import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
 import Run.Commands (reviewPlanDone, triageDone)
-import Run.Event (Event (..), tookIn)
+import Run.Event (Event (..), decisionEvent, tookIn)
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
 import Run.Strictness (Strictness (..), byHand)
@@ -563,6 +565,21 @@ recordables =
             [] -> Left "the gap"
             gap -> Filing <$> draftOf (Text.unwords gap) a
     , instructed
+    , atRoot
+        $ recordable
+            "decision"
+            "'<words>'"
+            []
+            [Flag "important" "" Switch]
+        $ \a ->
+            maybe
+                (Left "the decision's words")
+                ( Right
+                    . Plain
+                    . decisionEvent
+                    . Decision Lead (if switched "important" a then Important else Routine)
+                )
+                (parseVerbatim (Text.unwords a.positional))
     , atRoot
         $ recordable
             "user_needed"

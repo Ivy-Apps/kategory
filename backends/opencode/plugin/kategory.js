@@ -71,6 +71,8 @@
 // - No response_model: a message's model is the one OpenCode asked for.
 // - No sessionEnded: OpenCode 2.5.1 has no event when a session ends.
 // - No promptExpansion: OpenCode 2.5.1 has no hook for a typed command.
+// - toolDenied only for our own hooks' denials: OpenCode has no hook for its
+//   own.
 // - A headless lead's agentError may be lost: a failure comes only as
 //   session.execution.failed, an event no hook waits for, and `run` exits
 //   about 25 ms later, often before the event loop below hands it on.

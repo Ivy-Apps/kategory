@@ -2,7 +2,6 @@
 module Processes.Hooks.Data.Derived.Call (
     Call (..),
     Caller (..),
-    ToolCallId (..),
     Origin (..),
     originName,
     Earlier (..),
@@ -46,12 +45,6 @@ instance HasField "agent" Call (Maybe Agent) where
     getField call = case call.caller of
         Root _ -> Nothing
         SpawnedAgent agent -> Just agent
-
-{- | The harness's id of one tool call (OpenTelemetry's
-@gen_ai.tool.call.id@): a spawn's before and after events share it.
--}
-newtype ToolCallId = ToolCallId Text
-    deriving stock (Eq, Show)
 
 {- | Who made a tool's call, as the wire's @origin@ names it: the agent
 itself (@agent@, the wire's default), or the harness's spawner tool

@@ -24,7 +24,7 @@ import App.Record (Recording (..))
 import App.Render qualified as Render
 import App.Route qualified as Route
 import App.Search qualified as Search
-import App.Shell.Artifacts (ending, readAt, registerArtifact, rereadable)
+import App.Shell.Artifacts (readAt, registerArtifact, rereadable)
 import App.Shell.Autonomous (chiefSwitchesMode)
 import App.Shell.ChiefArchive (chiefArchive, chiefArchiveDead)
 import App.Shell.ChiefGitHub (chiefCloseIssue, chiefMerge)
@@ -47,7 +47,7 @@ import App.Shell.ChiefStart (
  )
 import App.Shell.Commit (LockedRun (..), Output (..))
 import App.Shell.Gather (sliceCounts)
-import App.Shell.Handback (aheadOfWorked, commandEnding, pipedPlan)
+import App.Shell.Handback (aheadOfWorked, commandEnding, pipedIn)
 import App.Shell.Handover (
     awaitResumes,
     handOver,
@@ -62,6 +62,7 @@ import App.Shell.HookAnswer (
     begunText,
     bindAnswer,
     boundGate,
+    denialLogged,
     spawnUnadmitted,
     unboundGate,
     wantAnswer,
@@ -91,6 +92,7 @@ import App.Shell.Program (
     usageOut,
  )
 import App.Shell.Reading (
+    decisionsBlock,
     dump,
     rendered,
     resumedPage,
@@ -137,7 +139,7 @@ import Data.Text.Encoding (decodeUtf8)
 import Effectful (Eff)
 import Effectful.Exception (try)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
-import Engine.Store.Query (boundsAt)
+import Engine.Store.Query (DecisionsForm (..), boundsAt)
 import Facts.Review.Api (Tiered (..), lockedNames, lockedReviewers)
 import Facts.Workgraph.Api (Retrying (..), SliceMove (..))
 import Processes.Chief.Api (ChiefStep (..))
@@ -263,6 +265,8 @@ jobReply steps name input call job = case job of
     Ends end -> replyOf job <$> agentsEnded steps input call end
     -- Another session than chief's refuses it: the usual case, and told to nobody.
     Sends sent -> NoReply <$ chiefSent call.session sent
+    -- The call is answered already, so a run that refuses the row is told to nobody.
+    Records denial -> NoReply <$ denialLogged steps call denial
 
 execute :: (Shell es) => Steps -> Command -> Eff es (Either Failure Told)
 execute steps = \case
@@ -302,6 +306,12 @@ execute steps = \case
     ReportUsage range run groups ->
         saying $
             Clock.now >>= \at -> Right <$> Log.usageReport (boundsAt at range) run groups
+    ReportFriction since ->
+        saying $ Clock.now >>= \at -> Right <$> Log.frictionReport at since
+    ReportDecisions form ->
+        saying $ case form of
+            DecisionsTable window -> Right <$> Log.decisionsReport window
+            DecisionsBlock run -> decisionsBlock run
     Search words' window ->
         saying $
             Right
@@ -378,7 +388,7 @@ handedBackHere steps role child worked = runExceptT $ do
     let piped = PipedIn {role, child, worked, message}
     (out, ended) <-
         ExceptT . fmap orNoRun . appendingOn . endedBy $ \stamp run ->
-            ending again [] stamp run (pipedPlan steps piped ahead (LockedRun stamp run))
+            pipedIn steps again piped ahead (LockedRun stamp run)
     lift $ (out.text <>) <$> maybe (pure "") runWorktreesRemoved ended
 
 -- | A slice's merge recorded with its changed lines. When they are unknown, why is told first.

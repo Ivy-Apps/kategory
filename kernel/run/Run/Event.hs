@@ -20,6 +20,7 @@ module Run.Event (
     tookEvent,
     launches,
     labelsOf,
+    decisionEvent,
     isObservation,
     artifactsOf,
     instructionsOf,
@@ -38,6 +39,7 @@ import Data.Text (Text)
 import Data.Time (UTCTime)
 import Engine.Graph.Flow (ScopePath, qualifyEvent)
 import Engine.Graph.Step (EventName, Outcome, eventText)
+import Engine.Run.Stored.Decision (Decision)
 import Engine.Run.Stored.Event (
     AgentLaunch (..),
     EngineEvent (..),
@@ -74,7 +76,10 @@ import Processes.Chief.Data.Stored.Event (ChiefEvent, chiefEventType)
 import Processes.Handover.Data.Stored.Handout (Handout, handoutType)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (SelfResume, selfResumeType)
-import Processes.Hooks.Data.Stored.Observation (Observation, observationType)
+import Processes.Hooks.Data.Stored.Observation (
+    Observation (DecisionMade),
+    observationType,
+ )
 import Run.Catalog (AnyOutcome, KnownLayer, outcome, outcomeEvent)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (AbsPath, Artifact)
@@ -132,7 +137,7 @@ data Event
       Took ScopePath AnyOutcome
     | -- | The agent hands the run over to a fresh one, and why.
       HandedOver Handover
-    | -- | What the harness saw, logged only: the fold takes it as a no-op ("Processes.Hooks.Data.Stored.Observation").
+    | -- | What the harness saw or an agent decided, logged only: the fold takes it as a no-op ("Processes.Hooks.Data.Stored.Observation").
       Observed Observation
     | -- | A step of a self-resume, logged only: the fold takes it as a no-op ("Processes.Handover.Data.Stored.SelfResume").
       SelfResumed SelfResume
@@ -260,7 +265,11 @@ labelsOf = \case
     Chief _ -> mempty
     Roadmap _ -> mempty
 
--- | Whether the event is what the harness saw ('Observed'): it changes nothing the run knows.
+-- | The line that logs a design decision.
+decisionEvent :: Decision -> Event
+decisionEvent = Observed . DecisionMade
+
+-- | Whether the event is only told ('Observed'), as what the harness saw or a decision: it changes nothing the run knows.
 isObservation :: Event -> Bool
 isObservation = \case
     Observed _ -> True

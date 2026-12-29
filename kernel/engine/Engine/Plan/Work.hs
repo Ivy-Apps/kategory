@@ -113,7 +113,6 @@ module Engine.Plan.Work (
     spawned,
     resumed,
     triaged,
-    weighed,
     handedBack,
     gone,
     restarted,
@@ -183,7 +182,6 @@ import Engine.Run.Stored.Span (
     Told,
     toldWord,
  )
-import Engine.Run.Stored.Weight (Weight (Routine))
 import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (AbsPath, absPath, absPathText)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
@@ -369,10 +367,8 @@ events name it beside the node.
 data Breakdown a = Breakdown {seq :: Natural, nodes :: NonEmpty a}
     deriving stock (Eq, Show)
 
-{- | A child run, its hand-backs, oldest first, the weightiest ruling the
-lead made on its questions, and where its agent is.
--}
-data ChildRun = ChildRun {child :: Child, said :: [Heard], ruled :: Weight, agent :: ChildAgent}
+-- | A child run, its hand-backs, oldest first, and where its agent is.
+data ChildRun = ChildRun {child :: Child, said :: [Heard], agent :: ChildAgent}
     deriving stock (Eq, Show)
 
 {- | A child's agent is a subagent of the lead's session: it lives, at work
@@ -1136,7 +1132,7 @@ spawned kind stamp asking child work = case kind.childNode child of
     Untasked -> joining work <$ new
   where
     new = for_ (lookupChild work child.run) $ \_ -> Left (SpawnedTwice child.run)
-    joining before = before {children = before.children <> [ChildRun child [] Routine InSession]}
+    joining before = before {children = before.children <> [ChildRun child [] InSession]}
 
 {- | A new child may take the node: no child of it runs on, its last child's
 stop is triaged, and no question of its children is open (@asking@).
@@ -1239,14 +1235,6 @@ triaged run work = work {children = map mark work.children}
             | childRun.child.run == run ->
                 childRun {said = reverse (TriagedStop stop : before)}
         _ -> childRun
-
--- | The lead ruled on a question of this child, at this weight.
-weighed :: RunId -> Weight -> Work i a s n -> Work i a s n
-weighed run weight work = work {children = map weigh work.children}
-  where
-    weigh childRun
-        | childRun.child.run == run = childRun {ruled = max weight childRun.ruled}
-        | otherwise = childRun
 
 -- | A child's hand-back: its node has no worker at work until the lead sends one.
 handedBack ::

@@ -2,7 +2,7 @@ module Facts.Questions.View.LinesSpec (spec) where
 
 import Data.Text qualified as Text
 import Engine.Run.Rung (Rung (..))
-import Engine.Run.Stored.Weight (Weight (..))
+import Engine.Run.Stored.Weight (Weight (..), byWeight)
 import Facts.Questions.Data.Derived.Routing (Delivery (..))
 import Facts.Questions.Data.Derived.Ruling (Ruling)
 import Facts.Questions.Data.Stored.Question (
@@ -38,7 +38,7 @@ spec = describe "Facts.Questions.View.Lines" $ do
 
     it "writes a hand-back's first line, its run, then a line per ruling" $
         fmap
-            (\ruling -> handback "READY https://example.test/pr/1" (runId "r7f2") [] [ruling])
+            (\ruling -> handback "READY https://example.test/pr/1" (runId "r7f2") [ruling])
             (rule (Up TheUser) Orchestrator Security (asking Security) based)
             `shouldBe` Right
                 "READY https://example.test/pr/1\nRun: r7f2\nRuling r7f2:3 Security: yes - reversible - an hour - basis: obvious: the user named the key\n"
@@ -46,7 +46,7 @@ spec = describe "Facts.Questions.View.Lines" $ do
     it
         "lists a hand-back's IMPORTANT rulings first, marked, each weight in its order"
         $ fmap
-            (handback "READY ref" (runId "r7f2") [])
+            (handback "READY ref" (runId "r7f2"))
             ( traverse
                 (\(n, weight) -> rule (Up TheUser) Orchestrator Pick (pick n) reversible {weight})
                 [(1, Routine), (2, Important), (3, Routine), (4, Important)]
@@ -67,12 +67,13 @@ spec = describe "Facts.Questions.View.Lines" $ do
         $ do
             rulings <- forAll (Gen.list (Range.linear 0 6) genRuling)
             let weighing weight = filter ((== weight) . (.proposal.weight))
-                weights = map (.proposal.weight) (byWeight rulings)
+                ordered = byWeight (.proposal.weight) rulings
+                weights = map (.proposal.weight) ordered
             cover
                 10
                 "both weights"
                 (all (not . null . (`weighing` rulings)) [Routine, Important])
-            map (`weighing` byWeight rulings) [Important, Routine]
+            map (`weighing` ordered) [Important, Routine]
                 === map (`weighing` rulings) [Important, Routine]
             assert (and (zipWith (>=) weights (drop 1 weights)))
 
@@ -80,7 +81,7 @@ spec = describe "Facts.Questions.View.Lines" $ do
         question <- forAll genQuestion
         ruling <- forAll genRuling
         assert . not . Text.any breaksLine . questionLine $ question
-        let handbackLines = Text.lines (handback "READY ref" (runId "r7f2") [] [ruling])
+        let handbackLines = Text.lines (handback "READY ref" (runId "r7f2") [ruling])
         length handbackLines === 3
         filter (Text.any breaksLine) handbackLines === []
   where

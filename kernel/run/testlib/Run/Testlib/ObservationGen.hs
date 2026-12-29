@@ -1,6 +1,7 @@
 -- | Generators of what hooks and hand-backs observe of a run.
 module Run.Testlib.ObservationGen (
     genObservation,
+    genDenial,
     genWakeDecision,
     genQuiet,
     aWait,
@@ -13,6 +14,7 @@ module Run.Testlib.ObservationGen (
 import Data.Maybe (fromMaybe)
 import Data.Time (UTCTime (..), addUTCTime)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Testlib.DecisionGen (genDecision)
 import Engine.Testlib.SpanGen (genAgentRole)
 import Facts.Review.Testlib.FindingGen qualified as Review
 import Facts.Review.Testlib.ReviewerGen (genRepair)
@@ -27,6 +29,16 @@ import Processes.Handover.Data.Stored.SelfResume (
     Successor (..),
     Tokens (..),
  )
+import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
+    DeniedCall (..),
+    Denier (..),
+    GuardName (..),
+    RuleName (..),
+    ToolCallId (..),
+    ToolName (..),
+    Verdict (..),
+ )
 import Processes.Hooks.Data.Stored.Observation (
     FlagName (..),
     InputRepair (..),
@@ -38,11 +50,11 @@ import Processes.Hooks.Data.Stored.Observation (
     watchdogWait,
  )
 import Shared.Stored.HttpStatus (parseHttpStatus)
-import Shared.Stored.Id (SpanId (..))
+import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
 import Shared.Testlib.ArtifactGen (genSha)
 import Shared.Testlib.IdGen (genKey, genRunId, genTime)
 import Shared.Testlib.JsonGen (genIJsonNatural)
-import Shared.Testlib.TextGen (genNonBlank, genText)
+import Shared.Testlib.TextGen (genNonBlank, genText, genWildText)
 
 -- | Any observation, of every case.
 genObservation :: Gen Observation
@@ -69,8 +81,28 @@ genObservation =
             <$> genAgentRole
             <*> Review.genFindingId
             <*> genRepair
+        , DecisionMade <$> genDecision
+        , CallDenied <$> genDenial
         , InputRepaired <$> (InputRepair . FlagName <$> genText <*> genText <*> genText)
         ]
+
+-- | Any denial, of every case, its names rich in line breaks and control characters.
+genDenial :: Gen Denial
+genDenial =
+    Denial
+        <$> Gen.choice [pure Main, AgentKey . AgentId <$> genWildText]
+        <*> Gen.maybe (ToolCallId <$> genWildText)
+        <*> Gen.choice
+            [ ShellCall <$> genWildText
+            , OtherCall . ToolName <$> genWildText
+            ]
+        <*> Gen.choice
+            [ Guard . GuardName <$> genWildText
+            , Reviewer . Denied <$> Gen.maybe (RuleName <$> genWildText)
+            , pure (Reviewer NoVerdict)
+            , pure (Reviewer Unavailable)
+            ]
+        <*> genWildText
 
 -- | Any hand-back refusal, of every case.
 genHandbackRefusal :: Gen HandbackRefusal.Refusal

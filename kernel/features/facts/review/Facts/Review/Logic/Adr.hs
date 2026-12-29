@@ -31,14 +31,7 @@ module Facts.Review.Logic.Adr (
 ) where
 
 import Control.Applicative ((<|>))
-import Data.Char (
-    GeneralCategory (Format, LineSeparator, ParagraphSeparator),
-    generalCategory,
-    isControl,
-    isDigit,
-    isLetter,
-    isSpace,
- )
+import Data.Char (isDigit, isLetter, isSpace)
 import Data.List (find, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
@@ -50,6 +43,7 @@ import Data.Text qualified as Text
 import Facts.Review.Data.Stored.BodyKind (bodyCap)
 import Facts.Review.Logic.Conversation (leftOutLine)
 import Facts.Review.Logic.Log (shardPath)
+import Shared.Show (sanitize)
 import Shared.Stored.FilePath (Path, parsePath, pathText)
 import Shared.Stored.GitTree (
     BlobId (..),
@@ -360,17 +354,6 @@ statusOf lines'
 -- | adr-tools spells @superceded@; MADR and Nygard, the rest.
 droppingWords :: [Text]
 droppingWords = ["superseded", "superceded", "deprecated", "rejected"]
-
-{- | Text safe on one line of a prompt: control and format (bidi, zero
-width) characters and line separators stripped, white space folded to
-one space, at most 120 characters.
--}
-sanitize :: Text -> Text
-sanitize = Text.take 120 . Text.unwords . Text.words . Text.filter (not . unsafe)
-  where
-    unsafe c =
-        (isControl c && not (isSpace c))
-            || generalCategory c `elem` [Format, LineSeparator, ParagraphSeparator]
 
 -- | The file's name without @.md@, the title of an ADR with none.
 stem :: Path -> Text

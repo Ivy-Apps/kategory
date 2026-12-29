@@ -45,8 +45,8 @@ import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api qualified as Build
 import Facts.Workgraph.Api qualified as Fan
-import Processes.Hooks.Data.Derived.Call (ToolCallId)
 import Processes.Hooks.Data.Derived.Job (Spawn (..), Want (..))
+import Processes.Hooks.Data.Stored.Denial (ToolCallId)
 import Processes.Hooks.Logic.Binding (SpanLink (..))
 import Processes.Hooks.Logic.Role (atStep, inFlows, spawnedBeside)
 import Processes.Hooks.Logic.Source (spanStartedSource)
@@ -191,8 +191,8 @@ reviewerSpent state slot =
         <$> Reviewer.spent (State.fuelOf state) slot state.reviewers
 
 {- | A verifier spawned on a prompt the lead wrote itself, not its brief as
-printed, refused as it starts and never logged: the lead's own brief
-drops the gathered sources the verifier checks against.
+printed, refused as it starts and logged as 'OffBrief' in place of its span:
+the lead's own brief drops the gathered sources the verifier checks against.
 -}
 verifierUnbriefed :: Steps -> Spawn -> Maybe State.Refusal
 verifierUnbriefed steps spawn =

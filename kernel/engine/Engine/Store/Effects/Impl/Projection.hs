@@ -8,7 +8,6 @@ after it, and SQLite checks the keys at commit, so no table order is kept.
 -}
 module Engine.Store.Effects.Impl.Projection (
     refresh,
-    current,
     replace,
     insert,
     sqlData,

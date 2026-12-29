@@ -285,7 +285,7 @@ spec = stateSpec $ \bin hookBin -> do
                         `shouldReturn` ["request_model\tprovider_name", "claude-opus-5-5\tanthropic"]
 
             it
-                "store the requests each stop reports once, and report their tokens by role, model and effort"
+                "store the requests each stop reports once, and report their tokens by role, step, model and effort"
                 $ \repo -> do
                     _ <- leadRun bin hookBin repo []
                     -- Two stops of the lead, the second resending the first's requests.
@@ -306,10 +306,10 @@ spec = stateSpec $ \bin hookBin -> do
                                   ]
                                     <> by
                                 )
-                    report ["--by", "role,model,effort"]
-                        `shouldReturn` [ "role\tmodel\teffort\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
-                                       , "lead\tclaude-opus-5-5\thigh\t2408\t2200\t200\t0\t200\t130\t10\t1"
-                                       , "lead\tclaude-sonnet-5\tlow\t307\t0\t300\t100\t200\t40\t4\t1"
+                    report ["--by", "role,step,model,effort"]
+                        `shouldReturn` [ "role\tstep\tmodel\teffort\tinput\tcache_read\tcache_write\tcache_write_5m\tcache_write_1h\toutput\treasoning\testimated"
+                                       , "lead\tfuel\tclaude-opus-5-5\thigh\t2408\t2200\t200\t0\t200\t130\t10\t1"
+                                       , "lead\tfuel\tclaude-sonnet-5\tlow\t307\t0\t300\t100\t200\t40\t4\t1"
                                        ]
                     -- The differential: each request of the fixture once, by jq, frozen:
                     -- jq '[.[][]] | unique_by(.request_id) | map(select(.time < "2999-01-01T01:00:00.000Z"))

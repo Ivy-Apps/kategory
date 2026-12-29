@@ -3,8 +3,10 @@ module Shared.Show (
     counted,
     spanText,
     firstLine,
+    cut,
     clippedLine,
     onOneLine,
+    sanitize,
     controlsEscaped,
     utf8Bytes,
     prefixWithin,
@@ -17,7 +19,13 @@ module Shared.Show (
 import Data.Aeson (Value (String), encode)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
-import Data.Char (isControl, ord)
+import Data.Char (
+    GeneralCategory (Format, LineSeparator, ParagraphSeparator),
+    generalCategory,
+    isControl,
+    isSpace,
+    ord,
+ )
 import Data.Foldable (find)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -44,15 +52,18 @@ spanText limit = case minutes `divMod` 60 of
 firstLine :: String -> Text
 firstLine = Text.strip . Text.takeWhile (/= '\n') . Text.pack
 
+-- | A text's first @width@ characters, then @...@ when that left some out.
+cut :: Int -> Text -> Text
+cut width text = case Text.splitAt width text of
+    (shown, "") -> shown
+    (shown, _) -> shown <> "..."
+
 {- | A text's first line that is not blank, stripped and cut to a width in
 characters. A cut line ends in @...@, past the width.
 -}
 clippedLine :: Int -> Text -> Text
-clippedLine width = cut . fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
-  where
-    cut line = case Text.splitAt width line of
-        (shown, "") -> shown
-        (shown, _) -> shown <> "..."
+clippedLine width =
+    cut width . fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
 
 {- | A text whole on one line: each run of blanks and line breaks is one
 space. 'Data.Char.isSpace' misses NEL, LINE SEPARATOR and PARAGRAPH SEPARATOR,
@@ -61,6 +72,17 @@ which some renderers still break on.
 onOneLine :: Text -> Text
 onOneLine =
     Text.unwords . Text.words . Text.map (\c -> if breaksLine c then ' ' else c)
+
+{- | Text safe on one line of a prompt or a terminal: control and format (bidi, zero
+width) characters and line separators stripped, white space folded to
+one space, at most 120 characters.
+-}
+sanitize :: Text -> Text
+sanitize = Text.take 120 . Text.unwords . Text.words . Text.filter (not . unsafe)
+  where
+    unsafe c =
+        (isControl c && not (isSpace c))
+            || generalCategory c `elem` [Format, LineSeparator, ParagraphSeparator]
 
 {- | A text from outside that must not drive the reader's terminal (CWE-150):
 each control character but a tab and LF as the @\\x@ hex of its UTF-8 bytes.

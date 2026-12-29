@@ -68,8 +68,14 @@ import Engine.Run.Stored.Principal (
     Parent (..),
     Principal (ByRole),
  )
+import Engine.Run.Stored.Weight (byWeight)
 import Facts.Gaps.Api (gapShown)
-import Facts.Questions.Api (Question (..), byWeight, pendingLine, rulingLine)
+import Facts.Questions.Api (
+    Proposal (weight),
+    Question (..),
+    pendingLine,
+    rulingLine,
+ )
 import Facts.Questions.Api qualified as Question
 import Facts.Review.Api (
     Slot,
@@ -180,7 +186,7 @@ showRun steps g state logged =
                 ]
             <> section "reviewers:" (reviewerLines state)
             <> section "pending:" (pendingLines state)
-            <> section "rulings:" (foldMap ruled (byWeight state.rulings))
+            <> section "rulings:" (foldMap ruled (byWeight (.proposal.weight) state.rulings))
             <> section "answered:" (foldMap answered state.answers <> map snd later.alone)
             <> section
                 "labels:"

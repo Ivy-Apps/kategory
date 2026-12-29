@@ -5,20 +5,24 @@ module Processes.Handbacks.Data.Derived.Handback (
     Need (..),
     Typed (..),
     recorded,
+    LoggedLine (..),
+    UnloggedLine (..),
 ) where
 
 import Data.Set (Set)
 import Data.Text (Text)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Graph.Stored.Waiting (Waiting)
 import Engine.Run.Stored.Span qualified as Event (HandoverReason)
-import Facts.Gaps.Api (GapLine)
+import Engine.Run.Stored.Weight (Weight)
+import Facts.Gaps.Api (Gap, GapText)
 import Facts.Questions.Api (Question)
 import Numeric.Natural (Natural)
 import Run.Event (Event)
 import Shared.Stored.Fuel (Area)
 import Shared.Stored.Id (RunId)
 import Shared.Stored.StepArtifact (Sha)
-import Shared.Stored.Text (OneLine)
+import Shared.Stored.Text (OneLine, Verbatim)
 
 data Handback = Handback
     { token :: Maybe Token
@@ -38,8 +42,6 @@ data Handback = Handback
     has it: a successor takes it on. A line that says none ('Shared.Stored.StepArtifact.nonNone') is
     no line: nothing is left.
     -}
-    , gaps :: [GapLine]
-    -- ^ Every @Gap:@ line, in order: unlike the other trailers, each one counts.
     , important :: [Text]
     -- ^ Every @Ruling IMPORTANT@ line past its mark, in order: the run's rulings the user should see.
     }
@@ -75,3 +77,14 @@ data Typed = Typed {events :: [Event], untriaged :: Maybe OneLine}
 -- | These events, with nothing to triage.
 recorded :: [Event] -> Typed
 recorded events = Typed events Nothing
+
+-- | What a hand-back's line logs, whatever its step makes of the hand-back.
+data LoggedLine
+    = LoggedGap Gap
+    | -- | What a worker of this role decided.
+      LoggedDecision AgentRole Weight Verbatim
+    deriving stock (Eq, Show)
+
+-- | A line that means to log and logs nothing: its hand-back is still taken, and recording it prints the fix.
+data UnloggedLine = MalformedGap GapText | BlankDecision
+    deriving stock (Eq, Show)

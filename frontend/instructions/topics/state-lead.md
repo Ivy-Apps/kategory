@@ -3,9 +3,13 @@
 A lead writes its run's log; a worker only hands back. These rules are the
 lead's part of that log.
 
-- Record each important fact and decision as it lands, so a fresh agent
-  resumes from the log alone: `state note --topic <t> --tier core|useful
-  "<text>"`, and `state requirement add --source <s> '<text>'`.
+- Record each important fact as it lands, so a fresh agent resumes from the
+  log alone: `state note --topic <t> --tier core|useful "<text>"`, and
+  `state requirement add --source <s> '<text>'`.
+- Decided something for the user? Log it in one line:
+  `state record decision '<words>'`, never `Decided:`. Add `--important` if
+  risky or hard to undo. A `state rule` and a worker's `Decided:` line are
+  logged already. Never an unfixed security hole: tell the user or your caller.
 
 ## Gaps
 
@@ -18,10 +22,10 @@ lead's part of that log.
   `similar: <run:seq> <score> <text>` with its
   `fix: state gap same <new> <root>`. Run it for a clear duplicate: the
   root's fix is then its fix.
-- A worker's `Gap:` lines are logged when its hand-back is recorded. A line
-  without a valid source is not logged: recording prints it with a fix
-  line: fill its slots and run it. Log one yourself only when that hand-back was not
-  recorded.
+- A worker's well-formed `Gap:` and `Decided:` lines are logged even when its
+  hand-back is refused. Log them yourself only when a strict run refused the
+  piped one. A malformed or blank line is not logged: a taken hand-back prints
+  it with a fix line: fill its slots and run it.
 - Refusals, overrides, voids and stuck questions are logged as events, not as
   gaps.
 - The idle wake `No run event for <n>m. Run state next.` is a feature, not a

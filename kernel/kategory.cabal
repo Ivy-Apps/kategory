@@ -74,6 +74,7 @@ library shared
     Shared.Effects.Impl.FileSystem
     Shared.Effects.Impl.Git
     Shared.Effects.Impl.Github
+    Shared.Effects.Impl.PrivateDirectory
     Shared.Effects.Impl.Random
     Shared.Effects.Random
     Shared.FixLine
@@ -154,9 +155,11 @@ library engine
     Engine.Plan.Work
     Engine.Run.Codec
     Engine.Run.Deadline
+    Engine.Run.DecidedLine
     Engine.Run.Rung
     Engine.Run.Stored.Child
     Engine.Run.Stored.Concern
+    Engine.Run.Stored.Decision
     Engine.Run.Stored.Event
     Engine.Run.Stored.Principal
     Engine.Run.Stored.Span
@@ -194,7 +197,6 @@ library engine
     , bytestring
     , containers
     , direct-sqlite
-    , directory
     , effectful
     , filepath
     , kategory:shared
@@ -264,8 +266,11 @@ library app
     App.ChiefHold
     App.Cli
     App.Command
+    App.Decisions
     App.Effects.Impl.Log
     App.Effects.Log
+    App.Friction
+    App.Friction.Window
     App.LineText
     App.Next
     App.Projections
@@ -328,6 +333,7 @@ library app
     App.Upgrader.Shell
     App.Upgrader.Tools
     App.Views
+    App.Views.Decisions
 
   other-modules:   Paths_kategory
   autogen-modules: Paths_kategory
@@ -602,6 +608,7 @@ library facts-review
     Facts.Review.View.PostPlan
     Facts.Review.View.Refusal
     Facts.Review.View.Render
+    Facts.Review.View.SafeText
     Facts.Review.View.Table
     Facts.Review.View.Workers
 
@@ -1054,6 +1061,7 @@ library processes-hooks
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
+    Processes.Hooks.Logic.Denied
     Processes.Hooks.Logic.Handback
     Processes.Hooks.Logic.Hook
     Processes.Hooks.Logic.LeadSkill
@@ -1082,6 +1090,7 @@ library processes-hooks
     , http-types
     , kategory:engine
     , kategory:facts-delivery
+    , kategory:facts-gaps
     , kategory:facts-planning
     , kategory:facts-review
     , kategory:facts-usage
@@ -1105,6 +1114,7 @@ library processes-hooks-stored
   hs-source-dirs:  features/processes/hooks/stored
   exposed-modules:
     Processes.Hooks.Data.Stored.Codec
+    Processes.Hooks.Data.Stored.Denial
     Processes.Hooks.Data.Stored.Observation
 
   build-depends:
@@ -1246,6 +1256,7 @@ library testlib
     , kategory:shared
     , network
     , text
+    , unix
     , zlib
 
 library shared-testlib
@@ -1289,6 +1300,7 @@ library engine-testlib
     Engine.Store.Testlib.Cells
     Engine.Store.Testlib.Doubles.Log
     Engine.Testlib.ChildGen
+    Engine.Testlib.DecisionGen
     Engine.Testlib.SpanGen
 
   build-depends:
@@ -1730,6 +1742,7 @@ library shared-tests
     Shared.Effects.GithubPostSpec
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
+    Shared.Effects.Impl.PrivateDirectorySpec
     Shared.Effects.RandomSpec
     Shared.Github.AnswerSpec
     Shared.LayoutSpec
@@ -1773,7 +1786,10 @@ library engine-tests
     Engine.Graph.CompactSpec
     Engine.Plan.WorkSpec
     Engine.Run.DeadlineSpec
+    Engine.Run.DecidedLineSpec
+    Engine.Run.Stored.DecisionSpec
     Engine.Run.Stored.EventSpec
+    Engine.Store.Effects.Impl.ConnectionSpec
     Engine.Store.PathSpec
     Engine.Store.QuerySpec
     Engine.Store.ReportSpec
@@ -1785,12 +1801,16 @@ library engine-tests
     , aeson
     , bytestring
     , containers
+    , filepath
     , hedgehog
     , hspec
     , hspec-hedgehog
     , kategory:engine
+    , kategory:engine-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , kategory:testlib
+    , temporary
     , text
     , time
 
@@ -1879,7 +1899,9 @@ library app-tests
     App.ChiefHoldSpec
     App.CodeSpec
     App.CommandSpec
+    App.DecisionsSpec
     App.Effects.LogSpec
+    App.FrictionSpec
     App.InlineSpec
     App.LineTextSpec
     App.NextGoldenSpec
@@ -1910,6 +1932,7 @@ library app-tests
     App.Shell.ChildReviewSpec
     App.Shell.CloseIssueSpec
     App.Shell.ContextSpec
+    App.Shell.DeniedSpec
     App.Shell.FeedbackSpec
     App.Shell.FixSpec
     App.Shell.GapSameSpec
@@ -1921,6 +1944,7 @@ library app-tests
     App.Shell.OwnerAtWorkSpec
     App.Shell.PosterSpec
     App.Shell.ProvenAnswerSpec
+    App.Shell.RecordDecisionSpec
     App.Shell.RecordGapSpec
     App.Shell.RelayedAnswerSpec
     App.Shell.RequirementSpec
@@ -1952,6 +1976,7 @@ library app-tests
     App.Store.UsageSpec
     App.SummarySpec
     App.Upgrader.ToolsSpec
+    App.Views.DecisionsSpec
 
   build-depends:
     , aeson
@@ -2185,6 +2210,7 @@ library facts-review-tests
     Facts.Review.View.PacketSpec
     Facts.Review.View.PostPlanSpec
     Facts.Review.View.RenderSpec
+    Facts.Review.View.SafeTextSpec
 
   build-depends:
     , aeson
@@ -2525,8 +2551,10 @@ library processes-hooks-tests
   exposed-modules:    ProcessesHooksSpecs
   other-modules:
     Processes.Hooks.Data.Derived.PortSpec
+    Processes.Hooks.Data.Stored.DenialSpec
     Processes.Hooks.Effects.ListenerSpec
     Processes.Hooks.Logic.BindingSpec
+    Processes.Hooks.Logic.DeniedSpec
     Processes.Hooks.Logic.HandbackSpec
     Processes.Hooks.Logic.HookSpec
     Processes.Hooks.Logic.LeadSkillSpec
@@ -2552,6 +2580,7 @@ library processes-hooks-tests
     , kategory:engine
     , kategory:engine-testlib
     , kategory:facts-delivery
+    , kategory:facts-gaps
     , kategory:facts-review
     , kategory:facts-usage
     , kategory:facts-workgraph
@@ -3055,10 +3084,10 @@ test-suite state-e2e
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , kategory:testlib
     , network
     , process
     , sqlite-simple
     , temporary
     , text
     , time
-    , unix

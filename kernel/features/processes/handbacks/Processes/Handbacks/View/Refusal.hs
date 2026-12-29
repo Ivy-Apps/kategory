@@ -1,6 +1,6 @@
--- | Why a hand-back records nothing or logs no gap, with the fix.
+-- | Why a hand-back records nothing, or a line of it logs nothing, with the fix.
 module Processes.Handbacks.View.Refusal (
-    unloggedGaps,
+    unloggedText,
     handbackFailure,
 ) where
 
@@ -8,11 +8,11 @@ import Control.Applicative ((<|>))
 import Data.List (find)
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Facts.Gaps.Api (recordGapCommand)
 import Facts.Gaps.Api qualified as Gap
 import Facts.Workgraph.Api (recordGone)
+import Processes.Handbacks.Data.Derived.Handback (UnloggedLine (..))
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
 import Processes.Handbacks.Data.Stored.Refusal qualified as Handback (
     Refusal (..),
@@ -26,21 +26,19 @@ import Shared.Console (Exit (..), Failure (..))
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.StepArtifact (shaText)
 
-{- | Each malformed @Gap:@ line, which logs no gap and never refuses its
-hand-back: its text, the words it lacks and the fix that logs it.
--}
-unloggedGaps :: [Gap.GapLine] -> Text
-unloggedGaps gapLines =
-    Text.concat
-        [ "gap not logged: "
+-- | Why a line logs nothing, and the fix that logs it.
+unloggedText :: UnloggedLine -> Text
+unloggedText = \case
+    MalformedGap text ->
+        "gap not logged: "
             <> Gap.gapTextText text
             <> ", its words not "
             <> Gap.gapLineRule
             <> "\nfix: "
             <> recordGapCommand text
             <> "\n"
-        | Gap.Malformed text <- gapLines
-        ]
+    BlankDecision ->
+        "decision not logged: its Decided: line holds no words\nfix: state record decision '<words>'\n"
 
 -- | Why this role's hand-back records nothing, with its fix: the hook and @state handback@ both tell it.
 handbackFailure ::

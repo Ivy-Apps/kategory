@@ -65,8 +65,16 @@ import Facts.Review.Api qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (plannedShard)
+import Processes.Handover.Api (
+    SelfResume (SpawnRefused),
+    SpawnRefusal (OffBrief),
+ )
 import Processes.Hooks.Api (spanEndedSource)
-import Run.Event (Envelope (..), Event (OfEngine, OfReview), stepTook)
+import Run.Event (
+    Envelope (..),
+    Event (OfEngine, OfReview, SelfResumed),
+    stepTook,
+ )
 import Run.Table qualified as Table
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.Id (SpanId (..))
@@ -1251,8 +1259,12 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             _ <- handsBackAs world "reviewer" "a2" ("READY\nOk.\n" <> gapLine)
             rows <- logRows world
 
-            map (payloadAt "text") (ofType "gap" rows)
-                `shouldBe` replicate 2 (Just (Aeson.String "the diff tool truncates"))
+            [(payloadAt "text" row, payloadAt "area" row) | row <- ofType "gap" rows]
+                `shouldBe` replicate
+                    2
+                    ( Just (Aeson.String "the diff tool truncates")
+                    , Just (Aeson.String "review_group")
+                    )
 
         it
             "logs no gap for a reviewer's sourceless Gap line, by the hook or by hand, and prints its fix"
@@ -1634,6 +1646,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                     )
                     `shouldBe` (Just True, before')
 
+        it "logs a verifier spawn off its brief once, though its hook fires twice" $ \world -> do
+            atVerifying [major] world
+            planned <- logged world
+            let offBrief = hook world "spawn" (spawnedWith "verifier" "v1" "Verifier: 1\nCheck it.\n")
+
+            first' <- offBrief
+            once <- map (.event) <$> logged world `gainedSince` planned
+            again <- offBrief
+            twice <- map (.event) <$> logged world `gainedSince` planned
+
+            denialOf again `shouldBe` denialOf first'
+            once
+                `shouldBe` [SelfResumed (SpawnRefused (Just (AgentRole "verifier")) OffBrief)]
+            twice `shouldBe` once
+
         it "admits a verifier spawn whose prompt is its brief as printed" $ \world -> do
             atVerifying [major] world
             brief <- verifierBrief world "1"
@@ -1952,13 +1979,17 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 succeeded
                     =<< stateIn
                         world
-                        (encodeUtf8 (verdictsOf [proven major]))
+                        ( encodeUtf8
+                            (verdictsOf [proven major] <> "\nGap: harness tool papercut slow grep\n")
+                        )
                         ["handback", "verifier", "--verifier", "1"]
             rows <- logRows world
             advised <- called world ["next"]
 
             map (payloadAt "finding") (ofType "verified" rows)
                 `shouldBe` [Just (Aeson.String "1.blockers.1")]
+            map (payloadAt "text") (ofType "gap" rows)
+                `shouldBe` [Just (Aeson.String "slow grep")]
             take 1 advised `shouldBe` [handbackAdvice]
 
         it
@@ -1981,11 +2012,14 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             spawnVerifier world "v1" "1"
             strictHatchRefused
                 world
-                (encodeUtf8 (verdictsOf [proven major]))
+                ( encodeUtf8
+                    (verdictsOf [proven major] <> "\nGap: harness tool papercut slow grep\n")
+                )
                 ["handback", "verifier", "--verifier", "1"]
                 "a hand-back given by hand"
                 lostHandback
             count "verified" world `shouldReturn` 0
+            count "gap" world `shouldReturn` 0
 
     describe "a review's risk loop" $ do
         it
