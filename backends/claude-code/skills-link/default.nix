@@ -1,6 +1,6 @@
 # factory-link-skills <farm>: updates ~/.claude/skills to per-skill links into
 # <farm>, without the wipe of the stock wrapper. Shared by the claude-factory
-# wrapper and programs/software-factory.
+# wrapper and the host repository's programs/software-factory.
 #
 # The directory is updated in place and never replaced, for two reasons. A
 # reader lists a directory it opened earlier, and deleting a replaced directory

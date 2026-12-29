@@ -30,7 +30,8 @@ A module imports its own rank and the ranks below it, highest first here:
 - A process may use another by its `Api`, never in a loop: handover and
   handbacks, then hooks, then chief.
 - A feature is entered only by its `Api.hs`, which only re-exports pure
-  things. `app` may also import its `Workflows` and `Effects`.
+  things. Every feature has one. `app` may also import its `Workflows` and
+  `Effects`.
 
 ### Layers
 
@@ -42,7 +43,7 @@ Each layer imports only the ones below it, highest first here:
 | `Effects/` | an effect's interface; its real code in `Effects/Impl/`, which only `app` imports |
 | `View/` | text, tables and JSON for a reader; a command's arguments (`Command`), a refusal's words (`Refusal`), the commands a fix names (`FixLines`) |
 | `Logic/` | decisions and folds over plain values |
-| `Data/Derived/` | types computed from the log, never saved |
+| `Data/Derived/` | types never saved: computed from the log, or plain values no log gives, such as chief's session listing (`LiveSessions`) |
 | `Data/Stored/` | types in the log, built from stored types only |
 
 - Only `Workflows`, `Effects` and `app` know an effect.
@@ -53,6 +54,12 @@ Each layer imports only the ones below it, highest first here:
 - `Logic/Decide` and `Logic/Evolve` come as a pair, only where the kernel can
   say no because of what was logged, or a later command needs what the event
   changed. `Evolve` never reaches `Decide`.
+- `Evolve` holds one pure function per change, on the feature's own state and
+  never the whole run: `evolve` takes the state and an event, as in
+  `Facts.Gaps.Logic.Evolve`. A fact whose changes are step outcomes has one
+  function per change of an outcome, such as `shipped` in
+  `Facts.Delivery.Logic.Evolve`, and no `Decide`. `Run.Fold` calls each and
+  joins the results.
 
 ### Workflow and flow
 
@@ -70,8 +77,6 @@ Copy the target above, not these:
 
 - Some callers import a feature's inner module and not its `Api`, as when two
   modules of a feature export the same name.
-- No process has a `Logic/Decide` or a `Logic/Evolve`: `Run.Fold` still does
-  that work.
 - Some specs and test helpers import a rank above their own, such as
   `Run.Testlib.Projected`.
 
@@ -142,8 +147,9 @@ imports neither:
   them. Add the tests library to `unit-test` too. `test/<suite>/Main.hs` is
   each suite's Main, and `test/` holds nothing else.
 - The top `testlib/` holds helpers for every part (`Shared.Testlib.Golden`,
-  `TestHook`, `Files`, `Concurrently`, `FreePort`) and depends on
-  `kategory:shared` alone.
+  `Shared.Testlib.TestHook`, `Shared.Testlib.Files`,
+  `Shared.Testlib.Concurrently`, `Shared.Testlib.FreePort`). Of the kernel's
+  libraries it depends on `kategory:shared` alone.
 - A spec that runs the built binaries, git or ctx is
   `e2e/App/E2E/<Name>Spec.hs`, in `state-e2e`.
 - `golden/` holds the recorded outputs and the frozen events.
