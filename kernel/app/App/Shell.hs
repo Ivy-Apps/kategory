@@ -3203,7 +3203,7 @@ execute steps = \case
             "locked reviewers: "
                 <> lockedNames (lockedReviewers fuel tiered.tier tiered.facts groups)
     Init args ->
-        saying $ inWorktree (`initRun` args)
+        saying $ inWorktree (initRun steps args)
     InitResume run reopen -> saying $ inWorktree (takeOverRun steps run reopen)
     Move target -> saying $ inWorktree (`moveRun` target)
     Tasks -> saying tasks
@@ -7590,7 +7590,8 @@ laterPage run command owed =
         lift (Console.out (Handover.nextText command page))
         "" <$ ExceptT (handedOut run owed (Handover.handoutOf page))
 
-{- | The run logged as taken over by the caller, with the restart of the agents
+{- | The registered files the run's notes dir lost put back ('restored'), then
+the run logged as taken over by the caller, with the restart of the agents
 its last lead lost ('restartAtBind'), then page 1 of its packet printed with
 init's lines and logged. A caller of no known session may be the one that led
 before, its agents alive, so its restart is left to its bind ('sessionBound').
@@ -7598,8 +7599,9 @@ On a pipe the page is not logged, so @state next@
 prints it again.
 -}
 firstPage ::
-    (Shell es) => Steps -> RunId -> Natural -> Eff es (Either Failure Text)
-firstPage steps run files = runExceptT $ do
+    (Shell es) => Steps -> Loaded -> Eff es (Either Failure Text)
+firstPage steps found = runExceptT $ do
+    files <- lift (restored found)
     owed <- ExceptT (onLog taking run)
     (around, cut) <- ExceptT (takeoverAt run owed)
     let page = NonEmpty.head cut
@@ -7608,6 +7610,7 @@ firstPage steps run files = runExceptT $ do
         Fifo -> pure ""
         NotFifo -> "" <$ ExceptT (handedOut run owed (Handover.handoutOf page))
   where
+    run = found.state.run
     taking stamp loaded =
         fmap (dueFrom . snd)
             <$> loggedAll
@@ -10383,10 +10386,16 @@ own, the @cd@ to it, where every later command runs:
 
 > started <id>            (or: resumed <id>)
 > run <id>
-> cd <its worktree>
+> next: cd <its worktree> && state next
+
+A run handed over that nobody took since, or with pages of its takeover left,
+is taken over by the caller, whoever it is ('firstPage'): a respawned child
+lead has only its predecessor's init line, and maybe its session too. Two
+such inits at once may both take it: the later one's session gets the pages.
 -}
-initRun :: (Shell es) => FilePath -> InitArgs -> Eff es (Either Failure Text)
-initRun here args = do
+initRun ::
+    (Shell es) => Steps -> InitArgs -> FilePath -> Eff es (Either Failure Text)
+initRun steps args here = do
     -- Every read before the first write, the first refusal told.
     inThese <- placedStates <$> (logsOf =<< Log.inNotes notes)
     began <- startOf args
@@ -10432,7 +10441,11 @@ initRun here args = do
                 else pure nextLine
         -- The run line only once the parent took the child: a refused child binds nothing.
         ExceptT (takenBy principal run at)
-        pure (runLines verb run <> next)
+        loaded <- ExceptT (onLog (\_ loaded -> ([], Right loaded)) run)
+        case Handover.takeoverOf (keptLines loaded) of
+            Handover.NotTaken _ -> ExceptT (firstPage steps loaded)
+            Handover.PagesDue _ _ -> ExceptT (firstPage steps loaded)
+            Handover.NothingDue -> pure (runLines verb run <> next)
   where
     notes = shellPathText args.notes
     -- Where the new run starts, by 'Place.place': its own worktree needs the kernel's directory.
@@ -10743,10 +10756,9 @@ when @--reopen@ says why ('relocated'). It stays at the worktree its log
 places it in while that still is one, which the @cd@ line names, whichever
 worktree the caller is in: only @state move@ moves a run whose worktree
 stands. A run whose worktree is gone moves to this one, but a child's own
-worktree under the state home is told how to add it back. Then its
-registered files the notes dir lost are restored ('restored') and page 1 of
-its packet is printed, with the run line that binds the caller
-('Hook.bindOf'); @state next@ prints the other pages ('firstPage').
+worktree under the state home is told how to add it back. Then page 1 of its
+packet is printed, with the run line that binds the caller ('Hook.bindOf');
+@state next@ prints the other pages ('firstPage').
 -}
 takeOverRun ::
     (Shell es) =>
@@ -10769,7 +10781,7 @@ takeOverRun steps run reopen here = do
     takenOver top = runExceptT $ do
         loaded <-
             ExceptT . relocated ("run " <> runIdText run) run reopen =<< except top
-        ExceptT . firstPage steps run =<< lift (restored loaded)
+        ExceptT (firstPage steps loaded)
     ownGone path =
         Failure
             BadInput

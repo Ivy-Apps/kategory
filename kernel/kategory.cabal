@@ -1357,6 +1357,7 @@ library processes-handover-testlib
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , text
 
 library processes-hooks-testlib
   import:          shared-properties, test-code
@@ -2498,6 +2499,7 @@ test-suite state-e2e
     App.E2E.SearchSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
+    App.E2E.TakeoverSpec
     App.E2E.TenXSpec
     App.E2E.Upgrader.AdrCheckSpec
     App.E2E.Upgrader.E2ESpec

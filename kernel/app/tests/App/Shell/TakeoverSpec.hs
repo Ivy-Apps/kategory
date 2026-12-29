@@ -8,6 +8,7 @@ import Data.IORef (IORef, modifyIORef')
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (EngineEvent (Reopened, Voided))
+import Engine.Store.EventRow (EventRow (eventType))
 import Processes.Handover.Data.Stored.Handout (Handout (PageOut))
 import Run.Event (Event (HandedOut, OfEngine))
 import Shared.Stored.Words (tshow)
@@ -109,6 +110,65 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         map (filter ("page " `Text.isPrefixOf`)) [again, page]
             `shouldBe` [["page 1 of 3"], ["page 2 of 3"]]
 
+    describe "by the plain init a respawned lead repeats" $ do
+        it "hands a tasked child's fresh agent every page, then the next step" $ \world -> do
+            parent <- tenXAtFanOut world
+            child <- spawnedChildOf world parent
+            longNote world
+            succeeds world userHandover
+            first <- called world (childInit parent)
+            take 3 first `shouldBe` ["resumed " <> child, "run " <> child, "page 1 of 3"]
+            later' <- replicateM 2 (called world ["next"])
+            map (take 1) later' `shouldBe` [["page 2 of 3"], ["page 3 of 3"]]
+            step <- called world ["next"]
+            step `shouldSatisfy` (not . any ("page " `Text.isPrefixOf`))
+
+        it "starts over while pages are left, whoever asks" $ \world -> do
+            run <- longRun world
+            exported world "STATE_SESSION" "s1"
+            succeeds world ["init", "--resume", run]
+            succeeds world ["next"]
+            exported world "STATE_SESSION" "s2"
+            again <- called world plainInit
+            page <- called world ["next"]
+            map (filter ("page " `Text.isPrefixOf`)) [again, page]
+                `shouldBe` [["page 1 of 3"], ["page 2 of 3"]]
+
+        it "takes nothing over once every page is out" $ \world -> do
+            run <- startedIn world ["--goal", "ship"]
+            succeeds world userHandover
+            succeeds world plainInit
+            again <- called world plainInit
+            again `shouldBe` ["resumed " <> run, "run " <> run, "next: state next"]
+            handouts world `shouldReturn` ["taken_over", "last_page_out"]
+
+        it "puts back a file the run's notes dir lost" $ \world -> do
+            _ <- startedIn world ["--goal", "ship"]
+            putFile world "/notes/plan.md" "the plan\n"
+            succeeds
+                world
+                ["artifact", "/notes/plan.md", "--kind", "notes", "--tier", "useful"]
+            succeeds world userHandover
+            removeFile world "/notes/plan.md"
+            taken <- called world plainInit
+            taken `shouldContain` ["restored 1 files"]
+            fileBytes world "/notes/plan.md" `shouldReturn` Just "the plan\n"
+
+        it "takes no child over that its parent refuses" $ \world -> do
+            parent <- tenXAtFanOut world
+            _ <- spawnedChildOf world parent
+            atWorktree world "/work"
+            succeeds world ["stop", "failed", "the", "plan", "is", "wrong"]
+            -- As when the first init failed to write the parent's log: a retry writes it.
+            editLog world (filter (\row -> row.eventType /= ("spawned" :: Text)))
+            atWorktree world childWorktree
+            succeeds world userHandover
+            refused <- state world (childInit parent)
+            (refused.code, refused.out) `shouldBe` (2, [])
+            refused `complainsOf` "stopped"
+            events <- loggedEventsIn world "/child"
+            events `shouldSatisfy` notElem "taken_over"
+
     it "restarts the agents of another session's lead as it takes the run over" $ \world -> do
         run <- tenXAtFanOut world
         takenOverBy world "s1" Null run
@@ -152,15 +212,21 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         take 1 step `shouldSatisfy` (not . any ("page " `Text.isPrefixOf`))
   where
     pageOut = HandedOut PageOut
+    plainInit = ["init", "--notes", "/notes"]
+    childInit parent = ["init", "--notes", "/child", "--parent", parent, "--task", "t1"]
 
 -- | A run whose packet takes three pages: its id.
 longRun :: IORef World -> IO Text
 longRun world = do
     run <- startedIn world ["--goal", "ship the packet"]
-    run
-        <$ succeeds
-            world
-            ["note", "--tier", "core", "--topic", "long", Text.replicate 40000 "n"]
+    run <$ longNote world
+
+-- | A core note that makes the packet of the run here three pages long.
+longNote :: IORef World -> IO ()
+longNote world =
+    succeeds
+        world
+        ["note", "--tier", "core", "--topic", "long", Text.replicate 40000 "n"]
 
 handouts :: IORef World -> IO [Text]
 handouts world =
