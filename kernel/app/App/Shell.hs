@@ -7897,7 +7897,8 @@ resumedPage named cursor = runExceptT $ do
         $ input
 
 {- | The run's packet as it was after this line of its log, else after its
-last, and that line's seq ("App.Resume"). Read in one
+last, and that line's seq ("App.Resume"), for @state resume@ and for each page
+of a takeover ('takeoverAt'). Read in one
 statement without the lock, and cut before any line is read: a line this state
 cannot read refuses the packet only when the cut keeps it. Each child run's
 notes dir is read from its first line alone, so a child's unreadable line
@@ -10766,7 +10767,7 @@ takeOverRun steps run reopen here = do
                 )
             )
 
--- | What init prints of its run: the verb and the run, then the binding line a hook parses ('Hook.bindOf').
+-- | What a plain init prints of its run: the verb and the run, then the binding line a hook parses ('Hook.bindOf').
 runLines :: Text -> RunId -> Text
 runLines verb run =
     Text.unlines [verb <> " " <> runIdText run, renderBinding run]

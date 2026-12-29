@@ -481,8 +481,8 @@ data Command
     = Init InitArgs
     | {- | The caller takes the run over: it stays in its logged worktree while
       that folder is still a worktree, and moves here only once it is gone;
-      its lost notes restored, and binds the caller; a stopped run reopened
-      first, saying why (@--reopen@).
+      its lost notes restored, page 1 of its packet printed, and the caller
+      bound; a stopped run reopened first, saying why (@--reopen@).
       -}
       InitResume RunId (Maybe Text)
     | {- | The hand-back on stdin, from this role, of this child run when it

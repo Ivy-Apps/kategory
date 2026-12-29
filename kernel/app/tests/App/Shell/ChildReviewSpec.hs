@@ -324,10 +324,10 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             child <- reviewHere world =<< engineerAtReview world
             cdInto world "/work"
             resumed <- called world ["init", "--resume", child]
-            take 3 resumed
-                `shouldBe` [ "resumed " <> child
-                           , "run " <> child
-                           , nextIn (ownWorktreeOf child)
+            take 2 resumed `shouldBe` ["resumed " <> child, "run " <> child]
+            drop (length resumed - 2) resumed
+                `shouldBe` [ "run " <> child
+                           , "cd " <> Text.pack (ownWorktreeOf child) <> " && state next"
                            ]
 
         it "is told how to add its worktree back when it was removed by hand" $ \world -> do
