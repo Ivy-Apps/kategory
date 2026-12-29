@@ -99,7 +99,8 @@ spec = describe "App.Search" $ do
             map (!! 6) rows `shouldBe` ["red \\x1b[31m zebra"]
 
         it "escapes a control character of a title the run was given" $ do
-            rows <- zebraRows [logOn "r1" user Nothing (onDay (given "red \ESC[31m zebra" :| []))]
+            rows <-
+                zebraRows [logOn "r1" user Nothing (onDay (given "red \ESC[31m zebra" :| []))]
             map (!! 6) rows `shouldBe` ["red \\x1b[31m zebra"]
 
         it "reads the status of a run whose graph lost an edge its log takes" $ do

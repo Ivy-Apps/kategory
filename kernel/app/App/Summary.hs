@@ -38,7 +38,13 @@ import Processes.Handover.Api (Section (..), blocked, fileLoad, storedLoad)
 import Run.Event
 import Run.Fold (unvoided)
 import Shared.Show (controlsEscaped, onOneLine, prefixWithin, utf8Bytes)
-import Shared.Stored.Artifact (FileArtifact (..), FileRef (..), fileKindText, newest, pathText)
+import Shared.Stored.Artifact (
+    FileArtifact (..),
+    FileRef (..),
+    fileKindText,
+    newest,
+    pathText,
+ )
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.Id (EventRef (..), RunId, SpanId (..), runIdText)
 import Shared.Stored.QId (qidText)
@@ -122,8 +128,10 @@ control character is left raw but a tab and a line break.
 -}
 partSections :: Part -> NonEmpty Envelope -> NonEmpty Section
 partSections part logged@(first' :| _) =
-    fmap escaped . fromMaybe (Section Nothing ["no " <> partName part] :| []) . nonEmpty $
-        case part of
+    fmap escaped
+        . fromMaybe (Section Nothing ["no " <> partName part] :| [])
+        . nonEmpty
+        $ case part of
             Decisions ->
                 [ blocked (decision.question <> " ->") decision.answer
                 | decision <- decisionsIn kept
@@ -182,7 +190,11 @@ filesIn = sortOn fst . Map.elems . newest . artifactsOf
 
 fileRow :: RunId -> Natural -> FileArtifact -> Text
 fileRow run n file =
-    pathText file.ref.path <> " (" <> fileKindText file.kind <> "): " <> fileLoad run n file
+    pathText file.ref.path
+        <> " ("
+        <> fileKindText file.kind
+        <> "): "
+        <> fileLoad run n file
 
 -- | The subagents the run spawned and the agents it launched in sessions of their own.
 agentRows :: RunId -> [Envelope] -> [Text]

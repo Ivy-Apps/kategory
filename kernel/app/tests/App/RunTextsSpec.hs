@@ -178,7 +178,8 @@ spec = describe "App.RunTexts" $ do
             , instructions = ["the first goal", "a rule"]
             , answers = ["a choice", "my words", "my own"]
             , notes = [TopicNote "topic" "a note"]
-            , links = ["https://example.com/doc", draftUrl, "https://github.com/o/r/issues/1", taskPr]
+            , links =
+                ["https://example.com/doc", draftUrl, "https://github.com/o/r/issues/1", taskPr]
             , files = ["report.md"]
             }
     parent = runId "p4r3"

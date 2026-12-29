@@ -47,7 +47,14 @@ import Shared.Stored.Tier (Tier (Useful))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, titled, uri)
 import Shared.Testlib.TaskFixtures (refTo)
-import Test.Hspec (Spec, describe, it, shouldBe, shouldContain, shouldNotContain)
+import Test.Hspec (
+    Spec,
+    describe,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldNotContain,
+ )
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -87,7 +94,9 @@ spec = describe "App.Summary" $ do
                            ]
 
         it "shows a run whose log no longer replays, its status unknown" $ do
-            let shown = summaryOf [OfEngine (Overridden (StateName "no such step") "by hand"), noted "kept"]
+            let shown =
+                    summaryOf
+                        [OfEngine (Overridden (StateName "no such step") "by hand"), noted "kept"]
             take 1 shown `shouldBe` ["run r7f2  engineer  unknown"]
             shown `shouldContain` ["  topic: kept"]
 
@@ -101,7 +110,8 @@ spec = describe "App.Summary" $ do
                 `shouldNotContain` ["  topic: wrong"]
 
         it "keeps the newest rows of a long list and says how many more there are" $ do
-            let shown = summaryOf [noted (tshow n <> Text.replicate 200 "x") | n <- [1 .. 100 :: Int]]
+            let shown =
+                    summaryOf [noted (tshow n <> Text.replicate 200 "x") | n <- [1 .. 100 :: Int]]
                 rows = filter ("  topic: " `Text.isPrefixOf`) shown
             take 1 (reverse rows) `shouldBe` ["  topic: 100" <> Text.replicate 200 "x"]
             shown
@@ -112,7 +122,10 @@ spec = describe "App.Summary" $ do
                 [ moved (InCi (Url "https://github.com/o/r/pull/9"))
                 , moved (InCi (Url (Text.replicate 6_000 "u")))
                 ]
-                `shouldContain` ["links:", "  https://github.com/o/r/pull/9", "  1 more: state show r7f2 events"]
+                `shouldContain` [ "links:"
+                                , "  https://github.com/o/r/pull/9"
+                                , "  1 more: state show r7f2 events"
+                                ]
 
         it "escapes a control character of a title" $
             summaryOf [OfEngine (Titled (oneLine "red \ESC[31m"))]
@@ -121,19 +134,27 @@ spec = describe "App.Summary" $ do
         it "names the parent of a child run, whose answers it leaves out" $ do
             let child = start {principal = ByRole (Parent (runId "p4r3") Direct) OwnPr ChildConfirms}
             Text.lines (summary (logOf (OfEngine (Started child) :| [])))
-                `shouldContain` ["parent: p4r3, whose answers are not among the decisions here: state show p4r3"]
+                `shouldContain` [ "parent: p4r3, whose answers are not among the decisions here: state show p4r3"
+                                ]
 
     describe "partSections" $ do
-        it "prints a whole note: its backslashes, tabs and lines stay, no other control character does" $
-            partOf Notes [noted "a \\n b\tc\n\n  d\ESC[31m\r\x9b"]
+        it
+            "prints a whole note: its backslashes, tabs and lines stay, no other control character does"
+            $ partOf Notes [noted "a \\n b\tc\n\n  d\ESC[31m\r\x9b"]
                 `shouldBe` "topic:\n  a \\n b\tc\n\n    d\\x1b[31m\\x0d\\xc2\\x9b\n"
 
         it "prints each of the user's answers whole, with the words chief relayed" $
-            partOf Decisions ([asked "Which base?", userSaid question (Chose "the epic") "my\nwords"] <> notTheUsers)
+            partOf
+                Decisions
+                ( [asked "Which base?", userSaid question (Chose "the epic") "my\nwords"]
+                    <> notTheUsers
+                )
                 `shouldBe` "r7f2:1 Which base? ->\n  the epic\n  my\n  words\n"
 
         it "lists a file once, by its newest line, with the command that loads it" $
-            partOf Files [filed "/work/plan.md", filed "/work/other.md", filed "/work/plan.md"]
+            partOf
+                Files
+                [filed "/work/plan.md", filed "/work/other.md", filed "/work/plan.md"]
                 `shouldBe` "files:\n\
                            \/work/other.md (report): state show r7f2:2\n\
                            \/work/plan.md (report): state show r7f2:3\n"
@@ -163,7 +184,11 @@ spec = describe "App.Summary" $ do
     notTheUsers =
         [ answeredHere question (Chose "a parent's") (ParentRun (runId "p4r3"))
         , OfQuestion $
-            Answered question (Chose "chief's") TheUser (provenBy "a quote" (InstructedLine 3))
+            Answered
+                question
+                (Chose "chief's")
+                TheUser
+                (provenBy "a quote" (InstructedLine 3))
         ]
     asked text = asksText text question Design Itself
     launched =
