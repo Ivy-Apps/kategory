@@ -26,6 +26,7 @@ import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Processes.Handover.Api (sectionText)
 import Run.Event
 import Run.Table (Steps)
 import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
@@ -276,7 +277,7 @@ shown steps logged@(Logged from _) =
 
 resumed :: Logged -> Text
 resumed logged@(Logged from _) =
-    Resume.packet
+    foldMap sectionText . Resume.packetSections $
         Resume.Input
             { state = runUnder from (eventsOf logged)
             , logged = logOfRun logged

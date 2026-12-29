@@ -125,8 +125,21 @@ module Processes.Handover.Api (
     parseCursor,
     resumeCommand,
     resumePage,
+
+    -- * Takeover
+    Takeover (..),
+    PageDue (..),
+    takeoverOf,
+    due,
+    Around (..),
+    takeoverPages,
+    pageNumbered,
+    handoutOf,
+    initText,
+    nextText,
 ) where
 
+import Processes.Handover.Data.Derived.Takeover (PageDue (..), Takeover (..))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),
@@ -135,6 +148,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     Tokens (..),
     selfResumeType,
  )
+import Processes.Handover.Logic.Handout (due, takeoverOf)
 import Processes.Handover.Logic.Relay (
     AtWork (..),
     ContextLimits (..),
@@ -239,4 +253,12 @@ import Processes.Handover.View.Section (
     sectionLines,
     sectionText,
     titled,
+ )
+import Processes.Handover.View.Takeover (
+    Around (..),
+    handoutOf,
+    initText,
+    nextText,
+    pageNumbered,
+    takeoverPages,
  )

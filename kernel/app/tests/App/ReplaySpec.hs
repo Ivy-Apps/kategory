@@ -60,6 +60,7 @@ import Facts.Review.Logic.Post qualified as Post
 import Facts.Review.Testlib.Fixtures (findingId, prUrl, text)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Facts.Workgraph.View.Table qualified as Tasks
+import Processes.Handover.Api (sectionText)
 import Run.Event (Envelope (..), Event (OfReview), eventType, stepTook)
 import Run.Fold (replay, replayLenient)
 import Run.Lifecycle (Standing (RunActive, RunFinished))
@@ -692,7 +693,7 @@ views steps graph rows =
         , "== state next"
         , printed state (advise steps graph nothingRead state)
         , "== state resume"
-        , Resume.packet
+        , foldMap sectionText . Resume.packetSections $
             Resume.Input
                 { state
                 , logged
