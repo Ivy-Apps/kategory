@@ -2476,11 +2476,6 @@ finishedRun world = drive world lowPath *> runOf world
 usageLimited :: [EventRow] -> [EventRow]
 usageLimited = appendEventAfter 60 . Observed $ AgentErrored Main RateLimited "limit"
 
--- | The init of task @t1@'s child run in @/child@, with these flags, under this parent.
-childInit :: [Text] -> Text -> [Text]
-childInit flags parent =
-    ["init", "--notes", "/child"] <> flags <> ["--parent", parent, "--task", "t1"]
-
 {- | The child run of task @t1@ in @/child@, its parent a 10x at its fan-out;
 later calls run in the child's worktree. The child's id.
 -}

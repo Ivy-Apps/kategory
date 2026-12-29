@@ -3,11 +3,10 @@ module App.E2E.TakeoverSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import App.Testlib.World (longNote, nextAt, pageLines)
+import App.Testlib.World (fixLines, longNote, nextAt, pageLines)
 import Control.Monad (void)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (roleText)
@@ -39,7 +38,7 @@ spec = stateSpec $ \bin hookBin -> do
             _ <- called bin repo ["init", "--resume", Text.unpack run]
 
             piped <- shellLine bin repo "set -o pipefail; state next | cat"
-            let fixes = mapMaybe (Text.stripPrefix "fix: ") piped.err
+            let fixes = fixLines piped.err
             (piped.code, piped.out, fixes) `shouldBe` (2, [], [nextAt repo.work])
 
             page <- succeeded =<< shellLine bin repo (Text.concat fixes)
@@ -74,6 +73,7 @@ spec = stateSpec $ \bin hookBin -> do
                     line <- briefedLine bin repo brief notes
                     let lead = succeeded =<< shellLine bin from line
                     (run, own) <- startedApart repo notes =<< lead
+                    before' <- called bin own ["next"]
                     _ <- called bin own contextHandover
 
                     taken <- lead
@@ -83,7 +83,7 @@ spec = stateSpec $ \bin hookBin -> do
                     taken `shouldContain` ["  1. go on"]
                     drop (length taken - 2) taken
                         `shouldBe` ["run " <> run, nextAt own.work]
-                    pageLines step `shouldBe` []
+                    step `shouldBe` before'
 
 -- | Which hooks a harness fails to fire.
 data HooksOff = EveryHook | BindHook

@@ -227,6 +227,22 @@ spec = describe "the hooks" $ do
                 map restartAfter [[], boundBy (SessionId "s0"), boundBy (SessionId "s")]
                     `shouldBe` [Just (OfEngine Restarted), Just (OfEngine Restarted), Nothing]
 
+        it
+            "records a restart unless the caller took the run over last, with a bind or none"
+            $ do
+                let boundThenTaken binder taker =
+                        [ inSession (SessionId binder) (line 1 (sessionBegun (ByInit Nothing)))
+                        , maybe id (inSession . SessionId) taker (line 2 (HandedOut TakenOver))
+                        ]
+                    restartAfter logged = restartAtBind steps (Just (SessionId "s")) logged childAtWork
+                map
+                    restartAfter
+                    [ boundThenTaken "s0" (Just "s")
+                    , boundThenTaken "s" (Just "s0")
+                    , boundThenTaken "s" Nothing
+                    ]
+                    `shouldBe` [Nothing, Just (OfEngine Restarted), Just (OfEngine Restarted)]
+
 -- | Whether this caller must take the run over, after these sessions logged these events.
 heldAfter :: Maybe Text -> [(Maybe Text, Event)] -> Bool
 heldAfter caller events =

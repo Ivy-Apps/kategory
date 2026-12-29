@@ -97,11 +97,11 @@ spec = do
     forAllAround = do
         run <- forAll genRunId
         path <- forAll genPath
-        pure (Around run "run 0a1b2c3d" ("cd " <> pathWord path <> " && state next"))
+        pure (Around run ("cd " <> pathWord path <> " && state next"))
     logLine n = line n . HandedOut
 
 plain :: Around
-plain = Around (runId "0a1b2c3d") "run 0a1b2c3d" "cd /work && state next"
+plain = Around (runId "0a1b2c3d") "cd /work && state next"
 
 onePage :: NonEmpty Section
 onePage = Section (Just "goal:") ["  ship it"] :| []

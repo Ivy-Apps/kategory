@@ -35,10 +35,10 @@ spec = describe "Processes.Handover.Logic.Marks" $ do
 
     describe "sinceOwnClaim" $ do
         it "starts after the session's own newest bind or takeover" . hedgehog $ do
-            earlier <- forAll genTaken
+            earlier <- forAll (genLines [Just predecessor, Just successorSession, Nothing])
             taking <- forAll genTaking
-            others <- forAll (Gen.list (Range.linear 0 8) (genBy successorSession))
-            let logged = linesOf (earlier <> [(predecessor, taking)] <> others)
+            others <- forAll (genLines [Just successorSession, Nothing])
+            let logged = linesOf (earlier <> [(Just predecessor, taking)] <> others)
             cover 20 "taken over with no bind" (taking == HandedOut TakenOver)
             cover 20 "taken by another since" (any ((`elem` takings) . snd) others)
             sinceOwnClaim (Just predecessor) logged
@@ -47,21 +47,19 @@ spec = describe "Processes.Handover.Logic.Marks" $ do
         it "keeps every line for a session that took nothing, and for no session"
             . hedgehog
             $ do
-                logged <-
-                    linesOf <$> forAll (Gen.list (Range.linear 0 8) (genBy successorSession))
-                sinceOwnClaim (Just predecessor) logged === logged
-                sinceOwnClaim Nothing logged === logged
+                logged <- forAll (genLines [Just successorSession, Nothing])
+                cover 5 "taken over by no known session" $
+                    (Nothing, HandedOut TakenOver) `elem` logged
+                sinceOwnClaim (Just predecessor) (linesOf logged) === linesOf logged
+                sinceOwnClaim Nothing (linesOf logged) === linesOf logged
 
-genTaken :: Gen [(SessionId, Event)]
-genTaken =
+-- | What these sessions, or a caller of none, log: takings of the run, handovers and drains.
+genLines :: [Maybe SessionId] -> Gen [(Maybe SessionId, Event)]
+genLines sessions =
     Gen.list (Range.linear 0 8) $
-        genBy =<< Gen.element [predecessor, successorSession]
-
--- | A line this session logs: a taking of the run, a handover or a drain.
-genBy :: SessionId -> Gen (SessionId, Event)
-genBy session =
-    (session,)
-        <$> Gen.choice [genTaking, genHandover, SelfResumed . DrainStarted <$> genTokens]
+        (,)
+            <$> Gen.element sessions
+            <*> Gen.choice [genTaking, genHandover, SelfResumed . DrainStarted <$> genTokens]
 
 genTaking :: Gen Event
 genTaking = Gen.element takings
@@ -70,5 +68,5 @@ genTaking = Gen.element takings
 takings :: [Event]
 takings = [sessionBegun (ByInit Nothing), HandedOut TakenOver]
 
-linesOf :: [(SessionId, Event)] -> [Envelope]
-linesOf logged = zipWith (inSession . fst) logged (numbered (map snd logged))
+linesOf :: [(Maybe SessionId, Event)] -> [Envelope]
+linesOf logged = zipWith (maybe id inSession . fst) logged (numbered (map snd logged))

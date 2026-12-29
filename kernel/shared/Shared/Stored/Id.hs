@@ -23,6 +23,8 @@ module Shared.Stored.Id (
     SpanId (..),
     parseRunId,
     runIdText,
+    renderBinding,
+    parseBinding,
     numberedText,
     parseNumbered,
     parseSeq,
@@ -179,6 +181,16 @@ parseRunId raw
 
 runIdText :: RunId -> Text
 runIdText (RunId run) = run
+
+-- | @run <id>@: a binding's file, and the line @state init@ prints.
+renderBinding :: RunId -> Text
+renderBinding run = "run " <> runIdText run
+
+-- | A line that is a whole binding, @run <id>@; any other line, one with more after the id too, is none.
+parseBinding :: Text -> Maybe RunId
+parseBinding line = case Text.stripPrefix "run " line of
+    Just raw | not (Text.any isSpace raw) -> parseRunId raw
+    _ -> Nothing
 
 -- | @<run>:<n>@, the form of a CLI record's id and of a question's.
 numberedText :: RunId -> Natural -> Text
