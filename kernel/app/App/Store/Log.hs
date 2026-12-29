@@ -448,13 +448,9 @@ openRootRead row =
             <*> parseGapText row.text
         )
 
--- | The run and the repo this place names, if any, or why no log holds it: a bug, never a place with no repo.
-placeRead :: Report.StoredPlace -> Either String (RunId, NonEmpty (Maybe Repo))
-placeRead row =
-    maybe
-        (Left ("a run's place no event writes: " <> show row))
-        Right
-        ((,) <$> parseRunId row.runId <*> (pure <$> traverse parseRepo row.repo))
+-- | The repo a place names, or why no log holds it: a bug, never a place with no repo.
+placeRead :: Text -> Either String Repo
+placeRead text = maybe (Left ("a repo no event writes: " <> show text)) Right (parseRepo text)
 
 -- | A fixed report's rows in this window, as TSV with a header.
 report :: (Log :> es) => Report -> Window -> Eff es Text
@@ -601,8 +597,8 @@ overRows upcasts = \case
             )
     PrDecisions run -> do
         tree <- send (Store.Reading (`Report.treeDecisions` runIdText run))
-        places <- orThrow (traverse placeRead tree.places)
-        pure (Decisions.block run (Map.fromListWith (<>) places) tree.rows)
+        places <- orThrow (traverse (traverse placeRead) tree.places)
+        pure (Decisions.block run places tree.rows)
     Sql text -> send (Store.Reading (\ro -> bimap sqlRefusal tsv <$> ro.select text []))
   where
     orThrow = either (throwIO . userError) pure

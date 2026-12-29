@@ -10,7 +10,7 @@ import Data.Text qualified as Text
 import Engine.Store.EventRow qualified as Row
 import Engine.Store.Upcast (shipped)
 import Run.Codec (Decoded (..), decodeRow, eventRow)
-import Run.Event (Envelope (event), Event)
+import Run.Event (Envelope (..), Event)
 import Run.Testlib.LogLines (line, start, started)
 import Run.Testlib.Store.Fixtures (atStore, balancedRun, cellsOf, writeLogs)
 import Shared.Stored.Words (tshow)
@@ -49,70 +49,6 @@ spec = describe "v_decisions" $ do
                 [logOf "r1" (provenOn "design")]
                 `shouldReturn` [["6", "chief", "0", "0", "Which?", "v1"]]
 
-        it "the run a settled question's id names, no run for a logged decision" $
-            viewed
-                "run_id, seq, source_run_ids"
-                [ logOf "c1" [asked "pick" "c1:4"]
-                , logOf "r1" [asked "pick" "c1:4", ruled "c1:4", decision]
-                ]
-                `shouldReturn` [["r1", "5", "[\"c1\"]"], ["r1", "6", "\\N"]]
-
-        it
-            "each child any run's log names as the asker of the question, once, voided lines too"
-            $ viewed
-                "run_id, seq, source_run_ids"
-                [ logOf "c2" []
-                , logOf "c3" []
-                , logOf "c1" [askedFrom "c2" "pick" "c1:4", voided 4]
-                , logOf "r1" [askedFrom "c1" "pick" "c1:4", ruled "c1:4"]
-                , logOf "r2" [askedFrom "c3" "pick" "r2:4", ruled "r2:4"]
-                ]
-                `shouldReturn` [ ["r1", "5", "[\"c1\",\"c2\"]"]
-                               , ["r2", "5", "[\"c3\",\"r2\"]"]
-                               ]
-
-        it "the child whose hand-back asked the question up" $
-            viewed
-                "run_id, seq, source_run_ids"
-                [ logOf "r1" [asked "pick" "r1:4", ruled "r1:4"]
-                , logOf
-                    "r2"
-                    [
-                        ( "handed_back"
-                        , "{'child':'c1','task':'t1','breakdown':9,'kind':'asks_up','qid':'r1:4'}"
-                        )
-                    ]
-                ]
-                `shouldReturn` [["r1", "5", "[\"c1\",\"r1\"]"]]
-
-        it "a run the log does not name, for a decision by a role that may lead one" $
-            viewed
-                "who, source_run_ids"
-                [logOf "r1" (map decisionBy tellers)]
-                `shouldReturn` [ ["implementer", "\\N"]
-                               , ["review-lead", "[null]"]
-                               , ["engineer", "[null]"]
-                               , ["general-purpose", "[null]"]
-                               ]
-
-        it "a run the log does not name, for a question from a role that may lead one" $
-            viewed
-                "seq, source_run_ids"
-                [ logOf
-                    "r1"
-                    ( concat
-                        [ [askedByRole role "pick" qid, ruled qid]
-                        | (n, role) <- zip [4 :: Int, 6 ..] tellers
-                        , let qid = "r1:" <> tshow n
-                        ]
-                    )
-                ]
-                `shouldReturn` [ ["5", "[\"r1\"]"]
-                               , ["7", "[null,\"r1\"]"]
-                               , ["9", "[null,\"r1\"]"]
-                               , ["11", "[null,\"r1\"]"]
-                               ]
-
         it "each line's time and its own run's step then, for two runs at one time" $
             viewed
                 "run_id, time, step"
@@ -122,6 +58,14 @@ spec = describe "v_decisions" $ do
                 `shouldReturn` [ ["r1", "2025-11-21T00:00:04.000Z", "plan"]
                                , ["r2", "2025-11-21T00:00:04.000Z", "confirm"]
                                ]
+
+        it "the step a run left at the very time of the line, whichever is logged first" $
+            viewed
+                "run_id, seq, step"
+                [ atOnce (logOf "r1" [decision, movedTo "confirm"])
+                , atOnce (logOf "r2" [movedTo "confirm", decision])
+                ]
+                `shouldReturn` [["r1", "4", "plan"], ["r2", "5", "plan"]]
 
     describe "leaves out" $ do
         it "a voided decision, ruling and answer" $
@@ -222,10 +166,6 @@ spec = describe "v_decisions" $ do
         cells `shouldNotSatisfy` any (any ("small plans" `Text.isInfixOf`))
         map (take 2) cells `shouldBe` [["r1", "6"]]
 
--- | One worker, two roles that lead runs, and one the kernel does not name.
-tellers :: [Text]
-tellers = ["implementer", "review-lead", "engineer", "general-purpose"]
-
 -- | These columns of the view over these logs, one list of cells a row, by run and seq.
 viewed :: Text -> [NonEmpty Envelope] -> IO [[Text]]
 viewed columns logs = withSystemTempDirectory "state-decisions" $ \dir -> do
@@ -242,9 +182,16 @@ logOf = logAt "plan"
 -- | A run moved to this step at seq 3, then these events from seq 4 on.
 logAt :: Text -> Text -> [(Text, Text)] -> NonEmpty Envelope
 logAt step ofRun events =
-    balancedRun (runId ofRun) start (map stored (moved : events))
-  where
-    moved = ("overridden", "{'to':'" <> step <> "','reason':'a test'}")
+    balancedRun (runId ofRun) start (map stored (movedTo step : events))
+
+movedTo :: Text -> (Text, Text)
+movedTo step = ("overridden", "{'to':'" <> step <> "','reason':'a test'}")
+
+-- | The log with its events from seq 4 on written by one command.
+atOnce :: NonEmpty Envelope -> NonEmpty Envelope
+atOnce =
+    fmap
+        (\logged -> if logged.seq > 4 then logged {ts = (line 4 started).ts} else logged)
 
 -- | The event of this type and payload, its quotes spelled @'@, read as the store reads it.
 stored :: (Text, Text) -> Event
@@ -260,38 +207,18 @@ stored (kind, payload) =
 decision :: (Text, Text)
 decision = ("decision", "{'by':{'kind':'lead'},'words':'Kept SQLite'}")
 
--- | A decision a subagent of this role told in its hand-back.
-decisionBy :: Text -> (Text, Text)
-decisionBy role =
-    ( "decision"
-    , "{'by':{'kind':'worker','role':'" <> role <> "'},'words':'One table'}"
-    )
-
 voided :: Int -> (Text, Text)
 voided line' = ("voided", "{'seq':" <> tshow line' <> ",'reason':'an error'}")
 
 -- | A question the run asked itself.
 asked :: Text -> Text -> (Text, Text)
-asked = askedBy "{'kind':'self'}"
-
--- | A question this child run put to the run.
-askedFrom :: Text -> Text -> Text -> (Text, Text)
-askedFrom child = askedBy ("{'kind':'child_run','run':'" <> child <> "'}")
-
--- | A question a subagent of this role put to the run.
-askedByRole :: Text -> Text -> Text -> (Text, Text)
-askedByRole role = askedBy ("{'kind':'subagent','role':'" <> role <> "'}")
-
-askedBy :: Text -> Text -> Text -> (Text, Text)
-askedBy from kind qid =
+asked kind qid =
     ( "asked"
     , "{'qid':'"
         <> qid
         <> "','question_kind':'"
         <> kind
-        <> "','question':'Which?','step':'plan','from':"
-        <> from
-        <> "}"
+        <> "','question':'Which?','step':'plan','from':{'kind':'self'}}"
     )
 
 ruled :: Text -> (Text, Text)

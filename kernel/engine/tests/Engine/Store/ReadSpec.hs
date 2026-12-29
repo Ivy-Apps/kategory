@@ -48,15 +48,14 @@ import Facts.Gaps.Data.Stored.Gap (
 import Facts.Gaps.Logic.Report (Format (Tsv), ReportedGap (..))
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Questions.Api (QuestionEvent (Answered, Forwarded, RuledOn))
-import Facts.Questions.Data.Stored.Asking (Asker (ChildRun, Itself, Subagent))
+import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Decider (ProofSource (InstructedLine))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
-    Kind (Design, Pick, Security),
+    Kind (Design, Security),
     Proposal (..),
  )
 import Hedgehog (evalIO, forAll, (===))
-import Numeric.Natural (Natural)
 import Run.Event (
     Envelope (..),
     Event (OfEngine, OfFeedback, OfGap, OfQuestion),
@@ -74,6 +73,7 @@ import Run.Testlib.Store.Fixtures (
     cellsOf,
     column,
     contextRun,
+    listItems,
     record,
     refusedRun,
     rowsUnder,
@@ -415,13 +415,9 @@ spec = describe "the store's read side" $ do
             withDecisions (decisionsIn (Window Nothing (Just leadId)))
                 `shouldReturn` [ ["1", "a1", "4", "Kept it"]
                                , ["0", "a1", "3", "One table"]
-                               , ["0", "b1", "3", "Foreign words"]
-                               , ["0", "c1", "4", "Moved words"]
-                               , ["0", "e1", "4", "Elsewhere - so. Cost: none"]
+                               , ["0", "b1", "3", "Child words"]
                                , ["0", "f1", "4", "Secret - so. Cost: none"]
-                               , ["0", "m1", "4", "Between words"]
                                , ["0", "f1", "5", "Lost - so. Cost: none"]
-                               , ["0", "w1", "5", "Undone words"]
                                , ["0", "f1", "6", "Own words"]
                                , ["0", "a1", "7", "v1"]
                                ]
@@ -450,101 +446,70 @@ spec = describe "the store's read side" $ do
                                    , (seq', words') <- [("3", "x"), ("4", "y")]
                                    ]
 
-        it "--pr shows only the words of the run's own repo, and counts the others" $ do
+        it "--pr shows the words of a tree in one repo, and counts those of security" $ do
             printed <- withDecisions (Log.decisionsBlock leadId)
-            itemsIn printed
+            listItems printed
                 `shouldBe` [ "- **IMPORTANT: Kept it \x200B**"
                            , "- Decided: One table \x200B"
+                           , "- Decided: Child words \x200B"
                            , "- Decided: Own words \x200B"
                            , "- Decided: v1 \x200B"
-                           , "- 7 decisions are not shown here, as they concern security or another repository: see the run"
+                           , notShown "2 decisions are not shown here, as they"
                            ]
-            [ token
-              | token <-
-                    [ "quotetoken"
-                    , "Foreign"
-                    , "Moved"
-                    , "Secret"
-                    , "Lost"
-                    , "Elsewhere"
-                    , "Between"
-                    , "Undone"
-                    ]
-              , token `Text.isInfixOf` printed
-              ]
-                `shouldBe` []
+            filter (`Text.isInfixOf` printed) ["quotetoken", "Secret", "Lost"] `shouldBe` []
 
-        it
-            "--pr counts a run below that names no repo, and shows the run's own words when it names none"
-            $ itemsOf
-                [ balancedRun leadId start [leadDecided Routine "Lead words"]
-                , below "b1" (Just rootRepo) [leadDecided Routine "Named words"]
-                , below "c1" Nothing [leadDecided Routine "Nameless words"]
-                ]
-                `shouldReturn` [ "- Decided: Lead words \x200B"
-                               , "- Decided: Named words \x200B"
-                               , "- 1 decision is not shown here, as it concerns security or another repository: see the run"
-                               ]
+        for_
+            [ ("started in another repo", Just rootRepo, Just otherRepo, [])
+            , ("started in no repo", Just rootRepo, Nothing, [])
+            , ("started in a repo under a run in none", Nothing, Just rootRepo, [])
+            , ("moved to no repo", Just rootRepo, Just rootRepo, [movedTo Nothing])
+            ,
+                ( "moved to another repo and back"
+                , Just rootRepo
+                , Just rootRepo
+                , [movedTo (Just otherRepo), movedTo (Just rootRepo)]
+                )
+            ,
+                ( "moved to another repo by a voided line"
+                , Just rootRepo
+                , Just rootRepo
+                , [movedTo (Just otherRepo), OfEngine (Voided 3 "an error")]
+                )
+            ]
+            $ \(what, leadAt, childAt, moves) ->
+                it ("--pr only counts the lines of every run when one below it " <> what) $
+                    itemsOf
+                        [ balancedRun
+                            leadId
+                            (start {Event.repo = leadAt})
+                            [ decisionEvent
+                                (Decision (Worker (AgentRole "ci-fixer")) Routine (verbatim "Told words"))
+                            ]
+                        , below "b1" childAt (moves <> [leadDecided Routine "Child words"])
+                        ]
+                        `shouldReturn` [notShown "2 decisions are not shown here, as they"]
 
-        it
-            "--pr counts the retry of a child in another repo, asked under the lead's own id"
-            $ itemsOf
-                [ balancedRun leadId (start {Event.repo = Just rootRepo}) (retryOf leadId 3 "b1")
-                , below "b1" (Just otherRepo) []
-                ]
-                `shouldReturn` [ "- 1 decision is not shown here, as it concerns security or another repository: see the run"
-                               ]
-
-        it "--pr counts a ruling on a question whose deepest child is in another repo" $
-            itemsOf (relayedOver otherRepo)
-                `shouldReturn` [ "- 1 decision is not shown here, as it concerns security or another repository: see the run"
-                               ]
-
-        it
-            "--pr shows a retry and a relayed ruling when every child is in the run's repo"
-            $ do
-                itemsOf
-                    [ balancedRun leadId (start {Event.repo = Just rootRepo}) (retryOf leadId 3 "b1")
-                    , below "b1" (Just rootRepo) []
-                    ]
-                    `shouldReturn` ["- Decided: Retry - so. Cost: none \x200B"]
-                itemsOf (relayedOver rootRepo)
-                    `shouldReturn` ["- Decided: Retry - so. Cost: none \x200B"]
-
-        it
-            "--pr shows what a worker told, and counts what a role that leads runs told or one not known"
-            $ itemsOf
-                [ balancedRun
-                    leadId
-                    (start {Event.repo = Just rootRepo})
-                    [ decisionEvent (Decision (Worker (AgentRole role)) Routine (verbatim role))
-                    | role <- tellers
-                    ]
-                ]
-                `shouldReturn` [ "- Decided: implementer \x200B"
-                               , "- 3 decisions are not shown here, as they concern security or another repository: see the run"
-                               ]
-
-        it
-            "--pr shows a ruling on a worker's question, and counts one on such another role's"
-            $ itemsOf
-                [ balancedRun
-                    leadId
-                    (start {Event.repo = Just rootRepo})
-                    ( concat
-                        [ [asksWhich qid Pick (Subagent (AgentRole role)), rules qid role]
-                        | (n, role) <- zip [3, 5 ..] tellers
-                        , let qid = QId leadId n
+        it "--pr only counts the lines when a run below has no place in its log" $
+            withSystemTempDirectory "state-read" $ \dir -> do
+                atStore
+                    dir
+                    ( writeLogs
+                        [ balancedRun
+                            leadId
+                            (start {Event.repo = Just rootRepo})
+                            [leadDecided Routine "Lead words"]
                         ]
                     )
-                ]
-                `shouldReturn` [ "- Decided: implementer - so. Cost: none \x200B"
-                               , "- 3 decisions are not shown here, as they concern security or another repository: see the run"
-                               ]
+                SQLite.withConnection (dir </> "state" </> "kernel-v2.db") $ \c ->
+                    SQLite.execute_
+                        c
+                        "INSERT INTO runs (id, flow, notes_dir, created_at, parent_run_id) VALUES ('b1', 'f', 'n', '2026-01-01T00:00:00.000Z', 'a1')"
+                atStore dir (listItems <$> Log.decisionsBlock leadId)
+                    `shouldReturn` [notShown "1 decision is not shown here, as it"]
 
         it "reads a run's move with what it decided after it, whenever both are logged" $ do
             trees <- traverse treeAsOneMoves [1 .. 4]
-            [ (Just "o/other" `elem` map (.repo) tree.places, length tree.rows)
+            [ (Just "o/other" `elem` tree.places, length tree.rows)
               | tree <- trees
               ]
                 `shouldSatisfy` all (`elem` [(False, 0), (True, 1)])
@@ -597,31 +562,23 @@ spec = describe "the store's read side" $ do
         , "DROP VIEW v_steps"
         , "BEGIN"
         ]
-    -- One worker, two roles that lead runs, and one the kernel does not name.
-    tellers = ["implementer", "review-lead", "engineer", "general-purpose"]
+    notShown counted =
+        "- "
+            <> counted
+            <> " may concern security or another repository: `state report decisions --run a1`"
     decisionsIn window = briefly . drop 1 . cellsOf <$> Log.decisionsReport window
     briefly rows =
         [ [weight, ofRun, seq', words']
-        | [ofRun, seq', _, _, _, weight, _, _, _, words'] <- rows
+        | [ofRun, seq', _, _, _, weight, _, _, words'] <- rows
         ]
     atOnce logged = fmap (\line -> line {ts = (NonEmpty.head logged).ts}) logged
     at = timeOf
     timeOf n = Field.encode Field.time (lineOf run n started).ts
 
-{- | The items of the lead's block over these logs, the lead's first. A line may
-name only a stored run and question: every run starts, then the deepest goes
-on first.
--}
+-- | The items of the lead's block over these logs.
 itemsOf :: [NonEmpty Envelope] -> IO [Text]
 itemsOf logs = withSystemTempDirectory "state-read" $ \dir ->
-    atStore dir $ do
-        for_ logs $ \logged -> record (NonEmpty.head logged).run (NonEmpty.take 2 logged)
-        for_ (reverse logs) $ \logged -> record (NonEmpty.head logged).run (NonEmpty.drop 2 logged)
-        itemsIn <$> Log.decisionsBlock leadId
-
--- | The list items of a printed block.
-itemsIn :: Text -> [Text]
-itemsIn = filter ("- " `Text.isPrefixOf`) . Text.lines
+    atStore dir (writeLogs logs >> listItems <$> Log.decisionsBlock leadId)
 
 -- | The store a test reads: the context run, and a run of gaps, one closed, then feedback.
 withFixture :: (forall es. (Log :> es) => Eff es a) -> IO a
@@ -714,11 +671,9 @@ treeAsOneMoves after = withSystemTempDirectory "state-read" $ \dir -> do
   where
     moves = [movedTo (Just otherRepo), leadDecided Routine "Foreign words"]
 
-{- | A tree over two repos, and a run of its own, z1, that is not in it. The
-lead a1 holds chief's proven answer. Run b1 works in another repo, and e1
-rules on b1's question. c1 moved to a worktree that names no repo, m1 to
-another repo and back, and w1's move to another repo is voided. f1 holds a
-security ruling and one on a question it never asked, which the fold refuses.
+{- | A tree in one repo, and a run of its own, z1, that is not in it. The lead
+a1 holds chief's proven answer. f1 holds a security ruling and one on a
+question it never asked, which the fold refuses.
 -}
 withDecisions :: (forall es. (Log :> es) => Eff es a) -> IO a
 withDecisions program =
@@ -741,37 +696,11 @@ withDecisions program =
                             (provenBy "quotetoken" (InstructedLine 3))
                         )
                     ]
-                , below "b1" (Just otherRepo) [leadDecided Routine "Foreign words"]
-                , below
-                    "e1"
-                    (Just rootRepo)
-                    [ asksWhich (QId (runId "b1") 3) Pick (ChildRun (runId "b1"))
-                    , rules (QId (runId "b1") 3) "Elsewhere"
-                    ]
-                , below
-                    "m1"
-                    (Just rootRepo)
-                    [ movedTo (Just otherRepo)
-                    , leadDecided Routine "Between words"
-                    , movedTo (Just rootRepo)
-                    ]
-                , below
-                    "w1"
-                    (Just rootRepo)
-                    [ movedTo (Just otherRepo)
-                    , OfEngine (Voided 3 "an error")
-                    , leadDecided Routine "Undone words"
-                    ]
+                , below "b1" (Just rootRepo) [leadDecided Routine "Child words"]
                 , balancedRun
                     (runId "z1")
                     (start {Event.repo = Just rootRepo})
                     [leadDecided Important "Unrelated words"]
-                , below
-                    "c1"
-                    (Just rootRepo)
-                    [ movedTo Nothing
-                    , leadDecided Routine "Moved words"
-                    ]
                 , below
                     "f1"
                     (Just rootRepo)
@@ -786,30 +715,6 @@ withDecisions program =
   where
     answered = QId leadId 5
 
-{- | The lead rules on a question that its child b1 put to it, and that b1
-asked under its own id for its child b2, which works in this repo. Only b1's
-log names b2.
--}
-relayedOver :: Repo -> [NonEmpty Envelope]
-relayedOver deepest =
-    [ balancedRun
-        leadId
-        (start {Event.repo = Just rootRepo})
-        (retryOf (runId "b1") 3 "b1")
-    , below
-        "b1"
-        (Just rootRepo)
-        [asksWhich (QId (runId "b1") 3) Pick (ChildRun (runId "b2"))]
-    , under (runId "b1") "b2" (Just deepest) []
-    ]
-
--- | A question under this run's id, asked for this child, and the ruling on it.
-retryOf :: RunId -> Natural -> Text -> [Event]
-retryOf asker n child =
-    [asksWhich qid Pick (ChildRun (runId child)), rules qid "Retry"]
-  where
-    qid = QId asker n
-
 rules :: QId -> Text -> Event
 rules qid answer =
     OfQuestion
@@ -820,17 +725,13 @@ rules qid answer =
 
 -- | The log of a run under the lead that started in this repo.
 below :: Text -> Maybe Repo -> [Event] -> NonEmpty Envelope
-below = under leadId
-
--- | The log of a run under this parent that started in this repo.
-under :: RunId -> Text -> Maybe Repo -> [Event] -> NonEmpty Envelope
-under parent name repo =
+below name repo =
     balancedRun
         (runId name)
         start
             { Event.repo = repo
             , Event.principal =
-                ByRole (Parent parent Direct) (principalShape start.principal) minBound
+                ByRole (Parent leadId Direct) (principalShape start.principal) minBound
             }
 
 leadId :: RunId

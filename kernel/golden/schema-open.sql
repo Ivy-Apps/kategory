@@ -1186,14 +1186,6 @@ WITH
     SELECT data ->> '$.qid' AS qid FROM events
     WHERE type IN ('asked', 'retagged') AND data ->> '$.question_kind' = 'security'
   ),
-  askers AS MATERIALIZED (
-    SELECT data ->> '$.qid' AS qid, data ->> '$.from.run' AS run_id FROM events
-    WHERE type = 'asked' AND data ->> '$.from.kind' <> 'self'
-      AND coalesce(data ->> '$.from.role', '') NOT IN ('implementer', 'reviewer', 'researcher', 'fixer', 'refactorer', 'checker', 'pr-describer', 'pr-visualizer', 'pr-simplifier', 'ci-fixer')
-    UNION
-    SELECT data ->> '$.qid', data ->> '$.child' FROM events
-    WHERE type = 'handed_back' AND data ->> '$.kind' = 'asks_up'
-  ),
   held AS MATERIALIZED (
     SELECT run_id, id, origin_run_id || ':' || origin_question_id AS qid, text FROM questions
   ),
@@ -1214,11 +1206,11 @@ SELECT
   logged.time AS time,                  -- when it was logged
   (
     SELECT visit.step FROM step_visits AS visit
-    WHERE visit.run_id = logged.run_id AND visit.entered_at <= logged.time
+    WHERE visit.run_id = logged.run_id AND visit.entered_at < logged.time
     ORDER BY visit.id DESC
     LIMIT 1
   )
-  AS step,                              -- the step the run was in then. NULL: none known
+  AS step,                              -- the step the run was in, before a move at that time. NULL: none known
   CASE logged.type
     WHEN 'decision' THEN coalesce(logged.data ->> '$.by.role', 'lead')
     WHEN 'ruled' THEN 'lead'
@@ -1237,18 +1229,6 @@ SELECT
     ORDER BY held.id DESC
     LIMIT 1
   ) AS question,                        -- the question it settles. NULL: a logged decision, or a missing question
-  CASE
-    WHEN logged.qid IS NOT NULL THEN (
-      SELECT json_group_array(run_id ORDER BY run_id) FROM (
-        SELECT substr(logged.qid, 1, instr(logged.qid, ':') - 1) AS run_id
-        UNION
-        SELECT askers.run_id FROM askers WHERE askers.qid = logged.qid
-      )
-    )
-    WHEN logged.data ->> '$.by.role' NOT IN ('implementer', 'reviewer', 'researcher', 'fixer', 'refactorer', 'checker', 'pr-describer', 'pr-visualizer', 'pr-simplifier', 'ci-fixer') THEN json_array(NULL)
-  END AS source_run_ids,                -- a JSON array of the runs its words come from beside run_id: each that asked
-                                        -- its question, by any run's log. A null in it: a run no log names, as of a role
-                                        -- that may lead one. NULL: no other run
   CASE logged.type
     WHEN 'decision' THEN logged.data ->> '$.words'
     WHEN 'ruled' THEN logged.data ->> '$.answer' || ' - ' || (logged.data ->> '$.reason')

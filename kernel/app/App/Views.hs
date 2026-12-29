@@ -23,7 +23,7 @@ views =
     , sliceMerges
     , usage
     , spans
-    , statement (decisions stepAt)
+    , statement (decisions stepBefore)
     ]
 
 statement :: [Text] -> Text
@@ -393,12 +393,24 @@ Qualify both arguments by their table, such as @placed.run_id@: a bare
 read a table named @visit@.
 -}
 stepAt :: Text -> Text -> [Text]
-stepAt runColumn timeColumn =
+stepAt = lastVisit "<="
+
+{- | 'stepAt' without a visit begun at that very time. One command stamps all it
+logs with one time, so what it logs beside a move belongs to the step it left.
+-}
+stepBefore :: Text -> Text -> [Text]
+stepBefore = lastVisit "<"
+
+-- | The step of a run's last visit whose start compares so to the time.
+lastVisit :: Text -> Text -> Text -> [Text]
+lastVisit comparison runColumn timeColumn =
     [ "("
     , "  SELECT visit.step FROM step_visits AS visit"
     , "  WHERE visit.run_id = "
         <> runColumn
-        <> " AND visit.entered_at <= "
+        <> " AND visit.entered_at "
+        <> comparison
+        <> " "
         <> timeColumn
     , "  ORDER BY visit.id DESC"
     , "  LIMIT 1"

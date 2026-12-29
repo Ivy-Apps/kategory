@@ -32,7 +32,6 @@ module App.Reports (
     decisions,
     TreeDecisions (..),
     treeDecisions,
-    StoredPlace (..),
 ) where
 
 import App.Decisions (Decided)
@@ -432,15 +431,11 @@ decisions ro window =
             , "ORDER BY " <> decisionOrder
             ]
 
-{- | What the block for the PR of a run is made of: every place a run of its
-tree ever worked at, and the tree's rows of 'decisions'.
+{- | What the block for the PR of a run is made of: the repository, or none, of
+every place a run of its tree ever worked at, as the logs spell it, and the
+tree's rows of 'decisions'.
 -}
-data TreeDecisions = TreeDecisions {places :: [StoredPlace], rows :: [Decided]}
-    deriving stock (Eq, Show, Generic)
-    deriving anyclass (FromJSON)
-
--- | A place a run worked at: its repository, as the run's log spells it, or none.
-data StoredPlace = StoredPlace {runId :: Text, repo :: Maybe Text}
+data TreeDecisions = TreeDecisions {places :: [Maybe Text], rows :: [Decided]}
     deriving stock (Eq, Show, Generic)
     deriving anyclass (FromJSON)
 
@@ -449,8 +444,9 @@ snapshot of its own. Read apart, a run that moved to another repo and decided
 there in between would have the row and not the place, and its words would
 print. A run that starts after the tree is read has neither.
 
-A voided move still counts as a place: the run may have worked there. The
-words of a withheld row never leave the store.
+A voided move still counts as a place: the run may have worked there. A run
+whose log holds none counts as a place with no repository. The words of a
+withheld row never leave the store.
 -}
 treeDecisions :: (Monad n) => Reader n -> Text -> n TreeDecisions
 treeDecisions ro root =
@@ -459,16 +455,12 @@ treeDecisions ro root =
             ro
             [ "SELECT json_object("
             , "  'places', json(("
-            , "    SELECT json_group_array(json_object('runId', run_id, 'repo', data ->> '$.repo'))"
-            , "    FROM events"
-            , "    WHERE type IN "
+            , "    SELECT json_group_array(placing.data ->> '$.repo') FROM json_each(?2) AS tree"
+            , "    LEFT JOIN events AS placing ON placing.run_id = tree.value AND placing.type IN "
                 <> enumIn placingTypes
-                <> " AND "
-                <> inRun "run_id"
                 <> ")),"
             , "  'rows', json(("
             , "    SELECT json_group_array(json_object("
-            , "      'from', json_insert(coalesce(source_run_ids, '[]'), '$[#]', run_id),"
             , "      'important', " <> flag "important" <> ","
             , "      'withheld', " <> flag "withheld" <> ","
             , "      'words', CASE WHEN withheld THEN NULL ELSE words END)"

@@ -20,6 +20,7 @@ module Run.Testlib.Store.Fixtures (
     cellsOf,
     column,
     rowsUnder,
+    listItems,
 ) where
 
 import App.Store.Log (Log, locked, projected, runLogWith)
@@ -571,3 +572,7 @@ rowsUnder header =
         . takeWhile (not . Text.null)
         . dropWhile (not . (header `Text.isPrefixOf`))
         . Text.lines
+
+-- | The lines of a Markdown text that open an item of a list.
+listItems :: Text -> [Text]
+listItems = filter ("- " `Text.isPrefixOf`) . Text.lines

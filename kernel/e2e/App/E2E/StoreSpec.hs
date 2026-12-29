@@ -21,7 +21,7 @@ import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Engine.Store.Effects.Impl.Connection (busyWait)
 import Run.Testlib.Projected (projectionRows, projectionTables)
-import Run.Testlib.Store.Fixtures (rowsUnder)
+import Run.Testlib.Store.Fixtures (listItems, rowsUnder)
 import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Show (jsonText)
 import Shared.Testlib.Concurrently (allAtOnce, bothAtOnce)
@@ -467,11 +467,20 @@ spec = stateSpec $ \bin hookBin -> do
                 called bin repo ["report", "decisions", "--run", Text.unpack run, "--pr"]
             let cells = map (Text.splitOn "\t") table
             [ (who, important, words')
-              | [_, _, _, _, who, important, _, _, _, words'] <- cells
+              | [_, _, _, _, who, important, _, _, words'] <- cells
               ]
                 `shouldBe` [("who", "important", "words"), ("lead", "1", "Kept SQLite\\nfor now")]
-            filter ("- " `Text.isPrefixOf`) block
+            listItems (Text.unlines block)
                 `shouldBe` ["- **IMPORTANT: Kept SQLite for now \x200B**"]
+
+        it "names the step a worker's hand-back ended beside the decision it told" $ \repo -> do
+            _ <- drive bin repo [Override "simplify_plan"]
+            _ <- pipedBack bin repo ["simplify-plan"] "READY\nDecided: kept SQLite\n"
+            here <-
+                called bin repo ["sql", "SELECT step FROM v_steps WHERE left_at IS NULL"]
+            told <- called bin repo ["sql", "SELECT who, step FROM v_decisions"]
+            (here, told)
+                `shouldBe` (["step", "generalize_plan"], ["who\tstep", "simplify-plan\tsimplify_plan"])
 
         it "refuses the block of a run the store does not hold" $ \repo -> do
             _ <- startedRun bin repo
