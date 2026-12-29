@@ -195,7 +195,7 @@ data Flow (s :: Shape) (i :: Ty) (e :: Maybe Ty) (o :: Ty) where
     several states. Its exit may be a sum, which only a step's labelled
     exits ('Engine.Graph.Step.ExitsOneOf') leave by, each as its summand,
     so a 'Case' after the loop takes each to its branch. Its
-    body holds a 'Capped' step of its own, which bounds it ('graph' refuses
+    body holds a 'Capped' step of its own, which bounds it ('Engine.Graph.Graph.graph' refuses
     one that does not). Law, Elgot's fixpoint: the loop is its body unrolled
     once, @Loop n f = Catch (f :> Loop n f)@.
     -}

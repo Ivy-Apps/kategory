@@ -85,7 +85,7 @@ aboutKnown :: Maybe RunId -> Text -> Text
 aboutKnown = maybe id aboutRun
 
 {- | What a run answers a want: context to tell, or a deny of the call with
-the worker's why ('handbackVerdict') and the context the lead gets once no
+the worker's why ('Processes.Hooks.Logic.Handback.handbackVerdict') and the context the lead gets once no
 call is left to deny.
 -}
 data Answer

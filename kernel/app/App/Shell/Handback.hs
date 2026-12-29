@@ -146,7 +146,7 @@ ends that reviewer's worker as the kernel settles it ('reviewerTold'), with
 the events its block adds first, and keeps the text on the event. It ends
 the span the slot's worker holds too, if one is open ('Fold.returnOf'), so
 no span stays open past its hand-back; a hook's later end of it writes
-nothing ('plannedSource'). One the hook or the lead recorded already logs
+nothing ('Processes.Hooks.Logic.Source.plannedSource'). One the hook or the lead recorded already logs
 nothing.
 -}
 reviewerHandback ::
@@ -161,7 +161,7 @@ reviewerHandback stamp run role reviewer ahead message
                 printed (recordedLines new <> unloggedGaps (Handback.messageGapLines message))
             )
   where
-    -- Piped in by hand, it names no span: its findings name none ('Log.RaisedIn').
+    -- Piped in by hand, it names no span: its findings name none ('Facts.Review.Data.Stored.Raise.RaisedIn').
     (added, told') = reviewerTold stamp run role reviewer Nothing ahead message
     move = ReviewerHandedBack told' (Just message)
     {- A known gap: this end has no usage to report, and a hook's later end

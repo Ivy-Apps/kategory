@@ -86,7 +86,7 @@ import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldNotBe)
 spec :: Spec
 spec = describe "an in-flight log, as stored" $ do
     steps <- runIO loadSteps
-    {- Written by the kernel of the fan-out ("State.Run.Fan"), never since: a
+    {- Written by the kernel of the fan-out, never since: a
     breakdown of six tasks, a stacked one rebased once its base merged, one
     merged, one in CI with a held wake acted on and one still held, one in
     review, one in a round and respawned, one parked, one added, then a

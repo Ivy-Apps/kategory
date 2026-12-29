@@ -63,7 +63,7 @@ startingJson start =
             , object ["kind" .= ("revive" :: Text), "run" .= runIdText run]
             )
 
-{- | 'prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
+{- | 'Processes.Chief.Logic.ChiefStart.prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
 show, which it says by a null beside its errors. Another shape is 'Left'.
 -}
 parsePullRequest :: Value -> Either String (Maybe PullRequest)

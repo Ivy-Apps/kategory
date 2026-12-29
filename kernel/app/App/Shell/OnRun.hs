@@ -138,7 +138,7 @@ listenOn port = do
 {- | 'onRun' for a command that may hand back or answer. A hand-back it
 delivers under a parent is recorded in the parent's run too, and an answer
 it gives is written down to the child that asked, once this run's lock is
-released, as init's spawn is ('spawnedIn').
+released, as init's spawn is ('App.Shell.Init.spawnedIn').
 -}
 handingBack ::
     (Shell es) =>

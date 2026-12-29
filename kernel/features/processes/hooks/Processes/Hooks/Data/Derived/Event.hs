@@ -38,7 +38,7 @@ hand-back and a stop what the agent's own requests got back.
 data HookEvent
     = SessionStart Call Opened
     | {- | The tool's call, its input, a spawn's model and its provider
-      ('spawnModel'), what a hand-back's requests got back (none reported
+      ('Processes.Hooks.View.Event.spawnModel'), what a hand-back's requests got back (none reported
       for any other tool), who made the call, and whether a hook before
       this one denied it.
       -}

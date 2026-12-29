@@ -47,12 +47,12 @@ data AttemptCtx = AttemptCtx
     , by :: Maybe SpanId
     -- ^ The span of the worker whose hand-back this is: none for one piped in by hand.
     , sections :: Sections
-    -- ^ The diff file's sections the hand-back's lines may count ('sourcePlace'): none when not read.
+    -- ^ The diff file's sections the hand-back's lines may count ('Facts.Review.Logic.DiffLines.sourcePlace'): none when not read.
     }
     deriving stock (Eq, Show)
 
 {- | Who reads the files a reviewer's worker handed over unread: none, at
-a level that leaves them unread ('unreadFiles'); a fresh successor; or
+a level that leaves them unread ('Shared.Stored.Fuel.unreadFiles'); a fresh successor; or
 that worker's agent, resumed with its context kept.
 -}
 data Cover = LeaveUnread | Successor (Set Path) | Resume AgentId (Set Path)

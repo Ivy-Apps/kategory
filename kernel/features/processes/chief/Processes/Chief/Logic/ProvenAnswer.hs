@@ -320,7 +320,7 @@ agreedOpinion chief question picked = do
 
 {- | What the second opinions asked on this question said, each with the seq of
 its line: every hand-back, or the message an agent closed with where no
-hand-back replaced it. Each one, not a span's 'lastEnd': once chief voids a
+hand-back replaced it. Each one, not a span's 'Run.Event.lastEnd': once chief voids a
 hand-back, the span takes another.
 -}
 opinionsOn :: Question -> [Envelope] -> [(Natural, Text)]
