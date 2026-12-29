@@ -1,0 +1,13 @@
+\begin{array}{c}
+\text{solid box: a type} \\[6pt]
+\texttt{::}\ \text{ its Haskell type} \qquad =\ \text{ how it is computed} \\[24pt]
+\textbf{One layer} \\[8pt]
+q_i = W_Q\,x_i \qquad k_j = W_K\,x_j \qquad v_j = W_V\,x_j \\[12pt]
+w_{ij} = \mathrm{softmax}_{\,j \le i}\left(\dfrac{q_i \cdot k_j}{\sqrt{d}}\right) \\[16pt]
+\mathrm{mix}_i = \displaystyle\sum_{j \le i} w_{ij}\,v_j \\[20pt]
+u_i = x_i + \mathrm{mix}_i \qquad \mathrm{out}_i = u_i + \mathrm{mlp}(u_i) \\[24pt]
+\textbf{All layers} \\[8pt]
+\mathrm{model} = \mathrm{layer}_n \circ \cdots \circ \mathrm{layer}_1 \\[24pt]
+\textbf{Law: old tokens never change} \\[8pt]
+\mathrm{take}_m \circ \mathrm{model} = \mathrm{model} \circ \mathrm{take}_m
+\end{array}

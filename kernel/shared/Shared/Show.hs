@@ -3,7 +3,11 @@ module Shared.Show (
     counted,
     spanText,
     firstLine,
+    clippedLine,
     onOneLine,
+    controlsEscaped,
+    utf8Bytes,
+    prefixWithin,
     jsonText,
     quoted,
     sqlLoad,
@@ -11,14 +15,18 @@ module Shared.Show (
 ) where
 
 import Data.Aeson (Value (String), encode)
+import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as Lazy
 import Data.Char (isControl, ord)
+import Data.Foldable (find)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8)
+import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (NominalDiffTime)
 import Numeric (showHex)
-import Shared.Stored.Words (breaksLine, tshow)
+import Numeric.Natural (Natural)
+import Shared.Stored.Words (breaksLine, hexText, tshow)
 
 -- | A count and its noun, singular for one: @counted 2 "file" "files"@ is @2 files@.
 counted :: Int -> Text -> Text -> Text
@@ -36,6 +44,16 @@ spanText limit = case minutes `divMod` 60 of
 firstLine :: String -> Text
 firstLine = Text.strip . Text.takeWhile (/= '\n') . Text.pack
 
+{- | A text's first line that is not blank, stripped and cut to a width in
+characters. A cut line ends in @...@, past the width.
+-}
+clippedLine :: Int -> Text -> Text
+clippedLine width = cut . fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
+  where
+    cut line = case Text.splitAt width line of
+        (shown, "") -> shown
+        (shown, _) -> shown <> "..."
+
 {- | A text whole on one line: each run of blanks and line breaks is one
 space. 'Data.Char.isSpace' misses NEL, LINE SEPARATOR and PARAGRAPH SEPARATOR,
 which some renderers still break on.
@@ -43,6 +61,38 @@ which some renderers still break on.
 onOneLine :: Text -> Text
 onOneLine =
     Text.unwords . Text.words . Text.map (\c -> if breaksLine c then ' ' else c)
+
+{- | A text from outside that must not drive the reader's terminal (CWE-150):
+each control character but a tab and LF as the @\\x@ hex of its UTF-8 bytes.
+A backslash stays as it is, so the text reads as written.
+-}
+controlsEscaped :: Text -> Text
+controlsEscaped = Text.concatMap visible
+  where
+    visible c
+        | isControl c && c `notElem` ['\t', '\n'] =
+            Text.concat
+                [ "\\x" <> hexText [byte]
+                | byte <- ByteString.unpack (encodeUtf8 (Text.singleton c))
+                ]
+        | otherwise = Text.singleton c
+
+utf8Bytes :: Text -> Natural
+utf8Bytes = fromIntegral . ByteString.length . encodeUtf8
+
+-- | The longest start of a text within so many UTF-8 bytes, cut on a character.
+prefixWithin :: Int -> Text -> Text
+prefixWithin limit raw =
+    Text.pack
+        ( map
+            snd
+            ( takeWhile
+                ((<= limit) . fst)
+                (zip (scanl1 (+) (map charBytes (Text.unpack raw))) (Text.unpack raw))
+            )
+        )
+  where
+    charBytes = fromIntegral . utf8Bytes . Text.singleton
 
 {- | A JSON value as one line of JSON text (RFC 8259): a string comes out
 quoted, its quotes and line breaks escaped, so a user's words print whole.

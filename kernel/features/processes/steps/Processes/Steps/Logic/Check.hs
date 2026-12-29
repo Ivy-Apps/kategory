@@ -303,6 +303,8 @@ ownersRefusal state = \case
     OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.HandedOut {} -> Nothing
+    Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
     Event.Roadmap {} -> Nothing
 
@@ -436,6 +438,8 @@ outsidePlanStep absent state = \case
     OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.HandedOut {} -> Nothing
+    Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
     Event.Roadmap {} -> Nothing
   where

@@ -2,6 +2,7 @@
 module Facts.Notes.View.Refusal (
     ijsonRefusalText,
     noActiveInstruction,
+    tierRefused,
 ) where
 
 import Data.Aeson.Key qualified as Key
@@ -10,15 +11,18 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Notes.Data.Derived.State (Bound (..), Movable (Bound))
 import Facts.Notes.Data.Stored.Instruction (
     InstructionKind (..),
     instructionKindText,
  )
+import Facts.Notes.Logic.Tiers (tiersFor)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
-import Shared.Console (Failure, choose)
+import Shared.Console (Failure, choose, refused)
 import Shared.FixLine (Slot (..), commented, goOn, slot, slotName)
 import Shared.Stored.Codec (IJsonRefusal (..), ijsonCap)
+import Shared.Stored.Tier (Tier, tierFlag, tierMeaning, tierText)
 import Shared.Stored.Words (tshow)
 
 -- | Why a stopgap's value is refused, and what to do instead.
@@ -58,11 +62,38 @@ noActiveInstruction n kind inForce =
   where
     replacing =
         NonEmpty.reverse
-            ( (instructed `commented` "if it replaces none")
-                :| [instructed <> " --replaces " <> tshow seq' | seq' <- inForce]
+            ( (instructedAs kind `commented` "if it replaces none")
+                :| [instructedAs kind <> " --replaces " <> tshow seq' | seq' <- inForce]
             )
-    instructed =
-        "state record instructed "
-            <> instructionKindText kind
-            <> " "
-            <> slot TextSlot
+
+-- | An instruction of this seq moved to a tier it may not take while it holds this.
+tierRefused :: Natural -> Bound -> Tier -> Failure
+tierRefused n bound tier = case bound of
+    CurrentGoal ->
+        refused
+            moved
+            (currentWhole <> ": it stays core until a new goal replaces it")
+            ( instructedAs GoalInstruction
+                <> " --replaces "
+                <> tshow n
+                    `commented` "if the user gave a new goal"
+            )
+    CurrentFleetGoal ->
+        retiers (currentWhole <> ": it leaves only for the archive, once done")
+    Rule ->
+        retiers "an instruction in force is never archived: the run still follows it"
+  where
+    -- The lowest tier first: a move refused is nearly always one down.
+    retiers why = choose moved why . NonEmpty.reverse $ do
+        allowed <- tiersFor (Bound bound)
+        pure
+            ( Text.unwords ["state retier", tshow n, tierFlag allowed]
+                `commented` tierMeaning allowed
+            )
+    moved = "item " <> tshow n <> " to " <> tierText tier
+    currentWhole = "it is the run's current goal, which a fresh agent reads whole"
+
+instructedAs :: InstructionKind -> Text
+instructedAs kind =
+    Text.unwords
+        ["state record instructed", instructionKindText kind, slot TextSlot]

@@ -79,6 +79,8 @@ effectOf = \case
     OfFeedback (FedBack _ _) -> Logs
     Observed _ -> Logs
     SelfResumed _ -> Logs
+    HandedOut _ -> Logs
+    OfEngine (Titled _) -> Logs
     OfGap (Gapped _) -> Logs
     OfGap (GapMoved _ _) -> Logs
     OfGap (GapSourced _ _) -> Logs

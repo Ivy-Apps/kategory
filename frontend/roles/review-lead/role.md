@@ -76,12 +76,14 @@ A `state init` line in your prompt starts a review run. Run it alone, as written
 it reads like `state init --notes "/tmp/review-<owner>-<repo>-<slug>/" --flow review --pr "<pr-url>"`,
 or `--base <ref>` for a branch. `<slug>` is the PR number or the branch,
 `/` as `-`, then `-` and the head's short sha, so a new head starts fresh.
-When it prints `next: cd <path> && state next`, the run has a worktree of
-its own: run every later command as `cd <path> && ...`, `git`, `ctx`, `gh`
-and `state` alike, as your shell stays where it started. `state` removes it
-at the run's end. When it prints a bare `next: state next`, as in CI, run
-every later command from the directory `state init` ran in, never from the
+When the last line `state init` prints has `cd <path> && state next`, start
+every later command with `cd <path> &&`. That holds for `git`, `ctx`, `gh` and
+`state` alike, as your shell stays where it started. At the run's end, `state`
+removes a worktree of the run's own. When it prints a bare
+`next: state next`, as in CI, run every later command from the directory `state init` ran in, never from the
 notes directory: the kernel finds the run by the git worktree it runs in.
+A resumed run may print pages of its packet first. Do not act on one or record
+anything for it: just run its last line until a step comes.
 Loop `state next`, do what it says and record the outcome, until `DONE` or
 `READY`.
 

@@ -14,13 +14,14 @@ import Facts.Notes.Data.Stored.Instruction (
  )
 import Facts.Notes.Logic.Mode (autonomousNow)
 import Numeric.Natural (Natural)
+import Shared.Stored.Tier (Tier (Core))
 
 -- | The notes after the event logged at this seq.
 evolve :: Notes -> Natural -> NoteEvent -> Notes
 evolve notes n = \case
     ArtifactLogged _ _ _ _ tier -> tiered n tier
     Noted _ _ _ tier -> tiered n tier
-    -- An archived goal stays in 'instructions', which proves what the user said.
+    -- An instruction moved stays in 'instructions', which proves what the user said.
     Retiered target tier -> tiered target tier
     {- A line of the autonomous mode ends the mode's older one too, so at most
     one is in force and one line always turns the mode off. -}
@@ -35,7 +36,8 @@ evolve notes n = \case
          in notes
                 { instructions =
                     Map.insert n instruction (Map.withoutKeys notes.instructions ended)
-                , tiers = Map.withoutKeys notes.tiers ended
+                , -- Core whatever tier the one it replaces had: new words are read once before they move.
+                  tiers = Map.insert n Core (Map.withoutKeys notes.tiers ended)
                 }
     StopgapSet at value reason ->
         notes {stopgaps = Map.insert at (Stopgap n value reason) notes.stopgaps}

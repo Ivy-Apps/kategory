@@ -208,6 +208,8 @@ lineOf = \case
     OfReview RequirementJudged {} -> NoLine
     Observed {} -> NoLine
     SelfResumed {} -> NoLine
+    HandedOut {} -> NoLine
+    OfEngine Titled {} -> NoLine
     Chief {} -> NoLine
     Roadmap {} -> NoLine
   where

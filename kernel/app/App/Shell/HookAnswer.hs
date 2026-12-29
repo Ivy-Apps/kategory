@@ -82,6 +82,7 @@ import Facts.Usage.Api qualified as Usage
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api (endingOf)
 import Processes.Handover.Api (SelfResume (..), drainPace)
+import Processes.Handover.Api qualified as Handover
 import Processes.Handover.Api qualified as Relay
 import Processes.Hooks.Api (
     Answer (..),
@@ -824,12 +825,21 @@ resumeAnswer steps call found opened = do
         Says <$> case commit stamp run (map (Cli,) (startedOn run.state)) of
             Left refusal -> ([], refusedText "resume" run refusal)
             Right (restart, after) ->
-                let (new, _, out) = hookAdvice steps reads' stamp after
+                let owed = Handover.due stamp.session (keptLines after)
+                    -- With a page due the next step waits, and state next derives its events again.
+                    (new, next) = case owed of
+                        Just _ -> ([], "")
+                        Nothing ->
+                            let (advised, _, out) = hookAdvice steps reads' stamp after
+                             in (advised, out.text)
                  in ( map (.envelope) restart <> new
-                    , recordedLines restart
+                    , -- First: past 10,000 characters Claude Code shows only the first 2,000.
+                      Text.unlines
+                        (Handover.sessionStartLines run.state.run opened.source owed)
+                        <> recordedLines restart
                         <> showRun steps after.g after.state after.logged
                         <> fuelAgain after.state
-                        <> out.text
+                        <> next
                     )
   where
     startedOn state =

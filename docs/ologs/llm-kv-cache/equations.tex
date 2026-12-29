@@ -1,0 +1,11 @@
+\begin{array}{c}
+\text{solid box: a type} \\[6pt]
+\texttt{::}\ \text{ its Haskell type} \qquad =\ \text{ how it is computed} \\[24pt]
+\textbf{The cache is a map} \\[8pt]
+\mathrm{cache} : (\ell, j) \mapsto (k_j, v_j) \\[24pt]
+\textbf{One layer, only for the newest token } n \\[8pt]
+w_j = \mathrm{softmax}_{\,j \le n}\left(\dfrac{q_n \cdot k_j}{\sqrt{d}}\right) \\[16pt]
+\mathrm{mix}_n = \displaystyle\sum_{j \le n} w_j\,v_j \\[24pt]
+\textbf{Law: the cache changes nothing} \\[8pt]
+\mathrm{step} \circ (\mathrm{cache} \times \mathrm{id}) = \mathrm{readAll} \circ \mathrm{append}
+\end{array}

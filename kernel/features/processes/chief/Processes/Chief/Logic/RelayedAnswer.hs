@@ -39,6 +39,7 @@ import Facts.Questions.Api (
     QuestionEvent (Answered, Asked, Forwarded),
     Waits (..),
     deliver,
+    isUsersWord,
  )
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (OfEngine, OfNote, OfQuestion))
@@ -212,9 +213,6 @@ forwardDue state qid = case (.waits) <$> pendingAt state qid of
     Just (ForLater _) -> []
     Nothing -> []
 
--- | Whether chief decided it on its own. Every other decision is the user's word.
+-- | Whether chief decided it on its own.
 isChiefs :: Decided -> Bool
-isChiefs one = case one.decider of
-    ByProof _ -> True
-    UserSaid _ -> False
-    InAgentSession -> False
+isChiefs = not . isUsersWord . (.decider)

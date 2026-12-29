@@ -8,6 +8,7 @@ module Processes.Handover.Logic.Context (
 ) where
 
 import Processes.Handover.Data.Stored.SelfResume (SelfResume (..), Tokens (..))
+import Processes.Handover.Logic.Marks (sinceOwnClaim)
 import Run.Event (Envelope (..), Event (SelfResumed))
 import Shared.Stored.Id (SessionId)
 
@@ -27,10 +28,11 @@ reached limits tokens =
     [WarnCrossed | tokens >= limits.warn] <> [StopCrossed | tokens >= limits.stop]
 
 {- | The limits a session's context is at or past whose crossing it has not
-logged yet, from the run's log: each logged once per session. Level, not
-edge, triggered: a call the hook read stale or never saw (a failed tool
-runs no after-tool hook) leaves the crossing to the next call past it.
-A successor session logs its own.
+logged yet, from the run's log: each logged once per session and takeover by
+it ('sinceOwnClaim'). Level, not edge, triggered: a call the hook read stale or
+never saw (a failed tool runs no after-tool hook) leaves the crossing to the
+next call past it.
+A successor logs its own.
 -}
 crossings :: Limits -> Tokens -> Maybe SessionId -> [Envelope] -> [Crossing]
 crossings limits tokens session logged =
@@ -38,7 +40,7 @@ crossings limits tokens session logged =
   where
     loggedBefore =
         [ crossing
-        | envelope <- logged
+        | envelope <- sinceOwnClaim session logged
         , envelope.session == session
         , SelfResumed step <- [envelope.event]
         , Just crossing <- [crossingOf step]

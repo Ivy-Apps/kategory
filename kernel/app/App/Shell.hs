@@ -6,6 +6,7 @@ shell moves data between them and the effects.
 -}
 module App.Shell (main, hook) where
 
+import App.ChiefHold (waitsForPages)
 import App.Command (
     Command (..),
     RunCommand (..),
@@ -22,6 +23,7 @@ import App.Effects.Log qualified as Log
 import App.Record (Recording (..))
 import App.Render qualified as Render
 import App.Route qualified as Route
+import App.Search qualified as Search
 import App.Shell.Artifacts (ending, readAt, registerArtifact, rereadable)
 import App.Shell.Autonomous (chiefSwitchesMode)
 import App.Shell.ChiefArchive (chiefArchive, chiefArchiveDead)
@@ -90,10 +92,11 @@ import App.Shell.Program (
  )
 import App.Shell.Reading (
     dump,
-    nextStep,
     rendered,
-    resumePacket,
-    showArtifact,
+    resumedPage,
+    showLine,
+    showPart,
+    showSummary,
     tasks,
  )
 import App.Shell.Reads (
@@ -118,6 +121,8 @@ import App.Shell.Roadmap (
     roadmapTaken,
  )
 import App.Shell.RoadmapStart (chiefStartsItem)
+import App.Shell.Takeover (everyPageRead, nextStep)
+import App.ShowTarget (ShowTarget (..))
 import Control.Applicative ((<|>))
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
@@ -147,7 +152,9 @@ import Processes.Hooks.Api (
     Reply (..),
     callOf,
     encodeReply,
+    flowSkill,
     hookName,
+    leadSkillName,
     parseHookEvent,
     replyOf,
     spawnCallOf,
@@ -160,6 +167,7 @@ import Run.Table (Steps)
 import Shared.Console (Failure (..))
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Console qualified as Console
+import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Id (RunId, SliceId, runIdText)
 import Shared.Stored.StepArtifact (Sha)
 import System.Exit (ExitCode (..))
@@ -273,15 +281,18 @@ execute steps = \case
             "locked reviewers: "
                 <> lockedNames (lockedReviewers fuel tiered.tier tiered.facts groups)
     Init args ->
-        saying $ inWorktree (`initRun` args)
-    InitResume run reopen -> saying $ inWorktree (takeOverRun run reopen)
+        saying $ inWorktree (initRun steps args)
+    InitResume run reopen -> saying $ inWorktree (takeOverRun steps run reopen)
     Move target -> saying $ inWorktree (`moveRun` target)
     Tasks -> saying tasks
     HandOver handover review -> saying $ handOver steps handover review
     RelaySuccessor site -> saying $ relaySuccessor steps site
     RelayEnded run -> saying $ relayEnded run
     RelayAwait wait seconds -> relayAwait wait seconds
-    ShowArtifact ref -> saying $ showArtifact ref
+    ShowStored target -> saying $ case target of
+        SummaryOf run -> showSummary run
+        PartOf run part cursor -> showPart run part cursor
+        LineOf ref cursor -> showLine ref cursor
     ChangeGap ref change -> saying $ changeGap ref change
     OnRun (Record (NeedDone ref note)) -> saying $ closeNeed ref note
     Register location from by labels tier -> saying $ registerArtifact location from by labels tier
@@ -291,10 +302,15 @@ execute steps = \case
     ReportUsage range run groups ->
         saying $
             Clock.now >>= \at -> Right <$> Log.usageReport (boundsAt at range) run groups
+    Search words' window ->
+        saying $
+            Right
+                <$> Log.search
+                    Search.Query {words', window, chief = leadSkillName (flowSkill Fleet)}
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port
-    Resume run k -> saying $ resumePacket run k
+    Resume run cursor -> saying $ resumedPage run cursor
     Next format -> saying (nextStep steps id format)
     HandbackOf role child worked -> saying $ handedBackHere steps role child worked
     ConcernRaise cid ->
@@ -313,7 +329,12 @@ execute steps = \case
     TakeRoadmap from -> saying $ roadmapTaken from
 
 executeChief :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
-executeChief = \case
+executeChief step = runExceptT $ do
+    Monad.when (waitsForPages step) (ExceptT everyPageRead)
+    ExceptT (chiefStep step)
+
+chiefStep :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
+chiefStep = \case
     CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     LogLaunch launch building -> saying $ chiefLaunched launch building
     LogRevive run session item -> saying $ chiefRevived run session item

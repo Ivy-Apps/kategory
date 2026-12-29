@@ -134,5 +134,7 @@ editOf = \case
     OfReview RequirementJudged {} -> NoEdit
     Observed {} -> NoEdit
     SelfResumed {} -> NoEdit
+    HandedOut {} -> NoEdit
+    OfEngine Titled {} -> NoEdit
     Chief {} -> NoEdit
     Roadmap {} -> NoEdit

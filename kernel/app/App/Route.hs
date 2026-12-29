@@ -40,7 +40,6 @@ import App.Command (
     failureText,
     initLineOf,
     parseCommand,
-    pathWord,
  )
 import App.Record (Recording (NeedDone))
 import Control.Monad (guard)
@@ -65,6 +64,7 @@ import Shared.FixLine (commented)
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
+import Shared.Stored.StepArtifact (pathWord)
 import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 
@@ -79,7 +79,7 @@ data Target = Target {top :: FilePath, parent :: Maybe RunId}
     deriving stock (Eq, Show)
 
 {- | The calls of a command run in this directory that read a run, in order.
-@init@, @help@, @roles@, @render@, @reviewers@, @show@, @dump@, @artifact show@, @resume@, @report@, @sql@ and argv @state@
+@init@, @help@, @roles@, @render@, @reviewers@, @show@, @dump@, @resume@, @report@, @sql@ and argv @state@
 refuses never route.
 -}
 stateCalls :: Steps -> FilePath -> Text -> [StateCall]
@@ -109,7 +109,7 @@ stateCalls steps cwd command =
         Tasks -> True
         -- It names its run and writes nothing, whatever directory it runs in.
         Dump _ -> False
-        ShowArtifact _ -> False
+        ShowStored _ -> False
         -- It names the gap's run, whatever directory it runs in.
         ChangeGap _ _ -> False
         HandOver _ _ -> True
@@ -131,6 +131,7 @@ stateCalls steps cwd command =
         Report _ _ -> False
         ReportGaps {} -> False
         ReportUsage {} -> False
+        Search {} -> False
         ReportReview _ _ -> False
         Sql _ -> False
         -- It reads no run: its rows belong to none.

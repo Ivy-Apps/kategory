@@ -5,6 +5,13 @@ module Run.Testlib.EventGen (
     genInstruction,
     genDecider,
     answeredHere,
+    userAnswered,
+    userSaid,
+    told,
+    goalTold,
+    ruleTold,
+    drafted,
+    ticketWritten,
     provenBy,
     ruleAbout,
     asksWhich,
@@ -25,6 +32,7 @@ import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Engine.Graph.Flow (ScopePath)
 import Engine.Graph.Step (EventName, Outcome, SomeOutcome (..))
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
@@ -336,6 +344,8 @@ genEvent =
                 )
         , Observed <$> genObservation
         , SelfResumed <$> genSelfResume
+        , HandedOut <$> Gen.enumBounded
+        , OfEngine . Titled <$> genOneLine
         , Chief
             <$> Gen.choice
                 [ Chief.ItemsShown <$> Gen.nonEmpty (Range.linear 1 3) genShown
@@ -417,6 +427,30 @@ genInstruction =
 -- | An answer given in the run's own session.
 answeredHere :: QId -> Reply -> Above -> Event
 answeredHere qid reply by = OfQuestion (Answered qid reply by InAgentSession)
+
+-- | The user's answer to a question asked of them.
+userAnswered :: QId -> Reply -> Event
+userAnswered qid reply = answeredHere qid reply TheUser
+
+-- | The user's answer that chief relayed, with their own words.
+userSaid :: QId -> Reply -> Text -> Event
+userSaid qid reply = OfQuestion . Answered qid reply TheUser . UserSaid . verbatim
+
+-- | The user's instruction of this kind, which replaces no earlier one.
+told :: InstructionKind -> Text -> Event
+told kind text = OfNote (Instructed (Instruction kind (verbatim text) Nothing) Nothing)
+
+goalTold, ruleTold :: Text -> Event
+goalTold = told GoalInstruction
+ruleTold = told RuleInstruction
+
+-- | The draft PR a build step inside these scopes opened.
+drafted :: ScopePath -> DraftPr -> Event
+drafted scope = tookIn scope . DraftDone
+
+-- | The ticket a step wrote.
+ticketWritten :: Url -> Event
+ticketWritten = stepTook . TicketWritten
 
 -- | Chief on its own, on this quote of the user's, found there.
 provenBy :: Text -> ProofSource -> Decider

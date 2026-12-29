@@ -17,14 +17,12 @@ import App.Shell.Program (Shell)
 import App.Shell.Replay (replayed)
 import App.Shell.RoadmapMerge (handedOverByItem, notHeldByRoadmap)
 import Data.Bifunctor qualified as Bifunctor
-import Data.ByteString qualified as BS
 import Data.Foldable (for_)
 import Data.Functor (($>))
 import Data.List (find)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
 import Effectful (Eff, (:>))
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Engine.Run.Stored.Event (Start (..))
@@ -73,6 +71,7 @@ import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Github qualified as Gh
 import Shared.FixLine (commented)
 import Shared.FixLine qualified as FixLine
+import Shared.Show (utf8Bytes)
 import Shared.Stored.StepArtifact (NonBlank, PrAddress (..))
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (verbatimText)
@@ -223,7 +222,7 @@ askJudged pr mergeable change =
             , shown =
                 Text.unlines
                     [ "change: " <> Text.pack file
-                    , "size: " <> tshow (BS.length (encodeUtf8 change.patch)) <> " bytes"
+                    , "size: " <> tshow (utf8Bytes change.patch) <> " bytes"
                     ]
                     <> change.stat
                     <> wordsText mergeable.words
