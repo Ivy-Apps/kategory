@@ -15,8 +15,10 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Derived.Packet
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Processes.Handover.View.Packet
+import Processes.Handover.Logic.Packet
+import Processes.Handover.View.Context (tokensText)
 import Run.Event (Envelope (..), Event (..), Source (..))
 import Shared.Stored.Artifact (
     Artifact (..),

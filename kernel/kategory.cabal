@@ -769,8 +769,19 @@ library processes-handover
   hs-source-dirs:  features/processes/handover
   exposed-modules:
     Processes.Handover.Api
+    Processes.Handover.Data.Derived.Drain
+    Processes.Handover.Data.Derived.Packet
+    Processes.Handover.Data.Derived.Relay
+    Processes.Handover.Logic.Context
+    Processes.Handover.Logic.Drain
+    Processes.Handover.Logic.Marks
+    Processes.Handover.Logic.Packet
     Processes.Handover.Logic.Relay
-    Processes.Handover.View.Packet
+    Processes.Handover.Logic.Spawn
+    Processes.Handover.Logic.Title
+    Processes.Handover.View.Context
+    Processes.Handover.View.Drain
+    Processes.Handover.View.Relay
 
   build-depends:
     , aeson
