@@ -423,11 +423,11 @@ are the current test names.
 
 | Law | Plain meaning | Test |
 |---|---|---|
-| Identity | `forwardAll` changes no handler | `Facts/Questions/Data/Stored/QuestionSpec.hs` `forward_all_handler_changes_nothing` |
-| Associativity | `(a andThen b) andThen c = a andThen (b andThen c)` | `QuestionSpec` `andThen_is_associative` |
-| Chain | the parent rules on what the child forwards | `QuestionSpec` `handlers_compose`, "lets the parent rule on what the child forwards" |
-| Ceiling | no event lowers a `Security` question; a `Security` ruling names its basis | `QuestionSpec` `no_event_retags_security`, `security_ruling_needs_basis`; `FoldSpec` `no_event_retags_security` |
-| Total authority | every rung and kind has a rule | `QuestionSpec` `authority_table_is_total`; `-Wall -Werror` refuses a missed case |
+| Identity | `forwardAll` changes no handler | `Facts/Questions/Logic/TriageSpec.hs` `forward_all_handler_changes_nothing` |
+| Associativity | `(a andThen b) andThen c = a andThen (b andThen c)` | `TriageSpec` `andThen_is_associative` |
+| Chain | the parent rules on what the child forwards | `TriageSpec` `handlers_compose`, "lets the parent rule on what the child forwards" |
+| Ceiling | no event lowers a `Security` question; a `Security` ruling names its basis | `TriageSpec` `no_event_retags_security`, `security_ruling_needs_basis`; `FoldSpec` `no_event_retags_security` |
+| Total authority | every rung and kind has a rule | `Facts/Questions/Logic/AuthoritySpec.hs` `authority_table_is_total`; `-Wall -Werror` refuses a missed case |
 | Total asks | every question ends answered, or a stop freezes it open for a reopen | `FoldSpec` `every_ask_ends_answered_or_frozen_by_a_stop` |
 | Principal-blind | the advice is the same whoever started the run, up to delivery | `App/ArchitectureSpec.hs` keeps the principal out of every flow module; `NextSpec` `advice_is_equal_under_any_principal_of_one_task_shape_up_to_delivery` |
 | Stopgap-blind | the advice is the same with or without stopgap events: the kernel never reads one | `NextSpec` `advice_is_equal_with_or_without_stopgaps` |
@@ -453,12 +453,12 @@ are the current test names.
 | Total lifecycle | each effect has one row in each standing | `Run/LifecycleSpec.hs` "has one row for each effect in each standing"; `-Wall -Werror` refuses a missed event |
 | Freeze | a stop then a reopen leaves the run as it was; while stopped, nothing the run takes moves it | `FoldSpec` `a_stop_then_reopen_leaves_the_run_as_it_was`, `a_log_with_a_stop_and_reopen_is_a_fold`, `while_stopped_no_event_the_run_takes_moves_it` |
 | Reopen | a reopen takes any stopped run back to live; nothing leaves a finished run | `LifecycleSpec` "takes a stopped run back to live on a reopen, whatever stopped it", "never leaves a finished run" |
-| Child view | a lead sees a child live exactly while the child's own log stands active, whatever order the spawn, stops, triages and reopens come in | `Facts/Workgraph/Logic/TaskSpec.hs` "agrees: the lead sees each child live exactly while the child's own log stands active" |
+| Child view | a lead sees a child live exactly while the child's own log stands active, whatever order the spawn, stops, triages and reopens come in | `Run/WorkgraphSpec.hs` "agrees: the lead sees each child live exactly while the child's own log stands active" |
 | Total fold | an event with no edge where the run is gets a `Refusal`, never a throw | `FoldSpec` "refuses an event with no edge where the run is"; `-Wall -Werror` refuses a missed case |
 | Dense seq | a run's seqs run densely from 1 | the store throws on a gap or duplicate ([Events.hs][store]) |
-| Round trip | an event's row decodes to what was encoded, for every event type | `Run/EventCodecSpec.hs` `envelope_row_round_trips`, `dump_line_round_trips` (through `state dump`'s line), each labelled by event type |
-| No duplicate key | no object of a payload repeats a key, at any depth (RFC 7493 s2.3) | `EventCodecSpec` `writes_no_duplicate_key`, over aeson's token stream, since a decoded value hides a repeat |
-| Total decode | any row decodes to `Known`, `Retired` or `Unknown`, never a throw; any object under a known type reads as that type's event or `Unknown`; a key more, at any depth, is ignored (RFC 7493 s4.2); a row at or below a `Dropped` step is `Unknown` with the drop's reason; an `Unknown` refuses the append, naming its seq and type, and that reason | `EventCodecSpec` "decode_is_total: any row decodes, its type and data kept when not known", `decodes_any_object_under_its_type`, `ignores_an_extra_key`; `Engine/Store/UpcastSpec.hs` for a drop; `App/Store/LogSpec.hs` "gives a decision the row it cannot read, naming its seq and type" |
+| Round trip | an event's row decodes to what was encoded, for every event type | `Run/CodecSpec.hs` `envelope_row_round_trips`, `dump_line_round_trips` (through `state dump`'s line), each labelled by event type |
+| No duplicate key | no object of a payload repeats a key, at any depth (RFC 7493 s2.3) | `CodecSpec` `writes_no_duplicate_key`, over aeson's token stream, since a decoded value hides a repeat |
+| Total decode | any row decodes to `Known`, `Retired` or `Unknown`, never a throw; any object under a known type reads as that type's event or `Unknown`; a key more, at any depth, is ignored (RFC 7493 s4.2); a row at or below a `Dropped` step is `Unknown` with the drop's reason; an `Unknown` refuses the append, naming its seq and type, and that reason | `CodecSpec` "decode_is_total: any row decodes, its type and data kept when not known", `decodes_any_object_under_its_type`, `ignores_an_extra_key`; `Engine/Store/UpcastSpec.hs` for a drop; `App/Store/LogSpec.hs` "gives a decision the row it cannot read, naming its seq and type" |
 | Append-only | no stored row is changed or deleted | `Engine/Store/Effects/Impl/MigrationSpec.hs` "aborts every change to a row with its table's trigger" (UPDATE, DELETE, `INSERT OR REPLACE` and an upsert on each table) |
 | The log only grows | each read of a run's log holds the one before it as a prefix | `LogSpec` "only grows: each decision's log holds the one before it, its seqs dense from 1", over the store and the double |
 | One writer | only the kernel appends to a run's log | Assumed: only `Engine.Store.Effects.Impl.*` inserts events ([Events.hs][store]) |
@@ -469,7 +469,7 @@ are the current test names.
 ### Prof
 
 These are Nix assertions over the real step table, run as the
-`derived-roles` check in `programs/agents/default.nix`.
+`derived-roles` check in `frontend/default.nix`.
 
 | Law | Plain meaning | Test |
 |---|---|---|
