@@ -10,6 +10,8 @@ module SameKernel.Sandbox (
     Ran (..),
     NoAnswer (..),
     withRan,
+    storeIn,
+    noSession,
 ) where
 
 import Control.Monad (void)
@@ -82,9 +84,7 @@ data Ran = Ran
     , stdout :: ByteString
     , stderr :: ByteString
     , home :: FilePath
-    {- ^ What the command left: @state/kernel-v2.db@ and
-    @state/bindings/<session>/@.
-    -}
+    -- ^ What the command left: its store ('storeIn') and @state/bindings/@.
     }
 
 -- | Why a case says nothing about its kernel.
@@ -93,6 +93,14 @@ data NoAnswer
       NotStarted ByteString
     | TimedOut
     deriving stock (Eq, Show)
+
+-- | Where a command keeps its store, from its home.
+storeIn :: FilePath -> FilePath
+storeIn = (</> "state/kernel-v2.db")
+
+-- | The session of a command that needs one of no meaning.
+noSession :: String
+noSession = "00000000-0000-4000-8000-000000000001"
 
 {- | Runs a case on its own copy of its start, for at most the given time. The
 copy is gone when the last argument returns, so read 'home' inside it.
@@ -134,7 +142,7 @@ layOut Fixture {tools = Tools tools, folder} start scratch = do
         EmptyHome -> pure ()
         StoreFile stored -> do
             let bound = state </> "bindings" </> stored.session
-            copyFile stored.database (state </> "kernel-v2.db")
+            copyFile stored.database (storeIn (scratch </> "home"))
             createDirectoryIfMissing True bound
             for_ (Map.toList stored.bindings) $ \(file, text) ->
                 ByteString.writeFile (bound </> file) text
@@ -194,7 +202,7 @@ boxed fixture (Kernel kernel) this scratch =
     given = (fixture.folder </>)
     readOnly from to = ["--ro-bind", from, to]
     (worktree, session) = case this.start of
-        EmptyHome -> ("/repo", "00000000-0000-4000-8000-000000000001")
+        EmptyHome -> ("/repo", noSession)
         StoreFile stored -> (stored.worktree, stored.session)
     environment =
         [ ("HOME", "/st")

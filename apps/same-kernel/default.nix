@@ -45,9 +45,12 @@ let
       containers,
       directory,
       filepath,
+      hedgehog,
       hspec,
       hspec-discover,
+      hspec-hedgehog,
       process,
+      sqlite-simple,
       temporary,
       text,
       time,
@@ -76,6 +79,7 @@ let
         directory
         filepath
         process
+        sqlite-simple
         temporary
         text
         time
@@ -87,8 +91,12 @@ let
         containers
         directory
         filepath
+        hedgehog
         hspec
+        hspec-hedgehog
+        sqlite-simple
         temporary
+        text
         time
       ];
       testToolDepends = [ hspec-discover ];

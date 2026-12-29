@@ -27,7 +27,9 @@ library
   hs-source-dirs:  src
   exposed-modules:
     SameKernel.Fixture
+    SameKernel.Moment
     SameKernel.Sandbox
+    SameKernel.Store
 
   build-depends:
     , aeson
@@ -36,6 +38,7 @@ library
     , directory
     , filepath
     , process
+    , sqlite-simple
     , temporary
     , text
     , time
@@ -55,14 +58,22 @@ test-suite same-kernel-test
   main-is:            Main.hs
   other-modules:
     SameKernel.FixtureSpec
+    SameKernel.MomentSpec
+    SameKernel.StoreSpec
     Specs
 
   build-depends:
+    , bytestring
+    , containers
     , directory
     , filepath
+    , hedgehog
     , hspec
+    , hspec-hedgehog
     , same-kernel
+    , sqlite-simple
     , temporary
+    , text
 
 -- The specs that run a real `state` in the case sandbox. Threaded: the time
 -- limit of a case interrupts a wait for its process.
@@ -73,7 +84,11 @@ test-suite same-kernel-e2e
   build-tool-depends: hspec-discover:hspec-discover
   hs-source-dirs:     e2e
   main-is:            Main.hs
-  other-modules:      SandboxSpec
+  other-modules:
+    Harness
+    SandboxSpec
+    StoreSpec
+
   build-depends:
     , bytestring
     , containers
