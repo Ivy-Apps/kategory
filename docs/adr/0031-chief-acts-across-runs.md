@@ -154,7 +154,9 @@ setting and never dismisses a review. The mode changes nothing about that.
   folder, set at build.
 - What waits for chief is derived, never stored. Chief's run logs what a wake
   printed (`items_shown`, each item with the words its key hashes) and each act
-  (`chief_acted`). An item stays open until an act hides it.
+  (`chief_acted`). An item stays open until an act hides it. The exception
+  is a wake for a roadmap item: no act hides it. Only its newest print does, for
+  30 minutes at most, until the roadmap item changes.
 - A new act is one case of `Mark` or `Deed`, its codec and its `settles` row.
 - Every act can be read later in chief's own run: `chief acts` lists the
   newest, and the same log gives the same list. An answer's proof is in the run that asked.
