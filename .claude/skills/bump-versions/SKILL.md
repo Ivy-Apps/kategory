@@ -98,9 +98,23 @@ A change with an effect on us gets a probe in step 4.
   the Macs, the factories and `lenovo-old`. The `macos-work` eval only proves
   it evaluates. The `macos-main` guard covers the closure the two share
   (that repo's `just/cache-check/cache-check.just`).
-- Run the offline probe on Linux: the `probe-agents-hooks` flake check,
-  which `just probe-agents-hooks` builds. It exists only on Linux. Run
-  `just probe-agents-hooks --live` where the real login may be used. The
+- Run `just probe-agents-hooks` on Linux, the only system that has its
+  checks. It builds the offline hook probe and the delivery check of each
+  client. If one fails:
+  1. A delivery check says OUR text is at fault: fix that first. `--update`
+     refuses it.
+  2. The hook contract differs: settle that diff as the rule file says, before
+     any `--update`, which accepts it too.
+  3. A client's record changed: save the report in the notes directory. It
+     names sections, not words. Pick a request it reaches, print it here and in
+     a checkout of the base, and diff the two.
+     - Claude Code: `just agent-context <name>`.
+     - OpenCode: `nix build .#checks.x86_64-linux.opencode-delivery.prints`, then
+       read `result/<flavor>/<name>.txt`. The recipe prints Claude Code first.
+  4. Our instructions no longer fit the client: go to "On a regression" below.
+  5. They fit: run `just probe-agents-hooks --update`. Rerun
+     `just probe-agents-hooks` for its summary lines, then commit the records.
+- Run `just probe-agents-hooks --live` where the real login may be used. The
   rule file says when to leave it to the owner.
 - Probe every change you mapped in step 2 on the old and the new binary, side
   by side. `${CLAUDE_SKILL_DIR}/references/probe-surfaces.md` lists the
@@ -108,7 +122,9 @@ A change with an effect on us gets a probe in step 4.
 - While iterating on an OpenCode fix, run only its checks:
   `nix build --no-link .#checks.x86_64-linux.opencode
   .#checks.x86_64-linux.opencode-headless
-  .#checks.x86_64-linux.opencode-review-closure`.
+  .#checks.x86_64-linux.opencode-review-closure
+  .#checks.x86_64-linux.probe-opencode-hooks
+  .#checks.x86_64-linux.opencode-delivery`.
 - Run `nix develop -c just check` once, on the final state. Past about 60k
   tokens of context, hand it to a fresh `checker` agent instead.
 
@@ -133,7 +149,8 @@ A change with an effect on us gets a probe in step 4.
    `llm-agents-opencode`.
 4. Say in the PR why the version is held back.
 
-Never weaken a probe or a check to pass.
+Never weaken a probe or a check to pass. Accepting a client change you have
+read is not weakening one.
 
 ## 6. The PR
 
@@ -143,6 +160,7 @@ Never weaken a probe or a check to pass.
   - a table of old and new versions,
   - the change table from step 2, with the proof of each row,
   - each probe summary line the rule file asks for, and the live table,
+  - the delivery report of each client whose text changed,
   - the old-vs-new probe results.
 - After the merge, close each superseded dependabot PR with a comment naming
   the merged PR.

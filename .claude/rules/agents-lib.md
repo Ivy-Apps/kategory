@@ -12,9 +12,10 @@ paths:
   What only a subagent needs (asking its caller, hand-back, its context
   budget) is in `roles/shared/common.md`, the base profile's `forRole`, so a
   lead never reads it.
-  `lead.md`, `topics/checks.md`, `topics/fuel.md`, `topics/fuel-lead.md`,
-  `topics/glossary.md` and `topics/state-lead.md` are for the agent leading a
-  session. `checks.md` (the one Checks block) is also in the roles that run
+  The agent leading a session gets `lead.md` and the `engineer` role's topics
+  (`topics` in `default.nix`): the engineering fragments, `checks.md`,
+  `fuel.md`, `fuel-lead.md`, `glossary.md` and `state-lead.md`.
+  `checks.md` (the one Checks block) is also in the roles that run
   checks: the builders (`shared/building.md`'s roles), `checker`, `spike`,
   `qa-runner`, `engineer` and `review-lead`. `fuel.md` is also in the roles
   with Fuel rows (`fuelSkills` in `default.nix`): `engineer`, `researcher`,
@@ -24,10 +25,16 @@ paths:
   in the leads, `engineer` and `review-lead`, and in no worker: a worker's
   own prose defines the terms it uses (`shared/building.md` defines Slice).
   Plain committed markdown.
-- `topics/engineering.md` - the coding style and engineering principles, in
-  the lead and every role that writes, reviews or researches code (all but
-  `checker`). Its `@tests@` becomes the store path of
-  `topics/engineering/tests.md` through `replaceVars`.
+- The engineering instructions are four fragments in `topics/`, and
+  `flows/steps.nix` nests them into sets. `apps/agent-context/contexts.lock`
+  says who gets each.
+  - `engineering.md` - simplicity, principles, asking, claims, reading code.
+  - `path-rules.md` - read a range with Read, so path rules load. It has no
+    heading: it is the last bullet of `engineering.md`'s Reading code.
+  - `structure.md` - structuring code.
+  - `coding.md` - domain modeling, coding style, testing, finishing a diff. Its
+    `@tests@` becomes the store path of `topics/engineering/tests.md` through
+    `replaceVars`.
 - `topics/fuel.md` holds no rows: the kernel is the only place a Fuel
   changes a step. A lead's rows (engineer, 10x, architect, upgrader, fleet) are
   printed by `state next` and `state resume` at its run's Fuel. A worker's
@@ -38,13 +45,16 @@ paths:
 
 - `instructions.nix` - the instructions monoid. `mkFragment { layer; file; }` is
   one file at a layer: `agent < context < role < topic`; an unknown layer
-  throws. `mkInstructions { forAll; forLead; forRole; }` holds three ordered
+  throws. A file Nix generates also names its `source`, the committed file it
+  is made from. `mkInstructions { forAll; forLead; forRole; }` holds three ordered
   sets, `append` concatenates each keeping the first occurrence, `empty` is its
   identity. `renderLead` gives the lead `forAll` and `forLead`, `renderRole` a
   role `forAll`, `forRole` and its own fragments, both sorted stably by layer.
   `renderLeadBeside` gives the lead's render minus what a role's render holds,
   for a root session running as a role that leads a flow; `default.nix`'s
-  `renderLeadByRole` keys it by every such role.
+  `renderLeadByRole` keys it by every such role. `ordered` gives the same
+  three as fragments, for the manifest. `roleStart` is what a role starts
+  with: its texts, then the skills it preloads.
   `default.nix`'s `holds` check holds the law per file of its table: a role's
   render holds the file once if the role is a holder, else never, the
   lead's render once iff the row says so, and a lead role's render with its
@@ -89,12 +99,20 @@ paths:
   capabilities, skills, operations and prose are the union of its rows in
   `flows/steps.nix`, its `steps` and `offFlow` work; `engineer` and `review-lead` preload only the prose
   every step needs. Its check holds the laws `derived_role_holds_every_step_need`,
-  `derived_role_holds_nothing_else` and `derived_equals_recorded_golden`.
+  `derived_role_holds_nothing_else` and `derived_equals_recorded_golden`. The
+  last compares capabilities, skills and operations with `roles/golden.nix`;
+  the check `agent-context` pins the texts, in
+  `apps/agent-context/contexts.lock`.
 - `merge.nix` - keyed sets as a union where one key holds one value: two
   values a predicate calls unequal throw, naming each conflict.
 - `targets.nix` - what a setup places under `$HOME`, target path to store
   path. Backends combine parts with its `fold` only; one target claimed by
   two sources throws.
+- `manifest.nix` - which texts exist, which agent gets which, and which files
+  each flavor installs, as one value of strings. A backend tags each file it
+  installs with a `holds` value. A row without one, a text whose source is
+  outside the repo, or two values for one flavor, name, text or installed
+  path throws.
 - `throws.nix` - for a check: whether forcing a value all the way throws.
 - `mcp.nix` - MCP without a wire format: `mkLocal`, `mkRemote`, `selectServers`
   (an unknown name throws), `availableServers` (a server whose secret the host

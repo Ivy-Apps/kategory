@@ -551,3 +551,8 @@ chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://git
 chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","approved_sha":"89abcdef0123456789abcdef0123456789abcdef","mode":{"kind":"with_user"},"roadmap_item":"ci-speed"}
 chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","approved_sha":"89abcdef0123456789abcdef0123456789abcdef","mode":{"kind":"autonomous","seq":12}}
 chief_acted	1	{"act":"merged","items":["0123456789abcdef"],"pr_url":"https://github.com/o/r/pull/1","sha":"0123456789abcdef0123456789abcdef01234567","approved_sha":"89abcdef0123456789abcdef0123456789abcdef","mode":{"kind":"autonomous","seq":12},"roadmap_item":"ci-speed"}
+taken_over	1	{}
+page_out	1	{}
+page_refused	1	{}
+last_page_out	1	{}
+titled	1	{"title":"Add the title event"}

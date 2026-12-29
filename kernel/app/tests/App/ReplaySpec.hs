@@ -67,7 +67,6 @@ import Facts.Review.Testlib.Fixtures (findingId, prUrl, text)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Facts.Roadmap.Api (emptyRoadmap)
 import Facts.Workgraph.Api qualified as Tasks
-import Processes.Handover.Api (utf8Bytes)
 import Run.Event (Envelope (..), Event (OfReview), eventType, stepTook)
 import Run.Fold (replay, replayLenient)
 import Run.Lifecycle (Standing (RunActive, RunFinished))
@@ -87,7 +86,8 @@ import Run.Testlib.RunGen (
     reviewGraph,
     tenXGraph,
  )
-import Shared.Show (jsonText)
+import Shared.Layout (sectionText)
+import Shared.Show (jsonText, utf8Bytes)
 import Shared.Stored.Fuel (Fuel (Max))
 import Shared.Stored.Quote qualified as Verification (Quote (..))
 import Shared.Stored.StepArtifact (Picks (..))
@@ -709,7 +709,7 @@ views steps graph rows =
         , "== state next"
         , printed state (advise steps graph nothingRead state)
         , "== state resume"
-        , Resume.packet
+        , foldMap sectionText . Resume.packetSections $
             Resume.Input
                 { state
                 , logged

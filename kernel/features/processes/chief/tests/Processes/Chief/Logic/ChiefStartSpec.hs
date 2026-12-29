@@ -93,14 +93,14 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                     "/engineer Base: main\n\
                     \Fuel: low\n\
                     \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --goal 'don'\\''t; stop'\n\
-                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+                    \Your brief, to read before you plan: state show 0a1b2c3d:7"
 
         it "leaves Fuel out where none is given, so the agent asks the user" $
             fmap promptText (promptOf EngineerRole Nothing "go")
                 `shouldBe` Right
                     "/engineer Base: main\n\
                     \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --goal go\n\
-                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+                    \Your brief, to read before you plan: state show 0a1b2c3d:7"
 
         it
             "gives an architect its base, its Fuel and its brief, then the user's words as typed"
@@ -108,7 +108,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                 `shouldBe` Right
                     "/architect Base: main\n\
                     \Fuel: max\n\
-                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7\n\
+                    \Your brief, to read before you plan: state show 0a1b2c3d:7\n\
                     \The user's words:\n\
                     \don't\n\
                     \stop;\n\
@@ -129,7 +129,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
             "refuses a prompt one byte over the limit, counted in UTF-8, and takes one at it"
             $ do
                 let around =
-                        "/10x-engineer Base: main\nYour brief, to read before you plan: state artifact show 0a1b2c3d:7\nThe user's words:\n\nEnd of the user's words."
+                        "/10x-engineer Base: main\nYour brief, to read before you plan: state show 0a1b2c3d:7\nThe user's words:\n\nEnd of the user's words."
                     room = maxPromptBytes - Text.length around
                     -- A two-byte character, and one more where the room is odd.
                     full = Text.replicate (room `div` 2) "\233" <> Text.replicate (room `mod` 2) "a"
@@ -157,7 +157,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                     \Fuel: low\n\
                     \Repository: acme/widget\n\
                     \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --goal 'Build the roadmap item log: https://github.com/acme/widget/issues/1 https://github.com/acme/widget/issues/2'\n\
-                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+                    \Your brief, to read before you plan: state show 0a1b2c3d:7"
 
         it "gives a 10x its fixed Fuel, and the goal as no words of the user's" $
             fmap promptText (itemPromptOf TenXRole Nothing [issue 1] secondStart)
@@ -168,7 +168,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                     \Fuel: max\n\
                     \Repository: acme/widget\n\
                     \Goal: Build the roadmap item log: https://github.com/acme/widget/issues/1\n\
-                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+                    \Your brief, to read before you plan: state show 0a1b2c3d:7"
 
         it "names the item alone where it has no issue" $
             fmap
@@ -271,7 +271,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                     \Round on PR: https://github.com/acme/api/pull/1\n\
                     \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --pr 'https://github.com/acme/api/pull/1' --goal 'fix it'\n\
                     \The branch here may be behind origin: pull it before you work.\n\
-                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+                    \Your brief, to read before you plan: state show 0a1b2c3d:7"
 
     describe "takesRound" $ do
         let prIn state = PullRequest state branch (Branch "main")

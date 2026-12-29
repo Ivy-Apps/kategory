@@ -12,10 +12,12 @@ module Run.Codec (
     UnknownEvent (..),
     decodeRow,
     dumpLine,
+    decoderOf,
     eventNames,
     outcomeParsers,
 ) where
 
+import Control.Applicative ((<|>))
 import Data.Aeson (
     Object,
     eitherDecodeStrictText,
@@ -42,7 +44,7 @@ import Engine.Graph.Flow (unqualify)
 import Engine.Graph.Step (eventText)
 import Engine.Run.Codec (engineEventData, engineEventReaders)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
-import Engine.Run.Stored.Principal (Parent (..), Principal (..))
+import Engine.Run.Stored.Principal (parentRun)
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.RunRow (RunRow (..))
 import Engine.Store.Upcast (
@@ -68,6 +70,8 @@ import Facts.Roadmap.Api (roadmapEventData, roadmapEventDecoders)
 import Facts.Workgraph.Api (workgraphEventData, workgraphEventReaders)
 import Processes.Chief.Data.Stored.Codec (chiefEventData, chiefEventReaders)
 import Processes.Handover.Data.Stored.Codec (
+    handoutData,
+    handoutReaders,
     handoverData,
     handoverReaders,
     selfResumeData,
@@ -107,17 +111,12 @@ runRow e = case e of
         Just
             RunRow
                 { id = Field.encode Field.runId e.run
-                , parentRunId = Field.encode Field.runId <$> parentOf start.principal
+                , parentRunId = Field.encode Field.runId <$> parentRun start.principal
                 , flow = flowText (runFlowName start.flow)
                 , notesDir = Text.pack start.notes
                 , createdAt = Field.encode Field.time e.ts
                 }
     Envelope {} -> Nothing
-  where
-    parentOf = \case
-        ByRole parent _ _ -> Just parent.run
-        ByUser _ -> Nothing
-        ByCaller _ -> Nothing
 
 {- | What a row reads as. Total: every row is one of these, so dump, reports
 and SQL read any row, while an append refuses a run holding an 'Unknown'.
@@ -234,16 +233,22 @@ eventData = \case
     HandedOver handover -> handoverData handover
     Observed observation -> observationData observation
     SelfResumed step -> selfResumeData step
+    HandedOut handout -> handoutData handout
     Chief event -> chiefEventData event
     Roadmap event -> roadmapEventData event
 
 eventOf :: Text -> Object -> Parser Event
-eventOf kind obj = case Map.lookup kind readerByType of
-    Just reader -> reader obj
-    Nothing -> case Map.lookup step outcomeParsers of
-        Just parser -> Took scope <$> parser obj
-        Nothing -> fail ("unknown event type " <> show kind)
+eventOf kind obj =
+    maybe (fail ("unknown event type " <> show kind)) ($ obj) (decoderOf kind)
+
+{- | The payload decoder of an event type by its name today, a step's with its
+scopes, such as @round/draft.done@; none for a type this kernel does not know.
+-}
+decoderOf :: Text -> Maybe (Object -> Parser Event)
+decoderOf kind =
+    Map.lookup kind readerByType <|> (inScope <$> Map.lookup step outcomeParsers)
   where
+    inScope parser = fmap (Took scope) . parser
     (scope, step) = unqualify kind
 
 {- | Every kernel event type, each to be named once: a repeat stands here
@@ -270,6 +275,7 @@ eventReaders =
         , owned HandedOver handoverReaders
         , owned Observed observationReaders
         , owned SelfResumed selfResumeReaders
+        , owned HandedOut handoutReaders
         , owned Chief chiefEventReaders
         , owned Roadmap roadmapEventDecoders
         ]

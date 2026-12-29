@@ -218,7 +218,8 @@ HANDOVER_GOLDEN = (
     "agents at work hand back and record them, "
     '`state note --topic <t> --tier core|useful|archive "<text>"` for what '
     'matters, then `state handover --reason context --summary "<s>" '
-    '--next "<step>"`; refused, run each `fix:` line, then rerun it if no fix line did'
+    '--next "<step>"`, which first prints a list: run its last line to hand over; '
+    "refused, run each `fix:` line, then rerun it if no fix line did"
 )
 SUCCESSOR_GOLDEN = (
     "A successor session then takes the run on by itself: end this session as "

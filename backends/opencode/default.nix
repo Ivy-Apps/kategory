@@ -75,6 +75,24 @@ let
   # The same, its gh the fake one: a review offline, in a check.
   reviewOffline = mkFlavor (reviewFlavor // { gh = dryRunGh; });
 
+  # Every flavor this backend ships, by the attribute that exposes its package.
+  # reviewOffline is a check's variant, so it is not one.
+  shipped = {
+    kategory = local;
+    kategoryHeadless = headless;
+    kategoryReview = review;
+  };
+
+  # Flavor name -> its entry in `agents.manifest`.
+  flavors = lib.mapAttrs' (_: flavor: lib.nameValuePair flavor.kategory.name flavor.manifest) shipped;
+
+  captures = import ./captures.nix {
+    inherit pkgs lib scriptedEnv;
+    kategories = lib.mapAttrsToList (_: flavor: flavor.kategory) shipped;
+    inherit (agents.manifest [ flavors ]) installed;
+    inherit (agents) skills;
+  };
+
   # What headless-prelude.sh reads, for each check that runs the review flavor
   # against the scripted model.
   scriptedEnv = {
@@ -84,10 +102,9 @@ let
     scripted_model = "${./scripted-model.py}";
   };
 in
-{
-  inherit (local) kategory;
-  kategoryHeadless = headless.kategory;
-  kategoryReview = review.kategory;
+lib.mapAttrs (_: flavor: flavor.kategory) shipped
+// {
+  inherit flavors;
   # For `python-tests`: the opencode-kategory flavor's hook adapter.
   inherit (local) hookAdapter;
 
@@ -168,6 +185,25 @@ in
           exit 1
         fi
       '';
+
+  # For apps/agent-context's delivery check, which compares what each agent
+  # receives with what we built:
+  # - `captures`: what every role, lead and skill of each flavor receives, one
+  #   JSON file each, captured from the real OpenCode offline: see captures.nix;
+  # - `records`: the committed record of OpenCode's own text in them, one
+  #   <flavor>.lock per captured flavor;
+  # - `expected`: where a flavor may differ from the manifest.
+  delivery = {
+    inherit captures;
+    records = ./records;
+    expected = {
+      # The skills the model may not load: `run` expands no typed /skill, so
+      # OpenCode cannot start them with nobody there.
+      inherit (captures) notCaptured;
+      # Every captured name receives exactly what is installed for it.
+      deviations = { };
+    };
+  };
 
   # checks.opencode-review-closure: the review flavor's closure holds no browser
   # QA, and its config holds none of the tenx profile's skills. Its output

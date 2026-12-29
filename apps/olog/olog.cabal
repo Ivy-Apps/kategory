@@ -29,6 +29,8 @@ library
   exposed-modules:
     Olog.Check
     Olog.D2
+    Olog.Equations
+    Olog.Picture
     Olog.Render
 
   build-depends:
@@ -59,7 +61,9 @@ test-suite olog-test
   other-modules:
     Olog.CheckSpec
     Olog.D2Spec
+    Olog.EquationsSpec
     Olog.Gen
+    Olog.PictureSpec
     Specs
 
   build-depends:

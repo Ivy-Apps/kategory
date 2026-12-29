@@ -51,11 +51,19 @@ let
     "topics/state-lead.md"
   ];
 
-  # The engineering instructions. The glossary goes only to a lead (leadProse,
-  # reviewLeadProse): a worker's own prose defines the terms it uses. The Fuel
-  # rules go only to a role with Fuel rows (`fuelSkills` in
-  # frontend/default.nix).
-  engProse = [ "topics/engineering.md" ];
+  # The engineering instructions, as four nested sets: each is the smaller one
+  # plus one fragment, and engProse is all of them. A role that neither writes
+  # nor reviews code gets the smallest set its job needs, and one in doubt gets
+  # engProse. The glossary goes only to a lead (leadProse, reviewLeadProse): a
+  # worker's own prose defines the terms it uses. The Fuel rules go only to a
+  # role with Fuel rows (`fuelSkills` in frontend/default.nix).
+  thinkingProse = [ "topics/engineering.md" ];
+  # path-rules.md has no heading: it is one more bullet of Reading code, the
+  # last section of engineering.md, so it comes right after that file.
+  # contexts.lock names its text `(start)`.
+  readingProse = thinkingProse ++ [ "topics/path-rules.md" ];
+  structureProse = readingProse ++ [ "topics/structure.md" ];
+  engProse = structureProse ++ [ "topics/coding.md" ];
 
   # A role that reads and reports, changing nothing: the large-fixes
   # re-review's `reviewer`, a review-lead's lanes and requirement groups, the
@@ -116,12 +124,12 @@ let
     ];
 
   # A research role's prose: researching.md, the rules every role that finds
-  # facts follows, on top of the engineering instructions.
-  researchProse = [ "shared/researching.md" ] ++ engProse;
+  # facts follows, on top of `rules`, the engineering set its job needs.
+  researchProse = rules: [ "shared/researching.md" ] ++ rules;
 
   # The researcher's own rows add its Fuel rules: of the research roles, only
   # it has Fuel rows.
-  researcherProse = researchProse ++ [ "topics/fuel.md" ];
+  researcherProse = researchProse thinkingProse ++ [ "topics/fuel.md" ];
 
   # What a research step's prompt holds, `notes` the earlier notes it names.
   researchPrompt =
@@ -144,11 +152,7 @@ let
 
   # A code-writing role's prose: building.md points at the engineering
   # instructions, so the two travel together, and its checks.
-  buildingProse = [
-    "shared/building.md"
-    "topics/engineering.md"
-    "topics/checks.md"
-  ];
+  buildingProse = [ "shared/building.md" ] ++ engProse ++ [ "topics/checks.md" ];
 
   # What every refine pass holds to, and where it writes its findings: the
   # pass name gives the file, so the lead finds each pass's table.
@@ -446,7 +450,7 @@ in
         "web"
       ];
       skills = [ ];
-      prose = researchProse;
+      prose = researchProse structureProse;
       ops = [ ];
       flows = planningFlows;
     };
@@ -460,7 +464,7 @@ in
         "web"
       ];
       skills = [ ];
-      prose = researchProse;
+      prose = researchProse structureProse;
       ops = [ ];
       flows = planningFlows;
     };
@@ -474,7 +478,7 @@ in
         "web"
       ];
       skills = [ ];
-      prose = researchProse;
+      prose = researchProse readingProse;
       ops = [ ];
       flows = planningFlows;
     };
@@ -777,7 +781,7 @@ in
     in
     builtins.listToAttrs (
       map (role: inspectBy (reviewerProse role) role) reviewerRoles
-      ++ map (inspectBy engProse) [
+      ++ map (inspectBy readingProse) [
         "skill-dry-run"
         "tenx-audit"
         "qa-evidence"
@@ -796,7 +800,7 @@ in
           "web"
         ];
         skills = [ ];
-        prose = engProse ++ [ "topics/checks.md" ];
+        prose = [ "category-theorist/example.md" ] ++ engProse ++ [ "topics/checks.md" ];
         ops = [ ];
       };
       # The full check, inside `ready` and wherever lead.md's Checks send it.
@@ -821,10 +825,7 @@ in
           "web"
         ];
         skills = [ ];
-        prose = [
-          "topics/engineering.md"
-          "topics/checks.md"
-        ];
+        prose = engProse ++ [ "topics/checks.md" ];
         ops = [ ];
       };
       # The /qa skill's planner.
@@ -836,7 +837,7 @@ in
           "web"
         ];
         skills = [ ];
-        prose = researchProse;
+        prose = researchProse readingProse;
         ops = [ ];
       };
       # Derisk's pre-mortem, which `derisk_research`'s lead text spawns: in
@@ -849,7 +850,7 @@ in
           "web"
         ];
         skills = [ ];
-        prose = researchProse;
+        prose = researchProse readingProse;
         ops = [ ];
       };
       # Chief's blind check on an answer it gives alone. `read` only: with no
@@ -872,7 +873,7 @@ in
           "web"
         ];
         skills = [ ];
-        prose = researchProse ++ [ "topics/checks.md" ];
+        prose = researchProse engProse ++ [ "topics/checks.md" ];
         ops = [ ];
       };
     };

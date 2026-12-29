@@ -22,6 +22,9 @@ module Run.Event (
     labelsOf,
     isObservation,
     artifactsOf,
+    instructionsOf,
+    goalsOf,
+    answerTexts,
     spansOf,
     lastEnd,
     endsOf,
@@ -47,8 +50,18 @@ import Engine.Run.Stored.Span (
  )
 import Facts.Feedback.Api (FeedbackEvent (..), feedbackEventType)
 import Facts.Gaps.Api (GapEvent (..), gapEventType)
-import Facts.Notes.Api (NoteEvent (..), noteEventType)
-import Facts.Questions.Api (QuestionEvent (..), questionEventType)
+import Facts.Notes.Api (
+    Instruction (..),
+    InstructionKind (..),
+    NoteEvent (..),
+    noteEventType,
+ )
+import Facts.Questions.Api (
+    Decider (..),
+    QuestionEvent (..),
+    questionEventType,
+    replyWords,
+ )
 import Facts.Requirements.Api (RequirementEvent (..), requirementEventType)
 import Facts.Review.Api (ReviewEvent (..), reviewEventType)
 import Facts.Roadmap.Api (RoadmapEvent, roadmapEventType, roadmapEventTypeText)
@@ -58,6 +71,7 @@ import Facts.Workgraph.Api (
  )
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent, chiefEventType)
+import Processes.Handover.Data.Stored.Handout (Handout, handoutType)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (SelfResume, selfResumeType)
 import Processes.Hooks.Data.Stored.Observation (Observation, observationType)
@@ -76,6 +90,7 @@ import Shared.Stored.StepArtifact (
     Repo (..),
     Sha (..),
  )
+import Shared.Stored.Text (Verbatim, verbatimText)
 
 {- | The id is not stored: a CLI record's is its run and seq, so only a hook
 record carries one of its own.
@@ -121,6 +136,8 @@ data Event
       Observed Observation
     | -- | A step of a self-resume, logged only: the fold takes it as a no-op ("Processes.Handover.Data.Stored.SelfResume").
       SelfResumed SelfResume
+    | -- | A step of handing the run's pages to a new session, logged only: the fold takes it as a no-op ("Processes.Handover.Data.Stored.Handout").
+      HandedOut Handout
     | -- | What chief's run logs of its inbox: the fold takes it as a no-op ("Processes.Chief.Data.Stored.Event").
       Chief ChiefEvent
     | -- | What the run logs of its roadmap ("Facts.Roadmap.Api").
@@ -142,6 +159,7 @@ eventType = \case
     HandedOver _ -> "handover"
     Observed observation -> observationType observation
     SelfResumed step -> selfResumeType step
+    HandedOut handout -> handoutType handout
     Chief event -> chiefEventType event
     Roadmap event -> roadmapEventTypeText (roadmapEventType event)
 
@@ -206,6 +224,7 @@ labelsOf = \case
     OfWorkgraph TaskBaseChanged {} -> mempty
     OfNote Instructed {} -> mempty
     OfEngine Launched {} -> mempty
+    OfEngine Titled {} -> mempty
     OfQuestion UserNeeded {} -> mempty
     OfQuestion UserNeededDone {} -> mempty
     OfNote StopgapSet {} -> mempty
@@ -237,6 +256,7 @@ labelsOf = \case
     OfReview RequirementJudged {} -> mempty
     Observed _ -> mempty
     SelfResumed _ -> mempty
+    HandedOut _ -> mempty
     Chief _ -> mempty
     Roadmap _ -> mempty
 
@@ -290,6 +310,7 @@ isObservation = \case
     OfWorkgraph TaskBaseChanged {} -> False
     OfNote Instructed {} -> False
     OfEngine Launched {} -> False
+    OfEngine Titled {} -> False
     OfQuestion UserNeeded {} -> False
     OfQuestion UserNeededDone {} -> False
     OfNote StopgapSet {} -> False
@@ -320,6 +341,7 @@ isObservation = \case
     OfReview ConcernDropped {} -> False
     OfReview RequirementJudged {} -> False
     SelfResumed {} -> False
+    HandedOut {} -> False
     Chief {} -> False
     Roadmap {} -> False
 
@@ -330,6 +352,36 @@ artifactsOf logged =
     | e <- toList logged
     , OfNote (ArtifactLogged artifact _ _ _ _) <- [e.event]
     ]
+
+-- | The user's words these lines instruct, a goal's too, each with its seq.
+instructionsOf :: (Foldable t) => t Envelope -> [(Natural, Verbatim)]
+instructionsOf logged =
+    [ (e.seq, instruction.text)
+    | e <- toList logged
+    , OfNote (Instructed instruction _) <- [e.event]
+    ]
+
+-- | The goals these lines set, each with its seq: the newest is last.
+goalsOf :: (Foldable t) => t Envelope -> [(Natural, Verbatim)]
+goalsOf logged =
+    [ (e.seq, instruction.text)
+    | e <- toList logged
+    , OfNote (Instructed instruction _) <- [e.event]
+    , instruction.kind == GoalInstruction
+    ]
+
+-- | The words of each answer, then the user's own when chief relayed it.
+answerTexts :: [Event] -> [Text]
+answerTexts events =
+    concat
+        [ replyWords reply : saidBy decider
+        | OfQuestion (Answered _ reply _ decider) <- events
+        ]
+  where
+    saidBy = \case
+        InAgentSession -> []
+        UserSaid words' -> [verbatimText words']
+        ByProof _ -> []
 
 -- | Where these lines leave the run: the worktree and repo it last moved to, else its start's.
 placeOf :: (Foldable t) => Start -> t Envelope -> (AbsPath, Maybe Repo)

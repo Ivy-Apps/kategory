@@ -36,14 +36,25 @@
     { self, ... }@inputs:
     let
       lib = import ./lib { inherit inputs; };
-      # `olog` (apps/olog), its tooling in `passthru.tooling`.
-      ologOf =
-        pkgs:
-        import ./apps/olog {
+      # A Haskell app, its tooling in `passthru.tooling`.
+      haskellApp =
+        app: pkgs:
+        app {
           inherit pkgs;
           haskell = import ./tools/haskell { inherit pkgs; };
         };
-      # `same-kernel` (apps/same-kernel), likewise. Linux only.
+      # Its example and the check of docs/ologs are in `passthru` too.
+      ologOf = haskellApp (
+        args:
+        import ./apps/olog (
+          args
+          // {
+            ologs = builtins.mapAttrs (slug: _: ./docs/ologs + "/${slug}") (builtins.readDir ./docs/ologs);
+          }
+        )
+      );
+      agentContextOf = haskellApp (import ./apps/agent-context);
+      # `same-kernel` (apps/same-kernel), which also takes `state`. Linux only.
       sameKernelOf =
         pkgs:
         import ./apps/same-kernel {
@@ -126,6 +137,16 @@
               root = self;
             }).check;
 
+          # What each agent is given, against the committed
+          # apps/agent-context/contexts.lock. On every system: it needs no
+          # Claude Code or OpenCode package. Whether it arrives is for
+          # claude-delivery and opencode-delivery, below.
+          agent-context =
+            (import ./adapters/agent-context.nix {
+              inherit inputs pkgs;
+              root = self;
+            }).lock;
+
           # The ~/.claude.json MCP structure and the secret file guard, against
           # synthetic servers and secret paths.
           claude-code = (self.lib.claude-code { inherit pkgs; }).checkUnit;
@@ -142,6 +163,10 @@
           # `require('playwright')` from an empty directory and finds Chromium,
           # which on Linux it also launches headless.
           playwright = (import ./apps/playwright { inherit pkgs; }).check;
+
+          # That every olog in docs/ologs draws, and that its saved olog.svg is
+          # that drawing.
+          ologs = (ologOf pkgs).saved;
 
           # Spell check. Pinned to the locked nixpkgs deliberately: typos' dictionary
           # is its product and grows with every release, so a floating version could
@@ -362,9 +387,10 @@
               root = self;
             }).checkReviewClosure;
         }
-        # The pinned OpenCode's hook contract, offline against a scripted
-        # model: see backends/opencode/probe-hooks.py. Linux only, as
-        # probe-agents-hooks.
+        # The pinned OpenCode offline against a scripted model: its hook
+        # contract, see backends/opencode/probe-hooks.py, and what it sends for
+        # every agent, see apps/agent-context/delivery.nix. Linux only, as
+        # their Claude Code twins.
         //
           pkgs.lib.optionalAttrs
             (pkgs.stdenv.isLinux && self.packages.${pkgs.stdenv.hostPlatform.system} ? opencode-kategory)
@@ -374,6 +400,13 @@
                   inherit inputs pkgs;
                   root = self;
                 }).checkProbeHooks;
+              inherit
+                (import ./adapters/agent-context.nix {
+                  inherit inputs pkgs;
+                  root = self;
+                })
+                opencode-delivery
+                ;
             }
         # The /qa runtime: the wallet helper against a synthetic dApp with a
         # generated key (EIP-6963 discovery, connect, signatures that verify,
@@ -383,10 +416,18 @@
         # Linux only, as the Darwin sandbox cannot launch Chromium.
         // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
           qa = (import ./apps/playwright { inherit pkgs; }).checkQa;
-          # The pinned Claude Code's hook contract, offline against a scripted
-          # model: see backends/claude-code/hooks/contract/default.nix. Linux
-          # only, as CI is.
+          # The pinned Claude Code offline against a scripted model: its hook
+          # contract, see backends/claude-code/hooks/contract/default.nix, and
+          # what it sends for every agent, see apps/agent-context/delivery.nix.
+          # Linux only, as CI is.
           probe-agents-hooks = (self.lib.claude-code { inherit pkgs; }).hookContract.check;
+          inherit
+            (import ./adapters/agent-context.nix {
+              inherit inputs pkgs;
+              root = self;
+            })
+            claude-delivery
+            ;
 
           # The generated systemd unit of homeModules.state-listener.
           state-listener-module = unitCheck {
@@ -420,6 +461,8 @@
                 map (file: "${typescript.root}/${file}") (typescript.files ++ [ "package.json" ])
             )
           );
+          # Its suite runs the real binary, in checks.agent-context.
+          ownSuites = [ ./apps/agent-context ];
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
           opencode = import ./adapters/opencode.nix {
@@ -449,6 +492,7 @@
             state
             ;
           ologDev = (ologOf pkgs).tooling;
+          contextDev = (agentContextOf pkgs).tooling;
           sameKernelDev = (sameKernelOf pkgs).tooling;
           inherit (ours) hoogle;
         }
@@ -456,11 +500,12 @@
 
       # The kernel's runners, such as `nix run .#kernel-quick-test`,
       # `kernel-test-<feature>` (one feature's unit suite), `kernel-lint` and
-      # `kernel-accept`, olog's, `olog-<call>`, and on Linux same-kernel's,
-      # `same-kernel-<call>`. The full ladder:
-      # .claude/rules/haskell.md. And `rules-check`, which holds the Deslop
-      # rules and the frozen event samples to their word: `just architecture`
-      # and check.yml's `guards` run it.
+      # `kernel-accept`, olog's, `olog-<call>`, agent-context's,
+      # `agent-context-<call>`, and on Linux same-kernel's,
+      # `same-kernel-<call>`. The full ladder: .claude/rules/haskell.md.
+      # And `rules-check`, which holds the Deslop rules and the frozen event
+      # samples to their word: `just architecture` and check.yml's `guards`
+      # run it.
       apps = lib.forAllSystems (
         pkgs:
         let
@@ -475,6 +520,7 @@
         in
         kernelDev.apps
         // (ologOf pkgs).tooling.apps
+        // (agentContextOf pkgs).tooling.apps
         // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux (sameKernelOf pkgs).tooling.apps
         // {
           rules-check = {
@@ -504,13 +550,17 @@
           # The engineer flow's event log, for a machine without the harness,
           # such as a CI job: `nix run "github:Ivy-Apps/kategory#state"`.
           inherit state;
-          # Checks and draws ologs: `nix run .#olog -- check olog.d2`.
+          # Checks and draws ologs: `nix run .#olog -- render <dir>`, a dir
+          # with olog.d2 and equations.tex.
           olog = ologOf pkgs;
+          # Fingerprints and compares the texts each agent receives.
+          agent-context = agentContextOf pkgs;
           # Searches the libraries our Haskell uses, by name or type:
           # `nix run .#hoogle -- "Ord k => [(k, v)] -> Map k v"`.
           hoogle = (import ./tools/haskell { inherit pkgs; }).hoogle [
             kernelDev
             (ologOf pkgs).tooling
+            (agentContextOf pkgs).tooling
           ];
           # pr-review.yml's bounded resume loop over `review` sessions: see
           # apps/pr-review/review-loop.sh.
@@ -594,6 +644,8 @@
           kernel = kernelDev.shell;
           # olog's, likewise for its quick runners.
           olog = (ologOf pkgs).tooling.shell;
+          # agent-context's, the same.
+          agent-context = (agentContextOf pkgs).tooling.shell;
           # What direnv loads (.envrc): `default` plus the kernel's shell, so an
           # editor's HLS finds a matching `ghc` and cabal. CI keeps the lean
           # `default`. The Python tests' env too, so a plain `pytest` reads

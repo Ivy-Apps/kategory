@@ -20,7 +20,11 @@ Available commands:
   handback                 Record a role's hand-back, read from stdin
   next                     Print the next action, its facts and the step's task
   brief                    Print a role's brief, or a part of it
-  show                     Print where the run is and what it holds
+  show                     Print where the run is and what it holds; with <run>,
+                           that run in one page; with a part too, that part in
+                           full; with <run:seq>, that line or file in full, exit
+                           3 when a file's bytes were not stored, 4 when there
+                           is no such line; with --find, the past runs by words
   override                 Move the run to a state by hand, saying why
   void                     Void a line logged in error, by its seq, saying why
   move                     Move the run to another worktree; its notes stay
@@ -36,7 +40,7 @@ Available commands:
   tasks                    Print the run's reviewers and each child run
   await                    Wait on a resumed reviewer's hand-back, then print
                            the next step
-  artifact                 Register a file or URL; 'artifact show' prints one
+  artifact                 Register a file or URL
   note                     Note context for a fresh agent, under a topic
   epic                     Open an epic, mark it ready for review, or merged
   task                     Add a task to the breakdown, change one, or drop one
@@ -64,12 +68,12 @@ Available commands:
                            handover, await it, or record its predecessor ended
   wake                     Arm a sleeper as the lead's turn ends, poll for a
                            child's end, or check whether it wakes the lead
-  resume                   Print the packet a fresh agent resumes the run from
+  resume                   Print a page of the packet a fresh agent resumes from
   gap                      Move a gap on: a fix proposed, fixed, or won't fix;
                            name who owns its fix; or link it to the gap it
                            duplicates
-  retier                   Move a note, an artifact or a fleet run's goal, by
-                           its seq, to another tier
+  retier                   Move a note, an artifact or an instruction, by its
+                           seq, to another tier
   report                   Print a fixed report as TSV, or a PR's review
   sql                      Run one read-only SELECT on the run store, as TSV
   listener                 Serve OTLP/HTTP JSON logs on 127.0.0.1, storing each

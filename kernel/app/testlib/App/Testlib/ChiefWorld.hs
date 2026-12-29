@@ -1,5 +1,7 @@
 -- | A chief and the run that handed it an approved PR, over the doubles, and GitHub as it changes.
 module App.Testlib.ChiefWorld (
+    heldActs,
+    neverHeld,
     handedOver,
     handedOverThen,
     otherRun,
@@ -436,3 +438,47 @@ gitHubShowsPr world pr head' standing from = modifyIORef' world $ \w ->
         { graphql = shownPr pr head' standing from : w.graphql
         , originBranches = w.originBranches <> [head']
         }
+
+-- | A call of each chief command that waits until its session has every page of a handover.
+heldActs :: [[Text]]
+heldActs =
+    map
+        ("chief" :)
+        [ ["merge", prUrl]
+        , [ "start"
+          , "new"
+          , "--repo"
+          , "/work"
+          , "--base"
+          , "main"
+          , "--branch"
+          , "fix/a"
+          , "--role"
+          , "engineer"
+          ]
+            <> asked
+        , ["start", "round", "--repo", "/work", "--pr", prUrl] <> asked
+        , ["start", "item", "lower", "--repo", "/work", "--fuel", "max"]
+        , ["start", "revive", "0a1b2c3d"]
+        , ["roadmap", "draft", "lower", "--repo", "acme/widget"]
+        , ["admin", "--order", "5", "/deploy web"]
+        , ["tell", "0a1b2c3d", "go on"]
+        , ["answer", "K52 A", "--said", "A"]
+        , ["close-issue", "acme/widget#1", "--reason", "completed", "--why", "done"]
+        , ["archive", "0a1b2c3d"]
+        , ["archive", "--dead"]
+        ]
+  where
+    asked = ["--title", "fix it", "--brief", "0a1b2c3d:5", "--goal", "fix the parser"]
+
+-- | A call of @chief check@ and of each chief command that only writes to chief's log: none waits.
+neverHeld :: [[Text]]
+neverHeld =
+    [ ["chief", "check"]
+    , launchOf "main work"
+    , ["chief", "revived", "0a1b2c3d", "--session", "s7"]
+    , ["chief", "round-started", "ab00"]
+    , ["chief", "archive", "0a1b2c3d", "--ended", "gone", "--session", "s7"]
+    , ["chief", "roadmap", "deploy", "lower", "requested"]
+    , ["chief", "autonomous", "off", "I'm back"]
+    ]

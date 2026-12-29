@@ -12,12 +12,10 @@ import App.Command (
     CommandRefusal (..),
     InitArgs (..),
     Origin (..),
-    pathWord,
     untargetedReview,
  )
 import App.Effects.Log (Log, eventsOnly)
 import App.Effects.Log qualified as Log
-import App.Shell.Artifacts (keptFiles)
 import App.Shell.Commit (
     Loaded (..),
     Plan (..),
@@ -57,8 +55,8 @@ import App.Shell.OnRun (
  )
 import App.Shell.PlanOf (retryPlan)
 import App.Shell.Program (Shell)
-import App.Shell.Reading (resumePacket)
 import App.Shell.Replay (heldIn, logsOf, placedStates, runAt, worktreeOf)
+import App.Shell.Takeover (firstPage)
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
@@ -94,7 +92,8 @@ import Facts.Notes.Api (
 import Facts.Workgraph.Api (Retrying (..), WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Task
-import Processes.Hooks.Api (ParentChild (..), renderBinding, runLines)
+import Processes.Handover.Api qualified as Handover
+import Processes.Hooks.Api (ParentChild (..), runLines)
 import Processes.Hooks.Api qualified as Hook
 import Processes.Steps.Api qualified as Steps
 import Run.Catalog (outcome)
@@ -106,14 +105,12 @@ import Run.Place (Relocation (Moves, Stays), relocate)
 import Run.Place qualified as Place
 import Run.State (RunState (..))
 import Run.State qualified as State
-import Shared.Artifact (Blob (..))
+import Run.Table (Steps)
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (originRepoHere)
 import Shared.Stored.Artifact (
     AbsPath,
-    FileArtifact (..),
-    FileRef (..),
     absPathText,
     pathText,
  )
@@ -126,13 +123,14 @@ import Shared.Stored.StepArtifact (
     Shape (..),
     Task (..),
     TaskId,
+    pathWord,
     runFlowName,
     shellPathText,
     shellWord,
     taskIdText,
  )
 import Shared.Stored.Text (OneLine, Verbatim, oneLineText)
-import System.FilePath (equalFilePath, takeDirectory)
+import System.FilePath (equalFilePath)
 
 {- | @state init@: idempotent, as a retried brief runs it again: the live
 run in these notes at this worktree, or at its own ('Place.childWorktree'),
@@ -148,10 +146,16 @@ own, the @cd@ to it, where every later command runs:
 
 > started <id>            (or: resumed <id>)
 > run <id>
-> cd <its worktree>
+> next: cd <its worktree> && state next
+
+A run handed over that nobody took since, or with pages of its takeover left,
+is taken over by the caller, whoever it is ('firstPage'): a respawned child
+lead has only its predecessor's init line, and maybe its session too. Two
+such inits at once may both take it: the later one's session gets the pages.
 -}
-initRun :: (Shell es) => FilePath -> InitArgs -> Eff es (Either Failure Text)
-initRun here args = do
+initRun ::
+    (Shell es) => Steps -> InitArgs -> FilePath -> Eff es (Either Failure Text)
+initRun steps args here = do
     -- Every read before the first write, the first refusal told.
     inThese <- placedStates <$> (logsOf =<< Log.inNotes notes)
     began <- startOf args
@@ -197,7 +201,11 @@ initRun here args = do
                 else pure nextLine
         -- The run line only once the parent took the child: a refused child binds nothing.
         ExceptT (takenBy principal run at)
-        pure (runLines verb run <> next)
+        loaded <- ExceptT (onLog (\_ loaded -> ([], Right loaded)) run)
+        case Handover.takeoverOf (keptLines loaded) of
+            Handover.NotTaken _ -> ExceptT (firstPage steps loaded)
+            Handover.PagesDue _ _ -> ExceptT (firstPage steps loaded)
+            Handover.NothingDue -> pure (runLines verb run <> next)
   where
     notes = shellPathText args.notes
     -- Where the new run starts, by 'Place.place': its own worktree needs the kernel's directory.
@@ -358,15 +366,14 @@ when @--reopen@ says why ('relocated'). It stays at the worktree its log
 places it in while that still is one, which the @cd@ line names, whichever
 worktree the caller is in: only @state move@ moves a run whose worktree
 stands. A run whose worktree is gone moves to this one, but a child's own
-worktree under the state home is told how to add it back. Then its
-registered files the notes dir lost are restored ('restored'), its run line
-printed, which binds the caller ('Hook.bindOf'), then its resume packet and
-the run line again: the bind survives a @head@ or a @tail@ of the long
-output.
+worktree under the state home is told how to add it back. Then page 1 of its
+packet is printed, with the run line that binds the caller ('Hook.bindOf');
+@state next@ prints the other pages ('firstPage').
 -}
 takeOverRun ::
-    (Shell es) => RunId -> Maybe Text -> FilePath -> Eff es (Either Failure Text)
-takeOverRun run reopen here = do
+    (Shell es) =>
+    Steps -> RunId -> Maybe Text -> FilePath -> Eff es (Either Failure Text)
+takeOverRun steps run reopen here = do
     own <- (`ownWorktree` run) <$> stateHomeHere
     at <-
         onLog
@@ -375,19 +382,16 @@ takeOverRun run reopen here = do
     case at of
         Right placed ->
             isWorktree placed >>= \case
-                True -> takenOver (Right placed) (cdLine placed)
+                True -> takenOver (Right placed)
                 False | Just placed == own -> pure (Left (ownGone placed))
                 False -> takenOverHere
         Left _ -> takenOverHere
   where
-    takenOverHere = takenOver (topPath here) ""
-    takenOver top cd = runExceptT $ do
+    takenOverHere = takenOver (topPath here)
+    takenOver top = runExceptT $ do
         loaded <-
             ExceptT . relocated ("run " <> runIdText run) run reopen =<< except top
-        files <- lift (restored loaded)
-        text <- ExceptT (resumePacket (Just run) Nothing)
-        pure
-            (runLines "resumed" run <> files <> cd <> text <> renderBinding run <> "\n")
+        ExceptT (firstPage steps loaded)
     ownGone path =
         Failure
             BadInput
@@ -456,28 +460,6 @@ relocatedIf check what run reopen top = do
         logging events =
             (loaded <$)
                 <$> record stamp loaded (repeat Cli) (Right (Plan events (\_ _ -> mempty)))
-
-{- | The files the run registered under its notes dir, of a kind that keeps
-its bytes, each written from its newest snapshot where the notes dir lacks
-it: a file there wins, as it may be newer. Each restored is named.
--}
-restored :: (Shell es) => Loaded -> Eff es Text
-restored loaded = do
-    FileSystem.createDirectory notes
-    Text.concat <$> traverse restore files
-  where
-    notes = loaded.state.start.notes
-    files =
-        filter
-            (equalFilePath notes . takeDirectory . absPathText . (.ref.path))
-            (keptFiles loaded.logged)
-    restore file =
-        Log.blob file.ref.sha256 >>= \case
-            Nothing -> pure ""
-            Just (Blob bytes) ->
-                FileSystem.writeNew (absPathText file.ref.path) bytes <&> \case
-                    True -> "restored " <> pathText file.ref.path <> "\n"
-                    False -> ""
 
 {- | @state move@: the worktree's run moves to the worktree the directory is
 in, as a run started in the wrong worktree must. Its notes stay, so the

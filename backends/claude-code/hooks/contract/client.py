@@ -1,7 +1,9 @@
-"""What both probes share about driving the real `claude`: its version, one
-`claude -p` run, and the recording hook it calls."""
+"""What the probes and the capture share about driving the real `claude`: its
+version, one `claude -p` run, its offline setup, and the recording hook it
+calls."""
 
 import json
+import os
 import shlex
 import subprocess
 from collections.abc import Callable
@@ -10,12 +12,22 @@ from typing import cast
 
 from model import Json, Payload
 
+# One prompt in auto mode, not a bypass: Claude Code 2.1.314 offers a subagent
+# SubagentHandback only there. Its classifier is asked about the calls no rule
+# allows, and model.py answers it.
+AUTO_MODE_RUN = ("-p", "--output-format", "json", "--permission-mode", "auto")
+
+# What an offline run's argv starts with: its clock starts at this date, one
+# before CLAUDE_CODE_AUTO_MODE_SERVER=0 ends (offline_env). Never for the live
+# probe, which talks to the real API.
+PINNED_CLOCK = ("faketime", "-f", "@2026-12-28 12:00:00")
+
 
 class ClaudeFailedError(Exception):
     def __init__(self, argv: list[str], code: int, stdout: str, stderr: str) -> None:
-        super().__init__(
-            f"`{shlex.join(argv[:2])} ...` exited {code}:\n{stdout}\n{stderr}"
-        )
+        # Behind a pinned clock, still the client and its first argument.
+        started = shlex.join(argv[: len(PINNED_CLOCK) + 2])
+        super().__init__(f"`{started} ...` exited {code}:\n{stdout}\n{stderr}")
         self.stderr: str = stderr
 
 
@@ -44,6 +56,29 @@ def claude(argv: list[str], repo: Path, env: dict[str, str], timeout: int) -> st
             return session
         case code, _:
             raise ClaudeFailedError(argv, code, result.stdout, result.stderr)
+
+
+def offline_env(port: int, home: Path) -> dict[str, str]:
+    """The env of a `claude` that talks only to the mock on `port` of 127.0.0.1."""
+    return {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home),
+        "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}",
+        "ANTHROPIC_API_KEY": "probe-dummy-key",
+        # Telemetry is still exported with it (2.1.348). Without it
+        # auto mode leaves the spawns unchecked and the run fails.
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        # The local classifier, not the server's review, which the mock
+        # cannot answer: its result schema is undocumented. The mock runs'
+        # alone, never shipped. From 2027-02-16 18:00 UTC Claude Code ignores
+        # it and refuses every spawn, so these runs start with PINNED_CLOCK. A
+        # client that drops the local classifier needs another way:
+        # https://code.claude.com/docs/en/auto-mode-classifier-billing.md#when-the-fallback-ends
+        "CLAUDE_CODE_AUTO_MODE_SERVER": "0",
+        # One clock for the client and its hooks: without it faketime starts
+        # each child process at the pinned date again.
+        "FAKETIME_DONT_RESET": "1",
+    }
 
 
 def read_jsonl(path: Path) -> list[Payload]:

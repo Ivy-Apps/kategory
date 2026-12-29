@@ -16,6 +16,7 @@ import Facts.Notes.Logic.Evolve (evolve)
 import Facts.Notes.Testlib.NotesGen (genNoteEvent, genNotes, genSeq)
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
+import Shared.Stored.Tier (Tier (Core))
 import Shared.Testlib.Spelled (verbatim)
 import Test.Hspec (Spec, describe, it)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -32,8 +33,10 @@ spec = describe "the notes after an event" $ do
                 ArtifactLogged _ _ _ _ tier -> Map.lookup logged after.tiers === Just tier
                 Noted _ _ _ tier -> Map.lookup logged after.tiers === Just tier
                 Retiered target tier -> Map.lookup target after.tiers === Just tier
+                -- Core whatever tier the one it replaces had.
                 Instructed instruction _ ->
-                    Map.lookup logged after.instructions === Just instruction
+                    (Map.lookup logged after.instructions, Map.lookup logged after.tiers)
+                        === (Just instruction, Just Core)
                 StopgapSet at value reason ->
                     Map.lookup at after.stopgaps === Just (Stopgap logged value reason)
                 StopgapUnset at _ -> Map.lookup at after.stopgaps === Nothing
@@ -51,7 +54,7 @@ spec = describe "the notes after an event" $ do
                     Instructed instruction replaces ->
                         let ended = Set.fromList (maybeToList replaces <> olderMode instruction before)
                          in notes
-                                { tiers = Map.withoutKeys notes.tiers ended
+                                { tiers = Map.withoutKeys notes.tiers (Set.insert logged ended)
                                 , instructions =
                                     Map.withoutKeys notes.instructions (Set.insert logged ended)
                                 }

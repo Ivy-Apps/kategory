@@ -54,4 +54,5 @@ A new script needs its test, or `just architecture` fails: `<name>.py` needs
 exempt a script, name the suite that covers it in a rule there, or add it to a
 commented exclude group, never the baseline. A `.bats` needs no wiring:
 `shell-script-tests` finds it, and `tools/shell-check/test_helper.bash`
-holds what those suites share.
+holds what those suites share. A suite that needs a program that check lacks
+runs in its own part's check: name its folder in `ownSuites` in `flake.nix`.

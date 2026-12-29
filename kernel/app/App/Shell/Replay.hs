@@ -1,19 +1,21 @@
 -- | Runs read back from the store: the log replayed, the run of a worktree, and a log that does not read.
 module App.Shell.Replay (
     standingRun,
-    parentRun,
     startedAs,
     isFleet,
     memberOf,
     lineageOf,
     replayedRun,
     wholeLog,
+    logUntil,
+    withinLog,
     withOwnRun,
     ownRunOf,
     startSessions,
     itemSessions,
     firstEventsOf,
     noSuchRun,
+    noSuchRunAnd,
     heldIn,
     runAt,
     runHere,
@@ -33,13 +35,14 @@ import App.Command (explain, notStarted)
 import App.Effects.Log (Log)
 import App.Effects.Log qualified as Log
 import App.Shell.Here (toplevelAt, worktreeHere)
+import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Either (fromRight)
-import Data.Foldable (toList)
+import Data.Foldable (toList, traverse_)
 import Data.Functor ((<&>))
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -49,7 +52,6 @@ import Data.Text (Text)
 import Effectful (Eff, (:>))
 import Engine.Graph.Graph (Node (..), OpenGraph (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
-import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Facts.Roadmap.Api qualified as Roadmap
 import Processes.Chief.Api (Lineage (..), Member (..))
 import Processes.Chief.Api qualified as ChiefStart
@@ -58,6 +60,7 @@ import Processes.Chief.Effects.Sessions (
     Sessions,
     sessionState,
  )
+import Processes.Handover.Api (Cursor, LogPoint (..), resumeCommand)
 import Processes.RoadmapCommands.Api qualified as Roadmap (StartSession (..))
 import Run.Caller qualified as Caller
 import Run.Event (Envelope (..), placeOf)
@@ -88,13 +91,6 @@ standingRun run =
     Log.placeOf run >>= \case
         Nothing -> pure Nothing
         Just top -> (top <$) <$> toplevelAt top
-
--- | The run that started a run, if a run did.
-parentRun :: Principal -> Maybe RunId
-parentRun = \case
-    ByRole parent _ _ -> Just parent.run
-    ByUser _ -> Nothing
-    ByCaller _ -> Nothing
 
 -- | How the run started, by its log's first line: none for a run the store lacks, or whose first line this state cannot read or is no start.
 startedAs :: (Log :> es) => RunId -> Eff es (Maybe Start)
@@ -163,10 +159,46 @@ itemSessions roadmap item =
 -- | The run's whole log, read without the lock: one that does not read, or holds nothing, refuses.
 wholeLog :: (Log :> es) => RunId -> Eff es (Either Failure (NonEmpty Envelope))
 wholeLog run =
-    Log.readUntil run Nothing <&> \case
-        Left unread -> Left (unreadRefusal run unread)
-        Right Log.Logged {events = []} -> Left (noSuchRun run)
-        Right Log.Logged {events = first : rest} -> Right (first :| rest)
+    fmap snd <$> logUntil (noSuchRun run) (resumeCommand (Just run)) run Nothing
+
+{- | The run's lines up to this one, else all, and the last one's number, read
+in one statement without the lock. It is cut before any line is read: a line
+this state cannot read refuses only when the cut keeps it. The command prints
+at a cursor what the lines are read for: a line past the last is refused with it.
+A run with no lines is refused as given.
+-}
+logUntil ::
+    (Log :> es) =>
+    Failure ->
+    (Maybe Cursor -> Text) ->
+    RunId ->
+    Maybe LogPoint ->
+    Eff es (Either Failure (LogPoint, NonEmpty Envelope))
+logUntil absent command run point =
+    Log.readUntil run ((.seq) <$> point) <&> \stored' -> do
+        stored <- Bifunctor.first (unreadRefusal run) stored'
+        logged <- maybe (Left absent) Right (nonEmpty stored.events)
+        let end = LogPoint stored.rows
+        withinLog command run end point
+        pure (end, logged)
+
+-- | That the log, which ends at the first point, holds the second.
+withinLog ::
+    (Maybe Cursor -> Text) ->
+    RunId ->
+    LogPoint ->
+    Maybe LogPoint ->
+    Either Failure ()
+withinLog command run end =
+    traverse_ (Left . pastLogEnd command run end) . Monad.mfilter (> end)
+
+pastLogEnd :: (Maybe Cursor -> Text) -> RunId -> LogPoint -> LogPoint -> Failure
+pastLogEnd command run end point =
+    Failure
+        BadInput
+        ("run " <> runIdText run <> " has no line " <> tshow point.seq)
+        ("its log ends at line " <> tshow end.seq)
+        (pure (command Nothing))
 
 withOwnRun :: (Log :> es) => AgentLaunch -> Eff es ChiefStart.Launched
 withOwnRun launch = ChiefStart.Launched launch <$> ownRunOf launch.session
@@ -182,12 +214,16 @@ firstEventsOf session =
     catMaybes <$> (traverse Log.firstEvent =<< Log.ofSession session)
 
 noSuchRun :: RunId -> Failure
-noSuchRun run =
+noSuchRun = noSuchRunAnd ""
+
+-- | The refusal of a run the store lacks, its reason ending in this.
+noSuchRunAnd :: Text -> RunId -> Failure
+noSuchRunAnd more run =
     Failure
         BadInput
         ("run " <> runIdText run)
-        "no such run in the run store"
-        (pure "state show names the worktree's run")
+        ("no such run in the run store" <> more)
+        (pure "state show")
 
 {- | The live runs among these logs, with their notes: one that does not read
 or replay holds no worktree, as a dead run must never block one.

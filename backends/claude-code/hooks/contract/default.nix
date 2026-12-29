@@ -1,9 +1,12 @@
-# The hook contract probes (probe.py) against the pinned Claude Code, so a bump
+# The hook contract probes (probe.py) and the captures of what every agent
+# receives (capture.py) against the pinned Claude Code, so a bump
 # PR probes the version it pins before anyone installs it.
 # - `check vocabulary`: the offline probe as a flake check. The Nix sandbox
 #   gives it a writable home and a loopback port, and no managed settings
 #   refuse the mock there. Its `observed` is the run's record, which
 #   `just probe-agents-hooks --update` copies into snapshot.json.
+# - `captures`: the first request of every role, lead and skill, as
+#   `<flavor>/<name>.json`. `expected`: what they are known not to hold.
 # - `runner`: `--live` and `--record`, which need the person's login.
 { pkgs, claude-code }:
 let
@@ -16,6 +19,7 @@ let
     root = ./.;
     fileset = lib.fileset.unions [
       ./probe.py
+      ./capture.py
       ./client.py
       ./live.py
       ./model.py
@@ -31,9 +35,13 @@ in
 {
   # `vocabulary`: the hook vocabulary frontend exposes as
   # `hooks.vocabulary`. `state`: its kernel, whose `state listener` takes the
-  # run's telemetry.
+  # run's telemetry. `captures`: named so CI builds them with the check.
   check =
-    { vocabulary, state }:
+    {
+      vocabulary,
+      state,
+      captures,
+    }:
     let
       # The recording hook on every vocabulary event and every tool, through
       # the shipped withHooks: the probe sees each Claude event our hooks
@@ -59,6 +67,7 @@ in
         nativeBuildInputs = [
           claude-code
           state
+          pkgs.libfaketime
         ];
         env = probeEnv // {
           settings = "${settings}";
@@ -70,9 +79,117 @@ in
       env = probeEnv // {
         snapshot = "${./snapshot.json}";
         observed = "${observed}";
+        captures = "${captures}";
       };
       passthru = { inherit observed; };
     } "bash ${./check.sh} compare";
+
+  # From the frontend: `installed`, the manifest's; `leads`, each flow's lead;
+  # `fuelSkills`, the file whose folder names a lead's skill or role.
+  captures =
+    {
+      installed,
+      leads,
+      fuelSkills,
+      roleSources,
+      foldTargets,
+      kategory,
+      factory,
+    }:
+    let
+      home = import ../../codegen/home.nix { inherit lib; };
+      # claude-factory's wrapper links no agents: its host's Home Manager does.
+      agentsFarm = pkgs.linkFarm "capture-claude-agents" (foldTargets (home.roles roleSources));
+      leadNames = lib.unique (lib.attrValues leads);
+      skillOf = lead: baseNameOf (dirOf fuelSkills.${lead});
+      namesIn =
+        files:
+        let
+          contexts = lib.catAttrs "context" (lib.attrValues files);
+          roles = map (lib.removePrefix "role/") (lib.filter (lib.hasPrefix "role/") contexts);
+          skills = map (lib.removePrefix "skill/") (lib.filter (lib.hasPrefix "skill/") contexts);
+          flowSkills = lib.intersectLists (map skillOf leadNames) skills;
+          unknown = lib.filter (lead: !(lib.elem lead roles || lib.elem (skillOf lead) flowSkills)) leadNames;
+        in
+        lib.throwIf (unknown != [ ])
+          "capture-claude: a flow's lead is neither an installed role nor an installed skill: ${toString unknown}"
+          {
+            inherit roles flowSkills;
+            skills = lib.subtractLists flowSkills skills;
+            leads = lib.intersectLists leadNames roles;
+          };
+      config = pkgs.writeText "capture-claude.json" (
+        builtins.toJSON (
+          lib.mapAttrs (flavor: host: host // namesIn installed.${flavor}.files) {
+            claude-kategory = {
+              program = lib.getExe kategory;
+              links = { };
+            };
+            claude-factory = {
+              program = lib.getExe factory;
+              links.${home.agentsDir} = "${agentsFarm}/${home.agentsDir}";
+            };
+          }
+        )
+      );
+    in
+    pkgs.runCommand "capture-claude" {
+      nativeBuildInputs = [
+        pkgs.git
+        pkgs.libfaketime
+      ];
+    } "${python} ${src}/capture.py ${config} $out";
+
+  # What the captures are known not to hold, by flavor and by name. A missing
+  # capture or a text in the wrong number that is not here is a fault, and so
+  # is an entry here that no longer happens.
+  expected = {
+    # The hosts' other wrappers. They install the same names from the same
+    # sources as the two captured ones and differ in plugins, MCP servers and
+    # settings, while each one captured adds minutes to every run. contexts.lock
+    # still pins the files they install.
+    notCaptured = {
+      claude = "all";
+      claude-all = "all";
+      claude-ts = "all";
+      claude-web-ui = "all";
+    };
+    # `receives`: the names whose texts the session gets, one copy for each.
+    # `lacks`: the texts of those it does not get.
+    deviations = {
+      # A role run with `--agent` also gets ~/.claude/CLAUDE.md: Claude Code
+      # ignores the role's `omitClaudeMd` there. So the texts that file shares
+      # with the role arrive twice. It does not load the role's preloaded
+      # skills either (https://github.com/anthropics/claude-code/issues/29902).
+      "lead/engineer" = {
+        receives = [
+          "role/engineer"
+          "lead/plain"
+        ];
+        lacks = [ "frontend/skills/custom/engineer/SKILL.md" ];
+      };
+      "lead/review-lead" = {
+        receives = [
+          "role/review-lead"
+          "lead/plain"
+        ];
+        lacks = [ ];
+      };
+      # Both can spawn, yet Claude Code lists the roles only for the main
+      # agent.
+      "role/engineer" = {
+        receives = [ "role/engineer" ];
+        lacks = [ "frontend/roles/default.nix" ];
+      };
+      "role/review-lead" = {
+        receives = [ "role/review-lead" ];
+        lacks = [ "frontend/roles/default.nix" ];
+      };
+    };
+  };
+
+  # The client's own text in the captures, one file per captured flavor.
+  records = ./records;
 
   runner = shellCheck.writeShellApplication {
     name = "probe-agents-hooks";

@@ -171,6 +171,7 @@ library engine
     Engine.Store.Effects.Impl.Log
     Engine.Store.Effects.Impl.Migration
     Engine.Store.Effects.Impl.Projection
+    Engine.Store.Effects.Impl.Search
     Engine.Store.Effects.Impl.Sql
     Engine.Store.Effects.Log
     Engine.Store.EventRow
@@ -180,8 +181,10 @@ library engine
     Engine.Store.Query
     Engine.Store.Reader
     Engine.Store.Refused
+    Engine.Store.Relation
     Engine.Store.Report
     Engine.Store.RunRow
+    Engine.Store.Search
     Engine.Store.Table
     Engine.Store.Tsv
     Engine.Store.Upcast
@@ -221,6 +224,7 @@ library run
     Run.State
     Run.Strictness
     Run.Table
+    Run.Title
     Run.Wake
 
   build-depends:
@@ -257,15 +261,18 @@ library app
   import:          shared-properties
   hs-source-dirs:  app
   exposed-modules:
+    App.ChiefHold
     App.Cli
     App.Command
     App.Effects.Impl.Log
     App.Effects.Log
+    App.LineText
     App.Next
     App.Projections
     App.Ready
     App.Record
     App.Recorded
+    App.Relations
     App.Render
     App.Render.Mermaid
     App.Reports
@@ -277,6 +284,9 @@ library app
     App.RulesCheck.Faults
     App.RulesCheck.Samples
     App.RulesCheck.Shell
+    App.RunPart
+    App.RunTexts
+    App.Search
     App.Shell
     App.Shell.Artifacts
     App.Shell.Autonomous
@@ -307,10 +317,14 @@ library app
     App.Shell.RoadmapStart
     App.Shell.RoadmapWatch
     App.Shell.Settled
+    App.Shell.Takeover
     App.Show
+    App.ShowTarget
+    App.SqlHelp
     App.Store.Context
     App.Store.Runs
     App.Store.Spans
+    App.Summary
     App.Upgrader.Shell
     App.Upgrader.Tools
     App.Views
@@ -439,6 +453,7 @@ library facts-notes
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
     Facts.Notes.Logic.Mode
+    Facts.Notes.Logic.Tiers
     Facts.Notes.View.Command
     Facts.Notes.View.Lines
     Facts.Notes.View.Refusal
@@ -975,8 +990,10 @@ library processes-handover
     Processes.Handover.Data.Derived.GoneUp
     Processes.Handover.Data.Derived.Packet
     Processes.Handover.Data.Derived.Relay
+    Processes.Handover.Data.Derived.Takeover
     Processes.Handover.Logic.Context
     Processes.Handover.Logic.Drain
+    Processes.Handover.Logic.Handout
     Processes.Handover.Logic.Marks
     Processes.Handover.Logic.Packet
     Processes.Handover.Logic.Relay
@@ -985,13 +1002,17 @@ library processes-handover
     Processes.Handover.View.Command
     Processes.Handover.View.Context
     Processes.Handover.View.Drain
+    Processes.Handover.View.Leaving
+    Processes.Handover.View.Load
     Processes.Handover.View.Packet
+    Processes.Handover.View.Page
     Processes.Handover.View.Refusal
     Processes.Handover.View.Relay
+    Processes.Handover.View.SessionStart
+    Processes.Handover.View.Takeover
 
   build-depends:
     , aeson
-    , bytestring
     , containers
     , filepath
     , kategory:engine
@@ -1010,6 +1031,7 @@ library processes-handover-stored
   hs-source-dirs:  features/processes/handover/stored
   exposed-modules:
     Processes.Handover.Data.Stored.Codec
+    Processes.Handover.Data.Stored.Handout
     Processes.Handover.Data.Stored.Handover
     Processes.Handover.Data.Stored.SelfResume
 
@@ -1618,15 +1640,20 @@ library processes-handbacks-testlib
 library processes-handover-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/handover/testlib
-  exposed-modules: Processes.Handover.Testlib.RelayGen
+  exposed-modules:
+    Processes.Handover.Testlib.PageGen
+    Processes.Handover.Testlib.RelayGen
+
   build-depends:
     , hedgehog
     , kategory:engine
+    , kategory:processes-handover
     , kategory:processes-handover-stored
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
+    , text
 
 library processes-hooks-testlib
   import:          shared-properties, test-code
@@ -1698,12 +1725,14 @@ library shared-tests
   other-modules:
     Shared.BackoffSpec
     Shared.Effects.ClockSpec
+    Shared.Effects.ConsoleSpec
     Shared.Effects.FileSystemSpec
     Shared.Effects.GithubPostSpec
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
     Shared.Effects.RandomSpec
     Shared.Github.AnswerSpec
+    Shared.LayoutSpec
     Shared.RepairedSpec
     Shared.ShellCommandSpec
     Shared.ShowSpec
@@ -1748,6 +1777,7 @@ library engine-tests
     Engine.Store.PathSpec
     Engine.Store.QuerySpec
     Engine.Store.ReportSpec
+    Engine.Store.SearchSpec
     Engine.Store.TsvSpec
     Engine.Store.UpcastSpec
 
@@ -1788,6 +1818,7 @@ library run-tests
     Run.StopgapSpec
     Run.StrictnessSpec
     Run.TableSpec
+    Run.TitleSpec
     Run.WakeSpec
     Run.WorkgraphSpec
 
@@ -1845,10 +1876,12 @@ library app-tests
     App.AdviceLintSpec
     App.ArchitectureSpec
     App.CategoryLawsSpec
+    App.ChiefHoldSpec
     App.CodeSpec
     App.CommandSpec
     App.Effects.LogSpec
     App.InlineSpec
+    App.LineTextSpec
     App.NextGoldenSpec
     App.NextSpec
     App.ReadySpec
@@ -1863,11 +1896,14 @@ library app-tests
     App.RulesCheck.BookSpec
     App.RulesCheck.FaultsSpec
     App.RulesCheck.SamplesSpec
+    App.RunTextsSpec
+    App.SearchSpec
     App.Shell.ActSpec
     App.Shell.ActsSpec
     App.Shell.ArchiveSpec
     App.Shell.AutonomousSpec
     App.Shell.ChiefAdminSpec
+    App.Shell.ChiefHoldSpec
     App.Shell.ChiefMergeSpec
     App.Shell.ChiefSpec
     App.Shell.ChiefStartSpec
@@ -1896,8 +1932,11 @@ library app-tests
     App.Shell.RoadmapStartRefusalSpec
     App.Shell.RoadmapStartSpec
     App.Shell.SelfResumeSpec
+    App.Shell.ShowRunSpec
     App.Shell.SizesSpec
     App.Shell.SliceSpec
+    App.Shell.TakeoverSpec
+    App.Shell.TitleSpec
     App.Shell.UnmarkedAnswerSpec
     App.Shell.VerifySpec
     App.Shell.WakeSpec
@@ -1905,11 +1944,13 @@ library app-tests
     App.ShellSpec
     App.Show.RelayedAnswerSpec
     App.ShowSpec
+    App.ShowTargetSpec
     App.Store.ChiefQueriesSpec
     App.Store.MigrationSpec
     App.Store.ProjectionSpec
     App.Store.ReadSpec
     App.Store.UsageSpec
+    App.SummarySpec
     App.Upgrader.ToolsSpec
 
   build-depends:
@@ -2033,6 +2074,7 @@ library facts-notes-tests
     Facts.Notes.Data.Stored.StopgapSpec
     Facts.Notes.Logic.DecideSpec
     Facts.Notes.Logic.EvolveSpec
+    Facts.Notes.Logic.TiersSpec
 
   build-depends:
     , containers
@@ -2443,12 +2485,18 @@ library processes-handover-tests
   other-modules:
     Processes.Handover.Logic.ContextSpec
     Processes.Handover.Logic.DrainSpec
+    Processes.Handover.Logic.HandoutSpec
     Processes.Handover.Logic.MarksSpec
     Processes.Handover.Logic.PacketSpec
     Processes.Handover.Logic.RelaySpec
     Processes.Handover.Logic.SpawnSpec
     Processes.Handover.Logic.TitleSpec
     Processes.Handover.View.ContextSpec
+    Processes.Handover.View.LeavingSpec
+    Processes.Handover.View.LoadSpec
+    Processes.Handover.View.PageSpec
+    Processes.Handover.View.SessionStartSpec
+    Processes.Handover.View.TakeoverSpec
 
   build-depends:
     , containers
@@ -2973,8 +3021,11 @@ test-suite state-e2e
     App.E2E.RoadmapHubSpec
     App.E2E.RoadmapSpec
     App.E2E.RulesCheckSpec
+    App.E2E.SearchSpec
+    App.E2E.ShowRunSpec
     App.E2E.SpecHook
     App.E2E.StoreSpec
+    App.E2E.TakeoverSpec
     App.E2E.TenXSpec
     App.E2E.Testlib.StoreRows
     App.E2E.Upgrader.AdrCheckSpec

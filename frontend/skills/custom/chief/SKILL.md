@@ -28,6 +28,7 @@ The slug is a short name for the run, each character but `[A-Za-z0-9._-]` a
 after `/clear`, run `state chief check`. It prints the run this session leads,
 or how to list the live ones. Several: ask the user which.
 
+After a handover, first read every page: run `state next` until it prints a step.
 At a start, a resume and after a handover: `chief archive --dead`, then
 `chief open` once, then the watch (Everyday acts). After a handover, also start
 what its `--next` names and each topic noted for the next chief.
@@ -226,6 +227,7 @@ reach it. For news no item names, take the first row that fits:
 |---|---|
 | its run finished | a round whose brief holds the news and the PR link (`launch.md`) |
 | any other | `chief tell <run> [--item <handle>] '<text>'`, the item when one is the reason, then SendMessage (load it with ToolSearch) with the address and text it prints, once, word for word |
+| `tell` exits 2 and names a due page | run its `fix:` line until no page is due, then tell again. Never revive |
 | `tell` exits 2, twice | its session is gone: run the revive it prints, then tell it. You did not launch it, or chief closed it: only on the user's word |
 
 The text: `<the fact, with its link>. <The act>. Then state next.` For an answer
@@ -251,7 +253,8 @@ state artifact <path> --kind research --tier useful
 - A task request is a `goal`, verbatim. A standing do or don't is a `rule`. What
   you may do is a `permission`. An answer to an agent goes only in `--said`.
 - The user changes, lifts or revokes an earlier line: add `--replaces <seq>`.
-  `state resume` prints each line's seq.
+  `state resume` prints each line's seq. Under `useful` it is the number after
+  the colon.
 - Note each open request with what it waits for: "Y after X", a running agent, a
   launch. Your own question too, with its options. Settled: `state retier <seq>
   --tier archive`.
@@ -285,7 +288,7 @@ not do it. Name it to the user.
 Never read a repo, a large patch or an issue list yourself. For each question
 that needs one, run `state record fleet.research` and spawn one `researcher`.
 This replaces the hub's "per fact group". Register its notes file at its
-hand-back, and read it with `state artifact show <run>:<seq>`. Spawn no
+hand-back, and read it with `state show <run>:<seq>`. Spawn no
 researcher at the spawn cap or while you drain: one at work blocks the handover.
 
 ## Handover

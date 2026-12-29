@@ -1,0 +1,52 @@
+title: "How does a fresh agent continue a run it has never seen?" {class: title; near: top-center}
+
+oa: "an old agent\nworks on a run" {class: type}
+cw: "a full context window\n:: Tokens\nall the old agent can see" {class: type}
+wa: "a warning\n:: Event\n= DrainStarted tokens" {class: type}
+dr: "a wind-down\nno new work\nworkers hand back first" {class: type}
+un: "a fact never saved\nonly in the old window" {class: type}
+it: "a saved item\n:: Event\na note, decision or file\nsaved while working" {class: type}
+ti: "a mark\n:: Tier\nCore, Useful or Archive" {class: type}
+rq: "a handover request\n:: Handover\n= {reason, summary, next}" {class: type}
+ms: "a list of what is missing\n:: [Missing]\nno goal, or no plan file\nnot []: refused, prints fixes" {class: type}
+ho: "an accepted handover\n:: Event\n= HandedOver request" {class: type}
+cr: "a crash\nof the old agent,\nso no handover" {class: type}
+lg: "a log\n:: NonEmpty Envelope\non disk, outside any agent" {class: type}
+pr: "a resume prompt\n:: Text\n= /engineer resume <run>" {class: type}
+fa: "a fresh agent\nknows only the run's id" {class: type}
+tk: "a takeover\n:: Event\n= SessionStarted\nby state init --resume <run>" {class: type}
+ll: "a longer log\n:: NonEmpty Envelope\n= log <> [takeover]" {class: type}
+rs: "a run state\n:: RunState\nthe same step as before" {class: type}
+fx: "a set of facts\n:: Facts\nthe PR, the changes" {class: type}
+pk: "a start packet\n:: Text\nprinted by the takeover" {class: type}
+nx: "a next action\n:: Advice\nprinted by state next" {class: type}
+go: "a fresh agent at work\nsmall window, same run" {class: type}
+lo: "a lost fact\nthe log has no copy" {class: type}
+rn: "a run\nlives in its log,\nnot in an agent" {class: type}
+kt: "kategory,\nan agent harness" {class: type}
+
+oa -> cw: "fills up" {class: aspect}
+cw -> wa: "sets off" {class: aspect}
+wa -> dr: "starts" {class: aspect}
+un -> lo: "turns into" {class: aspect}
+it -> ti: "is given\n.tier" {class: aspect}
+it -> lg: "is one line of" {class: aspect}
+dr -> rq: "ends in" {class: aspect}
+rq -> ms: "is checked for\nmissingOf" {class: aspect}
+ms -> ho: "once [], lets in" {class: aspect}
+ho -> lg: "is the last line of" {class: aspect}
+cr -> lg: "leaves unharmed" {class: aspect}
+lg -> pr: "names its run in\nresumePrompt" {class: aspect}
+pr -> fa: "starts, sent by a\nscript or the user," {class: aspect}
+fa -> tk: "first runs" {class: aspect}
+tk -> ll: "is the last line of" {class: aspect}
+lg -> ll: "is the start of\n(++ [takeover])" {class: aspect}
+ll -> rs: "is folded into\nreplay" {class: aspect}
+rs -> pk: "is printed as\npacket" {class: aspect}
+ti -> pk: "sets how much\nis printed in" {class: aspect}
+rs -> nx: "gives\nadvise facts" {class: aspect}
+fx -> nx: "is read for" {class: aspect}
+pk -> go: "tells the story to" {class: aspect}
+nx -> go: "is done by" {class: aspect}
+go -> rn: "continues" {class: aspect}
+rn -> kt: "is recorded by" {class: aspect}
