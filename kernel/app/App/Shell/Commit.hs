@@ -246,20 +246,29 @@ handbackPlan steps head' g state next role agent child slice message = do
                 )
 
 {- | The plan of a typed hand-back: its events, then each line of it left to
-triage, as asked by @from@.
+triage, as asked by @from@ or as the run lists it ('Advice.listsHandbacks').
 -}
 typedPlan :: Text -> Handback.Typed -> Plan
 typedPlan from typed =
     Plan
         typed.events
-        (\_ new -> printed (recordedLines new <> foldMap triage typed.untriaged))
+        ( \after new ->
+            printed (recordedLines new <> foldMap (triage after new) typed.untriaged)
+        )
   where
-    triage line =
-        "triage: "
-            <> oneLineText line
-            <> "\nfix: state ask --kind <kind> --from "
-            <> from
-            <> " <question>\n"
+    triage after new line
+        | Advice.listsHandbacks after.start.flow =
+            Text.unlines
+                [ Advice.waitingLine waiting
+                | waiting <- after.untriaged
+                , waiting.seq `elem` map (.envelope.seq) new
+                ]
+        | otherwise =
+            "triage: "
+                <> oneLineText line
+                <> "\nfix: state ask --kind <kind> --from "
+                <> from
+                <> " <question>\n"
 
 -- | The plan of a typed hand-back the run holds already, if it does.
 typedAlready :: RunState -> Maybe RunId -> Handback.Typed -> Maybe Plan

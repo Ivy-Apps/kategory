@@ -94,9 +94,9 @@ ground this names. The message fills in its why.
 -}
 tellToStop :: Text -> Maybe Text -> Text
 tellToStop run item =
-    "only when the user's words cancel or move the work, another agent has it, or it made no progress for "
+    "only when the user's words cancel or move the work, another agent has it, or "
         <> spanText hungAfter
-        <> " since your message (chief acts shows when you sent it): "
+        <> " passed after your first message since its last progress (chief acts shows when you sent it): "
         <> tellLine
             run
             item

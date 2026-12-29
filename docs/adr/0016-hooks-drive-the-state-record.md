@@ -44,7 +44,9 @@ flowchart LR
   deny's reason says what to do instead.
   - `route`: a `state` call aimed at another run than the agent's; one of a
     session whose run another session took over since; a subagent's
-    `state init` that would start a user's run; a subagent's `chief`,
+    `state init` that would start a user's run; a root session's
+    `state init --parent` naming its own bound run, which would leave that run
+    with no lead; a subagent's `chief`,
     `state chief` or relayed `state answer` (a code, `--said` or `--quote`), its lead's
     alone; a lead's write before its
     `state init` (an edit, a commit, a push, a PR opened or merged, a

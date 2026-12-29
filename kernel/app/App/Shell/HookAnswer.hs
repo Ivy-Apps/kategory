@@ -92,6 +92,7 @@ import Processes.Hooks.Api (
     Bound (..),
     Call (..),
     Called (..),
+    Caller (..),
     Delivery (..),
     Denial (..),
     End (..),
@@ -195,15 +196,20 @@ begunText steps call begin = case begin of
   where
     unlinked = beginText steps Nothing begin
 
-{- | Why the gate denies a call of a caller bound to this run: its run taken
-over, a @state@ call that strays to another run, or a spawn the run holds.
+{- | Why the gate denies a call of a caller bound to this run: a root's init of
+the run's child, its run taken over, a @state@ call that strays to another
+run, or a spawn the run holds.
 -}
 boundGate :: (Shell es) => Steps -> Call -> Gate -> RunId -> Eff es (Maybe Text)
 boundGate steps call gate run = case gate of
-    RunsShell command -> case stateCalls steps call.cwd command of
-        [] -> pure Nothing
-        -- A removed worktree's run is done: no call strays from it.
-        calls -> maybe (pure Nothing) (callsHeld call run calls) =<< standingRun run
+    RunsShell command
+        | Root _ <- call.caller
+        , Just why <- Route.ownChildInit steps run command ->
+            pure (Just why)
+        | otherwise -> case stateCalls steps call.cwd command of
+            [] -> pure Nothing
+            -- A removed worktree's run is done: no call strays from it.
+            calls -> maybe (pure Nothing) (callsHeld call run calls) =<< standingRun run
     Edits _ -> pure Nothing
     Writes _ -> pure Nothing
     Spawns spawned toolCall -> spawnHeld call.session run spawned toolCall
