@@ -95,7 +95,7 @@ eventFrom o = do
         "agentError" ->
             AgentError call <$> namedAt "error_type" errorKindText o <*> o .: "detail"
         "sessionEnded" ->
-            SessionEnded call
+            SessionEnd call
                 <$> (namedAt "reason" sessionEndReasonText o >>= byHarness)
                 <*> (o .: "context_peak_tokens" >>= traverse ijsonNatural)
         other ->

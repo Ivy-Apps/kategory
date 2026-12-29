@@ -54,7 +54,7 @@ gitHubAsked at prs pace = case Reads.nextCall at prs pace of
 -- | What GitHub tells of the open PRs of these repositories.
 openPulls :: (Gh :> es) => NonEmpty Repo -> Eff es Open.Pulls
 openPulls repos =
-    either Open.NoAnswer Open.Answered
+    either Open.NoAnswer Open.PullsAnswered
         <$> gitHubTells (openPrsQuery repos) (parseOpenPrs repos)
 
 -- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.

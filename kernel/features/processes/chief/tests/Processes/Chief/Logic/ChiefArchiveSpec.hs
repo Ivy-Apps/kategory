@@ -113,7 +113,7 @@ spec = describe "Processes.Chief.Logic.ChiefArchive" $ do
             . hedgehog
             $ do
                 bads <- forAll (Set.fromList <$> Gen.list (Range.constant 0 4) Gen.enumBounded)
-                settled <- forAll (Gen.element [PrMerged sha, PrClosed])
+                settled <- forAll (Gen.element [PrMergedAt sha, PrClosed])
                 handed <- forAll (Gen.element [settled, PrOpen, PrUnknown "offline"])
                 ending <- forAll (Gen.element [finished, [stopped]])
                 cover 20 "stopped runs" (ending == [stopped])
@@ -165,7 +165,7 @@ spec = describe "Processes.Chief.Logic.ChiefArchive" $ do
             [ Map.lookup
                 "unfinished"
                 (jsonOf (alone (finishedEngineer (ready one))) {prs = const state})
-            | state <- [PrOpen, PrUnknown "offline", PrMerged sha, PrClosed]
+            | state <- [PrOpen, PrUnknown "offline", PrMergedAt sha, PrClosed]
             ]
                 `shouldBe` map (Just . Bool) [True, True, False, False]
 

@@ -365,7 +365,7 @@ sliceOnNone :: SliceId -> Text
 sliceOnNone one = "state slice change " <> sliceIdText one <> " --after none"
 
 -- | A refused move of an epic.
-explainEpic :: Epic.Refusal -> Failure
+explainEpic :: Epic.EpicRefusal -> Failure
 explainEpic = \case
     Epic.EpicExists epic ->
         refused

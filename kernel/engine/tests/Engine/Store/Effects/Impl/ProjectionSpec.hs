@@ -1383,19 +1383,19 @@ refusals =
         )
     ,
         ( "rulings_basis_kind_enum"
-        , with "basis_kind" "hunch" (rulingInsert (ruled NoBasis))
+        , with "basis_kind" "hunch" (rulingInsert (ruled Unbased))
         )
     ,
         ( "rulings_basis_event_run_id_only_event"
-        , with "basis_event_run_id" (runIdText run) (rulingInsert (ruled NoBasis))
+        , with "basis_event_run_id" (runIdText run) (rulingInsert (ruled Unbased))
         )
     ,
         ( "rulings_basis_event_seq_only_event"
-        , withValue "basis_event_seq" (SqlInteger 1) (rulingInsert (ruled NoBasis))
+        , withValue "basis_event_seq" (SqlInteger 1) (rulingInsert (ruled Unbased))
         )
     ,
         ( "rulings_basis_reason_iff_obvious"
-        , with "basis_reason" "plain" (rulingInsert (ruled NoBasis))
+        , with "basis_reason" "plain" (rulingInsert (ruled Unbased))
         )
     , ("answers_reply_kind_enum", with "reply_kind" "shrug" (answerInsert byUser))
     ,
@@ -1632,7 +1632,7 @@ epicRows =
     , EpicRow
         run
         (epicNamed "merged")
-        (Epic.Merged (MergedEpic repo branch (Url "u")))
+        (Epic.MergedInto (MergedEpic repo branch (Url "u")))
     ]
   where
     repo = Repo "o" "r"
@@ -1669,7 +1669,7 @@ questionRows =
            ]
         <> [ questionRow Pick Itself standing
            | standing <-
-                [Waiting ForAnswer, Waiting (ForLater (oneLine "later")), Ruled, Answered']
+                [Waiting ForAnswer, Waiting (ForLater (oneLine "later")), Ruled', Answered']
            ]
 
 -- | The run's question 1, of this kind, asker and standing.
@@ -1686,7 +1686,7 @@ rulingRows :: [RulingRow]
 rulingRows =
     [ RulingRow run 1 (oneLine "a") (oneLine "w") (oneLine "c") basis
     | basis <-
-        [ NoBasis
+        [ Unbased
         , OnEvent Nothing
         , OnEvent (Just (EventRef run 2))
         , ObviousFor (oneLine "plain")

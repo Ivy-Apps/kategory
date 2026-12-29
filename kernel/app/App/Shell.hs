@@ -224,7 +224,7 @@ jobReply steps name input call job = case job of
             pure (Deny why)
     Routes gate ->
         lateBind steps call *> callerBinding call >>= \(slot, bound) ->
-            maybe Quiet Deny
+            maybe NoReply Deny
                 <$> maybe (unboundGate call slot gate) (boundGate steps call gate) bound
     Asks want ->
         lateBind steps call *> callerBinding call >>= \(slot, bound) -> do
@@ -245,7 +245,7 @@ jobReply steps name input call job = case job of
                 <$> telling name bound (bindAnswer steps name call bind slot bound)
     Ends end -> replyOf job <$> agentsEnded steps input call end
     -- Another session than chief's refuses it: the usual case, and told to nobody.
-    Sends sent -> Quiet <$ chiefSent call.session sent
+    Sends sent -> NoReply <$ chiefSent call.session sent
 
 execute :: (Shell es) => Steps -> Command -> Eff es (Either Failure Told)
 execute steps = \case

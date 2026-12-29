@@ -404,7 +404,7 @@ data Refusal
       GapPending EventRef Uri
     | -- | The end of a span that is not open: never started, ended already, or lost to a restart.
       SpanNotOpen SpanId
-    | EpicRefused Epic.Refusal
+    | EpicRefused Epic.EpicRefusal
     | {- | A @replaces@ naming a seq that logged no instruction in force: none,
       or one replaced already. The seq, the new instruction's kind, and the
       seqs of those in force.

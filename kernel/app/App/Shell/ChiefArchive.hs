@@ -159,7 +159,7 @@ chiefArchiveDead = runErrorNoCallStack $ do
             "fix: to bring one back: " <> reviveForm "<run>" Nothing <> "\n"
         | otherwise = ""
 
-{- | One dead run closed, as 'Outcome' says, and its line. Its worktrees, and
+{- | One dead run closed, as 'DeadOutcome' says, and its line. Its worktrees, and
 those of the runs below it, are unlocked first, then its session's end and its
 stop are logged in one append, so the next sweep finishes one cut short: a run
 over whose session's end is logged is dead no more. It is read again before the
@@ -176,7 +176,7 @@ closeDead ::
     (Shell es) =>
     [AgentLaunch] ->
     DeadRuns.DeadRun ->
-    Eff es (Either Failure (DeadRuns.Outcome, Text))
+    Eff es (Either Failure (DeadRuns.DeadOutcome, Text))
 closeDead launched aim = runErrorNoCallStack $ do
     let scope = ChiefArchive.treeOf aim.named aim.session launched
     (prs, work) <- toEnd scope
@@ -240,7 +240,7 @@ toEnd scope = do
   where
     mergedHeads prs =
         [ (sha, pr.number)
-        | (url, ChiefArchive.PrMerged sha) <- prs
+        | (url, ChiefArchive.PrMergedAt sha) <- prs
         , Just pr <- [prAddress url]
         ]
 

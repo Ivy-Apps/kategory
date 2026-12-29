@@ -86,7 +86,7 @@ tasks trace' =
 questions :: NonEmpty (Envelope, RunState) -> [Insert]
 questions trace' =
     Questions.rows
-        Questions.Reading
+        Questions.TableReading
             { run = final.run
             , lines = linesOf question trace'
             , hooked =

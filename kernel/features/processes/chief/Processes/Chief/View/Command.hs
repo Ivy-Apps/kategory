@@ -103,7 +103,7 @@ data ChiefStep
     | StartNew NewAgent
     | StartRound Round
     | StartRevive Revive
-    | StartAdmin ChiefAdmin.Ask
+    | StartAdmin ChiefAdmin.AdminAsk
     | CloseIssue Closing
     | ArchiveRun RunId (Maybe Ended)
     | ArchiveDead
@@ -231,7 +231,7 @@ chiefAdmin =
                 helpedBy
                     "state chief admin --help"
                     ( StartAdmin
-                        <$> ( ChiefAdmin.Ask
+                        <$> ( ChiefAdmin.AdminAsk
                                 <$> seqOf order
                                 <*> parsedOr
                                     "the prompt"

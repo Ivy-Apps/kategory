@@ -53,7 +53,7 @@ spec = describe "Processes.Chief.View.RenderActs" $ do
     printed :: Text
     printed =
         terminalLines
-            . map row
+            . map actRow
             $ [ sample AnsweredCase
               , deedRow (answer 4 "Tabs?" (Other "no, spaces") ChiefsProof)
               , deedRow (answer 5 "Plan?" (Chose "approve") (PlanPermission plan))

@@ -478,7 +478,7 @@ epicClaim :: Epic -> Maybe PrClaim
 epicClaim = \case
     Epic.Open _ -> Nothing
     Epic.Ready _ -> Just PrReady
-    Epic.Merged _ -> Just PrMerged
+    Epic.MergedInto _ -> Just PrMerged
 
 {- | The PRs its children's READYs name, newest child first, then those its
 dropped tasks had.
