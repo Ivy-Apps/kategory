@@ -1234,6 +1234,25 @@ spec = describe "the hooks" $ do
                            , Just "state: the advice is SPAWN quick-fixer, not refactorer"
                            ]
 
+        for_ ["implementers", "fixers"] $ \group ->
+            it
+                ( "takes any slice's worker at the await of the "
+                    <> Text.unpack group
+                    <> ", and warns on another role"
+                )
+                $ map
+                    ( offAdvice
+                        steps
+                        (At (Place [] mempty (StateName group)))
+                        (role "refactorer")
+                        . role
+                    )
+                    ["implementer", "fixer", "pr-describer"]
+                    `shouldBe` [ Nothing
+                               , Nothing
+                               , Just "state: the advice is SPAWN refactorer, not pr-describer"
+                               ]
+
     describe "a family's member" $ do
         it
             "opens, follows, warns on and closes its family's fan, and begins as a step runner, as its head does, for any member listed"
