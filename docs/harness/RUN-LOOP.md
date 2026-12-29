@@ -109,6 +109,15 @@ An `AWAIT` also becomes `HANDBACK AWAIT` when the run cannot be woken.
 A lead whose worker is still at work never hands back: it is told to wait
 for the worker first ([`heldBy`][heldby]).
 
+In chief's own run, `state next` also prints chief's hub: how many roadmap
+items stand where, then each item that is not merged, with why it stands
+there and chief's next command. A ready item names what it builds on: main,
+or the branches of the items it needs. While the user's autonomous mode is on,
+the hub first names the mode and its guide. All of it comes from the run's
+log and from how the sessions it started ended, so a fresh session reads the
+same lines. With no items and the mode off it prints nothing. `state show`
+and every other run leave the hub out.
+
 ## The run store
 
 ```mermaid

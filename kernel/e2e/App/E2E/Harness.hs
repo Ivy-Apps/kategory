@@ -54,11 +54,14 @@ module App.E2E.Harness (
     sqlLoaded,
     storeOf,
     appendByHand,
+    appendLast,
     replaceByHand,
     storedRows,
     OlderEvent (..),
     olderOf,
     olderEvent,
+    itemStarted,
+    prSeen,
     shouldReturnContaining,
     ranIn,
     typed,
@@ -71,6 +74,7 @@ module App.E2E.Harness (
     hookEvent,
     mentions,
     logLines,
+    storedBrief,
     succeeded,
     startedRun,
     goalRun,
@@ -84,6 +88,7 @@ module App.E2E.Harness (
     recorded,
     prUrl,
     prUrlString,
+    pullUrl,
     ciAwaited,
     pullRequest,
     pullRequestInto,
@@ -529,6 +534,12 @@ appendByHand repo run n (OlderEvent version kind payload) = SQLite.withConnectio
         "INSERT INTO events (run_id, seq, schema_version, type, time, data) VALUES (?, ?, ?, ?, ?, ?)"
         (run, n, version, kind, "2025-11-21T00:00:00.000Z" :: Text, payload)
 
+-- | 'appendByHand', after the run's last line.
+appendLast :: FilePath -> Repo -> Text -> OlderEvent -> IO ()
+appendLast bin repo run event = do
+    next <- (+ 1) . length <$> dumpOf bin repo run
+    appendByHand repo run next event
+
 {- | An event row's payload version rewritten by hand, at this seq, as
 another kernel's store would hold it: its append-only trigger dropped first.
 -}
@@ -567,6 +578,27 @@ olderOf line = case Aeson.decodeStrictText line of
 -- | An event of payload version 2, which this kernel does not read.
 olderEvent :: OlderEvent
 olderEvent = OlderEvent 2 "fuel" "{}"
+
+-- | Chief started an agent for this item of its roadmap, on @main@.
+itemStarted :: Text -> OlderEvent
+itemStarted item =
+    OlderEvent 1 "roadmap_item_building" $
+        "{\"item\":\""
+            <> item
+            <> "\",\"session_id\":\"of-"
+            <> item
+            <> "\",\"bases\":[]}"
+
+-- | The watch saw the item's pull request, of this number, so.
+prSeen :: Text -> Int -> Text -> OlderEvent
+prSeen item number as =
+    OlderEvent 1 "roadmap_pr_seen" $
+        Text.concat
+            [ "{\"item\":\"" <> item
+            , "\",\"pr_url\":\"" <> Text.pack (pullUrl number)
+            , "\",\"head_sha\":\"" <> Text.replicate 40 "a"
+            , "\",\"seen\":" <> as <> "}"
+            ]
 
 -- | Each expected entry is in the list.
 shouldReturnContaining :: IO [Text] -> [Text] -> IO ()
@@ -651,6 +683,19 @@ mentions needle = any (needle `Text.isInfixOf`)
 
 logLines :: FilePath -> Repo -> IO Int
 logLines bin repo = length <$> dumped bin repo
+
+-- | A brief the worktree's run stored, as its log line names it.
+storedBrief :: FilePath -> Repo -> IO Text
+storedBrief bin repo = do
+    writeFile (repo.work </> "brief.md") "the brief\n"
+    _ <-
+        called
+            bin
+            repo
+            ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+    run <- runOf bin repo
+    line <- logLines bin repo
+    pure (run <> ":" <> Text.pack (show line))
 
 -- | The output of a call that must succeed.
 succeeded :: Ran -> IO [Text]
@@ -745,7 +790,10 @@ prUrl :: Text
 prUrl = Text.pack prUrlString
 
 prUrlString :: String
-prUrlString = "https://github.com/o/r/pull/1"
+prUrlString = pullUrl 1
+
+pullUrl :: Int -> String
+pullUrl number = "https://github.com/o/r/pull/" <> show number
 
 -- | The top lead's CI wait on 'prUrl', as @state next@ prints it.
 ciAwaited :: Text

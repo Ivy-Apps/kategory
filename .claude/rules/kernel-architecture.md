@@ -18,7 +18,7 @@ A module imports its own rank and the ranks below it, highest first here:
 | Folder | Modules | Holds |
 |---|---|---|
 | `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief, the autonomous mode |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief, the autonomous mode, the roadmap's commands |
 | `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
@@ -67,8 +67,9 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- Of the processes only autonomous, handover and hooks have an `Api.hs`:
-  callers of the others import the modules inside. Each fact and flow has one.
+- Of the processes only autonomous, handover, hooks and roadmap-commands have
+  an `Api.hs`: callers of the others import the modules inside. Each fact and
+  flow has one.
   Some callers still import an inner module, as when two modules of a feature
   export the same name.
 - Only `facts/roadmap` has a `Logic/Decide`, with its `Logic/Evolve` and

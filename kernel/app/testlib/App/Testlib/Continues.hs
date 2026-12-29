@@ -9,7 +9,7 @@ reviewer's id gets it too: the refusal holds only the id given, and @next@
 names the run's own. So does a review event's that no command writes yet:
 a shard, a read or a finding, and a concern's raise or drop, which a
 concern no hand-back left or one settled refuses; a triage's decisions are refused with
-their own fix. A roadmap event's refusal gets it whatever the roadmap refused.
+their own fix.
 A gap or need to close gets it only when the run has none open; an event
 refused, only at a state that records none; a void, only of the run's started
 line or of one that ended the autonomous mode; a replaced instruction, only
@@ -71,7 +71,6 @@ continues =
     , "no_open_need"
     , "no_active_instruction"
     , "outside_run_tree"
-    , "roadmap_refused"
     , "not_chiefs_run"
     , "revives_mode"
     , "no_edge"
