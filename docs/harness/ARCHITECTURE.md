@@ -45,7 +45,7 @@ flowchart BT
   facts["facts: one feature per kind of state, such as review or questions"]
   flows["flows: the named flows and the blocks they share"]
   run["run: the event log, its fold, the step table, the roles"]
-  processes["processes: join facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, poster"]
+  processes["processes: join facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, poster. Also evals, which reads no fact and judges eval runs"]
   app["app: commands, advice, the effect shell, render"]
   shared --> engine
   engine --> facts
@@ -82,14 +82,15 @@ for ranks, layers and libraries, and what the code does not follow yet:
 | `Processes/` | what joins several facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, the poster | [`Hook.hs`][hook] |
 | `App/` | the command line, the effect shell, the next action, the record grammar, the Mermaid render | [`Command.hs`][command], [`Next.hs`][advice] |
 
-IO is only in the `Effects/Impl/` folders and in `App/`, mostly its effect
-shell, [`App/Shell.hs`][shell] and the modules in `App/Shell/`. Effects are
-built on the [`effectful`](https://hackage.haskell.org/package/effectful)
-library. An effect is two files: `Effects/X` is its interface, and
-`Effects/Impl/X` is its real code, which only `App/` and tests import. The
-base ones, such as `Clock`, `Git` or `Github`, are in
-[`Shared/Effects/`][effects]. `App/Effects/Log.hs` is the typed log, over the
-row effect `Engine/Store/Effects/Log.hs`. Tests run the shell on in-memory
+IO is only in the `Effects/Impl/` folders, in the mains under
+`kernel/app/mains/` (`harness-eval`'s reads and writes its files itself) and in
+`App/`, mostly its effect shell, [`App/Shell.hs`][shell] and the modules in
+`App/Shell/`. Effects are built on the
+[`effectful`](https://hackage.haskell.org/package/effectful) library. An effect
+is two files: `Effects/X` is its interface, and `Effects/Impl/X` is its real
+code, which only `App/` and tests import. The base ones, such as `Clock`,
+`Git` or `Github`, are in [`Shared/Effects/`][effects]. `App/Effects/Log.hs`
+is the typed log, over the row effect `Engine/Store/Effects/Log.hs`. Tests run the shell on in-memory
 doubles, each in its folder's testlib, such as
 [`Shared/Testlib/Doubles/`][doubles]. A few `Workflows/` modules call effects
 by their interface. The rest is pure, and Deslop's rules hold that too

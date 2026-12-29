@@ -3,6 +3,7 @@
 # login` logs it in once; `--detach` and `wait` run one past a tool call's
 # time limit. `harness-dry-run probe <flow> <fuel>` diffs the committed HEAD's
 # checks with main's stored runs, running main only when none are stored.
+# `harness-dry-run eval <suite>` compares its evals with main's baseline.
 # Linux only, like the factory that installs it.
 {
   pkgs,
@@ -10,6 +11,9 @@
   claude-code,
   # claude-kategory, overridable: the dry run's harness is it with the fake gh.
   kategory,
+  # The grader's path, as a string. For the cli and the evals check: no harness
+  # has it.
+  harnessEval,
 }:
 
 let
@@ -69,6 +73,49 @@ let
     ];
     text = shellCheck.fragment ./verify.sh;
   };
+
+  # The programs an eval turn finds in /bin behind its wall, beside the
+  # harness's own runtime: see wall.sh.
+  evalTools = pkgs.buildEnv {
+    name = "harness-dry-run-eval-tools";
+    pathsToLink = [ "/bin" ];
+    paths = [
+      pkgs.bash
+      pkgs.coreutils
+      pkgs.diffutils
+      pkgs.findutils
+      pkgs.gawk
+      pkgs.git
+      pkgs.gnugrep
+      pkgs.gnused
+      pkgs.sqlite
+      pkgs.which
+    ];
+  };
+
+  # The wall's two suites with the fragments and helpers they load, laid out as
+  # in the repository. A copy, as a fileset over both folders would need the
+  # repository's root, which an app may not name.
+  wallSource =
+    let
+      suites = pkgs.lib.fileset.toSource {
+        root = ./.;
+        fileset = pkgs.lib.fileset.unions [
+          ./drive.sh
+          ./eval-wall.bats
+          ./eval.sh
+          ./probe-eval-test-helper.bash
+          ./probe-test-helper.bash
+          ./wall.bats
+          ./wall.sh
+        ];
+      };
+    in
+    pkgs.runCommand "eval-wall-source" { } ''
+      mkdir -p "$out/apps" "$out/tools"
+      cp -r ${suites} "$out/apps/harness-dry-run"
+      cp -r ${../../tools/shell-check} "$out/tools/shell-check"
+    '';
 in
 rec {
   inherit
@@ -93,14 +140,27 @@ rec {
       # On the world's PATH, which is this one.
       relay
       verify
-    ];
-    text = ''
-      ${pkgs.lib.toShellVars { claude_bin = "${claude-code}/bin/claude"; }}
-      ${shellCheck.fragment ./drive.sh}
-      ${shellCheck.fragment ./probe-store.sh}
-      ${shellCheck.fragment ./probe.sh}
-      ${shellCheck.fragment ./harness-dry-run.sh}
-    '';
+    ]
+    # An eval turn's wall: see wall.sh.
+    ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.bubblewrap ];
+    text = pkgs.lib.concatStringsSep "\n" (
+      [
+        (pkgs.lib.toShellVars {
+          claude_bin = "${claude-code}/bin/claude";
+          eval_tools = "${evalTools}";
+          harness_eval = harnessEval;
+        })
+      ]
+      ++ map shellCheck.fragment [
+        ./drive.sh
+        ./wall.sh
+        ./eval.sh
+        ./eval-suite.sh
+        ./probe-store.sh
+        ./probe.sh
+        ./harness-dry-run.sh
+      ]
+    );
   };
 
   # The gh that the harness's PATH finds first is the fake, its lead's sleeper
@@ -117,4 +177,37 @@ rec {
     [ -x ${pkgs.lib.getExe cli} ]
     touch "$out"
   '';
+
+  # The eval cases build their worlds and get the advice they expect, on the
+  # harness's runtime with no model: see evals/check.sh.
+  evals =
+    pkgs.runCommand "harness-evals-check"
+      {
+        nativeBuildInputs = [ pkgs.gitleaks ];
+        HARNESS_EVAL = harnessEval;
+      }
+      ''
+        PATH=${harness.runtimePath}:$PATH bash ${./evals}/check.sh
+        touch "$out"
+      '';
+
+  # What the wall around an eval turn hides: see wall.sh. Linux only. No CI job
+  # builds it: see `not_in_ci` in the Justfile.
+  wall =
+    pkgs.runCommand "eval-wall"
+      {
+        nativeBuildInputs = [
+          pkgs.bats
+          pkgs.bubblewrap
+          pkgs.jq
+          # eval-wall.bats looks for a client left running with pgrep.
+          pkgs.procps
+        ];
+        # The bash the cli has.
+        RUNTIME_SHELL = pkgs.runtimeShell;
+      }
+      ''
+        bats --formatter tap ${wallSource}/apps/harness-dry-run/{wall,eval-wall}.bats
+        touch "$out"
+      '';
 }

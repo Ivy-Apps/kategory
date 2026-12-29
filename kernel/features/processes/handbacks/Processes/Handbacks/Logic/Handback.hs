@@ -9,7 +9,6 @@ module Processes.Handbacks.Logic.Handback (
     parseHandback,
     proseLines,
     tokenPayload,
-    lineOneWord,
     loggedLines,
     lineEvent,
     unloggedLines,
@@ -26,8 +25,9 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Stored.AgentRole (AgentRole)
-import Engine.Run.Codec (handoverReasonText, tokenWordText, waitingText)
+import Engine.Run.Codec (handoverReasonText, waitingText)
 import Engine.Run.DecidedLine (DecidedLine (..), parseDecidedLine)
+import Engine.Run.LineOne (lineOne, tokenSplit, tokenWordOf)
 import Engine.Run.Stored.Decision (DecidedBy (Worker), Decision (Decision))
 import Engine.Run.Stored.Span (TokenWord (..))
 import Engine.Run.Stored.Span qualified as Event (HandoverReason)
@@ -126,12 +126,6 @@ trailerLabel = \case
     BriefLine -> "Brief:"
     RemainingLine -> "Remaining:"
 
--- | Line 1, less the @HANDBACK @ an agent may paste as @state next@ delivered it, and the lines below.
-lineOne :: Text -> (Text, [Text])
-lineOne message = case Text.lines message of
-    [] -> ("", [])
-    top : below -> (fromMaybe top (Text.stripPrefix "HANDBACK " top), below)
-
 {- | The lines 'parseHandback' does not read: the worker's prose, its block
 among them. Line 1 is prose too when it opens with no token word.
 -}
@@ -159,12 +153,6 @@ readsLine line =
         (`Text.isPrefixOf` line)
         (rulingPrefix Important : map trailerLabel [minBound .. maxBound])
         || isJust (workerLine line)
-
-{- | The token word line 1 opens with, as 'parseHandback' reads it, also
-when the rest of the hand-back does not parse.
--}
-lineOneWord :: Text -> Maybe TokenWord
-lineOneWord = tokenWordOf . fst . lineOne
 
 {- | What a hand-back's @Gap:@ and @Decided:@ lines below line 1 log, in
 order, met here by the worker that sent it, also when the rest of it does
@@ -236,17 +224,6 @@ parseAwait run payload = case (parseByName waitingText what, handover) of
     handover
         | what == handoverWord = parseByName handoverReasonText refs
         | otherwise = Nothing
-
--- | The token word a line 1 opens with, if any.
-tokenWordOf :: Text -> Maybe TokenWord
-tokenWordOf line = parseByName tokenWordText (fromMaybe written (Text.stripSuffix ":" written))
-  where
-    -- "READY: done" reads as "READY done": agents often colon the token.
-    written = fst (tokenSplit line)
-
--- | Line 1's first word, and the payload after the space past it.
-tokenSplit :: Text -> (Text, Text)
-tokenSplit = fmap (Text.drop 1) . Text.breakOn " "
 
 parseNeed :: Text -> Either Refusal Need
 parseNeed payload =

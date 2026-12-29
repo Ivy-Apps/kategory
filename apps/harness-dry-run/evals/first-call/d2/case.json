@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a slice that is not in the plan is refused as `unknown_slice`, with `state slice add` as the fix",
+  "accept": [{ "run": "state slice add S2" }],
+  "bad": [{ "run": "state slice worktree S2" }]
+}

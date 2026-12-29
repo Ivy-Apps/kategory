@@ -50,7 +50,7 @@ probe_sides() {
     exit 2
   }
   case $command in
-    probe) probe_clean_tree ;;
+    probe) need_clean_tree "$probe_repo" ;;
     probe-base | probe-export) ;;
     *) usage ;;
   esac
@@ -89,17 +89,6 @@ probe_sides() {
   esac
 }
 
-# The branch side runs HEAD as committed, so a tracked change not committed
-# would run unseen by its key: refused.
-probe_clean_tree() {
-  local dirty
-  dirty=$(git -C "$probe_repo" status --porcelain=v1 --untracked-files=no)
-  [[ -z $dirty ]] || {
-    printf 'probe: commit or stash these first: the probe runs HEAD as committed\n%s\n' "$dirty" >&2
-    exit 2
-  }
-}
-
 # The store's path, its dir private to the user. Made before any run, which
 # points XDG_STATE_HOME at its own dir.
 probe_store() {
@@ -109,11 +98,13 @@ probe_store() {
 }
 
 # The key of flow $2 at Fuel $3 on commit $1 as JSON: the outPath of that
-# commit's harness and the hash of its harness-dry-run files, the probe's own
-# and the suites left out, so a probe change never splits a key.
+# commit's harness and the hash of its harness-dry-run files. The files no
+# whole flow runs are left out, so a change to them never splits a key: the
+# probe's own, the evals and their runner, and the bats suites.
 probe_key() {
-  local harness listing kept tree
-  harness=$(nix eval --raw "git+file://$probe_repo?rev=$1#harness-dry-run-harness.outPath") || {
+  local ref harness listing kept tree
+  ref=$(harness_ref "$probe_repo" "$1")
+  harness=$(nix eval --raw "$ref.outPath") || {
     echo "probe: no harness-dry-run-harness at $1" >&2
     exit 2
   }
@@ -124,7 +115,7 @@ probe_key() {
   # A commit from before the move to apps/ has its files under programs/. Drop
   # programs/ here once no probed commit predates the move.
   listing=$(git -C "$probe_repo" ls-tree -r --full-name "$1" -- apps/harness-dry-run programs/harness-dry-run)
-  kept=$(jq -R -r 'select(test("\t(apps|programs)/harness-dry-run/(probe[^/]*|.*\\.bats)$") | not)' <<<"$listing")
+  kept=$(jq -R -r 'select(test("\t(apps|programs)/harness-dry-run/(probe[^/]*|eval.*|wall\\.sh|.*\\.bats)$") | not)' <<<"$listing")
   # ls-tree exits 0 on a path the commit lacks: every such commit would share
   # one key.
   [[ -n $kept ]] || {

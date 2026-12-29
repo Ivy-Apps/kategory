@@ -1,0 +1,19 @@
+# The two-sided p-value of the exact conditional Cochran-Mantel-Haenszel test, recorded from R 4.5.3:
+#   mantelhaen.test(a, exact = TRUE)$p.value
+# printed with %.17g. A line is a name, the cases, and the p-value. A case is baseline-now, each side
+# as passes/graded trials.
+identical	3/6-3/6 6/6-6/6 1/6-1/6	1
+one case moves by 4 beside a case that always passes	6/6-2/6 6/6-6/6	0.060606060606060608
+one case moves by 5 beside a case that always passes	6/6-1/6 6/6-6/6	0.015151515151515162
+one case moves by 5 among unmoved cases	6/6-1/6 3/6-3/6 3/6-3/6 3/6-3/6	0.26243695044357684
+all cases always pass or always fail	6/6-6/6 0/6-0/6	1
+all-pass and all-fail cases beside one that moves by 5	6/6-6/6 0/6-0/6 6/6-1/6	0.015151515151515162
+a case with no graded trial on one side	5/6-0/0 6/6-2/6 4/6-1/6	0.011019283746556476
+five trials a side, one case moves by 4	5/5-1/5 6/6-6/6	0.047619047619047616
+unequal trials, two sided rules disagree on p only	0/6-1/4 4/6-5/5	0.2181818181818182
+unequal trials, two sided rules disagree on the verdict	4/6-2/6 2/3-1/6 4/4-4/6 0/6-1/6 0/5-0/6 3/6-0/4 2/6-4/6 2/5-1/6 0/5-0/6 0/5-0/5 0/4-0/6 5/5-6/6 0/6-0/6 5/5-2/2 3/6-0/5 6/6-6/6	0.037968208962747392
+16 pairs, spread loss, just significant	4/6-2/6 4/6-2/6 4/6-2/6 4/6-2/6 4/6-2/6 4/6-2/6 4/6-2/6 4/6-3/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6	0.045456498467495915
+16 pairs, spread loss, just not significant	4/6-2/6 4/6-2/6 4/6-2/6 4/6-2/6 4/6-2/6 4/6-2/6 4/6-2/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6 4/6-4/6	0.062574081333801407
+30 cases, 7 fall to zero, rest unmoved	5/6-0/6 5/6-0/6 5/6-0/6 5/6-0/6 5/6-0/6 5/6-0/6 5/6-0/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 3/6-3/6 3/6-3/6 3/6-3/6 3/6-3/6 3/6-3/6 3/6-3/6 1/6-1/6 1/6-1/6 1/6-1/6 1/6-1/6 1/6-1/6	5.775690397118875e-05
+every case better by the most possible	0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6 0/6-6/6	2.1422534901830668e-89
+30 cases, better, one lost trial each side	2/6-4/6 2/6-4/6 2/6-4/6 2/6-4/6 2/6-4/6 2/6-4/6 2/6-4/6 2/6-4/6 2/6-4/6 2/6-4/6 3/5-4/6 3/6-4/5 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6 5/6-5/6	0.012330359420359619

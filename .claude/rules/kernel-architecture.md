@@ -18,7 +18,7 @@ A module imports its own rank and the ranks below it, highest first here:
 | Folder | Modules | Holds |
 |---|---|---|
 | `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`, one `App.Shell.<Name>` per topic; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, steps (the rules a recorded event meets), poster, chief, the autonomous mode, the roadmap's commands, starts and watch |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, steps (the rules a recorded event meets), poster, chief, the autonomous mode, the roadmap's commands, starts and watch; `evals`, which reads no fact and judges eval runs |
 | `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |

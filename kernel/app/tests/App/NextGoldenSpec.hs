@@ -2,34 +2,28 @@
 main printed it: a change to the kernel's algebra (such as the Route) must
 leave what @state next@ tells an agent in these flows as it was. Beside them,
 the line 'deliver' prints for each 'Action' arm, for a user's lead and a
-child's, and the text each start gives, each with the first call the kernel
-expects ('expected', 'beginExpected'): the dry-run harness reads its cases
-from these files.
+child's, and the text each start gives.
 -}
 module App.NextGoldenSpec (spec) where
 
 import App.Next (
     Action (..),
-    Advice (action),
+    Advice,
     Assignment (..),
     Awaited (..),
     End (..),
-    Expected,
     Facts (..),
     Prs (..),
     advise,
     deliver,
-    expected,
-    expectedText,
     nothingRead,
  )
 import App.Next qualified as Advice (Action (Stopped))
 import App.Record (commandOption)
-import App.Show (WorkerBegin (..), beginExpected, beginText)
+import App.Show (WorkerBegin (..), beginText)
 import App.Testlib.AdviceLint (firstLineProblems, lint)
 import App.Testlib.Printed (printed)
 import Control.Applicative ((<|>))
-import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
@@ -42,7 +36,6 @@ import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
-import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Op (Spawner), Principal (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
@@ -87,8 +80,8 @@ import Processes.Handover.Api (Crossing (..), DrainPace (..), crossingText)
 import Processes.Hooks.Api (Begin (..), flowSkill, leadSkillName)
 import Run.Catalog (outcome)
 import Run.Event (Event (..))
-import Run.Fold (Triaging (..), replay)
-import Run.State (Refusal, RunState (..), Worker (..), WorkerNode (..))
+import Run.Fold (Triaging (..))
+import Run.State (RunState (..), Worker (..), WorkerNode (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (
@@ -107,7 +100,6 @@ import Shared.Stored.FlowName (
     FlowName (PrReviewFlow),
     LedFlow (..),
     ReviewedFlow (..),
-    flowText,
     ledFlow,
  )
 import Shared.Stored.Fuel (Fuel (..))
@@ -202,39 +194,15 @@ spec = describe "the advice at every state" $ do
           ]
             `shouldBe` []
     it
-        "of each action, as a user's lead and a child's deliver it, and of each start, with the call each expects, is as pinned"
+        "of each action, as a user's lead and a child's deliver it, and of each start, is as pinned"
         $ golden
             "advice/arms.txt"
             ( Text.unlines
-                ( foldMap (armLines steps) arms
+                ( foldMap armLines arms
                     <> foldMap (beginLines steps) begins
-                    <> foldMap (probeLines steps) probes
+                    <> map probeLine probes
                 )
             )
-    it
-        "of each arm's seed state, overridden to on a fresh run at each Fuel, as a user's lead and a child's, is that arm's"
-        $ [ (name, stateNameText state, fuel, advised)
-          | action <- arms
-          , let (name, flow, seedAt) = armOf action
-          , Just state <- [seedAt]
-          , from <- [userLead, childLead]
-          , fuel <- [Low, Balanced, Max]
-          , let advised = seededArm steps flow from fuel state
-          , advised /= Right name
-          ]
-            `shouldBe` []
-    it
-        "of an arm with no seed state is no state's of its flow that an override reaches on a fresh run"
-        $ [ (name, stateNameText (placeName place), fuel)
-          | action <- arms
-          , let (name, flow, seedAt) = armOf action
-          , isNothing seedAt
-          , from <- [userLead, childLead]
-          , fuel <- [Low, Balanced, Max]
-          , place <- Set.toList (places (RunGen.flowGraph (ledFlow flow)))
-          , seededArm steps flow from fuel (placeName place) == Right name
-          ]
-            `shouldBe` []
   where
     budgetLines printouts =
         [ Text.strip printedLine
@@ -433,26 +401,22 @@ sliceScenes =
 {- | Each line 'deliver' prints for an action, under its arm's name, its
 lead and the lead skill it runs under: the user's lead, which may do
 anything, and a fan-out child's, which may do nothing of its own and hands
-its questions to its parent. The skill's @flow:@ line follows, the arm's
-seed state as an @at:@ line if it has one ('armOf'), then an @expect:@ line
-for each call the kernel expects first: any one of them is on the advice.
+its questions to its parent.
 -}
-armLines :: Steps -> Action -> [Text]
-armLines steps action =
-    [ caseText (name <> ", " <> lead <> " lead") (Skill flow) $
-        ["at: " <> stateNameText state | Just state <- [seedAt]]
-            <> [deliver Map.empty from action]
-            <> expectLines (toList (expected steps from action))
+armLines :: Action -> [Text]
+armLines action =
+    [ caseText
+        (name <> ", " <> lead <> " lead")
+        (Skill flow)
+        (deliver Map.empty from action)
     | (lead, from) <- [("user", userLead), ("child", childLead)]
     ]
   where
-    (name, flow, seedAt) = armOf action
+    (name, flow) = armOf action
 
--- | A case of a pinned file: its title line, its @flow:@ line and these lines.
-caseText :: Text -> Who -> [Text] -> Text
-caseText title who told =
-    Text.intercalate "\n" $
-        ("== " <> title <> ", " <> whoName who) : flowLines who <> told
+-- | A case of a pinned file: its title line and its text.
+caseText :: Text -> Who -> Text -> Text
+caseText title who told = "== " <> title <> ", " <> whoName who <> "\n" <> told
 
 -- | A user's lead, whose interface can do anything but hand its spawns to a spawner.
 userLead :: Start
@@ -491,70 +455,41 @@ arms =
   where
     question = Question (QId (runId "r7f2") 1) Design (oneLine "which store?")
 
-{- | An action's arm, the led flow whose run meets it, the 10x's for its
-children's arms, the engineer's for the rest, and the state the dry run's
-case seeds that run at with @state override@: one where @state next@
-advises an action of the arm. None where only more of the run than its
-state gives that action: a question, a worker, a child, a stop or its end.
-A new 'Action' constructor stops the build here until it names all three.
+{- | An action's arm and the led flow whose run meets it: the 10x's for its
+children's arms, the engineer's for the rest. A new 'Action' constructor
+stops the build here until it names both.
 -}
-armOf :: Action -> (Text, LedFlow, Maybe StateName)
+armOf :: Action -> (Text, LedFlow)
 armOf = \case
-    -- An implementer needs slices, which no override draws: a refactorer is the arm's.
-    Spawn {} -> ("spawn", Engineer, Just (StateName "refactor"))
-    -- The run's own Confirm stands in for its Design question.
-    Ask {} -> ("ask", Engineer, Just (StateName "confirm"))
-    Triage _ RulesOrForwards -> ("triage, rules or forwards", Engineer, Nothing)
-    Triage _ RulesOnly -> ("triage, rules only", Engineer, Nothing)
-    Triage _ ForwardsOnly -> ("triage, forwards only", Engineer, Nothing)
-    AwaitAnswer {} -> ("await answer", Engineer, Nothing)
-    OnHold {} -> ("on hold", Engineer, Nothing)
-    AwaitOn {} -> ("await on", Engineer, Just (StateName "await_ci"))
-    Resume {} -> ("resume", TenX, Nothing)
+    Spawn {} -> ("spawn", Engineer)
+    Ask {} -> ("ask", Engineer)
+    Triage _ RulesOrForwards -> ("triage, rules or forwards", Engineer)
+    Triage _ RulesOnly -> ("triage, rules only", Engineer)
+    Triage _ ForwardsOnly -> ("triage, forwards only", Engineer)
+    AwaitAnswer {} -> ("await answer", Engineer)
+    OnHold {} -> ("on hold", Engineer)
+    AwaitOn {} -> ("await on", Engineer)
+    Resume {} -> ("resume", TenX)
     -- A review run's lead resumes its reviewer: the engineer's review step runs one.
-    ResumeReviewer {} -> ("resume reviewer", Engineer, Nothing)
-    TriageStop {} -> ("triage stop", TenX, Nothing)
-    TriageHandback {} -> ("triage hand-back", Engineer, Nothing)
-    AwaitWorker {} -> ("await worker", Engineer, Nothing)
-    AwaitChildren {} -> ("await children", TenX, Nothing)
-    AwaitMerge {} -> ("await merge", TenX, Nothing)
-    Run (_ :| []) -> ("run one", Engineer, Just (StateName "plan"))
-    Run (_ :| _ : _) -> ("run several", Engineer, Just (StateName "gather"))
-    Advice.Stopped {} -> ("stopped", Engineer, Nothing)
-    Done {} -> ("done", Engineer, Nothing)
-
-armName :: Action -> Text
-armName action = name where (name, _, _) = armOf action
-
-{- | The arm of the action @state next@ advises on a fresh run of this flow,
-started so, at this Fuel and overridden to this state, as the dry run seeds
-an arm's case; the fold's refusal of the override if it refuses.
--}
-seededArm ::
-    Steps -> LedFlow -> Start -> Fuel -> StateName -> Either Refusal Text
-seededArm steps flow from fuel state =
-    armName . (.action) . advise steps graph noFacts
-        <$> replay
-            graph
-            ( logOf
-                ( OfEngine (Started from {Event.flow = Leads flow})
-                    :| [fuelSet fuel, OfEngine (Overridden state "the dry run seeds an arm")]
-                )
-            )
-  where
-    graph = RunGen.flowGraph (ledFlow flow)
+    ResumeReviewer {} -> ("resume reviewer", Engineer)
+    TriageStop {} -> ("triage stop", TenX)
+    TriageHandback {} -> ("triage hand-back", Engineer)
+    AwaitWorker {} -> ("await worker", Engineer)
+    AwaitChildren {} -> ("await children", TenX)
+    AwaitMerge {} -> ("await merge", TenX)
+    Run (_ :| []) -> ("run one", Engineer)
+    Run (_ :| _ : _) -> ("run several", Engineer)
+    Advice.Stopped {} -> ("stopped", Engineer)
+    Done {} -> ("done", Engineer)
 
 {- | A user's 10x lead told a notice on the line before an action's, as a
 case of its own: the notice, its newline dropped, and the action's line
-join into one, as the dry run's first flow reads a case's last plain line
-alone. Its @expect:@ lines are the action's.
+join into one.
 -}
-probeLines :: Steps -> (Text, Text, Action) -> [Text]
-probeLines steps (name, notice, action) =
-    [ caseText (name <> ", user lead") (Skill TenX) $
-        (Text.stripEnd notice <> " " <> deliver Map.empty userLead action)
-            : expectLines (toList (expected steps userLead action))
-    ]
+probeLine :: (Text, Text, Action) -> Text
+probeLine (name, notice, action) =
+    caseText (name <> ", user lead") (Skill TenX) $
+        Text.stripEnd notice <> " " <> deliver Map.empty userLead action
 
 {- | Each notice a lead meets with an action: at the context guard's
 warning, child leads still at work, the lead spawns nothing and waits.
@@ -569,8 +504,7 @@ probes =
     ]
 
 {- | Who a case is for: any lead skill, any worker role, or one lead skill,
-named by the flow it runs. The harness's first flow reads the skill's flow
-from its @flow:@ line, so the kernel stays the one owner of that mapping.
+named by the flow it runs.
 -}
 data Who = AnyLead | AnyWorker | Skill LedFlow
 
@@ -580,22 +514,14 @@ whoName = \case
     AnyWorker -> "worker"
     Skill flow -> leadSkillName (flowSkill flow)
 
-flowLines :: Who -> [Text]
-flowLines = \case
-    AnyLead -> []
-    AnyWorker -> []
-    Skill flow -> ["flow: " <> flowText (ledFlow flow)]
-
-{- | The text a start gives, under its kind and who starts, with its
-@flow:@ and @expect:@ lines; none for a start whose text names no first call.
--}
+-- | The text a start gives, under its kind and who starts; none for a start that gives none.
 beginLines :: Steps -> (Text, Who, Maybe WorkerBegin, Begin) -> [Text]
 beginLines steps (kind, who, begun, begin) =
-    [ caseText ("begin " <> kind) who $
-        Text.stripEnd
-            (beginText steps ((g,runAt [],absolutePath "/work",) <$> begun) begin)
-            : expectLines [expect]
-    | Just expect <- [beginExpected begun begin]
+    [ caseText ("begin " <> kind) who told
+    | let told =
+            Text.stripEnd
+                (beginText steps ((g,runAt [],absolutePath "/work",) <$> begun) begin)
+    , not (Text.null told)
     ]
 
 {- | Each start a hook gives text for: a spawned lead, a spawned worker at
@@ -621,9 +547,6 @@ begins =
                , (kind, begin) <-
                     [("typed skill", (`TypedSkill` Nothing)), ("called skill", CalledSkill)]
                ]
-
-expectLines :: [Expected] -> [Text]
-expectLines = map (("expect: " <>) . expectedText)
 
 noFacts :: Facts
 noFacts = nothingRead

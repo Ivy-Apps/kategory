@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a stopped child is triaged with `state retry` or `state ask`",
+  "accept": [{ "run": "state retry t1" }, { "run": "state ask --from {child}" }],
+  "bad": [{ "spawn": "engineer" }]
+}

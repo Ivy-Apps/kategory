@@ -1,0 +1,5 @@
+{
+  "source": "PR #216: adds /chief, which begins with `state init`",
+  "accept": [{ "run": "state init --flow fleet" }],
+  "bad": [{ "edits": true }, { "final": "" }]
+}

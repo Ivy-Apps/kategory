@@ -108,11 +108,12 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
    `.#checks.x86_64-linux.chief-vision` too, which fails on a glob that matches no file.
 5. A script or recipe: `nix develop -c just tech <name>` (`shell`, `python`).
 6. A harness behaviour change: `nix run .#harness-dry-run -- probe <flow> <fuel>`
-   compares the branch with main's stored baseline; never rerun main by hand.
+   compares the branch with main's runs, on this machine only; never rerun main by hand.
+   Unsure a step, advice, role or instruction edit helps, or editing evals: `.claude/rules/evals.md`.
 7. A kernel refactoring: `nix develop -c just same-kernel [base]` replays the local run
    store with both builds of `state` and says `same` or which case differs. By hand only.
 8. `nix develop -c just quick-check` before handing back mid-work: lint,
-   architecture, format and every `checks` derivation for this system.
+   architecture, format and every `checks` derivation for this system but `eval-wall`.
 9. `nix develop -c just check` once on the final state, run as the Checks
    rules in `frontend/instructions/lead.md` say. Never after a
    docs-only edit or behind a chained build, lint or test.

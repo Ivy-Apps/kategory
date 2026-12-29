@@ -104,7 +104,7 @@
       # limit - the Claude Code MCP catalog logic and the Playwright environment.
       # The `<tech>-<kind>` checks at the end are the groups `just tech <tech>`
       # builds, each with no host evaluation; `just tech rest` builds all the
-      # others. CI builds each check once on x86_64-linux (`tech`), and the set
+      # others but `eval-wall`. CI builds each check once on x86_64-linux (`tech`), and the set
       # on aarch64-linux on main (`arm`).
       checks = lib.forAllSystems (
         pkgs:
@@ -421,6 +421,13 @@
           # what it sends for every agent, see apps/agent-context/delivery.nix.
           # Linux only, as CI is.
           probe-agents-hooks = (self.lib.claude-code { inherit pkgs; }).hookContract.check;
+          # Every eval case builds its world and gets the advice it expects, with
+          # no model: see apps/harness-dry-run/evals/check.sh. Linux only, as
+          # harness-dry-run is.
+          harness-evals = (self.lib.harness-dry-run { inherit pkgs; }).evals;
+          # The real wall around an eval turn, which CI cannot build: see
+          # `not_in_ci` in the Justfile.
+          eval-wall = (self.lib.harness-dry-run { inherit pkgs; }).wall;
           inherit
             (import ./adapters/agent-context.nix {
               inherit inputs pkgs;
@@ -461,8 +468,15 @@
                 map (file: "${typescript.root}/${file}") (typescript.files ++ [ "package.json" ])
             )
           );
-          # Its suite runs the real binary, in checks.agent-context.
-          ownSuites = [ ./apps/agent-context ];
+          ownSuites = [
+            # Its suite runs the real binary, in checks.agent-context.
+            ./apps/agent-context
+          ]
+          # eval-wall runs them. Strings, as extraFiles.
+          ++ map (pkgs.lib.path.append ./.) [
+            "apps/harness-dry-run/eval-wall.bats"
+            "apps/harness-dry-run/wall.bats"
+          ];
           # Only its hook adapter, which needs no OpenCode package: python-tests
           # runs it on every system.
           opencode = import ./adapters/opencode.nix {
@@ -588,7 +602,8 @@
             }).harness;
           # The checkout's own dry-run cli, for a flow the installed one
           # lacks: `nix run .#harness-dry-run -- <flow> <fuel>`. Its `probe
-          # <flow> <fuel>` diffs the branch with main's stored baseline.
+          # <flow> <fuel>` diffs the branch with main's runs, stored on this
+          # machine only.
           harness-dry-run =
             (import ./adapters/harness-dry-run.nix {
               inherit inputs pkgs;

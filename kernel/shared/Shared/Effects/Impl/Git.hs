@@ -45,7 +45,7 @@ import Shared.Show (firstLine)
 import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.GitTree (BlobId (..), parseListing, pathspec)
-import Shared.Stored.MergedTree (Merged (..), TreeId (..))
+import Shared.Stored.MergedTree (Merged (..), TreeId (..), parseTreeId)
 import Shared.Stored.StepArtifact (Branch (..), Sha (..), headRef, shaText)
 import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (..))
@@ -367,9 +367,7 @@ unhidden =
     )
 
 treeIn :: Text -> Either Text TreeId
-treeIn out = case Field.decode Field.sha out of
-    Just (Sha tree) -> Right (TreeId tree)
-    Nothing -> Left ("git named no tree: " <> out)
+treeIn out = maybe (Left ("git named no tree: " <> out)) Right (parseTreeId out)
 
 lockRecorded ::
     (IOE :> es, RoFileSystem :> es) => FilePath -> Eff es (Either Text Lock)

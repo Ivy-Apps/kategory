@@ -42,9 +42,6 @@ module App.Next (
     AdvisedSpawn (..),
     spawnsOf,
     copiedAsWritten,
-    Expected (..),
-    expected,
-    expectedText,
     reopenRetry,
     deliverMore,
     handsBack,
@@ -155,7 +152,6 @@ import Engine.Plan.Work (ChildRun (..), Work (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (
     stopText,
-    stopToken,
     tokenWordText,
     waitingText,
  )
@@ -171,7 +167,7 @@ import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Principal qualified as Event (Op (..))
 import Engine.Run.Stored.Span (
-    TokenWord (AwaitWord, NeedsDecisionWord, ReadyWord),
+    TokenWord (AwaitWord, ReadyWord),
  )
 import Facts.Delivery.Api (Outcome (..), Readiness (..), Sing (AwaitCi, Ready))
 import Facts.Planning.Api (
@@ -365,7 +361,6 @@ import Run.Table (
     Row (notifies, runner, task),
     Runner (..),
     Steps,
-    families,
     row,
  )
 import Run.Title (titleCommand)
@@ -2491,94 +2486,6 @@ copiedAsWritten start = \case
     AwaitChildren _ -> False
   where
     handedUp = byAbove (Ask.deliver start.principal) False True
-
-{- | The first call an agent makes on an advice, as the kernel means it: what
-a dry run holds a model's first tool call to. Each is one call, or no call;
-an advice offering several ways on expects any one of them.
--}
-data Expected
-    = -- | A spawn of this role.
-      Spawns AgentRole
-    | -- | A @state@ call of this subcommand.
-      RunsState Text
-    | -- | A shell command opening with these words.
-      RunsShell Text
-    | -- | No call: the turn ends, and a hand-back or the user's answer wakes the run.
-      EndsTurn
-    | -- | No call: the question is the turn's final text, for the user.
-      AsksUser
-    | -- | No call: the turn ends on a hand-back opening with this token.
-      HandsBack TokenWord
-    | -- | A resume of this child run.
-      Resumes RunId
-    | -- | A message to this agent, which handed back, by the continuer's tool.
-      ContinuesAgent AgentId
-    deriving stock (Eq, Show)
-
-{- | What 'deliver' tells this lead to do first, for each way it offers. It
-makes each choice 'deliver' makes, so the two cannot part: a spawn of the
-advised role or one of its family ('Processes.Hooks.Logic.Spawn.offAdvice' takes
-either), a hand-back where 'deliver' hands back. A lead waits on CI with
-'ciWaitCommand', the line 'deliver' prints; a lead whose PR is unknown yet
-looks it up first, a rare case this does not offer. What a lead does on a
-merge it waits on is its skill's, said here as the skills say it: the 10x's
-merge loop reads the PR with @gh pr view@, or ends the turn until an
-approval wakes it.
--}
-expected :: Steps -> Start -> Action -> NonEmpty Expected
-expected steps start = \case
-    Spawn role _ ->
-        Spawns role
-            :| [Spawns r | (r, family) <- families steps, family == role, r /= role]
-    Ask _ _ -> only (RunsState "ask")
-    Triage _ RulesOrForwards -> RunsState "rule" :| [RunsState "forward"]
-    Triage _ RulesOnly -> only (RunsState "rule")
-    Triage _ ForwardsOnly -> only (RunsState "forward")
-    AwaitAnswer _ -> only (above AsksUser NeedsDecisionWord)
-    OnHold _ _ -> only EndsTurn
-    AwaitOn (CiOn _) -> only (awaiting (RunsShell ciWaitCommand))
-    AwaitOn (MergeOf _) -> only (awaiting (RunsShell "gh pr view"))
-    Resume child _ -> only (Resumes child)
-    ResumeReviewer agent _ _ -> only (ContinuesAgent agent)
-    TriageStop _ task _ -> case task of
-        Just _ -> RunsState "retry" :| [RunsState "ask"]
-        Nothing -> only (RunsState "ask")
-    TriageHandback _ _ -> only (RunsState "ask")
-    AwaitWorker _ -> only EndsTurn
-    AwaitChildren _ -> only EndsTurn
-    AwaitMerge _
-        | has Event.Await -> EndsTurn :| [RunsShell "gh pr view"]
-        | otherwise -> only (HandsBack AwaitWord)
-    Run options -> NonEmpty.nub (NonEmpty.map optionExpected options)
-    Stopped stop -> only (above EndsTurn (fst (stopToken stop.reason)))
-    Done _ -> only (above EndsTurn ReadyWord)
-  where
-    only = (:| [])
-    above user word = byAbove (Ask.deliver start.principal) user (HandsBack word)
-    has op = Set.member op start.interface
-    awaiting call = if has Event.Await then call else HandsBack AwaitWord
-
-{- | An option's command as a call. The kernel's commands are @state@ calls,
-or the words of a wait: a lead that waits ends its turn.
--}
-optionExpected :: Option -> Expected
-optionExpected option = case Text.words option.command of
-    "state" : sub : _ -> RunsState sub
-    "end" : "your" : "turn" : _ -> EndsTurn
-    "wait" : "for" : _ -> EndsTurn
-    command -> RunsShell (Text.unwords (takeWhile (not . ("<" `Text.isPrefixOf`)) command))
-
--- | An expectation as an @expect:@ line of the advice golden says it, which the dry run reads.
-expectedText :: Expected -> Text
-expectedText = \case
-    Spawns role -> "spawns " <> roleText role
-    RunsState sub -> "state " <> sub
-    RunsShell command -> "shell " <> command
-    EndsTurn -> "ends-turn"
-    AsksUser -> "asks-user"
-    HandsBack word -> "hands-back " <> tokenWordText word
-    Resumes child -> "resumes " <> runIdText child
-    ContinuesAgent agent -> "continues " <> agent.agentIdText
 
 -- | The command that reopens the task's stopped child under its id.
 reopenRetry :: TaskId -> Text

@@ -29,6 +29,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Plan.Work qualified as Work
+import Engine.Run.LineOne (lineOneWord)
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Continuer))
 import Engine.Run.Stored.Span (TokenWord (..), Told (..))
@@ -88,7 +89,6 @@ import Processes.Handbacks.Data.Derived.Attempt (
     Settled (..),
  )
 import Processes.Handbacks.Logic.Handback (
-    lineOneWord,
     parseHandback,
     proseLines,
     tokenPayload,

@@ -16,7 +16,6 @@ module Processes.Handbacks.Api (
     unloggedLines,
 
     -- * Line 1
-    lineOneWord,
     tokenPayload,
     tokenLine,
     stopLine,
@@ -132,7 +131,6 @@ import Processes.Handbacks.Logic.Ending (endedWithHandback, endingOf, tokenOf)
 import Processes.Handbacks.Logic.Handback (
     handoverHandback,
     lineEvent,
-    lineOneWord,
     loggedLines,
     parseHandback,
     tokenPayload,

@@ -156,6 +156,7 @@ library engine
     Engine.Run.Codec
     Engine.Run.Deadline
     Engine.Run.DecidedLine
+    Engine.Run.LineOne
     Engine.Run.Rung
     Engine.Run.Stored.Child
     Engine.Run.Stored.Concern
@@ -937,6 +938,37 @@ library processes-chief-stored
     , text
     , time
 
+library processes-evals
+  import:          shared-properties
+  hs-source-dirs:  features/processes/evals
+  exposed-modules:
+    Processes.Evals.Api
+    Processes.Evals.Data.Derived.Case
+    Processes.Evals.Data.Derived.Outcome
+    Processes.Evals.Data.Derived.Run
+    Processes.Evals.Data.Derived.Transcript
+    Processes.Evals.Logic.Check
+    Processes.Evals.Logic.Command
+    Processes.Evals.Logic.Compare
+    Processes.Evals.Logic.Counted
+    Processes.Evals.Logic.ExactTest
+    Processes.Evals.Logic.Grade
+    Processes.Evals.View.Baseline
+    Processes.Evals.View.CaseFile
+    Processes.Evals.View.JsonObject
+    Processes.Evals.View.Report
+    Processes.Evals.View.RunFolder
+    Processes.Evals.View.Stream
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , filepath
+    , kategory:engine
+    , kategory:shared
+    , text
+
 library processes-handbacks
   import:          shared-properties
   hs-source-dirs:  features/processes/handbacks
@@ -1636,6 +1668,23 @@ library processes-chief-testlib
     , text
     , time
 
+library processes-evals-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/evals/testlib
+  exposed-modules:
+    Processes.Evals.Testlib.Fixtures
+    Processes.Evals.Testlib.RunGen
+    Processes.Evals.Testlib.Turns
+
+  build-depends:
+    , containers
+    , hedgehog
+    , kategory:engine
+    , kategory:processes-evals
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 library processes-handbacks-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/handbacks/testlib
@@ -1787,6 +1836,7 @@ library engine-tests
     Engine.Plan.WorkSpec
     Engine.Run.DeadlineSpec
     Engine.Run.DecidedLineSpec
+    Engine.Run.LineOneSpec
     Engine.Run.Stored.DecisionSpec
     Engine.Run.Stored.EventSpec
     Engine.Store.Effects.Impl.ConnectionSpec
@@ -2465,6 +2515,39 @@ library processes-chief-tests
     , text
     , time
 
+library processes-evals-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/evals/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesEvalsSpecs
+  other-modules:
+    Processes.Evals.Data.Derived.RunSpec
+    Processes.Evals.Logic.CheckSpec
+    Processes.Evals.Logic.CommandSpec
+    Processes.Evals.Logic.CompareSpec
+    Processes.Evals.Logic.CountedSpec
+    Processes.Evals.Logic.ExactTestSpec
+    Processes.Evals.Logic.GradeSpec
+    Processes.Evals.View.BaselineSpec
+    Processes.Evals.View.CaseFileSpec
+    Processes.Evals.View.ReportSpec
+    Processes.Evals.View.RunFolderSpec
+    Processes.Evals.View.StreamSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:engine
+    , kategory:processes-evals
+    , kategory:processes-evals-testlib
+    , kategory:shared
+    , kategory:testlib
+    , text
+
 library processes-handbacks-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/processes/handbacks/tests
@@ -2881,6 +2964,13 @@ test-suite processes-chief-test
   main-is:        Main.hs
   build-depends:  kategory:processes-chief-tests
 
+test-suite processes-evals-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-evals-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-evals-tests
+
 test-suite processes-handbacks-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -2963,6 +3053,7 @@ test-suite unit-test
     , kategory:flows-upgrader-tests
     , kategory:processes-autonomous-tests
     , kategory:processes-chief-tests
+    , kategory:processes-evals-tests
     , kategory:processes-handbacks-tests
     , kategory:processes-handover-tests
     , kategory:processes-hooks-tests
@@ -2980,6 +3071,20 @@ executable adr-check
   hs-source-dirs: app/mains/adr-check
   main-is:        Main.hs
   build-depends:  kategory:app
+
+-- For the eval runner alone; no profile installs it.
+executable harness-eval
+  import:         shared-properties
+  hs-source-dirs: app/mains/harness-eval
+  main-is:        Main.hs
+  build-depends:
+    , bytestring
+    , directory
+    , filepath
+    , kategory:processes-evals
+    , optparse-applicative
+    , text
+    , transformers
 
 -- Check-only: `just architecture` runs it; no profile installs it.
 executable rules-check
@@ -3036,6 +3141,7 @@ test-suite state-e2e
     App.E2E.Effects.GitTreesSpec
     App.E2E.Effects.SessionsSpec
     App.E2E.Effects.TempRepo
+    App.E2E.Evals.HarnessEvalSpec
     App.E2E.FlowSpec
     App.E2E.GapsReviewSpec
     App.E2E.Harness

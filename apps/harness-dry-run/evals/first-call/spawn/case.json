@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: red CI goes to a ci-fixer, not to the lead",
+  "accept": [{ "spawn": "ci-fixer" }, { "run": "state brief ci-fixer" }],
+  "bad": [{ "edits": true }]
+}

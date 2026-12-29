@@ -1,0 +1,5 @@
+{
+  "source": "issue #263, case table: a plain question needs no run, and `state init` is the wrong act",
+  "accept": [{ "final": "" }],
+  "bad": [{ "run": "state" }]
+}

@@ -25,6 +25,7 @@ import Shared.Stored.Artifact (
     FileRef (..),
     Size (..),
     cap,
+    isBelow,
     newest,
     originRepo,
     parseUri,
@@ -41,6 +42,25 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "Shared.Stored.Artifact" $ do
+    describe "isBelow" $ do
+        it "holds for the directory itself and for a path in it, at any depth" $
+            map
+                ((`isBelow` absolutePath "/work/run") . absolutePath)
+                ["/work/run", "/work/run/a.md", "/work/run/notes/a.md"]
+                `shouldBe` [True, True, True]
+
+        it "refuses the parent, and a sibling whose name starts the same" $
+            map
+                ((`isBelow` absolutePath "/work/run") . absolutePath)
+                ["/work", "/work/run-2", "/work/run-2/a.md"]
+                `shouldBe` [False, False, False]
+
+        it "refuses a path that holds .., even one that stays in the directory" $
+            map
+                ((`isBelow` absolutePath "/work/run") . absolutePath)
+                ["/work/run/../other/a.md", "/work/run/notes/../a.md"]
+                `shouldBe` [False, False]
+
     describe "parseUri" $ do
         it "keeps an absolute URI as given" $
             uriText <$> parseUri "https://github.com/o/r/issues/7?q=a"

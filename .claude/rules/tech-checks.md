@@ -27,7 +27,7 @@ the failures verbatim and exits nonzero, so never pipe it through `grep`, and
 never run its tools by hand before it. A name with no checks fails. It sees only
 files git tracks, so `git add -N` a new file first.
 `just tech rest` is slower: it builds every check no other technology in
-`check.yml`'s matrix takes, runs lint, architecture and format, and evaluates
+`check.yml`'s matrix takes but `eval-wall`, runs lint, architecture and format, and evaluates
 all systems.
 
 A lint, type or test check for a technology rather than a program is
@@ -55,4 +55,5 @@ exempt a script, name the suite that covers it in a rule there, or add it to a
 commented exclude group, never the baseline. A `.bats` needs no wiring:
 `shell-script-tests` finds it, and `tools/shell-check/test_helper.bash`
 holds what those suites share. A suite that needs a program that check lacks
-runs in its own part's check: name its folder in `ownSuites` in `flake.nix`.
+runs in its own part's check: name its folder, or the file (`eval-wall`'s two),
+in `ownSuites` in `flake.nix`.

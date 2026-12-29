@@ -8,8 +8,9 @@
 # A lock file holds generated names and hashes, not prose; so do the kernel's
 # golden v4 logs, its replay logs, its old-log fixtures and its frozen event
 # cases, whose random shas, ids and texts (`DBE`, `Ba`) read as typos, and the live
-# hook probe's recorded run, whose tool use ids do too.
-extend-exclude = ["pnpm-lock.yaml", "/kernel/golden/event-cases.tsv", "/kernel/golden/replay/*.jsonl", "/backends/claude-code/hooks/contract/fixtures/live-run.json"]
+# hook probe's recorded run, whose tool use ids do too. An eval's patch is real
+# code as it was, so its text stays.
+extend-exclude = ["pnpm-lock.yaml", "/kernel/golden/event-cases.tsv", "/kernel/golden/replay/*.jsonl", "/backends/claude-code/hooks/contract/fixtures/live-run.json", "/apps/harness-dry-run/evals/**/*.patch"]
 
 [default]
 # The handles of chief's inbox items, 16 hex digits, whose runs of letters read

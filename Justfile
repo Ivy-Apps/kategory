@@ -86,10 +86,15 @@ typos *ARGS:
 
 # `check` also evaluates every output of every system, which takes about a
 # minute; this evaluates and builds only this system's `checks`, `typos` among
-# them, so it is the mid-work gate and `check` stays the final one.
+# them, so it is the mid-work gate and `check` stays the final one. CI's `arm`
+# job runs it, so it leaves out `not_in_ci`.
 #
-# Run the fast checks (lint + format + every flake check of this system)
-quick-check: _static (_build-checks ".*")
+# Run the fast checks (lint + format + every flake check of this system CI can build)
+quick-check: _static (_build-checks ".*" not_in_ci)
+
+# The flake check only `just check` builds: it runs the real bubblewrap, and
+# GitHub's runner refuses the user namespace that needs.
+not_in_ci := "eval-wall"
 
 # The checks that are no flake check and need no build.
 [private]
@@ -102,8 +107,8 @@ _static: lint architecture (format "--ci")
 tech NAME:
     @just {{ if NAME == "rest" { "_rest" } else { "_build-checks " + quote(NAME + "-.*") } }}
 
-# Builds every check no technology in check.yml's matrix takes, so a technology
-# missing there lands here. `_beyond-checks` comes last: with `--no-build` Nix
+# Builds every check no technology in check.yml's matrix takes, `not_in_ci`
+# aside, so a technology missing there lands here. `_beyond-checks` comes last: with `--no-build` Nix
 # writes no `builtins.toFile`, and the guards in frontend/lib/passes read
 # theirs back, so on an empty store the evaluation fails until a build wrote them.
 [private]
@@ -112,7 +117,7 @@ _rest: && _beyond-checks
     set -euo pipefail
     techs=$(yq '.jobs.tech.strategy.matrix.tech - ["rest"] | join("|")' .github/workflows/check.yml)
     [ -n "$techs" ] || { echo "ERROR: no technologies in check.yml" >&2; exit 1; }
-    just _build-checks ".*" "($techs)-.*"
+    just _build-checks ".*" "($techs)-.*|{{ not_in_ci }}"
 
 # What CI must run that is no flake check. `--all-systems`: a pull request
 # builds x86_64-linux alone, so this is where the other systems' evaluation breaks.
@@ -296,11 +301,11 @@ bats-repeat file n="20":
     nix develop ".#checks.$system.shell-script-tests" -c bash -c \
       'for i in $(seq "$1"); do bats "$2" || { echo "failed on run $i of $1" >&2; exit 1; }; done' _ {{ n }} {{ file }}
 
-# `quick-check` builds every check through `_build-checks`, so a failing one
+# This builds every check through `_build-checks`, so a failing one
 # prints its whole `nix log`. `nix flake check --no-build` then evaluates every
 # output of every system without building a check a second time.
 #
-# Run all checks (quick-check + spell + skill budget + flake evaluation)
-check: quick-check _beyond-checks
+# Run all checks (quick-check + the ones CI cannot build + spell + skill budget + flake evaluation)
+check: _static (_build-checks ".*") _beyond-checks
     just typos
     just skill-budget

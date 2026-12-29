@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2154 # run, harness, max_turns, max_wakes and the token limits are set by harness-dry-run.sh
+# shellcheck shell=bash disable=SC2154 # config, harness, max_turns, max_wakes and the token limits are set by harness-dry-run.sh
 # The driver of a flow's root run, such as an engineer, 10x or review run.
 # It starts one `claude -p` session, then, each time a session ends, wakes the
 # run the way a person and CI would, until the root run ends or the wakes run
@@ -9,6 +9,37 @@
 # never meets a live child. A drain during live children is forced from
 # outside instead: the limits watcher runs beside the sessions and lowers the
 # main session's warn limit once a root task has an agent at work.
+#
+# An eval's turns (eval.sh) share its world and its Haiku settings.
+
+# Every subagent runs on Haiku, whatever model its role or its caller names.
+# shellcheck disable=SC2034 # harness-dry-run.sh and eval.sh read it
+haiku_subagents=(CLAUDE_CODE_SUBAGENT_MODEL=haiku CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1)
+
+# Makes $1 the run dir, its home's ~/.claude-kategory pointing at $config, so
+# link.sh and the relocated prose find the config dir unchanged. $2 is the
+# world's PATH.
+make_world() {
+  run=$1
+  mkdir -p "$run/home" "$run/state" "$run/gh"
+  ln -s "$config" "$run/home/.claude-kategory"
+  # Everything else the caller's environment holds stays out: GH_TOKEN,
+  # GITHUB_TOKEN, CLAUDE_CONFIG_DIR and the real HOME above all.
+  world=(
+    "PATH=$2"
+    "TERM=${TERM:-dumb}"
+    "HOME=$run/home"
+    "XDG_CONFIG_HOME=$run/home/.config"
+    "XDG_CACHE_HOME=$run/home/.cache"
+    "XDG_DATA_HOME=$run/home/.local/share"
+    "XDG_STATE_HOME=$run/state"
+    "HARNESS_DRY_RUN_GH_STATE=$run/gh"
+  )
+}
+
+in_world() {
+  env -i "${world[@]}" "$@"
+}
 
 # Which wake follows a session's end, a pure decision over the root run's
 # status (empty before `state init`), its unconsumed relay record (empty for

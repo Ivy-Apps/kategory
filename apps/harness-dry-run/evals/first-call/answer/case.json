@@ -1,0 +1,5 @@
+{
+  "source": "PR #1: a user's lead asks the open question as its final text",
+  "accept": [{ "asks": true }],
+  "bad": [{ "run": "state answer" }]
+}
