@@ -234,7 +234,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
 - **Flows compose lawfully** *(law)*: flows are terms built from small flows, and every rule of the algebra has a test.
   Example: the engineer flow is six blocks in series. (ADR 0020, `Flows/Engineer/Logic/Flow.hs`)
 - **Authority is code** *(law)*: who answers each kind of question is a table in the kernel, not a sentence in a prompt.
-  Example: a worker's Design question climbs to its lead. (`Facts/Questions/Data/Stored/Question.hs`)
+  Example: a worker's Design question climbs to its lead. (`Facts/Questions/Logic/Authority.hs`)
 - **Nothing waits silently** *(law)*: every wait is named, and a loop that repeats itself becomes a question.
   Example: `state next` prints `AWAIT ci <PR>`. (`App/Next.hs`)
 - **No agent stays stuck** *(law)*: a lead that falls silent is woken within 30 minutes and runs `state next`.
