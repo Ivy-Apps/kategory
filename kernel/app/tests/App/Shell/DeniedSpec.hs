@@ -7,6 +7,7 @@ import App.Testlib.World
 import Data.Aeson (Value (Null, String), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as LBS
+import Data.Foldable (for_)
 import Data.IORef (IORef)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Maybe (isJust)
@@ -152,6 +153,21 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
             [name | (name, text) <- printed, "SECRET" `Text.isInfixOf` text]
                 `shouldBe` []
 
+        it "prints neither in a finished review's markdown" $ \world -> do
+            _ <- atPlanAt "balanced" world ["--pr", prUrl]
+            takenOverBy world "s1" Null =<< runOf world
+            hookSucceeds world "denied" blockedSecret
+            reviewFinished world
+
+            rows <- denials world
+            markdown <- state world ["report", "review", "--pr", prUrl, "--markdown"]
+
+            [(denial.denied, denial.reason) | (_, denial) <- rows]
+                `shouldBe` [(ShellCall "login SECRET-COMMAND", "not with SECRET-REASON")]
+            shouldSucceedCleanly markdown
+            Text.unlines markdown.out `shouldSatisfy` ("Mergeable" `Text.isInfixOf`)
+            Text.unlines markdown.out `shouldSatisfy` (not . ("SECRET" `Text.isInfixOf`))
+
         it "covers every report the kernel has" $ \world -> do
             _ <- boundRun world
             listed <- commandsIn <$> called world ["report", "--help"]
@@ -162,8 +178,8 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
                 `shouldBe` []
 
 {- | What each command that reads the log without SQL prints of the run, by
-name: a report's is its own. The review report's @--markdown@ is left out, as
-it prints nothing before the review finished.
+name: a report's is its own. The review report's @--markdown@ prints nothing
+before the review finished, so a test of its own reads it.
 -}
 printedByShell :: IORef World -> IO [(Text, Text)]
 printedByShell world =
@@ -177,6 +193,21 @@ printedByShell world =
             , ["report", "review", "--pr", prUrl, "--json", "--sha", Text.replicate 40 "a"]
             )
         ]
+
+-- | A review at its @review_plan@ driven to its end: every reviewer clean, both requirements met.
+reviewFinished :: IORef World -> IO ()
+reviewFinished world = do
+    addRequirements world
+    succeeds world ["record", "review_plan.done", "code", "R1,R2"]
+    tasks <- called world ["tasks"]
+    for_ (plantedReviewers tasks) $ \reviewer ->
+        reviewerHandsBack
+            world
+            ("of-" <> reviewer)
+            reviewer
+            (cleanHandback tasks reviewer)
+    succeeds world (["record", "triage.done"] <> bothMet)
+    succeeds world ["record", "handback.done"]
 
 -- | What each report SQLite computes prints of the run, by its name: the world has no SQL, so its log goes to a real store.
 printedByStore :: IORef World -> IO [(Text, Text)]

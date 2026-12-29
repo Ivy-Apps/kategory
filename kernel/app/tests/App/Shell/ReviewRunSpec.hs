@@ -70,8 +70,16 @@ import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (plannedShard)
+import Processes.Handover.Data.Stored.SelfResume (
+    SelfResume (SpawnRefused),
+    SpawnRefusal (OffBrief),
+ )
 import Processes.Hooks.Logic.Hook (spanEndedSource)
-import Run.Event (Envelope (..), Event (OfEngine, OfReview), stepTook)
+import Run.Event (
+    Envelope (..),
+    Event (OfEngine, OfReview, SelfResumed),
+    stepTook,
+ )
 import Run.Table qualified as Table
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.Id (SpanId (..))
@@ -1630,16 +1638,18 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
 
         it "logs a verifier spawn off its brief once, though its hook fires twice" $ \world -> do
             atVerifying [major] world
-            planned <- loggedEvents world
+            planned <- logged world
             let offBrief = hook world "spawn" (spawnedWith "verifier" "v1" "Verifier: 1\nCheck it.\n")
 
             first' <- offBrief
-            once <- loggedEvents world `gainedSince` planned
+            once <- map (.event) <$> logged world `gainedSince` planned
             again <- offBrief
-            twice <- loggedEvents world `gainedSince` planned
+            twice <- map (.event) <$> logged world `gainedSince` planned
 
             denialOf again `shouldBe` denialOf first'
-            (once, twice) `shouldBe` (["spawn_refused"], ["spawn_refused"])
+            once
+                `shouldBe` [SelfResumed (SpawnRefused (Just (AgentRole "verifier")) OffBrief)]
+            twice `shouldBe` once
 
         it "admits a verifier spawn whose prompt is its brief as printed" $ \world -> do
             atVerifying [major] world

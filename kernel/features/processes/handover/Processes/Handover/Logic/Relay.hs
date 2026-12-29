@@ -58,6 +58,8 @@ module Processes.Handover.Logic.Relay (
     spawnMode,
     Owing (..),
     owing,
+    Held (..),
+    heldRefusal,
     spawnRefusal,
     spawnsInHandover,
     spawnHeldText,
@@ -531,12 +533,25 @@ tallyOf beforeDrain event =
            ]
         <> [Clears | OfEngine Restarted <- [event]]
 
+{- | Why the run holds its lead's spawn ('spawnRefusal'): the lead drains or
+handed over, or 'maxChildLeads' are at work. The spawn hook alone finds the
+other refusals, and tells them itself ('unadmittedText').
+-}
+data Held = HeldByDrain | HeldAtCap
+    deriving stock (Eq, Show)
+
+-- | A held spawn's refusal, as the log records it.
+heldRefusal :: Held -> SpawnRefusal
+heldRefusal = \case
+    HeldByDrain -> Draining
+    HeldAtCap -> AtCap
+
 {- | Why the lead may not spawn this role, in this mode, its drain owing so,
 and with these child leads at work: in handover mode, any but a researcher,
 unless the drain owes the spawn; no child lead past the cap.
 -}
 spawnRefusal ::
-    Mode -> Owing -> Natural -> Maybe AgentRole -> Maybe SpawnRefusal
+    Mode -> Owing -> Natural -> Maybe AgentRole -> Maybe Held
 spawnRefusal mode owed leadsAtWork role = case mode of
     Leads -> capped
     HandsOver Drains -> case owed of
@@ -544,9 +559,9 @@ spawnRefusal mode owed leadsAtWork role = case mode of
         OwesNone -> held
     HandsOver HandedOn -> held
   where
-    held = if spawnsInHandover role then capped else Just Draining
+    held = if spawnsInHandover role then capped else Just HeldByDrain
     capped
-        | isJust (leads =<< role) && leadsAtWork >= maxChildLeads = Just AtCap
+        | isJust (leads =<< role) && leadsAtWork >= maxChildLeads = Just HeldAtCap
         | otherwise = Nothing
 
 {- | Whether a lead in handover mode may spawn this role: a researcher may
@@ -556,14 +571,13 @@ would lose.
 spawnsInHandover :: Maybe AgentRole -> Bool
 spawnsInHandover = (== Just (AgentRole "researcher"))
 
-{- | Why a spawn is denied, and the fix, as the route hook tells the lead
+{- | Why a spawn is held, and the fix, as the route hook tells the lead
 in this mode, its session ending so: before its handover, drain and record
-it; after it, the line that ends the session, as @state next@ names it. The
-spawn hook tells a spawn its spawner run does not admit the same way.
+it; after it, the line that ends the session, as @state next@ names it.
 -}
-spawnHeldText :: Strictness -> Mode -> Ending -> SpawnRefusal -> Text
+spawnHeldText :: Strictness -> Mode -> Ending -> Held -> Text
 spawnHeldText strictness mode ending = \case
-    Draining -> case mode of
+    HeldByDrain -> case mode of
         HandsOver HandedOn ->
             let (command, why) = endingCommand ending
              in "state: the lead handed its run over, its context past its handover limit: it starts no new work\nfix: run `"
@@ -573,15 +587,10 @@ spawnHeldText strictness mode ending = \case
         HandsOver Drains -> drainingText
         -- 'spawnRefusal' holds no spawn as draining while the session leads.
         Leads -> drainingText
-    AtCap ->
+    HeldAtCap ->
         "state: "
             <> tshow maxChildLeads
             <> " child leads are at work, the most at once\nfix: wait for one to hand back, then spawn"
-    SpawnerOnly -> spawnerOnlyText
-    NotReady -> notReadyText
-    -- Total only: the spawn hook alone finds a verifier off its brief, and tells its group.
-    OffBrief ->
-        "state: the verifier's prompt is not its brief\nfix: spawn it again with the whole output of `state brief verifier --verifier <n>` as its prompt, as printed"
   where
     drainingText =
         "state: the lead hands its run over, its context past its handover limit: "

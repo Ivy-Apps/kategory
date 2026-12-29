@@ -1312,7 +1312,7 @@ spawnRefusalIn ::
     Loaded ->
     Maybe AgentRole ->
     Maybe ToolCallId ->
-    Maybe SpawnRefusal
+    Maybe Relay.Held
 spawnRefusalIn session run spawned toolCall
     | State.over run.state = Nothing
     | otherwise =
@@ -2556,7 +2556,7 @@ spawnSettled ::
     LockedRun ->
     ([Envelope], Answer)
 spawnSettled steps harness hooked reads' locked@(LockedRun stamp run) =
-    case spawnRefusalIn stamp.session run hooked.role toolCall
+    case Relay.heldRefusal <$> spawnRefusalIn stamp.session run hooked.role toolCall
         <|> notReady steps reads'.advice.facts hooked.origin spawned locked of
         {- The route hook denies a relay's refusal, the spawn hook the ready list's
         ('spawnUnadmitted'): the refusal is logged in place of a span, as no agent runs. -}
