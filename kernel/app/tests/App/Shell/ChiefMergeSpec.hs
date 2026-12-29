@@ -594,6 +594,27 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                                             MergeRecord {approved = approvedSha, mergedAs = OutsideRoadmap, mode}
                                        ]
 
+    describe "refuses one outside the roadmap in the autonomous mode too" $ do
+        for_
+            [ ("a required check failed", onOpen (blocked [check "ci-ok" Failed]), "ci-ok")
+            , ("it conflicts with main", onOpen (gitHubSays Conflicted), "conflict")
+            , ("nobody approved it", onOpen (\o -> o {opinions = []}), "approv")
+            ]
+            $ \(name, changed', why) -> it ("where " <> name) $ \world -> do
+                approvedAsIs world
+                roadmapLogs world (upperOnLower (inRepo 3))
+                change world changed'
+                withUser <- newIORef =<< readIORef world
+                _ <- autonomousOn world
+
+                ran <- merge world []
+
+                merged' <- isMerged world
+                (ran.code, merged') `shouldBe` (2, False)
+                ran `complainsOf` why
+                asUser <- merge withUser []
+                ran.err `shouldBe` asUser.err
+
     describe "names as the way on a command of chief's own program" $ do
         for_
             [
