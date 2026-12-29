@@ -1,5 +1,3 @@
-{-# LANGUAGE PatternSynonyms #-}
-
 {- | The highest severity a pr-review finding may post at: the least of the
 severity the verifier proved and every cap that holds for it. A cap is the
 kernel's, decided from the finding's data alone: its stated 'Exposure', its
@@ -7,21 +5,27 @@ kernel's, decided from the finding's data alone: its stated 'Exposure', its
 holds leaves the severity as reported.
 -}
 module Facts.Review.Logic.Clamp (
-    CapSource (..),
     capSourceName,
-    Capped (Uncapped, CappedBy),
     capped,
     clamp,
     cappedSeverity,
-    bindingCap,
     codeCap,
     exposureCap,
     categoryCap,
+
+    -- * For task owners: import these from their home, then drop them here
+    CapSource (..),
+    Capped (Uncapped, CappedBy),
+    bindingCap,
 ) where
 
 import Data.List.NonEmpty (NonEmpty)
-import Data.Semigroup (Arg (..), Min (..))
 import Data.Text (Text)
+import Facts.Review.Data.Derived.Verification (
+    CapSource (..),
+    Capped (..),
+    bindingCap,
+ )
 import Facts.Review.Data.Stored.Finding (
     Category,
     CategoryCase (..),
@@ -32,16 +36,6 @@ import Facts.Review.Data.Stored.Finding (
  )
 import Facts.Review.Logic.TestCode (Code (..))
 
--- | Which of a finding's facts set the cap that bound it.
-data CapSource
-    = -- | Every location is test code: no build ships it.
-      ByTestCode
-    | -- | The exposure the reviewer stated, or none.
-      ByExposure
-    | -- | The category: a requirement or a written rule.
-      ByCategory
-    deriving stock (Eq, Show, Enum, Bounded)
-
 -- | As SARIF properties and the cap block spell it: @test_code@.
 capSourceName :: CapSource -> Text
 capSourceName = \case
@@ -49,35 +43,9 @@ capSourceName = \case
     ByExposure -> "exposure"
     ByCategory -> "category"
 
-{- | Whether a cap bound the reported severity, and if so the one that did and
-the severity it left. A cap at or above the reported severity binds nothing,
-so only 'bindingCap' builds a bound one: 'CappedBy' only reads it back.
--}
-data Capped = Uncapped | Bound CapSource Severity
-    deriving stock (Eq, Show)
-
--- | The source of the cap that bound the reported severity, and the severity, below it, it left.
-pattern CappedBy :: CapSource -> Severity -> Capped
-pattern CappedBy source severity <- Bound source severity
-
-{-# COMPLETE Uncapped, CappedBy #-}
-
 -- | What the caps that hold for a finding do to its reported severity.
 capped :: Severity -> Stated -> Category -> NonEmpty Code -> Capped
 capped reported stated category codes = bindingCap reported (caps stated category codes)
-
-{- | The lowest cap below the reported severity, and its source. The rows'
-order never changes the severity; of two caps at the same severity the first
-row wins. No row is no cap: a 'Blocker' one, binding nothing.
--}
-bindingCap :: Severity -> [(Severity, CapSource)] -> Capped
-bindingCap reported rows = case foldMap binding rows of
-    Nothing -> Uncapped
-    Just (Min (Arg severity source)) -> Bound source severity
-  where
-    binding (severity, source)
-        | severity < reported = Just (Min (Arg severity source))
-        | otherwise = Nothing
 
 -- | The severity a finding posts at: the reported one, lowered by the cap that bound it.
 clamp :: Severity -> Stated -> Category -> NonEmpty Code -> Severity

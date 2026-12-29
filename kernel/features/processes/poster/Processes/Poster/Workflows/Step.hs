@@ -14,8 +14,10 @@ its own. No finding is dropped.
 -}
 module Processes.Poster.Workflows.Step (
     Action (..),
-    Stopped (..),
     post,
+
+    -- * For task owners: import this from its home, then drop it here
+    Stopped (..),
 ) where
 
 import Control.Monad (guard)
@@ -49,16 +51,16 @@ import Processes.Poster.Logic.Wait (
     Deadline,
     Failures,
     Hint (NoHint),
-    Reason,
+    Stopped (..),
     Wait (..),
     classify,
     failedAgain,
     next,
     oneFailure,
  )
-import Processes.Poster.Workflows.GitHub (Write (..))
+import Processes.Poster.View.GitHub (Write (..))
 import Shared.Backoff (Fraction)
-import Shared.Github.Rest (RestResponse, RestResult)
+import Shared.Github.Rest (RestResult)
 import Shared.Show (counted)
 
 -- | The poster's next move. Each continuation takes the time its result came.
@@ -75,16 +77,6 @@ data Action
       Done
     | -- | Stopped short: the last tries that say what is not posted are made.
       GaveUp Stopped
-
--- | Why the poster stopped short.
-data Stopped
-    = -- | A write was throttled or unanswered for too long.
-      WaitedOut Reason
-    | -- | A list failed until its tries or the deadline ran out: why the last one failed.
-      Unlisted Text Reason
-    | -- | A write was refused for good: GitHub's answer.
-      Refused RestResponse
-    deriving stock (Eq, Show)
 
 {- | The least time between two writes: GitHub's secondary limits punish
 bursts of content creation, and three seconds is octokit's pacing for it.

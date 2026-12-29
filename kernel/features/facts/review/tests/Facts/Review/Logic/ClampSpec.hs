@@ -1,6 +1,11 @@
 module Facts.Review.Logic.ClampSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
+import Facts.Review.Data.Derived.Verification (
+    CapSource (..),
+    Capped (..),
+    bindingCap,
+ )
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     Confidence (..),
@@ -9,9 +14,6 @@ import Facts.Review.Data.Stored.Finding (
     Stated (..),
  )
 import Facts.Review.Logic.Clamp (
-    CapSource (..),
-    Capped (..),
-    bindingCap,
     capped,
     cappedSeverity,
     clamp,

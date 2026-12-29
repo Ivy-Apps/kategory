@@ -7,15 +7,13 @@ module Processes.Chief.Logic.ChiefAdmin (
     Ask (..),
     Opening,
     parseOpening,
-    deploySentence,
+    aroundItem,
     Start (..),
-    startJson,
     Refusal (..),
     admitted,
 ) where
 
 import Control.Monad (guard, unless)
-import Data.Aeson (Value, object, (.=))
 import Data.Bifunctor (first)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
@@ -35,7 +33,6 @@ import Processes.Chief.Logic.ChiefStart (
     Prompt,
     PromptTooLong,
     bounded,
-    promptText,
     usersWords,
  )
 import Shared.Stored.Id (
@@ -43,7 +40,6 @@ import Shared.Stored.Id (
     RunId,
     SessionId,
     eventRefText,
-    sessionText,
  )
 import Shared.Stored.Text (Verbatim, parseVerbatim, verbatimText)
 
@@ -69,15 +65,6 @@ data Start = Start
     , prompt :: Prompt
     }
     deriving stock (Eq, Show)
-
--- | The start as the launcher reads it, every key always there.
-startJson :: Start -> Value
-startJson start =
-    object
-        [ "session" .= sessionText start.session
-        , "order" .= eventRefText start.order
-        , "prompt" .= promptText start.prompt
-        ]
 
 data Refusal
     = -- | No instruction in force has this seq.
@@ -123,7 +110,7 @@ deploys order roadmap opening = do
         (standing Map.empty roadmap item == Just Deploying)
         (Left (NotDeploying order item))
 
--- | The item of an opening that ends with exactly 'deploySentence'.
+-- | The item of an opening that ends with exactly 'aroundItem' around an id.
 deployOf :: Opening -> Maybe ItemId
 deployOf (Opening opening) = do
     (before, item) <-
@@ -134,13 +121,7 @@ deployOf (Opening opening) = do
   where
     (beforeItem, afterItem) = aroundItem
 
--- | How an opening on the autonomous mode's line ends, for a reader.
-deploySentence :: Text
-deploySentence = beforeItem <> "<item>" <> afterItem
-  where
-    (beforeItem, afterItem) = aroundItem
-
--- | The words of 'deploySentence' before the item's id and after it.
+-- | The words that end an opening on the autonomous mode's line: before the item's id and after it.
 aroundItem :: (Text, Text)
 aroundItem = ("Roadmap deploy of ", ".")
 

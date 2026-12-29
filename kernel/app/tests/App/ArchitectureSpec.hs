@@ -420,13 +420,6 @@ liftedSpecs =
       ("facts-gaps-tests", ["run", "run-testlib"])
     , -- A stopgap is read off a folded run.
       ("facts-notes-tests", ["run", "run-testlib"])
-    , -- A requirement is judged in a run's log.
-
-        ( "facts-requirements-tests"
-        , ["facts-workgraph-testlib", "run", "run-testlib"]
-        )
-    , -- The review's fold is tried on logged runs.
-      ("facts-review-tests", ["run", "run-testlib"])
     , -- The blocks are tried in the engineer's flow and the step table.
       ("flows-blocks-tests", ["flows-engineer", "run"])
     , -- The flow is held against the registry's engineer.
@@ -703,11 +696,14 @@ flowModules =
     , "Shared.Stored.Fuel"
     ]
 
--- | The modules that define or re-export 'Engine.Run.Stored.Principal.Principal' and 'Engine.Run.Stored.Principal.Op'.
+{- | The modules that define or re-export 'Engine.Run.Stored.Principal.Principal'
+and 'Engine.Run.Stored.Principal.Op', and every module on who answers a run's
+questions.
+-}
 environmentModules :: [String]
 environmentModules =
     [ "Engine.Run.Stored.Principal"
-    , "Facts.Questions.Data.Stored.Question"
+    , "Facts.Questions."
     , "Run.Event"
     ]
 
@@ -891,7 +887,7 @@ inLayer = \case
         , "Facts.Review.Data.Stored.BodyKind"
         , "Facts.Review.Data.Stored.Reviewer"
         , "Facts.Review.Data.Stored.Step."
-        , "Facts.Review.Logic.Seed"
+        , "Facts.Review.Data.Stored.Tier"
         , "Facts.Workgraph.Data.Stored.Step."
         , "Facts.Workgraph.Data.Stored.TaskState"
         , "Run.Catalog"
@@ -919,6 +915,10 @@ inLayer = \case
         ]
     Review ->
         [ "Engine.Run.Stored.Concern"
+        , "Facts.Review.Data.Derived.PostPlan"
+        , "Facts.Review.Data.Derived.ReviewLog"
+        , "Facts.Review.Data.Derived.ReviewView"
+        , "Facts.Review.Data.Derived.Verification"
         , "Facts.Review.Data.Stored.Cause"
         , "Facts.Review.Data.Stored.Conversation"
         , "Facts.Review.Data.Stored.Finding"
@@ -934,15 +934,20 @@ inLayer = \case
         , "Facts.Review.Logic.Conversation"
         , "Facts.Review.Logic.DiffLines"
         , "Facts.Review.Logic.Fence"
+        , "Facts.Review.Logic.Fingerprint"
         , "Facts.Review.Logic.Gather"
         , "Facts.Review.Logic.Handback"
         , "Facts.Review.Logic.Log"
         , "Facts.Review.Logic.Noise"
+        , "Facts.Review.Logic.Place"
         , "Facts.Review.Logic.Post"
+        , "Facts.Review.Logic.Seed"
         , "Facts.Review.Logic.Skip"
         , "Facts.Review.Logic.TestCode"
         , "Facts.Review.Logic.Verification"
+        , "Facts.Review.View.Github"
         , "Facts.Review.View.Packet"
+        , "Facts.Review.View.PostPlan"
         , "Facts.Review.View.Render"
         , "Shared.Stored.FilePath"
         , "Shared.Stored.GitTree"
@@ -963,31 +968,42 @@ inLayer = \case
         , "Facts.Feedback.Data.Stored.Event"
         , "Facts.Feedback.Data.Stored.Feedback"
         , "Facts.Gaps.Api"
+        , "Facts.Gaps.Data.Derived."
         , "Facts.Gaps.Data.Stored.Codec"
         , "Facts.Gaps.Data.Stored.Event"
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
         , "Facts.Notes.Api"
+        , "Facts.Notes.Data.Derived.State"
         , "Facts.Notes.Data.Stored.Codec"
         , "Facts.Notes.Data.Stored.Event"
         , "Facts.Notes.Data.Stored.Instruction"
         , "Facts.Notes.Data.Stored.Stopgap"
+        , "Facts.Notes.Logic."
         , "Facts.Questions.Api"
-        , "Facts.Questions.Data.Derived.Pending"
+        , "Facts.Questions.Data.Derived."
         , "Facts.Questions.Data.Stored.Asking"
         , "Facts.Questions.Data.Stored.Codec"
         , "Facts.Questions.Data.Stored.Decider"
         , "Facts.Questions.Data.Stored.Event"
         , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
+        , "Facts.Questions.Logic."
+        , "Facts.Questions.View.Lines"
         , "Facts.Questions.View.Proof"
         , "Facts.Requirements.Api"
+        , "Facts.Requirements.Data.Derived.Judged"
+        , "Facts.Requirements.Data.Derived.State"
         , "Facts.Requirements.Data.Stored.Codec"
         , "Facts.Requirements.Data.Stored.Event"
+        , "Facts.Requirements.Logic."
+        , "Facts.Requirements.View.Lines"
         , "Facts.Review.Api"
+        , "Facts.Review.Data.Derived.Work"
         , "Facts.Review.Data.Stored.Codec"
         , "Facts.Review.Data.Stored.Event"
         , "Facts.Review.Data.Stored.ReviewerMove"
+        , "Facts.Review.Logic.Decide"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
         , "Facts.Roadmap.Api"
@@ -1081,8 +1097,14 @@ inLayer = \case
         , "Facts.Usage.Data.Stored.Codec"
         , "Facts.Usage.Data.Stored.Usage"
         , "Processes.Autonomous."
+        , "Processes.Chief.Data.Derived.LiveSessions"
         , "Processes.Chief.Logic."
         , "Processes.Chief.View.Acts"
+        , "Processes.Chief.View.ChiefAdmin"
+        , "Processes.Chief.View.ChiefArchive"
+        , "Processes.Chief.View.ChiefStart"
+        , "Processes.Chief.View.CloseIssue"
+        , "Processes.Chief.View.Pull."
         , "Processes.Handbacks.Logic."
         , "Processes.Handover.Api"
         , "Processes.Handover.Logic.Relay"
@@ -1129,6 +1151,7 @@ inLayer = \case
         , "App.Route"
         , "App.Shell"
         , "App.Show"
+        , "Processes.Chief.Api"
         , "Processes.Chief.View.Inbox"
         , "Processes.Chief.View.Open"
         , "Processes.Chief.View.PullState"

@@ -15,6 +15,21 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Concern (Concern (..))
+import Facts.Review.Data.Derived.PostPlan (
+    bodyBytes,
+    bodyLimit,
+    commentsPerReview,
+ )
+import Facts.Review.Data.Derived.ReviewView (
+    Hunks,
+    ReviewView (..),
+    RunFacts (..),
+    Skip (..),
+    Spender (..),
+    Spent (..),
+    Tokens (..),
+ )
+import Facts.Review.Data.Derived.Verification (GroupStanding (PastCap, Settled))
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     Confidence (..),
@@ -70,9 +85,6 @@ import Facts.Review.Data.Stored.Verification (
     Reach (..),
     Verification (..),
  )
-import Facts.Review.Logic.Post (bodyBytes, bodyLimit, commentsPerReview)
-import Facts.Review.Logic.Skip (Skip (..))
-import Facts.Review.Logic.Verification (GroupStanding (PastCap, Settled))
 import Facts.Review.Testlib.FindingGen (
     genCategory,
     genDecision,
@@ -100,26 +112,20 @@ import Facts.Review.Testlib.Fixtures (
     round',
     text,
  )
+import Facts.Review.Testlib.SourceGen (genAnyLine, hunkLines)
 import Facts.Review.View.Render (
     Comment (..),
     FileComment (..),
     Fold (..),
-    Hunks,
     InlineComment (..),
     Item (..),
     Kept (..),
     Part (..),
-    Place (..),
     Placement (..),
     PostedBullet (PostedBullet),
     Posting (..),
     Priority (..),
     ReviewPart (..),
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
     anchored,
     codeSpan,
     fitParts,
@@ -130,7 +136,6 @@ import Facts.Review.View.Render (
     parseInline,
     partsText,
     permalink,
-    place,
     placement,
     reviewParts,
     verdictOf,
@@ -142,7 +147,7 @@ import Hedgehog.Range qualified as Range
 import Network.URI (unEscapeString)
 import Numeric (readDec, readHex)
 import Numeric.Natural (Natural)
-import Shared.Stored.FilePath (Line, Path, lineNumber, parsePath, pathText)
+import Shared.Stored.FilePath (Path, lineNumber, parsePath, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (seamsShard)
@@ -167,39 +172,6 @@ import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = describe "Facts.Review.View.Render" $ do
-    describe "place" $ do
-        it "law: lines are inside exactly when they share one with a hunk of their file" $
-            hedgehog $ do
-                fileHunks <- forAll genHoldingHunks
-                lines' <- forAll genNearLines
-                let shares =
-                        any
-                            (\n -> lineNumber (linesStart lines') <= n && n <= lineNumber (linesEnd lines'))
-                            (hunkLines fileHunks)
-                cover 10 "inside" shares
-                cover 10 "outside" (not shares)
-                place (Map.singleton limiter fileHunks) (AtLines limiter lines')
-                    === (if shares then Inside else Outside)
-
-        it "law: a file with lines in the diff, cited with no line, is outside" $
-            hedgehog $ do
-                fileHunks <- forAll genHoldingHunks
-                place (Map.singleton limiter fileHunks) (InFile limiter) === Outside
-
-        it "law: a file not in the diff is outside, with or without a line" $
-            hedgehog $ do
-                fileHunks <- forAll (Gen.choice [genHoldingHunks, genLinelessHunks])
-                location <- forAll (genPlaceIn apiTest)
-                place (Map.singleton limiter fileHunks) location === Outside
-
-        it
-            "law: a file whose hunks hold no line, as deleted, binary or -diff, is inside, with or without a line"
-            $ hedgehog
-            $ do
-                fileHunks <- forAll genLinelessHunks
-                location <- forAll (genPlaceIn limiter)
-                place (Map.singleton limiter fileHunks) location === Inside
-
     describe "placement" $ do
         it
             "posts a finding of this round on a line inside a hunk inline, and bullets it"
@@ -485,7 +457,7 @@ spec = describe "Facts.Review.View.Render" $ do
                     forAll ((,) <$> genStage <*> Gen.list (Range.linear 0 3) genShortfall)
                 case verdictOf (viewWith current findings) {shortfalls = NotTerminal stage : missed} of
                     Incomplete shortfalls -> assert (NotTerminal stage `elem` shortfalls)
-                    Judged verdict -> annotate (show verdict) >> failure
+                    JudgedAs verdict -> annotate (show verdict) >> failure
 
     describe "proof before blocking" $ do
         it "never blocks on a finding the verifier left Unproven or Disproven" $ hedgehog $ do
@@ -497,13 +469,13 @@ spec = describe "Facts.Review.View.Render" $ do
                         (Map.fromList [(finding.id, ()) | (finding, _) <- findings])
                     )
             verdictOf (viewWith current findings) {verifications = verdicts}
-                === Judged Mergeable
+                === JudgedAs Mergeable
 
         it "blocks on a Proven finding at the verifier's severity, not triage's" $
             map
                 (\(triaged, proven) -> verdictOf (provenAt triaged proven))
                 [(Minor, Blocker), (Blocker, Major), (Blocker, Nit)]
-                `shouldBe` [Judged DontMerge, Judged ChangesNeeded, Judged Mergeable]
+                `shouldBe` [JudgedAs DontMerge, JudgedAs ChangesNeeded, JudgedAs Mergeable]
 
         it
             "labels an Unproven major's comment unverified above its impact, never in its header"
@@ -559,7 +531,7 @@ spec = describe "Facts.Review.View.Render" $ do
                     `shouldBe` [[Just resets.why], [Just resets.why]]
 
         it "blocks on a finding no verifier checked, at triage's severity" $
-            verdictOf (viewOf [(resets, Kept Blocker Other)]) `shouldBe` Judged DontMerge
+            verdictOf (viewOf [(resets, Kept Blocker Other)]) `shouldBe` JudgedAs DontMerge
 
         it "counts a Proven finding at the verifier's severity in the impact line" $
             summaryOf (rendered limiterHunks (provenAt Minor Major))
@@ -1425,7 +1397,7 @@ spec = describe "Facts.Review.View.Render" $ do
                     `shouldBe` replicate 3 (1, True)
         it "caps a Proven Security Blocker whose every location is test code at Minor" $
             map (verdictOf . testSecretView) [Review, PrReview]
-                `shouldBe` [Judged DontMerge, Judged Mergeable]
+                `shouldBe` [JudgedAs DontMerge, JudgedAs Mergeable]
         it "counts a Proven Blocker at the verifier's severity, not triage's Major" $
             verdictOf
                 ( provenBlockerView
@@ -1435,13 +1407,13 @@ spec = describe "Facts.Review.View.Render" $ do
                         ]
                     }
                 )
-                `shouldBe` Judged DontMerge
+                `shouldBe` JudgedAs DontMerge
         it
             "caps a Proven Blocker at Minor once the diff's marks make its file test code"
             $ map
                 (\marks -> verdictOf provenBlockerView {testMarks = marks})
                 [Map.empty, Map.singleton limiter TestMarks {testAttr = Set, testSpans = []}]
-                `shouldBe` [Judged DontMerge, Judged Mergeable]
+                `shouldBe` [JudgedAs DontMerge, JudgedAs Mergeable]
         it "caps no Proven Blocker in a test file whose evidence is production code" $
             verdictOf
                 (testSecretView PrReview)
@@ -1455,7 +1427,7 @@ spec = describe "Facts.Review.View.Render" $ do
                                 FixKept
                             )
                     }
-                `shouldBe` Judged DontMerge
+                `shouldBe` JudgedAs DontMerge
         it "gives no verdict while a Blocker or Major went unverified, naming it" $
             verdictOf prReviewView
                 `shouldBe` Incomplete (UnsettledFindings (findingId "1.regressions.3" :| []) :| [])
@@ -1470,13 +1442,13 @@ spec = describe "Facts.Review.View.Render" $ do
                     `shouldBe` [True, True]
         it "judges with an unverified finding its caps leave a Minor" $
             verdictOf unsettledMajorView
-                `shouldBe` Judged Mergeable
+                `shouldBe` JudgedAs Mergeable
         it
             "never lets a requirement not met alone change the verdict, as a child review does"
             $ map
                 (\flow -> verdictOf ((viewOf []) {flow, requirements = notMet}))
                 [Review, PrReview]
-                `shouldBe` [Judged ChangesNeeded, Judged Mergeable]
+                `shouldBe` [JudgedAs ChangesNeeded, JudgedAs Mergeable]
         it "law: adding or raising a finding never moves the verdict toward mergeable"
             . hedgehog
             $ do
@@ -1910,11 +1882,6 @@ balanced body = case outsideFences body of
             "</details>" : rest -> depth > 0 && go (depth - 1) False rest
             _ : rest -> go depth inComment rest
 
--- | Every line the hunks hold, from 1: a hunk of count 0 holds none.
-hunkLines :: [Hunk] -> [Natural]
-hunkLines fileHunks =
-    [n | h <- fileHunks, n <- takeWhile (< h.start + h.count) [max 1 h.start ..]]
-
 {- | A CommonMark code span's content (0.31.2 §6.1), when the text is one
 whole span: the opening backtick run, then content with no run of that
 length, then the closing run; one space stripped from each side when both
@@ -1981,9 +1948,6 @@ sha :: Text
 (headOf, sha) = (Sha hex, hex)
   where
     hex = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
-
-genAnyLine :: Gen Line
-genAnyLine = line <$> Gen.integral (Range.linear 1 40)
 
 {- | A pr-review whose findings, mostly Proven, reuse two titles in case and
 space variants, now and then any title, on a few files: groups of repeats,
@@ -2145,31 +2109,6 @@ genReview = do
                    ]
             )
     genLine' = line <$> Gen.integral (Range.linear 1 40)
-
--- | A file's hunks, at least one holding a line, as git starts such a hunk at line 1 or later.
-genHoldingHunks :: Gen [Hunk]
-genHoldingHunks = do
-    holding <- genHoldingHunk
-    others <-
-        Gen.list (Range.linear 0 2) (Gen.choice [genHoldingHunk, genLinelessHunk])
-    Gen.shuffle (holding : others)
-  where
-    genHoldingHunk =
-        Hunk <$> Gen.integral (Range.linear 1 30) <*> Gen.integral (Range.linear 1 8)
-
--- | A file's hunks, none holding a line.
-genLinelessHunks :: Gen [Hunk]
-genLinelessHunks = Gen.list (Range.linear 0 2) genLinelessHunk
-
-genLinelessHunk :: Gen Hunk
-genLinelessHunk = (`Hunk` 0) <$> Gen.integral (Range.linear 0 30)
-
--- | A line or a range near the lines 'genHoldingHunks' covers.
-genNearLines :: Gen Lines
-genNearLines = Gen.choice [oneLine <$> genAnyLine, spanning <$> genAnyLine <*> genAnyLine]
-
-genPlaceIn :: Path -> Gen Location
-genPlaceIn file = Gen.choice [pure (InFile file), AtLines file <$> genNearLines]
 
 {- | Gives a finding number @k@, raised by a drawn reviewer in a round up to
 @current@. Distinct numbers give distinct ids.
@@ -2823,7 +2762,7 @@ notMet = Map.singleton (rid "R1") (NotMet, Nothing)
 unsettledIn :: Verdict -> Bool
 unsettledIn = \case
     Incomplete missed -> not (null [() | UnsettledFindings _ <- toList missed])
-    Judged _ -> False
+    JudgedAs _ -> False
 
 {- | Whether a verdict is at least as far from mergeable as another: none at
 all is farthest, as no data lets the author merge.
@@ -2831,8 +2770,8 @@ all is farthest, as no data lets the author merge.
 noLaxerThan :: Verdict -> Verdict -> Bool
 noLaxerThan after before = case (after, before) of
     (Incomplete _, _) -> True
-    (Judged _, Incomplete _) -> False
-    (Judged now, Judged was) -> now >= was
+    (JudgedAs _, Incomplete _) -> False
+    (JudgedAs now, JudgedAs was) -> now >= was
 
 -- | A view of 'testSecret' alone, Proven a Blocker, in this flow.
 testSecretView :: ReviewedFlow -> ReviewView

@@ -337,6 +337,15 @@ import GHC.Records (HasField)
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
 import Processes.Autonomous.Api qualified as Autonomous
+import Processes.Chief.Api (parseItemPulls, parseOpenPrs, parsePulls)
+import Processes.Chief.Api qualified as ChiefAdmin (deploySentence, startJson)
+import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
+import Processes.Chief.Api qualified as ChiefStart (
+    parsePullRequest,
+    startingJson,
+ )
+import Processes.Chief.Api qualified as CloseIssue (parseCloseReply, parseIssue)
+import Processes.Chief.Api qualified as Reads (unreadRoot)
 import Processes.Chief.Data.Stored.Event (
     Act (..),
     Address (..),
@@ -400,13 +409,8 @@ import Processes.Chief.Logic.Pull (
     settle,
  )
 import Processes.Chief.Logic.Pull qualified as Pull (Said (..), lastTouched)
-import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery, parseOpenPrs)
-import Processes.Chief.Logic.Pull.Query (
-    ItemAnswer (Known),
-    PullsQuery (..),
-    parseItemPulls,
-    parsePulls,
- )
+import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery)
+import Processes.Chief.Logic.Pull.Query (ItemAnswer (Known), PullsQuery (..))
 import Processes.Chief.Logic.Pull.Reads (Paces)
 import Processes.Chief.Logic.Pull.Reads qualified as Reads
 import Processes.Chief.Logic.RelayedAnswer (
@@ -11574,8 +11578,8 @@ newRunId = do
     hex <- hexText . BS.unpack <$> randomBytes 4
     maybe (throwIO (userError "a hex run id did not parse")) pure (parseRunId hex)
 
-{- | A run holding a row this state cannot read, as a newer state wrote it:
-every append to it is refused until state is upgraded.
+{- | A run holding a row this state cannot read: every append to it is refused.
+A newer state reads what a newer state wrote, but none reads a dropped version.
 -}
 unreadRefusal :: RunId -> Log.Unread -> Failure
 unreadRefusal run unread =
@@ -11583,7 +11587,11 @@ unreadRefusal run unread =
         BadInput
         ("run " <> runIdText run <> " has an event this state cannot read")
         (unreadText unread)
-        (pure "upgrade state")
+        (pure fix)
+  where
+    fix = case Log.droppedFor unread of
+        Nothing -> "upgrade state"
+        Just _ -> "state dump " <> runIdText run
 
 unreadText :: Log.Unread -> Text
 unreadText unread =
@@ -11594,6 +11602,7 @@ unreadText unread =
         <> " (schema_version "
         <> tshow unread.schemaVersion
         <> ")"
+        <> foldMap (", dropped: " <>) (Log.droppedFor unread)
 
 -- | A log whose events read but the flow refuses: written by another kernel, or edited by hand.
 unreplayed :: RunId -> Failure -> Failure

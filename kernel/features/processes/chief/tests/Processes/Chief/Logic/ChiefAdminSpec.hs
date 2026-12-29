@@ -9,7 +9,7 @@ import Data.Maybe (fromJust, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (AutonomousInstruction, PermissionInstruction),
  )
@@ -38,6 +38,7 @@ import Processes.Chief.Logic.ChiefStart (
     maxPromptBytes,
     promptText,
  )
+import Processes.Chief.View.ChiefAdmin (startJson)
 import Run.Testlib.EventGen (genInstruction)
 import Shared.Stored.Id (EventRef (..), SessionId (..))
 import Shared.Stored.Text (verbatimText)

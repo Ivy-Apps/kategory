@@ -32,16 +32,12 @@ module Processes.Chief.Logic.Pull.Reads (
     holdersOf,
     holdInLogs,
     leadsOf,
-    UnreadRoot (run, leads),
-    unreadRoot,
+    UnreadRoot (..),
     ledNow,
     unloggedOn,
 ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad ((<=<))
-import Data.Aeson (decodeStrictText, withObject, (.:))
-import Data.Aeson.Types (parseMaybe)
 import Data.Char (isDigit)
 import Data.Function (on)
 import Data.List (sortOn)
@@ -49,7 +45,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe, mapMaybe)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
@@ -77,7 +73,7 @@ import Processes.Chief.Logic.Pull.Query (
 import Processes.Chief.Logic.Waiting (Lead, leadOf)
 import Run.State (RunState (..))
 import Shared.Stored.FlowName (LedFlow (TenX))
-import Shared.Stored.Id (RunId, SessionId (..))
+import Shared.Stored.Id (RunId, SessionId)
 import Shared.Stored.StepArtifact (
     Branch,
     PrAddress (..),
@@ -556,18 +552,6 @@ data UnreadRoot = UnreadRoot
     -- ^ Each that ever led it, the first one first.
     , rows :: [Text]
     }
-
-{- | The run of these rows ('App.Store.Log.rows'). A session that only wrote to it
-does not lead it: chief relays answers into the runs of others.
--}
-unreadRoot :: RunId -> [Text] -> UnreadRoot
-unreadRoot run rows =
-    UnreadRoot {run, leads = mapMaybe (ledBy <=< decodeStrictText) rows, rows}
-  where
-    ledBy = parseMaybe . withObject "row" $ \row ->
-        row .: "type" >>= \case
-            ("session_started" :: Text) -> SessionId <$> row .: "session_id"
-            _ -> fail "it binds no session"
 
 -- | The session that took it over last.
 ledNow :: UnreadRoot -> Maybe SessionId

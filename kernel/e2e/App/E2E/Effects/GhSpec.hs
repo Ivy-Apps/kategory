@@ -12,7 +12,7 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
 import Effectful (Eff, IOE, runEff)
 import Effectful.Exception (try)
-import Facts.Review.Logic.Gather (gatherQuery, similarPrsQuery)
+import Facts.Review.Api (gatherQuery, similarPrsQuery)
 import Numeric.Natural (Natural)
 import Shared.Effects.FileSystem (
     RoFileSystem,
