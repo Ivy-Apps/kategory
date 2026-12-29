@@ -100,8 +100,6 @@
 - kernel#a-feature-is-its-own-library#lib/processes-chief/Processes/Chief/View/Waiting
 - kernel#a-feature-is-its-own-library#lib/processes-chief/Processes/Chief/Workflows/ProvenAnswer
 - kernel#a-feature-is-its-own-library#lib/processes-chief/Processes/Chief/Workflows/RelayedAnswer
-- kernel#a-feature-is-its-own-library#lib/processes-handbacks/Processes/Handbacks/Logic/Attempt
-- kernel#a-feature-is-its-own-library#lib/processes-handbacks/Processes/Handbacks/Logic/Handback
 - kernel#a-feature-is-its-own-library#lib/processes-poster/Processes/Poster/Logic/Ledger
 - kernel#a-feature-is-its-own-library#lib/processes-poster/Processes/Poster/Logic/Wait
 - kernel#a-feature-is-its-own-library#lib/processes-poster/Processes/Poster/View/Command
@@ -176,7 +174,6 @@
 - kernel#processes-use-doors#lib/processes-handbacks-tests/Processes/Handbacks/Logic/AttemptSpec
 - kernel#processes-use-doors#lib/processes-handbacks-tests/Processes/Handbacks/Logic/HandbackSpec
 - kernel#processes-use-doors#lib/processes-handbacks/Processes/Handbacks/Logic/Attempt
-- kernel#processes-use-doors#lib/processes-handbacks/Processes/Handbacks/Logic/Handback
 - kernel#processes-use-doors#lib/processes-handover-tests/Processes/Handover/Logic/RelaySpec
 - kernel#processes-use-doors#lib/processes-handover/Processes/Handover/Logic/Relay
 - kernel#processes-use-doors#lib/processes-hooks-stored/Processes/Hooks/Data/Stored/Codec
