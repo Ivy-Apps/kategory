@@ -2209,49 +2209,50 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 `shouldRefuseSaying` "state record: 2.G1.1 - a duplicate names a finding kept, in this triage or an earlier one, and 1.tests.3 is not kept"
 
     describe
-        "with two faults at once, a review's record tells before the run's stop" $ do
-        it "the plan step it is past" $ \world -> do
-            grouped world
-            stopRun world
-            refused <- state world ["shard", "drop", "ui"]
+        "with two faults at once, a review's record tells before the run's stop"
+        $ do
+            it "the plan step it is past" $ \world -> do
+                grouped world
+                stopRun world
+                refused <- state world ["shard", "drop", "ui"]
 
-            refused `shouldRefuseSaying` shardOutsidePlan
+                refused `shouldRefuseSaying` shardOutsidePlan
 
-        it "the shard dropped already" $ \world -> do
-            atShards world
-            succeeds world ["shard", "drop", "ui"]
-            stopRun world
-            again <- called world ["shard", "drop", "ui"]
+            it "the shard dropped already" $ \world -> do
+                atShards world
+                succeeds world ["shard", "drop", "ui"]
+                stopRun world
+                again <- called world ["shard", "drop", "ui"]
 
-            again
-                `shouldBe` ["shard ui dropped already: nothing written", "next: state next"]
+                again
+                    `shouldBe` ["shard ui dropped already: nothing written", "next: state next"]
 
-        it "the reviewer never planted" $ \world -> do
-            groupedLenient world
-            stopRun world
-            refused <- state world ["reviewer", "spawned", "G9"]
+            it "the reviewer never planted" $ \world -> do
+                groupedLenient world
+                stopRun world
+                refused <- state world ["reviewer", "spawned", "G9"]
 
-            refused
-                `shouldRefuseSaying` "state reviewer: unknown_reviewer - reviewer G9 is not in the review's plan"
+                refused
+                    `shouldRefuseSaying` "state reviewer: unknown_reviewer - reviewer G9 is not in the review's plan"
 
-        it "the research with no facts" $ \world -> do
-            gatherAt world [] "balanced"
-            stopRun world
-            refused <- state world ["record", "risk.enough"]
+            it "the research with no facts" $ \world -> do
+                gatherAt world [] "balanced"
+                stopRun world
+                refused <- state world ["record", "risk.enough"]
 
-            refused
-                `shouldRefuseSaying` "state record: risk.enough - a review the user started plans on research: no researcher of the loop handed back READY with its facts after line 1"
+                refused
+                    `shouldRefuseSaying` "state record: risk.enough - a review the user started plans on research: no researcher of the loop handed back READY with its facts after line 1"
 
-        it "the respawns spent" $ \world -> do
-            gatherAt world [] "balanced"
-            for_ ["skeptic-1", "skeptic-2", "skeptic-3"] $ \agent ->
-                researchedIn world "risk" "skeptic" agent "FAILED\nNo access.\n"
-            researchedIn world "risk" "researcher" "researcher-4" "FAILED\nNo access.\n"
-            stopRun world
-            refused <- state world ["record", "risk.research"]
+            it "the respawns spent" $ \world -> do
+                gatherAt world [] "balanced"
+                for_ ["skeptic-1", "skeptic-2", "skeptic-3"] $ \agent ->
+                    researchedIn world "risk" "skeptic" agent "FAILED\nNo access.\n"
+                researchedIn world "risk" "researcher" "researcher-4" "FAILED\nNo access.\n"
+                stopRun world
+                refused <- state world ["record", "risk.research"]
 
-            refused
-                `shouldRefuseSaying` "state record: the research - the review's researchers handed back no facts to plan on, 3 respawns spent: it spawns none again"
+                refused
+                    `shouldRefuseSaying` "state record: the research - the review's researchers handed back no facts to plan on, 3 respawns spent: it spawns none again"
 
     describe "a strict run's lost hand-back" $ do
         it "is never released by a FAILED pipe when a drain holds a reviewer's spawn" $ \world -> do
