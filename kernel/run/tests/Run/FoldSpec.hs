@@ -5,7 +5,14 @@ import Data.Bifunctor (bimap)
 import Data.Either (isLeft, isRight)
 import Data.Foldable (for_, toList)
 import Data.Functor ((<&>))
-import Data.List (find, genericLength, inits, intercalate, isPrefixOf, mapAccumL)
+import Data.List (
+    find,
+    genericLength,
+    inits,
+    intercalate,
+    isPrefixOf,
+    mapAccumL,
+ )
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
