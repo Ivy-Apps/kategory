@@ -453,8 +453,8 @@ spec = describe "where each item stands" $ do
     livePair = single <> needsLower
     pair = single <> [endsAtMerge lower] <> needsLower
     needsLower = [addedUpper, ItemPrSet upper otherPr]
-    apart = pair <> [inOtherRepo]
-    inOtherRepo = ItemPrSet lower onePrInOtherRepo
+    apart = pair <> [movedAway]
+    movedAway = ItemPrSet lower onePrInOtherRepo
     elsewhere = PrSeen lower onePrInOtherRepo sha . SeenUnmerged
     belowOpen =
         [ ItemAdded (itemOf other)

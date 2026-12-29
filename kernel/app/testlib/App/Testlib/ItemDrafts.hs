@@ -9,6 +9,8 @@ module App.Testlib.ItemDrafts (
     chiefsItem,
     drafted,
     draftedOnLower,
+    lowerInReview,
+    upperBuilt,
     drafting,
     starting,
     agentAtWork,
@@ -22,6 +24,7 @@ module App.Testlib.ItemDrafts (
     upperBranch,
     newMain,
     lowerHead,
+    blockedBy,
     failing,
     pushed,
     mergedInto,
@@ -39,7 +42,14 @@ import Data.IORef (IORef)
 import Data.List (unfoldr)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Roadmap.Api (RoadmapEvent)
+import Facts.Roadmap.Api (
+    Obstacle (NotApproved),
+    RoadmapEvent (PrSeen),
+    Seen (SeenUnmerged),
+    UnmergedPr (Cannot),
+    Why (HasObstacle),
+ )
+import Facts.Roadmap.Testlib.Fixtures (lower)
 import Processes.RoadmapStart.Testlib.DraftReads (acme, repository)
 import Run.Event (Event (Roadmap))
 import Shared.Stored.StepArtifact (
@@ -95,6 +105,24 @@ draftedOnLower world pr = do
     succeeds world (drafting "upper")
     gitHubShowsPr world pr upperBranch "OPEN" (repoText acme)
 
+{- | Both drafted, @upper@ on @lower@, whose pull request is finished at
+'lowerHead' but not approved: a start of @upper@ builds on it.
+-}
+lowerInReview :: IORef World -> IO ()
+lowerInReview world = do
+    drafted world "lower" "engineer" lowerBranch
+    draftedOnLower world upperPull
+    tracking world (pushed lowerBranch lowerHead)
+    logsHere world (PrSeen lower firstPull lowerHead (blockedBy NotApproved))
+
+-- | The item @upper@ started on the open branch of @lower@, its agent ended.
+upperBuilt :: IORef World -> IO ()
+upperBuilt world = do
+    succeeds world (starting "upper")
+    agentEnded world "s2" upperTop "upper" ["lower"]
+  where
+    upperTop = "/work/.claude/worktrees/chief-roadmap-upper"
+
 drafting :: Text -> [Text]
 drafting item = ["chief", "roadmap", "draft", item, "--repo", repoText acme]
 
@@ -141,6 +169,9 @@ upperBranch = Branch "roadmap-upper"
 newMain, lowerHead :: Sha
 newMain = Sha (Text.replicate 40 "2")
 lowerHead = Sha (Text.replicate 40 "3")
+
+blockedBy :: Obstacle -> Seen
+blockedBy = SeenUnmerged . Cannot . HasObstacle
 
 -- | These meet the next POSTs, in turn.
 failing :: IORef World -> [Maybe Fault] -> IO ()

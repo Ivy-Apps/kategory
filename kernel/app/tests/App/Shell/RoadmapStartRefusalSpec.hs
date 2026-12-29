@@ -11,16 +11,22 @@ import Data.IORef (IORef)
 import Data.Text (Text)
 import Facts.Roadmap.Api (
     Obstacle (..),
-    RoadmapEvent (PrSeen),
-    Seen (SeenUnmerged),
-    UnmergedPr (Cannot),
-    Why (HasObstacle),
+    RoadmapEvent (CodeTakenOut, ItemAdded, PrSeen),
  )
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
-import Facts.Roadmap.Testlib.Fixtures (lower, onePrInOtherRepo, upper)
+import Facts.Roadmap.Testlib.Fixtures (
+    building,
+    itemOf,
+    lower,
+    needing,
+    onePrInOtherRepo,
+    other,
+    upper,
+ )
 import Shared.Stored.StepArtifact (
     Branch (..),
     Sha (..),
+    knownNonBlank,
     urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact (prUrl)
@@ -103,6 +109,19 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
 
             mergedInto upperBranch <$> trackerNow world `shouldReturn` [newMain]
 
+    it "an item whose base would bring back the code taken out of its branch" $ \world -> do
+        lowerInReview world
+        for_
+            [ItemAdded (itemOf other), needing [other] lower, building "s3" lower [other]]
+            (logsHere world)
+        upperBuilt world
+        logsHere world (CodeTakenOut upper other (knownNonBlank "rebased"))
+
+        refusedStart world (starting "upper")
+            `shouldReturn` ( "state chief: item upper - the start would bring back the code of other, which was taken out of its branch"
+                           , ["state roadmap  # shows when other merged: start it then"]
+                           )
+
     it "a 10x at another Fuel than its own" $ \world -> do
         drafted world "log" "10x-engineer" (Branch "epic-log")
 
@@ -153,15 +172,7 @@ failedStart world session = do
 
 -- | The item @upper@, whose agent built on the open branch of @lower@ and ended.
 builtOnLower :: IORef World -> IO ()
-builtOnLower world = do
-    drafted world "lower" "engineer" lowerBranch
-    draftedOnLower world upperPull
-    tracking world (pushed lowerBranch lowerHead)
-    logsHere world (PrSeen lower firstPull lowerHead (blockedBy NotApproved))
-    succeeds world (starting "upper")
-    agentEnded world "s2" upperTop "upper" ["lower"]
-  where
-    upperTop = "/work/.claude/worktrees/chief-roadmap-upper"
+builtOnLower world = lowerInReview world >> upperBuilt world
 
 -- | The item @upper@, never started, which needs @lower@, whose PR is in another repository.
 lowerElsewhere :: IORef World -> IO ()
@@ -177,6 +188,3 @@ upperSeen :: IORef World -> Obstacle -> IO ()
 upperSeen world = logsHere world . PrSeen upper upperPull upperHead . blockedBy
   where
     upperHead = Sha "4444444444444444444444444444444444444444"
-
-blockedBy :: Obstacle -> Seen
-blockedBy = SeenUnmerged . Cannot . HasObstacle
