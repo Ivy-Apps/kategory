@@ -4,7 +4,7 @@ module App.E2E.TakeoverSpec (spec) where
 import App.E2E.Drive
 import App.E2E.Harness
 import App.Testlib.World (fixLines, longNote, nextAt, pageLines)
-import Control.Monad (void, when)
+import Control.Monad (void)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.Text (Text)
@@ -88,7 +88,7 @@ spec = stateSpec $ \bin hookBin -> do
 
 -- | Which hooks a harness fails to fire.
 data HooksOff = EveryHook | BindHook | NoHook
-    deriving stock (Bounded, Enum, Eq)
+    deriving stock (Bounded, Enum)
 
 {- | A run of this flow, handed over and taken over with these hooks off, gives
 its successor every page in order, then the step its predecessor stood at. With
@@ -107,9 +107,12 @@ reachesNextStep bin hookBin flow off =
             shell line = do
                 firing "route" (ranIn new Null line) `shouldReturn` []
                 printed <- succeeded =<< shellLine bin new line
-                when (off == NoHook) $
-                    firing "bind" (ranShellIn "s1" new Null (Text.unpack line) printed)
-                        `shouldReturn` []
+                case off of
+                    EveryHook -> pure ()
+                    BindHook -> pure ()
+                    NoHook ->
+                        firing "bind" (ranShellIn "s1" new Null (Text.unpack line) printed)
+                            `shouldReturn` []
                 pure printed
         run <- startedIn bin old (startOf repo flow)
         -- With no bind, only a takeover of its own tells the run which session led.
@@ -123,10 +126,13 @@ reachesNextStep bin hookBin flow off =
         void $ firing "resume" (sessionIn "s1" "startup" new)
         first <- shell ("state init --resume " <> run)
         second <- shell (last first)
-        when (off == NoHook) $ do
-            told <- Text.concat <$> firing "resume" (sessionIn "s1" "compact" new)
-            for_ ["page 3 is due: run state next", "state resume " <> run] $ \line ->
-                told `shouldSatisfy` (line `Text.isInfixOf`)
+        case off of
+            EveryHook -> pure ()
+            BindHook -> pure ()
+            NoHook -> do
+                told <- Text.concat <$> firing "resume" (sessionIn "s1" "compact" new)
+                for_ ["page 3 is due: run state next", "state resume " <> run] $ \line ->
+                    told `shouldSatisfy` (line `Text.isInfixOf`)
         printed <- (first :) <$> followedPages shell second
 
         map pageLines printed

@@ -3,7 +3,7 @@ module App.Shell.ChiefHoldSpec (spec) where
 
 import App.Testlib.ChiefWorld (heldActs, neverHeld)
 import App.Testlib.World
-import Control.Monad (replicateM_)
+import Control.Monad (replicateM, replicateM_)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef)
@@ -40,17 +40,37 @@ spec = describe "state chief with a page due, over the doubles" $ before newWorl
 
             notHeld ran
 
-    it "still holds the successor once its predecessor asked for every page" $ \world -> do
-        run <- onPageOne world
-        exported world "STATE_SESSION" "s2"
-        takenOverBy world "s2" Null run
-        exported world "STATE_SESSION" "s1"
-        replicateM_ 3 (succeeds world ["next"])
-        exported world "STATE_SESSION" "s2"
+    for_ heldActs $ \argv ->
+        it
+            ( "refuses "
+                <> Text.unpack (Text.unwords (take 4 argv))
+                <> " with the read error when the log cannot be read"
+            )
+            $ \world -> do
+                _ <- onPageOne world
+                editLog world appendUnread
 
-        ran <- state world merging
+                ran <- state world argv
 
-        ran `complainsOf` "page 2 of the handover"
+                fixLines ran.err `shouldBe` ["upgrade state"]
+                ran `complainsOf` "has an event this state cannot read"
+                notHeld ran
+
+    it
+        "still holds the successor when its predecessor read every page, then asked again"
+        $ \world -> do
+            run <- onPageOne world
+            pages <- replicateM 2 (called world ["next"])
+            map pageLines pages `shouldBe` [["page 2 of 3"], ["page 3 of 3"]]
+            exported world "STATE_SESSION" "s2"
+            takenOverBy world "s2" Null run
+            exported world "STATE_SESSION" "s1"
+            replicateM_ 3 (succeeds world ["next"])
+            exported world "STATE_SESSION" "s2"
+
+            ran <- state world merging
+
+            ran `complainsOf` "page 2 of the handover"
   where
     merging = ["chief", "merge", prUrl]
     notHeld ran = filter ("of the handover of run" `Text.isInfixOf`) ran.err `shouldBe` []

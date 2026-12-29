@@ -3280,7 +3280,8 @@ executeChief step = runExceptT $ do
     ExceptT (chiefStep step)
 
 {- | Refused while this session has a page of chief's run due. A session that
-leads no fleet run is let through: the act itself then says why it is refused.
+leads no fleet run, or whose log cannot be read, is let through: the act itself
+then says why it is refused.
 -}
 everyPageRead ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
@@ -3289,9 +3290,7 @@ everyPageRead = chiefRunHere >>= either (const . pure $ Right ()) (onLog noneDue
   where
     noneDue stamp run =
         ( []
-        , traverse_
-            (Left . pageFirst run.state.run (nextAt (worktreeOf run.state.start run.logged)))
-            (Handover.due stamp.session (keptLines run))
+        , traverse_ (Left . uncurry (pageFirst run.state.run)) (pageDueHere stamp run)
         )
 
 chiefStep :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
@@ -7650,9 +7649,13 @@ afterPages command =
         Ran (Right page) -> fromMaybe command page
   where
     dueOrRefused stamp run = maybe (Right (pageOf stamp run)) Left (untaken stamp run)
-    pageOf stamp run =
-        laterPage run.state.run (nextAt (worktreeOf run.state.start run.logged))
-            <$> Handover.due stamp.session (keptLines run)
+    pageOf stamp run = uncurry (laterPage run.state.run) <$> pageDueHere stamp run
+
+-- | The page of the run's takeover this session has due, after the shell line that prints it.
+pageDueHere :: Stamp -> Loaded -> Maybe (Text, Handover.PageDue)
+pageDueHere stamp run =
+    (nextAt (worktreeOf run.state.start run.logged),)
+        <$> Handover.due stamp.session (keptLines run)
 
 {- | A due page printed over this command, then logged. On a pipe it is refused
 once, as an agent may see a part of it; the call after that prints it.
