@@ -1123,7 +1123,8 @@ inLayer = \case
         , "Shared.Effects.Impl.Github"
         ]
     Commands ->
-        [ "App.Command"
+        [ "App.Argument"
+        , "App.Command"
         , "App.LineText"
         , "App.Render"
         , "App.Render.Mermaid"

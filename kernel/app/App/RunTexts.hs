@@ -29,7 +29,11 @@ import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (parentRun, principalShape)
 import Engine.Store.Upcast (Upcasts (..), typeOf, upcastFrom)
 import Facts.Notes.Api (NoteEvent (..))
-import Facts.Workgraph.Api (WorkgraphEvent (TaskMoved), statePr)
+import Facts.Workgraph.Api (
+    EpicMove (Readies),
+    WorkgraphEvent (EpicMoved, TaskMoved),
+    statePr,
+ )
 import Numeric.Natural (Natural)
 import Run.Codec (decoderOf)
 import Run.Event
@@ -110,7 +114,7 @@ runTexts logged =
     newestGoal = uncurry Goal . fmap verbatimText <$> lastMaybe (goalsOf kept)
 
 {- | The URLs a line names: the PR it reviews or goes on with, what a step wrote,
-a registered one, the PR a task moved with.
+a registered one, the PR a task moved with, an epic's final PR.
 -}
 linksIn :: Event -> [Text]
 linksIn = \case
@@ -121,6 +125,7 @@ linksIn = \case
     Took _ outcome -> foldMap (pure . urlText) (Fold.outcomeUrl outcome)
     OfNote (ArtifactLogged (Artifact.Url _ uri) _ _ _ _) -> [uriText uri]
     OfWorkgraph (TaskMoved _ moved) -> map urlText (toList (statePr moved))
+    OfWorkgraph (EpicMoved _ (Readies pr)) -> [urlText pr]
     _ -> []
   where
     heldIn = \case
@@ -180,4 +185,5 @@ textTypes =
         , "ticket.written"
         , "titled"
         , "task"
+        , "epic_ready"
         ]

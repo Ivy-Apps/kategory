@@ -14,7 +14,11 @@ import Engine.Run.Stored.Principal (
  )
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Upcast (shipped, versionOf)
-import Facts.Workgraph.Api (TaskState (InCi), WorkgraphEvent (TaskMoved))
+import Facts.Workgraph.Api (
+    EpicMove (Readies),
+    TaskState (InCi),
+    WorkgraphEvent (EpicMoved, TaskMoved),
+ )
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -55,7 +59,14 @@ import Shared.Stored.StepArtifact (
     Url (..),
     urlText,
  )
-import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, uri)
+import Shared.Testlib.Spelled (
+    absolutePath,
+    epicNamed,
+    oneLine,
+    run,
+    runId,
+    uri,
+ )
 import Shared.Testlib.TaskFixtures (refTo, ticketUrl)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -165,6 +176,7 @@ spec = describe "App.RunTexts" $ do
                , OfEngine (Titled (oneLine "the first title"))
                , OfEngine (Titled (oneLine "the title"))
                , OfWorkgraph (TaskMoved (refTo "t1") (InCi (Url taskPr)))
+               , OfWorkgraph (EpicMoved (epicNamed "chief") (Readies (Url epicPr)))
                ]
     textsOfEvery =
         RunTexts
@@ -176,7 +188,12 @@ spec = describe "App.RunTexts" $ do
             , answers = ["a choice", "my words", "my own"]
             , notes = [TopicNote "topic" "a note"]
             , links =
-                ["https://example.com/doc", draftUrl, "https://github.com/o/r/issues/1", taskPr]
+                [ "https://example.com/doc"
+                , draftUrl
+                , "https://github.com/o/r/issues/1"
+                , taskPr
+                , epicPr
+                ]
             , files = ["report.md"]
             }
     parent = runId "p4r3"
@@ -195,3 +212,6 @@ draftUrl = "https://github.com/o/r/pull/1"
 
 taskPr :: Text
 taskPr = "https://github.com/o/r/pull/9"
+
+epicPr :: Text
+epicPr = "https://github.com/o/r/pull/10"

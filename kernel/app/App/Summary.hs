@@ -27,9 +27,10 @@ import Engine.Run.Stored.Span (SpanEnding (..), SpanStart (..), toldWord)
 import Facts.Questions.Api (
     Above (..),
     Asking (..),
-    Decider (..),
+    Decider,
     Question (..),
     QuestionEvent (..),
+    isUsersWord,
  )
 import Numeric.Natural (Natural, minusNaturalMaybe)
 import Processes.Handover.Api (
@@ -167,10 +168,7 @@ decisionsIn kept =
 
 byUser :: Above -> Decider -> Bool
 byUser above decider = case above of
-    TheUser -> case decider of
-        InAgentSession -> True
-        UserSaid _ -> True
-        ByProof _ -> False
+    TheUser -> isUsersWord decider
     ParentRun _ -> False
     TheCaller -> False
 
@@ -195,12 +193,40 @@ agentRows run kept =
     ]
   where
     agentOf line = case line.event of
-        OfEngine (SpanStarted start) ->
-            Just (roleText start.role <> ", " <> endOf (SpanId line.seq))
-        OfEngine (Launched launch) ->
-            Just
-                ("launched " <> nonBlankText launch.title <> " in " <> repoText launch.repo)
-        _ -> Nothing
+        OfEngine event -> case event of
+            SpanStarted start ->
+                Just (roleText start.role <> ", " <> endOf (SpanId line.seq))
+            Launched launch ->
+                Just
+                    ("launched " <> nonBlankText launch.title <> " in " <> repoText launch.repo)
+            Started _ -> Nothing
+            Extended _ -> Nothing
+            Stopped _ -> Nothing
+            Reopened _ -> Nothing
+            Overridden _ _ -> Nothing
+            Refused _ -> Nothing
+            Restarted -> Nothing
+            WorkerHandedBack _ _ -> Nothing
+            AgentEnded _ -> Nothing
+            Voided _ _ -> Nothing
+            WorktreeMoved _ _ -> Nothing
+            SessionStarted _ -> Nothing
+            SpanEnded {} -> Nothing
+            SpanBound {} -> Nothing
+            Titled _ -> Nothing
+        OfFeedback _ -> Nothing
+        OfGap _ -> Nothing
+        OfNote _ -> Nothing
+        OfQuestion _ -> Nothing
+        OfRequirement _ -> Nothing
+        OfReview _ -> Nothing
+        OfWorkgraph _ -> Nothing
+        Took _ _ -> Nothing
+        HandedOver _ -> Nothing
+        Observed _ -> Nothing
+        SelfResumed _ -> Nothing
+        HandedOut _ -> Nothing
+        Chief _ -> Nothing
     endOf spanId = case snd <$> lastEnd kept spanId of
         Nothing -> "not ended"
         Just (WithHandback told _) -> "handed back " <> tokenWordText (toldWord told)

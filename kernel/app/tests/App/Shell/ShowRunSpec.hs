@@ -5,7 +5,27 @@ import App.Testlib.World
 import Data.IORef (IORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
+import Engine.Graph.Flow (AgentRole (..))
+import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
+import Engine.Run.Stored.Span (
+    SpanEnding (WithHandback),
+    SpanOrigin (Fresh),
+    TokenWord (ReadyWord),
+    Told (Told),
+    unreported,
+ )
+import Run.Event (Event (OfEngine))
+import Run.Testlib.SpanLines (agentBegan)
+import Shared.Stored.Id (SpanId (..))
+import Test.Hspec (
+    Spec,
+    before,
+    describe,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = describe "show <run> over the doubles" $ before newWorld $ do
@@ -24,6 +44,36 @@ spec = describe "show <run> over the doubles" $ before newWorld $ do
         pages <- pagesFrom world ["show", run <> ":2"]
         length pages `shouldSatisfy` (> 1)
         Text.concat (map bodyOf pages) `shouldBe` long
+
+    it "keeps an agent's pages as they were before its hand-back" $ \world -> do
+        run <- startedRun world
+        editLog world (appendEvent (agentBegan Fresh (AgentRole "researcher") long))
+        pages <- pagesFrom world ["show", run <> ":2"]
+        editLog world . appendEvent . OfEngine $
+            SpanEnded
+                (SpanId 2)
+                (WithHandback (Told ReadyWord) "READY it")
+                unreported
+                Nothing
+        rest <- pagesFrom world (foldMap nextPage (take 1 pages))
+        length rest `shouldSatisfy` (> 0)
+        rest `shouldBe` drop 1 pages
+
+    it "escapes a control character of a line" $ \world -> do
+        run <- startedRun world
+        succeeds world ["note", "--tier", "useful", "--topic", "traps", "red \ESC[2J"]
+        shown <- called world ["show", run <> ":2"]
+        shown `shouldContain` ["red \\x1b[2J"]
+
+    it "refuses a run the store lacks" $ \world -> do
+        refused <- state world ["show", "nope"]
+        (refused.code, refused.err)
+            `shouldBe` ( 2
+                       ,
+                           [ "state show: run nope - no such run in the run store, and state show alone prints the worktree's run"
+                           , "fix: state show"
+                           ]
+                       )
 
     it "refuses a page of a file, past the last page and past the log's end" $ \world -> do
         run <- startedRun world
@@ -48,7 +98,15 @@ spec = describe "show <run> over the doubles" $ before newWorld $ do
         pages <- pagesFrom world ["show", run <> ":2"]
         refused <- state world ["show", run]
         Text.concat (map bodyOf pages) `shouldBe` long
-        refused.code `shouldBe` 2
+        (refused.code, refused.err)
+            `shouldBe` ( 2
+                       ,
+                           [ "state show: run "
+                                <> run
+                                <> " has an event this state cannot read - seq 3, type no_such_event (schema_version 1)"
+                           , "fix: upgrade state"
+                           ]
+                       )
 
 long :: Text
 long = Text.replicate 6000 "0123456789"

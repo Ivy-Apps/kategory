@@ -632,7 +632,7 @@ import Shared.Github.Rest (
     RestResponse (..),
     RestResult (..),
  )
-import Shared.Show (jsonText, onOneLine, utf8Bytes)
+import Shared.Show (controlsEscaped, jsonText, onOneLine, utf8Bytes)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -7619,8 +7619,9 @@ file's stored bytes, once the store checked they hash to its key, go out as
 stored, in no encoding; any other line prints as "App.LineText" says. A file
 whose bytes were not stored exits 3 and a line no run stores 4. A voided line
 says so on stderr. In a run with a row this state cannot read, no line does, and
-an agent's hand-back is not known. All but a file prints in pages, from the log
-as it was at the cursor, so a later line changes no page.
+an agent's hand-back is not known. All but a file prints with its control
+characters escaped, in pages, from the log as it was at the cursor, so a later
+line changes no page.
 -}
 showLine ::
     (Shell es) => EventRef -> Maybe Cursor -> Eff es (Either Failure Text)
@@ -7629,7 +7630,11 @@ showLine ref cursor = runExceptT $ do
     let at = maybe end (.at) cursor
         paged text = except $ do
             withinLog command ref.run end (Just at)
-            pageOr command at cursor (Relay.Section Nothing (Text.lines text) :| [])
+            pageOr
+                command
+                at
+                cursor
+                (Relay.Section Nothing (Text.lines (controlsEscaped text)) :| [])
         row = paged =<< ExceptT (storedRow ref)
     whole <-
         lift $
@@ -7807,8 +7812,8 @@ noSuchRun run =
     Failure
         BadInput
         ("run " <> runIdText run)
-        "no such run in the run store"
-        (pure "state show names the worktree's run")
+        "no such run in the run store, and state show alone prints the worktree's run"
+        (pure "state show")
 
 {- | @state resume [<run>] [--page <n>@<seq>]@: a page of the packet a fresh
 agent takes the run up from, of the run named, else the run the session

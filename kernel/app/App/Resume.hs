@@ -34,6 +34,7 @@ import App.Command (
  )
 import App.Render (fuelBlock)
 import App.Route qualified as Route
+import App.RunTexts (fileName)
 import App.Show (
     LaterWords (..),
     answerLine,
@@ -212,7 +213,6 @@ import Shared.Stored.StepArtifact (
 import Shared.Stored.Text (Verbatim, oneLineText, verbatimText)
 import Shared.Stored.Tier (Tier (..), tierFlag, tierPriority, tierText)
 import Shared.Stored.Words (timeText, tshow)
-import System.FilePath (takeFileName)
 
 {- | A run's log as the packet reads it. The shell cuts the log at
 a cursor's line before it replays it, so this one log feeds every section.
@@ -705,7 +705,7 @@ bigMark = \case
 itemName :: ItemRef -> Text
 itemName = \case
     NoteItem _ note -> "note " <> quoted note.topic
-    FileItem _ file -> Text.pack (takeFileName (absPathText file.ref.path))
+    FileItem _ file -> fileName file
     UrlItem _ kind _ -> urlKindText kind
     SpanItem s -> "span " <> roleText s.role <> " " <> tshow s.spanId.spanSeq
 

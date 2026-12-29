@@ -29,17 +29,21 @@ spec = describe "showTarget" $ do
     it "refuses what names no run, part, line or page, with a show that runs" $
         map
             (either refusal (const Nothing) . typed)
-            [ ["r1", "note"]
+            [ ["h"]
+            , ["r1", "note"]
             , ["r1", "--page", "2@9"]
             , ["r1", "notes", "--page", "2"]
             , ["r1:4", "notes"]
             , ["r1:4", "--page", "0@9"]
+            , ["r1:4", "--page", "1@3"]
             ]
-            `shouldBe` [ Just (BadInput, "no part note", pure "state show r1")
+            `shouldBe` [ Just (BadInput, "no run id h", pure "state help")
+                       , Just (BadInput, "no part note", pure "state show r1")
                        , Just (BadInput, "--page 2@9 without a part", pure "state show r1")
                        , Just (BadInput, "--page 2", pure "state show r1 notes")
                        , Just (BadInput, "r1:4 with notes", pure "state show r1:4")
                        , Just (BadInput, "--page 0@9", pure "state show r1:4")
+                       , Just (BadInput, "--page 1@3", pure "state show r1:4")
                        ]
   where
     typed argv =
@@ -55,10 +59,15 @@ genTarget :: Gen ShowTarget
 genTarget =
     Gen.choice
         [ pure (SummaryOf run)
-        , PartOf run <$> Gen.enumBounded <*> Gen.maybe cursor
-        , LineOf . EventRef run <$> positive <*> Gen.maybe cursor
+        , PartOf run <$> Gen.enumBounded <*> Gen.maybe (cursorFrom 1)
+        , do
+            n <- Gen.integral (Range.linear 1 5000)
+            LineOf (EventRef run n) <$> Gen.maybe (cursorFrom n)
         ]
   where
     run = runId "r1"
-    cursor = Cursor . PageNo <$> positive <*> (LogPoint <$> positive)
-    positive = Gen.integral (Range.linear 1 5000)
+    -- A line's pages are cut where the log holds the line.
+    cursorFrom n =
+        Cursor . PageNo
+            <$> Gen.integral (Range.linear 1 5000)
+            <*> (LogPoint . (n +) <$> Gen.integral (Range.linear 0 5000))

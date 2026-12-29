@@ -247,6 +247,7 @@ library app
   import:          shared-properties
   hs-source-dirs:  app
   exposed-modules:
+    App.Argument
     App.Cli
     App.Command
     App.LineText

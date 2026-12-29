@@ -9,13 +9,21 @@ module App.ShowTarget (
     parseCursorOr,
 ) where
 
+import App.Argument (runId)
 import App.RunPart (Part, partCommand, partName, summaryCommand)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Processes.Handover.Api (Cursor, atCursor, parseCursor, storedLoad)
+import Processes.Handover.Api (
+    Cursor (..),
+    LogPoint (..),
+    atCursor,
+    parseCursor,
+    storedLoad,
+ )
 import Shared.Console (Exit (BadInput), Failure (..))
 import Shared.Stored.Fuel (choices, parseByNameAnyCase)
-import Shared.Stored.Id (EventRef, RunId, parseEventRef, parseRunId)
+import Shared.Stored.Id (EventRef (..), RunId, parseEventRef)
+import Shared.Stored.Words (tshow)
 
 -- | A summary is one page, so it takes no cursor.
 data ShowTarget
@@ -28,11 +36,14 @@ data ShowTarget
 showTarget :: Text -> Maybe Text -> Maybe Text -> Either Failure ShowTarget
 showTarget raw typedPart typedPage
     | Text.elem ':' raw = lineOf =<< orRefused badLine (parseEventRef raw)
-    | otherwise = runOf =<< orRefused badRun (parseRunId raw)
+    | otherwise = runOf =<< runId raw
   where
     lineOf ref = case typedPart of
-        Nothing -> LineOf ref <$> traverse (parseCursorOr (lineCommand ref)) typedPage
+        Nothing -> LineOf ref <$> traverse (pageOfLine ref) typedPage
         Just part -> Left (partOfLine ref part)
+    pageOfLine ref page = do
+        cursor <- parseCursorOr (lineCommand ref) page
+        if cursor.at.seq < ref.seq then Left (beforeLine ref page) else Right cursor
     runOf run = case (typedPart, typedPage) of
         (Nothing, Nothing) -> Right (SummaryOf run)
         (Nothing, Just page) -> Left (pageOfSummary run page)
@@ -45,7 +56,11 @@ showTarget raw typedPart typedPage
             ("line " <> raw)
             "a line is named <run:seq>, as state resume prints it"
             "state help"
-    badRun = refused ("no run id " <> raw) "see the run ids state help lists" "state help"
+    beforeLine ref page =
+        refused
+            ("--page " <> page)
+            ("its log point is before line " <> tshow ref.seq <> ", which the page is of")
+            (lineCommand ref Nothing)
     partOfLine ref part =
         refused
             (raw <> " with " <> part)

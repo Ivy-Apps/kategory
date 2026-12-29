@@ -58,6 +58,7 @@ module App.Command (
     roleFamilies,
 ) where
 
+import App.Argument (named, parsedOr, runId, usage)
 import App.Record (
     Args (..),
     Arity (..),
@@ -407,7 +408,6 @@ import Shared.Stored.Id (
     newSliceId,
     parseEventId,
     parseEventRef,
-    parseRunId,
     parseSessionId,
     runIdText,
     seamsShard,
@@ -1395,9 +1395,7 @@ commandInfo steps scope argv =
                     BadInput
                     (raw <> " with --find, --since or --until")
                     "those search past runs, and a <run> or <run:seq> names one"
-                    ( pure
-                        (either (const "state show <run>") targetCommand (showTarget raw part page))
-                    )
+                    (either (.fixes) (pure . targetCommand) (showTarget raw part page))
                 )
         (Nothing, Nothing, Just _, _) -> Left (lone "--since")
         (Nothing, Nothing, Nothing, Just _) -> Left (lone "--until")
@@ -3122,10 +3120,6 @@ namesCode raw = case Waiting.leadingQuestion raw of
     Just (Waiting.TypedQId _) -> False
     Nothing -> False
 
--- | The usage failure, with @state help@ as the fix.
-usage :: Text -> Text -> Failure
-usage what why = Failure BadInput what why (pure "state help")
-
 {- | @--tier@, optional to the grammar: a missing one is 'tierOf''s
 failure with a fix per tier, where optparse's would name none.
 -}
@@ -3164,10 +3158,6 @@ rerunWith added argv =
   where
     (subcommand, rest) = splitAt 1 argv
 
--- | A parse's value, else the usage failure: what is wrong, and why.
-parsedOr :: Text -> Text -> Maybe a -> Either Failure a
-parsedOr what why = maybe (Left (usage what why)) Right
-
 oneLine :: Text -> Either Failure OneLine
 oneLine raw =
     parsedOr
@@ -3186,16 +3176,6 @@ tieredNamed on raw = case tieredBy on raw of
                 ("--sweep-hit on a " <> raw <> " diff")
                 "only a docs-only diff is swept: drop --sweep-hit"
             )
-
-named :: Text -> (Text -> Maybe a) -> Text -> Either Failure a
-named what parse raw =
-    parsedOr
-        ("no " <> what <> " " <> raw)
-        ("see the " <> what <> "s state help lists")
-        (parse raw)
-
-runId :: Text -> Either Failure RunId
-runId = named "run id" parseRunId
 
 sliceIdOf :: Text -> Either Failure SliceId
 sliceIdOf raw = first (usage raw) (newSliceId raw)

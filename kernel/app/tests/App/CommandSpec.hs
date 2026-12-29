@@ -1769,6 +1769,9 @@ spec = describe "App.Command" $ do
             | option <- ["--find", "--since", "--until"]
             ]
                 `shouldBe` replicate 3 (Right (BadInput, pure "state show r1:4"))
+        it "refuses a search beside a bad part with the show of its run" $
+            ((.fixes) <$> refusal ["show", "r1", "note", "--find", "x"])
+                `shouldBe` Right (pure "state show r1")
 
     describe "show --page" $
         it "is refused where nothing prints in pages, with a show that runs" $

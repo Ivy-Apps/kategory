@@ -4,10 +4,19 @@ import App.RunPart (Part (..))
 import App.Summary
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (Link (..), Parent (..), Principal (..))
+import Engine.Run.Stored.Span (
+    SpanEnding (..),
+    SpanOrigin (Fresh),
+    TokenWord (ReadyWord),
+    Told (Told),
+    unreported,
+ )
 import Facts.Questions.Api (
     Above (..),
     Asker (..),
@@ -31,9 +40,10 @@ import Run.Testlib.EventGen (
     userSaid,
  )
 import Run.Testlib.LogLines (filed, logOf, noted, registered, start, started)
+import Run.Testlib.SpanLines (agentBegan)
 import Shared.Show (utf8Bytes)
 import Shared.Stored.Artifact qualified as Artifact
-import Shared.Stored.Id (SessionId (..))
+import Shared.Stored.Id (SessionId (..), SpanId (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (
@@ -60,10 +70,12 @@ spec :: Spec
 spec = describe "App.Summary" $ do
     describe "summary" $ do
         it "fits one page, whatever the log holds" . hedgehog $ do
-            events <- forAll (Gen.nonEmpty (Range.constant 1 40) genHeavy)
-            let shown = summary (logOf (started :| foldMap pure events))
+            events <-
+                forAll (Gen.choice [Gen.list (Range.constant 1 40) genHeavy, genEveryListFull])
+            let shown = summary (logOf (started :| events))
             annotate (Text.unpack shown)
             cover 20 "a list that says how many more" (" more: " `Text.isInfixOf` shown)
+            cover 20 "every list full" (Text.count " more: " shown == 4)
             assert (utf8Bytes shown <= pageLimit.count)
 
         it "shows a run's status, dates, title, links, goal, decisions, notes and files" $
@@ -162,6 +174,20 @@ spec = describe "App.Summary" $ do
             partOf Agents [launched]
                 `shouldBe` "agents:\nlaunched A title in o/r: state show r7f2:1\n"
 
+        it "says how each subagent ended, or that it has not" $
+            partOf
+                Agents
+                [ spawned "researcher"
+                , spawned "builder"
+                , spawned "fixer"
+                , ended 2 (WithHandback (Told ReadyWord) "READY it")
+                , ended 3 (NoHandback Nothing)
+                ]
+                `shouldBe` "agents:\n\
+                           \researcher, not ended: state show r7f2:1\n\
+                           \builder, handed back READY: state show r7f2:2\n\
+                           \fixer, ended with no hand-back: state show r7f2:3\n"
+
         it "lists every line, a voided one marked, with its links" $
             partOf
                 Events
@@ -190,6 +216,8 @@ spec = describe "App.Summary" $ do
                 (provenBy "a quote" (InstructedLine 3))
         ]
     asked text = asksText text question Design Itself
+    spawned role = agentBegan Fresh (AgentRole role) "Work."
+    ended n ending = OfEngine (SpanEnded (SpanId n) ending unreported Nothing)
     launched =
         OfEngine . Launched $
             AgentLaunch
@@ -219,7 +247,32 @@ genHeavy =
         , (1, filed . ("/work/" <>) . Text.unpack <$> heavy)
         ]
   where
-    heavy =
-        Text.replicate
-            <$> Gen.int (Range.constant 1 9_000)
-            <*> Gen.element ["x", "\ESC", "\x9b", "\\", "\128512", "word "]
+    heavy = genLong 1 9_000
+
+-- | More long rows of each list the summary holds than it has room for, under a long title and goal.
+genEveryListFull :: Gen [Event]
+genEveryListFull = do
+    title <- genLong 300 600
+    goal <- genLong 3_000 4_000
+    rows <- traverse rowOfEach [1 .. 30]
+    pure (OfEngine (Titled (oneLine title)) : goalTold goal : concat rows)
+  where
+    rowOfEach n = do
+        let qid = QId run n
+            numbered = (tshow n <>)
+        text <- genLong 500 800
+        url <- Text.replicate <$> Gen.int (Range.constant 100 300) <*> pure "u"
+        pure
+            [ asksText text qid Design Itself
+            , userAnswered qid (Other text)
+            , noted text
+            , filed ("/work/" <> Text.unpack (numbered text))
+            , moved (InCi (Url (numbered url)))
+            ]
+
+-- | One character, or word, this many times: some print longer than they are.
+genLong :: Int -> Int -> Gen Text
+genLong from to =
+    Text.replicate
+        <$> Gen.int (Range.constant from to)
+        <*> Gen.element ["x", "\ESC", "\x9b", "\\", "\128512", "word "]
