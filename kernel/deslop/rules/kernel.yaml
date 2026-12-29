@@ -75,6 +75,14 @@ rules:
     exclude: ["Engine/Store/**", "**/Testlib/**", "**/*Spec"]
     forbids: [{import: "Database/**"}]
     fix: Ask the store's effect (see .claude/rules/kernel-architecture.md)
+  # Upcast is left out: it takes the scopes off an event's name with Engine.Graph.Flow.
+  # The rule is transitive, so no other store module may import Upcast.
+  - id: the-store-knows-no-run
+    description: The store keeps rows. It reaches no run word, flow graph or plan of the engine, also not through another module
+    target: "Engine/Store/**"
+    exclude: ["Engine/Store/Upcast", "**/*Spec"]
+    forbids: [{import: "Engine/Run/**", transitive: true}, {import: "Engine/Graph/**", transitive: true}, {import: "Engine/Plan/**", transitive: true}]
+    fix: Take a row, and map the run to it where the store is called (see .claude/rules/kernel-architecture.md)
   - id: only-the-app-picks-effects
     description: Only the app chooses an implementation
     target: "**"

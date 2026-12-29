@@ -157,7 +157,10 @@ faults:
   - {rule: io-lives-in-effects-impl, add: {features/facts/gaps/Facts/Gaps/Workflows/Close.hs: [System.Process]}}
   - {rule: io-lives-in-effects-impl, add: {engine/Engine/Graph.hs: [Data.IORef]}}
   - {rule: only-the-store-names-sqlite, add: {engine/Engine/Graph.hs: [Database.SQLite.Simple]}}
-  - {rule: only-the-app-picks-effects, add: {features/facts/gaps/Facts/Gaps/Workflows/Close.hs: [Facts.Gaps.Effects.Impl.Asker]}}
+  - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Impl/Log.hs: [Engine.Run.Codec], engine/Engine/Run/Codec.hs: []}}
+  - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Log.hs: [Engine.Plan.Work], engine/Engine/Plan/Work.hs: []}}
+  - {rule: the-store-knows-no-run, add: {engine/Engine/Store/Effects/Impl/Log.hs: [Engine.Store.Upcast], engine/Engine/Store/Upcast.hs: [Engine.Graph.Flow], engine/Engine/Graph/Flow.hs: []}}
+  - {rule: only-the-app-picks-effects,add: {features/facts/gaps/Facts/Gaps/Workflows/Close.hs: [Facts.Gaps.Effects.Impl.Asker]}}
   - {rule: an-api-only-re-exports, add: {features/facts/gaps/Facts/Gaps/Api.hs: [Shared.Stored.Id]}}
   - {rule: data-is-lowest, add: {features/facts/gaps/Facts/Gaps/Data/Derived/State.hs: [Facts.Gaps.Logic.Words], features/facts/gaps/Facts/Gaps/Logic/Words.hs: []}}
   - {rule: logic-is-above-data-only, add: {features/facts/gaps/Facts/Gaps/Logic/Decide.hs: [Facts.Gaps.View.Lines]}}
