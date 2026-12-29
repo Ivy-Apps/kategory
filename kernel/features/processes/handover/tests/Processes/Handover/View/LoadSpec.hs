@@ -1,6 +1,7 @@
 module Processes.Handover.View.LoadSpec (spec) where
 
 import Engine.Graph.Flow (AgentRole (..))
+import Facts.Notes.Api (Instruction (..), InstructionKind (RuleInstruction))
 import Processes.Handover.Data.Derived.Packet
 import Processes.Handover.View.Load
 import Shared.Stored.Artifact (
@@ -12,20 +13,22 @@ import Shared.Stored.Artifact (
     sizeOf,
  )
 import Shared.Stored.Id (SpanId (..))
-import Shared.Testlib.Spelled (absolutePath, uri)
+import Shared.Testlib.Spelled (absolutePath, uri, verbatim)
 import Shared.Testlib.Spelled qualified as Spelled
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
 spec = describe "itemLoad" $ do
-    it "shows a note, a stored file and a span by the line that names each" $
-        map
+    it
+        "shows a note, a stored file, a span and an instruction by the line that names each"
+        $ map
             load
             [ NoteItem 2 (Note "traps" "cold cache")
             , file 3 Plan
             , SpanItem (Span (SpanId 4) (AgentRole "researcher") (Just 9) 8)
+            , InstructionItem 5 (Instruction RuleInstruction (verbatim "ask first") Nothing)
             ]
-            `shouldBe` ["state show r7f2:2", "state show r7f2:3", "state show r7f2:4"]
+            `shouldBe` map ("state show r7f2:" <>) ["2", "3", "4", "5"]
 
     it
         "reads a file whose bytes are not stored at its path, and names a URL as it is"

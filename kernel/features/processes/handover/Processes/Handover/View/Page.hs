@@ -19,6 +19,7 @@ module Processes.Handover.View.Page (
     parseCursor,
     resumeCommand,
     resumePage,
+    resumePages,
 ) where
 
 import Data.Foldable (find)
@@ -64,14 +65,25 @@ resumePage run cursor sections =
         (Right . printed)
         (pageAt cursor.page cut)
   where
-    -- The widest command is longer than 'lastPageLine', so its room fits both.
-    cut = pages (Bytes (printedBytes (commandOf widest))) sections
+    cut = resumePages run cursor.at sections
     printed page = pageText (under page) page
     under page = case placeOf page of
         Only -> []
         Before next -> [commandOf next]
         Last -> [lastPageLine]
-    commandOf page = resumeCommand (Just run) (Just Cursor {page, at = cursor.at})
+    commandOf = pageCommand run cursor.at
+
+{- | This run's packet at this point of its log, cut as 'resumePage' prints it.
+Sections cut alone end on the page they end on with more sections after them.
+-}
+resumePages :: RunId -> LogPoint -> NonEmpty Section -> NonEmpty Page
+resumePages run at =
+    -- The widest command is longer than 'lastPageLine', so its room fits both.
+    pages . Bytes . printedBytes $ pageCommand run at widest
+
+-- | The command that prints this page of the packet.
+pageCommand :: RunId -> LogPoint -> PageNo -> Text
+pageCommand run at page = resumeCommand (Just run) (Just Cursor {page, at})
 
 -- | What the last of several pages says under it.
 lastPageLine :: Text

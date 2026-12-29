@@ -12,7 +12,12 @@ import Engine.Run.Stored.Span (
     Told (..),
     unreported,
  )
-import Facts.Notes.Api (InstructionKind (..))
+import Facts.Notes.Api (
+    About (..),
+    Instruction (..),
+    InstructionKind (..),
+    NoteEvent (..),
+ )
 import Hedgehog (annotateShow, assert, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -22,7 +27,9 @@ import Run.Testlib.EventGen (told)
 import Run.Testlib.LogLines (line, noted, started)
 import Run.Testlib.SpanLines (agentBegan)
 import Shared.Stored.Id (EventRef (..), SpanId (..))
-import Shared.Testlib.Spelled (runId)
+import Shared.Stored.QId (QId (..))
+import Shared.Stored.Reply (Reply (..))
+import Shared.Testlib.Spelled (runId, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -45,6 +52,10 @@ spec = describe "App.LineText" $ do
     it "prints an instruction's text word for word" $
         lineText (line 2 (told RuleInstruction "Ask  me\nfirst."))
             `shouldBe` InWords "Ask  me\nfirst.\n"
+
+    it "names the question and the reply an instruction is about, after its text" $
+        lineText (line 2 relayed)
+            `shouldBe` InWords "Yes.\n(the reply to r7f2:3: \"Merge\")\n"
 
     it "prints a line that holds no such text as its row" $
         lineText (line 1 started) `shouldBe` AsRow
@@ -81,6 +92,14 @@ spec = describe "App.LineText" $ do
         | n <- [2, 3, 4]
         ]
             `shouldBe` [Just "line r7f2:2 is void: r7f2:3 voided it", Nothing, Nothing]
+
+-- | The user's words chief relayed on a question.
+relayed :: Event
+relayed =
+    OfNote
+        (Instructed (Instruction PermissionInstruction (verbatim "Yes.") about) Nothing)
+  where
+    about = Just (About (QId (runId "r7f2") 3) (Chose "Merge"))
 
 -- | What the span at line 2 shows, ended in these ways in turn.
 agent :: [SpanEnding] -> Text

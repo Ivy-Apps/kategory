@@ -323,11 +323,11 @@ A `state` lead (the top-level session or an `engineer`) enters handover
 mode at its warn limit: it spawns what is already recorded as owed, then
 nothing new but a researcher, lets the agents at work hand back, then runs
 `state note --tier core|useful|archive` and
-`state handover --reason context`, and each `fix:` line a refused handover
-prints. Handover mode may run past the warn limit. The top-level lead then
-ends its session as `state next` says: its line starts a successor session
-that takes the run on. If none starts, it asks the user to run
-`/<role> resume <run>` in a fresh session
+`state handover --reason context`, the last line of the list it prints first,
+and each `fix:` line a refused handover prints. Handover mode may run past
+the warn limit. The top-level lead then ends its session as `state next` says:
+its line starts a successor session that takes the run on. If none starts, it
+asks the user to run `/<role> resume <run>` in a fresh session
 ([RUN-LOOP](RUN-LOOP.md#resume-after-a-crash-or-a-lost-context)). An
 `engineer` hands back, and its caller resumes its run.
 

@@ -53,6 +53,7 @@ import Shared.Stored.QId (QId (..))
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (Repo (..), RunFlow (..), Sha (..))
+import Shared.Stored.Tier (Tier (Useful))
 import Shared.Testlib.Spelled (absolutePath, oneLine, runId, titled, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -320,6 +321,13 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                     , plan
                     }
                 === Right (Proven (Event.Proof (runId "f1") source smallPlans Nothing) permission)
+
+        it "still proves the answer once moved out of the core" $
+            permitted
+                planned
+                    { chief = permitting [saying PermissionInstruction, OfNote (Retiered 5 Useful)]
+                    }
+                `shouldBe` permitted planned
 
         it "is found whatever else the user said in the same words, until revoked"
             . hedgehog

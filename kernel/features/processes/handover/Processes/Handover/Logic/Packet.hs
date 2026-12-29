@@ -1,20 +1,17 @@
-{- | The resume packet's index (#651): every note, file, URL and span a run
-holds, each with its tier and its estimated cost in tokens, and the rules
-that read them: what is BIG, which span is still useful, and which core
-items push core over its soft budget. Pure, so the same log gives the same
-index; "App.Resume" prints it.
+{- | The resume packet's index (#651): every note, file, URL, instruction and
+span a run holds, each with its tier and its estimated cost in tokens, and the
+rules that read them: what is BIG and which span is still useful. Pure, so the
+same log gives the same index; "App.Resume" prints it.
 -}
 module Processes.Handover.Logic.Packet (
     cost,
     textCost,
     fileCost,
     bigCutoff,
-    coreBudget,
     big,
     spanTier,
     index,
     coreTokens,
-    overBudget,
     digestLabel,
 ) where
 
@@ -25,7 +22,7 @@ import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Engine.Run.Stored.Span (SpanStart (..), closingText)
-import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Api (Instruction (..), NoteEvent (..))
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Derived.Packet (
     Cost (..),
@@ -51,18 +48,20 @@ import Shared.Stored.Artifact (
     newest,
  )
 import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
+import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Tier (Tier (..))
 
 {- | Every item of the run's kept lines (voided ones out), by tier, then by
-seq. A note's and an artifact's tier is the fold's ('Run.State.tiers'
-holds every live one); a span's is 'spanTier''s. A digest lists under its
+seq. A note's, an artifact's and an instruction's tier is the fold's
+('Run.State.tiers' holds every live one, so a replaced instruction is no
+item); a span's is 'spanTier''s. A digest lists under its
 source, whatever its own tier, and not again on its own ('digestsOf').
 -}
 index :: Map Natural Tier -> [Envelope] -> [Item]
 index tiers kept =
     sortOn
         (\item -> (item.tier, itemSeq item.ref))
-        (notes <> files <> urls <> spans)
+        (notes <> files <> urls <> instructions <> spans)
   where
     tiered n = Map.lookup n tiers
     notes =
@@ -86,6 +85,16 @@ index tiers kept =
         [ Item (UrlItem n kind uri) tier Unsized []
         | (n, Url kind uri) <- artifactsOf kept
         , Just tier <- [tiered n]
+        ]
+    instructions =
+        [ Item
+            (InstructionItem line.seq instruction)
+            tier
+            (Sized (textCost (verbatimText instruction.text)))
+            []
+        | line <- kept
+        , OfNote (Instructed instruction _) <- [line.event]
+        , Just tier <- [tiered line.seq]
         ]
     spans =
         [ Item (SpanItem s) (spanTier handedOver s) (Sized (cost s.bytes)) []
@@ -155,22 +164,6 @@ spansIn kept =
     , let end = lastEnd kept spanId
     ]
 
-{- | The core notes and files to demote to bring core, these kernel facts'
-tokens and every core item, under 'coreBudget': largest first, until the
-rest fits. Kernel facts are never named, and an unsized item frees nothing.
--}
-overBudget :: Tokens -> [Item] -> [Item]
-overBudget facts items =
-    map fst . takeWhile ((> coreBudget.tokenCount) . snd) $ zip largestFirst totals
-  where
-    largestFirst =
-        sortOn
-            (Down . tokensOf)
-            [item | item <- items, item.tier == Core, Sized _ <- [item.cost]]
-    tokensOf item = costTokens item.cost
-    -- What core costs before each demotion, those before it done.
-    totals = scanl (-) (coreTokens facts items).tokenCount (map tokensOf largestFirst)
-
 -- | What core costs to load: these kernel facts' tokens and every core item.
 coreTokens :: Tokens -> [Item] -> Tokens
 coreTokens facts items =
@@ -203,12 +196,6 @@ same log prints the same packet. A first guess, to tune after a real resume.
 -}
 bigCutoff :: Tokens
 bigCutoff = Tokens 10000
-
-{- | Core's soft budget: past it the packet still prints all of core, then
-names what to demote. A first guess, like 'bigCutoff'.
--}
-coreBudget :: Tokens
-coreBudget = Tokens 10000
 
 big :: Tokens -> Bool
 big tokens = tokens > bigCutoff

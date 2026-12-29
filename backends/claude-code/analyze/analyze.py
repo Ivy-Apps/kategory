@@ -1119,9 +1119,9 @@ def record_result(
 
 # What `state` prints on stderr when it refuses a step, failureText in
 # kernel/app/App/Command.hs:
-# `state <sub>: what - why`, then what it shows (the handover's index, any
-# lines), then one `fix: ...` line per alternative, all one refusal. A
-# `| tail -1` keeps only the last fix line.
+# `state <sub>: what - why`, then what it shows (any lines, such as the index
+# in an older session's refused handover), then one `fix: ...` line per
+# alternative, all one refusal. A `| tail -1` keeps only the last fix line.
 STATE_REFUSAL = re.compile(
     r"""
     ^(?:(state\ [a-z-]+:\ .*)\n
