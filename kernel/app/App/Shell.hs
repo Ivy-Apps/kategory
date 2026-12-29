@@ -125,7 +125,7 @@ import App.Route (
     stateCalls,
  )
 import App.Route qualified as Route
-import App.RunPart (Part, partCommand)
+import App.RunPart (Part, partCommand, summaryCommand)
 import App.Search qualified as Search
 import App.Show (
     BriefRefusal (..),
@@ -3223,7 +3223,7 @@ execute steps = \case
     RelayEnded run -> saying $ relayEnded run
     RelayAwait wait seconds -> relayAwait wait seconds
     ShowStored target -> saying $ case target of
-        SummaryOf run -> fmap summary <$> wholeLog run
+        SummaryOf run -> showSummary run
         PartOf run part cursor -> showPart run part cursor
         LineOf ref cursor -> showLine ref cursor
     ChangeGap ref change -> saying $ changeGap ref change
@@ -3957,23 +3957,26 @@ replayedRun run = (>>= fmap snd . replayed run) <$> wholeLog run
 
 -- | The run's whole log, read without the lock: one that does not read, or holds nothing, refuses.
 wholeLog :: (Log :> es) => RunId -> Eff es (Either Failure (NonEmpty Envelope))
-wholeLog run = fmap snd <$> logUntil (resumeCommand (Just run)) run Nothing
+wholeLog run =
+    fmap snd <$> logUntil (noSuchRun run) (resumeCommand (Just run)) run Nothing
 
 {- | The run's lines up to this one, else all, and the last one's number, read
 in one statement without the lock. It is cut before any line is read: a line
 this state cannot read refuses only when the cut keeps it. The command prints
 at a cursor what the lines are read for: a line past the last is refused with it.
+A run with no lines is refused as given.
 -}
 logUntil ::
     (Log :> es) =>
+    Failure ->
     (Maybe Cursor -> Text) ->
     RunId ->
     Maybe LogPoint ->
     Eff es (Either Failure (LogPoint, NonEmpty Envelope))
-logUntil command run point =
+logUntil absent command run point =
     Log.readUntil run ((.seq) <$> point) <&> \stored' -> do
         stored <- Bifunctor.first (unreadRefusal run) stored'
-        logged <- maybe (Left (noSuchRun run)) Right (nonEmpty stored.events)
+        logged <- maybe (Left absent) Right (nonEmpty stored.events)
         let end = LogPoint stored.rows
         withinLog command run end point
         pure (end, logged)
@@ -7702,15 +7705,26 @@ showLine ref cursor = runExceptT $ do
             "a file goes out whole, as stored, in no pages"
             (pure (command Nothing))
 
+-- | @state show <run>@: one page about any run, one that no longer replays too.
+showSummary :: (Log :> es) => RunId -> Eff es (Either Failure Text)
+showSummary run =
+    fmap (summary . snd)
+        <$> logUntil (noRunToShow run) (const (summaryCommand run)) run Nothing
+
 -- | @state show <run> <part>@: a page of that part of any run, one that no longer replays too.
 showPart ::
     (Log :> es) => RunId -> Part -> Maybe Cursor -> Eff es (Either Failure Text)
 showPart run part cursor =
-    logUntil command run ((.at) <$> cursor) <&> \stored -> do
+    logUntil (noRunToShow run) command run ((.at) <$> cursor) <&> \stored -> do
         (at, logged) <- stored
         pageOr command at cursor (partSections part logged)
   where
     command = partCommand run part
+
+-- | 'noSuchRun' for @state show@, which also prints a run nobody names.
+noRunToShow :: RunId -> Failure
+noRunToShow =
+    noSuchRunAnd ", and state show alone prints the worktree's run"
 
 -- | The row of this seq as @state dump@ prints it, of any type or version.
 storedRow :: (Log :> es) => EventRef -> Eff es (Either Failure Text)
@@ -7841,11 +7855,15 @@ dumpText :: [Text] -> Text
 dumpText = foldMap (<> "\n")
 
 noSuchRun :: RunId -> Failure
-noSuchRun run =
+noSuchRun = noSuchRunAnd ""
+
+-- | The refusal of a run the store lacks, its reason ending in this.
+noSuchRunAnd :: Text -> RunId -> Failure
+noSuchRunAnd more run =
     Failure
         BadInput
         ("run " <> runIdText run)
-        "no such run in the run store, and state show alone prints the worktree's run"
+        ("no such run in the run store" <> more)
         (pure "state show")
 
 {- | @state resume [<run>] [--page <n>@<seq>]@: a page of the packet a fresh
@@ -7883,7 +7901,8 @@ resumeInput ::
     (Shell es) =>
     RunId -> Maybe LogPoint -> Eff es (Either Failure (LogPoint, Resume.Input))
 resumeInput run point = runExceptT $ do
-    (end, logged) <- ExceptT (logUntil (resumeCommand (Just run)) run point)
+    (end, logged) <-
+        ExceptT (logUntil (noSuchRun run) (resumeCommand (Just run)) run point)
     (_, state) <-
         except
             (Bifunctor.first (maybe id (cutUnreplayed run) point) (replayed run logged))

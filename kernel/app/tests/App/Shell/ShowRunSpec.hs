@@ -75,6 +75,22 @@ spec = describe "show <run> over the doubles" $ before newWorld $ do
                            ]
                        )
 
+    it
+        "says what state show alone prints for a part of a run the store lacks, and no other command does"
+        $ \world -> do
+            part <- state world ["show", "nope", "notes"]
+            others <-
+                traverse
+                    (state world)
+                    [["dump", "nope"], ["resume", "nope"], ["init", "--resume", "nope"]]
+            take 1 part.err
+                `shouldBe` [ "state show: run nope - no such run in the run store, and state show alone prints the worktree's run"
+                           ]
+            [ (refused.code, filter (Text.isInfixOf "state show alone") refused.err)
+              | refused <- others
+              ]
+                `shouldBe` [(2, []), (2, []), (2, [])]
+
     it "refuses a page of a file, past the last page and past the log's end" $ \world -> do
         run <- startedRun world
         putFile world "/work/a.md" "bytes"
