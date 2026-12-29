@@ -1136,6 +1136,7 @@ library shared-tests
   other-modules:
     Shared.BackoffSpec
     Shared.Effects.ClockSpec
+    Shared.Effects.ConsoleSpec
     Shared.Effects.FileSystemSpec
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec

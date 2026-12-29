@@ -58,6 +58,7 @@ import Shared.Stored.StepArtifact (
     shellPath,
  )
 import Shared.Stored.Words (timeText, tshow)
+import Shared.Testlib.Doubles.Console (Stdout (..))
 import Shared.Testlib.Spelled (absolutePath, epicNamed)
 import Shared.Testlib.TaskFixtures (plainTask, roundTask, taskAddArgs)
 import System.FilePath ((</>))
@@ -2327,6 +2328,18 @@ spec = describe "state over the doubles" $ do
                                        , Just
                                             ("state hook resume: " <> said <> "\nfix: " <> fix <> "\n")
                                        )
+
+        describe "a stdout on a full disk" $
+            it "fails the call, exit 1 with why, and keeps the run it logged first" $ \world -> do
+                modifyIORef' world (\w -> w {stdoutTo = ToFullDisk})
+
+                started <- state world ["init", "--notes", Text.pack notes]
+
+                (started.code, started.out) `shouldBe` (1, [])
+                started.err `shouldSatisfy` any ("resource exhausted" `Text.isInfixOf`)
+                modifyIORef' world (\w -> w {stdoutTo = ToFile})
+                shown <- state world ["show"]
+                shown.code `shouldBe` 0
 
         describe "render" $ do
             it "prints a block of the flow without a run" $ \world -> do

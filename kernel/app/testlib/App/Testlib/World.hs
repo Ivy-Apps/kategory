@@ -247,7 +247,7 @@ import App.Store.Log qualified as RunLog
 import App.Testlib.Doubles.Log (runLogInMemory)
 import App.Testlib.PrintedPr (printedPr)
 import App.Testlib.SlotFill (filler)
-import Control.Monad (void, (<=<), (>=>))
+import Control.Monad (guard, void, (<=<), (>=>))
 import Control.Monad qualified as Monad (when)
 import Data.Aeson (
     Object,
@@ -266,6 +266,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (for_, traverse_)
+import Data.Functor (($>))
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (find, isPrefixOf, unsnoc)
 import Data.List.NonEmpty (nonEmpty)
@@ -281,6 +282,7 @@ import Data.Word (Word8)
 import Effectful (Eff, runPureEff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
+import Effectful.Exception (handleJust)
 import Effectful.State.Static.Local (runState)
 import Engine.Graph.Flow (AgentRole (..), roleText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
@@ -348,6 +350,8 @@ import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Commands (Slot)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Shared.Effects.Clock (Clock (..))
+import Shared.Effects.Console (Console)
+import Shared.Effects.Console qualified as Console
 import Shared.Effects.Git (Git, Since (..))
 import Shared.Effects.Github (RateLimit (..))
 import Shared.Github.GraphQl (GraphQl)
@@ -369,7 +373,11 @@ import Shared.Stored.StepArtifact (
 import Shared.Stored.StepArtifact qualified as Task (Task (flow))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Clock (runClockFake)
-import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
+import Shared.Testlib.Doubles.Console (
+    Stdout (..),
+    Streams (..),
+    runConsoleCaptured,
+ )
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
 import Shared.Testlib.Doubles.FileSystem (Disk (..), runFileSystemInMemory)
 import Shared.Testlib.Doubles.Git (
@@ -410,6 +418,7 @@ import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (splitDirectories, (</>))
+import System.IO.Error (isFullError)
 import Test.Hspec (
     Expectation,
     HasCallStack,
@@ -424,6 +433,8 @@ counted: each changes one line, as the e2e's do.
 -}
 data World = World
     { env :: Map String String
+    , stdoutTo :: Stdout
+    -- ^ What every call's stdout goes to.
     , disk :: Disk
     , runs :: Runs
     -- ^ The run store's runs, apart from the disk as the real store's are.
@@ -484,6 +495,7 @@ newWorld = do
             { env =
                 Map.fromList
                     [("STATE_STEPS", stepsPath), ("STATE_ROLES", rolesFile), ("HOME", "/home")]
+            , stdoutTo = ToFile
             , disk =
                 Disk
                     { files = Map.fromList [(stepsPath, steps), (rolesFile, roles)]
@@ -556,7 +568,7 @@ run ::
     (forall es. (Shell.Shell es) => Eff es ExitCode) ->
     IO Ran
 run world input program = atomicModifyIORef' world $ \w ->
-    let ((code, streams), after) = withDoubles input program w
+    let ((code, streams), after) = withDoubles input (endedByFullDisk program) w
      in ( after
         , Ran
             (exitNumber code)
@@ -568,6 +580,13 @@ run world input program = atomicModifyIORef' world $ \w ->
     exitNumber = \case
         ExitSuccess -> 0
         ExitFailure n -> n
+
+{- | The program, ended as the runtime ends a process whose stdout is on a full
+disk: the error on stderr, exit 1. What it did before that stays done.
+-}
+endedByFullDisk :: (Console :> es) => Eff es ExitCode -> Eff es ExitCode
+endedByFullDisk = handleJust (\e -> e <$ guard (isFullError e)) $ \e ->
+    Console.err (tshow e <> "\n") $> ExitFailure 1
 
 -- | A shell program run in the world, as a call runs it but for its streams: what it returns.
 inWorld :: IORef World -> (forall es. (Shell.Shell es) => Eff es a) -> IO a
@@ -590,7 +609,7 @@ withDoubles input program w =
             ) =
                 runPureEff
                     . runClockFake w.clock
-                    . runConsoleCaptured input
+                    . runConsoleCaptured w.stdoutTo input
                     . runEnvironmentGiven w.env
                     . runState w.disk
                     . runState w.checkouts
@@ -823,11 +842,17 @@ nextIn top = "next: cd " <> Text.pack top <> " && state next"
 ownWorktreeNamed :: Text -> Maybe Text
 ownWorktreeNamed = Text.stripPrefix "next: cd " >=> Text.stripSuffix " && state next"
 
--- | The arguments of the @state@ command under a page of a packet, none under the last.
+{- | The arguments of the @state@ command under a page of a packet, none under
+the last. A takeover's pages end in @cd <worktree> && state next@, the last too.
+-}
 nextPage :: [Text] -> [Text]
-nextPage page = case Text.words . snd <$> unsnoc page of
+nextPage page = case Text.words . command . snd <$> unsnoc page of
     Just ("state" : argv) -> argv
     _ -> []
+  where
+    command line
+        | "cd " `Text.isPrefixOf` line = snd (Text.breakOnEnd " && " line)
+        | otherwise = line
 
 -- | A fleet run started here, bound to no session.
 startedFleet :: IORef World -> IO Text
