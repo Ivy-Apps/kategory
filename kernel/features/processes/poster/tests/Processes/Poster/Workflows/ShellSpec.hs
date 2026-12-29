@@ -55,7 +55,11 @@ import Processes.Poster.Testlib.GithubFake (
  )
 import Shared.Stored.StepArtifact (Sha, parseSha, shaText)
 import Shared.Testlib.Doubles.Clock (runClockFake)
-import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
+import Shared.Testlib.Doubles.Console (
+    Stdout (ToFile),
+    Streams (..),
+    runConsoleCaptured,
+ )
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
 import Shared.Testlib.Doubles.FileSystem (Disk (..), runFileSystemInMemory)
 import Shared.Testlib.Doubles.Random (runRandomFixed)
@@ -274,7 +278,7 @@ runPoster env faults before plan argv =
                 . runState disk
                 . runFileSystemInMemory
                 . runClockFake midnight
-                . runConsoleCaptured ""
+                . runConsoleCaptured ToFile ""
                 . runEnvironmentGiven env
                 . runRandomFixed (repeat 0)
                 . runGitHubFake faults before
