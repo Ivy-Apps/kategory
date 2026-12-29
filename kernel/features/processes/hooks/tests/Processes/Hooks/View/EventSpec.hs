@@ -482,7 +482,7 @@ spec = do
 
             it "refuses an afterTool with no output, as the contract requires one" $
                 parseHookEvent (encodeObject (KeyMap.delete "output" (afterToolFields "shell")))
-                    `shouldSatisfy` isLeft
+                    `shouldBe` Left "Error in $: key \"output\" not found"
 
             it "tells an input that is no object, or left out, before a tool as after it" $
                 [ parseHookEvent (encodeObject (change whole))
@@ -503,10 +503,6 @@ spec = do
                             , Left "Error in $: key \"input\" not found"
                             ]
                         )
-
-            it "tells an output left out" $
-                parseHookEvent (encodeObject (KeyMap.delete "output" (afterToolFields "shell")))
-                    `shouldBe` Left "Error in $: key \"output\" not found"
 
             it "tells an unknown tool before a bad output, and a bad input before the tool" $
                 map
