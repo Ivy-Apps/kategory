@@ -18,6 +18,7 @@ pull request. One `nix run`, nothing to clone.
 | [docs/KATEGORY.md](docs/KATEGORY.md) | Install, update, OpenCode and the disclaimer |
 | [docs/harness/README.md](docs/harness/README.md) | How the harness works and why |
 | [docs/adr/](docs/adr/) | Architecture decisions |
+| [docs/ologs/](docs/ologs/) | Ologs: one picture per question about how something works |
 
 ## Directory Structure
 
@@ -35,7 +36,7 @@ tools/          - checks and build helpers for any project
 modules/        - Home Manager modules a host imports
 shells/         - dev shells
 deslop/         - architecture rules
-docs/           - harness docs and ADRs
+docs/           - harness docs, ADRs and ologs
 ```
 
 ## Common Commands

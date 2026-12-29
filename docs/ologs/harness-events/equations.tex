@@ -1,0 +1,18 @@
+\begin{array}{c}
+\text{solid box: a type} \\[6pt]
+\texttt{::}\ \text{ its Haskell type} \qquad =\ \text{ how it is computed} \\[6pt]
+\text{under an arrow: its function} \\[24pt]
+\textbf{The run state is computed from the log} \\[8pt]
+\mathrm{fold} = \mathrm{foldM}\ \mathrm{append} \\[10pt]
+\mathrm{replay} = \mathrm{fold} \circ \mathrm{fst} \circ \mathrm{unvoided} \\[8pt]
+\text{The first event, Started, gives the first state.} \\[24pt]
+\textbf{An observation is saved but changes no state} \\[8pt]
+\mathrm{append}\ s\ (\mathrm{Observed}\ o) = \mathrm{Right}\ s \\[8pt]
+\text{Only its id joins the set of ids seen.} \\[24pt]
+\textbf{Law: fold in two parts = fold in one go} \\[8pt]
+\mathrm{fold}\ a : \mathrm{RunState} \to \mathrm{Either}\ \mathrm{Refusal}\ \mathrm{RunState} \\[10pt]
+\mathrm{fold}\ (a \mathbin{\texttt{<>}} b) = \mathrm{fold}\ a \mathbin{\texttt{>=>}} \mathrm{fold}\ b \\[10pt]
+\mathrm{fold}\ [\,] = \mathrm{pure} \\[10pt]
+\text{Exception: a void in } b \text{ cancels an event in } a. \\[4pt]
+\text{Then replay the whole log.}
+\end{array}

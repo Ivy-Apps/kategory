@@ -1,0 +1,39 @@
+title: "How does a lead use many workers without losing track of any?" {class: title; near: top-center}
+
+sl: "a slice\n:: Slice\none small job of the plan" {class: type}
+ad: "a next action\n:: Advice\naction = Spawn role slice\nprompt = the task text" {class: type}
+bf: "a brief\n:: Text\nthe task and its slice id" {class: type}
+sp: "a spawn call\n:: Spawn\n= Spawn role brief" {class: type}
+wk: "a worker agent\nstarts with a fresh context\ndoes one small job" {class: type}
+cmd: "a record by hand\n= state slice spawned id\nif the hook missed" {class: type}
+se: "a start event\n:: Event\n= SliceMoved id (WorkerSent v)" {class: type}
+rs: "a run state\n:: RunState\nthis worker is at work:\nlife = Runs" {class: type}
+hb: "a hand-back\n:: Text\nthe worker's last message\nline 1 says how it ended" {class: type}
+oc: "an outcome\n:: SliceEnding\n= BriefDone, BriefFailed\nor BriefHandedOver" {class: type}
+ee: "an end event\n:: Event\n= SliceMoved id\n(WorkerEnded v outcome)" {class: type}
+ns: "a newer run state\n:: RunState\nthis worker has ended:\nlife = Over v ending" {class: type}
+qu: "a question, if any\n:: Maybe Question\na worker cannot ask the user" {class: type}
+an: "a rule for who answers\n:: Maybe Rule\nthe lead, or it goes up\nas far as the user" {class: type}
+cr: "a child run\n:: Child\na big job with its own lead" {class: type}
+ld: "a lead agent with many workers\nits context holds hand-backs,\nnot the work" {class: type}
+nx: "a new next action\n:: Advice\nmerge, retry or spawn again" {class: type}
+
+sl -> ad: "is ready, so it gets" {class: aspect}
+ad -> bf: "gives the task for\n.prompt" {class: aspect}
+bf -> sp: "is the prompt of" {class: aspect}
+sp -> wk: "starts" {class: aspect}
+sp -> cmd: "can be written as" {class: aspect}
+sp -> se: "is logged\nby a hook as\nsliceSent" {class: aspect}
+cmd -> se: "logs the same" {class: aspect}
+se -> rs: "is folded into\nappend" {class: aspect}
+wk -> hb: "ends with" {class: aspect}
+hb -> oc: "is parsed into\nsliceEnding" {class: aspect}
+oc -> ee: "is logged by hook\nor by hand in\nWorkerEnded v" {class: aspect}
+rs -> ns: "is the state before" {class: aspect}
+ee -> ns: "is folded into\nappend" {class: aspect}
+ns -> nx: "is read to give\nadvise" {class: aspect}
+nx -> ld: "is done by" {class: aspect}
+hb -> qu: "carries" {class: aspect}
+qu -> an: "is looked up to get\nfmap (authority Lead . kind)" {class: aspect}
+an -> nx: "once answered, leads to" {class: aspect}
+cr -> ld: "hands back to" {class: aspect}
