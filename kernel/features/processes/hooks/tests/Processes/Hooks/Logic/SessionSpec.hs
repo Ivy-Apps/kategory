@@ -181,6 +181,7 @@ spec = describe "the hooks" $ do
 
     describe "a session start" $ do
         let childAtWork = tenXAt (plainTask "t1" [] :| []) [OfWorkgraph (Spawned (childOf "c1" "t1"))]
+            restartAfter logged = restartAtBind steps (Just (SessionId "s")) logged childAtWork
         it "records a restart when a fresh or resumed session lost an agent at work" $
             map (\source -> restartOf steps source childAtWork) [Startup, Resumed]
                 `shouldBe` [Just (OfEngine Restarted), Just (OfEngine Restarted)]
@@ -223,25 +224,24 @@ spec = describe "the hooks" $ do
             "records a restart at a bind that lost an agent at work: the run's first or a new session's, not the same session's"
             $ do
                 let boundBy session = [inSession session (line 1 (sessionBegun (ByInit Nothing)))]
-                    restartAfter logged = restartAtBind steps (Just (SessionId "s")) logged childAtWork
                 map restartAfter [[], boundBy (SessionId "s0"), boundBy (SessionId "s")]
                     `shouldBe` [Just (OfEngine Restarted), Just (OfEngine Restarted), Nothing]
 
         it
-            "records a restart unless the caller took the run over last, with a bind or none"
+            "records a restart unless the caller is the last named session to take the run over, with a bind or none"
             $ do
                 let boundThenTaken binder taker =
                         [ inSession (SessionId binder) (line 1 (sessionBegun (ByInit Nothing)))
                         , maybe id (inSession . SessionId) taker (line 2 (HandedOut TakenOver))
                         ]
-                    restartAfter logged = restartAtBind steps (Just (SessionId "s")) logged childAtWork
                 map
                     restartAfter
                     [ boundThenTaken "s0" (Just "s")
                     , boundThenTaken "s" (Just "s0")
                     , boundThenTaken "s" Nothing
+                    , boundThenTaken "s0" Nothing
                     ]
-                    `shouldBe` [Nothing, Just (OfEngine Restarted), Just (OfEngine Restarted)]
+                    `shouldBe` [Nothing, Just (OfEngine Restarted), Nothing, Just (OfEngine Restarted)]
 
 -- | Whether this caller must take the run over, after these sessions logged these events.
 heldAfter :: Maybe Text -> [(Maybe Text, Event)] -> Bool

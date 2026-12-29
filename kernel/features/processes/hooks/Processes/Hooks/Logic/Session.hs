@@ -14,7 +14,7 @@ module Processes.Hooks.Logic.Session (
 
 import Control.Monad (guard)
 import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isJust, listToMaybe)
 import Engine.Graph.Step (SomeOutcome (..))
 import Engine.Run.Stored.Event (EngineEvent (Restarted), Session (..))
 import Engine.Run.Stored.Span (Model)
@@ -155,12 +155,14 @@ restartOf steps source state = case source of
 {- | What a bind by @state init@ ('initSession') records beside its session: a
 new session lost the run's agents at work, as a fresh start does. A successor
 in the session that took the run over last ('lastTaker', from its kept lines),
-by a bind or with none, lost none: they live on in that session.
+by a bind or with none, lost none: they live on in that session. A takeover
+that names no session tells nothing, so the last one that names its session
+counts.
 -}
 restartAtBind ::
     Steps -> Maybe SessionId -> [Envelope] -> RunState -> Maybe Event
 restartAtBind steps session logged state = do
-    guard (lastTaker logged /= session)
+    guard (lastTaker (filter (isJust . (.session)) logged) /= session)
     restartOf steps Startup state
 
 -- | The agents the run's lead sent that are at work: a step's workers, then the child leads of its fan-outs.
