@@ -1,5 +1,7 @@
 -- | A chief and the run that handed it an approved PR, over the doubles, and GitHub as it changes.
 module App.Testlib.ChiefWorld (
+    heldActs,
+    neverHeld,
     handedOver,
     handedOverThen,
     otherRun,
@@ -309,3 +311,43 @@ onHead sha = onPulls (\pr -> PullFacts sha pr.stage)
 
 onPulls :: (PullFacts -> PullFacts) -> GitHub -> GitHub
 onPulls f hub = hub {pulls = Map.map f hub.pulls}
+
+-- | A call of each chief command that waits until its session has every page of a handover.
+heldActs :: [[Text]]
+heldActs =
+    map
+        ("chief" :)
+        [ ["merge", prUrl]
+        , [ "start"
+          , "new"
+          , "--repo"
+          , "/work"
+          , "--base"
+          , "main"
+          , "--branch"
+          , "fix/a"
+          , "--role"
+          , "engineer"
+          ]
+            <> asked
+        , ["start", "round", "--repo", "/work", "--pr", prUrl] <> asked
+        , ["start", "revive", "0a1b2c3d"]
+        , ["admin", "--order", "5", "/deploy web"]
+        , ["tell", "0a1b2c3d", "go on"]
+        , ["answer", "K52 A", "--said", "A"]
+        , ["close-issue", "acme/widget#1", "--reason", "completed", "--why", "done"]
+        , ["archive", "0a1b2c3d"]
+        , ["archive", "--dead"]
+        ]
+  where
+    asked = ["--title", "fix it", "--brief", "0a1b2c3d:5", "--goal", "fix the parser"]
+
+-- | A call of @chief check@ and of each chief command that records an act already done: none waits.
+neverHeld :: [[Text]]
+neverHeld =
+    [ ["chief", "check"]
+    , launchOf "main work"
+    , ["chief", "revived", "0a1b2c3d", "--session", "s7"]
+    , ["chief", "round-started", "ab00"]
+    , ["chief", "archive", "0a1b2c3d", "--ended", "gone", "--session", "s7"]
+    ]

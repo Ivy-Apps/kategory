@@ -310,7 +310,9 @@ from the same state.
 
 - **A crash or a new session.** At session start the
   [`state-resume`][resumehook] hook prints the run's `state show` and
-  `state next`. A fresh or resumed session has lost the agents the lead had
+  `state next`. While a page of a takeover is due it names that page in place
+  of `state next`'s output, and after a compaction it names `state resume`.
+  A fresh or resumed session has lost the agents the lead had
   at work, so the hook records `Restarted` and the advice sends them again;
   a compacted session lost none and records nothing
   ([`restartOf`][restartof]). With no binding yet, the hook takes the live

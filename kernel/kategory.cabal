@@ -249,6 +249,7 @@ library app
   hs-source-dirs:  app
   exposed-modules:
     App.Argument
+    App.ChiefHold
     App.Cli
     App.Command
     App.LineText
@@ -861,6 +862,7 @@ library processes-handover
     Processes.Handover.View.Packet
     Processes.Handover.View.Page
     Processes.Handover.View.Relay
+    Processes.Handover.View.SessionStart
     Processes.Handover.View.Takeover
 
   build-depends:
@@ -1600,6 +1602,7 @@ library app-tests
     App.AdviceLintSpec
     App.ArchitectureSpec
     App.CategoryLawsSpec
+    App.ChiefHoldSpec
     App.CodeSpec
     App.CommandSpec
     App.LineTextSpec
@@ -1623,6 +1626,7 @@ library app-tests
     App.Shell.ActsSpec
     App.Shell.ArchiveSpec
     App.Shell.ChiefAdminSpec
+    App.Shell.ChiefHoldSpec
     App.Shell.ChiefMergeSpec
     App.Shell.ChiefSpec
     App.Shell.ChiefStartSpec
@@ -2160,6 +2164,7 @@ library processes-handover-tests
     Processes.Handover.View.LeavingSpec
     Processes.Handover.View.LoadSpec
     Processes.Handover.View.PageSpec
+    Processes.Handover.View.SessionStartSpec
     Processes.Handover.View.TakeoverSpec
 
   build-depends:

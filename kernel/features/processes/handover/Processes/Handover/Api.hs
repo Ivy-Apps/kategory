@@ -147,6 +147,9 @@ module Processes.Handover.Api (
     handoutOf,
     initText,
     nextText,
+
+    -- * A session's start
+    sessionStartLines,
 ) where
 
 import Processes.Handover.Data.Derived.Drain (
@@ -283,6 +286,7 @@ import Processes.Handover.View.Page (
     widest,
  )
 import Processes.Handover.View.Relay (endingCommand, launchLine)
+import Processes.Handover.View.SessionStart (sessionStartLines)
 import Processes.Handover.View.Takeover (
     Around (..),
     handoutOf,

@@ -1153,6 +1153,7 @@ inLayer = \case
         ]
     Commands ->
         [ "App.Argument"
+        , "App.ChiefHold"
         , "App.Command"
         , "App.LineText"
         , "App.Render"

@@ -19,6 +19,7 @@ module App.Shell (
     VerdictsUnread (..),
 ) where
 
+import App.ChiefHold (pageFirst, waitsForPages)
 import App.Command (
     Block (..),
     ChiefStep (..),
@@ -2901,12 +2902,21 @@ resumeAnswer steps call found opened = do
         Says <$> case commit stamp run (map (Cli,) (startedOn run.state)) of
             Left refusal -> ([], refusedText "resume" run refusal)
             Right (restart, after) ->
-                let (new, _, out) = hookAdvice steps reads' stamp after
+                let owed = Handover.due stamp.session (keptLines after)
+                    -- With a page due the next step waits, and state next derives its events again.
+                    (new, next) = case owed of
+                        Just _ -> ([], "")
+                        Nothing ->
+                            let (advised, _, out) = hookAdvice steps reads' stamp after
+                             in (advised, out.text)
                  in ( map (.envelope) restart <> new
-                    , recordedLines restart
+                    , -- First: past 10,000 characters Claude Code shows only the first 2,000.
+                      Text.unlines
+                        (Handover.sessionStartLines run.state.run opened.source owed)
+                        <> recordedLines restart
                         <> showRun steps after.g after.state after.logged
                         <> fuelAgain after.state
-                        <> out.text
+                        <> next
                     )
   where
     startedOn state =
@@ -3265,7 +3275,30 @@ execute steps = \case
     RelayAnswers relayed -> relayAnswers relayed
 
 executeChief :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
-executeChief = \case
+executeChief step = runExceptT $ do
+    Monad.when (waitsForPages step) (ExceptT everyPageRead)
+    ExceptT (chiefStep step)
+
+{- | Refused while this session has a page of chief's run due. A session that
+leads no fleet run, or whose log cannot be read, is let through: the act itself
+then says why it is refused. The log is read without the lock, which a disk
+that takes no write would refuse: an act goes on when it cannot be logged.
+-}
+everyPageRead ::
+    (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
+    Eff es (Either Failure ())
+everyPageRead = chiefRunHere >>= either (const . pure $ Right ()) noneDueIn
+  where
+    noneDueIn run = do
+        stamp <- now
+        orNoRun . snd . loadedThen run (noneDue stamp) <$> Log.readUntil run Nothing
+    noneDue stamp run =
+        ( eventsOnly []
+        , traverse_ (Left . uncurry (pageFirst run.state.run)) (pageDueHere stamp run)
+        )
+
+chiefStep :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
+chiefStep = \case
     CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
     LogLaunch launch -> saying $ chiefLaunched launch
     LogRevive run session item -> saying $ chiefRevived run session item
@@ -7620,9 +7653,13 @@ afterPages command =
         Ran (Right page) -> fromMaybe command page
   where
     dueOrRefused stamp run = maybe (Right (pageOf stamp run)) Left (untaken stamp run)
-    pageOf stamp run =
-        laterPage run.state.run (nextAt (worktreeOf run.state.start run.logged))
-            <$> Handover.due stamp.session (keptLines run)
+    pageOf stamp run = uncurry (laterPage run.state.run) <$> pageDueHere stamp run
+
+-- | The page of the run's takeover this session has due, after the shell line that prints it.
+pageDueHere :: Stamp -> Loaded -> Maybe (Text, Handover.PageDue)
+pageDueHere stamp run =
+    (nextAt (worktreeOf run.state.start run.logged),)
+        <$> Handover.due stamp.session (keptLines run)
 
 {- | A due page printed over this command, then logged. On a pipe it is refused
 once, as an agent may see a part of it; the call after that prints it.
