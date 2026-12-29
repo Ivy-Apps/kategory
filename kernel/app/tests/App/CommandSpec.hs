@@ -46,7 +46,7 @@ import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Store.Query (Group (..), Period (..), Range (..), parseBound)
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
@@ -56,13 +56,12 @@ import Facts.Notes.Data.Stored.Instruction (
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
-import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Questions.Api (QuestionEvent (..), Route (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Kind (..),
     Proposal (..),
-    Route (..),
  )
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Finding qualified as Review

@@ -24,7 +24,6 @@ module Facts.Gaps.Api (
     Severity (..),
     StatusChange (..),
     Tracked (..),
-    Transition (..),
     draft,
     filed,
     gapAreaText,
@@ -42,7 +41,12 @@ module Facts.Gaps.Api (
     severityMeaning,
     severityText,
     statusGapChange,
-    transition,
+
+    -- * The run's gaps
+    Refusal (..),
+    Verdict (..),
+    decide,
+    evolve,
 
     -- * Cluster
     LinkDecision (..),
@@ -65,6 +69,17 @@ module Facts.Gaps.Api (
     similar,
 ) where
 
+import Facts.Gaps.Data.Derived.Cluster (LinkDecision (..), LinkRefusal (..))
+import Facts.Gaps.Data.Derived.Draft (GapDraft (..), GapLine (Malformed))
+import Facts.Gaps.Data.Derived.Report (Format (..), ReportedGap)
+import Facts.Gaps.Data.Derived.State (
+    GapChange (..),
+    GapStatus (..),
+    Refusal (..),
+    StatusChange (..),
+    Tracked (..),
+    Verdict (..),
+ )
 import Facts.Gaps.Data.Stored.Codec (gapEventData, gapEventReaders)
 import Facts.Gaps.Data.Stored.Event (GapEvent (..), gapEventType)
 import Facts.Gaps.Data.Stored.Gap (
@@ -72,45 +87,38 @@ import Facts.Gaps.Data.Stored.Gap (
     Evidence (..),
     Gap (..),
     GapArea (..),
-    GapChange (..),
-    GapDraft (..),
     GapKind (Kernel, Other),
-    GapLine (Malformed),
     GapMove (..),
     GapSource (..),
-    GapStatus (..),
     GapText,
     Severity (..),
-    StatusChange (..),
-    Tracked (..),
-    Transition (..),
-    draft,
-    filed,
     gapAreaText,
     gapKindText,
-    gapLineRule,
-    gapLineText,
     gapSourceMeaning,
     gapSourceText,
     gapTextText,
-    isOpen,
-    lineGap,
     linkingType,
-    parseGapLine,
     parseGapText,
     severityMeaning,
     severityText,
-    statusGapChange,
-    transition,
  )
 import Facts.Gaps.Logic.Cluster (
-    LinkDecision (..),
-    LinkRefusal (..),
     Links,
     decideLink,
     linkedTo,
     linksAmong,
     rootOf,
  )
-import Facts.Gaps.Logic.Report (Format (..), ReportedGap, ofRepo, schemaName)
+import Facts.Gaps.Logic.Decide (decide)
+import Facts.Gaps.Logic.Evolve (evolve)
+import Facts.Gaps.Logic.Line (
+    draft,
+    filed,
+    gapLineRule,
+    gapLineText,
+    lineGap,
+    parseGapLine,
+ )
+import Facts.Gaps.Logic.Report (ofRepo, schemaName)
 import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..), similar)
+import Facts.Gaps.Logic.Status (isOpen, statusGapChange)

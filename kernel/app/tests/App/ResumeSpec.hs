@@ -84,6 +84,7 @@ import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Hooks.Api (Called (..))
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Event (OfEngine))
+import Run.Testlib.Payload.Fixtures (dropping)
 import Run.Testlib.RunGen (loadSteps)
 import Shared.Stored.Artifact (
     FileArtifact (..),
@@ -632,6 +633,21 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                            , "fix: upgrade state"
                            ]
                        )
+
+    it "refuses a run with a dropped version, giving the reason and its dump" $ \world -> do
+        run <- startedRun world
+        editLog world appendUnread
+        modifyIORef' world (\w -> w {upcasts = dropping})
+
+        ran <- state world ["resume", run]
+
+        ran
+            `shouldRefuseWith` [ "state resume: run "
+                                    <> run
+                                    <> " has an event this state cannot read - seq 2, type no_such_event"
+                                    <> " (schema_version 1), dropped: its shape held no owner"
+                               , "fix: state dump " <> run
+                               ]
 
     describe "the run it reads" $ do
         it "reads the run named, wherever it runs" $ \world -> do

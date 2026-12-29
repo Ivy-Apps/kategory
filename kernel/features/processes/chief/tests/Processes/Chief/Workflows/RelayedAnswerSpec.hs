@@ -5,9 +5,12 @@ import Data.Either (isRight)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Engine.Run.Stored.Event (Start (..))
-import Facts.Questions.Api (QuestionEvent (Forwarded))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Design))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (Itself),
+    Kind (Design),
+    QuestionEvent (Forwarded),
+ )
 import Hedgehog (Gen, cover, evalMaybe, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

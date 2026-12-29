@@ -259,6 +259,7 @@ import Options.Applicative.Help.Pretty (fillSep, hang, pretty, vsep)
 import Options.Applicative.NonEmpty (some1)
 import Paths_kategory (version)
 import Processes.Autonomous.Api qualified as Autonomous
+import Processes.Chief.Api qualified as ChiefAdmin (deploySentence)
 import Processes.Chief.Data.Stored.Event (Handle (..), claimFor)
 import Processes.Chief.Logic.ChiefAdmin qualified as ChiefAdmin
 import Processes.Chief.Logic.ChiefArchive (Ended (..), Ending (..))

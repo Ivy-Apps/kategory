@@ -12,14 +12,14 @@ module Facts.Gaps.View.Report (
 import Data.Aeson (FromJSON, Value, object, (.=))
 import Data.Text (Text)
 import Engine.Store.Tsv (Cell (..), Result (..), tsv)
-import Facts.Gaps.Data.Stored.Gap (gapKindText, gapSourceText, severityText)
-import Facts.Gaps.Logic.Cluster (rootStatus)
-import Facts.Gaps.Logic.Report (
+import Facts.Gaps.Data.Derived.Report (
     Format (..),
     LoggedGap (..),
     ReportedGap (..),
-    reportVersion,
  )
+import Facts.Gaps.Data.Stored.Gap (gapKindText, gapSourceText, severityText)
+import Facts.Gaps.Logic.Cluster (rootStatus)
+import Facts.Gaps.Logic.Report (reportVersion)
 import Facts.Gaps.Logic.Report qualified as GapReport
 import Facts.Gaps.View.Table (StatusCells (..), statusCells, storedStatus)
 import GHC.Generics (Generic)
