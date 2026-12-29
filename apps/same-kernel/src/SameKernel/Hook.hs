@@ -1,5 +1,5 @@
 -- | The events a harness tells the kernel's hooks, as @state-hook@ reads them.
-module SameKernel.Hook (Place (..), hooks) where
+module SameKernel.Hook (Place (..), hooks, workerId) where
 
 import Data.Aeson (Value (Null), encode, object, (.=))
 import Data.Aeson.Types (Pair)
@@ -8,19 +8,24 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
 import SameKernel.Command (Command (..), Named)
+import SameKernel.Moment (RunId (..), SessionId (..))
 
 -- | The session a hook speaks for.
 data Place = Place
-    { session :: String
+    { session :: SessionId
     , worktree :: FilePath
     , clock :: UTCTime
     }
 
-{- | One call of each hook, for the run, the role of its worker @a1@ and what
-that worker hands back.
+-- | The one worker the hooks speak for: a session has to bind it to its run.
+workerId :: Text
+workerId = "a1"
+
+{- | One call of each hook, for the run, the role of its worker and what that
+worker hands back.
 -}
-hooks :: Place -> Text -> Text -> Text -> [Named]
-hooks place run role handback =
+hooks :: Place -> RunId -> Text -> Text -> [Named]
+hooks place (RunId run) role handback =
     [ hook "spawn" "spawn" (before "delegate" delegate [])
     , hook "handback" "handback" $
         before "handback" ["message" .= handback] [worker role]
@@ -65,7 +70,7 @@ hooks place run role handback =
     , hook "begin-skill" "begin" $
         before "skill" ["skill" .= text "engineer"] []
     , hook "stop-call" "stop" $
-        after "stopAgent" ["task_id" .= text "a1"] [] Null
+        after "stopAgent" ["task_id" .= workerId] [] Null
     , hook "stop-error" "stop" $
         message
             "agentError"
@@ -119,17 +124,19 @@ messageAt place event more =
         , "transcript_path" .= Null
         , "launch_dir" .= Null
         , "event" .= event
-        , "session" .= place.session
+        , "session" .= session
         , "cwd" .= place.worktree
         ]
             <> more
+  where
+    SessionId session = place.session
 
 call :: Text -> [Pair] -> [Pair]
 call tool input =
     ["tool" .= tool, "call" .= text "toolu_1", "input" .= object input]
 
 worker :: Text -> Pair
-worker role = "agent" .= object ["id" .= text "a1", "role" .= role]
+worker role = "agent" .= object ["id" .= workerId, "role" .= role]
 
 delegate :: [Pair]
 delegate =

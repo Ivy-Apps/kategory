@@ -4,11 +4,13 @@ lines hold names and counts only: content comes from 'shown' alone.
 module SameKernel.Verdict (
     Seen (..),
     Streams,
+    Difference (..),
     differing,
     Compared (..),
     Effect (..),
     Trouble (..),
     Verdict (..),
+    Counts (..),
     verdict,
     verdictLines,
     exitOf,
@@ -20,6 +22,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Merge.Strict (mapMissing, merge, zipWithMaybeMatched)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -33,17 +36,24 @@ data Seen = Digest Fingerprint | Content ByteString
 -- | All a command left, by name: its exit code, its output, each table.
 type Streams = Map Text Seen
 
--- | The streams that are not the same, a missing one too, base first.
-differing :: Streams -> Streams -> Map Text (Maybe Seen, Maybe Seen)
-differing old new = Map.filter (uncurry (/=)) (Map.fromSet both names)
+-- | How a stream is not the same: one kernel lacks it, or the content differs.
+data Difference = OnlyOld Seen | OnlyNew Seen | Both Seen Seen
+    deriving stock (Eq, Show)
+
+-- | The streams that are not the same, from the base's and the branch's.
+differing :: Streams -> Streams -> Map Text Difference
+differing =
+    merge
+        (mapMissing (const OnlyOld))
+        (mapMissing (const OnlyNew))
+        (zipWithMaybeMatched (const both))
   where
-    names = Map.keysSet old <> Map.keysSet new
-    both name = (Map.lookup name old, Map.lookup name new)
+    both old new = if old == new then Nothing else Just (Both old new)
 
 data Compared = Compared
     { name :: Text
     , effect :: Effect
-    , differs :: Map Text (Maybe Seen, Maybe Seen)
+    , differs :: Map Text Difference
     }
     deriving stock (Eq, Show)
 
@@ -64,10 +74,17 @@ data Trouble = Trouble
 instance Exception Trouble
 
 data Verdict
-    = -- | The cases, the write commands and those that wrote their event.
-      Same Int Int Int
+    = Same Counts
     | Different (NonEmpty (Text, NonEmpty Text))
     | NoVerdict Trouble
+    deriving stock (Eq, Show)
+
+-- | How many cases had each 'Effect'.
+data Counts = Counts
+    { noWrite :: Int
+    , wrote :: Int
+    , wroteNothing :: Int
+    }
     deriving stock (Eq, Show)
 
 verdict :: Either Trouble [Compared] -> Verdict
@@ -81,21 +98,28 @@ verdict = \case
             , Just streams <- [nonEmpty (Map.keys one.differs)]
             ]
   where
-    same cases = Same (length cases) (length writes) (length (filter (== Wrote) writes))
+    same cases =
+        Same
+            Counts
+                { noWrite = count NoWrite
+                , wrote = count Wrote
+                , wroteNothing = count WroteNothing
+                }
       where
-        writes = filter (/= NoWrite) (map (.effect) cases)
+        count effect = length (filter ((== effect) . (.effect)) cases)
 
 verdictLines :: Verdict -> [Text]
 verdictLines = \case
-    Same cases writes wrote ->
-        [ "same: "
-            <> Text.show cases
-            <> " cases, "
-            <> Text.show wrote
-            <> " of "
-            <> Text.show writes
-            <> " write commands wrote their event"
-        ]
+    Same counts ->
+        let writes = counts.wrote + counts.wroteNothing
+         in [ "same: "
+                <> Text.show (counts.noWrite + writes)
+                <> " cases, "
+                <> Text.show counts.wrote
+                <> " of "
+                <> Text.show writes
+                <> " write commands wrote their event"
+            ]
     Different cases ->
         [ "different: " <> name <> ": " <> Text.intercalate ", " (NonEmpty.toList streams)
         | (name, streams) <- NonEmpty.toList cases
@@ -105,7 +129,7 @@ verdictLines = \case
 -- | As @diff@: 0 same, 1 different, 2 trouble.
 exitOf :: Verdict -> Int
 exitOf = \case
-    Same {} -> 0
+    Same _ -> 0
     Different _ -> 1
     NoVerdict _ -> 2
 
@@ -115,13 +139,14 @@ last: the base's lines with @-@, the branch's with @+@.
 shown :: Compared -> ByteString
 shown one = foldMap stream (Map.toList one.differs)
   where
-    stream (name, (old, new)) =
-        Char8.pack ("@@ " <> Text.unpack name <> "\n")
-            <> apart (linesOf old) (linesOf new)
+    stream (name, difference) =
+        Char8.pack ("@@ " <> Text.unpack name <> "\n") <> case difference of
+            OnlyOld old -> apart (linesOf old) []
+            OnlyNew new -> apart [] (linesOf new)
+            Both old new -> apart (linesOf old) (linesOf new)
     linesOf = \case
-        Just (Content bytes) -> Char8.lines bytes
-        Just (Digest _) -> []
-        Nothing -> []
+        Content bytes -> Char8.lines bytes
+        Digest _ -> []
     apart old new = marked "-" (middle old) <> marked "+" (middle new)
       where
         before = common old new

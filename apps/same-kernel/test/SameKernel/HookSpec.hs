@@ -15,6 +15,7 @@ import Data.Text (Text)
 import Data.Time (UTCTime (..), fromGregorian)
 import SameKernel.Command (Command (..))
 import SameKernel.Hook (Place (..), hooks)
+import SameKernel.Moment (RunId (..), SessionId (..))
 import Test.Hspec (Spec, describe, it, sequential, shouldBe)
 
 spec :: Spec
@@ -47,10 +48,10 @@ spec = sequential . describe "the hooks of a moment" $ do
             `shouldBe` [Just "2026-01-02T00:00:03.000Z"]
   where
     agent name = KeyMap.lookup "agent" =<< lookup name told
-    made = hooks place "r1" "fixer" "READY x"
+    made = hooks place (RunId "r1") "fixer" "READY x"
     place =
         Place
-            { session = "s1"
+            { session = SessionId "s1"
             , worktree = "/repo"
             , clock = UTCTime (fromGregorian 2026 1 2) 3
             }

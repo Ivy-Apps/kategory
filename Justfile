@@ -115,8 +115,9 @@ links: (_build-checks "links")
 adr-refs: (_build-checks "adr-refs")
 
 # Prints names and counts only: `--show "<case>"` runs one case and prints its
-# content. Exit codes: 0 same, 1 different, 2 no verdict. Needs Linux and a run
-# store, takes minutes, and is in no CI job: apps/same-kernel.
+# content. Exit codes: 0 same, 1 different, 2 no verdict. An argument just itself
+# refuses, such as an unknown option, exits 1 as well, with just's error. Needs
+# Linux and a run store, takes minutes, and is in no CI job: apps/same-kernel.
 #
 # Prove that this checkout's `state` behaves like the one where it left `base`
 [arg("show", long="show")]

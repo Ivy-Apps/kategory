@@ -37,6 +37,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Numeric.Natural (Natural)
+import SameKernel.Moment (RunId (..))
 import System.FilePath (addTrailingPathSeparator, isAbsolute)
 import Prelude hiding (reads)
 
@@ -60,7 +61,7 @@ data Rerun
 
 -- | Where an event is written again.
 data Recording = Recording
-    { run :: Text
+    { run :: RunId
     , headCommit :: Text
     -- ^ Stands in for every hash: the fixture's repository has no other.
     , plain :: Set Text
@@ -85,7 +86,7 @@ rerun recording kind payload
 A parser that fails lacks a word.
 -}
 writer :: Recording -> Text -> Maybe (Object -> Parser Command)
-writer Recording {run, headCommit} event = case event of
+writer Recording {run = RunId run, headCommit} event = case event of
     "fuel.set" -> recorded [word "level"]
     "extend" -> recorded [word "reason"]
     "plan.done" -> recorded [word "path"]
@@ -324,8 +325,8 @@ stateCommand arguments =
     Command {argv = "state" :| map Text.unpack arguments, stdin = ""}
 
 -- | What a session reads of its run. The names are those 'reportNames' gives.
-reads :: Text -> [Text] -> [Named]
-reads run reports =
+reads :: RunId -> [Text] -> [Named]
+reads (RunId run) reports =
     [ ("resume", stateCommand ["resume", run])
     , ("next", stateCommand ["next"])
     , ("next-json", stateCommand ["next", "--json"])

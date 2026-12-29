@@ -37,6 +37,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
+import Data.Monoid (Sum (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -69,6 +70,8 @@ data Found = Found
     -- ^ The kinds of event whose payload lacks a word of its command.
     , uncovered :: Set Text
     -- ^ The kinds of event no moment has: mostly those no command writes.
+    , unfolded :: Sum Int
+    -- ^ The runs the base kernel has no state for. No case looks at them.
     }
     deriving stock (Generic)
     deriving (Semigroup, Monoid) via Generically Found
@@ -95,22 +98,15 @@ compareKernels tools limit store arguments =
         context <- contextOf bench whole refold.clock
         found <-
             fourAtATime $
-                [ onlyCompared <$> compareCases bench [(first', NoWriteOf)]
+                [ onlyCompared <$> compareCases bench [(first', NoRewrite)]
                 | first' <- context.firstSteps
                 ]
                     <> [ compareMoment bench context moment
                        | moment <- moments (`Map.member` context.payloads) context.events
-                       , all (Text.isPrefixOf (momentName moment <> " / ")) arguments.only
+                       , all (Text.isPrefixOf (casePrefix (momentName moment))) arguments.only
                        ]
-        let all' = mconcat (onlyCompared refolded : found)
-        pure
-            all'
-                { compared = sortOn (.name) all'.compared
-                , lacking = context.lacking
-                , uncovered =
-                    Set.fromList (map (.kind) context.events)
-                        Set.\\ Map.keysSet context.payloads
-                }
+        let all' = mconcat (context.coverage : onlyCompared refolded : found)
+        pure all' {compared = sortOn (.name) all'.compared}
 
 data Bench = Bench
     { fixture :: Fixture
@@ -119,16 +115,18 @@ data Bench = Bench
     -- ^ For one command.
     }
 
--- | The kind of event a case is to write again, and the store it starts from.
-data Writing = NoWriteOf | WriteOf Text FilePath
+-- | The kind of event a case is to write again.
+data Writing = NoRewrite | Rewrite Text
 
 -- | What every moment shares.
 data Context = Context
     { whole :: FilePath
     , events :: [Event]
+    -- ^ Of the runs the base kernel has a state for.
     , payloads :: Map Text Object
     -- ^ Of the newest event of each kind a command writes.
-    , lacking :: Set Text
+    , coverage :: Found
+    -- ^ What the log holds that no case looks at.
     , plain :: Set Text
     , reports :: [Text]
     , families :: [Text]
@@ -150,7 +148,7 @@ compareRefold bench refold whole = do
                 (decodeUtf8Lenient ran.stderr)
         keepStore ran whole
         look ran
-    if wanted bench refold
+    if wanted bench.arguments.only refold
         then do
             new <- answer bench bench.arguments.new refold look
             pure
@@ -159,8 +157,8 @@ compareRefold bench refold whole = do
   where
     look ran =
         (<>)
-            <$> streams bench ran
-            <*> shapeStreams (see bench) (storeIn ran.home)
+            <$> streams bench.arguments.only ran
+            <*> shapeStreams (see bench.arguments.only) (storeIn ran.home)
 
 -- | Asks the base kernel what it knows. Help it words anew is no verdict.
 contextOf :: Bench -> FilePath -> UTCTime -> IO Context
@@ -169,8 +167,15 @@ contextOf bench whole clock = during "the base kernel's help" $ do
     reports <- known reportNames ["report", "--help"]
     families <- known familiesIn ["roles"]
     flows <- known flowsIn ["init", "--help"]
-    events <- loggedEvents whole
-    let recording = recordingOf bench (Set.fromList plain) (RunId "")
+    logged <- loggedEvents whole
+    folded <- foldedRuns whole
+    let events = filter ((`Set.member` folded) . (.run)) logged
+        recording =
+            Recording
+                { run = RunId ""
+                , headCommit = headOf bench.fixture
+                , plain = Set.fromList plain
+                }
         hasCommand kind = rerun recording kind mempty /= NoCommand
         newest = [event | JustBefore event <- moments hasCommand events]
     payloads <-
@@ -182,9 +187,16 @@ contextOf bench whole clock = during "the base kernel's help" $ do
             { whole
             , events
             , payloads
-            , lacking =
-                Map.keysSet
-                    (Map.filterWithKey (\kind -> (== LacksWord) . rerun recording kind) payloads)
+            , coverage =
+                mempty
+                    { lacking =
+                        Map.keysSet
+                            (Map.filterWithKey (\kind -> (== LacksWord) . rerun recording kind) payloads)
+                    , uncovered =
+                        Set.fromList (map (.kind) logged) Set.\\ Map.keysSet payloads
+                    , unfolded =
+                        Sum (Set.size (Set.fromList (map (.run) logged) Set.\\ folded))
+                    }
             , plain = Set.fromList plain
             , reports
             , families
@@ -220,13 +232,13 @@ compareMoment bench context moment =
             Left Refused -> pure mempty {refused = [name]}
             Left (Unanswered why) -> throwIO (noAnswer name why)
             Right at -> do
-                parts <- partsOf context (momentEvent moment).run
+                parts <- partsOf context.whole context.events (momentEvent moment).run
                 {- One moment at a time, to its last character: about one run in
                 fifty that built hooks on several threads at once hung or died
                 of <<loop>>, on GHC 9.10.3 at -O0 too. The cause is not known.
                 -}
                 commands <- withMVar context.building $ \() -> do
-                    let built = commandsAt bench context at parts moment
+                    let built = commandsAt (headOf bench.fixture) context at parts moment
                     built <$ evaluate (length (show (map fst built)))
                 onlyCompared
                     <$> compareCases
@@ -238,14 +250,13 @@ compareMoment bench context moment =
     name = momentName moment
     withOld = withRan bench.limit bench.fixture bench.arguments.old
 
-commandsAt :: Bench -> Context -> Cut -> [Named] -> Moment -> [(Named, Writing)]
-commandsAt bench context at parts moment =
-    noWrites (reads' <> hooks place run role said) <> special
+commandsAt :: Text -> Context -> Cut -> [Named] -> Moment -> [(Named, Writing)]
+commandsAt headCommit context at parts moment =
+    noWrites (reads' <> hooks place event.run role said) <> special
   where
-    noWrites = map (,NoWriteOf)
+    noWrites = map (,NoRewrite)
     event = momentEvent moment
-    RunId run = event.run
-    reads' = SameKernel.Command.reads run context.reports
+    reads' = SameKernel.Command.reads event.run context.reports
     place =
         Place
             { session = at.stored.session
@@ -253,13 +264,13 @@ commandsAt bench context at parts moment =
             , clock = at.clock
             }
     role = maybe "implementer" (.role) at.openSpan
-    ready = "READY " <> Text.pack bench.fixture.headCommit <> "\nx"
+    ready = "READY " <> headCommit <> "\nx"
     (said, special) = case moment of
         WholeRun _ _ -> (ready, noWrites (briefs context.families <> parts))
         JustBefore _ ->
             ( fromMaybe ready (field "handback" =<< Map.lookup event.kind context.payloads)
             , noWrites (briefs (nubOrd ["engineer", role]))
-                <> [ (("write", command), WriteOf event.kind at.stored.database)
+                <> [ (("write", command), Rewrite event.kind)
                    | command <- again event.kind
                    ]
                 <> noWrites
@@ -273,13 +284,13 @@ commandsAt bench context at parts moment =
     again kind =
         [ command
         | Just payload <- [Map.lookup kind context.payloads]
-        , Rerun command <-
-            [rerun (recordingOf bench context.plain event.run) kind payload]
+        , Rerun command <- [rerun recording kind payload]
         ]
+    recording = Recording {run = event.run, headCommit, plain = context.plain}
 
 -- | The briefs and reports that name a thing of the run, for those it has.
-partsOf :: Context -> RunId -> IO [Named]
-partsOf context run =
+partsOf :: FilePath -> [Event] -> RunId -> IO [Named]
+partsOf whole events run =
     concat
         <$> sequenceA
             [ named "slice_added" "slice" (pure . partBrief "slice" "implementer")
@@ -290,20 +301,23 @@ partsOf context run =
   where
     named kind key use =
         foldMap (maybe [] use . field key)
-            <$> traverse (storedData context.whole) (find (first' kind) context.events)
+            <$> traverse (storedData whole) (find (first' kind) events)
     first' kind event = event.run == run && event.kind == kind
 
 field :: (FromJSON a) => Key -> Object -> Maybe a
 field key = parseMaybe (.: key)
 
-recordingOf :: Bench -> Set Text -> RunId -> Recording
-recordingOf bench plain (RunId run) =
-    Recording {run, headCommit = Text.pack bench.fixture.headCommit, plain}
+headOf :: Fixture -> Text
+headOf fixture = Text.pack fixture.headCommit
+
+-- | What the names of a group's cases start with.
+casePrefix :: Text -> Text
+casePrefix group = group <> " / "
 
 caseOf :: Text -> Start -> UTCTime -> Named -> Case
 caseOf group start clock (name, command) =
     Case
-        { name = group <> " / " <> name
+        { name = casePrefix group <> name
         , start
         , clock
         , argv = command.argv
@@ -315,32 +329,39 @@ caseOf group start clock (name, command) =
 
 compareCases :: Bench -> [(Case, Writing)] -> IO [Compared]
 compareCases bench cases =
-    traverse (uncurry (compareCase bench)) (filter (wanted bench . fst) cases)
+    traverse
+        (uncurry (compareCase bench))
+        (filter (wanted bench.arguments.only . fst) cases)
 
 compareCase :: Bench -> Case -> Writing -> IO Compared
 compareCase bench this writing = during this.name $ do
     (effect, old) <- answer bench bench.arguments.old this $ \ran ->
-        (,) <$> effectOf ran <*> streams bench ran
-    new <- answer bench bench.arguments.new this (streams bench)
+        (,) <$> effectOf ran <*> look ran
+    new <- answer bench bench.arguments.new this look
     pure Compared {name = this.name, effect, differs = differing old new}
   where
+    look = streams bench.arguments.only
     effectOf ran = case writing of
-        NoWriteOf -> pure NoWrite
-        WriteOf kind database -> do
-            before <- logged kind database
+        NoRewrite -> pure NoWrite
+        Rewrite kind -> do
+            before <- case this.start of
+                EmptyHome -> pure 0
+                StoreFile stored -> logged kind stored.database
             after <- logged kind (storeIn ran.home)
             pure (if after > before then Wrote else WroteNothing)
     logged kind = fmap (length . filter ((== kind) . (.kind))) . loggedEvents
 
-wanted :: Bench -> Case -> Bool
-wanted bench this = all (== this.name) bench.arguments.only
+-- | Whether to run a case, given the one asked for, if any.
+wanted :: Maybe Text -> Case -> Bool
+wanted only this = all (== this.name) only
 
-streams :: Bench -> Ran -> IO Streams
-streams bench ran = do
-    tables <- tableStreams (see bench) (storeIn ran.home)
+-- | What a command left, as 'see' keeps it.
+streams :: Maybe Text -> Ran -> IO Streams
+streams only ran = do
+    tables <- tableStreams (see only) (storeIn ran.home)
     bound <- bindingsLeft ran.home
     rest <-
-        traverse (see bench) . Map.fromList $
+        traverse (see only) . Map.fromList $
             [ ("exit", Char8.pack (show ran.exit))
             , ("stdout", ran.stdout)
             , ("stderr", ran.stderr)
@@ -348,9 +369,11 @@ streams bench ran = do
             ]
     pure (rest <> Map.mapKeys ("table " <>) tables)
 
--- | A digest unless the content is asked for: the refold leaves a whole store.
-see :: Bench -> ByteString -> IO Seen
-see bench bytes = case bench.arguments.only of
+{- | A digest unless one case is asked for, to show its content: the refold
+leaves a whole store.
+-}
+see :: Maybe Text -> ByteString -> IO Seen
+see only bytes = case only of
     Just _ -> pure (Content bytes)
     Nothing ->
         fmap Digest . unsafeUseAsCStringLen bytes $ \(start, size) ->

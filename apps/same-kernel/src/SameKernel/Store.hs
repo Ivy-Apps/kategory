@@ -9,6 +9,7 @@ module SameKernel.Store (
 
     -- * What the log holds
     loggedEvents,
+    foldedRuns,
     storedData,
 
     -- * A moment
@@ -34,7 +35,9 @@ import Data.List (intersperse)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
@@ -52,11 +55,13 @@ import Database.SQLite.Simple (
     withConnection,
     withTransaction,
  )
+import SameKernel.Hook (workerId)
 import SameKernel.Moment (
     Event (..),
     Moment,
     Position (..),
     RunId (..),
+    SessionId (..),
     lastPosition,
     momentEvent,
     momentName,
@@ -67,6 +72,7 @@ import SameKernel.Sandbox (
     Ran (..),
     Start (..),
     Stored (..),
+    fixtureWorktree,
     noSession,
     storeIn,
  )
@@ -99,7 +105,7 @@ refoldCase name database = do
                 StoreFile
                     Stored
                         { database
-                        , worktree = "/repo"
+                        , worktree = fixtureWorktree
                         , session = noSession
                         , bindings = Map.empty
                         }
@@ -117,19 +123,21 @@ keepStore ran file = do
   where
     left = storeIn ran.home
 
-{- | Every event of a refolded store. A run the kernel refuses to fold is left
-out: it has no state, so no command works on it.
--}
 loggedEvents :: FilePath -> IO [Event]
 loggedEvents file = withConnection file $ \db ->
     map event
-        <$> query_
-            db
-            "select run_id, seq, position, type, session_id from events \
-            \where run_id in (select run_id from run_states)"
+        <$> query_ db "select run_id, seq, position, type, session_id from events"
   where
     event (run, place, position, kind, session) =
-        Event (RunId run) place (Position position) kind session
+        Event (RunId run) place (Position position) kind (SessionId <$> session)
+
+{- | The runs of a refolded store that have a state. No command works on one the
+kernel refused to fold.
+-}
+foldedRuns :: FilePath -> IO (Set RunId)
+foldedRuns file = withConnection file $ \db ->
+    Set.fromList . map (RunId . fromOnly)
+        <$> query_ db "select run_id from run_states"
 
 -- | The payload of an event, in the version it was stored in.
 storedData :: FilePath -> Event -> IO Object
@@ -196,7 +204,7 @@ startAt withKernel whole file moment = do
                     Stored
                         { database = file
                         , worktree
-                        , session = maybe noSession Text.unpack event.session
+                        , session = fromMaybe noSession event.session
                         , bindings = bindingsOf event.run openSpan
                         }
             pure Cut {stored, clock, openSpan}
@@ -256,9 +264,10 @@ copySchema db = do
     statements <-
         query_
             db
-            "select sql from whole.sqlite_schema \
-            \where sql is not null and name not like 'sqlite\\_%' escape '\\' \
-            \order by rowid"
+            ( "select sql from whole.sqlite_schema where sql is not null and "
+                <> notSqlitesOwn
+                <> " order by rowid"
+            )
     for_ statements $ \(Only statement) -> execute_ db (Query statement)
     -- The kernel knows its own file, and the schema's version, by these.
     for_ ["application_id", "user_version"] $ \pragma -> do
@@ -294,14 +303,15 @@ openSpanOf db (RunId run) =
             \order by seq desc limit 1"
             (Only run)
 
--- | Binds the session's lead and its agent @a1@ to the run.
+-- | Binds the session's lead and its worker to the run.
 bindingsOf :: RunId -> Maybe OpenSpan -> Map FilePath ByteString
 bindingsOf (RunId run) openSpan =
     Map.fromList $
-        ("span-a1", encodeUtf8 ("span " <> run <> " " <> Text.show at <> "\n"))
-            : map (,encodeUtf8 ("run " <> run <> "\n")) ["main", "led-main", "a1"]
+        ("span-" <> worker, encodeUtf8 ("span " <> run <> " " <> Text.show at <> "\n"))
+            : map (,encodeUtf8 ("run " <> run <> "\n")) ["main", "led-main", worker]
   where
     at = maybe 1 (.span) openSpan
+    worker = Text.unpack workerId
 
 {- | The rows of each table of a store, in the order they were written. No
 store gives no table. 'shapeStreams' has the projection versions. The function
@@ -312,9 +322,10 @@ tableStreams use = ifStored $ \db -> do
     names <-
         query_
             db
-            "select name from sqlite_schema where type = 'table' \
-            \and name not like 'sqlite\\_%' escape '\\' \
-            \and name <> 'projection_versions'"
+            ( "select name from sqlite_schema where type = 'table' \
+              \and name <> 'projection_versions' and "
+                <> notSqlitesOwn
+            )
     traverse (rowsOf db >=> use) . Map.fromList $
         [ (name, Query ("select * from \"" <> name <> "\" order by rowid"))
         | Only name <- names
@@ -326,14 +337,19 @@ shapeStreams use = ifStored $ \db ->
     traverse (rowsOf db >=> use) . Map.fromList $
         [
             ( "schema"
-            , "select type, name, tbl_name, sql from sqlite_schema \
-              \where name not like 'sqlite\\_%' escape '\\' order by type, name"
+            , "select type, name, tbl_name, sql from sqlite_schema where "
+                <> notSqlitesOwn
+                <> " order by type, name"
             )
         ,
             ( "projection versions"
             , "select * from projection_versions order by name"
             )
         ]
+
+-- | The condition on a row of @sqlite_schema@ that SQLite did not make itself.
+notSqlitesOwn :: Query
+notSqlitesOwn = "name not like 'sqlite\\_%' escape '\\'"
 
 ifStored :: (Monoid a) => (Connection -> IO a) -> FilePath -> IO a
 ifStored use file = do

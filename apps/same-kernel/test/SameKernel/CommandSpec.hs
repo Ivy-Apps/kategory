@@ -9,6 +9,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import SameKernel.Command
+import SameKernel.Moment (RunId (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Prelude hiding (reads)
 
@@ -40,7 +41,7 @@ spec = do
 
     describe "what a moment reads" $ do
         it "asks for each report" $
-            map fst (drop 8 (reads "r1" ["runs", "gaps"]))
+            map fst (drop 8 (reads (RunId "r1") ["runs", "gaps"]))
                 `shouldBe` ["report-runs", "report-gaps"]
 
         it "cuts a brief to a slice" $
@@ -100,7 +101,7 @@ written kind payload =
   where
     recording =
         Recording
-            { run = "r1"
+            { run = RunId "r1"
             , headCommit = "f00d"
             , plain = Set.fromList ["notes.done", "slice.done"]
             }

@@ -5,6 +5,7 @@ import Data.ByteString qualified as ByteString
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Harness (aCase, ran, theKernel, withFixture)
+import SameKernel.Moment (SessionId (..))
 import SameKernel.Sandbox
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -32,7 +33,7 @@ spec = describe "the case sandbox" . around withFixture $ do
                     Stored
                         { database = work </> "store.db"
                         , worktree = "/work/tree"
-                        , session = "s"
+                        , session = SessionId "s"
                         , bindings = Map.singleton "run" "bound\n"
                         }
                 script =

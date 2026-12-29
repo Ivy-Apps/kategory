@@ -1,6 +1,6 @@
 {- | The one place a kernel runs. A case sees no network, no host path but
-@/nix@, a fixed clock and fixed random bytes, so two equal kernels give equal
-output.
+@/nix/store@, a fixed clock and fixed random bytes, so two equal kernels give
+equal output.
 -}
 module SameKernel.Sandbox (
     Case (..),
@@ -14,6 +14,7 @@ module SameKernel.Sandbox (
     bindingsLeft,
     storeIn,
     noSession,
+    fixtureWorktree,
 ) where
 
 import Control.Concurrent.Async (wait, withAsyncBound)
@@ -29,8 +30,10 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, defaultTimeLocale, formatTime)
 import SameKernel.Fixture (Fixture (..), Tools (..))
+import SameKernel.Moment (SessionId (..))
 import System.Directory (
     copyFile,
     createDirectoryIfMissing,
@@ -65,7 +68,7 @@ data Case = Case
 
 -- | The home a command starts from.
 data Start
-    = -- | No store yet. The repository is at @/repo@.
+    = -- | No store yet. The repository is at 'fixtureWorktree'.
       EmptyHome
     | StoreFile Stored
 
@@ -76,7 +79,7 @@ data Stored = Stored
     -}
     , worktree :: FilePath
     -- ^ Where the run expects its repository, and the command's directory.
-    , session :: String
+    , session :: SessionId
     , bindings :: Map FilePath ByteString
     -- ^ The session's binding files, by file name.
     }
@@ -104,8 +107,12 @@ storeIn :: FilePath -> FilePath
 storeIn = (</> "state/kernel-v2.db")
 
 -- | The session of a command that needs one of no meaning.
-noSession :: String
-noSession = "00000000-0000-4000-8000-000000000001"
+noSession :: SessionId
+noSession = SessionId "00000000-0000-4000-8000-000000000001"
+
+-- | Where the repository is for a command that works on no run.
+fixtureWorktree :: FilePath
+fixtureWorktree = "/repo"
 
 {- | Runs a case on its own copy of its start, for at most the given time. The
 copy is gone when the last argument returns, so read 'home' inside it.
@@ -177,7 +184,8 @@ layOut Fixture {tools = Tools tools, folder} start scratch = do
     case start of
         EmptyHome -> pure ()
         StoreFile stored -> do
-            let bound = state </> "bindings" </> stored.session
+            let SessionId session = stored.session
+                bound = state </> "bindings" </> Text.unpack session
             copyFile stored.database (storeIn (scratch </> "home"))
             createDirectoryIfMissing True bound
             for_ (Map.toList stored.bindings) $ \(file, text) ->
@@ -221,7 +229,8 @@ boxed fixture (Kernel kernel) this scratch =
     concat
         [ ["--unshare-all", "--die-with-parent", "--new-session", "--clearenv"]
         , ["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
-        , readOnly "/nix" "/nix"
+        , -- Not all of /nix: the socket of the Nix daemon is in it.
+          readOnly "/nix/store" "/nix/store"
         , readOnly (given "random") "/dev/urandom"
         , ["--symlink", tools </> "bin/bash", "/bin/sh"]
         , -- One path for every kernel: a program can print its own.
@@ -238,8 +247,8 @@ boxed fixture (Kernel kernel) this scratch =
     Tools tools = fixture.tools
     given = (fixture.folder </>)
     readOnly from to = ["--ro-bind", from, to]
-    (worktree, session) = case this.start of
-        EmptyHome -> ("/repo", noSession)
+    (worktree, SessionId session) = case this.start of
+        EmptyHome -> (fixtureWorktree, noSession)
         StoreFile stored -> (stored.worktree, stored.session)
     environment =
         [ ("HOME", "/st")
@@ -253,6 +262,6 @@ boxed fixture (Kernel kernel) this scratch =
           ("FAKETIME_DONT_FAKE_MONOTONIC", "1")
         ]
             -- A hook reads its session on stdin.
-            <> [ ("STATE_SESSION", session)
+            <> [ ("STATE_SESSION", Text.unpack session)
                | NonEmpty.head this.argv /= "state-hook"
                ]

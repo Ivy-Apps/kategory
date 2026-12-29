@@ -15,7 +15,8 @@ spec :: Spec
 spec = describe "the verdict" $ do
     it "is the same for equal streams" . hedgehog $ do
         left <- forAll streams
-        verdict (Right [case' NoWrite left left]) === Same 1 0 0
+        verdict (Right [case' NoWrite left left])
+            === Same Counts {noWrite = 1, wrote = 0, wroteNothing = 0}
 
     it "names the one stream that changed, is missing or is new" . hedgehog $ do
         left <- forAll streams

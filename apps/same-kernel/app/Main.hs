@@ -8,6 +8,7 @@ import Control.Monad (unless, when)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList, traverse_)
 import Data.Maybe (isJust)
+import Data.Monoid (Sum (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
@@ -66,6 +67,12 @@ inside store arguments = do
     case found of
         Left trouble -> when showing (Text.putStrLn trouble.detail)
         Right all' -> do
+            list
+                "write commands that wrote nothing"
+                [one.name | one <- all'.compared, one.effect == WroteNothing]
+            list
+                "runs left out, the base kernel has no state for them"
+                [Text.show count | let count = getSum all'.unfolded, count > 0]
             list "kinds of event not written again" (toList all'.uncovered)
             list "kinds of event whose payload lacks a word" (toList all'.lacking)
             list "moments the base kernel has no state for" all'.refused

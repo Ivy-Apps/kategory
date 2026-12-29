@@ -1,6 +1,7 @@
 -- | Which runs a comparison looks at, and at which point of their log.
 module SameKernel.Moment (
     RunId (..),
+    SessionId (..),
     Position (..),
     Event (..),
     Moment (..),
@@ -19,6 +20,9 @@ import Data.Text qualified as Text
 newtype RunId = RunId Text
     deriving stock (Eq, Ord, Show)
 
+newtype SessionId = SessionId Text
+    deriving stock (Eq, Show)
+
 -- | An event's place in the log of all runs.
 newtype Position = Position Int
     deriving stock (Eq, Ord, Show)
@@ -30,7 +34,7 @@ data Event = Event
     -- ^ Its place in its own run, from 1.
     , position :: Position
     , kind :: Text
-    , session :: Maybe Text
+    , session :: Maybe SessionId
     }
     deriving stock (Eq, Show)
 
