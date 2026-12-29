@@ -53,5 +53,7 @@ A new script needs its test, or `just architecture` fails: `<name>.py` needs
 `<name>.test.ts`, all beside it. The rules are `deslop/rules/tests.yaml`. To
 exempt a script, name the suite that covers it in a rule there, or add it to a
 commented exclude group, never the baseline. A `.bats` needs no wiring:
-`shell-script-tests` finds it, unless `ownSuites` in `flake.nix` names it (`eval-wall`'s two), and `tools/shell-check/test_helper.bash`
-holds what those suites share.
+`shell-script-tests` finds it, and `tools/shell-check/test_helper.bash`
+holds what those suites share. A suite that needs a program that check lacks
+runs in its own part's check: name its folder, or the file (`eval-wall`'s two),
+in `ownSuites` in `flake.nix`.

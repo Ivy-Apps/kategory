@@ -25,7 +25,7 @@ A backend is `backends/<vendor>/`, imported only by `adapters/<vendor>.nix`:
 
 | Part | Pure | Owns | Must not |
 |---|---|---|---|
-| `default.nix` | yes | the flavors: each its list of profiles plus vendor settings | hold agent content |
+| `default.nix` | yes | the flavors: each its list of profiles plus vendor settings; `flavors`, their files for `agents.manifest` | hold agent content |
 | `codegen/` | yes | the vendor's format, fields it cannot honour | touch `$HOME`, hold catalogs |
 | `budget/` | yes | sizes only the vendor's format adds | repeat the agnostic budget |
 | `link/` | no | the paths it writes in `$HOME` | branch on prior state or run order |
@@ -48,3 +48,32 @@ A backend is `backends/<vendor>/`, imported only by `adapters/<vendor>.nix`:
   running session.
 - Adding a backend changes nothing in `frontend`: see
   `docs/adr/0011-agent-compiler.md`.
+
+### Delivery
+
+`checks.claude-delivery` and `checks.opencode-delivery` (Linux only) prove
+that each client sends exactly the text we built. Each reads one captured
+request per name, taken from the real client against a scripted model.
+
+- **Our text.** One lost, doubled, foreign or meant for another role fails, as
+  does a missing role or skill description or tool. Fix the cause: no record
+  accepts it. Names with no capture (`notCaptured`) and known `deviations` are
+  data in the backend, each with its reason. A stale one fails too. OpenCode
+  cannot start its manual-only skills. Claude Code's four other flavors could be
+  captured, but are left out by choice.
+- **The client's own text**, tools included, is pinned as fingerprints, one
+  file per flavor: `backends/claude-code/hooks/contract/records/<flavor>.lock`
+  and `backends/opencode/records/<flavor>.lock`. A record moves when the client
+  changed, or when your branch changed a role, a skill or a tool grant. Two
+  texts of ours also count as the client's: the denied tools and auto mode
+  rules in Claude Code's settings, and the description and schema of OpenCode's
+  `spawn_agents`. The report does not say which moved. A branch with no such
+  change should not see it: find out why. Else read what the check names, then
+  run `just probe-agents-hooks --update`. It writes the records of both clients,
+  and refuses while our text is wrong.
+- **A value that varies** by day or machine gets a mask tied to its line, in
+  `clientMasks` (`apps/agent-context/src/AgentContext/Client.hs`).
+- **Print.** `just agent-context <name>` prints the whole request, each part
+  marked with its owner: `role/researcher`, `lead/plain`, `skill/<name>`. It
+  works while a check is red. It shows the first flavor that has the name,
+  Claude Code first.

@@ -169,7 +169,10 @@ let
   scanLine =
     s: line:
     let
-      opens = builtins.match " {0,3}(`{3,}|~{3,}).*" line;
+      # Two matches, as only a tilde fence's info string may hold a backtick.
+      backticks = builtins.match " {0,3}(`{3,})[^`]*" line;
+      tildes = builtins.match " {0,3}(~{3,}).*" line;
+      opens = if backticks != null then backticks else tildes;
       closes = builtins.match " {0,3}(`+|~+)[[:space:]]*" line;
       heading = builtins.match "## (.+)" line;
       trimmed = lib.trim line;
@@ -241,6 +244,7 @@ let
       validText = shaped (task + "## Example\n\n" + example + tail);
       problems = text: partsOf text != [ ];
       lists = problem: text: lib.elem problem (partsOf text);
+      fences = partsOf (lib.fileContents ./fixtures/fences.md);
       valid = {
         name = "valid";
         description = "A valid role.";
@@ -363,6 +367,9 @@ let
     assert lib.assertMsg (lists "missing `## Example`" (
       shaped (task + "~~~\n## Example\n<example>x</example>\n~~~\n\n" + tail)
     )) "partsOf took a fenced `## Example` as the part";
+    assert lib.assertMsg (
+      fences == [ ]
+    ) "partsOf misread a code fence in fixtures/fences.md: ${lib.concatStringsSep ", " fences}";
     pkgs.writeText "role-check" "";
 in
 {
