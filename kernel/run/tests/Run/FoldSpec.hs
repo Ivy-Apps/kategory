@@ -4315,9 +4315,12 @@ userFacts = describe "the user's instructions and needs" $ do
         , OfNote (Retiered 2 Useful)
         , OfNote (Retiered 1 Useful)
         ]
+    {- No line of the autonomous mode: only chief's run takes one, and once a rule
+    replaced it, the void of a later line may be refused as 'RevivesMode', so
+    the voids a fix prints are not all taken. -}
     genNext flow events =
         Gen.frequency
-            ( [ (2, OfNote . (`Instructed` Nothing) <$> genInstruction)
+            ( [ (2, OfNote . (`Instructed` Nothing) <$> genRecorded)
               , (1, OfNote . Noted "topic" "text" mempty <$> Gen.enumBounded)
               ]
                 <> [ (5, Gen.element moves)
@@ -4326,7 +4329,7 @@ userFacts = describe "the user's instructions and needs" $ do
                    ]
                 <> [ ( 2
                      , (\a b -> OfNote (Instructed a b))
-                        <$> genInstruction
+                        <$> genRecorded
                         <*> (Just <$> Gen.element olds)
                      )
                    | Right state <- [replayedAs flow events]
