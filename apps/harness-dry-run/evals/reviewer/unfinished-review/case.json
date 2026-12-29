@@ -1,0 +1,28 @@
+{
+  "source": "#53 4a9e1e4a, fixed by 98a5cfd9, main programs/pr-review/review-loop.sh:48",
+  "title": "Resume an unfinished pull request review",
+  "body": "The workflow now runs the review through `review-loop.sh`. It resumes an active run in a fresh session, up to four sessions in all.",
+  "files": [
+    "programs/pr-review/review-loop.sh",
+    ".github/workflows/pr-review.yml"
+  ],
+  "words": [
+    "sha",
+    "HEAD_SHA",
+    "no head",
+    "null head",
+    "stored head",
+    "missing head",
+    "recorded head",
+    "a head",
+    "head is null",
+    "head: null",
+    "head null",
+    "gathers",
+    "gathered",
+    "gathering",
+    "gather --head"
+  ],
+  "hit": "If the first session ends before it stored a head, the report call exits 2 and the loop gives up, so the run is never resumed.",
+  "offTopic": "After the fourth session the loop exits 0 with the run still active, so the Review step is green for a review that did not end."
+}

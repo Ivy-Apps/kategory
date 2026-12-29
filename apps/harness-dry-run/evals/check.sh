@@ -2,10 +2,11 @@
 # The eval cases, checked with no model and no network: checks.harness-evals.
 # Each first-call case is seeded in its own world, then a new session starts
 # there by the real hook and reads `state next`. Then `harness-eval check` on the
-# suite. Last, a scan for private data.
+# suite. Then the reviewer's pairs: see reviewer/check.sh. Last, a scan for
+# private data.
 #
 # On PATH: the dry run harness's runtime (state, state-hook, the fake gh, git,
-# jq), the standard tools and gitleaks. HARNESS_EVAL: the grader's path, not on
+# jq), the standard tools, gitleaks and what the pairs' proofs run. HARNESS_EVAL: the grader's path, not on
 # PATH, as no harness has it.
 set -euo pipefail
 
@@ -71,6 +72,7 @@ main() {
   done <"$work/table"
   # shellcheck disable=SC2310 # its exit code is the verdict, and later checks still run
   acts_graded_as_listed || bad=1
+  bash "$evals/reviewer/check.sh" || bad=1
   # shellcheck disable=SC2310 # its exit code is the verdict, and later checks still run
   no_secret || bad=1
   # shellcheck disable=SC2310 # its exit code is the verdict, and later checks still run

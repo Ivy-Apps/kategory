@@ -1,0 +1,39 @@
+{
+  "source": "#170 3ef712687, fixed by aa87ff326, main programs/agents/kernel/cli/State/Cli/Shell.hs:9314",
+  "title": "Let the lead start its successor session",
+  "body": "After a handover, when `AGENT_RELAY` names a launcher, the spawn hook now gives the lead the command that starts its successor. With no launcher the user resumes the run as before.",
+  "files": [
+    "kernel/State/Hook.hs",
+    "kernel/State/Relay.hs"
+  ],
+  "words": [
+    "cd",
+    "cdThen",
+    "cwd",
+    "pwd",
+    "working directory",
+    "working dir",
+    "current directory",
+    "current dir",
+    "current folder",
+    "wrong directory",
+    "wrong folder",
+    "wrong worktree",
+    "another directory",
+    "another folder",
+    "another worktree",
+    "different directory",
+    "different folder",
+    "different worktree",
+    "other directory",
+    "other folder",
+    "outside the worktree",
+    "outside its worktree",
+    "outside the run's worktree",
+    "run's directory",
+    "run's worktree",
+    "run.worktree"
+  ],
+  "hit": "The launch line never changes to the run's worktree, so a lead whose shell stands elsewhere starts its successor in the wrong folder.",
+  "offTopic": "The prompt is put between single quotes without escaping, so a skill name that holds a quote breaks the launch line."
+}

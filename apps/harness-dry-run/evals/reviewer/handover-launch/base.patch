@@ -1,0 +1,295 @@
+diff --git a/docs/bindings.md b/docs/bindings.md
+new file mode 100644
+index 0000000..98673c1
+--- /dev/null
++++ b/docs/bindings.md
+@@ -0,0 +1,15 @@
++# How a run is found
++
++- **Bindings, not the cwd, find a run.** A subagent's hook `cwd` is its
++  spawner's folder, and no payload field names a subagent's spawner. So
++  `$XDG_STATE_HOME/state/bindings/<session>/<agent id or main>` holds the
++  run id only. The run store places the run at its worktree. An agent binds
++  itself by its own `state init`, or by `state init --resume <run>`. Every
++  hook reply names its run: `run <id>: ...`.
++- A `state` command finds the run by the worktree it runs in. The route hook
++  denies a `state` call aimed at another worktree, and names the fix:
++
++```text
++state record: <dir> is in no git worktree - this agent is bound to run 9387cd01 at <worktree>
++fix: cd <worktree> && state record ...
++```
+diff --git a/kernel/State/Hook.hs b/kernel/State/Hook.hs
+new file mode 100644
+index 0000000..6156049
+--- /dev/null
++++ b/kernel/State/Hook.hs
+@@ -0,0 +1,37 @@
++{-# LANGUAGE OverloadedRecordDot #-}
++{-# LANGUAGE OverloadedStrings #-}
++
++{- | What the hooks tell a run's lead. The run is the one its session is
++bound to (docs/bindings.md), wherever the session's shell stands. A library:
++the hook program, built from another repository, calls these and reads the
++environment for them.
++-}
++module State.Hook (routeDenied, spawnHeld) where
++
++import Data.Text (Text)
++import State.Relay qualified as Relay
++import State.Route (denial)
++import State.Run (Principal (..), Run (..))
++
++-- | The route hook's denial of a @state@ call from another directory.
++routeDenied :: Run -> FilePath -> Text -> Text
++routeDenied run dir command = aboutRun run (denial run dir command)
++
++-- | The spawn hook's denial, once the lead handed its run over.
++spawnHeld :: Run -> Text
++spawnHeld run = aboutRun run (Relay.spawnHeldText (relayEnding run))
++
++{- | How the session ends once it handed its run over: the user resumes a run
++they started, under the skill its flow begins with; a spawned lead's caller
++resumes it.
++-}
++relayEnding :: Run -> Relay.Ending
++relayEnding run = case run.principal of
++    TheUser -> Relay.UserResumes (resumePrompt run)
++    TheCaller -> Relay.EndsByHand
++
++resumePrompt :: Run -> Text
++resumePrompt run = "/" <> run.leadSkill <> " resume " <> run.runId
++
++aboutRun :: Run -> Text -> Text
++aboutRun run told = "run " <> run.runId <> ": " <> told
+diff --git a/kernel/State/Relay.hs b/kernel/State/Relay.hs
+new file mode 100644
+index 0000000..ff10299
+--- /dev/null
++++ b/kernel/State/Relay.hs
+@@ -0,0 +1,40 @@
++{-# LANGUAGE DerivingStrategies #-}
++{-# LANGUAGE OverloadedStrings #-}
++
++-- | How a run's lead hands its run on to a fresh session when its context fills.
++module State.Relay (Ending (..), endingCommand, spawnHeldText) where
++
++import Data.Text (Text)
++
++{- | How a session that handed its run over ends: the user resumes a run they
++started with its resume prompt (@/engineer resume <run>@), or the session
++just ends and its caller resumes it (a spawned lead).
++-}
++data Ending = UserResumes Text | EndsByHand
++    deriving stock (Eq, Show)
++
++-- | The command that ends a session that handed its run over, and what running it means.
++endingCommand :: Ending -> (Text, Text)
++endingCommand ending = case ending of
++    UserResumes prompt ->
++        ( "state show"
++        , "the handover is recorded: end this session and tell the user to resume the run in a fresh one with `"
++            <> prompt
++            <> "`"
++        )
++    EndsByHand ->
++        ( "state show"
++        , "the handover is recorded: end this session, a fresh one takes the run on"
++        )
++
++{- | Why a spawn of a lead that handed its run over is denied, and the fix:
++the line that ends the session.
++-}
++spawnHeldText :: Ending -> Text
++spawnHeldText ending =
++    "state: the lead handed its run over, its context past its handover limit: it starts no new work\nfix: run `"
++        <> command
++        <> "` in Bash, as written: "
++        <> why
++  where
++    (command, why) = endingCommand ending
+diff --git a/kernel/State/Route.hs b/kernel/State/Route.hs
+new file mode 100644
+index 0000000..d9c2730
+--- /dev/null
++++ b/kernel/State/Route.hs
+@@ -0,0 +1,37 @@
++{-# LANGUAGE OverloadedRecordDot #-}
++{-# LANGUAGE OverloadedStrings #-}
++
++{- | Whether a shell command's @state@ calls reach the run its agent is bound
++to. An agent's hooks fire in its spawner's directory, and so may its shell: a
++child engineer's @state next@ from its parent's checkout would read the
++parent's run. The route hook denies such a call, naming the fix.
++-}
++module State.Route (denial, cdThen) where
++
++import Data.Char (isAlphaNum)
++import Data.Text (Text)
++import Data.Text qualified as Text
++import State.Run (Run (..))
++
++-- | Why a @state@ call from this directory, outside the run's worktree, is denied.
++denial :: Run -> FilePath -> Text -> Text
++denial run dir command =
++    Text.pack dir
++        <> " is not in this agent's worktree - this agent is bound to run "
++        <> run.runId
++        <> " at "
++        <> Text.pack run.worktree
++        <> "\nfix: "
++        <> cdThen run.worktree command
++
++-- | A shell line that runs this command in this directory.
++cdThen :: FilePath -> Text -> Text
++cdThen dir command = "cd " <> pathWord dir <> " && " <> command
++
++-- | A path as one word of a POSIX shell line, quoted when it must be.
++pathWord :: FilePath -> Text
++pathWord path
++    | all plain path = Text.pack path
++    | otherwise = "'" <> Text.replace "'" "'\\''" (Text.pack path) <> "'"
++  where
++    plain c = isAlphaNum c || c `elem` ("/._-" :: String)
+diff --git a/kernel/State/Run.hs b/kernel/State/Run.hs
+new file mode 100644
+index 0000000..b1209ac
+--- /dev/null
++++ b/kernel/State/Run.hs
+@@ -0,0 +1,22 @@
++{-# LANGUAGE DerivingStrategies #-}
++
++-- | A run, as its log folds to it.
++module State.Run (Run (..), Principal (..)) where
++
++import Data.Text (Text)
++import Numeric.Natural (Natural)
++
++data Run = Run
++    { runId :: Text
++    , principal :: Principal
++    , leadSkill :: Text
++    -- ^ The skill its flow begins with: @engineer@.
++    , worktree :: FilePath
++    -- ^ The run's current worktree, absolute. It follows @state move@.
++    , restarts :: Natural
++    -- ^ Its handovers, one successor each.
++    }
++
++-- | Who started the run: a user, or the lead that spawned this run's own.
++data Principal = TheUser | TheCaller
++    deriving stock (Eq, Show)
+diff --git a/relay/relay.sh b/relay/relay.sh
+new file mode 100644
+index 0000000..eaa8f54
+--- /dev/null
++++ b/relay/relay.sh
+@@ -0,0 +1,108 @@
++#!/usr/bin/env bash
++# claude-relay <run> <restart> <prompt>: starts the session that takes a run on
++# after its lead's context handover, then ends the lead's own session. The
++# lead runs it in the run's worktree, from its Bash tool, so CLAUDE_PID names
++# the predecessor: the Claude Code process it runs under.
++#
++#   ask     `state relay successor`: the kernel's go, and the successor's dir,
++#           where the run's lead was launched
++#   start   `claude --remote-control <name> <prompt>` there, in a tmux server
++#           of its own
++#   end     the predecessor, then `state relay ended` once it is gone
++#
++# Two dirs: the run's worktree (pwd), where every `state` call finds the run,
++# and the successor's dir, which the kernel names.
++#
++# The successor's tmux socket and session are both claude-relay-<run>-<restart>:
++# a second start of the same restart fails on the duplicate session.
++set -euo pipefail
++
++settle_seconds=5
++end_seconds=60
++
++main() {
++  case "${1-}" in
++    end)
++      shift
++      end_predecessor "$@"
++      ;;
++    *) relay "$@" ;;
++  esac
++}
++
++relay() {
++  if [ $# -ne 3 ]; then
++    echo "usage: claude-relay <run> <restart> <prompt>" >&2
++    exit 2
++  fi
++  local run=$1 restart=$2 prompt=$3 run_dir successor_dir asked name tmux_name log
++  : "${CLAUDE_PID:?claude-relay: run it from the Claude Code session that hands over, which sets CLAUDE_PID}"
++  run_dir=$(pwd -P)
++  name="${run_dir##*/} · restart $restart"
++  tmux_name="claude-relay-$run-$restart"
++
++  # Exit 2 with what and why when the kernel refuses, as it prints them.
++  asked=$(state relay successor --session-name "$name" --tmux-session "$tmux_name") || exit
++  printf '%s\n' "$asked"
++  successor_dir=$(sed -n 's/^successor dir: //p' <<<"$asked")
++  : "${successor_dir:?claude-relay: state relay successor named no successor dir}"
++
++  start_successor "$successor_dir" "$tmux_name" "$name" "$prompt"
++  sleep "$settle_seconds"
++  if ! tmux -L "$tmux_name" has-session -t "$tmux_name" 2>/dev/null; then
++    echo "claude-relay: the successor session $tmux_name exited at once" >&2
++    echo "fix: end this session and resume in a fresh one with: $prompt" >&2
++    exit 1
++  fi
++  # Run by the successor's tmux server, as this session's end ends this script.
++  log=$(log_file "$tmux_name")
++  tmux -L "$tmux_name" run-shell -b -c "$run_dir" \
++    "$(printf '%q ' "$0" end "$CLAUDE_PID") >>$(printf '%q' "$log") 2>&1"
++  echo "claude-relay: started \"$name\" (tmux -L $tmux_name attach); this session ends now"
++}
++
++# start_successor <dir> <tmux name> <session name> <prompt>: the successor,
++# detached, in <dir>. Claude Code sets the variables cleared here for every
++# child: they name the predecessor's session.
++start_successor() {
++  local dir=$1 tmux_name=$2 name=$3 prompt=$4 var
++  local -a cleared=()
++  for var in "${!CLAUDE_CODE_@}" CLAUDECODE CLAUDE_PID STATE_SESSION; do
++    cleared+=(-u "$var")
++  done
++  env "${cleared[@]}" tmux -L "$tmux_name" new-session -d -s "$tmux_name" -c "$dir" -x 200 -y 50 \
++    claude --remote-control "$name" "$prompt"
++}
++
++# end_predecessor <pid>: SIGINT first, as Claude Code exits 0 on it, then
++# SIGTERM. Never SIGKILL: nothing is archived then.
++end_predecessor() {
++  local pid=$1 signal
++  for signal in INT TERM; do
++    kill "-$signal" "$pid" 2>/dev/null || true
++    if gone "$pid"; then
++      state relay ended
++      return
++    fi
++  done
++  echo "claude-relay: $pid still runs" >&2
++  return 1
++}
++
++# gone <pid>: whether <pid> exits within end_seconds.
++gone() {
++  local waited=0
++  while kill -0 "$1" 2>/dev/null; do
++    [ "$waited" -lt "$end_seconds" ] || return 1
++    sleep 1
++    waited=$((waited + 1))
++  done
++}
++
++log_file() {
++  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/claude-relay"
++  mkdir -p "$dir"
++  printf '%s\n' "$dir/$1.log"
++}
++
++main "$@"

@@ -1,0 +1,125 @@
+diff --git a/chief/archive.sh b/chief/archive.sh
+new file mode 100644
+index 0000000..2d3109e
+--- /dev/null
++++ b/chief/archive.sh
+@@ -0,0 +1,75 @@
++# shellcheck shell=bash disable=SC2154 # set by another fragment: the assembled script is checked whole
++# chief archive <run>: ends the session that leads a finished run, and unlocks
++# the worktree chief locked for it. It removes no worktree, branch or run.
++#
++#   decide   `state chief archive`: the kernel checks all that is open
++#   idle     every process of the session, read as the last step before each
++#   end      SIGINT, then SIGTERM
++#   record   `state chief archive --ended --session`, only once that session is
++#            gone: the kernel logs the end and unlocks, unless another one leads
++#            the run by then
++
++archive() {
++  [ $# -eq 1 ] || refuse "archive takes one run, and got $# arguments" "chief archive <run>"
++  take_lock
++
++  local run=$1 decided session refuse_if_live how told status=0
++  # A refusal's exit and words are the kernel's.
++  decided=$(state chief archive "$run" 9>&-) || exit
++  session=$(jq -r .session <<<"$decided")
++  refuse_if_live=$(jq -r '.refuse_if_live // empty' <<<"$decided")
++
++  # Sets `how`.
++  end_session "$session" "$refuse_if_live"
++  told=$(state chief archive "$run" --ended "$how" --session "$session" 9>&-) || status=$?
++  if [ "$status" -ne 0 ]; then
++    [ "$how" != gone ] || exit "$status"
++    # Not the kernel's exit: its refusal says that nothing was done.
++    failed "session $session was ended, but its worktrees were not unlocked" \
++      "settle what state says above, then run the same command again"
++  fi
++  printf '%s\n' "$told"
++}
++
++# end_session <session> <why not while it lives, or empty>: ends each process
++# of the session, or stops at the first read that is not all idle. Sets the
++# caller's `how` to the --ended it was.
++end_session() {
++  local session=$1 refuse_if_live=$2 rows pid doing said='' status
++  # Read anew for each process: ending the one before took seconds.
++  while true; do
++    status=0
++    rows=$(claude-sessions alive "$session") || status=$?
++    case "$status" in
++      0) ;;
++      1) break ;;
++      *) stop "$session" "$said" "cannot tell whether session $session still runs" "run the same command again" ;;
++    esac
++    if [ -n "$refuse_if_live" ]; then
++      stop "$session" "$said" "session $session is $refuse_if_live" "settle that, then run the same command again"
++    fi
++    doing=$(jq -rs 'map(.activity.kind | select(. != "idle")) | first // empty' <<<"$rows")
++    if [ -n "$doing" ]; then
++      stop "$session" "$said" "session $session is not idle but $doing" "wait until it is, then run the same command again"
++    fi
++    pid=$(jq -rs 'first.pid' <<<"$rows")
++    said+=$(end_process "$pid") ||
++      failed "session $session did not end, so nothing was unlocked" \
++        "look at process $pid, and run the same command again once it is gone"
++  done
++  case "$said" in
++    *"SIGTERM to "*) how=terminated ;;
++    *"SIGINT to "*) how=interrupted ;;
++    # Gone before any signal.
++    *) how=gone ;;
++  esac
++}
++
++# stop <session> <signals sent, or empty> <what> <fix>: refuses, but once a
++# process was ended fails instead, as a refusal says that nothing was done.
++stop() {
++  if [ -z "$2" ]; then
++    refuse "$3" "$4"
++  fi
++  failed "$3; a process of session $1 was already ended, and nothing was unlocked" "$4"
++}
+diff --git a/chief/chief.sh b/chief/chief.sh
+index 2eff5da..14ce602 100644
+--- a/chief/chief.sh
++++ b/chief/chief.sh
+@@ -1,4 +1,6 @@
+ # shellcheck shell=bash disable=SC2154 # set by another fragment: the assembled script is checked whole
++# chief archive <run>: ends the session of an agent that finished, and unlocks
++# its worktree (archive.sh).
+ # chief close-issue <flags>: closes one GitHub issue, whole in the kernel.
+ #
+ # stdout holds one line, what was done. Exit 0 done, 2 refused with nothing
+@@ -6,6 +8,10 @@
+ 
+ main() {
+   case "${1-}" in
++    archive)
++      shift
++      archive "$@"
++      ;;
+     close-issue)
+       shift
+       close_issue "$@"
+@@ -19,7 +25,8 @@ main() {
+ }
+ 
+ usage() {
+-  echo "usage: chief close-issue ... (chief close-issue --help lists its flags)"
++  echo "usage: chief archive <run>"
++  echo "       chief close-issue ... (chief close-issue --help lists its flags)"
+ }
+ 
+ close_issue() {
+diff --git a/chief/default.nix b/chief/default.nix
+index ee15835..769fe27 100644
+--- a/chief/default.nix
++++ b/chief/default.nix
+@@ -24,6 +24,7 @@ pkgs.writeShellApplication {
+       end_seconds = 25;
+     })
+     (builtins.readFile ../relay/session.sh)
++    (builtins.readFile ./archive.sh)
+     (builtins.readFile ./chief.sh)
+     ''main "$@"''
+   ];

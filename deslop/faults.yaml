@@ -76,6 +76,8 @@ faults:
   - {rule: typescript-module-names-can-be-read, add: {apps/playwright/a_b.ts: "x"}}
   - {rule: budget-compare-has-its-check, add: {backends/claude-code/budget/budget-compare.sh: "x"}}
   - {rule: eval-seeds-have-their-check, add: {apps/harness-dry-run/evals/first-call/seed.sh: "x"}}
+  - {rule: eval-proofs-have-their-check, add: {apps/harness-dry-run/evals/reviewer/a-pair/proof.sh: "x"}}
+  - {rule: reviewer-pairs-check-is-run, add: {apps/harness-dry-run/evals/reviewer/check.sh: "x"}}
   - {rule: qa-evidence-tools-have-their-check, add: {apps/playwright/qa-mp4.sh: "x"}}
   - {rule: qa-session-has-its-check, add: {apps/playwright/kit/session.ts: "x"}}
   - {rule: qa-wallet-cli-has-its-check, add: {apps/playwright/wallet/cli.ts: "x"}}

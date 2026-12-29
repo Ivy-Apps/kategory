@@ -179,11 +179,19 @@ rec {
   '';
 
   # The eval cases build their worlds and get the advice they expect, on the
-  # harness's runtime with no model: see evals/check.sh.
+  # harness's runtime with no model, and each reviewer pair's proof is red on its
+  # bug and green on its twin: see evals/check.sh.
   evals =
     pkgs.runCommand "harness-evals-check"
       {
-        nativeBuildInputs = [ pkgs.gitleaks ];
+        nativeBuildInputs = [
+          pkgs.gitleaks
+          # What the pairs' proofs run: see evals/reviewer/check.sh.
+          pkgs.gawk
+          pkgs.ghc
+          pkgs.python3
+          pkgs.sqlite
+        ];
         HARNESS_EVAL = harnessEval;
       }
       ''
