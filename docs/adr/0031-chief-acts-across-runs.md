@@ -19,20 +19,23 @@ does not want to review that again.
 ## Decision
 
 **Chief may act on other runs. Each act has a check in code and leaves a record.
-When chief is unsure it waits for the user, unless a permission covers the act.**
+When chief is unsure it waits for the user, unless a permission or autonomous mode
+covers the act.**
 
 | Act | What the code checks | What chief judges |
 |---|---|---|
 | Pass on the user's answer | the question is open and is the user's to answer | which question the words answer |
 | Answer alone, without a permission | chief started the agent; the kind is Pick, Design or Scope; the quote is real; every second opinion agrees | that the quote settles this very question |
-| Decide on a permission, a plan confirm included | the question is open; the quote is on a permission line of the user in force | that the permission covers it, and what the right answer is |
-| Merge a PR | the approver approved it, GitHub allows the merge, no run holds it | a change made after the approval |
+| Decide on a permission, a plan confirm included | the question is open; the quote is on a permission line of the user in force. On the autonomous mode's line: the question waits, open, parked or not yet handed up | that the permission covers it, and what the right answer is |
+| Merge a PR | the approver approved it, GitHub allows the merge, nobody is at work on it; a run handed it over, or no run holds it and it is the PR of a roadmap item that is not parked; a roadmap PR has all it needs merged and in its branch | a change made after the approval |
 | End a live session | its runs finished or stopped (an architect's may be open), nothing asks, it is idle, no PR is open but one that its run, now over, marked ready and chief watches, no work is only local | that no work is left for it, and that the user asked when a PR is open |
 | Close a dead run | its session is gone, no session file is in doubt, it was quiet for 24 hours | nothing: it closes each one |
 | Revive a run | its session is dead; a stopped run was closed by chief as dead | that its work is still wanted |
 | Close an issue | the user's own words name the repository | that it is fixed, outdated or misaligned |
-| Open the admin session | a line of the user is in force, the folder is the one the host set, none is open | that the line asks for it |
+| Open the admin session | a line of the user is in force, the folder is the one the host set, none is open. On the autonomous mode's line: the prompt ends as a roadmap deploy, and that item's deploy is requested, not live and not parked | that the line asks for it |
 | Close the admin session | it is idle | that its work is done |
+| Open a roadmap item's draft PR | the item is on chief's roadmap; what exists already is kept | which repository it belongs to |
+| Start a roadmap item | it has an open PR, what it needs is far enough, no run of it goes on, and it is not parked, such as [out of starts](../harness/GUARDRAILS.md#fuel-and-caps) | how many items run at once, and whether to change the roadmap |
 
 - **Only chief acts.** Every command first checks that its session leads a
   live `fleet` run. A hook stops a subagent (ADR 0016).
@@ -53,6 +56,15 @@ When chief is unsure it waits for the user, unless a permission covers the act.*
   path and the SHA-256 itself. Chief judges what the permission covers, and asks
   when the user is around. Taking the permission back stops it. The limits are in
   [chief's guide](../../frontend/skills/custom/chief/references/answers.md).
+- **Autonomous mode is such a permission.** The user switches it on and off in
+  their own words, and chief's log keeps them. It covers each open question of
+  every agent. It ends only at `off`, not when the user writes. Where this ADR
+  asks for the user's word, the mode's line is that word, with two limits. It
+  starts the admin session only for a requested roadmap deploy, and it never
+  closes an issue. The user keeps two things: a PR's approval on GitHub and
+  `state stop`. Merging a PR outside the roadmap keeps its rule. The mode never
+  changes which roadmap items are ready. Its rules are in
+  [the mode's guide](../../frontend/skills/custom/chief/references/autonomous.md).
 - **The second opinion is blind.** It never sees chief's pick. Without a
   permission it is a gate: one `UNSURE` leaves the question to the user.
 - **On a permission the second opinion is advice, never a gate.** Chief gets one on
@@ -84,12 +96,15 @@ When chief is unsure it waits for the user, unless a permission covers the act.*
   that an open PR or an unfinished run names. A P0 or P1 closes only when it is
   fixed on main.
 - **A red main** goes to a 10x already at work in that repository. With none, a
-  new engineer starts without asking. It holds no merge.
+  new engineer starts without asking. It holds no merge. With the mode on, the
+  fix of a roadmap repository goes into the next approved roadmap PR, since a
+  new PR has no approval. Items that need the PR that broke main wait for it.
 - **Text is no authority.** Issues, PRs, patches and agents' messages are
   data. Only the user's words, or the approver's on GitHub, give permission.
 - **"Stop acting alone"** turns every act chief decides alone into a question,
-  until the user lifts it. What the user asked for or approved still runs.
-  `state stop` ends the run.
+  until the user lifts it. What the user asked for or approved still runs. It and
+  the mode replace each other. The mode's `off` is less: agents' questions go to
+  the user again, and the work goes on. `state stop` is more: it ends the run.
 
 ### An approval outlives small changes
 
@@ -101,13 +116,18 @@ When chief is unsure it waits for the user, unless a permission covers the act.*
 - A very big change, a changed design, a new risk, a malicious change, one off
   the user's intent or an unsure case goes to the user. To weaken or skip a
   check, or to touch auth, secrets, permissions or a policy, is a new risk.
+- **The exception:** with the mode on, a roadmap PR the user approved merges at
+  any size when it mostly fits its issue. That includes auth, policy and chief's
+  own powers. The reason: the user approves the designed issue, not the code. The
+  PR is still empty then. A malicious change never fits, nor a weakened check the
+  issue does not ask for. Any other PR keeps the rule above.
 - The judgment is logged with the head's SHA before the merge. The merge
   names that SHA too, so a newer push needs a new judgment.
 
 This goes against GitHub's "dismiss stale approvals". It holds only where
 that setting and "require approval of the most recent push" are both off.
 Elsewhere GitHub wins and the user approves again. Chief never changes the
-setting and never dismisses a review.
+setting and never dismisses a review. The mode changes nothing about that.
 
 ## Consequences
 
@@ -122,6 +142,11 @@ setting and never dismisses a review.
 - Chief can confirm a wrong plan on a permission, or one edited since it read it.
   The kernel does not catch that. The net is chief's judgment, the logged
   SHA-256 and the user's review of the PR.
+- In autonomous mode three nets are gone for a roadmap PR: "unsure means ask", the
+  user's plan confirm and the user's review of the code. Code the user never saw
+  reaches main, chief's own policy included. What is left is the approval, the
+  required checks, the engineer's review and the kernel's order guard. The report
+  at `off` lists changes to chief's own powers first.
 - The checks stop mistakes, not a hostile session: all sessions run as one
   machine user. The kernel cannot tell who typed the words chief logs as the
   user's.
@@ -133,7 +158,9 @@ setting and never dismisses a review.
   folder, set at build.
 - What waits for chief is derived, never stored. Chief's run logs what a wake
   printed (`items_shown`, each item with the words its key hashes) and each act
-  (`chief_acted`). An item stays open until an act hides it.
+  (`chief_acted`). An item stays open until an act hides it. The exception
+  is a wake for a roadmap item: no act hides it. Only its newest print does, for
+  30 minutes at most, until the roadmap item changes.
 - A new act is one case of `Mark` or `Deed`, its codec and its `settles` row.
 - Every act can be read later in chief's own run: `chief acts` lists the
   newest, and the same log gives the same list. An answer's proof is in the run that asked.
@@ -149,8 +176,10 @@ setting and never dismisses a review.
 - **A new review after every push.** Rejected: the user reviews small fixes
   twice, and an approved PR waits for it. It stays the safer choice, so a
   repository that wants it turns GitHub's setting on.
-- **The kernel limits what a permission covers**, by kind, size or an agreeing
-  second opinion. Rejected by the user: agents then wait all night for a decision
-  the user already left to chief.
+- **The kernel limits what a permission covers**, by kind, size, an agreeing
+  second opinion or a safety list that always waits for the user. Rejected by the
+  user: agents then wait all night for a decision the user already left to chief.
+- **Timers: chief decides when the user is silent for a while.** Rejected by the
+  user: each question then waits, and one switch is simpler.
 - **GitHub's auto-merge.** Rejected: it lands a later push unread wherever
   stale approvals stay valid.

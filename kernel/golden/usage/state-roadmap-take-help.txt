@@ -1,0 +1,7 @@
+Usage: state roadmap take <run>
+
+  Add the new items of another run's roadmap, all or none: an item already here
+  stays as it is, and what differs is printed
+
+Available options:
+  -h,--help                Show this help text

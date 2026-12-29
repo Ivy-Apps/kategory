@@ -16,6 +16,10 @@ import Processes.Chief.Data.Stored.Event (
     AnswerBy (..),
     AnswerGiven (..),
     Deed (..),
+    MergeFacts (..),
+    MergeMode (..),
+    MergeRecord (..),
+    MergedAs (..),
     Receiver (..),
     Recipient (..),
     actCaseText,
@@ -24,6 +28,7 @@ import Processes.Chief.View.Acts (Row (..), newestShown)
 import Processes.Chief.View.Waiting (Column (..), cellsOf, described, of')
 import Shared.Stored.Artifact (pathText)
 import Shared.Stored.Id (RunId, runIdText)
+import Shared.Stored.ItemId (itemIdText)
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (qidText)
 import Shared.Stored.StepArtifact (
@@ -46,7 +51,7 @@ actRow = \case
             ChiefsProof -> answered at given chiefsProof
             PlanPermission plan -> Just planKind : cellsOf planColumns (at, (given, plan))
         Told to text -> did ToldCase toldColumns (at, (to, text))
-        Merged pr sha -> did MergedCase mergedColumns (at, (pr, sha))
+        Merged pr sha facts -> did MergedCase mergedColumns (at, ((pr, sha), facts))
         Archived run _ -> did ArchivedCase runColumns (at, run)
         Revived run _ -> did RevivedCase runColumns (at, run)
         IssueClosed issue -> did IssueClosedCase issueColumns (at, issue)
@@ -70,6 +75,11 @@ help =
     , described [actCaseText ToldCase] toldColumns
         <> " The message was printed or sent. That does not say it arrived."
     , described [actCaseText MergedCase] mergedColumns
+        <> " Decided by "
+        <> theUser
+        <> " or "
+        <> autonomousMode
+        <> ". An item alone \\N: the PR is outside the roadmap. Both \\N: an old merge, logged without them."
     , described (map actCaseText [ArchivedCase, RevivedCase]) runColumns
     , described [actCaseText IssueClosedCase] issueColumns
     , described [launchedKind] launchColumns <> " An agent or a round chief started."
@@ -111,10 +121,25 @@ toldColumns =
         LeadOf run _ -> runIdText run
         SentTo to -> to.recipientText
 
-mergedColumns :: [Column (UTCTime, (Url, Sha))]
+mergedColumns :: [Column (UTCTime, ((Url, Sha), MergeFacts))]
 mergedColumns =
     timed
-        [Column "PR url" (Just . urlText . fst), Column "head" (Just . shaText . snd)]
+        [ Column "PR url" (Just . urlText . fst . fst)
+        , Column "head" (Just . shaText . snd . fst)
+        , Column "item" (itemOf . snd)
+        , Column "decided by" (deciderOf . snd)
+        ]
+  where
+    itemOf = \case
+        NotRecorded -> Nothing
+        Recorded record -> case record.mergedAs of
+            OutsideRoadmap -> Nothing
+            AsItem item -> Just (itemIdText item)
+    deciderOf = \case
+        NotRecorded -> Nothing
+        Recorded record -> case record.mode of
+            WithUser -> Just theUser
+            Autonomous _ -> Just autonomousMode
 
 runColumns :: [Column (UTCTime, RunId)]
 runColumns = timed [Column "run" (Just . runIdText)]
@@ -139,6 +164,11 @@ timed columns = Column "time" (Just . timeText . fst) : map (of' snd) columns
 usersWords, chiefsProof :: Text
 usersWords = "the user's words"
 chiefsProof = "chief's proof"
+
+-- | Who decided a merge. The user did by an approval on GitHub, not by words chief logged.
+theUser, autonomousMode :: Text
+theUser = "the user"
+autonomousMode = "autonomous mode"
 
 planKind, launchedKind, moreKind :: Text
 planKind = "plan_approved"

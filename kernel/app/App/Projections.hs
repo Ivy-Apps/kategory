@@ -211,6 +211,7 @@ lineOf = \case
     HandedOut {} -> NoLine
     OfEngine Titled {} -> NoLine
     Chief {} -> NoLine
+    Roadmap {} -> NoLine
   where
     feedbackRow sentiment words' e state =
         Feedback.FeedbackRow

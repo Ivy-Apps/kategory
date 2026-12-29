@@ -132,7 +132,9 @@ standsBySession =
 -- | One more run, of session @s3@, registers this PR, then logs what this kernel does not read.
 alsoUnread :: IORef World -> Text -> IO ()
 alsoUnread world url = do
+    exported world "STATE_SESSION" "s3"
     takenOverBy world "s3" Null =<< startedAtThird world []
+    exported world "STATE_SESSION" "s1"
     succeeds world ["artifact", url, "--kind", "pr", "--tier", "useful"]
     editLogIn world thirdNotes appendUnread
     atWorktree world "/work"

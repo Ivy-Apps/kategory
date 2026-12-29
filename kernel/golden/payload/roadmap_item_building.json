@@ -1,0 +1,4 @@
+[
+{"item":"upper","session_id":"s1","bases":["lower","other"]},
+{"item":"lower","session_id":"s1","bases":[]}
+]

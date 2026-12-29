@@ -25,6 +25,7 @@ import App.Render qualified as Render
 import App.Route qualified as Route
 import App.Search qualified as Search
 import App.Shell.Artifacts (ending, readAt, registerArtifact, rereadable)
+import App.Shell.Autonomous (chiefSwitchesMode)
 import App.Shell.ChiefArchive (chiefArchive, chiefArchiveDead)
 import App.Shell.ChiefGitHub (chiefCloseIssue, chiefMerge)
 import App.Shell.ChiefInbox (
@@ -112,6 +113,14 @@ import App.Shell.Reads (
     stdinText,
     unstored,
  )
+import App.Shell.Roadmap (
+    chiefActedOnItem,
+    chiefDraftedItem,
+    roadmapEdited,
+    roadmapShown,
+    roadmapTaken,
+ )
+import App.Shell.RoadmapStart (chiefStartsItem)
 import App.Shell.Takeover (everyPageRead, nextStep)
 import App.ShowTarget (ShowTarget (..))
 import Control.Applicative ((<|>))
@@ -315,6 +324,9 @@ execute steps = \case
             ExceptT (reopenedFirst task why) *> ExceptT (onRunCommand steps command)
     OnRun command -> saying $ onRunCommand steps command
     RelayAnswers relayed -> relayAnswers relayed
+    ShowRoadmap -> saying roadmapShown
+    EditRoadmap edit -> saying $ roadmapEdited edit
+    TakeRoadmap from -> saying $ roadmapTaken from
 
 executeChief :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
 executeChief step = runExceptT $ do
@@ -324,7 +336,7 @@ executeChief step = runExceptT $ do
 chiefStep :: (Shell es) => ChiefStep -> Eff es (Either Failure Told)
 chiefStep = \case
     CheckChief -> saying $ fmap ((<> "\n") . runIdText) <$> chiefRunHere
-    LogLaunch launch -> saying $ chiefLaunched launch
+    LogLaunch launch building -> saying $ chiefLaunched launch building
     LogRevive run session item -> saying $ chiefRevived run session item
     LogRound handle -> saying $ chiefActs ChiefEvent.RoundStarted (pure handle)
     MergeChief pr judged -> saying $ chiefMerge pr judged
@@ -336,12 +348,16 @@ chiefStep = \case
     OpenChief named -> chiefOpen named
     ListActs -> saying chiefDid
     StartNew agent -> saying $ chiefStartsNew agent
+    StartItem asked -> chiefStartsItem asked
     StartRound asked -> saying $ chiefStartsRound asked
     StartRevive asked -> saying $ chiefStartsRevive asked
     StartAdmin asked -> saying $ chiefStartsAdmin asked
     CloseIssue closing -> saying $ chiefCloseIssue closing
     ArchiveRun run ended -> saying $ chiefArchive run ended
     ArchiveDead -> chiefArchiveDead
+    ActOnItem item act -> saying $ chiefActedOnItem item act
+    DraftItem item repo -> saying $ chiefDraftedItem item repo
+    SwitchMode command -> saying $ chiefSwitchesMode command
 
 {- | @state handback@: the message on stdin recorded on the run here, then the
 worktrees of a run it ended removed.

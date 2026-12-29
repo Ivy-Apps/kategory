@@ -57,6 +57,9 @@ module App.E2E.Harness (
     runOf,
     sqlLoaded,
     storeOf,
+    appendLast,
+    itemStarted,
+    prSeen,
     shouldReturnContaining,
     ranIn,
     typed,
@@ -69,6 +72,7 @@ module App.E2E.Harness (
     hookEvent,
     mentions,
     logLines,
+    storedBrief,
     succeeded,
     startedRun,
     goalRun,
@@ -82,6 +86,7 @@ module App.E2E.Harness (
     recorded,
     prUrl,
     prUrlString,
+    pullUrl,
     ciAwaited,
     pullRequest,
     pullRequestInto,
@@ -97,7 +102,7 @@ module App.E2E.Harness (
     keysUrl,
 ) where
 
-import App.E2E.Testlib.StoreRows (storedRows)
+import App.E2E.Testlib.StoreRows (OlderEvent (..), appendByHand, storedRows)
 import App.Testlib.World (nextPage, ready)
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (..), object, (.=))
@@ -549,6 +554,33 @@ own, never the user's.
 storeOf :: Repo -> FilePath
 storeOf repo = repo.root </> ".local" </> "state" </> "state" </> "kernel-v2.db"
 
+-- | 'appendByHand', after the run's last line.
+appendLast :: FilePath -> Repo -> Text -> OlderEvent -> IO ()
+appendLast bin repo run event = do
+    next <- (+ 1) . length <$> dumpOf bin repo run
+    appendByHand (storeOf repo) run next event
+
+-- | Chief started an agent for this item of its roadmap, on @main@.
+itemStarted :: Text -> OlderEvent
+itemStarted item =
+    OlderEvent 1 "roadmap_item_building" $
+        "{\"item\":\""
+            <> item
+            <> "\",\"session_id\":\"of-"
+            <> item
+            <> "\",\"bases\":[]}"
+
+-- | The watch saw the item's pull request, of this number, so.
+prSeen :: Text -> Int -> Text -> OlderEvent
+prSeen item number as =
+    OlderEvent 1 "roadmap_pr_seen" $
+        Text.concat
+            [ "{\"item\":\"" <> item
+            , "\",\"pr_url\":\"" <> Text.pack (pullUrl number)
+            , "\",\"head_sha\":\"" <> Text.replicate 40 "a"
+            , "\",\"seen\":" <> as <> "}"
+            ]
+
 -- | Each expected entry is in the list.
 shouldReturnContaining :: IO [Text] -> [Text] -> IO ()
 shouldReturnContaining act expected = act >>= \got -> for_ expected (\e -> got `shouldContain` [e])
@@ -632,6 +664,19 @@ mentions needle = any (needle `Text.isInfixOf`)
 
 logLines :: FilePath -> Repo -> IO Int
 logLines bin repo = length <$> dumped bin repo
+
+-- | A brief the worktree's run stored, as its log line names it.
+storedBrief :: FilePath -> Repo -> IO Text
+storedBrief bin repo = do
+    writeFile (repo.work </> "brief.md") "the brief\n"
+    _ <-
+        called
+            bin
+            repo
+            ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+    run <- runOf bin repo
+    line <- logLines bin repo
+    pure (run <> ":" <> Text.pack (show line))
 
 -- | The output of a call that must succeed.
 succeeded :: Ran -> IO [Text]
@@ -720,7 +765,10 @@ prUrl :: Text
 prUrl = Text.pack prUrlString
 
 prUrlString :: String
-prUrlString = "https://github.com/o/r/pull/1"
+prUrlString = pullUrl 1
+
+pullUrl :: Int -> String
+pullUrl number = "https://github.com/o/r/pull/" <> show number
 
 -- | The top lead's CI wait on 'prUrl', as @state next@ prints it.
 ciAwaited :: Text

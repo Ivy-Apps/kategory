@@ -1,8 +1,10 @@
 -- | What changed since the user approved a pull request.
 module Processes.Chief.Workflows.ChiefMerge (
     changeSince,
+    standingWorktree,
 ) where
 
+import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Foldable (for_)
 import Data.Text (Text)
 import Data.Traversable (for)
@@ -16,7 +18,7 @@ import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git, originRepoHere)
 import Shared.Effects.Git qualified as Git
-import Shared.Stored.Artifact (absPathText)
+import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.StepArtifact (Repo)
 import Shared.Stored.StepArtifact qualified as Artifact
 
@@ -33,22 +35,12 @@ changeSince ::
 changeSince repo members mains commits
     | commits.approved == commits.head = pure (Right Nothing)
     | otherwise = case mains of
-        [(_, main')] ->
-            standing (ChiefMerge.worktreesOf repo members) >>= \case
-                Nothing ->
-                    pure (Left ("no worktree of " <> Artifact.repoText repo <> " stands here"))
-                Just top -> FileSystem.inDirectory top (runErrorNoCallStack (readIn main'))
+        [(_, main')] -> runExceptT $ do
+            top <- ExceptT (standingWorktree repo members)
+            ExceptT . FileSystem.inDirectory (absPathText top) . runErrorNoCallStack $
+                readIn main'
         _ -> pure (Left "its default branch's head is unknown")
   where
-    standing [] = pure Nothing
-    standing (path : more) = do
-        let top = absPathText path
-        there <- FileSystem.exists top
-        origin <-
-            if there then FileSystem.inDirectory top originRepoHere else pure Nothing
-        if fmap Artifact.repoKey origin == Just (Artifact.repoKey repo)
-            then pure (Just top)
-            else standing more
     readIn main' = do
         for_ [commits.approved, commits.head, main'] $ \sha ->
             git (Git.fetchCommit sha Git.ShaOnOrigin)
@@ -61,3 +53,20 @@ changeSince repo members mains commits
                         <$> git (Git.treeDiff shape tree commits.head)
              in Change <$> diff Git.Patch <*> diff Git.Stat
     git call = call >>= orStop
+
+-- | The first worktree of the repository that still stands, or that none does.
+standingWorktree ::
+    (Git :> es, RoFileSystem :> es) =>
+    Repo -> [Member] -> Eff es (Either Text AbsPath)
+standingWorktree repo = standing . ChiefMerge.worktreesOf repo
+  where
+    standing [] =
+        pure (Left ("no worktree of " <> Artifact.repoText repo <> " stands here"))
+    standing (path : more) = do
+        let top = absPathText path
+        there <- FileSystem.exists top
+        origin <-
+            if there then FileSystem.inDirectory top originRepoHere else pure Nothing
+        if fmap Artifact.repoKey origin == Just (Artifact.repoKey repo)
+            then pure (Right path)
+            else standing more

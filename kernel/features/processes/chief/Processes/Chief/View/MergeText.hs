@@ -3,13 +3,18 @@ module Processes.Chief.View.MergeText (
     mergedLine,
     wordsText,
     mergeRefusedText,
+    notHandedOver,
     mergeRefused,
+    mergeHeld,
+    mergeRefusedWith,
     mergeFailed,
     mergeUnexplained,
 ) where
 
+import Data.Map.Strict (Map)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Roadmap.Api qualified as Roadmap
 import Processes.Chief.Logic.ChiefMerge qualified as ChiefMerge
 import Processes.Chief.Logic.Pull qualified as Pull (Said (..), lastTouched)
 import Processes.Chief.View.PullState (pullStateText)
@@ -38,16 +43,30 @@ mergeRefusedText = \case
     ChiefMerge.JudgedOther head' ->
         "its head is " <> Artifact.shaText head' <> " now, not the one judged"
 
+notHandedOver :: Artifact.Url -> Failure
+notHandedOver url = mergeRefused url "no run holds it handed over"
+
 -- | Nothing was merged, and the same call again would say the same.
 mergeRefused :: Artifact.Url -> Text -> Failure
-mergeRefused url why =
+mergeRefused =
+    mergeRefusedWith
+        ("chief watch" `commented` "it prints a PR that can be merged as approved")
+
+-- | The roadmap holds the PR for this, given the final heads its branch must hold.
+mergeHeld ::
+    Artifact.Url -> Map Roadmap.ItemId Artifact.Sha -> Roadmap.HeldWhy -> Failure
+mergeHeld url heads why =
+    maybe mergeRefused mergeRefusedWith (Roadmap.heldFix heads why) url $
+        Roadmap.heldWhyText heads why
+
+-- | Nothing was merged, and this is the way on.
+mergeRefusedWith :: Text -> Artifact.Url -> Text -> Failure
+mergeRefusedWith fix url why =
     Failure
         BadInput
         (Artifact.urlText url)
         (why <> ", so nothing was merged")
-        ( pure
-            ("chief watch" `commented` "it prints a PR that can be merged as approved")
-        )
+        (pure fix)
 
 -- | Nobody can tell that the PR is merged at the head asked for.
 mergeFailed :: Artifact.Url -> Text -> Failure

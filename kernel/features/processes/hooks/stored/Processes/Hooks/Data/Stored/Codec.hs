@@ -18,6 +18,8 @@ import Processes.Handover.Data.Stored.Codec (tokensAt)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Hooks.Data.Stored.Observation (
     Attempts (..),
+    FlagName (..),
+    InputRepair (..),
     Observation (..),
     Quiet (..),
     WakeDecision (..),
@@ -64,6 +66,10 @@ observationData = \case
             <> "handback" .= handback
     HandbackRepaired (AgentRole role) finding repair ->
         "role" .= role <> findingIdData finding <> repairData repair
+    InputRepaired repair ->
+        "flag" .= repair.flag.flagNameText
+            <> "given" .= repair.given
+            <> "read_as" .= repair.readAs
   where
     agentData = \case
         Main -> mempty
@@ -134,6 +140,15 @@ observationReaders =
                 <$> obj .: "role"
                 <*> findingIdAt obj
                 <*> repairOf obj
+        )
+    ,
+        ( "input_repaired"
+        , \obj ->
+            fmap InputRepaired $
+                InputRepair . FlagName
+                    <$> obj .: "flag"
+                    <*> obj .: "given"
+                    <*> obj .: "read_as"
         )
     ]
 

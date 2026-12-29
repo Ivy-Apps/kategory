@@ -2,6 +2,7 @@
 module App.Shell.Replay (
     standingRun,
     startedAs,
+    isFleet,
     memberOf,
     lineageOf,
     replayedRun,
@@ -9,6 +10,9 @@ module App.Shell.Replay (
     logUntil,
     withinLog,
     withOwnRun,
+    ownRunOf,
+    startSessions,
+    itemSessions,
     firstEventsOf,
     noSuchRun,
     noSuchRunAnd,
@@ -35,17 +39,29 @@ import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import Data.Bifunctor qualified as Bifunctor
+import Data.Either (fromRight)
 import Data.Foldable (toList, traverse_)
 import Data.Functor ((<&>))
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, listToMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Effectful (Eff, (:>))
 import Engine.Graph.Graph (Node (..), OpenGraph (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
+import Facts.Roadmap.Api qualified as Roadmap
 import Processes.Chief.Api (Lineage (..), Member (..))
 import Processes.Chief.Api qualified as ChiefStart
+import Processes.Chief.Effects.Sessions (
+    SessionState (..),
+    Sessions,
+    sessionState,
+ )
 import Processes.Handover.Api (Cursor, LogPoint (..), resumeCommand)
+import Processes.RoadmapCommands.Api qualified as Roadmap (StartSession (..))
 import Run.Caller qualified as Caller
 import Run.Event (Envelope (..), placeOf)
 import Run.Fold (replay)
@@ -60,9 +76,10 @@ import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.Git (Git)
 import Shared.Stored.Artifact (AbsPath)
+import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Fuel (unrecorded)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
-import Shared.Stored.StepArtifact (runFlowName)
+import Shared.Stored.StepArtifact (RunFlow (..), runFlowName)
 import Shared.Stored.Words (tshow)
 
 {- | The top of the worktree the store places the run at ('Log.placeOf'),
@@ -83,6 +100,10 @@ startedAs run =
         Just (Left _) -> Nothing
         Nothing -> Nothing
 
+-- | Whether the run was started as a fleet run.
+isFleet :: (Log :> es) => RunId -> Eff es Bool
+isFleet run = any ((== Leads Fleet) . (.flow)) <$> startedAs run
+
 {- | The run and every run below it. One whose log does not read or replay is
 'Unread', never left out, and the runs below it are not looked for.
 -}
@@ -99,6 +120,41 @@ lineageOf run = runExceptT $ do
 -- | The run's log replayed, read without the lock.
 replayedRun :: (Log :> es) => RunId -> Eff es (Either Failure RunState)
 replayedRun run = (>>= fmap snd . replayed run) <$> wholeLog run
+
+{- | What is known of the session of each start of the roadmap, for
+'Roadmap.endedStarts'. Only one that opened no run is asked whether it lives.
+-}
+startSessions ::
+    (Log :> es, Sessions :> es) =>
+    Roadmap.Roadmap -> Eff es (Map SessionId Roadmap.StartSession)
+startSessions roadmap = sequenceA (Map.fromSet known sessions)
+  where
+    sessions =
+        Set.fromList (foldMap (itemSessions roadmap . (.id)) (Roadmap.items roadmap))
+    known session =
+        ownRunOf session >>= \case
+            Caller.OwnRun run ->
+                fromRight Roadmap.OwnRunGoesOn . (overOrOn run =<<) <$> wholeLog run
+            Caller.OwnRunUnread -> pure Roadmap.OwnRunGoesOn
+            Caller.NoOwnRun -> unopened <$> sessionState session
+    overOrOn run logged =
+        replayed run logged <&> \(_, state) ->
+            if State.over state
+                then Roadmap.OwnRunOver (NonEmpty.last logged).ts
+                else Roadmap.OwnRunGoesOn
+    unopened = \case
+        Dead -> Roadmap.NoRunAndDead
+        Idle -> Roadmap.NoRunMaybeAlive
+        AtWork _ -> Roadmap.NoRunMaybeAlive
+        CannotTell _ -> Roadmap.NoRunMaybeAlive
+
+-- | The session of each start of this item, while it is not merged.
+itemSessions :: Roadmap.Roadmap -> Roadmap.ItemId -> [SessionId]
+itemSessions roadmap item =
+    [ start.session
+    | Roadmap.Unmerged underway <- [Roadmap.progressOf roadmap item]
+    , start <- Roadmap.allStarts underway.starts
+    ]
 
 -- | The run's whole log, read without the lock: one that does not read, or holds nothing, refuses.
 wholeLog :: (Log :> es) => RunId -> Eff es (Either Failure (NonEmpty Envelope))
@@ -145,9 +201,11 @@ pastLogEnd command run end point =
         (pure (command Nothing))
 
 withOwnRun :: (Log :> es) => AgentLaunch -> Eff es ChiefStart.Launched
-withOwnRun launch =
-    ChiefStart.Launched launch . Caller.ownRun launch.session
-        <$> firstEventsOf launch.session
+withOwnRun launch = ChiefStart.Launched launch <$> ownRunOf launch.session
+
+-- | The run this launched session started for itself, as its log tells.
+ownRunOf :: (Log :> es) => SessionId -> Eff es Caller.OwnRun
+ownRunOf session = Caller.ownRun session <$> firstEventsOf session
 
 -- | The first event of each run the session started or bound, oldest first, as 'Caller.ownRun' takes them.
 firstEventsOf ::

@@ -19,6 +19,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Codec (stopText)
 import Facts.Questions.Api (Question (..), kindName)
+import Facts.Roadmap.Api (itemIdText)
 import Processes.Chief.Data.Derived.LiveSessions (Activity (..))
 import Processes.Chief.Data.Stored.Event (
     Address (..),
@@ -54,6 +55,7 @@ import Processes.Chief.Logic.Waiting (
     questionCode,
  )
 import Processes.Chief.View.PullState (pullStateText, whyText)
+import Processes.RoadmapWatch.Api (Wake (..), WakeReason (ToMergeFirst))
 import Run.Commands (itemFlag, reviveForm, tellForm, tellLine)
 import Run.Commands qualified as Commands
 import Run.Event (Envelope (..))
@@ -66,7 +68,7 @@ import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (nonBlankText, repoText, shaText, urlText)
 import Shared.Stored.Text (oneLineText)
-import Shared.Stored.Words (timeText)
+import Shared.Stored.Words (timeText, tshow)
 
 {- | With the plans of 'Processes.Chief.Logic.Inbox.plansIn' as read just now: one that
 is not among them could not be read.
@@ -106,6 +108,7 @@ actText plans showing = case showing.todo of
     AnswerOrShow -> case offer.ownAnswer of
         Just answer -> answer <> ", else " <> show'
         Nothing -> show'
+    AnswerInMode -> fromMaybe show' offer.ownAnswer
     ShowUser -> show'
     TellAgain -> todoText TellAgain <> ": " <> offer.tell
     Revive -> fromMaybe show' offer.revive
@@ -128,6 +131,7 @@ actText plans showing = case showing.todo of
             <> ", or start a fix, then "
             <> seen
     Merge -> fromMaybe show' offer.merge
+    NextStep -> todoText NextStep
     LeaveAlone -> todoText LeaveAlone
   where
     offer = uncurry (offerOf plans) (NonEmpty.head showing.items)
@@ -172,6 +176,16 @@ offerOf plans key item = case item of
             | otherwise -> plain
         ChiefOnPermission -> onPermission open.question.qid
         UserAlone -> plain
+        ChiefInMode line _ ->
+            plain
+                { ownAnswer =
+                    Just
+                        ( "answer it, the autonomous mode is on by your line "
+                            <> tshow line
+                            <> ": "
+                            <> answer open.question.qid
+                        )
+                }
     AgentItem {} -> plain
     LostLead _ _ may -> case may of
         OnChiefsWord -> plain {revive = Just revive}
@@ -185,6 +199,7 @@ offerOf plans key item = case item of
         plain {tell = tellLine run handle (answerMessage relayed.question.qid)}
     QuietLead _ _ -> plain
     ErroredItem {} -> plain
+    RoadmapItem {} -> plain
     MainRed _ _ -> plain
     PrNotFound _ -> plain
     ApproverMissing _ -> plain
@@ -261,6 +276,7 @@ factsOf plans = \case
                 ChiefOnPlan path -> [planAt path]
                 ChiefOnPermission -> []
                 UserAlone -> []
+                ChiefInMode _ plan -> foldMap (pure . planAt) plan
     AgentItem root agent _ ->
         ofRoot root <> ofSession (Just agent.session) <> case agent.activity of
             Asking text -> ["asks: " <> text]
@@ -287,6 +303,13 @@ factsOf plans = \case
                ]
     PullItem row _ _ -> pull row
     SlowCheck row _ _ -> pull row
+    RoadmapItem due pr next ->
+        ["roadmap item: " <> itemIdText due.item]
+            <> foldMap (\url -> ["pr: " <> urlText url]) pr
+            <> [ "before the merge: read the approver's words on the PR"
+               | due.reason == ToMergeFirst
+               ]
+            <> ["next step: " <> next]
     MainRed repo head' -> ["repo: " <> repoText repo, "head: " <> shaText head']
     PrNotFound url -> ["pr: " <> urlText url]
     ApproverMissing why -> ["why: " <> whyText why]

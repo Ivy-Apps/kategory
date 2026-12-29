@@ -4,12 +4,17 @@ who may ask, and that it logs nothing.
 module App.Shell.ChiefAdminSpec (spec) where
 
 import App.Shell qualified as Shell
+import App.Testlib.ChiefWorld (chiefLogs, switchedOn)
 import App.Testlib.World
 import Data.Aeson (Value (Null), decodeStrict, object, (.=))
 import Data.Foldable (for_)
 import Data.IORef (IORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Roadmap.Api (RoadmapEvent (DeployRequested))
+import Facts.Roadmap.Testlib.Fixtures (added, lower, prSet, seenMerged)
+import Run.Event (Event (Roadmap))
+import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (ExitFailure))
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
@@ -64,6 +69,40 @@ spec = describe "state chief admin over the doubles" $ before newWorld $ do
             succeeds world ["void", order, "misheard"]
 
             refusesOrder world order
+
+        it "is the autonomous mode's for a deploy the roadmap waits for" $ \world -> do
+            mode <- modeOn world
+            chiefLogs world (Roadmap <$> [added, prSet, seenMerged, DeployRequested lower])
+
+            ran <- state world (admin mode deployOfLower)
+
+            ran.code `shouldBe` 0
+
+        it "is not the mode's once the mode is off" $ \world -> do
+            mode <- modeOn world
+            chiefLogs world (Roadmap <$> [added, prSet, seenMerged, DeployRequested lower])
+            succeeds world ["chief", "autonomous", "off", "I'm back"]
+
+            refusesFor world mode deployOfLower notInForce
+
+        it "is not the mode's for a prompt that asks for no deploy of the roadmap" $ \world -> do
+            mode <- modeOn world
+
+            refusesFor
+                world
+                mode
+                "/deploy web"
+                "the autonomous mode's line starts only a deploy of the roadmap: the prompt must end with exactly 'Roadmap deploy of <item>.'"
+
+        it "is not the mode's for a deploy nobody logged as requested" $ \world -> do
+            mode <- modeOn world
+            chiefLogs world (Roadmap <$> [added, prSet, seenMerged])
+
+            refusesFor
+                world
+                mode
+                deployOfLower
+                "the autonomous mode's line starts only a deploy the roadmap waits for: that of lower is not logged as requested, is live already, or is parked"
 
         it "is no other event, nor a seq the log lacks" $ \world -> do
             _ <- chiefOf world
@@ -121,25 +160,48 @@ spec = describe "state chief admin over the doubles" $ before newWorld $ do
 told :: IORef World -> [Text] -> IO Text
 told world words' = do
     succeeds world (["record", "instructed", "permission"] <> words')
-    Text.pack . show . length <$> loggedEvents world
+    lastLine world
+
+-- | The user turned the autonomous mode on for a chief: the seq of its line.
+modeOn :: IORef World -> IO Text
+modeOn world = chiefOf world *> (tshow <$> switchedOn world)
+
+-- | The seq of the last line of chief's run.
+lastLine :: IORef World -> IO Text
+lastLine world = tshow . length <$> loggedEvents world
 
 -- | A chief the user told to deploy web: the line's seq.
 toldToDeploy :: IORef World -> IO Text
 toldToDeploy world = chiefOf world *> told world ["deploy web"]
 
 adminOn :: Text -> [Text]
-adminOn order = ["chief", "admin", "--order", order, "/deploy web"]
+adminOn order = admin order "/deploy web"
+
+admin :: Text -> Text -> [Text]
+admin order prompt = ["chief", "admin", "--order", order, prompt]
+
+deployOfLower :: Text
+deployOfLower = "/deploy web. Roadmap deploy of lower."
+
+notInForce :: Text
+notInForce =
+    "no instruction in force has this seq: name the user's line that asks for the session"
 
 refusesOrder :: IORef World -> Text -> IO ()
-refusesOrder world order = do
+refusesOrder world order = refusesFor world order "/deploy web" notInForce
+
+-- | A start with this prompt on this line is refused, and why.
+refusesFor :: IORef World -> Text -> Text -> Text -> IO ()
+refusesFor world order prompt why = do
     run <- runOf world
-    refused <- refusal world "" (adminOn order)
+    refused <- refusal world "" (admin order prompt)
     refused
         `shouldBe` ( "state chief: --order "
                         <> run
                         <> ":"
                         <> order
-                        <> " - no instruction in force has this seq: name the user's line that asks for the session"
+                        <> " - "
+                        <> why
                    ,
                        [ "state record instructed permission '<the user's words that ask for it>'  # only once the user said them: then --order its seq"
                        ]

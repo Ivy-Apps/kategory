@@ -1027,6 +1027,19 @@ spec = stateSpec $ \bin hookBin -> do
                                , ["next: state next"]
                                )
 
+            it "refuse to record the autonomous mode, naming chief's command" $ \repo -> do
+                _ <- startedRun bin repo
+                before' <- logLines bin repo
+
+                refused <- state bin repo ["record", "instructed", "autonomous", "go on"]
+                after <- logLines bin repo
+
+                (refused.code, filter (Text.isPrefixOf "fix: ") refused.err, after)
+                    `shouldBe` ( 2
+                               , ["fix: chief autonomous on '<the user's words>'"]
+                               , before'
+                               )
+
             it
                 "list what can move, move a changed file by its number, then hand over by the last line as written"
                 $ \repo -> do

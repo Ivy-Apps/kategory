@@ -137,3 +137,4 @@ editOf = \case
     HandedOut {} -> NoEdit
     OfEngine Titled {} -> NoEdit
     Chief {} -> NoEdit
+    Roadmap {} -> NoEdit
