@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2154 # set by another fragment: the assembled script is checked whole
-# chief start new|round|revive <flags>: starts an agent's session for the chief
+# chief start new|round|item|revive <flags>: starts an agent's session for the chief
 # session that calls it, in a tmux server of its own under Remote Control.
 #
 #   lock     one chief command at a time, held until the session is seen running
@@ -84,7 +84,7 @@ main() {
 }
 
 usage() {
-  echo "usage: chief start new|round|revive ... (chief start --help lists each one's flags)"
+  echo "usage: chief start new|round|item|revive ... (chief start --help lists each one's flags)"
   echo "       chief archive <run> | --dead"
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
   echo "       chief admin --order <seq> <prompt> | --close"

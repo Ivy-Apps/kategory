@@ -574,6 +574,7 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     typedBrief,
  )
 import Processes.RoadmapStart.Api qualified as RoadmapStart
+import Processes.RoadmapStart.Workflows.Merging qualified as Merging
 import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Claim (Claim (..), latestClaim)
@@ -697,7 +698,7 @@ import Shared.Stored.FlowName (
     flowText,
     ledOf,
  )
-import Shared.Stored.Fuel (Area, Fuel, unrecorded)
+import Shared.Stored.Fuel (Area, Fuel, fuelName, unrecorded)
 import Shared.Stored.GitTree qualified as Adr (
     Listed (blob, path),
     Spec (Children),
@@ -879,6 +880,10 @@ data Told
       say what could not be read.
       -}
       Partly Exit Text Text
+    | {- | The first on stdout, for a program that parses it, and on stderr what
+      the caller should know beside it. Exit 0.
+      -}
+      SaidWith Text Text
 
 -- | A command's text, said.
 saying :: (Functor f) => f (Either Failure Text) -> f (Either Failure Told)
@@ -908,6 +913,7 @@ toldOut = \case
     Unwatched why -> Console.err why $> ExitFailure 1
     Unfinished out why -> Console.out out *> Console.err why $> ExitFailure 3
     Partly exit out why -> Console.out out *> Console.err why $> exitOf exit
+    SaidWith out note -> Console.out out *> Console.err note $> ExitSuccess
 
 -- | A failure's exit code.
 exitOf :: Exit -> ExitCode
@@ -3276,6 +3282,7 @@ executeChief = \case
     ListActs -> saying chiefDid
     StartNew agent -> saying $ chiefStartsNew agent
     StartRound asked -> saying $ chiefStartsRound asked
+    StartItem asked -> chiefStartsItem asked
     StartRevive asked -> saying $ chiefStartsRevive asked
     StartAdmin asked -> saying $ chiefStartsAdmin asked
     CloseIssue closing -> saying $ chiefCloseIssue closing
@@ -3470,11 +3477,8 @@ chiefDraftedItem name repo = runExceptT $ do
     before' <- ExceptT (onChiefLog (\_ run _ -> ([], Right run)))
     let roadmap = before'.state.roadmap
         named = Roadmap.readItem roadmap name
-        -- A dropped item reads too: refuse it here, before GitHub makes anything.
-        found = do
-            item <- Bifunctor.first (roadmapStopped before' . Roadmap.NotRead) named
-            Bifunctor.first (notThere before') (Work.known Roadmap.kind item.value roadmap)
-    drafted <- lift . runErrorNoCallStack $ draftOf repo =<< orStop found
+    drafted <-
+        lift . runErrorNoCallStack $ draftOf repo =<< orStop (itemFound before' named)
     ExceptT . onChiefLog $ \stamp run _ ->
         fmap (<> foldMap shownPr drafted)
             <$> roadmapSaved
@@ -3483,8 +3487,20 @@ chiefDraftedItem name repo = runExceptT $ do
                 (foldMap (toList . (.repair)) named)
                 (snd <$> drafted)
   where
-    notThere run = explainIn run.g run.state . State.RoadmapRefused . Roadmap.ItemGraph
     shownPr (pr, _) = "its pull request: " <> urlText (Artifact.prUrl pr) <> "\n"
+
+{- | The roadmap's item of this name, as read. A dropped item reads too: it is
+refused here, before GitHub makes anything.
+-}
+itemFound ::
+    Loaded ->
+    Either Roadmap.InputRefusal (Repaired Roadmap.ItemId) ->
+    Either Failure Roadmap.Item
+itemFound run named = do
+    item <- Bifunctor.first (roadmapStopped run . Roadmap.NotRead) named
+    Bifunctor.first
+        (explainIn run.g run.state . State.RoadmapRefused . Roadmap.ItemGraph)
+        (Work.known Roadmap.kind item.value run.state.roadmap)
 
 -- | The item's pull request, and what to log of it: nothing when the item has it already.
 draftOf ::
@@ -6785,7 +6801,8 @@ chiefStartsNew agent = runErrorNoCallStack $ do
         ChiefStart.CutsBranch ->
             Git.worktreePlace byChief at (Git.NewBranch Git.Cut {branch, base})
         ChiefStart.ReusesLeftover -> Git.worktreeLock byChief at
-    pure (launchText session ask.title repo path prompt earlier branch Nothing)
+    pure
+        (launchText session ask.title repo path prompt earlier branch Nothing Nothing)
   where
     ask = agent.ask
     asking = "chief start new --help"
@@ -6823,14 +6840,9 @@ chiefStartsRound asked = runErrorNoCallStack $ do
     item <- traverse (orStop <=< itemOfPr asked.pr) asked.item
     _ <- orStop =<< storedArtifact ask.brief
     (mainCheckout, repo) <- orStop =<< repositoryAt roundHelp ask.dir
-    branches <- roundBranches asked.pr repo
+    branches <- roundBranches onPr asked.pr repo
     let branch = branches.head
-    path <- FileSystem.resolved (ChiefStart.chiefWorktree mainCheckout branch)
-    found <- inRepo (branchFound mainCheckout branch)
-    there <- inRepo (atPath path)
-    working <- workingAt found
-    placing <-
-        roundAllowed asked.pr (ChiefStart.placeRound path there found working)
+    (path, placing) <- roundPlacing onPr ask.dir mainCheckout branch
     earlier <- launchedOn repo branch
     session <- newSession
     prompt <-
@@ -6848,26 +6860,287 @@ chiefStartsRound asked = runErrorNoCallStack $ do
                 )
             )
     worktree <- inRepo (roundPlaced path branch placing)
-    pure (launchText session ask.title repo worktree prompt earlier branch item)
+    pure
+        (launchText session ask.title repo worktree prompt earlier branch item Nothing)
   where
     ask = asked.ask
+    onPr =
+        StartOn
+            { asking = roundHelp
+            , subject = "--pr " <> urlText (Artifact.prUrl asked.pr)
+            }
     inRepo :: (RoFileSystem :> es') => Eff es' a -> Eff es' a
     inRepo = FileSystem.inDirectory (absPathText ask.dir)
+
+{- | @state chief start item@: an agent on the draft PR of a roadmap item, as
+'chiefStartsNew' prints one. What the item builds on goes into the PR's branch
+on GitHub before git places the worktree, so a start that ends in between is
+finished by a rerun: GitHub answers that it holds those heads already.
+
+It logs no launch and no building, as the session does not run yet: @state
+chief launched@ logs both from the JSON.
+-}
+chiefStartsItem ::
+    (Shell es) => ChiefStart.ItemStart -> Eff es (Either Failure Told)
+chiefStartsItem asked = runExceptT $ do
+    before' <- ExceptT (onChiefLog (\_ run _ -> ([], Right run)))
+    let named = Roadmap.readItem before'.state.roadmap asked.item
+    started <-
+        lift . runErrorNoCallStack $
+            itemStarted asked before' =<< orStop (itemFound before' named)
+    -- The repair of the name is logged for a start that went on, and shown for one refused.
+    repaired <- ExceptT . onChiefLog $ \stamp run _ ->
+        roadmapSaved stamp run (foldMap (toList . (.repair)) named) ([] <$ started)
+    (`SaidWith` repaired) <$> except started
+
+{- | The start of this item's agent, as its launcher reads it. Every fact is
+read, and every refusal made that can be, before the first merge on GitHub.
+Only a conflict lets it go on with a head missing.
+-}
+itemStarted ::
+    (Error Failure :> es, Shell es) =>
+    ChiefStart.ItemStart -> Loaded -> Roadmap.Item -> Eff es Text
+itemStarted asked run item = do
+    ended <- Roadmap.endedStarts <$> startSessions roadmap
+    atWork <- runAtWork ended (Roadmap.progressOf roadmap item.id)
+    let allowed ::
+            (Error Failure :> es') => Either RoadmapStart.StartRefusal a -> Eff es' a
+        allowed = orStop . Bifunctor.first (startRefusal item atWork)
+    planned <-
+        maybe
+            unknown
+            (allowed . RoadmapStart.mayStart item.pr)
+            (Roadmap.standing ended roadmap item.id)
+    lead <- orStop (Bifunctor.first otherFuel (itemLead item.role asked.fuel))
+    title <-
+        maybe (throwError (startRefused itemHelp subject Relay.titleRule)) pure $
+            Relay.parseTitle ("Item " <> Roadmap.itemIdText item.id)
+    _ <- orStop =<< storedArtifact item.brief
+    (mainCheckout, repo) <- orStop =<< repositoryAt itemHelp asked.dir
+    let onItem =
+            StartOn
+                { asking = itemHelp
+                , subject = subject <> ", its PR " <> urlText (Artifact.prUrl planned.pr)
+                }
+    branches <- roundBranches onItem planned.pr repo
+    shown <-
+        orStop . Bifunctor.first (prUnread onItem)
+            =<< gitHubTells (RoadmapStart.shownQuery repo branches.head) RoadmapStart.parseShown
+    leads <-
+        allowed $
+            RoadmapStart.leadOn
+                shown.main.name
+                (RoadmapStart.PrBranches branches.head branches.base)
+                item.role
+    (path, placing) <- roundPlacing onItem asked.dir mainCheckout branches.head
+    earlier <- launchedOn repo branches.head
+    session <- newSession
+    let promptWith conflicts =
+            orStop . Bifunctor.first tooLong
+                $ ChiefStart.itemPrompt
+                    session
+                    repo
+                    branches.base
+                    branches.head
+                    lead
+                    item.brief
+                    item.id
+                    item.issues
+                $ RoadmapStart.startLines
+                    RoadmapStart.StartBrief
+                        { conflicts
+                        , pr = planned.pr
+                        , branch = branches.head
+                        , cause = planned.cause
+                        , lead = leads
+                        }
+    -- One too long even with no conflict to name is refused before GitHub changes.
+    _ <- promptWith []
+    merged <-
+        Merging.mergeAll
+            (uncurry Gh.restPost . RoadmapStart.mergeOf shown.repo branches.head)
+            (RoadmapStart.baseHeads shown.main.sha roadmap item)
+    conflicts <- case merged of
+        Merging.AllIn Merging.NewCommits -> pure []
+        Merging.AllIn Merging.NothingNew ->
+            [] <$ allowed (RoadmapStart.mayBringNothing roadmap item planned)
+        Merging.ConflictAt first left -> pure (first : left)
+        Merging.Stopped notDone -> do
+            at <- Clock.now
+            throwError (stopped (RoadmapStart.notDoneText at notDone))
+    prompt <- promptWith conflicts
+    worktree <-
+        FileSystem.inDirectory
+            (absPathText asked.dir)
+            (roundPlaced path branches.head placing)
+    pure
+        . launchText session title repo worktree prompt earlier branches.head Nothing
+        $ Just ChiefStart.Building {item = item.id, bases = planned.onto}
+  where
+    roadmap = run.state.roadmap
+    subject = "item " <> Roadmap.itemIdText item.id
+    unknown =
+        throwError
+            . explainIn run.g run.state
+            . State.RoadmapRefused
+            . Roadmap.ItemGraph
+            $ Work.Unknown item.id
+    otherFuel fixed =
+        startRefused
+            itemHelp
+            ("--fuel " <> fuelName asked.fuel)
+            ( "the Fuel of a "
+                <> Roadmap.roleText item.role
+                <> " is always "
+                <> fuelName fixed
+            )
+    tooLong size =
+        startRefused
+            "state roadmap change --help"
+            subject
+            (overLimit size <> ": name fewer issues on the item")
+    stopped why =
+        Failure Outage ("the start of " <> subject) why . pure $
+            Text.unwords
+                [ "chief start item"
+                , shellWord (Roadmap.itemIdText item.id)
+                , "--repo " <> shellWord (pathText asked.dir)
+                , "--fuel " <> fuelName asked.fuel
+                ]
+                `commented` "it does only what is missing"
+
+itemHelp :: Text
+itemHelp = "chief start item --help"
+
+-- | The item's lead at this Fuel, or the one Fuel its role takes.
+itemLead :: Roadmap.Role -> Fuel -> Either Fuel ChiefStart.Lead
+itemLead role fuel = case ChiefStart.leadOf starts (Just fuel) of
+    Left fixed
+        | fixed == fuel -> ChiefStart.leadOf starts Nothing
+        | otherwise -> Left fixed
+    Right lead -> Right lead
+  where
+    starts = case role of
+        Roadmap.Engineer -> ChiefStart.EngineerRole
+        Roadmap.TenXEngineer -> ChiefStart.TenXRole
+
+-- | The own run of the newest start that did not end, if it opened one that reads.
+runAtWork ::
+    (Log :> es) =>
+    Map SessionId Roadmap.Ended -> Roadmap.Progress -> Eff es (Maybe RunId)
+runAtWork ended = \case
+    Roadmap.Landed _ -> pure Nothing
+    Roadmap.Unmerged underway ->
+        case filter
+            (`Map.notMember` ended)
+            (map (.session) (Roadmap.allStarts underway.starts)) of
+            [] -> pure Nothing
+            session : _ ->
+                firstEventsOf session <&> \opened -> case Caller.ownRun session opened of
+                    Caller.OwnRun run -> Just run
+                    Caller.OwnRunUnread -> Nothing
+                    Caller.NoOwnRun -> Nothing
+
+-- | Why the item gets no agent now, given the run still at work on it, if one is known.
+startRefusal ::
+    Roadmap.Item -> Maybe RunId -> RoadmapStart.StartRefusal -> Failure
+startRefusal item atWork = \case
+    RoadmapStart.StillAtWork ->
+        refused
+            "its agent is still at work"
+            ( maybe
+                ("chief sessions live" `commented` "find its session")
+                reviveOnceDead
+                atWork
+            )
+    RoadmapStart.ChecksStillRun ->
+        refused
+            "its PR's checks still run: start it once they ended"
+            (onPr ("gh pr checks " <>))
+    RoadmapStart.NeedsFirst needed ->
+        refused ("it waits for " <> names needed) seeRoadmap
+    RoadmapStart.HasNoPr ->
+        refused
+            "it has no draft PR"
+            ("chief roadmap draft " <> itemWord <> " --repo '<owner/name>'")
+    RoadmapStart.ReadyToMerge ->
+        refused
+            "its PR can merge: nothing is left to build"
+            (onPr ("chief merge " <>))
+    RoadmapStart.IsParked parked ->
+        refused
+            ("it is parked: " <> parkedWhy parked)
+            ("chief roadmap retry --help" `commented` "once what stopped it is gone")
+    RoadmapStart.IsMerged -> refused "its PR is merged" seeRoadmap
+    RoadmapStart.NothingToBring needed ->
+        refused
+            ( "its PR only conflicts with main, which goes in once "
+                <> names needed
+                <> " merged: a start changes nothing until then"
+            )
+            seeRoadmap
+    RoadmapStart.TargetsOther base defaultBranch ->
+        refused
+            ("its PR is to " <> Artifact.branchText base <> ", not to the default branch")
+            ( onPr $ \url ->
+                "gh pr edit "
+                    <> url
+                    <> " --base "
+                    <> shellWord (Artifact.branchText defaultBranch)
+            )
+    RoadmapStart.NoEpicBranch branch ->
+        refused
+            ( "a 10x-engineer builds an epic, and its PR's branch "
+                <> Artifact.branchText branch
+                <> " names none, as epic-<name> does"
+            )
+            ("state roadmap change --help" `commented` "set a PR whose branch does")
+  where
+    refused why fix =
+        Failure BadInput ("item " <> Roadmap.itemIdText item.id) why (pure fix)
+    itemWord = shellWord (Roadmap.itemIdText item.id)
+    seeRoadmap = "state roadmap" `commented` "where each item stands"
+    onPr command = maybe seeRoadmap (command . urlText . Artifact.prUrl) item.pr
+    names = Text.intercalate ", " . map Roadmap.itemIdText . toList
+    parkedWhy = \case
+        Roadmap.ByUserStep step -> "the user has to do this: " <> onOneLine (nonBlankText step)
+        Roadmap.ByFailure (Roadmap.SaidFailed why) -> "it failed: " <> onOneLine (nonBlankText why)
+        Roadmap.ByFailure Roadmap.ClosedUnmerged -> "its PR was closed without a merge"
+        Roadmap.ByFailure Roadmap.OutOfStarts -> "too many starts ended with no finished PR"
+
+-- | What a start on an open PR is of, as its refusals name it, and the help they point to.
+data StartOn = StartOn {asking :: Text, subject :: Text}
 
 -- | The branches of the PR, once GitHub shows it can take a round and no run at work holds it.
 roundBranches ::
     (Error Failure :> es, Shell es) =>
-    PrAddress -> Repo -> Eff es ChiefStart.RoundBranches
-roundBranches pr repo = do
-    roundAllowed pr (ChiefStart.ofRepository repo pr)
+    StartOn -> PrAddress -> Repo -> Eff es ChiefStart.RoundBranches
+roundBranches on pr repo = do
+    roundAllowed on (ChiefStart.ofRepository repo pr)
     branches <-
-        roundAllowed pr . ChiefStart.takesRound repo =<< orStop =<< prShown pr
+        roundAllowed on . ChiefStart.takesRound repo =<< orStop =<< prShown on pr
     -- An active root alone can hold the PR, and only its log says so: to replay every root takes seconds.
     members <- traverse memberOf =<< Log.activeRoots
     roundAllowed
-        pr
+        on
         (ChiefStart.notHeld pr branches.head [root | Read root <- members])
     pure branches
+
+-- | Where the worktree of the PR's head goes, in the repository of this directory, and how it gets there.
+roundPlacing ::
+    (Error Failure :> es, Shell es) =>
+    StartOn ->
+    AbsPath ->
+    FilePath ->
+    Branch ->
+    Eff es (AbsPath, ChiefStart.RoundPlacing)
+roundPlacing on dir mainCheckout branch = do
+    path <- FileSystem.resolved (ChiefStart.chiefWorktree mainCheckout branch)
+    (found, there) <-
+        FileSystem.inDirectory (absPathText dir) $
+            (,) <$> branchFound mainCheckout branch <*> atPath path
+    working <- workingAt found
+    (path,) <$> roundAllowed on (ChiefStart.placeRound path there found working)
 
 {- | The root of the live run at the worktree that has the PR's branch: a run may
 have it checked out before it logs the PR.
@@ -6899,8 +7172,8 @@ roundPlaced path branch = \case
 
 roundAllowed ::
     (Error Failure :> es) =>
-    PrAddress -> Either ChiefStart.RoundRefusal a -> Eff es a
-roundAllowed pr = orStop . Bifunctor.first (roundRefused roundHelp (Artifact.prUrl pr))
+    StartOn -> Either ChiefStart.RoundRefusal a -> Eff es a
+roundAllowed on = orStop . Bifunctor.first (roundRefused on)
 
 roundHelp :: Text
 roundHelp = "chief start round --help"
@@ -7226,20 +7499,22 @@ reviveOnceDead run = reviveForm (runIdText run) Nothing `commented` "when its se
 -- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
 prShown ::
     (Gh :> es) =>
-    PrAddress -> Eff es (Either Failure (Maybe ChiefStart.PullRequest))
-prShown pr =
-    Bifunctor.first outage
+    StartOn -> PrAddress -> Eff es (Either Failure (Maybe ChiefStart.PullRequest))
+prShown on pr =
+    Bifunctor.first (prUnread on)
         <$> gitHubTells (ChiefStart.prQuery pr) ChiefStart.parsePullRequest
-  where
-    outage why =
-        Failure
-            Outage
-            ("--pr " <> urlText (Artifact.prUrl pr))
-            why
-            (pure "run the same command again once GitHub and gh work")
 
-roundRefused :: Text -> Event.Url -> ChiefStart.RoundRefusal -> Failure
-roundRefused asking pr = \case
+-- | That GitHub gave no answer that reads, and why.
+prUnread :: StartOn -> Text -> Failure
+prUnread on why =
+    Failure
+        Outage
+        on.subject
+        why
+        (pure "run the same command again once GitHub and gh work")
+
+roundRefused :: StartOn -> ChiefStart.RoundRefusal -> Failure
+roundRefused on = \case
     ChiefStart.PrElsewhere repo ->
         onPr
             ( "--repo is of "
@@ -7247,13 +7522,13 @@ roundRefused asking pr = \case
                 <> ": name a directory of the PR's repository"
             )
     ChiefStart.NoSuchPr -> onPr "GitHub shows no such PR"
-    ChiefStart.PrIsClosed -> onPr "it is closed: a round needs an open PR"
-    ChiefStart.PrIsMerged -> onPr "it is merged: a round needs an open PR"
+    ChiefStart.PrIsClosed -> onPr "it is closed: a start needs an open PR"
+    ChiefStart.PrIsMerged -> onPr "it is merged: a start needs an open PR"
     ChiefStart.HeadElsewhere at ->
         onPr
             ( "its head is in "
                 <> maybe "a repository that is gone" Artifact.repoText at
-                <> ": a round needs it in the PR's own repository"
+                <> ": a start needs it in the PR's own repository"
             )
     ChiefStart.HeldByRun run ->
         heldBy
@@ -7279,7 +7554,7 @@ roundRefused asking pr = \case
         onPr
             "something else is at the path of its worktree, or git records one there: remove it"
   where
-    onPr = startRefused asking ("--pr " <> urlText pr)
+    onPr = startRefused on.asking on.subject
     heldBy run why =
         (onPr why)
             { fixes =
@@ -7336,8 +7611,9 @@ launchText ::
     [ChiefStart.Launched] ->
     Branch ->
     Maybe ItemKey ->
+    Maybe Building ->
     Text
-launchText session title repo worktree prompt earlier branch item =
+launchText session title repo worktree prompt earlier branch item building =
     startText
         ChiefStart.Starting
             { session
@@ -7346,7 +7622,7 @@ launchText session title repo worktree prompt earlier branch item =
             , prompt
             , dead = ChiefStart.maybeLive earlier
             , item
-            , kind = ChiefStart.Launch repo branch Nothing
+            , kind = ChiefStart.Launch repo branch building
             }
 
 -- | The start as the one JSON line its launcher reads.

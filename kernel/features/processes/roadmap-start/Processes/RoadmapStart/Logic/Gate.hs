@@ -75,8 +75,8 @@ data StartRefusal
       these open items merged: until then a start changes nothing.
       -}
       NothingToBring (NonEmpty ItemId)
-    | -- | Its pull request is to this branch, not the default one.
-      TargetsOther Branch
+    | -- | Its pull request is to the first branch, not to the second, the default one.
+      TargetsOther Branch Branch
     | -- | A 10x builds an epic, and this head branch is no epic's.
       NoEpicBranch Branch
     deriving stock (Eq, Show)
@@ -133,7 +133,8 @@ data Lead = LeadsPr | LeadsEpic EpicName
 -- | The item's lead, the repository's default branch given, or why the pull request's branches do not fit.
 leadOn :: Branch -> PrBranches -> Role -> Either StartRefusal Lead
 leadOn defaultBranch branches role
-    | branches.base /= defaultBranch = Left (TargetsOther branches.base)
+    | branches.base /= defaultBranch =
+        Left (TargetsOther branches.base defaultBranch)
     | otherwise = case role of
         Engineer -> Right LeadsPr
         TenXEngineer ->
