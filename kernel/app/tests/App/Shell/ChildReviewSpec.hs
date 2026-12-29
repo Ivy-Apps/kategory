@@ -328,7 +328,7 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             cdInto world "/work"
             again <- called world ("init" : reviewInit engineer)
             take 2 again `shouldBe` ["resumed " <> child, "run " <> child]
-            again `shouldContain` ["next: go on"]
+            again `shouldContain` ["  1. go on"]
             drop (length again - 2) again
                 `shouldBe` ["run " <> child, nextAt (ownWorktreeOf child)]
 

@@ -40,7 +40,7 @@ spec = stateSpec $ \bin _hookBin ->
                     step <- called bin own ["next"]
 
                     take 2 taken `shouldBe` ["resumed " <> run, "run " <> run]
-                    taken `shouldContain` ["next: go on"]
+                    taken `shouldContain` ["  1. go on"]
                     drop (length taken - 2) taken
                         `shouldBe` ["run " <> run, nextAt own.work]
                     step `shouldSatisfy` (not . any ("page " `Text.isPrefixOf`))

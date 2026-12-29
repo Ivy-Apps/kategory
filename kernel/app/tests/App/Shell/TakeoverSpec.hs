@@ -196,7 +196,9 @@ longRun world = do
 -- | A core note that makes the packet of the run here three pages long.
 longNote :: IORef World -> IO ()
 longNote world =
-    succeeds world ["note", "--tier", "core", "--topic", "long", Text.replicate 40000 "n"]
+    succeeds
+        world
+        ["note", "--tier", "core", "--topic", "long", Text.replicate 40000 "n"]
 
 handouts :: IORef World -> IO [Text]
 handouts world =
