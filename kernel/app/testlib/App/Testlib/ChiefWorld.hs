@@ -26,6 +26,11 @@ module App.Testlib.ChiefWorld (
     during,
     appendsIn,
     chiefLogs,
+    roadmapLogs,
+    upperOnLower,
+    lowerMerged,
+    lowerHead,
+    inRepo,
     modeWords,
     switchedOn,
     change,
@@ -33,6 +38,7 @@ module App.Testlib.ChiefWorld (
     onPull,
     onOpen,
     onHead,
+    shownOnFixA,
 ) where
 
 import App.Shell qualified as Shell
@@ -41,7 +47,7 @@ import App.Store.Log qualified as RunLog
 import App.Testlib.World
 import Control.Arrow ((&&&))
 import Control.Monad (when)
-import Data.Aeson (Value (Null))
+import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
@@ -57,6 +63,15 @@ import Effectful.Exception (throwIO)
 import Facts.Questions.Api (QuestionEvent (Forwarded))
 import Facts.Questions.Data.Stored.Asking (Asker (Itself))
 import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
+import Facts.Roadmap.Api (RoadmapEvent (ItemPrSet, PrSeen))
+import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
+import Facts.Roadmap.Testlib.Fixtures (
+    added,
+    addedUpper,
+    building,
+    lower,
+    upper,
+ )
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (
     Act (..),
@@ -72,16 +87,22 @@ import Processes.Chief.Data.Stored.Event (
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Act)
 import Processes.Chief.Effects.Sessions (SessionState (..))
+import Processes.Chief.Logic.ChiefStart (prQuery)
 import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (approvable, pull)
 import Processes.Chief.View.Inbox (handleText)
-import Run.Event (Envelope (..), Event (Chief, OfQuestion), Source (Cli))
+import Run.Event (
+    Envelope (..),
+    Event (Chief, OfQuestion, Roadmap),
+    Source (Cli),
+ )
 import Run.Testlib.EventGen (asksText)
 import Shared.Effects.Clock (Clock (..), now)
+import Shared.Github.GraphQl (GraphQl)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
-import Shared.Stored.StepArtifact (Sha)
+import Shared.Stored.StepArtifact (PrAddress (..), Repo (..), Sha (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (verbatim)
 import System.Exit (ExitCode)
@@ -283,6 +304,34 @@ chiefLogs world events = do
     chief <- parsedRunId =<< runOf world
     inWorld world (appendsIn chief (const events))
 
+-- | Chief's run logs these of its roadmap now.
+roadmapLogs :: IORef World -> [RoadmapEvent] -> IO ()
+roadmapLogs world = chiefLogs world . map Roadmap
+
+-- | Two items, the upper one with this PR and built on the branch of the lower one.
+upperOnLower :: PrAddress -> [RoadmapEvent]
+upperOnLower pr =
+    [ added
+    , ItemPrSet lower lowerPr
+    , addedUpper
+    , building "s2" upper [lower]
+    , ItemPrSet upper pr
+    ]
+
+-- | The lower PR as the watch saw it, whoever merged it.
+lowerMerged :: RoadmapEvent
+lowerMerged = PrSeen lower lowerPr lowerHead Seen.Merged
+
+lowerPr :: PrAddress
+lowerPr = inRepo 2
+
+lowerHead :: Sha
+lowerHead = Sha (Text.replicate 40 "e")
+
+-- | The PR of this number in the one repository GitHub shows.
+inRepo :: Natural -> PrAddress
+inRepo = PrAddress (Repo "o" "r")
+
 -- | The user's words 'switchedOn' logs.
 modeWords :: Text
 modeWords = "go on in autonomous mode"
@@ -307,6 +356,21 @@ plan world changes = modifyIORef' world $ \w ->
                 }
         }
 
+-- | The query for the branches of this PR, and GitHub's reply: in this state, from @fix/a@ of this repository.
+shownOnFixA :: PrAddress -> Text -> Text -> (GraphQl, Value)
+shownOnFixA pr standing from =
+    ( prQuery pr
+    , object ["data" .= object ["repository" .= object ["pullRequest" .= shown]]]
+    )
+  where
+    shown =
+        object
+            [ "state" .= standing
+            , "headRefName" .= ("fix/a" :: Text)
+            , "baseRefName" .= ("main" :: Text)
+            , "headRepository" .= object ["nameWithOwner" .= from]
+            ]
+
 -- | The one PR at another stage.
 onPull :: Stage -> GitHub -> GitHub
 onPull stage = onPulls (\pr -> pr {stage})
@@ -319,7 +383,7 @@ onOpen f = onPulls (\pr -> pr {stage = opened pr.stage})
         UpForMerge facts -> UpForMerge (f facts)
         MergedAt at' -> MergedAt at'
         ClosedUnmerged -> ClosedUnmerged
-        BasedOn base -> BasedOn base
+        BasedOn base there -> BasedOn base there
         InDraft -> InDraft
 
 -- | The one PR at another head.

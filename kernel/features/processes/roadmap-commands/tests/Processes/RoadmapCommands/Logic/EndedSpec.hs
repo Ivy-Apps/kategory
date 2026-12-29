@@ -9,6 +9,10 @@ import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.RoadmapCommands.Logic.Ended
+import Processes.RoadmapCommands.Testlib.StartSessionGen (
+    genStartSession,
+    overAt,
+ )
 import Shared.Stored.Id (SessionId (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -16,7 +20,7 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "which starts are over" $ do
     for_
-        [ ("is over once its own run is over", OwnRunOver, Just RunOver, False)
+        [ ("is over once its own run is over", OwnRunOver overAt, Just RunOver, False)
         , ("is at work while its own run goes on", OwnRunGoesOn, Nothing, False)
         , ("never ran if it died with no run", NoRunAndDead, Just NeverRan, True)
         , ("is at work until proven dead", NoRunMaybeAlive, Nothing, True)
@@ -27,6 +31,17 @@ spec = describe "which starts are over" $ do
 
                 Map.lookup one (endedStarts starts) `shouldBe` ended
                 Set.member one (withNoRun starts) `shouldBe` noRun
+
+    it "gives when a run was over, and nothing for a start with none that is" $
+        runEnds
+            ( Map.fromList
+                [ (one, OwnRunOver overAt)
+                , (SessionId "two", OwnRunGoesOn)
+                , (SessionId "three", NoRunAndDead)
+                , (SessionId "four", NoRunMaybeAlive)
+                ]
+            )
+            `shouldBe` Map.singleton one overAt
 
     it "gives a session at work no entry, and leaves the others as they are" $
         hedgehog $ do
@@ -43,7 +58,7 @@ one :: SessionId
 one = SessionId "one"
 
 genStarts :: Gen (Map SessionId StartSession)
-genStarts = Gen.map (Range.linear 0 4) ((,) <$> genSession <*> Gen.enumBounded)
+genStarts = Gen.map (Range.linear 0 4) ((,) <$> genSession <*> genStartSession)
 
 genSession :: Gen SessionId
 genSession = SessionId <$> Gen.element ["one", "two", "three", "four"]

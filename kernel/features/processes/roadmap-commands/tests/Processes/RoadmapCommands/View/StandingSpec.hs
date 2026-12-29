@@ -13,6 +13,10 @@ import Facts.Roadmap.Testlib.RoadmapGen (Accepted (..), genAccepted)
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.RoadmapCommands.Api
+import Processes.RoadmapCommands.Testlib.StartSessionGen (
+    genStartSession,
+    overAt,
+ )
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (shaText)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -261,7 +265,7 @@ spec = describe "how the roadmap reads" $ do
                 )
             ,
                 ( "the one way out of an inherited base"
-                , [("three", OwnRunOver)]
+                , [("three", runOver)]
                 , chained <> [takenOutOf other, needing [] other, seenAs Closed]
                 ,
                     [ "held: upper"
@@ -302,7 +306,7 @@ spec = describe "how the roadmap reads" $ do
             drop
                 1
                 ( hub
-                    [(name, OwnRunOver) | name <- ["one", "two", "three"]]
+                    [(name, runOver) | name <- ["one", "two", "three"]]
                     (single <> [building name lower [] | name <- ["one", "two", "three"]])
                 )
                 `shouldBe` [ "parked: lower"
@@ -325,6 +329,15 @@ spec = describe "how the roadmap reads" $ do
                     ]
                 )
                 `shouldBe` ["roadmap: 1 ready, 1 merge first", "merge first: lower", "ready: other"]
+
+        it "gives one item's facts and next step on one line" $ do
+            let roadmap = roadmapOf (single <> [building "one" lower []])
+                known = Map.singleton (SessionId "one") runOver
+            nextStepOf roadmap known lower
+                `shouldBe` ( "its agent ended, and the work is not finished; start it again, on main: "
+                                <> start "lower"
+                           )
+            nextStepOf roadmap known other `shouldBe` ""
 
         it "names the mode and its guide only while the mode is on" $ do
             hubLines emptyRoadmap Map.empty (Just 7)
@@ -391,7 +404,7 @@ spec = describe "how the roadmap reads" $ do
     upperSeenAs = PrSeen upper otherPr sha . SeenUnmerged
     blockedBy obstacle = single <> [seenAs (Cannot (HasObstacle obstacle))]
     reviewed fact next = ["in review: lower", "  " <> fact, noAgent, "  " <> next]
-    over = [("one", OwnRunOver)]
+    over = [("one", runOver)]
     noAgent = "  no agent started for it is at work"
     nothingNow = "  nothing to do now"
     ended = "  its agent ended, and the work is not finished"
@@ -433,12 +446,15 @@ linesOf item lines' = case dropWhile (not . Text.isSuffixOf (": " <> item)) line
     [] -> []
     heading : rest -> heading : takeWhile (Text.isPrefixOf " ") rest
 
+runOver :: StartSession
+runOver = OwnRunOver overAt
+
 -- | What is known of some of the sessions a generated roadmap has.
 genStarts :: Gen (Map SessionId StartSession)
 genStarts =
     Map.mapMaybe id
         <$> traverse
-            (const (Gen.maybe Gen.enumBounded))
+            (const (Gen.maybe genStartSession))
             ( Map.fromSet
                 id
                 (Set.fromList (map SessionId ["session-1", "session-2", "session-3"]))

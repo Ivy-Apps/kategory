@@ -10,6 +10,7 @@ module Processes.Chief.Logic.Pull (
     Required (..),
     PullFacts (..),
     Stage (..),
+    Elsewhere (..),
     OpenFacts (..),
     Mergeability (..),
     Block (..),
@@ -42,6 +43,9 @@ module Processes.Chief.Logic.Pull (
     OwnerAtWork (..),
     Hold (..),
     settle,
+
+    -- * The sighting
+    seenAs,
 ) where
 
 import Control.Applicative (asum, (<|>))
@@ -57,6 +61,7 @@ import Data.Maybe (catMaybes, fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
+import Facts.Roadmap.Api qualified as Roadmap
 import Numeric.Natural (Natural)
 import Shared.Stored.Login (Login (..))
 import Shared.Stored.StepArtifact (Branch, Sha)
@@ -86,11 +91,19 @@ data PullFacts = PullFacts {head :: Sha, stage :: Stage}
 data Stage
     = MergedAt UTCTime
     | ClosedUnmerged
-    | -- | Its base is not the default branch, merged or not.
-      BasedOn Branch
+    | -- | Its base is not the default branch, and how far it is there.
+      BasedOn Branch Elsewhere
     | InDraft
     | UpForMerge OpenFacts
     deriving stock (Eq, Show)
+
+-- | How far a PR on another base is.
+data Elsewhere
+    = OpenThere
+    | DraftThere
+    | -- | Merged into that base, or closed.
+      OverThere
+    deriving stock (Bounded, Enum, Eq, Show)
 
 data OpenFacts = OpenFacts
     { branch :: Branch
@@ -272,7 +285,7 @@ independentOf viewer = \case
 data PullState
     = Merged UTCTime
     | Closed
-    | OtherBase
+    | OtherBase Elsewhere
     | Draft
     | Conflicting
     | Red (NonEmpty Text)
@@ -308,7 +321,7 @@ gates :: Approver -> RepoFacts -> PullFacts -> Gated
 gates named repo pull = case pull.stage of
     MergedAt at -> Settled (Merged at)
     ClosedUnmerged -> Settled Closed
-    BasedOn _ -> Settled OtherBase
+    BasedOn _ there -> Settled (OtherBase there)
     InDraft -> Settled Draft
     UpForMerge open -> openGates repo.viewer repo.required approver open
   where
@@ -421,3 +434,31 @@ settle :: Approvable -> OwnerAtWork -> PullState
 settle approvable = \case
     OnHold hold -> Held hold
     NobodyAtWork -> Approved approvable.approval approvable.words
+
+-- * The sighting
+
+{- | The state as the roadmap keeps it, by GitHub's word alone: whether the
+branch holds what it was built on is still 'Roadmap.sighted' to say.
+-}
+seenAs :: PullState -> Roadmap.Seen
+seenAs = \case
+    Merged _ -> Roadmap.Merged
+    Closed -> closed
+    OtherBase OverThere -> closed
+    OtherBase DraftThere -> unfinished Roadmap.NeedsWork
+    OtherBase OpenThere -> cannot Roadmap.OtherBase
+    Draft -> unfinished Roadmap.NeedsWork
+    Red _ -> unfinished Roadmap.NeedsWork
+    ChecksRunning -> unfinished Roadmap.ChecksRunning
+    CheckMissing _ -> unfinished Roadmap.ChecksRunning
+    Conflicting -> cannot Roadmap.Conflicting
+    ChangesRequested _ -> cannot Roadmap.ChangesRequested
+    Commented _ -> cannot Roadmap.Commented
+    Ready -> cannot Roadmap.NotApproved
+    Blocked _ -> cannot Roadmap.Blocked
+    Held _ -> cannot Roadmap.AgentAtWork
+    Approved _ _ -> Roadmap.SeenUnmerged Roadmap.CanMerge
+  where
+    closed = Roadmap.SeenUnmerged Roadmap.Closed
+    unfinished = Roadmap.SeenUnmerged . Roadmap.Unfinished
+    cannot = Roadmap.SeenUnmerged . Roadmap.Cannot . Roadmap.HasObstacle

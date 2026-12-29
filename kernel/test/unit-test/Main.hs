@@ -30,6 +30,7 @@ import ProcessesHandoverSpecs qualified
 import ProcessesHooksSpecs qualified
 import ProcessesPosterSpecs qualified
 import ProcessesRoadmapCommandsSpecs qualified
+import ProcessesRoadmapWatchSpecs qualified
 import RunSpecs qualified
 import Shared.Testlib.TestHook (unitHook)
 import SharedSpecs qualified
@@ -62,6 +63,7 @@ spec =
         ProcessesHooksSpecs.spec
         ProcessesPosterSpecs.spec
         ProcessesRoadmapCommandsSpecs.spec
+        ProcessesRoadmapWatchSpecs.spec
         RunSpecs.spec
         SharedSpecs.spec
         FlowsUpgraderSpecs.spec

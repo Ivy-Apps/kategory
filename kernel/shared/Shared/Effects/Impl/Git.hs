@@ -1,11 +1,12 @@
 -- | The @git@ on PATH, and what its output says.
 module Shared.Effects.Impl.Git (
     runGitIO,
+    runGitWithin,
 ) where
 
 import Control.Applicative ((<|>))
 import Control.Exception (throwIO)
-import Control.Monad (unless)
+import Control.Monad (filterM, unless)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import Data.Bifunctor (first)
@@ -56,9 +57,15 @@ import System.Process (
     waitForProcess,
     withCreateProcess,
  )
+import System.Timeout (timeout)
 
 runGitIO :: (IOE :> es, RoFileSystem :> es) => Eff (Git : es) a -> Eff es a
-runGitIO = interpret $ \_ -> \case
+runGitIO = runGitWithin 60
+
+-- | The same, with the seconds origin has to answer 'fetchCommits'. No other call has a limit.
+runGitWithin ::
+    (IOE :> es, RoFileSystem :> es) => Int -> Eff (Git : es) a -> Eff es a
+runGitWithin limit = interpret $ \_ -> \case
     Toplevel -> fmap (Text.unpack . Text.strip) <$> git ["rev-parse", "--show-toplevel"]
     HeadSha -> shaNamed "HEAD"
     HeadBranch ->
@@ -86,6 +93,7 @@ runGitIO = interpret $ \_ -> \case
             Right out | out == name <> "\n" -> Just (Branch name)
             _ -> Nothing
     FetchCommit sha from -> fetchMissing sha from
+    FetchCommits shas -> fetchAllMissing limit shas
     FetchBranch (Branch branch) -> void <$> git ["fetch", "--quiet", "origin", branch]
     -- Literal pathspecs: a name holding @*@ or @:@ means itself. Without @-r@ a spec lists one level.
     ListBlobs sha specs ->
@@ -195,12 +203,22 @@ fetchMissing ::
 fetchMissing sha from = runExceptT $ do
     here <- lift (hasCommit sha)
     unless here $ do
-        -- An agent may be using its own FETCH_HEAD.
-        _ <- ExceptT (git ["fetch", "--quiet", "--no-write-fetch-head", "origin", ref])
+        _ <- ExceptT (git (fetchOf [ref]))
         came <- lift (hasCommit sha)
         unless came . throwE $ shaText sha <> " is not on origin's " <> ref
   where
     ref = fetchRef sha from
+
+fetchAllMissing ::
+    (IOE :> es, RoFileSystem :> es) => Int -> [Sha] -> Eff es (Either Text ())
+fetchAllMissing limit shas =
+    filterM (fmap not . hasCommit) shas >>= \case
+        [] -> pure (Right ())
+        lacking -> void <$> gitWithin limit (fetchOf (map (`fetchRef` ShaOnOrigin) lacking))
+
+-- | The arguments that fetch these refs. An agent may be using its own FETCH_HEAD.
+fetchOf :: [Text] -> [Text]
+fetchOf refs = ["fetch", "--quiet", "--no-write-fetch-head", "origin"] <> refs
 
 {- | git exits 1, and says nothing, for a base that names no commit and for
 two commits of no common ancestor.
@@ -521,21 +539,37 @@ git = fmap (first snd) . gitExit
 -- | Stdout, or git's exit code and the first line of why it failed.
 gitExit ::
     (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (Either (Int, Text) Text)
-gitExit args =
-    gitRan args <&> \case
-        (ExitSuccess, out, _) -> Right (Text.pack out)
-        (ExitFailure code, _, err) -> Left (code, failed args code err)
+gitExit args = said args <$> gitRan id args
 
+{- | Stdout, or the first line of why git failed, or that these seconds passed:
+git is then ended, and the helpers it started with it.
+-}
+gitWithin ::
+    (IOE :> es, RoFileSystem :> es) => Int -> [Text] -> Eff es (Either Text Text)
+gitWithin limit args =
+    maybe (Left late) (first snd . said args)
+        <$> gitRan (timeout (limit * 1000000)) args
+  where
+    late = failure args ("no reply in " <> tshow limit <> " s")
+
+said :: [Text] -> (ExitCode, String, String) -> Either (Int, Text) Text
+said args = \case
+    (ExitSuccess, out, _) -> Right (Text.pack out)
+    (ExitFailure code, _, err) -> Left (code, failed args code err)
+
+-- | Git's exit code, stdout and stderr, its run wrapped by the first argument.
 gitRan ::
-    (IOE :> es, RoFileSystem :> es) => [Text] -> Eff es (ExitCode, String, String)
-gitRan args =
+    (IOE :> es, RoFileSystem :> es) =>
+    (IO (ExitCode, String, String) -> IO a) -> [Text] -> Eff es a
+gitRan around args =
     procHere "git" (map Text.unpack args)
-        >>= liftIO . (`readCreateProcessWithExitCode` "")
+        >>= liftIO . around . (`readCreateProcessWithExitCode` "")
 
 -- | Why git failed: the first line of its stderr, or its exit code when it said nothing.
 failed :: [Text] -> Int -> String -> Text
-failed args code err = "git " <> Text.unwords args <> ": " <> why
-  where
-    why = case firstLine err of
-        "" -> "exit " <> tshow code
-        line -> line
+failed args code err = failure args $ case firstLine err of
+    "" -> "exit " <> tshow code
+    line -> line
+
+failure :: [Text] -> Text -> Text
+failure args why = "git " <> Text.unwords args <> ": " <> why

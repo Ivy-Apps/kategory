@@ -30,6 +30,8 @@ module Processes.Chief.Logic.ChiefStart (
     RoundBranches (..),
     takesRound,
     notHeld,
+    epicOpenOn,
+    mayHold,
     AtPath (..),
     RoundPlacing (..),
     placeRound,
@@ -364,39 +366,51 @@ named before one that only may: an unreadable child could be on any PR of its
 root's repository, or on any at all where that is unknown. A fleet run is
 passed over: chief registers PRs and works on none, and the agents it launched
 are roots of their own.
-
-An open epic's draft PR is in no log ('Processes.Chief.Logic.Lineage.heldPrs'), so its branch tells.
 -}
 notHeld :: PrAddress -> Branch -> [Lineage] -> Either RoundRefusal ()
-notHeld pr head' roots = traverse_ Left (holding <> building <> mayHold)
+notHeld pr head' roots =
+    traverse_
+        Left
+        ( holding
+            <> map HeldByRun (epicOpenOn pr.repo head' roots)
+            <> map (uncurry MaybeHeldBy) (mayHold pr roots)
+        )
   where
     holding =
         [ HeldByRun root.state.run
-        | (root, held) <- heldAcross atWork
+        | (root, held) <- heldAcross (filter goesOnWorking roots)
         , Just at <- [prAddress held.url]
         , sameRepo pr.repo at.repo
         , pr.number == at.number
         ]
-    building =
-        [ HeldByRun root.state.run
-        | root <- atWork
-        , run <- everyRun root
-        , Epic.Open epic <- toList run.state.epics
-        , sameRepo pr.repo epic.repo
-        , epic.branch == head'
-        ]
-    mayHold =
-        [ MaybeHeldBy root.state.run child
-        | root <- atWork
-        , all (sameRepo pr.repo) (repoOf root)
-        , child <- Lineage.unread root
-        ]
-    atWork =
-        [ root
-        | root <- roots
-        , not (State.over root.state)
-        , root.state.start.flow /= Leads Fleet
-        ]
+
+{- | Each root run that still goes on and has this branch open as an epic, itself
+or by a child run. An open epic's draft PR is in no log
+('Processes.Chief.Logic.Lineage.heldPrs'), so its branch tells.
+-}
+epicOpenOn :: Repo -> Branch -> [Lineage] -> [RunId]
+epicOpenOn repo branch roots =
+    [ root.state.run
+    | root <- filter goesOnWorking roots
+    , run <- everyRun root
+    , Epic.Open epic <- toList run.state.epics
+    , sameRepo repo epic.repo
+    , epic.branch == branch
+    ]
+
+-- | Each unreadable child run that may have this PR, after its root, which still goes on.
+mayHold :: PrAddress -> [Lineage] -> [(RunId, RunId)]
+mayHold pr roots =
+    [ (root.state.run, child)
+    | root <- filter goesOnWorking roots
+    , all (sameRepo pr.repo) (repoOf root)
+    , child <- Lineage.unread root
+    ]
+
+-- | Not over, and no fleet run, which works on no PR.
+goesOnWorking :: Lineage -> Bool
+goesOnWorking root =
+    not (State.over root.state) && root.state.start.flow /= Leads Fleet
 
 -- | What is at the path a new worktree would go to.
 data AtPath

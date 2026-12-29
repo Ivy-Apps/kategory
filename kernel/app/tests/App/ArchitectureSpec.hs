@@ -270,6 +270,7 @@ data Library
     | HandoverStored
     | HooksStored
     | RoadmapCommands
+    | RoadmapWatch
     | Run
     | Handover
     | Handbacks
@@ -311,6 +312,7 @@ featureDir = \case
     HandoverStored -> "features/processes/handover/stored"
     HooksStored -> "features/processes/hooks/stored"
     RoadmapCommands -> "features/processes/roadmap-commands"
+    RoadmapWatch -> "features/processes/roadmap-watch"
     Run -> "run"
     Handover -> "features/processes/handover"
     Handbacks -> "features/processes/handbacks"
@@ -351,6 +353,7 @@ allowed =
         HandoverStored -> core
         HooksStored -> HandbacksStored : HandoverStored : ReviewFacts : core
         RoadmapCommands -> Roadmap : core
+        RoadmapWatch -> Roadmap : core
         Run -> before Run
         Handover -> before Handover
         Handbacks -> before Handover
@@ -1110,6 +1113,7 @@ inLayer = \case
         , "Processes.Hooks.Logic.Binding"
         , "Processes.Hooks.Logic.Hook"
         , "Processes.RoadmapCommands."
+        , "Processes.RoadmapWatch."
         , "Run.Caller"
         , "Shared.Github.PrView"
         ]

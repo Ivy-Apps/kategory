@@ -31,8 +31,12 @@ module Processes.RoadmapCommands.Api (
     -- * Where each item stands
     StartSession (..),
     endedStarts,
+    runEnds,
     hubLines,
     listLines,
+    nextStepOf,
+    stoppedText,
+    retryText,
 
     -- * Why a command is refused
     Refused (..),

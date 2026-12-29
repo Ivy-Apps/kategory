@@ -4,6 +4,7 @@ module Processes.Chief.Logic.PullSpec (spec) where
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
+import Facts.Roadmap.Api qualified as Roadmap
 import Hedgehog (Gen, annotate, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -21,7 +22,8 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
         it "is closed when closed unmerged" $
             stateOf (pull ClosedUnmerged) `shouldBe` Closed
         it "is another base's when it does not go to the default branch" $
-            stateOf (pull (BasedOn (Branch "epic/x"))) `shouldBe` OtherBase
+            [stateOf (pull (BasedOn (Branch "epic/x") there)) | there <- [minBound ..]]
+                `shouldBe` map OtherBase [OpenThere, DraftThere, OverThere]
         it "is a draft" $
             stateOf (pull InDraft) `shouldBe` Draft
         it "is conflicting before anything else of an open PR" $
@@ -214,6 +216,11 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
             [open approvable {saidSince = Just (at time)} | time <- [100, 101]]
                 `shouldBe` [open approvable, Commented (at 101)]
 
+    describe "the sighting of the roadmap" $ do
+        for_ sightings $ \(state, seen) ->
+            it ("of " <> show state) $
+                seenAs state `shouldBe` seen
+
     describe "approved" $ do
         it "needs every gate: weaken any one and it is gone" . hedgehog $ do
             (facts, green) <- forAll genApprovable
@@ -279,6 +286,33 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
 settledBy :: RepoFacts -> OpenFacts -> PullState
 settledBy facts = settled NobodyAtWork (Approver approver) facts . pull . UpForMerge
 
+-- | Each state, and how the roadmap keeps it.
+sightings :: [(PullState, Roadmap.Seen)]
+sightings =
+    [ (Merged (at 9), Roadmap.Merged)
+    , (Closed, Roadmap.SeenUnmerged Roadmap.Closed)
+    , (OtherBase OverThere, Roadmap.SeenUnmerged Roadmap.Closed)
+    , (OtherBase DraftThere, unfinished Roadmap.NeedsWork)
+    , (OtherBase OpenThere, obstacle Roadmap.OtherBase)
+    , (Draft, unfinished Roadmap.NeedsWork)
+    , (Red ("ci-ok" :| []), unfinished Roadmap.NeedsWork)
+    , (ChecksRunning, unfinished Roadmap.ChecksRunning)
+    , (CheckMissing ("ci-ok" :| []), unfinished Roadmap.ChecksRunning)
+    , (Conflicting, obstacle Roadmap.Conflicting)
+    , (ChangesRequested (at 9), obstacle Roadmap.ChangesRequested)
+    , (Commented (at 9), obstacle Roadmap.Commented)
+    , (Ready, obstacle Roadmap.NotApproved)
+    ,
+        ( Approved (Approval approvedSha (at 9)) []
+        , Roadmap.SeenUnmerged Roadmap.CanMerge
+        )
+    ]
+        <> [(Blocked block, obstacle Roadmap.Blocked) | block <- [minBound ..]]
+        <> [(Held hold, obstacle Roadmap.AgentAtWork) | hold <- [minBound ..]]
+  where
+    unfinished = Roadmap.SeenUnmerged . Roadmap.Unfinished
+    obstacle = Roadmap.SeenUnmerged . Roadmap.Cannot . Roadmap.HasObstacle
+
 genMergeability :: Gen Mergeability
 genMergeability =
     Gen.choice [pure Mergeable, pure Conflicted, Barred <$> Gen.enumBounded]
@@ -322,7 +356,7 @@ weakened =
         )
     , ("merged", atStage (MergedAt (at 0)))
     , ("closed", atStage ClosedUnmerged)
-    , ("other base", atStage (BasedOn (Branch "epic/x")))
+    , ("other base", atStage (BasedOn (Branch "epic/x") OpenThere))
     , ("draft", atStage InDraft)
     , ("behind main", onPull (\green -> green {mergeability = Barred BehindMain}))
     , ("a rule", onPull (\green -> green {mergeability = Barred ByRule}))
@@ -366,7 +400,7 @@ isApproved = \case
     Approved _ _ -> True
     Merged _ -> False
     Closed -> False
-    OtherBase -> False
+    OtherBase _ -> False
     Draft -> False
     Conflicting -> False
     Red _ -> False
