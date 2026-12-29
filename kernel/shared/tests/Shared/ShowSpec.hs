@@ -4,7 +4,14 @@ import Data.Text qualified as Text
 import Hedgehog (assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Show (clippedLine, cut, onOneLine, prefixWithin, spanText, utf8Bytes)
+import Shared.Show (
+    clippedLine,
+    cut,
+    onOneLine,
+    prefixWithin,
+    spanText,
+    utf8Bytes,
+ )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

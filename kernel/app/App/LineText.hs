@@ -24,7 +24,13 @@ import Numeric.Natural (Natural)
 import Processes.Hooks.Api (Denial, Observation (CallDenied), observationLine)
 import Run.Event
 import Shared.Stored.Artifact (Artifact)
-import Shared.Stored.Id (EventRef (..), RunId, SpanId (..), eventRefText, runIdText)
+import Shared.Stored.Id (
+    EventRef (..),
+    RunId,
+    SpanId (..),
+    eventRefText,
+    runIdText,
+ )
 import Shared.Stored.Text (verbatimText)
 
 data LineText

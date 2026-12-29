@@ -62,7 +62,8 @@ cut width text = case Text.splitAt width text of
 characters. A cut line ends in @...@, past the width.
 -}
 clippedLine :: Int -> Text -> Text
-clippedLine width = cut width . fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
+clippedLine width =
+    cut width . fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
 
 {- | A text whole on one line: each run of blanks and line breaks is one
 space. 'Data.Char.isSpace' misses NEL, LINE SEPARATOR and PARAGRAPH SEPARATOR,
