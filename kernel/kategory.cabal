@@ -1088,15 +1088,18 @@ library testlib
     Shared.Testlib.Files
     Shared.Testlib.FreePort
     Shared.Testlib.Golden
+    Shared.Testlib.Http
     Shared.Testlib.TestHook
 
   build-depends:
+    , bytestring
     , directory
     , hspec
     , hspec-golden
     , kategory:shared
     , network
     , text
+    , zlib
 
 library shared-testlib
   import:          shared-properties, test-code
@@ -2667,4 +2670,3 @@ test-suite state-e2e
     , text
     , time
     , unix
-    , zlib
