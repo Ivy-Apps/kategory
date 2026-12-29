@@ -1,9 +1,10 @@
 -- | Chief's acts on what a watch printed: each consumes its own item, and nothing when it is refused.
 module App.Shell.ActSpec (spec) where
 
+import App.Effects.Log (Log (Locked))
 import App.Shell qualified as Shell
-import App.Store.Log (Log (Locked))
 import App.Testlib.ChiefWorld
+import App.Testlib.Doubles.Log (interceptingLog)
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_, toList)
@@ -14,7 +15,6 @@ import Data.Text qualified as Text
 import Data.Time (addUTCTime)
 import Data.Traversable (for)
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Processes.Chief.Api (
@@ -576,6 +576,6 @@ gone world = sessionsBecome world [(SessionId "s2", Dead)]
 
 -- | The disk fails each write to a log.
 unwritten :: (Log :> es) => Eff es a -> Eff es a
-unwritten = interpose $ \env -> \case
+unwritten = interceptingLog $ \below -> \case
     Locked _ _ -> throwIO (userError "disk I/O error")
-    other -> passthrough env other
+    other -> below other

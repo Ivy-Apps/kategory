@@ -20,6 +20,8 @@ module App.Shell.ChiefLog (
 ) where
 
 import App.Command (RunCommand (..), failureText)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Shell.Commit (
     Loaded (..),
     Stamp (..),
@@ -32,8 +34,6 @@ import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell, outageAware, refusalAware)
 import App.Shell.Reads (Answerer (..))
 import App.Shell.Replay (lineageOf, replayed, startedAs, wholeLog, withOwnRun)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)

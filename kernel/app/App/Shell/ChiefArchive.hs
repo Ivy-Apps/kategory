@@ -4,6 +4,7 @@ module App.Shell.ChiefArchive (
     chiefArchiveDead,
 ) where
 
+import App.Effects.Log qualified as Log
 import App.Shell.ChiefLog (chiefHere, noteActed)
 import App.Shell.Commit (
     Loaded (..),
@@ -16,7 +17,6 @@ import App.Shell.HookAnswer (observedInSession)
 import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell, Told (..), outageAware, refusalAware)
 import App.Shell.Replay (lineageOf, memberOf)
-import App.Store.Log qualified as Log
 import Control.Monad qualified as Monad
 import Data.Bifunctor (bimap)
 import Data.Bifunctor qualified as Bifunctor

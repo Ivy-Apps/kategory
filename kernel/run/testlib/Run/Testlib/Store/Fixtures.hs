@@ -4,10 +4,6 @@ same open, appends and runs for the projection, report and SQL specs.
 module Run.Testlib.Store.Fixtures (
     opened,
     raw,
-    atStore,
-    atStoreWith,
-    writeLogs,
-    record,
     appended,
     appendedAll,
     shippedProjections,
@@ -19,8 +15,7 @@ module Run.Testlib.Store.Fixtures (
     column,
 ) where
 
-import App.Store.Log (Log, locked, projected, runLogWith)
-import Data.Foldable (for_, toList)
+import App.Effects.Log (projected)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -28,8 +23,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQLite
-import Effectful (Eff, runEff, (:>))
-import Effectful.Error.Static (runErrorNoCallStack)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason (..))
@@ -59,16 +52,15 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Store.Batch (Batch (..), Write (..))
 import Engine.Store.Effects.Impl.Connection (
-    Durability (Full, Unsynced),
+    Durability (Unsynced),
     OnStale (Refresh),
     Store,
     patience,
     withStore,
  )
 import Engine.Store.Effects.Impl.Events qualified as Store
-import Engine.Store.Open (OpenRefusal)
 import Engine.Store.Projection (Projections)
-import Engine.Store.Upcast (Upcasts, shipped)
+import Engine.Store.Upcast (shipped)
 import Engine.Testlib.SpanGen (
     genCheckout,
     genModel,
@@ -129,7 +121,6 @@ import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (
     AgentId (..),
     EventRef (..),
-    RunId,
     SessionId (..),
     SpanId (..),
     TaskRef (..),
@@ -140,7 +131,6 @@ import Shared.Stored.StepArtifact (TaskId (..))
 import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Trigger (StartSource (Startup), Trigger (..))
 import Shared.Testlib.ArtifactGen (genSha)
-import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
 import Shared.Testlib.JsonGen (genIJson)
 import Shared.Testlib.PathGen (genArtifact)
 import Shared.Testlib.Spelled (
@@ -474,30 +464,6 @@ contextRun =
 -- | The file the fixtures' plan artifact registers.
 fileRef :: FileRef
 fileRef = FileRef (absolutePath "/w/plan.md") (sha256Of "plan") (Size 4)
-
--- | A program on the run store under this @XDG_STATE_HOME@, which it must open.
-atStore :: FilePath -> (forall es. (Log :> es) => Eff es a) -> IO a
-atStore = atStoreWith shipped
-
-atStoreWith ::
-    Upcasts -> FilePath -> (forall es. (Log :> es) => Eff es a) -> IO a
-atStoreWith upcasts dir program =
-    runEff
-        ( runErrorNoCallStack @OpenRefusal
-            . runEnvironmentGiven (Map.fromList [("XDG_STATE_HOME", dir)])
-            . runLogWith upcasts Refresh Full
-            $ program
-        )
-        >>= either (fail . show) pure
-
--- | Appends each run's whole log to the store, under that run's lock.
-writeLogs :: (Log :> es) => [NonEmpty Envelope] -> Eff es ()
-writeLogs logs =
-    for_ logs $ \logged -> record (NonEmpty.head logged).run (toList logged)
-
--- | Appends these lines to the run's log, whatever it holds.
-record :: (Log :> es) => RunId -> [Envelope] -> Eff es ()
-record ofRun events = locked ofRun (const (events, ()))
 
 -- | A report's lines, each split into its cells: no cell holds a raw tab.
 cellsOf :: Text -> [[Text]]

@@ -8,6 +8,8 @@ module App.Shell.ChiefStart (
     chiefStartsAdmin,
 ) where
 
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Resume (keptOf)
 import App.Shell.ChiefLog (
     chiefHere,
@@ -35,8 +37,6 @@ import App.Shell.Replay (
     replayed,
     wholeLog,
  )
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Monad ((<=<))
 import Control.Monad qualified as Monad

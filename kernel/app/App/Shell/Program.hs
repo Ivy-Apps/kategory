@@ -13,8 +13,8 @@ module App.Shell.Program (
 ) where
 
 import App.Command (argvText, failureText)
-import App.Store.Log (Log, runLogIO)
-import App.Store.Log qualified as Log
+import App.Effects.Impl.Log (appendedIO, runLogIO)
+import App.Effects.Log (Log)
 import Control.Exception (IOException)
 import Control.Monad ((<=<))
 import Data.Functor (($>))
@@ -123,7 +123,7 @@ runShellIO durability =
             . runSessionsIO
             . runGhIO
             . runGitIO
-            . runListenerIO (Log.appendedIO durability) Listener.idleAfter
+            . runListenerIO (appendedIO durability) Listener.idleAfter
             . runErrorNoCallStack
             . runLogIO Refresh durability
             . runRandomIO

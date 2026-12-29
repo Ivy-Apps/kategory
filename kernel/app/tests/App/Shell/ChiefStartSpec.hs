@@ -3,9 +3,9 @@ worktree it places, a retry, and each refusal, which makes nothing.
 -}
 module App.Shell.ChiefStartSpec (spec) where
 
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Shell qualified as Shell
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import App.Testlib.World
 import Control.Monad (join, replicateM_)
 import Data.Aeson (

@@ -4,8 +4,9 @@ kernel's own rule ('launchedBy') names, and it dates a run as 'lastActivity' doe
 -}
 module App.Store.ChiefQueriesSpec (spec) where
 
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
+import App.Testlib.RunStore (atStore, writeLogs)
 import Control.Monad (filterM)
 import Data.Char (isAsciiLower)
 import Data.Either (isRight)
@@ -56,7 +57,7 @@ import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
 import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (flowGraph, tenXLog)
 import Run.Testlib.SessionGen (launchIn)
-import Run.Testlib.Store.Fixtures (atStore, cellsOf, column, writeLogs)
+import Run.Testlib.Store.Fixtures (cellsOf, column)
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (SessionId (..), runIdText)

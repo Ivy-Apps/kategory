@@ -53,12 +53,6 @@ module App.E2E.Harness (
     runOf,
     sqlLoaded,
     storeOf,
-    appendByHand,
-    replaceByHand,
-    storedRows,
-    OlderEvent (..),
-    olderOf,
-    olderEvent,
     shouldReturnContaining,
     ranIn,
     typed,
@@ -99,6 +93,7 @@ module App.E2E.Harness (
     keysUrl,
 ) where
 
+import App.E2E.Testlib.StoreRows (storedRows)
 import App.Testlib.World (ready)
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (..), object, (.=))
@@ -110,7 +105,6 @@ import Data.Foldable (for_)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Database.SQLite.Simple qualified as SQLite
 import Processes.Chief.Api (Activity (..), LiveSession (..), LiveSessions (..))
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (absPathText)
@@ -286,7 +280,7 @@ spanEvents = eventsOf ["span_started", "span_ended"]
 -- | The run's events of these types, each its type and payload, in log order.
 eventsOf :: [Text] -> Repo -> Text -> IO [(Text, Value)]
 eventsOf kinds repo run = do
-    rows <- storedRows repo run
+    rows <- storedRows (storeOf repo) run
     pure
         [ (kind, payload)
         | (_, _, kind, _, _, _, _, raw) <- rows
@@ -516,53 +510,6 @@ own, never the user's.
 -}
 storeOf :: Repo -> FilePath
 storeOf repo = repo.root </> ".local" </> "state" </> "state" </> "kernel-v2.db"
-
--- | An event row written by hand, at this seq, as another kernel would write it.
-appendByHand :: Repo -> Text -> Int -> OlderEvent -> IO ()
-appendByHand repo run n (OlderEvent version kind payload) = SQLite.withConnection (storeOf repo) $ \c ->
-    SQLite.execute
-        c
-        "INSERT INTO events (run_id, seq, schema_version, type, time, data) VALUES (?, ?, ?, ?, ?, ?)"
-        (run, n, version, kind, "2025-11-21T00:00:00.000Z" :: Text, payload)
-
-{- | An event row's payload version rewritten by hand, at this seq, as
-another kernel's store would hold it: its append-only trigger dropped first.
--}
-replaceByHand :: Repo -> Text -> Int -> Int -> IO ()
-replaceByHand repo run n version = SQLite.withConnection (storeOf repo) $ \c -> do
-    SQLite.execute_ c "DROP TRIGGER events_no_update"
-    SQLite.execute
-        c
-        "UPDATE events SET schema_version = ? WHERE run_id = ? AND seq = ?"
-        (version, run, n)
-
--- | The run's rows as stored, every column but SQLite's position.
-storedRows ::
-    Repo ->
-    Text ->
-    IO [(Int, Int, Text, Text, Maybe Text, Maybe Text, Maybe Text, Text)]
-storedRows repo run = SQLite.withConnection (storeOf repo) $ \c ->
-    SQLite.query
-        c
-        "SELECT seq, schema_version, type, time, session_id, head_sha, hook_digest, data FROM events WHERE run_id = ? ORDER BY seq"
-        (SQLite.Only run)
-
--- | An event row's payload version, type and data.
-data OlderEvent = OlderEvent Int Text Text
-
--- | The version, type and data of a @state dump@ line.
-olderOf :: Text -> OlderEvent
-olderOf line = case Aeson.decodeStrictText line of
-    Just (Object row)
-        | Just (Number version) <- KeyMap.lookup "schema_version" row
-        , Just (String kind) <- KeyMap.lookup "type" row
-        , Just payload <- KeyMap.lookup "data" row ->
-            OlderEvent (round version) kind (jsonText payload)
-    _ -> error ("not a dump line: " <> Text.unpack line)
-
--- | An event of payload version 2, which this kernel does not read.
-olderEvent :: OlderEvent
-olderEvent = OlderEvent 2 "fuel" "{}"
 
 -- | Each expected entry is in the list.
 shouldReturnContaining :: IO [Text] -> [Text] -> IO ()

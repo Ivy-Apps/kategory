@@ -9,6 +9,8 @@ module App.Shell.Handover (
 ) where
 
 import App.Command (NextFormat (..), WakeStep (..))
+import App.Effects.Log (Appending (..), eventsOnly)
+import App.Effects.Log qualified as Log
 import App.Next (deliver)
 import App.Next qualified as Advice
 import App.Resume (missingOf)
@@ -68,8 +70,6 @@ import App.Shell.Reading (
  )
 import App.Shell.Replay (worktreeOf)
 import App.Shell.Settled (relayEnding)
-import App.Store.Log (Appending (..), eventsOnly)
-import App.Store.Log qualified as Log
 import Control.Exception (IOException)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)

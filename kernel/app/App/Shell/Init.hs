@@ -15,6 +15,8 @@ import App.Command (
     pathWord,
     untargetedReview,
  )
+import App.Effects.Log (Log, eventsOnly)
+import App.Effects.Log qualified as Log
 import App.Shell.Artifacts (keptFiles)
 import App.Shell.Commit (
     Loaded (..),
@@ -57,8 +59,6 @@ import App.Shell.PlanOf (retryPlan)
 import App.Shell.Program (Shell)
 import App.Shell.Reading (resumePacket)
 import App.Shell.Replay (heldIn, logsOf, placedStates, runAt, worktreeOf)
-import App.Store.Log (Log, eventsOnly)
-import App.Store.Log qualified as Log
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)

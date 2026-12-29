@@ -253,6 +253,8 @@ library app
   exposed-modules:
     App.Cli
     App.Command
+    App.Effects.Impl.Log
+    App.Effects.Log
     App.Next
     App.Projections
     App.Ready
@@ -296,7 +298,6 @@ library app
     App.Shell.Settled
     App.Show
     App.Store.Context
-    App.Store.Log
     App.Store.Runs
     App.Store.Spans
     App.Upgrader.Shell
@@ -1169,7 +1170,6 @@ library run-testlib
     , aeson
     , bytestring
     , containers
-    , effectful
     , filepath
     , hedgehog
     , kategory:app
@@ -1221,6 +1221,7 @@ library app-testlib
     App.Testlib.Printed
     App.Testlib.PrintedPr
     App.Testlib.ReviewReport.Fixtures
+    App.Testlib.RunStore
     App.Testlib.SimilarGaps
     App.Testlib.SlotFill
     App.Testlib.World
@@ -1498,6 +1499,7 @@ library processes-poster-testlib
     , kategory:facts-review-testlib
     , kategory:processes-poster
     , kategory:shared
+    , kategory:shared-testlib
     , text
     , time
 
@@ -1577,6 +1579,7 @@ library engine-tests
     , hspec
     , hspec-hedgehog
     , kategory:app
+    , kategory:app-testlib
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-feedback
@@ -1682,6 +1685,7 @@ library app-tests
     App.CategoryLawsSpec
     App.CodeSpec
     App.CommandSpec
+    App.Effects.LogSpec
     App.NextGoldenSpec
     App.NextSpec
     App.ReadySpec
@@ -1733,7 +1737,6 @@ library app-tests
     App.Show.RelayedAnswerSpec
     App.ShowSpec
     App.Store.ChiefQueriesSpec
-    App.Store.LogSpec
     App.Store.UsageSpec
     App.Upgrader.ToolsSpec
 
@@ -2629,6 +2632,7 @@ test-suite state-e2e
     App.E2E.SpecHook
     App.E2E.StoreSpec
     App.E2E.TenXSpec
+    App.E2E.Testlib.StoreRows
     App.E2E.Upgrader.AdrCheckSpec
     App.E2E.Upgrader.E2ESpec
     App.E2E.WaitingSpec

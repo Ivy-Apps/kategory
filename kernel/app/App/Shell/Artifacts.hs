@@ -13,6 +13,7 @@ module App.Shell.Artifacts (
 ) where
 
 import App.Command (CommandRefusal (..))
+import App.Effects.Log (Appending (..))
 import App.Shell.Commit (
     Loaded (..),
     Output (..),
@@ -27,7 +28,6 @@ import App.Shell.Commit (
  )
 import App.Shell.OnRun (Ran (..), appendingOn, onRun, orNoRun)
 import App.Shell.Program (Shell)
-import App.Store.Log (Appending (..))
 import Control.Applicative ((<|>))
 import Data.ByteString (ByteString)
 import Data.Foldable (for_, toList)

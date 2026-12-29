@@ -3,9 +3,9 @@ by the in-memory double alike, so the two cannot drift apart; and what only
 the store does: hold up under writers at once, link a child to its parent,
 and keep each row in the DDL's shape.
 -}
-module App.Store.LogSpec (spec) where
+module App.Effects.LogSpec (spec) where
 
-import App.Store.Log (
+import App.Effects.Log (
     Appending (..),
     Log,
     Logged,
@@ -18,8 +18,9 @@ import App.Store.Log (
     inNotes,
     locked,
  )
-import App.Store.Log qualified as Log
+import App.Effects.Log qualified as Log
 import App.Testlib.Doubles.Log (runLogInMemory)
+import App.Testlib.RunStore (atStore, atStoreWith, record)
 import Control.Exception (IOException)
 import Control.Exception qualified as Exception
 import Control.Monad (replicateM_, void)
@@ -87,7 +88,6 @@ import Run.Testlib.LogLines (inSession)
 import Run.Testlib.Payload.Fixtures (dropping, retiring)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genStart, sessionBegun)
-import Run.Testlib.Store.Fixtures (atStore, atStoreWith, record)
 import Shared.Artifact (Blob (..), blobKey, sha256Of)
 import Shared.Stored.Artifact (sha256Text)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
@@ -117,7 +117,7 @@ import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
-spec = describe "App.Store.Log" $ do
+spec = describe "App.Effects.Log" $ do
     describe "runLogIO" $ contract inStore
     describe "App.Testlib.Doubles.Log" $ contract inMemory
     describe "the run store" $ do
