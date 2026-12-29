@@ -116,6 +116,7 @@ import Processes.Chief.Logic.ProvenAnswer (
     answerable,
     openQuestion,
     planToConfirm,
+    waitingQuestion,
  )
 import Processes.Chief.Logic.Pull (
     Approval (..),
@@ -261,6 +262,8 @@ data Answerer
       ChiefOnPermission
     | -- | The user's alone: it waits for no answer now, as when parked, so the kernel refuses chief's.
       UserAlone
+    | -- | Chief's own, parked or not: the autonomous mode is on by the line at this seq. With the path of the plan it confirms, if it asks that.
+      ChiefInMode Natural (Maybe AbsPath)
     deriving stock (Eq, Show)
 
 -- | On whose word chief may start a new session for a run, once its own is gone.
@@ -318,7 +321,7 @@ itemsOf :: UTCTime -> Facts -> [Item]
 itemsOf time facts = exact <> mapMaybe quiet (filter mayBeQuiet leads)
   where
     exact =
-        [ QuestionItem open (answererOf (startedHere root) root open.question.qid)
+        [ QuestionItem open (answererOf mode (startedHere root) root open.question.qid)
         | root <- leads
         , open <- openQuestions root
         ]
@@ -338,6 +341,13 @@ itemsOf time facts = exact <> mapMaybe quiet (filter mayBeQuiet leads)
             <> [ApproverMissing why | NoApprover why <- [facts.github.approver]]
             <> blindItems time facts.listing facts.github.failing
     now = Now time
+    mode =
+        listToMaybe
+            [ line
+            | Read root <- facts.members
+            , root.state.run == facts.chiefRun
+            , Just line <- [State.autonomousNow root.state]
+            ]
     leads =
         [root | root <- usersRoots facts.members, root.state.start.flow /= Leads Fleet]
     ledRuns = Map.fromList [(root.state.run, root) | root <- leads]
@@ -409,13 +419,18 @@ newtype Now = Now UTCTime
 past :: Now -> NominalDiffTime -> UTCTime -> Bool
 past (Now now) wait since = addUTCTime wait since <= now
 
-answererOf :: Bool -> Lineage -> QId -> Answerer
-answererOf startedHere root qid = case openQuestion root.state qid of
-    Left _ -> UserAlone
-    Right asking
-        | Just path <- planToConfirm root asking -> ChiefOnPlan path
-        | startedHere, Right _ <- answerable root qid -> ChiefOnProof
-        | otherwise -> ChiefOnPermission
+-- | By the seq of the autonomous mode's line, if the mode is on, and whether chief started the run.
+answererOf :: Maybe Natural -> Bool -> Lineage -> QId -> Answerer
+answererOf mode startedHere root qid = case mode of
+    Just line -> case waitingQuestion root.state qid of
+        Left _ -> UserAlone
+        Right asking -> ChiefInMode line (planToConfirm root asking)
+    Nothing -> case openQuestion root.state qid of
+        Left _ -> UserAlone
+        Right asking
+            | Just path <- planToConfirm root asking -> ChiefOnPlan path
+            | startedHere, Right _ <- answerable root qid -> ChiefOnProof
+            | otherwise -> ChiefOnPermission
 
 -- | For chief's own run, and the runs of the agents a chief started.
 mayReviveOf :: RunId -> Set RunId -> Lineage -> MayRevive
@@ -914,6 +929,8 @@ kindText = fst . described
 
 data Todo
     = AnswerOrShow
+    | -- | However often it was printed: in the autonomous mode no question is the user's.
+      AnswerInMode
     | ShowUser
     | TellAgain
     | Revive
@@ -974,6 +991,7 @@ todoText :: Todo -> Text
 todoText = \case
     AnswerOrShow ->
         "answer it " <> mayAnswer <> ", else show the user"
+    AnswerInMode -> "answer it"
     ShowUser -> "show the user, then `chief seen <handle>`"
     TellAgain -> "tell the agent again"
     Revive -> "revive it"
@@ -1193,7 +1211,8 @@ data Showing = Showing {todo :: Todo, items :: NonEmpty (ItemKey, Item)}
 
 {- | What to print now, for the chief of this session with this log, in the
 order of the items. One printed 'printsForChief' times before goes to the user:
-chief alone does not get it done. A roadmap item never does.
+chief alone does not get it done. Not so a question while the mode is on, nor a
+roadmap item.
 -}
 openAt :: UTCTime -> SessionId -> [Envelope] -> [Item] -> [Showing]
 openAt now session logged items =
@@ -1203,7 +1222,7 @@ openAt now session logged items =
     together group = Showing (fst (NonEmpty.head group)) (snd <$> group)
     (lostQuiet, others) = partition (\(_, (_, item)) -> kindOf item == LostQuiet) open
     open =
-        [ (if isForUser key kind then ShowUser else actOf kind, (key, item))
+        [ (todoNow key item, (key, item))
         | item <- items
         , let kind = kindOf item
         , actOf kind /= LeaveAlone
@@ -1218,9 +1237,12 @@ openAt now session logged items =
         hides item (ClaimsFor claimFor, line)
             && all ((< line.seq) . (.seq)) (lastRoadmapEvent due.item logged)
     -- A roadmap item stays chief's: to park it is what gives it to the user.
-    isForUser key kind =
-        kind /= RoadmapWaits
-            && any ((>= printsForChief) . length) (Map.lookup key prints)
+    todoNow key = \case
+        QuestionItem _ (ChiefInMode _ _) -> AnswerInMode
+        item
+            | printed key >= printsForChief && kindOf item /= RoadmapWaits -> ShowUser
+            | otherwise -> actOf (kindOf item)
+    printed key = maybe 0 length (Map.lookup key prints)
     prints = printsOf logged
     acts = newestActs logged
     hides item (settling, line) = case settling of
@@ -1245,8 +1267,16 @@ plansIn :: [Showing] -> [AbsPath]
 plansIn showings =
     [ path
     | showing <- showings
-    , (_, QuestionItem _ (ChiefOnPlan path)) <- NonEmpty.toList showing.items
+    , (_, QuestionItem _ answerer) <- NonEmpty.toList showing.items
+    , Just path <- [planOf answerer]
     ]
+  where
+    planOf = \case
+        ChiefOnPlan path -> Just path
+        ChiefInMode _ plan -> plan
+        ChiefOnProof -> Nothing
+        ChiefOnPermission -> Nothing
+        UserAlone -> Nothing
 
 -- | How many times a watch prints an item for chief to act on, before it is for the user.
 printsForChief :: Int

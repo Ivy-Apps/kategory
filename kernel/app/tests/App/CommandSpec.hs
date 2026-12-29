@@ -92,6 +92,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
+import Processes.Autonomous.Api qualified as Autonomous
 import Processes.Chief.Logic.ProvenAnswer (
     Claim (..),
     ClaimedSource (..),
@@ -1170,6 +1171,32 @@ spec = describe "App.Command" $ do
             | argv <- [["chief", "acts"], ["chief", "acts", "o/r"]]
             ]
                 `shouldBe` [True, False]
+
+        it "takes the words that switch the autonomous mode, and the line they replace" $
+            [ case parse ("chief" : "autonomous" : argv) of
+                Right (Command.Chief (Command.SwitchMode command)) ->
+                    Just (command.turn, verbatimText command.words, command.replaces)
+                _ -> Nothing
+            | argv <-
+                [ ["on", "go on"]
+                , ["on", "--replaces", "3", "--", "- go on"]
+                , ["off", "I'm back", "--replaces", "3"]
+                , ["on"]
+                , ["on", " "]
+                , ["on", "go on", "--replaces", "x"]
+                , ["on", "go on", "--replace", "3"]
+                , ["maybe", "go on"]
+                ]
+            ]
+                `shouldBe` [ Just (Autonomous.On, "go on", Nothing)
+                           , Just (Autonomous.On, "- go on", Just 3)
+                           , Just (Autonomous.Off, "I'm back", Just 3)
+                           , Nothing
+                           , Nothing
+                           , Nothing
+                           , Nothing
+                           , Nothing
+                           ]
 
         it "refuses an answer on proof it cannot take, showing the form" $
             traverse

@@ -263,6 +263,7 @@ import Options.Applicative qualified as Optparse
 import Options.Applicative.Help.Pretty (fillSep, hang, pretty, vsep)
 import Options.Applicative.NonEmpty (some1)
 import Paths_kategory (version)
+import Processes.Autonomous.Api qualified as Autonomous
 import Processes.Chief.Data.Stored.Event (Handle (..), claimFor)
 import Processes.Chief.Logic.ChiefAdmin qualified as ChiefAdmin
 import Processes.Chief.Logic.ChiefArchive (Ended (..), Ending (..))
@@ -606,8 +607,9 @@ data WakeStep = Arm | Poll | Check
 agent it launched, logged to that run; an agent's session to start, or the
 admin session; what is open, with the PRs of these repositories too; the wait
 for an item to act on, and the acts on one; the merge of a PR the watch prints
-as approved; an issue to close on GitHub; or a run whose session may end, or
-which one did and how.
+as approved; an issue to close on GitHub; a run whose session may end, or
+which one did and how; or the user's words that turn the autonomous mode on or
+off.
 -}
 data ChiefStep
     = CheckChief
@@ -633,6 +635,7 @@ data ChiefStep
     | CloseIssue Closing
     | ArchiveRun RunId (Maybe Ended)
     | ArchiveDead
+    | SwitchMode Autonomous.Command
     deriving stock (Eq, Show)
 
 -- | How the wrapper that ended a session names it.
@@ -2018,6 +2021,7 @@ commandInfo steps scope argv =
                     <> chiefMerge
                     <> chiefCloseIssue
                     <> chiefArchive
+                    <> chiefAutonomous
                 )
             )
     chiefCheck =
@@ -2108,8 +2112,45 @@ commandInfo steps scope argv =
                 <$> textOption
                     "order"
                     "<seq>"
-                    "the line of your run with the user's words that ask for the session"
+                    ( "the line of your run with the user's words that ask for the session. The autonomous mode's line starts only a deploy the roadmap waits for: the prompt then ends with exactly '"
+                        <> Text.unpack ChiefAdmin.deploySentence
+                        <> "'"
+                    )
                 <*> textArgument "<prompt>"
+            )
+    chiefAutonomous =
+        sub
+            "autonomous"
+            "Switch the autonomous mode, in which chief answers every open question itself, on the user's own words alone"
+            ( Optparse.hsubparser
+                ( chiefSwitch
+                    "on"
+                    "Log the user's words as the mode's line, which chief's answers quote. On already: logs nothing"
+                    "a line these words replace: a rule that no longer holds, or the mode's own for new words"
+                    Autonomous.On
+                    <> chiefSwitch
+                        "off"
+                        "Log the user's words as a rule that ends the mode: questions go to the user again, the work goes on"
+                        "the mode's line, which it ends without this too"
+                        Autonomous.Off
+                )
+            )
+    chiefSwitch name about replaced turn =
+        sub
+            name
+            about
+            ( ( \replaces words' ->
+                    helpedBy
+                        ("chief autonomous " <> Text.pack name <> " --help")
+                        ( Chief . SwitchMode
+                            <$> ( Autonomous.Command turn
+                                    <$> parsedOr "the user's words" "they are not blank" (parseVerbatim words')
+                                    <*> traverse seqOf replaces
+                                )
+                        )
+              )
+                <$> optional (textOption "replaces" "<seq>" replaced)
+                <*> textArgument "<the user's words>"
             )
     repoDir dir =
         parsedOr
@@ -2669,7 +2710,7 @@ commandInfo steps scope argv =
                 ( textOption
                     "quote"
                     "<line>"
-                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. A line of a permission of the user's in force needs no opinion, and answers any open question"
+                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. A line of a permission of the user's in force needs no opinion, and answers any open question. The autonomous mode's line needs none either, and answers a parked question too, and one not yet handed up that may go to the user"
                 )
             <*> optional
                 ( textOption

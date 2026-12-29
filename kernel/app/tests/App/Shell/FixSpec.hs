@@ -641,6 +641,16 @@ goingOn =
             fixedAfter world code ["void", "1", "the", "wrong", "run"]
         )
     ,
+        ( "revives_mode"
+        , \code world -> do
+            _ <- chiefOf world
+            succeeds world ["chief", "autonomous", "on", "go on alone"]
+            succeeds world ["chief", "autonomous", "off", "ask me again"]
+            -- The last line is the rule that ended the mode's.
+            rule <- tshow . length <$> loggedEvents world
+            fixedAfter world code ["void", rule, "misheard"]
+        )
+    ,
         ( "nothing_to_extend"
         , \code world -> do
             _ <- driveOut world (Record ["fuel.set", "balanced"] : toSliceStep)
@@ -881,7 +891,7 @@ neverReached =
         )
     ,
         ( "no_active_instruction"
-        , "its fix goes on only for the autonomous mode's line, which no command writes yet"
+        , "its fix goes on only for the autonomous mode's line, whose switch refuses a seq not in force, uncoded, before the fold"
         )
     ,
         ( "roadmap_refused"
@@ -889,11 +899,7 @@ neverReached =
         )
     ,
         ( "not_chiefs_run"
-        , "no command writes the autonomous mode or a roadmap event yet"
-        )
-    ,
-        ( "revives_mode"
-        , "no command writes the autonomous mode yet, so no void brings it back"
+        , "chief autonomous finds chief's own run or refuses, uncoded, before the fold, and no command writes a roadmap event yet"
         )
     ]
 

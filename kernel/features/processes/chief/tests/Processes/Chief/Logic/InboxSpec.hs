@@ -35,7 +35,7 @@ import Facts.Notes.Api (NoteEvent (Instructed))
 import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
-    InstructionKind (RuleInstruction),
+    InstructionKind (AutonomousInstruction, RuleInstruction),
  )
 import Facts.Questions.Api (QuestionEvent (Asked, Forwarded, QuestionParked))
 import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
@@ -437,6 +437,32 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                     (facts [] [owner events] []) {launchedHere = Set.singleton (runId "r1")}
             ]
                 `shouldBe` [ChiefOnProof, UserAlone, ChiefOnPermission, UserAlone]
+
+        it "takes chief's word on every question while its autonomous mode is on" $ do
+            let sentUp = OfQuestion (Forwarded question TheUser)
+                pick = [asksWhich question Ask.Pick Itself, sentUp]
+                parked = pick <> [OfQuestion (QuestionParked question (oneLine "later"))]
+                confirm =
+                    [ logsFile Plan "/w/plan.md"
+                    , OfEngine (Overridden (StateName "confirm") "a test")
+                    , asksWhich question Ask.Confirm Itself
+                    , sentUp
+                    ]
+                said kind words' = OfNote . Instructed (Instruction kind (verbatim words') Nothing)
+                modeOn = said AutonomousInstruction "go on" Nothing
+                modeOff = said RuleInstruction "I am back" (Just 2)
+                chiefs = led (runId "c1") start {Event.flow = Leads Fleet} . map (chief',)
+                answerers lines' =
+                    [ answerer
+                    | events <- [pick, parked, confirm]
+                    , QuestionItem _ answerer <- items (at 9) [] [owner events, chiefs lines'] []
+                    ]
+                plan = absolutePath "/w/plan.md"
+            map answerers [[modeOn], [modeOn, modeOff], []]
+                `shouldBe` [ [ChiefInMode 2 Nothing, ChiefInMode 2 Nothing, ChiefInMode 2 (Just plan)]
+                           , [ChiefOnPermission, UserAlone, ChiefOnPlan plan]
+                           , [ChiefOnPermission, UserAlone, ChiefOnPlan plan]
+                           ]
 
         it
             "has an agent log what its last text asks only if it launched it and its run goes on"
@@ -1144,6 +1170,14 @@ spec = describe "Processes.Chief.Logic.Inbox" $ do
                 )
                 [lower, upper, other]
                 `shouldBe` [Just (at 2), Just (at 1), Nothing]
+
+        it
+            "keeps a question chief's own while the autonomous mode is on, however often printed"
+            $ do
+                let item = QuestionItem (openQuestion question Nothing) (ChiefInMode 2 Nothing)
+                    printed n = replicate n (by chief' (ItemsShown (pure (shownAs item))))
+                [map (.todo) (openAt (at 9) chief' (printed n) [item]) | n <- [0, 1, 2, 5]]
+                    `shouldBe` replicate 4 [AnswerInMode]
 
     describe "keyOf" $ do
         it

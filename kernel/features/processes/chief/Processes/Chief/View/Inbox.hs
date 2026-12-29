@@ -52,7 +52,7 @@ import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (repoText, shaText, urlText)
 import Shared.Stored.Text (oneLineText)
-import Shared.Stored.Words (timeText)
+import Shared.Stored.Words (timeText, tshow)
 
 {- | With the plans of 'Processes.Chief.Logic.Inbox.plansIn' as read just now: one that
 is not among them could not be read.
@@ -92,6 +92,7 @@ actText plans showing = case showing.todo of
     AnswerOrShow -> case offer.ownAnswer of
         Just answer -> answer <> ", else " <> show'
         Nothing -> show'
+    AnswerInMode -> fromMaybe show' offer.ownAnswer
     ShowUser -> show'
     TellAgain -> todoText TellAgain <> ": " <> offer.tell
     Revive -> fromMaybe show' offer.revive
@@ -159,6 +160,16 @@ offerOf plans key item = case item of
             | otherwise -> plain
         ChiefOnPermission -> onPermission open.question.qid
         UserAlone -> plain
+        ChiefInMode line _ ->
+            plain
+                { ownAnswer =
+                    Just
+                        ( "answer it, the autonomous mode is on by your line "
+                            <> tshow line
+                            <> ": "
+                            <> answer open.question.qid
+                        )
+                }
     AgentItem {} -> plain
     LostLead _ _ may -> case may of
         OnChiefsWord -> plain {revive = Just revive}
@@ -249,6 +260,7 @@ factsOf plans = \case
                 ChiefOnPlan path -> [planAt path]
                 ChiefOnPermission -> []
                 UserAlone -> []
+                ChiefInMode _ plan -> foldMap (pure . planAt) plan
     AgentItem root agent _ ->
         ofRoot root <> ofSession (Just agent.session) <> case agent.activity of
             Asking text -> ["asks: " <> text]

@@ -31,6 +31,8 @@ module App.Testlib.ChiefWorld (
     lowerMerged,
     lowerHead,
     inRepo,
+    modeWords,
+    switchedOn,
     change,
     plan,
     onPull,
@@ -326,6 +328,16 @@ lowerHead = Sha (Text.replicate 40 "e")
 -- | The PR of this number in the one repository GitHub shows.
 inRepo :: Natural -> PrAddress
 inRepo = PrAddress (Repo "o" "r")
+
+-- | The user's words 'switchedOn' logs.
+modeWords :: Text
+modeWords = "go on in autonomous mode"
+
+-- | The user switched the autonomous mode on, off until now: the seq of its line.
+switchedOn :: IORef World -> IO Natural
+switchedOn world = do
+    succeeds world ["chief", "autonomous", "on", modeWords]
+    (.seq) . last <$> logged world
 
 -- | GitHub changes so, now.
 change :: IORef World -> (GitHub -> GitHub) -> IO ()
