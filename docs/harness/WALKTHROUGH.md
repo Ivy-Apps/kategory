@@ -284,7 +284,7 @@ SPAWN implementer background: yes
 once ran `state record` from outside the worktree, and the hook denied it.
 The denied `state record` never ran, so it recorded nothing. This run predates
 the `state-denied` hook: now the log holds a `tool_denied` line for the call.
-The denial reads in this form ([`Route.hs`](../../kernel/features/processes/hooks/Processes/Hooks/Logic/Route.hs)):
+The denial reads in this form ([`Route.hs`](../../kernel/app/App/Route.hs)):
 
 ```text
 state record: <dir> is in no git worktree - this agent is bound to run 9387cd01 at <worktree>

@@ -534,7 +534,7 @@ differs from [Review](#review) in four places:
    `verify_plan.done` itself. A verifier checks each group. The run
    goes on once every group is settled.
 
-Source: `prReview` in [`Block.hs`](../../kernel/features/flows/blocks/Flows/Blocks/Logic/Block.hs).
+Source: `prReview` in [`Flow.hs`](../../kernel/features/flows/review/Flows/Review/Logic/Flow.hs).
 It starts with `state init --flow pr-review --pr <url>`.
 
 ```mermaid

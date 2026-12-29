@@ -6,7 +6,6 @@ child or by the parent's fallback, settles the await on to pick.
 -}
 module App.Shell.ChildReviewSpec (spec) where
 
-import App.Next (Readiness (..))
 import App.Shell qualified as Shell
 import App.Testlib.World
 import Control.Monad (void, (<=<))
@@ -26,6 +25,7 @@ import Engine.Run.Stored.Span (
     Told (..),
  )
 import Engine.Store.EventRow (EventRow (..))
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Review.Data.Stored.Source (Hunk (..))
 import Facts.Review.Data.Stored.Source qualified as Log (SourceOrigin (..))
 import Facts.Review.Data.Stored.Step.Review (Outcome (PickFinal, PickLoop))

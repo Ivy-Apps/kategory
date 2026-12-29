@@ -1,5 +1,3 @@
-{-# LANGUAGE DerivingVia #-}
-
 {- | The review as posted on the PR: a summary, verdict first, and an inline
 comment for each finding a diff hunk can anchor. Every finding it shows ends
 with its location and its marker, so a later round reads its own threads
@@ -8,12 +6,6 @@ back.
 Markdown is CommonMark 0.31.2 with GitHub's extensions.
 -}
 module Facts.Review.View.Render (
-    Hunks,
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
     InlineComment (..),
     FileComment (..),
     Comment (..),
@@ -30,8 +22,6 @@ module Facts.Review.View.Render (
     Posting (..),
     placement,
     anchored,
-    Place (..),
-    place,
     permalink,
     PostedBullet (..),
     parseBullets,
@@ -44,6 +34,16 @@ module Facts.Review.View.Render (
     fitParts,
     partsText,
     collapsed,
+
+    -- * For task owners: import these from their home, then drop them here
+    Hunks,
+    ReviewView (..),
+    RunFacts (..),
+    Spender (..),
+    Spent (..),
+    Tokens (..),
+    Place (..),
+    place,
 ) where
 
 import Control.Arrow ((&&&))
@@ -68,6 +68,30 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (NominalDiffTime)
 import Engine.Graph.Compact (compact, percent)
 import Engine.Run.Stored.Concern (Concern, concernItems)
+import Facts.Review.Data.Derived.PostPlan (
+    bodyBytes,
+    bodyLimit,
+    commentsPerReview,
+    prefixWithin,
+ )
+import Facts.Review.Data.Derived.ReviewView (
+    Hunks,
+    ReviewView (..),
+    RunFacts (..),
+    Skip (..),
+    Spender (..),
+    Spent (..),
+    Tokens (..),
+ )
+import Facts.Review.Data.Derived.Verification (
+    Dropped (..),
+    Proof (..),
+    Treatment,
+    Unchecked (..),
+ )
+import Facts.Review.Data.Derived.Verification qualified as Treatment (
+    Treatment (..),
+ )
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     CategoryCase (..),
@@ -125,7 +149,7 @@ import Facts.Review.Data.Stored.Finding qualified as Finding (
     Finding (location),
  )
 import Facts.Review.Data.Stored.Reviewer (ReviewerId)
-import Facts.Review.Data.Stored.Source (Hunk (..), TestMarks, filterName)
+import Facts.Review.Data.Stored.Source (Hunk (..), filterName)
 import Facts.Review.Data.Stored.Verification (
     Evidence (..),
     Reach (..),
@@ -135,20 +159,9 @@ import Facts.Review.Data.Stored.Verification (
     verificationCaseText,
  )
 import Facts.Review.Logic.Clamp (cappedSeverity)
-import Facts.Review.Logic.Post (
-    bodyBytes,
-    bodyLimit,
-    commentsPerReview,
-    prefixWithin,
- )
-import Facts.Review.Logic.Skip (Skip (..))
+import Facts.Review.Logic.Place (Place (..), overlaps, place)
 import Facts.Review.Logic.TestCode (codeIn)
 import Facts.Review.Logic.Verification (
-    Dropped (..),
-    GroupStanding,
-    Proof (..),
-    Treatment,
-    Unchecked (..),
     checking,
     countedSeverity,
     evidenceLocation,
@@ -157,7 +170,6 @@ import Facts.Review.Logic.Verification (
     stageOf,
     treatment,
  )
-import Facts.Review.Logic.Verification qualified as Treatment (Treatment (..))
 import Facts.Review.View.SafeText (
     capped,
     codeSpan,
@@ -170,9 +182,7 @@ import Facts.Review.View.SafeText (
     unescapeLinkText,
     unescapeReviewerText,
  )
-import GHC.Generics (Generic, Generically (..))
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
-import Numeric.Natural (Natural)
 import Shared.Show (counted)
 import Shared.Stored.Artifact (sha256Of, sha256Text)
 import Shared.Stored.FilePath (
@@ -206,90 +216,6 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Words (tshow)
-
--- | The diff's hunks by file. A file with none, or not in the map, anchors no comment.
-type Hunks = Map Path [Hunk]
-
-{- | What the posted review shows, and nothing more: the run's facts, the
-lead's assessment and the findings of this round and earlier ones, each
-with the lead's decision. The counts the summary shows derive from these.
--}
-data ReviewView = ReviewView
-    { flow :: ReviewedFlow
-    -- ^ The review's flow, which decides how each kept finding is treated ('keptFinding').
-    , round :: Round
-    , pr :: Url
-    -- ^ The PR under review, whose diff the summary's bullets link into.
-    , headSha :: Maybe Sha
-    -- ^ The commit the review read, as gather logged it: none before gather, or in a log an older kernel wrote.
-    , fuel :: Fuel
-    , ran :: RunFacts
-    , assessment :: Maybe NonBlank
-    -- ^ None when the lead handed back without one.
-    , findings :: [(Finding FindingId, Decision)]
-    , discardedConcerns :: [(Concern, Discard)]
-    -- ^ The reviewers' concerns the lead discarded, each with its reason.
-    , requirements :: Map RequirementId (Judgement, Maybe NonBlank)
-    -- ^ Each requirement's verdict, and the reviewers' reason for it when they gave one.
-    , checked :: Map ReviewerId (Set Path)
-    -- ^ The diff's files each aspect's reviewers read: none read for context alone.
-    , uncovered :: Map ReviewerId (Set Path)
-    -- ^ The files each aspect's reviewers were assigned and left unread: no aspect with none.
-    , toCover :: Set Path
-    -- ^ The diff's files the review's coverage counts, as 'filesRead' does.
-    , skipped :: [(Path, Skip)]
-    -- ^ The files out of the plan no reviewer read, and why each is.
-    , filesRead :: Coverage
-    -- ^ How many of the diff's files to review the reviewers read.
-    , shortfalls :: [Shortfall]
-    -- ^ Each way the run, as logged, falls short of the data a verdict needs; 'shortfallsOf' adds the findings' own.
-    , verifications :: Map FindingId Verification
-    -- ^ The latest verifier's verdict on each finding: none for one not checked yet.
-    , standings :: Map FindingId GroupStanding
-    -- ^ The standing of the verifier group each grouped finding sits in.
-    , testMarks :: Map Path TestMarks
-    -- ^ What marks each diff file's test code, by its path: whether a finding's location is test code ('codeIn').
-    }
-    deriving stock (Eq, Show)
-
-{- | How the run went, from its log and the store's span totals: what each
-spender that spawned spent, and the time from its first event to its last.
-The lead's own tokens are not counted.
--}
-data RunFacts = RunFacts
-    { spent :: Map Spender Spent
-    , wallTime :: NominalDiffTime
-    }
-    deriving stock (Eq, Show)
-
--- | Who the run spawned and whose tokens the footer shows, in the order it shows them.
-data Spender = Reviewers | Skeptic | Verifiers
-    deriving stock (Eq, Ord, Show)
-
-{- | One spender's spawns, retries too, each with the name of the model it
-asked for, none when it named none (free text a model wrote, so posted
-escaped); and its tokens, from the store's totals of its spans with both
-counts known: none when no span has them.
--}
-data Spent = Spent {models :: NonEmpty (Maybe NonBlank), tokens :: Maybe Tokens}
-    deriving stock (Eq, Generic, Show)
-    deriving (Semigroup) via Generically Spent
-
-{- | Tokens summed over spans: @input@ includes the cached ones, as
-OpenTelemetry's @gen_ai.usage.input_tokens@ does; @cached@ is the part of
-it read from a cache (@gen_ai.usage.cache_read.input_tokens@), none unless
-every span summed reported it; @output@ includes any reasoning.
--}
-data Tokens = Tokens {input :: Natural, cached :: Maybe Natural, output :: Natural}
-    deriving stock (Eq, Show)
-
-instance Semigroup Tokens where
-    a <> b =
-        Tokens
-            { input = a.input + b.input
-            , cached = (+) <$> a.cached <*> b.cached
-            , output = a.output + b.output
-            }
 
 {- | A comment on lines of the diff's new (right) side, one hunk holding them
 all: GitHub's @start_line@ and @line@.
@@ -362,7 +288,7 @@ postable view = case view.flow of
             { findings =
                 [ entry
                 | entry@(finding, decision) <- view.findings
-                , origin view.round finding.id /= ThisRound || not (dropsOutside decision)
+                , origin view.round finding.id /= RaisedThisRound || not (dropsOutside decision)
                 ]
             , discardedConcerns =
                 [ entry
@@ -604,7 +530,7 @@ anchor off the diff:
 -}
 anchored :: Hunks -> Round -> Finding FindingId -> Placement
 anchored hunks current finding = case origin current finding.id of
-    ThisRound -> maybe Summary (onDiffFile finding.location) (Map.lookup path hunks)
+    RaisedThisRound -> maybe Summary (onDiffFile finding.location) (Map.lookup path hunks)
     Earlier _ -> Summary
   where
     path = locationPath finding.location
@@ -621,32 +547,6 @@ anchored hunks current finding = case origin current finding.id of
 
 holds :: Hunk -> Line -> Bool
 holds hunk line = oneLine line `overlaps` hunk
-
--- | Whether a location is in the diff ('place').
-data Place = Inside | Outside
-    deriving stock (Eq, Show)
-
-{- | Lines are inside when they share one with a hunk, its context lines
-included, as reviewdog's @-filter-mode diff_context@ has it; a location with
-no line, or in a file not in the diff, is outside. One deviation: anywhere
-in a file of the diff whose hunks hold no line (deleted, binary, or @-diff@
-in @.gitattributes@) is inside, or a PR could silence its own review with
-one attribute line.
--}
-place :: Hunks -> Location -> Place
-place hunks location = case filter ((> 0) . (.count)) <$> Map.lookup (locationPath location) hunks of
-    Nothing -> Outside
-    Just [] -> Inside
-    Just holding -> case location of
-        InFile _ -> Outside
-        AtLines _ lines'
-            | any (lines' `overlaps`) holding -> Inside
-            | otherwise -> Outside
-
-overlaps :: Lines -> Hunk -> Bool
-overlaps lines' hunk =
-    hunk.start <= lineNumber (linesEnd lines')
-        && lineNumber (linesStart lines') < hunk.start + hunk.count
 
 {- | The hunk line nearest the target, the earlier on a tie: the target itself
 when a hunk holds it. Nothing when the hunks hold no line.
@@ -898,7 +798,7 @@ priorityOf = \case
 
 verdictHeading :: Verdict -> Text
 verdictHeading = \case
-    Judged verdict -> "## " <> verdictEmoji verdict <> " " <> verdictTitle verdict
+    JudgedAs verdict -> "## " <> verdictEmoji verdict <> " " <> verdictTitle verdict
     Incomplete _ -> "## ❓ " <> incompleteTitle
 
 incompleteTitle :: Text
@@ -927,10 +827,10 @@ the kept findings' severities and the requirements' verdicts.
 -}
 impactOf :: Verdict -> [Severity] -> [Judgement] -> Text
 impactOf verdict severities judgements = case verdict of
-    Judged DontMerge ->
+    JudgedAs DontMerge ->
         counted (ofSeverity Blocker) "blocker" "blockers"
             <> " must be fixed before merge."
-    Judged ChangesNeeded ->
+    JudgedAs ChangesNeeded ->
         Text.intercalate
             ", and "
             ( [ counted (ofSeverity Major) "major finding" "major findings"
@@ -942,7 +842,7 @@ impactOf verdict severities judgements = case verdict of
                    ]
             )
             <> "."
-    Judged Mergeable -> case ofSeverity Minor + ofSeverity Nit of
+    JudgedAs Mergeable -> case ofSeverity Minor + ofSeverity Nit of
         0 -> "Nothing to change was found."
         optional ->
             "Nothing blocks merge: "
@@ -1048,7 +948,7 @@ bullet pr posted kept =
 -- | Whether a kept finding is new this round or raised again.
 tagText :: Origin -> Text
 tagText = \case
-    ThisRound -> fateText New
+    RaisedThisRound -> fateText New
     Earlier _ -> fateText StillOpen
 
 {- | The finding's place in the PR's Files tab: GitHub anchors a file at the
@@ -1181,15 +1081,15 @@ incomplete review's reasons are 'shortfallList', above it.
 -}
 firedRule :: Verdict -> [Severity] -> Text
 firedRule verdict severities = case verdict of
-    Judged DontMerge ->
+    JudgedAs DontMerge ->
         provenCount DontMerge <> ". Any " <> means DontMerge
-    Judged ChangesNeeded ->
+    JudgedAs ChangesNeeded ->
         provenCount ChangesNeeded
             <> " and no "
             <> provenTrigger DontMerge
             <> ". A "
             <> means ChangesNeeded
-    Judged Mergeable ->
+    JudgedAs Mergeable ->
         "No " <> provenBlocking <> ". Unproven findings are listed but never count."
     Incomplete _ ->
         "No verdict: "
@@ -1211,9 +1111,9 @@ otherVerdicts :: Verdict -> Text
 otherVerdicts fired =
     "Other verdicts: "
         <> Text.unwords
-            ( [needs merge | merge <- reverse [minBound .. maxBound], Judged merge /= fired]
+            ( [needs merge | merge <- reverse [minBound .. maxBound], JudgedAs merge /= fired]
                 <> [ incompleteTitle <> " means " <> missingData <> "."
-                   | Judged _ <- [fired]
+                   | JudgedAs _ <- [fired]
                    ]
             )
   where
@@ -1285,7 +1185,7 @@ discarded current findings concerns =
         <> codeSpan (locationText finding.location)
         <> discardDetail discard
     | (finding, Dropped (Discarded discard)) <- findings
-    , origin current finding.id == ThisRound
+    , origin current finding.id == RaisedThisRound
     ]
         <> [ "- **"
                 <> discardLabel discard
@@ -1365,8 +1265,8 @@ data Fate = New | StillOpen | FixedSince | RefutedSince | DiscardedSince
 -- | None for a new finding the lead discarded: the Discarded section lists it.
 fateOf :: Origin -> Decision -> Maybe Fate
 fateOf raised decision = case (raised, decision) of
-    (ThisRound, Kept _ _) -> Just New
-    (ThisRound, Dropped _) -> Nothing
+    (RaisedThisRound, Kept _ _) -> Just New
+    (RaisedThisRound, Dropped _) -> Nothing
     (Earlier _, Kept _ _) -> Just StillOpen
     (Earlier _, Dropped Fixed) -> Just FixedSince
     (Earlier _, Dropped Refuted) -> Just RefutedSince
@@ -1472,7 +1372,10 @@ funnelLine current findings discardedConcerns verifications =
                         [tshow n <> " " <> bucketText bucket | (bucket, n) <- counts]
   where
     thisRound =
-        [entry | entry@(finding, _) <- findings, origin current finding.id == ThisRound]
+        [ entry
+        | entry@(finding, _) <- findings
+        , origin current finding.id == RaisedThisRound
+        ]
     buckets =
         [ maybe
             Unchecked

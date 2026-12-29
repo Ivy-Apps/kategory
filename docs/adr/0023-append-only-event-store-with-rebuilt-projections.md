@@ -117,10 +117,19 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   Two narrow exceptions:
   - **A type that never reached main** and has no row in a real store may
     change its v1 in place, fixture and lines included. Both must hold.
-  - **A version the kernel no longer reads** leaves with a DROPPED entry in
-    `golden/CHANGELOG.md` that says why. All its fixtures and lines go with
-    it: the entry excuses nothing while one is left. A stored row of that
-    version then decodes to `Unknown`.
+  - **A version the owner drops** is read no longer, nor is any below it. A
+    drop is one change:
+    - `Dropped` with its reason replaces that version's upcaster in the
+      type's chain. The step is never removed: its place holds the version
+      number.
+    - The fixtures and lines of that version and of each one below it go,
+      each version with its own DROPPED entry in `golden/CHANGELOG.md` that
+      says why. An entry excuses nothing while one of its samples is left.
+
+    A stored row of such a version then decodes to `Unknown` with the
+    reason. A drop leaves the stored tables as they are until they are
+    rebuilt. The rebuild leaves such a run out, so only a command that
+    names the run gives the reason.
 
   An optional key that changes what an older kernel's fold makes of the
   event is safe only beside a type that kernel cannot read. So
@@ -136,9 +145,9 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   |---|---|---|
   | `Known` | an event this binary reads, upcast to its latest version | goes on |
   | `Retired {type, data}` | a type that left the domain; its decoder stays | goes on: the fold skips it |
-  | `Unknown {type, schema_version, data}` | an unknown type, a newer version or a payload that does not fit | dump, reports and SQL read it; append and resume refuse, naming the seq and the type |
+  | `Unknown {type, schema_version, data}` | an unknown type, a newer or a dropped version, or a payload that does not fit | dump, reports and SQL read it; append and resume refuse, naming the seq and the type, and a drop's reason |
 
-  A decoder is never deleted, but for a DROPPED version's. Without
+  A decoder is never deleted, but for a dropped version's. Without
   `Retired`, every old run holding a removed type would decode to `Unknown`
   and freeze.
 - **Typed tables are projections**, replaced per run in the append's
@@ -183,9 +192,10 @@ The log laws and their tests:
 ## Consequences
 
 - A stored event is read by every later binary, as `Known`, `Retired` or
-  `Unknown`. Logs replay forever.
+  `Unknown`. A log replays until the owner drops a version it holds.
 - An `Unknown` event freezes its run until a binary that knows it is
-  installed.
+  installed. A dropped version freezes it for good: no newer binary reads
+  it.
 - The store is per machine user: runs on another machine are not linked.
 - Two writers serialise on the one write lock. A run appends a few events
   per command, so the wait is short.

@@ -10,7 +10,6 @@ module App.Next (
     known,
     requirementsPath,
     PullRequest (..),
-    Readiness (..),
     PrView (..),
     PrRef (..),
     prRef,
@@ -61,7 +60,6 @@ module App.Next (
     factLines,
     taskLine,
     childBudget,
-    pickInto,
     missedStepHook,
     missedShown,
 ) where
@@ -138,6 +136,7 @@ import Engine.Graph.Graph (
     OpenGraph (..),
     Place (..),
     innermost,
+    pickInto,
     placeName,
     shownOrder,
  )
@@ -191,7 +190,7 @@ import Engine.Run.Stored.Span (
     AgentGone (..),
     TokenWord (AwaitWord, NeedsDecisionWord, ReadyWord),
  )
-import Facts.Delivery.Api (Outcome (..), Sing (AwaitCi, Ready))
+import Facts.Delivery.Api (Outcome (..), Readiness (..), Sing (AwaitCi, Ready))
 import Facts.Planning.Api (
     Outcome (..),
     Sing (Adopt, Confirm, DeriskResearch, PlanS, Present),
@@ -274,8 +273,8 @@ import Processes.Handbacks.Logic.Handback (
     tokenLine,
     touchesText,
  )
-import Processes.Handover.Logic.Relay (childLeadRoom)
-import Processes.Handover.Logic.Relay qualified as Relay
+import Processes.Handover.Api (childLeadRoom)
+import Processes.Handover.Api qualified as Relay
 import Processes.Hooks.Data.Stored.Denial (ToolName (..))
 import Run.Catalog (AnyOutcome (..), AnyStep (..), shownEdges, stepNamed)
 import Run.Catalog qualified as Catalog
@@ -500,10 +499,6 @@ data PullRequest = PullRequest
     -- ^ The commit the PR's base branch points at: it outlives a deleted branch.
     , readiness :: Readiness
     }
-    deriving stock (Eq, Show)
-
--- | Where the PR stands on GitHub: open as a draft or ready for review, or over.
-data Readiness = IsDraft | IsReady | IsMerged | IsClosed
     deriving stock (Eq, Show)
 
 {- | The PR a run's sync reads. A review of a PR reads that PR, whatever
@@ -1188,20 +1183,6 @@ childBudget g state event =
         , Just owed <- [owedBy budget.cap.meter (RecordedOutcome some)]
         , Just (Forking group) <- [Map.lookup metered.place g.groupStates]
         ]
-
-{- | The event that leads from this node into the forking step, when exactly
-one does: the pick the spawn hook records before a spawn there. With two,
-which one the lead meant is a guess, so the hook records none.
--}
-pickInto :: OpenGraph -> Node -> Place -> Maybe EventName
-pickInto g at forking =
-    case [ into
-         | ((from, into), edge) <- Map.toList g.edges
-         , At from == at
-         , edge.to == At forking
-         ] of
-        [into] -> Just into
-        _ -> Nothing
 
 -- | The lines under a child's line; @pick@ is the event the hook records before each further spawn, if any.
 childLines :: Owed -> Budget -> Maybe Text -> Natural -> [Text]

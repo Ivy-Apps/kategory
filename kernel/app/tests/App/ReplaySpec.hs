@@ -8,6 +8,7 @@ module App.ReplaySpec (spec) where
 
 import App.Next (advise, nothingRead)
 import App.Projections qualified as Registry
+import App.Resume qualified as Resume
 import App.ReviewReport qualified as Report
 import App.Show (showRun)
 import App.Store.Context qualified as Context
@@ -44,6 +45,7 @@ import Engine.Store.Table qualified as Table
 import Engine.Store.Upcast (shipped)
 import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
 import Facts.Review.Api (ReviewEvent (FindingVerified))
+import Facts.Review.Api qualified as Post
 import Facts.Review.Data.Stored.Finding qualified as Finding
 import Facts.Review.Data.Stored.Reviewer (Lane (ScreamLane), ReviewerId (..))
 import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
@@ -55,12 +57,10 @@ import Facts.Review.Data.Stored.Verification qualified as Verification (
  )
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Post qualified as Post
 import Facts.Review.Testlib.Fixtures (findingId, prUrl, text)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Facts.Workgraph.View.Table qualified as Tasks
-import Processes.Handover.View.Packet (utf8Bytes)
-import Processes.Handover.View.Resume qualified as Resume
+import Processes.Handover.Api (utf8Bytes)
 import Run.Event (Envelope (..), Event (OfReview), eventType, stepTook)
 import Run.Fold (replay, replayLenient)
 import Run.Lifecycle (Standing (RunActive, RunFinished))

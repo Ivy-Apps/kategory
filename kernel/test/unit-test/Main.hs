@@ -10,8 +10,10 @@ module Main (main, spec) where
 
 import AppSpecs qualified
 import EngineSpecs qualified
+import FactsDeliverySpecs qualified
 import FactsGapsSpecs qualified
 import FactsNotesSpecs qualified
+import FactsPlanningSpecs qualified
 import FactsQuestionsSpecs qualified
 import FactsRequirementsSpecs qualified
 import FactsReviewSpecs qualified
@@ -37,6 +39,8 @@ main = hspec spec
 spec :: Spec
 spec =
     unitHook $ do
+        FactsDeliverySpecs.spec
+        FactsPlanningSpecs.spec
         AppSpecs.spec
         EngineSpecs.spec
         FactsGapsSpecs.spec

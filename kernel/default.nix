@@ -114,6 +114,7 @@ let
       async,
       base,
       bytestring,
+      case-insensitive,
       containers,
       cryptohash-sha256,
       direct-sqlite,
@@ -169,6 +170,7 @@ let
         async
         base
         bytestring
+        case-insensitive
         containers
         cryptohash-sha256
         direct-sqlite
@@ -254,8 +256,8 @@ let
   ];
   # The upgrader's (`App.Upgrader.Shell`): they read a repo, not a run, so
   # they get none of the kernel's STATE_* environment. The pinned gitleaks
-  # comes first on their PATH: Flows.Upgrader.Logic.Scrub.Gitleaks reads its report's
-  # columns, which another version may count differently.
+  # comes first on their PATH: App.Upgrader.Tools reads its report's columns,
+  # which another version may count differently.
   upgraderBins = [
     "upgrader-detect"
     "upgrader-scrub"

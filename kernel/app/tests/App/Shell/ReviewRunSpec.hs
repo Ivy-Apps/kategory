@@ -74,7 +74,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     SelfResume (SpawnRefused),
     SpawnRefusal (OffBrief),
  )
-import Processes.Hooks.Logic.Hook (spanEndedSource)
+import Processes.Hooks.Api (spanEndedSource)
 import Run.Event (
     Envelope (..),
     Event (OfEngine, OfReview, SelfResumed),

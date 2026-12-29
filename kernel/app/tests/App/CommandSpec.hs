@@ -2,8 +2,6 @@ module App.CommandSpec (spec) where
 
 import App.Command (
     Command (..),
-    Exit (..),
-    Failure (..),
     InitArgs (..),
     Location (..),
     Origin (..),
@@ -11,14 +9,12 @@ import App.Command (
     Review (..),
     RunCommand (..),
     Until (..),
-    Usage (..),
     anyEvent,
     argvText,
     explain,
     failureText,
     help,
     openQid,
-    optparseText,
     parseCommand,
     parseHook,
     unknownEvent,
@@ -59,7 +55,7 @@ import Engine.Store.Query (
     Window (..),
     parseBound,
  )
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (
@@ -69,13 +65,12 @@ import Facts.Notes.Data.Stored.Instruction (
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
-import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Questions.Api (QuestionEvent (..), Route (..))
 import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Kind (..),
     Proposal (..),
-    Route (..),
  )
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Finding qualified as Review
@@ -128,6 +123,7 @@ import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.Outcomes (pickOf)
 import Run.Testlib.RunGen (g, happyPath, loadSteps, runAt, securityScope)
 import Run.Testlib.SessionGen (runLabels)
+import Shared.Console (Exit (..), Failure (..), Usage (..), optparseText)
 import Shared.Stored.Artifact (uriRule)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))

@@ -4,7 +4,6 @@ binary.
 -}
 module App.Shell.HookSpec (spec) where
 
-import App.Next (Readiness (..))
 import App.Render qualified as Render
 import App.Testlib.ChiefWorld (
     clearedTo,
@@ -48,6 +47,7 @@ import Engine.Run.Stored.Span (
     TokenWord (ReadyWord),
     Told (Told),
  )
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Data.Stored.Gap (Gap (..), gapAreaText, gapTextText)
 import Facts.Notes.Api (NoteEvent (Instructed))
