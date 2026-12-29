@@ -142,8 +142,6 @@
 - kernel#json-in-codec-and-view#lib/processes-chief/Processes/Chief/Logic/Pull/OpenPrs
 - kernel#json-in-codec-and-view#lib/processes-chief/Processes/Chief/Logic/Pull/Query
 - kernel#json-in-codec-and-view#lib/processes-chief/Processes/Chief/Logic/Pull/Reads
-- kernel#json-in-codec-and-view#lib/processes-hooks/Processes/Hooks/Logic/Binding
-- kernel#json-in-codec-and-view#lib/processes-hooks/Processes/Hooks/Logic/Hook
 - kernel#json-in-codec-and-view#lib/processes-hooks/Processes/Hooks/Workflows/Listener
 - kernel#json-in-codec-and-view#lib/processes-poster/Processes/Poster/Workflows/GitHub
 - kernel#known-place#lib/processes-poster-tests/Processes/Poster/PostPySpec
@@ -179,6 +177,7 @@
 - kernel#processes-use-doors#lib/processes-hooks-stored/Processes/Hooks/Data/Stored/Observation
 - kernel#processes-use-doors#lib/processes-hooks-tests/Processes/Hooks/Logic/HookSpec
 - kernel#processes-use-doors#lib/processes-hooks-tests/Processes/Hooks/Workflows/ListenerSpec
+- kernel#processes-use-doors#lib/processes-hooks/Processes/Hooks/Data/Derived/Job
 - kernel#processes-use-doors#lib/processes-hooks/Processes/Hooks/Logic/Hook
 - kernel#processes-use-doors#lib/processes-poster-testlib/Processes/Poster/Testlib/Fixtures
 - kernel#processes-use-doors#lib/processes-poster-tests/Processes/Poster/Logic/LedgerSpec

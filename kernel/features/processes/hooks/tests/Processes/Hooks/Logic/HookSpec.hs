@@ -67,6 +67,7 @@ import Processes.Handover.Api (
  )
 import Processes.Hooks.Data.Derived.Call
 import Processes.Hooks.Data.Derived.Event
+import Processes.Hooks.Data.Derived.HookName
 import Processes.Hooks.Data.Derived.Job
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
