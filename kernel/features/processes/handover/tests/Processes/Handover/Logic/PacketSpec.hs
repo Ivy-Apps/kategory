@@ -1,5 +1,5 @@
 -- | The resume packet's index: costs, BIG, span tiers, items and the core budget.
-module Processes.Handover.View.PacketSpec (spec) where
+module Processes.Handover.Logic.PacketSpec (spec) where
 
 import Data.List (sort, sortOn)
 import Data.Map.Strict (Map)
@@ -15,14 +15,9 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Derived.Packet
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Processes.Handover.View.Load (
-    ItemRef (..),
-    Note (..),
-    Span (..),
-    itemSeq,
- )
-import Processes.Handover.View.Packet
+import Processes.Handover.Logic.Packet
 import Run.Event (Envelope (..), Event (..), Source (..))
 import Shared.Stored.Artifact (
     Artifact (..),
@@ -49,12 +44,6 @@ spec = do
     describe "big" $ do
         it "marks only what is strictly over the cutoff" $
             map (big . Tokens) [10000, 10001] `shouldBe` [False, True]
-
-    describe "tokensText" $ do
-        it
-            "prints tokens, tenths of a thousand below 10k, thousands from it, rounded down"
-            $ map (tokensText . Tokens) [850, 1449, 9999, 10000, 18999]
-                `shouldBe` ["~850", "~1.4k", "~9.9k", "~10k", "~18k"]
 
     describe "spanTier" $ do
         it "keeps every span useful with no handover" $

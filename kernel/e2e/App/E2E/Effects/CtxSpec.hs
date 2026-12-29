@@ -8,6 +8,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, IOE, runEff, runPureEff, (:>))
 import Effectful.Exception (try)
+import Facts.Review.Api (SimilarCommit (subject), parseSimilarCommits)
 import Facts.Review.Data.Stored.Finding (spanning)
 import Facts.Review.Data.Stored.Source (
     AttrState (Set),
@@ -19,9 +20,7 @@ import Facts.Review.Effects.Ctx (Ctx, CtxDiff (..), CtxFailed, branchDiff)
 import Facts.Review.Effects.Impl.Ctx (runCtxIO)
 import Facts.Review.Logic.Gather (
     DiffFolder (..),
-    SimilarCommit (..),
     diffIndex,
-    parseSimilarCommits,
  )
 import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)

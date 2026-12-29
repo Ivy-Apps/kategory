@@ -177,7 +177,6 @@ import Engine.Run.Stored.Child (
     StopReason (Failed),
  )
 import Engine.Run.Stored.Child qualified as Event (Stop (..))
-import Engine.Run.Stored.Concern (Concern)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Event qualified as Event (childDeadline)
 import Engine.Run.Stored.Principal (ChildTask (..), Parent (..), Principal (..))
@@ -192,7 +191,7 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Run.Stored.Span qualified as Event (Told (..))
 import Engine.Run.Stored.Weight qualified as Ask (Weight)
-import Facts.Delivery.Api (Outcome (..), ShipStep, Sing (Ready))
+import Facts.Delivery.Api (Sing (Ready), keepsPr, shipped)
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
@@ -247,9 +246,10 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Cause
 import Facts.Review.Api qualified as Finding
 import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as ReviewerMove
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api (
     Awaited (..),
     SliceMove (..),
@@ -978,31 +978,9 @@ applyArm g state n = \case
     OfRequirement (RequirementAdded rid requirement) -> going (inRequirements (Requirement.added rid requirement))
     OfRequirement (RequirementChanged rid text) -> going (inRequirements (Requirement.changed rid text))
     OfRequirement (RequirementDropped rid) -> going (inRequirements (Requirement.dropped rid))
-    -- A reviewer's event is taken at any step: the review flow plants them.
-    OfReview (ReviewerPlanted placed) -> going (inReviewers (Reviewer.planted n placed) state)
-    OfReview (ReviewerDropped reviewer) -> going (inReviewers (Reviewer.dropped reviewer) state)
-    OfReview (ReviewerMoved reviewer move) -> going (reviewerMoved reviewer move state)
-    -- A review's event is taken at any step: its steps log what their workers did.
-    OfReview (ReviewGathered origin source) -> going (inReview (Log.gathered origin source))
-    OfReview (CausesListed causes) -> going (Right state {review = state.review {Log.causes}})
-    OfReview (CauseOwned cause owner) -> going (inReview (Log.causeOwned cause owner))
-    OfReview (ShardPlanned shard) -> going (inReview (Log.planned shard))
-    OfReview (ShardDropped shard) ->
-        going (inReview (Log.shardDropped (Reviewer.liveSlots state.reviewers) shard))
-    OfReview (FileDeferred path reason) -> going (inReview (Log.deferred path reason))
-    OfReview (FileReviewed reviewer shard path) -> going (inReview (Log.reviewed reviewer shard path))
-    OfReview (FindingRaised raise finding) -> going (inReview (Log.raisedBy raise finding))
-    OfReview (FindingTriaged fid decision) -> going (inReview (Log.triaged fid decision))
-    OfReview (FindingVerified fid verification) -> going (inReview (Log.verified fid verification))
-    -- The kernel alone plants verifiers, as triage is done.
-    OfReview (VerifierPlanted group findings) ->
-        going
-            (Right state {verifiers = Verifier.planted n group findings state.verifiers})
-    OfReview (VerifiersPastCap findings) ->
-        going (Right state {verifiers = Verifier.pastCapped findings state.verifiers})
-    OfReview (ConcernDropped cid reason) -> going (inReview (Log.concernDropped cid reason))
-    OfReview (RequirementJudged slot rid judgement reason) ->
-        going (inReview (Log.judged slot rid judgement reason))
+    {- A review's event is taken at any step: the review flow plants its
+    reviewers, and its steps log what their workers did. -}
+    OfReview event' -> going (reviewEvolved n event' state)
     -- A replay drops every void, so only an 'append' that is no 'appendTo' meets one.
     OfEngine (Voided target _) -> Left (NotVoidable target)
   where
@@ -1013,9 +991,6 @@ applyArm g state n = \case
     inSlices change =
         (\slices -> state {slices})
             <$> Bifunctor.first SliceRefused (change state.slices)
-    inReview change =
-        (\review -> state {review})
-            <$> Bifunctor.first ReviewRefused (change state.review)
     -- A task's event goes to the fan-out that holds the task, wherever the run is ('taskHolder').
     inTaskFan task change = do
         holder <- holderOf state task
@@ -1140,7 +1115,9 @@ nodeSpanned span' node state = case node of
             { reviewers = Reviewer.spanned (fuelOf state) reviewer span' state.reviewers
             }
     OnVerifier group ->
-        state {verifiers = Verifier.spanned (fuelOf state) group span' state.verifiers}
+        state
+            { verifiers = Verifier.groupSpanned (fuelOf state) group span' state.verifiers
+            }
     OnNoNode -> state
 
 spanEnded :: SpanId -> SpanEnding -> RunState -> Either Refusal RunState
@@ -1174,11 +1151,13 @@ nodeEnded ended ending node state = case node of
         moved <- inReviewers (Reviewer.ended reviewer ended ending) state
         Right $ case ending of
             WithHandback told _
-                | moved.reviewers /= state.reviewers -> reviewerReported reviewer told moved
-                | otherwise -> reviewerEnded reviewer (rejection told) moved
-            NoHandback _ -> reviewerEnded reviewer Nothing moved
+                | moved.reviewers /= state.reviewers ->
+                    moved {review = Review.reviewerReported reviewer told moved.review}
+                | otherwise ->
+                    moved {review = Log.handedBack reviewer (Review.rejection told) moved.review}
+            NoHandback _ -> moved {review = Log.handedBack reviewer Nothing moved.review}
     OnVerifier group ->
-        Right state {verifiers = Verifier.ended group ending state.verifiers}
+        Right state {verifiers = Verifier.groupEnded group ending state.verifiers}
     OnSlice _ -> Right state
     OnNoNode -> Right state
 
@@ -1198,49 +1177,86 @@ handedBackLate ended told state = case break (isSpan ended) state.endedNoHandbac
                     }
          in Right $ case worker.node of
                 OnReviewer reviewer ->
-                    reviewerReported
-                        reviewer
-                        told
-                        unparked {reviewers = Reviewer.replaced reviewer told state.reviewers}
+                    unparked
+                        { reviewers = Reviewer.replaced reviewer told state.reviewers
+                        , review = Review.reviewerReported reviewer told unparked.review
+                        }
                 OnVerifier group ->
-                    unparked {verifiers = Verifier.replaced group told state.verifiers}
+                    unparked {verifiers = Verifier.groupReplaced group told state.verifiers}
                 OnSlice _ -> unparked
                 OnNoNode -> unparked
 
--- | The reviewer's slot moved by the lead's record, not by its span.
-reviewerMoved ::
-    Slot -> ReviewerMove.ReviewerMove -> RunState -> Either Refusal RunState
-reviewerMoved reviewer move state =
-    inReviewers (Reviewer.recorded (fuelOf state) reviewer move) state <&> \moved -> case move of
-        ReviewerMove.ReviewerHandedBack told _ -> reviewerReported reviewer told moved
-        ReviewerMove.ReviewerSent -> moved
-        ReviewerMove.ReviewerStopped ->
-            moved
-                { workers = map (stoppedOn reviewer moved.reviewers) moved.workers
-                , stoppedSpans =
-                    foldMap Set.singleton (Reviewer.lastSent moved.reviewers reviewer)
-                        <> moved.stoppedSpans
+{- | The run after the review's own event ('Review.evolve'). The stop of a
+reviewer's resumed worker also takes that worker off its slot, and keeps
+its span ('stoppedSpans').
+-}
+reviewEvolved :: Natural -> ReviewEvent -> RunState -> Either Refusal RunState
+reviewEvolved n event state =
+    Bifunctor.bimap
+        refused'
+        (maybe id workerStopped (stoppedSlot event) . evolved)
+        ( Review.evolve
+            (fuelOf state)
+            n
+            event
+            Review.ReviewState
+                { Review.log = state.review
+                , Review.reviewers = state.reviewers
+                , Review.verifiers = state.verifiers
                 }
+        )
+  where
+    refused' = \case
+        Review.LogRefused why -> ReviewRefused why
+        Review.WorkRefused why -> ReviewerRefused why
+    evolved after =
+        state
+            { review = after.log
+            , reviewers = after.reviewers
+            , verifiers = after.verifiers
+            }
+
+-- | The slot whose resumed worker the event stops, if it does.
+stoppedSlot :: ReviewEvent -> Maybe Slot
+stoppedSlot = \case
+    ReviewerMoved slot ReviewerMove.ReviewerStopped -> Just slot
+    ReviewerMoved _ ReviewerMove.ReviewerSent -> Nothing
+    ReviewerMoved _ (ReviewerMove.ReviewerHandedBack _ _) -> Nothing
+    ReviewerPlanted _ -> Nothing
+    ReviewerDropped _ -> Nothing
+    ReviewGathered _ _ -> Nothing
+    CausesListed _ -> Nothing
+    CauseOwned _ _ -> Nothing
+    ShardPlanned _ -> Nothing
+    ShardDropped _ -> Nothing
+    FileDeferred _ _ -> Nothing
+    FileReviewed {} -> Nothing
+    FindingRaised _ _ -> Nothing
+    FindingTriaged _ _ -> Nothing
+    FindingVerified _ _ -> Nothing
+    VerifierPlanted _ _ -> Nothing
+    VerifiersPastCap _ -> Nothing
+    ConcernDropped _ _ -> Nothing
+    RequirementJudged {} -> Nothing
+
+-- | The run once the slot's resumed worker was stopped, its reviewers moved already.
+workerStopped :: Slot -> RunState -> RunState
+workerStopped reviewer state =
+    state
+        { workers = map (stoppedOn reviewer state.reviewers) state.workers
+        , stoppedSpans =
+            foldMap Set.singleton (Reviewer.lastSent state.reviewers reviewer)
+                <> state.stoppedSpans
+        }
 
 -- | The run with its reviewers changed, or their refusal.
 inReviewers ::
-    (ReviewerWork -> Either Reviewer.Refusal ReviewerWork) ->
+    (ReviewerWork -> Either Reviewer.ReviewerRefusal ReviewerWork) ->
     RunState ->
     Either Refusal RunState
 inReviewers change state =
     (\reviewers -> state {reviewers})
         <$> Bifunctor.first ReviewerRefused (change state.reviewers)
-
--- | The slot's attempt ended on this hand-back: its rejection logged, its concern opened.
-reviewerReported :: Slot -> Event.Told -> RunState -> RunState
-reviewerReported reviewer told state =
-    ended {review = maybe id (Log.concerned reviewer) (concernOf told) ended.review}
-  where
-    ended = reviewerEnded reviewer (rejection told) state
-
--- | The slot's attempt ended, and why the kernel rejected its hand-back, if it did.
-reviewerEnded :: Slot -> Maybe NonBlank -> RunState -> RunState
-reviewerEnded reviewer why state = state {review = Log.handedBack reviewer why state.review}
 
 -- | The run with its notes after the event of this seq, or why it is refused.
 inNotes :: Natural -> NoteEvent -> RunState -> Either Refusal RunState
@@ -1261,24 +1277,6 @@ inNotes n event state =
     refusal = \case
         Note.NoActiveInstruction old kind inForce -> NoActiveInstruction old kind inForce
         Note.UnknownItem target -> UnknownItem state.run target takes
-
--- | Why the kernel rejected a hand-back, if it did.
-rejection :: Event.Told -> Maybe NonBlank
-rejection = \case
-    Event.Rejected why -> Just why
-    Event.Told _ -> Nothing
-    Event.Concerned _ _ -> Nothing
-    Event.Trimmed _ _ -> Nothing
-
-{- | What of a taken hand-back the kernel did not read, if any. An older
-log's trimmed bullets open none: its triage was taken without them.
--}
-concernOf :: Event.Told -> Maybe Concern
-concernOf = \case
-    Event.Concerned _ concern -> Just concern
-    Event.Told _ -> Nothing
-    Event.Trimmed _ _ -> Nothing
-    Event.Rejected _ -> Nothing
 
 {- | The run with its gaps after the event of this seq, or why it is refused.
 A repeat ('Gap.Holds') is no line at all ('append'), so it never reaches here;
@@ -1866,7 +1864,7 @@ effects n scope (AnyOutcome l (SomeOutcome _ _ o)) = case l of
             }
     ShipLayer ->
         let (found, url) = shipped o
-         in none {problems = found, pr = url, skip = keeps o}
+         in none {problems = found, pr = url, skip = ByShape <$ guard (keepsPr o)}
     TicketLayer -> none {written = ticketOf o, staged = briefed o}
     FanLayer ->
         none
@@ -2060,20 +2058,6 @@ skipOutcome = \case
     LevelSet _ -> Nothing
     Running _ -> Nothing
 
--- | A @ready@ that leaves the PR as it is.
-keeps :: Outcome (s :: ShipStep) l -> Maybe Skipping
-keeps = \case
-    ReadySkipped _ -> Just ByShape
-    ReadyDone _ -> Nothing
-    DescribeDone _ -> Nothing
-    VisualDone _ -> Nothing
-    SimplifyPrDone _ -> Nothing
-    AwaitCiGreen _ -> Nothing
-    AwaitCiDeferred -> Nothing
-    AwaitCiRed _ _ -> Nothing
-    FixPrDone _ -> Nothing
-    GapsDone -> Nothing
-
 {- | A @brief.written@ settles the architect's prompt: a child spawned on
 it is bound by it, with no second confirm.
 -}
@@ -2120,7 +2104,7 @@ write, after the decisions it logs and before it, then the
 @verify_plan.done@ the kernel takes after it: the groups are that step's
 list, so no lead records it. The groups hold the kept findings of these
 decisions and of each earlier triage that no group or cap took yet
-('Verifier.planting'), within the cap at the run's Fuel: checked here, as
+('Verifier.plantingGroups'), within the cap at the run's Fuel: checked here, as
 the events are recorded, never in the fold. Nothing in a @review@ run, or
 for any other event.
 -}
@@ -2135,7 +2119,7 @@ verifiersBy state n decisions event = case (state.start.flow, outcomeOf event) o
         Just (Triages _) ->
             Just
                 ( map groupEvent $
-                    Verifier.planting
+                    Verifier.plantingGroups
                         (fuelOf state)
                         (Map.fromList decisions <> Log.triagedDecisions state.review)
                         state.verifiers
@@ -2841,7 +2825,7 @@ unworked state scope = \case
     Verifiers ->
         idle
             [group | OnVerifier group <- spanNodes]
-            (Verifier.unsettled (fuelOf state) (verifiedOf state) state.verifiers)
+            (Verifier.unsettledGroups (fuelOf state) (verifiedOf state) state.verifiers)
   where
     spanNodes = map (.node) state.workers
     idle worked = genericLength . filter (`notElem` worked)
@@ -3369,20 +3353,6 @@ pickedProblems :: Picks -> Set Problem
 pickedProblems picks =
     Set.map Row picks.rows
         <> Set.map Unmet (Map.keysSet (Map.filter (== NotMet) picks.verdicts))
-
--- | A red CI's failing checks, and the PR a ready, or a skipped one, leaves.
-shipped :: Outcome (s :: ShipStep) l -> (Set Problem, Maybe Url)
-shipped = \case
-    AwaitCiRed _ failing -> (Set.fromList (map Failing (NonEmpty.toList failing)), Nothing)
-    ReadyDone url -> (Set.empty, Just url)
-    ReadySkipped url -> (Set.empty, Just url)
-    DescribeDone _ -> (Set.empty, Nothing)
-    VisualDone _ -> (Set.empty, Nothing)
-    SimplifyPrDone _ -> (Set.empty, Nothing)
-    AwaitCiGreen _ -> (Set.empty, Nothing)
-    AwaitCiDeferred -> (Set.empty, Nothing)
-    FixPrDone _ -> (Set.empty, Nothing)
-    GapsDone -> (Set.empty, Nothing)
 
 -- | What this run's @retiered@ takes: only a fleet run outlives its goals.
 retierable :: RunState -> Retierable

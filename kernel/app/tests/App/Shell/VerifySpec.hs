@@ -21,9 +21,9 @@ import Facts.Review.Api (
     Reach (..),
     Severity (..),
     Verification (..),
+    VerifyRefusal (..),
     atLine,
  )
-import Facts.Review.Logic.Verification (VerifyRefusal (..))
 import Facts.Review.Testlib.Fixtures (diffFile, findingId, path, quoted, reason)
 import Shared.Stored.StepArtifact (Branch (..), Sha (..))
 import Test.Hspec (Spec, describe, it, shouldReturn, shouldThrow)

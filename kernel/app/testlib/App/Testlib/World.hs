@@ -303,9 +303,9 @@ import Engine.Store.Testlib.Doubles.Log (
     rowsOf,
     withAccess,
  )
-import Engine.Store.Upcast (shipped)
+import Engine.Store.Upcast (Upcasts, shipped)
 import Facts.Delivery.Api (Readiness (..))
-import Facts.Review.Api (ReviewEvent (..))
+import Facts.Review.Api (ReviewEvent (..), gatherQuery)
 import Facts.Review.Data.Stored.Conversation qualified as Conversation (
     Conversation (..),
  )
@@ -322,7 +322,7 @@ import Facts.Review.Data.Stored.Source qualified as Log (
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Conversation qualified as Conversation
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Gather (DiffFolder (..), gatherQuery)
+import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
@@ -429,6 +429,8 @@ data World = World
     , disk :: Disk
     , runs :: Runs
     -- ^ The run store's runs, apart from the disk as the real store's are.
+    , upcasts :: Upcasts
+    -- ^ How the kernel reads the store's rows of older versions.
     , storeRefuses :: Maybe OpenRefusal
     -- ^ Why every open of the run store is refused, as the real one's is on a file it cannot take.
     , gitDir :: Either Text FilePath
@@ -493,6 +495,7 @@ newWorld = do
                     , cwd = "/work"
                     }
             , runs = noRuns
+            , upcasts = shipped
             , storeRefuses = Nothing
             , gitDir = Right "/work/.git"
             , others = []
@@ -608,7 +611,7 @@ withDoubles input program w =
                     . runListenerIdle
                     . runErrorNoCallStack @OpenRefusal
                     . runState w.runs
-                    . runLogInMemory shipped
+                    . runLogInMemory w.upcasts
                     . runRandomFixed w.entropy
                     $ maybe program (`refusingStore` program) w.storeRefuses
         -- Only 'refusingStore' refuses an open, and the program tells it.

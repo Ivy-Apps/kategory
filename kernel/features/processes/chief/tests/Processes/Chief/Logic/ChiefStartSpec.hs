@@ -1,7 +1,6 @@
 module Processes.Chief.Logic.ChiefStartSpec (spec) where
 
 import Control.Monad (void)
-import Data.Aeson (Value (Null), object, (.=))
 import Data.Either (isLeft, isRight)
 import Data.Foldable (for_)
 import Data.List (unsnoc)
@@ -15,16 +14,17 @@ import Engine.Run.Stored.Event (
  )
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Link (Direct), Parent (..), Principal (..))
-import Facts.Questions.Api (QuestionEvent (Forwarded))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Scope))
-import Facts.Workgraph.Api (WorkgraphEvent (EpicMoved))
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (Opens))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (Itself),
+    Kind (Scope),
+    QuestionEvent (Forwarded),
+ )
+import Facts.Workgraph.Api (EpicMove (Opens), WorkgraphEvent (EpicMoved))
 import Hedgehog (annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (ItemKey (..))
 import Processes.Chief.Logic.ChiefStart
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
 import Processes.Chief.Testlib.LineageGen (
@@ -42,7 +42,6 @@ import Processes.Chief.Testlib.LineageGen (
 import Processes.Handover.Api (
     SelfResume (SuccessorLaunched),
     Successor (..),
-    parseTitle,
  )
 import Processes.Handover.Api qualified as SelfResume
 import Processes.Hooks.Api (Typed (..), typedOf)
@@ -55,7 +54,7 @@ import Run.Testlib.LogLines (start)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (Engineer))
 import Shared.Stored.Fuel (Fuel (..))
-import Shared.Stored.Id (Digest (..), EventRef (..), RunId, SessionId (..))
+import Shared.Stored.Id (EventRef (..), RunId, SessionId (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (
@@ -73,38 +72,11 @@ import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Trigger (Trigger (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (absolutePath, runId, titled, verbatim)
-import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
+import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "Processes.Chief.Logic.ChiefStart" $ do
-    describe "startingJson" $ do
-        let contract tmuxGone kind =
-                object
-                    [ "session" .= ("3f2a1b4c-0000-4000-8000-000000000000" :: Text)
-                    , "title" .= ("fix it" :: Text)
-                    , "worktree" .= ("/work/.claude/worktrees/chief-fix-a" :: Text)
-                    , "prompt" .= ("/engineer resume 0a1b2c3d" :: Text)
-                    , "dead" .= ["s7" :: Text]
-                    , "tmux_gone" .= (tmuxGone :: [Text])
-                    , "item" .= ("ab00000000000000" :: Text)
-                    , "case" .= object kind
-                    ]
-        it "writes a launch with every key of the launcher's contract" $
-            startingJson (starting (Launch repo branch))
-                `shouldBe` contract
-                    []
-                    [ "kind" .= ("launch" :: Text)
-                    , "repo" .= ("acme/widget" :: Text)
-                    , "branch" .= ("fix/a" :: Text)
-                    ]
-
-        it "names a revive's run and the successors that never took it over" $
-            startingJson (starting (TakesOver run [tmuxOf 2]))
-                `shouldBe` contract
-                    ["relay-2"]
-                    ["kind" .= ("revive" :: Text), "run" .= ("0a1b2c3d" :: Text)]
-
     describe "newPrompt" $ do
         it "gives an engineer its base, its Fuel and a whole init line, the brief last" $
             fmap promptText (promptOf EngineerRole (Just Low) "don't; stop")
@@ -251,16 +223,6 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                     \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --pr 'https://github.com/acme/api/pull/1' --goal 'fix it'\n\
                     \The branch here may be behind origin: pull it before you work.\n\
                     \Your brief, to read before you plan: state show 0a1b2c3d:7"
-
-    describe "parsePullRequest" $ do
-        it "reads no PR where GitHub nulls it or its repository" $
-            map
-                (parsePullRequest . (\shown -> object ["data" .= object ["repository" .= shown]]))
-                [Null, object ["pullRequest" .= Null]]
-                `shouldBe` replicate 2 (Right Nothing)
-
-        it "refuses a reply of another shape" $
-            parsePullRequest (object []) `shouldSatisfy` isLeft
 
     describe "takesRound" $ do
         let prIn state = PullRequest state branch (Branch "main")
@@ -490,18 +452,6 @@ tmuxOf = fromJust . parseNonBlank . ("relay-" <>) . tshow
 
 byParent :: Principal
 byParent = ByRole (Parent (runId "p1") Direct) OwnPr ChildConfirms
-
-starting :: Case -> Starting
-starting kind =
-    Starting
-        { session
-        , title = fromJust (parseTitle "fix it")
-        , worktree = here
-        , prompt = revivePrompt Engineer run
-        , dead = [SessionId "s7"]
-        , item = Just (ItemKey (Digest "ab00000000000000"))
-        , kind
-        }
 
 promptOf :: Role -> Maybe Fuel -> Text -> Either PromptTooLong Prompt
 promptOf role fuel words' =

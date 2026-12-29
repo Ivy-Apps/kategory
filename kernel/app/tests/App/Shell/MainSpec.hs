@@ -42,6 +42,7 @@ import Run.Event (
  )
 import Run.Role (leadOf)
 import Run.Table qualified as Table
+import Run.Testlib.Payload.Fixtures (dropping)
 import Run.Testlib.RunGen (loadSteps, refinedTranscript, resumeTail)
 import Shared.Github.PrView (PrView (..))
 import Shared.Stored.FlowName (FlowName (EngineerFlow, TenXFlow))
@@ -499,6 +500,24 @@ spec = describe "state over the doubles" $ do
                                        ]
 
         describe "record" $ do
+            it "refuses to append to a run holding a dropped version, giving the reason" $ \world -> do
+                _ <- drive world []
+                run <- runOf world
+                editLog world appendUnread
+                modifyIORef' world (\w -> w {upcasts = dropping})
+                before' <- logRows world
+
+                refused <- state world ["record", "fuel.set", "max"]
+
+                refused
+                    `shouldRefuseSaying` ( "state record: run "
+                                            <> run
+                                            <> " has an event this state cannot read - seq 2"
+                                            <> ", type no_such_event (schema_version 1), dropped: its shape held no owner"
+                                         )
+                after <- logRows world
+                after `shouldBe` before'
+
             it
                 "refuses an event with no arrow: exit 2, a fix line, the refusal logged, and next warns"
                 $ \world -> do
