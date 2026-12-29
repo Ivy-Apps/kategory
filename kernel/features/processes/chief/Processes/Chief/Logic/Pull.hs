@@ -40,8 +40,7 @@ module Processes.Chief.Logic.Pull (
     Gated (..),
     Approvable (branch),
     gates,
-    Unanswered (..),
-    unansweredOn,
+    gatesBehindConflict,
     OwnerAtWork (..),
     Hold (..),
     settle,
@@ -325,29 +324,35 @@ gates named repo pull = case pull.stage of
     ClosedUnmerged -> Settled Closed
     BasedOn _ there -> Settled (OtherBase there)
     InDraft -> Settled Draft
-    UpForMerge open ->
-        openGates repo.viewer repo.required (approverHere repo.viewer named) open
+    UpForMerge open -> openGates repo.viewer repo.required approver open
+  where
+    approver = case independentOf repo.viewer named of
+        NoApprover _ -> Nothing
+        Approver login -> Just login
 
--- | The login of the approver, if one counts where this account, the agents', asks.
-approverHere :: Login -> Approver -> Maybe Login
-approverHere viewer named = case independentOf viewer named of
-    NoApprover _ -> Nothing
-    Approver login -> Just login
-
--- | What of the approver waits for an answer, with when they last wrote.
-data Unanswered = ChangesWait UTCTime | WordsWait UTCTime
-    deriving stock (Eq, Show)
-
-{- | What of the approver waits for an answer on an open PR. 'gates' names one
-state alone, so a conflict hides it there.
+{- | 'gates' with a conflict taken off the PR: 'gates' names one state alone, so
+the conflict hides there whatever else keeps the PR from its merge.
 -}
-unansweredOn :: Approver -> RepoFacts -> PullFacts -> Maybe Unanswered
-unansweredOn named repo pull = case pull.stage of
-    MergedAt _ -> Nothing
-    ClosedUnmerged -> Nothing
-    BasedOn _ _ -> Nothing
-    InDraft -> Nothing
-    UpForMerge open -> unansweredIn repo.viewer (approverHere repo.viewer named) open
+gatesBehindConflict :: Approver -> RepoFacts -> PullFacts -> Gated
+gatesBehindConflict named repo pull = gates named repo $ case pull.stage of
+    MergedAt _ -> pull
+    ClosedUnmerged -> pull
+    BasedOn _ _ -> pull
+    InDraft -> pull
+    UpForMerge open ->
+        pull {stage = UpForMerge open {mergeability = conflictOff repo.required open}}
+
+{- | GitHub's word on the merge, but for a conflict. Of a PR in conflict it says
+nothing more, so there the required checks tell: it bars a merge until they passed.
+-}
+conflictOff :: [Required] -> OpenFacts -> Mergeability
+conflictOff required open = case open.mergeability of
+    Mergeable -> Mergeable
+    Barred block -> Barred block
+    Conflicted
+        | all ((== Outcome Passed) . snd) (requiredChecks required open.checks) ->
+            Mergeable
+        | otherwise -> Barred ByRule
 
 {- | An approved PR may be merged exactly when GitHub merges it, so a check it
 does not require holds nothing up. Else, the first gate that does not hold.
@@ -364,13 +369,12 @@ openGates viewer required approver open =
         (_, Nothing) ->
             firstOf
                 (gating required open.checks)
-                [waitingState <$> unansweredIn viewer approver open]
+                [ ChangesRequested <$> unansweredChanges viewer approver open
+                , Commented <$> lateWords
+                ]
                 Ready
   where
     lateWords = unansweredWords viewer approver open
-    waitingState = \case
-        ChangesWait wrote -> ChangesRequested wrote
-        WordsWait wrote -> Commented wrote
     wordsSince at = filter ((>= at) . lastTouched) (wordsOf approver open)
     firstOf checks asked end =
         Settled . fromMaybe end . asum $
@@ -392,12 +396,6 @@ countedApproval approver open = do
     commit <- opinion.commit
     guard (all (opinion.at >) open.baseChanged)
     pure (Approval commit opinion.at)
-
--- | What waits for an answer: the changes the approver wants before their words.
-unansweredIn :: Login -> Maybe Login -> OpenFacts -> Maybe Unanswered
-unansweredIn viewer approver open =
-    ChangesWait <$> unansweredChanges viewer approver open
-        <|> WordsWait <$> unansweredWords viewer approver open
 
 -- | When the approver last wrote, while the changes they want wait for an answer.
 unansweredChanges :: Login -> Maybe Login -> OpenFacts -> Maybe UTCTime

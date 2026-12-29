@@ -86,6 +86,24 @@ spec = do
                     item.pr === Just start.pr
                     assert (all (`Map.member` ended) sessions)
 
+    describe "a start of a pull request in conflict" $ do
+        for_
+            [ ("a red check", SeenUnmerged (Unfinished NeedsWork), EndedEarly)
+            , ("changes asked for", seenWith ChangesRequested, Obstructed ChangesRequested)
+            , ("a comment", seenWith Commented, Obstructed Commented)
+            ,
+                ( "checks that run"
+                , SeenUnmerged (Unfinished ChecksRunning)
+                , Obstructed Conflicting
+                )
+            , ("no approval", seenWith NotApproved, Obstructed Conflicting)
+            , ("nothing", SeenUnmerged CanMerge, Obstructed Conflicting)
+            ]
+            $ \(hidden, seen, cause) ->
+                it ("is for " <> show cause <> " where the conflict hides " <> hidden) $
+                    behindConflict seen (Planned onePr Set.empty (Obstructed Conflicting))
+                        `shouldBe` Planned onePr Set.empty cause
+
     describe "a start whose merges brought nothing" $ do
         it "is refused where the item only conflicts with main and one it needs is open" $
             bringingNothing (onLower <> [upperSeen Conflicting])
@@ -181,7 +199,8 @@ spec = do
     allOver = [(name, RunOver) | name <- ["one", "two", "three"]]
     -- The upper item was built on the open lower one, and has a pull request.
     onLower = stacked <> [endsAtMerge lower, ItemPrSet upper otherPr]
-    upperSeen = PrSeen upper otherPr otherSha . SeenUnmerged . Cannot . HasObstacle
+    upperSeen = PrSeen upper otherPr otherSha . seenWith
+    seenWith = SeenUnmerged . Cannot . HasObstacle
 
 -- | What the gate says of the item after these events, the named sessions ended so.
 startOf ::

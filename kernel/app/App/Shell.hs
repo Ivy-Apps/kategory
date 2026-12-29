@@ -339,12 +339,11 @@ import Options.Applicative qualified as Optparse
 import Processes.Autonomous.Api qualified as Autonomous
 import Processes.Chief.Api (
     PullsReply (PullsRead),
-    Unanswered (..),
+    gatesBehindConflict,
     parseItemPulls,
     parseOpenPrs,
     parsePulls,
     pullsQueries,
-    unansweredOn,
  )
 import Processes.Chief.Api qualified as ChiefAdmin (deploySentence, startJson)
 import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
@@ -7365,7 +7364,7 @@ itemStarted asked run item = do
                 }
     branches <- roundBranches onItem startable.pr repo
     shown <-
-        orStop . Bifunctor.first (prUnread onItem)
+        orStop . Bifunctor.first (prUnread onItem.subject)
             =<< gitHubTells (RoadmapStart.shownQuery repo branches.head) RoadmapStart.parseShown
     leads <-
         allowed $
@@ -7376,7 +7375,7 @@ itemStarted asked run item = do
     (path, placing) <- roundPlacing onItem asked.dir mainCheckout branches.head
     earlier <- launchedOn repo branches.head
     provenDead onItem.subject (ChiefStart.maybeLive earlier)
-    planned <- withUnanswered onItem startable
+    planned <- withHidden onItem startable
     session <- newSession
     let building =
             ChiefStart.Building
@@ -7480,28 +7479,29 @@ provenDead subject = traverse_ $ \session ->
                     ("cannot tell whether " <> named <> " still works on this: " <> why)
                     "run the same command again"
 
--- | The start, for what of the approver waits behind the conflict the watch saw, if anything does.
-withUnanswered ::
+-- | The start, for what the conflict the watch saw hides, if that is work for an agent.
+withHidden ::
     (Environment :> es, Error Failure :> es, Gh :> es, RoFileSystem :> es) =>
     StartOn -> RoadmapStart.Planned -> Eff es RoadmapStart.Planned
-withUnanswered on start
+withHidden on start
     | not (RoadmapStart.onlyConflicts start.cause) = pure start
     | otherwise = do
         named <- approverNamed
         reply <-
-            orStop . Bifunctor.first (prUnread on)
+            orStop . Bifunctor.first (prUnread on.subject)
                 =<< gitHubTells query.request (parsePulls query.numbers)
-        case [ unansweredOn named facts pull
+        case [ gatesBehindConflict named facts pull
              | PullsRead facts answers <- [reply]
              , (_, PullAnswer.Told pull) <- answers
              ] of
             [] -> throwError (roundRefused on ChiefStart.NoSuchPr)
-            waiting : _ ->
-                pure (maybe start ((`RoadmapStart.obstructedBy` start) . obstacleOf) waiting)
+            gated : _ ->
+                pure (RoadmapStart.behindConflict (seenAs (stateOf gated)) start)
   where
-    obstacleOf = \case
-        ChangesWait _ -> Roadmap.ChangesRequested
-        WordsWait _ -> Roadmap.Commented
+    -- Each earlier session is proven dead by now, and no live run holds the PR.
+    stateOf = \case
+        Settled state -> state
+        NeedsOwner approvable -> settle approvable NobodyAtWork
     query =
         NonEmpty.head (pullsQueries start.pr.repo (NonEmpty.singleton start.pr.number))
 
@@ -7610,7 +7610,9 @@ roundBranches ::
 roundBranches on pr repo = do
     roundAllowed on (ChiefStart.ofRepository repo pr)
     branches <-
-        roundAllowed on . ChiefStart.takesRound repo =<< orStop =<< prShown on pr
+        roundAllowed on . ChiefStart.takesRound repo
+            =<< orStop
+            =<< prShown on.subject pr
     -- An active root alone can hold the PR, and only its log says so: to replay every root takes seconds.
     members <- traverse memberOf =<< Log.activeRoots
     roundAllowed
@@ -7991,17 +7993,17 @@ reviveOnceDead run = reviveForm (runIdText run) Nothing `commented` "when its se
 -- | The PR as GitHub shows it, if it does; or that GitHub gave no answer that reads.
 prShown ::
     (Gh :> es) =>
-    StartOn -> PrAddress -> Eff es (Either Failure (Maybe ChiefStart.PullRequest))
-prShown on pr =
-    Bifunctor.first (prUnread on)
+    Text -> PrAddress -> Eff es (Either Failure (Maybe ChiefStart.PullRequest))
+prShown subject pr =
+    Bifunctor.first (prUnread subject)
         <$> gitHubTells (ChiefStart.prQuery pr) ChiefStart.parsePullRequest
 
 -- | That GitHub gave no answer that reads, and why.
-prUnread :: StartOn -> Text -> Failure
-prUnread on why =
+prUnread :: Text -> Text -> Failure
+prUnread subject why =
     Failure
         Outage
-        on.subject
+        subject
         why
         (pure "run the same command again once GitHub and gh work")
 
