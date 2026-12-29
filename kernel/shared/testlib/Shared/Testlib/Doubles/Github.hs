@@ -11,6 +11,8 @@ module Shared.Testlib.Doubles.Github (
     OnClose (..),
     OnComment (..),
     noTracker,
+    interceptingGh,
+    reinterpretingGh,
 ) where
 
 import Control.Applicative ((<|>))
@@ -33,7 +35,12 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpret)
+import Effectful.Dispatch.Dynamic (
+    interpose,
+    interpret,
+    passthrough,
+    reinterpret,
+ )
 import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, gets, put)
 import Numeric.Natural (Natural)
@@ -286,3 +293,21 @@ notFound (Url url) =
             <> Text.takeWhileEnd (/= '/') url
             <> ". (repository.pullRequest)\n"
         )
+
+{- | The GitHub as this handler answers: it takes each call, and the GitHub
+below, to pass a call on to.
+-}
+interceptingGh ::
+    (Gh :> es) =>
+    (forall m b. (Gh m b -> Eff es b) -> Gh m b -> Eff es b) -> Eff es a -> Eff es a
+interceptingGh handler = interpose $ \env -> handler (passthrough env)
+
+{- | GitHub from this handler alone, over effects of its own that the first
+argument runs.
+-}
+reinterpretingGh ::
+    (Eff own a -> Eff es b) ->
+    (forall m c. Gh m c -> Eff own c) ->
+    Eff (Gh : es) a ->
+    Eff es b
+reinterpretingGh run handler = reinterpret run (const handler)

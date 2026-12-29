@@ -6,6 +6,7 @@ import App.Effects.Log qualified as RunLog
 import App.Shell qualified as Shell
 import App.Shell.Program qualified as Program
 import App.Testlib.ChiefWorld
+import App.Testlib.Doubles.Log (interceptingLog)
 import App.Testlib.World
 import Control.Monad (replicateM, when)
 import Data.Aeson (Value (Null))
@@ -16,7 +17,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Engine.Run.Stored.Event (EngineEvent (Started))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
@@ -49,6 +49,7 @@ import Processes.Chief.Api (
     Stage (..),
  )
 import Processes.Chief.Effects.Sessions (Sessions (Live))
+import Processes.Chief.Testlib.Doubles.Sessions (interceptingSessions)
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen
 import Processes.Chief.Testlib.PullGen (
@@ -73,6 +74,7 @@ import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))
+import Shared.Testlib.Doubles.Console (interceptingConsole)
 import Shared.Testlib.Spelled (runId, verbatim)
 import System.Exit (ExitCode)
 import Test.Hspec (
@@ -516,9 +518,9 @@ gapsBetween times = zipWith (flip diffUTCTime) times (drop 1 times)
 
 -- | The disk fails each list of the root runs.
 brokenStore :: (Log :> es) => Eff es a -> Eff es a
-brokenStore = interpose $ \env -> \case
+brokenStore = interceptingLog $ \below -> \case
     Roots -> throwIO (userError "disk I/O error")
-    other -> passthrough env other
+    other -> below other
 
 -- | The first line printed starts so.
 startsWith :: [Text] -> Text -> Expectation
@@ -555,26 +557,26 @@ isShown = \case
 
 -- | This is done each time the sessions are read, so after the runs are.
 asSessionsAreRead :: (Sessions :> es) => Eff es () -> Eff es a -> Eff es a
-asSessionsAreRead act = interpose $ \env -> \case
-    Live -> act *> passthrough env Live
-    other -> passthrough env other
+asSessionsAreRead act = interceptingSessions $ \below -> \case
+    Live -> act *> below Live
+    other -> below other
 
 -- | The sessions cannot all be read in these stretches, each up to its second time.
 unlistedIn ::
     (Clock :> es, Sessions :> es) => [(UTCTime, UTCTime)] -> Eff es a -> Eff es a
-unlistedIn stretches = interpose $ \env -> \case
+unlistedIn stretches = interceptingSessions $ \below -> \case
     Live -> do
         at' <- now
         if any (\(from, until') -> from <= at' && at' < until') stretches
             then pure (Partial "a session file does not read" [])
-            else passthrough env Live
-    other -> passthrough env other
+            else below Live
+    other -> below other
 
 -- | Killed as it prints: nobody reads what it says.
 unheard :: (Console :> es) => Eff es a -> Eff es a
-unheard = interpose $ \env -> \case
+unheard = interceptingConsole $ \below -> \case
     Out _ -> pure ()
-    other -> passthrough env other
+    other -> below other
 
 answersIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
 answersIn asker = appendsIn asker $ \line ->
@@ -649,9 +651,9 @@ ended world watch = do
 
 -- | Every root run counts as moved at each tick, though the store stands still.
 readingAll :: (Clock :> es, Log :> es) => Eff es a -> Eff es a
-readingAll = interpose $ \env -> \case
+readingAll = interceptingLog $ \below -> \case
     LastPosition -> do
-        _ <- passthrough env LastPosition
+        _ <- below LastPosition
         Just . Position . round . (`diffUTCTime` PullGen.at 0) <$> now
-    RootsMovedSince _ -> passthrough env Roots
-    other -> passthrough env other
+    RootsMovedSince _ -> below Roots
+    other -> below other

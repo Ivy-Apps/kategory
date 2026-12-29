@@ -10,7 +10,6 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Facts.Notes.Api (NoteEvent (Noted))
 import Hedgehog (PropertyT, cover, evalIO, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
@@ -50,6 +49,7 @@ import Shared.Stored.MergedTree (Merged (Clean), TreeId (..))
 import Shared.Stored.MergedTree qualified as Tree
 import Shared.Stored.StepArtifact (Branch (..), Sha (..), shaText)
 import Shared.Testlib.Doubles.Git (Trees (..))
+import Shared.Testlib.Doubles.Github (interceptingGh)
 import Shared.Testlib.TaskFixtures (plainTask)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
@@ -475,12 +475,12 @@ judgedText =
 
 -- | The merge comes a second after the read before it.
 slowMerge :: (Clock :> es, Gh :> es) => Eff es a -> Eff es a
-slowMerge = interpose $ \env -> \case
-    PrMerge url sha -> sleep 1 *> passthrough env (PrMerge url sha)
-    other -> passthrough env other
+slowMerge = interceptingGh $ \below -> \case
+    PrMerge url sha -> sleep 1 *> below (PrMerge url sha)
+    other -> below other
 
 -- | gh does nothing and says it is done.
 idleMerge :: (Gh :> es) => Eff es a -> Eff es a
-idleMerge = interpose $ \env -> \case
+idleMerge = interceptingGh $ \below -> \case
     PrMerge _ _ -> pure "gh pr merge said nothing: ExitSuccess"
-    other -> passthrough env other
+    other -> below other

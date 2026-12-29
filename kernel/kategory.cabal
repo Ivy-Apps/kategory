@@ -1498,6 +1498,7 @@ library processes-poster-testlib
     , kategory:facts-review-testlib
     , kategory:processes-poster
     , kategory:shared
+    , kategory:shared-testlib
     , text
     , time
 

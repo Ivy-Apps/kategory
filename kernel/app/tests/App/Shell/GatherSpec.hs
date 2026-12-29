@@ -25,7 +25,6 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Engine.Graph.Flow (Branches (End), Flow (..))
 import Engine.Graph.Graph (Node (At), OpenGraph (..), graph)
@@ -71,6 +70,7 @@ import Shared.Stored.StepArtifact (
     shaText,
  )
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Doubles.Git (interceptingGit)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -509,17 +509,17 @@ adrLine = Text.isPrefixOf "ADR index"
 
 -- | Git whose @ls-tree@ fails, as on a commit whose trees are gone; every other call as before.
 failingListing :: (Git :> es) => Eff es a -> Eff es a
-failingListing = interpose $ \env -> \case
+failingListing = interceptingGit $ \below -> \case
     ListBlobs _ _ -> throwIO (userError "git ls-tree: fatal: not a tree object")
-    other -> passthrough env other
+    other -> below other
 
 {- | Git whose blob at this path does not read, as one @ls-tree@ lists but
 @cat-file@ cannot read; every other call as before.
 -}
 unreadableBlob :: (Git :> es) => Path -> Eff es a -> Eff es a
-unreadableBlob at = interpose $ \env -> \case
-    ListBlobs sha specs -> map broken <$> passthrough env (ListBlobs sha specs)
-    other -> passthrough env other
+unreadableBlob at = interceptingGit $ \below -> \case
+    ListBlobs sha specs -> map broken <$> below (ListBlobs sha specs)
+    other -> below other
   where
     broken file
         | file.path == at = file {Adr.blob = BlobId "dead"}

@@ -244,7 +244,7 @@ import App.Next (PullRequest (..))
 import App.Record (fillWith)
 import App.Shell qualified as Shell
 import App.Shell.Program qualified as Program
-import App.Testlib.Doubles.Log (runLogInMemory)
+import App.Testlib.Doubles.Log (interceptingLog, runLogInMemory)
 import App.Testlib.PrintedPr (printedPr)
 import App.Testlib.SlotFill (filler)
 import Control.Monad (void, (<=<), (>=>))
@@ -279,7 +279,6 @@ import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Data.Word (Word8)
 import Effectful (Eff, runPureEff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Effectful.State.Static.Local (runState)
 import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
@@ -369,7 +368,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.StepArtifact qualified as Task (Task (flow))
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Doubles.Clock (runClockFake)
+import Shared.Testlib.Doubles.Clock (interceptingClock, runClockFake)
 import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
 import Shared.Testlib.Doubles.FileSystem (Disk (..), runFileSystemInMemory)
@@ -394,6 +393,7 @@ import Shared.Testlib.Doubles.Git (
         reaches,
         trees
     ),
+    interceptingGit,
     noCheckouts,
     noTrees,
     runGitMissing,
@@ -619,7 +619,7 @@ withDoubles input program w =
 refusingStore ::
     (Error OpenRefusal :> es, RunLog.Log :> es) =>
     OpenRefusal -> Eff es a -> Eff es a
-refusingStore why = interpose @RunLog.Log (\_ _ -> throwError why)
+refusingStore why = interceptingLog (\_ _ -> throwError why)
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -1779,9 +1779,9 @@ unlocked read of the run, before its lock.
 -}
 takenOverFirst ::
     (Clock :> es, RunLog.Log :> es) => RunId -> Eff es a -> Eff es a
-takenOverFirst run' = interpose $ \env -> \case
-    Now -> takenOver "s2" run' *> passthrough env Now
-    other -> passthrough env other
+takenOverFirst run' = interceptingClock $ \below -> \case
+    Now -> takenOver "s2" run' *> below Now
+    other -> below other
 
 -- | This session takes the run over inside another program: its last bind again, for this session.
 takenOver :: (RunLog.Log :> es) => Text -> RunId -> Eff es ()
@@ -1801,8 +1801,8 @@ movedTo top =
 asGitIsAsked ::
     (Git :> es) =>
     (forall m b. Git m b -> Bool) -> Eff es () -> Eff es a -> Eff es a
-asGitIsAsked asked act = interpose $ \env call ->
-    Monad.when (asked call) act *> passthrough env call
+asGitIsAsked asked act = interceptingGit $ \below call ->
+    Monad.when (asked call) act *> below call
 
 -- | The run's last bind again, changed so.
 boundAgain :: (RunLog.Log :> es) => (Envelope -> Envelope) -> RunId -> Eff es ()
