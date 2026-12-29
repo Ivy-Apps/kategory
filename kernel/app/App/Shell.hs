@@ -7582,7 +7582,9 @@ laterPage run command owed =
 
 {- | The run logged as taken over by the caller, with the restart of the agents
 its last lead lost ('restartAtBind'), then page 1 of its packet printed with
-init's lines and logged. On a pipe the page is not logged, so @state next@
+init's lines and logged. A caller of no known session may be the one that led
+before, its agents alive, so its restart is left to its bind ('sessionBound').
+On a pipe the page is not logged, so @state next@
 prints it again.
 -}
 firstPage ::
@@ -7603,10 +7605,13 @@ firstPage steps run files = runExceptT $ do
                 loaded
                 ( map
                     (Cli,)
-                    ( maybeToList (restartAtBind steps stamp.session loaded.logged loaded.state)
+                    ( maybeToList (restart stamp.session loaded)
                         <> [Event.HandedOut TakenOver]
                     )
                 )
+    restart caller loaded = do
+        session <- caller
+        restartAtBind steps (Just session) loaded.logged loaded.state
     dueFrom taken =
         Handover.PageDue
             { Handover.takenAt = taken.rows

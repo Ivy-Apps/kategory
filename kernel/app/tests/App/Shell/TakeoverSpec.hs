@@ -3,6 +3,7 @@ module App.Shell.TakeoverSpec (spec) where
 
 import App.Testlib.World
 import Control.Monad (replicateM)
+import Data.Aeson (Value (Null))
 import Data.IORef (IORef, modifyIORef')
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -98,6 +99,17 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         page <- called world ["next"]
         map (filter ("page " `Text.isPrefixOf`)) [again, page]
             `shouldBe` [["page 1 of 3"], ["page 2 of 3"]]
+
+    it "restarts the agents of another session's lead as it takes the run over" $ \world -> do
+        run <- tenXAtFanOut world
+        takenOverBy world "s1" Null run
+        _ <- spawnedChildOf world run
+        atWorktree world "/work"
+        led <- loggedEvents world
+        exported world "STATE_SESSION" "s2"
+        succeeds world ["init", "--resume", run]
+        loggedEvents world `gainedSince` led
+            `shouldReturn` ["restarted", "taken_over", "last_page_out"]
 
     it "logs no takeover for a run that moves" $ \world -> do
         _ <- startedRun world

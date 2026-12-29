@@ -1332,14 +1332,14 @@ spec = describe "state-hook over the doubles" $ do
 
                 leadModels world `shouldReturn` [Nothing]
 
-            it "binds a take-over whose output a tail cut to its last line" $ \world -> do
+            it "binds a take-over whose output a tail cut to its last two lines" $ \world -> do
                 run <- startedRun world
                 resumed <- called world ["init", "--resume", run]
 
                 hookSucceeds
                     world
                     "bind"
-                    (leadInitRan (Text.unlines (drop (length resumed - 1) resumed)))
+                    (leadInitRan (Text.unlines (drop (length resumed - 2) resumed)))
 
                 fileBytes world (bindings <> "/main")
                     `shouldReturn` Just (encodeUtf8 ("run " <> run <> "\n"))

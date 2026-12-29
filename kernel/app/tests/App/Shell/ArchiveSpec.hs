@@ -766,11 +766,11 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             agent <- agentOf world []
             agentRecords world []
             asAgent world (succeeds world ("ask" : picking))
-            asAgent world (succeeds world ["forward", agent <> ":4"])
+            asAgent world (succeeds world ["forward", agent <> ":6"])
             quietFor 25 world
             closing <- state world sweep
             (closing.code, closing.out, closing.err)
-                `shouldBe` (0, ["closed " <> agent <> ": question R4 unanswered", reviveFix], [])
+                `shouldBe` (0, ["closed " <> agent <> ": question R6 unanswered", reviveFix], [])
             locksOf world `shouldReturn` Map.empty
             -- Stamped with the dead session, the stop would undo that session's end.
             written <- loggedIn world agentNotes
