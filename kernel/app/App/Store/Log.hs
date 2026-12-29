@@ -10,7 +10,6 @@ module App.Store.Log (
     firstEvent,
     lineAt,
     rows,
-    dumpedRow,
     readUntil,
     locked,
     appending,
@@ -271,10 +270,6 @@ any type or version included: none for a run never started.
 -}
 rows :: (Log :> es) => RunId -> Eff es [Text]
 rows = send . Rows
-
--- | The row this event is stored as, one line as 'rows' reads it back.
-dumpedRow :: Envelope -> Text
-dumpedRow = dumpLine . eventRow
 
 {- | The run's log as the fold reads it, read in one statement without the
 lock: its first @k@ rows when @k@ is given, so a row it cannot read after

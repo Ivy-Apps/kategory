@@ -83,9 +83,10 @@ who owns each decision.
   the run relies on: the notes file is `--kind notes`, a researcher's file
   `--kind research`, a report its own kind. A `plan.done` path registers itself. At the handover limit, run `state note --topic <t> --tier core|useful|archive "<text>"` for
   what matters, then `state handover --reason context --summary "<s>" --next
-  "<step>"`; refused, run each `fix:` line whose `#` comment applies, then rerun it if no fix line did. Then run the whole
-  `RUN` line the handover ends with in Bash, as written: it launches the
-  successor. Only when it ends with no launch line: under a parent hand
+  "<step>"`; refused, run each `fix:` line whose `#` comment applies, then rerun it if no fix line did.
+  It first prints a list: run its last line to hand over. Then run the whole
+  `RUN` line that one ends with in Bash, as written: it launches the
+  successor. Only when that one ends with no launch line: under a parent hand
   back the lines it prints; with no parent
   tell the user `/engineer resume <run>`.
 - **Stuck guard.** The same failing check or the same review row in 2 rounds

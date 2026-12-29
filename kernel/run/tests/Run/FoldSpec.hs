@@ -6,7 +6,7 @@ import Data.Bifunctor (bimap)
 import Data.Either (isLeft, isRight)
 import Data.Foldable (for_, toList)
 import Data.Functor ((<&>))
-import Data.List (find, genericLength, inits, intercalate)
+import Data.List (find, genericLength, inits, intercalate, isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -89,7 +89,13 @@ import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..), Tracked (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Facts.Notes.Api (Instruction (..), InstructionKind (..), NoteEvent (..))
+import Facts.Notes.Api (
+    Bound (CurrentFleetGoal),
+    Instruction (..),
+    InstructionKind (..),
+    NoteEvent (..),
+    tiersFor,
+ )
 import Facts.Planning.Api (Outcome (..), Sing (PlanS))
 import Facts.Questions.Api (
     Above (..),
@@ -324,7 +330,7 @@ import Shared.Testlib.TaskFixtures (
 import Shared.Testlib.TaskGen (genRunFlow)
 import Shared.Testlib.TextGen (genNonBlank, genOneLine, genText)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = describe "Run.Fold" $ do
@@ -2191,8 +2197,15 @@ spec = describe "Run.Fold" $ do
             cover 5 "the log without it replays" (isRight without)
             cover 5 "the log without it does not" (not (isRight without))
             cover 5 "it voids a retiered item" (target `elem` retiered)
-            (unseenIn <$> voided)
-                === bimap (VoidBreaks target) (Appended . unseen) without
+            let breaks = \case
+                    StartGone -> Nothing
+                    BreaksAt later why -> Just (why, later)
+                broken = \case
+                    StartVoided n | n == target -> pure Nothing
+                    VoidBreaks n why (later :| _) | n == target -> pure (Just (why, later))
+                    other -> annotateShow other >> failure
+            told <- either (fmap Left . broken) (pure . Right . unseenIn) voided
+            told === bimap breaks (Appended . unseen) without
         it "refuses a seq no line the run replays has: none, a voided one, a void" $ do
             let logged =
                     line 0 started
@@ -3823,7 +3836,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 ]
             `shouldBe` Right (Map.fromList [(1, Useful), (2, Archive)])
 
-    it "refuses a retier of a seq that logged no live note or artifact unknown_item" $
+    it "refuses a retier of a seq that logged no live line to move unknown_item" $
         map
             ( either (\case UnknownItem _ n _ -> Just n; _ -> Nothing) (const Nothing)
                 . replayed
@@ -3849,20 +3862,23 @@ userFacts = describe "the user's instructions and needs" $ do
             cover 20 "an item to retier" (not (Map.null state.tiers))
             for_ (nonEmpty (Map.keys state.tiers)) $ \items -> do
                 n <- forAll (Gen.element items)
-                tiers <- forAll (Gen.nonEmpty (Range.linear 1 3) Gen.enumBounded)
-                let retier before (seq', tier) =
-                        case append g before (line seq' (OfNote (Retiered n tier))) of
-                            Right (Appended after) -> Right after
-                            other -> Left other
-                after <-
-                    evalEither
-                        (foldM retier state (zip [(NonEmpty.last logged).seq + 1 ..] (toList tiers)))
-                after.tiers === Map.insert n (NonEmpty.last tiers) state.tiers
+                moves <- forAll (Gen.integral (Range.linear 1 3))
+                -- Each move is drawn from what the line may take once the last one is made.
+                let retier (before, _) seq' = do
+                        movable <- evalMaybe (movableAt before n)
+                        tier <- forAll (Gen.element (tiersFor movable))
+                        after <- evalEither (append g before (line seq' (OfNote (Retiered n tier))))
+                        case after of
+                            Appended moved -> pure (moved, Just tier)
+                            AlreadyLogged -> failure
+                (after, latest) <-
+                    foldM retier (state, Nothing) (take moves [(NonEmpty.last logged).seq + 1 ..])
+                after.tiers === maybe id (Map.insert n) latest state.tiers
                 after {tiers = state.tiers, seen = state.seen, refused = state.refused}
                     === state
 
     it
-        "retier_of_no_item_is_refused: a seq no live note or artifact has is refused unknown_item"
+        "retier_of_no_item_is_refused: a seq no live note, artifact or instruction has is refused unknown_item"
         . hedgehog
         $ do
             logged <- forAll (genAccepted >>= Fixtures.asking)
@@ -3875,33 +3891,37 @@ userFacts = describe "the user's instructions and needs" $ do
                 g
                 state
                 (line ((NonEmpty.last logged).seq + 1) (OfNote (Retiered n tier)))
-                === Left (UnknownItem state.run n NotesAndArtifacts)
+                === Left (UnknownItem state.run n (Map.keys state.instructions))
 
     it
-        "retier_takes_only_a_fleet_goal_to_archive: every other instruction, flow and first tier is refused, and an archived goal stays in force"
+        "retier_takes_what_the_line_may: a current goal is never useful, only a fleet's goal is archived, and each stays in force"
         . hedgehog
         $ do
             flow <- forAll (Gen.frequency [(2, pure (Leads Fleet)), (1, genRunFlow)])
-            told <- forAll (Gen.nonEmpty (Range.linear 1 6) genInstruction)
+            let anyGoal =
+                    (\(Instruction _ text about) -> Instruction GoalInstruction text about)
+                        <$> genInstruction
+            told <-
+                forAll (Gen.nonEmpty (Range.linear 1 6) (Gen.choice [genInstruction, anyGoal]))
             (n, instruction) <- forAll (Gen.element (NonEmpty.zip (1 :| [2 ..]) told))
-            tier <- forAll (Gen.frequency [(1, pure Archive), (1, Gen.enumBounded)])
-            let taken = (flow, instruction.kind, tier) == (Leads Fleet, GoalInstruction, Archive)
-            cover 3 "a fleet goal archived" taken
-            cover
-                1
-                "another flow's goal"
-                (flow /= Leads Fleet && instruction.kind == GoalInstruction)
+            tier <- forAll Gen.enumBounded
+            let goals = [seq' | (seq', i) <- zip [1 ..] (toList told), i.kind == GoalInstruction]
+                isGoal = instruction.kind == GoalInstruction
+                isCurrent = isGoal && n == maximum (n : goals)
+                taken = case tier of
+                    Core -> True
+                    Useful -> not isCurrent
+                    Archive -> isGoal && flow == Leads Fleet
+            cover 3 "a fleet goal archived" (taken && tier == Archive)
+            cover 3 "a current goal refused useful" (isCurrent && tier == Useful)
             before <- evalEither (replayedAs flow (instructed (toList told)))
-            let after =
-                    replayedAs flow (instructed (toList told) <> [OfNote (Retiered n tier)])
-                goals = [seq' | (seq', i) <- zip [1 ..] (toList told), i.kind == GoalInstruction]
-                retierable
-                    | flow == Leads Fleet = GoalsToo (reverse goals)
-                    | otherwise = NotesAndArtifacts
-            fmap (\state -> (state.tiers, state.instructions)) after
-                === if taken
-                    then Right (Map.singleton n Archive, before.instructions)
-                    else Left (UnknownItem before.run n retierable)
+            case replayedAs flow (instructed (toList told) <> [OfNote (Retiered n tier)]) of
+                Right after -> do
+                    taken === True
+                    after.instructions === before.instructions
+                    after.tiers === Map.insert n tier before.tiers
+                Left (TierRefused refused _ to) -> (taken, refused, to) === (False, n, tier)
+                Left other -> annotateShow other >> failure
 
     it "moves an archived goal back, and drops a replaced one's tier" $
         map
@@ -3917,7 +3937,132 @@ userFacts = describe "the user's instructions and needs" $ do
                 , OfNote (Instructed goal (Just 1))
                 ]
             ]
-            `shouldBe` [Right (Map.singleton 1 Core), Right Map.empty]
+            `shouldBe` [Right (Map.singleton 1 Core), Right (Map.singleton 3 Core)]
+
+    it "replays a fleet goal archived, then useful, then core" $
+        (.tiers)
+            <$> replayedAs
+                (Leads Fleet)
+                [ OfNote (Instructed goal Nothing)
+                , OfNote (Retiered 1 Archive)
+                , OfNote (Retiered 1 Useful)
+                , OfNote (Retiered 1 Core)
+                ]
+            `shouldBe` Right (Map.singleton 1 Core)
+
+    it "refuses useful for a goal that a newer goal's archiving made current again" $
+        replayedAs
+            (Leads Fleet)
+            [ OfNote (Instructed goal Nothing)
+            , OfNote (Instructed goal Nothing)
+            , OfNote (Retiered 1 Useful)
+            , OfNote (Retiered 2 Archive)
+            , OfNote (Retiered 1 Core)
+            , OfNote (Retiered 1 Useful)
+            ]
+            `shouldBe` Left (TierRefused 1 CurrentFleetGoal Useful)
+
+    it
+        "a_retier_and_its_way_back_change_nothing: where both are accepted the run is as before, and the same tier twice equals once"
+        . hedgehog
+        $ do
+            (flow, events) <- forAll genMoved
+            before <- evalEither (replayedAs flow events)
+            for_ (nonEmpty (Fixtures.movesIn before)) $ \moves -> do
+                move <- forAll (Gen.element moves)
+                (n, tier) <- case move of
+                    OfNote (Retiered n tier) -> pure (n, tier)
+                    other -> annotateShow other >> failure
+                was <- evalMaybe (Map.lookup n before.tiers)
+                once <- evalEither (replayedAs flow (events <> [move]))
+                let back = replayedAs flow (events <> [move, OfNote (Retiered n was)])
+                    twice = replayedAs flow (events <> [move, move])
+                cover 20 "a tier changed, then changed back" (tier /= was && isRight back)
+                for_ back $ \after -> unseen after === unseen before
+                -- An archived goal moved to useful may be current again, so not useful twice.
+                cover 50 "the same tier taken twice" (isRight twice)
+                for_ twice $ \after -> unseen after === unseen once
+
+    -- 100 runs miss a cover on some seeds.
+    modifyMaxSuccess (const 400)
+        . it
+            "a_printed_void_fix_replays: each void it names is taken in turn, and the target is gone"
+        . hedgehog
+        $ do
+            (flow, events) <- forAll genMoved
+            target <-
+                forAll . Gen.choice $
+                    Gen.integral (Range.linear 1 (fromIntegral (length events)))
+                        : [pure 3 | chained `isPrefixOf` events]
+            let gone = printedVoids flow events target
+            cover 10 "one line in the way" (length gone == 2)
+            cover 5 "more lines in the way" (length gone > 2)
+            cover
+                1
+                "a line in the way whose own void needs a newer one first"
+                (chained `isPrefixOf` events && target == 3)
+            NonEmpty.last gone === target
+            after <- evalEither (voidedInTurn flow events (toList gone))
+            kept <-
+                evalMaybe . nonEmpty $
+                    NonEmpty.filter ((`notElem` gone) . (.seq)) (logOn flow events)
+            (unseen <$> replay g kept) === Right (unseen after)
+
+    it "voids a line with every move and replacement in its way, newest first" $
+        [ (NonEmpty.toList voids, (.tiers) <$> voidedInTurn flow events (toList voids))
+        | (flow, events, target) <-
+            [ -- Moved twice.
+
+                ( ownFlow
+                ,
+                    [ OfNote (Instructed rule Nothing)
+                    , OfNote (Retiered 1 Useful)
+                    , OfNote (Retiered 1 Core)
+                    ]
+                , 1
+                )
+            , -- Moved, then replaced.
+
+                ( ownFlow
+                ,
+                    [ OfNote (Instructed rule Nothing)
+                    , OfNote (Retiered 1 Useful)
+                    , OfNote (Instructed rule (Just 1))
+                    ]
+                , 1
+                )
+            , -- Replaced by a line itself moved.
+
+                ( ownFlow
+                ,
+                    [ OfNote (Instructed rule Nothing)
+                    , OfNote (Instructed rule (Just 1))
+                    , OfNote (Retiered 2 Useful)
+                    ]
+                , 1
+                )
+            , -- The current goal, after an older goal moved.
+
+                ( ownFlow
+                ,
+                    [ OfNote (Instructed goal Nothing)
+                    , OfNote (Instructed goal Nothing)
+                    , OfNote (Retiered 1 Useful)
+                    ]
+                , 2
+                )
+            , -- An archived goal's move, whose own void alone leaves the older goal current.
+
+              (Leads Fleet, chained, 3)
+            ]
+        , let voids = printedVoids flow events target
+        ]
+            `shouldBe` [ ([3, 2, 1], Right Map.empty)
+                       , ([3, 2, 1], Right Map.empty)
+                       , ([3, 2, 1], Right Map.empty)
+                       , ([3, 2], Right (Map.singleton 1 Core))
+                       , ([5, 4, 3], Right (Map.fromList [(1, Core), (2, Core)]))
+                       ]
 
     it
         "reads_untiered_items_as_useful: a log written before tiers folds each item it never retiered to useful"
@@ -3946,7 +4091,62 @@ userFacts = describe "the user's instructions and needs" $ do
     instructed told = [OfNote (Instructed i Nothing) | i <- told]
     -- The same for a run of this flow: no event here moves the graph.
     replayedAs flow events =
-        replay g . logOf $ OfEngine (Started (startOfAny flow (ByUser OwnPr))) :| events
+        replay g (logOn flow events)
+    logOn flow events = logOf (OfEngine (Started (startOfAny flow (ByUser OwnPr))) :| events)
+    ownFlow = Leads TenX
+    -- The seqs the fix of a void of this line names, in the order it runs them.
+    printedVoids flow events target =
+        case voidIn (logOn flow events) target of
+            Left (VoidBreaks n _ inTheWay) -> NonEmpty.reverse (n :| toList inTheWay)
+            _ -> pure target
+    voidedInTurn flow events targets =
+        foldM voidIn (logOn flow events) targets >>= replay g
+    -- The log with a void of this line, if the run takes it.
+    voidIn logged target = do
+        state <- replay g logged
+        let void' = line ((NonEmpty.last logged).seq + 1) (OfEngine (Voided target "wrong"))
+        (logged <> pure void') <$ appendTo g state logged void'
+    -- A run's flow and events: instructions and notes, each moved and replaced as it may be.
+    genMoved = do
+        -- Random events alone draw the chained moves about once in 10,000 logs.
+        (flow, first) <-
+            Gen.frequency
+                [ (2, (,[]) <$> Gen.frequency [(2, pure (Leads Fleet)), (1, genRunFlow)])
+                , (1, pure (Leads Fleet, chained))
+                ]
+        size <- Gen.int (Range.linear 1 (10 - length first))
+        (flow,)
+            <$> foldM
+                (\events _ -> (events <>) . pure <$> genNext flow events)
+                first
+                [1 .. size]
+    {- A void of line 3 needs line 4 gone, and a void of 4 alone leaves goal 2
+    archived and goal 1 current, so line 5 refuses. -}
+    chained =
+        [ OfNote (Instructed goal Nothing)
+        , OfNote (Instructed goal Nothing)
+        , OfNote (Retiered 2 Archive)
+        , OfNote (Retiered 2 Useful)
+        , OfNote (Retiered 1 Useful)
+        ]
+    genNext flow events =
+        Gen.frequency
+            ( [ (2, OfNote . (`Instructed` Nothing) <$> genInstruction)
+              , (1, OfNote . Noted "topic" "text" mempty <$> Gen.enumBounded)
+              ]
+                <> [ (5, Gen.element moves)
+                   | Right state <- [replayedAs flow events]
+                   , Just moves <- [nonEmpty (Fixtures.movesIn state)]
+                   ]
+                <> [ ( 2
+                     , (\a b -> OfNote (Instructed a b))
+                        <$> genInstruction
+                        <*> (Just <$> Gen.element olds)
+                     )
+                   | Right state <- [replayedAs flow events]
+                   , Just olds <- [nonEmpty (Map.keys state.instructions)]
+                   ]
+            )
     goal = Instruction GoalInstruction (verbatim "ship it") Nothing
     rule = Instruction RuleInstruction (verbatim "no new verb") Nothing
     need = Need (titled "add the deploy key") Set.empty Nothing

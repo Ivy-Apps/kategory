@@ -39,7 +39,9 @@ lead's part of that log.
   or release one that ended without a hand-back by its fix line, then rerun
   it.
 
-At a context handover, `state handover` first prints the index your successor
-loads. A user or crash handover does not. Promote what it must read and demote
-what went stale: `state retier <seq> --tier <t>`. `<seq>` is the bare number
-after the colon in an index ref. Then run its fix line.
+At a context handover, `state handover` first prints a short list of what can
+move, and hands nothing over. A user or crash handover does not. Promote what
+your successor must read and demote what it does not need at once, rules and
+permissions too: `state retier <seq> --tier <t>`. `<seq>` is the number that
+starts a row. At `useful` a rule stays in force, as one line that loads it.
+Then run the list's last line, any `<...>` slot filled: only that hands over.

@@ -1,6 +1,6 @@
 {- | The door of the handover: when a lead hands its run on, what it must finish
-first, how its successor starts, and the packet that successor reads, page by
-page.
+first, what it may move out of the core, how its successor starts, and the
+packet that successor reads, page by page.
 -}
 module Processes.Handover.Api (
     -- * Handover
@@ -84,13 +84,19 @@ module Processes.Handover.Api (
     fileCost,
     costTokens,
     bigCutoff,
-    coreBudget,
     big,
     tokensText,
     index,
     coreTokens,
-    overBudget,
     digestLabel,
+
+    -- * The list before a handover
+    Leaving (..),
+    LeavingRow (..),
+    LastCommand (..),
+    leavingList,
+    newestOnes,
+    table,
 
     -- * What loads an item
     ItemRef (..),
@@ -125,6 +131,7 @@ module Processes.Handover.Api (
     parseCursor,
     resumeCommand,
     resumePage,
+    resumePages,
 
     -- * Takeover
     Handout (..),
@@ -188,13 +195,11 @@ import Processes.Handover.Logic.Marks (draining, restarts)
 import Processes.Handover.Logic.Packet (
     big,
     bigCutoff,
-    coreBudget,
     coreTokens,
     cost,
     digestLabel,
     fileCost,
     index,
-    overBudget,
     textCost,
  )
 import Processes.Handover.Logic.Relay (
@@ -237,6 +242,14 @@ import Processes.Handover.View.Drain (
     spawnHeldText,
     unadmittedText,
  )
+import Processes.Handover.View.Leaving (
+    LastCommand (..),
+    Leaving (..),
+    LeavingRow (..),
+    leavingList,
+    newestOnes,
+    table,
+ )
 import Processes.Handover.View.Load (fileLoad, itemLoad, storedLoad)
 import Processes.Handover.View.Page (
     Bytes (..),
@@ -254,6 +267,7 @@ import Processes.Handover.View.Page (
     placeOf,
     resumeCommand,
     resumePage,
+    resumePages,
     widest,
  )
 import Processes.Handover.View.Relay (endingCommand, launchLine)

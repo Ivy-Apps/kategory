@@ -20,6 +20,7 @@ RUN one option below
   Balanced: skip it at or below 100 changed lines, else run it
 
 == state resume
+Your context size prints right below this packet.
 resume run 00010203 (engineer), active at skip_refactor, fuel balanced
 take over: state init --resume 00010203   (takes run 00010203 over, binds this session)
 
@@ -58,7 +59,7 @@ archive [0.0]: 0 items and 25 events, ~1.5k tok
   state dump 00010203
 
 How to load:
-- Core is ~79 tok, against a soft budget of ~10k tok.
+- Core is printed above: ~79 tok.
 - Load a core item now when only its load command or URL is above.
 - Load a useful item when your task touches its topic.
 - BIG = over ~10k tok: read its digest, or have a researcher make one

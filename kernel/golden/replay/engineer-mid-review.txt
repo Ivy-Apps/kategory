@@ -18,6 +18,7 @@ ASK Stuck the fix loop repeats row 1, The API returns 404 not met: go on, change
   Re-reviews: 2 of 6 used, 4 left
 
 == state resume
+Your context size prints right below this packet.
 resume run 00010203 (engineer), active at fix, fuel balanced
 take over: state init --resume 00010203   (takes run 00010203 over, binds this session)
 
@@ -56,7 +57,7 @@ archive [0.0]: 0 items and 31 events, ~1.9k tok
   state dump 00010203
 
 How to load:
-- Core is ~79 tok, against a soft budget of ~10k tok.
+- Core is printed above: ~79 tok.
 - Load a core item now when only its load command or URL is above.
 - Load a useful item when your task touches its topic.
 - BIG = over ~10k tok: read its digest, or have a researcher make one
