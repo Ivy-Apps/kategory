@@ -39,6 +39,7 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (genSaid)
+import Facts.Workgraph.Data.Derived.TaskWork (Notes (..), TaskWork)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Task hiding (
     Refusal,

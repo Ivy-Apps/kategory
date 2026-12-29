@@ -13,8 +13,6 @@ module Facts.Review.Logic.Handback (
     foundRepairs,
     movedTo,
     Section (..),
-    Concern (..),
-    concernItems,
     omission,
     parseBlock,
     findingBlocks,
@@ -49,7 +47,6 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Run.Stored.Concern (Concern (..), concernItems)
 import Facts.Review.Data.Stored.Finding (
     Exposure (..),
     Finding (..),

@@ -33,11 +33,7 @@ module Facts.Review.Data.Stored.Finding (
     findingNoPast,
     findingNoText,
     parseFindingNo,
-    Path,
-    pathText,
-    parsePath,
     pathFromTop,
-    FileAt (..),
     LineCount (..),
     lineAt,
     Lines,
@@ -154,7 +150,6 @@ import Facts.Review.Data.Stored.Slot (Slot)
 import Numeric.Natural (Natural)
 import Shared.List (lastMaybe)
 import Shared.Stored.FilePath (
-    FileAt (..),
     Line,
     Path,
     lineNumber,

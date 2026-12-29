@@ -67,7 +67,7 @@ import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Lineage (Lineage (..), everyRun, keptLines, unread)
 import Processes.Chief.Logic.RelayedAnswer (askingOf)
 import Processes.Chief.Logic.Waiting (Typed (..), TypedAnswer (..), wholeAnswer)
-import Processes.Handbacks.Logic.Handback (lineOneWord, tokenPayload)
+import Processes.Handbacks.Api (lineOneWord, tokenPayload)
 import Run.Caller (OwnRun (..), ownRun)
 import Run.Event (
     Envelope (..),

@@ -34,13 +34,13 @@ import Hedgehog (Gen, annotateShow, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (ChiefEvent (..))
-import Processes.Chief.Effects.Sessions (Sessions (Live))
-import Processes.Chief.Logic.LiveSessions (
+import Processes.Chief.Api (
     Activity (Resting, Working),
     Listing (Partial, Whole),
     LiveSession (since),
  )
+import Processes.Chief.Data.Stored.Event (ChiefEvent (..))
+import Processes.Chief.Effects.Sessions (Sessions (Live))
 import Processes.Chief.Logic.Pull hiding (PullState (..))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen

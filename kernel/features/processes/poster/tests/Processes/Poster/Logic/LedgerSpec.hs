@@ -7,31 +7,28 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Finding (
+import Facts.Review.Api (
+    Body,
     FindingId,
     Marker (..),
     PartComments (..),
-    Progress (..),
-    Round,
-    Stage (..),
-    Stated (..),
-    oneLine,
-    parseMarker,
-    renderMarker,
- )
-import Facts.Review.Logic.Post (
-    Body,
     PartFile (..),
     PartInline (..),
     PostPart,
     PostPlan (..),
+    Progress (..),
+    Round,
+    Stated (..),
     bodyText,
     commentsPerReview,
+    parseMarker,
     partFileLevel,
     partMarkers,
     partSummary,
     postPart,
+    renderMarker,
  )
+import Facts.Review.Data.Stored.Finding (Stage (..), oneLine)
 import Facts.Review.Testlib.FindingGen (
     genFindingId,
     genLines,

@@ -324,7 +324,6 @@ library app
     , kategory:processes-chief
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover
     , kategory:processes-handover-stored
     , kategory:processes-hooks
@@ -1156,7 +1155,6 @@ library run-testlib
   hs-source-dirs:  run/testlib
   exposed-modules:
     Run.Testlib.ChiefGen
-    Run.Testlib.EditEvents
     Run.Testlib.EventGen
     Run.Testlib.FlowGen
     Run.Testlib.LogLines
@@ -1785,7 +1783,6 @@ library app-tests
     , kategory:processes-chief-stored
     , kategory:processes-chief-testlib
     , kategory:processes-handbacks
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover
     , kategory:processes-handover-stored
     , kategory:processes-hooks

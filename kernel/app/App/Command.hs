@@ -112,16 +112,9 @@ import Engine.Graph.Step (
     stateNameText,
  )
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (
-    reasonText,
-    stopText,
- )
+import Engine.Run.Codec (reasonText, stopText)
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopReason)
-import Engine.Run.Stored.Event (
-    Note (..),
-    RefusalCode (..),
-    Start (flow),
- )
+import Engine.Run.Stored.Event (Note (..), RefusalCode (..), Start (flow))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Store.Query (
@@ -138,9 +131,7 @@ import Engine.Store.Query (
 import Facts.Feedback.Api (FeedbackEvent)
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Feedback.Api qualified as Feedback
-import Facts.Gaps.Api (
-    GapChange,
- )
+import Facts.Gaps.Api (GapChange)
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
@@ -194,9 +185,9 @@ import Facts.Workgraph.Api (
     WorkgraphEvent (SliceDropped, TaskDropped),
  )
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
+import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Epic qualified as Epic
-import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
@@ -215,9 +206,8 @@ import Processes.Chief.Api (
 import Processes.Chief.Api qualified as Chief (chiefInfo)
 import Processes.Handbacks.Api (Worked, failedPipe)
 import Processes.Handbacks.Api qualified as Handbacks
-import Processes.Handover.Api (EndWait, LaunchSite, Review)
+import Processes.Handover.Api (EndWait, Handover, LaunchSite, Review)
 import Processes.Handover.Api qualified as Handover
-import Processes.Handover.Data.Stored.Handover (Handover)
 import Processes.Hooks.Api (HookName, Port)
 import Processes.Hooks.Api qualified as Hooks
 import Processes.Steps.Api qualified as Steps
@@ -303,10 +293,7 @@ import Shared.FixLine (
     slotName,
  )
 import Shared.Show (sqlLoad, sqlText)
-import Shared.Stored.Artifact (
-    AbsPath,
-    absPathText,
- )
+import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     ReviewedFlow (..),
@@ -316,12 +303,7 @@ import Shared.Stored.FlowName (
     namedFlowText,
     reviewedFlow,
  )
-import Shared.Stored.Fuel (
-    Fuel,
-    atFuel,
-    choices,
-    parseByName,
- )
+import Shared.Stored.Fuel (Fuel, atFuel, choices, parseByName)
 import Shared.Stored.Id (
     EventRef (..),
     RunId,
@@ -358,11 +340,7 @@ import Shared.Stored.StepArtifact (
     taskIdText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
-import Shared.Stored.Text (
-    OneLine,
-    Verbatim,
-    parseVerbatim,
- )
+import Shared.Stored.Text (OneLine, Verbatim, parseVerbatim)
 import Shared.Stored.Tier (Tier, tierChoice)
 import Shared.Stored.Words (tshow)
 import System.FilePath (dropTrailingPathSeparator, normalise)
@@ -2154,7 +2132,7 @@ refusalCode =
                     Task.TaskMerged {} -> "task_merged"
                     Task.NoTaskAdded -> "no_task_added"
                     Task.Taken {} -> "task_id_taken"
-                SliceRefused inner -> spanCode Slice.kind.noun inner
+                SliceRefused inner -> spanCode Slice.sliceKind.noun inner
                 NoSlice -> "no_slice"
                 RequirementRefused inner -> case inner of
                     Requirement.Unknown {} -> "unknown_requirement"

@@ -118,6 +118,7 @@ import Facts.Review.Logic.Verification (evidenceLocation, quoteText, quotes)
 import Facts.Review.Logic.Verification qualified as Verification
 import Numeric.Natural (Natural)
 import Shared.Stored.FilePath (FileAt (..), Line, Path, pathText)
+import Shared.Stored.FilePath qualified as Finding (FileAt (..))
 import Shared.Stored.Fuel (Fuel, atFuel)
 import Shared.Stored.Id (newShardId, seamsShard)
 import Shared.Stored.RequirementId (RequirementId)

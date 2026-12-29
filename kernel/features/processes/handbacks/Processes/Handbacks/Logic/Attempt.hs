@@ -14,10 +14,6 @@ module Processes.Handbacks.Logic.Attempt (
     cover,
 
     -- * For task owners: import these from their home, then drop them here
-    Settled (..),
-    Checked (..),
-    Cover (..),
-    Continuing (..),
     sectionsAhead,
     verifierTold,
 ) where

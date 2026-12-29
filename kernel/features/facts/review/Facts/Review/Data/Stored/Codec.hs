@@ -115,7 +115,11 @@ import Shared.Stored.Codec (
     spanIdOf,
  )
 import Shared.Stored.Field qualified as Field
-import Shared.Stored.FilePath qualified as Review (lineFrom, lineNumber)
+import Shared.Stored.FilePath qualified as Review (
+    lineFrom,
+    lineNumber,
+    pathText,
+ )
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (ShardId, SpanId (..), parseShardId, shardIdText)
 import Shared.Stored.Quote (Quote (..))

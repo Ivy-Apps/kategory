@@ -98,7 +98,7 @@ import Flows.Chief.Api (fleet)
 import Flows.Engineer.Api (engineer)
 import Flows.Review.Api (prReview)
 import Flows.Tenx.Api (tenX)
-import Flows.Upgrader.Logic.Flow (upgrader)
+import Flows.Upgrader.Api (upgrader)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

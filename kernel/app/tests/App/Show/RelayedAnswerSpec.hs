@@ -12,15 +12,16 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
-    Instruction (..),
-    InstructionKind (..),
+import Facts.Notes.Api (Instruction (..), InstructionKind (..), NoteEvent (..))
+import Facts.Questions.Api (
+    Above (..),
+    Asker (..),
+    Decider (..),
+    Kind (..),
+    ProofSource (..),
+    QuestionEvent (..),
+    replyWords,
  )
-import Facts.Questions.Api (QuestionEvent (..), replyWords)
-import Facts.Questions.Data.Stored.Asking (Asker (..))
-import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
-import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Questions.Testlib.QuestionGen (yesOn)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, assert, cover, forAll, (===))

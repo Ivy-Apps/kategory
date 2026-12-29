@@ -50,58 +50,66 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Testlib.SpanGen (genUsage)
 import Facts.Review.Api (
-    PartInline (..),
-    PostPlan (..),
-    bodyText,
-    decodePostPlan,
-    partInline,
-    partSummary,
- )
-import Facts.Review.Data.Stored.Finding (
+    Capped (..),
     Category (..),
     Confidence (..),
-    Coverage (..),
     Decision (..),
     Discard (..),
     DiscardReason (..),
     DropReason (..),
-    Exposure (..),
+    Dropped (..),
+    Evidence (..),
     Finding (..),
+    FixVerdict (..),
+    Hunk (..),
+    Lane (..),
     Location (..),
     Marker (..),
+    PartInline (..),
+    Placement (..),
+    PostPlan (..),
+    Posting (..),
     Progress (..),
+    ReviewView (..),
+    ReviewerId (..),
+    RunFacts (..),
     Severity (..),
+    ShardRef (..),
     Shortfall (..),
-    Stage (..),
+    Slot (..),
+    Spender (..),
+    Spent (..),
     Stated (..),
+    Tokens (..),
+    Treatment (..),
+    Unverdicted (..),
+    Verification (..),
     atLine,
+    bodyText,
+    capSourceName,
     categoryCaseText,
     confidenceText,
     cweIdFrom,
+    decodePostPlan,
     dropReasonCaseText,
-    oneLine,
     parseMarker,
+    partInline,
+    partSummary,
     spanning,
     statedName,
  )
-import Facts.Review.Data.Stored.Reviewer (Lane (..), ReviewerId (..))
-import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
-import Facts.Review.Data.Stored.Source (Hunk (..))
-import Facts.Review.Data.Stored.Verification (
-    Evidence (..),
-    FixVerdict (..),
-    Reason (..),
-    Verification (..),
- )
-import Facts.Review.Logic.Clamp (Capped (..), capSourceName)
-import Facts.Review.Logic.Verification (
-    Dropped (..),
+import Facts.Review.Data.Derived.Verification (
     GroupStanding (..),
     Proof (..),
-    Treatment (..),
     Unchecked (..),
-    Unverdicted (..),
  )
+import Facts.Review.Data.Stored.Finding (
+    Coverage (..),
+    Exposure (..),
+    Stage (..),
+    oneLine,
+ )
+import Facts.Review.Data.Stored.Verification (Reason (..))
 import Facts.Review.Testlib.FindingGen (
     genFinishedShortfall,
     genSeverity,
@@ -118,15 +126,6 @@ import Facts.Review.Testlib.Fixtures (
     rid,
     round',
     text,
- )
-import Facts.Review.View.Render (
-    Placement (..),
-    Posting (..),
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
  )
 import Hedgehog (annotateShow, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen

@@ -17,6 +17,7 @@ import Facts.Review.Data.Derived.Work (
     GroupEdit (..),
     ReviewState (..),
     VerifierWork,
+    VerifyGroup (..),
  )
 import Facts.Review.Data.Stored.Event (
     ReviewEvent (VerifierPlanted, VerifiersPastCap),

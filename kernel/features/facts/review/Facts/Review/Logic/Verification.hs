@@ -14,13 +14,6 @@ module Facts.Review.Logic.Verification (
     shownSeverity,
 
     -- * For task owners: import these from their home, then drop them here
-    GroupStanding (..),
-    Checking (..),
-    Unchecked (..),
-    Treatment (..),
-    Proof (..),
-    Dropped (..),
-    Unverdicted (..),
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))

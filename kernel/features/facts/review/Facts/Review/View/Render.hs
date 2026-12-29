@@ -36,14 +36,6 @@ module Facts.Review.View.Render (
     partsText,
 
     -- * For task owners: import these from their home, then drop them here
-    Hunks,
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
-    Place (..),
-    place,
 ) where
 
 import Control.Arrow ((&&&))
@@ -159,7 +151,7 @@ import Facts.Review.Data.Stored.Verification (
     verificationCaseText,
  )
 import Facts.Review.Logic.Clamp (cappedSeverity)
-import Facts.Review.Logic.Place (Place (..), overlaps, place)
+import Facts.Review.Logic.Place (overlaps)
 import Facts.Review.Logic.TestCode (codeIn)
 import Facts.Review.Logic.Verification (
     checking,

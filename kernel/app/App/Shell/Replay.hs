@@ -41,8 +41,9 @@ import Effectful (Eff, (:>))
 import Engine.Graph.Graph (Node (..), OpenGraph (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
+import Processes.Chief.Api (Lineage (..))
 import Processes.Chief.Api qualified as ChiefStart
-import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
+import Processes.Chief.Logic.Lineage (Member (..))
 import Run.Caller qualified as Caller
 import Run.Event (Envelope (..), placeOf)
 import Run.Fold (replay)

@@ -3,17 +3,10 @@ module Processes.Chief.Logic.LiveSessions (
     tellOf,
 
     -- * For task owners: import these from their home, then drop them here
-    Listing (..),
-    LiveSessions (..),
-    LiveSession (..),
-    Activity (..),
 ) where
 
 import Data.List (isPrefixOf)
 import Processes.Chief.Data.Derived.LiveSessions (
-    Activity (..),
-    Listing (..),
-    LiveSession (..),
     LiveSessions (..),
  )
 import Shared.Stored.Artifact (AbsPath, absPathText)

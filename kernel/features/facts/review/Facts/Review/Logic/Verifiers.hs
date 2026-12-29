@@ -33,15 +33,11 @@ module Facts.Review.Logic.Verifiers (
     parseGroup,
 
     -- * For task owners: import these from their home, then drop them here
-    GroupEdit (..),
     kind,
     planting,
     unsettled,
     sendable,
     briefPrefix,
-    VerifierWork,
-    VerifierNotes (..),
-    VerifyGroup (..),
 ) where
 
 import Control.Applicative ((<|>))

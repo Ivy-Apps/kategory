@@ -55,11 +55,6 @@ module Facts.Review.Logic.Evolve (
     reviewerLine,
 
     -- * For task owners: import these from their home, then drop them here
-    PastCap (..),
-    SlotEdit (..),
-    GroupEdit (..),
-    ReviewerWork,
-    skippingTests,
     Refusal,
     pattern Planned,
 ) where
@@ -98,7 +93,6 @@ import Facts.Review.Data.Derived.ReviewLog qualified as ReviewLog (
  )
 import Facts.Review.Data.Derived.Work (
     GroupEdit (..),
-    PastCap (..),
     ReviewState (..),
     ReviewerWork,
     SlotEdit (..),
@@ -122,7 +116,6 @@ import Facts.Review.Data.Stored.Step.ReviewRun qualified as Roles (reviewer)
 import Facts.Review.Data.Stored.Tier (Tier (..))
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Seed (skippingTests)
 import Facts.Review.Logic.Verifiers (groupPlanted, pastCapped)
 import Numeric.Natural (Natural)
 import Shared.Stored.Fuel (Fuel, PerFuel (..))

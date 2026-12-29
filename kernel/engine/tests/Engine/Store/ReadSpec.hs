@@ -20,19 +20,16 @@ import Engine.Store.Query (
     Window (..),
     parseBound,
  )
-import Facts.Feedback.Api (FeedbackEvent (FedBack))
-import Facts.Feedback.Data.Stored.Feedback (Sentiment (Negative))
+import Facts.Feedback.Api (FeedbackEvent (FedBack), Sentiment (Negative))
 import Facts.Gaps.Api (
+    Closure (..),
     Format (Tsv),
     GapEvent (GapMoved, GapSame, Gapped),
+    GapMove (..),
     Tracked (..),
     isOpen,
  )
 import Facts.Gaps.Data.Derived.Report (ReportedGap (..))
-import Facts.Gaps.Data.Stored.Gap (
-    Closure (..),
-    GapMove (..),
- )
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (evalIO, forAll, (===))
 import Run.Event (Envelope (..), Event (OfEngine, OfFeedback, OfGap))

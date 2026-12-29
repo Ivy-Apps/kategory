@@ -35,30 +35,31 @@ import Engine.Run.Stored.Event (RefusalCode (..))
 import Engine.Store.Query (SqlRefusal (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
-import Facts.Notes.Data.Stored.Instruction (InstructionKind (GoalInstruction))
+import Facts.Notes.Api (InstructionKind (GoalInstruction))
+import Facts.Questions.Api (Above (..), Kind (..))
 import Facts.Questions.Api qualified as Ask
-import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Requirements.Api qualified as Requirement
-import Facts.Review.Api (ReviewEvent (ShardPlanned))
-import Facts.Review.Api qualified as Log (TriageRefusal (..))
-import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))
-import Facts.Review.Data.Stored.Finding (
+import Facts.Review.Api (
     ConcernId,
+    Lane (BlockersLane),
     LineCount (..),
     Location (InFile),
-    Undecided (OnConcern, OnFinding),
- )
-import Facts.Review.Data.Stored.Reviewer (
-    Lane (BlockersLane),
+    ReviewEvent (ShardPlanned),
     ReviewerId (LaneId),
+    ShardRef (Planned, WholeDiff),
+    Slot (..),
+    Undecided (OnConcern, OnFinding),
+    VerifierGroup (..),
  )
+import Facts.Review.Api qualified as Log (TriageRefusal (..))
+import Facts.Review.Data.Derived.Work qualified as Reviewer (PastCap (..))
+import Facts.Review.Data.Stored.BodyKind qualified as Log (BodyKind (..))
+import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))
 import Facts.Review.Data.Stored.Shard qualified as Log (
     Shard (..),
     ShardScope (..),
  )
-import Facts.Review.Data.Stored.Slot (ShardRef (Planned, WholeDiff), Slot (..))
 import Facts.Review.Data.Stored.Source qualified as Log (SourceKind (..))
-import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
 import Facts.Review.Logic.Cause qualified as Cause
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Logic.Log qualified as Log

@@ -8,12 +8,12 @@ import Data.IORef (IORef, modifyIORef')
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Processes.Chief.Logic.LiveSessions (
+import Processes.Chief.Api (
     Activity (..),
     Listing (Partial),
     LiveSession (title),
+    Stage (..),
  )
-import Processes.Chief.Logic.Pull (Stage (..))
 import Processes.Chief.Logic.Pull qualified as Pull (OpenFacts (branch))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen (live)

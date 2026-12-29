@@ -27,11 +27,11 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
 import Engine.Run.Stored.Event (EngineEvent (SessionStarted), Start (..))
 import Facts.Questions.Api (Question (qid))
-import Processes.Chief.Logic.ChiefArchive (
-    Kept,
-    PrState (..),
-    keptLine,
+import Processes.Chief.Data.Derived.LiveSessions (
+    LiveSession (..),
+    LiveSessions (..),
  )
+import Processes.Chief.Logic.ChiefArchive (Kept, PrState (..), keptLine)
 import Processes.Chief.Logic.ChiefStart (revivedFlow)
 import Processes.Chief.Logic.Lineage (
     Lineage (..),
@@ -39,11 +39,7 @@ import Processes.Chief.Logic.Lineage (
     endedFor,
     sinceBound,
  )
-import Processes.Chief.Logic.LiveSessions (
-    LiveSession (..),
-    LiveSessions (..),
-    tellOf,
- )
+import Processes.Chief.Logic.LiveSessions (tellOf)
 import Processes.Chief.Logic.Waiting (
     Lead (..),
     OpenQuestion (..),

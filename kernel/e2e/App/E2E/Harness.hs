@@ -111,11 +111,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
-import Processes.Chief.Logic.LiveSessions (
-    Activity (..),
-    LiveSession (..),
-    LiveSessions (..),
- )
+import Processes.Chief.Api (Activity (..), LiveSession (..), LiveSessions (..))
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.Id (SessionId (..))

@@ -83,8 +83,10 @@ import Numeric.Natural (Natural)
 import Processes.Chief.Api (LaterWords (..), laterWords, replacedNote)
 import Processes.Handover.Api (
     Cost (..),
+    Handover (..),
     Item (..),
     ItemRef (..),
+    Tokens (..),
     archiveTier,
     coreTier,
     coreTokens,
@@ -95,8 +97,6 @@ import Processes.Handover.Api (
     usefulTier,
  )
 import Processes.Handover.Api qualified as Packet
-import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Hooks.Api (Called (..))
 import Processes.Hooks.Data.Stored.Observation (
     Observation (..),

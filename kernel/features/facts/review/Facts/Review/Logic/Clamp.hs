@@ -14,9 +14,6 @@ module Facts.Review.Logic.Clamp (
     categoryCap,
 
     -- * For task owners: import these from their home, then drop them here
-    CapSource (..),
-    Capped (Uncapped, CappedBy),
-    bindingCap,
 ) where
 
 import Data.List.NonEmpty (NonEmpty)

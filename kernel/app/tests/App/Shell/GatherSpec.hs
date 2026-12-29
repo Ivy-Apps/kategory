@@ -32,18 +32,26 @@ import Engine.Graph.Graph (Node (At), OpenGraph (..), graph)
 import Engine.Graph.Meter (AtCap (Stop))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Facts.Delivery.Api (Readiness (IsReady))
-import Facts.Review.Api (ReviewEvent (..), similarPrsQuery)
-import Facts.Review.Data.Stored.Finding (Finding (..), findingIdText)
-import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Api (
+    Finding (..),
+    Hunk (..),
+    ReviewEvent (..),
+    Sing (GatherSources),
+    findingIdText,
+    riskLoop,
+    similarPrsQuery,
+ )
+import Facts.Review.Data.Derived.ReviewLog qualified as Log (
+    Logged (..),
+    ReviewLog (..),
+ )
 import Facts.Review.Data.Stored.Source qualified as Log (
     Diff (..),
     Source (..),
     SourceOrigin (..),
  )
-import Facts.Review.Data.Stored.Step.ReviewRun (Sing (GatherSources), riskLoop)
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Adr qualified as Adr
-import Facts.Review.Logic.Log qualified as Log (Logged (..), ReviewLog (..))
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Flows.Blocks.Logic.Block qualified as Block
 import Run.Event (Event (..))
@@ -56,6 +64,7 @@ import Shared.Effects.Git (Git (ListBlobs))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.GitTree (BlobId (..))
+import Shared.Stored.GitTree qualified as Adr (Listed (..))
 import Shared.Stored.LineCounts (Lines (..))
 import Shared.Stored.StepArtifact (
     Branch (..),

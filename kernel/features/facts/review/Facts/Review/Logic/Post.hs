@@ -5,24 +5,6 @@ module Facts.Review.Logic.Post (
     partMarkers,
 
     -- * For task owners: import these from their home, then drop them here
-    Body,
-    PartFile (..),
-    PartInline (..),
-    PostPart,
-    PostPlan (..),
-    bodyBytes,
-    bodyLimit,
-    bodyText,
-    commentsPerReview,
-    parseBody,
-    partFileLevel,
-    partInline,
-    partSummary,
-    postPart,
-    prefixWithin,
-    topUp,
-    trimFileLevel,
-    withLine,
 ) where
 
 import Data.Containers.ListUtils (nubOrd)
@@ -30,24 +12,13 @@ import Data.List (genericLength)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Traversable (mapAccumL)
 import Facts.Review.Data.Derived.PostPlan (
-    Body,
     PartFile (..),
     PartInline (..),
     PostPart,
     PostPlan (..),
-    bodyBytes,
-    bodyLimit,
     bodyText,
-    commentsPerReview,
-    parseBody,
     partFileLevel,
     partInline,
-    partSummary,
-    postPart,
-    prefixWithin,
-    topUp,
-    trimFileLevel,
-    withLine,
  )
 import Facts.Review.Data.Stored.Finding (
     Marker (..),

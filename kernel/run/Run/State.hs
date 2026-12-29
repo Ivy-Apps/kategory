@@ -62,6 +62,7 @@ import Engine.Graph.Graph (
  )
 import Engine.Graph.Step (EventName (..), StateName (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Rung qualified as Role (Rung (..))
 import Engine.Run.Stored.Child (Stop, StopCause)
 import Engine.Run.Stored.Event (Note, Start (..))
 import Engine.Run.Stored.Principal (principalPlan, principalShape)

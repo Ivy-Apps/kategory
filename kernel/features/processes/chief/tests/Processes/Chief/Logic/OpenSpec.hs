@@ -15,12 +15,12 @@ import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Logic.Lineage (Member (..))
-import Processes.Chief.Logic.LiveSessions (
+import Processes.Chief.Data.Derived.LiveSessions (
     Activity (..),
     Listing (..),
     LiveSession,
  )
+import Processes.Chief.Logic.Lineage (Member (..))
 import Processes.Chief.Logic.Open
 import Processes.Chief.Logic.Pull.OpenPrs (
     Author (..),

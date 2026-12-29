@@ -8,21 +8,20 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, IOE, runEff, runPureEff, (:>))
 import Effectful.Exception (try)
-import Facts.Review.Api (SimilarCommit (subject), parseSimilarCommits)
-import Facts.Review.Data.Stored.Finding (spanning)
-import Facts.Review.Data.Stored.Source (
+import Facts.Review.Api (
     AttrState (Set),
     DiffFile (..),
     Filter (..),
+    SimilarCommit (subject),
     TestMarks (..),
+    diffIndex,
+    noMarks,
+    parseSimilarCommits,
+    spanning,
  )
 import Facts.Review.Effects.Ctx (Ctx, CtxDiff (..), CtxFailed, branchDiff)
 import Facts.Review.Effects.Impl.Ctx (runCtxIO)
-import Facts.Review.Logic.Gather (
-    DiffFolder (..),
-    diffIndex,
- )
-import Facts.Review.Logic.TestCode (noMarks)
+import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures (line)
 import Shared.Effects.FileSystem (RoFileSystem, WrFileSystem, inDirectory)

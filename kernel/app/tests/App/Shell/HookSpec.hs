@@ -47,20 +47,19 @@ import Engine.Run.Stored.Span (
     Told (Told),
  )
 import Facts.Delivery.Api (Readiness (..))
-import Facts.Gaps.Api (GapEvent (Gapped))
-import Facts.Gaps.Data.Stored.Gap (Gap (..), gapTextText)
-import Facts.Notes.Api (NoteEvent (Instructed))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Gaps.Api (Gap (..), GapEvent (Gapped), gapTextText)
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (GoalInstruction),
+    NoteEvent (Instructed),
  )
-import Facts.Planning.Data.Stored.Step.Gather (Outcome (ResearchSpawned))
+import Facts.Planning.Api (Outcome (ResearchSpawned))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
-import Processes.Handbacks.Data.Stored.Refusal (Refusal (NoArea, NoToken, Why))
+import Processes.Handbacks.Api (Refusal (NoArea, NoToken, Why))
 import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRefused))
 import Run.Event (
     Envelope (..),

@@ -79,10 +79,10 @@ import Processes.Handover.Api (
     Item (..),
     ItemRef (..),
     Span (..),
+    Tokens (..),
     itemLoad,
  )
 import Processes.Handover.Api qualified as Packet
-import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Hooks.Api (Called (..))
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Event (OfEngine))

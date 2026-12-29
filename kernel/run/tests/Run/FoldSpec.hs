@@ -50,6 +50,7 @@ import Engine.Graph.Step (
  )
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Rung qualified as Role (Rung (..))
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),

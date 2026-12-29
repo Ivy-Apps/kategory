@@ -5,7 +5,6 @@ GitHub cut from its reply are not seen ("Processes.Chief.Logic.Pull.Query").
 -}
 module Processes.Chief.Logic.Pull (
     -- * The facts
-    Login (..),
     RepoFacts (..),
     Required (..),
     PullFacts (..),

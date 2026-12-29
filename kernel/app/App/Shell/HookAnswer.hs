@@ -51,9 +51,7 @@ import App.Shell.HookStart (
     workerStarted,
  )
 import App.Shell.OnRun (Ran (..), leaving, onLog, onRunLog, runWorktreesRemoved)
-import App.Shell.Program (
-    Shell,
- )
+import App.Shell.Program (Shell)
 import App.Shell.Replay (standingRun, startedAs, unreadText, worktreeOf)
 import App.Shell.Settled (relayEnding, settledAdvice)
 import App.Show (beginText, showRun)
@@ -83,9 +81,8 @@ import Facts.Usage.Api (parseUsageRow)
 import Facts.Usage.Api qualified as Usage
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api (endingOf)
-import Processes.Handover.Api (drainPace)
+import Processes.Handover.Api (SelfResume (..), drainPace)
 import Processes.Handover.Api qualified as Relay
-import Processes.Handover.Data.Stored.SelfResume (SelfResume (..))
 import Processes.Hooks.Api (
     Answer (..),
     Bind (..),

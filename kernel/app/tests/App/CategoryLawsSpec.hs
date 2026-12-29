@@ -70,10 +70,10 @@ import Engine.Graph.Step (
 import Engine.Graph.Stored.Step.Fuel (FuelStep, Sing (Fuel, Skip))
 import Engine.Graph.Ty (NotSum, TyOf (..))
 import Engine.Plan.Work qualified as Work
-import Facts.Delivery.Data.Stored.Step.Ship (ShipStep (..), Sing (..))
-import Facts.Planning.Data.Stored.Step.Gather (Sing (Research))
-import Facts.Review.Data.Stored.Step.Review (Sing (ReReview, Review))
-import Facts.Workgraph.Data.Stored.Step.Build (BuildStep (..), Sing (..))
+import Facts.Delivery.Api (ShipStep (..), Sing (..))
+import Facts.Planning.Api (Sing (Research))
+import Facts.Review.Api (Sing (ReReview, Review))
+import Facts.Workgraph.Api (BuildStep (..), Sing (..))
 import Flows.Blocks.Testlib.Triage (Sing (..), TriageStep (..))
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen

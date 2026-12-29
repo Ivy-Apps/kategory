@@ -12,7 +12,6 @@ module Run.Table (
     parseRoles,
     parseSteps,
     namingProblems,
-    stepEvents,
     row,
     securityReferences,
     agentRoles,

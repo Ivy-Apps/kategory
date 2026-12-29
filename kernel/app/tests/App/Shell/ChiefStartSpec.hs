@@ -36,14 +36,14 @@ import Engine.Store.EventRow (EventRow (..))
 import Hedgehog (annotateShow, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Logic.ChiefStart (
+import Processes.Chief.Api (
     Role (EngineerRole),
     leadOf,
     newPrompt,
     prQuery,
     promptText,
  )
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     Launch (..),
     SelfResume (SuccessorLaunched),
     Successor (..),

@@ -31,6 +31,7 @@ import Shared.Github.GraphQl (
     optionalErrors,
     optionalIn,
  )
+import Shared.Stored.Login (Login (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     Sha,

@@ -16,8 +16,8 @@ import Data.Text qualified as Text
 import Engine.Graph.Step (stateNameText)
 import Facts.Questions.Api (Question (..))
 import Numeric.Natural (Natural)
+import Processes.Chief.Data.Derived.LiveSessions (Activity (..))
 import Processes.Chief.Logic.DeadRuns (graceText)
-import Processes.Chief.Logic.LiveSessions (Activity (..))
 import Processes.Chief.Logic.Open (
     Agent (..),
     AgentRun (..),
@@ -27,11 +27,7 @@ import Processes.Chief.Logic.Open (
  )
 import Processes.Chief.Logic.Pull (Outcome (..))
 import Processes.Chief.Logic.Pull.OpenPrs (NoPrs (..), OpenPr (..), newestAsked)
-import Processes.Chief.Logic.Waiting (
-    Lead (..),
-    Relayed (..),
-    Root (..),
- )
+import Processes.Chief.Logic.Waiting (Lead (..), Relayed (..), Root (..))
 import Processes.Chief.View.Waiting (
     Column (..),
     cellsOf,

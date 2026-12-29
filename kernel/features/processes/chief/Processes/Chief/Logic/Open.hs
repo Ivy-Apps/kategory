@@ -24,18 +24,18 @@ import Data.Text (Text)
 import Data.Time (UTCTime)
 import Engine.Graph.Step (StateName)
 import Numeric.Natural (Natural)
+import Processes.Chief.Data.Derived.LiveSessions (
+    Activity (..),
+    Listing (..),
+    LiveSession (..),
+    LiveSessions (..),
+ )
 import Processes.Chief.Logic.DeadRuns (DeadRuns (..), deadRuns)
 import Processes.Chief.Logic.Lineage (
     HeldPr (..),
     Lineage (..),
     Member (..),
     prKey,
- )
-import Processes.Chief.Logic.LiveSessions (
-    Activity (..),
-    Listing (..),
-    LiveSession (..),
-    LiveSessions (..),
  )
 import Processes.Chief.Logic.Pull.OpenPrs (
     Author (..),

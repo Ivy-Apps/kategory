@@ -91,8 +91,7 @@ import Engine.Store.Effects.Impl.Projection (insert)
 import Engine.Store.Open (OpenRefusal (StaleProjections))
 import Engine.Store.Projection (Projection (..), Projections (..))
 import Engine.Store.Table (Insert (..), Table (..), Value (..))
-import Facts.Feedback.Api (FeedbackEvent (FedBack))
-import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
+import Facts.Feedback.Api (FeedbackEvent (FedBack), Sentiment (..))
 import Facts.Feedback.View.Table (FeedbackRow (..), feedbackInsert)
 import Facts.Gaps.Api (Evidence (..), Gap (..), Tracked (..))
 import Facts.Gaps.Api qualified as Gap
@@ -106,17 +105,16 @@ import Facts.Notes.Data.Stored.Instruction qualified as Event (
  )
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Api (
-    QuestionEvent (Asked, Forwarded, QuestionParked, RuledOn, UserNeeded),
- )
-import Facts.Questions.Data.Derived.Pending (Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (
     Above (..),
+    Asker (..),
+    Asking (..),
     Basis (..),
     Kind (..),
+    Need (..),
     Proposal (..),
     Question (..),
+    QuestionEvent (Asked, Forwarded, QuestionParked, RuledOn, UserNeeded),
+    Waits (..),
  )
 import Facts.Questions.View.Table (
     AnswerRow (..),
@@ -133,6 +131,7 @@ import Facts.Questions.View.Table (
     userNeedInsert,
  )
 import Facts.Review.Api (
+    Lane (BlockersLane),
     ReviewEvent (
         FileReviewed,
         FindingRaised,
@@ -140,24 +139,34 @@ import Facts.Review.Api (
         ReviewGathered,
         ShardPlanned
     ),
+    ReviewerId (..),
+ )
+import Facts.Review.Data.Derived.ReviewLog qualified as Log (
+    Logged (..),
+    Triage (..),
  )
 import Facts.Review.Data.Stored.Finding qualified as Review
 import Facts.Review.Data.Stored.Raise qualified as Log (
     Raise (..),
     RaisedIn (..),
  )
-import Facts.Review.Data.Stored.Reviewer (Lane (BlockersLane), ReviewerId (..))
+import Facts.Review.Data.Stored.Slot qualified as Log (ShardRef (..))
 import Facts.Review.Data.Stored.Source qualified as Log (
     Diff (..),
     Source (..),
     SourceOrigin (..),
  )
-import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.FindingGen qualified as FindingGen
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genSplitRef, plannedShard, splitPlan)
 import Facts.Review.View.Table (fileReviewedInsert, findingInsert)
 import Facts.Workgraph.Api (
+    EpicMove (..),
+    OpenEpic (..),
+    Outcome (BreakdownDone),
+    ReadyEpic (..),
+    SliceMove (SliceMerged),
+    TaskState (..),
     WorkgraphEvent (
         ActedOn,
         EpicMoved,
@@ -168,19 +177,12 @@ import Facts.Workgraph.Api (
         Spawned,
         TaskMoved
     ),
- )
-import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
-import Facts.Workgraph.Data.Stored.Slice (SliceMove (SliceMerged))
-import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
-import Facts.Workgraph.Logic.Epic (
-    MergedEpic (..),
-    OpenEpic (..),
-    ReadyEpic (..),
+    engineers,
     stageName,
+    taskStateKind,
  )
-import Facts.Workgraph.Logic.Epic qualified as Epic
+import Facts.Workgraph.Data.Derived.Epic (MergedEpic (..))
+import Facts.Workgraph.Data.Derived.Epic qualified as Epic (Epic (..))
 import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Facts.Workgraph.View.Table (
     BreakdownRow (..),
@@ -231,6 +233,7 @@ import Run.Testlib.Store.Fixtures (
 import Shared.Stored.Artifact (Artifact (File), FileArtifact (..))
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Field qualified as Field
+import Shared.Stored.FilePath qualified as Review (Path)
 import Shared.Stored.FlowName (FlowName (TenXFlow), ReviewedFlow (..))
 import Shared.Stored.FlowName qualified as Event (LedFlow (..))
 import Shared.Stored.Fuel (Fuel (Balanced))

@@ -82,9 +82,9 @@ import Facts.Notes.Api (
     NoteEvent (..),
  )
 import Facts.Workgraph.Api qualified as Slice
-import Processes.Handover.Api (drainPace)
+import Processes.Handover.Api (SelfResume (..), drainPace)
 import Processes.Handover.Api qualified as Relay
-import Processes.Handover.Data.Stored.SelfResume (SelfResume (..), SpawnRefusal)
+import Processes.Handover.Data.Stored.SelfResume (SpawnRefusal)
 import Processes.Hooks.Api (
     Answer (..),
     Call (..),

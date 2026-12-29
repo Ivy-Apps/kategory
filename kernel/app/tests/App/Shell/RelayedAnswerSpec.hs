@@ -14,13 +14,13 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Store.EventRow (EventRow (..))
-import Facts.Questions.Api (QuestionEvent (Answered))
-import Facts.Questions.Data.Stored.Decider (
+import Facts.Questions.Api (
+    Above (..),
     Decider (..),
     ProofSource (InstructedLine),
+    QuestionEvent (Answered),
  )
-import Facts.Questions.Data.Stored.Question (Above (..))
-import Processes.Chief.Logic.RelayedAnswer (Decided (..), newestDecided)
+import Processes.Chief.Api (Decided (..), newestDecided)
 import Run.Event (Envelope (..), Event (OfQuestion))
 import Run.Fold (replay, runStart)
 import Run.Testlib.EventGen (provenBy)

@@ -16,13 +16,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime, addUTCTime)
-import Processes.Chief.Effects.Sessions (SessionState (AtWork))
-import Processes.Chief.Logic.LiveSessions (Activity (..), LiveSession (title))
-import Processes.Chief.Logic.Pull (
+import Processes.Chief.Api (
+    Activity (..),
+    LiveSession (title),
     OpenFacts (pushes),
-    Outcome (Unfinished),
     Stage (..),
  )
+import Processes.Chief.Effects.Sessions (SessionState (AtWork))
+import Processes.Chief.Logic.Pull (Outcome (Unfinished))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen (live)
 import Processes.Chief.Testlib.PullGen (agent, approvable, blocked, check, pull)

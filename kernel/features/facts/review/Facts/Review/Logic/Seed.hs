@@ -21,14 +21,6 @@ module Facts.Review.Logic.Seed (
     skippingTests,
 
     -- * For task owners: import these from their home, then drop them here
-    DiffFacts (..),
-    Sweep (..),
-    Tier (..),
-    Tiered (..),
-    sweepOf,
-    tierChoices,
-    tierNamed,
-    tierText,
 ) where
 
 import Data.Foldable (find, toList)
@@ -54,9 +46,7 @@ import Facts.Review.Data.Stored.Tier (
     Tier (..),
     Tiered (..),
     sweepOf,
-    tierChoices,
     tierNamed,
-    tierText,
  )
 import Numeric.Natural (Natural)
 import Shared.Stored.Fuel (Fuel (..), PerFuel, always)

@@ -10,14 +10,9 @@ its labels, and each skip. Their events carry no data, so each outcome is
 its own reader.
 -}
 module Run.Role (
-    FlowName (..),
-    defaultFlow,
-    flowText,
     RoleDef (..),
     SomeFlow (..),
     flowOut,
-    Rung (..),
-    AgentRole (..),
     role,
     graphOf,
     roles,
@@ -29,7 +24,6 @@ module Run.Role (
     leadName,
     leadFlows,
     runnerRole,
-    roleText,
     drawnSteps,
     drawnOutcomes,
     drawnDecoders,
@@ -52,7 +46,6 @@ import Engine.Graph.Flow (
     Effects,
     Flow (..),
     Runner (..),
-    roleText,
  )
 import Engine.Graph.Graph (OpenGraph (..), Place (..), graph)
 import Engine.Graph.Step (
@@ -82,7 +75,7 @@ import Run.Catalog (
     outcomeEvent,
     termSteps,
  )
-import Shared.Stored.FlowName (FlowName (..), defaultFlow, flowText, ledOf)
+import Shared.Stored.FlowName (FlowName (..), flowText, ledOf)
 import Shared.Stored.Fuel (Fuel, PerFuel, SkipWhen (..), atFuel)
 
 -- | A role that leads a flow: its wire name, its flow, and its rung.

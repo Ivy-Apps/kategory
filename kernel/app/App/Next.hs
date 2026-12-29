@@ -10,10 +10,7 @@ module App.Next (
     known,
     requirementsPath,
     PullRequest (..),
-    PrView (..),
-    PrRef (..),
     prRef,
-    prViewFields,
     pullRequestOf,
     Advice (..),
     Action (..),
@@ -370,7 +367,7 @@ import Run.Table (
     row,
  )
 import Shared.FixLine (Slot (..), slotName)
-import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
+import Shared.Github.PrView (PrRef (..), PrView (..))
 import Shared.Show (firstLine)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))

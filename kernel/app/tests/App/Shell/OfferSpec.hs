@@ -20,13 +20,16 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Data.Traversable (for)
-import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
-import Processes.Chief.Logic.ChiefArchive (prStateQuery)
-import Processes.Chief.Logic.ChiefStart (prQuery)
-import Processes.Chief.Logic.LiveSessions (Activity (..), Listing (Partial))
-import Processes.Chief.Logic.LiveSessions qualified as LiveSessions (
+import Processes.Chief.Api (
+    Activity (..),
+    Listing (Partial),
+    prQuery,
+    prStateQuery,
+ )
+import Processes.Chief.Data.Derived.LiveSessions qualified as LiveSessions (
     LiveSession (..),
  )
+import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
 import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen (live)

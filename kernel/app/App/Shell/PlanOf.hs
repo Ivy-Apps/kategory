@@ -69,7 +69,6 @@ import App.Shell.Replay (worktreeOf)
 import App.Show (
     BriefRefusal (..),
     briefPart,
-    epicRow,
     pendingLines,
     rejoinBrief,
     showRun,
@@ -110,7 +109,12 @@ import Facts.Requirements.Api (RequirementEvent (..), Requirements)
 import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api qualified as Adr
 import Facts.Review.Api qualified as Verifier
-import Facts.Workgraph.Api (EpicMove (..), Retrying (..), WorkgraphEvent (..))
+import Facts.Workgraph.Api (
+    EpicMove (..),
+    Retrying (..),
+    WorkgraphEvent (..),
+    epicRow,
+ )
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task

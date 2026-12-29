@@ -76,6 +76,7 @@ import Processes.Handbacks.Api (
     endingOf,
     handbackFailure,
     handbackWord,
+    refusalCase,
     sectionsAhead,
     tokenOf,
     unloggedGaps,
@@ -83,7 +84,6 @@ import Processes.Handbacks.Api (
  )
 import Processes.Handbacks.Api qualified as Attempt
 import Processes.Handbacks.Api qualified as Handback
-import Processes.Handbacks.Data.Stored.Refusal (refusalCase)
 import Processes.Hooks.Api (
     Answer (..),
     Call (..),

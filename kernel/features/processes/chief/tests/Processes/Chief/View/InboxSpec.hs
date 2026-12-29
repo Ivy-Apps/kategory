@@ -4,9 +4,10 @@ module Processes.Chief.View.InboxSpec (spec) where
 import Data.Char (isControl)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Questions.Data.Stored.Question (Question (qid))
+import Facts.Questions.Api (Question (qid))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Processes.Chief.Data.Derived.LiveSessions (Activity (Asking, AtDialog))
 import Processes.Chief.Logic.Inbox (
     Answerer (..),
     Item (..),
@@ -16,7 +17,6 @@ import Processes.Chief.Logic.Inbox (
     Silence (StillSixHours),
     openAt,
  )
-import Processes.Chief.Logic.LiveSessions (Activity (Asking, AtDialog))
 import Processes.Chief.Logic.Pull (PullState (ChecksRunning, Conflicting))
 import Processes.Chief.Logic.Snapshot (PullRow (..))
 import Processes.Chief.Logic.Waiting (

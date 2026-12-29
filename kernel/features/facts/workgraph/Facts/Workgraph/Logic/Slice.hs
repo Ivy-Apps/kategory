@@ -43,13 +43,6 @@ module Facts.Workgraph.Logic.Slice (
     handbackMissing,
 
     -- * For task owners: import these from their home, then drop them here
-    kind,
-    SliceWork,
-    Merged (..),
-    Standing (..),
-    Sending (..),
-    Spent (..),
-    Count (..),
 ) where
 
 import Control.Monad (mfilter)
@@ -167,10 +160,6 @@ sliceKind =
         , releases = OnDone
         , seed = []
         }
-
--- | For task owners: 'sliceKind' under its old name.
-kind :: Kind AsSpan SliceId Slice Merged
-kind = sliceKind
 
 -- | A slice version's retries by Fuel: its workers sent after one failed or was stopped.
 retries :: PerFuel Natural

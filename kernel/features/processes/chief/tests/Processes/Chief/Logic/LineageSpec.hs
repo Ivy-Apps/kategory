@@ -15,11 +15,11 @@ import Engine.Testlib.ChildGen (childOf)
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Workgraph.Api (
     EpicMove (..),
+    Outcome (BreakdownDone, DraftDone),
+    TaskState (..),
     WorkgraphEvent (EpicMoved, Spawned, TaskDropped, TaskMoved),
+    engineers,
  )
-import Facts.Workgraph.Data.Stored.Step.Build (Outcome (DraftDone))
-import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

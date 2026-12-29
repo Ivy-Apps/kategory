@@ -6,7 +6,7 @@ import Data.Maybe (isJust)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Meter (Limit (..), limitAtMost)
 import Engine.Testlib.SpanGen (genAgentRole)
-import Facts.Review.Data.Stored.Slot (parseSlot)
+import Facts.Review.Api (parseSlot)
 import Facts.Review.Testlib.ReviewerGen (genSlot)
 import Hedgehog (Gen, Range, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen

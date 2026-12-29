@@ -23,10 +23,13 @@ import Engine.Run.Stored.Child (
  )
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Weight (Weight (..))
-import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
-import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Review.Api (VerifierGroup (..))
+import Facts.Review.Data.Derived.Work qualified as Verifier (VerifierNotes (..))
 import Facts.Review.Testlib.FindingGen (genFindingId)
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Data.Derived.TaskWork qualified as Task (
+    Draft (..),
+    Notes (..),
+ )
 import Hedgehog (Gen, PropertyT, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

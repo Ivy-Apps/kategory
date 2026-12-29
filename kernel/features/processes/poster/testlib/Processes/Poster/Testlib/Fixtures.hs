@@ -35,31 +35,29 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Data.Traversable (mapAccumL)
-import Facts.Review.Api (spanning)
-import Facts.Review.Data.Stored.Finding (
-    Lines,
-    Marker (..),
-    Progress (..),
-    Stated (..),
-    linesEnd,
-    parseMarker,
-    renderMarker,
- )
-import Facts.Review.Logic.Post (
+import Facts.Review.Api (
     Body,
+    Marker (..),
     PartFile (..),
     PartInline (..),
     PostPart,
     PostPlan (..),
+    Progress (..),
+    Stated (..),
     bodyText,
     commentsPerReview,
+    linesEnd,
     parseBody,
+    parseMarker,
     partFileLevel,
     partInline,
     partMarkers,
     partSummary,
     postPart,
+    renderMarker,
+    spanning,
  )
+import Facts.Review.Data.Stored.Finding (Lines)
 import Facts.Review.Testlib.Fixtures (findingId, known, line, path, round')
 import Hedgehog (Gen, PropertyT, (===))
 import Hedgehog.Gen qualified as Gen

@@ -63,9 +63,6 @@ module Facts.Workgraph.Logic.Task (
     ciAwaited,
 
     -- * For task owners: import these from their home, then drop them here
-    TaskWork,
-    Notes (..),
-    Draft (..),
 ) where
 
 import Data.Bifunctor (first)

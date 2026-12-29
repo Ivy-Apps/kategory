@@ -17,6 +17,7 @@ import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
+import Processes.Chief.Api (Activity (Resting), Stage (InDraft))
 import Processes.Chief.Data.Stored.Event (
     ActCase (..),
     AnswerBy (UsersWords),
@@ -28,8 +29,7 @@ import Processes.Chief.Data.Stored.Event (
  )
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Deed (Merged))
 import Processes.Chief.Effects.Sessions (SessionState (CannotTell, Dead, Idle))
-import Processes.Chief.Logic.LiveSessions (Activity (Resting))
-import Processes.Chief.Logic.Pull (Outcome (Failed), Stage (InDraft))
+import Processes.Chief.Logic.Pull (Outcome (Failed))
 import Processes.Chief.Testlib.LineageGen (live)
 import Processes.Chief.Testlib.PullGen (approvedSha, blocked, check)
 import Run.Event (Envelope (..), Event (Chief, OfQuestion))

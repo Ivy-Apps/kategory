@@ -40,7 +40,6 @@ module App.Store.Log (
     report,
     reportedGaps,
     gapsReport,
-    terminalLines,
     usageReport,
     sql,
     runLogIO,
@@ -53,6 +52,7 @@ module App.Store.Log (
 
 import App.Projections qualified as Registry
 import App.Reports qualified as Report
+import App.Views qualified as Views
 import Control.Exception (IOException, throw)
 import Data.Bifunctor (bimap, first)
 import Data.Containers.ListUtils (nubOrd)
@@ -101,7 +101,7 @@ import Engine.Store.Query (
     groupName,
  )
 import Engine.Store.Refused (Refused (..))
-import Engine.Store.Tsv (Result, terminalLines, tsv)
+import Engine.Store.Tsv (Result, tsv)
 import Engine.Store.Upcast (Cause (..), DropReason (..), Upcasts, shipped)
 import Facts.Gaps.Api (
     Format,
@@ -601,7 +601,7 @@ projected :: Upcasts -> Projections
 projected upcasts =
     Projections
         { projections = Registry.projections
-        , views = Registry.views
+        , views = Views.views
         , refold =
             either (const []) (maybe [] Registry.rows . nonEmpty . (.events))
                 . loggedOf upcasts

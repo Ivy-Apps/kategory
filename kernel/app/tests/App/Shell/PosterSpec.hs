@@ -18,18 +18,19 @@ import Effectful (runPureEff)
 import Effectful.State.Static.Local (runState)
 import Facts.Review.Api (
     PostPlan (..),
+    Progress (..),
     partFileLevel,
     partInline,
     postPlanJson,
  )
-import Facts.Review.Data.Stored.Finding (Progress (..), Stage (..), oneLine)
+import Facts.Review.Data.Stored.Finding (Stage (..), oneLine)
 import Facts.Review.Testlib.Fixtures (known, line)
 import GHC.Stack (HasCallStack)
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Poster.Logic.Wait (maxServerWait, maxTries)
+import Processes.Poster.Api (maxServerWait, maxTries)
 import Processes.Poster.Testlib.Fixtures (
     Place (..),
     aSha,

@@ -41,12 +41,13 @@ import Engine.Graph.Step (
     outcomes,
  )
 import Engine.Graph.Ty (NotSum, TyOf (..))
-import Facts.Delivery.Data.Stored.Step.Ship (ShipStep (..), Sing (..))
-import Facts.Planning.Data.Stored.Step.Gather (GatherStep (..), Sing (..))
-import Facts.Planning.Data.Stored.Step.Plan (PlanStep (..), Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Build (BuildStep (..), Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Fan (Sing (..))
+import Facts.Delivery.Api (ShipStep (..), Sing (..))
+import Facts.Planning.Api (Sing (..))
+import Facts.Planning.Data.Stored.Step.Gather (GatherStep (..))
+import Facts.Planning.Data.Stored.Step.Plan (PlanStep (..))
+import Facts.Workgraph.Api (BuildStep (..), Sing (..))
 import Flows.Blocks.Testlib.Collect (Sing (Collect), implementers)
+import Flows.Blocks.Testlib.Skips (pathTo)
 import Flows.Blocks.Testlib.Triage (Sing (..))
 import Hedgehog (Gen, PropertyT, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -62,7 +63,6 @@ import Run.Testlib.FlowGen (
     genWalk,
     genWalkTo,
     graphOf,
-    pathTo,
     series,
     threeWay,
  )

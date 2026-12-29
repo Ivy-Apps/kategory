@@ -29,43 +29,40 @@ import Engine.Run.Stored.Span (SpanEnding (WithHandback), SpanStart (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Table (Insert (..), Value (..))
 import Facts.Review.Api (
+    Exposure (Stored),
+    Finding (..),
+    Hunk (..),
+    Location (InFile),
+    Outcome (ReviewPlanDone),
     ReviewEvent (FindingRaised, ReviewGathered, ReviewerPlanted, ShardPlanned),
+    Reviewer (Grouped),
+    Severity (Major, Minor, Nit),
+    Stated (Stated),
+    Tier (Code),
+    Tiered (..),
+    atLine,
+    findingIdText,
+    noFacts,
+    severityText,
+    wholeDiff,
  )
+import Facts.Review.Data.Stored.BodyKind qualified as Log (BodyKind (..))
 import Facts.Review.Data.Stored.Conversation qualified as Conversation (
     Conversation (threads),
     ReviewThread (file),
     ThreadFile (AtPath),
  )
-import Facts.Review.Data.Stored.Finding (
-    Exposure (Stored),
-    Finding (..),
-    FindingId (..),
-    Location (InFile),
-    Severity (Major, Minor, Nit),
-    Stated (Stated),
-    atLine,
-    findingIdText,
-    severityText,
- )
+import Facts.Review.Data.Stored.Finding (FindingId (..))
 import Facts.Review.Data.Stored.Raise qualified as Log (
     Raise (..),
     RaisedIn (..),
  )
-import Facts.Review.Data.Stored.Reviewer (Reviewer (Grouped))
-import Facts.Review.Data.Stored.Slot (wholeDiff)
-import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Data.Stored.Slot qualified as Log (ShardRef (..))
 import Facts.Review.Data.Stored.Source qualified as Log (
     Source (..),
     SourceOrigin (..),
  )
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
 import Facts.Review.Logic.Gather (DiffFolder (..))
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Seed (
-    Tier (Code),
-    Tiered (..),
-    noFacts,
- )
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review

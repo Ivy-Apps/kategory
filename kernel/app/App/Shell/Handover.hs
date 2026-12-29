@@ -107,8 +107,11 @@ import Processes.Handbacks.Api (failedPipe)
 import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api (
     GoneUp (..),
+    Handover (..),
     LaunchSite (..),
     Review (..),
+    SelfResume (..),
+    Successor (..),
     drainPace,
     relayBase,
     relayOutcome,
@@ -117,11 +120,6 @@ import Processes.Handover.Api (
     unreviewed,
  )
 import Processes.Handover.Api qualified as Relay
-import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Processes.Handover.Data.Stored.SelfResume (
-    SelfResume (..),
-    Successor (..),
- )
 import Processes.Hooks.Api (drainOf, loggedAlready)
 import Processes.Hooks.Api qualified as Hook
 import Processes.Hooks.Data.Stored.Observation qualified as Observation

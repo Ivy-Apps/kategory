@@ -52,10 +52,14 @@ import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
-import Facts.Questions.Api (QuestionEvent (Forwarded))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (Itself),
+    Kind (Pick),
+    QuestionEvent (Forwarded),
+ )
 import Numeric.Natural (Natural)
+import Processes.Chief.Api (handleText)
 import Processes.Chief.Data.Stored.Event (
     Act (..),
     ActCase,
@@ -73,7 +77,6 @@ import Processes.Chief.Effects.Sessions (SessionState (..))
 import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (approvable, pull)
-import Processes.Chief.View.Inbox (handleText)
 import Run.Event (Envelope (..), Event (Chief, OfQuestion), Source (Cli))
 import Run.Testlib.EventGen (asksText)
 import Shared.Effects.Clock (Clock (..), now)

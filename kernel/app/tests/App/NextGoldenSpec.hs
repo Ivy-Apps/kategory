@@ -52,42 +52,37 @@ import Engine.Run.Stored.Span (
     SpanStart (..),
     unreported,
  )
-import Facts.Questions.Data.Stored.Question (Kind (..), Question (..))
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.BodyKind (
+import Facts.Questions.Api (Kind (..), Question (..))
+import Facts.Review.Api (
     BodyKind (CodeContext, PrBody, RepoRules, Risk, SimilarPrs),
- )
-import Facts.Review.Data.Stored.Finding (Severity (Major), atLine)
-import Facts.Review.Data.Stored.Raise (RaisedIn (ThisRound))
-import Facts.Review.Data.Stored.Raise qualified as Log (Raise (At))
-import Facts.Review.Data.Stored.Reviewer (
-    Depth (..),
-    LockedReviewer (..),
+    DiffFacts (..),
+    Outcome (ReviewPlanDone),
+    RaisedIn (ThisRound),
+    ReviewEvent (..),
     Reviewer (..),
- )
-import Facts.Review.Data.Stored.Slot (
+    Severity (Major),
     ShardRef (WholeDiff),
+    Source (Body),
+    SourceOrigin (Gathered),
+    Tier (..),
+    Tiered (..),
+    atLine,
     placedSlot,
     wholeDiff,
  )
-import Facts.Review.Data.Stored.Source (Source (Body), SourceOrigin (Gathered))
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Logic.Seed (DiffFacts (..), Tier (..), Tiered (..))
+import Facts.Review.Data.Stored.Raise qualified as Log (Raise (At))
+import Facts.Review.Data.Stored.Reviewer (Depth (..), LockedReviewer (..))
 import Facts.Review.Testlib.Fixtures (findingAt, line, path)
-import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Slice (
+import Facts.Workgraph.Api (
+    Outcome (SliceDone),
     Slice (..),
     SliceEnding (..),
     SliceJob (..),
     SliceMove (..),
+    WorkgraphEvent (..),
  )
-import Facts.Workgraph.Data.Stored.Step.Build (Outcome (SliceDone))
 import Facts.Workgraph.Testlib.SliceGen (sliceOf)
-import Processes.Handover.Api (
-    Crossing (..),
-    DrainPace (..),
-    crossingText,
- )
+import Processes.Handover.Api (Crossing (..), DrainPace (..), crossingText)
 import Processes.Hooks.Api (Begin (..), flowSkill, leadSkillName)
 import Run.Catalog (outcome)
 import Run.Event (Event (..))

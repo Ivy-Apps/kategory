@@ -26,9 +26,8 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Store.EventRow (EventRow (..))
 import Facts.Delivery.Api (Readiness (..))
-import Facts.Review.Data.Stored.Source (Hunk (..))
+import Facts.Review.Api (Hunk (..), Outcome (PickFinal, PickLoop))
 import Facts.Review.Data.Stored.Source qualified as Log (SourceOrigin (..))
-import Facts.Review.Data.Stored.Step.Review (Outcome (PickFinal, PickLoop))
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Testlib.Fixtures qualified as Review

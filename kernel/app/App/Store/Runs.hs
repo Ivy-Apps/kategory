@@ -11,8 +11,6 @@ module App.Store.Runs (
     LoopRoundRow (..),
     RoundProblemRow (..),
     RunStatus (..),
-    StatusCase (..),
-    statusName,
     ProblemKind (..),
     runStateInsert,
     stepVisitInsert,

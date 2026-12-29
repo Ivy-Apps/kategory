@@ -52,7 +52,7 @@ import Facts.Notes.Api (
     stopgapKeyText,
  )
 import Numeric.Natural (Natural)
-import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Handover.Api (Handover (..))
 import Run.Event (Envelope (..), Event (..), labelsOf)
 import Run.State (RunState (..))
 import Shared.Json (jsonText)

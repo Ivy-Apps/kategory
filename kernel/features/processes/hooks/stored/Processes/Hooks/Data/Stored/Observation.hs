@@ -32,8 +32,6 @@ module Processes.Hooks.Data.Stored.Observation (
     watchdogWait,
     Attempts (attemptCount),
     parseAttempts,
-    HttpStatus (statusCode),
-    parseHttpStatus,
     WakeDecision (..),
     WakeReason (..),
     wakeReasonText,
@@ -58,7 +56,7 @@ import Processes.Handbacks.Data.Stored.Refusal (
     refusalCaseText,
  )
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
+import Shared.Stored.HttpStatus (HttpStatus (statusCode))
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
 import Shared.Stored.Words (timeText, tshow)
 

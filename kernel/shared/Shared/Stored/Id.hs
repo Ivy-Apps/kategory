@@ -3,7 +3,6 @@ the events carry, such as "Facts.Questions.Data.Stored.Question", can name a run
 -}
 module Shared.Stored.Id (
     RunId,
-    TaskId (..),
     TaskRef (..),
     SliceId,
     sliceIdText,

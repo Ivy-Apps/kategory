@@ -18,17 +18,16 @@ import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Testlib.Doubles.Log (Access (Writable), withAccess)
 import Facts.Notes.Api (NoteEvent (Instructed))
-import Facts.Questions.Api (QuestionEvent (Answered, Asked))
-import Facts.Questions.Data.Stored.Asking (Asker (ChildRun), Asking (..))
-import Facts.Questions.Data.Stored.Decider (
+import Facts.Questions.Api (
+    Above (ParentRun),
+    Asker (ChildRun),
+    Asking (..),
     Decider (..),
+    Kind (Pick),
     Proof (..),
     ProofSource (..),
- )
-import Facts.Questions.Data.Stored.Question (
-    Above (ParentRun),
-    Kind (Pick),
     Question (..),
+    QuestionEvent (Answered, Asked),
  )
 import Facts.Review.Testlib.Fixtures (path)
 import Numeric.Natural (Natural)

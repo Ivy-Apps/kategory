@@ -3,12 +3,11 @@ group of tables is its fact's @View.Table@, or an @App.Store@ module when it
 joins several facts, and one entry in 'groups'. A run's rows in all of them
 come from one trace of its log.
 -}
-module App.Projections (projections, views, rows) where
+module App.Projections (projections, rows) where
 
 import App.Store.Context qualified as Context
 import App.Store.Runs qualified as Runs
 import App.Store.Spans qualified as Spans
-import App.Views (views)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty

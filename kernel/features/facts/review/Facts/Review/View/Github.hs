@@ -4,9 +4,6 @@ The shell runs the queries; nothing here does IO.
 -}
 module Facts.Review.View.Github (
     -- * Queries
-    GraphQl (..),
-    Variable (..),
-    repoVariables,
     gatherQuery,
     similarPrsQuery,
     repoNamed,
@@ -19,7 +16,6 @@ module Facts.Review.View.Github (
     Posted (..),
     parseGather,
     Readable (..),
-    ErrorType (..),
     readableBody,
     FromPr (..),
     Earlier (..),

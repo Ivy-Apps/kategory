@@ -22,7 +22,6 @@ module App.Show (
     minutesSince,
     stallLine,
     limitLine,
-    epicRow,
 ) where
 
 import App.Command (briefCommand, noteLines, pathWord)
@@ -93,7 +92,6 @@ import Facts.Workgraph.Api (
     Epic,
     TaskWork,
     briefWith,
-    epicRow,
     sliceHead,
     taskLine,
  )

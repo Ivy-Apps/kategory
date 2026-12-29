@@ -27,6 +27,10 @@ import Engine.Run.Stored.Event (Start (..))
 import Facts.Notes.Api (Instruction (..), NoteEvent (..))
 import Processes.Chief.Api (
     Change (..),
+    Commits (..),
+    HeldPr (..),
+    Judged (..),
+    Lineage (..),
     PullNow (..),
     foundIn,
     mergeFailed,
@@ -34,6 +38,7 @@ import Processes.Chief.Api (
     mergeRefusedText,
     mergeUnexplained,
     mergedLine,
+    prKey,
     repoNotNamed,
     wordsText,
  )
@@ -42,19 +47,10 @@ import Processes.Chief.Api qualified as Reads
 import Processes.Chief.Api qualified as Waiting
 import Processes.Chief.Data.Stored.Event (ItemKey)
 import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
-import Processes.Chief.Logic.ChiefMerge (
-    Commits (..),
-    Judged (..),
-    Mergeable (..),
- )
+import Processes.Chief.Logic.ChiefMerge (Mergeable (..))
 import Processes.Chief.Logic.ChiefMerge qualified as ChiefMerge
 import Processes.Chief.Logic.CloseIssue qualified as CloseIssue
-import Processes.Chief.Logic.Lineage (
-    HeldPr (..),
-    Lineage (..),
-    PrClaim (..),
-    prKey,
- )
+import Processes.Chief.Logic.Lineage (PrClaim (..))
 import Processes.Chief.Workflows.ChiefMerge (changeSince)
 import Processes.Chief.Workflows.CloseIssue (closeOnGitHub, issueAt, postReason)
 import Processes.Chief.Workflows.Failing (orStop)

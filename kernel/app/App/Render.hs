@@ -60,6 +60,7 @@ import Engine.Graph.Step (SomeStep (..), stateNameText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Orchestrator, ReviewLead, User, Worker))
+import Engine.Run.Rung qualified as Role (Rung (..))
 import Engine.Run.Stored.Span (TokenWord (NeedsDecisionWord))
 import Facts.Gaps.Api (
     GapSource,
@@ -92,10 +93,10 @@ import Facts.Review.Api qualified as Finding
 import Facts.Review.Api qualified as ReviewLog
 import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
-import Processes.Handbacks.Logic.Handback (areaNames, tokenWords)
+import Processes.Handbacks.Api (areaNames, tokenWords)
 import Run.Catalog (AnyStep (..), shownEdges, stepNamed, termSkips)
 import Run.Role (
     LeadRole,
@@ -334,7 +335,7 @@ spawnRows :: FlowName -> [FuelRow]
 spawnRows = \case
     EngineerFlow ->
         [FuelRow "Skill dry run" skillDryRun]
-            <> capRows (Work.spanCaps Slice.kind)
+            <> capRows (Work.spanCaps Slice.sliceKind)
             <> [fullReviewRow]
     TenXFlow -> []
     ArchitectFlow -> []
@@ -398,7 +399,7 @@ slices, a review's reviewers, a pr-review's verifiers, then the 10x's tasks.
 -}
 workCaps :: [Work.Cap]
 workCaps =
-    Work.spanCaps Slice.kind
+    Work.spanCaps Slice.sliceKind
         <> Work.spanCaps Reviewer.kind
         <> Work.spanCaps Verifier.kind
         <> Work.caps Task.kind

@@ -20,10 +20,8 @@ import Engine.Run.Stored.Event (EngineEvent (WorktreeMoved))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
-import Facts.Delivery.Api (Readiness (..))
-import Facts.Delivery.Data.Stored.Step.Ship (Sing (SimplifyPR))
-import Facts.Questions.Api (Question (qid), QuestionEvent (Asked))
-import Facts.Questions.Data.Stored.Asking (Asking (..))
+import Facts.Delivery.Api (Readiness (..), Sing (SimplifyPR))
+import Facts.Questions.Api (Asking (..), Question (qid), QuestionEvent (Asked))
 import Facts.Questions.View.Lines qualified as Ask (replyNote)
 import Facts.Workgraph.Api (
     WorkgraphEvent (HandedBack, Spawned, Spawning, TaskHead),

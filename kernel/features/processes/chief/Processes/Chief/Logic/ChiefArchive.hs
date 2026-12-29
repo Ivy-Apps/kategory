@@ -105,6 +105,10 @@ import Facts.Questions.Api (
  )
 import Facts.Workgraph.Api (goneCommand)
 import Facts.Workgraph.Api qualified as Task
+import Processes.Chief.Data.Derived.LiveSessions (Activity)
+import Processes.Chief.Data.Derived.LiveSessions qualified as LiveSessions (
+    Activity (..),
+ )
 import Processes.Chief.Logic.Lineage (
     AtWork (..),
     HeldPr (..),
@@ -120,19 +124,10 @@ import Processes.Chief.Logic.Lineage (
     runsGoingOn,
     unread,
  )
-import Processes.Chief.Logic.LiveSessions (Activity)
-import Processes.Chief.Logic.LiveSessions qualified as LiveSessions
 import Processes.Chief.Logic.Waiting (readyPrs)
-import Processes.Handover.Api (
-    SelfResume (SuccessorLaunched),
- )
+import Processes.Handover.Api (SelfResume (SuccessorLaunched))
 import Run.Claim (Claim (..), latestClaim)
-import Run.Commands (
-    reopenInit,
-    resumeInit,
-    tellToStop,
-    voidCommand,
- )
+import Run.Commands (reopenInit, resumeInit, tellToStop, voidCommand)
 import Run.Event (Envelope (..), Event (OfEngine, SelfResumed), placeOf)
 import Run.Fold (ChildId (..), Open (..))
 import Run.Lifecycle (Standing (..))
