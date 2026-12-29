@@ -32,7 +32,7 @@ import App.Command (
  )
 import App.Render (fuelBlock)
 import App.Route qualified as Route
-import App.Show (answerLine, labelled, pendingLines)
+import App.Show (answerLine, labelled)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.List (find)
@@ -66,6 +66,7 @@ import Facts.Questions.Api (
     QuestionEvent (..),
     kindName,
     needLine,
+    openQuestions,
     owedAnswers,
     replyWords,
     rulingLine,
@@ -125,7 +126,7 @@ import Run.State (
     unarchived,
  )
 import Run.Table (Steps)
-import Shared.Layout (block, capped, section)
+import Shared.Layout (block, section)
 import Shared.List (lastMaybe)
 import Shared.Show (sqlLoad, sqlText)
 import Shared.Stored.Artifact (
@@ -423,7 +424,7 @@ kernelFacts =
     , \input -> epics input.state.epics
     , \input -> tasks input.state.run (fans input)
     , \input -> heldWakes input.state.run (fans input)
-    , openQuestions
+    , \input -> openQuestions input.state.pending
     , \input ->
         decisions (replacedNote input.state.run input.logged) input.state input.logged
     , openWorkers
@@ -585,14 +586,6 @@ owed input =
         )
   where
     principal = input.state.start.principal
-
-openQuestions :: Input -> [Text]
-openQuestions input =
-    section
-        ("open questions (" <> tshow (length open) <> "):")
-        (capped "state pending" (reverse open))
-  where
-    open = pendingLines input.state
 
 {- | Every ruling of the run and every answer that came down, in full,
 oldest first, so the decisions the later ones build on lead: each at the

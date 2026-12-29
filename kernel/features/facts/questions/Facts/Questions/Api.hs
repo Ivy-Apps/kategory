@@ -60,6 +60,7 @@ module Facts.Questions.Api (
     -- * Pending
     Pending (..),
     Waits (..),
+    openQuestions,
     owedAnswers,
     pendingLine,
 
@@ -131,6 +132,7 @@ import Facts.Questions.Logic.Triage (pass, passOn, rule)
 import Facts.Questions.View.Asked (
     answerLine,
     needLine,
+    openQuestions,
     owedAnswers,
     pendingLine,
     questionHead,

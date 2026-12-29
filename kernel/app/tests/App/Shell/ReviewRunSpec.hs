@@ -2274,6 +2274,25 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                                 ]
 
         it
+            "names the one reviewer SPAWN names, and leaves the id every brief holds to fill"
+            $ \world -> do
+                groupedLenient world
+                handsBackReady world "a0" "house-rules"
+                spawnReviewer world "a1" "blockers"
+                advice <- called world ["next"]
+
+                filter ("SPAWN " `Text.isPrefixOf`) advice
+                    `shouldBe` ["SPAWN requirement-reviewer --reviewer G1 background: no"]
+                filter
+                    ( \line ->
+                        any (`Text.isPrefixOf` line) ["  each reviewer's brief", "  if a hook missed"]
+                    )
+                    advice
+                    `shouldBe` [ "  each reviewer's brief holds, after the shared block, the line Reviewer: <id>, the id SPAWN names: its spawn and hand-back move that reviewer"
+                               , "  if a hook missed: after the spawn, if state next does not count it running, run state reviewer spawned G1 once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback requirement-reviewer --reviewer G1, or echo FAILED \"<why>\" | state handback requirement-reviewer --reviewer G1 if it died with none"
+                               ]
+
+        it
             "walks from the spawns to the hand-back with no hook firing, by state reviewer spawned and state handback reviewer"
             $ \world -> do
                 groupedLenient world

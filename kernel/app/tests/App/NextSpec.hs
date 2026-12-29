@@ -69,25 +69,21 @@ import Engine.Run.Stored.Span (
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf, genSaid)
 import Engine.Testlib.SpanGen (genAgentGone)
-import Facts.Delivery.Api (Readiness (..))
-import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
+import Facts.Delivery.Api (Outcome (..), Readiness (..))
+import Facts.Planning.Api (Outcome (..))
 import Facts.Questions.Api (
+    Above (..),
+    Asker (..),
+    Asking (..),
+    Basis (Obvious),
+    Kind (..),
+    Proposal (..),
+    Question (..),
     QuestionEvent (..),
     Refusal (MustAnswer),
     Route (..),
  )
 import Facts.Questions.Api qualified as Ask (deliver)
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Question (
-    Above (..),
-    Basis (Obvious),
-    Kind (..),
-    Proposal (..),
-    Question (..),
- )
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Finding (Severity (Major), atLine)
 import Facts.Review.Data.Stored.Raise (RaisedIn (ThisRound))

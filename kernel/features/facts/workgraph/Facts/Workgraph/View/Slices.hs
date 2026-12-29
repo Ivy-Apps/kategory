@@ -4,7 +4,6 @@ module Facts.Workgraph.View.Slices (
     drawnSliceLine,
     sliceLine,
     capSpentText,
-    handbackMissing,
     closedOn,
 ) where
 
@@ -12,7 +11,6 @@ import Data.Foldable (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
-import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -96,7 +94,10 @@ sliceLine ::
 sliceLine pipeHandback fuel unreported work slice =
     sliceText slice.id
         <> ": "
-        <> maybe standingText endedText (handbackMissing unreported slice.id standing)
+        <> maybe
+            standingText
+            endedText
+            (Slice.handbackMissing unreported slice.id standing)
   where
     endedText closing =
         "its worker ended with no hand-back recorded: pipe it in with "
@@ -141,21 +142,6 @@ capSpentText = \case
     RetriesOut cap -> "out of retries, all " <> tshow cap <> " used at this Fuel"
     SuccessorsOut cap -> "out of successors, all " <> tshow cap <> " used at this Fuel"
     AttemptsOut cap -> "out of attempts, all " <> tshow cap <> " used"
-
-{- | The slice's worker's closing message, if it left one, when it ended
-with no hand-back recorded while the run still counts it running: a stop
-or a hand-back recorded since ends its attempt, so the flag clears.
--}
-handbackMissing ::
-    Map SliceId (Maybe Text) -> SliceId -> Standing -> Maybe (Maybe Text)
-handbackMissing unreported slice = \case
-    RunsLive -> Map.lookup slice unreported
-    RunsStale -> Map.lookup slice unreported
-    MergedAt _ -> Nothing
-    Built -> Nothing
-    Waits _ -> Nothing
-    Sendable _ -> Nothing
-    Spent _ -> Nothing
 
 {- | A worker's closing message, its first line cut short: the lead reads
 whether it is the report before it pipes it in.
