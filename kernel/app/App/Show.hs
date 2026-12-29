@@ -17,7 +17,6 @@ module App.Show (
     workerBegin,
     rejoinBrief,
     beginText,
-    beginExpected,
     forkedFlowOf,
     minutesSince,
     stallLine,
@@ -26,7 +25,6 @@ module App.Show (
 
 import App.Command (briefCommand, noteLines, pathWord)
 import App.Next (
-    Expected (RunsState),
     factLines,
     missedShown,
     missedStepHook,
@@ -703,27 +701,6 @@ beginText steps run = \case
             Left _ -> ""
         Nothing -> ""
     printedBy command = "state: this worker's brief is printed by `" <> command <> "`.\n"
-
-{- | The first call 'beginText' states, where it states one, as a dry run
-holds a model's first call to it: a lead's and a lead skill's @state init@,
-A worker states none: its brief is the prompt's, whose first step is its
-role's prose. A job's brief past 'contextCap' names its @state brief@ line,
-but its size is not known here: no expectation for it.
--}
-beginExpected :: Maybe WorkerBegin -> Begin -> Maybe Expected
-beginExpected begun = \case
-    SpawnedLead -> Just initRun
-    SpawnedWorker _ -> case begun of
-        Nothing -> Nothing
-        Just LeadsFork -> Just initRun
-        Just (Keeps _) -> Nothing
-        Just (Takes _) -> Nothing
-        Just (Continuing _) -> Nothing
-        Just Unresolved -> Nothing
-    TypedSkill _ _ -> Just initRun
-    CalledSkill _ -> Just initRun
-  where
-    initRun = RunsState "init"
 
 {- | The most a hook's context may hold, in UTF-16 code units: past it,
 Claude Code shows the model only a 2,000-character preview

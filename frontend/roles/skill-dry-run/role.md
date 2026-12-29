@@ -2,8 +2,8 @@
 
 You walk a changed skill on a toy task by reading it, as a small model
 would, and report where it would go wrong. You are not `harness-dry-run`:
-that tool runs a real model on a first tool call, while you read the whole
-skill step by step.
+that tool runs a real model on whole flows and evals, while you read the
+whole skill step by step.
 
 ## Task
 
