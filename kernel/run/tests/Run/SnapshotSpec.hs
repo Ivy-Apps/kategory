@@ -80,12 +80,16 @@ spec = describe "event payload corpus" $ do
             `shouldBe` ([], [])
 
     it "asks no fixture of a dropped version, under its scoped name either" $
-        let dropped = [Dropped (DropReason "its verdicts named no id")]
-            table = shipped {upcasters = Map.insert "pick.final" dropped shipped.upcasters}
-         in Map.keys (Map.difference fixtures (fixturesOf table))
-                `shouldBe` [ "golden/events/pick.final/v1.json"
-                           , "golden/events/security/pick.final/v1.json"
-                           ]
+        letGoBy "pick.final"
+            `shouldBe` [ "golden/events/pick.final/v1.json"
+                       , "golden/events/security/pick.final/v1.json"
+                       ]
+
+    it "asks no fixture of an old name whose version 1 is dropped" $
+        letGoBy "hard_stop_crossed"
+            `shouldBe` [ "golden/events/context_warned/v1.json"
+                       , "golden/events/hard_stop_crossed/v1.json"
+                       ]
 
     -- A repeated name would shadow its first decoder without a warning.
     it "names each live event type once" $
@@ -118,6 +122,13 @@ spec = describe "event payload corpus" $ do
                 ("if the shape is new, append to " <> frozenFile <> ":\n" <> caseLine e)
             Set.toList (Set.difference (shapes e) frozen) === []
 
+-- | The fixtures no longer asked for once version 1 of this type is dropped.
+letGoBy :: Text -> [FilePath]
+letGoBy name = Map.keys (Map.difference fixtures (fixturesOf dropped))
+  where
+    dropped = shipped {upcasters = Map.insert name [Dropped why] shipped.upcasters}
+    why = DropReason "its shape held no owner"
+
 {- | One type and version the kernel reads: a live type at one of its
 versions, an old name read as another, or a type that left the domain.
 -}
@@ -133,7 +144,10 @@ liveNames = eventNames <> Map.keys outcomeParsers
 catalogue :: Upcasts -> [Entry]
 catalogue upcasts =
     [Live name version | (name, version) <- live, not (dropped name version)]
-        <> [Alias old new | (old, new) <- Map.toList upcasts.aliases]
+        <> [ Alias old new
+           | (old, new) <- Map.toList upcasts.aliases
+           , not (dropped new 1) -- An old name's rows are at version 1.
+           ]
         <> map Retired (Set.toList upcasts.retired)
   where
     live =
