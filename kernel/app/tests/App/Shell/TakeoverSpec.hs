@@ -73,8 +73,9 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         run <- longRun world
         first <- called world ["init", "--resume", run]
         rest <- replicateM 2 (called world ["next"])
-        let printed = Text.concat . filter (Text.isInfixOf "nnnn") . concat $ first : rest
-        Text.count "n" printed `shouldBe` 40000
+        let noteIn = Text.length . Text.takeWhileEnd (== 'n')
+        sum (map noteIn (filter ("nnnn" `Text.isSuffixOf`) (concat (first : rest))))
+            `shouldBe` 40000
 
     it "leaves the successor its pages, whatever its predecessor runs" $ \world -> do
         run <- longRun world

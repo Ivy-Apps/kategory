@@ -507,7 +507,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 out <- called world ["resume"]
 
                 map (Text.takeWhile (/= ' ')) (titlesOf out)
-                    `shouldBe` ["page", "Your", "resume", "take"]
+                    `shouldBe` ["page", "resume", "take"]
                         <> ["handover", "next:", "since", "where:", "open", "state"]
 
     it "prints the brief a spawned lead was spawned with as its run's goal" $ \world -> do
@@ -851,9 +851,9 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
         it "prints a packet that fits one page with no page line and no last line" $ \world -> do
             run <- startedRun world
-            paged <- called world ["resume"]
             takeover <- called world ["init", "--resume", run]
-            -- A takeover's packet is the same one, but for how to take the run over.
+            -- Its packet is the one at its own line, 2, but for how to take the run over.
+            paged <- called world ["resume", "--page", "1@2"]
             filter (not . Text.isPrefixOf "take over: ") paged
                 `shouldBe` dropWhileEnd (startsWithAny ["run ", "cd "]) (drop 2 takeover)
             filter (startsWithAny ["page ", "this is the last page"]) paged `shouldBe` []
@@ -989,7 +989,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
         dropWhileEnd Text.null
             . takeWhile (not . startsWithAny ["fix: ", "How to load:"])
             . linesFrom "handover "
-    runOfHeader = map (Text.takeWhile (/= ',')) . take 1 . drop 1
+    runOfHeader = map (Text.takeWhile (/= ',')) . take 1
     noteLines = filter ("note \"traps\"" `Text.isInfixOf`)
     handover = reviewedHandover "s"
     sinceLines =
