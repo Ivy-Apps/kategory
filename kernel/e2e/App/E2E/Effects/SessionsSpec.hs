@@ -17,7 +17,13 @@ import Effectful (runEff)
 import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Data.Stored.Event (Address (..))
+import Processes.Chief.Api (
+    Activity (..),
+    Address (..),
+    Listing (..),
+    LiveSession (..),
+    LiveSessions (..),
+ )
 import Processes.Chief.Effects.Impl.Sessions (runSessionsIO)
 import Processes.Chief.Effects.Sessions (
     Reach (..),
@@ -25,12 +31,6 @@ import Processes.Chief.Effects.Sessions (
     liveSessions,
     sessionReach,
     sessionState,
- )
-import Processes.Chief.Logic.LiveSessions (
-    Activity (..),
-    Listing (..),
-    LiveSession (..),
-    LiveSessions (..),
  )
 import Processes.Chief.Testlib.LineageGen (live, running)
 import Shared.Effects.Impl.FileSystem (runFileSystemIO)

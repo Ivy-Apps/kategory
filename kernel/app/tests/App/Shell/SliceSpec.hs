@@ -12,17 +12,15 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Engine.Graph.Step (SomeOutcome (..))
-import Facts.Review.Data.Stored.Step.Review (Outcome (FixDone), Sing (Fix))
-import Facts.Workgraph.Data.Stored.Slice (
+import Facts.Review.Api (Outcome (FixDone), Sing (Fix))
+import Facts.Workgraph.Api (
     Slice (..),
     SliceJob (..),
     SliceMove (SliceMerged),
+    WorkgraphEvent (SliceAdded, SliceChanged, SliceMoved),
  )
 import Run.Catalog (AnyOutcome (..), Layer (ReviewLayer))
-import Run.Event (
-    Envelope (..),
-    Event (SliceAdded, SliceChanged, SliceMoved, Took),
- )
+import Run.Event (Envelope (..), Event (OfWorkgraph, Took))
 import Shared.Stored.Fuel (Area (..))
 import Shared.Stored.Problem (Problem (..))
 import Shared.Stored.RequirementId (Version (..))
@@ -250,6 +248,22 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                 map (.job) . slicesLogged <$> logged world
                     `shouldReturn` [Builds, Fixes (Row (Label "A") :| [])]
 
+        describe "with two faults at once, a slice's change tells" $ do
+            it "the unknown requirement, before the job its worker fixed" $ \world -> do
+                drawnAndSent world
+                refused <- state world ["slice", "change", "s1", "--unmet", "R9"]
+
+                refused
+                    `shouldRefuseSaying` "state slice: R9 - the run has no requirement of this id"
+
+            it "the job its worker fixed, before the run's stop" $ \world -> do
+                drawnAndSent world
+                stopRun world
+                refused <- state world ["slice", "change", "s1", "--row", "A"]
+
+                refused
+                    `shouldRefuseSaying` "state slice: slice change s1 - a worker was sent to it, and this job takes a fixer: a slice keeps its worker's role once one was sent"
+
         it "log a stop once, the hook's first" $ \world -> do
             drawnAndSent world
             hookSucceeds world "stop" (stopCall "a1")
@@ -435,7 +449,9 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                                 <> range
                                 <> "': unknown revision or path not in the working tree."
                            ]
-            [counted | SliceMoved _ (SliceMerged _ counted) <- map (.event) events]
+            [ counted
+              | OfWorkgraph (SliceMoved _ (SliceMerged _ counted)) <- map (.event) events
+              ]
                 `shouldBe` [Nothing]
 
     describe "a fix round's slices at the pick" $ do
@@ -673,6 +689,7 @@ atSliceStep = Record ["fuel.set", "balanced"] : toSliceStep
 slicesLogged :: [Envelope] -> [Slice]
 slicesLogged events =
     concat
-        [ [s | SliceAdded s <- [e.event]] <> [s | SliceChanged s <- [e.event]]
+        [ [s | OfWorkgraph (SliceAdded s) <- [e.event]]
+            <> [s | OfWorkgraph (SliceChanged s) <- [e.event]]
         | e <- events
         ]

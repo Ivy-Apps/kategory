@@ -1,7 +1,7 @@
 {- | @state listener@: an OTLP/HTTP logs endpoint on 127.0.0.1, where Claude
 Code exports each model request; each lands one @otel@ row in the run store.
-"Processes.Hooks.Workflows.Listener" decides each answer. Each batch opens the store
-refusing stale projections ('App.Store.Log.appendedIO'): a binary a newer kernel replaced
+"Processes.Hooks.Logic.Listener" decides each answer. Each batch opens the store
+refusing stale projections ('App.Effects.Impl.Log.appendedIO'): a binary a newer kernel replaced
 answers 503 and stops, and its next start runs the new one.
 -}
 module Processes.Hooks.Effects.Listener (
@@ -16,7 +16,7 @@ import Effectful (Dispatch (Dynamic), DispatchOf, Eff, Effect, (:>))
 import Effectful.Dispatch.Dynamic (send)
 import Effectful.Exception (IOException)
 import Engine.Store.Open (OpenRefusal)
-import Processes.Hooks.Workflows.Listener (Port)
+import Processes.Hooks.Data.Derived.Port (Port)
 
 data Listener :: Effect where
     -- | Serves until it stops, and says why.

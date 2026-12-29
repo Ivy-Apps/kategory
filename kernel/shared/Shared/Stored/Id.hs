@@ -3,7 +3,6 @@ the events carry, such as "Facts.Questions.Data.Stored.Question", can name a run
 -}
 module Shared.Stored.Id (
     RunId,
-    TaskId (..),
     TaskRef (..),
     SliceId,
     sliceIdText,
@@ -16,7 +15,6 @@ module Shared.Stored.Id (
     seamsShard,
     SessionId (..),
     parseSessionId,
-    newSessionId,
     sessionText,
     AgentId (..),
     Key (..),
@@ -33,21 +31,15 @@ module Shared.Stored.Id (
     eventIdText,
     parseEventId,
     Digest (..),
-    digestOf,
 ) where
 
-import Data.Bits (xor, (.&.), (.|.))
-import Data.ByteString qualified as BS
 import Data.Char (isSpace)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
 import Data.Text.Read (decimal)
-import Data.Word (Word64, Word8)
-import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Shared.Stored.StepArtifact (TaskId (..), nonNone)
-import Shared.Stored.Words (breaksLine, hexText, tshow)
+import Shared.Stored.Words (breaksLine, tshow)
 
 {- | Short and random, set by @init@; one log holds one run. Built only by
 'parseRunId'.
@@ -134,23 +126,6 @@ newtype SessionId = SessionId Text
 parseSessionId :: Text -> Maybe SessionId
 parseSessionId raw = if Text.null raw then Nothing else Just (SessionId raw)
 
-{- | The id of a session the kernel starts, from 16 random bytes: a UUID
-version 4, lowercase (RFC 9562 4), its version and variant bits set over
-theirs (5.4).
--}
-newSessionId :: BS.ByteString -> SessionId
-newSessionId random =
-    SessionId . Text.intercalate "-" $
-        [ hexText . take size . drop start $ marked
-        | (start, size) <- [(0, 4), (4, 2), (6, 2), (8, 2), (10, 6)]
-        ]
-  where
-    marked = zipWith mark [0 :: Int ..] (BS.unpack random)
-    mark at byte = case at of
-        6 -> 0x40 .|. (byte .&. 0x0f)
-        8 -> 0x80 .|. (byte .&. 0x3f)
-        _ -> byte
-
 sessionText :: SessionId -> Text
 sessionText (SessionId raw) = raw
 
@@ -215,22 +190,6 @@ data EventId = Numbered RunId Natural | Hashed Digest
 -- | A hook record's content hash, hex.
 newtype Digest = Digest Text
     deriving stock (Eq, Ord, Show)
-
-{- | The digest of these parts: FNV-1a 64 (RFC 9923), over their UTF-8 joined
-by NUL, as 16 lowercase hex digits, zero padded. A dedupe key, no security.
--}
-digestOf :: [Text] -> Digest
-digestOf =
-    Digest
-        . Text.justifyRight 16 '0'
-        . Text.pack
-        . (`showHex` "")
-        . BS.foldl' step 0xcbf29ce484222325
-        . encodeUtf8
-        . Text.intercalate "\0"
-  where
-    step :: Word64 -> Word8 -> Word64
-    step hash byte = (hash `xor` fromIntegral byte) * 0x100000001b3
 
 -- | A CLI record's id is @<run>:<seq>@, a hook record's @h:<hash>@.
 eventIdText :: EventId -> Text

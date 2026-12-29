@@ -31,6 +31,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Codec (handoverReasonText)
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Store.Column (runIdValue)
 import Engine.Store.Projection (Projection (..), enumIn, enumLiteral, spellings)
 import Engine.Store.Table (
@@ -44,13 +45,14 @@ import Engine.Store.Table (
     strictTable,
     uniqueOn,
  )
-import Facts.Notes.Data.Stored.Stopgap (
+import Facts.Notes.Api (
+    NoteEvent (..),
     Stopgap (..),
     StopgapAt (..),
     stopgapKeyText,
  )
 import Numeric.Natural (Natural)
-import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Handover.Api (Handover (..))
 import Run.Event (Envelope (..), Event (..), labelsOf)
 import Run.State (RunState (..))
 import Shared.Json (jsonText)
@@ -65,7 +67,7 @@ import Shared.Stored.Artifact (
     uriText,
     urlKindText,
  )
-import Shared.Stored.IJson (ijsonValue)
+import Shared.Stored.Codec (ijsonValue)
 import Shared.Stored.Id (RunId, SpanId (..), TaskRef (..))
 import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (nonBlankText, taskIdText)
@@ -91,8 +93,8 @@ rows trace =
     lines' = toList (fmap fst trace)
     final = snd (NonEmpty.last trace)
     lineRows e = case e.event of
-        Noted topic text _ logged -> [noteInsert (NoteRow e.run e.seq topic text (tierAt e.seq logged))]
-        ArtifactLogged artifact source span' _ logged ->
+        OfNote (Noted topic text _ logged) -> [noteInsert (NoteRow e.run e.seq topic text (tierAt e.seq logged))]
+        OfNote (ArtifactLogged artifact source span' _ logged) ->
             [ artifactInsert
                 ( ArtifactRow
                     e.run
@@ -112,8 +114,8 @@ rows trace =
     -- The line's latest tier in the final state, else the one it was logged at.
     tierAt n logged = fromMaybe logged (Map.lookup n final.tiers)
     -- A void drops the line an artifact names as its source or span: the row names none.
-    registered = Set.fromList [e.seq | e <- lines', ArtifactLogged {} <- [e.event]]
-    started = Set.fromList [e.seq | e <- lines', SpanStarted _ <- [e.event]]
+    registered = Set.fromList [e.seq | e <- lines', OfNote ArtifactLogged {} <- [e.event]]
+    started = Set.fromList [e.seq | e <- lines', OfEngine (SpanStarted _) <- [e.event]]
 
 -- | A note, by the seq of its line, at its latest tier.
 data NoteRow = NoteRow

@@ -1,21 +1,30 @@
 module App.ShellSpec (spec) where
 
 import App.Command (Command (OnRun), RunCommand (Record), parseCommand)
-import App.Shell (recordedEvent, storeDurability)
+import App.Shell.PlanOf (recordedEvent)
+import App.Shell.Program (storeDurability)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Store.Effects.Impl.Connection (Durability (..))
 import Engine.Testlib.ChildGen (childOf)
+import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
+import Facts.Notes.Api (NoteEvent (..), StopgapAt (..))
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
+import Facts.Questions.Api (Need (..), QuestionEvent (..))
+import Facts.Workgraph.Api (
+    EpicMove (..),
+    Outcome (BreakdownDone),
+    TaskState (..),
+    WorkgraphEvent (..),
+    engineers,
+ )
 import Hedgehog (Gen, annotateShow, cover, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -25,8 +34,22 @@ import Run.State (RunState (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (loadSteps, replayedOn, tenXGraph)
+import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Fuel (Fuel (Balanced))
-import Shared.Stored.StepArtifact (taskIdText)
+import Shared.Stored.Id (TaskRef (..))
+import Shared.Stored.StepArtifact (
+    Base (..),
+    Branch (..),
+    BreakdownTasks (..),
+    Repo (..),
+    RunFlow (..),
+    Sha (..),
+    Task (..),
+    TaskId (..),
+    Url (..),
+    taskIdText,
+    taskList,
+ )
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
 import Shared.Testlib.Spelled (ijson, listedOf, runId, titled)
 import Shared.Testlib.TaskFixtures (plainTask, taskAddArgs)
@@ -56,11 +79,11 @@ spec = describe "App.Shell" $ do
             let listed = taskList tasks
                 -- Its tasks added at the breakdown step, from seq n on, then the plan closed.
                 brokenAt n added =
-                    [TaskAdded n task | task <- added]
+                    [OfWorkgraph (TaskAdded n task) | task <- added]
                         <> [stepTook (BreakdownDone engineers TasksAdded)]
                 -- Each epic a base names is opened before the breakdown.
                 opens =
-                    [ EpicMoved epic (Opens (Repo "o" "r") (Branch "epic"))
+                    [ OfWorkgraph (EpicMoved epic (Opens (Repo "o" "r") (Branch "epic")))
                     | epic <- nubOrd [epic | OnEpic epic <- map (.base) listed]
                     ]
                 -- The first breakdown's seq: the start is seq 0, then the Fuel, the epics, the gaps and the override.
@@ -73,11 +96,12 @@ spec = describe "App.Shell" $ do
                     replayed
                         ( [fuelSet Balanced]
                             <> opens
-                            <> replicate gaps (Gapped (bareGap "a gap"))
-                            <> [Overridden (StateName "breakdown") "agreed"]
+                            <> replicate gaps (OfGap (Gapped (bareGap "a gap")))
+                            <> [OfEngine (Overridden (StateName "breakdown") "agreed")]
                             <> brokenAt first listed
                             <> concat
-                                [ Overridden (StateName "breakdown") "re-plan" : brokenAt newest newestTasks
+                                [ OfEngine (Overridden (StateName "breakdown") "re-plan")
+                                    : brokenAt newest newestTasks
                                 | again
                                 ]
                         )
@@ -92,18 +116,20 @@ spec = describe "App.Shell" $ do
             steps
             ( replayed
                 [ fuelSet Balanced
-                , Overridden (StateName "breakdown") "agreed"
+                , OfEngine (Overridden (StateName "breakdown") "agreed")
                 , stepTook (BreakdownDone engineers (listedOf (plainTask "t1" [] :| [])))
-                , Spawned (childOf "c1" "t1")
+                , OfWorkgraph (Spawned (childOf "c1" "t1"))
                 ]
             )
             ["record", "resumed", "c1"]
-            `shouldBe` Just (Resumed (runId "c1") (Just (TaskRef (TaskId "t1") 1)))
+            `shouldBe` Just (OfWorkgraph (Resumed (runId "c1") (Just (TaskRef (TaskId "t1") 1))))
 
 -- | A 10x run of these events after its start, at seq 0.
 replayed :: [Event] -> RunState
 replayed =
-    replayedOn tenXGraph . logOf . (Started start {Event.flow = Leads TenX} :|)
+    replayedOn tenXGraph
+        . logOf
+        . (OfEngine (Started start {Event.flow = Leads TenX}) :|)
 
 -- | The event @state <argv>@ records; none when refused.
 recordedIn :: Steps -> RunState -> [Text] -> Maybe Event
@@ -127,31 +153,36 @@ the breakdown that holds the task.
 genRecording :: Task -> Gen ([Text], Natural -> Event)
 genRecording task =
     Gen.element
-        [ (["record", "spawning", name], Spawning . ref)
-        , (["record", "held", name, url], \n -> Held (ref n) (Url url))
-        , (["record", "acted", name, url], \n -> ActedOn (ref n) (Url url))
+        [ (["record", "spawning", name], OfWorkgraph . Spawning . ref)
+        , (["record", "held", name, url], \n -> OfWorkgraph (Held (ref n) (Url url)))
+        , (["record", "acted", name, url], \n -> OfWorkgraph (ActedOn (ref n) (Url url)))
         ,
             ( ["record", "task", name, "merged", url]
-            , \n -> TaskMoved (ref n) (Merged (Url url))
+            , \n -> OfWorkgraph (TaskMoved (ref n) (Merged (Url url)))
             )
         ,
             ( ["record", "task", name, "parked", "not", "needed"]
-            , \n -> TaskMoved (ref n) (Parked "not needed" Nothing)
+            , \n -> OfWorkgraph (TaskMoved (ref n) (Parked "not needed" Nothing))
             )
-        , (taskAddArgs fix, (`TaskAdded` fix))
-        , (["record", "task", "head", name, sha], \n -> TaskHead (ref n) (Sha sha))
+        , (taskAddArgs fix, OfWorkgraph . (`TaskAdded` fix))
+        ,
+            ( ["record", "task", "head", name, sha]
+            , \n -> OfWorkgraph (TaskHead (ref n) (Sha sha))
+            )
         ,
             ( ["record", "task", name, "delivered", url]
-            , \n -> TaskMoved (ref n) (Delivered (Url url))
+            , \n -> OfWorkgraph (TaskMoved (ref n) (Delivered (Url url)))
             )
         ,
             ( ["task", "change", name, "--base", "on_default"]
-            , (`TaskChanged` task {Artifact.base = OnDefault})
+            , OfWorkgraph . (`TaskChanged` task {Artifact.base = OnDefault})
             )
-        , (["task", "drop", name], TaskDropped . ref)
+        , (["task", "drop", name], OfWorkgraph . TaskDropped . ref)
         ,
             ( ["record", "user_needed", "add", "the", "key", "--blocks", name]
-            , \n -> UserNeeded (Need (titled "add the key") (Set.singleton (ref n)) Nothing)
+            , \n ->
+                OfQuestion
+                    (UserNeeded (Need (titled "add the key") (Set.singleton (ref n)) Nothing))
             )
         ,
             (
@@ -165,10 +196,12 @@ genRecording task =
                 , "restack"
                 ]
             , \n ->
-                StopgapSet
-                    (StopgapAt (Just (ref n)) (stopgapKey "deploy.window"))
-                    (ijson "1")
-                    (titled "restack")
+                OfNote
+                    ( StopgapSet
+                        (StopgapAt (Just (ref n)) (stopgapKey "deploy.window"))
+                        (ijson "1")
+                        (titled "restack")
+                    )
             )
         ]
   where

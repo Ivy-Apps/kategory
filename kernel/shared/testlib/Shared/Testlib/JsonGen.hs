@@ -16,7 +16,7 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Shared.Stored.IJson (IJson, ijsonOf)
+import Shared.Stored.Codec (IJson, ijsonOf)
 import Shared.Testlib.TextGen (genText)
 
 -- | Any JSON value, its numbers at the edges of I-JSON's integers.

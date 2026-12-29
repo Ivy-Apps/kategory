@@ -4,30 +4,27 @@ one JSON object the launcher acts on. The launcher checks the folder and that
 none is open, and starts it.
 -}
 module Processes.Chief.Logic.ChiefAdmin (
-    Ask (..),
+    AdminAsk (..),
     Opening,
     parseOpening,
     Start (..),
-    startJson,
     Refusal (..),
     admitted,
 ) where
 
 import Control.Monad (guard)
-import Data.Aeson (Value, object, (.=))
 import Data.Bifunctor (first)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Notes.Data.Stored.Instruction (Instruction (..))
+import Facts.Notes.Api (Instruction (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.ChiefStart (
     Prompt,
     PromptTooLong,
     bounded,
-    promptText,
     usersWords,
  )
 import Shared.Stored.Id (
@@ -35,12 +32,11 @@ import Shared.Stored.Id (
     RunId,
     SessionId,
     eventRefText,
-    sessionText,
  )
 import Shared.Stored.Text (Verbatim, parseVerbatim, verbatimText)
 
 -- | What chief asks for: the seq of the user's line in its run, and the words the session starts with.
-data Ask = Ask {order :: Natural, opening :: Opening}
+data AdminAsk = AdminAsk {order :: Natural, opening :: Opening}
     deriving stock (Eq, Show)
 
 -- | The first words of the session, chief's own. Built by 'parseOpening' alone.
@@ -62,15 +58,6 @@ data Start = Start
     }
     deriving stock (Eq, Show)
 
--- | The start as the launcher reads it, every key always there.
-startJson :: Start -> Value
-startJson start =
-    object
-        [ "session" .= sessionText start.session
-        , "order" .= eventRefText start.order
-        , "prompt" .= promptText start.prompt
-        ]
-
 data Refusal
     = -- | No instruction in force has this seq.
       NotInForce EventRef
@@ -82,7 +69,11 @@ of instruction passes: whether its words ask for the session is chief's to
 judge.
 -}
 admitted ::
-    SessionId -> RunId -> Map Natural Instruction -> Ask -> Either Refusal Start
+    SessionId ->
+    RunId ->
+    Map Natural Instruction ->
+    AdminAsk ->
+    Either Refusal Start
 admitted session run inForce ask = do
     instruction <-
         maybe (Left (NotInForce order)) Right (Map.lookup ask.order inForce)

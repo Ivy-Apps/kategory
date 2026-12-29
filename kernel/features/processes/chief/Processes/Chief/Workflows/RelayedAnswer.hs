@@ -15,14 +15,6 @@ module Processes.Chief.Workflows.RelayedAnswer (
     refusedBelow,
 ) where
 
-import App.Command (
-    Exit (BadInput),
-    Failure (..),
-    questionInRun,
-    relayForm,
-    relayOtherForm,
- )
-import App.Show (quoted)
 import Control.Applicative ((<|>))
 import Control.Monad (unless)
 import Data.Bifunctor (first)
@@ -36,12 +28,14 @@ import Data.Maybe (isJust, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Child (Stop (..), StopCause (..))
-import Engine.Run.Stored.Event (Start (..))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asking (..))
-import Facts.Questions.Data.Stored.Question (
+import Engine.Run.Stored.Event (EngineEvent (Voided), Start (..))
+import Facts.Questions.Api (
     Above (TheUser),
+    Asking (..),
+    Pending (..),
     Question (..),
+    QuestionEvent (Answered),
+    Waits (..),
     deliver,
     replyWords,
  )
@@ -50,18 +44,20 @@ import Processes.Chief.Logic.RelayedAnswer (askingOf)
 import Processes.Chief.Logic.Waiting (Askable (..), Root (..), Typed (..))
 import Processes.Chief.Logic.Waiting qualified as Waiting
 import Run.Commands (
-    Slot (AnswerSlot, WhySlot),
-    commented,
+    questionInRun,
+    relayForm,
+    relayOtherForm,
     reopenInit,
     reviveForm,
-    slot,
-    slotName,
  )
-import Run.Event (Envelope (..), Event (Answered, Voided))
+import Run.Event (Envelope (..), Event (OfEngine, OfQuestion))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.State (RunState (..), pendingAt)
 import Run.State qualified as State
+import Shared.Console (Exit (BadInput), Failure (..))
+import Shared.FixLine (Slot (AnswerSlot, WhySlot), commented, slot, slotName)
+import Shared.Show (quoted)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (..))
@@ -218,10 +214,12 @@ recordedLine relay after events = did <> toQuestion <> aside <> "\n"
   where
     (did, aside)
         | null events = ("recorded already: ", "")
-        | not (null [() | Answered {} <- events]) =
+        | not (null [() | OfQuestion Answered {} <- events]) =
             ( "answered: "
             , -- Only chief's own answer is ever voided for the user's.
-              if null [() | Voided {} <- events] then "" else ", replacing chief's own answer"
+              if null [() | OfEngine Voided {} <- events]
+                then ""
+                else ", replacing chief's own answer"
             )
         | otherwise =
             ( "told the agent: "

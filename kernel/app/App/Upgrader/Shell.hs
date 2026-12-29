@@ -14,7 +14,8 @@ Prints one line per problem; exit 0 with none, 1 with any.
 -}
 module App.Upgrader.Shell (runDetect, runScrub, runAdrCheck) where
 
-import App.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
+import App.Cli (decodePath, exitNumber, exitWithLine, readProcessBytes, setUtf8)
+import App.Upgrader.Tools (ghAnswer, gitleaksArgs, gitleaksSpans)
 import Control.Exception (
     IOException,
     SomeAsyncException,
@@ -42,34 +43,33 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8', decodeUtf8Lenient, encodeUtf8)
 import Data.Text.IO qualified as TextIO
-import Flows.Upgrader.Logic.Adr (checkAdrs, renderProblem)
-import Flows.Upgrader.Logic.Detect (detect, render, wantsContent)
-import Flows.Upgrader.Logic.Detect.Item (adrDirs)
-import Flows.Upgrader.Logic.Detect.Marker (
-    RepoPath,
-    Tree,
-    repoPath,
-    toFilePath,
-    treeFrom,
- )
-import Flows.Upgrader.Logic.Scrub (
+import Flows.Upgrader.Api (
     Context (..),
     DenyWord,
     HostName (..),
     RepoName,
+    RepoPath,
     Scrubbed (..),
     Span,
+    Tree,
     UserName (..),
     Visibility,
-    ghAnswer,
+    adrDirs,
+    checkAdrs,
+    detect,
     parseDenyFile,
     parseRepoName,
+    render,
     renderHit,
+    renderProblem,
     repoCandidates,
     repoNameText,
+    repoPath,
     scrub,
+    toFilePath,
+    treeFrom,
+    wantsContent,
  )
-import Flows.Upgrader.Logic.Scrub.Gitleaks (gitleaksArgs, gitleaksSpans)
 import System.Directory (doesDirectoryExist, listDirectory, pathIsSymbolicLink)
 import System.Environment (getArgs, getEnvironment)
 import System.Exit (ExitCode (..), exitWith)
@@ -277,7 +277,7 @@ runGitleaks body = withSystemTempDirectory "upgrader-scrub" $ \dir -> do
             (proc "gitleaks" gitleaksArgs) {cwd = Just dir, env = Just env}
             (encodeUtf8 body)
     -- Its stderr is left out: a log line might quote the body.
-    pure (gitleaksSpans body exit report)
+    pure (gitleaksSpans body (exitNumber exit) report)
 
 {- | @gh repo view github.com/<owner/name> --json visibility@. The host is
 named so a @GH_HOST@ of an enterprise server cannot answer for github.com;
@@ -300,7 +300,7 @@ askGh name = do
                 { env = Just env
                 }
             ""
-    pure (ghAnswer exit out err)
+    pure (ghAnswer (exitNumber exit) out err)
 
 environmentWithout :: [String] -> IO [(String, String)]
 environmentWithout names =

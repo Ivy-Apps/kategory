@@ -18,9 +18,10 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
-import Engine.Graph.Flow (roleText)
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Run.Codec (tokenWordName)
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
     Harness (..),
@@ -75,20 +76,21 @@ rows trace =
             (Map.lookup (SpanId e.seq) ends)
         )
     | e <- lines'
-    , SpanStarted start <- [e.event]
+    , OfEngine (SpanStarted start) <- [e.event]
     ]
   where
     lines' = map fst (toList trace)
     -- A void drops the line a span names as its parent: the row names none.
-    started = Set.fromList [e.seq | e <- lines', SpanStarted _ <- [e.event]]
+    started = Set.fromList [e.seq | e <- lines', OfEngine (SpanStarted _) <- [e.event]]
     -- The later of two keys wins in 'Map.fromList': the latest bind of a span.
     bounds =
-        Map.fromList [(bound, agent) | e <- lines', SpanBound bound agent <- [e.event]]
+        Map.fromList
+            [(bound, agent) | e <- lines', OfEngine (SpanBound bound agent) <- [e.event]]
     ends =
         Map.fromList
             [ (ended, SpanEnd e.ts ending response head')
             | e <- lines'
-            , SpanEnded ended ending response head' <- [e.event]
+            , OfEngine (SpanEnded ended ending response head') <- [e.event]
             ]
 
 {- | A span, by the seq of its @span_started@ line, the harness agent last

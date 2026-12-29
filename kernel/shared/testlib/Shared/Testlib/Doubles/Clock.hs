@@ -1,9 +1,14 @@
 -- | A fake clock: it stands still until a sleep moves it on by exactly the duration.
-module Shared.Testlib.Doubles.Clock (runClockFake) where
+module Shared.Testlib.Doubles.Clock (runClockFake, interceptingClock) where
 
 import Data.Time (UTCTime, addUTCTime, diffUTCTime)
-import Effectful (Eff)
-import Effectful.Dispatch.Dynamic (localSeqUnlift, reinterpret)
+import Effectful (Eff, (:>))
+import Effectful.Dispatch.Dynamic (
+    interpose,
+    localSeqUnlift,
+    passthrough,
+    reinterpret,
+ )
 import Effectful.State.Static.Local (get, modify, runState)
 import Shared.Effects.Clock (Clock (..))
 
@@ -17,3 +22,13 @@ runClockFake start = reinterpret (runState start) $ \env -> \case
         given <- localSeqUnlift env (\unlift -> unlift act)
         ended <- get
         pure (if diffUTCTime ended started > limit then Nothing else Just given)
+
+{- | The clock as this handler answers: it takes each call, and the clock
+below, to pass a call on to.
+-}
+interceptingClock ::
+    (Clock :> es) =>
+    (forall m b. (Clock m b -> Eff es b) -> Clock m b -> Eff es b) ->
+    Eff es a ->
+    Eff es a
+interceptingClock handler = interpose $ \env -> handler (passthrough env)

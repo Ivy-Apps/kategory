@@ -27,8 +27,9 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (SpanStart (..))
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
+import Facts.Questions.Api (Pending (..), Waits (..))
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
     Observation (..),
@@ -90,7 +91,7 @@ childEnded logged =
     listToMaybe
         [ ended
         | line <- fold (sinceArmed logged)
-        , SpanEnded ended _ _ _ <- [line.event]
+        , OfEngine (SpanEnded ended _ _ _) <- [line.event]
         , ended `elem` leadSpawned
         ]
   where

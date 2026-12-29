@@ -2,14 +2,14 @@
 ("Processes.Chief.View.Waiting"), then its time, its subject and its detail.
 -}
 module Processes.Chief.View.RenderActs (
-    row,
+    actRow,
     help,
 ) where
 
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Engine.Run.Stored.Event (AgentLaunch (..))
-import Facts.Questions.Data.Stored.Question (replyWords)
+import Facts.Questions.Api (replyWords)
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (
     ActCase (..),
@@ -38,8 +38,8 @@ import Shared.Stored.Text (Verbatim, oneLineText, verbatimText)
 import Shared.Stored.Words (timeText, tshow)
 
 -- | A line's cells.
-row :: Row -> [Maybe Text]
-row = \case
+actRow :: Row -> [Maybe Text]
+actRow = \case
     DeedRow at deed -> case deed of
         Answered given -> case given.by of
             UsersWords -> answered at given usersWords

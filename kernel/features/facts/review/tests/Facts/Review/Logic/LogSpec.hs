@@ -4,15 +4,27 @@ import Control.Monad (foldM, void)
 import Data.Containers.ListUtils (nubOrdOn)
 import Data.Foldable (for_)
 import Data.Functor ((<&>))
-import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, isNothing, mapMaybe)
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Concern (Concern (..))
+import Facts.Review.Data.Derived.ReviewLog (
+    Logged (..),
+    OrderedShard (..),
+    Remaining (..),
+    ReviewLog (..),
+    Triage (..),
+ )
+import Facts.Review.Data.Derived.ReviewLog qualified as ReviewLog (
+    ReviewLog (causes),
+ )
+import Facts.Review.Data.Derived.ReviewView (ReviewView (..), Skip (..))
+import Facts.Review.Data.Derived.Work (SlotEdit (PlantSlot))
 import Facts.Review.Data.Stored.BodyKind (BodyKind (..))
 import Facts.Review.Data.Stored.Cause qualified as Cause (
     Listing (..),
@@ -44,11 +56,6 @@ import Facts.Review.Data.Stored.Reviewer (
     ReviewerId (..),
  )
 import Facts.Review.Data.Stored.Reviewer qualified as Locked
-import Facts.Review.Data.Stored.Shard (
-    Shard (Shard, ports, scope),
-    ShardScope (TestsOnly),
- )
-import Facts.Review.Data.Stored.Shard qualified as ReviewLog (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..), placedSlot)
 import Facts.Review.Data.Stored.Source (
     Change (..),
@@ -60,23 +67,18 @@ import Facts.Review.Data.Stored.Source (
     SourceKind (..),
     SourceOrigin (..),
  )
+import Facts.Review.Data.Stored.Tier (DiffFacts (..), Tier (..), Tiered (..))
+import Facts.Review.Logic.Decide (planting)
 import Facts.Review.Logic.Log (
-    Logged (..),
-    OrderedShard (..),
-    ReadOf (..),
     Refusal (..),
-    Remaining (..),
-    ReviewLog (..),
     SlotStanding (..),
     Staffing (..),
-    Triage (..),
     causeOwned,
     concernDropped,
     concerned,
     covers,
     currentRound,
     decided,
-    deferrable,
     deferred,
     empty,
     freshFindingIds,
@@ -84,10 +86,7 @@ import Facts.Review.Logic.Log (
     gathered,
     hunks,
     judged,
-    maxShardFiles,
     openConcerns,
-    planHolds,
-    plannable,
     planned,
     raiseFrom,
     raised,
@@ -104,18 +103,9 @@ import Facts.Review.Logic.Log (
     toCover,
     toPlan,
     triaged,
-    unassigned,
     uncovered,
  )
-import Facts.Review.Logic.Log qualified as ReviewLog
-import Facts.Review.Logic.Seed (
-    DiffFacts (..),
-    Reach (..),
-    Tier (..),
-    Tiered (..),
-    shardsPerReviewer,
- )
-import Facts.Review.Logic.Skip (Skip (..))
+import Facts.Review.Logic.Seed (Reach (..), shardsPerReviewer)
 import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.Testlib.CauseGen (causeId, genOwner)
 import Facts.Review.Testlib.FindingGen (
@@ -141,14 +131,20 @@ import Facts.Review.Testlib.Fixtures (
     round',
     text,
  )
-import Facts.Review.Testlib.ShardGen (Split (..), genSplitRef, splitPlan)
-import Facts.Review.Testlib.SourceGen (genDiffFile)
-import Facts.Review.View.Render (ReviewView (..))
+import Facts.Review.Testlib.ShardGen (
+    Split (..),
+    changed,
+    diffOf,
+    genSplitRef,
+    planShard,
+    plannedAll,
+    splitPlan,
+    withIndex,
+ )
+import Facts.Review.Testlib.SourceGen (genDiffFile, genFiltered)
 import Hedgehog (Gen, annotateShow, assert, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Event (Event (ReviewerPlanted))
-import Run.Testlib.EditEvents (slotsPlanted)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.Fuel (Fuel (..))
@@ -296,8 +292,8 @@ spec = describe "Facts.Review.Logic.Log" $ do
                             `withIndex` map (changed . fileOf) ("seams" : ids)
                     slots =
                         [ placedSlot placed
-                        | ReviewerPlanted placed <-
-                            slotsPlanted (shardOrder log') [lockedOf lane] [] Work.empty
+                        | PlantSlot placed <-
+                            planting (shardOrder log') [lockedOf lane] [] Work.empty
                         ]
                     lefts = [files | slot <- slots, Remaining files <- [remaining slot log']]
                 cover 10 "a paired lane" (shardsPerReviewer lane == Paired)
@@ -594,19 +590,6 @@ spec = describe "Facts.Review.Logic.Log" $ do
                 , diffFile (path "src/Old.hs") Deleted Nothing []
                 ]
             log' = empty `withIndex` index
-        it "is taken for a file or directory covering a file a reviewer would read" $
-            map (`deferrable` log') [path "src/Api.hs", path "src"]
-                `shouldBe` [Right (), Right ()]
-
-        it
-            "is refused for a path covering only filtered, deleted or no files of the diff"
-            $ map
-                (`deferrable` log')
-                [path "gen", path "src/Old.hs", path "docs", path "sr"]
-                `shouldBe` map
-                    (Left . NothingToDefer . path)
-                    ["gen", "src/Old.hs", "docs", "sr"]
-
         it "is logged once: the same again is a no-op, another reason refused" $
             let once = deferred (path "src") (titled "a reason") log'
              in ( (once >>= deferred (path "src") (titled "a reason")) == once
@@ -691,142 +674,11 @@ spec = describe "Facts.Review.Logic.Log" $ do
              in shardDropped [onApi, onSeams] (shardId "seams") two
                     `shouldBe` Left (ShardReviewed (shardId "seams") (onSeams :| []))
 
-        it "law Partition: refused exactly when a file is in no shard, naming each one"
-            . hedgehog
-            $ do
-                areas <- forAll genAreas
-                overlap <- forAll Gen.bool
-                let files = foldMap (.files) areas
-                    entries = NonEmpty.fromList (foldMap assignedIn areas)
-                    -- The files the generator left in no shard, in the index's order.
-                    left =
-                        [ file.path
-                        | area <- areas
-                        , file <- area.files
-                        , isNothing file.filtered
-                        , not (isAssigned area.assignment file.path)
-                        ]
-                    shards = shardsOf overlap entries
-                    log' = plannedAll shards `withIndex` files
-                cover 10 "a file left out" (not (null left))
-                cover 10 "every file in a shard" (null left)
-                cover 5 "a left area's name extends an assigned one" (prefixTrap areas)
-                unassigned (toPlan log') shards === left
-                planHolds log'
-                    === maybe (Right ()) (Left . Unassigned) (nonEmpty left)
-
-        it "refuses an assigned path that covers no file of the diff" $
-            planHolds
-                ( plannedAll [planShard "api" ["src/Api.hs", "src/Gone.hs"]]
-                    `withIndex` [changed "src/Api.hs"]
-                )
-                `shouldBe` Left (Unmatched (path "src/Gone.hs" :| []))
-
-        it
-            "holds with no shard over a diff one reviewer reads whole, or with no diff index to cover"
-            $ ( planHolds (empty `withIndex` [changed "src/Api.hs"])
-              , planHolds (plannedAll [planShard "api" ["src/Gone.hs"]])
-              )
-                `shouldBe` (Right (), Right ())
-
-        it
-            "refuses no shard over more files to plan than one reviewer reads, naming them"
-            $ let filtered' = onFirst (\file -> file {filtered = Just Vendored}) overCap
-               in ( planHolds (empty `withIndex` overCap)
-                  , planHolds (empty `withIndex` filtered')
-                  , planHolds
-                        =<< deferred (path "src/F1.hs") (titled "a fixture") (empty `withIndex` overCap)
-                  )
-                    `shouldBe` ( Left (ShardTooLarge ReadWhole (NonEmpty.fromList (map (.path) overCap)))
-                               , Right ()
-                               , Right ()
-                               )
-
-        it
-            "law Seams: two or more shards hold seams, planned anywhere"
-            $ let index = [changed "src/Api.hs", changed "ui/App.tsx"]
-                  holds = planHolds . (`withIndex` index) . plannedAll
-                  api' = planShard "api" ["src"]
-                  ui = planShard "ui" ["ui"]
-               in map
-                    holds
-                    [ [planShard "api" ["src", "ui"]]
-                    , [api', ui]
-                    , [planShard "seams" ["src"], api', ui]
-                    , [api', ui, planShard "seams" ["src"]]
-                    ]
-                    `shouldBe` [ Right ()
-                               , Left (SeamsMissing (api' :| [ui]))
-                               , Right ()
-                               , Right ()
-                               ]
-
         it
             "orders the plan's shards in reverse id order, as the posted review lists them"
             $ (map (.ref) . NonEmpty.toList . shardOrder . plannedAll)
                 [planShard "api" ["src"], planShard "seams" ["src"], planShard "ui" ["ui"]]
                 `shouldBe` map (Planned . shardId) ["ui", "seams", "api"]
-
-        it "law: dropping any shard but seams keeps a plan that holds" . hedgehog $ do
-            count <- forAll (Gen.int (Range.linear 2 5))
-            dropped <- forAll (Gen.int (Range.linear 1 count))
-            let ids = ["s" <> tshow n | n <- [1 .. count]]
-                log' =
-                    plannedAll
-                        ([planShard id' ["src"] | id' <- ids] <> [planShard "seams" ["src"]])
-            (shardDropped [] (shardId ("s" <> tshow dropped)) log' >>= planHolds)
-                === Right ()
-
-        describe "a shard state shard add plans" $ do
-            let many' =
-                    (empty `withIndex` overCap)
-                        { plan = (plannedAll [planShard "api" ["lib"]]).plan
-                        }
-
-            it "refuses seams tests-only, and takes a named shard tests-only" $
-                let testsOnly id' = (planShard id' ["src/F1.hs"]) {scope = TestsOnly}
-                 in ( plannable onDisk (testsOnly "seams") many'
-                    , plannable onDisk (testsOnly "ui") many'
-                    )
-                        `shouldBe` (Left (SeamsTests (testsOnly "seams")), Right ())
-
-            it "refuses a shard covering more files of the diff than its cap, naming them" $
-                plannable onDisk (planShard "ui" ["src"]) many'
-                    `shouldBe` Left
-                        ( ShardTooLarge
-                            (ReadShard (planShard "ui" ["src"]))
-                            (NonEmpty.fromList (map (.path) overCap))
-                        )
-
-            it
-                "takes a shard at its cap, a filtered, deferred or deleted file left out of the count"
-                $ let ui = plannable onDisk (planShard "ui" ["src"])
-                      without mark = ui (empty `withIndex` onFirst mark overCap)
-                   in ( without (\file -> file {filtered = Just Generated})
-                      , without (\file -> file {change = Deleted})
-                      , ui
-                            =<< deferred (path "src/F1.hs") (titled "a fixture") (empty `withIndex` overCap)
-                      , ui empty
-                      )
-                        `shouldBe` (Right (), Right (), Right (), Right ())
-
-            it
-                "refuses a shard porting from a path neither on disk nor deleted, naming it, and takes the others"
-                $ let porting from = (planShard "ui" ["src/F1.hs"]) {ports = map path from}
-                      gone =
-                        empty
-                            `withIndex` [changed "src/F1.hs", (changed "old/Gone.hs") {change = Deleted}]
-                      onDisk' = (`elem` [path "lib/Kept.hs"])
-                   in ( plannable onDisk' (porting ["lib/Kept.hs", "old/Gone.hs", "old"]) gone
-                      , plannable onDisk' (porting ["lib/Kept.hs", "lib/Lost.hs"]) gone
-                      )
-                        `shouldBe` ( Right ()
-                                   , Left
-                                        ( PortsMissing
-                                            (porting ["lib/Kept.hs", "lib/Lost.hs"])
-                                            (path "lib/Lost.hs" :| [])
-                                        )
-                                   )
 
         it
             "law: a path normalises a trailing slash and refuses an empty, . or .. segment"
@@ -1246,141 +1098,9 @@ lockedOf = \case
     ScreamLane -> Scream
     TestsLane -> Locked.Tests
 
--- | A checkout holding every path a shard ports from.
-onDisk :: Path -> Bool
-onDisk = const True
-
--- | A shard planned under this id, assigning these paths.
-planShard :: Text -> [Text] -> Shard
-planShard id' assigned = shardOver id' (path <$> NonEmpty.fromList assigned)
-
-shardOver :: Text -> NonEmpty Path -> Shard
-shardOver id' assigned =
-    Shard
-        (shardId id')
-        (titled "a part of the diff")
-        (titled "its files change together")
-        assigned
-        []
-        []
-        ReviewLog.Whole
-
-plannedAll :: [Shard] -> ReviewLog
-plannedAll = fromRight' . foldM (flip planned) empty
-
--- | The log with the diff index of these files gathered.
-withIndex :: ReviewLog -> [DiffFile] -> ReviewLog
-withIndex log' files =
-    fromRight' . gathered Gathered (DiffIndex (diffOf files)) $ log'
-
 -- | The deferrals, logged in order.
 deferAll :: [(Path, NonBlank)] -> ReviewLog -> Either Refusal ReviewLog
 deferAll deferrals log' = foldM (\l (file, why) -> deferred file why l) log' deferrals
-
--- | One file more than a shard may cover: @src/F1.hs@, @src/F2.hs@ and on.
-overCap :: [DiffFile]
-overCap = [changed ("src/F" <> tshow n <> ".hs") | n <- [1 .. maxShardFiles + 1]]
-
--- | The files, the first one changed.
-onFirst :: (DiffFile -> DiffFile) -> [DiffFile] -> [DiffFile]
-onFirst change' files = map change' (take 1 files) <> drop 1 files
-
--- | A diff of these files, after no posted round.
-diffOf :: [DiffFile] -> Diff
-diffOf files =
-    Diff
-        { base = Nothing
-        , headSha = Nothing
-        , lastPosted = Nothing
-        , files
-        , lines = Nothing
-        }
-
-changed :: Text -> DiffFile
-changed file = diffFile (path file) Modified Nothing []
-
-{- | A directory of the diff and what the plan assigns of it: the directory,
-some of its files, or nothing.
--}
-data Area = Area {name :: Text, files :: [DiffFile], assignment :: Assignment}
-    deriving stock (Show)
-
-data Assignment = WholeDir | SomeFiles [Path] | Left'
-    deriving stock (Show)
-
-{- | One to four areas under distinct names, some a prefix of another
-(@src@, @src2@), each of one to three files, some filtered: the first area
-is always assigned whole, so every plan has a shard.
--}
-genAreas :: Gen [Area]
-genAreas = do
-    names <- Gen.subsequence ["srcx", "src2", "lib", "lib-old"]
-    traverse
-        area
-        (zip (const (pure WholeDir) : repeat genAssignment) ("src" : names))
-  where
-    area (assign, name) = do
-        count <- Gen.int (Range.linear 1 3)
-        files <- traverse (fileIn name) [1 .. count]
-        assignment <- assign files
-        pure (Area name files assignment)
-    fileIn name n =
-        diffFile (path (name <> "/f" <> tshow n <> ".hs")) Modified
-            <$> genFiltered
-            <*> pure []
-
--- | What the plan assigns of an area of these files.
-genAssignment :: [DiffFile] -> Gen Assignment
-genAssignment files =
-    Gen.choice
-        [ pure WholeDir
-        , SomeFiles . map (.path) <$> Gen.filter (not . null) (Gen.subsequence files)
-        , pure Left'
-        ]
-
--- | The paths the plan assigns of the area.
-assignedIn :: Area -> [Path]
-assignedIn area = case area.assignment of
-    WholeDir -> [path area.name]
-    SomeFiles paths -> paths
-    Left' -> []
-
--- | Whether the generator put the file in a shard, by what it drew: no cover rule recomputed.
-isAssigned :: Assignment -> Path -> Bool
-isAssigned assignment file = case assignment of
-    WholeDir -> True
-    SomeFiles paths -> file `elem` paths
-    Left' -> False
-
-{- | The entries split over one to three shards, the first entry in two when
-they overlap; two or more end with seams.
--}
-shardsOf :: Bool -> NonEmpty Path -> [Shard]
-shardsOf overlap entries = case mapMaybe nonEmpty parts of
-    [one] -> [shardOver "s0" one]
-    several ->
-        zipWith shardOver ids several
-            <> [shardOver "seams" (NonEmpty.head entries :| [])]
-  where
-    ids = ["s" <> tshow n | n <- [0 :: Int ..]]
-    parts =
-        [ [ entry
-          | (i, entry) <- zip [0 :: Int ..] (NonEmpty.toList entries)
-          , i `mod` 3 == k
-          ]
-            <> [NonEmpty.head entries | overlap, k == 1]
-        | k <- [0 .. 2]
-        ]
-
--- | Whether a left area's name has an assigned directory's name as its prefix.
-prefixTrap :: [Area] -> Bool
-prefixTrap areas =
-    or
-        [ dir.name `Text.isPrefixOf` left.name
-        | dir@Area {assignment = WholeDir} <- areas
-        , left@Area {assignment = Left'} <- areas
-        , dir.name /= left.name
-        ]
 
 -- | A path's segment: never empty, @.@ or @..@.
 genSegment :: Gen Text
@@ -1439,7 +1159,3 @@ genDeferrals :: [DiffFile] -> Gen [(Path, NonBlank)]
 genDeferrals files = do
     paths <- Gen.subsequence (map (.path) files <> [path "src", path "lib"])
     traverse (\p -> (,) p <$> genNonBlank) paths
-
--- | A file's filter: none as often as one, as a reviewer reads half the diff.
-genFiltered :: Gen (Maybe Filter)
-genFiltered = Gen.choice [pure Nothing, Just <$> Gen.enumBounded]

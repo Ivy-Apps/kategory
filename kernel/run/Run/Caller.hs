@@ -1,5 +1,5 @@
 {- | Which run a harness session speaks for, decided from the runs the store
-says it started or bound (@App.Store.Log.ofSession@): the fleet run it leads as
+says it started or bound (@App.Effects.Log.ofSession@): the fleet run it leads as
 chief ('chiefRun'), and the run a launched session started for itself
 ('ownRun').
 
@@ -24,10 +24,10 @@ import Data.Either (partitionEithers)
 import Data.List (sortOn)
 import Data.Maybe (fromMaybe)
 import Engine.Run.Stored.Child (Stop, StopCause)
-import Engine.Run.Stored.Event (Start (..))
+import Engine.Run.Stored.Event (EngineEvent (Started), Start (..))
 import Engine.Run.Stored.Principal (Principal (..))
 import Run.Claim (Claim (..), latestClaim)
-import Run.Event (Envelope (..), Event (Started))
+import Run.Event (Envelope (..), Event (OfEngine))
 import Run.Lifecycle (Standing (..))
 import Run.State (RunState (..), standingOf)
 import Shared.List (lastMaybe)
@@ -156,7 +156,7 @@ that session. A run it only bound, a child run and a later run are never it.
 -}
 ownRun :: SessionId -> [Either unread Envelope] -> OwnRun
 ownRun session = \case
-    Right Envelope {run, session = by, event = Started start} : later
+    Right Envelope {run, session = by, event = OfEngine (Started start)} : later
         | by == Just session, isUsers start.principal -> OwnRun run
         | otherwise -> ownRun session later
     -- No run's first event is another: read as one that does not read.

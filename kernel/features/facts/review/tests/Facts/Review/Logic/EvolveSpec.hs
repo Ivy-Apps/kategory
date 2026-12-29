@@ -1,21 +1,19 @@
 {- | A review run's reviewers: locked ones the kernel's rule seeds and no
 drop removes, group ones a regroup replaces under fresh ids, each slot's
-lifecycle off its workers, and its caps.
+lifecycle off its workers, and its caps; and what each of the review's
+events changes.
 -}
 module Facts.Review.Logic.EvolveSpec (spec) where
 
 import Control.Monad (foldM, (>=>))
 import Data.Bifunctor (first)
 import Data.Either (fromRight, isRight)
-import Data.Foldable (for_, toList)
+import Data.Foldable (toList)
 import Data.Function ((&))
-import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
-import Data.Ord (Down (..))
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Plan.Work (
     Ending (..),
     Refusal (..),
@@ -23,11 +21,30 @@ import Engine.Plan.Work (
     SpanRefusal (..),
  )
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Span (
     SpanEnding (..),
-    TokenWord (AwaitWord),
+    TokenWord (AwaitWord, ReadyWord),
     Told (..),
  )
+import Facts.Review.Data.Derived.Work (
+    ReviewState (..),
+    ReviewerWork,
+    SlotEdit (..),
+ )
+import Facts.Review.Data.Stored.BodyKind (BodyKind (PrBody))
+import Facts.Review.Data.Stored.Cause (LaneSlot (..), Listing (..), Owner (..))
+import Facts.Review.Data.Stored.Event (ReviewEvent (..))
+import Facts.Review.Data.Stored.Finding (
+    Category (Other),
+    ConcernId (..),
+    Decision (Kept),
+    Discard (..),
+    DiscardReason (Disputed),
+    Location (InFile),
+    Severity (..),
+ )
+import Facts.Review.Data.Stored.Raise (Raise (At), RaisedIn (ThisRound))
 import Facts.Review.Data.Stored.Reviewer (
     Depth (..),
     Lane (..),
@@ -40,7 +57,6 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Shard (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (
     Placed (..),
     ShardRef (WholeDiff),
@@ -51,41 +67,56 @@ import Facts.Review.Data.Stored.Slot (
     wholeDiff,
  )
 import Facts.Review.Data.Stored.Slot qualified as Slot
-import Facts.Review.Data.Stored.Source (SourceOrigin (..))
+import Facts.Review.Data.Stored.Source (Source (Body), SourceOrigin (..))
+import Facts.Review.Data.Stored.Tier (Tier (..))
+import Facts.Review.Data.Stored.Verification (
+    VerdictReason (..),
+    Verification (..),
+    VerifierGroup (..),
+ )
+import Facts.Review.Logic.Decide qualified as Decide
 import Facts.Review.Logic.Evolve (
     Duty (..),
-    Lifecycle (Done, Planned, Running),
-    PastCap (..),
-    Refusal (..),
-    ReviewerWork,
+    Lifecycle (Done, PlannedSlot, Running),
+    ReviewerRefusal (..),
  )
 import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log (OrderedShard (..))
-import Facts.Review.Logic.Seed (
-    GroupCount (..),
-    Reach (..),
-    Tier (..),
-    lockedReviewers,
-    shardsPerReviewer,
+import Facts.Review.Logic.Seed (GroupCount (..), lockedReviewers)
+import Facts.Review.Testlib.CauseGen (causeId)
+import Facts.Review.Testlib.Fixtures (
+    evolvedBy,
+    findingAt,
+    findingId,
+    no,
+    path,
+    round',
+    text,
+ )
+import Facts.Review.Testlib.Planted (
+    api,
+    g1,
+    gid,
+    group,
+    groupsTo,
+    planted,
+    planting,
+    r,
+    seams,
+    tests,
+    ui,
+    wholeOnly,
  )
 import Facts.Review.Testlib.ReviewerGen (genFacts, genReviewer, genTier)
-import Facts.Review.Testlib.ShardGen (genShardRef)
+import Facts.Review.Testlib.ShardGen (genShardRef, plannedShard)
 import Hedgehog (Gen, PropertyT, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Run.Event (Event (ReviewerDropped, ReviewerPlanted, Started))
-import Run.Fold (replay)
-import Run.State (Refusal (ReviewerRefused), RunState (..))
-import Run.State qualified as State
-import Run.Testlib.EditEvents (slotsPastCap, slotsPlanted)
-import Run.Testlib.LogLines (logOf, start)
-import Run.Testlib.RunGen (g)
 import Shared.Stored.Fuel (Fuel (..))
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.RequirementId (RequirementId)
-import Shared.Stored.Words (tshow)
-import Shared.Testlib.Spelled (fromRight', requirementId, shardId)
+import Shared.Stored.StepArtifact (Judgement (Met))
+import Shared.Testlib.Spelled (fromRight', shardId, titled)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -203,142 +234,6 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                     (zip [1 ..] [api, ui])
                 `shouldBe` Right [Slot tests api, Slot tests ui]
 
-        it
-            "plants a single lane on every shard and groups on seams"
-            $ let shards = allWhole (api :| [ui, seams])
-               in slotsPlanted shards [DataModel] [r 1 :| []] Work.empty
-                    `shouldBe` [ ReviewerPlanted (Placed (Locked DataModel) api)
-                               , ReviewerPlanted (Placed (Locked DataModel) ui)
-                               , ReviewerPlanted (Placed (Locked DataModel) seams)
-                               , ReviewerPlanted (Placed (group 1 [1]) seams)
-                               ]
-
-        it "plants groups on seams alone, wherever it sits" $
-            let shards = allWhole (seams :| [api, ui])
-             in [ placed.shard
-                | ReviewerPlanted placed@Placed {reviewer = Grouped _ _} <-
-                    slotsPlanted shards [Tests] [r 1 :| [], r 2 :| []] Work.empty
-                ]
-                    `shouldBe` [seams, seams]
-
-        it
-            "plants a paired lane on the first of two shards, seams and an odd last alone"
-            $ let shards = allWhole (api :| [ui, db, seams])
-               in slotsPlanted shards [HouseRules, DataModel] [] Work.empty
-                    `shouldBe` [ ReviewerPlanted (Placed (Locked HouseRules) api)
-                               , ReviewerPlanted (Placed (Locked DataModel) api)
-                               , ReviewerPlanted (Placed (Locked DataModel) ui)
-                               , ReviewerPlanted (Placed (Locked HouseRules) db)
-                               , ReviewerPlanted (Placed (Locked DataModel) db)
-                               , ReviewerPlanted (Placed (Locked HouseRules) seams)
-                               , ReviewerPlanted (Placed (Locked DataModel) seams)
-                               ]
-
-        it
-            "law: each lane's slots read every shard of a fresh plan once, a paired lane's two consecutive named ones or one, wherever seams sits"
-            . hedgehog
-            $ do
-                count <- forAll (Gen.int (Range.linear 0 9))
-                at <- forAll (Gen.int (Range.linear 0 count))
-                locked <- forAll genLocked
-                let named = namedShards count
-                    (before, after) = splitAt at named
-                    shards = NonEmpty.prependList before (seams :| after)
-                    order = toList shards
-                    placed =
-                        [ p
-                        | ReviewerPlanted p <-
-                            slotsPlanted (allWhole shards) locked [] Work.empty
-                        ]
-                    readsOf lane =
-                        [ toList (Slot.slotReads (shardsPerReviewer lane) order p.shard)
-                        | p <- placed
-                        , reviewerId p.reviewer == LaneId lane
-                        ]
-                cover 10 "a paired lane" (any ((== Paired) . shardsPerReviewer . laneOf) locked)
-                cover 10 "an odd count of named shards" (odd count)
-                cover 10 "seams between named shards" (at > 0 && at < count)
-                for_ (map laneOf locked) $ \lane -> do
-                    foldMap (filter (/= seams)) (readsOf lane) === named
-                    foldMap (filter (== seams)) (readsOf lane) === [seams]
-                    case shardsPerReviewer lane of
-                        Single -> map length (readsOf lane) === map (const 1) order
-                        Paired -> do
-                            length (readsOf lane) === (count + 1) `div` 2 + 1
-                            for_ (readsOf lane) $ \read' ->
-                                assert (read' == [seams] || seams `notElem` read')
-
-        it
-            "law: a plan with tests-only shards plants what the same plan all whole does, less the single lanes on the tests-only shards; paired lanes and groups alike"
-            . hedgehog
-            $ do
-                count <- forAll (Gen.int (Range.linear 1 6))
-                scopes <- forAll (Gen.list (Range.singleton count) Gen.enumBounded)
-                locked <- forAll genLocked
-                groups <- soloGroups <$> forAll (Gen.integral (Range.linear 0 2))
-                let named = namedShards count
-                    testsOnly = [shard | (shard, TestsOnly) <- zip named scopes]
-                    slotsOf scopes' =
-                        [ (p.reviewer, p.shard)
-                        | ReviewerPlanted p <-
-                            slotsPlanted
-                                (OrderedShard seams Whole :| zipWith OrderedShard named scopes')
-                                locked
-                                groups
-                                Work.empty
-                        ]
-                    singleOnTests (reviewer, shard) = case reviewer of
-                        Locked lane -> shardsPerReviewer (laneOf lane) == Single && shard `elem` testsOnly
-                        Grouped {} -> False
-                cover 10 "a tests-only shard" (not (null testsOnly))
-                cover 10 "a single lane" (any ((== Single) . shardsPerReviewer . laneOf) locked)
-                slotsOf scopes
-                    === filter (not . singleOnTests) (slotsOf (map (const Whole) scopes))
-
-        it "regroups on seams, dropping the live groups first" $
-            let shards = allWhole (api :| [seams])
-                held = planting [Placed (Locked Tests) api, Placed (group 1 [1]) seams]
-             in slotsPlanted shards [] [r 2 :| []] held
-                    `shouldBe` [ ReviewerDropped (Slot (GroupId 1) seams)
-                               , ReviewerPlanted (Placed (group 2 [2]) seams)
-                               ]
-
-        it
-            "plants past the cap, which is the record's to refuse: 8, 24 and 80 live slots"
-            $ ( length (Work.nodesOf Reviewer.kind (planted (groupsTo 81)))
-              , [ slotsPastCap fuel (plants count) Work.empty
-                | (fuel, cap) <- [(Low, 8), (Balanced, 24), (Max, 80)]
-                , count <- [cap, cap + 1]
-                ]
-              )
-                `shouldBe` ( 81
-                           ,
-                               [ Nothing
-                               , Just (PastCap 9 8)
-                               , Nothing
-                               , Just (PastCap 25 24)
-                               , Nothing
-                               , Just (PastCap 81 80)
-                               ]
-                           )
-
-        it "counts the plan's live slots and a regroup's drops toward the cap" $
-            let held = planted (groupsTo 8)
-             in ( slotsPastCap Low (plants 1) held
-                , slotsPastCap Low (slotsPlanted wholeOnly [] [r 1 :| []] held) held
-                )
-                    `shouldBe` (Just (PastCap 9 8), Nothing)
-
-        it "law: a plan past the cap at a Fuel is past it at every lower Fuel"
-            . hedgehog
-            $ do
-                count <- forAll (Gen.integral (Range.constant 0 95))
-                let past =
-                        map (\fuel -> isJust (slotsPastCap fuel (plants count) Work.empty)) [Low ..]
-                cover 5 "past every cap" (and past)
-                cover 5 "past some cap only" (or past && not (and past))
-                past === sortOn Down past
-
     describe "duties" $ do
         it
             "law: at code and sensitive the Regressions steps run once wherever a regressions reviewer or a group is, by the lowest group without one; the one running them asks for the red-first test without a tests reviewer"
@@ -379,40 +274,6 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                     DocsOnly _ -> checking === []
                     Code -> checking === underEngineer
                     Sensitive -> checking === underEngineer
-
-    describe "the shards that fit the cap" $ do
-        it
-            "law: a fresh plan of as many shards as fit plants within the cap, and one more shard past it"
-            . hedgehog
-            $ do
-                fuel <- forAll Gen.enumBounded
-                locked <- forAll genLocked
-                groups <- soloGroups <$> forAll (Gen.integral (Range.linear 0 4))
-                let fit = Reviewer.shardsFit fuel locked groups
-                    -- One shard alone, or named shards and seams.
-                    plan count =
-                        allWhole (NonEmpty.prependList (namedShards (count - 1)) (seams :| []))
-                    past count =
-                        let events = slotsPlanted (plan count) locked groups Work.empty
-                         in isJust (slotsPastCap fuel events Work.empty)
-                cover 10 "several shards fit" (fit > 1)
-                assert (fit == 0 || not (past fit))
-                assert (past (fit + 1))
-
-        it
-            "counts 1 shard at Low for four lanes and a group, as 1 shard and seams plant 9"
-            $ Reviewer.shardsFit
-                Low
-                [HouseRules, Blockers Standard, DataModel, Tests]
-                [r 1 :| []]
-                `shouldBe` 1
-
-        it "counts none when one shard's lanes and groups are past the cap" $
-            Reviewer.shardsFit
-                Low
-                [HouseRules, Blockers Standard, DataModel, Tests]
-                (soloGroups 5)
-                `shouldBe` 0
 
     describe "the slots the await waits on" $ do
         let alone = planting [Placed (Locked Tests) api]
@@ -480,30 +341,6 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
             assert
                 (all ((`notElem` listed) . placedSlot) (Reviewer.sendable fuel started))
 
-        it "seeds only the lanes the plan lacks" $
-            slotsPlanted
-                wholeOnly
-                [Blockers Deep, Regressions, Tests]
-                []
-                (planted [Locked Regressions])
-                `shouldBe` map
-                    (ReviewerPlanted . wholeDiff . Locked)
-                    [Blockers Deep, Tests]
-
-        it
-            "regroups: drops each live group, then numbers the new ones past every group the plan had"
-            $ slotsPlanted
-                wholeOnly
-                []
-                [r 1 :| [], r 2 :| [r 3]]
-                ( fromRight'
-                    (Reviewer.dropped (gid 2) (planted [Locked Tests, group 1 [1], group 2 [2]]))
-                )
-                `shouldBe` [ ReviewerDropped g1
-                           , ReviewerPlanted (wholeDiff (Grouped 3 (r 1 :| [])))
-                           , ReviewerPlanted (wholeDiff (Grouped 4 (r 2 :| [r 3])))
-                           ]
-
     describe "a reviewer's lifecycle" $ do
         it "is planned, running once a worker is sent, done once it completed" $
             let one = planted [Locked Tests]
@@ -515,7 +352,7 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                     (\work -> Reviewer.reviewerLine Low work (wholeDiff (Locked Tests)))
                     [one, done]
                 )
-                    `shouldBe` ( [Planned, Running, Done]
+                    `shouldBe` ( [PlannedSlot, Running, Done]
                                , True
                                , ["tests (locked): planned", "tests (locked): done"]
                                )
@@ -531,7 +368,7 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                 , Reviewer.reviewerLine Low (last failing) (wholeDiff (Locked Tests))
                 , Reviewer.sent Low testsSlot (SpanId 9) (last failing)
                 )
-                    `shouldBe` ( [Planned, Running, Reviewer.Failed]
+                    `shouldBe` ( [PlannedSlot, Running, Reviewer.Failed]
                                , "tests (locked): failed"
                                , Left (SpanRefused (OutOfAttempts testsSlot 4))
                                )
@@ -577,7 +414,8 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
 
         it "replays an older log planted past today's cap" $
             length . Work.nodesOf Reviewer.kind
-                <$> replayed [ReviewerPlanted (wholeDiff (group n [1])) | n <- [1 .. 100]]
+                <$> replayed
+                    [ReviewerPlanted (wholeDiff (group n [1])) | n <- [1 .. 100]]
                 `shouldBe` Right 100
 
         it "refuses a drop of a locked reviewer" $
@@ -585,15 +423,19 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                 [ ReviewerPlanted (wholeDiff (Locked Regressions))
                 , ReviewerDropped (whole RegressionsLane)
                 ]
-                `shouldBe` Left (ReviewerRefused (KeptLocked (whole RegressionsLane)))
+                `shouldBe` Left (Reviewer.WorkRefused (KeptLocked (whole RegressionsLane)))
+
+    describe "an event" $ do
+        it "law: a reviewer's own events alone change the reviewers" $
+            changing (.reviewers) `shouldBe` reviewerExamples
+
+        it "law: a verifier's own events alone change the verifiers" $
+            changing (.verifiers) `shouldBe` verifierExamples
+
+        it "law: planting, dropping or sending a worker leaves the log alone" $
+            changing (.log) `shouldBe` logExamples
 
     describe "a record naming a slot" $ do
-        it "is refused for a slot the plan lacks, once the plan holds one" $
-            map
-                (Reviewer.unplanned (Slot tests api))
-                [planted [Locked Tests], Work.empty]
-                `shouldBe` [Just (SpanRefused (SpanGraph (Unknown (Slot tests api)))), Nothing]
-
         it "is taken by the fold, which skips a span of a slot the plan lacks" $
             Reviewer.sent Low (Slot tests api) (SpanId 1) (planted [Locked Tests])
                 `shouldBe` Right (planted [Locked Tests])
@@ -674,9 +516,79 @@ spec = describe "Facts.Review.Logic.Evolve" $ do
                 )
                 === ([], [], [])
 
--- | The reviewers of a run that starts, then logs these events.
-replayed :: [Event] -> Either State.Refusal ReviewerWork
-replayed = fmap (.reviewers) . replay g . logOf . (Started start :|)
+-- | The reviewers after these events.
+replayed :: [ReviewEvent] -> Either Reviewer.EvolveRefusal ReviewerWork
+replayed = fmap (.reviewers) . evolvedBy
+
+{- | The examples that change this part of the review 'examplesFrom' holds. A
+refused one counts as a change, so no law passes on it.
+-}
+changing :: (Eq part) => (ReviewState -> part) -> [ReviewEvent]
+changing part =
+    [ event
+    | event <- reviewerExamples <> verifierExamples <> logExamples
+    , (part <$> Reviewer.evolve Max 100 event examplesFrom)
+        /= Right (part examplesFrom)
+    ]
+
+-- | A review each example is taken in.
+examplesFrom :: ReviewState
+examplesFrom =
+    fromRight' . evolvedBy $
+        [ ShardPlanned (plannedShard (shardId "api"))
+        , ReviewerPlanted (wholeDiff (Locked Tests))
+        , ReviewerPlanted (wholeDiff (group 1 [1]))
+        , ReviewerMoved testsSlot ReviewerSent
+        , ReviewerMoved
+            testsSlot
+            (ReviewerHandedBack (Concerned ReadyWord concern) Nothing)
+        , CausesListed (Listing [titled "the parser loops"] 0)
+        , FindingRaised inShard (findingAt "1.tests.1" onApi Major)
+        ]
+  where
+    concern = Concern ("the limiter resets on restart" :| [])
+
+-- | One example of each reviewer event.
+reviewerExamples :: [ReviewEvent]
+reviewerExamples =
+    [ ReviewerPlanted (wholeDiff (group 2 [2]))
+    , ReviewerDropped g1
+    , ReviewerMoved g1 ReviewerSent
+    ]
+
+-- | One example of each verifier event.
+verifierExamples :: [ReviewEvent]
+verifierExamples =
+    [ VerifierPlanted (VerifierGroup 1) (findingId "1.tests.1" :| [])
+    , VerifiersPastCap (findingId "1.tests.1" :| [])
+    ]
+
+-- | One example of each other event.
+logExamples :: [ReviewEvent]
+logExamples =
+    [ ReviewGathered Gathered (Body PrBody "adds a limiter")
+    , CausesListed (Listing [titled "the pool leaks"] 0)
+    , CauseOwned (causeId 1) (OwnedBy (LaneSlot TestsLane WholeDiff))
+    , ShardPlanned (plannedShard (shardId "ui"))
+    , ShardDropped (shardId "api")
+    , FileDeferred (path "docs") (text "a guide")
+    , FileReviewed tests api (path "src/Api.hs")
+    , FindingRaised inShard (findingAt "1.tests.2" onApi Minor)
+    , FindingTriaged (findingId "1.tests.1") (Kept Minor Other)
+    , FindingVerified
+        (findingId "1.tests.1")
+        (Unproven (VerdictReason (text "no test shows it")))
+    , ConcernDropped
+        (ConcernId (round' 1) tests (no 1))
+        (Discard (Disputed (text "the restart is planned")) Nothing)
+    , RequirementJudged (Slot (GroupId 1) api) (r 1) Met (text "the limit holds")
+    ]
+
+inShard :: Raise
+inShard = At (ThisRound api Nothing)
+
+onApi :: Location
+onApi = InFile (path "src/Api.hs")
 
 -- | How many workers were sent to the slot, its continuations not counted.
 sentTo :: ReviewerWork -> Slot -> Int
@@ -699,8 +611,8 @@ steps xs = zip xs (drop 1 xs)
 
 -- | Two works alike, where both are reached.
 sameWhereReached ::
-    Either Reviewer.Refusal ReviewerWork ->
-    Either Reviewer.Refusal ReviewerWork ->
+    Either Reviewer.ReviewerRefusal ReviewerWork ->
+    Either Reviewer.ReviewerRefusal ReviewerWork ->
     PropertyT IO ()
 sameWhereReached once twice = case once of
     Right _ -> twice === once
@@ -760,7 +672,7 @@ genOp =
     genGroup =
         Gen.nonEmpty
             (Range.linear 1 3)
-            (requirementId <$> Gen.integral (Range.linear 1 5))
+            (r <$> Gen.integral (Range.linear 1 5))
 
 {- | An op on a worker of the tests lane's or group 1's slot on the whole
 diff, by its hook or the lead: a start or a respawn, a hand-back, a failure,
@@ -814,11 +726,15 @@ lenient work step = fromRight work (step work)
 
 -- | The op on the reviewers at seq @n@: a regroup's events folded in order, refused whole if one is.
 operated ::
-    Fuel -> Natural -> Op -> ReviewerWork -> Either Reviewer.Refusal ReviewerWork
+    Fuel ->
+    Natural ->
+    Op ->
+    ReviewerWork ->
+    Either Reviewer.ReviewerRefusal ReviewerWork
 operated fuel n op work = case op of
     Plant placed -> Reviewer.planted n placed work
     Drop reviewer -> Reviewer.dropped reviewer work
-    Regroup groups -> foldM eventOf work (slotsPlanted wholeOnly [] groups work)
+    Regroup groups -> foldM eventOf work (Decide.planting wholeOnly [] groups work)
     Send reviewer ->
         spanned $
             Work.sent Reviewer.kind fuel reviewer (Work.versionOf work reviewer) work
@@ -839,9 +755,8 @@ operated fuel n op work = case op of
   where
     spanned = first SpanRefused
     eventOf now = \case
-        ReviewerPlanted placed -> Reviewer.planted n placed now
-        ReviewerDropped reviewer -> Reviewer.dropped reviewer now
-        other -> error ("a regroup logs reviewers' events only: " <> show other)
+        PlantSlot placed -> Reviewer.planted n placed now
+        DropSlot reviewer -> Reviewer.dropped reviewer now
 
 -- | The span of the slot's last continuation.
 lastContinued :: ReviewerWork -> Slot -> Maybe SpanId
@@ -887,17 +802,6 @@ regroup = \case
     Stop _ _ -> False
     Restart -> False
 
--- | The reviewers planted in order on the whole diff, from an empty plan.
-planted :: [Reviewer] -> ReviewerWork
-planted = planting . map wholeDiff
-
--- | The slots planted in order from an empty plan.
-planting :: [Placed] -> ReviewerWork
-planting =
-    fromRight'
-        . foldM (\work (n, placed) -> Reviewer.planted n placed work) Work.empty
-        . zip [1 ..]
-
 -- | The work after this many workers on the tests lane's slot on @api@, each sent at version 1 and ended so.
 endedTimes ::
     Fuel -> Ending -> ReviewerWork -> Int -> Either (SpanRefusal Slot) ReviewerWork
@@ -918,18 +822,6 @@ workerSent fuel slot = Work.sent Reviewer.kind fuel slot (Revision 1)
 workerEnded ::
     Ending -> Slot -> ReviewerWork -> Either (SpanRefusal Slot) ReviewerWork
 workerEnded ending slot = Work.ended Reviewer.kind slot (Revision 1) ending
-
--- | Groups 1 to @n@, each of one requirement.
-groupsTo :: Natural -> [Reviewer]
-groupsTo n = [group k [k] | k <- [1 .. n]]
-
--- | The requirements of groups 1 to @n@ of a plan, one to each.
-soloGroups :: Natural -> [NonEmpty RequirementId]
-soloGroups n = [r k :| [] | k <- [1 .. n]]
-
--- | The events planting groups 1 to @n@ on the whole diff.
-plants :: Natural -> [Event]
-plants = map (ReviewerPlanted . wholeDiff) . groupsTo
 
 -- | The few slots 'genOp' draws: two lanes and two groups, on the whole diff first, then two shards.
 slots :: [Slot]
@@ -959,15 +851,6 @@ forAllDutyPlan = do
     live <- forAll (Gen.shuffle (locked <> groups))
     pure DutyPlan {tier, count, firstGroup, live}
 
--- | A review's locked reviewers: one or more, in the order the lanes run.
-genLocked :: Gen [LockedReviewer]
-genLocked =
-    Gen.filter
-        (not . null)
-        ( Gen.subsequence
-            [HouseRules, Blockers Standard, Regressions, DataModel, Tests]
-        )
-
 genSmallReviewer :: Gen Reviewer
 genSmallReviewer =
     Gen.element [Locked Tests, Locked DataModel, group 1 [1], group 2 [2]]
@@ -986,46 +869,10 @@ genSlot =
                 <$> Gen.text (Range.linear 1 8) (Gen.element ['a', 'z', '@', '-', '.', '0'])
             ]
 
--- | A review's shards when it plans none: the whole diff alone.
-wholeOnly :: NonEmpty OrderedShard
-wholeOnly = allWhole (WholeDiff :| [])
-
--- | Shards in plan order, all of 'Whole' scope.
-allWhole :: NonEmpty ShardRef -> NonEmpty OrderedShard
-allWhole = fmap (`OrderedShard` Whole)
-
 -- | The slot of a lane's reviewer on the whole diff.
 whole :: Lane -> Slot
 whole lane = Slot (LaneId lane) WholeDiff
 
--- | Group @n@'s slot on the whole diff.
-gid :: Natural -> Slot
-gid n = Slot (GroupId n) WholeDiff
-
-g1 :: Slot
-g1 = gid 1
-
--- | Planned shards @s1@ to @sn@.
-namedShards :: (Enum n, Num n, Show n) => n -> [ShardRef]
-namedShards n = [Slot.Planned (shardId ("s" <> tshow k)) | k <- [1 .. n]]
-
-api, ui, db, seams :: ShardRef
-api = Slot.Planned (shardId "api")
-ui = Slot.Planned (shardId "ui")
-db = Slot.Planned (shardId "db")
-seams = Slot.Planned (shardId "seams")
-
-group :: Natural -> [Natural] -> Reviewer
-group n requirements = case map r requirements of
-    first' : rest -> Grouped n (first' :| rest)
-    [] -> error "a group reviews one requirement at least"
-
-tests :: ReviewerId
-tests = LaneId TestsLane
-
 -- | The slot of the tests lane's reviewer on the whole diff.
 testsSlot :: Slot
 testsSlot = Slot tests WholeDiff
-
-r :: Natural -> RequirementId
-r = requirementId

@@ -14,7 +14,7 @@ deleted.
 - [Deslop enforces the architecture, and adapters get their own layer](0008-deslop-enforces-the-architecture.md) - `just architecture` checks the import graph, so CI fails on a layering violation
 - [Scripts get checks per technology](0009-tech-checks.md) - each check is `<tech>-<kind>`, and `just tech <tech>` runs one group
 - [Mutation testing lists the changed lines no test protects](0010-mutation-testing.md) - `just mutation-diff` mutates only the lines a change touched
-- [Agent config is a compiler: one vendor-free frontend, thin vendor backends](0011-agent-compiler.md) - `programs/agents` is the frontend; each `programs/<vendor>` only translates and installs
+- [Agent config is a compiler: one vendor-free frontend, thin vendor backends](0011-agent-compiler.md) - `frontend/` is vendor-free; each `backends/<vendor>` only translates and installs
 - [Prefer deterministic programs over agent instructions](0013-deterministic-programs-over-instructions.md) - a well-defined step is a program, not prose an agent retypes
 - [A run is a pure fold over its event log](0014-pure-core-event-sourced-flow.md) - a command parses to an event, and a pure fold turns the log into run state
 - [Hooks drive the `state` record; PR state comes from GitHub](0016-hooks-drive-the-state-record.md) - hook events record a run's progress, and GitHub is the truth for a PR
@@ -26,5 +26,6 @@ deleted.
 - [A review run a user starts is strict](0026-strict-review-runs.md) - strictness derives from the start: no hatches, no dead ends, bounded respawn
 - [Host modules get their own layer](0030-modules-layer.md) - `modules/<name>` holds a Home Manager module, reached through an adapter and exported as `homeModules.<name>`
 - [Chief acts for the user across runs](0031-chief-acts-across-runs.md) - `/chief` answers, merges, ends sessions and closes issues under checks in code; an approval outlives small changes
+- [The kernel is split by feature into ranks, and each feature into layers](0032-kernel-ranks-and-layers.md) - a module's name gives its rank, feature and layer; imports only go down
 
-Next number: 0032. Numbers are never reused.
+Next number: 0033. Numbers are never reused.

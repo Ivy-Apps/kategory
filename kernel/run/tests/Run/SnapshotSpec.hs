@@ -35,18 +35,25 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Engine.Graph.Flow (unqualify)
 import Engine.Store.EventRow (EventRow (..))
-import Engine.Store.Upcast (Upcasts (..), shipped, versionOf)
+import Engine.Store.Upcast (
+    Cause (..),
+    Upcasts (..),
+    shipped,
+    upcastFrom,
+    versionOf,
+ )
 import Hedgehog (footnote, forAll, (===))
-import Run.Event (Envelope (..))
-import Run.EventCodec (
+import Run.Codec (
     Decoded (Known),
     decodeRow,
-    eventDecoders,
+    eventNames,
     eventRow,
     outcomeParsers,
  )
-import Run.EventCodec qualified as Payload
+import Run.Codec qualified as Payload
+import Run.Event (Envelope (..))
 import Run.Testlib.EventGen (genEnvelope)
+import Run.Testlib.Payload.Fixtures (droppingFirst)
 import Shared.Testlib.Files (packageFiles)
 import System.FilePath (takeDirectory, takeExtension)
 import Test.Hspec (
@@ -70,6 +77,18 @@ spec = describe "event payload corpus" $ do
         , filter (isNothing . entryOf) files
         )
             `shouldBe` ([], [])
+
+    it "asks no fixture of a dropped version, under its scoped name either" $
+        letGoBy "pick.final"
+            `shouldBe` [ "golden/events/pick.final/v1.json"
+                       , "golden/events/security/pick.final/v1.json"
+                       ]
+
+    it "asks no fixture of an old name whose version 1 is dropped" $
+        letGoBy "hard_stop_crossed"
+            `shouldBe` [ "golden/events/context_warned/v1.json"
+                       , "golden/events/hard_stop_crossed/v1.json"
+                       ]
 
     -- A repeated name would shadow its first decoder without a warning.
     it "names each live event type once" $
@@ -102,6 +121,10 @@ spec = describe "event payload corpus" $ do
                 ("if the shape is new, append to " <> frozenFile <> ":\n" <> caseLine e)
             Set.toList (Set.difference (shapes e) frozen) === []
 
+-- | The fixtures no longer asked for once version 1 of this type is dropped.
+letGoBy :: Text -> [FilePath]
+letGoBy = Map.keys . Map.difference fixtures . fixturesOf . droppingFirst
+
 {- | One type and version the kernel reads: a live type at one of its
 versions, an old name read as another, or a type that left the domain.
 -}
@@ -112,16 +135,25 @@ data Entry
 
 -- | Every name the kernel decodes: its own event types and the steps' outcomes.
 liveNames :: [Text]
-liveNames = map fst eventDecoders <> Map.keys outcomeParsers
+liveNames = eventNames <> Map.keys outcomeParsers
 
-catalogue :: [Entry]
-catalogue =
-    [ Live name version | name <- liveNames, version <- [1 .. versionOf shipped name]
-    ]
-        -- A scoped outcome's version keys on its unscoped name.
-        <> [Live "security/pick.final" 1]
-        <> [Alias old new | (old, new) <- Map.toList shipped.aliases]
-        <> map Retired (Set.toList shipped.retired)
+catalogue :: Upcasts -> [Entry]
+catalogue upcasts =
+    [Live name version | (name, version) <- live, not (dropped name version)]
+        <> [ Alias old new
+           | (old, new) <- Map.toList upcasts.aliases
+           , not (dropped new 1) -- An old name's rows are at version 1.
+           ]
+        <> map Retired (Set.toList upcasts.retired)
+  where
+    live =
+        [(name, version) | name <- liveNames, version <- [1 .. versionOf upcasts name]]
+            -- A scoped outcome's version keys on its unscoped name.
+            <> [("security/pick.final", 1)]
+    dropped name version = case upcastFrom upcasts name version KeyMap.empty of
+        Left (DroppedFor _) -> True
+        Left NotReadable -> False
+        Right _ -> False
 
 corpus :: FilePath
 corpus = "golden/events"
@@ -135,7 +167,11 @@ entryOf file = Map.lookup file fixtures <|> caseOf
         Map.lookup (takeDirectory file <> ".json") fixtures
 
 fixtures :: Map FilePath Entry
-fixtures = Map.fromList (map (fixtureOf &&& id) catalogue)
+fixtures = fixturesOf shipped
+
+-- | The fixture each catalogue entry of a kernel with these upcasts needs.
+fixturesOf :: Upcasts -> Map FilePath Entry
+fixturesOf = Map.fromList . map (fixtureOf &&& id) . catalogue
 
 fixtureOf :: Entry -> FilePath
 fixtureOf = \case

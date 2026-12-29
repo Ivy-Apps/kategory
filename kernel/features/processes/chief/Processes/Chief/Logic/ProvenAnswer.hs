@@ -40,31 +40,38 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (AgentLaunch (..))
 import Engine.Run.Stored.Span (
     SpanEnding (..),
     SpanStart (..),
     TokenWord (ReadyWord),
  )
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (PermissionInstruction),
  )
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself), Asking (..))
-import Facts.Questions.Data.Stored.Decider (Proof (..), ProofSource (..))
-import Facts.Questions.Data.Stored.Question (Kind (..), Question (..))
-import Facts.Review.Logic.Verification (quotes)
+import Facts.Questions.Api (
+    Asker (Itself),
+    Asking (..),
+    Kind (..),
+    Pending (..),
+    Proof (..),
+    ProofSource (..),
+    Question (..),
+    QuestionEvent (RetaggedSecurity),
+    Waits (..),
+ )
+import Facts.Review.Api (quotes)
 import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Lineage (Lineage (..), everyRun, keptLines, unread)
 import Processes.Chief.Logic.RelayedAnswer (askingOf)
 import Processes.Chief.Logic.Waiting (Typed (..), TypedAnswer (..), wholeAnswer)
-import Processes.Handbacks.Logic.Handback (lineOneWord, tokenPayload)
+import Processes.Handbacks.Api (lineOneWord, tokenPayload)
 import Run.Caller (OwnRun (..), ownRun)
 import Run.Event (
     Envelope (..),
-    Event (RetaggedSecurity),
+    Event (OfQuestion),
     artifactsOf,
     endsOf,
     launches,
@@ -270,7 +277,10 @@ usersKind root qid =
         , let kept = keptLines held
         , kind <-
             [asking.question.kind | Just asking <- [askingOf kept qid]]
-                <> [Security | RetaggedSecurity raised <- map (.event) kept, raised == qid]
+                <> [ Security
+                   | OfQuestion (RetaggedSecurity raised) <- map (.event) kept
+                   , raised == qid
+                   ]
         , not (provable kind)
         ]
 
@@ -310,7 +320,7 @@ agreedOpinion chief question picked = do
 
 {- | What the second opinions asked on this question said, each with the seq of
 its line: every hand-back, or the message an agent closed with where no
-hand-back replaced it. Each one, not a span's 'lastEnd': once chief voids a
+hand-back replaced it. Each one, not a span's 'Run.Event.lastEnd': once chief voids a
 hand-back, the span takes another.
 -}
 opinionsOn :: Question -> [Envelope] -> [(Natural, Text)]

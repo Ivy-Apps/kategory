@@ -34,6 +34,7 @@ import Facts.Review.Data.Stored.Verification (
     Reach (..),
     Verification (..),
  )
+import Facts.Review.Logic.Decide (quoteRefusal)
 import Facts.Review.Logic.Handback (
     BlockError (..),
     ExposureRead (..),
@@ -58,7 +59,6 @@ import Facts.Review.Logic.Handback (
     renderVerdictLine,
     verdictRepairs,
  )
-import Facts.Review.Logic.Verification (quoteRefusal)
 import Facts.Review.Testlib.FindingGen (
     genEvidence,
     genFinding,
@@ -632,7 +632,7 @@ spec = describe "Facts.Review.Logic.Handback" $ do
 
         it "keeps a Coverage line that names no path as an error" $
             belowCoverage (["I read them all"] <> finding)
-                `shouldBe` (clean [blankName], [MalformedLine Coverage "I read them all"])
+                `shouldBe` (clean [blankName], [MalformedLine CoverageSection "I read them all"])
 
         it "reads a severity word written before the place" $
             map
@@ -1080,7 +1080,7 @@ spec = describe "Facts.Review.Logic.Handback" $ do
                 `shouldBe` [
                                ( ReviewBlock {coverage = [], findings = [], requirements = Map.empty}
                                , map StrayLine (drop 1 finding)
-                                    <> [MissingSection Coverage, MissingSection Findings]
+                                    <> [MissingSection CoverageSection, MissingSection Findings]
                                )
                            , (clean [], [MissingSection Findings])
                            ]
@@ -1150,7 +1150,7 @@ spec = describe "Facts.Review.Logic.Handback" $ do
                 [ MalformedLine Findings "1. F1 src/a.ts Nit Typo"
                 , StrayLine "Looks good."
                 , UnratedFinding "F1 src/a.ts Typo"
-                , MissingSection Coverage
+                , MissingSection CoverageSection
                 , MissingRequirements (ids ["R1", "R3"])
                 ]
                 `shouldBe` [ "Unread under `## Findings`: 1. F1 src/a.ts Nit Typo"

@@ -10,21 +10,20 @@ module Facts.Gaps.Testlib.GapGen (
 
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Facts.Gaps.Data.Derived.Draft (GapLine (..))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
     Evidence (..),
     Gap (Gap),
     GapArea (..),
-    GapLine (..),
     GapMove (..),
     GapText,
-    draft,
-    filed,
     gapTextText,
     parseGapText,
  )
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Logic.Line (draft, filed)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

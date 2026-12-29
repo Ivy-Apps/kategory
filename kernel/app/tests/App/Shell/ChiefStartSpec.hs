@@ -3,9 +3,9 @@ worktree it places, a retry, and each refusal, which makes nothing.
 -}
 module App.Shell.ChiefStartSpec (spec) where
 
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Shell qualified as Shell
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import App.Testlib.World
 import Control.Monad (join, replicateM_)
 import Data.Aeson (
@@ -31,27 +31,24 @@ import Engine.Run.Stored.Child (
     StopCause (Gave),
     StopReason (Failed),
  )
+import Engine.Run.Stored.Event (EngineEvent (Reopened, Stopped))
 import Engine.Store.EventRow (EventRow (..))
 import Hedgehog (annotateShow, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Logic.ChiefStart (
+import Processes.Chief.Api (
     Role (EngineerRole),
     leadOf,
     newPrompt,
     prQuery,
     promptText,
  )
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     Launch (..),
     SelfResume (SuccessorLaunched),
     Successor (..),
  )
-import Run.Event (
-    Envelope (..),
-    Event (Reopened, SelfResumed, Stopped),
-    Source (Cli),
- )
+import Run.Event (Envelope (..), Event (OfEngine, SelfResumed), Source (Cli))
 import Shared.Effects.Git (Git (WorktreeLock), HeadAt (..), LockReason (..))
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.Id (RunId, SessionId (..), parseRunId)
@@ -1300,8 +1297,8 @@ reopenedThenStopped run = Log.locked run ((,()) . foldMap added)
         [ newest {seq = newest.seq + after, source = Cli, event}
         | newest <- take 1 (reverse stored.events)
         , (after, event) <-
-            [ (1, Reopened "the user came back")
-            , (2, Stopped (Stop (Gave Failed) "no access"))
+            [ (1, OfEngine (Reopened "the user came back"))
+            , (2, OfEngine (Stopped (Stop (Gave Failed) "no access")))
             ]
         ]
 

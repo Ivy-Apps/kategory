@@ -8,8 +8,9 @@ The pattern, for a new observation:
 * a case here, its data in nominal types and closed SUMs, never a bare
   string for a kind;
 * its own wire type in 'observationType', version 1, and its payload in
-  "Run.EventCodec" ('Run.EventCodec.eventData', and its decoder in
-  'Run.EventCodec.eventDecoders');
+  "Processes.Hooks.Data.Stored.Codec"
+  ('Processes.Hooks.Data.Stored.Codec.observationData', and its decoder in
+  'Processes.Hooks.Data.Stored.Codec.observationReaders');
 * a generator in @run/testlib/Run/Testlib/ObservationGen.hs@ and a payload golden
   @golden/payload/<type>.json@ with one line per case of its unions;
 * its frozen fixture @golden/events/<type>/v1.json@, one payload, and its
@@ -31,8 +32,6 @@ module Processes.Hooks.Data.Stored.Observation (
     watchdogWait,
     Attempts (attemptCount),
     parseAttempts,
-    HttpStatus (statusCode),
-    parseHttpStatus,
     WakeDecision (..),
     WakeReason (..),
     wakeReasonText,
@@ -47,7 +46,7 @@ module Processes.Hooks.Data.Stored.Observation (
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Facts.Review.Data.Stored.Finding (FindingId, findingIdText)
 import Facts.Review.Data.Stored.Repair (Repair, repairCase, repairCaseText)
 import Numeric.Natural (Natural)
@@ -57,7 +56,7 @@ import Processes.Handbacks.Data.Stored.Refusal (
     refusalCaseText,
  )
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
+import Shared.Stored.HttpStatus (HttpStatus (statusCode))
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
 import Shared.Stored.Words (timeText, tshow)
 
@@ -99,7 +98,7 @@ data Observation
     | {- | This agent, a worker of this role, handed back what the run refused,
       so it recorded nothing: its span when the hand-back was linked to one,
       why, and the hand-back as sent. The refusal's text is derived
-      ('Processes.Handbacks.Logic.Handback.refusalText'), never stored.
+      ('Processes.Handbacks.Logic.Refusal.refusalText'), never stored.
       -}
       HandbackRefused Key AgentRole (Maybe SpanId) Refusal Text
     | {- | A worker of this role handed back this finding, which the run took

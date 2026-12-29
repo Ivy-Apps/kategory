@@ -1,11 +1,13 @@
 # The repo's Haskell packages: the kernel in kernel/, olog in apps/olog and
-# agent-context in apps/agent-context. Their checks and runners come from tools/haskell.
+# agent-context in apps/agent-context and same-kernel in apps/same-kernel. Their
+# checks and runners come from tools/haskell.
 {
   pkgs,
   kernelDev,
   ologDev,
   contextDev,
-  # The search over every package's dependencies (tools/haskell).
+  sameKernelDev,
+  # The search over the dependencies of every package but same-kernel (tools/haskell).
   hoogle,
 }:
 let
@@ -40,6 +42,11 @@ in
 checksOf "haskell" kernelDev
 // checksOf "haskell-olog" ologDev
 // checksOf "haskell-agent-context" contextDev
+# Linux only, as bubblewrap is. Its e2e suite is no check: GitHub's runner
+# refuses bubblewrap inside a Nix build. `nix run .#same-kernel-e2e` runs it.
+// pkgs.lib.optionalAttrs pkgs.stdenv.isLinux (
+  removeAttrs (checksOf "haskell-same-kernel" sameKernelDev) [ "haskell-same-kernel-e2e" ]
+)
 // {
   # It finds by type and by name with no network, which the sandbox lacks.
   # hspec documents `shouldBe` only in its dependency hspec-expectations.

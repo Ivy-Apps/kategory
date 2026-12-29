@@ -9,6 +9,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.PullGen
+import Shared.Stored.Login (Login (..))
 import Shared.Stored.StepArtifact (Branch (..))
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)

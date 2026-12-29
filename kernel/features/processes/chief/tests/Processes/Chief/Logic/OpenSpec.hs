@@ -4,18 +4,23 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (Itself),
+    Decider (UserSaid),
+    Kind (Pick),
+    QuestionEvent (Forwarded, QuestionParked),
+ )
+import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Logic.Lineage (Member (..))
-import Processes.Chief.Logic.LiveSessions (
+import Processes.Chief.Data.Derived.LiveSessions (
     Activity (..),
     Listing (..),
     LiveSession,
  )
+import Processes.Chief.Logic.Lineage (Member (..))
 import Processes.Chief.Logic.Open
 import Processes.Chief.Logic.Pull.OpenPrs (
     Author (..),
@@ -24,7 +29,7 @@ import Processes.Chief.Logic.Pull.OpenPrs (
     OpenPrs (..),
  )
 import Processes.Chief.Logic.Pull.OpenPrs qualified as OpenPrs (NoPrs (Unread))
-import Processes.Chief.Logic.Pull.Reads (UnreadRoot, unreadRoot)
+import Processes.Chief.Logic.Pull.Reads (UnreadRoot)
 import Processes.Chief.Logic.Waiting (
     Ending (..),
     OpenQuestion (..),
@@ -45,8 +50,8 @@ import Processes.Chief.Testlib.LineageGen (
     stoppedShort,
  )
 import Processes.Chief.Testlib.PullGen (api, web)
-import Run.Event (Event (Forwarded, QuestionParked))
-import Run.Event qualified as Event (Event (Answered))
+import Processes.Chief.View.Pull.Reads (unreadRoot)
+import Run.Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.QId (QId (..))
@@ -124,7 +129,10 @@ spec = describe "Processes.Chief.Logic.Open" $ do
             map
                 (.activity)
                 ( agentsOf
-                    [ledRun "r1" (asked <> [QuestionParked (QId run 2) (oneLine "later")])]
+                    [ ledRun
+                        "r1"
+                        (asked <> [OfQuestion (QuestionParked (QId run 2) (oneLine "later"))])
+                    ]
                     []
                     [live "a" (Asking "Where?")]
                 )
@@ -190,7 +198,7 @@ spec = describe "Processes.Chief.Logic.Open" $ do
     describe "the PRs" $ do
         it
             "each has a row with its run, Dependabot's share one, and those past the list a count"
-            $ (rowsNaming [web] 0 [engineer "r1" (ready one)] (whole []) . Answered)
+            $ (rowsNaming [web] 0 [engineer "r1" (ready one)] (whole []) . PullsAnswered)
                 ( (api, Right (OpenPrs 9 [pr 1, pr 2, bot 3, bot 4]))
                     :| [(web, Left RepoNotShown)]
                 )
@@ -203,7 +211,7 @@ spec = describe "Processes.Chief.Logic.Open" $ do
 
         it
             "have no error for a repository not shown that only a run named, but one it failed on has"
-            $ [ (rowsNaming named 0 [engineer "r1" (ready one)] (whole []) . Answered . pure)
+            $ [ (rowsNaming named 0 [engineer "r1" (ready one)] (whole []) . PullsAnswered . pure)
                     (api, Left why)
               | named <- [[], [Repo "Acme" "API"]]
               , why <- [RepoNotShown, OpenPrs.Unread "GitHub failed"]
@@ -218,7 +226,7 @@ spec = describe "Processes.Chief.Logic.Open" $ do
             prs <- forAll (Gen.list (Range.linear 0 8) genPr)
             past <- forAll (Gen.int (Range.linear 0 3))
             let rows =
-                    rowsAt 0 [] (whole []) . Answered . pure $
+                    rowsAt 0 [] (whole []) . PullsAnswered . pure $
                         (api, Right (OpenPrs (length prs + past) prs))
             sum (map told rows) === length prs + past
 
@@ -302,13 +310,15 @@ unreadBy sessions =
         ]
 
 asked :: [Event]
-asked = [asksWhich qid Pick Itself, Forwarded qid TheUser]
+asked = [asksWhich qid Pick Itself, OfQuestion (Forwarded qid TheUser)]
   where
     qid = QId run 2
 
 -- | The answer to 'asked', given through chief.
 answer :: Event
-answer = Event.Answered (QId run 2) (Chose "A") TheUser (UserSaid (verbatim "A"))
+answer =
+    OfQuestion
+        (Event.Answered (QId run 2) (Chose "A") TheUser (UserSaid (verbatim "A")))
 
 distinct :: [Text] -> [Text]
 distinct ids = filter (`elem` ids) ["a", "b", "c", "chief"]

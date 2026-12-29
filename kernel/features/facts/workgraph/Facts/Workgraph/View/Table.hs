@@ -57,10 +57,11 @@ import Engine.Store.Table (
     nullable,
     strictTable,
  )
+import Facts.Workgraph.Data.Derived.Epic (Epic)
+import Facts.Workgraph.Data.Derived.Epic qualified as Epic (Epic (..))
+import Facts.Workgraph.Data.Derived.TaskWork (Notes (..), TaskWork)
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
-import Facts.Workgraph.Logic.Epic (Epic, epicBranch, epicPr, epicRepo)
-import Facts.Workgraph.Logic.Epic qualified as Epic
-import Facts.Workgraph.Logic.Task (Notes (..), TaskWork)
+import Facts.Workgraph.Logic.Epic (epicBranch, epicPr, epicRepo)
 import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Shared.Stored.Id (RunId, TaskRef (..))
@@ -155,7 +156,7 @@ epicStatus :: Epic -> EpicStatus
 epicStatus = \case
     Epic.Open _ -> EpicOpen
     Epic.Ready _ -> EpicReady
-    Epic.Merged _ -> EpicMerged
+    Epic.MergedInto _ -> EpicMerged
 
 -- | As 'Facts.Workgraph.Logic.Epic.stageName' spells it, which a unit test pins.
 epicStatusName :: EpicStatus -> Text

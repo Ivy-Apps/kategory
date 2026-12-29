@@ -7,21 +7,29 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Run.Stored.Event (Note (..), RefusalCode (..), Start)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Run.Stored.Event (
+    EngineEvent (..),
+    Note (..),
+    RefusalCode (..),
+    Start,
+ )
 import Engine.Run.Stored.Event qualified as Event (Start (..))
-import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
-import Facts.Notes.Data.Stored.Instruction (
-    Instruction (..),
-    InstructionKind (..),
- )
-import Facts.Questions.Data.Stored.Asking (Asker (..))
-import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
-import Facts.Questions.Data.Stored.Question (
+import Engine.Run.Stored.Principal (Principal (..))
+import Facts.Delivery.Api (Outcome (GapsDone))
+import Facts.Gaps.Api (GapEvent (..))
+import Facts.Notes.Api (Instruction (..), InstructionKind (..), NoteEvent (..))
+import Facts.Questions.Api (
     Above (..),
+    Asker (..),
+    Decider (..),
     Kind (Pick),
+    ProofSource (..),
     Question (..),
+    QuestionEvent (..),
  )
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (Merged))
+import Facts.Workgraph.Api (TaskState (Merged), WorkgraphEvent (TaskMoved))
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -51,19 +59,23 @@ import Processes.Chief.Testlib.LineageGen (
     tenX,
  )
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen
-import Processes.Handover.Data.Stored.SelfResume (SelfResume (Revived))
+import Processes.Handover.Api (SelfResume (Revived))
 import Processes.Hooks.Data.Stored.Observation (
     Observation (WakeArmed),
     Quiet (..),
  )
-import Run.Event hiding (Resumed, Url)
+import Run.Event
 import Run.State (RunState (..))
 import Run.Testlib.EventGen (actOn, asksAt, provenBy, ruleAbout)
 import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead)
 import Run.Testlib.SpanLines (leadSpawn)
+import Shared.Stored.FlowName (FlowName (..))
+import Shared.Stored.Id (Digest (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
+import Shared.Stored.StepArtifact (Repo (..), Shape (..))
+import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, verbatim)
@@ -125,7 +137,9 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
 
         it "marks a parked one as due later" $
             (map (.due) . openQuestions . rootOf . led "r1" start)
-                (forTheUser 2 "Which?" <> [QuestionParked (QId run 2) (oneLine "later")])
+                ( forTheUser 2 "Which?"
+                    <> [OfQuestion (QuestionParked (QId run 2) (oneLine "later"))]
+                )
                 `shouldBe` [DueLater]
 
         it "shows a child's forwarded question under the root's run" $ do
@@ -133,7 +147,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
                 root =
                     rootOf . led "r1" start $
                         [ asksAt (StateName "context") "Which?" childQuestion Pick (ChildRun (runId "c1"))
-                        , Forwarded childQuestion TheUser
+                        , OfQuestion (Forwarded childQuestion TheUser)
                         ]
             [(open.root.run, open.question.qid) | open <- openQuestions root]
                 `shouldBe` [(runId "r1", QId (runId "c1") 9)]
@@ -141,7 +155,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
         it "lists a question voided and asked again under its id once, as asked last" $ do
             let root =
                     rootOf . led "r1" start $
-                        [asks 2 "Where?", Voided 2 "a typo"] <> forTheUser 2 "Which?"
+                        [asks 2 "Where?", OfEngine (Voided 2 "a typo")] <> forTheUser 2 "Which?"
             [(open.question.text, open.askedAt) | open <- openQuestions root]
                 `shouldBe` [(oneLine "Which?", at 4)]
 
@@ -203,7 +217,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             map
                 readyIn
                 [
-                    [ tenX [TaskMoved (refTo "t1") (Merged one)] []
+                    [ tenX [OfWorkgraph (TaskMoved (refTo "t1") (Merged one))] []
                     , onRound "r2" one (ready one)
                     ]
                 , [engineer "r1" (ready one), later 10 (onRound "r2" one [])]
@@ -226,8 +240,8 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
 
         it "takes the repo a run is in, not the one of a voided move" $
             (repoOf . rootOf . led "r1" inRepo)
-                [ WorktreeMoved (absolutePath "/w") (Just (Repo "acme" "ivy"))
-                , Voided 2 "the wrong worktree"
+                [ OfEngine (WorktreeMoved (absolutePath "/w") (Just (Repo "acme" "ivy")))
+                , OfEngine (Voided 2 "the wrong worktree")
                 ]
                 `shouldBe` Just repo
 
@@ -251,7 +265,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             (unmoved . rootOf . led "r1" inRepo)
                 ( forTheUser 2 "Which?"
                     <> [ answerOf (QId run 2) byChief
-                       , Voided 4 "the user answered it"
+                       , OfEngine (Voided 4 "the user answered it")
                        , answerOf (QId run 2) byUser
                        , about
                        ]
@@ -266,7 +280,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
                     "r1"
                     byCaller
                     ( forwardedTo TheCaller 2 "Which?"
-                        <> [Answered (QId run 2) (Chose "A") TheCaller byUser]
+                        <> [OfQuestion (Answered (QId run 2) (Chose "A") TheCaller byUser)]
                     )
                 ]
                 `shouldBe` [[], []]
@@ -281,7 +295,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
               , let root =
                         rootOf . led "r1" start $
                             forTheUser 2 "Which?"
-                                <> [answerOf (QId run 2) byChief, Voided 4 "undone"]
+                                <> [answerOf (QId run 2) byChief, OfEngine (Voided 4 "undone")]
                                 <> words'
               ]
                 `shouldBe` replicate 2 ([QId run 2], [], [QId run 2])
@@ -338,7 +352,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             "r1"
             inRepo
             [ asksAt (StateName "context") "Which?" qid Pick Itself
-            , Forwarded qid TheUser
+            , OfQuestion (Forwarded qid TheUser)
             , answerOf qid decider
             ]
     relayed qid n =
@@ -349,7 +363,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             n
             (at n)
             n
-    about = Instructed (ruleAbout (QId run 2) (Chose "B") "K2 B") Nothing
+    about = OfNote (Instructed (ruleAbout (QId run 2) (Chose "B") "K2 B") Nothing)
     stillThere root = QId run 2 `elem` map (.question.qid) (unmoved (rootOf root))
     hook = Hook (Digest "d")
     outcome = stepTook GapsDone
@@ -359,8 +373,8 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
     idle =
         [ ("a harness start", by' Cli (LineageGen.sessionBy (ByHarness Resumed)))
         , ("a resume", by' Cli (LineageGen.sessionBy (ByInit Nothing)))
-        , ("a restart", by' Cli Restarted)
-        , ("a move", by' Cli (WorktreeMoved (absolutePath "/w") Nothing))
+        , ("a restart", by' Cli (OfEngine Restarted))
+        , ("a move", by' Cli (OfEngine (WorktreeMoved (absolutePath "/w") Nothing)))
         , ("chief's revive", by' Cli (SelfResumed Revived))
         ,
             ( "a print of chief's watch"
@@ -374,23 +388,27 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             ( "chief's act on another agent"
             , by' Cli (Chief (Chief.Acted (actOn inboxItems Chief.ToldCase)))
             )
-        , ("a reopen", by' Cli (Reopened "go on"))
+        , ("a reopen", by' Cli (OfEngine (Reopened "go on")))
         ,
             ( "chief's close, then a reopen"
-            , LineageGen.logging leadSession (Reopened "chief revived it") . closedByChief
+            , LineageGen.logging leadSession (OfEngine (Reopened "chief revived it"))
+                . closedByChief
             )
-        , ("a void", by' Cli (Voided 1 "a typo"))
+        , ("a void", by' Cli (OfEngine (Voided 1 "a typo")))
         , ("a wake", by' Cli (Observed (WakeArmed (Quiet 1800))))
-        , ("a refusal", by' Cli (Refused (Note (RefusalCode "barred") "no" "do")))
+        ,
+            ( "a refusal"
+            , by' Cli (OfEngine (Refused (Note (RefusalCode "barred") "no" "do")))
+            )
         ,
             ( "an instruction"
             , by'
                 Cli
-                (Instructed (Instruction RuleInstruction (verbatim "x") Nothing) Nothing)
+                (OfNote (Instructed (Instruction RuleInstruction (verbatim "x") Nothing) Nothing))
             )
         , ("another relayed answer", by' Cli (answerOf (QId run 3) byChief))
-        , ("another run's gap sweep", by' Cli (GapSourced 1 minBound))
-        , ("a need closed", by' Cli (UserNeededDone 1 Nothing))
+        , ("another run's gap sweep", by' Cli (OfGap (GapSourced 1 minBound)))
+        , ("a need closed", by' Cli (OfQuestion (UserNeededDone 1 Nothing)))
         , ("a worker's hand-back by the hook", by' hook (saidReady one))
         , ("an outcome by the hook", by' hook outcome)
         ]
@@ -401,7 +419,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
         , ("a hand-back recorded", by' Cli (saidReady one))
         , ("an answer in its session", by' Cli (answerOf (QId run 3) InAgentSession))
         , ("a spawn, which a hook logs", by' hook span')
-        , ("a note voided since", by' Cli (Voided 5 "a typo") . by' Cli note)
+        , ("a note voided since", by' Cli (OfEngine (Voided 5 "a typo")) . by' Cli note)
         ]
 
 repo :: Repo
@@ -422,7 +440,7 @@ asks :: Natural -> Text -> Event
 asks n text = asksAt (StateName "context") text (QId run n) Pick Itself
 
 forwardedTo :: Above -> Natural -> Text -> [Event]
-forwardedTo above n text = [asks n text, Forwarded (QId run n) above]
+forwardedTo above n text = [asks n text, OfQuestion (Forwarded (QId run n) above)]
 
 forTheUser :: Natural -> Text -> [Event]
 forTheUser = forwardedTo TheUser
@@ -432,7 +450,7 @@ byUser = UserSaid (verbatim "K2 A")
 byChief = provenBy "A" (InstructedLine 3)
 
 answerOf :: QId -> Decider -> Event
-answerOf qid = Answered qid (Chose "A") TheUser
+answerOf qid = OfQuestion . Answered qid (Chose "A") TheUser
 
 {- | The run with one more line of its lead's session, by this writer. It only
 joins the log: most events need a state of their own to fold.

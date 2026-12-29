@@ -1,16 +1,16 @@
 -- | Sessions in the states a test gives them.
-module Processes.Chief.Testlib.Doubles.Sessions (runSessionsScripted) where
+module Processes.Chief.Testlib.Doubles.Sessions (runSessionsScripted, interceptingSessions) where
 
 import Data.Maybe (fromMaybe)
-import Effectful (Eff)
-import Effectful.Dispatch.Dynamic (interpret)
+import Effectful (Eff, (:>))
+import Effectful.Dispatch.Dynamic (interpose, interpret, passthrough)
+import Processes.Chief.Data.Derived.LiveSessions (Listing)
 import Processes.Chief.Data.Stored.Event (Address (..))
 import Processes.Chief.Effects.Sessions (
     Reach (..),
     SessionState (..),
     Sessions (..),
  )
-import Processes.Chief.Logic.LiveSessions (Listing)
 import Shared.Stored.Id (SessionId (..))
 
 {- | Each session in its state, nobody can tell of one not listed; and those that
@@ -33,3 +33,13 @@ runSessionsScripted states live = interpret $ \_ -> \case
     stateOf session =
         fromMaybe (CannotTell "no such session is scripted") (lookup session states)
     reachedAt (SessionId session) = ReachedAt (Address ("uds:/" <> session))
+
+{- | The sessions as this handler answers: it takes each call, and the sessions
+below, to pass a call on to.
+-}
+interceptingSessions ::
+    (Sessions :> es) =>
+    (forall m b. (Sessions m b -> Eff es b) -> Sessions m b -> Eff es b) ->
+    Eff es a ->
+    Eff es a
+interceptingSessions handler = interpose $ \env -> handler (passthrough env)

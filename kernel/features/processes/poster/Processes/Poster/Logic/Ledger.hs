@@ -11,7 +11,6 @@ module Processes.Poster.Logic.Ledger (
     PrNumber,
     parsePrNumber,
     prNumberText,
-    Login (..),
     botLogin,
     Posted (..),
     Observed (..),
@@ -38,26 +37,24 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Traversable (mapAccumL)
-import Facts.Review.Data.Stored.Finding (
+import Facts.Review.Api (
+    Body,
     Marker (..),
     PartComments (..),
-    Progress (..),
-    Round,
-    parseMarker,
-    partNumber,
-    partTotal,
- )
-import Facts.Review.Logic.Post (
-    Body,
     PartFile (..),
     PartInline (..),
     PostPlan (..),
+    Progress (..),
+    Round,
     bodyText,
     commentsPerReview,
+    parseMarker,
     partFileLevel,
     partInline,
     partMarkers,
+    partNumber,
     partSummary,
+    partTotal,
     topUp,
     trimFileLevel,
     withLine,

@@ -4,14 +4,6 @@ how many requirement groups it draws. The one place it lives:
 the review-lead reads the set off the run, never this rule.
 -}
 module Facts.Review.Logic.Seed (
-    Tier (..),
-    Sweep (..),
-    tierText,
-    tierChoices,
-    sweepOf,
-    tierNamed,
-    DiffFacts (..),
-    Tiered (..),
     TierRefusal (..),
     tieredBy,
     noFacts,
@@ -23,10 +15,16 @@ module Facts.Review.Logic.Seed (
     Reach (..),
     shardsPerReviewer,
     reachOf,
+    readings,
+    slotReads,
+    plants,
+    skippingTests,
 ) where
 
-import Data.Foldable (toList)
+import Data.Foldable (find, toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Review.Data.Stored.Reviewer (
@@ -34,64 +32,23 @@ import Facts.Review.Data.Stored.Reviewer (
     Lane (..),
     LockedReviewer (..),
     ReviewerId (..),
+    laneText,
     lockedText,
+    spawnable,
+ )
+import Facts.Review.Data.Stored.Shard (ShardScope (..))
+import Facts.Review.Data.Stored.Slot (ShardRef (..))
+import Facts.Review.Data.Stored.Tier (
+    DiffFacts (..),
+    Sweep (..),
+    Tier (..),
+    Tiered (..),
+    sweepOf,
+    tierNamed,
  )
 import Numeric.Natural (Natural)
 import Shared.Stored.Fuel (Fuel (..), PerFuel, always)
-
-{- | How much a diff risks, as the review-lead judges it. Only a docs-only
-diff gets the blockers sweep, so only it carries the sweep's result.
--}
-data Tier = DocsOnly Sweep | Code | Sensitive
-    deriving stock (Eq, Show)
-
--- | What the docs-only blockers sweep found.
-data Sweep = SweepClean | SweepHit
-    deriving stock (Eq, Show, Enum, Bounded)
-
--- | As @state record review_plan.done@ takes it.
-tierText :: Tier -> Text
-tierText = \case
-    DocsOnly _ -> "docs-only"
-    Code -> "code"
-    Sensitive -> "sensitive"
-
--- | Every tier's name, as a usage line offers them: @a|b|c@.
-tierChoices :: Text
-tierChoices = Text.intercalate "|" . map tierText . tiers $ SweepClean
-
--- | Every tier at this sweep; only a docs-only diff is swept.
-tiers :: Sweep -> [Tier]
-tiers sweep = [DocsOnly sweep, Code, Sensitive]
-
--- | What the tier's sweep found: only a docs-only diff is swept.
-sweepOf :: Tier -> Sweep
-sweepOf = \case
-    DocsOnly sweep -> sweep
-    Code -> SweepClean
-    Sensitive -> SweepClean
-
-{- | The tier of this name at this sweep, as a log reads it back. A tier
-drops what it cannot carry: logs from before 'SweepOffDocs' was refused hold
-a sweep hit off docs-only, which the seed rule ignored then too.
--}
-tierNamed :: Sweep -> Text -> Maybe Tier
-tierNamed sweep raw =
-    lookup raw [(tierText tier, tier) | tier <- tiers sweep]
-
-{- | What the review-lead read in the diff, each a fact it judges and the
-kernel cannot: the diff changes the data model; it changes tests, or a
-mutant survived.
--}
-data DiffFacts = DiffFacts
-    { changesModel :: Bool
-    , changesTests :: Bool
-    }
-    deriving stock (Eq, Show)
-
--- | A diff's tier and its facts, as the review-lead records them at @review_plan@.
-data Tiered = Tiered {tier :: Tier, facts :: DiffFacts}
-    deriving stock (Eq, Show)
+import Shared.Stored.Id (seamsShard)
 
 -- | Why a tier and its switches name no 'Tiered'.
 data TierRefusal
@@ -190,9 +147,9 @@ lockedNames :: NonEmpty LockedReviewer -> Text
 lockedNames = Text.intercalate ", " . map lockedText . toList
 
 {- | How many shards one reviewer reads: one, or two adjacent ones
-("Facts.Review.Data.Stored.Slot.readings"). A bug hides in detail, so a bug lane reads
-one; the repo's rules and the tests read alike across files, so house-rules
-and tests read two, and a big plan takes fewer slots.
+('readings'). A bug hides in detail, so a bug lane reads one; the repo's
+rules and the tests read alike across files, so house-rules and tests read
+two, and a big plan takes fewer slots.
 -}
 data Reach = Single | Paired
     deriving stock (Eq, Show)
@@ -211,3 +168,58 @@ reachOf :: ReviewerId -> Reach
 reachOf = \case
     LaneId lane -> shardsPerReviewer lane
     GroupId _ -> Single
+
+{- | The shards each slot of this reach reads, over the plan's shards in
+this order, the slot on the first: each shard alone, or for 'Paired' two
+consecutive named ones together. 'seamsShard' and an odd last named shard
+stay alone. Seams pairs with none and splits no pair, wherever the plan's
+order puts it. Each shard sits in exactly one.
+Derived, so slot ids and the store hold a slot's first shard alone.
+-}
+readings :: Reach -> [ShardRef] -> [NonEmpty ShardRef]
+readings = \case
+    Single -> map pure
+    Paired -> paired
+  where
+    paired = \case
+        first : rest
+            | pairable first
+            , (between, second : after) <- break pairable rest ->
+                (first :| [second]) : map pure between <> paired after
+        shard : rest -> pure shard : paired rest
+        [] -> []
+    pairable = \case
+        Planned shard -> shard /= seamsShard
+        WholeDiff -> False
+
+{- | The shards a slot of this reach on this shard reads ('readings'): the
+shard alone when no reading starts there, as for a slot planted before the
+plan changed.
+-}
+slotReads :: Reach -> [ShardRef] -> ShardRef -> NonEmpty ShardRef
+slotReads reach order shard =
+    fromMaybe
+        (pure shard)
+        (find ((== shard) . NonEmpty.head) (readings reach order))
+
+{- | Whether a lane of this reach starts slots on a shard of this scope: a
+single lane ('skippingTests') skips a tests-only shard, a paired one reads
+it beside its neighbour.
+-}
+plants :: ShardScope -> Reach -> Bool
+plants scope reach = case (scope, reach) of
+    (Whole, Single) -> True
+    (Whole, Paired) -> True
+    (TestsOnly, Single) -> False
+    (TestsOnly, Paired) -> True
+
+-- | The lanes a tests-only shard has no reviewer of ('plants'), as help and advice name them.
+skippingTests :: Text
+skippingTests =
+    Text.intercalate
+        ", "
+        [ laneText lane
+        | lane <- [minBound .. maxBound]
+        , spawnable lane
+        , not (plants TestsOnly (shardsPerReviewer lane))
+        ]

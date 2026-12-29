@@ -52,7 +52,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole, Name (..), ScopePath)
+import Engine.Graph.Flow (Name (..), ScopePath)
 import Engine.Graph.Graph (
     Cap (..),
     Metered (..),
@@ -60,48 +60,53 @@ import Engine.Graph.Graph (
     Place (..),
     placeName,
  )
-import Engine.Graph.Step (EventName (..), StateName (..))
+import Engine.Graph.Step (EventName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Rung qualified as Role (Rung (..))
 import Engine.Run.Stored.Child (Stop, StopCause)
 import Engine.Run.Stored.Event (Note, Start (..))
 import Engine.Run.Stored.Principal (principalPlan, principalShape)
-import Facts.Gaps.Data.Stored.Gap (Closure, GapSource, Tracked (..))
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Gaps.Api (Closure, GapSource, Tracked (..))
+import Facts.Gaps.Api qualified as Gap
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
+    Stopgap (..),
+    StopgapAt,
  )
-import Facts.Notes.Data.Stored.Stopgap (Stopgap (..), StopgapAt)
-import Facts.Planning.Data.Stored.Step.Plan (Correction)
-import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Decider (Decider)
-import Facts.Questions.Data.Stored.Need (Need)
-import Facts.Questions.Data.Stored.Question (
+import Facts.Planning.Api (Correction)
+import Facts.Questions.Api (
     Above,
+    Asker (..),
+    Asking (..),
+    Decider,
     Kind,
+    Need,
+    Pending (..),
     Proposal (..),
     Question (..),
     Ruling,
+    Waits (..),
  )
-import Facts.Questions.Data.Stored.Question qualified as Ask
-import Facts.Requirements.Data.Stored.Requirement (Requirements)
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Reviewer (Lane)
-import Facts.Review.Data.Stored.Slot (Slot)
-import Facts.Review.Data.Stored.Verification (VerifierGroup)
-import Facts.Review.Logic.Evolve (ReviewerWork)
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Seed (Tiered (..))
-import Facts.Review.Logic.Verifiers (VerifierWork)
-import Facts.Workgraph.Data.Stored.Step.Fan (fanOf)
-import Facts.Workgraph.Logic.Epic (Epic)
-import Facts.Workgraph.Logic.Epic qualified as Epic
-import Facts.Workgraph.Logic.Slice (SliceWork)
-import Facts.Workgraph.Logic.Task (TaskWork)
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Questions.Api qualified as Ask
+import Facts.Requirements.Api (Requirements)
+import Facts.Requirements.Api qualified as Requirement
+import Facts.Review.Api (
+    FindingId,
+    Lane,
+    ReviewerWork,
+    Slot,
+    Tiered (..),
+    VerifierGroup,
+    VerifierWork,
+ )
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Reviewer
+import Facts.Workgraph.Api (Epic, SliceWork, TaskWork, fanOf)
+import Facts.Workgraph.Api qualified as Epic
+import Facts.Workgraph.Api qualified as Task
 import Numeric.Natural (Natural)
 import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role
@@ -144,7 +149,7 @@ data RunState = RunState
     -- ^ The rounds so far of each loop the run is inside, oldest first.
     , seen :: Set EventId
     , stopped :: Maybe (Stop StopCause)
-    -- ^ The stop the run stands at, until a reopen: 'applyEvent' alone writes it.
+    -- ^ The stop the run stands at, until a reopen: 'Run.Fold.applyEvent' alone writes it.
     , refused :: Maybe Note
     -- ^ The refusal logged last, until the next event.
     , pending :: [Pending]
@@ -158,7 +163,7 @@ data RunState = RunState
     , askedHere :: [Question]
     {- ^ The questions asked since the run last moved, oldest first: advice asks a step's
     question once. A stuck loop's Stuck question stays to the end of its round
-    ('askedAfter'), so it too is asked once. Also emptied when a question uses up its step's budget, so the
+    ('Run.Fold.askedAfter'), so it too is asked once. Also emptied when a question uses up its step's budget, so the
     question whether to go on is asked after that, whatever was asked before.
     An extend drops only that go-on question, so it may be asked once more.
     -}
@@ -176,7 +181,7 @@ data RunState = RunState
     -- ^ The workers' hand-backs the run has yet to ask as its own question, oldest first.
     , workers :: [Worker]
     {- ^ The agents spawned that have yet to return, oldest first: the run
-    hands back after them. The agent children of the run's 'ledger'. Each
+    hands back after them. The agent children of the run's 'Run.Fold.ledger'. Each
     open span is one, whatever its role: a reader that waits counts those
     of the roles it waits on.
     -}
@@ -199,8 +204,8 @@ data RunState = RunState
     , verifiers :: VerifierWork
     -- ^ A pr-review run's verifier groups and their workers: none before triage is done.
     , grouping :: [Either Lane (NonEmpty RequirementId)]
-    {- ^ What the reviewers the last @review_plan.done@ plants ('planting') stand
-    for ('seatOf'): the reviewers' await holds until each is planted. This
+    {- ^ What the reviewers the last @review_plan.done@ plants ('Run.Fold.planting') stand
+    for ('Run.Fold.seatOf'): the reviewers' await holds until each is planted. This
     kernel writes them before the outcome, in its write; an older one wrote
     them after it.
     -}
@@ -208,7 +213,7 @@ data RunState = RunState
     -- ^ A review run's tier and diff facts, recorded last at @review_plan@: none before.
     , judgement :: Maybe Picks
     {- ^ A review run's findings and verdicts, derived at @triage@ from its
-    decisions and the outcome's ('picksFrom'): none before.
+    decisions and the outcome's ('Run.Fold.picksFrom'): none before.
     -}
     , fixTouched :: Set Area
     {- ^ The areas the last fix's join says its round's fixers touched
@@ -235,7 +240,7 @@ data RunState = RunState
     -}
     , endedNoHandback :: [Worker]
     {- ^ The workers whose span ended with no hand-back, oldest first: a
-    real hand-back may still replace that end ('endSpan'), with a closing
+    real hand-back may still replace that end ('Run.Fold.endSpan'), with a closing
     message or without one. None once the lead's session restarts.
     -}
     , ticket :: Maybe Url
@@ -352,7 +357,7 @@ data Refusal
       IsParked QId
     | -- | Another answer to a question answered already with this one.
       AnsweredOtherwise QId Reply
-    | -- | The run's row of 'Facts.Questions.Data.Stored.Question.authority' does not allow it.
+    | -- | The run's row of 'Facts.Questions.Logic.Authority.authority' does not allow it.
       NotAllowed Ask.Refusal
     | -- | A forward or answer naming another than whoever started the run.
       NotAbove QId Above
@@ -363,7 +368,7 @@ data Refusal
     | -- | The plan is drawn as no slice: @slice@ needs one at least.
       NoSlice
     | RequirementRefused Requirement.Refusal
-    | ReviewerRefused Reviewer.Refusal
+    | ReviewerRefused Reviewer.ReviewerRefusal
     | {- | A verifier of this group spawned on a prompt that is not the brief
       @state brief@ prints ('Verifier.unbriefed'): refused as it starts, never logged.
       -}
@@ -401,7 +406,7 @@ data Refusal
       GapPending EventRef Uri
     | -- | The end of a span that is not open: never started, ended already, or lost to a restart.
       SpanNotOpen SpanId
-    | EpicRefused Epic.Refusal
+    | EpicRefused Epic.EpicRefusal
     | {- | A @replaces@ naming a seq that logged no instruction in force: none,
       or one replaced already. The seq, the new instruction's kind, and the
       seqs of those in force.
@@ -573,7 +578,7 @@ fuelOf :: RunState -> Fuel
 fuelOf state = fromMaybe unrecorded state.fuel
 
 -- | The review's findings with a verdict: none is checked again.
-verifiedOf :: RunState -> Set Finding.FindingId
+verifiedOf :: RunState -> Set FindingId
 verifiedOf state = Map.keysSet state.review.verifications
 
 {- | The run's goal: the newest instructed goal in force, word for word, by

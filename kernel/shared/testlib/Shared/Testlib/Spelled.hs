@@ -28,7 +28,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (AbsPath, Uri, absPath, parseUri)
-import Shared.Stored.IJson (IJson, parseIJson)
+import Shared.Stored.Codec (IJson, parseIJson)
 import Shared.Stored.Id (
     RunId,
     ShardId,

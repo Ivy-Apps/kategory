@@ -9,14 +9,17 @@ paths:
 important: make breaking changes confidently when they lead to a better
 long-term design.**
 
-- Event logs replay forever. Each event carries its own `schema_version`. A
-  new optional key is no bump. A removed, renamed or re-typed key bumps the
-  type's version and adds one total upcaster. A renamed type adds an alias.
+- Every version of an event is read until the owner drops it. Each event
+  carries its own `schema_version`. A new optional key is no bump. A removed,
+  renamed or re-typed key bumps the type's version and adds one total
+  upcaster. A renamed type adds an alias.
   Only a type that never reached main and has no row in a real store may
   change its v1 in place.
-  A line the binary cannot read decodes to `Unknown`: dump, reports and SQL
-  still read it, while append and resume refuse. Never edit or delete a
-  stored event: a void is a new event.
+  Only the owner drops a version: `Dropped <reason>` replaces its upcaster
+  for good, and its samples and those below it go (ADR 0023).
+  A line the binary cannot read, a dropped one included, decodes to
+  `Unknown`: dump, reports and SQL still read it, while append and resume
+  refuse. Never edit or delete a stored event: a void is a new event.
 - Prefer general, category-theory-aligned designs (sums, cases, Elgot
   iteration and their laws) over special-case building blocks. The model,
   the flow core and its effects are ADRs 0018 and 0020, the event store
@@ -33,8 +36,9 @@ long-term design.**
 - **Vendor-free**: `state` knows nothing of the harness running the agents
   (Claude Code, OpenCode, Codex). It is as helpful as its own data allows:
   run logs, events, timestamps. Harness-specific code lives in a backend.
-  One exception: `Facts.Usage.Data.Stored.Usage` holds each harness's token quirks
-  and event names, so the `usage` rows mean one thing (ADR 0023).
+  One exception: `Facts.Usage.Data.Stored.Usage` holds each harness's token
+  quirks and event names, and `Facts.Usage.Data.Stored.Codec` how Claude Code
+  spells its usage event, so the `usage` rows mean one thing (ADR 0023).
 - **The Haskell `state` code is the source of truth for the flow.** Nix
   holds only data that Haskell lacks: `frontend/flows/steps.nix` names
   no step's types or outcomes, which the kernel's layers already state.

@@ -13,6 +13,7 @@ module Processes.Poster.Testlib.Fixtures (
     partMarker,
     genPlan,
     genCrowdedPlan,
+    onLine,
     inlineAt,
     fileAt,
     findingBody,
@@ -34,31 +35,28 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian)
 import Data.Traversable (mapAccumL)
-import Facts.Review.Data.Stored.Finding (
+import Facts.Review.Api (
+    Body,
     Lines,
     Marker (..),
-    Progress (..),
-    Stated (..),
-    linesEnd,
-    oneLine,
-    parseMarker,
-    renderMarker,
-    spanning,
- )
-import Facts.Review.Logic.Post (
-    Body,
     PartFile (..),
     PartInline (..),
     PostPart,
     PostPlan (..),
+    Progress (..),
+    Stated (..),
     bodyText,
     commentsPerReview,
+    linesEnd,
     parseBody,
+    parseMarker,
     partFileLevel,
     partInline,
     partMarkers,
     partSummary,
     postPart,
+    renderMarker,
+    spanning,
  )
 import Facts.Review.Testlib.Fixtures (findingId, known, line, path, round')
 import Hedgehog (Gen, PropertyT, (===))
@@ -174,7 +172,7 @@ planOf firstPart later =
 
 -- | A plan of one part whose one comment is on a.hs's line 2.
 onePart :: PostPlan
-onePart = planOf ([("a.hs", oneLine (line 2))], []) []
+onePart = planOf ([("a.hs", onLine 2)], []) []
 
 -- | Each part's summary with its marker, as the poster posts it.
 partReviews :: PostPlan -> [Text]
@@ -188,6 +186,10 @@ partMarker :: PostPlan -> Int -> Marker
 partMarker plan n = case drop (n - 1) (toList (partMarkers plan)) of
     (marker, _) : _ -> marker
     [] -> error ("no part " <> show n)
+
+-- | The line with this number alone.
+onLine :: Natural -> Lines
+onLine n = spanning (line n) (line n)
 
 inlineAt :: Natural -> Text -> Lines -> PartInline
 inlineAt k p ls = PartInline (path p) ls (body (findingBody k))
@@ -247,7 +249,7 @@ genShape anchors files = (,) <$> Gen.list anchors genAnchor <*> files
         pure
             ( p
             , if extra == 0
-                then oneLine (line from)
+                then onLine from
                 else spanning (line from) (line (from + extra))
             )
 

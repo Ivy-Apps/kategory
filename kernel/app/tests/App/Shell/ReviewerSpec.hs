@@ -8,18 +8,17 @@ import Data.Foldable (traverse_)
 import Data.IORef (IORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Reviewer (
+import Facts.Review.Api (
     Depth (Deep),
     LockedReviewer (Blockers, Tests),
+    ReviewEvent (ReviewerDropped, ReviewerPlanted),
     Reviewer (..),
     ReviewerId (GroupId),
- )
-import Facts.Review.Data.Stored.Slot (
     ShardRef (WholeDiff),
     Slot (..),
     wholeDiff,
  )
-import Run.Event (Event (ReviewerDropped, ReviewerPlanted))
+import Run.Event (Event (OfReview))
 import Shared.Testlib.Spelled (requirementId)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldNotContain)
 
@@ -55,10 +54,10 @@ planted world = do
     _ <- startedRun world
     traverse_ (editLog world . appendEvent) $
         map
-            (ReviewerPlanted . wholeDiff)
+            (OfReview . ReviewerPlanted . wholeDiff)
             [ Locked (Blockers Deep)
             , Locked Tests
             , Grouped 1 (requirementId 1 :| [])
             , Grouped 2 (requirementId 2 :| [requirementId 3])
             ]
-            <> [ReviewerDropped (Slot (GroupId 1) WholeDiff)]
+            <> [OfReview (ReviewerDropped (Slot (GroupId 1) WholeDiff))]

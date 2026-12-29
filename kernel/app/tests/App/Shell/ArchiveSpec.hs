@@ -27,30 +27,30 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Effectful (Eff, (:>))
 import Effectful.Exception (catch, throwIO)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
-import Processes.Chief.Data.Stored.Event (
+import Engine.Run.Stored.Event (EngineEvent (SessionStarted, Stopped))
+import Facts.Workgraph.Api (WorkgraphEvent (Spawned))
+import Processes.Chief.Api (
     ActCase (ArchivedCase),
-    Deed (Archived),
- )
-import Processes.Chief.Logic.ChiefArchive (prStateQuery)
-import Processes.Chief.Logic.LiveSessions (
     Activity (Resting),
+    Deed (Archived),
     Listing (Partial),
+    prStateQuery,
  )
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen (live)
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     Launch (..),
     SelfResume (SuccessorLaunched),
     Successor (..),
  )
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Hooks.Api (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
  )
 import Run.Event (
     Envelope (..),
-    Event (Observed, SelfResumed, SessionStarted, Spawned, Stopped),
+    Event (Observed, OfEngine, OfWorkgraph, SelfResumed),
  )
 import Run.Testlib.SpanLines (leadSpawn)
 import Shared.Effects.Git (Git (..), LockReason (..))
@@ -777,7 +777,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
               ]
                 `shouldSatisfy` \case
                     [ (Just (SessionId "s9"), Observed (SessionEnded EndedByChiefsClose Nothing))
-                        , (Just (SessionId "s1"), Stopped stop)
+                        , (Just (SessionId "s1"), OfEngine (Stopped stop))
                         ] ->
                             stop.reason == ClosedByChief
                     _ -> False
@@ -805,7 +805,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             locksOf world `shouldReturn` Map.empty
             written <- loggedIn world agentNotes `gainedSince` before'
             map (.event) written `shouldSatisfy` \case
-                [Stopped stop] -> stop.reason == ClosedByChief
+                [OfEngine (Stopped stop)] -> stop.reason == ClosedByChief
                 _ -> False
 
         it "closes the others when one fails, and says which" $ \world -> do
@@ -850,7 +850,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             swept `shouldBe` [leftAlone agent]
             written `shouldSatisfy` \case
-                [SessionStarted _] -> True
+                [OfEngine (SessionStarted _)] -> True
                 _ -> False
             locksOf world `shouldReturn` before'
 
@@ -867,7 +867,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
 
             swept `shouldBe` [leftAlone agent]
             written `shouldSatisfy` \case
-                [SessionStarted _] -> True
+                [OfEngine (SessionStarted _)] -> True
                 _ -> False
 
         it
@@ -979,7 +979,7 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             for_ [agentNotes, otherNotes] $ \notes' -> do
                 written <- loggedIn world notes'
                 drop (length written - 2) (map (.event) written) `shouldSatisfy` \case
-                    [Observed (SessionEnded EndedByChiefsClose Nothing), Stopped _] -> True
+                    [Observed (SessionEnded EndedByChiefsClose Nothing), OfEngine (Stopped _)] -> True
                     _ -> False
             again <- sweeps world
             again `shouldBe` ["no run to close, 0 dead for less than 24 h"]
@@ -1456,7 +1456,7 @@ recordedGone world child =
 spawnVoided :: IORef World -> Text -> IO ()
 spawnVoided world _ = do
     rows <- loggedIn world agentNotes
-    case [line.seq | line <- rows, Spawned _ <- [line.event]] of
+    case [line.seq | line <- rows, OfWorkgraph (Spawned _) <- [line.event]] of
         [told] ->
             succeeds world ["void", Text.pack (show told), "logged", "in", "error"]
         found -> fail ("not one child: " <> show found)

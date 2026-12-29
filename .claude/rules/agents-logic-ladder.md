@@ -14,7 +14,7 @@ First, the vision's principle "Text first, code once understood"
 
 **A rule that belongs in code lives on the first rung that can hold it: pure
 Haskell (the kernel's no-IO modules) >> impure Haskell (the kernel's effect
-shell, e.g. `kernel/app/App/Shell.hs`) >> hooks (`kernel/hooks.nix`,
+shell, e.g. `kernel/app/App/Shell/`) >> hooks (`kernel/hooks.nix`,
 `state-hook`) >> prose (skills, roles, instructions).**
 
 Each rung further from the kernel is less deterministic and less testable:

@@ -43,29 +43,55 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (diffUTCTime)
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (Model (..), SpanStart (..), Usage (..), isSpawn)
-import Facts.Review.Data.Stored.Finding (
+import Facts.Review.Api (
+    Capped (..),
     Category (..),
     Decision (..),
     Discard (..),
     DiscardReason (..),
     DropReason (..),
+    Dropped (..),
+    FileComment (..),
     Finding (..),
     FindingId,
+    Hunks,
+    InlineComment (..),
+    Kept (..),
     Location (..),
     MergeVerdict (..),
     NonBlocking (..),
     Origin (..),
+    PartFile (..),
+    PartInline (..),
+    Placement (..),
+    PostPart,
+    PostPlan (..),
+    Posting (..),
     Progress (..),
+    ReviewPart (..),
+    ReviewView (..),
+    ReviewerId,
     Round,
+    RunFacts (..),
     Severity (..),
+    ShardRef (..),
     Shortfall (..),
+    Slot (..),
+    Spender (..),
+    Spent (..),
     Stage,
     Stated,
+    Tokens (..),
+    Treatment (..),
+    Unverdicted (..),
     Verdict (..),
+    VerificationCase (..),
+    aspectText,
     blocking,
+    capSourceName,
     categoryCase,
     categoryCaseText,
     confidenceText,
@@ -76,67 +102,33 @@ import Facts.Review.Data.Stored.Finding (
     findingIdText,
     fingerprint,
     fingerprintText,
+    keptFinding,
     lane,
     linesEnd,
     linesStart,
+    markdownText,
     origin,
-    roundText,
-    severityName,
-    statedName,
- )
-import Facts.Review.Data.Stored.Reviewer (
-    ReviewerId,
-    aspectText,
-    reviewerIdText,
-    ruleText,
- )
-import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
-import Facts.Review.Data.Stored.Verification (
-    VerificationCase (..),
-    verificationCaseText,
- )
-import Facts.Review.Logic.Clamp (Capped (..), capSourceName)
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Post (
-    PartFile (..),
-    PartInline (..),
-    PostPart,
-    PostPlan (..),
     parseBody,
+    placement,
     postPart,
     postPlanPairs,
     reportVersion3,
- )
-import Facts.Review.Logic.Roles (skeptic)
-import Facts.Review.Logic.Verification (
-    Dropped (..),
-    Treatment (..),
-    Unverdicted (..),
-    shownSeverity,
- )
-import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Review.View.Render (
-    FileComment (..),
-    Hunks,
-    InlineComment (..),
-    Kept (..),
-    Placement (..),
-    Posting (..),
-    ReviewPart (..),
-    ReviewView (..),
-    RunFacts (..),
-    Spender (..),
-    Spent (..),
-    Tokens (..),
-    keptFinding,
-    markdownText,
-    placement,
     reviewParts,
+    reviewerIdText,
+    roundText,
+    ruleText,
+    severityName,
     shortfallsOf,
+    shownSeverity,
+    skeptic,
+    statedName,
     verdictOf,
+    verificationCaseText,
     viewStage,
  )
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as Verifier
 import Run.Event (Envelope (..), spansOf)
 import Run.Lifecycle (Standing (..), StatusCase (..), statusName)
 import Run.State (RunState (..), fuelOf, standingOf)
@@ -508,7 +500,7 @@ shownProperties = \case
             Performance -> []
             Design -> []
             Rule path -> ["rulePath" .= pathText path]
-            Tests -> []
+            TestGap -> []
             Other -> []
     Suppressed reason _ ->
         ("discardReason" .= dropReasonCaseText (dropReasonCase reason)) : case reason of
@@ -570,7 +562,7 @@ taxa = \case
         Performance -> []
         Design -> []
         Rule _ -> []
-        Tests -> []
+        TestGap -> []
         Other -> []
     Suppressed _ _ -> []
 
@@ -657,9 +649,9 @@ verificationName = \case
 
 verdictName :: Verdict -> Text
 verdictName = \case
-    Judged Mergeable -> "mergeable"
-    Judged ChangesNeeded -> "changes_needed"
-    Judged DontMerge -> "dont_merge"
+    JudgedAs Mergeable -> "mergeable"
+    JudgedAs ChangesNeeded -> "changes_needed"
+    JudgedAs DontMerge -> "dont_merge"
     Incomplete _ -> "incomplete"
 
 {- | A shortfall by its @kind@, with the slot it names: its reviewer's id
@@ -767,8 +759,8 @@ data DroppedWeighed
 
 reported :: Hunks -> ReviewView -> (Finding FindingId, Decision) -> Reported
 reported hunks view (finding, decision) = case (origin current finding.id, decision) of
-    (ThisRound, Kept kept category) -> shownAs New (keptAs kept category)
-    (ThisRound, Dropped reason) -> suppressedAs New reason
+    (RaisedThisRound, Kept kept category) -> shownAs New (keptAs kept category)
+    (RaisedThisRound, Dropped reason) -> suppressedAs New reason
     (Earlier _, Kept kept category) ->
         let held = keptAs kept category
          in shownAs

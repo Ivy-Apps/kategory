@@ -40,7 +40,7 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (Name, nameText, roleText)
+import Engine.Graph.Flow (Name, nameText)
 import Engine.Graph.Graph (
     Cap (..),
     Edge (..),
@@ -56,12 +56,15 @@ import Engine.Graph.Graph (
     shownOrder,
  )
 import Engine.Graph.Meter (Limit (..), SomeMeter (..), someMeterName)
-import Engine.Graph.Step (SomeStep (..), stateNameText)
+import Engine.Graph.Step (SomeStep (..))
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Orchestrator, ReviewLead, User, Worker))
+import Engine.Run.Rung qualified as Role (Rung (..))
 import Engine.Run.Stored.Span (TokenWord (NeedsDecisionWord))
-import Facts.Gaps.Data.Stored.Gap (
+import Facts.Gaps.Api (
     GapSource,
     Severity,
     gapLineRule,
@@ -70,39 +73,32 @@ import Facts.Gaps.Data.Stored.Gap (
     severityMeaning,
     severityText,
  )
-import Facts.Planning.Data.Stored.Step.Gather (Sing (DeriskResearch, Research))
-import Facts.Questions.Data.Stored.Question (
-    Cond (..),
-    Kind,
-    Rule (..),
-    authority,
-    kindName,
- )
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Facts.Review.Data.Stored.Finding (
-    CategoryCase (OtherCase),
-    Stated (..),
-    categoryLabel,
-    exposureText,
- )
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Step.Review (Sing (PickRows), skillDryRun)
-import Facts.Review.Logic.Clamp (
+import Facts.Planning.Api (Sing (DeriskResearch, Research))
+import Facts.Questions.Api (Cond (..), Kind, Rule (..), authority, kindName)
+import Facts.Requirements.Api qualified as Requirement
+import Facts.Review.Api (
     CapSource (..),
+    CategoryCase (OtherCase),
+    Code (Test),
+    Sing (PickRows),
+    Stated (..),
     capSourceName,
     categoryCap,
+    categoryLabel,
     codeCap,
     exposureCap,
+    exposureText,
+    reviewAgents,
+    skillDryRun,
  )
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as ReviewLog
-import Facts.Review.Logic.Seed (reviewAgents)
-import Facts.Review.Logic.TestCode (Code (Test))
-import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Workgraph.Logic.Slice qualified as Slice
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Review.Api qualified as Finding
+import Facts.Review.Api qualified as ReviewLog
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as Verifier
+import Facts.Workgraph.Api qualified as Slice
+import Facts.Workgraph.Api qualified as Task
 import Numeric.Natural (Natural)
-import Processes.Handbacks.Logic.Handback (areaNames, tokenWords)
+import Processes.Handbacks.Api (areaNames, tokenWords)
 import Run.Catalog (AnyStep (..), shownEdges, stepNamed, termSkips)
 import Run.Role (
     LeadRole,
@@ -341,7 +337,7 @@ spawnRows :: FlowName -> [FuelRow]
 spawnRows = \case
     EngineerFlow ->
         [FuelRow "Skill dry run" skillDryRun]
-            <> capRows (Work.spanCaps Slice.kind)
+            <> capRows (Work.spanCaps Slice.sliceKind)
             <> [fullReviewRow]
     TenXFlow -> []
     ArchitectFlow -> []
@@ -357,7 +353,7 @@ spawnRows = \case
         reviewerRows
             <> [ FuelRow "Skeptic calls" (fmap (\calls -> "up to " <> tshow calls) skepticCalls)
                ]
-            <> capRows (Work.spanCaps Verifier.kind)
+            <> capRows (Work.spanCaps Verifier.verifierKind)
   where
     reviewerRows =
         capRows (Work.spanCaps Reviewer.kind)
@@ -405,9 +401,9 @@ slices, a review's reviewers, a pr-review's verifiers, then the 10x's tasks.
 -}
 workCaps :: [Work.Cap]
 workCaps =
-    Work.spanCaps Slice.kind
+    Work.spanCaps Slice.sliceKind
         <> Work.spanCaps Reviewer.kind
-        <> Work.spanCaps Verifier.kind
+        <> Work.spanCaps Verifier.verifierKind
         <> Work.caps Task.kind
 
 {- | How many requirement groups a review draws at each level, in words for

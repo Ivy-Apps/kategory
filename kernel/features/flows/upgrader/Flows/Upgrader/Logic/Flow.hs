@@ -24,7 +24,7 @@ import Facts.Planning.Data.Stored.Step.Gather (
  )
 import Facts.Planning.Data.Stored.Step.Plan (PlanStep (Adopt), Sing (Adopt))
 import Facts.Planning.Data.Stored.Step.Ticket (Sing (..), TicketStep (..))
-import Flows.Blocks.Logic.Block (
+import Flows.Blocks.Api (
     DeriskS,
     GatherS,
     ProposeS,

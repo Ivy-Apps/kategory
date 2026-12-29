@@ -22,20 +22,20 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Engine.Graph.Step (StateName)
+import Engine.Graph.Stored.StateName (StateName)
 import Numeric.Natural (Natural)
+import Processes.Chief.Data.Derived.LiveSessions (
+    Activity (..),
+    Listing (..),
+    LiveSession (..),
+    LiveSessions (..),
+ )
 import Processes.Chief.Logic.DeadRuns (DeadRuns (..), deadRuns)
 import Processes.Chief.Logic.Lineage (
     HeldPr (..),
     Lineage (..),
     Member (..),
     prKey,
- )
-import Processes.Chief.Logic.LiveSessions (
-    Activity (..),
-    Listing (..),
-    LiveSession (..),
-    LiveSessions (..),
  )
 import Processes.Chief.Logic.Pull.OpenPrs (
     Author (..),
@@ -83,7 +83,7 @@ data Pulls
       NoRepo
     | -- | It gave no answer, and why.
       NoAnswer Text
-    | Answered (NonEmpty (Repo, Either NoPrs OpenPrs))
+    | PullsAnswered (NonEmpty (Repo, Either NoPrs OpenPrs))
 
 data Row
     = QuestionRow OpenQuestion
@@ -255,7 +255,7 @@ pullRows :: [Repo] -> [Member] -> Pulls -> [Row]
 pullRows named members = \case
     NoRepo -> [NoRepoRow]
     NoAnswer why -> [ErrorRow (GitHubFault why)]
-    Answered answers -> foldMap (uncurry ofRepo) answers
+    PullsAnswered answers -> foldMap (uncurry ofRepo) answers
   where
     ofRepo repo = \case
         Right open -> openIn repo open

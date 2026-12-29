@@ -10,12 +10,23 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
+import Facts.Notes.Api (NoteEvent (Noted))
 import Hedgehog (PropertyT, cover, evalIO, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Processes.Chief.Api (
+    Block (..),
+    Mergeability (..),
+    OpenFacts (..),
+    Opinion (..),
+    Outcome (..),
+    PullFacts (..),
+    RepoFacts (..),
+    ReviewVerdict (..),
+    Said (..),
+    Stage (..),
+ )
 import Processes.Chief.Effects.Sessions (SessionState (..))
-import Processes.Chief.Logic.Pull hiding (PullState (..))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (
     approval,
@@ -29,7 +40,7 @@ import Processes.Chief.Testlib.PullGen (
     repo,
     says,
  )
-import Run.Event (Envelope (event), Event (Noted))
+import Run.Event (Envelope (event), Event (OfNote))
 import Shared.Effects.Clock (Clock, sleep)
 import Shared.Effects.Git (DiffShape (..), Reapply (..))
 import Shared.Effects.Github (Gh (..))
@@ -38,6 +49,7 @@ import Shared.Stored.MergedTree (Merged (Clean), TreeId (..))
 import Shared.Stored.MergedTree qualified as Tree
 import Shared.Stored.StepArtifact (Branch (..), Sha (..), shaText)
 import Shared.Testlib.Doubles.Git (Trees (..))
+import Shared.Testlib.Doubles.Github (interceptingGh)
 import Shared.Testlib.TaskFixtures (plainTask)
 import System.Exit (ExitCode (..))
 import Test.Hspec (
@@ -449,7 +461,7 @@ judgement = ["--judged", shaText newHead, "only a typo"]
 
 notesOf :: IORef World -> IO [Text]
 notesOf world =
-    (\events -> [text | Noted "chief-merge" text _ _ <- map (.event) events])
+    (\events -> [text | OfNote (Noted "chief-merge" text _ _) <- map (.event) events])
         <$> logged world
 
 judgedText :: Text
@@ -463,12 +475,12 @@ judgedText =
 
 -- | The merge comes a second after the read before it.
 slowMerge :: (Clock :> es, Gh :> es) => Eff es a -> Eff es a
-slowMerge = interpose $ \env -> \case
-    PrMerge url sha -> sleep 1 *> passthrough env (PrMerge url sha)
-    other -> passthrough env other
+slowMerge = interceptingGh $ \below -> \case
+    PrMerge url sha -> sleep 1 *> below (PrMerge url sha)
+    other -> below other
 
 -- | gh does nothing and says it is done.
 idleMerge :: (Gh :> es) => Eff es a -> Eff es a
-idleMerge = interpose $ \env -> \case
+idleMerge = interceptingGh $ \below -> \case
     PrMerge _ _ -> pure "gh pr merge said nothing: ExitSuccess"
-    other -> passthrough env other
+    other -> below other

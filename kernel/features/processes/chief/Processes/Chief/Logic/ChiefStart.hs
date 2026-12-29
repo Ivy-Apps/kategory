@@ -6,7 +6,6 @@ places the worktree; the launcher starts the session.
 module Processes.Chief.Logic.ChiefStart (
     Starting (..),
     Case (..),
-    startingJson,
     Ask (..),
     NewAgent (..),
     Round (..),
@@ -26,7 +25,6 @@ module Processes.Chief.Logic.ChiefStart (
     PullRequest (..),
     PrState (..),
     prQuery,
-    parsePullRequest,
     RoundRefusal (..),
     ofRepository,
     RoundBranches (..),
@@ -53,10 +51,10 @@ module Processes.Chief.Logic.ChiefStart (
     newPrompt,
     roundPrompt,
     revivePrompt,
+    NamedRepo (..),
+    launchesIn,
 ) where
 
-import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
-import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -68,10 +66,9 @@ import Data.Text.Encoding (encodeUtf8)
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason)
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
-import Facts.Review.Logic.Gather (repoNamed)
-import Facts.Workgraph.Logic.Epic (OpenEpic (..))
-import Facts.Workgraph.Logic.Epic qualified as Epic (Epic (..))
-import Processes.Chief.Data.Stored.Event (Handle, ItemKey (..))
+import Facts.Workgraph.Api (OpenEpic (..))
+import Facts.Workgraph.Api qualified as Epic (Epic (..))
+import Processes.Chief.Data.Stored.Event (Handle, ItemKey)
 import Processes.Chief.Logic.Lineage (
     HeldPr (..),
     Lineage (..),
@@ -81,29 +78,26 @@ import Processes.Chief.Logic.Lineage (
  )
 import Processes.Chief.Logic.Lineage qualified as Lineage (unread)
 import Processes.Chief.Logic.Waiting (repoOf)
-import Processes.Handover.Data.Stored.SelfResume qualified as SelfResume
-import Processes.Handover.Logic.Relay (Title, engineerDir, titleText)
-import Processes.Hooks.Logic.Hook (flowSkill, leadSkillName, resumePrompt)
+import Processes.Handover.Api (Title, engineerDir)
+import Processes.Handover.Api qualified as SelfResume
+import Processes.Hooks.Api (flowSkill, leadSkillName, resumePrompt)
 import Run.Caller (OwnRun (..))
 import Run.Claim (Claim (..), latestClaim)
-import Run.Event (Envelope (..), Event (SelfResumed), placeOf)
+import Run.Event (Envelope (..), Event (SelfResumed), launches, placeOf)
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Place (claudeWorktreeIn)
 import Run.State (RunState (..), standingOf)
 import Run.State qualified as State
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
-import Shared.Stored.Artifact (AbsPath, absPathText)
+import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (..), fixedFuel, ledFlow)
 import Shared.Stored.Fuel (Fuel, fuelName)
 import Shared.Stored.Id (
-    Digest (..),
     EventRef,
     RunId,
     SessionId (..),
     eventRefText,
-    runIdText,
-    sessionText,
  )
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -115,10 +109,7 @@ import Shared.Stored.StepArtifact (
     Url,
     branchSlug,
     branchText,
-    named,
-    nonBlankText,
     prAddress,
-    repoText,
     sameRepo,
     shellWord,
     urlText,
@@ -150,34 +141,6 @@ data Case
       -}
       TakesOver RunId [NonBlank]
     deriving stock (Eq, Show)
-
--- | The start as the launcher reads it (@backends/claude-code/chief/chief.sh@), every key always there.
-startingJson :: Starting -> Value
-startingJson start =
-    object
-        [ "session" .= sessionText start.session
-        , "title" .= nonBlankText (titleText start.title)
-        , "worktree" .= absPathText start.worktree
-        , "prompt" .= promptText start.prompt
-        , "dead" .= map sessionText start.dead
-        , "tmux_gone" .= tmuxGone
-        , "item" .= ((\(ItemKey (Digest key)) -> key) <$> start.item)
-        , "case" .= caseJson
-        ]
-  where
-    (tmuxGone, caseJson) = case start.kind of
-        Launch repo branch ->
-            ( []
-            , object
-                [ "kind" .= ("launch" :: Text)
-                , "repo" .= repoText repo
-                , "branch" .= branchText branch
-                ]
-            )
-        TakesOver run successors ->
-            ( map nonBlankText successors
-            , object ["kind" .= ("revive" :: Text), "run" .= runIdText run]
-            )
 
 -- | What chief says of every agent it starts for work.
 data Ask = Ask
@@ -356,30 +319,6 @@ prQuery pr =
                 ]
         , variables = repoVariables pr.repo <> [("number", IntVariable pr.number)]
         }
-
-{- | 'prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
-show, which it says by a null beside its errors. Another shape is 'Left'.
--}
-parsePullRequest :: Value -> Either String (Maybe PullRequest)
-parsePullRequest = parseEither . withObject "reply" $ \reply -> do
-    repository <- reply .: "data" >>= (.:? "repository")
-    shown <- maybe (pure Nothing) (.:? "pullRequest") repository
-    traverse pullRequest shown
-  where
-    pullRequest :: Value -> Parser PullRequest
-    pullRequest = withObject "pull request" $ \pr ->
-        PullRequest
-            <$> (pr .: "state" >>= named "pull request state" prState)
-            <*> (Branch <$> pr .: "headRefName")
-            <*> (Branch <$> pr .: "baseRefName")
-            <*> ( pr .:? "headRepository"
-                    >>= traverse (withObject "repository" repoNamed)
-                )
-    prState = \case
-        "OPEN" -> Just OpenPr
-        "CLOSED" -> Just ClosedPr
-        "MERGED" -> Just MergedPr
-        _ -> Nothing
 
 data RoundRefusal
     = -- | The PR is of another repository than this one.
@@ -730,3 +669,13 @@ bounded body
   where
     size = ByteString.length (encodeUtf8 text)
     text = Text.intercalate "\n" (NonEmpty.toList body)
+
+-- | The repository a revive names, by a directory in it.
+data NamedRepo = NamedRepo
+    { dir :: AbsPath
+    , mainCheckout :: FilePath
+    , repo :: Repo
+    }
+
+launchesIn :: [Envelope] -> [AgentLaunch]
+launchesIn = launches . map (.event) . fst . Fold.unvoided

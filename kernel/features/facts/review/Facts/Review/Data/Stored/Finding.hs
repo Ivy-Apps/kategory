@@ -32,11 +32,7 @@ module Facts.Review.Data.Stored.Finding (
     findingNoPast,
     findingNoText,
     parseFindingNo,
-    Path,
-    pathText,
-    parsePath,
     pathFromTop,
-    FileAt (..),
     LineCount (..),
     lineAt,
     Lines,
@@ -103,10 +99,10 @@ module Facts.Review.Data.Stored.Finding (
     Group (..),
     group,
     MergeVerdict (..),
+    Verdict (..),
     severityVerdict,
     judgementVerdict,
     mergeVerdict,
-    Verdict (..),
     verdictFrom,
     Shortfall (..),
     Coverage (..),
@@ -126,9 +122,6 @@ module Facts.Review.Data.Stored.Finding (
     markerRound,
     renderMarker,
     parseMarker,
-    Fingerprint,
-    fingerprintText,
-    fingerprint,
     TitleKey,
     titleKey,
     titleKeyText,
@@ -145,19 +138,15 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Semigroup qualified as Semigroup
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding qualified as Text
 import Facts.Review.Data.Stored.Reviewer (
     ReviewerId,
     parseReviewerId,
     reviewerIdText,
-    ruleText,
  )
 import Facts.Review.Data.Stored.Slot (Slot)
 import Numeric.Natural (Natural)
 import Shared.List (lastMaybe)
-import Shared.Stored.Artifact (Sha256, sha256Of, sha256Text)
 import Shared.Stored.FilePath (
-    FileAt (..),
     Line,
     Path,
     lineNumber,
@@ -693,13 +682,13 @@ parseUndecided raw =
     OnFinding <$> parseFindingId raw <|> OnConcern <$> parseConcernId raw
 
 -- | Whether a finding was raised in the round under review or an earlier one.
-data Origin = ThisRound | Earlier Round
+data Origin = RaisedThisRound | Earlier Round
     deriving stock (Eq, Show)
 
 -- | Derived from the id, so it cannot contradict it. The id's round is never past the current one.
 origin :: Round -> FindingId -> Origin
 origin current fid
-    | fid.round == current = ThisRound
+    | fid.round == current = RaisedThisRound
     | otherwise = Earlier fid.round
 
 {- | One problem a reviewer raised, with the severity the reviewer gave it.
@@ -866,7 +855,7 @@ data Category
     | Design
     | -- | The repo's written rule, by its file, that the code breaks.
       Rule Path
-    | Tests
+    | TestGap
     | Other
     deriving stock (Eq, Show)
 
@@ -887,7 +876,7 @@ categoryConfidence = \case
     Performance -> Nothing
     Design -> Nothing
     Rule _ -> Nothing
-    Tests -> Nothing
+    TestGap -> Nothing
     Other -> Nothing
 
 -- | The category once a verifier proved it: a Potential one is Confirmed, any other unchanged.
@@ -900,7 +889,7 @@ confirmed = \case
     Performance -> Performance
     Design -> Design
     Rule path -> Rule path
-    Tests -> Tests
+    TestGap -> TestGap
     Other -> Other
 
 -- | As the CLI, the log and SARIF properties spell it: @potential@.
@@ -956,7 +945,7 @@ categoryCase = \case
     Performance -> PerformanceCase
     Design -> DesignCase
     Rule _ -> RuleCase
-    Tests -> TestsCase
+    TestGap -> TestsCase
     Other -> OtherCase
 
 -- | As the CLI, the log, the store and SARIF properties spell it: @data_integrity@.
@@ -1042,12 +1031,12 @@ mergeVerdict kept judged = foldMap severityVerdict kept <> foldMap judgementVerd
 none, with each way the review fell short of the data one needs. No data
 never reads as clean.
 -}
-data Verdict = Judged MergeVerdict | Incomplete (NonEmpty Shortfall)
+data Verdict = JudgedAs MergeVerdict | Incomplete (NonEmpty Shortfall)
     deriving stock (Eq, Show)
 
 -- | Judged from the kept severities and the requirement verdicts while the review falls short in no way.
 verdictFrom :: [Shortfall] -> MergeVerdict -> Verdict
-verdictFrom shortfalls judged = maybe (Judged judged) Incomplete (nonEmpty shortfalls)
+verdictFrom shortfalls judged = maybe (JudgedAs judged) Incomplete (nonEmpty shortfalls)
 
 -- | A way a review falls short of the data a verdict needs.
 data Shortfall
@@ -1087,15 +1076,15 @@ coveragePercent :: Natural
 coveragePercent = 70
 
 -- | How far a review got before a part of it was posted, earliest first.
-data Stage = Untriaged | Triaged | Verified
+data Stage = UntriagedStage | TriagedStage | VerifiedStage
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | As the marker and the post plan spell it: @triaged@.
 stageName :: Stage -> Text
 stageName = \case
-    Untriaged -> "untriaged"
-    Triaged -> "triaged"
-    Verified -> "verified"
+    UntriagedStage -> "untriaged"
+    TriagedStage -> "triaged"
+    VerifiedStage -> "verified"
 
 parseStage :: Text -> Maybe Stage
 parseStage = parseByName stageName
@@ -1264,38 +1253,10 @@ parsePartMarker round' subject = case Text.splitOn " " subject of
 exposureToken :: Text
 exposureToken = " exposure:"
 
-{- | A finding's identity across rounds, for a tool that tracks it from one
-report to the next: the same file, rule and title give the same print,
-whatever its id, round, line, severity, why or fix. Recipe v1, frozen: the
-SHA-256 of the UTF-8 bytes of the path, the 'ruleText' and the title
-(case-folded, trimmed, inner whitespace one space), joined by NUL. A change
-to the recipe is a new version. The title is not NFC-normalised.
--}
-newtype Fingerprint = Fingerprint Sha256
-    deriving stock (Eq, Show)
-
--- | 64 lowercase hex digits.
-fingerprintText :: Fingerprint -> Text
-fingerprintText (Fingerprint digest) = sha256Text digest
-
-fingerprint :: Finding FindingId -> Fingerprint
-fingerprint finding =
-    Fingerprint
-        ( sha256Of
-            ( Text.encodeUtf8
-                ( Text.intercalate
-                    "\NUL"
-                    [ pathText (locationPath finding.location)
-                    , ruleText (lane finding)
-                    , titleKeyText (titleKey finding.title)
-                    ]
-                )
-            )
-        )
-
 {- | A title as two findings compare it: case-folded, trimmed, inner
-whitespace one space. No Unicode normalisation: 'fingerprint' hashes this
-text, and its recipe v1 is frozen byte for byte.
+whitespace one space. No Unicode normalisation:
+'Facts.Review.Logic.Fingerprint.fingerprint' hashes this text, and its
+recipe v1 is frozen byte for byte.
 -}
 newtype TitleKey = TitleKey Text
     deriving stock (Eq, Ord, Show)

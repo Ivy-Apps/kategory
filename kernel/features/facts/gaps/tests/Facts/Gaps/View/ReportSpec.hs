@@ -4,6 +4,8 @@ import Data.Aeson (object, (.=))
 import Data.ByteString qualified as BS
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
+import Facts.Gaps.Data.Derived.Cluster (ClusterStatus (..))
+import Facts.Gaps.Data.Derived.Report (Format (..), ReportedGap (..))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),
     GapKind (..),
@@ -13,8 +15,7 @@ import Facts.Gaps.Data.Stored.Gap (
     gapSourceText,
     severityText,
  )
-import Facts.Gaps.Logic.Cluster (ClusterStatus (..), rootStatus)
-import Facts.Gaps.Logic.Report (Format (..), ReportedGap (..))
+import Facts.Gaps.Logic.Cluster (rootStatus)
 import Facts.Gaps.View.Report (StoredGap (..), printed, reported)
 import Facts.Gaps.View.Report qualified as Stored (StoredGap (..))
 import Facts.Gaps.View.Table (StatusCells (..), statusCells)

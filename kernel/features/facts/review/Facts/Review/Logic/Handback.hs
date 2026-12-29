@@ -13,8 +13,6 @@ module Facts.Review.Logic.Handback (
     foundRepairs,
     movedTo,
     Section (..),
-    Concern (..),
-    concernItems,
     omission,
     parseBlock,
     findingBlocks,
@@ -49,7 +47,6 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Run.Stored.Concern (Concern (..), concernItems)
 import Facts.Review.Data.Stored.Finding (
     Exposure (..),
     Finding (..),
@@ -78,15 +75,13 @@ import Facts.Review.Data.Stored.Finding (
     readPlace,
     severityText,
  )
-import Facts.Review.Data.Stored.Repair (
-    Repair (..),
- )
+import Facts.Review.Data.Stored.Repair (Repair (..))
 import Facts.Review.Data.Stored.Verification (
     Evidence (..),
     FixVerdict (..),
     FixVerdictCase (..),
     Reach (..),
-    Reason (..),
+    VerdictReason (..),
     Verification (..),
     VerificationCase (..),
     fixVerdictCase,
@@ -214,7 +209,7 @@ data BlockError
     | MissingRequirements (Set RequirementId)
     deriving stock (Eq, Show)
 
-data Section = Coverage | Findings | Requirements
+data Section = CoverageSection | Findings | Requirements
     deriving stock (Eq, Show, Enum, Bounded)
 
 {- | The block in a reviewer's hand-back, below its line 1, given the diff's
@@ -262,7 +257,7 @@ parseBlock diffFiles listed raw =
     ( ReviewBlock {coverage, findings, requirements}
     , map StrayLine (filter (not . Text.null) preamble)
         <> [ MissingSection section
-           | section <- [Coverage, Findings]
+           | section <- [CoverageSection, Findings]
            , all ((/= section) . fst) sections
            ]
         <> coverageErrors
@@ -275,7 +270,7 @@ parseBlock diffFiles listed raw =
     lines' section = concat [body | (at, body) <- sections, at == section]
     (coverageErrors, coverage) =
         partitionEithers . map coveragePath . filter (not . Text.null) . lines' $
-            Coverage
+            CoverageSection
     (findingErrors, written) =
         partitionEithers . diffFindings diffFiles (Set.fromList coverage) . lines' $
             Findings
@@ -283,7 +278,7 @@ parseBlock diffFiles listed raw =
     (requirements, requirementErrors) = requirementsIn listed (lines' Requirements)
     coveragePath line =
         maybe
-            (Left (MalformedLine Coverage line))
+            (Left (MalformedLine CoverageSection line))
             (Right . unprefixed diffFiles . locationPath)
             . readLocation
             . unbulleted
@@ -377,7 +372,7 @@ heading section line = Text.toLower line == Text.toLower (headingText section)
 
 headingText :: Section -> Text
 headingText = \case
-    Coverage -> "## Coverage"
+    CoverageSection -> "## Coverage"
     Findings -> "## Findings"
     Requirements -> "## Requirements"
 
@@ -738,7 +733,7 @@ holds no verdict.
 renderBlock :: ReviewBlock -> Text
 renderBlock block =
     Text.unlines
-        ( headingText Coverage
+        ( headingText CoverageSection
             : map pathText block.coverage
                 <> [headingText Findings]
                 <> findingLines
@@ -978,15 +973,15 @@ fixQuotes = \case
 evidenceQuote :: Evidence -> Text
 evidenceQuote evidence = let Quote quote = evidence.quote in nonBlankText quote
 
-reasonText :: Reason -> Text
-reasonText (Reason why) = nonBlankText why
+reasonText :: VerdictReason -> Text
+reasonText (VerdictReason why) = nonBlankText why
 
 -- | A verdict after its finding's id, if it reads, and how each of its reach's places read.
 findingVerdictOf :: Text -> Maybe (Verification, [PlaceRead])
 findingVerdictOf rest =
     parseByName verificationCaseText raw >>= \case
         ProvenCase -> provenOf more
-        UnprovenCase -> (,[]) . Unproven . Reason <$> quotedWhole more
+        UnprovenCase -> (,[]) . Unproven . VerdictReason <$> quotedWhole more
         DisprovenCase -> (,[]) <$> disprovenOf more
   where
     (raw, more) = word rest
@@ -1014,7 +1009,7 @@ provenOf text' = do
 disprovenOf :: Text -> Maybe Verification
 disprovenOf text' =
     asum
-        [ Disproven . Reason
+        [ Disproven . VerdictReason
             <$> quotedWhole (before <> "\"")
             <*> evidenceOf (Text.drop (Text.length closing) after)
         | (before, after) <- Text.breakOnAll closing text'
@@ -1065,7 +1060,7 @@ fixOf text' =
     parseByName fixVerdictCaseText raw >>= \case
         FixKeptCase -> FixKept <$ guard (Text.null after)
         FixImprovedCase -> FixImproved <$> quotedWhole after
-        FixDroppedCase -> FixDropped . Reason <$> quotedWhole after
+        FixDroppedCase -> FixDropped . VerdictReason <$> quotedWhole after
   where
     (raw, after) = word text'
 

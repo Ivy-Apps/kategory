@@ -1,16 +1,30 @@
 {- | What a wake of @state chief watch@ prints: all chief needs to act on each
 item, one block per item, in the order they come.
 -}
-module Processes.Chief.View.Inbox (wake, help, handleText, answerMessage) where
+module Processes.Chief.View.Inbox (
+    wake,
+    help,
+    handleText,
+    answerMessage,
+    itemNamed,
+    messageText,
+) where
 
+import Data.Bifunctor qualified as Bifunctor
 import Data.Char (isControl)
+import Data.Foldable (toList)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Codec (stopText)
-import Facts.Questions.Data.Stored.Question (Question (..), kindName)
-import Processes.Chief.Data.Stored.Event (ItemKey (..))
+import Facts.Questions.Api (Question (..), kindName)
+import Processes.Chief.Data.Derived.LiveSessions (Activity (..))
+import Processes.Chief.Data.Stored.Event (
+    Address (..),
+    Handle (..),
+    ItemKey (..),
+ )
 import Processes.Chief.Logic.Inbox (
     Answerer (..),
     Item (..),
@@ -26,7 +40,7 @@ import Processes.Chief.Logic.Inbox (
     rootIn,
     todoText,
  )
-import Processes.Chief.Logic.LiveSessions (Activity (..))
+import Processes.Chief.Logic.Inbox qualified as Inbox
 import Processes.Chief.Logic.Open (Agent (..))
 import Processes.Chief.Logic.Snapshot (PullRow (..))
 import Processes.Chief.Logic.Waiting (
@@ -42,13 +56,15 @@ import Processes.Chief.Logic.Waiting (
 import Processes.Chief.View.PullState (pullStateText, whyText)
 import Run.Commands (itemFlag, reviveForm, tellForm, tellLine)
 import Run.Commands qualified as Commands
+import Run.Event (Envelope (..))
+import Shared.Console (Exit (..), Failure (..))
 import Shared.Show (onOneLine)
 import Shared.Stored.Artifact (AbsPath, pathText)
 import Shared.Stored.FlowName (flowText)
 import Shared.Stored.Id (Digest (..), SessionId (..), runIdText)
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId, qidText)
-import Shared.Stored.StepArtifact (repoText, shaText, urlText)
+import Shared.Stored.StepArtifact (nonBlankText, repoText, shaText, urlText)
 import Shared.Stored.Text (oneLineText)
 import Shared.Stored.Words (timeText)
 
@@ -315,3 +331,26 @@ ofRoot root =
 
 ofSession :: Maybe SessionId -> [Text]
 ofSession = foldMap (\(SessionId session) -> ["session: " <> session])
+
+messageText :: Address -> Text -> Text
+messageText address text = "address: " <> address.addressText <> "\ntext:\n" <> text <> "\n"
+
+-- | The item this handle names in chief's log, or why it names none.
+itemNamed :: [Envelope] -> Handle -> Either Failure ItemKey
+itemNamed logged handle@(Handle typed) =
+    Bifunctor.first unresolved (Inbox.resolved logged handle)
+  where
+    unresolved = \case
+        Inbox.Unknown known -> refused "chief watch printed no such item" known
+        Inbox.Ambiguous meant -> refused "it is the start of several items" (toList meant)
+    refused why known =
+        Failure
+            BadInput
+            ("item " <> onOneLine (nonBlankText typed))
+            (why <> ", so nothing was logged")
+            ( pure
+                ( if null known
+                    then "chief watch"
+                    else "one of " <> Text.intercalate ", " (map handleText known)
+                )
+            )

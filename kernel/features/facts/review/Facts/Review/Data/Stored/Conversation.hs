@@ -140,7 +140,7 @@ withBody body (Trusted c) = Trusted (Comment c.author c.association c.createdAt 
 bodies, oldest first, its review threads in GitHub's order, our summary
 bullets that did not read back as findings, and counts of what it left out.
 -}
-data Conversation = Conversation
+data Conversation = ReadConversation
     { entries :: [Entry]
     , threads :: [ReviewThread]
     , bots :: [BotComment]

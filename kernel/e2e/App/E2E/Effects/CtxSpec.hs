@@ -8,29 +8,27 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, IOE, runEff, runPureEff, (:>))
 import Effectful.Exception (try)
-import Facts.Review.Data.Stored.Finding (spanning)
-import Facts.Review.Data.Stored.Source (
+import Facts.Review.Api (
     AttrState (Set),
     DiffFile (..),
+    DiffFolder (..),
     Filter (..),
+    SimilarCommit (subject),
     TestMarks (..),
+    diffIndex,
+    noMarks,
+    parseSimilarCommits,
+    spanning,
  )
 import Facts.Review.Effects.Ctx (Ctx, CtxDiff (..), CtxFailed, branchDiff)
 import Facts.Review.Effects.Impl.Ctx (runCtxIO)
-import Facts.Review.Logic.Gather (
-    DiffFolder (..),
-    SimilarCommit (..),
-    diffIndex,
-    parseSimilarCommits,
- )
-import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures (line)
-import Run.Event qualified as Event
 import Shared.Effects.FileSystem (RoFileSystem, WrFileSystem, inDirectory)
 import Shared.Effects.Impl.FileSystem (runFileSystemIO)
 import Shared.Stored.FilePath (pathText)
 import Shared.Stored.StepArtifact (Sha (..))
+import Shared.Stored.StepArtifact qualified as Event (Branch (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, around, describe, it, shouldBe)

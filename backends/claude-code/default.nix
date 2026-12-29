@@ -469,7 +469,7 @@ rec {
   # The software-factory server's flavor, kept out of `packages` so no other host
   # installs it. Its settings are only what a flavor may own: policy that must
   # not be editable by the agents themselves lives in the server's managed
-  # settings (programs/software-factory).
+  # settings (programs/software-factory in the host repository).
   #
   # `unwrapped` is the binary the wrapper execs. The factory launches the wrapper
   # once under a lock to apply its files, then starts every Remote Control

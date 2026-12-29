@@ -13,33 +13,30 @@ import Data.Maybe (fromJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Testlib.Doubles.Log (Access (Writable), withAccess)
-import Facts.Questions.Data.Stored.Asking (Asker (ChildRun), Asking (..))
-import Facts.Questions.Data.Stored.Decider (
+import Facts.Notes.Api (NoteEvent (Instructed))
+import Facts.Questions.Api (
+    Above (ParentRun),
+    Asker (ChildRun),
+    Asking (..),
     Decider (..),
+    Kind (Pick),
     Proof (..),
     ProofSource (..),
- )
-import Facts.Questions.Data.Stored.Question (
-    Above (ParentRun),
-    Kind (Pick),
     Question (..),
+    QuestionEvent (Answered, Asked),
  )
 import Facts.Review.Testlib.Fixtures (path)
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (
-    AnswerBy (PlanPermission),
-    AnswerGiven (by),
- )
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (
-    Deed (Answered),
- )
+import Processes.Chief.Api (AnswerBy (PlanPermission), AnswerGiven (by))
+import Processes.Chief.Api qualified as ChiefEvent (Deed (Answered))
 import Processes.Chief.Effects.Sessions (SessionState (Idle))
-import Run.Event (Envelope (..), Event (Answered, Asked, Instructed, SpanEnded))
+import Run.Event (Envelope (..), Event (OfEngine, OfNote, OfQuestion))
 import Run.Testlib.EventGen (answeredHere)
-import Shared.Stored.Artifact (sha256Of)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.FilePath (lineFrom)
 import Shared.Stored.Id (SessionId (..), parseRunId)
 import Shared.Stored.PlanFile (PlanFile (..))
@@ -598,7 +595,9 @@ askedByChild world = do
 heardAsPick :: QId -> [EventRow] -> [EventRow]
 heardAsPick qid@(QId child _) =
     appendEvent
-        (Asked (Asking question (StateName "context") (ChildRun child)) mempty)
+        ( OfQuestion
+            (Asked (Asking question (StateName "context") (ChildRun child)) mempty)
+        )
   where
     question = Question qid Pick (oneLine "which store?")
 
@@ -647,7 +646,7 @@ proofOf world foundIn quote = do
     proofWith world foundIn quote (Just opinion)
   where
     isEnd = \case
-        SpanEnded {} -> True
+        OfEngine SpanEnded {} -> True
         _ -> False
 
 proofWith :: IORef World -> ProofSource -> Text -> Maybe Natural -> IO Proof
@@ -657,7 +656,7 @@ proofWith world foundIn quote opinion = do
 
 isInstructed :: Event -> Bool
 isInstructed = \case
-    Instructed {} -> True
+    OfNote Instructed {} -> True
     _ -> False
 
 -- | The seq of the last line of chief's run that holds such an event.
@@ -671,7 +670,10 @@ lastSeq world holds =
 answersIn :: IORef World -> FilePath -> IO [(Reply, Decider)]
 answersIn world dir = do
     run <- loggedIn world dir
-    pure [(reply, decider) | Envelope {event = Answered _ reply _ decider} <- run]
+    pure
+        [ (reply, decider)
+        | Envelope {event = OfQuestion (Answered _ reply _ decider)} <- run
+        ]
 
 -- | The answer is refused because the run holds its question as this kind ('refusesAll').
 refusesKind :: IORef World -> Text -> [Text] -> IO ()

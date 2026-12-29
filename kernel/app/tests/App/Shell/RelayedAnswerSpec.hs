@@ -14,13 +14,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Store.EventRow (EventRow (..))
-import Facts.Questions.Data.Stored.Decider (
+import Facts.Questions.Api (
+    Above (..),
     Decider (..),
     ProofSource (InstructedLine),
+    QuestionEvent (Answered),
  )
-import Facts.Questions.Data.Stored.Question (Above (..))
-import Processes.Chief.Logic.RelayedAnswer (Decided (..), newestDecided)
-import Run.Event (Envelope (..), Event (Answered))
+import Processes.Chief.Api (Decided (..), newestDecided)
+import Run.Event (Envelope (..), Event (OfQuestion))
 import Run.Fold (replay, runStart)
 import Run.Testlib.EventGen (provenBy)
 import Run.Testlib.RunGen (flowGraph)
@@ -617,6 +618,6 @@ directly: the command needs a launch and an opinion, which these tests are not a
 chiefsOwn :: IORef World -> FilePath -> Above -> Text -> IO ()
 chiefsOwn world dir above qid =
     editLogIn world dir . appendEvent $
-        Answered (fromJust (parseQId qid)) (Chose "A") above proof
+        OfQuestion (Answered (fromJust (parseQId qid)) (Chose "A") above proof)
   where
     proof = provenBy "sqlite, always" (InstructedLine 3)

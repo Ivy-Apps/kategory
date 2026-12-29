@@ -56,6 +56,7 @@ module Engine.Plan.Work (
     Heard (..),
     Stamp (..),
     Revision (..),
+    versionText,
     Refusal (..),
     ChildRefusal (..),
     SpanRefusal (..),
@@ -169,7 +170,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Child (Child (..), Said (..), Stop, StopReason)
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (
@@ -185,6 +186,7 @@ import Shared.Stored.Artifact (AbsPath, absPath, absPathText)
 import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
 import Shared.Stored.Id (RunId, SpanId)
 import Shared.Stored.QId (QId)
+import Shared.Stored.Words (tshow)
 
 {- | What one kind of work is: its nodes' shape, its statuses' meaning and
 its caps. @w@ is how its worker runs ('AsSpan' or 'AsChildRun'), @i@ a
@@ -392,6 +394,9 @@ newtype Stamp = Stamp Natural
 -- | A node's version: a status is recorded for one.
 newtype Revision = Revision Natural
     deriving stock (Eq, Ord, Show)
+
+versionText :: Revision -> Text
+versionText (Revision n) = "v" <> tshow n
 
 {- | A span worker sent to a node, briefed at one of its versions. Its
 key is (node, version, its place among that version's attempts).

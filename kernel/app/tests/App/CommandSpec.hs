@@ -2,23 +2,16 @@ module App.CommandSpec (spec) where
 
 import App.Command (
     Command (..),
-    Exit (..),
-    Failure (..),
     InitArgs (..),
-    Location (..),
     Origin (..),
-    Relayed (..),
-    Review (..),
     RunCommand (..),
     Until (..),
-    Usage (..),
     anyEvent,
     argvText,
     explain,
     failureText,
     help,
     openQid,
-    optparseText,
     parseCommand,
     parseHook,
     unknownEvent,
@@ -30,7 +23,7 @@ import App.Testlib.World (saysAll)
 import Control.Monad ((>=>))
 import Data.Bifunctor (first)
 import Data.Either (fromLeft, fromRight)
-import Data.Foldable (toList)
+import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
@@ -39,62 +32,69 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Engine.Graph.Flow (AgentRole (..), scopePath, unqualify)
+import Engine.Graph.Flow (scopePath, unqualify)
 import Engine.Graph.Graph (Cap (..), Node (..), OpenGraph (..), Place (..))
 import Engine.Graph.Meter (someMeterName)
 import Engine.Graph.Path (unrecorded)
-import Engine.Graph.Step (SomeStep (..), StateName (..), eventText)
+import Engine.Graph.Step (SomeStep (..), eventText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Stop (..), StopReason (..))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Store.Query (Group (..), Period (..), Range (..), parseBound)
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
+    Location (..),
+    NoteEvent (..),
+    StopgapAt (..),
+    stopgapKeyRule,
  )
-import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
-import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Planning.Api (Outcome (..), parseCorrection)
+import Facts.Questions.Api (
     Above (..),
     Kind (..),
+    Need (..),
     Proposal (..),
+    QuestionEvent (..),
     Route (..),
  )
-import Facts.Review.Data.Stored.Finding qualified as Review
-import Facts.Review.Data.Stored.Reviewer (ReviewerId (GroupId))
-import Facts.Review.Data.Stored.Shard qualified as Log (
-    Shard (..),
-    ShardScope (..),
- )
-import Facts.Review.Data.Stored.Slot (ShardRef (WholeDiff), Slot (..))
-import Facts.Review.Data.Stored.Step.Review (Outcome (..))
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
-import Facts.Review.Logic.Seed (
+import Facts.Review.Api (
     DiffFacts (..),
+    Outcome (..),
+    ReviewEvent (..),
+    ReviewerId (GroupId),
+    ShardRef (WholeDiff),
+    Slot (..),
     Sweep (..),
     Tier (..),
     Tiered (..),
     noFacts,
  )
+import Facts.Review.Api qualified as Log (ShardScope (..))
+import Facts.Review.Api qualified as Review
 import Facts.Review.Testlib.Fixtures qualified as Review
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Api qualified as Task
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
-import Processes.Chief.Logic.ProvenAnswer (
+import Processes.Chief.Api (
     Claim (..),
     ClaimedSource (..),
+    Relayed (..),
     pickedText,
+    typedText,
  )
-import Processes.Chief.Logic.Waiting (typedText)
-import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Chief.Api qualified as Command (ChiefStep (ListActs))
+import Processes.Handover.Api (Handover (..), Review (..))
 import Run.Catalog (
     AnyStep (..),
     historicalSteps,
@@ -115,6 +115,7 @@ import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.Outcomes (pickOf)
 import Run.Testlib.RunGen (g, happyPath, loadSteps, runAt, securityScope)
 import Run.Testlib.SessionGen (runLabels)
+import Shared.Console (Exit (..), Failure (..), Usage (..), optparseText)
 import Shared.Stored.Artifact (uriRule)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
@@ -331,7 +332,7 @@ spec = describe "App.Command" $ do
 
         it "records an extend with its why" $
             recorded ["extend", "the", "user", "goes", "on"]
-                `shouldBe` Right (Extended "the user goes on")
+                `shouldBe` Right (OfEngine (Extended "the user goes on"))
 
         it "records the fixes' join at the PR branch head it names" $
             recorded ["fix.done", shaText mergeSha]
@@ -591,14 +592,18 @@ spec = describe "App.Command" $ do
                 , ["instructed", "rule", "no", "new", "verb", "--replaces", "4"]
                 ]
                 `shouldBe` [ Right
-                                ( Instructed
-                                    (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small.") Nothing)
-                                    Nothing
+                                ( OfNote
+                                    ( Instructed
+                                        (Instruction GoalInstruction (verbatim "Ship it.\nKeep  it small.") Nothing)
+                                        Nothing
+                                    )
                                 )
                            , Right
-                                ( Instructed
-                                    (Instruction RuleInstruction (verbatim "no new verb") Nothing)
-                                    (Just 4)
+                                ( OfNote
+                                    ( Instructed
+                                        (Instruction RuleInstruction (verbatim "no new verb") Nothing)
+                                        (Just 4)
+                                    )
                                 )
                            ]
 
@@ -631,11 +636,13 @@ spec = describe "App.Command" $ do
                 Right (OnRun (Record (OnTasks ids event))) ->
                     (ids, event [TaskRef (TaskId "t3") 2, TaskRef (TaskId "t4") 2])
                         `shouldBe` ( [TaskId "t3", TaskId "t4"]
-                                   , UserNeeded
-                                        ( Need
-                                            (titled "add the key")
-                                            (Set.fromList [TaskRef (TaskId "t3") 2, TaskRef (TaskId "t4") 2])
-                                            (Just (uri "https://github.com/o/r/settings"))
+                                   , OfQuestion
+                                        ( UserNeeded
+                                            ( Need
+                                                (titled "add the key")
+                                                (Set.fromList [TaskRef (TaskId "t3") 2, TaskRef (TaskId "t4") 2])
+                                                (Just (uri "https://github.com/o/r/settings"))
+                                            )
                                         )
                                    )
                 _ -> expectationFailure "not a need naming its tasks"
@@ -676,8 +683,8 @@ spec = describe "App.Command" $ do
                     ]
                 , ["stopgap", "deploy.window", "--unset", "--reason", "no typed event holds it"]
                 ]
-                `shouldBe` [ Right (StopgapSet window (ijson "{\"days\":[1,2]}") reason)
-                           , Right (StopgapUnset window reason)
+                `shouldBe` [ Right (OfNote (StopgapSet window (ijson "{\"days\":[1,2]}") reason))
+                           , Right (OfNote (StopgapUnset window reason))
                            ]
 
         it "records a task's stopgap by the task's breakdown" $
@@ -694,10 +701,12 @@ spec = describe "App.Command" $ do
                 Right (OnRun (Record (OnTask task event))) ->
                     (task, event (TaskRef (TaskId "t1") 2))
                         `shouldBe` ( TaskId "t1"
-                                   , StopgapSet
-                                        (StopgapAt (Just (TaskRef (TaskId "t1") 2)) (stopgapKey "deploy.window"))
-                                        (ijson "1")
-                                        reason
+                                   , OfNote
+                                        ( StopgapSet
+                                            (StopgapAt (Just (TaskRef (TaskId "t1") 2)) (stopgapKey "deploy.window"))
+                                            (ijson "1")
+                                            reason
+                                        )
                                    )
                 _ -> expectationFailure "not a task's stopgap"
 
@@ -991,7 +1000,7 @@ spec = describe "App.Command" $ do
                     ]
                 scopeOf argv =
                     parse argv >>= \case
-                        OnRun (Record (Plain (ShardPlanned shard))) -> Right shard.scope
+                        OnRun (Record (Plain (OfReview (ShardPlanned shard)))) -> Right shard.scope
                         _ -> Left "not a shard"
             it "plans a shard tests-only with --tests, whole without" $
                 map scopeOf [add, add <> ["--tests"]]
@@ -1703,40 +1712,17 @@ spec = describe "App.Command" $ do
 
         -- The text a reader sees, pinned whole.
         it "of state" $ golden "usage/state.txt" (help steps)
-        it "of state record" $
-            golden "usage/state-record-help.txt" (helpOf ["record", "--help"])
         it "of an unknown command" $
             golden "usage/state-nope.txt" (usageError "state" (parseCommand steps ["nope"]))
-        it "of state rule" $
-            golden "usage/state-rule-help.txt" (helpOf ["rule", "--help"])
-        it "of state report usage" $
-            golden
-                "usage/state-report-usage-help.txt"
-                (helpOf ["report", "usage", "--help"])
-        it "of state brief" $
-            golden "usage/state-brief-help.txt" (helpOf ["brief", "--help"])
-        it "of state task" $
-            golden "usage/state-task-help.txt" (helpOf ["task", "--help"])
-        it "of state task add" $
-            golden "usage/state-task-add-help.txt" (helpOf ["task", "add", "--help"])
-        it "of state task change" $
-            golden "usage/state-task-change-help.txt" (helpOf ["task", "change", "--help"])
-        it "of state slice" $
-            golden "usage/state-slice-help.txt" (helpOf ["slice", "--help"])
-        it "of state slice add" $
-            golden "usage/state-slice-add-help.txt" (helpOf ["slice", "add", "--help"])
-        it "of state slice change" $
-            golden
-                "usage/state-slice-change-help.txt"
-                (helpOf ["slice", "change", "--help"])
-        it "of state requirement" $
-            golden "usage/state-requirement-help.txt" (helpOf ["requirement", "--help"])
-        it "of state requirement add" $
-            golden
-                "usage/state-requirement-add-help.txt"
-                (helpOf ["requirement", "add", "--help"])
-        it "of state reviewers" $
-            golden "usage/state-reviewers-help.txt" (helpOf ["reviewers", "--help"])
+        for_ helpGoldens $ \path ->
+            it ("of " <> Text.unpack (Text.unwords ("state" : path))) $
+                golden
+                    ("usage/" <> Text.unpack (Text.intercalate "-" ("state" : path)) <> "-help.txt")
+                    (helpOf (path <> ["--help"]))
+        -- @chief@ is hidden from the help above it, so it is named here.
+        it "of every other command, at every depth" $
+            golden "usage/state-every-help.txt" . foldMap (helpBelow helpOf) $
+                [[], ["chief"]]
         it "of an unknown hook" $
             golden "usage/state-hook-bad.txt" (usageError "state-hook" (parseHook ["bad"]))
   where
@@ -1767,6 +1753,45 @@ spec = describe "App.Command" $ do
     capOf meter = case [cap | cap <- Map.elems g.caps, someMeterName cap.meter == meter] of
         [cap] -> cap
         caps -> error ("no single cap of " <> show meter <> ": " <> show caps)
+    -- The commands whose help has its own golden.
+    helpGoldens :: [[Text]]
+    helpGoldens =
+        [ ["record"]
+        , ["rule"]
+        , ["report", "usage"]
+        , ["brief"]
+        , ["task"]
+        , ["task", "add"]
+        , ["task", "change"]
+        , ["slice"]
+        , ["slice", "add"]
+        , ["slice", "change"]
+        , ["requirement"]
+        , ["requirement", "add"]
+        , ["reviewers"]
+        ]
+    -- The help of this command, then of each one below it, each under the line that asks for it. One with its own golden is left out.
+    helpBelow :: ([Text] -> Text) -> [Text] -> Text
+    helpBelow helpOf path =
+        own
+            <> foldMap (helpBelow helpOf . (path <>) . pure) (commandsIn text)
+      where
+        own
+            | path `elem` [] : helpGoldens = ""
+            | otherwise = "$ " <> Text.unwords ("state" : asked) <> "\n" <> text <> "\n"
+        asked = path <> ["--help"]
+        text = helpOf asked
+    -- The names under a help's @Available commands:@: indented by two, a wrapped description further.
+    commandsIn :: Text -> [Text]
+    commandsIn help' =
+        [ name
+        | line <-
+            takeWhile (/= "") . drop 1 . dropWhile (/= "Available commands:") . Text.lines $
+                help'
+        , Just rest <- [Text.stripPrefix "  " line]
+        , not (" " `Text.isPrefixOf` rest)
+        , name <- take 1 (Text.words rest)
+        ]
     -- optparse's text: help asked for on the right, a usage error on the left.
     usage :: String -> Usage -> Either Text Text
     usage program (Usage failure) = case Optparse.renderFailure failure program of
@@ -1781,7 +1806,7 @@ spec = describe "App.Command" $ do
     tieredText = \case
         OnRun (NoteOn _ text _ tier) -> (Just tier, Just text)
         Register _ _ _ _ tier -> (Just tier, Nothing)
-        OnRun (Record (Plain (Retiered 7 tier))) -> (Just tier, Nothing)
+        OnRun (Record (Plain (OfNote (Retiered 7 tier)))) -> (Just tier, Nothing)
         _ -> (Nothing, Nothing)
     -- A fix line's argv: its words past @state@, its comment cut. Holds for
     -- words printed bare, as these tests' are.
@@ -1864,7 +1889,7 @@ categories =
     , ("performance", Review.Performance)
     , ("design", Review.Design)
     , ("rule:docs/rules.md", Review.Rule (Review.path "docs/rules.md"))
-    , ("tests", Review.Tests)
+    , ("tests", Review.TestGap)
     , ("other", Review.Other)
     ]
 

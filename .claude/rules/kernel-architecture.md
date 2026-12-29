@@ -17,9 +17,9 @@ A module imports its own rank and the ranks below it, highest first here:
 
 | Folder | Modules | Holds |
 |---|---|---|
-| `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief |
-| `run/` | `Run.*` | the joined run: event, codec, fold, step catalog and table, roles |
+| `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`, one `App.Shell.<Name>` per topic; each executable's `Main` in `mains/<name>/` |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, steps (the rules a recorded event meets), poster, chief |
+| `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
 | `engine/` | `Engine.*` | the flow core (`Graph`), the plan, run words, the SQLite store |
@@ -28,9 +28,16 @@ A module imports its own rank and the ranks below it, highest first here:
 - A fact never imports another fact, not even its `Api`.
 - `run` may import a process's `Data/Stored`, nothing else of it.
 - A process may use another by its `Api`, never in a loop: handover and
-  handbacks, then hooks, then chief.
-- A feature is entered only by its `Api.hs`, which only re-exports pure
-  things. `app` may also import its `Workflows` and `Effects`.
+  handbacks, then hooks, then chief. It may also read another process's
+  `Data/Stored`, only where the `Api` makes a loop or a name clash.
+- Outside the fact, only a process's `Data/Stored` may import its
+  `Data/Stored`, and a flow its `Data/Stored/Step`.
+- Else a feature is entered only by its `Api.hs`, which only re-exports pure
+  things. Every feature has one. `app` may also import its `Workflows` and
+  `Effects`.
+- `Engine/Store` reaches no run word, flow graph or plan, `Upcast` aside. The
+  rest of `engine` imports no store.
+- An executable but `state`, `state-hook` and `poster` reaches no `Run`.
 
 ### Layers
 
@@ -40,12 +47,14 @@ Each layer imports only the ones below it, highest first here:
 |---|---|
 | `Workflows/` | use cases with side effects |
 | `Effects/` | an effect's interface; its real code in `Effects/Impl/`, which only `app` imports |
-| `View/` | text, tables and JSON for a reader |
+| `View/` | text, tables and JSON for a reader; a command's arguments (`Command`), a refusal's words (`Refusal`), the commands a fix names (`FixLines`) |
 | `Logic/` | decisions and folds over plain values |
-| `Data/Derived/` | types computed from the log, never saved |
+| `Data/Derived/` | types never saved: computed from the log, or plain values no log gives, such as chief's session listing (`LiveSessions`) |
 | `Data/Stored/` | types in the log, built from stored types only |
 
-- Only `Workflows`, `Effects` and `app` know an effect.
+- Only `Workflows`, `Effects` and the `app` modules that run effects know one.
+  `pure-code-knows-no-effect` and `io-lives-in-effects-impl` in
+  `kernel/deslop/rules/kernel.yaml` name each such module. Add a new one there.
 - `Stored` marks a saved type in every rank: `Engine.Run.Stored.Span`,
   `Shared.Stored.Id`.
 - A step's type and its codec are one module, `Data/Stored/Step/<Name>`, such
@@ -53,44 +62,35 @@ Each layer imports only the ones below it, highest first here:
 - `Logic/Decide` and `Logic/Evolve` come as a pair, only where the kernel can
   say no because of what was logged, or a later command needs what the event
   changed. `Evolve` never reaches `Decide`.
+- `Evolve` holds one pure function per change, on the feature's own state and
+  never the whole run: `evolve` takes the state and an event, as in
+  `Facts.Gaps.Logic.Evolve`. A fact whose changes are step outcomes has one
+  function per change of an outcome, such as `shipped` in
+  `Facts.Delivery.Logic.Evolve`, and no `Decide`. `Run.Fold` calls each and
+  joins the results.
 
 ### Workflow and flow
 
 - A **workflow** is a use case of one feature that runs steps with side
-  effects. Example: posting a review, `Processes.Poster.Workflows.Step`.
+  effects. Example: posting a review,
+  `Processes.Poster.Workflows.Posting`.
 - A **flow** is a pure graph of steps an agent is led through. Example:
   `Flows.Engineer.Logic.Flow`.
 
 A workflow never holds a flow term, and a flow never calls a workflow.
-
-### What is not there yet
-
-Copy the target above, not these:
-
-- No feature has an `Api.hs`: callers import the modules inside it.
-- No feature has a `Logic/Decide`, only `facts/review` has a `Logic/Evolve`,
-  and only `facts/questions` a `Data/Derived/`: `Run.Fold` still does that work.
-- A few modules import a rank above their own, such as
-  `Processes.Hooks.Logic.Hook`.
-- No `Workflows/` module names an effect: `Step` returns the next action and
-  `posting` in `App.Shell` runs it.
-- Folders that import each other in a loop share one Cabal library.
-  `joined-app` holds `app` and every process but handbacks. Inside it,
-  Cabal refuses no import.
-
-Never add an import that needs a new folder in a joined library.
 
 ### What holds it
 
 - **Cabal**: a library's `build-depends`, and no loop between libraries.
 - **Deslop**, `deslop check kernel` in `just architecture`: ranks, layers,
   doors and effects, in `kernel/deslop/rules/`. Each rule has a planted fault
-  in `faults.yaml`. `baseline.yaml` lists the known breaks and only shrinks:
-  fix the import, never add a row.
+  in `faults.yaml`, and each pattern must name a module. No break is excused:
+  `kernel/deslop/baseline.yaml` must not exist, so fix the import.
 - **hlint**: Prelude's IO, such as `putStrLn` and `readFile`, stays out of
-  pure code.
+  every module, `app` too, but `Effects/Impl`, `Main`, tests and
+  `App.E2E`.
 - **`App.ArchitectureSpec`**: the laws the others cannot hold, such as no flow
-  reaching who answers a run.
+  reaching who answers a run, or every feature's specs being run.
 
 ### Add a feature
 
@@ -100,14 +100,33 @@ Never add an import that needs a new folder in a joined library.
    needs, with an `Api.hs` for its callers. A process's saved types go in
    `features/processes/<name>/stored/`, their own library
    `processes-<name>-stored`, which `run` imports.
-3. Add `library <rank>-<name>` to `kategory.cabal`, never to a joined library.
-   `kernel/default.nix` reads the libraries from there. In
-   `App.ArchitectureSpec` add its `Library` case with its folder and what it
-   may import, and each new module to its list in `inLayer`.
+3. Add `library <rank>-<name>` to `kategory.cabal`.
+   `kernel/default.nix` reads the libraries from there. Deslop's rules name no
+   feature, so they hold the new one as they are.
 4. Add its tests, as below.
-5. A new event: a constructor in `Run.Event`, its codec in `Run.EventCodec`,
-   its arm in `Run.Fold`, and its frozen samples (`haskell.md`).
-6. A new command: `App.Command` parses it, `App.Shell` runs it.
+5. A new event: the steps below.
+6. A new command: its feature's `View.Command` parses its arguments,
+   `App.Command` lists it, `App.Shell` dispatches it, and the `App.Shell.<Name>`
+   of its topic runs it. The events a run command plans: `App.Shell.PlanOf`.
+
+### Add an event
+
+An event belongs to one owner: the engine, a fact or a process. `Run.Event`
+wraps each owner's event type in one constructor, such as `OfGap GapEvent`.
+`Run.Codec` joins the owners' codecs.
+
+1. Add a constructor to the owner's event type, and its name to the function
+   beside it, such as `gapEventType`. A fact has both in `Data/Stored/Event`,
+   a process in its `Data/Stored/`, the engine in `Engine.Run.Stored.Event`.
+2. Add its writer and its reader to the owner's `Data/Stored/Codec`, the
+   engine's to `Engine.Run.Codec`.
+3. Add the arms the compiler asks for, in `Run.Fold` and other modules.
+4. Add it to the generator in `Run.Testlib.EventGen`.
+5. Add its frozen samples (`haskell.md`): `golden/events/<type>/v1.json`, and
+   the lines `Run.SnapshotSpec` prints for `golden/event-cases.tsv`.
+
+An owner's first event also needs a constructor in `Run.Event`, and its writer
+and readers in `Run.Codec`.
 
 ### Tests
 
@@ -127,8 +146,9 @@ imports neither:
   them. Add the tests library to `unit-test` too. `test/<suite>/Main.hs` is
   each suite's Main, and `test/` holds nothing else.
 - The top `testlib/` holds helpers for every part (`Shared.Testlib.Golden`,
-  `TestHook`, `Files`, `Concurrently`, `FreePort`) and depends on
-  `kategory:shared` alone.
+  `Shared.Testlib.TestHook`, `Shared.Testlib.Files`,
+  `Shared.Testlib.Concurrently`, `Shared.Testlib.FreePort`). Of the kernel's
+  libraries it depends on `kategory:shared` alone.
 - A spec that runs the built binaries, git or ctx is
   `e2e/App/E2E/<Name>Spec.hs`, in `state-e2e`.
 - `golden/` holds the recorded outputs and the frozen events.
@@ -155,7 +175,7 @@ imports neither:
 
 A run appends its events to one SQLite database,
 `$XDG_STATE_HOME/state/kernel-v2.db`. Each event type has its own
-`schema_version`, stored beside its payload (`Run.EventCodec`). `App.Store.Log` maps
+`schema_version`, stored beside its payload (`Run.Codec`). `App.Effects.Log` maps
 events to rows, `App.Projections` hands each feature's `View.Table` its part of
 the run, and only `Engine/Store/Effects/Impl/` speaks SQL.
 `state dump <run>` prints the raw rows. The session analyzer
@@ -174,7 +194,7 @@ law in `App.CategoryLawsSpec`. A named flow composes the blocks of
 `Flows.Blocks.Logic.Block`, glued by `Engine.Graph.Combinator` (`choice`,
 `choiceLoop`, `skippable`, `parallel`, `upTo`). A flow effect (Pick, Ask,
 Await) is an `Eff` with its `Handler`, answered purely in `Run.Fold`. An IO
-effect is an `Effects` module, run by `App.Shell`. The words, their laws and
+effect is an `Effects` module, run by `App.Shell.Program`. The words, their laws and
 the drawn flows: `docs/harness/FLOWS.md` and
 `docs/harness/CATEGORY-THEORY.md`.
 

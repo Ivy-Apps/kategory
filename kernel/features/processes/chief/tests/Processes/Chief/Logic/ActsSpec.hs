@@ -2,9 +2,14 @@
 module Processes.Chief.Logic.ActsSpec (spec) where
 
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
-import Facts.Questions.Data.Stored.Asking (Asker (ChildRun))
-import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (ChildRun),
+    Decider (..),
+    Kind (Pick),
+    ProofSource (..),
+    QuestionEvent (Answered, Forwarded),
+ )
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -18,17 +23,13 @@ import Processes.Chief.Logic.Inbox (
  )
 import Processes.Chief.Testlib.InboxGen (r1)
 import Processes.Chief.Testlib.LineageGen (engineer, rootOf)
-import Run.Event (
-    Envelope (..),
-    Event (Answered, Chief, Forwarded),
-    Source (Cli, Hook),
- )
-import Run.Event qualified as Event (SessionId (..))
+import Run.Event (Envelope (..), Event (Chief, OfQuestion), Source (Cli, Hook))
 import Run.Testlib.ChiefGen (genDeed)
 import Run.Testlib.EventGen (actOn, asksWhich, provenBy)
 import Run.Testlib.LogLines (lineOf)
-import Shared.Stored.Artifact (sha256Of)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Id (Digest (..), EventRef (..))
+import Shared.Stored.Id qualified as Event (SessionId (..))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))
@@ -150,8 +151,8 @@ spec = describe "Processes.Chief.Logic.Acts" $ do
     answeredBy decider =
         rootOf . engineer "a" $
             [ asksWhich qid Pick (ChildRun (runId "kid"))
-            , Forwarded qid TheUser
-            , Answered qid (Chose "A") TheUser decider
+            , OfQuestion (Forwarded qid TheUser)
+            , OfQuestion (Answered qid (Chose "A") TheUser decider)
             ]
 
 -- | Chief logged this deed so long after 'start'.

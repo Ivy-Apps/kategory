@@ -11,7 +11,7 @@ module App.Recorded (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Step (StateName, stateNameText)
+import Engine.Graph.Stored.StateName (StateName, stateNameText)
 import Numeric.Natural (Natural)
 import Shared.Stored.Words (tshow)
 

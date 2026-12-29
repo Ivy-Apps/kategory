@@ -2,11 +2,16 @@ module Processes.Hooks.Logic.BindingSpec (spec) where
 
 import Data.Char (isSpace)
 import Data.Text qualified as Text
-import Engine.Testlib.SpanGen (genModel)
 import Hedgehog (Gen, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.Hooks.Logic.Binding
-import Shared.Stored.Id (RunId, SessionId (..), runIdText)
+import Shared.Stored.Id (
+    AgentId (..),
+    Key (..),
+    RunId,
+    SessionId (..),
+    runIdText,
+ )
 import Shared.Testlib.IdGen (genRunId)
 import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -41,15 +46,6 @@ spec = describe "the agent-to-run binding" $ do
                 , ""
                 ]
                 `shouldBe` replicate 6 Nothing
-
-    describe "the model a session started with, in its model file" $ do
-        it "model_round_trips" . hedgehog $ do
-            model <- forAll genModel
-            tripping model renderModel modelIn
-
-        it "reads no model off a file that names none" $
-            map modelIn ["", "{}", "deepseek", "{\"provider_name\":\"deepseek\"}"]
-                `shouldBe` replicate 4 Nothing
 
     describe "where a hook finds the caller's run" $ do
         let binding = runId "0a1b2c3d"
