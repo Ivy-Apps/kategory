@@ -162,7 +162,7 @@ spec = describe "a typed edit of the roadmap" $ do
                 briefNotStored roadmap edit (at 7) AtUrl `shouldBe` refusal
   where
     edited edit = first (map repairLine) (editEvents roadmap edit)
-    roadmap = either (error . show) id (decided stacked)
+    roadmap = roadmapOf stacked
     change = TypedChange "upper" Nothing Nothing
     bare = TypedFlags [] [] Nothing
     noOther = ChangeOnly Nothing Nothing False
