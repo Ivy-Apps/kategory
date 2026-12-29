@@ -44,7 +44,8 @@ import Engine.Run.Stored.Event (
         SpanBound,
         SpanEnded,
         SpanStarted,
-        Started
+        Started,
+        WorkerHandedBack
     ),
     Start (..),
  )
@@ -119,7 +120,7 @@ import Facts.Workgraph.Api (
  )
 import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Testlib.SliceGen (genTaskState)
-import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
+import Hedgehog (Gen, PropertyT, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handover.Api qualified as Relay
@@ -129,6 +130,7 @@ import Run.Fold (Triaging (..), replay)
 import Run.Role (drawnSteps, skipHere)
 import Run.State (RunState (..), Worker (..), WorkerNode (..))
 import Run.State qualified as State
+import Run.Table (Steps)
 import Run.Testlib.EventGen (answeredHere, corrected, genStopgapEvent)
 import Run.Testlib.LogLines (fuelSet, logOf, start, started)
 import Run.Testlib.Outcomes (pickOf, runOf, skipOf)
@@ -139,6 +141,7 @@ import Run.Testlib.RunGen (
     flowGraph,
     g,
     genAccepted,
+    genAcceptedOn,
     givenPrompt,
     happyPath,
     loadSteps,
@@ -196,7 +199,7 @@ import Shared.Testlib.ArtifactGen (
 import Shared.Testlib.Spelled (oneLine, run, runId, shardId, titled)
 import Shared.Testlib.TaskFixtures (commit, plainTask, refTo, sha, ticketUrl)
 import Shared.Testlib.TaskGen (genRunFlow, genShape)
-import Shared.Testlib.TextGen (genText)
+import Shared.Testlib.TextGen (genOneLine, genText)
 import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -271,6 +274,24 @@ spec = describe "App.Next" $ do
                 foldr (\(i, stopgap) es -> take i es <> [stopgap] <> drop i es) events stopgaps
             decided state = (due facts state, advise steps g facts state)
         decided (runUnder start withStopgaps) === decided (runUnder start events)
+
+    describe "a worker's hand-back no question took up" $ do
+        it "leads every flow but a fleet run's, its facts as without one" . hedgehog $ do
+            flow <- forAll (Gen.filter (/= Leads Fleet) genRunFlow)
+            (without, with, (role, line) :| _) <- withHandbacks steps flow
+
+            with.action === TriageHandback role line
+            with.facts === without.facts
+
+        it "never leads a fleet run: it only adds a fact" . hedgehog $ do
+            (without, with, handbacks) <- withHandbacks steps (Leads Fleet)
+
+            cover 20 "more than one waits" (length handbacks > 1)
+            let step advice = (advice.action, advice.more, advice.at, advice.leads, advice.prompt)
+            step with === step without
+            let (same, added) = splitAt (length without.facts) with.facts
+            same === without.facts
+            length added === length handbacks
 
     -- So a check of a step's name and a match on a wait's give one advice in either order.
     it "no_step_has_a_waits_name" $
@@ -2057,6 +2078,30 @@ spec = describe "App.Next" $ do
     -- The harness's spawner tool, named.
     spawnAgents = Map.singleton SpawnerTool (ToolName "spawn_agents")
     fixerAtWork = Worker (AgentRole "fixer") (AgentRole "fixer") 7 OnNoNode
+
+{- | The advice of a run of this flow without and with these hand-backs, logged
+together somewhere before its last event: none is taken once a run is over.
+-}
+withHandbacks ::
+    Steps ->
+    RunFlow ->
+    PropertyT IO (Advice, Advice, NonEmpty (AgentRole, OneLine))
+withHandbacks steps flow = do
+    events <- forAll (genAcceptedOn [] graph)
+    at <- forAll (Gen.int (Range.linear 0 (max 0 (length events - 1))))
+    handbacks <-
+        forAll . Gen.nonEmpty (Range.linear 1 3) $
+            (,) <$> (AgentRole <$> genText) <*> genOneLine
+    let (before, after) = splitAt at events
+        heard = [OfEngine (WorkerHandedBack role line) | (role, line) <- toList handbacks]
+        advised =
+            advise steps graph nothingRead
+                . replayedOn graph
+                . logOf
+                . (OfEngine (Started start {Event.flow = flow}) :|)
+    pure (advised events, advised (before <> heard <> after), handbacks)
+  where
+    graph = flowGraph (runFlowName flow)
 
 -- | The run's own question as its row sends it, which no row refuses.
 byRow :: RunState -> Kind -> OneLine -> (Question, [Event], Text)

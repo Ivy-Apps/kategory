@@ -116,6 +116,18 @@ kind. Each kind is a case of [`Action`][action], printed by
 [`deliver`][deliver]. Lines below it give where the run is (`at <state>:`),
 the options or outcomes, the Fuel, the meters and the step's task.
 
+A fleet run, which chief leads, never asks a question of its own: an open one
+stops its timer. So a worker's hand-back that waits on triage never leads
+there. The step stays the hub's own, and each such hand-back is a line below
+it, oldest first, with the command that closes it once it is settled:
+
+```text
+waits: researcher handed back: NEEDS_DECISION <question> - settled: state void 7 "<why>"
+```
+
+Recording the hand-back prints the same line, and so do `state show` and the
+resume hook. The kernel never guesses from later words that it is settled.
+
 A run that has a caller cannot talk to the user: a child run of a 10x or
 an architect, an engineer's child review run, or a run a spawning agent started. Wherever a top-level run would
 print `ASK`, `AWAIT`, `STOP` or `DONE`, such a run prints `HANDBACK` and
