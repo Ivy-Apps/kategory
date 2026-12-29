@@ -1189,9 +1189,8 @@ hasTimeLeft now logged item =
         ]
   where
     isToldSince run progress line =
-        line.ts >= progress && case line.event of
-            Chief event -> toldLeadOf event == Just run
-            _ -> False
+        line.ts >= progress
+            && or [toldLeadOf event == Just run | Chief event <- [line.event]]
 
 -- | The run whose lead the event says chief sent a message to.
 toldLeadOf :: ChiefEvent -> Maybe RunId
