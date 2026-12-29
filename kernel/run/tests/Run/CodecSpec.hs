@@ -362,7 +362,7 @@ import Test.Hspec (
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
-spec = describe "Run.EventCodec" $ do
+spec = describe "Run.Codec" $ do
     -- Enough cases that every event type, about 30, is drawn some 30 times.
     modifyMaxSuccess (const 1000) $ do
         it "envelope_row_round_trips: every event type's row decodes to it" . hedgehog $ do

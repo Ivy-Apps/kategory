@@ -2,10 +2,11 @@
 and each fixed report, through the log's own interpreter on SQLite in a
 temp dir. The in-memory double has no SQL.
 -}
-module Engine.Store.ReadSpec (spec) where
+module App.Store.ReadSpec (spec) where
 
 import App.Effects.Log qualified as Log
 import App.Testlib.RunStore (atStore, writeLogs)
+import App.Testlib.Store (cellsOf, column)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
@@ -35,14 +36,9 @@ import Hedgehog (evalIO, forAll, (===))
 import Run.Event (Envelope (..), Event (OfEngine, OfFeedback, OfGap))
 import Run.Fold qualified as Fold
 import Run.State (RunState (..))
+import Run.Testlib.ContextRun (asking, contextRun)
 import Run.Testlib.LogLines (fuelSet, lineOf, start, started)
 import Run.Testlib.RunGen (g, genAccepted)
-import Run.Testlib.Store.Fixtures (
-    asking,
-    cellsOf,
-    column,
-    contextRun,
- )
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (EventRef (..), RunId)

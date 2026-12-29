@@ -575,6 +575,26 @@ spec = describe "App.Next" $ do
                     [adjusted, adjusted <> take 7 happyPath, adjusted <> take 8 happyPath]
                     `shouldBe` [[shownFewer], [shownFewer], []]
 
+    describe "the propose block" $ do
+        let settledRun task events =
+                runUnder
+                    start
+                        { Event.principal =
+                            ByRole (Parent (runId "p1") (InFan task)) OwnPr ParentDecided
+                        , Event.interface = Set.empty
+                        }
+                    (fuelSet Balanced : take 8 happyPath <> events)
+        it
+            "runs a settled plan's refine passes at Balanced, for an architect's and a 10x's child"
+            $ [ ( due nothingRead (settledRun task [])
+                , State.nodeName (settledRun task [Took mempty (runOf "refine")]).at
+                )
+              | task <- [Untasked, Tasked (TaskId "t1")]
+              ]
+                `shouldBe` replicate
+                    2
+                    (Just (Took mempty (runOf "refine")), StateName "simplify_plan")
+
     describe "the architect" $ do
         let architectRun = architectOf . (knobs Balanced <>)
             nextOn = next noFacts . architectRun

@@ -1,16 +1,1 @@
-- kernel#engine-knows-no-feature#lib/engine-tests/Engine/Graph/CombinatorSpec
-- kernel#engine-knows-no-feature#lib/engine-tests/Engine/Graph/FlowSpec
-- kernel#engine-knows-no-feature#lib/engine-tests/Engine/Graph/GraphSpec
-- kernel#engine-knows-no-feature#lib/engine-tests/Engine/Graph/PathSpec
-- kernel#engine-knows-no-feature#lib/engine-tests/Engine/Plan/WorkSpec
-- kernel#engine-knows-no-feature#lib/engine-tests/Engine/Store/Effects/Impl/MigrationSpec
-- kernel#engine-knows-no-feature#lib/engine-tests/Engine/Store/Effects/Impl/ProjectionSpec
-- kernel#engine-knows-no-feature#lib/engine-tests/Engine/Store/ReadSpec
-- kernel#facts-know-only-themselves#lib/facts-gaps-tests/Facts/Gaps/Data/Stored/GapSpec
-- kernel#facts-know-only-themselves#lib/facts-notes-tests/Facts/Notes/Data/Stored/StopgapSpec
-- kernel#flows-know-no-run#lib/flows-blocks-tests/Flows/Blocks/Logic/BlockSpec
-- kernel#flows-know-no-run#lib/flows-tenx-tests/Flows/Tenx/Logic/FlowSpec
-- kernel#run-knows-only-stored-processes#lib/run-testlib/Run/Testlib/Projected
-- kernel#run-knows-only-stored-processes#lib/run-testlib/Run/Testlib/Store/Fixtures
-- kernel#run-knows-only-stored-processes#lib/run-tests/Run/FoldSpec
-- kernel#run-knows-only-stored-processes#lib/run-tests/Run/InlineSpec
+[]

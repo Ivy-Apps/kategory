@@ -1,4 +1,4 @@
-module Engine.Graph.PathSpec (spec) where
+module Run.Graph.PathSpec (spec) where
 
 import Data.Foldable (find)
 import Data.List (isPrefixOf)

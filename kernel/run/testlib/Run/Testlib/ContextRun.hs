@@ -1,28 +1,14 @@
-{- | A store in a temp dir and the logs the store specs write to it: the
-same open, appends and runs for the projection, report and SQL specs.
--}
-module Run.Testlib.Store.Fixtures (
-    opened,
-    raw,
-    appended,
-    appendedAll,
-    shippedProjections,
+-- | Runs whose logs hold every kind of context: spans, notes, artifacts, gaps, questions and stopgaps.
+module Run.Testlib.ContextRun (
     contextRun,
     fileRef,
     asking,
     stopgapPool,
-    cellsOf,
-    column,
 ) where
 
-import App.Effects.Log (projected)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Text (Text)
-import Data.Text qualified as Text
-import Database.SQLite.Simple (Connection)
-import Database.SQLite.Simple qualified as SQLite
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason (..))
@@ -50,17 +36,6 @@ import Engine.Run.Stored.Span (
     Told (..),
     unreported,
  )
-import Engine.Store.Batch (Batch (..), Write (..))
-import Engine.Store.Effects.Impl.Connection (
-    Durability (Unsynced),
-    OnStale (Refresh),
-    Store,
-    patience,
-    withStore,
- )
-import Engine.Store.Effects.Impl.Events qualified as Store
-import Engine.Store.Projection (Projections)
-import Engine.Store.Upcast (shipped)
 import Engine.Testlib.SpanGen (
     genCheckout,
     genModel,
@@ -96,7 +71,6 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Run.Codec (eventRow, runRow)
 import Run.Event (
     Envelope (..),
     Event (HandedOver, Observed, OfEngine, OfFeedback, OfGap, OfNote, OfQuestion),
@@ -124,7 +98,6 @@ import Shared.Stored.Id (
     SessionId (..),
     SpanId (..),
     TaskRef (..),
-    runIdText,
  )
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (TaskId (..))
@@ -143,7 +116,6 @@ import Shared.Testlib.Spelled (
     verbatim,
  )
 import Shared.Testlib.TextGen (genNonBlank, genOneLine, genText, genVerbatim)
-import System.FilePath ((</>))
 
 {- | The log of these events with questions and context put between them.
 A question asked, retagged, ruled on, forwarded, answered or parked; a
@@ -305,36 +277,6 @@ stopgapPool =
     , StopgapAt Nothing (stopgapKey "a.b")
     ]
 
-shippedProjections :: Projections
-shippedProjections = projected shipped
-
--- | A store under this directory, open with these projections for one action.
-opened :: FilePath -> Projections -> (Store -> IO a) -> IO a
-opened dir ps act =
-    withStore patience Refresh Unsynced (dir </> "kernel-v2.db") ps act
-        >>= either (fail . show) pure
-
--- | A connection to the store's file past the kernel, as an admin opens one.
-raw :: FilePath -> (Connection -> IO a) -> IO a
-raw dir = SQLite.withConnection (dir </> "kernel-v2.db")
-
--- | One line appended, as the kernel's write appends it.
-appended :: Store -> Envelope -> IO ()
-appended store = appendedAll store . (:| [])
-
--- | Every line appended in one write.
-appendedAll :: Store -> NonEmpty Envelope -> IO ()
-appendedAll store logged@(first :| _) =
-    Store.locked
-        store
-        (runIdText first.run)
-        (const (Just (Batch (writeOf logged) []), ()))
-
-writeOf :: NonEmpty Envelope -> Write
-writeOf logged@(first :| _) = case runRow first of
-    Just started' -> Start started' (fmap eventRow logged)
-    Nothing -> Append (fmap eventRow logged)
-
 {- | An engineer run, by the seq of each line: two spans, one under the
 other, each making an artifact, the second from the first; a note, a
 hand-over, a gap moved on, stopgaps set, replaced and unset, a visit left,
@@ -464,13 +406,3 @@ contextRun =
 -- | The file the fixtures' plan artifact registers.
 fileRef :: FileRef
 fileRef = FileRef (absolutePath "/w/plan.md") (sha256Of "plan") (Size 4)
-
--- | A report's lines, each split into its cells: no cell holds a raw tab.
-cellsOf :: Text -> [[Text]]
-cellsOf = map (Text.splitOn "\t") . Text.lines
-
--- | A column's cells, under its header.
-column :: Text -> Text -> [Text]
-column name table = case cellsOf table of
-    header : rows -> [cell | row <- rows, (h, cell) <- zip header row, h == name]
-    [] -> []

@@ -2,7 +2,7 @@
 DDL, rebuilt whole and once when stale, replaced in each append to the rows
 a full rebuild makes, which are the rows the fold makes.
 -}
-module Engine.Store.Effects.Impl.ProjectionSpec (spec) where
+module App.Store.ProjectionSpec (spec) where
 
 import App.Projections qualified as Registry
 import App.Store.Context (
@@ -28,6 +28,14 @@ import App.Store.Runs (
     stepVisitInsert,
  )
 import App.Store.Spans (SpanEnd (..), SpanRow (..), spanInsert)
+import App.Testlib.Projected (Row, inserted, projectionRows)
+import App.Testlib.Store (
+    appended,
+    appendedAll,
+    opened,
+    raw,
+    shippedProjections,
+ )
 import Control.Exception (try)
 import Data.Either (isRight)
 import Data.Foldable (for_, toList, traverse_)
@@ -217,22 +225,11 @@ import Run.Event qualified as Event
 import Run.Fold qualified as Fold
 import Run.Role (graphOf)
 import Run.State (RunState (..))
+import Run.Testlib.ContextRun (asking, contextRun, fileRef, stopgapPool)
 import Run.Testlib.EventGen (answeredHere)
 import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
-import Run.Testlib.Projected (Row, inserted, projectionRows)
 import Run.Testlib.RunGen (g, genAccepted, happyPath, toSlice)
 import Run.Testlib.SessionGen (handoverOf)
-import Run.Testlib.Store.Fixtures (
-    appended,
-    appendedAll,
-    asking,
-    contextRun,
-    fileRef,
-    opened,
-    raw,
-    shippedProjections,
-    stopgapPool,
- )
 import Shared.Stored.Artifact (Artifact (File), FileArtifact (..))
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Field qualified as Field

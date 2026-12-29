@@ -9,7 +9,7 @@ deferral hides no real mistake.
 @-dsuppress-module-prefixes@ has GHC print a name without its unit id and
 module, so a moved module changes no fragment below.
 -}
-module Engine.Graph.FlowSpec (spec) where
+module Run.Graph.FlowSpec (spec) where
 
 import Control.Exception (TypeError (..), evaluate, try)
 import Data.List (isInfixOf)

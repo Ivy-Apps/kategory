@@ -2,7 +2,7 @@
 'Scope' named after it. Its skill names its events bare, as in a run of
 its own; the run records them in the scope it sits in.
 -}
-module Run.InlineSpec (spec) where
+module App.InlineSpec (spec) where
 
 import App.Command (Command (OnRun), RunCommand (Record), parseCommand)
 import App.Next (

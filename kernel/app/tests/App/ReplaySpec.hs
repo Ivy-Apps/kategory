@@ -16,6 +16,7 @@ import App.Store.Context qualified as Context
 import App.Store.Runs qualified as Runs
 import App.Testlib.AdviceLint (lint)
 import App.Testlib.Printed (printed)
+import App.Testlib.Projected (inserted)
 import App.Testlib.ReviewReport.Fixtures (reviewFacts)
 import App.Testlib.World qualified as World
 import Control.Monad ((<=<))
@@ -71,7 +72,6 @@ import Run.Fold (replay, replayLenient)
 import Run.Lifecycle (Standing (RunActive, RunFinished))
 import Run.State (Refusal (NoEdge), RunState (..), nodeName, standingOf)
 import Run.Table (Steps)
-import Run.Testlib.Projected (inserted)
 import Run.Testlib.RunGen (
     architectGraph,
     g,

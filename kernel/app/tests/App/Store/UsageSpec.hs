@@ -7,6 +7,7 @@ import App.Effects.Log (Log)
 import App.Effects.Log qualified as Log
 import App.Testlib.Doubles.Log (runLogInMemory)
 import App.Testlib.RunStore (atStore, record, writeLogs)
+import App.Testlib.Store (cellsOf, column)
 import Data.Either (isRight)
 import Data.Foldable (traverse_)
 import Data.List (nub, sort)
@@ -47,8 +48,8 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (Event (OfEngine))
 import Run.Event qualified as Event
+import Run.Testlib.ContextRun (contextRun)
 import Run.Testlib.LogLines (start)
-import Run.Testlib.Store.Fixtures (cellsOf, column, contextRun)
 import Shared.Stored.Id (AgentId (..), SessionId (..), SpanId (..), runIdText)
 import Shared.Stored.StepArtifact (Shape (OwnPr))
 import Shared.Stored.Trigger (Trigger (ByInit))

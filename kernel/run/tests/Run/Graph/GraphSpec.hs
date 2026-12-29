@@ -1,4 +1,4 @@
-module Engine.Graph.GraphSpec (spec) where
+module Run.Graph.GraphSpec (spec) where
 
 import Control.Monad (foldM, void)
 import Data.Map.Strict qualified as Map

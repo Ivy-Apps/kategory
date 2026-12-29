@@ -12,6 +12,7 @@ import App.E2E.Testlib.StoreRows (
     olderOf,
     storedRows,
  )
+import App.Testlib.Projected (projectionRows, projectionTables)
 import Control.Monad (replicateM_, void)
 import Data.Aeson (Value (Number, String), object, (.=))
 import Data.Aeson qualified as Aeson
@@ -27,7 +28,6 @@ import Data.Time (NominalDiffTime)
 import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Engine.Store.Effects.Impl.Connection (busyWait)
-import Run.Testlib.Projected (projectionRows, projectionTables)
 import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Show (jsonText)
 import Shared.Testlib.Concurrently (allAtOnce, bothAtOnce)
