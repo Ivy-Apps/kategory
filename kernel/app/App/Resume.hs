@@ -20,8 +20,8 @@ module App.Resume (
     contextObserved,
     keptOf,
     loadedItems,
-    packet,
     packetSections,
+    takeoverSections,
     tieredIndex,
     Missing (..),
     missingOf,
@@ -420,22 +420,22 @@ missingFix = \case
             <> " "
             <> tierFlag Core
 
--- | The whole packet, as @state init --resume@ prints it: its sections' texts, joined.
-packet :: Input -> Text
-packet = foldMap sectionText . packetSections
-
-{- | The packet's sections: the line the context size prints under, who the
-run is and how to take it over, the kernel's facts, the Fuel rows, then each
-tier's items and the rule for loading them.
+{- | The packet's sections, as @state resume@ prints them: who the run is and
+how to take it over, the kernel's facts, the Fuel rows, then each tier's items
+and the rule for loading them.
 -}
 packetSections :: Input -> NonEmpty Section
-packetSections input =
-    Section
-        Nothing
-        ( ["Your context size prints right below this packet.", header input]
-            <> takeOver input
-            <> [""]
-        )
+packetSections input = sectionsUnder (header input : takeOver input) input
+
+{- | The packet's sections for the session that just took the run over: it is
+not told how to, as doing so again would start its pages over.
+-}
+takeoverSections :: Input -> NonEmpty Section
+takeoverSections input = sectionsUnder [header input] input
+
+sectionsUnder :: [Text] -> Input -> NonEmpty Section
+sectionsUnder opening input =
+    Section Nothing (opening <> [""])
         :| factsOf input
         <> fuelRows input
         <> itemSections input
@@ -644,7 +644,7 @@ loadingRule core =
     spaced
         [ Section
             (Just "How to load:")
-            [ "- Core is printed above: "
+            [ "- Core is "
                 <> tokensText core
                 <> " tok, against a soft budget of "
                 <> tokensText coreBudget

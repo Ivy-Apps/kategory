@@ -5,7 +5,7 @@ module App.E2E.ResumeSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import App.Testlib.World (nextIn, nextPage, ownWorktreeNamed)
+import App.Testlib.World (nextAt, nextPage, ownWorktreeNamed)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (atomicModifyIORef', newIORef, readIORef)
@@ -205,7 +205,7 @@ spec = stateSpec $ \bin hookBin -> do
                            , ["\"reopened\""]
                            , take 1 going
                            )
-            printed `shouldContain` [nextIn old.work]
+            printed `shouldContain` [nextAt old.work]
 
     it
         "keeps a 10x run in its run directory when its relayed lead resumes it from the worktree it was launched in, and routes its state calls there"
@@ -227,7 +227,7 @@ spec = stateSpec $ \bin hookBin -> do
             said <- hooked hookBin repo "route" (ranIn repo Null "state next")
             moved <- movesOf bin repo run
 
-            printed `shouldContain` [nextIn tenX]
+            printed `shouldContain` [nextAt tenX]
             replyField "decision" said `shouldBe` Just "deny"
             replyField "reason" said
                 `shouldSatisfy` any
@@ -265,10 +265,10 @@ spec = stateSpec $ \bin hookBin -> do
                     (uncurry (movesOf bin))
                     [(repo, tenXRun), (w1, engineerRun), (lead, reviewRun)]
 
-            [ [line | line <- printed, isJust (ownWorktreeNamed line)]
+            [ [line | line <- printed, isJust (ownWorktreeNamed ("next: " <> line))]
               | printed <- resumed
               ]
-                `shouldBe` [ [nextIn at]
+                `shouldBe` [ [nextAt at]
                            | at <- [repo.work, w1.work, lead.work]
                            ]
             moved `shouldBe` [[], [], []]

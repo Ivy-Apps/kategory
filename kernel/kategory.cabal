@@ -1532,6 +1532,7 @@ library app-tests
     App.Shell.SelfResumeSpec
     App.Shell.SizesSpec
     App.Shell.SliceSpec
+    App.Shell.TakeoverSpec
     App.Shell.TitleSpec
     App.Shell.UnmarkedAnswerSpec
     App.Shell.VerifySpec

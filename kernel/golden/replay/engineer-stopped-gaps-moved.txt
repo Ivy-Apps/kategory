@@ -28,7 +28,6 @@ STOP replan the plan needs the store research first - the run is over: say why i
   Interview questions: 0 of 200 used, 200 left
 
 == state resume
-Your context size prints right below this packet.
 resume run 00010203 (engineer), stopped at gather, fuel max
 reopen: state init --resume 00010203 --reopen "<why>"   (takes stopped run 00010203 over where it stopped, binds this session)
 
@@ -71,7 +70,7 @@ archive [0.0]: 0 items and 14 events, ~1.0k tok
   state dump 00010203
 
 How to load:
-- Core is printed above: ~115 tok, against a soft budget of ~10k tok.
+- Core is ~115 tok, against a soft budget of ~10k tok.
 - Load a core item now when only its load command or URL is above.
 - Load a useful item when your task touches its topic.
 - BIG = over ~10k tok: read its digest, or have a researcher make one

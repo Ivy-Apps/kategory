@@ -956,7 +956,7 @@ spec = describe "state over the doubles" $ do
 
                     take 1 resumed `shouldBe` ["resumed " <> run]
                     loggedEvents world `gainedSince` stopped
-                        `shouldReturn` ["reopened"]
+                        `shouldReturn` ["reopened", "taken_over", "last_page_out"]
                     take 1 after `shouldBe` take 1 going
 
             it "brings a stopped run's pending, forwarded and parked questions back" $ \world -> do

@@ -441,7 +441,9 @@ import Processes.Handover.Api (
     resumePage,
     storedLoad,
  )
+import Processes.Handover.Api qualified as Handover
 import Processes.Handover.Api qualified as Relay
+import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     RelayRefusal (..),
@@ -604,7 +606,7 @@ import Shared.Backoff (fractionOf)
 import Shared.Console (Exit (..), Failure (..), Usage (..), optparseText)
 import Shared.Effects.Clock (Clock)
 import Shared.Effects.Clock qualified as Clock
-import Shared.Effects.Console (Console)
+import Shared.Effects.Console (Console, StdoutKind (..))
 import Shared.Effects.Console qualified as Console
 import Shared.Effects.Environment (Environment, lookupEnv)
 import Shared.Effects.FileSystem (RoFileSystem, WrFileSystem)
@@ -3193,7 +3195,7 @@ execute steps = \case
                 <> lockedNames (lockedReviewers fuel tiered.tier tiered.facts groups)
     Init args ->
         saying $ inWorktree (`initRun` args)
-    InitResume run reopen -> saying $ inWorktree (takeOverRun run reopen)
+    InitResume run reopen -> saying $ inWorktree (takeOverRun steps run reopen)
     Move target -> saying $ inWorktree (`moveRun` target)
     Tasks -> saying tasks
     HandOver handover review -> saying $ handOver steps handover review
@@ -7506,10 +7508,12 @@ before it awaits, so it awaits again ('Advice.resumesSent'). A resume
 past its window is stopped first, a @reviewer_stopped@ per reviewer, so
 that step sends its successor. Each poll takes the run's lock and releases
 it before it sleeps: the resumed agent's hooks append its hand-back
-meanwhile.
+meanwhile. A page of a takeover the caller has due goes out before any wait
+('afterPages').
 -}
 awaitResumes :: (Shell es) => Steps -> Eff es (Either Failure Told)
-awaitResumes steps = Clock.now >>= saying . runExceptT . poll . addUTCTime awaitFor
+awaitResumes steps =
+    saying . afterPages $ Clock.now >>= runExceptT . poll . addUTCTime awaitFor
   where
     poll ends =
         ExceptT (orNoRun <$> onRun polled) >>= \case
@@ -7531,12 +7535,136 @@ awaitResumes steps = Clock.now >>= saying . runExceptT . poll . addUTCTime await
                     [(Cli, OfReview (ReviewerMoved slot ReviewerStopped)) | slot <- toList slots]
 
 {- | @state next@: records what is due, then prints the next step's advice,
-as 'shown' leaves it, or the ready list.
+as 'shown' leaves it, or the ready list. While the caller has pages of its
+takeover due, the advice waits and the next page goes out instead
+('afterPages'); the ready list, which a program reads, never waits.
 -}
 nextStep ::
     (Shell es) =>
     Steps -> (Advice -> Advice) -> NextFormat -> Eff es (Either Failure Text)
-nextStep steps shown format = do
+nextStep steps shown format = case format of
+    NextLines -> afterPages (stepHere steps shown format)
+    ReadyList -> stepHere steps shown format
+
+{- | The command, once the caller has every page of the run it took over: until
+then the next page. A session that must take the run over first is refused
+('untaken').
+-}
+afterPages ::
+    (Shell es) => Eff es (Either Failure Text) -> Eff es (Either Failure Text)
+afterPages command =
+    onRun (\stamp run -> ([], dueOrRefused stamp run)) >>= \case
+        NoRun -> command
+        Ran (Left failure) -> pure (Left failure)
+        Ran (Right page) -> fromMaybe command page
+  where
+    dueOrRefused stamp run = maybe (Right (pageOf stamp run)) Left (untaken stamp run)
+    pageOf stamp run =
+        laterPage run.state.run (nextAt (worktreeOf run.state.start run.logged))
+            <$> Handover.due stamp.session (keptLines run)
+
+{- | A due page printed over this command, then logged. On a pipe it is refused
+once, as an agent may see a part of it; the call after that prints it.
+-}
+laterPage ::
+    (Shell es) => RunId -> Text -> Handover.PageDue -> Eff es (Either Failure Text)
+laterPage run command owed =
+    Console.stdoutKind >>= \kind -> case (kind, owed.refused) of
+        (Fifo, False) ->
+            (*> Left (pipedPage run command)) <$> handedOut run owed PageRefused
+        (Fifo, True) -> printing
+        (NotFifo, _) -> printing
+  where
+    printing = runExceptT $ do
+        (_, cut) <- ExceptT (takeoverAt run owed)
+        let page = Handover.pageNumbered owed.number cut
+        lift (Console.out (Handover.nextText command page))
+        "" <$ ExceptT (handedOut run owed (Handover.handoutOf page))
+
+{- | The run logged as taken over by the caller, with the restart of the agents
+its last lead lost ('restartAtBind'), then page 1 of its packet printed with
+init's lines and logged. A caller of no known session may be the one that led
+before, its agents alive, so its restart is left to its bind ('sessionBound').
+On a pipe the page is not logged, so @state next@
+prints it again.
+-}
+firstPage ::
+    (Shell es) => Steps -> RunId -> Natural -> Eff es (Either Failure Text)
+firstPage steps run files = runExceptT $ do
+    owed <- ExceptT (onLog taking run)
+    (around, cut) <- ExceptT (takeoverAt run owed)
+    let page = NonEmpty.head cut
+    lift (Console.out (Handover.initText around files page))
+    lift Console.stdoutKind >>= \case
+        Fifo -> pure ""
+        NotFifo -> "" <$ ExceptT (handedOut run owed (Handover.handoutOf page))
+  where
+    taking stamp loaded =
+        fmap (dueFrom . snd)
+            <$> loggedAll
+                stamp
+                loaded
+                ( map
+                    (Cli,)
+                    ( maybeToList (restart stamp.session loaded)
+                        <> [Event.HandedOut TakenOver]
+                    )
+                )
+    restart caller loaded = do
+        session <- caller
+        restartAtBind steps (Just session) loaded.logged loaded.state
+    dueFrom taken =
+        Handover.PageDue
+            { Handover.takenAt = taken.rows
+            , Handover.number = 1
+            , Handover.refused = False
+            }
+
+{- | The lines around a takeover's pages and the pages, all from the log up to
+its @taken_over@ line, so each call cuts the same pages.
+-}
+takeoverAt ::
+    (Shell es) =>
+    RunId ->
+    Handover.PageDue ->
+    Eff es (Either Failure (Handover.Around, NonEmpty Handover.Page))
+takeoverAt run owed = fmap (cutFrom . snd) <$> resumeInput run (Just (LogPoint owed.takenAt))
+  where
+    cutFrom input =
+        let at = worktreeOf input.state.start input.logged
+            around = Handover.Around run (renderBinding run) (nextAt at)
+         in (around, Handover.takeoverPages around (Resume.takeoverSections input))
+
+{- | What became of a due page, logged after it was printed, so a call cut off
+repeats a page and never loses one. Nothing is logged once another call moved
+the count on.
+-}
+handedOut ::
+    (Shell es) => RunId -> Handover.PageDue -> Handout -> Eff es (Either Failure ())
+handedOut run owed handout = onLog logging run
+  where
+    logging stamp loaded
+        | Handover.due stamp.session (keptLines loaded) == Just owed =
+            Monad.void <$> loggedAll stamp loaded [(Cli, Event.HandedOut handout)]
+        | otherwise = ([], Right ())
+
+-- | A page of a takeover asked for on a pipe, the first time.
+pipedPage :: RunId -> Text -> Failure
+pipedPage run command =
+    Failure
+        BadInput
+        ( "run "
+            <> runIdText run
+            <> " has a page of its handover due, and nothing was printed"
+        )
+        "stdout is piped or captured, which can cut the page: run the command alone, with no pipe. A second piped call prints the page and counts it as read"
+        (pure command)
+
+-- | The run's next step under the lock, no page looked for.
+stepHere ::
+    (Shell es) =>
+    Steps -> (Advice -> Advice) -> NextFormat -> Eff es (Either Failure Text)
+stepHere steps shown format = do
     -- Read before the lock: GitHub may take its whole timeout.
     (facts, told) <- readFacts
     top <- either (const Nothing) Just <$> Git.toplevel
@@ -7778,11 +7906,11 @@ resumedPage named cursor = runExceptT $ do
         $ input
 
 {- | The run's packet as it was after this line of its log, else after its
-last, and that line's seq ("App.Resume"). Read in one
-statement without the lock, and cut before any line is read: a line this state
-cannot read refuses the packet only when the cut keeps it. Each child run's
-notes dir is read from its first line alone, so a child's unreadable line
-refuses nothing here.
+last, and that line's seq ("App.Resume"), for @state resume@ and for each page
+of a takeover ('takeoverAt'). Read in one statement without the lock, and cut
+before any line is read: a line this state cannot read refuses the packet only
+when the cut keeps it. Each child run's notes dir is read from its first line
+alone, so a child's unreadable line refuses nothing here.
 -}
 resumeInput ::
     (Shell es) =>
@@ -10434,7 +10562,11 @@ command: a lead that chains its next calls behind init in the parent's
 directory would hit the parent run with a bare @cd@ line.
 -}
 cdLine :: AbsPath -> Text
-cdLine at = "next: cd " <> pathWord (absPathText at) <> " && state next\n"
+cdLine at = "next: " <> nextAt at <> "\n"
+
+-- | @state next@ in the run's worktree, from any directory.
+nextAt :: AbsPath -> Text
+nextAt at = cdThen (absPathText at) "state next"
 
 -- | A child run's own worktree at its path, detached at HEAD ('worktreeAdded').
 ownWorktreeAdded ::
@@ -10603,14 +10735,14 @@ places it in while that still is one, which the @cd@ line names, whichever
 worktree the caller is in: only @state move@ moves a run whose worktree
 stands. A run whose worktree is gone moves to this one, but a child's own
 worktree under the state home is told how to add it back. Then its
-registered files the notes dir lost are restored ('restored'), its run line
-printed, which binds the caller ('Hook.bindOf'), then its resume packet and
-the run line again: the bind survives a @head@ or a @tail@ of the long
-output.
+registered files the notes dir lost are restored ('restored') and page 1 of
+its packet is printed, with the run line that binds the caller
+('Hook.bindOf'); @state next@ prints the other pages ('firstPage').
 -}
 takeOverRun ::
-    (Shell es) => RunId -> Maybe Text -> FilePath -> Eff es (Either Failure Text)
-takeOverRun run reopen here = do
+    (Shell es) =>
+    Steps -> RunId -> Maybe Text -> FilePath -> Eff es (Either Failure Text)
+takeOverRun steps run reopen here = do
     own <- (`ownWorktree` run) <$> stateHomeHere
     at <-
         onLog
@@ -10619,25 +10751,16 @@ takeOverRun run reopen here = do
     case at of
         Right placed ->
             isWorktree placed >>= \case
-                True -> takenOver (Right placed) (cdLine placed)
+                True -> takenOver (Right placed)
                 False | Just placed == own -> pure (Left (ownGone placed))
                 False -> takenOverHere
         Left _ -> takenOverHere
   where
-    takenOverHere = takenOver (topPath here) ""
-    takenOver top cd = runExceptT $ do
+    takenOverHere = takenOver (topPath here)
+    takenOver top = runExceptT $ do
         loaded <-
             ExceptT . relocated ("run " <> runIdText run) run reopen =<< except top
-        files <- lift (restored loaded)
-        (_, input) <- ExceptT (resumeInput run Nothing)
-        pure
-            ( runLines "resumed" run
-                <> files
-                <> cd
-                <> Resume.packet input
-                <> renderBinding run
-                <> "\n"
-            )
+        ExceptT . firstPage steps run =<< lift (restored loaded)
     ownGone path =
         Failure
             BadInput
@@ -10652,7 +10775,7 @@ takeOverRun run reopen here = do
                 )
             )
 
--- | What init prints of its run: the verb and the run, then the binding line a hook parses ('Hook.bindOf').
+-- | What a plain init prints of its run: the verb and the run, then the binding line a hook parses ('Hook.bindOf').
 runLines :: Text -> RunId -> Text
 runLines verb run =
     Text.unlines [verb <> " " <> runIdText run, renderBinding run]
@@ -10714,12 +10837,12 @@ relocatedIf check what run reopen top = do
 
 {- | The files the run registered under its notes dir, of a kind that keeps
 its bytes, each written from its newest snapshot where the notes dir lacks
-it: a file there wins, as it may be newer. Each restored is named.
+it: a file there wins, as it may be newer. How many it restored.
 -}
-restored :: (Shell es) => Loaded -> Eff es Text
+restored :: (Shell es) => Loaded -> Eff es Natural
 restored loaded = do
     FileSystem.createDirectory notes
-    Text.concat <$> traverse restore files
+    genericLength . filter id <$> traverse restore files
   where
     notes = loaded.state.start.notes
     files =
@@ -10728,11 +10851,8 @@ restored loaded = do
             (keptFiles loaded.logged)
     restore file =
         Log.blob file.ref.sha256 >>= \case
-            Nothing -> pure ""
-            Just (Blob bytes) ->
-                FileSystem.writeNew (absPathText file.ref.path) bytes <&> \case
-                    True -> "restored " <> pathText file.ref.path <> "\n"
-                    False -> ""
+            Nothing -> pure False
+            Just (Blob bytes) -> FileSystem.writeNew (absPathText file.ref.path) bytes
 
 {- | @state move@: the worktree's run moves to the worktree the directory is
 in, as a run started in the wrong worktree must. Its notes stay, so the
