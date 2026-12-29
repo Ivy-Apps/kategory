@@ -550,11 +550,11 @@ leadsOf members url =
 data UnreadRoot = UnreadRoot
     { run :: RunId
     , leads :: [SessionId]
-    -- ^ Each that ever led it, the first one first.
+    -- ^ Each that ever led it, the one that started it first.
     , rows :: [Text]
     }
 
--- | The session that took it over last.
+-- | The session that took it over last, or the one that started it when none did.
 ledNow :: UnreadRoot -> Maybe SessionId
 ledNow root = listToMaybe (reverse root.leads)
 
