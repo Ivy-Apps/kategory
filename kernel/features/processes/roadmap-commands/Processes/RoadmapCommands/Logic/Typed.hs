@@ -6,6 +6,7 @@ module Processes.RoadmapCommands.Logic.Typed (
     TypedFlags (..),
     ChangeOnly (..),
     typedBrief,
+    briefNotStored,
     EditStop (..),
     editEvents,
     ChiefAct (..),
@@ -13,6 +14,7 @@ module Processes.RoadmapCommands.Logic.Typed (
     deployStepText,
     actEvent,
     takeEvents,
+    TakeStop (..),
 ) where
 
 import Control.Monad.Trans.Class (lift)
@@ -23,6 +25,7 @@ import Control.Monad.Trans.Except (
     withExceptT,
  )
 import Data.Foldable (toList)
+import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Maybe (fromMaybe)
@@ -69,6 +72,19 @@ typedBrief = \case
     TypedDrop _ -> Nothing
   where
     named = either (const Nothing) (Just . (.value)) . readBrief
+
+-- | Why an edit is refused whose brief's line holds no stored file.
+briefNotStored :: Roadmap -> TypedEdit -> EventRef -> BriefFault -> InputRefusal
+briefNotStored roadmap edit brief fault = case edit of
+    TypedAdd {} -> BriefNotStored AddedItem brief fault
+    TypedChange name _ _ _ _ -> ofItem name
+    TypedDrop name -> ofItem name
+  where
+    ofItem name =
+        either
+            id
+            (\item -> BriefNotStored (ChangedItem item.value) brief fault)
+            (readItem roadmap name)
 
 -- | Why an edit makes no event.
 data EditStop = NotRead InputRefusal | NotMade EditRefusal
@@ -143,6 +159,15 @@ actEvent ended roadmap name act = runExceptT $ do
         Deploys AskedFor -> Right (DeployRequested item)
         Deploys WentLive -> Right (DeployLive item)
 
+-- | Why nothing is taken of another run's roadmap.
+data TakeStop
+    = -- | The other run is this one.
+      OwnRoadmap
+    | -- | A new item is parked there, and only chief's run logs a park.
+      BringsPark
+    | NotTaken TakeRefusal
+    deriving stock (Eq, Show)
+
 -- | What a take logs: the parks after the adds, as only an item already here is parked.
 takeEvents :: Taken -> [RoadmapEvent]
 takeEvents taken = map ItemAdded taken.adds <> map (uncurry ItemParked) taken.parks
@@ -157,7 +182,8 @@ readChange roadmap brief role flags =
         <*> traverse (reading . readAfter roadmap) (nonEmpty flags.after)
         <*> traverse (reading . readUntil) flags.until
   where
-    someOf urls = if null urls then Nothing else Just urls
+    -- Two texts may read as one issue.
+    someOf urls = if null urls then Nothing else Just (nub urls)
 
 type Reading = ExceptT EditStop ((,) [Repair])
 

@@ -9,11 +9,14 @@ module Processes.RoadmapCommands.Api (
     ChangeOnly (..),
     typedBrief,
     readItem,
+    briefNotStored,
     acceptedLines,
     editEvents,
     EditStop (..),
     Input (..),
     InputRefusal (..),
+    BriefTaker (..),
+    BriefFault (..),
     EditRefusal (..),
 
     -- * Chief's act on an item
@@ -23,6 +26,7 @@ module Processes.RoadmapCommands.Api (
 
     -- * A take of another run's roadmap
     takeEvents,
+    TakeStop (..),
     takenLines,
 
     -- * Where each item stands
@@ -38,8 +42,6 @@ module Processes.RoadmapCommands.Api (
     inputRefused,
     notMade,
     takeRefused,
-    parksRefused,
-    takeOfOwnRun,
 ) where
 
 import Processes.RoadmapCommands.Logic.Edit

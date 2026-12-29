@@ -104,6 +104,14 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
 
             Text.takeWhile (/= '-') said `shouldBe` "state chief: repo acme/widget "
 
+        it "takes no word from the autonomous mode's line, which permits answers only" $ \world -> do
+            _ <- chiefOf world
+            succeeds world ["chief", "autonomous", "on", "go on alone in acme/widget"]
+
+            (said, _) <- refusal world "" closing12
+
+            Text.takeWhile (/= '-') said `shouldBe` "state chief: repo acme/widget "
+
         it "refuses who is not chief as check does, before it reads GitHub" $ \world -> do
             told world "acme/widget"
             run <- runOf world

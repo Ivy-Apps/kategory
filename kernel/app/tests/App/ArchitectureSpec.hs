@@ -264,6 +264,7 @@ data Library
     | Engineer
     | Tenx
     | UpgraderFlow
+    | Autonomous
     | ChiefStored
     | HandbacksStored
     | HandoverStored
@@ -302,6 +303,7 @@ featureDirs = \case
     Engineer -> ["features/flows/engineer"]
     Tenx -> ["features/flows/tenx"]
     UpgraderFlow -> ["features/flows/upgrader"]
+    Autonomous -> ["features/processes/autonomous"]
     ChiefStored -> ["features/processes/chief/stored"]
     HandbacksStored -> ["features/processes/handbacks/stored"]
     HandoverStored -> ["features/processes/handover/stored"]
@@ -343,6 +345,7 @@ allowed =
         UpgraderFlow -> inFlow
         Architect -> Engineer : inFlow
         Tenx -> Engineer : inFlow
+        Autonomous -> core
         ChiefStored -> Questions : core
         HandbacksStored -> core
         HandoverStored -> core
@@ -1093,6 +1096,7 @@ inLayer = \case
         , "App.Recorded"
         , "Facts.Usage.Api"
         , "Facts.Usage.Data.Stored.Usage"
+        , "Processes.Autonomous."
         , "Processes.Chief.Logic."
         , "Processes.Chief.View.Acts"
         , "Processes.Handbacks.Logic."

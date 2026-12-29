@@ -50,6 +50,20 @@ spec = describe "what a take prints" $ do
                        , "  to make it as there: state roadmap change lower --brief '20261228-000000-aaaa:7' --role 10x-engineer --until merged --issue 'https://github.com/acme/widgets/pull/1'"
                        ]
 
+    it "gives no command for an item that merged here, as it changes no more" $
+        printed
+            [ added
+            , ItemChanged lower (Change Nothing Nothing (Just TenXEngineer) Nothing Nothing)
+            , ItemAdded (itemOf other)
+            , needing [other] lower
+            ]
+            [tookFrom 0 (itemOf lower), tookFrom 2 (itemOf other), prSet, seenMerged]
+            `shouldBe` [ "no new items in run there"
+                       , "lower merged here, so it stays as it is, though it differs"
+                       , "  role here: engineer; there: 10x-engineer"
+                       , "  needs here: none; there: other"
+                       ]
+
     it
         "gives both lists of needs that differ, and no command that would wipe the links made here"
         $ printed
@@ -71,6 +85,14 @@ spec = describe "what a take prints" $ do
                        , "  to drop it here too: state roadmap drop lower"
                        ]
 
+    it "gives no command to drop an item that merged here" $
+        printed
+            [added, ItemDropped lower]
+            [tookFrom 0 (itemOf lower), prSet, seenMerged]
+            `shouldBe` [ "run there has no items"
+                       , "lower was dropped there, and stays here, as it merged"
+                       ]
+
     it "warns of a need left out, as the item may start too early" $
         printed [added, addedUpper] [tookFrom 0 (itemOf lower), ItemDropped lower]
             `shouldBe` [ "added upper"
@@ -85,9 +107,9 @@ printed theirs mine =
         (takenLines there theirRoadmap myRoadmap)
         (take theirRoadmap myRoadmap)
   where
-    theirRoadmap = roadmapOf (EventRef there) theirs
-    myRoadmap = roadmapOf at mine
-    roadmapOf line = either (error . show) id . replayed decide line emptyRoadmap
+    theirRoadmap = replayedAt (EventRef there) theirs
+    myRoadmap = replayedAt at mine
+    replayedAt line = either (error . show) id . replayed decide line emptyRoadmap
 
 -- | The add of an item an earlier take brought from this line of the other run.
 tookFrom :: Natural -> Item -> RoadmapEvent

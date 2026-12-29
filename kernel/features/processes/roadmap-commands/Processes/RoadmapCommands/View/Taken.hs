@@ -35,11 +35,13 @@ parkText = \case
 differenceLines :: Roadmap -> Difference -> [Text]
 differenceLines mine = \case
     Edited item change ->
-        foldMap (editedLines change) (filter ((== item) . (.id)) (items mine))
-    DroppedThere item ->
-        [ itemIdText item <> " was dropped there, and stays here"
-        , "  to drop it here too: " <> commandText (DropItem item)
-        ]
+        foldMap (editedLines mine change) (filter ((== item) . (.id)) (items mine))
+    DroppedThere item -> case progressOf mine item of
+        Landed _ -> [itemIdText item <> " was dropped there, and stays here, as it merged"]
+        Unmerged _ ->
+            [ itemIdText item <> " was dropped there, and stays here"
+            , "  to drop it here too: " <> commandText (DropItem item)
+            ]
     LinkLeftOut item need ->
         [ "warning: "
             <> itemIdText item
@@ -48,23 +50,31 @@ differenceLines mine = \case
             <> ", which was dropped here: it may start too early"
         ]
 
--- | The change makes this item of ours as it is in the other run.
-editedLines :: Change -> Item -> [Text]
-editedLines change item =
-    (itemIdText item.id <> " differs, and stays as it is here")
-        : catMaybes
+-- | The change makes this item of ours as it is in the other run. One that merged here takes no change.
+editedLines :: Roadmap -> Change -> Item -> [Text]
+editedLines mine change item = case progressOf mine item.id of
+    Landed _ ->
+        (itemIdText item.id <> " merged here, so it stays as it is, though it differs")
+            : fields
+                <> foldMap (pure . needs) change.after
+    Unmerged _ ->
+        (itemIdText item.id <> " differs, and stays as it is here")
+            : fields
+                <> foldMap asThere (nonEmpty (flagsOf change))
+                <> foldMap needsLines change.after
+  where
+    fields =
+        catMaybes
             [ both "brief" eventRefText item.brief <$> change.brief
             , both "role" roleText item.role <$> change.role
             , both "issues" (listed urlText) item.issues <$> change.issues
             , both "until" untilText item.until <$> change.until
             ]
-            <> foldMap asThere (nonEmpty (flagsOf change))
-            <> foldMap needsLines change.after
-  where
+    needs = both "needs" (listed itemIdText . Set.toList) item.after
     asThere flags = ["  to make it as there: " <> commandText (ChangeItem item.id flags)]
     -- No command: it would wipe the links chief made to the items of other roadmaps.
     needsLines there =
-        [ both "needs" (listed itemIdText . Set.toList) item.after there
+        [ needs there
         , "  if you change its needs: --after replaces the whole list, links made here too"
         ]
 

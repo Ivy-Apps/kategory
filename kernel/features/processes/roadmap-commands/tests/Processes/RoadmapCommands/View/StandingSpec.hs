@@ -88,12 +88,31 @@ spec = describe "how the roadmap reads" $ do
                 ,
                     [ "no draft PR: lower"
                     , "  " <> openDraft "lower"
-                    , "  then state next says whether it can start"
+                    , thenAsk
                     ]
                 )
             ,
                 ( "one that waits for the user"
                 , single <> [needsUser]
+                ,
+                    [ "parked: lower"
+                    , "  the user does: log in"
+                    , "  once the user says it is done: chief roadmap retry lower --user-did \"<answer>\""
+                    ]
+                )
+            ,
+                ( "one that waits for the user after its deploy was asked for"
+                , single <> [seenMerged, DeployRequested lower, needsUser]
+                ,
+                    [ "parked: lower"
+                    , "  the user does: log in"
+                    , "  it merged: look at the result of its deploy first"
+                    , "  once the user says it is done: chief roadmap retry lower --user-did \"<answer>\""
+                    ]
+                )
+            ,
+                ( "one that waits for the user and is live"
+                , single <> [seenMerged, needsUser, DeployLive lower]
                 ,
                     [ "parked: lower"
                     , "  the user does: log in"
@@ -107,7 +126,7 @@ spec = describe "how the roadmap reads" $ do
                     [ "parked: lower"
                     , "  failed: the build broke"
                     , retryLower
-                    , "  then start it: " <> start "lower"
+                    , thenAsk
                     ]
                 )
             ,
@@ -138,7 +157,7 @@ spec = describe "how the roadmap reads" $ do
                     , "  failed: its pull request was closed without a merge"
                     , retryLower
                     , "  then open a new draft: " <> openDraft "lower"
-                    , "  then start it: " <> start "lower"
+                    , thenAsk
                     ]
                 )
             ,
@@ -289,7 +308,7 @@ spec = describe "how the roadmap reads" $ do
                 `shouldBe` [ "parked: lower"
                            , "  failed: too many starts ended with no finished pull request, a change gives one more"
                            , retryLower
-                           , "  then start it: " <> start "lower"
+                           , thenAsk
                            ]
 
         it
@@ -376,6 +395,7 @@ spec = describe "how the roadmap reads" $ do
     noAgent = "  no agent started for it is at work"
     nothingNow = "  nothing to do now"
     ended = "  its agent ended, and the work is not finished"
+    thenAsk = "  then state next says whether it can start"
     retryLower =
         "  once what stopped it changed: chief roadmap retry lower --changed \"<why>\""
     start item = "chief start item " <> item <> " --fuel \"<fuel>\""
@@ -388,7 +408,7 @@ spec = describe "how the roadmap reads" $ do
             <> base
             <> " --changed \"<why>\""
         , "  then open a new draft: " <> openDraft base
-        , "  then start it: " <> start base
+        , thenAsk
         ]
     orOut base needs =
         "  or its agent takes the code of "
@@ -406,9 +426,6 @@ hub known events = hubLines (roadmapOf events) starts Nothing
 
 list :: [RoadmapEvent] -> [Text]
 list events = listLines (roadmapOf events) Map.empty
-
-roadmapOf :: [RoadmapEvent] -> Roadmap
-roadmapOf = either (error . show) id . decided
 
 -- | The hub's lines of this item alone.
 linesOf :: Text -> [Text] -> [Text]

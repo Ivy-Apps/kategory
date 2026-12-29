@@ -254,7 +254,7 @@ roadmap_item_dropped
 roadmap_item_cycle
   fix: state roadmap change lower --after "<id>"  # or change another of them: all it needs but those of the cycle, or none
 roadmap_item_needed
-  fix: state roadmap change upper --after "<id>" && state roadmap change other --after "<id>" && state roadmap drop lower  # each --after: all that item needs but lower, or none
+  fix: state roadmap change upper --after "<id>" && state roadmap change other --after "<id>" && state roadmap drop lower  # each --after: all that item needs but lower, or none. One whose branch holds the code of lower keeps that need: first take the code out, in chief's run, with --took-out
 item_merged
   fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # for more work on it
 base_not_needed
@@ -363,6 +363,10 @@ unread_flag
 blank_took_out
   fix: state roadmap  # lists the items
 brief_at_url
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # with the line of a file that state artifact stored
+brief_bytes_not_stored
+  fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # with the line of a file that state artifact stored
+brief_no_artifact
   fix: state roadmap add "<id>" --brief "<run>:<seq>" --role engineer  # with the line of a file that state artifact stored
 nothing_to_change
   fix: state roadmap change lower --brief "<run>:<seq>"  # or any other of those flags

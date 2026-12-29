@@ -42,6 +42,7 @@ module Run.State (
     goalOf,
     goalsOf,
     autonomousNow,
+    besidesMode,
     unarchived,
 ) where
 
@@ -610,6 +611,13 @@ autonomousNow state =
     fst
         <$> Map.lookupMax
             (Map.filter ((== AutonomousInstruction) . (.kind)) state.instructions)
+
+{- | The instructions in force but the autonomous mode's line: its words name no
+repository, and only a line of the mode or a rule replaces it.
+-}
+besidesMode :: RunState -> Map Natural Instruction
+besidesMode state =
+    Map.filter ((/= AutonomousInstruction) . (.kind)) state.instructions
 
 -- | The run without the instructions it archived: only a fleet run's goal can be.
 unarchived :: RunState -> RunState

@@ -15,13 +15,13 @@ Available commands:
                            none: an item already here stays as it is, and what
                            differs is printed
 
-What a flag also reads, and the form it reads it as. It prints a `read` line for
-each. The items here are a and b:
+What a flag also reads, and the form it reads it as. Where that changes the
+text, it prints a `read` line. The items here are a and b:
 - <item> a: also A | ' a '
 - add <item> a: also ' a '
 - --took-out a: also A | ' a '
 - --after a,b: also 'a, b' | 'a b' | 'a,b,' | 'a,b,a' | 'A,b' | a --after b
-- --after none: also None
+- --after none: also None | none. | nothing | nothing.
 - --role 10x-engineer: also 10x | tenx-engineer | '10x engineer' | 10X-Engineer
 - --until live: also Live
 - --issue https://github.com/o/r/issues/1: also

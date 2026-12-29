@@ -41,8 +41,21 @@ hubLines roadmap starts mode =
         tshow (length group) <> " " <> statusText (snd (NonEmpty.head group)).status
     itemLines (item, words') = case words'.status of
         Finished -> []
-        status ->
-            (statusText status <> ": " <> itemIdText item.id)
+        ToMerge -> shown
+        DeployAsked -> shown
+        ToDeploy -> shown
+        ToStart -> shown
+        ToRestart -> shown
+        NoRunYet -> shown
+        ToDraft -> shown
+        OnHold -> shown
+        Stuck -> shown
+        UnderReview -> shown
+        InWork -> shown
+        NotYet -> shown
+      where
+        shown =
+            (statusText words'.status <> ": " <> itemIdText item.id)
                 : map indented (words'.facts <> words'.next)
 
 -- | The roadmap in its order, for a user to read: no command, as only chief acts on them.
@@ -161,7 +174,7 @@ worded roadmap sessions item = \case
             ToDraft
             []
             [ onRoadmap (OpenDraft item.id)
-            , "then state next says whether it can start"
+            , thenAsk
             ]
     Building (Idle base) ->
         Words ToRestart ["its agent ended, and the work is not finished"] $ case base of
@@ -199,8 +212,10 @@ parkedWords roadmap item = \case
         Words
             Stuck
             [onOneLine (parkText (NeedsUser step))]
-            ["once the user says it is done: " <> onRoadmap (RetryAsUserDid item.id)]
-    ByFailure failure -> Words Stuck [failureText failure] $ case progressOf roadmap item.id of
+            ( [deployFirst | deployOpen]
+                <> ["once the user says it is done: " <> onRoadmap (RetryAsUserDid item.id)]
+            )
+    ByFailure failure -> Words Stuck [failureText failure] $ case progress of
         Unmerged underway ->
             retry : startAnew (isNothing item.pr || seenClosed underway) item.id
         Landed landing -> case landing.deploy of
@@ -209,9 +224,15 @@ parkedWords roadmap item = \case
             NotRequested -> deployAgain
             Requested -> deployAgain
   where
+    progress = progressOf roadmap item.id
+    -- A park voids a deploy request, so no fact tells whether one runs.
+    deployOpen = case progress of
+        Unmerged _ -> False
+        Landed landing -> landing.deploy /= Live
+    deployFirst = "it merged: look at the result of its deploy first"
     retry = "once what stopped it changed: " <> onRoadmap (RetryAsChanged item.id)
     deployAgain =
-        [ "it merged: look at the result of its deploy first"
+        [ deployFirst
         , retry
         , "then deploy again, logged before: " <> onRoadmap (RequestDeploy item.id)
         ]
@@ -227,7 +248,11 @@ failureText = \case
 startAnew :: Bool -> ItemId -> [Text]
 startAnew needsDraft item =
     ["then open a new draft: " <> onRoadmap (OpenDraft item) | needsDraft]
-        <> ["then start it: " <> chiefText (StartItem item)]
+        <> [thenAsk]
+
+-- | Never the start itself: the item may be at work, wait, or merge first.
+thenAsk :: Text
+thenAsk = "then state next says whether it can start"
 
 heldWords :: Roadmap -> Item -> HeldWhy -> (Text, Text)
 heldWords roadmap item = \case

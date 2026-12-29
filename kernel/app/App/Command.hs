@@ -268,6 +268,7 @@ import Options.Applicative qualified as Optparse
 import Options.Applicative.Help.Pretty (fillSep, hang, pretty, vsep)
 import Options.Applicative.NonEmpty (some1)
 import Paths_kategory (version)
+import Processes.Autonomous.Api qualified as Autonomous
 import Processes.Chief.Data.Stored.Event (Handle (..), claimFor)
 import Processes.Chief.Logic.ChiefAdmin qualified as ChiefAdmin
 import Processes.Chief.Logic.ChiefArchive (Ended (..), Ending (..))
@@ -326,6 +327,7 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     Fix (..),
     InputRefusal,
     Refused (..),
+    TakeStop,
     TypedEdit (..),
     TypedFlags (..),
     acceptedLines,
@@ -333,6 +335,7 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     editRefused,
     inputRefused,
     notMade,
+    takeRefused,
  )
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
@@ -619,8 +622,9 @@ data WakeStep = Arm | Poll | Check
 agent it launched, logged to that run; an agent's session to start, or the
 admin session; what is open, with the PRs of these repositories too; the wait
 for an item to act on, and the acts on one; the merge of a PR the watch prints
-as approved; an issue to close on GitHub; or a run whose session may end, or
-which one did and how.
+as approved; an issue to close on GitHub; a run whose session may end, or
+which one did and how; or the user's words that turn the autonomous mode on or
+off.
 -}
 data ChiefStep
     = CheckChief
@@ -653,6 +657,7 @@ data ChiefStep
       ActOnItem Text Roadmap.ChiefAct
     | -- | The empty draft pull request of the roadmap's item of this name, as typed, in this repository.
       DraftItem Text Repo
+    | SwitchMode Autonomous.Command
     deriving stock (Eq, Show)
 
 -- | How the wrapper that ended a session names it.
@@ -2044,6 +2049,7 @@ commandInfo steps scope argv =
                     <> chiefCloseIssue
                     <> chiefArchive
                     <> chiefRoadmap
+                    <> chiefAutonomous
                 )
             )
     chiefRoadmap =
@@ -2199,8 +2205,45 @@ commandInfo steps scope argv =
                 <$> textOption
                     "order"
                     "<seq>"
-                    "the line of your run with the user's words that ask for the session"
+                    ( "the line of your run with the user's words that ask for the session. The autonomous mode's line starts only a deploy the roadmap waits for: the prompt then ends with exactly '"
+                        <> Text.unpack ChiefAdmin.deploySentence
+                        <> "'"
+                    )
                 <*> textArgument "<prompt>"
+            )
+    chiefAutonomous =
+        sub
+            "autonomous"
+            "Switch the autonomous mode, in which chief answers every open question itself, on the user's own words alone"
+            ( Optparse.hsubparser
+                ( chiefSwitch
+                    "on"
+                    "Log the user's words as the mode's line, which chief's answers quote. On already: logs nothing"
+                    "a line these words replace: a rule that no longer holds, or the mode's own for new words"
+                    Autonomous.On
+                    <> chiefSwitch
+                        "off"
+                        "Log the user's words as a rule that ends the mode: questions go to the user again, the work goes on"
+                        "the mode's line, which it ends without this too"
+                        Autonomous.Off
+                )
+            )
+    chiefSwitch name about replaced turn =
+        sub
+            name
+            about
+            ( ( \replaces words' ->
+                    helpedBy
+                        ("chief autonomous " <> Text.pack name <> " --help")
+                        ( Chief . SwitchMode
+                            <$> ( Autonomous.Command turn
+                                    <$> parsedOr "the user's words" "they are not blank" (parseVerbatim words')
+                                    <*> traverse seqOf replaces
+                                )
+                        )
+              )
+                <$> optional (textOption "replaces" "<seq>" replaced)
+                <*> textArgument "<the user's words>"
             )
     repoDir dir =
         parsedOr
@@ -2692,7 +2735,7 @@ commandInfo steps scope argv =
                    , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                    ]
     roadmapFooter =
-        "What a flag also reads, and the form it reads it as. It prints a `read` line for each. The items here are a and b:"
+        "What a flag also reads, and the form it reads it as. Where that changes the text, it prints a `read` line. The items here are a and b:"
             : map ("- " <>) Roadmap.acceptedLines
     rowsFooter kinds =
         "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
@@ -2775,7 +2818,7 @@ commandInfo steps scope argv =
                 ( textOption
                     "quote"
                     "<line>"
-                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. A line of a permission of the user's in force needs no opinion, and answers any open question"
+                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. A line of a permission of the user's in force needs no opinion, and answers any open question. The autonomous mode's line needs none either, and answers a parked question too, and one not yet handed up that may go to the user"
                 )
             <*> optional
                 ( textOption
@@ -3561,8 +3604,8 @@ data CommandRefusal
       RoadmapInputRefused Roadmap.InputRefusal
     | -- | A roadmap command that made no event of its flags. Only told.
       RoadmapEditRefused Roadmap.EditRefusal
-    | -- | A take of another run's roadmap, in the words of its refusal. Only told.
-      RoadmapTakeRefused Roadmap.Refused
+    | -- | A take of the roadmap of the run it names. Only told.
+      RoadmapTakeRefused RunId Roadmap.TakeStop
     deriving stock (Eq, Show)
 
 {- | The escape hatch a command is, if any: a move the run's hooks or its
@@ -3810,7 +3853,7 @@ explainRefusal g strict fuel at = \case
     LinkRefused dup root refusal -> linkRefused dup root refusal
     RoadmapInputRefused refusal -> roadmapFailure (Roadmap.inputRefused refusal)
     RoadmapEditRefused refusal -> roadmapFailure (Roadmap.notMade refusal)
-    RoadmapTakeRefused refusal -> roadmapFailure refusal
+    RoadmapTakeRefused from stop -> roadmapFailure (Roadmap.takeRefused from stop)
     ReReviewLeft rids ->
         let unmet = Text.unwords (map Requirement.requirementIdText (toList rids))
          in Failure
@@ -5587,7 +5630,7 @@ refusalCode =
             Log.PastFileEnd {} -> "past_file_end"
         RoadmapInputRefused inner -> (Roadmap.inputRefused inner).code
         RoadmapEditRefused inner -> (Roadmap.notMade inner).code
-        RoadmapTakeRefused inner -> inner.code
+        RoadmapTakeRefused from inner -> (Roadmap.takeRefused from inner).code
         LinkRefused _ _ inner -> case inner of
             GapCluster.UnknownRoot -> "unknown_root"
             GapCluster.ClosedRoot {} -> "root_closed"
