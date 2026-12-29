@@ -561,8 +561,10 @@ with a new run in a new run directory. Subagents and CI waits die
 with the session, so:
 
 1. In the run directory, `state init --resume <run>`: it takes the run
-   over, prints its packet and, in a new session, records `restarted`. Then
-   read each task's PR and issues on
+   over, prints page 1 of its packet and, in a new session, records
+   `restarted`. Loop `state next`, alone and with no pipe, until it prints a
+   step, not a page. Leave that step for 3.
+   Then read each task's PR and issues on
    GitHub. GitHub wins: a PR merged or closed meanwhile goes through Wakes in
    `${CLAUDE_SKILL_DIR}/references/merge.md`.
 2. Read `gh pr checks` and the reviews once for each open PR, each live

@@ -32,8 +32,9 @@ records what happened, and asks again. `state` keeps one event log per run:
 the next action is a function of the log and the facts read at that moment.
 Five things make the loop safe:
 
-- **One step at a time.** `state next` prints one action. The lead never
-  decides the order of steps; the flow's graph does.
+- **One step at a time.** `state next` prints one action, or a page of the
+  packet while a takeover has pages left. The lead never decides the order
+  of steps; the flow's graph does.
 - **Recording is checked.** `state record <step>.<outcome>` is refused (exit
   2, with a `fix:` line) unless that outcome is an arrow out of the state the
   run is in and no cap refuses it. A refused step is not stored; the refusal
@@ -74,10 +75,25 @@ Five things make the loop safe:
   its reader needs.
 
 ```text
-state next = load the log -> settledAdvice (record due events) -> advise -> heldBy -> deliver
+state next = load the log -> a page due? print it, log it, stop
+                          -> settledAdvice (record due events) -> advise -> heldBy -> deliver
 ```
 
 ## What `state next` prints
+
+After a takeover it first prints the packet's pages, one per call. Page 1
+comes from the `state init` that took the run over. Each page ends with
+`cd <worktree> && state next`, the last one too: run it until a step comes.
+
+- Pages are due only to the session that took the run over. The log counts
+  them, so no hook has to work. A new takeover starts again at page 1.
+- `state await` prints a due page before it waits.
+- A pipe can cut a page. With a page due and stdout a pipe or `$(...)`,
+  `state next` prints no page: it exits 2 and names the command to run
+  alone. The call after it prints the page, piped or not.
+- `state next --json` prints the step as always and counts no page.
+
+With no page due it prints the step:
 
 | Line | Means | The lead then |
 |---|---|---|
@@ -95,7 +111,7 @@ state next = load the log -> settledAdvice (record due events) -> advise -> held
 | `DONE <refs>` | the run reached its end; a line below it prints `state record title "<words>"` | reports what it names (a PR url, notes) and titles the run |
 | `HANDBACK <line>` | a run with a caller: its own form of ASK, AWAIT, STOP or DONE | hands back to its caller with `<line>` |
 
-The first line of `state next` is one action; its first word says what
+The first line of a step is one action; its first word says what
 kind. Each kind is a case of [`Action`][action], printed by
 [`deliver`][deliver]. Lines below it give where the run is (`at <state>:`),
 the options or outcomes, the Fuel, the meters and the step's task.
@@ -173,7 +189,8 @@ To look inside a run, or keep what a fresh agent needs:
 | `state tasks` | prints each request's card, then each child run, with resume advice for a stopped one |
 | `state render mermaid --flow <f>` | prints the flow's graph (the flow, not one run's walk through it) |
 | `state init --goal "<goal>"` | logs `started` with the git top as `worktree` and `origin`'s GitHub `owner/name` as `repo`, then the goal word for word as an `instructed` goal |
-| `state init --resume <run> [--reopen "<why>"]` | takes the run over from any worktree. While the worktree the run is placed at still is one, the run stays there and the output prints `cd <it>`: only `state move` moves it. A run whose worktree was removed moves to this one and logs `worktree_moved`; a child whose own worktree was removed is refused, naming the `git worktree add` that brings it back. It restores the registered files its notes dir lost, binds the session and prints the whole resume packet at once, not in pages. A stopped run is refused unless `--reopen` names why: then `reopened` is logged first, in the same transaction, and the run goes on where it stopped. A live run given `--reopen`, or a finished run, is refused |
+| `state init --notes <dir> [--parent <run>] [...]`, run again | rejoins the live run of that notes dir. A run handed over and not taken over since, or with pages left, is taken over: it logs `taken_over` and prints page 1. So a respawned child lead gets the packet from the `state init` line in its old prompt |
+| `state init --resume <run> [--reopen "<why>"]` | takes the run over from any worktree. While the worktree the run is placed at still is one, the run stays there and the output prints `cd <it>`: only `state move` moves it. A run whose worktree was removed moves to this one and logs `worktree_moved`; a child whose own worktree was removed is refused, naming the `git worktree add` that brings it back. It restores the registered files its notes dir lost, binds the session, logs `taken_over` and prints page 1 of the packet; `state next` prints the rest (above). Piped, its page 1 does not count, and `state next` prints it again. A stopped run is refused unless `--reopen` names why: then `reopened` is logged first, in the same transaction, and the run goes on where it stopped. A live run given `--reopen`, or a finished run, is refused |
 | `state move <dir>` | logs `worktree_moved`: the run now lives in that worktree |
 | `state artifact <path\|url> --kind <k> --tier core\|useful\|archive [--span <seq>]` | logs `artifact` at that tier, made by that span when `--span` names one. With no `--tier` it exits 2, logs nothing and prints one `fix:` line per tier. The kernel tiers its own: a plan `core`, a transcript `archive`, a snapshot its source's. A file's bytes are a snapshot in `blobs` (up to 1 MiB, never a transcript's); a handover and the run's end snapshot each registered file that changed |
 | `state show <run:seq>` | prints that line or file in full: a file's stored bytes, a URL, the text of a note or an instruction, an agent's brief and then its hand-back, or the line that voided it, any other line as its row in `state dump`. A voided line also says so on stderr, naming the line that voided it. In a run with a row this `state` cannot read, the hand-back is said to be not known and no line is marked void. Exit 3 when a file's bytes were not stored, 4 when there is no such line. With `--find`, `--since` or `--until` it is refused, exit 2 |
@@ -275,6 +292,13 @@ sequenceDiagram
   New->>Hook: session starts
   Hook->>State: record restarted, if agents were at work
   Hook-->>New: state show and state next, as context
+  New->>State: state init --resume run
+  State->>State: log taken_over
+  State-->>New: page 1 of the packet
+  loop while a page is left
+    New->>State: state next
+    State-->>New: the next page
+  end
   New->>State: state next
   State-->>New: the same next action, e.g. SPAWN implementer --slice S1 background: no
 ```
@@ -292,8 +316,9 @@ from the same state.
   it: the store places each run at its start's worktree, then its last
   `worktree_moved`. `state init --resume <run>` binds a new session to
   the run from any worktree, and leaves the run where it is while that
-  worktree exists. Its bind logs
-  `session_started` (trigger `init`), so the take-over is in the log. The
+  worktree exists. It logs `taken_over`, and its bind logs
+  `session_started` (trigger `init`). It prints page 1 of the packet, and
+  `state next` hands out the rest before the next step. The
   old session's next `state` call is denied: it stops.
 - **The user's request.** A typed `/<role> <request>` is logged as the
   run's goal when the session binds; `/<role> resume <run>` never is. A
@@ -312,7 +337,9 @@ from the same state.
 - **A child run.** A 10x or an architect wakes a child that waits with `RESUME
   <child>`; the parent's log records `Resumed`. A stopped child takes no
   `Resumed` this way: `state record resumed <child>` is refused, and its
-  `fix:` names the reopen (A stopped child, below).
+  `fix:` names the reopen (A stopped child, below). A task's child whose
+  agent handed over gets a `RESUME` too: a fresh agent with the same spawn
+  prompt. Its plain `state init` line takes the run over and prints page 1.
 - **A stopped run.** A stop freezes the run: its questions (pending,
   forwarded, parked), tasks and place stay as they were. After a stop the
   run still logs a refusal, feedback, what the harness saw, a self-resume's
@@ -321,7 +348,8 @@ from the same state.
   too: a session's start and its restart, a span's start and end, an agent
   ended with no hand-back. Any other event is refused `after_stop`.
   `state init --resume <run> --reopen "<why>"` logs `reopened` and takes the
-  run over: `state next` gives the action at the step where it stopped. Any
+  run over: after its pages, `state next` gives the action at the step where
+  it stopped. Any
   stop reason reopens. A finished run never does: it takes only those logged
   facts, and anything else is refused `after_finish`. Reopening a lead
   leaves its children stopped: the lead reopens each itself (next). One
