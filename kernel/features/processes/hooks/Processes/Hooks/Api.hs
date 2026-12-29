@@ -68,6 +68,7 @@ module Processes.Hooks.Api (
     spanOfCall,
     spanStartOf,
     restartOf,
+    restartAtBind,
     drainOf,
     loggedAlready,
 
@@ -110,7 +111,6 @@ module Processes.Hooks.Api (
     hookLines,
 
     -- * Binding
-    renderBinding,
     runLines,
     bindingIn,
     Slot,
@@ -247,7 +247,6 @@ import Processes.Hooks.Logic.Binding (
     leadFile,
     ledFile,
     modelFile,
-    renderBinding,
     renderSpanLink,
     resolve,
     runLines,
@@ -289,6 +288,7 @@ import Processes.Hooks.Logic.Session (
     awaitsTakeOver,
     drainOf,
     initSession,
+    restartAtBind,
     restartOf,
     sessionOf,
     silent,

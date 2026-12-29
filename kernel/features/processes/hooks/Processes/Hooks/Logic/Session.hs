@@ -8,23 +8,30 @@ module Processes.Hooks.Logic.Session (
     atWork,
     silent,
     restartOf,
+    restartAtBind,
     drainOf,
 ) where
 
 import Control.Monad (guard)
-import Data.Foldable qualified as Foldable
 import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isJust, listToMaybe)
 import Engine.Graph.Step (SomeOutcome (..))
 import Engine.Run.Stored.Event (EngineEvent (Restarted), Session (..))
 import Engine.Run.Stored.Span (Model)
 import Facts.Delivery.Api (Readiness (..))
 import Facts.Workgraph.Api (Outcome (DraftDone))
-import Processes.Handover.Api (AtWork (..), Drain (..), childLeadTasks)
+import Processes.Handover.Api (
+    AtWork (..),
+    Drain (..),
+    Takeover (..),
+    childLeadTasks,
+    lastTaker,
+    takeoverOf,
+ )
 import Processes.Hooks.Data.Derived.Call (Agent (..), Call (..), Opened (..))
 import Processes.Hooks.Logic.Role (tracked)
 import Run.Catalog (AnyOutcome (..), Layer (..))
-import Run.Claim (Claim (..), latestClaim)
+import Run.Claim (Claim (..), latestClaim, linesAfter)
 import Run.Event (Envelope (..), Event (HandedOver, OfEngine, Took))
 import Run.Fold (unvoided)
 import Run.State (RunState (..), Worker (..), over)
@@ -48,44 +55,49 @@ sessionOf call opened =
 its own facts and the model its session started with, unless the caller
 names no session or the run's latest bind is the caller's already
 ('latestClaim'). A bind after another session's takes the run over from it,
-so it is logged again. A subagent's bind names it: it leads a child run.
+so it is logged again. So does another agent's of the same session, once the
+run was handed over since. A subagent's bind names it: it leads a child run.
 
-Known gap: the dedup is on the session only, so a fresh subagent that runs
-@state init --resume@ on a child run its session already bound logs nothing,
-and its tokens stay with its span's run. Keying it on the agent too would log
-@restarted@ for each such bind and move the take-over seq.
+Known gap: a fresh subagent that runs @state init --resume@ on a child run its
+session already bound, with no handover since, logs nothing, and its tokens
+stay with its span's run.
 -}
 initSession ::
     (Foldable t) => Call -> Maybe Model -> t Envelope -> Maybe Session
 initSession call model logged = do
     session <- call.session
-    guard (((.session) <$> latestClaim logged) /= Just session)
+    guard (all (yieldsTo session) (latestClaim logged))
     pure
         Session
             { harness = call.harness
             , transcript = call.transcript
             , launchDir = call.launchDir
-            , trigger = ByInit (call.agent >>= (.agentId))
+            , trigger = ByInit agent
             , model
             }
-
-{- | Whether the caller must take the run over before it drives it: the
-session that bound the run last handed it over since, so the run waits for
-a successor's own @state init --resume@, which logs the restart that tells
-the advice its agents are gone. Its predecessor and a caller of no known
-session are never held: a missed hook or env never blocks.
--}
-awaitsTakeOver :: (Foldable t) => Maybe SessionId -> t Envelope -> Bool
-awaitsTakeOver caller logged = case (caller, latestClaim logged) of
-    (Just session, Just claim) ->
+  where
+    agent = call.agent >>= (.agentId)
+    yieldsTo session claim =
         session /= claim.session
-            && or
-                [ envelope.seq > claim.seq
-                | envelope <- Foldable.toList logged
-                , HandedOver _ <- [envelope.event]
-                ]
-    (Just _, Nothing) -> False
-    (Nothing, _) -> False
+            || (agent /= claim.agent && handedOverSince claim logged)
+
+{- | Whether the caller must take the run over before it drives it: another
+session led it, by a bind or a @taken_over@, and it was handed over since
+('NotTaken'), so the run waits for a successor's own @state init --resume@,
+which logs the restart that tells the advice its agents are gone. Its
+predecessor and a caller of no known session are never held: a missed hook or
+env never blocks.
+-}
+awaitsTakeOver :: Maybe SessionId -> [Envelope] -> Bool
+awaitsTakeOver caller logged = case takeoverOf logged of
+    NotTaken leader -> or ((/=) <$> caller <*> leader)
+    PagesDue _ _ -> False
+    NothingDue -> False
+
+-- | Whether the run was handed over since this bind.
+handedOverSince :: (Foldable t) => Claim -> t Envelope -> Bool
+handedOverSince claim logged =
+    or [True | HandedOver _ <- (.event) <$> linesAfter claim logged]
 
 {- | The run's workers of a tracked role, oldest first: those the lead hands
 back and restarts after. A span of another role, an Explore agent's, holds
@@ -139,6 +151,19 @@ restartOf steps source state = case source of
     lost = case drainOf steps state of
         Drained -> Nothing
         Busy _ -> Just (OfEngine Restarted)
+
+{- | What a bind by @state init@ ('initSession') records beside its session: a
+new session lost the run's agents at work, as a fresh start does. A successor
+in the session that took the run over last ('lastTaker', from its kept lines),
+by a bind or with none, lost none: they live on in that session. A takeover
+that names no session tells nothing, so the last one that names its session
+counts.
+-}
+restartAtBind ::
+    Steps -> Maybe SessionId -> [Envelope] -> RunState -> Maybe Event
+restartAtBind steps session logged state = do
+    guard (lastTaker (filter (isJust . (.session)) logged) /= session)
+    restartOf steps Startup state
 
 -- | The agents the run's lead sent that are at work: a step's workers, then the child leads of its fan-outs.
 drainOf :: Steps -> RunState -> Drain

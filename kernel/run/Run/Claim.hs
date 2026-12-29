@@ -3,6 +3,7 @@ module Run.Claim (
     Claim (..),
     latestClaim,
     claims,
+    linesAfter,
 ) where
 
 import Data.Foldable qualified as Foldable
@@ -39,3 +40,7 @@ claims logged =
     , OfEngine (SessionStarted Session {trigger = ByInit agent}) <- [envelope.event]
     , Just session <- [envelope.session]
     ]
+
+-- | The lines logged after this bind, in their order.
+linesAfter :: (Foldable t) => Claim -> t Envelope -> [Envelope]
+linesAfter claim = filter ((> claim.seq) . (.seq)) . Foldable.toList

@@ -8,7 +8,8 @@
 #
 # - the loop ends 0 and the run is finished, in 2 sessions of at most 4;
 # - session 2 is a fresh one: its brief is `state init --resume <run id>`,
-#   and no brief asks for `--continue`.
+#   and no brief asks for `--continue`;
+# - its first `state next` prints the step, not a page of the handover.
 set -euo pipefail
 # shellcheck source=/dev/null # the prelude, default.nix names it
 source "$prelude"
@@ -27,6 +28,9 @@ first=(
   "$(shell_turn "$handover --reviewed && state next")"
   '{"text": "HEADLESS-HANDED-OVER"}'
 )
+# This run's packet fits the one page the resume prints, so one `state next`
+# brings the step. A longer packet, or a shell that gives commands a FIFO as
+# stdout, needs more calls first: a page each, or a refusal then the page.
 second=(
   "$(shell_turn "$resume")"
   "$(shell_turn "state next")"
@@ -71,5 +75,7 @@ briefs=$(jq -sc --arg lead "$lead_model" '[.[] | select(.model == $lead) | .brie
 jq -e --arg resume "state init --resume $run" 'any(.[]; contains($resume))' <<<"$briefs" >/dev/null ||
   fail "no session resumed run $run: $briefs"
 jq -e 'all(.[]; contains("--continue") | not)' <<<"$briefs" >/dev/null || fail "a session continued the last: $briefs"
+step=$(jq -sr --arg lead "$lead_model" 'map(select(.model == $lead and (.brief | contains("state init --resume"))) | .results[1] // empty) | first' "$work/requests")
+[[ $step == "SPAWN "* ]] || fail "session 2's first state next did not print its step: $step"
 
 echo "opencode-headless-check: resume phase all good"

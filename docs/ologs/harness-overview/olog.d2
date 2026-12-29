@@ -1,0 +1,40 @@
+title: "How does the harness keep an unpredictable agent on its flow?" {class: title; near: top-center}
+
+rq: "a user's request\n:: Text" {class: type}
+fl: "a flow graph\n:: OpenGraph\nwhich step may follow which" {class: type}
+lg: "a log\n:: NonEmpty Envelope\nall events of the run so far" {class: type}
+rs: "a run state\n:: RunState\ncomputed, never edited" {class: type}
+ft: "a reading of outside facts\n:: Facts\nfrom GitHub and child runs" {class: type}
+na: "a next action\n:: Advice\ndecided by the kernel" {class: type}
+ld: "a lead agent\nasks, acts, records" {class: type}
+wk: "a worker agent\ndoes one step\nthe lead does some itself" {class: type}
+wo: "a step's work\n:: IO Outcome\nwork and judgment:\nsupplied by the agent" {class: type}
+ev: "an event\n:: Event\nsent by a hook or the lead" {class: type}
+ck: "a check\n:: Either Refusal RunState" {class: type}
+ll: "a longer log\n:: NonEmpty Envelope\n= log <> [entry]\nentry: the event if legal,\nelse a note of the refusal" {class: type}
+fa: "a fresh lead agent\ntakes the run over" {class: type}
+nt: "a next turn\nby the same lead or a fresh one" {class: type}
+rn: "a run\nturns repeat until\nthe next action is Done" {class: type}
+re: "a finished result\n:: End\nsuch as a pull request" {class: type}
+kg: "kategory,\nan agent harness" {class: type}
+
+rq -> fl: "picks" {class: aspect}
+rq -> lg: "opens\nstate init" {class: aspect}
+fl -> rs: "sets the legal\nsteps from" {class: aspect}
+lg -> rs: "is folded into\nreplay flow" {class: aspect}
+rs -> na: "decides\nadvise flow facts" {class: aspect}
+ft -> na: "helps decide" {class: aspect}
+na -> ld: "is printed for\nstate next" {class: aspect}
+ld -> wk: "sends" {class: aspect}
+wk -> wo: "does" {class: aspect}
+wo -> ev: "is recorded as\nTook" {class: aspect}
+ev -> ck: "is tested by\nappend flow state" {class: aspect}
+rs -> ck: "is the state before" {class: aspect}
+ck -> ll: "picks the new entry of" {class: aspect}
+lg -> ll: "is the start of" {class: aspect}
+ll -> fa: "tells the run so far to" {class: aspect}
+ll -> nt: "is the log for" {class: aspect}
+fa -> nt: "can take" {class: aspect}
+nt -> rn: "is one turn of" {class: aspect}
+rn -> re: "ends in" {class: aspect}
+re -> kg: "is delivered by" {class: aspect}

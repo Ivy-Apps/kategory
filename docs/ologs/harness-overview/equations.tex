@@ -1,0 +1,18 @@
+\begin{array}{c}
+\text{solid box: a type} \\[6pt]
+\texttt{::}\ \text{ its Haskell type} \qquad =\ \text{ how it is computed} \\[6pt]
+\text{under an arrow: its function or command} \\[24pt]
+\textbf{The agent supplies the work} \\[8pt]
+\mathrm{work} : \mathrm{Advice} \to \mathrm{IO}\ \mathrm{Outcome} \\[6pt]
+\text{same action, maybe a different outcome} \\[24pt]
+\textbf{The kernel computes, for a flow } F \textbf{ and facts } x \\[8pt]
+\mathrm{replay}_F : \mathrm{Log} \to \mathrm{Refusal} + \mathrm{RunState} \\[8pt]
+\mathrm{advise}_{F,x} : \mathrm{RunState} \to \mathrm{Advice} \\[8pt]
+\mathrm{Log} = \mathrm{NonEmpty}\ \mathrm{Envelope} \qquad +\ \text{ is Either} \\[6pt]
+\text{the kernel is the program } \texttt{state} \\[24pt]
+\textbf{Law: the log and the facts decide what comes next} \\[8pt]
+\mathrm{next}_{F,x} : \mathrm{Log} \to \mathrm{Refusal} + \mathrm{Advice} \\[8pt]
+\mathrm{next}_{F,x} = \mathrm{fmap}\,(\mathrm{advise}_{F,x}) \circ \mathrm{replay}_F \\[8pt]
+\text{same log, same facts, same next action} \\[6pt]
+\text{the agent can change it only by new log entries or new facts}
+\end{array}

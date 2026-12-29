@@ -18,7 +18,9 @@ import Engine.Store.Batch (Batch)
 import Engine.Store.Blob (BlobRow)
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.Reader (Reader)
+import Engine.Store.Search (Doc, Word)
 import Engine.Store.Table (Insert)
+import Prelude hiding (Word)
 
 data Log :: Effect where
     Exists :: Text -> Log m Bool
@@ -48,6 +50,8 @@ data Log :: Effect where
     OfSession :: Text -> Log m [Text]
     -- | Read-only statements on one connection, after the open made the projections current.
     Reading :: (forall n. (Monad n) => Reader n -> n a) -> Log m a
+    -- | The runs with a text that holds any of these words, best first, a tie in the texts' order.
+    Ranked :: NonEmpty Word -> [Doc] -> Log m [Text]
 
 type instance DispatchOf Log = Dynamic
 

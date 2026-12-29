@@ -1,0 +1,57 @@
+title: "How does an LLM add one token without redoing the old ones?" {class: title; near: top-center}
+
+nt: "a newest token\n:: Token\n= t" {class: type}
+ol: "an old token in one layer\n:: (Layer, Pos)" {class: type}
+tx: "a visible text\n:: NonEmpty Token\nthis token and all before it" {class: type}
+pr: "a stored pair\n:: (K, V)" {class: type}
+kc: "a KV cache\n:: Map (Layer, Pos) (K, V)" {class: type}
+vi: "a vector going in\n:: Vector\n= x" {class: type}
+q: "a query Q\n:: Vector\nused once, not saved" {class: type}
+np: "a new pair\n:: (K, V)\nsaved in the cache" {class: type}
+rw: "a layer's old pairs\n:: [(K, V)]" {class: type}
+al: "a layer's longer list\n:: [(K, V)]\n= oldPairs ++ [(k, v)]" {class: type}
+sc: "a list of scores\n:: [Double]\n= map (score q) allKs\nused once, not saved" {class: type}
+wt: "a list of weights\n:: [Double]\n= softmax scores\nused once, not saved" {class: type}
+mx: "a mix\n:: Vector\n= Σ weight · v\nused once, not saved" {class: type}
+vo: "a vector coming out\n:: Vector\n= out" {class: type}
+cl: "a stack of layers\nout of one is x of the next" {class: type}
+lv: "a final vector\n:: Vector" {class: type}
+ds: "a distribution over\nthe next token\n:: Dist Token" {class: type}
+lc: "a longer cache\n:: Map (Layer, Pos) (K, V)" {class: type}
+lt: "a longer text\n:: NonEmpty Token\n= old ++ [t]" {class: type}
+rs: "a step result\n:: (Cache, Dist Token)" {class: type}
+rn: "a random number\n:: Random" {class: type}
+sm: "a sampling step\n= draw dist random" {class: type}
+dt: "a drawn token\n:: Token\nnot in the cache yet" {class: type}
+nx: "a next step\n= step cache token" {class: type}
+llm: "an LLM\nstep in a loop" {class: type}
+
+ol -> tx: "sees only" {class: aspect}
+tx -> pr: "alone decides" {class: aspect}
+pr -> kc: "sits at its\n(Layer, Pos) in" {class: aspect}
+kc -> rw: "is filtered\nby layer to" {class: aspect}
+nt -> lt: "is the end of" {class: aspect}
+nt -> vi: "enters the layer as" {class: aspect}
+vi -> q: "is turned by\ntable wq into" {class: aspect}
+vi -> np: "is turned by\ntables wk and wv into" {class: aspect}
+rw -> al: "is the start of" {class: aspect}
+np -> al: "is the end of" {class: aspect}
+q -> sc: "meets every K in" {class: aspect}
+al -> sc: "gives every K to" {class: aspect}
+sc -> wt: "is scaled by\nsoftmax to" {class: aspect}
+wt -> mx: "scales each V in" {class: aspect}
+al -> mx: "is folded whole into" {class: aspect}
+mx -> vo: "is added to x for" {class: aspect}
+vo -> cl: "is one stage of" {class: aspect}
+cl -> lv: "ends in" {class: aspect}
+lv -> ds: "is scored against every\nknown token to give" {class: aspect}
+al -> lc: "is one layer of" {class: aspect}
+ds -> rs: "is the distribution in" {class: aspect}
+lc -> rs: "is the cache in" {class: aspect}
+lt -> rs: "also gives\nby readAll" {class: aspect}
+rs -> sm: "hands its\ndistribution to" {class: aspect}
+rn -> sm: "is rolled for" {class: aspect}
+sm -> dt: "draws" {class: aspect}
+dt -> nx: "is the newest\ntoken of" {class: aspect}
+rs -> nx: "hands its\ncache to" {class: aspect}
+nx -> llm: "is run by" {class: aspect}

@@ -1,5 +1,5 @@
 -- | Generators and builders of olog parts for the specs.
-module Olog.Gen (genBody, genArrows, withHeader) where
+module Olog.Gen (genBody, genArrows, withTitle) where
 
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -8,12 +8,10 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Olog.D2 (
     Arrow (..),
-    ArrowKind (..),
     Box (..),
     BoxKey (..),
     BoxShape (..),
     Label (..),
-    header,
     tshow,
  )
 
@@ -22,7 +20,6 @@ genStatement =
     Gen.element
         [ ""
         , "# a comment"
-        , "direction: up"
         , "  "
         ]
 
@@ -51,11 +48,11 @@ genArrows = do
         source <- genBox
         target <- genBox
         label <- Gen.element ["has", "is", "reads"]
-        pure Arrow {line, kind = Aspect, source, target, label = Label label}
+        pure Arrow {line, source, target, label = Label label}
     genBox = do
         n <- tshow <$> Gen.int (Range.constant 0 4)
         pure Box {key = BoxKey ("b" <> n), label = Label ("a " <> n), shape = Plain}
 
--- | An olog file: the header, then these body lines.
-withHeader :: [Text] -> Text
-withHeader = (header <>) . Text.unlines
+-- | An olog file: a title on line 1, then these lines.
+withTitle :: [Text] -> Text
+withTitle = Text.unlines . ("title: \"Why?\" {class: title}" :)

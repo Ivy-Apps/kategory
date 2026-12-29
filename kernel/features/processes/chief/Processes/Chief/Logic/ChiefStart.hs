@@ -97,7 +97,7 @@ import Shared.Stored.Id (
     EventRef,
     RunId,
     SessionId (..),
-    eventRefText,
+    storedLoad,
  )
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -648,8 +648,7 @@ fuelLine fuel = ["Fuel: " <> fuelName level | level <- maybeToList fuel]
 
 briefLine :: EventRef -> Text
 briefLine brief =
-    "Your brief, to read before you plan: state artifact show "
-        <> eventRefText brief
+    "Your brief, to read before you plan: " <> storedLoad brief
 
 -- | The user's words between two lines of ours, the first saying which words they are.
 usersWords :: Text -> Verbatim -> [Text]

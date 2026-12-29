@@ -36,11 +36,12 @@
     { self, ... }@inputs:
     let
       lib = import ./lib { inherit inputs; };
-      # `olog` (apps/olog), its tooling in `passthru.tooling`.
+      # `olog` (apps/olog), its tooling, example and check in `passthru`.
       ologOf =
         pkgs:
         import ./apps/olog {
           inherit pkgs;
+          ologs = builtins.mapAttrs (slug: _: ./docs/ologs + "/${slug}") (builtins.readDir ./docs/ologs);
           haskell = import ./tools/haskell { inherit pkgs; };
         };
       # `same-kernel` (apps/same-kernel), likewise. Linux only.
@@ -142,6 +143,10 @@
           # `require('playwright')` from an empty directory and finds Chromium,
           # which on Linux it also launches headless.
           playwright = (import ./apps/playwright { inherit pkgs; }).check;
+
+          # That every olog in docs/ologs draws, and that its saved olog.svg is
+          # that drawing.
+          ologs = (ologOf pkgs).saved;
 
           # Spell check. Pinned to the locked nixpkgs deliberately: typos' dictionary
           # is its product and grows with every release, so a floating version could
@@ -516,7 +521,8 @@
           # The engineer flow's event log, for a machine without the harness,
           # such as a CI job: `nix run "github:Ivy-Apps/kategory#state"`.
           inherit state;
-          # Checks and draws ologs: `nix run .#olog -- check olog.d2`.
+          # Checks and draws ologs: `nix run .#olog -- render <dir>`, a dir
+          # with olog.d2 and equations.tex.
           olog = ologOf pkgs;
           # Searches the libraries our Haskell uses, by name or type:
           # `nix run .#hoogle -- "Ord k => [(k, v)] -> Map k v"`.

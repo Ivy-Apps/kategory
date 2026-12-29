@@ -24,6 +24,7 @@
     skills = [ ];
     operations = [ ];
     prose = [
+      "category-theorist/example.md"
       "topics/engineering.md"
       "topics/checks.md"
     ];
