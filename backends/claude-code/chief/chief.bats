@@ -123,6 +123,13 @@ tmux -L $tmux new-session -d -s $tmux -c $WORK/worktree -x 200 -y 50 claude --fl
 END
 }
 
+@test "a start on a roadmap item reaches the kernel as typed" {
+  run --separate-stderr chief start item lower --repo /r --fuel max
+
+  [ "$status" -eq 0 ] || fail "exit $status: $stderr"
+  grep -qxF "state chief start item lower --repo /r --fuel max" "$CALLS" || fail_showing "$CALLS" "not the typed words"
+}
+
 @test "a launch for a roadmap item is recorded with the item and each of its bases" {
   local bases flags
   while IFS='|' read -r bases flags; do
