@@ -568,6 +568,7 @@ library facts-workgraph
     Facts.Workgraph.Logic.Evolve
     Facts.Workgraph.Logic.Slice
     Facts.Workgraph.Logic.Task
+    Facts.Workgraph.View.Slices
     Facts.Workgraph.View.Table
 
   build-depends:
@@ -1897,6 +1898,7 @@ library facts-workgraph-tests
     Facts.Workgraph.Logic.EvolveSpec
     Facts.Workgraph.Logic.SliceSpec
     Facts.Workgraph.Logic.TaskSpec
+    Facts.Workgraph.View.SlicesSpec
     Facts.Workgraph.View.TableSpec
 
   build-depends:

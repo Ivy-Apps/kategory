@@ -101,6 +101,14 @@ module Facts.Workgraph.Api (
     standing,
     worktreeOf,
 
+    -- * Slices, as text
+    atSlicesLine,
+    capSpentText,
+    closedOn,
+    drawnSliceLine,
+    handbackMissing,
+    sliceLine,
+
     -- * Task
     Adding (..),
     Notes (..),
@@ -279,4 +287,12 @@ import Facts.Workgraph.Logic.Task (
     taskRef,
     unmerged,
     unnamed,
+ )
+import Facts.Workgraph.View.Slices (
+    atSlicesLine,
+    capSpentText,
+    closedOn,
+    drawnSliceLine,
+    handbackMissing,
+    sliceLine,
  )

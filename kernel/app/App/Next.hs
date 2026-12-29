@@ -244,18 +244,21 @@ import Facts.Review.Api qualified as Roles
 import Facts.Review.Api qualified as Slot
 import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Workgraph.Api (
-    Count (..),
     Outcome (..),
-    Sending (..),
     Sing (Draft, SliceS),
     Slice (..),
     SliceWork,
-    Spent (..),
     Standing (..),
     TaskState (..),
     TaskWork,
+    atSlicesLine,
+    capSpentText,
+    closedOn,
+    drawnSliceLine,
     fanNamed,
+    handbackMissing,
     reviewAgents,
+    sliceLine,
     sliceText,
     taskStateArgs,
     taskStateName,
@@ -384,7 +387,6 @@ import Shared.Stored.StepArtifact (
     nonBlankText,
     parseSha,
     runFlowName,
-    shortSha,
     taskIdText,
     urlText,
  )
@@ -1812,100 +1814,9 @@ slicesAtOnce fuel asked unreported work =
                 )
             )
 
-{- | The slice's worker's closing message, if it left one, when it ended
-with no hand-back recorded while the run still counts it running: a stop
-or a hand-back recorded since ends its attempt, so the flag clears.
--}
-handbackMissing ::
-    Map SliceId (Maybe Text) -> SliceId -> Standing -> Maybe (Maybe Text)
-handbackMissing unreported slice = \case
-    RunsLive -> Map.lookup slice unreported
-    RunsStale -> Map.lookup slice unreported
-    MergedAt _ -> Nothing
-    Built -> Nothing
-    Waits _ -> Nothing
-    Sendable _ -> Nothing
-    Spent _ -> Nothing
-
-{- | A worker's closing message, its first line cut short: the lead reads
-whether it is the report before it pipes it in.
--}
-closedOn :: Maybe Text -> Text
-closedOn = foldMap (("; it closed on: " <>) . cut . firstMessageLine)
-  where
-    cut line = case Text.splitAt closingWidth line of
-        (shown, "") -> shown
-        (shown, _) -> shown <> "..."
-    firstMessageLine = fromMaybe "" . find (not . Text.null) . map Text.strip . Text.lines
-
--- | The characters of a closing message 'closedOn' shows.
-closingWidth :: Int
-closingWidth = 120
-
 -- | The command that pipes a slice's worker's hand-back in by hand.
 pipeHandback :: Slice -> Text
 pipeHandback slice = handbackCommand (Slice.roleOf slice.job) (OnSlice slice.id)
-
--- | A slice as the lead reads it while drawing the plan, at @slice@: what it waits on.
-drawnSliceLine :: Slice -> Text
-drawnSliceLine slice =
-    sliceText slice.id <> ": " <> case NonEmpty.nonEmpty slice.deps of
-        Nothing -> "starts at once"
-        Just deps -> "waits on " <> sliceList deps <> " to merge"
-
-{- | A slice as the lead reads it past @slice@: where it stands, in words. A
-version shows only once a change made one past the first.
--}
-sliceLine ::
-    Category.Fuel -> Map SliceId (Maybe Text) -> SliceWork -> Slice -> Text
-sliceLine fuel unreported work slice =
-    sliceText slice.id
-        <> ": "
-        <> maybe standingText endedText (handbackMissing unreported slice.id standing)
-  where
-    endedText closing =
-        "its worker ended with no hand-back recorded: pipe it in with "
-            <> pipeHandback slice
-            <> closedOn closing
-    standingText = case standing of
-        MergedAt sha -> "merged at " <> shortSha sha
-        Built -> "done" <> briefed <> "; merge its branch into the PR branch"
-        RunsLive -> "running" <> briefed
-        RunsStale ->
-            "running; its brief changed while running, so its worker must hand back for brief "
-                <> version
-        Waits deps -> "waits on " <> sliceList deps
-        Sendable Fresh -> "ready, spawn it now"
-        Sendable Rebriefed ->
-            "its brief changed to "
-                <> version
-                <> " after its worker took an older one: spawn a successor now, from that worker's commit"
-        Sendable (Retry count) ->
-            "its worker failed or was stopped: spawn retry " <> countText count <> " now"
-        Sendable (Successor count) ->
-            "its worker handed it back unfinished: spawn successor "
-                <> countText count
-                <> " now, from its commit"
-        Spent spent ->
-            capSpentText spent <> "; ask the user, then change its brief or drop it"
-    standing = Slice.standing fuel work slice
-    live = Slice.liveVersion work slice.id
-    version = "v" <> tshow live
-    briefed = if live > 1 then " at brief " <> version else ""
-    countText count = tshow count.nth <> " of " <> tshow count.cap
-
--- | Slices by their ids: @a, b and c@.
-sliceList :: NonEmpty SliceId -> Text
-sliceList ids = case NonEmpty.reverse (NonEmpty.map sliceIdText ids) of
-    only :| [] -> only
-    final :| rest -> Text.intercalate ", " (reverse rest) <> " and " <> final
-
--- | A slice's spent cap, in words.
-capSpentText :: Spent -> Text
-capSpentText = \case
-    RetriesOut cap -> "out of retries, all " <> tshow cap <> " used at this Fuel"
-    SuccessorsOut cap -> "out of successors, all " <> tshow cap <> " used at this Fuel"
-    AttemptsOut cap -> "out of attempts, all " <> tshow cap <> " used"
 
 {- | What a run names at its end. An architect's or an upgrader's is its
 notes file, the fixed name its skill writes, its ticket's url if it wrote
@@ -2031,7 +1942,13 @@ factLines g facts state =
            ]
         <> [ if atState (stepName SliceS)
                 then drawnSliceLine slice
-                else sliceLine (fuelOf state) state.endedUnreported state.slices slice
+                else
+                    sliceLine
+                        (pipeHandback slice)
+                        (fuelOf state)
+                        state.endedUnreported
+                        state.slices
+                        slice
            | atState (stepName SliceS)
                 || atWhere Fan.awaitsSlices
                 || not (Work.settled Slice.kind state.slices)
@@ -2851,7 +2768,14 @@ atLine ::
 atLine steps g state action more = case state.at of
     At place
         | Fan.awaitsSlices place.name ->
-            atSlicesLine place spawned (sliceWorkersRunning state) state.slices
+            atSlicesLine
+                (atPlace place)
+                (batchLines Slice.kind.noun)
+                (missedHook id . Just)
+                (sliceRole spawned state.slices)
+                (spawnedId spawned)
+                (sliceWorkersRunning state)
+                state.slices
         | place.name == reviewersAwait ->
             atReviewersLine place spawned (fuelOf state) state.review state.reviewers
         | place.name == verifiersAwait ->
@@ -2877,40 +2801,14 @@ spawnedId = maybe (slotName IdSlot) (assignmentId . snd)
 atPlace :: Place -> Text -> Text
 atPlace place what = "at " <> stateNameText (placeName place) <> ": " <> what
 
--- | 'atLine' at a slices' await, with this many slice workers running.
-atSlicesLine ::
-    Place -> Spawned -> Int -> SliceWork -> (NonEmpty Text, Maybe Text)
-atSlicesLine place spawned running work = case slices of
-    [] -> (atPlace place ("no slice in the plan" <> stillRunning) :| [], Nothing)
-    _ : _ ->
-        ( atPlace
-            place
-            ( tshow (length (filter merged slices))
-                <> " of "
-                <> tshow (length slices)
-                <> " slices merged"
-            )
-            :| "next: the await ends by itself once every live slice is merged or dropped"
-            : batchLines Slice.kind.noun
-        , Just $
-            missedHook
-                id
-                (Just ("state slice spawned " <> spawnedId spawned))
-                (sliceRole <> " --slice " <> spawnedId spawned)
-        )
+-- | A slice's worker's role: the one SPAWN names, else the one every slice's job takes.
+sliceRole :: Spawned -> SliceWork -> Text
+sliceRole spawned work = case (spawned, nubOrd (map (Slice.roleOf . (.job)) slices)) of
+    (Nothing, [role]) -> roleText role
+    (Nothing, _) -> spawnedRole spawned
+    (Just _, _) -> spawnedRole spawned
   where
     slices = Work.nodesOf Slice.kind work
-    -- A slice's merge is the status that frees the slices waiting on it.
-    merged slice = Work.enabled Slice.kind work slice.id
-    stillRunning = case running of
-        0 -> " - add one"
-        1 -> ", 1 slice worker still running"
-        n -> ", " <> tshow n <> " slice workers still running"
-    -- A slice's worker's role: the one SPAWN names, else the one every slice's job takes.
-    sliceRole = case (spawned, nubOrd (map (Slice.roleOf . (.job)) slices)) of
-        (Nothing, [role]) -> roleText role
-        (Nothing, _) -> spawnedRole spawned
-        (Just _, _) -> spawnedRole spawned
 
 -- | 'atLine' at the reviewers' await.
 atReviewersLine ::
