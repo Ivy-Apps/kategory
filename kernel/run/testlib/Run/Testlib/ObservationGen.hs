@@ -13,7 +13,7 @@ module Run.Testlib.ObservationGen (
 
 import Data.Maybe (fromMaybe)
 import Data.Time (UTCTime (..), addUTCTime)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Testlib.DecisionGen (genDecision)
 import Engine.Testlib.SpanGen (genAgentRole)
 import Facts.Review.Testlib.FindingGen qualified as Review

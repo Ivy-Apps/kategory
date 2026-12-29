@@ -6,8 +6,8 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start)
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Span (
@@ -44,7 +44,8 @@ import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead)
 import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (leadSpawn)
-import Shared.Stored.Artifact (FileKind (Notes, Plan), sha256Of)
+import Shared.Artifact (sha256Of)
+import Shared.Stored.Artifact (FileKind (Notes, Plan))
 import Shared.Stored.FilePath (FileAt (..), Path)
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Id (SessionId (..), SpanId (..))
@@ -53,6 +54,7 @@ import Shared.Stored.QId (QId (..))
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.StepArtifact (Repo (..), RunFlow (..), Sha (..))
+import Shared.Stored.Tier (Tier (Useful))
 import Shared.Testlib.Spelled (absolutePath, oneLine, runId, titled, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -320,6 +322,13 @@ spec = describe "Processes.Chief.Logic.ProvenAnswer" $ do
                     , plan
                     }
                 === Right (Proven (Event.Proof (runId "f1") source smallPlans Nothing) permission)
+
+        it "still proves the answer once moved out of the core" $
+            permitted
+                planned
+                    { chief = permitting [saying PermissionInstruction, OfNote (Retiered 5 Useful)]
+                    }
+                `shouldBe` permitted planned
 
         it "is found whatever else the user said in the same words, until revoked"
             . hedgehog

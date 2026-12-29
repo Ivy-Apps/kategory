@@ -3,7 +3,8 @@ event is spelled as its stored payload, which is what the view reads.
 -}
 module App.Views.DecisionsSpec (spec) where
 
-import App.Store.Log qualified as Log
+import App.Effects.Log qualified as Log
+import App.Testlib.Store (atStore, cellsOf, writeLogs)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -11,8 +12,8 @@ import Engine.Store.EventRow qualified as Row
 import Engine.Store.Upcast (shipped)
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Envelope (..), Event)
+import Run.Testlib.ContextRun (balancedRun)
 import Run.Testlib.LogLines (line, start, started)
-import Run.Testlib.Store.Fixtures (atStore, balancedRun, cellsOf, writeLogs)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (runId)
 import System.IO.Temp (withSystemTempDirectory)

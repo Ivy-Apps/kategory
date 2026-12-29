@@ -125,8 +125,8 @@ Refine, the move down, is named in this text and never drawn. One
 architecture allows many implementations, so down is no function. It goes
 to a set, `refine(a)`.
 
-The olog has no ✓: a chain has no parallel paths, so no two paths can be
-declared equal. The Galois laws above live in this text, not in the
+The olog has no equation: a chain has no parallel paths, so no two paths
+can be declared equal. The Galois laws above live in this text, not in the
 drawing.
 
 ## Category theory
@@ -195,9 +195,9 @@ The raw information and how it moves: the paths it takes, regardless of
 the architecture. The user cares about this level most.
 
 It is drawn as an olog, by Spivak's rules. A box is a type, an arrow a
-function, a ✓ two paths declared equal. A box names a thing the reader
-knows, in plain words. The flow obeys the principles: a ✓ in it shows a
-law holding.
+function. Two equal paths are an equation below the picture. A box names a
+thing the reader knows, in plain words. The flow obeys the principles: an
+equation shows a law holding.
 
 Answer with a text diagram of the olog, then its arrows read as
 sentences. Add a drawn olog as the skill's Olog section says: only when a
@@ -242,8 +242,7 @@ replay :: OpenGraph -> NonEmpty Envelope -> Either Refusal RunState
 ```
 
 **↑ realizes [Architecture]** The kernel's design is ranks: each imports only
-itself or a rank below. Deslop's rules hold it, less a baseline of known
-breaks. `->` reads "imports":
+itself or a rank below. Deslop's rules hold it. `->` reads "imports":
 
 ```text
 app -> processes -> run -> flows

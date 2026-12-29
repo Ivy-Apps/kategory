@@ -1,5 +1,7 @@
 -- | A chief and the run that handed it an approved PR, over the doubles, and GitHub as it changes.
 module App.Testlib.ChiefWorld (
+    heldActs,
+    neverHeld,
     handedOver,
     handedOverThen,
     otherRun,
@@ -32,9 +34,11 @@ module App.Testlib.ChiefWorld (
     onHead,
 ) where
 
+import App.Effects.Log (Log (LastPosition))
+import App.Effects.Log qualified as RunLog
 import App.Shell qualified as Shell
-import App.Store.Log (Log (LastPosition))
-import App.Store.Log qualified as RunLog
+import App.Shell.Program qualified as Program
+import App.Testlib.Doubles.Log (interceptingLog)
 import App.Testlib.World
 import Control.Arrow ((&&&))
 import Control.Monad (when)
@@ -49,30 +53,34 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
-import Facts.Questions.Api (QuestionEvent (Forwarded))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (Itself),
+    Kind (Pick),
+    QuestionEvent (Forwarded),
+ )
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (
+import Processes.Chief.Api (
     Act (..),
     ActCase,
     Address (..),
     ChiefEvent (Acted, ItemsShown),
     Deed (Told),
     Mark (Seen),
+    OpenFacts (..),
+    PullFacts (..),
     Receiver (LeadOf),
     Shown (..),
+    Stage (..),
     actCase,
     actItems,
+    handleText,
  )
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Act)
+import Processes.Chief.Api qualified as ChiefEvent (Act)
 import Processes.Chief.Effects.Sessions (SessionState (..))
-import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (approvable, pull)
-import Processes.Chief.View.Inbox (handleText)
 import Run.Event (Envelope (..), Event (Chief, OfQuestion), Source (Cli))
 import Run.Testlib.EventGen (asksText)
 import Shared.Effects.Clock (Clock (..), now)
@@ -80,6 +88,7 @@ import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Sha)
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Doubles.Clock (interceptingClock)
 import Shared.Testlib.Spelled (verbatim)
 import System.Exit (ExitCode)
 
@@ -227,20 +236,20 @@ toldS2 run = Told (LeadOf run (Address "uds:/s2")) . verbatim
 ranFor ::
     NominalDiffTime ->
     IORef World ->
-    (forall es. (Shell.Shell es) => Eff es ExitCode) ->
+    (forall es. (Program.Shell es) => Eff es ExitCode) ->
     IO Ran
 ranFor wait world watch = do
     ends <- addUTCTime wait <$> clockOf world
     ranProgram world (failsFrom ends watch)
   where
     failsFrom :: (Clock :> es, Log :> es) => UTCTime -> Eff es a -> Eff es a
-    failsFrom ends = interpose $ \env -> \case
+    failsFrom ends = interceptingLog $ \below -> \case
         LastPosition -> do
             at <- now
             if at >= ends
                 then throwIO (userError "disk I/O error")
-                else passthrough env LastPosition
-        other -> passthrough env other
+                else below LastPosition
+        other -> below other
 
 -- | The run asks the user a question now.
 asksIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
@@ -254,12 +263,12 @@ asksTextIn text asker = appendsIn asker $ \line ->
 
 -- | This is done just before the sleep that passes this time.
 during :: (Clock :> es) => UTCTime -> Eff es () -> Eff es a -> Eff es a
-during when' act = interpose $ \env -> \case
+during when' act = interceptingClock $ \below -> \case
     Sleep wait -> do
         at' <- now
         when (at' < when' && when' <= addUTCTime wait at') act
-        passthrough env (Sleep wait)
-    other -> passthrough env other
+        below (Sleep wait)
+    other -> below other
 
 -- | The run logs these now, the first at the seq given.
 appendsIn ::
@@ -309,3 +318,43 @@ onHead sha = onPulls (\pr -> PullFacts sha pr.stage)
 
 onPulls :: (PullFacts -> PullFacts) -> GitHub -> GitHub
 onPulls f hub = hub {pulls = Map.map f hub.pulls}
+
+-- | A call of each chief command that waits until its session has every page of a handover.
+heldActs :: [[Text]]
+heldActs =
+    map
+        ("chief" :)
+        [ ["merge", prUrl]
+        , [ "start"
+          , "new"
+          , "--repo"
+          , "/work"
+          , "--base"
+          , "main"
+          , "--branch"
+          , "fix/a"
+          , "--role"
+          , "engineer"
+          ]
+            <> asked
+        , ["start", "round", "--repo", "/work", "--pr", prUrl] <> asked
+        , ["start", "revive", "0a1b2c3d"]
+        , ["admin", "--order", "5", "/deploy web"]
+        , ["tell", "0a1b2c3d", "go on"]
+        , ["answer", "K52 A", "--said", "A"]
+        , ["close-issue", "acme/widget#1", "--reason", "completed", "--why", "done"]
+        , ["archive", "0a1b2c3d"]
+        , ["archive", "--dead"]
+        ]
+  where
+    asked = ["--title", "fix it", "--brief", "0a1b2c3d:5", "--goal", "fix the parser"]
+
+-- | A call of @chief check@ and of each chief command that records an act already done: none waits.
+neverHeld :: [[Text]]
+neverHeld =
+    [ ["chief", "check"]
+    , launchOf "main work"
+    , ["chief", "revived", "0a1b2c3d", "--session", "s7"]
+    , ["chief", "round-started", "ab00"]
+    , ["chief", "archive", "0a1b2c3d", "--ended", "gone", "--session", "s7"]
+    ]

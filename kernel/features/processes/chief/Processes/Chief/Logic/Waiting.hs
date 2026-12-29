@@ -70,8 +70,8 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
-import Engine.Graph.Effect (Waiting (Merge))
 import Engine.Graph.Step (stepName)
+import Engine.Graph.Stored.Waiting (Waiting (Merge))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Said (Awaits), Stop, StopCause)
 import Engine.Run.Stored.Event (

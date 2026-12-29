@@ -13,17 +13,18 @@ adapters/       - bind flake inputs to the parts below (agents.nix, claude-code.
 kernel/         - the Haskell `state` kernel, its own Cabal package
 frontend/       - agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
 backends/       - one folder per vendor: its build of that config (claude-code, opencode)
-apps/           - products beside the harness (olog, playwright, pr-review, harness-dry-run)
+apps/           - products beside the harness (agent-context, olog, same-kernel, playwright, pr-review, harness-dry-run)
 tools/          - checks and build helpers for any project
   tech-checks/  - `<tech>-<kind>` checks, treefmt
   shell-check/  - `writeShellApplication` and its rules
 modules/        - Home Manager modules a host imports (state-listener)
 shells/         - dev shells (default for repo recipes)
 deslop/         - the architecture rules `deslop check .` enforces, and their baseline; the kernel's: `kernel/deslop/`
-docs/           - harness docs (docs/harness/) and ADRs (docs/adr/)
+docs/           - harness docs (docs/harness/), ADRs (docs/adr/) and ologs (docs/ologs/)
 .claude/rules/  - path-scoped detail for agents: each file's `paths:` says when it loads
 ```
-A rule loads only on a Read of a matching path: read code with Read, or Read its rule yourself.
+A rule loads on a Read of a matching path, or a shell view of that one file with no pipe or redirect
+(`cat`, `head`, `sed -n`, `rg`): read code with Read, or Read its rule yourself.
 It does not load for a file in another worktree: Read that worktree's rule.
 
 ## Reproducibility
@@ -85,13 +86,20 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 
 1. A skill, subagent role or instruction `.md` edit: `nix build --no-link .#checks.x86_64-linux.agents`,
    `.#checks.x86_64-linux.claude-config` (size ceilings: `just skill-budget`)
-   and `.#checks.x86_64-linux.typos`.
+   and `.#checks.x86_64-linux.typos`. Then `.#checks.x86_64-linux.agent-context`:
+   it fails when what an agent is given differs from `apps/agent-context/contexts.lock`.
+   Read what it names. Only if you meant it, run `just agent-context --update`.
+   `just agent-context <name>`, such as `role/researcher`, prints all an agent reads.
 2. An edit in `frontend/`, `backends/`, `apps/`, `tools/` or `kernel/`: build that
    part's checks - `claude-code`, `claude-config`,
    `python-tests` and `shell-embedded` for `backends/claude-code`,
-   `shell-script-tests` for a `.bats` suite, `playwright`, `qa` (Linux only)
+   `shell-script-tests` for a `.bats` suite, but `agent-context` for the one in
+   `apps/agent-context` and for any edit that changes what an agent is given,
+   such as in `frontend/`, `claude-delivery` and `opencode-delivery` (Linux only)
+   for `backends/` and the kernel's hook lines, `playwright`, `qa` (Linux only)
    and `just tech ts` for `apps/playwright`,
-   `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
+   `.claude/rules/haskell.md` for Haskell, `ologs` for `apps/olog` or
+   `docs/ologs`, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
    A `modules/<x>` edit builds its check the same way (`<name>-module`).
    An added, moved or re-pointed import: `nix develop -c just architecture`.
 3. A `.github/` edit: `nix build --no-link .#checks.x86_64-linux.zizmor` and
@@ -101,9 +109,11 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 5. A script or recipe: `nix develop -c just tech <name>` (`shell`, `python`).
 6. A harness behaviour change: `nix run .#harness-dry-run -- probe <flow> <fuel>`
    compares the branch with main's stored baseline; never rerun main by hand.
-7. `nix develop -c just quick-check` before handing back mid-work: lint,
+7. A kernel refactoring: `nix develop -c just same-kernel [base]` replays the local run
+   store with both builds of `state` and says `same` or which case differs. By hand only.
+8. `nix develop -c just quick-check` before handing back mid-work: lint,
    architecture, format and every `checks` derivation for this system.
-8. `nix develop -c just check` once on the final state, run as the Checks
+9. `nix develop -c just check` once on the final state, run as the Checks
    rules in `frontend/instructions/lead.md` say. Never after a
    docs-only edit or behind a chained build, lint or test.
 

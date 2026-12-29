@@ -5,7 +5,14 @@ import Data.Text qualified as Text
 import Hedgehog (Gen, forAll, tripping, (===))
 import Hedgehog.Gen qualified as Gen
 import Processes.Hooks.Logic.Binding
-import Shared.Stored.Id (RunId, SessionId (..), runIdText)
+import Shared.Stored.Id (
+    AgentId (..),
+    Key (..),
+    RunId,
+    SessionId (..),
+    renderBinding,
+    runIdText,
+ )
 import Shared.Testlib.IdGen (genRunId)
 import Shared.Testlib.Spelled (runId)
 import Test.Hspec (Spec, describe, it, shouldBe)

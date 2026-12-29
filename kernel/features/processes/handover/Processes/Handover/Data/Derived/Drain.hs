@@ -27,8 +27,9 @@ data AtWork = WorkerAtWork Worker | ChildLeadAtWork TaskId
 {- | Where the caller's session stands in a self-resume: it leads, it drains
 for its handover, or it handed the run over and has yet to end. The last two
 are handover mode: the session that crossed its warn limit stays in it
-until it ends, so it starts no big work after its handover either. Any
-other session leads.
+until it ends, so it starts no big work after its handover either. Once the
+run is taken over in that same session, by a successor or by the lead itself,
+the session leads again, as does any other session.
 -}
 data Mode = Leads | HandsOver Handing
     deriving stock (Eq, Show)

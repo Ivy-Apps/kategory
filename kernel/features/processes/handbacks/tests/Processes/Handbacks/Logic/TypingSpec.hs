@@ -5,8 +5,9 @@ import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
-import Engine.Graph.Flow (AgentRole (..), scopePath)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Flow (scopePath)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Span qualified as Event (
     Checkout (..),

@@ -7,7 +7,7 @@ module Processes.Handbacks.Testlib.Fixtures (
 
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Processes.Handbacks.Api (
     Handback,
     Refusal,

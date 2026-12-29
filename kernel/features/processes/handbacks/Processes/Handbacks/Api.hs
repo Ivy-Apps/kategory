@@ -58,6 +58,34 @@ module Processes.Handbacks.Api (
     Continuing,
     continuing,
     cover,
+
+    -- * Commands
+    HandedBack (..),
+    Worked (..),
+    handbackInfo,
+    failedPipe,
+
+    -- * What a hand-back needs read ahead
+    ReadAhead (..),
+
+    -- * What was read ahead, and what a verifier tells
+    sectionsAhead,
+    verifierTold,
+
+    -- * How a hand-back ends its agent's span
+    endingOf,
+    tokenOf,
+    endedWithHandback,
+
+    -- * A hand-back piped in
+    PipedIn (..),
+
+    -- * Why a hand-back records nothing or a line of it logs nothing, with the fix
+    unloggedText,
+    handbackFailure,
+
+    -- * A child run's hand-back on its way up
+    Up (..),
 ) where
 
 import Processes.Handbacks.Data.Derived.Attempt (
@@ -65,6 +93,7 @@ import Processes.Handbacks.Data.Derived.Attempt (
     Checked (..),
     Continuing,
     Cover (..),
+    ReadAhead (..),
     Settled (..),
  )
 import Processes.Handbacks.Data.Derived.Handback (
@@ -75,6 +104,7 @@ import Processes.Handbacks.Data.Derived.Handback (
     Typed (..),
     UnloggedLine (..),
  )
+import Processes.Handbacks.Data.Derived.Up (Up (..))
 import Processes.Handbacks.Data.Stored.Refusal (
     Refusal (..),
     RefusalCase (..),
@@ -87,15 +117,18 @@ import Processes.Handbacks.Logic.Attempt (
     continuing,
     cover,
     kernelDrop,
+    sectionsAhead,
     settleAttempt,
     settleVerdicts,
     verdictsOf,
+    verifierTold,
  )
 import Processes.Handbacks.Logic.Child (
     childGone,
     childOver,
     typeDirectHandback,
  )
+import Processes.Handbacks.Logic.Ending (endedWithHandback, endingOf, tokenOf)
 import Processes.Handbacks.Logic.Handback (
     handoverHandback,
     lineEvent,
@@ -115,3 +148,11 @@ import Processes.Handbacks.Logic.TokenLine (
     tokenLine,
  )
 import Processes.Handbacks.Logic.Typing (typeHandback)
+import Processes.Handbacks.View.Command (
+    HandedBack (..),
+    PipedIn (..),
+    Worked (..),
+    handbackInfo,
+ )
+import Processes.Handbacks.View.FixLines (failedPipe)
+import Processes.Handbacks.View.Refusal (handbackFailure, unloggedText)

@@ -15,7 +15,7 @@ module Facts.Gaps.Api (
     GapArea (..),
     GapChange (..),
     GapDraft (..),
-    GapKind (Kernel, Other),
+    GapKind (..),
     GapLine (..),
     GapMove (..),
     GapSource (..),
@@ -47,6 +47,8 @@ module Facts.Gaps.Api (
     Verdict (..),
     decide,
     evolve,
+    gapShown,
+    openGaps,
 
     -- * Cluster
     ClusterStatus (..),
@@ -62,13 +64,39 @@ module Facts.Gaps.Api (
     -- * Report
     Format (..),
     ReportedGap (..),
+    StoredGap (..),
     ofRepo,
+    printed,
+    reported,
     schemaName,
 
     -- * Similar
+    similarLines,
     OpenRoot (..),
     Scored (..),
     similar,
+
+    -- * Commands
+    GapEdit (..),
+    gapInfo,
+    gapSameLine,
+    gapSourceUsage,
+    recordGapCommand,
+
+    -- * Refusal
+    explainUnknownGap,
+    explainClosedGap,
+    explainLinkedGap,
+    explainPendingGap,
+    linkRefused,
+
+    -- * Tables
+    GapRow (..),
+    evidenceInserts,
+    gapInsert,
+    openStatuses,
+    projection,
+    rows,
 ) where
 
 import Facts.Gaps.Data.Derived.Cluster (
@@ -93,7 +121,7 @@ import Facts.Gaps.Data.Stored.Gap (
     Evidence (..),
     Gap (..),
     GapArea (..),
-    GapKind (Kernel, Other),
+    GapKind (..),
     GapMove (..),
     GapSource (..),
     GapText,
@@ -129,3 +157,23 @@ import Facts.Gaps.Logic.Line (
 import Facts.Gaps.Logic.Report (ofRepo, schemaName)
 import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..), similar)
 import Facts.Gaps.Logic.Status (isOpen, statusGapChange)
+import Facts.Gaps.View.Command (GapEdit (..), gapInfo)
+import Facts.Gaps.View.FixLines (gapSourceUsage, recordGapCommand)
+import Facts.Gaps.View.Lines (gapShown, openGaps, similarLines)
+import Facts.Gaps.View.Refusal (
+    explainClosedGap,
+    explainLinkedGap,
+    explainPendingGap,
+    explainUnknownGap,
+    gapSameLine,
+    linkRefused,
+ )
+import Facts.Gaps.View.Report (StoredGap (..), printed, reported)
+import Facts.Gaps.View.Table (
+    GapRow (..),
+    evidenceInserts,
+    gapInsert,
+    openStatuses,
+    projection,
+    rows,
+ )

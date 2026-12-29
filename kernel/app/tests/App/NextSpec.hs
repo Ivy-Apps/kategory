@@ -19,10 +19,12 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, addUTCTime)
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..), scopePath)
+import Engine.Graph.Flow (scopePath)
 import Engine.Graph.Graph (Node (..), Place (..), placeName, places)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Step (SomeStep (..), StepSet (stepName))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Lead))
@@ -33,6 +35,7 @@ import Engine.Run.Stored.Child (
     StopCause (..),
     StopReason (..),
  )
+import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Event (
     EngineEvent (
         Extended,
@@ -68,49 +71,63 @@ import Engine.Run.Stored.Span (
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (childOf, genSaid)
 import Engine.Testlib.SpanGen (genAgentGone)
-import Facts.Delivery.Api (Readiness (..))
-import Facts.Delivery.Data.Stored.Step.Ship (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Gather (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Plan (Outcome (..))
-import Facts.Planning.Data.Stored.Step.Ticket (Outcome (..))
+import Facts.Delivery.Api (Outcome (..), Readiness (..))
+import Facts.Planning.Api (Outcome (..))
 import Facts.Questions.Api (
+    Above (..),
+    Asker (..),
+    Asking (..),
+    Basis (Obvious),
+    Kind (..),
+    Proposal (..),
+    Question (..),
     QuestionEvent (..),
     Refusal (MustAnswer),
     Route (..),
  )
 import Facts.Questions.Api qualified as Ask (deliver)
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Question (
-    Above (..),
-    Basis (Obvious),
-    Kind (..),
-    Proposal (..),
-    Question (..),
+import Facts.Review.Api (
+    LockedReviewer (..),
+    Outcome (..),
+    Placed (..),
+    RaisedIn (ThisRound),
+    ReviewEvent (..),
+    Reviewer (..),
+    ReviewerMove (..),
+    Severity (Major),
+    Shard (..),
+    ShardRef (WholeDiff),
+    ShardScope (Whole),
+    Slot,
+    Tier (Code),
+    Tiered (..),
+    Verification (Unproven),
+    VerifierGroup (..),
+    atLine,
+    placedSlot,
  )
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..), Reviewer (..))
-import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (Whole))
-import Facts.Review.Data.Stored.Slot (Placed (..), Slot, placedSlot)
-import Facts.Review.Data.Stored.Slot qualified as Slot
-import Facts.Review.Data.Stored.Step.Review (Outcome (..))
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Logic.Seed (Tier (Code), Tiered (..))
-import Facts.Review.Logic.Seed qualified as Seed
-import Facts.Review.Testlib.Fixtures (path)
-import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Review.Api qualified as Raise (Raise (At))
+import Facts.Review.Api qualified as Seed
+import Facts.Review.Api qualified as Slot
+import Facts.Review.Testlib.Fixtures (findingAt, findingId, path, reason)
+import Facts.Review.Testlib.Fixtures qualified as Review (line)
+import Facts.Workgraph.Api (
+    Outcome (..),
+    TaskState (..),
+    WorkgraphEvent (..),
+    awaitedNamed,
+ )
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handover.Api qualified as Relay
-import Processes.Hooks.Data.Stored.Denial (ToolName (..))
+import Processes.Hooks.Api (ToolName (..))
+import Run.Catalog (AnyStep (..), allSteps)
 import Run.Event
 import Run.Fold (Triaging (..), replay)
-import Run.Role (skipHere)
+import Run.Role (drawnSteps, skipHere)
 import Run.State (RunState (..), Worker (..), WorkerNode (..))
 import Run.State qualified as State
 import Run.Testlib.EventGen (answeredHere, corrected, genStopgapEvent)
@@ -142,6 +159,7 @@ import Run.Testlib.RunGen (
  )
 import Run.Testlib.SessionGen (genStart)
 import Run.Testlib.SpanLines (childSpawned)
+import Shared.Github.PrView (PrRef (..), PrView (..))
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (..),
@@ -254,6 +272,14 @@ spec = describe "App.Next" $ do
                 foldr (\(i, stopgap) es -> take i es <> [stopgap] <> drop i es) events stopgaps
             decided state = (due facts state, advise steps g facts state)
         decided (runUnder start withStopgaps) === decided (runUnder start events)
+
+    -- So a check of a step's name and a match on a wait's give one advice in either order.
+    it "no_step_has_a_waits_name" $
+        [ stepName s
+        | AnyStep _ (SomeStep s) <- allSteps <> drawnSteps
+        , isJust (awaitedNamed (stepName s))
+        ]
+            `shouldBe` []
 
     describe "pullRequestOf" $ do
         it "reads back the PR gh prints" . hedgehog $ do
@@ -550,6 +576,26 @@ spec = describe "App.Next" $ do
                     [adjusted, adjusted <> take 7 happyPath, adjusted <> take 8 happyPath]
                     `shouldBe` [[shownFewer], [shownFewer], []]
 
+    describe "the propose block" $ do
+        let settledRun task events =
+                runUnder
+                    start
+                        { Event.principal =
+                            ByRole (Parent (runId "p1") (InFan task)) OwnPr ParentDecided
+                        , Event.interface = Set.empty
+                        }
+                    (fuelSet Balanced : take 8 happyPath <> events)
+        it
+            "runs a settled plan's refine passes at Balanced, for an architect's and a 10x's child"
+            $ [ ( due nothingRead (settledRun task [])
+                , State.nodeName (settledRun task [Took mempty (runOf "refine")]).at
+                )
+              | task <- [Untasked, Tasked (TaskId "t1")]
+              ]
+                `shouldBe` replicate
+                    2
+                    (Just (Took mempty (runOf "refine")), StateName "simplify_plan")
+
     describe "the architect" $ do
         let architectRun = architectOf . (knobs Balanced <>)
             nextOn = next noFacts . architectRun
@@ -598,8 +644,8 @@ spec = describe "App.Next" $ do
                                )
 
         {- Every entry point (state next, state ask, resume, the spawn hook)
-        commits what 'due' names until it names nothing ("App.Shell"'s
-        settledRun), with GitHub's facts or none: so each entry here is one
+        commits what 'due' names until it names nothing
+        ("App.Shell.Settled"'s settledRun), with GitHub's facts or none: so each entry here is one
         such settle, under its own facts.
         -}
         it "appends_adopt_done_once_however_many_entry_points_settle_a_confirmed_design"
@@ -1352,6 +1398,74 @@ spec = describe "App.Next" $ do
                     (advice.action : advice.more)
                     `shouldBe` [["RUN", "state", "await"]]
 
+    it
+        "at the verifiers' await, tells how each group is briefed, and what to do for a missed hook"
+        $ let verifying =
+                replayedOn
+                    (flowGraph PrReviewFlow)
+                    ( logOf
+                        ( OfEngine
+                            ( Started
+                                start {Event.flow = Reviews PrReview (ReviewsFrom (Branch "main"))}
+                            )
+                            :| [ fuelSet Balanced
+                               , OfReview
+                                    ( FindingRaised
+                                        (Raise.At (ThisRound WholeDiff Nothing))
+                                        (findingAt "1.blockers.1" (atLine (path "src/Api.hs") (Review.line 3)) Major)
+                                    )
+                               , OfReview
+                                    (VerifierPlanted (VerifierGroup 1) (findingId "1.blockers.1" :| []))
+                               , OfReview
+                                    (VerifierPlanted (VerifierGroup 2) (findingId "1.blockers.2" :| []))
+                               , OfReview
+                                    ( FindingVerified
+                                        (findingId "1.blockers.1")
+                                        (Unproven (reason "no trace found"))
+                                    )
+                               , OfEngine (Overridden (StateName "verifiers") "the findings are kept")
+                               ]
+                        )
+                    )
+              advice = advise steps (flowGraph PrReviewFlow) noFacts verifying
+           in (toList advice.at, advice.missed)
+                `shouldBe` (
+                               [ "at verifiers: 1 of 2 verifier groups done"
+                               , "next: the await ends by itself once every verifier group is done"
+                               , "spawn every verifier SPAWN names, as many per message as the harness allows; respawn one the harness refused for its cap in the next batch"
+                               , "each call takes its own SPAWN line's background; wait for each: a background child dies when you hand back"
+                               , "each verifier's prompt is the whole output of state brief verifier --verifier <id>, pasted as printed: the spawn hook refuses any other prompt"
+                               , "its line Verifier: <id> names the group SPAWN names: its spawn and hand-back move that group"
+                               ]
+                           , Just
+                                "if a hook missed: at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback verifier --verifier 2, or echo FAILED \"<why>\" | state handback verifier --verifier 2 if it died with none"
+                           )
+
+    it "at the triage, tells how to settle a concern a hand-back left" $
+        let atTriage =
+                reviewersAt
+                    Set.empty
+                    Balanced
+                    [ OfReview (ReviewerPlanted apiPlaced)
+                    , OfReview (ReviewerMoved apiHouseRules ReviewerSent)
+                    , OfReview
+                        ( ReviewerMoved
+                            apiHouseRules
+                            ( ReviewerHandedBack
+                                (Concerned ReadyWord (Concern ("the limiter resets" :| ["no coverage"])))
+                                Nothing
+                            )
+                        )
+                    , OfEngine (Overridden (StateName "triage") "the reviewers are done")
+                    ]
+         in drop 2 (toList (advise steps reviewGraph noFacts atTriage).at)
+                `shouldBe` [ "no finding is left to decide"
+                           , "settle each concern below: state concern raise <id> < \"<path>\" raises the findings its text holds, or --decide <id>=dropped:<drop-reason> drops it"
+                           , "1.house-rules.c1 from house-rules@api:"
+                           , "  the limiter resets"
+                           , "  no coverage"
+                           ]
+
     describe "awaitStep" $ do
         let stepAt seconds events =
                 awaitStep
@@ -1603,6 +1717,17 @@ spec = describe "App.Next" $ do
             | from <- [start, child]
             ]
                 `shouldBe` ["DONE https://pr/1", "HANDBACK READY https://pr/1"]
+
+        it "prints the title's command under DONE, never under HANDBACK READY" $
+            [ "title the run: state record title \"<words>\""
+                `elem` explained Map.empty from ended
+            | let ended =
+                    (advise steps g noFacts atReady)
+                        { action = Done (OutputEnd (Just (Url "https://pr/1")))
+                        }
+            , from <- [start, child]
+            ]
+                `shouldBe` [True, False]
 
         it "stops for the user, or hands the stop back to a parent run" $
             [ deliver Map.empty from (Stopped (Stop (Gave OutOfRounds) "review"))

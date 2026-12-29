@@ -3,9 +3,9 @@ worktree it places, a retry, and each refusal, which makes nothing.
 -}
 module App.Shell.ChiefStartSpec (spec) where
 
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Shell qualified as Shell
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import App.Testlib.World
 import Control.Monad (join, replicateM_)
 import Data.Aeson (
@@ -36,14 +36,14 @@ import Engine.Store.EventRow (EventRow (..))
 import Hedgehog (annotateShow, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Logic.ChiefStart (
+import Processes.Chief.Api (
     Role (EngineerRole),
     leadOf,
     newPrompt,
     prQuery,
     promptText,
  )
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     Launch (..),
     SelfResume (SuccessorLaunched),
     Successor (..),
@@ -96,7 +96,7 @@ spec = describe "state chief start over the doubles" $ do
                                                 .= ( "/engineer Base: main\nFuel: low\n\
                                                      \state init --notes /tmp/engineer-acme-widget-fix-a-00010203/"
                                                         <> " --goal 'fix the parser'\n\
-                                                           \Your brief, to read before you plan: state artifact show "
+                                                           \Your brief, to read before you plan: state show "
                                                         <> brief
                                                    )
                                             , "dead" .= ([] :: [Text])
@@ -334,7 +334,7 @@ spec = describe "state chief start over the doubles" $ do
                         `shouldBe` Just
                             [ "/architect Base: main"
                             , "Fuel: low"
-                            , "Your brief, to read before you plan: state artifact show " <> brief
+                            , "Your brief, to read before you plan: state show " <> brief
                             , "The user's words:"
                             , "resume the billing work;"
                             , "End of the user's words."
@@ -399,7 +399,7 @@ spec = describe "state chief start over the doubles" $ do
                                         <> roundUrl
                                         <> "' --goal 'fix the parser'"
                                     , "The branch here may be behind origin: pull it before you work."
-                                    , "Your brief, to read before you plan: state artifact show " <> brief
+                                    , "Your brief, to read before you plan: state show " <> brief
                                     ]
                                , onHead leftoverTop
                                )
@@ -1011,23 +1011,22 @@ refusesOtherThanChief world argv = do
     exported world "STATE_SESSION" "s2"
     refusesMakingNothing world argv =<< refusal world "" ["chief", "check"]
 
-{- | The start this names for a brief refused as @state artifact show@ refuses
-one that is an event of the good brief's run but no artifact, making nothing.
+{- | The start this names for a brief that is an event of the good brief's
+run but no artifact, refused with exit 4, making nothing.
 -}
 refusesNoArtifact :: IORef World -> Text -> (Text -> [Text]) -> IO ()
 refusesNoArtifact world brief startOf = do
     before' <- made world
     let started = Text.takeWhile (/= ':') brief <> ":1"
 
-    shown <- state world ["artifact", "show", started]
     refused <- state world (startOf started)
 
     after' <- made world
-    ( refused.code
-        , map (Text.replace "state chief" "state artifact") refused.err
-        , after'
-        )
-        `shouldBe` (shown.code, shown.err, before')
+    (refused.code, take 1 refused.err, after')
+        `shouldBe` ( 4
+                   , ["state chief: artifact " <> started <> " - it is a started line"]
+                   , before'
+                   )
 
 -- | A new agent refused with these words, that git made nothing for.
 refusesNew :: IORef World -> [Text] -> Text -> IO ()

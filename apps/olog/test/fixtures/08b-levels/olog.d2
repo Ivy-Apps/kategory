@@ -1,0 +1,14 @@
+title: "What are the levels, and how does each relate to the next?" {class: title; near: top-center}
+
+idea: "an idea" {class: type; width: 340}
+req: "a set of requirements" {class: type; width: 340}
+pri: "a set of principles" {class: type; width: 340}
+flow: "an information flow" {class: type; width: 340}
+arch: "an architecture" {class: type; width: 340}
+impl: "an implementation" {class: type; width: 340}
+
+arch <- impl: "realizes" {class: aspect}
+flow <- arch: "groups" {class: aspect}
+pri <- flow: "obeys" {class: aspect}
+req <- pri: "translates" {class: aspect}
+idea <- req: "specifies" {class: aspect}

@@ -65,6 +65,7 @@ module App.Testlib.World (
     tenXAtFanOut,
     tenXAtFanOutOf,
     tenXAtFanOutBy,
+    childInit,
     childRun,
     spawnedChildOf,
     childReview,
@@ -243,17 +244,25 @@ module App.Testlib.World (
     atResearch,
     hookEvent,
     nextIn,
+    nextAt,
+    nextPage,
+    pageLines,
+    pagesFrom,
+    longRun,
+    longNote,
     ownWorktreeNamed,
 ) where
 
+import App.Cli (exitNumber)
+import App.Effects.Log qualified as RunLog
 import App.Next (PullRequest (..))
 import App.Record (fillWith)
 import App.Shell qualified as Shell
-import App.Store.Log qualified as RunLog
-import App.Testlib.Doubles.Log (runLogInMemory)
+import App.Shell.Program qualified as Program
+import App.Testlib.Doubles.Log (interceptingLog, runLogInMemory)
 import App.Testlib.PrintedPr (printedPr)
 import App.Testlib.SlotFill (filler)
-import Control.Monad (void, (<=<), (>=>))
+import Control.Monad (guard, void, (<=<), (>=>))
 import Control.Monad qualified as Monad (when)
 import Data.Aeson (
     Object,
@@ -272,6 +281,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
 import Data.Foldable (for_, traverse_)
+import Data.Functor (($>))
 import Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (find, isPrefixOf, unsnoc)
 import Data.List.NonEmpty (nonEmpty)
@@ -285,10 +295,10 @@ import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Data.Word (Word8)
 import Effectful (Eff, runPureEff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
+import Effectful.Exception (handleJust)
 import Effectful.State.Static.Local (runState)
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Span (
@@ -310,13 +320,15 @@ import Engine.Store.Testlib.Doubles.Log (
  )
 import Engine.Store.Upcast (Upcasts, shipped)
 import Facts.Delivery.Api (Readiness (..))
-import Facts.Review.Api (ReviewEvent (..), gatherQuery)
-import Facts.Review.Data.Stored.Conversation qualified as Conversation (
-    Conversation (..),
+import Facts.Review.Api (
+    DiffFolder (..),
+    Hunk (..),
+    ReviewEvent (..),
+    gatherQuery,
  )
-import Facts.Review.Data.Stored.Slot qualified as Review
-import Facts.Review.Data.Stored.Source (Hunk (..))
-import Facts.Review.Data.Stored.Source qualified as Log (
+import Facts.Review.Api qualified as Conversation
+import Facts.Review.Api qualified as Log (
+    BodyKind (..),
     Diff (..),
     Source (..),
     SourceKind (..),
@@ -324,21 +336,19 @@ import Facts.Review.Data.Stored.Source qualified as Log (
     sourceKind,
     sourceKindText,
  )
+import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Effects.Ctx (CtxDiff (..))
-import Facts.Review.Logic.Conversation qualified as Conversation
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Gather (DiffFolder (..))
-import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Numeric.Natural (Natural)
-import Processes.Chief.Effects.Sessions (SessionState)
-import Processes.Chief.Logic.Lineage (leaderOf)
-import Processes.Chief.Logic.LiveSessions (
+import Processes.Chief.Api (
     Activity (Resting),
     Listing (..),
     LiveSession,
+    leaderOf,
  )
+import Processes.Chief.Effects.Sessions (SessionState)
 import Processes.Chief.Testlib.Doubles.Sessions (runSessionsScripted)
 import Processes.Chief.Testlib.GithubPulls (GitHub, noPulls, runGitHubPulls)
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen (
@@ -346,17 +356,19 @@ import Processes.Chief.Testlib.LineageGen qualified as LineageGen (
     running,
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (repo)
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Hooks.Api (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
  )
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
 import Run.Codec (Decoded (..), decodeRow, eventRow)
-import Run.Commands (Slot)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Shared.Effects.Clock (Clock (..))
+import Shared.Effects.Console (Console)
+import Shared.Effects.Console qualified as Console
 import Shared.Effects.Git (Git, Since (..))
 import Shared.Effects.Github (RateLimit (..))
+import Shared.FixLine (Slot)
 import Shared.Github.GraphQl (GraphQl)
 import Shared.Github.PrView (PrView (..))
 import Shared.ShellCommand (Segment (..), segments)
@@ -375,8 +387,12 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.StepArtifact qualified as Task (Task (flow))
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Doubles.Clock (runClockFake)
-import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
+import Shared.Testlib.Doubles.Clock (interceptingClock, runClockFake)
+import Shared.Testlib.Doubles.Console (
+    Stdout (..),
+    Streams (..),
+    runConsoleCaptured,
+ )
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
 import Shared.Testlib.Doubles.FileSystem (Disk (..), runFileSystemInMemory)
 import Shared.Testlib.Doubles.Git (
@@ -400,23 +416,21 @@ import Shared.Testlib.Doubles.Git (
         reaches,
         trees
     ),
+    interceptingGit,
     noCheckouts,
     noTrees,
     runGitMissing,
     runGitScripted,
  )
 import Shared.Testlib.Doubles.Git qualified as Git (Worktree (origin))
-import Shared.Testlib.Doubles.Github (
-    Tracker,
-    noTracker,
-    runGhScripted,
- )
+import Shared.Testlib.Doubles.Github (Tracker, noTracker, runGhScripted)
 import Shared.Testlib.Doubles.Random (runRandomFixed)
 import Shared.Testlib.Spelled (absolutePath)
 import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath (splitDirectories, (</>))
+import System.IO.Error (isFullError)
 import Test.Hspec (
     Expectation,
     HasCallStack,
@@ -431,6 +445,8 @@ counted: each changes one line, as the e2e's do.
 -}
 data World = World
     { env :: Map String String
+    , stdoutTo :: Stdout
+    -- ^ What every call's stdout goes to.
     , disk :: Disk
     , runs :: Runs
     -- ^ The run store's runs, apart from the disk as the real store's are.
@@ -493,6 +509,7 @@ newWorld = do
             { env =
                 Map.fromList
                     [("STATE_STEPS", stepsPath), ("STATE_ROLES", rolesFile), ("HOME", "/home")]
+            , stdoutTo = ToFile
             , disk =
                 Disk
                     { files = Map.fromList [(stepsPath, steps), (rolesFile, roles)]
@@ -563,10 +580,10 @@ hook world name input = run world (LBS.toStrict input) (Shell.hook [name])
 run ::
     IORef World ->
     ByteString ->
-    (forall es. (Shell.Shell es) => Eff es ExitCode) ->
+    (forall es. (Program.Shell es) => Eff es ExitCode) ->
     IO Ran
 run world input program = atomicModifyIORef' world $ \w ->
-    let ((code, streams), after) = withDoubles input program w
+    let ((code, streams), after) = withDoubles input (endedByFullDisk program) w
      in ( after
         , Ran
             (exitNumber code)
@@ -574,24 +591,27 @@ run world input program = atomicModifyIORef' world $ \w ->
             (Text.lines streams.stderr)
             streams.stdout
         )
-  where
-    exitNumber = \case
-        ExitSuccess -> 0
-        ExitFailure n -> n
+
+{- | The program, ended as the runtime ends a process whose stdout is on a full
+disk: the error on stderr, exit 1. What it did before that stays done.
+-}
+endedByFullDisk :: (Console :> es) => Eff es ExitCode -> Eff es ExitCode
+endedByFullDisk = handleJust (\e -> e <$ guard (isFullError e)) $ \e ->
+    Console.err (tshow e <> "\n") $> ExitFailure 1
 
 -- | A shell program run in the world, as a call runs it but for its streams: what it returns.
-inWorld :: IORef World -> (forall es. (Shell.Shell es) => Eff es a) -> IO a
+inWorld :: IORef World -> (forall es. (Program.Shell es) => Eff es a) -> IO a
 inWorld world program = atomicModifyIORef' world $ \w ->
     let ((a, _), after) = withDoubles "" program w in (after, a)
 
 -- | A program's run with nothing on stdin, its output kept, unlike 'inWorld'.
 ranProgram ::
-    IORef World -> (forall es. (Shell.Shell es) => Eff es ExitCode) -> IO Ran
+    IORef World -> (forall es. (Program.Shell es) => Eff es ExitCode) -> IO Ran
 ranProgram world = run world ""
 
 withDoubles ::
     ByteString ->
-    (forall es. (Shell.Shell es) => Eff es a) ->
+    (forall es. (Program.Shell es) => Eff es a) ->
     World ->
     ((a, Streams), World)
 withDoubles input program w =
@@ -600,7 +620,7 @@ withDoubles input program w =
             ) =
                 runPureEff
                     . runClockFake w.clock
-                    . runConsoleCaptured input
+                    . runConsoleCaptured w.stdoutTo input
                     . runEnvironmentGiven w.env
                     . runState w.disk
                     . runState w.checkouts
@@ -629,7 +649,7 @@ withDoubles input program w =
 refusingStore ::
     (Error OpenRefusal :> es, RunLog.Log :> es) =>
     OpenRefusal -> Eff es a -> Eff es a
-refusingStore why = interpose @RunLog.Log (\_ _ -> throwError why)
+refusingStore why = interceptingLog (\_ _ -> throwError why)
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -827,11 +847,52 @@ startedIn world argv =
 
 -- | The next line of a child run in its own worktree at this path.
 nextIn :: FilePath -> Text
-nextIn top = "next: cd " <> Text.pack top <> " && state next"
+nextIn top = "next: " <> nextAt top
+
+-- | The last line of a takeover's page, for a run in the worktree at this path.
+nextAt :: FilePath -> Text
+nextAt top = "cd " <> Text.pack top <> " && state next"
 
 -- | The worktree a child's next line names: @next: cd <path> && state next@.
 ownWorktreeNamed :: Text -> Maybe Text
 ownWorktreeNamed = Text.stripPrefix "next: cd " >=> Text.stripSuffix " && state next"
+
+{- | What this call prints, then what each command under a page prints, up to
+the last page.
+-}
+pagesFrom :: (HasCallStack) => IORef World -> [Text] -> IO [[Text]]
+pagesFrom world argv = do
+    page <- called world argv
+    (page :) <$> case nextPage page of
+        [] -> pure []
+        next -> pagesFrom world next
+
+{- | The arguments of the @state@ command under a page, none under the last or
+under an output that is no page. A takeover's pages end in
+@cd <worktree> && state next@, the last too: the step it leads to is no page.
+-}
+nextPage :: [Text] -> [Text]
+nextPage page = case Text.words . command . snd <$> unsnoc page of
+    Just ("state" : argv) | not (null (pageLines page)) -> argv
+    _ -> []
+  where
+    command line
+        | "cd " `Text.isPrefixOf` line = snd (Text.breakOnEnd " && " line)
+        | otherwise = line
+
+-- | The lines that number an output as a page: none for a step or a packet of one page.
+pageLines :: [Text] -> [Text]
+pageLines = filter ("page " `Text.isPrefixOf`)
+
+-- | A run whose packet takes three pages: its id.
+longRun :: IORef World -> IO Text
+longRun world =
+    startedIn world ["--goal", "ship the packet"] <* succeeds world longNote
+
+-- | The call that logs a core note of 40,000 letters, which makes a run's packet three pages long.
+longNote :: [Text]
+longNote =
+    ["note", "--tier", "core", "--topic", "long", Text.replicate 40000 "n"]
 
 -- | A fleet run started here, bound to no session.
 startedFleet :: IORef World -> IO Text
@@ -1019,6 +1080,11 @@ childRun :: IORef World -> Text -> FilePath -> Text -> IO Text
 childRun world parent dir task = do
     atWorktree world childWorktree
     startedIn world ["--notes", Text.pack dir, "--parent", parent, "--task", task]
+
+-- | The init of task @t1@'s child run in @/child@, with these flags, under this parent.
+childInit :: [Text] -> Text -> [Text]
+childInit flags parent =
+    ["init", "--notes", "/child"] <> flags <> ["--parent", parent, "--task", "t1"]
 
 {- | The child of this 10x run's task t1, recorded spawning: its run's id.
 Later calls run in the child's worktree.
@@ -1825,9 +1891,9 @@ unlocked read of the run, before its lock.
 -}
 takenOverFirst ::
     (Clock :> es, RunLog.Log :> es) => RunId -> Eff es a -> Eff es a
-takenOverFirst run' = interpose $ \env -> \case
-    Now -> takenOver "s2" run' *> passthrough env Now
-    other -> passthrough env other
+takenOverFirst run' = interceptingClock $ \below -> \case
+    Now -> takenOver "s2" run' *> below Now
+    other -> below other
 
 -- | This session takes the run over inside another program: its last bind again, for this session.
 takenOver :: (RunLog.Log :> es) => Text -> RunId -> Eff es ()
@@ -1847,8 +1913,8 @@ movedTo top =
 asGitIsAsked ::
     (Git :> es) =>
     (forall m b. Git m b -> Bool) -> Eff es () -> Eff es a -> Eff es a
-asGitIsAsked asked act = interpose $ \env call ->
-    Monad.when (asked call) act *> passthrough env call
+asGitIsAsked asked act = interceptingGit $ \below call ->
+    Monad.when (asked call) act *> below call
 
 -- | The run's last bind again, changed so.
 boundAgain :: (RunLog.Log :> es) => (Envelope -> Envelope) -> RunId -> Eff es ()
@@ -1904,7 +1970,7 @@ unreviewedHandover :: Text -> [Text]
 unreviewedHandover summary =
     ["handover", "--reason", "context", "--summary", summary, "--next", "go on"]
 
--- | 'unreviewedHandover', its index reviewed.
+-- | 'unreviewedHandover', its list reviewed.
 reviewedHandover :: Text -> [Text]
 reviewedHandover summary = unreviewedHandover summary <> ["--reviewed"]
 

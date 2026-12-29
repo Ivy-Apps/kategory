@@ -10,7 +10,6 @@ module Facts.Review.Data.Derived.PostPlan (
     parseBody,
     bodyText,
     withLine,
-    prefixWithin,
     PostPlan (..),
     PostPart,
     postPart,
@@ -23,13 +22,12 @@ module Facts.Review.Data.Derived.PostPlan (
     PartFile (..),
 ) where
 
-import Data.ByteString qualified as ByteString
 import Data.Char (isSpace)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
 import Facts.Review.Data.Stored.Finding (Lines, Progress, Round)
+import Shared.Show (prefixWithin, utf8Bytes)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.StepArtifact (Sha)
 
@@ -43,7 +41,7 @@ bodyLimit :: Int
 bodyLimit = 60000
 
 bodyBytes :: Text -> Int
-bodyBytes = ByteString.length . encodeUtf8
+bodyBytes = fromIntegral . utf8Bytes
 
 -- | The most inline comments one posted review carries, the adopted poster number.
 commentsPerReview :: Int
@@ -72,20 +70,6 @@ withLine :: Body -> Text -> Body
 withLine (Body text) line = Body (prefixWithin (bodyLimit - bodyBytes after) text <> after)
   where
     after = "\n\n" <> line
-
--- | The longest start of a text within so many UTF-8 bytes, cut on a character.
-prefixWithin :: Int -> Text -> Text
-prefixWithin limit raw =
-    Text.pack
-        ( map
-            snd
-            ( takeWhile
-                ((<= limit) . fst)
-                (zip (scanl1 (+) (map charBytes (Text.unpack raw))) (Text.unpack raw))
-            )
-        )
-  where
-    charBytes = bodyBytes . Text.singleton
 
 -- | One round's review as the poster posts it, in parts, first to last.
 data PostPlan = PostPlan

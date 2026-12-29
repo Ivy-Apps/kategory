@@ -10,7 +10,7 @@ import Facts.Notes.Data.Stored.Instruction (Instruction)
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt)
 import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (Artifact)
-import Shared.Stored.IJson (IJson)
+import Shared.Stored.Codec (IJson)
 import Shared.Stored.Id (SpanId)
 import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (NonBlank)
@@ -26,8 +26,8 @@ data NoteEvent
       fresh agent reads.
       -}
       Noted Text Text (Set RunLabel) Tier
-    | {- | The note, artifact or fleet run's goal logged at this seq of the run
-      has this tier from here on. Taken whatever state the run is in, a finished one too.
+    | {- | The note, artifact or instruction logged at this seq of the run has
+      this tier from here on (@Facts.Notes.Logic.Tiers.tiersFor@ says which). Taken whatever state the run is in, a finished one too.
       -}
       Retiered Natural Tier
     | {- | The user's instruction, word for word: it retires the active one

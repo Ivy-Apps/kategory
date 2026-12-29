@@ -1,17 +1,20 @@
--- | The JSON of a handover and of a self-resume's steps.
+-- | The JSON of a handover, of a self-resume's steps and of the pages handed out.
 module Processes.Handover.Data.Stored.Codec (
     handoverData,
     handoverReaders,
     selfResumeData,
     selfResumeReaders,
+    handoutData,
+    handoutReaders,
     tokensAt,
 ) where
 
 import Data.Aeson (Object, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, Series)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Codec (handoverReasonText)
+import Processes.Handover.Data.Stored.Handout (Handout (..), handoutType)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),
@@ -21,9 +24,8 @@ import Processes.Handover.Data.Stored.SelfResume (
     relayRefusalText,
     spawnRefusalText,
  )
-import Shared.Stored.Codec (ijsonNatural, nonBlankAt, verbatimAt)
+import Shared.Stored.Codec (ijsonNatural, named, nonBlankAt, verbatimAt)
 import Shared.Stored.Fuel (parseByName)
-import Shared.Stored.StepArtifact (named)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (parseVerbatim, verbatimText)
 
@@ -97,6 +99,17 @@ selfResumeReaders =
     , ("predecessor_ended", \_ -> pure PredecessorEnded)
     , ("revived", \_ -> pure Revived)
     ]
+
+-- | A handout's payload is empty: its type says it all.
+handoutData :: Handout -> Series
+handoutData = \case
+    TakenOver -> mempty
+    PageOut -> mempty
+    PageRefused -> mempty
+    LastPageOut -> mempty
+
+handoutReaders :: [(Text, Object -> Parser Handout)]
+handoutReaders = [(handoutType handout, \_ -> pure handout) | handout <- [minBound ..]]
 
 tokensAt :: Object -> Parser Tokens
 tokensAt obj = Tokens <$> (obj .: "tokens" >>= ijsonNatural)

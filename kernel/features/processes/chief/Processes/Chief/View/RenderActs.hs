@@ -2,7 +2,7 @@
 ("Processes.Chief.View.Waiting"), then its time, its subject and its detail.
 -}
 module Processes.Chief.View.RenderActs (
-    row,
+    actRow,
     help,
 ) where
 
@@ -38,8 +38,8 @@ import Shared.Stored.Text (Verbatim, oneLineText, verbatimText)
 import Shared.Stored.Words (timeText, tshow)
 
 -- | A line's cells.
-row :: Row -> [Maybe Text]
-row = \case
+actRow :: Row -> [Maybe Text]
+actRow = \case
     DeedRow at deed -> case deed of
         Answered given -> case given.by of
             UsersWords -> answered at given usersWords

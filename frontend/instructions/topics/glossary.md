@@ -51,11 +51,17 @@ each whose `#` comment applies. Then
 rerun what was refused, unless a fix line already did.
 
 **Packet**:
-The text `state resume` prints so a fresh agent can take a run over, by
-tier: core in full, each useful item one line with its cost in tokens and
-the command that loads it, the archive a count. A BIG item (over 10k tokens)
-may have a digest: a summary registered `--from` it with the label `digest`,
-not a hash.
+The text a fresh agent takes a run over from. A takeover hands it out in
+pages, and `state resume` prints them again. What the agent needs in order to act comes first. Core is in full. Each
+useful item (a note, a file, a moved rule) is one line with its cost in tokens and the command that loads it.
+The archive is a count. A BIG item (over 10k tokens) may have a digest: a summary registered
+`--from` it with the label `digest`, not a hash.
+
+**Page**:
+One piece of a packet, at most 25,000 bytes. In a takeover each page ends with
+`cd <worktree> && state next`: run it, and so on until it prints a step. A page
+of `state resume` ends with the command that prints the next one. Its last page
+says that it is the last. A `state resume` of one page has no such line.
 
 **Wake**:
 An event that resumes a lead after it ended its turn: a hand-back, a CI

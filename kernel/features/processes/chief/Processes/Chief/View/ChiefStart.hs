@@ -4,6 +4,8 @@ and GitHub's reply about the PR of a round.
 module Processes.Chief.View.ChiefStart (
     startingJson,
     parsePullRequest,
+    launchText,
+    startText,
 ) where
 
 import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
@@ -18,13 +20,17 @@ import Processes.Chief.Logic.ChiefStart (
     Starting (..),
     promptText,
  )
+import Processes.Chief.Logic.ChiefStart qualified as ChiefStart
 import Processes.Handover.Api (titleText)
-import Shared.Stored.Artifact (absPathText)
-import Shared.Stored.Id (Digest (..), runIdText, sessionText)
+import Processes.Handover.Api qualified as Relay
+import Shared.Show (jsonText)
+import Shared.Stored.Artifact (AbsPath, absPathText)
+import Shared.Stored.Codec (named)
+import Shared.Stored.Id (Digest (..), SessionId (..), runIdText, sessionText)
 import Shared.Stored.StepArtifact (
     Branch (..),
+    Repo,
     branchText,
-    named,
     nonBlankText,
     repoText,
  )
@@ -57,7 +63,7 @@ startingJson start =
             , object ["kind" .= ("revive" :: Text), "run" .= runIdText run]
             )
 
-{- | 'prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
+{- | 'Processes.Chief.Logic.ChiefStart.prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
 show, which it says by a null beside its errors. Another shape is 'Left'.
 -}
 parsePullRequest :: Value -> Either String (Maybe PullRequest)
@@ -80,3 +86,30 @@ parsePullRequest = parseEither . withObject "reply" $ \reply -> do
         "CLOSED" -> Just ClosedPr
         "MERGED" -> Just MergedPr
         _ -> Nothing
+
+-- | The start of a launch on this branch, as its launcher reads it, by the earlier launches there.
+launchText ::
+    SessionId ->
+    Relay.Title ->
+    Repo ->
+    AbsPath ->
+    ChiefStart.Prompt ->
+    [ChiefStart.Launched] ->
+    Branch ->
+    Maybe ItemKey ->
+    Text
+launchText session title repo worktree prompt earlier branch item =
+    startText
+        ChiefStart.Starting
+            { session
+            , title
+            , worktree
+            , prompt
+            , dead = ChiefStart.maybeLive earlier
+            , item
+            , kind = ChiefStart.Launch repo branch
+            }
+
+-- | The start as the one JSON line its launcher reads.
+startText :: ChiefStart.Starting -> Text
+startText start = jsonText (startingJson start) <> "\n"

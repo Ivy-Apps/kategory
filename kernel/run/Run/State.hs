@@ -10,7 +10,6 @@ module Run.State (
     Answer (..),
     Round (..),
     Refusal (..),
-    Retierable (..),
     Break (..),
     openGaps,
     openNeeds,
@@ -40,8 +39,9 @@ module Run.State (
     fuelOf,
     verifiedOf,
     goalOf,
-    goalsOf,
-    unarchived,
+    currentGoal,
+    isCurrentGoal,
+    movableAt,
 ) where
 
 import Control.Applicative ((<|>))
@@ -52,7 +52,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole, Name (..), ScopePath)
+import Engine.Graph.Flow (Name (..), ScopePath)
 import Engine.Graph.Graph (
     Cap (..),
     Metered (..),
@@ -60,16 +60,21 @@ import Engine.Graph.Graph (
     Place (..),
     placeName,
  )
-import Engine.Graph.Step (EventName (..), StateName (..))
+import Engine.Graph.Step (EventName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Rung qualified as Role (Rung (..))
 import Engine.Run.Stored.Child (Stop, StopCause)
 import Engine.Run.Stored.Event (Note, Start (..))
 import Engine.Run.Stored.Principal (principalPlan, principalShape)
 import Facts.Gaps.Api (Closure, GapSource, Tracked (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Notes.Api (
+    Bound (..),
     Instruction (..),
     InstructionKind (..),
+    Movable (..),
     Stopgap (..),
     StopgapAt,
  )
@@ -100,14 +105,15 @@ import Facts.Review.Api (
     VerifierWork,
  )
 import Facts.Review.Api qualified as Log
-import Facts.Review.Logic.Evolve qualified as Reviewer
+import Facts.Review.Api qualified as Reviewer
 import Facts.Workgraph.Api (Epic, SliceWork, TaskWork, fanOf)
+import Facts.Workgraph.Api qualified as Epic
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Epic qualified as Epic
 import Numeric.Natural (Natural)
 import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role
 import Shared.Stored.Artifact (Uri)
+import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Fuel (Area, Fuel (..), unrecorded)
 import Shared.Stored.Id (
     AgentId (..),
@@ -127,6 +133,7 @@ import Shared.Stored.StepArtifact (
     NonBlank,
     Picks (..),
     PlanCall (ParentDecided),
+    RunFlow (Leads),
     Shape (..),
     Url,
     parsePrUrl,
@@ -146,7 +153,7 @@ data RunState = RunState
     -- ^ The rounds so far of each loop the run is inside, oldest first.
     , seen :: Set EventId
     , stopped :: Maybe (Stop StopCause)
-    -- ^ The stop the run stands at, until a reopen: 'applyEvent' alone writes it.
+    -- ^ The stop the run stands at, until a reopen: 'Run.Fold.applyEvent' alone writes it.
     , refused :: Maybe Note
     -- ^ The refusal logged last, until the next event.
     , pending :: [Pending]
@@ -160,7 +167,7 @@ data RunState = RunState
     , askedHere :: [Question]
     {- ^ The questions asked since the run last moved, oldest first: advice asks a step's
     question once. A stuck loop's Stuck question stays to the end of its round
-    ('askedAfter'), so it too is asked once. Also emptied when a question uses up its step's budget, so the
+    ('Run.Fold.askedAfter'), so it too is asked once. Also emptied when a question uses up its step's budget, so the
     question whether to go on is asked after that, whatever was asked before.
     An extend drops only that go-on question, so it may be asked once more.
     -}
@@ -178,7 +185,7 @@ data RunState = RunState
     -- ^ The workers' hand-backs the run has yet to ask as its own question, oldest first.
     , workers :: [Worker]
     {- ^ The agents spawned that have yet to return, oldest first: the run
-    hands back after them. The agent children of the run's 'ledger'. Each
+    hands back after them. The agent children of the run's 'Run.Fold.ledger'. Each
     open span is one, whatever its role: a reader that waits counts those
     of the roles it waits on.
     -}
@@ -201,8 +208,8 @@ data RunState = RunState
     , verifiers :: VerifierWork
     -- ^ A pr-review run's verifier groups and their workers: none before triage is done.
     , grouping :: [Either Lane (NonEmpty RequirementId)]
-    {- ^ What the reviewers the last @review_plan.done@ plants ('planting') stand
-    for ('seatOf'): the reviewers' await holds until each is planted. This
+    {- ^ What the reviewers the last @review_plan.done@ plants ('Run.Fold.planting') stand
+    for ('Run.Fold.seatOf'): the reviewers' await holds until each is planted. This
     kernel writes them before the outcome, in its write; an older one wrote
     them after it.
     -}
@@ -210,7 +217,7 @@ data RunState = RunState
     -- ^ A review run's tier and diff facts, recorded last at @review_plan@: none before.
     , judgement :: Maybe Picks
     {- ^ A review run's findings and verdicts, derived at @triage@ from its
-    decisions and the outcome's ('picksFrom'): none before.
+    decisions and the outcome's ('Run.Fold.picksFrom'): none before.
     -}
     , fixTouched :: Set Area
     {- ^ The areas the last fix's join says its round's fixers touched
@@ -237,7 +244,7 @@ data RunState = RunState
     -}
     , endedNoHandback :: [Worker]
     {- ^ The workers whose span ended with no hand-back, oldest first: a
-    real hand-back may still replace that end ('endSpan'), with a closing
+    real hand-back may still replace that end ('Run.Fold.endSpan'), with a closing
     message or without one. None once the lead's session restarts.
     -}
     , ticket :: Maybe Url
@@ -255,9 +262,9 @@ data RunState = RunState
     , corrections :: Map Natural Correction
     -- ^ Every correction @adjust@ recorded, by its line's seq: 'correction' reads the current one.
     , tiers :: Map Natural Tier
-    {- ^ Each live note's and artifact's tier, by its line's seq: the latest
-    @retiered@ naming it, else the one it was logged at. A voided one is absent.
-    A fleet run's goal has one from its first @retiered@, to 'Archive', on.
+    {- ^ The tier of each live note and artifact and of each instruction in
+    force, by its line's seq: the latest @retiered@ naming it, else the one it
+    was logged at, 'Core' for an instruction. A voided or replaced one is absent.
     -}
     , agreed :: Agreed
     -- ^ What the user confirmed of the plan round: the 10x's next round plans anew.
@@ -354,7 +361,7 @@ data Refusal
       IsParked QId
     | -- | Another answer to a question answered already with this one.
       AnsweredOtherwise QId Reply
-    | -- | The run's row of 'Facts.Questions.Data.Stored.Question.authority' does not allow it.
+    | -- | The run's row of 'Facts.Questions.Logic.Authority.authority' does not allow it.
       NotAllowed Ask.Refusal
     | -- | A forward or answer naming another than whoever started the run.
       NotAbove QId Above
@@ -365,7 +372,7 @@ data Refusal
     | -- | The plan is drawn as no slice: @slice@ needs one at least.
       NoSlice
     | RequirementRefused Requirement.Refusal
-    | ReviewerRefused Reviewer.Refusal
+    | ReviewerRefused Reviewer.ReviewerRefusal
     | {- | A verifier of this group spawned on a prompt that is not the brief
       @state brief@ prints ('Verifier.unbriefed'): refused as it starts, and
       logged as a refused spawn, never as a span.
@@ -382,8 +389,12 @@ data Refusal
       NotAtFan
     | -- | A void naming no line the run replays: no such seq, a line voided already, or a void.
       NotVoidable Natural
-    | -- | A void of this seq leaves a log that does not replay, so.
-      VoidBreaks Natural Break
+    | -- | A void of the run's @started@ line, by its seq: the log without it has no run.
+      StartVoided Natural
+    | {- | A void of this seq leaves a log that does not replay: why the first
+      line in its way refuses, then the lines to void before it, oldest first.
+      -}
+      VoidBreaks Natural Refusal (NonEmpty Natural)
     | {- | A gap's status or source event naming a seq whose line is no gap
       of the run: the seq, the change, and the run's open gaps.
       -}
@@ -404,7 +415,7 @@ data Refusal
       GapPending EventRef Uri
     | -- | The end of a span that is not open: never started, ended already, or lost to a restart.
       SpanNotOpen SpanId
-    | EpicRefused Epic.Refusal
+    | EpicRefused Epic.EpicRefusal
     | {- | A @replaces@ naming a seq that logged no instruction in force: none,
       or one replaced already. The seq, the new instruction's kind, and the
       seqs of those in force.
@@ -415,19 +426,12 @@ data Refusal
       -}
       NoOpenNeed Natural [EventRef]
     | {- | A @retiered@ naming a seq of this run that logged no live note or
-      artifact: none, or one voided. Nor is it a goal a fleet run archives.
-      What the run's retier takes says what to name instead.
+      artifact and no instruction in force: none, or one voided or replaced.
+      Then the seqs of the instructions in force, which no table of the store holds.
       -}
-      UnknownItem RunId Natural Retierable
-    deriving stock (Eq, Show)
-
--- | What a run's @retiered@ takes.
-data Retierable
-    = NotesAndArtifacts
-    | {- | A fleet run's goals too, only to archive first: the seqs of those
-      not archived, newest first.
-      -}
-      GoalsToo [Natural]
+      UnknownItem RunId Natural [Natural]
+    | -- | A @retiered@ of the line at this seq to a tier 'Facts.Notes.Logic.Tiers.tiersFor' does not let it take.
+      TierRefused Natural Bound Tier
     deriving stock (Eq, Show)
 
 -- | Why a log less a voided line does not replay.
@@ -592,12 +596,32 @@ goalsOf state =
     | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
     ]
 
--- | The run without the instructions it archived: only a fleet run's goal can be.
-unarchived :: RunState -> RunState
-unarchived state =
-    state
-        { instructions =
-            Map.withoutKeys
-                state.instructions
-                (Map.keysSet (Map.filter (== Archive) state.tiers))
-        }
+{- | The goal the run works towards: its newest in force that is not
+archived, word for word, by its seq, if any.
+-}
+currentGoal :: RunState -> Maybe (Natural, Verbatim)
+currentGoal state = find ((/= Just Archive) . tierOf . fst) (goalsOf state)
+  where
+    tierOf n = Map.lookup n state.tiers
+
+isCurrentGoal :: RunState -> Natural -> Bool
+isCurrentGoal state n = Just n == fmap fst (currentGoal state)
+
+{- | What the line at this seq is to a retier, as the run stands before the
+move: none where it logged no live note, artifact or instruction in force.
+-}
+movableAt :: RunState -> Natural -> Maybe Movable
+movableAt state n = case Map.lookup n state.instructions of
+    Just instruction -> Just (instructionAs instruction.kind)
+    Nothing -> Free <$ Map.lookup n state.tiers
+  where
+    instructionAs = \case
+        GoalInstruction -> aGoal
+        ScopeInstruction -> Bound Rule
+        RuleInstruction -> Bound Rule
+        PermissionInstruction -> Bound Rule
+    aGoal = case (state.start.flow == Leads Fleet, isCurrentGoal state n) of
+        (True, True) -> Bound CurrentFleetGoal
+        (True, False) -> Free
+        (False, True) -> Bound CurrentGoal
+        (False, False) -> Bound Rule

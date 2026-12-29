@@ -17,6 +17,7 @@ let
   statusline = import ./statusline/statusline.nix { inherit pkgs theme; };
   linkSkills = import ./skills-link { inherit pkgs; };
 
+  home = import ./codegen/home.nix { inherit lib; };
   settings = import ./codegen/settings.nix { inherit lib statusline; };
   hookSettings = import ./codegen/hooks.nix {
     inherit lib;
@@ -129,13 +130,19 @@ let
       extraSettings ? { },
       applySkills ? link.mkApplySkills,
     }:
+    let
+      profile = agents.fold profiles;
+    in
     link.mkWrapper {
       inherit name applySkills;
-      target = codegen.mkTarget {
-        inherit name;
-        profile = agents.fold profiles;
-        settings = lib.recursiveUpdate settings.base extraSettings;
-      };
+      target =
+        codegen.mkTarget {
+          inherit name profile;
+          settings = lib.recursiveUpdate settings.base extraSettings;
+        }
+        // {
+          inherit profile;
+        };
     }
   );
 
@@ -231,8 +238,57 @@ let
 
   # The factory's sessions and subagents get its profile's instructions on top
   # of the shared ones, and no other host does.
-  agentSources = renderAgents agents.roles baseProfile.instructions;
-  factoryAgentSources = renderAgents agents.roles factoryProfile.instructions;
+  baseRoles = renderRoles baseProfile.instructions;
+  factoryRoles = renderRoles factoryProfile.instructions;
+  agentSources = baseRoles.sources;
+  factoryAgentSources = factoryRoles.sources;
+
+  # Every role's built file by name, beside the instructions they were rendered
+  # with, which say what each file holds.
+  renderRoles = instructions: {
+    inherit instructions;
+    sources = renderAgents agents.roles instructions;
+  };
+
+  # The agent files of one Claude setup, each with its place under $HOME and
+  # what it holds, as `agents.holds` says it: the lead's instructions, the
+  # skills and the roles.
+  mkRows =
+    {
+      # The folded profile the lead and the skills come from.
+      profile,
+      # The lead's built instructions and the skills' farm.
+      instructions,
+      skillFarm,
+      # From `renderRoles`: a flavor's roles are not always its own profile's.
+      roles,
+    }:
+    let
+      # Target maps of codegen/home.nix as rows, all holding `holds`.
+      rowsOf = holds: lib.concatMap (lib.mapAttrsToList (path: source: { inherit path source holds; }));
+      roleHolds = (agents.holds.contents roles.instructions).roles;
+    in
+    rowsOf (agents.holds.contents profile.instructions).lead [
+      { ${home.instructions} = instructions; }
+    ]
+    ++ lib.concatMap (
+      name: rowsOf (agents.holds.skill name) (home.skills skillFarm [ name ])
+    ) profile.skills
+    ++ lib.concatLists (
+      lib.mapAttrsToList (
+        name: source: rowsOf roleHolds.${name} (home.roles { ${name} = source; })
+      ) roles.sources
+    );
+
+  # A flavor as `agents.manifest` takes it. Claude Code sends a role's
+  # preloaded skills as messages.
+  mkManifestFlavor =
+    { configDir, rows }:
+    {
+      inherit configDir rows;
+      preloads = "message";
+      everyAgent = [ ];
+    };
 
   activation = import ./link/activation.nix {
     inherit pkgs lib agentSources;
@@ -341,6 +397,8 @@ let
         touch "$out"
       '';
 
+  contract = import ./hooks/contract { inherit pkgs claude-code; };
+
   # The run each end-to-end script reads from what `state init` printed.
   runId = pkgs.writeShellScriptBin "run-id" (builtins.readFile ./test-support/run-id.sh);
 
@@ -411,7 +469,7 @@ rec {
   # The software-factory server's flavor, kept out of `packages` so no other host
   # installs it. Its settings are only what a flavor may own: policy that must
   # not be editable by the agents themselves lives in the server's managed
-  # settings (programs/software-factory).
+  # settings (programs/software-factory in the host repository).
   #
   # `unwrapped` is the binary the wrapper execs. The factory launches the wrapper
   # once under a lock to apply its files, then starts every Remote Control
@@ -436,6 +494,45 @@ rec {
     inherit (factoryProfile) runtime;
   };
 
+  # Every wrapper that writes ~/.claude, with the role files its hosts install
+  # beside it. A new flavor reaches `check` and `flavors` through this list.
+  wrappers =
+    map (wrapper: {
+      inherit wrapper;
+      roles = baseRoles;
+    }) packages
+    ++ [
+      {
+        inherit (factory) wrapper;
+        roles = factoryRoles;
+      }
+    ];
+
+  # Every flavor's agent files and what each holds, by flavor name, for
+  # `agents.manifest`. claude-kategory's are its relocated copies.
+  flavors =
+    lib.listToAttrs (
+      map (
+        { wrapper, roles }:
+        lib.nameValuePair wrapper.name (mkManifestFlavor {
+          configDir = "~/.claude";
+          rows =
+            map
+              (row: {
+                file = row.source;
+                inherit (row) holds;
+              })
+              (mkRows {
+                inherit (wrapper) profile instructions skillFarm;
+                inherit roles;
+              });
+        })
+      ) wrappers
+    )
+    // {
+      ${kategory.name} = mkManifestFlavor { inherit (kategory) configDir rows; };
+    };
+
   # The factory's harness for anyone with Nix, in ~/.claude-kategory: see
   # kategory/. Outside `packages` and `check`, so no host installs it and no
   # existing check changes. Overridable for apps/harness-dry-run's gh.
@@ -444,9 +541,10 @@ rec {
     mkTarget = seconds: (mkCodegen seconds).mkTarget;
     inherit wakeSleep;
     inherit (agents) foldTargets homePathPattern;
+    inherit mkRows;
     profile = factoryProfile;
     settings = lib.recursiveUpdate settings.base factoryExtraSettings;
-    roleSources = factoryAgentSources;
+    roles = factoryRoles;
     deny = import ./deny.nix;
     inherit mkRelay mkChief telemetryEnv;
     withListener = hookSettings.withListener (lib.getExe listener);
@@ -461,18 +559,29 @@ rec {
     claude-kategory = kategory;
   };
 
-  # checks.probe-agents-hooks and its `--live` runner: see hooks/contract.
-  hookContract =
-    let
-      contract = import ./hooks/contract { inherit pkgs claude-code; };
-    in
-    {
-      check = contract.check {
-        inherit (agents.hooks) vocabulary;
-        inherit (agents) state;
-      };
-      inherit (contract) runner;
+  # What every role, lead and skill receives from the real client (`captures`),
+  # what of that is known to be off (`expected`) and the client's own text
+  # (`records`): see hooks/contract.
+  delivery = {
+    captures = contract.captures {
+      inherit (agents) leads fuelSkills foldTargets;
+      inherit (agents.manifest [ flavors ]) installed;
+      roleSources = factoryAgentSources;
+      inherit kategory;
+      factory = factory.wrapper;
     };
+    inherit (contract) expected records;
+  };
+
+  # checks.probe-agents-hooks and its `--live` runner: see hooks/contract.
+  hookContract = {
+    check = contract.check {
+      inherit (delivery) captures;
+      inherit (agents.hooks) vocabulary;
+      inherit (agents) state;
+    };
+    inherit (contract) runner;
+  };
 
   # The wrapper's fragment list, which load.bats reads, for
   # `shell-script-tests`.
@@ -499,9 +608,9 @@ rec {
   # config-check.nix.
   check =
     let
-      flavors = packages ++ [ factory.wrapper ];
+      checked = map (entry: entry.wrapper) wrappers;
       # Each flavor's lead instructions, by flavor name.
-      leads = lib.listToAttrs (map (flavor: lib.nameValuePair flavor.name flavor.instructions) flavors);
+      leads = lib.listToAttrs (map (flavor: lib.nameValuePair flavor.name flavor.instructions) checked);
       config = import ./config-check.nix {
         inherit pkgs lib;
         inherit (agents.skills) frontmatter;
@@ -514,9 +623,8 @@ rec {
         inherit agentSources factoryAgentSources;
         inherit wakeSleep;
         flavorSettings = lib.listToAttrs (
-          map (flavor: lib.nameValuePair flavor.name flavor.settingsFile) flavors
+          map (flavor: lib.nameValuePair flavor.name flavor.settingsFile) checked
         );
-        flavorInstructions = leads;
         roleSkills = lib.concatMap (role: role.skills) (lib.attrValues agents.roles);
         sizes = [
           # A role counts at its largest, the factory's render.
@@ -526,7 +634,7 @@ rec {
             repoInstructions = ../../CLAUDE.md;
           })
           (budget.sizes {
-            inherit flavors;
+            flavors = checked;
             agentSources = factoryAgentSources;
           })
         ];

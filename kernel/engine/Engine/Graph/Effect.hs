@@ -11,7 +11,6 @@ collects the effects from its structure, and a
 module Engine.Graph.Effect (
     Eff (..),
     Handler (..),
-    Waiting (..),
     OpOf (..),
     Op,
     OpVal,
@@ -31,6 +30,7 @@ import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Type.Bool (type (||))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import GHC.TypeError (ErrorMessage (..), TypeError)
 import GHC.TypeLits (KnownSymbol, Symbol, symbolVal)
 
@@ -56,10 +56,6 @@ data Handler (eff :: Eff) where
     AwaitHandler :: Handler AwaitE
 
 deriving stock instance Show (Handler eff)
-
--- | What a run with no wakes of its own hands up for a run above to wait on.
-data Waiting = Ci | Merge
-    deriving stock (Eq, Show, Enum, Bounded)
 
 {- | An operation a step raises: one declaration at two levels, like
 'Engine.Graph.Ty.TyOf'. A step's 'Op's are its type; the advice and the

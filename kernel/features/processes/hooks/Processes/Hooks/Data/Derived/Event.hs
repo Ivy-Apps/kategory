@@ -38,7 +38,7 @@ hand-back and a stop what the agent's own requests got back.
 data HookEvent
     = SessionStart Call Opened
     | {- | The tool's call, its input, a spawn's model and its provider
-      ('spawnModel'), what a hand-back's requests got back (none reported
+      ('Processes.Hooks.View.Event.spawnModel'), what a hand-back's requests got back (none reported
       for any other tool), who made the call, and whether a hook before
       this one denied it.
       -}
@@ -78,7 +78,7 @@ data HookEvent
     | {- | The caller's session ended, and why, with the most context one of
       its main agent's requests sent, when the harness reports it.
       -}
-      SessionEnded Call SessionEndReason (Maybe Natural)
+      SessionEnd Call SessionEndReason (Maybe Natural)
     | {- | The caller's tool call was blocked: the call as the agent asked for
       it, one of its blockers, and that blocker's own text. A call several
       block is one event for each.
@@ -95,7 +95,7 @@ callOf = \case
     PromptExpansion call _ _ -> call
     AgentStop call _ _ _ _ _ -> call
     AgentError call _ _ -> call
-    SessionEnded call _ _ -> call
+    SessionEnd call _ _ -> call
     ToolDenied call _ _ _ _ -> call
 
 {- | The model requests an agent's stop reported, and how many of its items
@@ -114,7 +114,7 @@ eventName = \case
     PromptExpansion {} -> "promptExpansion"
     AgentStop {} -> "agentStop"
     AgentError {} -> "agentError"
-    SessionEnded {} -> "sessionEnded"
+    SessionEnd {} -> "sessionEnded"
     ToolDenied {} -> "toolDenied"
 
 {- | A payload's text values, by key. A key left out and one whose value is no

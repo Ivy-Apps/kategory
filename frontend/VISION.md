@@ -150,7 +150,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   Context is chosen by ROI: a built-in for a tool or a platform the task never touches costs tokens and gives nothing.
   Instructions are small fragments that compose, so a role is built from the pieces its job needs.
   Split a fragment when two roles need different parts of it, never ahead of that.
-  The goal: every role that writes or reviews code gets the code rules, and the researcher, which only finds facts, does not.
+  Every role that writes or reviews code gets the code rules, and the researcher, which only finds facts, does not.
   The goal: the kernel adds a reference itself when it can tell it is needed, logs what agents load, and we trim by that.
   The goal: a committed snapshot pins the exact context the build gives each role and lead.
   A change to it is then a visible diff, never an accident, and one command prints the full text for a person to read.
@@ -235,7 +235,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
 - **Flows compose lawfully** *(law)*: flows are terms built from small flows, and every rule of the algebra has a test.
   Example: the engineer flow is six blocks in series. (ADR 0020, `Flows/Engineer/Logic/Flow.hs`)
 - **Authority is code** *(law)*: who answers each kind of question is a table in the kernel, not a sentence in a prompt.
-  Example: a worker's Design question climbs to its lead. (`Facts/Questions/Data/Stored/Question.hs`)
+  Example: a worker's Design question climbs to its lead. (`Facts/Questions/Logic/Authority.hs`)
 - **Nothing waits silently** *(law)*: every wait is named, and a loop that repeats itself becomes a question.
   Example: `state next` prints `AWAIT ci <PR>`. (`App/Next.hs`)
 - **No agent stays stuck** *(law)*: a lead that falls silent is woken within 30 minutes and runs `state next`.
@@ -264,7 +264,7 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
 | Bounded | every loop is bounded between overrides: every cap the kernel counts refuses the spend past it; a higher Fuel never allows less | every loop is bounded | `Engine/Graph/Meter.hs`, `kernel/shared/tests/Shared/Stored/FuelSpec.hs` |
 | Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself; no agent picks | Fuel is the only dial | `kernel/app/tests/App/NextSpec.hs` `fuel_is_the_only_dial`, `kernel/app/tests/App/Shell/MainSpec.hs` "leaves no skip to the agent" |
 | Lawful composition | `Id :> f = f = f :> Id`; `Loop n f = Catch (f :> Loop n f)` | flows compose lawfully | `kernel/app/tests/App/CategoryLawsSpec.hs` |
-| Authority as code | `authority :: Rung -> Kind -> Rule`, total | authority is code | `Facts/Questions/Data/Stored/Question.hs` |
+| Authority as code | `authority :: Rung -> Kind -> Rule`, total | authority is code | `Facts/Questions/Logic/Authority.hs` |
 | Nothing waits silently | every state has an edge out; the same problems two rounds running become a question | nothing waits silently | `Engine/Graph/Graph.hs`, `Run/Fold.hs`, `hooks/guards/wait-guard/` |
 
 ## Architecture

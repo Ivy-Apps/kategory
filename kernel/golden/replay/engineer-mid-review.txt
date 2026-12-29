@@ -18,8 +18,15 @@ ASK Stuck the fix loop repeats row 1, The API returns 404 not met: go on, change
   Re-reviews: 2 of 6 used, 4 left
 
 == state resume
-Your context size prints right below this packet.
 resume run 00010203 (engineer), active at fix, fuel balanced
+take over: state init --resume 00010203   (takes run 00010203 over, binds this session)
+
+where:
+  worktree: /work   repo: none
+  pr: https://github.com/o/r/pull/1
+  notes dir: /notes
+goal: none - log it: state record instructed goal '<the user's request, word for word>'
+live state (not in the log): gh pr checks https://github.com/o/r/pull/1; gh pr view https://github.com/o/r/pull/1 --json mergeable
 
 Your Fuel rows at Balanced:
 
@@ -42,24 +49,15 @@ Your Fuel rows at Balanced:
 | Successors per slice | up to 6 |
 | Full review of a fix to | data model, auth |
 
-take over: state init --resume 00010203   (takes run 00010203 over, binds this session)
-
-core [1.0]: printed below, ~79 tok
-goal: none - log it: state record instructed goal '<the user's request, word for word>'
-where:
-  worktree: /work   repo: none
-  pr: https://github.com/o/r/pull/1
-  notes dir: /notes
-live state (not in the log): gh pr checks https://github.com/o/r/pull/1; gh pr view https://github.com/o/r/pull/1 --json mergeable
-
 useful [0.5]: load on demand
-  plan.md  ~2  state artifact show 00010203:10
+  plan.md  ~2  state show 00010203:10
 
 archive [0.0]: 0 items and 31 events, ~1.9k tok
   state dump 00010203
 
 How to load:
-- Read every core item now: ~79 tok, against a soft budget of ~10k tok.
+- Core is ~79 tok.
+- Load a core item now when only its load command or URL is above.
 - Load a useful item when your task touches its topic.
 - BIG = over ~10k tok: read its digest, or have a researcher make one
   and register it with `state artifact <path> --kind research --label digest --from <seq> --tier useful`.

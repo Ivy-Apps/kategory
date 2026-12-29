@@ -1,7 +1,7 @@
 {- | A run's artifacts: the files and URLs it registers, so a fresh agent
 resumes from them. A file is named by its absolute path and the SHA-256 and
 size of the bytes read (the OCI descriptor's digest and size); its bytes are
-kept as a 'Blob' when 'snapshotted'. A URL is an RFC 3986 absolute URI. Each
+kept as a 'Shared.Artifact.Blob' when 'snapshotted'. A URL is an RFC 3986 absolute URI. Each
 location has its own kinds, so a kind that fits no location cannot be built.
 -}
 module Shared.Stored.Artifact (
@@ -16,47 +16,37 @@ module Shared.Stored.Artifact (
     absPath,
     absPathText,
     pathText,
+    fileName,
     pathComponent,
     Uri,
     parseUri,
     uriText,
     uriRule,
     Sha256,
-    sha256Of,
+    sha256OfHash,
     parseSha256,
     sha256Text,
     digestText,
     Size (..),
-    sizeOf,
     cap,
     snapshotted,
     keepsContent,
-    Blob (..),
-    blobKey,
-    Snapshot (..),
-    register,
-    Contents (..),
     newest,
-    resnapshot,
-    blobsOf,
-    blobsByKey,
     originRepo,
 ) where
 
 import Control.Monad (guard)
-import Crypto.Hash.SHA256 qualified as SHA256
-import Data.ByteString (ByteString)
-import Data.ByteString qualified as ByteString
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Word (Word8)
 import Network.URI (parseAbsoluteURI)
 import Numeric.Natural (Natural)
 import Shared.Stored.StepArtifact (Repo, lowerHex, parseRepo)
 import Shared.Stored.Words (hexText)
-import System.FilePath (isAbsolute, normalise)
+import System.FilePath (isAbsolute, normalise, takeFileName)
 
 -- | What a run registered: a file, or a URL, each with a kind of its own.
 data Artifact = File FileArtifact | Url UrlKind Uri
@@ -137,6 +127,10 @@ absPathText (AbsPath path) = path
 pathText :: AbsPath -> Text
 pathText = Text.pack . absPathText
 
+-- | A file's name alone, without its folders.
+fileName :: FileArtifact -> Text
+fileName file = Text.pack (takeFileName (absPathText file.ref.path))
+
 {- | The text as one path component, 'Nothing' when it would name another
 directory: empty, @.@, @..@, or holding a @/@ or NUL. A path built from it
 stays in the directory it is joined to.
@@ -169,13 +163,14 @@ uriRule :: Text
 uriRule = "an absolute URI (RFC 3986 4.3), no #fragment"
 
 {- | A SHA-256 digest (FIPS 180-4) as 64 lowercase hex: the OCI digest
-without its @sha256:@ prefix, and the key of a 'Blob'.
+without its @sha256:@ prefix, and the key of a 'Shared.Artifact.Blob'.
 -}
 newtype Sha256 = Sha256 Text
     deriving stock (Eq, Ord, Show)
 
-sha256Of :: ByteString -> Sha256
-sha256Of = Sha256 . hexText . ByteString.unpack . SHA256.hash
+-- | The digest these bytes are: the 32 a SHA-256 hash gives.
+sha256OfHash :: [Word8] -> Sha256
+sha256OfHash = Sha256 . hexText
 
 -- | A digest as the log and the store spell it: 64 lowercase hex, nothing else.
 parseSha256 :: Text -> Maybe Sha256
@@ -192,10 +187,9 @@ digestText key = "sha256:" <> sha256Text key
 newtype Size = Size {bytes :: Natural}
     deriving stock (Eq, Ord, Show)
 
-sizeOf :: ByteString -> Size
-sizeOf = Size . fromIntegral . ByteString.length
-
--- | The most bytes a file's 'Blob' keeps, 1 MiB: a larger file is registered by its digest alone.
+{- | The most bytes a file's 'Shared.Artifact.Blob' keeps, 1 MiB: a larger
+file is registered by its digest alone.
+-}
 cap :: Size
 cap = Size 1048576
 
@@ -222,73 +216,12 @@ keepsContent = \case
     Download -> True
     OtherFile -> True
 
--- | A file's bytes as the store keeps them, once per content.
-newtype Blob = Blob ByteString
-    deriving stock (Eq, Show)
-
--- | The key a blob is stored under: the digest of its bytes, never given apart from them.
-blobKey :: Blob -> Sha256
-blobKey (Blob bytes) = sha256Of bytes
-
--- | A file registered from the bytes read: its artifact, and its blob when 'snapshotted'.
-data Snapshot = Snapshot {file :: FileArtifact, blob :: Maybe Blob}
-    deriving stock (Eq, Show)
-
-register :: FileKind -> AbsPath -> ByteString -> Snapshot
-register kind path bytes =
-    Snapshot
-        { file = FileArtifact {kind, ref = FileRef {path, sha256 = sha256Of bytes, size}}
-        , blob = if snapshotted kind size then Just (Blob bytes) else Nothing
-        }
-  where
-    size = sizeOf bytes
-
--- | A file's bytes, read once, or none: it is gone or may not be read.
-data Contents = Readable ByteString | Unreadable
-    deriving stock (Eq, Show)
-
 {- | The newest file artifact of each path, with its seq, of these artifacts
-oldest first, each with its seq: what 'resnapshot' reads again.
+oldest first, each with its seq: what 'Shared.Artifact.resnapshot' reads again.
 -}
 newest :: [(Natural, Artifact)] -> Map AbsPath (Natural, FileArtifact)
 newest artifacts =
     Map.fromList [(file.ref.path, (n, file)) | (n, File file) <- artifacts]
-
-{- | The files to register again, from the newest artifact of each path and
-its bytes read now: one whose bytes changed, and the paths that could not be
-read, which are skipped. A file whose bytes are the same, or one whose kind
-never keeps its bytes (a transcript), adds nothing. Idempotent: run again on
-its own output with the same bytes, it adds nothing.
--}
-resnapshot :: [(FileArtifact, Contents)] -> ([Snapshot], [AbsPath])
-resnapshot files =
-    ( [ fresh
-      | (artifact, Readable bytes) <- kept
-      , let fresh = register artifact.kind artifact.ref.path bytes
-      , fresh.file.ref.sha256 /= artifact.ref.sha256
-      ]
-    , [artifact.ref.path | (artifact, Unreadable) <- kept]
-    )
-  where
-    kept = [file | file@(artifact, _) <- files, keepsContent artifact.kind]
-
-{- | The blobs these artifacts register, from the bytes read for them: one
-per 'snapshotted' file whose digest a read has. A file read that no artifact
-names, or an artifact over the cap, adds none.
--}
-blobsOf :: [ByteString] -> [Artifact] -> [Blob]
-blobsOf bytesRead artifacts =
-    [ blob
-    | File file <- artifacts
-    , snapshotted file.kind file.ref.size
-    , Just blob <- [Map.lookup file.ref.sha256 byKey]
-    ]
-  where
-    byKey = blobsByKey bytesRead
-
--- | The bytes read, each a blob under its key.
-blobsByKey :: [ByteString] -> Map Sha256 Blob
-blobsByKey bytesRead = Map.fromList [(blobKey blob, blob) | blob <- map Blob bytesRead]
 
 {- | The GitHub repo of a git remote's URL, as @git remote get-url@ prints
 it: @ssh://@, @http://@ or @https://@ (a port allowed), or scp's

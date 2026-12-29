@@ -20,21 +20,16 @@ import Engine.Run.Stored.Event (EngineEvent (WorktreeMoved))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
-import Facts.Delivery.Api (Readiness (..))
-import Facts.Delivery.Data.Stored.Step.Ship (Sing (SimplifyPR))
-import Facts.Questions.Api (Question (qid), QuestionEvent (Asked))
-import Facts.Questions.Data.Stored.Asking (Asking (..))
-import Facts.Questions.View.Lines qualified as Ask (replyNote)
+import Facts.Delivery.Api (Readiness (..), Sing (SimplifyPR))
+import Facts.Questions.Api (Asking (..), Question (qid), QuestionEvent (Asked))
+import Facts.Questions.Api qualified as Ask (replyNote)
 import Facts.Workgraph.Api (
     WorkgraphEvent (HandedBack, Spawned, Spawning, TaskHead),
  )
 import Hedgehog (cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Hooks.Data.Stored.Observation (
-    ErrorKind (..),
-    Observation (..),
- )
+import Processes.Hooks.Api (ErrorKind (..), Observation (..))
 import Run.Event (
     Envelope (..),
     Event (Observed, OfEngine, OfQuestion, OfWorkgraph),
@@ -60,6 +55,7 @@ import Shared.Stored.StepArtifact (
     shellPath,
  )
 import Shared.Stored.Words (timeText, tshow)
+import Shared.Testlib.Doubles.Console (Stdout (..))
 import Shared.Testlib.Spelled (absolutePath, epicNamed)
 import Shared.Testlib.TaskFixtures (plainTask, roundTask, taskAddArgs)
 import System.FilePath ((</>))
@@ -248,9 +244,10 @@ spec = describe "state over the doubles" $ do
                 done <- called world ["next"]
 
                 transcript `shouldBe` balancedTranscript
-                take 5 done
+                take 6 done
                     `shouldBe` [ "DONE " <> prUrl
                                , "  at the end: the flow is done"
+                               , "  title the run: state record title \"<words>\""
                                , "  fuel: balanced"
                                , "  changed lines: 1"
                                , "  PR: " <> prUrl <> " (draft)"
@@ -560,6 +557,16 @@ spec = describe "state over the doubles" $ do
                         `shouldRefuseWith` [ "state record: await_ci.green - no such arrow out of simplify_pr"
                                            , "fix: state record simplify_pr.done"
                                            ]
+
+            describe "with two faults at once, a skip tells" $
+                it "the Fuel that does not take it, before the run's stop" $ \world -> do
+                    _ <- drive world [Record ["fuel.set", "balanced"]]
+                    stopRun world
+
+                    refused <- state world ["record", "skip_derisk.skip"]
+
+                    refused
+                        `shouldRefuseSaying` "state record: the skip - this Fuel never skips the block"
 
             it "appends the event and prints it with where the run is now" $ \world -> do
                 _ <- startedRun world
@@ -973,7 +980,7 @@ spec = describe "state over the doubles" $ do
 
                     take 1 resumed `shouldBe` ["resumed " <> run]
                     loggedEvents world `gainedSince` stopped
-                        `shouldReturn` ["reopened"]
+                        `shouldReturn` ["reopened", "taken_over", "last_page_out"]
                     take 1 after `shouldBe` take 1 going
 
             it "brings a stopped run's pending, forwarded and parked questions back" $ \world -> do
@@ -2342,6 +2349,18 @@ spec = describe "state over the doubles" $ do
                                             ("state hook resume: " <> said <> "\nfix: " <> fix <> "\n")
                                        )
 
+        describe "a stdout on a full disk" $
+            it "fails the call, exit 1 with why, and keeps the run it logged first" $ \world -> do
+                modifyIORef' world (\w -> w {stdoutTo = ToFullDisk})
+
+                started <- state world ["init", "--notes", Text.pack notes]
+
+                (started.code, started.out) `shouldBe` (1, [])
+                started.err `shouldSatisfy` any ("resource exhausted" `Text.isInfixOf`)
+                modifyIORef' world (\w -> w {stdoutTo = ToFile})
+                shown <- state world ["show"]
+                shown.code `shouldBe` 0
+
         describe "render" $ do
             it "prints a block of the flow without a run" $ \world -> do
                 ran <- state world ["render", "stop-rule"]
@@ -2456,11 +2475,6 @@ finishedRun world = drive world lowPath *> runOf world
 -- | A usage limit stops the lead, a minute after the log's last line.
 usageLimited :: [EventRow] -> [EventRow]
 usageLimited = appendEventAfter 60 . Observed $ AgentErrored Main RateLimited "limit"
-
--- | The init of task @t1@'s child run in @/child@, with these flags, under this parent.
-childInit :: [Text] -> Text -> [Text]
-childInit flags parent =
-    ["init", "--notes", "/child"] <> flags <> ["--parent", parent, "--task", "t1"]
 
 {- | The child run of task @t1@ in @/child@, its parent a 10x at its fan-out;
 later calls run in the child's worktree. The child's id.

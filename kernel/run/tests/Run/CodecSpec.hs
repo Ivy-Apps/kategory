@@ -22,10 +22,11 @@ import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
 import Data.Time (UTCTime (..), fromGregorian)
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..), scopePath, unqualify)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Flow (scopePath, unqualify)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Run.Codec (
     causeText,
     handoverReasonText,
@@ -125,6 +126,7 @@ import Facts.Review.Api (
     Hunk (..),
     Lane (..),
     Location (..),
+    LockedReviewer (..),
     Outcome (..),
     Placed (..),
     Repair (..),
@@ -158,6 +160,7 @@ import Facts.Review.Api qualified as Conversation (
     Association (..),
     Author (..),
     BotComment (..),
+    Conversation (..),
     Reason (..),
     Visibility (..),
  )
@@ -171,10 +174,6 @@ import Facts.Review.Api qualified as Verification (
     fixVerdictCaseText,
     verificationCaseText,
  )
-import Facts.Review.Data.Stored.Conversation qualified as Conversation (
-    Conversation (..),
- )
-import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..))
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
@@ -209,6 +208,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Chief.Data.Stored.Event qualified as Chief
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..), refusalCaseText)
+import Processes.Handover.Data.Stored.Handout (Handout (..))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),
@@ -275,6 +275,7 @@ import Run.Testlib.Outcomes (pickOf)
 import Run.Testlib.Payload.Fixtures (dropping, retiring)
 import Run.Testlib.RunGen (securityScope)
 import Run.Testlib.SessionGen (genStart, launchIn, runLabels)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -283,10 +284,10 @@ import Shared.Stored.Artifact (
     Size (..),
     UrlKind (Pr),
     fileKindText,
-    sha256Of,
     urlKindText,
  )
 import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
+import Shared.Stored.Codec (repeatedKeys)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (..),
@@ -294,7 +295,6 @@ import Shared.Stored.FlowName (
     flowText,
  )
 import Shared.Stored.Fuel (Fuel (..), fuelName)
-import Shared.Stored.IJson (repeatedKeys)
 import Shared.Stored.Id (
     AgentId (..),
     Digest (..),
@@ -374,7 +374,7 @@ import Test.Hspec (
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
-spec = describe "Run.EventCodec" $ do
+spec = describe "Run.Codec" $ do
     -- Enough cases that every event type, about 30, is drawn some 30 times.
     modifyMaxSuccess (const 1000) $ do
         it "envelope_row_round_trips: every event type's row decodes to it" . hedgehog $ do
@@ -2572,6 +2572,11 @@ eventGoldens =
         :| map (SelfResumed . RelayRefused) [FinishedRun ..]
     , SelfResumed PredecessorEnded :| []
     , SelfResumed Revived :| []
+    , HandedOut TakenOver :| []
+    , HandedOut PageOut :| []
+    , HandedOut PageRefused :| []
+    , HandedOut LastPageOut :| []
+    , OfEngine (Titled (oneLine "Add the title event")) :| []
     , Chief
         ( Chief.ItemsShown
             ( Chief.Shown
@@ -2824,7 +2829,7 @@ eventGoldens =
                 , Review.Performance
                 , Review.Design
                 , Review.Rule (Review.path ".claude/rules/haskell.md")
-                , Review.Tests
+                , Review.TestGap
                 , Review.Other
                 ]
            ]

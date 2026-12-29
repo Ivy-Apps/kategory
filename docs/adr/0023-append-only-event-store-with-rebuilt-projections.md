@@ -167,23 +167,36 @@ usage, projections --best row, its run--> v_usage                a view, resolve
     table (such as `Engine/Store/EventRow.hs`), the shared DDL and triggers
     (`Engine/Store/Table.hs`), the alias table and upcasters
     (`Engine/Store/Upcast.hs`), the pure mapping between events and rows
-    (`Run/EventCodec.hs`), and the projections' and reports' rows.
+    (`Run/Codec.hs`, which joins each owner's `Data/Stored/Codec`), and the
+    projections' and reports' rows. A projection's rows are in the `View/Table`
+    of the fact they show, or in `App/Store/` when they show the whole run.
+    `App/Projections.hs` joins them.
   - `Engine/Store/Effects/Impl/` runs SQL on rows. It holds no row type and
     no mapping.
 
-  `ArchitectureSpec` holds the rule, as it holds the kernel's other
-  layers. Every mapping is pure, so round trips are property tests with
+  Deslop's `the-store-knows-no-run` holds the store's imports, `Upcast` left
+  out. `ArchitectureSpec` holds that `Effects/Impl/` declares no row type.
+  Every mapping is pure, so round trips are property tests with
   no database.
-- **Reading out never decodes a payload, but for one report.**
+- **Reading out never decodes a payload, but for one report, the search and `state show`.**
   - `state dump <run>` prints the raw rows: JSON Lines, one object per
     `events` row, every column but `position` a key and `data` as stored.
     `position` is SQLite's rowid alias, store-internal append order. The
-    kernel reads it only to tell which runs moved since a read, never in a
-    fold. So dump never fails on a row.
+    kernel reads it only to tell which runs moved since a read, and to list
+    a search's rows in order, never in a fold. So dump never fails on a row.
   - `state sql "<select>"` and `state report` read on a second,
     read-only connection that can neither write nor attach a database.
     `state report review` is the exception: a verdict is a fold's answer, so
     it replays the log of one review run and fails when it cannot read it.
+  - `state show --find` is the other exception: a run's texts are in its
+    payloads. It decodes the events that hold texts, and replays the runs it
+    lists for their status. It skips and counts a run it cannot read, so it
+    never fails on a row. It ranks the texts in a full-text index of an
+    in-memory database of its own, so neither they nor the words touch the
+    disk.
+  - `state show <run>` and its parts are the last exception: they decode the
+    whole log of one run, and refuse a run with a row they cannot read. A log
+    that no longer replays still prints, its status told as far as it goes.
   - The self-improve analyzer opens the store read-only.
 
 The log laws and their tests:

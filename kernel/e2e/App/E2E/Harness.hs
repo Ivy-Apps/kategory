@@ -10,6 +10,8 @@ module App.E2E.Harness (
     stateIn,
     hook,
     called,
+    pagesFrom,
+    followedPages,
     ruleOn,
     hooked,
     sessionStart,
@@ -44,6 +46,8 @@ module App.E2E.Harness (
     leadCalled,
     boundGoalRun,
     resumedBy,
+    resumedAs,
+    shellDone,
     commandInput,
     calledShell,
     loggedTypes,
@@ -53,12 +57,6 @@ module App.E2E.Harness (
     runOf,
     sqlLoaded,
     storeOf,
-    appendByHand,
-    replaceByHand,
-    storedRows,
-    OlderEvent (..),
-    olderOf,
-    olderEvent,
     shouldReturnContaining,
     ranIn,
     typed,
@@ -99,7 +97,8 @@ module App.E2E.Harness (
     keysUrl,
 ) where
 
-import App.Testlib.World (ready)
+import App.E2E.Testlib.StoreRows (storedRows)
+import App.Testlib.World (nextPage, ready)
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson qualified as Aeson
@@ -110,12 +109,8 @@ import Data.Foldable (for_)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Database.SQLite.Simple qualified as SQLite
-import Processes.Chief.Logic.LiveSessions (
-    Activity (..),
-    LiveSession (..),
-    LiveSessions (..),
- )
+import Data.Text.IO qualified as TextIO
+import Processes.Chief.Api (Activity (..), LiveSession (..), LiveSessions (..))
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.Id (SessionId (..))
@@ -130,7 +125,8 @@ import System.Directory (
 import System.Environment (getEnv, getEnvironment)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
-import System.IO.Temp (withSystemTempDirectory)
+import System.IO (hClose)
+import System.IO.Temp (withSystemTempDirectory, withSystemTempFile)
 import System.Process (CreateProcess (..), proc, readCreateProcessWithExitCode)
 import Test.Hspec (
     Spec,
@@ -163,22 +159,36 @@ would cost each call ~4ms.
 -}
 stateIn :: FilePath -> Repo -> String -> [String] -> IO Ran
 stateIn bin repo stdin argv =
-    ranOf
-        <$> readCreateProcessWithExitCode
-            (proc bin ("--store-durability" : "unsynced" : argv))
-                { cwd = Just repo.work
-                , env = Just repo.env
-                }
-            stdin
+    ranToFile
+        repo.work
+        repo.env
+        stdin
+        bin
+        ("--store-durability" : "unsynced" : argv)
 
--- | What the process's exit code and output say of the call.
-ranOf :: (ExitCode, String, String) -> Ran
-ranOf (exit, out, err) = Ran code (linesOf out) (linesOf err)
+{- | A program run in this directory and environment, fed this stdin. Its stdout
+is a file, as an agent's shell tool often gives one: @state@ tells a pipe apart.
+The shell opens it, as 'readCreateProcessWithExitCode' makes every stream a pipe.
+-}
+ranToFile ::
+    FilePath -> [(String, String)] -> String -> FilePath -> [String] -> IO Ran
+ranToFile dir env stdin program argv =
+    withSystemTempFile "stdout" $ \file handle -> do
+        hClose handle
+        sh <- shPath
+        (exit, _, err) <-
+            readCreateProcessWithExitCode
+                (proc sh (["-c", "exec \"$@\" >\"$0\"", file, program] <> argv))
+                    { cwd = Just dir
+                    , env = Just env
+                    }
+                stdin
+        out <- TextIO.readFile file
+        pure (Ran (codeOf exit) (Text.lines out) (Text.lines (Text.pack err)))
   where
-    code = case exit of
+    codeOf = \case
         ExitSuccess -> 0
         ExitFailure n -> n
-    linesOf = Text.lines . Text.pack
 
 -- | One @state-hook <name>@ call, fed the hook event on stdin.
 hook :: FilePath -> Repo -> String -> String -> IO Ran
@@ -187,6 +197,20 @@ hook bin repo name stdin = stateIn bin repo stdin [name]
 -- | What a @state@ call that must succeed printed.
 called :: FilePath -> Repo -> [String] -> IO [Text]
 called bin repo = succeeded <=< state bin repo
+
+-- | What this call prints, then what each command under a page prints ('followedPages').
+pagesFrom :: FilePath -> Repo -> [String] -> IO [[Text]]
+pagesFrom bin repo =
+    followedPages (succeeded <=< shellLine bin repo) <=< called bin repo
+
+{- | This output, then what this shell prints for the line that ends each page, up
+to the last page. A takeover's last page has such a line too, so its step is last.
+-}
+followedPages :: (Text -> IO [Text]) -> [Text] -> IO [[Text]]
+followedPages shell page =
+    (page :) <$> case nextPage page of
+        [] -> pure []
+        _ -> followedPages shell =<< shell (last page)
 
 -- | What this hook, which must succeed, printed on the event.
 hooked :: FilePath -> Repo -> String -> String -> IO [Text]
@@ -290,7 +314,7 @@ spanEvents = eventsOf ["span_started", "span_ended"]
 -- | The run's events of these types, each its type and payload, in log order.
 eventsOf :: [Text] -> Repo -> Text -> IO [(Text, Value)]
 eventsOf kinds repo run = do
-    rows <- storedRows repo run
+    rows <- storedRows (storeOf repo) run
     pure
         [ (kind, payload)
         | (_, _, kind, _, _, _, _, raw) <- rows
@@ -435,14 +459,18 @@ boundGoalRun :: FilePath -> FilePath -> Repo -> IO Text
 boundGoalRun bin hookBin repo =
     leadRun bin hookBin repo ["--goal", "ship the fix"]
 
-{- | @state init --resume@ of this run by this session, bound to it by its
+{- | @state init --resume@ of this run by this session's lead, bound to it by its
 hook: what it printed.
 -}
 resumedBy :: Text -> FilePath -> FilePath -> Repo -> Text -> IO [Text]
-resumedBy session bin hookBin repo run = do
+resumedBy session = resumedAs session Null
+
+-- | 'resumedBy', by this agent of the session.
+resumedAs :: Text -> Value -> FilePath -> FilePath -> Repo -> Text -> IO [Text]
+resumedAs session agent bin hookBin repo run = do
     printed <- called bin repo ["init", "--resume", Text.unpack run]
     let command = "state init --resume " <> Text.unpack run
-    _ <- hooked hookBin repo "bind" (ranShellIn session repo Null command printed)
+    _ <- hooked hookBin repo "bind" (ranShellIn session repo agent command printed)
     pure printed
 
 -- | A shell call's input: its command.
@@ -520,53 +548,6 @@ own, never the user's.
 -}
 storeOf :: Repo -> FilePath
 storeOf repo = repo.root </> ".local" </> "state" </> "state" </> "kernel-v2.db"
-
--- | An event row written by hand, at this seq, as another kernel would write it.
-appendByHand :: Repo -> Text -> Int -> OlderEvent -> IO ()
-appendByHand repo run n (OlderEvent version kind payload) = SQLite.withConnection (storeOf repo) $ \c ->
-    SQLite.execute
-        c
-        "INSERT INTO events (run_id, seq, schema_version, type, time, data) VALUES (?, ?, ?, ?, ?, ?)"
-        (run, n, version, kind, "2025-11-21T00:00:00.000Z" :: Text, payload)
-
-{- | An event row's payload version rewritten by hand, at this seq, as
-another kernel's store would hold it: its append-only trigger dropped first.
--}
-replaceByHand :: Repo -> Text -> Int -> Int -> IO ()
-replaceByHand repo run n version = SQLite.withConnection (storeOf repo) $ \c -> do
-    SQLite.execute_ c "DROP TRIGGER events_no_update"
-    SQLite.execute
-        c
-        "UPDATE events SET schema_version = ? WHERE run_id = ? AND seq = ?"
-        (version, run, n)
-
--- | The run's rows as stored, every column but SQLite's position.
-storedRows ::
-    Repo ->
-    Text ->
-    IO [(Int, Int, Text, Text, Maybe Text, Maybe Text, Maybe Text, Text)]
-storedRows repo run = SQLite.withConnection (storeOf repo) $ \c ->
-    SQLite.query
-        c
-        "SELECT seq, schema_version, type, time, session_id, head_sha, hook_digest, data FROM events WHERE run_id = ? ORDER BY seq"
-        (SQLite.Only run)
-
--- | An event row's payload version, type and data.
-data OlderEvent = OlderEvent Int Text Text
-
--- | The version, type and data of a @state dump@ line.
-olderOf :: Text -> OlderEvent
-olderOf line = case Aeson.decodeStrictText line of
-    Just (Object row)
-        | Just (Number version) <- KeyMap.lookup "schema_version" row
-        , Just (String kind) <- KeyMap.lookup "type" row
-        , Just payload <- KeyMap.lookup "data" row ->
-            OlderEvent (round version) kind (jsonText payload)
-    _ -> error ("not a dump line: " <> Text.unpack line)
-
--- | An event of payload version 2, which this kernel does not read.
-olderEvent :: OlderEvent
-olderEvent = OlderEvent 2 "fuel" "{}"
 
 -- | Each expected entry is in the list.
 shouldReturnContaining :: IO [Text] -> [Text] -> IO ()
@@ -696,17 +677,11 @@ shellLine bin repo line = do
     createDirectoryIfMissing False dir
     writeExecutable (dir </> "state") . unlines $
         ["#!" <> sh, "exec '" <> bin <> "' --store-durability unsynced \"$@\""]
-    ranOf
-        <$> readCreateProcessWithExitCode
-            (proc sh ["-c", Text.unpack line])
-                { cwd = Just repo.work
-                , env =
-                    Just
-                        [ (name, if name == "PATH" then dir <> ":" <> value else value)
-                        | (name, value) <- repo.env
-                        ]
-                }
-            ""
+    let env =
+            [ (name, if name == "PATH" then dir <> ":" <> value else value)
+            | (name, value) <- repo.env
+            ]
+    ranToFile repo.work env "" sh ["-c", Text.unpack line]
 
 -- | A worktree of its own on a new branch, as a child runs in; the repo as seen from it.
 worktree :: Repo -> String -> IO Repo

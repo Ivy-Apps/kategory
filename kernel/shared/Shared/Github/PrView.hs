@@ -20,6 +20,6 @@ names, which needs no branch checked out.
 data PrRef = BranchPr | PrAt Url
     deriving stock (Eq, Show)
 
--- | The fields 'pullRequestOf' reads, as @gh pr view --json@ takes them.
+-- | The fields 'App.Next.pullRequestOf' reads, as @gh pr view --json@ takes them.
 prViewFields :: Text
 prViewFields = "url,baseRefName,baseRefOid,headRefName,isDraft,state"

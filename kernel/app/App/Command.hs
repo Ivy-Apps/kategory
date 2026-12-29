@@ -6,35 +6,19 @@ and every failure in the shape the session analyzer
 -}
 module App.Command (
     Command (..),
-    Relayed (..),
     noReviewedHead,
     NextFormat (..),
     WakeStep (..),
-    ChiefStep (..),
-    Until (seq),
     RunCommand (..),
-    Retrying (..),
-    Location (..),
-    locationOf,
-    BriefPart (..),
     briefCommand,
-    Worked (..),
-    Review (..),
     InitArgs (..),
-    LaunchSite (..),
     Origin (..),
-    defaultFlow,
-    Raise (..),
     Block (..),
     argvText,
     parseCommand,
     parseHook,
     failureText,
     initFix,
-    pathWord,
-    resumeInit,
-    reopenInit,
-    rerunWith,
     initLineOf,
     reviewInitFix,
     untargetedReview,
@@ -45,7 +29,6 @@ module App.Command (
     explainRefusal,
     outsideRunTree,
     sqlRefused,
-    gapSameLine,
     refusalCode,
     explain,
     unknownEvent,
@@ -69,29 +52,20 @@ import App.Record (
     Recordable (..),
     Recording (..),
     capFixes,
-    causeOwnerCommand,
-    causeSettledCommand,
-    concernDropFlag,
-    concernRaiseCommand,
-    depsOf,
     extend,
     extendOption,
-    failedPipe,
-    gapSourceUsage,
     recordCommand,
     recordFix,
-    recordGone,
     recordables,
-    reviewPlanDone,
-    shardDeferCommand,
-    shardDropCommand,
     spawnChildOption,
     stopOption,
-    triageDone,
     usageOf,
  )
 import App.Render (FuelRole, fuelRoleName, fuelRoles)
 import App.ReviewReport qualified as Review
+import App.RunPart (partName)
+import App.ShowTarget (ShowTarget, parseCursorOr, showTarget, targetCommand)
+import App.SqlHelp (relationFix, relationLines)
 import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Control.Monad (guard)
 import Data.Bifunctor (first)
@@ -110,15 +84,11 @@ import Data.Text.Encoding (decodeUtf8')
 import Data.Time (UTCTime)
 import Data.Version (showVersion)
 import Engine.Graph.Flow (
-    AgentRole (..),
-    Name,
     ScopePath,
-    nameText,
     namedState,
     qualify,
     qualifyEvent,
     qualifyText,
-    roleText,
     unqualify,
  )
 import Engine.Graph.Graph (
@@ -136,25 +106,20 @@ import Engine.Graph.Meter (someMeterName)
 import Engine.Graph.Path (unrecorded)
 import Engine.Graph.Step (
     EventName (..),
-    StateName (..),
     eventText,
     handedBackOutcome,
     spawnedOutcome,
-    stateNameText,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (handoverReasonText, reasonText, stopText)
+import Engine.Run.Codec (reasonText, stopText)
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopReason)
-import Engine.Run.Stored.Event (
-    AgentLaunch (AgentLaunch),
-    Note (..),
-    RefusalCode (..),
-    Start (flow),
- )
+import Engine.Run.Stored.Event (Note (..), RefusalCode (..), Start (flow))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
-import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Query (
+    Bounds (..),
     DecisionsForm (..),
     Group,
     Range (..),
@@ -162,31 +127,33 @@ import Engine.Store.Query (
     SqlRefusal (..),
     Window (..),
     groupName,
-    parseBound,
+    parseSince,
+    parseUntil,
     periodName,
     reportName,
  )
-import Facts.Feedback.Api (FeedbackEvent (FedBack))
+import Engine.Store.Search qualified as Search
+import Facts.Feedback.Api (FeedbackEvent)
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Feedback.Api qualified as Feedback
-import Facts.Gaps.Api (GapChange, GapMove)
+import Facts.Gaps.Api (GapChange)
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
 import Facts.Gaps.Api qualified as Gaps
-import Facts.Notes.Api (NoteEvent (Retiered), instructionKindText)
+import Facts.Notes.Api (Location, NoteEvent)
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
+import Facts.Notes.Api qualified as Notes
 import Facts.Questions.Api (
     Above (..),
     Asker (..),
     Asking (..),
-    Basis (..),
     Kind,
-    Proposal (..),
+    Proposal,
     Question (..),
-    Route (..),
+    Raise,
+    Route,
     kindName,
-    replyWords,
  )
 import Facts.Questions.Api qualified as Ask
 import Facts.Questions.Api qualified as Event (QuestionEvent (..))
@@ -198,121 +165,72 @@ import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
     ConcernId,
     GroupCount (..),
-    LineCount (..),
-    ReviewEvent (
-        CauseOwned,
-        FileDeferred,
-        ReviewerDropped,
-        ReviewerMoved,
-        ShardDropped,
-        ShardPlanned
-    ),
+    ReviewEvent (ReviewerMoved),
     ReviewerMove (..),
-    TierRefusal (..),
     Tiered (..),
     Undecided (..),
-    VerifierGroup,
+    concernDropFlag,
     concernIdText,
-    factSwitches,
+    concernRaiseCommand,
     findingIdText,
-    locationText,
-    parseConcernId,
-    parseSlot,
-    pathFromTop,
+    groupOf,
+    slotOf,
     slotText,
-    tierChoices,
-    tieredBy,
-    undecidedText,
  )
-import Facts.Review.Api qualified as Cause
 import Facts.Review.Api qualified as Event (ReviewEvent (..))
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as Roles
 import Facts.Review.Api qualified as Verifier
-import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Workgraph.Api (
     EpicMove (..),
-    Slice (Slice, id, job),
-    SliceJob (..),
+    Retrying (..),
     SliceMove (..),
-    TaskState (Kept),
     WorkgraphEvent (SliceDropped, TaskDropped),
-    taskStateArgs,
  )
+import Facts.Workgraph.Api qualified as Epic
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
+import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Epic qualified as Epic
-import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
-import Options.Applicative.Help.Pretty (fillSep, hang, pretty, vsep)
-import Options.Applicative.NonEmpty (some1)
+import Options.Applicative.Help.Pretty (pretty, vsep)
 import Paths_kategory (version)
-import Processes.Chief.Data.Stored.Event (Handle (..), claimFor)
-import Processes.Chief.Logic.ChiefAdmin qualified as ChiefAdmin
-import Processes.Chief.Logic.ChiefArchive (Ended (..), Ending (..))
-import Processes.Chief.Logic.ChiefMerge (Judged (..))
-import Processes.Chief.Logic.ChiefStart (
-    Ask (Ask),
-    NewAgent (NewAgent),
-    Revive (Revive),
-    Round (Round),
-    leadOf,
-    roleName,
+import Processes.Chief.Api (
+    AnswerMode (..),
+    ChiefStep,
+    Relayed,
+    Typed (..),
+    leadingQuestion,
+    provenAnswer,
+    provenUsage,
+    relayedAnswers,
  )
-import Processes.Chief.Logic.CloseIssue (
-    Closing,
-    Reason (DuplicateOf, Targetless),
-    closing,
-    parseIssueRef,
-    targetlessName,
- )
-import Processes.Chief.Logic.DeadRuns (graceText)
-import Processes.Chief.Logic.Inbox (kindText, printsForChief)
-import Processes.Chief.Logic.Inbox qualified as Kind (Kind (PrMissing))
-import Processes.Chief.Logic.ProvenAnswer (
-    Claim (..),
-    ClaimedSource (..),
-    Picked,
-    parsePicked,
- )
-import Processes.Chief.Logic.Pull.Reads (pollGap)
-import Processes.Chief.Logic.Waiting qualified as Waiting
-import Processes.Chief.View.Inbox qualified as Inbox (help)
-import Processes.Chief.View.Open qualified as Open (help)
-import Processes.Chief.View.RenderActs qualified as Acts (help)
+import Processes.Chief.Api qualified as Chief (chiefInfo)
+import Processes.Handbacks.Api (Worked, failedPipe)
+import Processes.Handbacks.Api qualified as Handbacks
 import Processes.Handover.Api (
+    Cursor,
     EndWait,
-    endWaitName,
-    parseTitle,
-    titleRule,
-    titleText,
+    Handover,
+    LaunchSite,
+    Review,
+    resumeCommand,
  )
-import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Processes.Hooks.Api (HookName, hookName, hookPurpose)
-import Processes.Hooks.Workflows.Listener (
-    Port,
-    defaultPort,
-    parsePort,
-    portRangeText,
-    portText,
- )
+import Processes.Handover.Api qualified as Handover
+import Processes.Hooks.Api (HookName, Port)
+import Processes.Hooks.Api qualified as Hooks
+import Processes.Steps.Api qualified as Steps
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
 import Run.Commands (
-    Slot (..),
-    answerCommand,
-    commented,
     failedHandback,
-    forwardCommand,
-    relayForm,
-    relayOtherForm,
     reopenInit,
     resumeInit,
-    slot,
-    slotName,
+    reviewPlanDone,
+    triageDone,
     voidCommand,
  )
 import Run.Event (
@@ -337,7 +255,6 @@ import Run.Role qualified as Role
 import Run.State (
     Answer (about, given),
     Refusal (..),
-    Retierable (..),
     RunState (..),
  )
 import Run.State qualified as State
@@ -350,29 +267,43 @@ import Run.Strictness (
  )
 import Run.Strictness qualified as Strictness
 import Run.Table (Steps, agentRoles, families, familyOf)
+import Shared.Arguments (
+    flowNamed,
+    freeText,
+    named,
+    oneLine,
+    paragraph,
+    parsedOr,
+    repoOf,
+    runId,
+    sentence,
+    seqOf,
+    sliceIdOf,
+    sub,
+    textArgument,
+    textOption,
+    usage,
+ )
 import Shared.Console (
     Exit (..),
     Failure (..),
     Usage,
+    choose,
     cliPrefs,
     optparseText,
+    refused,
     runCli,
  )
-import Shared.Show (spanText, sqlLoad, sqlText)
-import Shared.Stored.Artifact (
-    AbsPath,
-    FileKind,
-    Uri,
-    UrlKind,
-    absPath,
-    absPathText,
-    fileKindText,
-    parseUri,
-    uriRule,
-    uriText,
-    urlKindText,
+import Shared.FixLine (
+    Slot (..),
+    commented,
+    goOn,
+    override,
+    slot,
+    slotName,
  )
-import Shared.Stored.FilePath (lineText, pathText)
+import Shared.Show (sqlLoad, sqlText)
+import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     ReviewedFlow (..),
@@ -382,54 +313,26 @@ import Shared.Stored.FlowName (
     namedFlowText,
     reviewedFlow,
  )
-import Shared.Stored.Fuel (
-    Fuel,
-    atFuel,
-    choices,
-    fuelName,
-    parseByName,
-    parseByNameAnyCase,
-    parseFuel,
- )
+import Shared.Stored.Fuel (Fuel, atFuel, choices, parseByName)
 import Shared.Stored.Id (
     EventRef (..),
     RunId,
-    ShardId,
     SliceId,
     SpanId (..),
-    eventIdText,
     eventRefText,
-    newShardId,
-    newSliceId,
-    parseEventId,
-    parseEventRef,
-    parseRunId,
-    parseSessionId,
     runIdText,
-    seamsShard,
-    shardIdText,
     sliceIdText,
+    storedLoad,
  )
-import Shared.Stored.Id qualified as Event (SessionId (..))
-import Shared.Stored.Problem (Problem)
-import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, parseQId, qidText)
-import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RequirementId qualified as Requirement (
-    RequirementId,
-    parseRequirementId,
     requirementIdText,
  )
-import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
+import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
-    Base,
     Branch (..),
     EpicName,
-    Label (..),
-    NonBlank,
-    PlanCall (..),
-    PrAddress,
     Repo,
     ReviewTarget (..),
     RunFlow (..),
@@ -438,47 +341,27 @@ import Shared.Stored.StepArtifact (
     Task (..),
     TaskId (..),
     areaText,
-    baseTextForms,
-    epicNameText,
-    judgementText,
-    parseBase,
-    parseEpicName,
-    parseNamesOrNone,
-    parseNonBlank,
-    parsePrAddress,
     parsePrUrl,
-    parseRepo,
     parseSha,
-    planName,
     prUrlRule,
     runFlowName,
     shaRule,
     shellPath,
     shellPathRule,
     taskIdText,
-    topicText,
-    urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
-import Shared.Stored.Text (
-    OneLine,
-    Verbatim,
-    parseOneLine,
-    parseVerbatim,
-    verbatimText,
- )
-import Shared.Stored.Text qualified as Ask (oneLineText)
-import Shared.Stored.Tier (Tier, tierChoice, tierMeaning, tierText)
-import Shared.Stored.Words (parsePositive, tshow)
+import Shared.Stored.Text (OneLine, Verbatim, parseVerbatim)
+import Shared.Stored.Tier (Tier, tierChoice)
+import Shared.Stored.Words (tshow)
 import System.FilePath (dropTrailingPathSeparator, normalise)
-import Text.Read (readMaybe)
 
 data Command
     = Init InitArgs
     | {- | The caller takes the run over: it stays in its logged worktree while
       that folder is still a worktree, and moves here only once it is gone;
-      its lost notes restored, and binds the caller; a stopped run reopened
-      first, saying why (@--reopen@).
+      its lost notes restored, page 1 of its packet printed, and the caller
+      bound; a stopped run reopened first, saying why (@--reopen@).
       -}
       InitResume RunId (Maybe Text)
     | {- | The hand-back on stdin, from this role, of this child run when it
@@ -515,17 +398,18 @@ data Command
       drive between turns, while this blocks inside a subagent's own turn.
       -}
       AwaitResumes
-    | -- | The artifact a run logged at this seq: its bytes, its URL, or why neither.
-      ShowArtifact EventRef
+    | -- | Any run's summary, one of its parts, or one of its lines.
+      ShowStored ShowTarget
     | {- | A file or URL the worktree's run registers, derived from its
       artifact of this seq, and made by the agent of this span, if any, under
       these labels, at this tier.
       -}
       Register (Location FilePath) (Maybe Natural) (Maybe SpanId) (Set RunLabel) Tier
-    | {- | The packet a fresh agent resumes from: of the run named, else the
-      session's or the worktree's, as it was after this line, if one is given.
+    | {- | A page of the packet a fresh agent resumes from, of the run named,
+      else the session's or the worktree's: the page at this cursor, else
+      page 1 of the packet as the log stands.
       -}
-      Resume (Maybe RunId) (Maybe Until)
+      Resume (Maybe RunId) (Maybe Cursor)
     | {- | The gap logged at this line changes, in its own run: a fix
       proposed, fixed, or not to be fixed; or who owns its fix.
       -}
@@ -553,6 +437,8 @@ data Command
       ReportFriction (Maybe UTCTime)
     | -- | What agents decided without the user: every run's as a table, or one tree's as its PR's block.
       ReportDecisions DecisionsForm
+    | -- | The past runs active in this window that hold any of these words, best first.
+      Search (NonEmpty Search.Word) Bounds
     | {- | The report of the review run started last on this PR, in this
       format; its JSON on the head given, when the run stored none.
       -}
@@ -567,68 +453,10 @@ data Command
       -}
       Reviewers Fuel Tiered GroupCount
 
-{- | The packet as it was after the line of this seq (@--until@): a seq
-counts from 1, as the log's first line is its @started@.
--}
-newtype Until = Until {seq :: Natural}
-    deriving stock (Eq, Show)
-
--- | The answers chief writes into the runs that asked.
-data Relayed
-    = -- | The user's: their words, and the reply to each question named, whichever root run asked it.
-      InTheirWords Verbatim (NonEmpty (Waiting.Typed, Reply))
-    | -- | Chief's own, on proof: one question, and the option it picks.
-      OnProof Claim Waiting.Typed Picked
-    deriving stock (Eq, Show)
-
 {- | A sleeper's moves: armed as the lead's turn ends, its polls for a child
 the lead spawned that ended since, then its check.
 -}
 data WakeStep = Arm | Poll | Check
-    deriving stock (Eq, Show)
-
-{- | @state chief@: which run this session leads as chief, read only; an
-agent it launched, logged to that run; an agent's session to start, or the
-admin session; what is open, with the PRs of these repositories too; the wait
-for an item to act on, and the acts on one; the merge of a PR the watch prints
-as approved; an issue to close on GitHub; or a run whose session may end, or
-which one did and how.
--}
-data ChiefStep
-    = CheckChief
-    | LogLaunch AgentLaunch
-    | -- | The run, and the session started for it.
-      LogRevive RunId Event.SessionId (Maybe Handle)
-    | -- | The item the round is for.
-      LogRound Handle
-    | OpenChief [Repo]
-    | -- | What chief did for the user.
-      ListActs
-    | WatchChief
-    | -- | By the handles a watch printed: chief's log tells which items they name.
-      SeeItems (NonEmpty Handle)
-    | TakeItem Handle
-    | TellRun RunId (Maybe Handle) Verbatim
-    | AnswerChief Relayed
-    | MergeChief PrAddress (Maybe Judged)
-    | StartNew NewAgent
-    | StartRound Round
-    | StartRevive Revive
-    | StartAdmin ChiefAdmin.Ask
-    | CloseIssue Closing
-    | ArchiveRun RunId (Maybe Ended)
-    | ArchiveDead
-    deriving stock (Eq, Show)
-
--- | How the wrapper that ended a session names it.
-endingName :: Ending -> Text
-endingName = \case
-    WasGone -> "gone"
-    EndedByInterrupt -> "interrupted"
-    EndedByTerm -> "terminated"
-
--- | How a retry takes the task again: a new child, or the stopped one reopened under its id.
-data Retrying = Afresh | Reopen
     deriving stock (Eq, Show)
 
 -- | A command on the worktree's run, read and written under the log's lock.
@@ -665,37 +493,10 @@ data RunCommand
     | -- | The findings the lead raises from a reviewer's open concern: its finding blocks, as read from stdin.
       RaiseFrom ConcernId Text
 
-{- | Where an artifact is, with a kind that fits it: a URL, or a file at a
-path, as typed until the shell reads it.
--}
-data Location path = AtUrl UrlKind Uri | AtPath FileKind path
-    deriving stock (Eq, Show, Functor, Foldable, Traversable)
-
-{- | Whether a handover's caller saw the index its successor loads, which a
-context handover prints first: a confirmation of the command, no fact of the
-run, so no event stores it.
--}
-data Review
-    = -- | Not seen yet: the command line that confirms it, this argv with @--reviewed@.
-      Unreviewed Text
-    | Reviewed
-    deriving stock (Eq, Show)
-
 {- | What @state next@ prints: its advice's lines, or its ready list
 ("App.Ready") for a spawner.
 -}
 data NextFormat = NextLines | ReadyList
-    deriving stock (Eq, Show)
-
--- | The plan's node a worker's hand-back ends: a slice worker's slice, a reviewer's reviewer, or a verifier's group.
-data Worked
-    = WorkedSlice SliceId
-    | WorkedReviewer Review.Slot
-    | WorkedVerifier VerifierGroup
-    deriving stock (Eq, Show)
-
--- | Where a launcher starts a successor: its tmux session and its platform.
-data LaunchSite = LaunchSite {tmux :: NonBlank, platform :: NonBlank}
     deriving stock (Eq, Show)
 
 {- | A child's flow, when not named, is its parent's fan-out's; a top run's
@@ -722,13 +523,6 @@ of its own or a round as the user's.
 data Origin = FromUser Shape | FromParent Parent | FromCaller Shape
     deriving stock (Eq, Show)
 
--- | A question kept at its kind, or raised to 'Ask.Security' first.
-data Raise = AsAsked | ToSecurity
-    deriving stock (Eq, Show)
-
--- | What @state answer@'s words are: an option chosen, a reply none covers, or why it is parked.
-data AnswerMode = AsChosen | AsOther | AsPark
-
 -- | What @state render@ prints: each a block the skills paste.
 data Block
     = States
@@ -744,9 +538,9 @@ data Block
     deriving stock (Eq, Show, Enum, Bounded)
 
 failureText :: Text -> Failure -> Text
-failureText sub failure =
+failureText subcommand failure =
     "state "
-        <> sub
+        <> subcommand
         <> ": "
         <> failure.what
         <> " - "
@@ -774,16 +568,6 @@ notesInit role =
     "state init --notes \"/tmp/"
         <> Text.intercalate "-" (role : map slotName [OwnerSlot, RepoSlot, SlugSlot])
         <> "/\""
-
--- | A path as a shell line reads it back: bare when it can be, else single-quoted.
-pathWord :: FilePath -> Text
-pathWord path = case shellPath path of
-    Just _ -> Text.pack path
-    Nothing -> quotedWord (Text.pack path)
-
--- | Text as one word of a POSIX shell line: single-quoted, each quote in it escaped.
-quotedWord :: Text -> Text
-quotedWord text = "'" <> Text.replace "'" "'\\''" text <> "'"
 
 -- | The 10x lead's @state init@ line, run in the run directory its skill names.
 tenXInitFix :: Text
@@ -860,11 +644,11 @@ parseCommand steps = \case
         | (scope, local) <- unqualify event ->
             ("record",) <$> runCli (commandInfo steps scope argv) ("record" : local : rest)
     -- The grammar has no option before the subcommand but --help: a parsed argv starts with it.
-    argv@(sub : _) -> (sub,) <$> runCli (commandInfo steps mempty argv) argv
+    argv@(subcommand : _) -> (subcommand,) <$> runCli (commandInfo steps mempty argv) argv
 
 -- | @state-hook <name>@'s argv.
 parseHook :: [Text] -> Either Usage HookName
-parseHook = runCli hookInfo
+parseHook = runCli Hooks.hookInfo
 
 -- | The full usage: every command, then the run's kinds, stop reasons, roles and areas.
 help :: Steps -> Text
@@ -890,21 +674,8 @@ roleFamilies steps =
     Text.unlines
         [roleText member <> " " <> roleText family | (member, family) <- families steps]
 
-hookInfo :: ParserInfo HookName
-hookInfo =
-    Optparse.info
-        ( Optparse.hsubparser (foldMap hookCommand [minBound .. maxBound])
-            <**> Optparse.helper
-        )
-        (Optparse.progDesc "One hook event on stdin, its reply on stdout.")
-  where
-    hookCommand name =
-        Optparse.command
-            (Text.unpack (hookName name))
-            (Optparse.info (pure name) (Optparse.progDesc (Text.unpack (hookPurpose name))))
-
 {- | The grammar, its @record@ events inside the scope their name gave,
-for this argv: a missing @--tier@'s fixes repeat it ('tierOf').
+for this argv: a missing @--tier@'s fixes repeat it ('Notes.noteInfo').
 -}
 commandInfo ::
     Steps -> ScopePath -> [Text] -> ParserInfo (Either Failure Command)
@@ -912,7 +683,7 @@ commandInfo steps scope argv =
     Optparse.info
         ( ( Optparse.hsubparser commands
                 -- Programs call it, so the help every session reads leaves it out.
-                <|> Optparse.hsubparser (Optparse.internal <> chief)
+                <|> Optparse.hsubparser (Optparse.internal <> Optparse.command "chief" chief)
           )
             <**> Optparse.helper
             <**> Optparse.simpleVersioner (showVersion version)
@@ -935,34 +706,9 @@ commandInfo steps scope argv =
                         <> Optparse.footerDoc (Just (vsep (map paragraph recordFooter)))
                     )
                 )
-            , sub "handback" "Record a role's hand-back, read from stdin" $
-                ( \role child worked ->
-                    knownRole steps anyRole role >>= \known ->
-                        HandbackOf known
-                            <$> traverse runId child
-                            <*> traverse ($ known) worked
-                )
-                    <$> textArgument "<role>"
-                    <*> optional
-                        ( textOption
-                            "child"
-                            "<run>"
-                            "the child run handing back, when the hand-back names none"
-                        )
-                    <*> optional
-                        ( (\raw _ -> WorkedSlice <$> sliceIdOf raw)
-                            <$> textOption "slice" "<id>" "the slice its worker worked"
-                            <|> flip reviewerWorked
-                                <$> textOption
-                                    "reviewer"
-                                    "<id>"
-                                    "the reviewer a reviewer worked, when its hand-back hook missed it"
-                            <|> (\raw _ -> WorkedVerifier <$> groupOf raw)
-                                <$> textOption
-                                    "verifier"
-                                    "<group>"
-                                    "the group a verifier checked, when its hand-back hook missed it"
-                        )
+            , Optparse.command
+                "handback"
+                (fmap handbackCommand <$> Handbacks.handbackInfo (knownRole steps anyRole))
             , sub
                 "next"
                 "Print the next action, its facts and the step's task"
@@ -995,8 +741,8 @@ commandInfo steps scope argv =
                 )
             , sub
                 "show"
-                "Print where the run is and what it holds"
-                (pure (Right (OnRun ShowRun)))
+                "Print where the run is and what it holds; with <run>, that run in one page; with a part too, that part in full; with <run:seq>, that line or file in full, exit 3 when a file's bytes were not stored, 4 when there is no such line; with --find, the past runs by words"
+                showOrSearch
             , freeText "override" "Move the run to a state by hand, saying why" $
                 (\target why -> Right (OnRun (Override (StateName target) why)))
                     <$> textArgument "<state>"
@@ -1019,67 +765,12 @@ commandInfo steps scope argv =
                     <*> optional flowOption
                     <*> optional
                         (textOption "role" fuelRoleChoices "whose Fuel rows (fuel only)")
-            , freeText "ask" "Ask a question: the run's, a worker's or a child's" $
-                askOf
-                    <$> textOption "kind" (choices kindName) "the question's kind"
-                    <*> optional
-                        (textOption "from" "<role|run>" "the worker or child run that asked it")
-                    <*> optional
-                        ( textOption
-                            "to"
-                            "user"
-                            "the run's own question, sent up at once: asked of the user, or handed back by a child"
-                        )
-                    <*> labelsOption
-                    <*> sentence "<question>"
-            , sub "rule" "Rule on a question: the answer, why and its cost" $
-                ( \qid strays answer why cost basis weight raise ->
-                    OnRun
-                        <$> ( RuleOn
-                                <$> oneWordEach qid strays
-                                <*> raising raise
-                                <*> ( Proposal
-                                        <$> oneLine answer
-                                        <*> oneLine why
-                                        <*> oneLine cost
-                                        <*> traverse basisOf basis
-                                        <*> pure weight
-                                    )
-                            )
-                )
-                    <$> textArgument "<qid>"
-                    -- The words past an option's one: an unquoted answer, why or cost, refused below.
-                    <*> many (Optparse.strArgument @Text (Optparse.metavar "" <> Optparse.internal))
-                    <*> textOption "answer" (slotName AnswerSlot) "the answer"
-                    <*> textOption "why" (slotName WhySlot) "why it is the answer"
-                    <*> textOption "cost" (slotName CostSlot) "what the answer costs"
-                    <*> optional
-                        ( textOption
-                            "basis"
-                            "<event-id>|obvious:<why>"
-                            "the event that answered it, or why it is obvious"
-                        )
-                    <*> Optparse.flag
-                        Routine
-                        Important
-                        ( Optparse.long "important"
-                            <> Optparse.help "listed first, bold in the PR body"
-                        )
-                    <*> optional raiseOption
-            , sub "retry" "Retry a stopped child's task, printing its brief" $
-                (\task retrying why -> OnRun . Retry (TaskId task) retrying <$> oneLine why)
-                    <$> textArgument "<task>"
-                    <*> Optparse.flag
-                        Afresh
-                        Reopen
-                        ( Optparse.long "reopen"
-                            <> Optparse.help "reopen the stopped child under its id, to go on where it stopped"
-                        )
-                    <*> textOption "why" (slotName WhySlot) "why another try may succeed"
-            , sub "forward" "Forward a question up, to the parent run or the user" $
-                (\qid raise -> OnRun . Forward qid <$> raising raise)
-                    <$> textArgument "<qid>"
-                    <*> optional raiseOption
+            , Optparse.command
+                "ask"
+                (fmap askCommand <$> Ask.askInfo (asker steps (agentRoles steps)))
+            , Optparse.command "rule" (fmap ruleCommand <$> Ask.ruleInfo)
+            , Optparse.command "retry" (fmap retryCommand <$> Task.retryInfo)
+            , Optparse.command "forward" (fmap forwardedCommand <$> Ask.forwardInfo)
             , freeText "answer" "Record the answer to a question, or park it" $
                 answerArgs ((if relays argv then many else some) (textArgument "<answer>"))
             , freeText "stop" "Stop the run, with a reason and why" $
@@ -1089,201 +780,48 @@ commandInfo steps scope argv =
                 )
                     <$> textArgument (choices reasonText)
                     <*> sentence "<why>"
-            , sub
-                "pending"
-                "List the questions awaiting an answer"
-                (pure (Right (OnRun Pending)))
+            , Optparse.command "pending" (fmap (OnRun Pending <$) Ask.pendingInfo)
             , sub "tasks" "Print the run's reviewers and each child run" (pure (Right Tasks))
             , sub
                 "await"
                 "Wait on a resumed reviewer's hand-back, then print the next step"
                 (pure (Right AwaitResumes))
+            , Optparse.command "artifact" (fmap artifactCommand <$> Notes.artifactInfo argv)
+            , Optparse.command "note" (fmap noteCommand <$> Notes.noteInfo argv)
+            , Optparse.command "epic" (fmap epicCommand <$> Task.epicInfo)
+            , Optparse.command "task" (fmap taskCommand <$> Task.taskInfo)
+            , Optparse.command "slice" (fmap sliceCommand <$> Task.sliceInfo)
+            , Optparse.command "shard" (fmap reviewCommand <$> Review.shardInfo)
+            , Optparse.command "concern" (fmap ConcernRaise <$> Review.concernInfo)
+            , Optparse.command "cause" (fmap reviewCommand <$> Review.causeInfo)
             , Optparse.command
-                "artifact"
-                ( Optparse.info
-                    (artifactShow <|> artifactRegister)
-                    ( Optparse.progDesc
-                        "Register a file or URL; 'artifact show' prints one"
-                    )
-                )
-            , freeText "note" "Note context for a fresh agent, under a topic" $
-                ( \topic labels tier text -> fmap OnRun . NoteOn topic text <$> labels <*> tierOf argv tier
-                )
-                    <$> textOption "topic" "<topic>" "what the note is about"
-                    <*> labelsOption
-                    <*> tierOption
-                    <*> sentence "<text>"
-            , sub
-                "epic"
-                "Open an epic, mark it ready for review, or merged"
-                (Optparse.hsubparser (epicOpen <> epicReady <> epicMerged))
-            , sub
-                "task"
-                "Add a task to the breakdown, change one, or drop one"
-                (Optparse.hsubparser (taskAdd <> taskChange <> taskDrop))
-            , sub
-                "slice"
-                "Add, change or drop a slice; record its worktree, its worker or its merge"
-                ( Optparse.hsubparser
-                    ( sliceAdd
-                        <> sliceChange
-                        <> sliceDrop
-                        <> sliceWorktree
-                        <> sliceMerged
-                        <> sliceMove
-                            "spawned"
-                            "A worker was sent to the slice, at its live version: when the spawn hook missed it"
-                            WorkerSent
-                        <> sliceMove
-                            "stopped"
-                            "The slice's worker was stopped: when the stop hook missed it"
-                            (const WorkerStopped)
-                    )
-                )
-            , sub
-                "shard"
-                "Add or drop a shard of the review's plan, at review_plan"
-                (Optparse.hsubparser (shardAdd <> shardDrop <> shardDefer))
-            , sub
-                "concern"
-                "Raise findings from a reviewer's concern, at triage"
-                (Optparse.hsubparser concernRaise)
-            , sub
-                "cause"
-                "Give a skeptic's cause, C<n>, the lane's reviewer that answers for it, or settle it for a reason"
-                causeOwned
-            , sub
                 "requirement"
-                "Add, change or drop a requirement, by its id R<number>"
-                (Optparse.hsubparser (requirementAdd <> requirementChange <> requirementDrop))
-            , sub
+                (fmap requirementCommand <$> Requirement.requirementInfo)
+            , Optparse.command
                 "requirements"
-                "Print the run's requirements (a review child: its parent's)"
-                (pure (Right (OnRun ListRequirements)))
-            , freeText
-                "feedback"
-                "Log the user's feedback, its sentiment and words: the run reads it nowhere"
-                ( ( \sentiment text ->
-                        OnRun . Record . Plain . OfFeedback
-                            <$> ( FedBack
-                                    <$> parsedOr
-                                        ("--sentiment " <> sentiment)
-                                        ("a sentiment is " <> choices Feedback.sentimentText)
-                                        (parseByName Feedback.sentimentText sentiment)
-                                    <*> parsedOr
-                                        ("text " <> text)
-                                        "feedback is one line, not blank"
-                                        (parseNonBlank text)
-                                )
-                  )
-                    <$> textOption
-                        "sentiment"
-                        (choices Feedback.sentimentText)
-                        "how the user feels about the work"
-                    <*> sentence "<the user's words>"
-                )
-            , sub
-                "reviewer"
-                "Drop a requirement group's reviewer, or record a reviewer's spawn"
-                (Optparse.hsubparser (reviewerDrop <> reviewerSpawned))
-            , sub
-                "reviewers"
-                "Print the locked reviewers a review spawns, by Fuel, tier and facts"
-                ( ( \fuel tier on groups ->
-                        Reviewers
-                            <$> fuelOf fuel
-                            <*> tieredNamed (`elem` on) tier
-                            <*> maybe (Right (GroupCount 0)) (fmap GroupCount . groupsOf) groups
-                  )
-                    <$> textOption "fuel" (choices fuelName) "the review's Fuel"
-                    <*> textOption "tier" tierChoices "the diff's tier, as review_plan.done takes it"
-                    <*> (concat <$> traverse factSwitch factSwitches)
-                    <*> optional
-                        ( textOption
-                            "groups"
-                            "<number>"
-                            "how many requirement groups it draws (default 0)"
-                        )
-                )
-            , sub "handover" "Hand the run over to a fresh agent" $
-                ( \reason summary first' rest review ->
-                    (`HandOver` review)
-                        <$> ( Handover
-                                <$> named "handover reason" (parseByName handoverReasonText) reason
-                                <*> said "--summary" summary
-                                <*> traverse (said "--next") (first' :| rest)
-                            )
-                )
-                    <$> textOption "reason" (choices handoverReasonText) "why the agent hands over"
-                    <*> textOption "summary" "<s>" "where the work stands"
-                    <*> nextStep mempty
-                    <*> many (nextStep Optparse.hidden)
-                    <*> Optparse.flag
-                        (Unreviewed (rerunWith ["--reviewed"] argv))
-                        Reviewed
-                        ( Optparse.long "reviewed"
-                            <> Optparse.help
-                                "a context handover's index, which it prints first, was seen; a user's or crash handover ignores it"
-                        )
-            , sub
-                "relay"
-                "Let a fresh session take the run on after its handover, await it, or record its predecessor ended"
-                (Optparse.hsubparser (relaySuccessor <> relayEnded <> relayAwait))
+                (fmap (OnRun ListRequirements <$) Requirement.requirementsInfo)
+            , Optparse.command "feedback" (fmap feedbackCommand <$> Feedback.feedbackInfo)
+            , Optparse.command "reviewer" (fmap reviewCommand <$> Review.reviewerInfo)
+            , Optparse.command "reviewers" (fmap reviewersCommand <$> Review.reviewersInfo)
+            , Optparse.command
+                "handover"
+                (fmap handoverCommand <$> Handover.handoverInfo argv)
+            , Optparse.command "relay" (fmap relayCommand <$> Handover.relayInfo)
             , sub
                 "wake"
                 "Arm a sleeper as the lead's turn ends, poll for a child's end, or check whether it wakes the lead"
                 (Optparse.hsubparser (wakeArm <> wakeEnded <> wakeCheck))
-            , sub "resume" "Print the packet a fresh agent resumes the run from" $
-                (\run k -> Resume <$> traverse runId run <*> traverse untilOf k)
+            , sub "resume" "Print a page of the packet a fresh agent resumes from" $
+                resumeOf
                     <$> optional (textArgument "<run>")
                     <*> optional
                         ( textOption
-                            "until"
-                            "<seq>"
-                            "the packet as it was after the line of this seq"
+                            "page"
+                            "<n>@<seq>"
+                            "page n of the packet as it was after the line of this seq, both from 1; default: page 1 after the last line"
                         )
-            , Optparse.command
-                "gap"
-                ( Optparse.info
-                    ( Optparse.hsubparser
-                        ( sub "proposed" "A gap's fix is proposed in a PR" (byPr Gap.Propose)
-                            <> sub "fixed" "A gap is fixed by a PR" (byPr (Gap.Close . Gap.Fixed))
-                            <> freeText
-                                "wontfix"
-                                "A gap is left as it is, saying why"
-                                ( (\raw why -> moved <$> gapAt raw <*> (Gap.Close . Gap.WontFix <$> oneLine why))
-                                    <$> textArgument "<run:seq>"
-                                    <*> sentence "<reason>"
-                                )
-                            <> sub
-                                "source"
-                                "Who owns a gap's fix: the newest source wins"
-                                ( (\raw source -> ChangeGap <$> gapAt raw <*> (Gap.Sources <$> gapSourceOf source))
-                                    <$> textArgument "<run:seq>"
-                                    <*> textArgument gapSourceUsage
-                                )
-                            <> sub
-                                "same"
-                                "A gap duplicates another, maybe of another run: that gap's fix is its fix"
-                                ( (\dup root -> ChangeGap <$> gapAt dup <*> (Gap.SameAs <$> gapAt root))
-                                    <$> textArgument "<run:seq>"
-                                    <*> textArgument "<root run:seq>"
-                                )
-                        )
-                    )
-                    ( Optparse.progDesc
-                        "Move a gap on: a fix proposed, fixed, or won't fix; name who owns its fix; or link it to the gap it duplicates"
-                    )
-                )
-            , sub
-                "retier"
-                "Move a note, an artifact or a fleet run's goal, by its seq, to another tier"
-                $ ( \n tier ->
-                        OnRun . Record . Plain . OfNote
-                            <$> (Retiered <$> seqOf n <*> tierOf argv tier)
-                  )
-                    <$> textArgument "<seq>"
-                    <*> tierOption
+            , Optparse.command "gap" (fmap gapCommand <$> Gap.gapInfo)
+            , Optparse.command "retier" (fmap retierCommand <$> Notes.retierInfo argv)
             , Optparse.command
                 "report"
                 ( Optparse.info
@@ -1315,12 +853,11 @@ commandInfo steps scope argv =
                             <> sub
                                 "friction"
                                 "What slowed agents down, by runs hit: the signals (v_signals) by code, then the open gap clusters"
-                                ( fmap ReportFriction . traverse (timeOf "friction" "--since")
+                                ( fmap ReportFriction . sequenceA
                                     <$> optional
-                                        ( textOption
-                                            "since"
-                                            "<time>"
-                                            ( "only what came at or after this RFC 3339 time; else the last "
+                                        ( sinceOption
+                                            "state report friction"
+                                            ( "only what came at or after this time, else the last "
                                                 <> show Friction.defaultDays
                                                 <> " days"
                                             )
@@ -1381,38 +918,83 @@ commandInfo steps scope argv =
                 "sql"
                 "Run one read-only SELECT on the run store, as TSV"
                 (Right . Sql <$> textArgument "<select>")
-            , sub
-                "listener"
-                "Serve OTLP/HTTP JSON logs on 127.0.0.1, storing each model request as a usage row"
-                ( maybe (Right (Listen defaultPort)) (fmap Listen . portOf)
-                    <$> optional
-                        ( textOption
-                            "port"
-                            "<port>"
-                            ( "the port, "
-                                <> Text.unpack portRangeText
-                                <> "; else "
-                                <> Text.unpack (portText defaultPort)
-                                <> ", OTLP/HTTP's"
-                            )
-                        )
-                )
+            , Optparse.command "listener" (fmap Listen <$> Hooks.listenerInfo)
             , sub "roles" "Print each role and its family" (pure (Right ListRoles))
             , sub "help" "Print this help" (pure (Right Help))
             ]
+    showOrSearch =
+        shownOf
+            <$> optional
+                ( (,)
+                    <$> textArgument "<run>|<run:seq>"
+                    <*> optional (textArgument ("<" <> choices partName <> ">"))
+                )
+            <*> optional
+                ( textOption
+                    "page"
+                    "<n>@<seq>"
+                    "the page of a part or a line, as the page before it names it"
+                )
+            <*> optional
+                ( textOption
+                    "find"
+                    "<words>"
+                    "list the past runs that hold any of these words, the best match first"
+                )
+            <*> optional
+                (sinceOption searchExample "with --find, only runs active at or after this time")
+            <*> optional
+                (untilOption searchExample "with --find, only runs active before this time")
+    shownOf target page words' since to = case (target, words', since, to) of
+        (Nothing, Nothing, Nothing, Nothing) ->
+            maybe (Right (OnRun ShowRun)) (Left . pageOfNone "state show") page
+        (Just (raw, part), Nothing, Nothing, Nothing) ->
+            ShowStored <$> showTarget raw part page
+        (Just (raw, part), _, _, _) ->
+            Left
+                ( Failure
+                    BadInput
+                    (raw <> " with --find, --since or --until")
+                    "those search past runs, and a <run> or <run:seq> names one"
+                    (either (.fixes) (pure . targetCommand) (showTarget raw part page))
+                )
+        (Nothing, Nothing, Just _, _) -> Left (lone "--since")
+        (Nothing, Nothing, Nothing, Just _) -> Left (lone "--until")
+        (Nothing, Just _, _, _) | Just typed <- page -> Left (pageOfNone searchExample typed)
+        (Nothing, Just raw, _, _) ->
+            Search
+                <$> maybe (Left blankSearch) Right (Search.searchWords raw)
+                <*> (Bounds <$> sequenceA since <*> sequenceA to)
+    pageOfNone fix typed =
+        Failure
+            BadInput
+            ("--page " <> typed <> " without a run's part or line")
+            "only those print in pages"
+            (pure fix)
+    lone option =
+        Failure
+            BadInput
+            (option <> " without --find")
+            "it narrows a search over past runs, and state show alone prints this run"
+            (pure (searchExample <> " " <> option <> " 2026-11-27"))
+    blankSearch =
+        Failure
+            BadInput
+            "--find with no word"
+            "a search needs a word to look for"
+            (pure searchExample)
+    searchExample = "state show --find \"issues roadmap\""
     reportOf kind =
         sub
             (Text.unpack (reportName kind))
             (reportAbout kind)
             (fmap (Report kind) <$> windowOf)
     windowOf =
-        ( \since run -> Window <$> traverse (timeOf "runs" "--since") since <*> traverse runId run
-        )
+        (\since run -> Window <$> sequenceA since <*> traverse runId run)
             <$> optional
-                ( textOption
-                    "since"
-                    "<time>"
-                    "only rows at or after this RFC 3339 time, by each row's own time"
+                ( sinceOption
+                    "state report runs"
+                    "only rows at or after this time, by each row's own time"
                 )
             <*> runOption
     runOption =
@@ -1447,12 +1029,11 @@ commandInfo steps scope argv =
                 <*> maybe (Right []) byOf by
         )
             <$> optional
-                ( textOption
-                    "since"
-                    "<time>"
-                    "only requests at or after this RFC 3339 time, by each request's own time"
+                ( sinceOption
+                    "state report usage"
+                    "only requests at or after this time, by each request's own time"
                 )
-            <*> optional (textOption "until" "<time>" "only requests before this RFC 3339 time")
+            <*> optional (untilOption "state report usage" "only requests before this time")
             <*> optional
                 ( textOption
                     "window"
@@ -1470,10 +1051,7 @@ commandInfo steps scope argv =
                     )
                 )
     rangeOf since to = \case
-        Nothing ->
-            Between
-                <$> traverse (timeOf "usage" "--since") since
-                <*> traverse (timeOf "usage" "--until") to
+        Nothing -> Between <$> sequenceA since <*> sequenceA to
         Just window -> case (since, to) of
             (Nothing, Nothing) ->
                 Trailing
@@ -1511,377 +1089,36 @@ commandInfo steps scope argv =
             "Each refusal, refused hand-back or spawn, blocked call, agent error, stop, override, void, extension and stuck question (v_signals)"
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
-    -- A time this report's option names, its fix that report's.
-    timeOf report option raw =
-        maybe
-            ( Left
-                ( Failure
-                    BadInput
-                    (option <> " " <> raw)
-                    "a time is an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
-                    (pure ("state report " <> report <> " " <> option <> " 2026-11-27T09:00:00Z"))
+    -- Each end of a range with its own parser: a date is another time at each.
+    sinceOption =
+        timeOption
+            "since"
+            "an RFC 3339 time, or a date, from the start of that UTC day"
+            parseSince
+    untilOption =
+        timeOption
+            "until"
+            "an RFC 3339 time, or a date for that whole UTC day, the end included"
+            parseUntil
+    -- The fix is this command with a time that reads.
+    timeOption name format parseTime command about =
+        timeOf
+            <$> textOption name "<time>" (about <> "; " <> format)
+      where
+        option = "--" <> Text.pack name
+        timeOf raw =
+            maybe
+                ( Left
+                    ( Failure
+                        BadInput
+                        (option <> " " <> raw)
+                        "a time is a date, such as 2026-11-27, or an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
+                        (pure (command <> " " <> option <> " 2026-11-27T09:00:00Z"))
+                    )
                 )
-            )
-            Right
-            (parseBound raw)
+                Right
+                (parseTime raw)
     reviewedPr raw = parsedOr ("--pr " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
-    moved ref move = ChangeGap ref (Gap.Moves move)
-    byPr move =
-        (\raw pr -> moved <$> gapAt raw <*> (move <$> prUri pr))
-            <$> textArgument "<run:seq>"
-            <*> textOption "pr" "<url>" "the PR"
-    gapAt raw =
-        parsedOr
-            ("gap " <> raw)
-            "a gap is named <run:seq>, as state resume prints it"
-            (parseEventRef raw)
-    prUri raw = parsedOr ("--pr " <> raw) uriRule (parseUri raw)
-    gapSourceOf raw =
-        parsedOr
-            ("gap source " <> raw)
-            ("a gap's source is one of " <> choices Gap.gapSourceText)
-            (parseByName Gap.gapSourceText raw)
-    artifactShow =
-        Optparse.hsubparser
-            ( Optparse.command
-                "show"
-                ( Optparse.info
-                    (artifactAt <$> textArgument "<run:seq>")
-                    ( Optparse.progDesc
-                        "Print an artifact's stored bytes or its URL; exit 3 when its bytes were not stored, 4 when the line is no artifact"
-                    )
-                )
-            )
-    artifactAt raw =
-        ShowArtifact
-            <$> parsedOr
-                ("artifact " <> raw)
-                "an artifact is named <run:seq>, as state artifact printed it"
-                (parseEventRef raw)
-    artifactRegister =
-        ( \raw kind from by labels tier ->
-            Register
-                <$> locationOf raw kind
-                <*> traverse seqOf from
-                <*> traverse (fmap SpanId . seqOf) by
-                <*> labels
-                <*> tierOf argv tier
-        )
-            <$> textArgument "<path|url>"
-            <*> textOption
-                "kind"
-                "<kind>"
-                ( Text.unpack
-                    ( "a file's kind, "
-                        <> choices fileKindText
-                        <> ", or a URL's, "
-                        <> choices urlKindText
-                    )
-                )
-            <*> optional
-                (textOption "from" "<seq>" "the seq of the artifact of this run it derives from")
-            <*> optional
-                ( textOption
-                    "span"
-                    "<seq>"
-                    "the seq of the span_started of the agent that made it"
-                )
-            <*> labelsOption
-            <*> tierOption
-    epicOpen =
-        sub "open" "Open an epic: the branch its tasks build on" $
-            ( \name repo branch ->
-                (\epic r -> OnRun (MoveEpic epic (Opens r (Branch branch))))
-                    <$> epicOf name
-                    <*> repoOf repo
-            )
-                <$> textArgument "<name>"
-                <*> textOption "repo" "<owner/name>" "the GitHub repo of the epic's branch"
-                <*> textOption "branch" "<b>" "the epic's branch"
-    epicReady =
-        sub "ready" "An epic's final PR is open for review" $
-            ( \name pr ->
-                (\epic url -> OnRun (MoveEpic epic (Readies url)))
-                    <$> epicOf name
-                    <*> epicPr pr
-            )
-                <$> textArgument "<name>"
-                <*> textOption "pr" "<url>" "the epic's final PR"
-    epicMerged =
-        sub "merged" "An epic's final PR merged" $
-            fmap (OnRun . (`MoveEpic` Merges)) . epicOf <$> textArgument "<name>"
-    epicOf raw =
-        parsedOr
-            ("epic " <> raw)
-            "an epic's name is ASCII letters, digits and ._-"
-            (parseEpicName raw)
-    epicPr raw = parsedOr ("--pr " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
-    taskAdd =
-        sub
-            "add"
-            "Add a task: at the breakdown step it drafts the plan, past it the task joins the plan"
-            $ ( \raw title base branch fuel edits -> do
-                    taskId <- first (usage raw) (Artifact.newTaskId raw)
-                    task <-
-                        newTask taskId
-                            <$> titleOf title
-                            <*> baseOf base
-                            <*> pure (Branch branch)
-                            <*> fuelOf fuel
-                    edit <- edits
-                    Right (OnRun (Record (AddsTask (edit task))))
-              )
-                <$> textArgument "<id>"
-                <*> sentence "<title>"
-                <*> baseOption
-                <*> branchOption
-                <*> fuelOption
-                <*> taskOptions TakesDefault
-    taskChange =
-        sub "change" "Change a task at any step: each option given replaces its field" $
-            ( \raw title base branch fuel edits ->
-                OnRun . Record . ChangesTask (TaskId raw) . foldr (.) id
-                    <$> sequenceA
-                        [ setting titleOf (\t task -> task {title = t}) title
-                        , setting baseOf (\b task -> task {base = b}) base
-                        , setting (Right . Branch) (\b task -> task {branch = b}) branch
-                        , setting fuelOf (\f task -> task {Artifact.fuel = f}) fuel
-                        , edits
-                        ]
-            )
-                <$> textArgument "<id>"
-                <*> optional (textOption "title" "<title>" "the task's title, one line")
-                <*> optional baseOption
-                <*> optional branchOption
-                <*> optional fuelOption
-                <*> taskOptions KeepsField
-    taskDrop =
-        sub "drop" "Drop a task no agent works on and no live task builds on" $
-            (\raw -> Right (OnRun (Record (OnTask (TaskId raw) (OfWorkgraph . TaskDropped)))))
-                <$> textArgument "<id>"
-    sliceAdd =
-        freeText "add" "Add a slice at any step: it joins the plan, last" $
-            ( \raw after (rows, unmet) brief ->
-                ( \one deps given rids ->
-                    OnRun (Record (AddsSlice rows rids (Slice one deps given . maybe Builds Fixes)))
-                )
-                    <$> sliceIdOf raw
-                    <*> maybe (Right []) sliceDeps after
-                    <*> briefOf brief
-                    <*> unmet
-            )
-                <$> textArgument "<id>"
-                <*> optional sliceAfter
-                <*> fixOptions
-                <*> sentence "<brief>"
-    sliceChange =
-        freeText
-            "change"
-            "Change a slice at any step: once a worker was sent, its brief's next version"
-            $ ( \raw after (rows, unmet) given ->
-                    ( \slice waits brief rids ->
-                        OnRun (Record (ChangesSlice slice rows rids (rebriefed waits brief)))
-                    )
-                        <$> sliceIdOf raw
-                        <*> traverse sliceDeps after
-                        <*> traverse (briefOf . Text.unwords) given
-                        <*> unmet
-              )
-                <$> textArgument "<id>"
-                <*> optional sliceAfter
-                <*> fixOptions
-                <*> optional (some (textArgument "<brief>"))
-    -- The slice with each part given in place of its own.
-    rebriefed waits brief fixes (Slice one deps old job) =
-        Slice one (fromMaybe deps waits) (fromMaybe old brief) (maybe job Fixes fixes)
-    -- Either flag makes a fix slice: the review rows and unmet requirements its fixer fixes.
-    fixOptions =
-        (\rows unmet -> (map Label rows, traverse requirementIdOf unmet))
-            <$> many (textOption "row" "<label>" "a review row the slice's fixer fixes")
-            <*> many
-                (textOption "unmet" "R<number>" "an unmet requirement the slice's fixer fixes")
-    sliceDrop =
-        sub "drop" "Drop a slice no worker runs on and no live slice waits on" $
-            fmap (OnRun . Record . Plain . OfWorkgraph . SliceDropped) . sliceIdOf
-                <$> textArgument "<id>"
-    sliceWorktree =
-        sub
-            "worktree"
-            "The slice's worktree, cut by git worktree add before its worker is spawned: its workers' commits are read there"
-            $ ( \raw path ->
-                    ( \slice worktree -> OnRun (Record (MovesSlice slice (const (WorktreeCut worktree))))
-                    )
-                        <$> sliceIdOf raw
-                        <*> absoluteWorktree "worktree" path
-              )
-                <$> textArgument "<id>"
-                <*> textArgument "<path>"
-    sliceMerged =
-        sub "merged" "The slice's branch merged into the PR branch, at this commit" $
-            ( \raw sha ->
-                MergeSlice
-                    <$> sliceIdOf raw
-                    <*> parsedOr ("sha " <> sha) shaRule (parseSha sha)
-            )
-                <$> textArgument "<id>"
-                <*> textArgument "<sha>"
-    sliceMove name about move =
-        sub name about $
-            fmap (\slice -> OnRun (Record (MovesSlice slice move))) . sliceIdOf
-                <$> textArgument "<id>"
-    shardAdd =
-        sub
-            "add"
-            "Add a shard at review_plan"
-            $ ( \raw title why assigned context ports scope' ->
-                    OnRun . Record . Plain . OfReview . ShardPlanned
-                        <$> ( Log.Shard
-                                <$> shardIdOf raw
-                                <*> titleOf title
-                                <*> whyOf why
-                                <*> traverse shardPathOf assigned
-                                <*> traverse shardPathOf context
-                                <*> traverse shardPathOf ports
-                                <*> pure scope'
-                            )
-              )
-                <$> textArgument "<id>"
-                <*> textOption "title" "<title>" "what the shard is, in a few words"
-                <*> textOption "why" "<why>" "why its files belong together"
-                <*> some1
-                    ( textOption
-                        "assign"
-                        "<path>"
-                        "a file or directory its reviewers review, one per flag; repeatable"
-                    )
-                <*> many
-                    ( textOption
-                        "context"
-                        "<path>"
-                        "a file or directory its reviewers read for context, one per flag; repeatable"
-                    )
-                <*> many
-                    ( textOption
-                        "port"
-                        "<path>"
-                        "a file or directory, in the checkout or deleted by the diff, whose code the shard moves or rewrites; repeatable"
-                    )
-                <*> Optparse.flag
-                    Log.Whole
-                    Log.TestsOnly
-                    ( Optparse.long "tests"
-                        <> Optparse.help
-                            ( "its files are tests alone: the "
-                                <> Text.unpack Reviewer.skippingTests
-                                <> " lanes skip it"
-                            )
-                    )
-    concernRaise =
-        sub
-            "raise"
-            "Raise the findings on stdin, as a reviewer's ## Findings holds them, from an open concern: that settles it"
-            $ ( \raw ->
-                    ConcernRaise
-                        <$> parsedOr
-                            ("concern " <> raw)
-                            "a concern id is <round>.<reviewer>.c<n>, as the triage lists it"
-                            (parseConcernId raw)
-              )
-                <$> textArgument "<concern-id>"
-    causeOwned =
-        ( \raw owner ->
-            OnRun . Record . Plain . OfReview
-                <$> ( CauseOwned
-                        <$> parsedOr
-                            ("cause " <> raw)
-                            "a cause's id is C<n>, as state next lists it at review_plan"
-                            (Cause.parseCauseId raw)
-                        <*> owner
-                    )
-        )
-            <$> textArgument "<id>"
-            <*> ( ( \raw ->
-                        Cause.OwnedBy
-                            <$> parsedOr
-                                ("--owner " <> raw)
-                                "an owner is a lane's reviewer, then @<shard> on a planned shard, as state show lists it: never a group's G<n>"
-                                (Cause.laneSlot =<< parseSlot raw)
-                  )
-                    <$> textOption
-                        "owner"
-                        "<lane>[@<shard>]"
-                        "the lane's reviewer that files the cause as a finding, or says in its coverage why not"
-                    <|> fmap Cause.Settled . whyOf
-                        <$> ( Optparse.flag'
-                                ()
-                                (Optparse.long "settled" <> Optparse.help "no lane answers for it")
-                                *> textOption "why" "<why>" "why no reviewer needs to"
-                            )
-                )
-    shardDrop =
-        sub "drop" "Drop a shard at review_plan" $
-            fmap (OnRun . Record . Plain . OfReview . ShardDropped) . shardIdOf
-                <$> textArgument "<id>"
-    shardDefer =
-        sub
-            "defer"
-            "Leave the diff's files under a path out of the plan at review_plan, for a reason: they still count as unread"
-            $ ( \raw why ->
-                    OnRun . Record . Plain . OfReview
-                        <$> (FileDeferred <$> shardPathOf raw <*> whyOf why)
-              )
-                <$> textArgument "<path>"
-                <*> textOption "why" "<why>" "why no reviewer needs to read them"
-    shardPathOf raw =
-        parsedOr
-            ("path " <> raw)
-            "a path is relative to the repository's root, with no empty, . or .. segment and no space, colon, backtick or <"
-            (Log.shardPath raw)
-    whyOf raw =
-        parsedOr ("why " <> raw) "a why is one line, not blank" (parseNonBlank raw)
-    requirementAdd =
-        freeText
-            "add"
-            "Add a requirement at any step, under the next id the run never used"
-            $ ( \source text ->
-                    OnRun . Record . AddsRequirement
-                        <$> ( Requirement.Requirement
-                                <$> parsedOr
-                                    ("--source " <> source)
-                                    ("a source is " <> choices Requirement.sourceText)
-                                    (parseByName Requirement.sourceText source)
-                                <*> requirementTextOf text
-                            )
-              )
-                <$> textOption
-                    "source"
-                    (choices Requirement.sourceText)
-                    "where it comes from: the plan, a decision, a security topic, or the reviewed PR's body or linked issue"
-                <*> sentence "<text>"
-    requirementChange =
-        freeText "change" "Change a live requirement's text: its next version" $
-            ( \raw text ->
-                OnRun . Record . Plain . OfRequirement
-                    <$> ( RequirementChanged
-                            <$> requirementIdOf raw
-                            <*> requirementTextOf text
-                        )
-            )
-                <$> textArgument "<id>"
-                <*> sentence "<text>"
-    requirementDrop =
-        sub "drop" "Drop a live requirement: its id is never used again" $
-            fmap (OnRun . Record . Plain . OfRequirement . RequirementDropped)
-                . requirementIdOf
-                <$> textArgument "<id>"
-    relaySuccessor =
-        sub
-            "successor"
-            "Whether a successor session may start, recorded: exit 0 lets the launcher start it, under the name and in the directory its session name: and successor dir: lines name"
-            ( (\tmux platform -> RelaySuccessor <$> (LaunchSite <$> tmux <*> platform))
-                <$> launcherField "tmux-session" "<session>" "the tmux session it runs in"
-                <*> launcherField "platform" "<platform>" "the platform it starts on"
-            )
     wakeArm =
         sub
             "arm"
@@ -1898,540 +1135,12 @@ commandInfo steps scope argv =
             "Check the run, logged: exit 2 wakes the lead, with what to tell it on stderr; exit 0 lets it sleep"
             (pure (Right (Wake Check)))
     chief =
-        sub
-            "chief"
-            "What the fleet run this session leads as chief is, what it launched, the PRs it merges, the issues it closes and the sessions it ends"
-            ( Optparse.hsubparser
-                ( chiefCheck
-                    <> chiefStart
-                    <> chiefAdmin
-                    <> chiefLaunched
-                    <> chiefRevived
-                    <> chiefRoundStarted
-                    <> chiefOpen
-                    <> chiefActs
-                    <> chiefWatch
-                    <> chiefSeen
-                    <> chiefTake
-                    <> chiefTell
-                    <> chiefAnswer
-                    <> chiefMerge
-                    <> chiefCloseIssue
-                    <> chiefArchive
-                )
-            )
-    chiefCheck =
-        sub
-            "check"
-            "Whether this session is chief, read only: exit 0 prints its run's id alone; any other exit says why it is not"
-            (pure (Right (Chief CheckChief)))
-    chiefStart =
-        sub
-            "start"
-            "Place and lock the worktree of an agent's session and print the start as one JSON object: the chief program starts it"
-            (Optparse.hsubparser (chiefStartNew <> chiefStartRound <> chiefStartRevive))
-    chiefStartNew =
-        sub
-            "new"
-            "A new agent, on a new branch in a worktree of its own"
-            ( ( \ask base branch role fuel ->
-                    helpedBy
-                        "chief start new --help"
-                        ( Chief . StartNew
-                            <$> (NewAgent <$> ask <*> pure base <*> pure branch <*> leadAt role fuel)
-                        )
-              )
-                <$> askOptions
-                <*> textOption "base" "<branch>" "origin's branch its own is cut from"
-                <*> textOption "branch" "<b>" "its new branch"
-                <*> textOption "role" (choices roleName) "the lead it runs as"
-                <*> runFuel
-            )
-    chiefStartRound =
-        sub
-            "round"
-            "An engineer's round on an open PR, in the worktree of its head branch"
-            ( ( \ask pr fuel item ->
-                    helpedBy
-                        "chief start round --help"
-                        ( Chief . StartRound
-                            <$> ( Round
-                                    <$> ask
-                                    <*> parsedOr ("--pr " <> pr) ("the PR is " <> prUrlRule) (parsePrAddress pr)
-                                    <*> fuelAt fuel
-                                    <*> item
-                                )
-                        )
-              )
-                <$> askOptions
-                <*> textOption "pr" "<url>" "the PR, open, its head in the repository"
-                <*> runFuel
-                <*> itemOption "this round"
-            )
-    chiefStartRevive =
-        sub
-            "revive"
-            "A new session for a run whose own is dead, in the run's worktree"
-            ( ( \run dir item ->
-                    helpedBy
-                        "chief start revive --help"
-                        ( Chief . StartRevive
-                            <$> (Revive <$> runId run <*> traverse repoDir dir <*> item)
-                        )
-              )
-                <$> textArgument "<run>"
-                <*> optional
-                    ( textOption
-                        "repo"
-                        "<dir>"
-                        "a directory of the run's repository, absolute: needed when its worktree is gone"
-                    )
-                <*> itemOption "this revive"
-            )
-    chiefAdmin =
-        sub
-            "admin"
-            "The start of the one admin session, on a line of the user, read only: one JSON object, which the chief program starts it from"
-            ( ( \order prompt ->
-                    helpedBy
-                        "state chief admin --help"
-                        ( Chief . StartAdmin
-                            <$> ( ChiefAdmin.Ask
-                                    <$> seqOf order
-                                    <*> parsedOr
-                                        "the prompt"
-                                        "it is not blank and does not start with -"
-                                        (ChiefAdmin.parseOpening prompt)
-                                )
-                        )
-              )
-                <$> textOption
-                    "order"
-                    "<seq>"
-                    "the line of your run with the user's words that ask for the session"
-                <*> textArgument "<prompt>"
-            )
-    repoDir dir =
-        parsedOr
-            ("--repo " <> dir)
-            "it is the absolute path of a directory in the repository"
-            (absPath (Text.unpack dir))
-    helpedBy asking = first (\failure -> failure {fixes = pure asking})
-    -- What every start of an agent for work names.
-    askOptions =
-        ( \dir title brief goal ->
-            Ask
-                <$> repoDir dir
-                <*> sessionTitleOf title
-                <*> parsedOr
-                    ("--brief " <> brief)
-                    "a brief is an artifact, <run>:<seq>, as state artifact printed it"
-                    (parseEventRef brief)
-                <*> parsedOr
-                    "--goal"
-                    "the goal is the user's words: one character at least that is no space"
-                    (parseVerbatim goal)
-        )
-            <$> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
-            <*> textOption "title" "<t>" "its session's title, one line"
-            <*> textOption "brief" "<run>:<seq>" "its brief, an artifact of your run"
-            <*> textOption "goal" "<goal>" "the user's words, word for word"
-    runFuel =
-        optional
-            ( textOption
-                "fuel"
-                (choices fuelName)
-                "its run's Fuel: without it the agent asks the user"
-            )
-    fuelAt =
-        traverse
-            ( \raw ->
-                parsedOr
-                    ("--fuel " <> raw)
-                    ("Fuel is one of " <> choices fuelName)
-                    (parseFuel raw)
-            )
-    leadAt roleRaw fuelRaw = do
-        role <-
-            parsedOr
-                ("--role " <> roleRaw)
-                ("a role is one of " <> choices roleName)
-                (parseByName roleName roleRaw)
-        fuel <- fuelAt fuelRaw
-        first
-            ( \fixed ->
-                usage
-                    ("--fuel with --role " <> roleRaw)
-                    ("its Fuel is always " <> fuelName fixed <> ": leave --fuel out")
-            )
-            (leadOf role fuel)
-    sessionTitleOf raw = parsedOr ("--title " <> raw) titleRule (parseTitle raw)
-    chiefLaunched =
-        sub
-            "launched"
-            "Log an agent chief launched, to chief's run wherever it is called: the same launch again logs nothing"
-            ( ( \repo worktree branch title session ->
-                    first
-                        (\failure -> failure {fixes = pure "state chief launched --help"})
-                        ( Chief . LogLaunch
-                            <$> ( AgentLaunch
-                                    <$> repoOf repo
-                                    <*> absoluteWorktree "--worktree" worktree
-                                    <*> parsedOr
-                                        ("--branch " <> branch)
-                                        "one line, not blank"
-                                        (Branch branch <$ parseNonBlank branch)
-                                    <*> (titleText <$> sessionTitleOf title)
-                                    <*> sessionIdOf session
-                                )
-                        )
-              )
-                <$> textOption "repo" "<owner/name>" "the GitHub repo it works in"
-                <*> textOption "worktree" "<path>" "its worktree, absolute"
-                <*> textOption "branch" "<b>" "its branch"
-                <*> textOption "title" "<t>" "its session's title, one line"
-                <*> textOption "session" "<id>" "its session's id"
-            )
-    chiefRevived =
-        sub
-            "revived"
-            "Log in chief's run that a session started for a run whose own was gone, once it runs"
-            ( ( \run session item ->
-                    fmap Chief (LogRevive <$> runId run <*> sessionIdOf session <*> item)
-              )
-                <$> textArgument "<run>"
-                <*> textOption "session" "<id>" "the new session's id"
-                <*> itemOption "the revive"
-            )
-    chiefRoundStarted =
-        sub
-            "round-started"
-            "Log in chief's run that a round started for an item of `chief watch`, once its session runs"
-            (fmap (Chief . LogRound) . handleOf <$> textArgument "<handle>")
-    sessionIdOf = parsedOr "--session" "a session's id is not empty" . parseSessionId
-    chiefOpen =
-        Optparse.command
-            "open"
-            ( Optparse.info
-                ( fmap (Chief . OpenChief) . traverse repoOf
-                    <$> many (textArgument "<owner/name>...")
-                )
-                ( Optparse.progDesc
-                    "What is open now, read only: the questions that wait, the agents that run and the PRs not merged, of these repositories and of each one a run handed a PR over in"
-                    <> Optparse.footerDoc (Just (vsep (map paragraph openFooter)))
-                )
-            )
-    chiefActs =
-        Optparse.command
-            "acts"
-            ( Optparse.info
-                (pure (Right (Chief ListActs)))
-                ( Optparse.progDesc
-                    "What chief did for the user, newest first, read only, from its own run's log alone"
-                    <> Optparse.footerDoc (Just (vsep (map paragraph actsFooter)))
-                )
-            )
-    chiefWatch =
-        Optparse.command
-            "watch"
-            ( Optparse.info
-                ( maybe (Right (Chief WatchChief)) noDigest
-                    <$> optional (textArgument "")
-                )
-                ( Optparse.progDesc
-                    "Wait until there is something for chief to act on, then print it with all it needs and what to do"
-                    <> Optparse.footerDoc (Just (vsep (map paragraph watchFooter)))
-                )
-            )
-    chiefSeen =
-        sub
-            "seen"
-            "Items `chief watch` printed that need no other act, such as those the user was shown: none wakes chief again"
-            ( maybe (Left noHandle) (fmap (Chief . SeeItems) . traverse handleOf) . nonEmpty
-                <$> many (textArgument "<handle>...")
-            )
-    chiefTake =
-        sub
-            "take"
-            ( "An item this session works on now: it does not wake it for "
-                <> Text.unpack (spanText claimFor)
-                <> ", and taking it again starts them anew"
-            )
-            (fmap (Chief . TakeItem) . handleOf <$> textArgument "<handle>")
-    chiefTell =
-        sub
-            "tell"
-            "Where a run's session takes messages just now, and the message for it, to send. Exit 2: the session is gone"
-            ( ( \run handle words' ->
-                    fmap Chief $
-                        TellRun
-                            <$> runId run
-                            <*> handle
-                            <*> parsedOr "the text" "a message is not blank" (parseVerbatim words')
-              )
-                <$> textArgument "<run>"
-                <*> itemOption "this message"
-                <*> textArgument "<text>"
-            )
-    itemOption what =
-        traverse handleOf
-            <$> optional
-                ( textOption
-                    "item"
-                    "<handle>"
-                    ("the item of `chief watch` " <> what <> " is about")
-                )
-    handleOf raw =
-        first
-            (\failure -> failure {fixes = pure "chief watch"})
-            ( parsedOr
-                "the handle"
-                "an item's handle is one line, not blank"
-                (Handle <$> parseNonBlank raw)
-            )
-    chiefAnswer =
-        freeText
-            "answer"
-            "Record an answer as `state answer` does with --said or --quote, then print where the agent takes messages and what to send it"
-            ((onlyRelayed =<<) <$> answerArgs (many (textArgument "<answer>")))
-    onlyRelayed = \case
-        RelayAnswers relayed -> Right (Chief (AnswerChief relayed))
-        _ ->
-            Left
-                ( relayUsage
-                    "an answer of its own run"
-                    "chief answers the questions of other runs, by their code"
-                )
-    noHandle =
-        Failure
-            BadInput
-            "no handle"
-            "it names the items to consume"
-            (pure "chief seen <handle>...")
-    chiefMerge =
-        Optparse.command
-            "merge"
-            ( Optparse.info
-                ( ( \url judged -> Chief <$> (MergeChief <$> handedOver url <*> traverse judgedBy judged)
-                  )
-                    <$> textArgument "<pr url>"
-                    <*> optional
-                        ( (,)
-                            <$> textOption
-                                "judged"
-                                "<head>"
-                                "the full sha of the PR's head, whose change since the approval you read"
-                            <*> textArgument "<why it may land>"
-                        )
-                )
-                ( Optparse.progDesc
-                    "Squash-merge a PR that `chief watch` prints as approved, at the head it read"
-                    <> Optparse.footerDoc (Just (vsep (map paragraph mergeFooter)))
-                )
-            )
-    handedOver raw =
-        parsedOr
-            ("pull request " <> raw)
-            ("the PR is " <> prUrlRule)
-            (parsePrAddress raw)
-    judgedBy (sha, why) =
-        Judged
-            <$> parsedOr ("--judged " <> sha) shaRule (parseSha sha)
-            <*> parsedOr "the reason after --judged" "one line, not blank" (parseNonBlank why)
-    -- A chief that started before the digest went still passes one.
-    noDigest raw =
-        Left
-            ( Failure
-                BadInput
-                ("chief watch " <> raw)
-                "a watch takes no digest any more: it prints what is open, until chief acted on it"
-                (pure "chief watch")
-            )
-    chiefCloseIssue =
-        sub
-            "close-issue"
-            "Close one GitHub issue and say why in one public line, only in a repository the user named to chief: a closed one is left as it is"
-            ( ( \issue reason why ->
-                    first
-                        (\failure -> failure {fixes = pure "state chief close-issue --help"})
-                        ( do
-                            ref <-
-                                parsedOr
-                                    ("issue " <> issue)
-                                    "an issue is <owner>/<name>#<number>"
-                                    (parseIssueRef issue)
-                            because <- reason
-                            words' <- parsedOr ("--why " <> why) "one line, not blank" (parseNonBlank why)
-                            Chief . CloseIssue
-                                <$> parsedOr
-                                    ("--duplicate-of the issue itself, " <> issue)
-                                    "a duplicate names another issue"
-                                    (closing ref because words')
-                        )
-              )
-                <$> textArgument "<owner/name>#<number>"
-                <*> ( ( \raw ->
-                            Targetless
-                                <$> parsedOr
-                                    ("--reason " <> raw)
-                                    ("one of " <> choices targetlessName)
-                                    (parseByName targetlessName raw)
-                      )
-                        <$> textOption "reason" (choices targetlessName) "why GitHub records it closed"
-                        <|> ( \raw ->
-                                DuplicateOf
-                                    <$> parsedOr
-                                        ("--duplicate-of " <> raw)
-                                        "an issue's number, from 1"
-                                        (parsePositive raw)
-                            )
-                            <$> textOption
-                                "duplicate-of"
-                                "<number>"
-                                "the issue of the same repository it repeats"
-                    )
-                <*> textOption "why" "<one line>" "the public line's words, after its AI disclosure"
-            )
-    chiefArchive =
-        sub
-            "archive"
-            ( "Whether the session that leads a run may end, read only: exit 0 prints it as JSON, exit 2 says what is open. With --ended and --session, once that session is gone: log its end and unlock its worktrees. With --dead alone: close every run whose session is gone and that is quiet for "
-                <> Text.unpack graceText
-                <> ", and say what each leaves"
-            )
-            ( Optparse.flag'
-                (Right (Chief ArchiveDead))
-                (Optparse.long "dead" <> Optparse.help "close every dead run")
-                <|> ( \run ended ->
-                        fmap Chief $
-                            ArchiveRun
-                                <$> runId run
-                                <*> sequenceA ended
-                    )
-                    <$> textArgument "<run>"
-                    <*> optional
-                        ( ( \how session ->
-                                Ended
-                                    <$> named "--ended" (parseByName endingName) how
-                                    <*> sessionIdOf session
-                          )
-                            <$> textOption
-                                "ended"
-                                (choices endingName)
-                                "how the session ended: gone before, interrupted or terminated"
-                            <*> textOption "session" "<id>" "the session that ended"
-                        )
-            )
-    relayEnded =
-        sub
-            "ended"
-            "The run's predecessor session ended, after its successor started"
-            (fmap RelayEnded . runId <$> textArgument "<run>")
-    relayAwait =
-        sub
-            "await"
-            "Wait until the successor bound the run, or the predecessor's turn ended, read only: exit 0 once it holds; exit 1 when the seconds run out"
-            ( ( \wait seconds ->
-                    RelayAwait <$> named "wait" (parseByName endWaitName) wait <*> secondsOf seconds
-              )
-                <$> textArgument (choices endWaitName)
-                <*> textOption "seconds" "<n>" "the longest it waits"
-            )
-    launcherField flag meta about =
-        ( \raw ->
-            parsedOr
-                ("--" <> Text.pack flag <> " " <> raw)
-                "one line, not blank"
-                (parseNonBlank raw)
-        )
-            <$> textOption flag meta about
-    reviewerDrop =
-        sub "drop" "Drop a group's reviewer, G<n>: its id is never used again" $
-            fmap (OnRun . Record . Plain . OfReview . ReviewerDropped) . slotOf
-                <$> textArgument "<id>"
-    reviewerSpawned =
-        sub
-            "spawned"
-            "A worker was sent to the reviewer: when the spawn hook missed it"
-            $ fmap
-                ( \reviewer ->
-                    OnRun . Record . Plain . OfReview $ ReviewerMoved reviewer ReviewerSent
-                )
-                . slotOf
-                <$> textArgument "<id>"
-    -- Only the role a reviewer runs as works it; a slice's job's role is checked as its hand-back records.
-    reviewerWorked role raw =
-        slotOf raw >>= \reviewer -> case Reviewer.roleOf reviewer.reviewer of
-            worker
-                | worker == role -> Right (WorkedReviewer reviewer)
-                | otherwise ->
-                    Left
-                        ( usage
-                            ("--reviewer " <> raw)
-                            ( "only the role a reviewer runs as ends it: state handback "
-                                <> roleText worker
-                                <> " --reviewer "
-                                <> raw
-                            )
-                        )
-    slotOf raw =
-        parsedOr
-            ("reviewer " <> raw)
-            "a reviewer's id is a lane's name or G<n>, then @<shard> on a planned shard, as state show lists it"
-            (parseSlot raw)
-    groupOf raw =
-        parsedOr
-            ("verifier " <> raw)
-            "a verifier's group is its number, as its brief's Verifier: line names it"
-            (Verifier.parseGroup raw)
-    requirementIdOf raw =
-        parsedOr
-            ("requirement " <> raw)
-            "a requirement's id is R<number>, as state requirements prints it"
-            (Requirement.parseRequirementId raw)
-    requirementTextOf raw =
-        parsedOr
-            ("text " <> raw)
-            "a requirement is one line, not blank"
-            (parseNonBlank raw)
-    sliceAfter = textOption "after" "<id>,...|none" "the slices it waits on to merge"
-    sliceDeps raw =
-        first (usage ("--after " <> raw)) (toList <$> parseNamesOrNone newSliceId raw)
-    briefOf raw =
-        parsedOr ("brief " <> raw) "a brief is one line, not blank" (parseNonBlank raw)
-    baseOption =
-        textOption
-            "base"
-            "on_default|on_epic:<name>|on_task:<id>"
-            "what the task's branch starts from"
-    branchOption = textOption "branch" "<branch>" "the task's branch"
-    fuelOption = textOption "fuel" (choices fuelName) "the Fuel its child run takes"
-    titleOf raw =
-        parsedOr ("title " <> raw) "a title is one line, not blank" (parseNonBlank raw)
-    baseOf raw = parsedOr ("--base " <> raw) ("a base is " <> baseTextForms) (parseBase raw)
-    fuelOf = named "fuel" parseFuel
-    factSwitch name = (\on -> [name | on]) <$> Optparse.switch (Optparse.long (Text.unpack name))
-    portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
-    groupsOf raw =
-        parsedOr ("--groups " <> raw) "a count, from 0" (readMaybe (Text.unpack raw))
-    secondsOf raw =
-        parsedOr
-            ("--seconds " <> raw)
-            "whole seconds, from 0"
-            (readMaybe (Text.unpack raw))
-    -- A fresh agent reads the handover's words alone: none may be blank.
-    said flag =
-        parsedOr
-            flag
-            "a fresh agent resumes from it: one character at least that is no space"
-            . parseVerbatim
-    nextStep hiding =
-        Optparse.strOption
-            ( Optparse.long "next"
-                <> Optparse.metavar "<step>"
-                <> Optparse.help "a next step, once per step"
-                <> hiding
-            )
+        fmap Chief
+            <$> Chief.chiefInfo
+                (fmap relayedOnly <$> answerArgs (many (textArgument "<answer>")))
+    relayedOnly = \case
+        RelayAnswers relayed -> Just relayed
+        _ -> Nothing
     footer =
         [ "kinds: " <> choices kindName
         , "stop reasons: " <> choices reasonText
@@ -2457,88 +1166,10 @@ commandInfo steps scope argv =
             <> " when it ends."
         , "Never a secret in any row. Single quotes keep the words verbatim in the shell."
         ]
-    mergeFooter =
-        [ "Exit 0: GitHub reads merged. It prints the words the approver wrote at the approval or later, `merged <url> <head>`."
-        , "Exit 2: nothing was merged, and it says why. When the head changed since the approval, it names a file with the change: read it, then merge with --judged."
-        , "Exit 1 with `it is not merged`: run it once more. If it is still not merged, show the user. Any other exit 1 is an outage, safe to run again: it reads where the PR stands first."
-        ]
-    openFooter =
-        rowsFooter Open.help
-            <> [ "An absent value is \\N, a count of 0 has no line."
-               , "The rows end with a `fix:` line for each thing to do about an error or no_repo row."
-               , "A repository you did not name and GitHub does not show has no row: chief watch tells of its PR that "
-                    <> kindText Kind.PrMissing
-                    <> "."
-               , "Exit 0: all was read. Exit 1: the error rows say what was not. Exit 2: this session is not chief, or a repository's name is malformed."
-               ]
-    actsFooter =
-        rowsFooter Acts.help
-            <> ["No line: chief did nothing yet. Exit 2: this session is not chief."]
-    watchFooter =
-        "What is open, and what to do about it:"
-            : map ("- " <>) Inbox.help
-                <> [ "An item is printed again by each watch until chief acted on it. After "
-                        <> tshow printsForChief
-                        <> " prints it is for the user."
-                   , "A question shows within 30 seconds. What GitHub tells shows once two reads "
-                        <> spanText pollGap
-                        <> " apart agree."
-                   , "It waits without an end. While GitHub gives no answer it goes on with the rest."
-                   , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
-                   ]
-    rowsFooter kinds =
-        "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
-            : map ("- " <>) kinds
-    -- A bullet's lines after its first hang under its text.
-    paragraph line =
-        hang
-            (if "- " `Text.isPrefixOf` line then 2 else 0)
-            (fillSep (map pretty (Text.words line)))
     anyRole = agentRoles steps <> map (.name) Role.roles
-    sub name about parser = Optparse.command name (Optparse.info parser (Optparse.progDesc about))
-    -- Its last words are free text, which may start with a dash: an option it does not take is a word.
-    freeText name about parser =
-        Optparse.command
-            name
-            (Optparse.info parser (Optparse.progDesc about <> Optparse.forwardOptions))
-    raiseOption = textOption "raise" "security" "raise the question to a Security one first"
-    raising = \case
-        Nothing -> Right AsAsked
-        Just "security" -> Right ToSecurity
-        Just other -> Left (usage ("--raise " <> other) "a question is only raised to security")
-    basisOf raw = case Text.stripPrefix "obvious:" raw of
-        Just why -> Obvious <$> oneLine (Text.strip why)
-        Nothing ->
-            AnsweredBy
-                <$> parsedOr
-                    ("--basis " <> raw)
-                    "an event id such as r7f2:12, or obvious:<why>"
-                    (parseEventId raw)
     above = \case
         "user" -> Right TheUser
         raw -> ParentRun <$> runId raw
-    askOf kind from to labels question = case (from, to) of
-        (Nothing, Nothing) -> own ByRow
-        (Nothing, Just "user") -> own ToUser
-        (Nothing, Just other) -> Left (usage ("--to " <> other) "a question is only sent to the user")
-        (Just _, Just _) ->
-            Left
-                ( usage
-                    "--to with --from"
-                    "only the run's own question is sent up at once; a worker's or a child's is triaged here"
-                )
-        (Just raw, Nothing) ->
-            OnRun
-                <$> ( AskFrom
-                        <$> kindOf kind
-                        <*> asker steps (agentRoles steps) raw
-                        <*> oneLine question
-                        <*> labels
-                    )
-      where
-        own route =
-            OnRun
-                <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
     answerArgs given =
         answerOf
             <$> textArgument "<qid>"
@@ -2580,11 +1211,12 @@ commandInfo steps scope argv =
             -- The free words take an unknown option in, which would land in the answer.
             for_ (filter ("--" `Text.isPrefixOf`) given) $ \unknown ->
                 Left (provenUsage unknown "an answer on proof has no such option")
-            provenAnswer whole mode by userWords line file
+            RelayAnswers <$> provenAnswer whole mode by userWords line file
         (Nothing, Just _) ->
             Left (provenUsage "--file" "it says where a --quote stands, and there is none")
         (Nothing, Nothing)
-            | isJust userWords || namesCode qid -> relayedAnswers whole mode by userWords
+            | isJust userWords || namesCode qid ->
+                RelayAnswers <$> relayedAnswers whole mode by userWords
             | otherwise -> plainAnswer qid mode (Text.unwords given) by
       where
         whole = Text.unwords (qid : given)
@@ -2594,273 +1226,80 @@ commandInfo steps scope argv =
         (AsPark, Nothing) -> OnRun . Park qid <$> oneLine words'
         (AsPark, Just _) ->
             Left (usage "--park with --by" "a park is the run's own: it names no one above")
-    relayedAnswers whole mode by userWords = do
-        answers <- case (mode, by) of
-            (_, Just _) ->
-                Left
-                    ( relayUsage
-                        "--by"
-                        "an answer through chief is the user's: --said gives its words"
-                    )
-            (AsPark, Nothing) -> Left (relayUsage "--park" "only the run that asked parks its question")
-            (AsChosen, Nothing) -> fmap (replying Chose) <$> first unsplit (Waiting.splitAnswers whole)
-            (AsOther, Nothing) -> pure . replying Other <$> first unsplit (Waiting.wholeAnswer whole)
-        verbatim <-
-            maybe
-                ( Left
-                    ( relayUsage
-                        "no --said"
-                        "an answer by code is relayed by chief, and carries the user's own words"
-                    )
-                )
-                Right
-                (parseVerbatim =<< userWords)
-        Right (RelayAnswers (InTheirWords verbatim answers))
-    provenAnswer whole mode by userWords line file = do
-        case (mode, by, userWords) of
-            (AsChosen, Nothing, Nothing) -> Right ()
-            (AsOther, _, _) -> no "--other" "proof backs one of the question's options"
-            (AsPark, _, _) -> no "--park" "only the run that asked parks its question"
-            (AsChosen, Just _, _) -> no "--by" "an answer on proof is chief's own"
-            (AsChosen, Nothing, Just _) -> no "--said" "an answer is the user's words or chief's proof, never both"
-        first unsplit (Waiting.splitAnswers whole) >>= \case
-            answer :| [] ->
-                fmap RelayAnswers $
-                    OnProof
-                        <$> ( Claim
-                                <$> quote
-                                <*> maybe (Right UsersOwnLine) fromFile file
-                            )
-                        <*> pure answer.to
-                        <*> parsedOr
-                            ("answer " <> verbatimText answer.words)
-                            "an answer on proof is an option's label, on one line"
-                            (parsePicked (verbatimText answer.words))
-            _ :| _ : _ -> no "several answers" "a proof answers one question"
-      where
-        no :: Text -> Text -> Either Failure a
-        no what why = Left (provenUsage what why)
-        quote =
-            maybe
-                (no "--quote" "it is one line of text, not blank")
-                (Right . Quote)
-                (parseNonBlank line)
-        fromFile raw =
-            maybe
-                ( no
-                    ("--file " <> raw)
-                    "it is a path from the repo's top, neither absolute nor with .. in it"
-                )
-                (Right . FileOnMain)
-                (pathFromTop raw)
-    provenUsage what why = Failure BadInput what why (pure provenForm)
-    replying reply answer = (answer.to, reply (verbatimText answer.words))
-    unsplit = \case
-        Waiting.NoQuestion word ->
-            relayUsage
-                ("answer " <> word)
-                "it starts with no question's code, such as K52, or full qid"
-        Waiting.NoAnswer before to ->
-            Failure
-                BadInput
-                ("question " <> Waiting.typedText to)
-                "it has no answer after it"
-                ( relayForm "<qid>"
-                    :| [relayOtherForm (Waiting.typedText one) | Just one <- [before]]
-                )
-    relayUsage what why = Failure BadInput what why (pure (relayForm "<qid>"))
-    oneWordEach qid = \case
-        [] -> Right qid
-        _ : _ ->
-            Left
-                ( Failure
-                    BadInput
-                    "--answer, --why and --cost"
-                    "each takes one word: quote a longer one"
-                    (pure ("state rule " <> qid <> " --answer \"<a>\" --why \"<w>\" --cost \"<c>\""))
-                )
 
-{- | An artifact's location and kind, as typed: text that is an absolute URI
-is a URL, any other a path. A kind that does not fit the location is
-refused, before anything is read or written.
--}
-locationOf :: Text -> Text -> Either Failure (Location FilePath)
-locationOf raw kind = case (parseUri raw, parseByName fileKindText kind, parseByName urlKindText kind) of
-    (Just uri, _, Just urlKind) -> Right (AtUrl urlKind uri)
-    (Just _, Just _, Nothing) ->
-        Left
-            ( Failure
-                BadInput
-                ("--kind " <> kind)
-                ("a URL's kind is " <> choices urlKindText)
-                ( pure
-                    ( "state artifact "
-                        <> quotedWord raw
-                        <> " --kind <kind> "
-                        <> tierChoice
-                        <> ", or "
-                        <> quotedWord ("./" <> raw)
-                        <> " for a file"
-                    )
-                )
-            )
-    (Nothing, Just fileKind, _) -> Right (AtPath fileKind (Text.unpack raw))
-    (Nothing, Nothing, Just _) ->
-        Left
-            ( Failure
-                BadInput
-                raw
-                ("a " <> kind <> " is a URL: " <> uriRule)
-                (pure ("state artifact <url> --kind " <> kind <> " " <> tierChoice))
-            )
-    (_, Nothing, Nothing) ->
-        Left
-            ( usage
-                ("no artifact kind " <> kind)
-                ( "a file's kind is "
-                    <> choices fileKindText
-                    <> ", a URL's "
-                    <> choices urlKindText
-                )
-            )
+askCommand :: Ask.Asked -> Command
+askCommand =
+    OnRun . \case
+        Ask.OwnQuestion kind route text labels -> AskOwn kind route text labels
+        Ask.PutQuestion kind from text labels -> AskFrom kind from text labels
 
-{- | A task @state task add@ adds, its options not given at their defaults:
-no dependency, no QA, light, no security work, its own PR, a plan its child
-confirms, in the run's repo and a worktree of its child's choosing, an
-engineer's flow.
--}
-newTask :: TaskId -> NonBlank -> Base -> Branch -> Fuel -> Task
-newTask taskId title base branch fuel =
-    Task
-        { id = taskId
-        , title
-        , deps = []
-        , base
-        , branch
-        , fuel
-        , qa = False
-        , heavy = False
-        , security = Set.empty
-        , shape = OwnPr
-        , plan = ChildConfirms
-        , repo = Nothing
-        , worktree = Nothing
-        , flow = defaultFlow
-        }
+ruleCommand :: Ask.Ruled -> Command
+ruleCommand (Ask.Ruled qid raise proposal) = OnRun (RuleOn qid raise proposal)
 
-{- | The options @state task add@ and @state task change@ share: each given
-sets its field, the rest are left as they are. A repo or worktree once set
-is not unset: a task's next breakdown names it afresh.
--}
-taskOptions :: Absent -> Optparse.Parser (Either Failure (Task -> Task))
-taskOptions absent =
-    fmap (foldr (.) id) . sequenceA
-        <$> sequenceA
-            [ setting afterOf (\deps task -> task {deps})
-                <$> optional
-                    ( textOption
-                        "after"
-                        "<id>,...|none"
-                        (defaulted "none" "the tasks it waits on to merge")
-                    )
-            , setting (yesNo "--qa") (\qa task -> task {qa})
-                <$> optional (textOption "qa" "yes|no" (defaulted "no" "its child runs QA"))
-            , setting (yesNo "--heavy") (\heavy task -> task {heavy})
-                <$> optional
-                    (textOption "heavy" "yes|no" (defaulted "no" "advisory: the work is heavy"))
-            , setting securityOf (\security task -> task {security})
-                <$> optional
-                    ( textOption
-                        "security"
-                        ("<" <> choices topicText <> ">,...|none")
-                        (defaulted "none" "the security-sensitive work its brief flags")
-                    )
-            , setting shapeOf (\shape task -> task {shape})
-                <$> optional
-                    ( textOption
-                        "shape"
-                        "own_pr|round_on:<url>"
-                        (defaulted "own_pr" "its own PR, or a round on an open one")
-                    )
-            , setting (named "plan" (parseByName planName)) (\plan task -> task {plan})
-                <$> optional
-                    ( textOption
-                        "plan"
-                        (choices planName)
-                        (defaulted "child_confirms" "who settles its plan: its child, or you already")
-                    )
-            , setting repoOf (\repo task -> task {repo = Just repo})
-                <$> optional (textOption "repo" "<owner/name>" "the GitHub repo its work lands in")
-            , setting worktreeOf (\worktree task -> task {Artifact.worktree = Just worktree})
-                <$> optional (textOption "worktree" "<path>" "the worktree its child run starts in")
-            , setting flowNamed (\flow task -> task {Artifact.flow})
-                <$> optional
-                    ( textOption
-                        "flow"
-                        (choices flowText)
-                        (defaulted "engineer" "the flow its child run follows")
-                    )
-            ]
-  where
-    defaulted value about = case absent of
-        TakesDefault -> about <> " (default " <> value <> ")"
-        KeepsField -> about
-    afterOf raw = first (usage ("--after " <> raw)) (toList <$> depsOf raw)
-    yesNo flag = \case
-        "yes" -> Right True
-        "no" -> Right False
-        raw -> Left (usage (flag <> " " <> raw) "it is yes or no")
-    securityOf raw =
-        parsedOr
-            ("--security " <> raw)
-            ("the topics are " <> choices topicText <> ", comma-separated, or none")
-            ( either
-                (const Nothing)
-                Just
-                (parseNamesOrNone (\t -> maybe (Left t) Right (parseByName topicText t)) raw)
-            )
-    shapeOf raw = case Text.breakOn ":" raw of
-        ("own_pr", "") -> Right OwnPr
-        ("round_on", url) | Just pr <- parsePrUrl (Text.drop 1 url) -> Right (RoundOn pr)
-        _ ->
-            Left
-                ( usage
-                    ("--shape " <> raw)
-                    ("a shape is own_pr or round_on:<" <> prUrlRule <> ">")
-                )
-    worktreeOf raw =
-        parsedOr
-            ("--worktree " <> raw)
-            ("a worktree is " <> Text.pack shellPathRule)
-            (shellPath (Text.unpack raw))
+forwardedCommand :: Ask.Raised -> Command
+forwardedCommand (Ask.Raised qid raise) = OnRun (Forward qid raise)
 
-{- | What an option left out does: @add@ gives the field 'newTask''s
-default, @change@ keeps the field as it is, so its help names no default.
--}
-data Absent = TakesDefault | KeepsField
+epicCommand :: Task.EpicEdit -> Command
+epicCommand (Task.EpicEdit epic move) = OnRun (MoveEpic epic move)
 
--- | An option's edit: given, its parse sets the field; absent, the task is as it was.
-setting ::
-    (Text -> Either Failure a) ->
-    (a -> Task -> Task) ->
-    Maybe Text ->
-    Either Failure (Task -> Task)
-setting parse set = maybe (Right id) (fmap set . parse)
+taskCommand :: Task.TaskEdit -> Command
+taskCommand =
+    OnRun . Record . \case
+        Task.AddTask task -> AddsTask task
+        Task.ChangeTask task edit -> ChangesTask task edit
+        Task.DropTask task -> OnTask task (OfWorkgraph . TaskDropped)
 
-repoOf :: Text -> Either Failure Repo
-repoOf raw =
-    parsedOr
-        ("--repo " <> raw)
-        "a repo is <owner>/<name>, as gh names it"
-        (parseRepo raw)
+sliceCommand :: Task.SliceEdit -> Command
+sliceCommand = \case
+    Task.AddSlice rows rids slice -> OnRun (Record (AddsSlice rows rids slice))
+    Task.ChangeSlice slice rows rids edit -> OnRun (Record (ChangesSlice slice rows rids edit))
+    Task.DropSlice slice -> OnRun (Record (Plain (OfWorkgraph (SliceDropped slice))))
+    Task.MoveSlice slice move -> OnRun (Record (MovesSlice slice move))
+    Task.MergedSlice slice sha -> MergeSlice slice sha
 
--- | A worktree's path, its refusal opening with the argument as this command names it.
-absoluteWorktree :: Text -> Text -> Either Failure AbsPath
-absoluteWorktree argument raw =
-    parsedOr
-        (argument <> " " <> raw)
-        "a worktree is an absolute path, such as /work/p3-parser"
-        (absPath (Text.unpack raw))
+retryCommand :: Task.Retrial -> Command
+retryCommand (Task.Retrial task retrying why) = OnRun (Retry task retrying why)
+
+requirementCommand :: Requirement.RequirementEdit -> Command
+requirementCommand =
+    OnRun . Record . \case
+        Requirement.AddRequirement requirement -> AddsRequirement requirement
+        Requirement.ChangeRequirement rid text -> Plain (OfRequirement (RequirementChanged rid text))
+        Requirement.DropRequirement rid -> Plain (OfRequirement (RequirementDropped rid))
+
+reviewCommand :: ReviewEvent -> Command
+reviewCommand = OnRun . Record . Plain . OfReview
+
+noteCommand :: Notes.NewNote -> Command
+noteCommand (Notes.NewNote topic text labels tier) = OnRun (NoteOn topic text labels tier)
+
+retierCommand :: NoteEvent -> Command
+retierCommand = OnRun . Record . Plain . OfNote
+
+artifactCommand :: Notes.RegisterAt -> Command
+artifactCommand (Notes.RegisterAt location from by labels tier) =
+    Register location from by labels tier
+
+gapCommand :: Gap.GapEdit -> Command
+gapCommand (Gap.GapEdit gap change) = ChangeGap gap change
+
+feedbackCommand :: FeedbackEvent -> Command
+feedbackCommand = OnRun . Record . Plain . OfFeedback
+
+handoverCommand :: Handover.HandingOver -> Command
+handoverCommand (Handover.HandingOver handover review) = HandOver handover review
+
+relayCommand :: Handover.RelayAsk -> Command
+relayCommand = \case
+    Handover.SuccessorAt site -> RelaySuccessor site
+    Handover.PredecessorGone run -> RelayEnded run
+    Handover.AwaitFor wait seconds -> RelayAwait wait seconds
+
+handbackCommand :: Handbacks.HandedBack -> Command
+handbackCommand (Handbacks.HandedBack role child worked) = HandbackOf role child worked
+
+reviewersCommand :: Review.ReviewersAsk -> Command
+reviewersCommand (Review.ReviewersAsk fuel tiered groups) = Reviewers fuel tiered groups
 
 resumeArgs :: Optparse.Parser (Either Failure Command)
 resumeArgs =
@@ -2985,8 +1424,9 @@ recordEvent scope = Optparse.hsubparser (Optparse.metavar "EVENT" <> foldMap eve
                 (Optparse.progDesc (Text.unpack (describe r)) <> freeWords r)
             )
     recording r positional options =
-        OnRun . Record <$> first (refused r) (r.parse (Args scope positional options))
-    refused r why =
+        OnRun . Record
+            <$> first (badArguments r) (r.parse (Args scope positional options))
+    badArguments r why =
         Failure
             BadInput
             ("record " <> qualified r)
@@ -3050,41 +1490,6 @@ flowOption = textOption "flow" (choices flowText) "the flow (default engineer)"
 flowOf :: Maybe Text -> Either Failure FlowName
 flowOf = maybe (Right defaultFlow) flowNamed
 
-flowNamed :: Text -> Either Failure FlowName
-flowNamed = named "flow" (parseByName flowText)
-
-textOption :: String -> Text -> String -> Optparse.Parser Text
-textOption name value about =
-    Optparse.strOption
-        ( Optparse.long name
-            <> Optparse.metavar (Text.unpack value)
-            <> Optparse.help about
-        )
-
--- | Each @--label@ given, none to many: a repeat is one label.
-labelsOption :: Optparse.Parser (Either Failure (Set RunLabel))
-labelsOption =
-    fmap Set.fromList . traverse labelOf
-        <$> many
-            ( textOption
-                "label"
-                "<l>"
-                "a label to select it by later, as state sql reads the labels table; repeatable"
-            )
-  where
-    labelOf raw =
-        parsedOr
-            ("--label " <> raw)
-            "a label is 1 to 63 ASCII letters, digits, -, _ or ., a letter or digit at each end"
-            (parseRunLabel raw)
-
-textArgument :: Text -> Optparse.Parser Text
-textArgument value = Optparse.strArgument (Optparse.metavar (Text.unpack value))
-
--- | One or more words, joined: a shell user need not quote a sentence.
-sentence :: Text -> Optparse.Parser Text
-sentence value = Text.unwords <$> some (textArgument value)
-
 {- | Whether this @state answer@ is typed as relayed: its first argument may
 then hold the answers too. A plain one lacking its words is optparse's to refuse.
 -}
@@ -3099,115 +1504,16 @@ relays argv =
 
 -- | Whether the text starts with a question's code, which only a relayed answer takes.
 namesCode :: Text -> Bool
-namesCode raw = case Waiting.leadingQuestion raw of
-    Just (Waiting.TypedCode _) -> True
-    Just (Waiting.TypedQId _) -> False
+namesCode raw = case leadingQuestion raw of
+    Just (TypedCode _) -> True
+    Just (TypedQId _) -> False
     Nothing -> False
 
--- | The usage failure, with @state help@ as the fix.
-usage :: Text -> Text -> Failure
-usage what why = Failure BadInput what why (pure "state help")
-
-{- | @--tier@, optional to the grammar: a missing one is 'tierOf''s
-failure with a fix per tier, where optparse's would name none.
--}
-tierOption :: Optparse.Parser (Maybe Text)
-tierOption =
-    optional
-        ( textOption
-            "tier"
-            (choices tierText)
-            "how much it matters to a fresh agent resuming the run"
-        )
-
-{- | The tier typed, else a failure whose fixes are this argv again with
-each tier, most important first: the agent picks, no tier is chosen for it.
--}
-tierOf :: [Text] -> Maybe Text -> Either Failure Tier
-tierOf argv = \case
-    Just raw -> named "tier" (parseByName tierText) raw
-    Nothing ->
-        Left
-            ( Failure
-                BadInput
-                "--tier"
-                ("a note or artifact names its tier: " <> choices tierText)
-                (fmap fix (minBound :| [succ minBound ..]))
-            )
-  where
-    fix tier = rerunWith ["--tier", tierText tier] argv `commented` tierMeaning tier
-
-{- | This argv again as one shell line, these words added right after its
-subcommand word: past a @--@ they would be text.
--}
-rerunWith :: [Text] -> [Text] -> Text
-rerunWith added argv =
-    "state " <> Text.unwords (map Artifact.shellWord (subcommand <> added <> rest))
-  where
-    (subcommand, rest) = splitAt 1 argv
-
--- | A parse's value, else the usage failure: what is wrong, and why.
-parsedOr :: Text -> Text -> Maybe a -> Either Failure a
-parsedOr what why = maybe (Left (usage what why)) Right
-
-oneLine :: Text -> Either Failure OneLine
-oneLine raw =
-    parsedOr
-        "a line break"
-        "answers, reasons and questions are one line each"
-        (parseOneLine raw)
-
--- | A tier and its facts as @state reviewers@ takes them, refused as @review_plan.done@ refuses them.
-tieredNamed :: (Text -> Bool) -> Text -> Either Failure Tiered
-tieredNamed on raw = case tieredBy on raw of
-    Right tiered -> Right tiered
-    Left (NoTier _) -> Left (usage ("no tier " <> raw) ("one of " <> tierChoices))
-    Left SweepOffDocs ->
-        Left
-            ( usage
-                ("--sweep-hit on a " <> raw <> " diff")
-                "only a docs-only diff is swept: drop --sweep-hit"
-            )
-
-named :: Text -> (Text -> Maybe a) -> Text -> Either Failure a
-named what parse raw =
-    parsedOr
-        ("no " <> what <> " " <> raw)
-        ("see the " <> what <> "s state help lists")
-        (parse raw)
-
-runId :: Text -> Either Failure RunId
-runId = named "run id" parseRunId
-
-sliceIdOf :: Text -> Either Failure SliceId
-sliceIdOf raw = first (usage raw) (newSliceId raw)
-
-shardIdOf :: Text -> Either Failure ShardId
-shardIdOf raw = first (usage raw) (newShardId raw)
-
--- | A line's seq, as @recorded <seq>@ and the log print it.
-seqOf :: Text -> Either Failure Natural
-seqOf raw =
-    parsedOr
-        ("seq " <> raw)
-        "a seq is a line's number in the log, from 1"
-        (readMaybe (Text.unpack raw))
-
--- | An @--until@ seq: a line's, so from 1.
-untilOf :: Text -> Either Failure Until
-untilOf raw =
-    seqOf raw >>= \case
-        0 ->
-            Left (usage ("--until " <> raw) "a seq is a line's number in the log, from 1")
-        n -> Right (Until n)
-
--- | A kind in any case: the hand-back's @NEEDS_DECISION <Kind>@ alone is spelled exactly.
-kindOf :: Text -> Either Failure Kind
-kindOf raw =
-    parsedOr
-        ("no kind " <> raw)
-        ("one of " <> choices kindName)
-        (parseByNameAnyCase kindName raw)
+-- | @state resume@ of the run typed, if any, at the @--page@ typed, if any.
+resumeOf :: Maybe Text -> Maybe Text -> Either Failure Command
+resumeOf typedRun typedPage = do
+    run <- traverse runId typedRun
+    Resume run <$> traverse (parseCursorOr (resumeCommand run)) typedPage
 
 -- | A role of the family of one of these roles, as named: a family's member is its own role.
 knownRole :: Steps -> [AgentRole] -> Text -> Either Failure AgentRole
@@ -3253,10 +1559,6 @@ blockName = \case
     ReviewHandback -> "review-handback"
     SeverityCaps -> "severity-caps"
 
--- | A fix line adding a requirement the plan states.
-requirementAddFix :: Text
-requirementAddFix = "state requirement add --source plan " <> slot TextSlot
-
 -- | A log whose first line starts no run: it has no flow to explain against.
 notStarted :: Failure
 notStarted =
@@ -3271,7 +1573,10 @@ take it: the fold's, or one the command meets before it folds. A parse or
 usage failure is none: it logs nothing and has no code.
 -}
 data CommandRefusal
-    = FoldRefused Refusal
+    = {- | A step's event the run does not take: by the fold, or by a check
+      the command makes before it folds.
+      -}
+      StepRefused Steps.Refusal
     | -- | A file the command reads is missing, or may not be read.
       FileUnreadable AbsPath
     | -- | Evidence naming a line no run stores: the run, and the seq.
@@ -3283,67 +1588,8 @@ data CommandRefusal
       OutsideRunTree EventRef RunId [EventRef]
     | -- | A @state sql@ statement not run. Only told, as no run takes it.
       SqlRefused SqlRefusal
-    | {- | A final pick judging these requirements not met while a Re-review
-      is left. The fold takes it, so a log that holds one still replays.
-      -}
-      ReReviewLeft (NonEmpty Requirement.RequirementId)
-    | {- | A pick that does not fit the fix slices live now
-      ('Fold.fixSlicing'). The fold takes it, so a log that holds one still
-      replays.
-      -}
-      FixSliceRefused Fold.FixSlicing
-    | {- | A slice change to another worker's role once a worker was sent
-      to the slice ('Fold.jobChanged'). The fold takes it, so a log that
-      holds one still replays.
-      -}
-      SliceJobFixed Slice
-    | {- | A @review_plan.done@ of a review run with no parent while no
-      requirement is live: its verdict would judge nothing.
-      -}
-      NoRequirement
-    | {- | A @review_plan.done@ whose plants leave more live reviewers than
-      the cap at the run's Fuel, and how many shards a plan may have within
-      it ('Reviewer.shardsFit'). The fold takes them, so a log planted past
-      today's cap still replays.
-      -}
-      ReviewersPastCap Reviewer.PastCap Natural
-    | {- | The step's end, a review's @review_plan.done@ or a pr-review's
-      @owners.done@, that leaves these skeptics' causes with no reviewer
-      to answer for them ('Cause.unownedCauses'), and the slots planted on
-      the lanes their owners name, each with the shards it reads
-      ('Log.slotShards'). The fold takes it, so a log older than owners
-      still replays.
-      -}
-      UnownedCauses
-        EventName
-        (NonEmpty Cause.Unowned)
-        [(Review.Slot, Maybe (NonEmpty ShardId))]
-    | {- | A shard added or dropped, or a path deferred, away from
-      @review_plan@: its reviewers are planted as that step ends, so a plan
-      changed later has none.
-      -}
-      ShardOutsidePlan
-    | {- | A cause's owner named away from @review_plan@: @review_plan.done@
-      checks each owner against its plants, so an owner named later is
-      never checked.
-      -}
-      OwnerOutsidePlan
     | -- | An escape hatch ('hatchOf') in a strict run: its hooks and edges alone move it.
       StrictHatch Hatch
-    | {- | A strict review's research loop's @enough@ while none of its
-      researchers handed back @READY@ with facts ('Fold.qualifies'): the loop.
-      -}
-      UnreadyResearch Name
-    | {- | A review's research loop's @research@, a respawn, once its gather
-      made this many, its cap ('Fold.researchRespawnCap'): the run stops.
-      -}
-      ResearchSpent Natural
-    | {- | A triage's decision that does not hold: a keep on no live
-      requirement, a duplicate of a finding not kept, or a false positive
-      whose line the reviewed head lacks. The fold takes it, so every log
-      replays.
-      -}
-      TriageRefused Log.TriageRefusal
     | {- | A link of the gap of the first ref to the gap of the second, which
       the runs together refuse ('GapCluster.decideLink'): the dup's run
       logs it.
@@ -3398,7 +1644,7 @@ hatchOf = \case
     Wake {} -> Nothing
     Chief {} -> Nothing
     AwaitResumes -> Nothing
-    ShowArtifact {} -> Nothing
+    ShowStored {} -> Nothing
     Register {} -> Nothing
     Resume {} -> Nothing
     ChangeGap {} -> Nothing
@@ -3407,6 +1653,7 @@ hatchOf = \case
     ReportUsage {} -> Nothing
     ReportFriction _ -> Nothing
     ReportDecisions _ -> Nothing
+    Search {} -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing
     Listen {} -> Nothing
@@ -3529,6 +1776,8 @@ eventHatch = \case
     OfReview Event.RequirementJudged {} -> Nothing
     Event.Observed {} -> Nothing
     Event.SelfResumed {} -> Nothing
+    Event.HandedOut {} -> Nothing
+    Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
 
 -- | A refusal as the log keeps it, for @next@ and @show@ to warn of.
@@ -3567,7 +1816,6 @@ knows filled in, and only a 'Slot' for the agent's own.
 explainRefusal ::
     OpenGraph -> Strictness -> Fuel -> Node -> CommandRefusal -> Failure
 explainRefusal g strict fuel at = \case
-    FoldRefused refusal -> explain g strict fuel at refusal
     StrictHatch hatch ->
         Failure
             BadInput
@@ -3591,157 +1839,17 @@ explainRefusal g strict fuel at = \case
             (pure ("state dump " <> runIdText ref.run `commented` "name a line it prints"))
     OutsideRunTree ref caller open -> outsideRunTree ref caller open
     SqlRefused refusal -> sqlRefused refusal
-    LinkRefused dup root refusal -> linkRefused dup root refusal
-    ReReviewLeft rids ->
-        let unmet = Text.unwords (map Requirement.requirementIdText (toList rids))
-         in Failure
-                BadInput
-                "pick.final"
-                ( "a Re-review is left and the pick judges "
-                    <> unmet
-                    <> " not met: a Not met requirement is fixed and reviewed again"
-                )
-                ( pure
-                    ( Text.unwords
-                        ( "state record pick.loop"
-                            : [ "--verdict "
-                                    <> Requirement.requirementIdText rid
-                                    <> "="
-                                    <> judgementText Artifact.NotMet
-                              | rid <- toList rids
-                              ]
-                        )
-                        `commented` "with the same --row flags: a fixer fixes them, then a re_review checks the fix"
-                    )
-                )
-    FixSliceRefused refusal -> fixSlicingRefused refusal
-    SliceJobFixed slice ->
-        Failure
-            BadInput
-            ("slice change " <> sliceIdText slice.id)
-            ( "a worker was sent to it, and this job takes a "
-                <> roleText (Slice.roleOf slice.job)
-                <> ": a slice keeps its worker's role once one was sent"
-            )
-            ( pure
-                ( Slice.dropCommand slice.id
-                    <> " && "
-                    <> Text.unwords
-                        ( ["state slice add", slot IdSlot]
-                            <> problemFlags (jobProblems slice.job)
-                            <> [slot BriefSlot]
-                        )
-                        `commented` "a new slice takes the new job"
-                )
-            )
-    NoRequirement ->
-        Failure
-            BadInput
-            "review_plan.done"
-            "no requirement is live, and a review with no parent run judges the diff against its own"
-            ( pure
-                ( requirementAddFix
-                    `commented` "one per thing the change must do, from the PR's text and linked issue"
-                )
-            )
-    ReviewersPastCap past shardsFit ->
-        Failure
-            BadInput
-            "review_plan.done"
-            ( "its plants leave "
-                <> tshow past.slots
-                <> " live reviewers, past the cap of "
-                <> tshow past.cap
-                <> " at the run's Fuel: "
-                <> case shardsFit of
-                    0 -> "no plan of shards fits it"
-                    _ ->
-                        tshow (shardsFit * fromIntegral Log.maxShardFiles)
-                            <> " files fit, in "
-                            <> case shardsFit of
-                                1 -> "1 shard"
-                                _ -> tshow shardsFit <> " shards"
-                            <> " of "
-                            <> tshow Log.maxShardFiles
-            )
-            ( ( atStep g at reviewPlanDone (recordPlan [])
-                    `commented` "with fewer requirement groups after it, and the switches it had"
-              )
-                :| [ shardDropCommand (slot IdSlot)
-                        `commented` "fewer shards, as each takes every lane; then record review_plan.done again"
-                   ]
-            )
-    UnownedCauses ending unowned sameLane ->
-        Failure
-            BadInput
-            (eventText ending)
-            ( "each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: "
-                <> Text.intercalate ", " (map unownedText (toList unowned))
-                <> case sameLane of
-                    [] -> ""
-                    _ : _ ->
-                        "; planted on the same lane: "
-                            <> Text.intercalate ", " (map (uncurry Log.slotReadsText) sameLane)
-            )
-            ( unowned >>= \cause ->
-                let cid = Cause.causeIdText (unownedId cause)
-                 in ( causeOwnerCommand cid
-                        `commented` ( "a lane state show lists, @shard after it on a planned shard; then record "
-                                        <> eventText ending
-                                        <> " again"
-                                    )
-                    )
-                        :| [ causeSettledCommand cid
-                                `commented` ("when no lane answers for it; then record " <> eventText ending <> " again")
-                           ]
-            )
-    ShardOutsidePlan ->
-        Failure
-            BadInput
-            "a shard or deferral"
-            "a review adds, drops and defers at review_plan, before review_plan.done plants its reviewers"
-            (pure (goOn `commented` "a plan changed later gets no reviewer"))
-    OwnerOutsidePlan ->
-        Failure
-            BadInput
-            "a cause's owner"
-            "a review names each cause's owner at review_plan, a pr-review at owners, whose done checks it against the planted reviewers"
-            (pure (goOn `commented` "an owner named later is never checked"))
-    UnreadyResearch loop ->
-        Failure
-            BadInput
-            (nameText loop <> ".enough")
-            "a review the user started plans on research: no researcher of the loop handed back READY with its facts after line 1"
-            ( pure
-                ( goOn
-                    `commented` ( "no research yet: record "
-                                    <> nameText loop
-                                    <> ".research to spawn a researcher, or end your turn while one runs"
-                                )
-                )
-            )
-    ResearchSpent respawns ->
-        Failure
-            BadInput
-            "the research"
-            (Fold.researchSpentText respawns <> ": it spawns none again")
-            (pure (stopOption slot).command)
-    TriageRefused refusal -> triageRefused at refusal
-
--- | An unowned cause as the refusal names it: @C2@, @C4 (blockers\@api not planted)@.
-unownedText :: Cause.Unowned -> Text
-unownedText = \case
-    Cause.NoOwner cid -> Cause.causeIdText cid
-    Cause.NotPlanted cid owner ->
-        Cause.causeIdText cid
-            <> " ("
-            <> slotText (Cause.laneSlotOf owner)
-            <> " not planted)"
-
-unownedId :: Cause.Unowned -> Cause.CauseId
-unownedId = \case
-    Cause.NoOwner cid -> cid
-    Cause.NotPlanted cid _ -> cid
+    LinkRefused dup root refusal -> Gap.linkRefused dup root refusal
+    StepRefused refusal -> Steps.explain fixes (explain g strict fuel at) refusal
+  where
+    fixes =
+        Steps.FixLines
+            { addRequirement = Requirement.requirementAddFix
+            , planAgain = atStep g at reviewPlanDone (recordPlan [])
+            , stopRun = (stopOption slot).command
+            , triageAgain = triageAgain at
+            , decide = decideFlag
+            }
 
 -- | A hatch as the refusal names it.
 hatchText :: Hatch -> Text
@@ -3763,80 +1871,6 @@ hatchFix = \case
         "the hand-back hook records each one; "
             <> failedHandback Strict (failedPipe "state handback <role>")
 
-{- | A refused decision, its fix the triage again with that decision
-corrected: never a move past the triage.
--}
-triageRefused :: Node -> Log.TriageRefusal -> Failure
-triageRefused at = \case
-    Log.NoLiveRequirement target rid ->
-        Failure
-            BadInput
-            (undecidedText target)
-            ( "a requirement category names a live requirement the review checks, and "
-                <> Requirement.requirementIdText rid
-                <> " is none"
-            )
-            ( pure
-                ( redecided target
-                    `commented` ( "an id that state requirements lists, or another category; "
-                                    <> triageFlagsItHad
-                                )
-                )
-            )
-    Log.DuplicateNotKept target original ->
-        Failure
-            BadInput
-            (undecidedText target)
-            ( "a duplicate names a finding kept, in this triage or an earlier one, and "
-                <> findingIdText original
-                <> " is not kept"
-            )
-            ( pure
-                ( redecided target
-                    `commented` ( "a duplicate of a kept finding, or another reason; "
-                                    <> triageFlagsItHad
-                                )
-                )
-            )
-    Log.NotInDiff fid location ->
-        Failure
-            BadInput
-            (findingIdText fid)
-            ( locationText location
-                <> " is outside the PR's diff, and a pr-review only drops such a finding"
-            )
-            ( pure
-                ( triageAgain at ("--decide " <> findingIdText fid <> "=dropped:outside_diff")
-                    `commented` triageFlagsItHad
-                )
-            )
-    Log.NoFileAtHead target path ->
-        Failure
-            BadInput
-            (undecidedText target)
-            ( "a false positive names a line of a file at the reviewed head, and "
-                <> pathText path
-                <> " is no file there"
-            )
-            (pure (redecided target `commented` lineOrReason))
-    Log.PastFileEnd target path line (LineCount count) ->
-        Failure
-            BadInput
-            (undecidedText target)
-            ( pathText path
-                <> " has "
-                <> tshow count
-                <> " lines at the reviewed head: line "
-                <> lineText line
-                <> " is past its end"
-            )
-            (pure (redecided target `commented` lineOrReason))
-  where
-    redecided target = triageAgain at (decideFlag target)
-    lineOrReason =
-        "a path and line the reviewed head holds, or another reason; "
-            <> triageFlagsItHad
-
 -- | A triage whose false positives name no line to check: the review logged no head commit, as a log an older kernel wrote.
 noReviewedHead :: Node -> Failure
 noReviewedHead at =
@@ -3846,16 +1880,13 @@ noReviewedHead at =
         "the review logged no head commit to check a line at"
         ( pure
             ( triageAgain at ("--decide " <> slot IdSlot <> "=" <> slot DecisionSlot)
-                `commented` ("each false positive dropped for another reason; " <> triageFlagsItHad)
+                `commented` ("each false positive dropped for another reason; " <> Steps.triageFlagsItHad)
             )
         )
 
 -- | The triage again where the run stands, with this flag: a corrected triage, never a move past it.
 triageAgain :: Node -> Text -> Text
 triageAgain at flag = Text.unwords ["state record", eventText (qualifiedAt at triageDone), flag]
-
-triageFlagsItHad :: Text
-triageFlagsItHad = "with the other --decide, --note and --verdict flags it had"
 
 {- | A need's close naming a line outside the caller's run tree, told with
 its code, as no run logs it.
@@ -3869,169 +1900,37 @@ outsideRunTree ref caller open =
             <> eventRefText ref
         )
         ("no run of run " <> runIdText caller <> "'s tree has such a line")
-        (needCloses open)
-
--- | Why the runs refuse a link of gap @dup@ to the gap @root@ names, with the fix.
-linkRefused :: EventRef -> EventRef -> GapCluster.LinkRefusal -> Failure
-linkRefused dup root = \case
-    GapCluster.UnknownRoot ->
-        refused
-            ("no run in the store has a gap at " <> eventRefText root)
-            ("state report gaps" `commented` "link it to a gap this lists, named run:seq")
-    GapCluster.ClosedRoot resolved closure ->
-        refused
-            ( "its cluster's root, gap "
-                <> eventRefText resolved
-                <> ", closed already, "
-                <> closureText closure
-                <> ": only a gap not closed takes a duplicate"
-            )
-            (gapMoveLine dup (Gap.Close closure) `commented` "if that close holds for it too")
-    GapCluster.Cycle ->
-        refused
-            ( "gap "
-                <> eventRefText root
-                <> " is gap "
-                <> eventRefText dup
-                <> " or links to it: the link would close a cycle"
-            )
-            ( "state report gaps"
-                `commented` "link it to a gap of another cluster, named run:seq"
-            )
-  where
-    refused why fix = Failure BadInput ("the link of gap " <> eventRefText dup) why (pure fix)
-
--- | How a gap closed, as a refusal tells it.
-closureText :: Gap.Closure -> Text
-closureText = \case
-    Gap.Fixed pr -> "fixed by " <> uriText pr
-    Gap.WontFix why -> "won't fix: " <> Ask.oneLineText why
+        (Ask.needCloses open)
 
 -- | A @state sql@ statement not run, told with its code.
 sqlRefused :: SqlRefusal -> Failure
 sqlRefused refusal =
-    Failure BadInput (refusalCode (SqlRefused refusal)).codeText why (pure fix)
+    Showing
+        BadInput
+        (refusalCode (SqlRefused refusal)).codeText
+        why
+        shown
+        (pure fix)
   where
-    (why, fix) = case refusal of
+    (why, shown, fix) = case refusal of
         SqlNotReadOnly ->
             ( "state sql runs a SELECT only: no write, ATTACH, PRAGMA or WITH RECURSIVE"
+            , ""
             , "state sql \"SELECT * FROM v_steps\""
             )
         SqlNotOneStatement ->
             ( "state sql runs exactly one statement"
+            , ""
             , "state sql \"SELECT * FROM v_steps\""
                 `commented` "one statement, no semicolon between two"
             )
         SqlError detail ->
             ( detail
+            , ""
             , "state sql \"SELECT sql FROM sqlite_schema\""
                 `commented` "it prints every table and view"
             )
-
-{- | A pick that does not fit the live fix slices, with the slice edits that
-make it fit: each fix line one command chain the lead runs before the pick
-again.
--}
-fixSlicingRefused :: Fold.FixSlicing -> Failure
-fixSlicingRefused = \case
-    Fold.Unsliced live grouping -> case grouping of
-        Requirement.NotLive extra ->
-            loop
-                ("the fix slices hold " <> problemsText extra <> ", which the pick does not pick")
-                ( refit (\_ problem -> problem `notElem` extra) live
-                    `commented` "so they fix only what the pick picks"
-                )
-        Requirement.Overlapping twice ->
-            loop
-                ( problemsText twice
-                    <> " sit in more than one fix slice: each sits in exactly one"
-                )
-                ( refit (flip notElem) live
-                    `commented` "so each stays in its first fix slice only"
-                )
-        Requirement.Ungrouped left ->
-            loop
-                (problemsText left <> " sit in no fix slice: each picked problem sits in one")
-                ( Text.unwords
-                    ( ["state slice add", slot IdSlot]
-                        <> problemFlags (toList left)
-                        <> [slot BriefSlot]
-                    )
-                    `commented` "or add them to a live fix slice with state slice change"
-                )
-        Requirement.TooManyGroups count _ ->
-            loop
-                ( tshow count
-                    <> " fix slices for "
-                    <> problemsText (foldMap (toList . snd) live)
-                    <> ": "
-                    <> tshow Fold.oneFixerUpTo
-                    <> " problems or fewer take one, as a fixer's start costs more than the split saves"
-                )
-                (merged live `commented` "so one fix slice holds them all")
-    Fold.FixSlicesLive ids ->
-        Failure
-            BadInput
-            "pick.final"
-            ( "fix slices "
-                <> Text.unwords (map sliceIdText (toList ids))
-                <> " are live: a final pick fixes nothing"
-            )
-            ( ( Text.intercalate
-                    " && "
-                    (map Slice.dropCommand (toList ids))
-                    `commented` "a final pick needs no fixer"
-              )
-                :| [ "state record pick.loop"
-                        `commented` "with the same flags: their fixers fix them"
-                   ]
-            )
-  where
-    loop why fix = Failure BadInput "pick.loop" why (pure fix)
-
-{- | The slice edits that leave each live fix slice the problems the
-predicate keeps, given the problems of the slices before it: a change, or a
-drop once none is left. The slices it keeps whole are left alone.
--}
-refit :: ([Problem] -> Problem -> Bool) -> [(SliceId, NonEmpty Problem)] -> Text
-refit keeps = Text.intercalate " && " . concat . snd . List.mapAccumL edit []
-  where
-    edit before (one, held) =
-        let problems = toList held
-            kept = filter (keeps before) problems
-         in (before <> problems, [sliceEdit one kept | kept /= problems])
-
--- | The first live fix slice takes every problem, the rest are dropped.
-merged :: [(SliceId, NonEmpty Problem)] -> Text
-merged live =
-    Text.intercalate
-        " && "
-        (zipWith sliceEdit (map fst live) (foldMap (toList . snd) live : repeat []))
-
--- | The slice holds these problems from now on: a drop when none.
-sliceEdit :: SliceId -> [Problem] -> Text
-sliceEdit one = \case
-    [] -> Slice.dropCommand one
-    problems ->
-        Text.unwords ("state slice change" : sliceIdText one : problemFlags problems)
-
--- | The problems a slice of this job fixes: none when it builds.
-jobProblems :: SliceJob -> [Problem]
-jobProblems = \case
-    Builds -> []
-    Fixes problems -> toList problems
-
--- | The @--row@ and @--unmet@ flags that name these problems to a fix slice.
-problemFlags :: [Problem] -> [Text]
-problemFlags = foldMap $ \case
-    Problem.Row (Label label) -> ["--row", Artifact.shellWord label]
-    Problem.Unmet (Artifact.Keyed rid _) -> ["--unmet", Requirement.requirementIdText rid]
-    -- A legacy verdict or a failing check: no pick picks one, no fix slice holds one.
-    Problem.Unmet (Artifact.Legacy _) -> []
-    Problem.Failing _ -> []
-
-problemsText :: (Foldable t) => t Problem -> Text
-problemsText = Text.intercalate ", " . map Problem.problemText . toList
+        SqlUnknownName detail held -> (detail, relationLines held, relationFix)
 
 {- | A refusal of the fold, as the reader acts on it: what, why, and the
 commands to run instead, from the edges out of where the run is that the
@@ -4113,471 +2012,28 @@ explain g strict fuel at = \case
                                     )
                             )
             )
-    AskedTwice qid ->
-        refused
-            (qidText qid)
-            "it was asked already"
-            (goOn `commented` "its answer is awaited")
-    NotPending qid -> refused (qidText qid) "no such question is pending" goOn
-    AlreadyForwarded qid ->
-        refused
-            (qidText qid)
-            "it was forwarded: only its answer is left"
-            (answerCommand qid)
-    NotForwarded qid ->
-        choose
-            (qidText qid)
-            "it was never forwarded: this run rules on it or forwards it"
-            (triage qid)
-    IsParked qid ->
-        refused
-            (qidText qid)
-            "it is parked: only its answer is left"
-            (answerCommand qid)
-    AnsweredOtherwise qid earlier ->
-        refused
-            ("another answer to " <> qidText qid)
-            ("it was answered already: " <> replyWords earlier)
-            (goOn `commented` "the first answer stands")
-    NotAllowed refusal -> case refusal of
-        Ask.MayNotRule qid _ kind ->
-            refused
-                ("a ruling on " <> kindName kind)
-                ("this run forwards a " <> kindName kind <> " question")
-                ( forwardCommand qid
-                    -- A refused ruling logs no raise, so the forward raises again; one asked as Security stays so.
-                    <> (if kind == Ask.Security then " --raise security" else "")
-                )
-        Ask.MustAnswer qid _ kind ->
-            refused
-                ("a forward of " <> kindName kind)
-                ("this run answers a " <> kindName kind <> " question itself")
-                (rule qid)
-        Ask.NeverAskedOf _ kind ->
-            refused (kindName kind) "such a question never reaches this run" goOn
-        Ask.NoBasis qid ->
-            refused
-                ("a ruling on " <> qidText qid)
-                "a Security ruling names its basis"
-                (basedRule qid)
-        Ask.ConfirmedRules qid kind ->
-            refused
-                ("a forward of " <> kindName kind <> " to the user")
-                "the plan is confirmed: this run rules on it, the user reviews the PR"
-                (rule qid)
-    NotAbove qid _ ->
-        refused
-            "the answer"
-            "only whoever started the run answers it"
-            (answerCommand qid `commented` "with no --by: whoever started the run answers")
-    UnknownBasis qid event ->
-        refused
-            "unknown_basis"
-            ("the basis " <> eventIdText event <> " names no line this run logged")
-            (basedRule qid)
-    FanRefused refusal -> case refusal of
-        Task.WorkRefused inner -> case inner of
-            Work.ChildGraph graph -> case graph of
-                Work.Unknown task ->
-                    refused
-                        "unknown_task"
-                        ( "task "
-                            <> taskIdText task
-                            <> " is not in the breakdown"
-                        )
-                        (taskAdd (taskIdText task) `commented` "only if it is a new task")
-                Work.Exists task ->
-                    refused
-                        ("task " <> taskIdText task)
-                        "the fan-out has a task of that id already"
-                        ( "state task change "
-                            <> taskIdText task
-                            <> " --title "
-                            <> slot TitleSlot
-                                `commented` "to change it instead"
-                        )
-                Work.Dropped task ->
-                    refused
-                        ("task " <> taskIdText task)
-                        "it was dropped, and a dropped task's id is never used again"
-                        (taskAdd (slot IdSlot) `commented` "under a new id")
-                Work.Cycle ring ->
-                    refused
-                        "task_cycle"
-                        ( "tasks "
-                            <> Text.unwords (map taskIdText (toList ring))
-                            <> " would build on each other in a cycle, by their bases and dependencies"
-                        )
-                        ( taskOnNone (NonEmpty.head ring)
-                            `commented` "so it builds on no task of the cycle"
-                        )
-                Work.Needed task needing ->
-                    refused
-                        ("dropping task " <> taskIdText task)
-                        ( "tasks "
-                            <> Text.unwords (map taskIdText (toList needing))
-                            <> " build on it"
-                        )
-                        ( Text.intercalate
-                            " && "
-                            (map taskOnNone (toList needing) <> ["state task drop " <> taskIdText task])
-                            `commented` "so none builds on it"
-                        )
-            Work.StillRunning task child ->
-                refused
-                    ("a child for task " <> taskIdText task)
-                    ("child " <> runIdText child <> " still runs it")
-                    goOn
-            Work.SpawnedTwice child -> refused ("child " <> runIdText child) "it was spawned already" goOn
-            Work.UnknownChild child runningChildren ->
-                refused
-                    ("the hand-back of " <> runIdText child)
-                    "no such child was spawned"
-                    ( goOn `commented` case runningChildren of
-                        [] -> "no child runs"
-                        _ ->
-                            "the children running: "
-                                <> Text.intercalate ", " (map runIdText runningChildren)
-                    )
-            Work.ChildOver child ->
-                refused
-                    ("the hand-back of " <> runIdText child)
-                    "the child finished or stopped already"
-                    goOn
-            Work.AtWork task -> atWork task []
-            Work.ChildAtWork task child -> atWork task [recordGone child]
-            Work.NotTasked child ->
-                refused
-                    ("child " <> runIdText child <> "'s agent gone")
-                    "it took no task, so no agent of it is counted at work: its hand-back ends it"
-                    goOn
-            Work.StopUntriaged child ->
-                refused
-                    ("a retry of child " <> runIdText child)
-                    "its stop is not triaged yet"
-                    ("state ask --kind Stuck --from " <> runIdText child <> " " <> slot QuestionSlot)
-            Work.AwaitsUser child ->
-                refused
-                    ("a retry of child " <> runIdText child)
-                    "its question is open: the retry waits for the answer"
-                    goOn
-            Work.Busy tasks ->
-                refused
-                    "a new breakdown"
-                    ( "an agent is at work on tasks: "
-                        <> Text.unwords (map taskIdText (toList tasks))
-                    )
-                    ( case State.fanAt at of
-                        Just scoped ->
-                            override (fanState scoped)
-                                `commented` "then edit the breakdown in place: add, change, drop or park a task"
-                        -- Never met: a breakdown is recorded at its fan-out's breakdown state.
-                        Nothing -> goOn
-                    )
-        Task.Unmerged tasks ->
-            refused
-                "the round's end"
-                ( "tasks neither merged, kept, delivered nor parked: "
-                    <> Text.unwords (map taskIdText (toList tasks))
-                )
-                goOn
-        Task.NotARound task ->
-            choose
-                ("task " <> taskIdText task <> " kept")
-                "only a round on an existing PR is kept: merge or park it"
-                ( ( "state record task "
-                        <> taskIdText task
-                        <> " merged "
-                        <> slot PrSlot `commented` "once its PR merged"
-                  )
-                    :| ["state record task " <> taskIdText task <> " parked " <> slot WhySlot]
-                )
-        Task.NotItsRound task url ->
-            refused
-                ("task " <> taskIdText task <> " kept")
-                ("its round is on " <> urlText url <> ": only that PR is kept")
-                ( "state record task "
-                    <> taskIdText task
-                    <> " "
-                    <> taskStateArgs (Kept url)
-                )
-        Task.NoTaskAdded ->
-            refused
-                "breakdown.done"
-                "no task was added at this breakdown step: the plan would have none"
-                ( taskAdd (slot IdSlot)
-                    <> " && state record breakdown.done"
-                        `commented` "add each task before the breakdown is done"
-                )
-        Task.Taken task listed ->
-            refused
-                ("task " <> taskIdText task)
-                ( "breakdown "
-                    <> tshow listed
-                    <> " of the run names a task "
-                    <> taskIdText task
-                    <> " already: an id is used once per run, a replaced or dropped task's too"
-                )
-                (taskAdd (slot IdSlot) `commented` "under an id no breakdown names")
-        Task.TaskMerged task url ->
-            refused
-                "task_merged"
-                ( "task "
-                    <> taskIdText task
-                    <> " merged already by "
-                    <> urlText url
-                    <> ": a merged task moves no more"
-                )
-                (goOn `commented` "the run goes on without moving it")
-    SliceRefused refusal -> sliceRefused refusal
-    NoSlice ->
-        refused
-            "slice.done"
-            "the plan holds no live slice: implement awaits the slices drawn here"
-            (sliceAdd (slot IdSlot))
-    RequirementRefused refusal -> case refusal of
-        Requirement.Unknown rid ->
-            refused
-                (Requirement.requirementIdText rid)
-                "the run has no requirement of this id"
-                ( requirementAddFix
-                    `commented` ( "only if "
-                                    <> Requirement.requirementIdText rid
-                                    <> " was meant as a new requirement"
-                                )
-                )
-        Requirement.Dropped rid ->
-            refused
-                (Requirement.requirementIdText rid)
-                "it was dropped: a dropped requirement takes no change and no verdict"
-                (requirementAddFix `commented` "a new requirement in its place")
-        Requirement.Taken rid ->
-            refused
-                (Requirement.requirementIdText rid)
-                "a requirement of the run has this id already, live or dropped: an id is taken once"
-                (requirementAddFix `commented` "it takes the next free id")
-    ReviewerRefused refusal -> reviewerRefused refusal
+    AskedTwice qid -> question (Ask.AskedTwice qid)
+    NotPending qid -> question (Ask.NotPending qid)
+    AlreadyForwarded qid -> question (Ask.AlreadyForwarded qid)
+    NotForwarded qid -> question (Ask.NotForwarded qid)
+    IsParked qid -> question (Ask.IsParked qid)
+    AnsweredOtherwise qid earlier -> question (Ask.AnsweredOtherwise qid earlier)
+    NotAllowed refusal -> question (Ask.NotAllowed refusal)
+    NotAbove qid who -> question (Ask.NotAbove qid who)
+    UnknownBasis qid event -> question (Ask.UnknownBasis qid event)
+    FanRefused refusal -> Task.explainTask fuel (fanState <$> State.fanAt at) refusal
+    SliceRefused refusal -> Task.explainSlice refusal
+    NoSlice -> Task.noSlice
+    RequirementRefused refusal -> Requirement.explainRequirement refusal
+    ReviewerRefused refusal -> Review.explainReviewer (byHand strict spawnedOutcome) refusal
     VerifierUnbriefed group ->
         refused
             ("verifier " <> Verifier.groupText group)
             "its prompt is not its brief: spawn it again with the whole output of this line as its prompt, as printed"
             (briefCommand Roles.verifier (OfVerifier group))
-    -- No command writes a review event yet: its steps' writers fix what they log.
-    ReviewRefused refusal -> case refusal of
-        Log.UnknownFinding fid ->
-            refused
-                "unknown_finding"
-                ( "the review raised no finding "
-                    <> findingIdText fid
-                    <> ": a decision names a raised one"
-                )
-                goOn
-        Log.FindingTaken fid ->
-            refused
-                (findingIdText fid)
-                "another finding holds this id already: a finding id is raised once"
-                goOn
-        Log.ShardTaken shard ->
-            refused
-                (shardIdText shard)
-                "another shard holds this id already: a shard id is planned once"
-                goOn
-        Log.UnknownShard shard ->
-            refused
-                (shardIdText shard)
-                "the review planned no such shard: a file is read or a finding raised in a planned one"
-                goOn
-        Log.MixedShards ->
-            refused
-                "the whole diff"
-                "the review reads the diff whole or in planned shards, never both"
-                goOn
-        Log.ShardReviewed shard sitting ->
-            refused
-                (shardIdText shard)
-                ( "reviewers sit on it: "
-                    <> Text.intercalate ", " (map slotText (toList sitting))
-                    <> ". A shard its reviewers were planted on stays"
-                )
-                ( goOn
-                    `commented` "keep it: a locked reviewer is never dropped, so its shard stays"
-                )
-        Log.Unassigned paths ->
-            refused
-                "review_plan.done"
-                ( "every file of the diff but a filtered, deferred or deleted one is in some shard, and these are in none: "
-                    <> pathList paths
-                )
-                ( shardAdd paths
-                    `commented` "a shard assigning them, or drop a shard and add it again with them too"
-                )
-        Log.Unmatched paths ->
-            refused
-                "review_plan.done"
-                ("these assigned paths cover no file of the diff: " <> pathList paths)
-                ( shardDropCommand (slot IdSlot)
-                    `commented` "the shard assigning one, then add it again with paths the diff index lists"
-                )
-        Log.SeamsMissing others ->
-            refused
-                "review_plan.done"
-                ( "a plan of two or more shards holds shard "
-                    <> shardIdText seamsShard
-                    <> " for the files where they meet, and it has none beside: "
-                    <> shardIds (fmap (.id) others)
-                )
-                ( shardAddAs
-                    (shardIdText seamsShard)
-                    (NonEmpty.head (NonEmpty.head others).assigned :| [])
-                    `commented` "an --assign per file where the shards meet, this one a path the plan assigns"
-                )
-        Log.SeamsTests shard ->
-            refused
-                (shardIdText shard.id)
-                "it reviews whole where the shards meet, so it is never tests-only"
-                (shardAddOf shard {Log.scope = Log.Whole} `commented` "without --tests")
-        Log.ShardTooLarge read' files ->
-            let (subject, holding, split) = case read' of
-                    Log.ReadWhole ->
-                        ( "review_plan.done"
-                        , "no shard is planned, and the diff has "
-                        , shardAdd (firstFiles files)
-                        )
-                    Log.ReadShard shard ->
-                        ( shardIdText shard.id
-                        , "it covers "
-                        , shardAddOf shard {Log.assigned = firstFiles files}
-                        )
-             in choose
-                    subject
-                    ( holding
-                        <> tshow (length files)
-                        <> " files to plan, past the "
-                        <> tshow Log.maxShardFiles
-                        <> " a reviewer reads whole: "
-                        <> pathList files
-                    )
-                    ( ( split
-                            `commented` ( "its first "
-                                            <> tshow Log.maxShardFiles
-                                            <> "; then another shard for the rest, "
-                                            <> tshow Log.maxShardFiles
-                                            <> " files at most each"
-                                        )
-                      )
-                        :| [ shardDeferCommand (Artifact.shellWord (pathText (NonEmpty.last files)))
-                                `commented` "this or another file or directory no reviewer needs to read, so it leaves the plan"
-                           ]
-                    )
-        Log.PortsMissing shard missing ->
-            refused
-                (shardIdText shard.id)
-                ( "it ports from paths neither in the checkout nor deleted by the diff: "
-                    <> Text.unwords (map pathText (toList missing))
-                )
-                ( shardAddOf shard {Log.ports = filter (`notElem` missing) shard.ports}
-                    `commented` "each --port a path as the repository's root names it, in the checkout or deleted by the diff"
-                )
-        Log.NothingToDefer path ->
-            refused
-                (pathText path)
-                "it covers no file of the diff a reviewer would read: none, or only filtered or deleted ones"
-                ( goOn
-                    `commented` "then defer a path the diff index lists, not filtered nor deleted"
-                )
-        Log.DeferredTwice path ->
-            refused
-                (pathText path)
-                "it is deferred already for another reason: a path is deferred once"
-                (goOn `commented` "keep its first reason")
-        Log.GatheredTwice kind ->
-            refused
-                (Log.sourceKindText kind)
-                "the round gathered this kind of source already: a kind is gathered once"
-                goOn
-        Log.GatherIncomplete missing ->
-            refused
-                "the sources gathered"
-                ( "a review reads every kind of source, and these are missing: "
-                    <> Text.unwords (map Log.sourceKindText (toList missing))
-                )
-                goOn
-        Log.NotThisRound fid ->
-            refused
-                (findingIdText fid)
-                "a finding raised now is this round's: its id names the current round"
-                goOn
-        Log.NotNew fid ->
-            refused
-                (findingIdText fid)
-                "it was raised this round, so nothing fixed or refuted it: keep it or reject it"
-                (NonEmpty.head (settleFixes (OnFinding fid :| [])))
-        Log.Unsettled open ->
-            Failure
-                BadInput
-                "the findings decided"
-                ( "the review decides every finding and concern, and these have no decision: "
-                    <> Text.unwords (map undecidedText (toList open))
-                )
-                (settleFixes open)
-        Log.UnknownConcern cid ->
-            refused
-                (concernIdText cid)
-                "no reviewer's hand-back left this concern: state next lists each open one at the triage"
-                goOn
-        Log.ConcernSettled cid ->
-            refused
-                (concernIdText cid)
-                "the lead settled this concern already: it is raised or dropped once"
-                goOn
-        Log.UnknownCause cid ->
-            refused
-                (Cause.causeIdText cid)
-                "the review's skeptics listed no such cause: state next lists each one at review_plan"
-                goOn
-    -- The command that judges them varies by step: the requirements file names each to judge.
-    Unjudged event missing ->
-        refused
-            "the verdicts recorded"
-            ( "live requirements lack a verdict at their version now: "
-                <> Text.unwords (map Requirement.requirementIdText (toList missing))
-            )
-            ( Text.unwords
-                ( "state record"
-                    : eventText event
-                    : [ "--verdict " <> Requirement.requirementIdText rid <> "=" <> slot VerdictSlot
-                      | rid <- toList missing
-                      ]
-                )
-                `commented` "with the other flags it had"
-            )
-    Ungroupable live refusal -> case refusal of
-        Requirement.NotLive ids ->
-            refused
-                "the requirement groups"
-                ("no live requirement has " <> requirementIds ids <> ": unknown or dropped")
-                (regroupFix live)
-        Requirement.Overlapping ids ->
-            refused
-                "the requirement groups"
-                (requirementIds ids <> " sit in more than one group: each sits in exactly one")
-                (regroupFix live)
-        Requirement.Ungrouped ids ->
-            refused
-                "the requirement groups"
-                (requirementIds ids <> " sit in no group: each live requirement sits in one")
-                (regroupFix live)
-        Requirement.TooManyGroups count cap ->
-            refused
-                "the requirement groups"
-                ( tshow count
-                    <> " groups, past the cap of "
-                    <> tshow cap
-                    <> " for "
-                    <> tshow (length live)
-                    <> " live requirements at the run's Fuel"
-                )
-                (regroupFix live)
+    ReviewRefused refusal -> Review.explainReview settleFixes refusal
+    Unjudged event missing -> Requirement.explainUnjudged (eventText event) missing
+    Ungroupable live refusal -> Requirement.explainGrouping (regroupFix live) (length live) refusal
     NotAtFan ->
         refused
             "the child's or task's event"
@@ -4588,154 +2044,61 @@ explain g strict fuel at = \case
             ("seq " <> tshow n)
             "no line the run replays has it: none does, it is voided, or it is a void"
             (voidCommand (slot SeqSlot) `commented` "the seq of a line state dump prints")
-    VoidBreaks n broke -> case broke of
-        State.StartGone ->
-            refused
+    StartVoided n ->
+        refused
+            ("the void of " <> tshow n)
+            "it is the run's started line: the log without it has no run"
+            (goOn `commented` "the run keeps its started line")
+    VoidBreaks n refusal inTheWay@(later :| others) ->
+        let broken = explain g strict fuel at refusal
+         in refused
                 ("the void of " <> tshow n)
-                "it is the run's started line: the log without it has no run"
-                (goOn `commented` "the run keeps its started line")
-        State.BreaksAt later refusal ->
-            let broken = explain g strict fuel at refusal
-             in refused
-                    ("the void of " <> tshow n)
-                    ( "the log without it does not replay: line "
-                        <> tshow later
-                        <> " refuses, "
-                        <> broken.what
-                        <> " - "
-                        <> broken.why
-                    )
-                    ( voidCommand (tshow later)
-                        <> " && "
-                        <> voidCommand (tshow n) `commented` "the later line that needs it first"
-                    )
-    UnknownGap n change open ->
-        choose
-            ("gap " <> tshow n)
-            "the run logged no gap at this seq"
-            (orNext "the run has no open gap" (map (`gapChangeLine` change) open))
-    GapClosed ref source closure ->
-        refused
-            ("gap " <> eventRefText ref)
-            ("it closed already, " <> closureText closure)
-            ( "state record gap "
-                <> slot TextSlot
-                <> " --source "
-                <> Gap.gapSourceText source
-                <> " --evidence "
-                <> eventRefText ref
-                    `commented` "only if it came back"
-            )
-    GapLinked ref root change ->
-        refused
-            ("gap " <> eventRefText ref)
-            ("it is linked to gap " <> eventRefText root <> ", whose fix is its fix")
-            (gapChangeLine root (Gap.statusGapChange change))
-    GapPending ref pr ->
-        refused
-            ("the link of gap " <> eventRefText ref)
-            ("a fix is proposed already in " <> uriText pr <> ": only an open gap links")
-            (gapMoveLine ref (Gap.Close (Gap.Fixed pr)) `commented` "once that PR merged")
+                ( "the log without it does not replay: line "
+                    <> tshow later
+                    <> " refuses, "
+                    <> broken.what
+                    <> " - "
+                    <> broken.why
+                )
+                ( Text.intercalate
+                    " && "
+                    (map (voidCommand . tshow) (reverse (n : toList inTheWay)))
+                    `commented` if null others
+                        then "the later line that needs it first"
+                        else "the later lines that need it first, newest first"
+                )
+    UnknownGap n change open -> Gap.explainUnknownGap n change open
+    GapClosed ref source closure -> Gap.explainClosedGap ref source closure
+    GapLinked ref root change -> Gap.explainLinkedGap ref root change
+    GapPending ref pr -> Gap.explainPendingGap ref pr
     SpanNotOpen (SpanId n) ->
         refused
             ("the end of span " <> tshow n)
             "the span is not open: it never started, ended already, or a restart lost it"
             goOn
-    EpicRefused refusal -> case refusal of
-        Epic.EpicExists epic ->
-            refused
-                "epic_exists"
-                ("the run opened epic " <> epicNameText epic <> " already")
-                (goOn `commented` "the epic stays open")
-        Epic.EpicNotOpen epic ->
-            refused
-                "epic_not_open"
-                ( "epic "
-                    <> epicNameText epic
-                    <> " merged already: a merged epic takes no new final PR"
-                )
-                (epicOpen (slot IdSlot) `commented` "a next epic")
-        Epic.EpicNotReady epic ->
-            refused
-                "epic_not_ready"
-                ( "epic "
-                    <> epicNameText epic
-                    <> " is not ready for review: it is open still"
-                )
-                ( "state epic ready "
-                    <> epicNameText epic
-                    <> " --pr "
-                    <> slot PrSlot
-                        `commented` "once its final PR is open"
-                )
-        Epic.UnknownEpic epic ->
-            refused
-                "unknown_epic"
-                ("the run never opened epic " <> epicNameText epic)
-                (epicOpen (epicNameText epic))
-        Epic.EpicUnmerged epic ->
-            refused
-                "epic_unmerged"
-                ( "epic "
-                    <> epicNameText epic
-                    <> " has not merged: its final PR takes the merge loop as the lead's own step, never a task, and the run ends after it merges"
-                )
-                ( "state epic merged "
-                    <> epicNameText epic
-                        `commented` "once its final PR merged, then merge.done again"
-                )
-    NoActiveInstruction n kind inForce ->
+    EpicRefused refusal -> Task.explainEpic refusal
+    NoActiveInstruction n kind inForce -> Notes.noActiveInstruction n kind inForce
+    NoOpenNeed n open -> Ask.explainQuestion open (Ask.NoOpenNeed n)
+    UnknownItem run n inForce ->
         choose
-            ("the replaced instruction " <> tshow n)
-            "the run logged no instruction in force at this seq: none, or one replaced already"
-            ( NonEmpty.reverse
-                ( (instructed `commented` "if it replaces none")
-                    :| [instructed <> " --replaces " <> tshow seq' | seq' <- inForce]
-                )
+            ("item " <> tshow n)
+            "the run logged no live note, artifact or instruction in force at this seq: none, or one voided or replaced"
+            ( ( sqlLoad
+                    ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
+                        <> sqlText (runIdText run)
+                        <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
+                        <> sqlText (runIdText run)
+                        <> " order by id"
+                    )
+                    `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+              )
+                :| [ storedLoad (EventRef run seq') `commented` "an instruction in force"
+                   | seq' <- inForce
+                   ]
             )
-      where
-        instructed =
-            "state record instructed "
-                <> instructionKindText kind
-                <> " "
-                <> slot TextSlot
-    NoOpenNeed n open ->
-        choose
-            ("need " <> tshow n)
-            "the run logged no open need at this seq: none, or one done already"
-            (needCloses open)
-    UnknownItem run n takes -> case takes of
-        NotesAndArtifacts ->
-            refused
-                item
-                "the run logged no live note or artifact at this seq: none, or one voided"
-                items
-        GoalsToo goals
-            | n `elem` goals ->
-                refused
-                    item
-                    "it is a goal, and a fleet run's goal goes to archive first"
-                    (archive n)
-            | otherwise ->
-                choose
-                    item
-                    "the run logged no live note, artifact or goal in force at this seq: none, or one voided or replaced. A goal goes to archive first"
-                    (items :| [archive goal `commented` "a goal in force" | goal <- goals])
-      where
-        item = "item " <> tshow n
-        archive goal = "state retier " <> tshow goal <> " --tier archive"
-        items =
-            sqlLoad
-                ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
-                    <> sqlText (runIdText run)
-                    <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
-                    <> sqlText (runIdText run)
-                    <> " order by id"
-                )
-                `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+    TierRefused n bound tier -> Notes.tierRefused n bound tier
   where
-    refused what why fix = Failure BadInput what why (pure fix)
-    choose = Failure BadInput
+    question = Ask.explainQuestion []
     records = atPlace $ \place ->
         [ recordFix event
         | (event, edge) <- shownEdges g place
@@ -4753,104 +2116,6 @@ explain g strict fuel at = \case
     -- A state's own name, or its name in a scope.
     namesState name state = state == name || ("/" <> name) `Text.isSuffixOf` state
     fanState scoped = stateNameText (qualify scoped.scope (namedState scoped.fan))
-    -- Likeliest first: its child hands back, its agent ended without one, its child's run cannot go on.
-    atWork task gone =
-        choose
-            ("an agent for task " <> taskIdText task)
-            "one works on it already, until its child hands back"
-            ( (goOn `commented` "until its child hands back")
-                :| gone
-                <> [ "state retry "
-                        <> taskIdText task
-                        <> " --why "
-                        <> slot WhySlot
-                            `commented` "if its child's run cannot go on: once its stop is recorded in the child's worktree"
-                   ]
-            )
-    rule qid =
-        Text.unwords
-            [ "state rule"
-            , qidText qid
-            , "--answer"
-            , slot AnswerSlot
-            , "--why"
-            , slot WhySlot
-            , "--cost"
-            , slot CostSlot
-            ]
-    triage qid =
-        (rule qid `commented` "to rule on it here")
-            :| [forwardCommand qid `commented` "to send it up"]
-    basedRule qid =
-        rule qid
-            <> " --basis \"obvious:"
-            <> slotName WhySlot
-            <> "\""
-                `commented` "or --basis with the id of the line that answered it"
-    taskAdd task =
-        Text.unwords
-            [ "state task add"
-            , task
-            , slot TitleSlot
-            , "--base on_default --branch"
-            , slot BranchSlot
-            , "--fuel"
-            , fuelName fuel
-            ]
-    taskOnNone task =
-        "state task change "
-            <> taskIdText task
-            <> " --base on_default --after none"
-    sliceAdd one = "state slice add " <> one <> " " <> slot BriefSlot
-    sliceChange one = "state slice change " <> sliceIdText one <> " " <> slot BriefSlot
-    sliceOnNone one = "state slice change " <> sliceIdText one <> " --after none"
-    epicOpen name =
-        Text.unwords
-            [ "state epic open"
-            , name
-            , "--repo"
-            , "\"" <> slotName OwnerSlot <> "/" <> slotName RepoSlot <> "\""
-            , "--branch"
-            , slot BranchSlot
-            ]
-    versionText (Work.Revision n) = "v" <> tshow n
-    reviewer = ("reviewer " <>) . slotText
-    shardIds = Text.intercalate ", " . map shardIdText . toList
-    pathList = Text.unwords . map pathText . toList
-    -- A new shard's add assigning these paths.
-    shardAdd = shardAddAs (slot IdSlot)
-    shardAddAs id' paths =
-        Text.unwords
-            ( [ "state shard add"
-              , id'
-              , "--title"
-              , slot TitleSlot
-              , "--why"
-              , slot WhySlot
-              ]
-                <> ["--assign " <> Artifact.shellWord (pathText path) | path <- toList paths]
-            )
-    -- The shard's own add, as the lead wrote it.
-    shardAddOf (shard :: Log.Shard) =
-        Text.unwords
-            ( [ "state shard add"
-              , shardIdText shard.id
-              , "--title"
-              , Artifact.shellWord (Artifact.nonBlankText shard.title)
-              , "--why"
-              , Artifact.shellWord (Artifact.nonBlankText shard.why)
-              ]
-                <> [ "--assign " <> Artifact.shellWord (pathText path)
-                   | path <- toList shard.assigned
-                   ]
-                <> ["--context " <> Artifact.shellWord (pathText path) | path <- shard.context]
-                <> ["--port " <> Artifact.shellWord (pathText path) | path <- shard.ports]
-                <> case shard.scope of
-                    Log.Whole -> []
-                    Log.TestsOnly -> ["--tests"]
-            )
-    firstFiles (file :| rest) = file :| take (Log.maxShardFiles - 1) rest
-    requirementIds = Text.unwords . map Requirement.requirementIdText . toList
     {- One group of every live requirement is a partition within any cap: the
     plan step records it, so a run elsewhere is moved there first. -}
     regroupFix live =
@@ -4894,216 +2159,6 @@ explain g strict fuel at = \case
             )
       where
         concerns = [cid | OnConcern cid <- toList undecided]
-    reviewers = ("reviewers " <>) . Text.unwords . map slotText . toList
-    -- A reviewer's plan is the kernel's: its fix waits on the review, but a group's reviewer is dropped.
-    reviewerRefused = \case
-        Reviewer.KeptLocked one ->
-            refused
-                (reviewer one)
-                "locked reviewers cannot be dropped: the kernel's rule seeded it"
-                (goOn `commented` "only a group's reviewer is dropped")
-        Reviewer.SpanRefused inner -> case inner of
-            Work.SpanGraph graph -> case graph of
-                Work.Unknown one ->
-                    refused
-                        "unknown_reviewer"
-                        (reviewer one <> " is not in the review's plan")
-                        goOn
-                Work.Exists one ->
-                    refused
-                        (reviewer one)
-                        "the plan has a reviewer of that id already"
-                        goOn
-                Work.Dropped one ->
-                    refused
-                        (reviewer one)
-                        "it was dropped, and a dropped reviewer's id is never used again"
-                        goOn
-                -- A reviewer waits on none, so neither of these is met yet.
-                Work.Cycle ring ->
-                    refused
-                        "reviewer_cycle"
-                        (reviewers ring <> " would wait on each other in a cycle")
-                        goOn
-                Work.Needed one needing ->
-                    refused
-                        ("dropping " <> reviewer one)
-                        (reviewers needing <> " wait on it")
-                        goOn
-            Work.Unsettled open ->
-                refused "the reviewers' end" (reviewers open <> " are not done") goOn
-            Work.Full cap ->
-                refused
-                    "a new reviewer"
-                    ("the plan holds its cap of " <> tshow cap <> " live reviewers at the run's Fuel")
-                    ( "state reviewer drop "
-                        <> slot IdSlot
-                            `commented` "a group's reviewer the review no longer needs"
-                    )
-            Work.Unstopped one ->
-                refused
-                    ("dropping " <> reviewer one)
-                    "its worker runs: its stop is recorded first"
-                    (goOn `commented` "until its worker stops, then drop it")
-            Work.NotLive one v ->
-                refused
-                    ("version " <> versionText v <> " of " <> reviewer one)
-                    "it is not the reviewer's live version"
-                    goOn
-            Work.VersionDone one v ->
-                refused
-                    ("a worker for " <> reviewer one)
-                    ("version " <> versionText v <> " is done")
-                    goOn
-            Work.OutOfRetries one v ->
-                refused
-                    ("a retry of " <> reviewer one)
-                    ("version " <> versionText v <> " spent its retries at the run's Fuel")
-                    goOn
-            Work.OutOfSuccessors one v ->
-                refused
-                    ("a successor for " <> reviewer one)
-                    ("version " <> versionText v <> " spent its successors at the run's Fuel")
-                    goOn
-            Work.OutOfAttempts one most ->
-                refused
-                    ("a worker for " <> reviewer one)
-                    ("it failed: it took its " <> tshow most <> " workers, the first included")
-                    goOn
-            Work.NeverSent one v ->
-                refused
-                    ("the hand-back of " <> reviewer one)
-                    ("no worker of version " <> versionText v <> " was sent")
-                    ( case strict of
-                        Lenient ->
-                            "state reviewer spawned "
-                                <> slotText one
-                                    `commented` "if its spawn went unrecorded"
-                        -- A strict run records a spawn by its hook alone.
-                        Strict ->
-                            goOn
-                                `commented` "the reviewer counts unsent: spawn the reviewer its SPAWN names"
-                    )
-            Work.EndedAlready one v ->
-                refused
-                    ("the hand-back of " <> reviewer one)
-                    ("its worker of version " <> versionText v <> " ended already")
-                    (goOn `commented` endedAlreadyWhy)
-    slice = Slice.sliceText
-    slices = Text.unwords . map sliceIdText . toList
-    sliceRefused = \case
-        Work.SpanGraph graph -> case graph of
-            Work.Unknown one ->
-                refused
-                    "unknown_slice"
-                    (slice one <> " is not in the plan")
-                    (sliceAdd (sliceIdText one))
-            Work.Exists one ->
-                refused
-                    (slice one)
-                    "the plan has a slice of that id already"
-                    (sliceChange one `commented` "to change it instead")
-            Work.Dropped one ->
-                refused
-                    (slice one)
-                    "it was dropped, and a dropped slice's id is never used again"
-                    (sliceAdd (slot IdSlot) `commented` "under a new id")
-            Work.Cycle ring ->
-                refused
-                    "slice_cycle"
-                    ("slices " <> slices ring <> " would wait on each other in a cycle")
-                    ( sliceOnNone (NonEmpty.head ring)
-                        `commented` "so it waits on no slice of the cycle"
-                    )
-            Work.Needed one needing ->
-                refused
-                    ("dropping " <> slice one)
-                    ("slices " <> slices needing <> " wait on it")
-                    ( Text.intercalate
-                        " && "
-                        (map sliceOnNone (toList needing) <> ["state slice drop " <> sliceIdText one])
-                        `commented` "so none waits on it"
-                    )
-        Work.Unsettled open ->
-            refused
-                "the slices' end"
-                ("slices not merged: " <> slices open)
-                goOn
-        Work.Full cap ->
-            choose
-                "a new slice"
-                ("the plan holds its cap of " <> tshow cap <> " live slices at the run's Fuel")
-                ( ( "state slice drop "
-                        <> slot IdSlot `commented` "a slice the plan no longer needs"
-                  )
-                    :| [ "state slice change "
-                            <> slot IdSlot
-                            <> " "
-                            <> slot BriefSlot
-                                `commented` "to fold the new work into a slice"
-                       ]
-                )
-        Work.Unstopped one ->
-            refused
-                ("dropping " <> slice one)
-                "its worker runs: its stop is recorded first"
-                ( "state slice stopped "
-                    <> sliceIdText one
-                    <> " && state slice drop "
-                    <> sliceIdText one
-                        `commented` "once its worker is stopped"
-                )
-        -- A refusal names no job: the SPAWN line names the role the slice's job takes.
-        Work.NotLive one v ->
-            refused
-                ("version " <> versionText v <> " of " <> slice one)
-                "it is not the slice's live version: its brief changed since"
-                ( goOn
-                    `commented` "its SPAWN line briefs the slice's worker at the live version"
-                )
-        Work.VersionDone one v ->
-            choose
-                ("a worker for " <> slice one)
-                ("version " <> versionText v <> " is done: a change makes a new one")
-                ( ( "state slice merged "
-                        <> sliceIdText one
-                        <> " "
-                        <> slot ShaSlot `commented` "once it merged"
-                  )
-                    :| [sliceChange one `commented` "for more work"]
-                )
-        Work.OutOfRetries one v ->
-            choose
-                ("a retry of " <> slice one)
-                ("version " <> versionText v <> " spent its retries at the run's Fuel")
-                (replan one)
-        Work.OutOfSuccessors one v ->
-            choose
-                ("a successor for " <> slice one)
-                ("version " <> versionText v <> " spent its successors at the run's Fuel")
-                (replan one)
-        Work.OutOfAttempts one most ->
-            choose
-                ("a worker for " <> slice one)
-                ("it took its " <> tshow most <> " workers, the first included")
-                (replan one)
-        Work.NeverSent one v ->
-            refused
-                ("the hand-back of " <> slice one)
-                ("no worker of version " <> versionText v <> " was sent")
-                ( "state slice spawned "
-                    <> sliceIdText one `commented` "if its spawn went unrecorded"
-                )
-        Work.EndedAlready one v ->
-            refused
-                ("the hand-back of " <> slice one)
-                ("its worker of version " <> versionText v <> " ended already")
-                (goOn `commented` endedAlreadyWhy)
-    replan one =
-        (sliceChange one `commented` "to re-plan it")
-            :| [ "state slice drop "
-                    <> sliceIdText one `commented` "if the plan no longer needs it"
-               ]
 
 {- | The @state brief@ line that prints this part of a role's brief, as a
 refusal's @fix:@ names it.
@@ -5149,60 +2204,10 @@ decideFlag = \case
     OnFinding fid -> "--decide " <> findingIdText fid <> "=" <> slot DecisionSlot
     OnConcern cid -> concernDropFlag (concernIdText cid) (slot DropReasonSlot)
 
--- | The move to this state, outside the graph's edges.
-override :: Text -> Text
-override state = "state override " <> state <> " " <> slot WhySlot
-
 -- | The record of this plan step's outcome at a tier, then its requirement groups.
 recordPlan :: [Text] -> EventName -> Text
 recordPlan groups event =
     Text.unwords (["state record", eventText event, slot TierSlot] <> groups)
-
--- | The fix lines, or with none @state next@, saying why.
-orNext :: Text -> [Text] -> NonEmpty Text
-orNext none = fromMaybe (pure (goOn `commented` none)) . nonEmpty
-
--- | The run's own way on: the fix where the remedy is to continue or wait for a worker.
-goOn :: Text
-goOn = "state next"
-
--- | Why a hand-back after its worker's recorded end changes nothing.
-endedAlreadyWhy :: Text
-endedAlreadyWhy = "its hand-back is recorded: do what the kernel says next"
-
--- | The close of each open need, @run:seq@ named.
-needCloses :: [EventRef] -> NonEmpty Text
-needCloses open =
-    orNext
-        "the run has no open need"
-        ["state record user_needed " <> eventRefText ref <> " --done" | ref <- open]
-
--- | The gap command that changes the gap of this @run:seq@ so.
-gapChangeLine :: EventRef -> GapChange -> Text
-gapChangeLine ref = \case
-    Gap.Moves move -> gapMoveLine ref move
-    Gap.Sources source ->
-        Text.unwords ["state gap source", eventRefText ref, Gap.gapSourceText source]
-    Gap.SameAs root -> gapSameLine ref root
-
--- | The gap command that links the gap of this @run:seq@ to the root it duplicates.
-gapSameLine :: EventRef -> EventRef -> Text
-gapSameLine ref root = Text.unwords ["state gap same", eventRefText ref, eventRefText root]
-
--- | The gap command that moves the gap of this @run:seq@ so.
-gapMoveLine :: EventRef -> GapMove -> Text
-gapMoveLine ref = \case
-    Gap.Propose pr -> byPr "proposed" pr
-    Gap.Close (Gap.Fixed pr) -> byPr "fixed" pr
-    Gap.Close (Gap.WontFix why) ->
-        "state gap wontfix "
-            <> eventRefText ref
-            <> " "
-            <> quotedWord (Ask.oneLineText why)
-  where
-    byPr move pr =
-        Text.unwords
-            ["state gap", move, eventRefText ref, "--pr", quotedWord (uriText pr)]
 
 {- | The code of a refusal, by its constructor (#552's Appendix B, Signals).
 A wrapper gives its inner refusal's code; a void that breaks the log is
@@ -5212,98 +2217,123 @@ own code before it builds.
 refusalCode :: CommandRefusal -> RefusalCode
 refusalCode =
     RefusalCode . \case
-        FoldRefused refusal -> case refusal of
-            NotStarted -> "not_started"
-            StartedTwice -> "started_twice"
-            OtherRun {} -> "other_run"
-            Barred _ inner -> case inner of
-                AfterStop {} -> "after_stop"
-                NotStopped -> "not_stopped"
-                AfterFinish -> "after_finish"
-            NoEdge {} -> "no_edge"
-            NotSkippable {} -> "not_skippable"
-            OutOfBudget {} -> "out_of_budget"
-            StillOpen {} -> "still_open"
-            NothingToExtend -> "nothing_to_extend"
-            NoSingleState {} -> "no_single_state"
-            AskedTwice {} -> "asked_twice"
-            NotPending {} -> "not_pending"
-            AlreadyForwarded {} -> "already_forwarded"
-            NotForwarded {} -> "not_forwarded"
-            IsParked {} -> "is_parked"
-            AnsweredOtherwise {} -> "answered_otherwise"
-            NotAllowed inner -> case inner of
-                Ask.MayNotRule {} -> "may_not_rule"
-                Ask.MustAnswer {} -> "must_answer"
-                Ask.NeverAskedOf {} -> "never_asked_of"
-                Ask.NoBasis {} -> "no_basis"
-                Ask.ConfirmedRules {} -> "confirmed_rules"
-            NotAbove {} -> "not_above"
-            UnknownBasis {} -> "unknown_basis"
-            FanRefused inner -> case inner of
-                Task.WorkRefused work -> childCode Task.kind.noun work
-                Task.Unmerged {} -> "unmerged"
-                Task.NotARound {} -> "not_a_round"
-                Task.NotItsRound {} -> "not_its_round"
-                Task.TaskMerged {} -> "task_merged"
-                Task.NoTaskAdded -> "no_task_added"
-                Task.Taken {} -> "task_id_taken"
-            SliceRefused inner -> spanCode Slice.kind.noun inner
-            NoSlice -> "no_slice"
-            RequirementRefused inner -> case inner of
-                Requirement.Unknown {} -> "unknown_requirement"
-                Requirement.Dropped {} -> "requirement_dropped"
-                Requirement.Taken {} -> "requirement_id_taken"
-            ReviewerRefused inner -> case inner of
-                Reviewer.KeptLocked {} -> "reviewer_locked"
-                Reviewer.SpanRefused spanned -> spanCode Reviewer.kind.noun spanned
-            VerifierUnbriefed {} -> "verifier_unbriefed"
-            ReviewRefused inner -> case inner of
-                Log.UnknownFinding {} -> "unknown_finding"
-                Log.FindingTaken {} -> "finding_id_taken"
-                Log.ShardTaken {} -> "shard_id_taken"
-                Log.UnknownShard {} -> "unknown_shard"
-                Log.MixedShards -> "mixed_shards"
-                Log.ShardReviewed {} -> "shard_reviewed"
-                Log.Unassigned {} -> "unassigned_files"
-                Log.Unmatched {} -> "unmatched_paths"
-                Log.SeamsMissing {} -> "seams_missing"
-                Log.SeamsTests {} -> "seams_tests"
-                Log.ShardTooLarge {} -> "shard_too_large"
-                Log.PortsMissing {} -> "ports_missing"
-                Log.NothingToDefer {} -> "nothing_to_defer"
-                Log.DeferredTwice {} -> "deferred_twice"
-                Log.GatheredTwice {} -> "gathered_twice"
-                Log.GatherIncomplete {} -> "gather_incomplete"
-                Log.NotThisRound {} -> "not_this_round"
-                Log.NotNew {} -> "not_new"
-                Log.Unsettled {} -> "findings_unsettled"
-                Log.UnknownConcern {} -> "unknown_concern"
-                Log.ConcernSettled {} -> "concern_settled"
-                Log.UnknownCause {} -> "unknown_cause"
-            Unjudged {} -> "requirement_unjudged"
-            Ungroupable _ inner -> case inner of
-                Requirement.NotLive {} -> "grouped_not_live"
-                Requirement.Overlapping {} -> "groups_overlap"
-                Requirement.Ungrouped {} -> "requirement_ungrouped"
-                Requirement.TooManyGroups {} -> "too_many_groups"
-            NotAtFan -> "not_at_fan"
-            NotVoidable {} -> "not_voidable"
-            VoidBreaks {} -> "void_breaks"
-            UnknownGap {} -> "unknown_gap"
-            GapClosed {} -> "gap_closed"
-            GapLinked {} -> "gap_linked"
-            GapPending {} -> "gap_pending"
-            SpanNotOpen {} -> "span_not_open"
-            EpicRefused inner -> case inner of
-                Epic.EpicExists {} -> "epic_exists"
-                Epic.EpicNotOpen {} -> "epic_not_open"
-                Epic.EpicNotReady {} -> "epic_not_ready"
-                Epic.UnknownEpic {} -> "unknown_epic"
-                Epic.EpicUnmerged {} -> "epic_unmerged"
-            NoActiveInstruction {} -> "no_active_instruction"
-            NoOpenNeed {} -> "no_open_need"
-            UnknownItem {} -> "unknown_item"
+        StepRefused step -> case step of
+            Steps.ByFold refusal -> case refusal of
+                NotStarted -> "not_started"
+                StartedTwice -> "started_twice"
+                OtherRun {} -> "other_run"
+                Barred _ inner -> case inner of
+                    AfterStop {} -> "after_stop"
+                    NotStopped -> "not_stopped"
+                    AfterFinish -> "after_finish"
+                NoEdge {} -> "no_edge"
+                NotSkippable {} -> "not_skippable"
+                OutOfBudget {} -> "out_of_budget"
+                StillOpen {} -> "still_open"
+                NothingToExtend -> "nothing_to_extend"
+                NoSingleState {} -> "no_single_state"
+                AskedTwice {} -> "asked_twice"
+                NotPending {} -> "not_pending"
+                AlreadyForwarded {} -> "already_forwarded"
+                NotForwarded {} -> "not_forwarded"
+                IsParked {} -> "is_parked"
+                AnsweredOtherwise {} -> "answered_otherwise"
+                NotAllowed inner -> case inner of
+                    Ask.MayNotRule {} -> "may_not_rule"
+                    Ask.MustAnswer {} -> "must_answer"
+                    Ask.NeverAskedOf {} -> "never_asked_of"
+                    Ask.NoBasis {} -> "no_basis"
+                    Ask.ConfirmedRules {} -> "confirmed_rules"
+                NotAbove {} -> "not_above"
+                UnknownBasis {} -> "unknown_basis"
+                FanRefused inner -> case inner of
+                    Task.WorkRefused work -> childCode Task.kind.noun work
+                    Task.Unmerged {} -> "unmerged"
+                    Task.NotARound {} -> "not_a_round"
+                    Task.NotItsRound {} -> "not_its_round"
+                    Task.TaskMerged {} -> "task_merged"
+                    Task.NoTaskAdded -> "no_task_added"
+                    Task.Taken {} -> "task_id_taken"
+                SliceRefused inner -> spanCode Slice.sliceKind.noun inner
+                NoSlice -> "no_slice"
+                RequirementRefused inner -> case inner of
+                    Requirement.Unknown {} -> "unknown_requirement"
+                    Requirement.Dropped {} -> "requirement_dropped"
+                    Requirement.Taken {} -> "requirement_id_taken"
+                ReviewerRefused inner -> case inner of
+                    Reviewer.KeptLocked {} -> "reviewer_locked"
+                    Reviewer.SpanRefused spanned -> spanCode Reviewer.kind.noun spanned
+                VerifierUnbriefed {} -> "verifier_unbriefed"
+                ReviewRefused inner -> case inner of
+                    Log.UnknownFinding {} -> "unknown_finding"
+                    Log.FindingTaken {} -> "finding_id_taken"
+                    Log.ShardTaken {} -> "shard_id_taken"
+                    Log.UnknownShard {} -> "unknown_shard"
+                    Log.MixedShards -> "mixed_shards"
+                    Log.ShardReviewed {} -> "shard_reviewed"
+                    Log.Unassigned {} -> "unassigned_files"
+                    Log.Unmatched {} -> "unmatched_paths"
+                    Log.SeamsMissing {} -> "seams_missing"
+                    Log.SeamsTests {} -> "seams_tests"
+                    Log.ShardTooLarge {} -> "shard_too_large"
+                    Log.PortsMissing {} -> "ports_missing"
+                    Log.NothingToDefer {} -> "nothing_to_defer"
+                    Log.DeferredTwice {} -> "deferred_twice"
+                    Log.GatheredTwice {} -> "gathered_twice"
+                    Log.GatherIncomplete {} -> "gather_incomplete"
+                    Log.NotThisRound {} -> "not_this_round"
+                    Log.NotNew {} -> "not_new"
+                    Log.Unsettled {} -> "findings_unsettled"
+                    Log.UnknownConcern {} -> "unknown_concern"
+                    Log.ConcernSettled {} -> "concern_settled"
+                    Log.UnknownCause {} -> "unknown_cause"
+                Unjudged {} -> "requirement_unjudged"
+                Ungroupable _ inner -> case inner of
+                    Requirement.NotLive {} -> "grouped_not_live"
+                    Requirement.Overlapping {} -> "groups_overlap"
+                    Requirement.Ungrouped {} -> "requirement_ungrouped"
+                    Requirement.TooManyGroups {} -> "too_many_groups"
+                NotAtFan -> "not_at_fan"
+                NotVoidable {} -> "not_voidable"
+                StartVoided {} -> "void_breaks"
+                VoidBreaks {} -> "void_breaks"
+                UnknownGap {} -> "unknown_gap"
+                GapClosed {} -> "gap_closed"
+                GapLinked {} -> "gap_linked"
+                GapPending {} -> "gap_pending"
+                SpanNotOpen {} -> "span_not_open"
+                EpicRefused inner -> case inner of
+                    Epic.EpicExists {} -> "epic_exists"
+                    Epic.EpicNotOpen {} -> "epic_not_open"
+                    Epic.EpicNotReady {} -> "epic_not_ready"
+                    Epic.UnknownEpic {} -> "unknown_epic"
+                    Epic.EpicUnmerged {} -> "epic_unmerged"
+                NoActiveInstruction {} -> "no_active_instruction"
+                NoOpenNeed {} -> "no_open_need"
+                UnknownItem {} -> "unknown_item"
+                TierRefused {} -> "tier_refused"
+            Steps.ReReviewLeft {} -> "re_review_left"
+            Steps.FixSliceRefused inner -> case inner of
+                Steps.Unsliced _ grouping -> case grouping of
+                    Requirement.NotLive {} -> "fix_problem_unpicked"
+                    Requirement.Overlapping {} -> "fix_slices_overlap"
+                    Requirement.Ungrouped {} -> "fix_problem_unsliced"
+                    Requirement.TooManyGroups {} -> "too_many_fix_slices"
+                Steps.FixSlicesLive {} -> "fix_slice_live"
+            Steps.SliceJobFixed {} -> "slice_job_fixed"
+            Steps.NoRequirement -> "no_requirement"
+            Steps.ReviewersPastCap {} -> "reviewers_past_cap"
+            Steps.UnownedCauses {} -> "unowned_causes"
+            Steps.ShardOutsidePlan -> "shard_outside_plan"
+            Steps.OwnerOutsidePlan -> "owner_outside_plan"
+            Steps.UnreadyResearch {} -> "unready_research"
+            Steps.ResearchSpent {} -> "research_spent"
+            Steps.TriageRefused inner -> case inner of
+                Log.NoLiveRequirement {} -> "no_live_requirement"
+                Log.DuplicateNotKept {} -> "duplicate_not_kept"
+                Log.NotInDiff {} -> "not_in_diff"
+                Log.NoFileAtHead {} -> "no_file_at_head"
+                Log.PastFileEnd {} -> "past_file_end"
         FileUnreadable {} -> "file_unreadable"
         UnknownEvent {} -> "unknown_event"
         OutsideRunTree {} -> "outside_run_tree"
@@ -5311,29 +2341,8 @@ refusalCode =
             SqlNotReadOnly -> "sql_not_read_only"
             SqlNotOneStatement -> "sql_not_one_statement"
             SqlError {} -> "sql_error"
-        ReReviewLeft {} -> "re_review_left"
-        FixSliceRefused inner -> case inner of
-            Fold.Unsliced _ grouping -> case grouping of
-                Requirement.NotLive {} -> "fix_problem_unpicked"
-                Requirement.Overlapping {} -> "fix_slices_overlap"
-                Requirement.Ungrouped {} -> "fix_problem_unsliced"
-                Requirement.TooManyGroups {} -> "too_many_fix_slices"
-            Fold.FixSlicesLive {} -> "fix_slice_live"
-        SliceJobFixed {} -> "slice_job_fixed"
-        NoRequirement -> "no_requirement"
-        ReviewersPastCap {} -> "reviewers_past_cap"
-        UnownedCauses {} -> "unowned_causes"
-        ShardOutsidePlan -> "shard_outside_plan"
-        OwnerOutsidePlan -> "owner_outside_plan"
+            SqlUnknownName {} -> "sql_unknown_name"
         StrictHatch {} -> "strict_hatch"
-        UnreadyResearch {} -> "unready_research"
-        ResearchSpent {} -> "research_spent"
-        TriageRefused inner -> case inner of
-            Log.NoLiveRequirement {} -> "no_live_requirement"
-            Log.DuplicateNotKept {} -> "duplicate_not_kept"
-            Log.NotInDiff {} -> "not_in_diff"
-            Log.NoFileAtHead {} -> "no_file_at_head"
-            Log.PastFileEnd {} -> "past_file_end"
         LinkRefused _ _ inner -> case inner of
             GapCluster.UnknownRoot -> "unknown_root"
             GapCluster.ClosedRoot {} -> "root_closed"
@@ -5479,12 +2488,12 @@ retryOf retrying state task = case ( Task.lookupTask fan task
                                         | stopped@(child, _) <- retryable Task.kind fan
                                         ]
                                    ) of
-    (Nothing, _) -> Left (refused "the breakdown has no such task" "state show")
-    (Just _, Nothing) -> Left (refused "no stopped child of it awaits triage" "state next")
+    (Nothing, _) -> Left (noRetry "the breakdown has no such task" "state show")
+    (Just _, Nothing) -> Left (noRetry "no stopped child of it awaits triage" "state next")
     (Just _, Just (child, _))
         | not (Work.retryLeft Task.kind (State.fuelOf state) fan task) ->
             Left
-                ( refused
+                ( noRetry
                     ( tshow (Work.tries Task.kind fan task)
                         <> " tries (children and reopens), "
                         <> retriesSpent (atFuel (State.fuelOf state) Task.kind.runsAs.retries)
@@ -5505,7 +2514,7 @@ retryOf retrying state task = case ( Task.lookupTask fan task
     retryable = case retrying of
         Afresh -> Work.untriaged
         Reopen -> Work.stoppedChildren
-    refused why fix = Failure BadInput ("task " <> taskIdText task) why (pure fix)
+    noRetry why fix = Failure BadInput ("task " <> taskIdText task) why (pure fix)
     retriesSpent :: Natural -> Text
     retriesSpent = \case
         0 -> "it gets no retry"
@@ -5538,10 +2547,10 @@ notOpenYet state from text = case ( [ p.asking.question.qid
                                     ]
                                   , [answer | answer <- state.answers, answer.about.text == text]
                                   ) of
-    (qid : _, _) -> Left (refused ("it is open already as " <> qidText qid))
+    (qid : _, _) -> Left (waiting ("it is open already as " <> qidText qid))
     ([], answer : _) ->
         Left
-            ( refused
+            ( waiting
                 ( "it is answered already as "
                     <> qidText answer.about.qid
                     <> ": "
@@ -5550,7 +2559,7 @@ notOpenYet state from text = case ( [ p.asking.question.qid
             )
     ([], []) -> Right ()
   where
-    refused why = Failure BadInput "the question" why (pure "state next")
+    waiting why = Failure BadInput "the question" why (pure "state next")
 
 {- | A question to answer: one open, or one answered already, whose answer
 again the fold judges (the same one is no news).
@@ -5572,9 +2581,3 @@ openQid state raw = case parseQId raw of
     why = case open of
         [] -> "no question is open"
         _ -> "it is not open; open: " <> Text.unwords (map qidText open)
-
--- | Chief's own answer, on proof, as a fix line shows it.
-provenForm :: Text
-provenForm =
-    "state answer \"<qid> <option>\" --quote \"<line>\""
-        `commented` "with --file <path> when the line is in a file of the asking run's repo"

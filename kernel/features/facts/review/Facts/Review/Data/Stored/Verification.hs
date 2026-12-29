@@ -11,7 +11,7 @@ module Facts.Review.Data.Stored.Verification (
     fixVerdictCase,
     fixVerdictCaseText,
     Evidence (..),
-    Reason (..),
+    VerdictReason (..),
     Reach (..),
     VerifierGroup (..),
 ) where
@@ -31,9 +31,9 @@ data Verification
     = -- | The finding holds, at this severity, shown by this evidence.
       Proven Severity Evidence (Maybe Reach) FixVerdict
     | -- | The verifier could not show it holds or not.
-      Unproven Reason
+      Unproven VerdictReason
     | -- | The finding is wrong, as this evidence shows.
-      Disproven Reason Evidence
+      Disproven VerdictReason Evidence
     deriving stock (Eq, Show)
 
 -- | A 'Verification''s case alone, without its data.
@@ -54,7 +54,7 @@ verificationCaseText = \case
     DisprovenCase -> "disproven"
 
 -- | The verifier's word on the reviewer's suggested fix.
-data FixVerdict = FixKept | FixImproved NonBlank | FixDropped Reason
+data FixVerdict = FixKept | FixImproved NonBlank | FixDropped VerdictReason
     deriving stock (Eq, Show)
 
 -- | A 'FixVerdict''s case alone, without its data.
@@ -80,7 +80,7 @@ at head, or at base when the diff deleted it.
 data Evidence = Evidence {path :: Path, line :: Line, quote :: Quote}
     deriving stock (Eq, Show)
 
-newtype Reason = Reason NonBlank
+newtype VerdictReason = VerdictReason NonBlank
     deriving stock (Eq, Show)
 
 -- | How input reaches the flagged line: the entry point first, the flagged line last. Not quote-checked.

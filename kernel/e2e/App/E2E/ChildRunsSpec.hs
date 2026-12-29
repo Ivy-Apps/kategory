@@ -5,14 +5,14 @@ module App.E2E.ChildRunsSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
-import App.Testlib.World (nextIn, plantedReviewers)
+import App.Testlib.World (nextAt, plantedReviewers)
 import Data.Foldable (for_)
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (roleText)
 import Engine.Graph.Graph (placeName)
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Run.Role (graphOf)
 import Run.Testlib.RunGen (resumeTail)
 import Shared.List (lastMaybe)
@@ -312,7 +312,7 @@ spec = stateSpec $ \bin _hookBin -> do
                     parentHead <- gitOut repo ["rev-parse", "HEAD"]
                     gitOut own ["rev-parse", "HEAD"] `shouldReturn` parentHead
                     resumed <- called bin repo ["init", "--resume", Text.unpack run]
-                    resumed `shouldContain` [nextIn own.work]
+                    resumed `shouldContain` [nextAt own.work]
                     _ <- called bin own ["stop", "failed", "the", "test", "ends", "it"]
                     doesDirectoryExist own.work `shouldReturn` False
 

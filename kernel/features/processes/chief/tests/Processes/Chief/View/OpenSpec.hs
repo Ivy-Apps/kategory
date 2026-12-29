@@ -3,12 +3,12 @@ module Processes.Chief.View.OpenSpec (spec) where
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Store.Tsv (terminalLines)
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Logic.LiveSessions (Activity (..))
+import Processes.Chief.Data.Derived.LiveSessions (Activity (..))
 import Processes.Chief.Logic.Open
 import Processes.Chief.Logic.Pull (Outcome (..))
 import Processes.Chief.Logic.Pull.OpenPrs (Author (..), NoPrs (..), OpenPr (..))

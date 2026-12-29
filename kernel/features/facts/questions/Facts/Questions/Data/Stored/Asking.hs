@@ -4,8 +4,8 @@ module Facts.Questions.Data.Stored.Asking (
     Asker (..),
 ) where
 
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Facts.Questions.Data.Stored.Question (Question)
 import Shared.Stored.Id (RunId)
 

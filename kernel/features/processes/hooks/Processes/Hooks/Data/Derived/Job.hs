@@ -11,21 +11,26 @@ module Processes.Hooks.Data.Derived.Job (
     Send (..),
     Typed (..),
     LeadSkill (..),
+    HookSpawn (..),
+    GrownContext (..),
+    HookHandback (..),
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Span (Model, Response)
+import Engine.Run.Stored.Span qualified as Event (Response (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (Recipient)
 import Processes.Handover.Api (Tokens)
 import Processes.Hooks.Data.Derived.Call (
     Agent,
-    Earlier,
+    Earlier (..),
     Opened,
     Origin,
     Tool,
  )
+import Processes.Hooks.Data.Derived.Call qualified as Hook
 import Processes.Hooks.Data.Derived.Event (Requests)
 import Processes.Hooks.Data.Stored.Denial (Denial, ToolCallId)
 import Processes.Hooks.Data.Stored.Observation (
@@ -74,7 +79,7 @@ data Want
       SpawnRole (Maybe AgentRole) (Maybe Spawn) Origin Earlier
     | -- | A subagent's spawn: only the span it starts.
       StartsSpan Spawn
-    | {- | A step runner's hand-back ('trackedRole'): its message, who sent it,
+    | {- | A step runner's hand-back ('Processes.Hooks.Logic.Role.trackedRole'): its message, who sent it,
       its role, and what its own requests got back.
       -}
       HandedBack Text Agent AgentRole Response
@@ -126,7 +131,7 @@ data Begin
     deriving stock (Eq, Show)
 
 {- | What ends with an agent: its span, and the child run it leads, if it
-handed nothing back ("App.Shell"'s @agentEnded@).
+handed nothing back ("App.Shell.HookAnswer"'s @agentEnded@).
 -}
 data End
     = {- | The caller stopped, by its key (the lead's is 'Main'), and the agents
@@ -175,3 +180,25 @@ data LeadSkill
     | UpgraderSkill
     | ChiefSkill
     deriving stock (Eq, Show, Enum, Bounded)
+
+-- | A role the lead spawns, as its hook told it ('SpawnRole').
+data HookSpawn = HookSpawn
+    { role :: Maybe AgentRole
+    , origin :: Hook.Origin
+    , earlier :: Earlier
+    }
+
+-- | A lead's context after a tool's call, as its hook told it ('ContextGrew').
+data GrownContext = GrownContext
+    { toolCall :: Maybe ToolCallId
+    , called :: Called
+    , tokens :: Tokens
+    }
+
+-- | A step runner's hand-back, as its hook told it ('HandedBack').
+data HookHandback = HookHandback
+    { message :: Text
+    , agent :: Hook.Agent
+    , role :: AgentRole
+    , usage :: Event.Response
+    }

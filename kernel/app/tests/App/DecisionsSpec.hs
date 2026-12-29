@@ -2,6 +2,7 @@
 module App.DecisionsSpec (spec) where
 
 import App.Decisions (Decided (..), Said (..), block)
+import App.Testlib.Store (listItems)
 import Data.Aeson (eitherDecodeStrictText)
 import Data.Either (isLeft)
 import Data.Maybe (mapMaybe)
@@ -12,7 +13,6 @@ import Facts.Review.Api (bodyBytes)
 import Hedgehog (Gen, annotate, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Testlib.Store.Fixtures (listItems)
 import Shared.Stored.Id (RunId)
 import Shared.Stored.StepArtifact (Repo (..))
 import Shared.Stored.Text (knownVerbatim, verbatimText)

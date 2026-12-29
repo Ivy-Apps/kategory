@@ -21,11 +21,7 @@ agent binds itself by its @state init@; a worker, which never inits, is bound
 by its spawner's hook to the spawner's run.
 -}
 module Processes.Hooks.Logic.Binding (
-    renderBinding,
-    parseBinding,
     bindingIn,
-    AgentId (..),
-    Key (..),
     Slot,
     storeRoot,
     slotOf,
@@ -45,15 +41,21 @@ module Processes.Hooks.Logic.Binding (
     slottedAgents,
     Lookup (..),
     resolve,
+    boundToOthers,
+    runLines,
 ) where
 
-import Data.Char (isSpace)
+import Data.Foldable (toList)
 import Data.List (isPrefixOf)
 import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Store.Path (stateHome)
 import Processes.Hooks.Data.Derived.Call (Agent (..))
+import Run.Event (Envelope (..), Event (..))
 import Shared.Stored.Artifact (pathComponent)
 import Shared.Stored.Id (
     AgentId (..),
@@ -61,22 +63,14 @@ import Shared.Stored.Id (
     RunId,
     SessionId (..),
     SpanId (..),
+    parseBinding,
     parseRunId,
+    renderBinding,
     runIdText,
  )
 import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 import Text.Read (readMaybe)
-
--- | @run <id>@: a binding's file, and the line @state init@ prints.
-renderBinding :: RunId -> Text
-renderBinding run = "run " <> runIdText run
-
--- | A line that is a whole binding, @run <id>@; any other line, one with more after the id too, is none.
-parseBinding :: Text -> Maybe RunId
-parseBinding line = case Text.stripPrefix "run " line of
-    Just raw | not (Text.any isSpace raw) -> parseRunId raw
-    _ -> Nothing
 
 -- | The binding among a text's lines: a binding's file, or a successful @state init@'s output.
 bindingIn :: Text -> Maybe RunId
@@ -223,3 +217,18 @@ resolve key bound cwd = case (bound, key) of
     (Just run, _) -> Just (BoundRun run)
     (Nothing, Main) -> Just (RunAt cwd)
     (Nothing, AgentKey _) -> Nothing
+
+-- | The spans these lines bind to an agent other than this one: theirs to keep.
+boundToOthers :: (Foldable t) => Key -> t Envelope -> Set SpanId
+boundToOthers key logged =
+    Set.fromList
+        [ spanId
+        | e <- toList logged
+        , OfEngine (SpanBound spanId bound) <- [e.event]
+        , AgentKey bound /= key
+        ]
+
+-- | What a plain init prints of its run: the verb and the run, then the binding line a hook parses ('Hook.bindOf').
+runLines :: Text -> RunId -> Text
+runLines verb run =
+    Text.unlines [verb <> " " <> runIdText run, renderBinding run]

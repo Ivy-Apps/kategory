@@ -52,22 +52,9 @@ module Facts.Review.Logic.Log (
     diffFiles,
     hunks,
     gatheredHunks,
-    ShardRef (..),
-    shardRefText,
     ReadOf (..),
     researchOrigin,
-    BodyKind (..),
-    bodyKindText,
     locationCode,
-
-    -- * For task owners: import these from their home, then drop them here
-    ReviewLog (..),
-    Logged (..),
-    Triage (..),
-    Remaining (..),
-    OrderedShard (..),
-    LoggedConcern (..),
-    ConcernState (..),
 ) where
 
 import Data.Either (partitionEithers, rights)
@@ -103,7 +90,6 @@ import Facts.Review.Data.Derived.ReviewView (
 import Facts.Review.Data.Derived.Verification (GroupStanding)
 import Facts.Review.Data.Stored.BodyKind (
     BodyKind (..),
-    bodyKindText,
     requiredAtGather,
  )
 import Facts.Review.Data.Stored.Cause (CauseId, Owner, noListing)
@@ -133,7 +119,6 @@ import Facts.Review.Data.Stored.Shard (Shard (..), ShardScope (..))
 import Facts.Review.Data.Stored.Slot (
     ShardRef (..),
     Slot (..),
-    shardRefText,
     slotText,
  )
 import Facts.Review.Data.Stored.Source (

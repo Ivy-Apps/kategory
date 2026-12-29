@@ -41,11 +41,6 @@ module Run.Fold (
     requirementsAt,
     reviewHolds,
     groupsWithinCap,
-    unmetWithReReviewLeft,
-    FixSlicing (..),
-    fixSlicing,
-    jobChanged,
-    oneFixerUpTo,
     roundOpened,
     touchedSince,
     Append (..),
@@ -54,6 +49,7 @@ module Run.Fold (
     replay,
     replayLenient,
     unvoided,
+    outcomeUrl,
     runStart,
     fold,
     append,
@@ -68,6 +64,9 @@ module Run.Fold (
     budgets,
     extendable,
     usedUp,
+    budgetsHere,
+    askedStuck,
+    pickedProblems,
     forks,
     awaitedOpen,
     awaitedBy,
@@ -112,7 +111,6 @@ import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Engine.Graph.Effect (Eff (..), Handler (..))
 import Engine.Graph.Flow (
-    AgentRole,
     FanEvent (..),
     Name (..),
     Runner (..),
@@ -123,7 +121,6 @@ import Engine.Graph.Flow (
     namedState,
     qualify,
     qualifyText,
-    roleText,
     scopeNames,
     scopePath,
  )
@@ -158,12 +155,12 @@ import Engine.Graph.Step (
     OutcomeName (..),
     SomeOutcome (..),
     SomeStep (..),
-    StateName (..),
     StepSet (stepName),
     exitEvent,
-    stateNameText,
     stepAwaits,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole, roleText)
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Graph.Stored.Step.Fuel (FuelStep, Outcome (..), Sing (Skip))
 import Engine.Graph.Stored.Step.Pick (PickStep)
 import Engine.Graph.Stored.Step.Pick qualified as Pick
@@ -287,7 +284,6 @@ import Run.State (
     Answer (..),
     Break (..),
     Refusal (..),
-    Retierable (..),
     Round (..),
     RunState (..),
     ScopedFan (..),
@@ -298,9 +294,9 @@ import Run.State (
     fanAt,
     fanIn,
     fuelOf,
-    goalsOf,
     heldAnswer,
     isSpan,
+    movableAt,
     nodeName,
     nodeSlice,
     openGaps,
@@ -309,7 +305,6 @@ import Run.State (
     rungOf,
     shape,
     standingOf,
-    unarchived,
     verifiedOf,
  )
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
@@ -319,7 +314,6 @@ import Shared.Stored.Id (
     AgentId (..),
     EventRef (..),
     RunId,
-    SliceId,
     SpanId (..),
     TaskRef (..),
  )
@@ -330,7 +324,7 @@ import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Base,
     Commit (..),
-    DraftPr,
+    DraftPr (..),
     Judgement (..),
     NonBlank,
     Picks (..),
@@ -516,9 +510,38 @@ appendTo g state logged envelope
     voiding n
         | n `notElem` map (.seq) (fst (unvoided (NonEmpty.toList logged))) =
             Left (NotVoidable n)
-        | otherwise =
-            Appended
-                <$> Bifunctor.first (VoidBreaks n) (replayTo g (logged <> pure envelope))
+        | otherwise = case replayLess (pure n) of
+            Right after -> Right (Appended after)
+            Left StartGone -> Left (StartVoided n)
+            Left (BreaksAt later why) ->
+                Left (VoidBreaks n why (inTheWay n [] later why))
+    replayLess gone =
+        replayTo
+            g
+            (logged <> fmap (\line -> envelope {event = OfEngine (Voided line "")}) gone)
+    {- The lines to void before @n@, oldest first. They are voided newest first,
+    each with the older ones still there, so the log must replay less every
+    tail of the list, and a line that breaks one joins it. A line breaks only
+    as an older one is gone, so @n@ stays the oldest, and the first line it
+    breaks the next. -}
+    inTheWay n found later why
+        | overInstructionOrTier why = case traverse_ replayLess (NonEmpty.tails1 (NonEmpty.cons n more)) of
+            Right () -> more
+            -- Never: no line gone is the run's start.
+            Left StartGone -> more
+            Left (BreaksAt next whyNext) -> inTheWay n (toList more) next whyNext
+        | otherwise = more
+      where
+        more = NonEmpty.insert later found
+
+-- | Whether a line refuses as the instruction or item it names is gone, or may not take its tier.
+overInstructionOrTier :: Refusal -> Bool
+overInstructionOrTier = \case
+    NoActiveInstruction {} -> True
+    UnknownItem {} -> True
+    TierRefused {} -> True
+    -- Any other refusal means a one-step fix: the void of the line that breaks says what is in its own way.
+    _ -> False
 
 -- | The log's events after a state: @fold (a <> b) = fold a >=> fold b@.
 fold :: OpenGraph -> RunState -> [Envelope] -> Either Refusal RunState
@@ -686,6 +709,8 @@ runStart = \case
     OfReview RequirementJudged {} -> Nothing
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
+    HandedOut _ -> Nothing
+    OfEngine (Titled _) -> Nothing
     Chief _ -> Nothing
 
 -- | The outcome an event records, in its scope: none for any other event.
@@ -768,6 +793,8 @@ outcomeOf = \case
     OfReview RequirementJudged {} -> Nothing
     Observed _ -> Nothing
     SelfResumed _ -> Nothing
+    HandedOut _ -> Nothing
+    OfEngine (Titled _) -> Nothing
     Chief _ -> Nothing
 
 {- | The logged event that answers an effect ('Eff'), its handler's input. A
@@ -865,6 +892,9 @@ applyArm g state n = \case
     Observed _ -> Right state
     -- A self-resume's step is logged only, as feedback is: a predecessor can end after the run stopped.
     SelfResumed _ -> Right state
+    -- A page handed out and a title are logged only too: their readers take them from the log.
+    HandedOut _ -> Right state
+    OfEngine (Titled _) -> Right state
     -- Logged only: a watch writes it beside the agent, so it clears no refusal the agent has yet to read.
     Chief _ -> Right state
     OfEngine (Started _) -> going (Left StartedTwice)
@@ -1257,17 +1287,14 @@ inNotes n event state =
         , instructions = after.instructions
         , stopgaps = after.stopgaps
         }
-        <$ Bifunctor.first refusal (Note.decide goals notes event)
+        <$ Bifunctor.first refusal (Note.decide (movableAt state) state.instructions event)
   where
     notes = Note.Notes state.tiers state.instructions state.stopgaps
     after = Note.evolve notes n event
-    takes = retierable state
-    goals = case takes of
-        GoalsToo seqs -> seqs
-        NotesAndArtifacts -> []
     refusal = \case
         Note.NoActiveInstruction old kind inForce -> NoActiveInstruction old kind inForce
-        Note.UnknownItem target -> UnknownItem state.run target takes
+        Note.UnknownItem target inForce -> UnknownItem state.run target inForce
+        Note.TierRefused target bound tier -> TierRefused target bound tier
 
 {- | The run with its gaps after the event of this seq, or why it is refused.
 A repeat ('Gap.Holds') is no line at all ('append'), so it never reaches here;
@@ -2432,6 +2459,20 @@ seedAt tiered state groups =
         tiered.facts
         (GroupCount (genericLength groups))
 
+-- | The PR an outcome drafts, or the issue it writes.
+outcomeUrl :: AnyOutcome -> Maybe Url
+outcomeUrl (AnyOutcome l (SomeOutcome _ _ o)) = case l of
+    BuildLayer -> (.url) <$> built o
+    TicketLayer -> ticketOf o
+    GatherLayer -> Nothing
+    PlanLayer -> Nothing
+    ReviewLayer -> Nothing
+    ReviewRunLayer -> Nothing
+    ShipLayer -> Nothing
+    FanLayer -> Nothing
+    PickLayer -> Nothing
+    FuelLayer -> Nothing
+
 {- | Every epic these bases name is one the run opened, at any stage
 ('Epic.opened'): a task never builds on an epic before its @epic_opened@.
 -}
@@ -2580,6 +2621,8 @@ reviewerRefused state = \case
     OfReview RequirementJudged {} -> Right ()
     Observed _ -> Right ()
     SelfResumed _ -> Right ()
+    HandedOut _ -> Right ()
+    OfEngine (Titled _) -> Right ()
     Chief _ -> Right ()
 
 -- | The run's Fuel lets the agent, or the changed lines, skip the block.
@@ -3192,105 +3235,6 @@ fixedTouches = \case
     ReReviewClean _ -> Nothing
     ReReviewRows _ -> Nothing
 
-{- | The requirements a @pick.final@ judges not met while a Re-review is
-left: the engineer's "Not met always" sends each to @pick.loop@, which a
-fixer fixes and a @re_review@ checks. None for another event, once the
-Re-reviews are used up (the pr-describer fixes it), or once the stuck guard
-asked here, which ends the loop early. The shell refuses such a pick; the
-fold takes it, so a log that recorded one still replays.
--}
-unmetWithReReviewLeft :: OpenGraph -> RunState -> Event -> [RequirementId]
-unmetWithReReviewLeft g state event =
-    [ rid
-    | reReviewsLeft g state
-    , not (askedStuck state.askedHere)
-    , Just (_, AnyOutcome ReviewLayer (SomeOutcome PickRows _ (PickFinal picks))) <-
-        [outcomeOf event]
-    , (Keyed rid _, NotMet) <- Map.toList picks.verdicts
-    ]
-
--- | Whether the loop around the run's state has a Re-review left to spend.
-reReviewsLeft :: OpenGraph -> RunState -> Bool
-reReviewsLeft g state = not (all usedUp (budgetsHere g state))
-
--- | Why a pick does not fit the fix slices live now ('Slice.liveFixes').
-data FixSlicing
-    = {- | A @pick.loop@ whose problems the live fix slices, each with its
-      problems, do not partition, or split too finely ('fixPartition').
-      -}
-      Unsliced [(SliceId, NonEmpty Problem)] (Requirement.GroupingRefusal Problem)
-    | -- | A @pick.final@ while these fix slices are live: a final pick fixes nothing.
-      FixSlicesLive (NonEmpty SliceId)
-    deriving stock (Eq, Show)
-
-{- | Why the shell refuses this pick, by the fix slices live now: a
-@pick.loop@'s problems sit each in exactly one ('fixPartition'), and a
-@pick.final@ takes none. None for another event, and none for a
-@pick.loop@ once the Re-reviews are used up: the fold refuses that loop
-itself, with its spend's fix. The fold takes such a pick, so a log that
-recorded one, or one older than fix slices, still replays.
--}
-fixSlicing :: OpenGraph -> RunState -> Event -> Maybe FixSlicing
-fixSlicing g state event =
-    listToMaybe
-        [ refusal
-        | Just (_, AnyOutcome ReviewLayer (SomeOutcome _ _ outcome)) <- [outcomeOf event]
-        , Just refusal <-
-            [pickSlicing (reReviewsLeft g state) (Slice.liveFixes state.slices) outcome]
-        ]
-
-{- | The slice as a change would leave it, when that gives it another
-worker's role once a worker was sent to it: its job names that role
-('Slice.roleOf'), so the role holds from the first send on. None for another
-event. The fold takes such a change, so a log that holds one still replays.
--}
-jobChanged :: RunState -> Event -> Maybe Slice.Slice
-jobChanged state event =
-    listToMaybe
-        [ slice
-        | OfWorkgraph (SliceChanged slice) <- [event]
-        , not (null (Work.attemptsOf state.slices slice.id))
-        , Just old <- [Work.lookupNode Slice.sliceKind state.slices slice.id]
-        , Slice.roleOf old.job /= Slice.roleOf slice.job
-        ]
-
-pickSlicing ::
-    Bool ->
-    [(SliceId, NonEmpty Problem)] ->
-    Outcome (s :: ReviewStep) l ->
-    Maybe FixSlicing
-pickSlicing loopLeft live = \case
-    PickLoop picks
-        | loopLeft ->
-            either
-                (Just . Unsliced live)
-                (const Nothing)
-                (fixPartition (pickedProblems picks) (map snd live))
-        | otherwise -> Nothing
-    PickFinal _ -> FixSlicesLive <$> NonEmpty.nonEmpty (map fst live)
-    ReviewClean _ -> Nothing
-    ReviewRows _ -> Nothing
-    JudgedDone -> Nothing
-    FixSliceDone -> Nothing
-    FixDone _ -> Nothing
-    ReReviewClean _ -> Nothing
-    ReReviewRows _ -> Nothing
-
-{- | The fix slices' problems partition the picked ones, and 'oneFixerUpTo'
-problems or fewer take one fix slice.
--}
-fixPartition ::
-    Set Problem ->
-    [NonEmpty Problem] ->
-    Either (Requirement.GroupingRefusal Problem) ()
-fixPartition picked groups
-    | Set.size picked <= oneFixerUpTo = Requirement.cappedPartition 1 picked groups
-    | otherwise = Requirement.partition picked groups
-
--- | The most picked problems one fixer takes alone: a fixer's start costs more than their split saves.
-oneFixerUpTo :: Int
-oneFixerUpTo = 2
-
 -- | Every live requirement has a verdict at its version now, or which lack one.
 total :: Requirements -> EventName -> Set VerdictKey -> Either Refusal ()
 total requirements event =
@@ -3316,13 +3260,6 @@ pickedProblems :: Picks -> Set Problem
 pickedProblems picks =
     Set.map Row picks.rows
         <> Set.map Unmet (Map.keysSet (Map.filter (== NotMet) picks.verdicts))
-
--- | What this run's @retiered@ takes: only a fleet run outlives its goals.
-retierable :: RunState -> Retierable
-retierable state
-    | state.start.flow == Leads Fleet =
-        GoalsToo (map fst (goalsOf (unarchived state)))
-    | otherwise = NotesAndArtifacts
 
 -- | A loop making no progress: these problems were in both of its last two rounds.
 data Stuck = Stuck {loop :: Name, same :: Set Problem}

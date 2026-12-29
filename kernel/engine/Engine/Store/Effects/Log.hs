@@ -1,5 +1,5 @@
 {- | The run store as rows: every run's log, read and appended by its id, and
-nothing of what a row means. It names no event: "App.Store.Log" maps the rows.
+nothing of what a row means. It names no event: "App.Effects.Log" maps the rows.
 -}
 module Engine.Store.Effects.Log (
     Log (..),
@@ -7,8 +7,6 @@ module Engine.Store.Effects.Log (
     RunStatus (..),
     Worktree (..),
     StartedKey (..),
-    Reader (..),
-    giveUp,
     Position (..),
 ) where
 
@@ -19,9 +17,10 @@ import Effectful (Dispatch (Dynamic), DispatchOf, Effect)
 import Engine.Store.Batch (Batch)
 import Engine.Store.Blob (BlobRow)
 import Engine.Store.EventRow (EventRow)
-import Engine.Store.Refused (Refused)
-import Engine.Store.Table (Insert, Value)
-import Engine.Store.Tsv (Result)
+import Engine.Store.Reader (Reader)
+import Engine.Store.Search (Doc, Word)
+import Engine.Store.Table (Insert)
+import Prelude hiding (Word)
 
 data Log :: Effect where
     Exists :: Text -> Log m Bool
@@ -51,6 +50,8 @@ data Log :: Effect where
     OfSession :: Text -> Log m [Text]
     -- | Read-only statements on one connection, after the open made the projections current.
     Reading :: (forall n. (Monad n) => Reader n -> n a) -> Log m a
+    -- | The runs with a text that holds any of these words, best first, a tie in the texts' order.
+    Ranked :: NonEmpty Word -> [Doc] -> Log m [Text]
 
 type instance DispatchOf Log = Dynamic
 
@@ -72,16 +73,6 @@ newtype Worktree = Worktree Text
 -- | A top-level key of a @started@ row's JSON.
 newtype StartedKey = StartedKey Text
 
--- | What a report reads with: a statement, or giving up, as the store broke a promise.
-data Reader n = Reader
-    { select :: Text -> [Value] -> n (Either Refused Result)
-    , broken :: forall x. String -> n x
-    }
-
 -- | An event's place in the append order over all runs.
 newtype Position = Position Int64
     deriving stock (Eq, Ord, Show)
-
--- | 'broken', which no dot selects: its type is rank 2.
-giveUp :: Reader n -> String -> n x
-giveUp Reader {broken} = broken

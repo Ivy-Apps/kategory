@@ -51,6 +51,8 @@ module Processes.Chief.Logic.ChiefStart (
     newPrompt,
     roundPrompt,
     revivePrompt,
+    NamedRepo (..),
+    launchesIn,
 ) where
 
 import Data.ByteString qualified as ByteString
@@ -65,7 +67,7 @@ import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason)
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Facts.Workgraph.Api (OpenEpic (..))
-import Facts.Workgraph.Logic.Epic qualified as Epic (Epic (..))
+import Facts.Workgraph.Api qualified as Epic (Epic (..))
 import Processes.Chief.Data.Stored.Event (Handle, ItemKey)
 import Processes.Chief.Logic.Lineage (
     HeldPr (..),
@@ -81,7 +83,7 @@ import Processes.Handover.Api qualified as SelfResume
 import Processes.Hooks.Api (flowSkill, leadSkillName, resumePrompt)
 import Run.Caller (OwnRun (..))
 import Run.Claim (Claim (..), latestClaim)
-import Run.Event (Envelope (..), Event (SelfResumed), placeOf)
+import Run.Event (Envelope (..), Event (SelfResumed), launches, placeOf)
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Place (claudeWorktreeIn)
@@ -95,7 +97,7 @@ import Shared.Stored.Id (
     EventRef,
     RunId,
     SessionId (..),
-    eventRefText,
+    storedLoad,
  )
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -646,8 +648,7 @@ fuelLine fuel = ["Fuel: " <> fuelName level | level <- maybeToList fuel]
 
 briefLine :: EventRef -> Text
 briefLine brief =
-    "Your brief, to read before you plan: state artifact show "
-        <> eventRefText brief
+    "Your brief, to read before you plan: " <> storedLoad brief
 
 -- | The user's words between two lines of ours, the first saying which words they are.
 usersWords :: Text -> Verbatim -> [Text]
@@ -667,3 +668,13 @@ bounded body
   where
     size = ByteString.length (encodeUtf8 text)
     text = Text.intercalate "\n" (NonEmpty.toList body)
+
+-- | The repository a revive names, by a directory in it.
+data NamedRepo = NamedRepo
+    { dir :: AbsPath
+    , mainCheckout :: FilePath
+    , repo :: Repo
+    }
+
+launchesIn :: [Envelope] -> [AgentLaunch]
+launchesIn = launches . map (.event) . fst . Fold.unvoided

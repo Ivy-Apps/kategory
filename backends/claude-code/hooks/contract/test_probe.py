@@ -28,6 +28,7 @@ from probe import (
     event,
     exporting_to,
     record,
+    requests_seen,
     rewrite,
     transcript_request,
     with_line_0,
@@ -371,6 +372,27 @@ def test_the_hook_leaves_any_other_call_alone() -> None:
 
     assert rewrite(other) == {}
     assert rewrite(after) == {}
+
+
+def test_a_request_the_mock_logged_whole_is_recorded_as_what_the_probe_compares(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "requests.jsonl"
+    request: Json = {
+        "system": "You are Claude Code.",
+        "messages": [{"role": "user", "content": f"ran {REWRITE_TAG}"}],
+        "tools": [{"name": "Bash", "description": "Runs", "input_schema": {}}],
+    }
+    _ = log.write_text(json.dumps(request) + "\n")
+
+    assert requests_seen(log) == [
+        {
+            "speaker": "lead",
+            "tools": ["Bash"],
+            "witnesses": [REWRITE_TAG],
+            "blocked": None,
+        }
+    ]
 
 
 def changed(run: Logs) -> tuple[set[str], set[str]]:

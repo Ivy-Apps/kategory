@@ -1,12 +1,14 @@
 -- | @state-hook denied@ over the test doubles: which run logs a blocked call, and how often.
 module App.Shell.DeniedSpec (spec) where
 
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
+import App.Testlib.Store (atStore, writeLogs)
 import App.Testlib.World
 import Data.Aeson (Value (Null, String), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as LBS
+import Data.Functor ((<&>))
 import Data.IORef (IORef)
 import Data.List.NonEmpty (nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -15,19 +17,21 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Effectful (Eff, (:>))
+import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Query (Bounds (..), Window (..), reportName)
 import Facts.Gaps.Api (Format (Json, Tsv))
-import Processes.Hooks.Data.Stored.Denial (
+import Numeric.Natural (Natural)
+import Processes.Hooks.Api (
     Denial (..),
     DeniedCall (..),
     Denier (..),
     GuardName (..),
+    Observation (CallDenied),
     ToolCallId (..),
  )
-import Processes.Hooks.Data.Stored.Observation (Observation (CallDenied))
 import Run.Event (Envelope (..), Event (Observed))
-import Run.Testlib.Store.Fixtures (atStore, writeLogs)
 import Shared.Stored.Id (AgentId (..), Key (..), RunId, SessionId (..))
+import Shared.Stored.Words (tshow)
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
 
@@ -173,6 +177,35 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
             Text.unlines markdown.out `shouldSatisfy` ("Mergeable" `Text.isInfixOf`)
             Text.unlines markdown.out `shouldSatisfy` (not . ("SECRET" `Text.isInfixOf`))
 
+        it "names state dump for both in state show of its line" $ \world -> do
+            run <- boundRun world
+            hookSucceeds world "denied" blockedSecret
+            seqs <- denialSeqs world
+
+            shown <- traverse (called world . denialShown run) seqs
+
+            map Text.unlines shown
+                `shouldBe` [ "call denied (main agent) by hook wait-guard\n\
+                             \its command and reason may hold a secret: state dump "
+                                <> run
+                                <> " prints both\n"
+                           ]
+
+        it "names state dump for a line of a newer version, which it cannot read" $ \world -> do
+            run <- boundRun world
+            hookSucceeds world "denied" blockedSecret
+            seqs <- denialSeqs world
+            editLog world newerDenials
+
+            shown <- traverse (called world . denialShown run) seqs
+
+            map Text.unlines shown
+                `shouldBe` [ "call denied, in a line this state cannot read\n\
+                             \its command and reason may hold a secret: state dump "
+                                <> run
+                                <> " prints both\n"
+                           ]
+
         it "covers every report the kernel has" $ \world -> do
             _ <- boundRun world
             listed <- commandsIn <$> called world ["report", "--help"]
@@ -253,6 +286,23 @@ denials world = do
         [ (line.session, denial)
         | line@Envelope {event = Observed (CallDenied denial)} <- envelopes
         ]
+
+-- | The seq of each of the run's denials.
+denialSeqs :: IORef World -> IO [Natural]
+denialSeqs world =
+    logged world <&> \envelopes ->
+        [line.seq | line@Envelope {event = Observed (CallDenied _)} <- envelopes]
+
+-- | The run's rows, its denials of a version no state reads yet.
+newerDenials :: [EventRow] -> [EventRow]
+newerDenials rows =
+    [ if row.eventType == "tool_denied" then row {schemaVersion = 99} else row
+    | row <- rows
+    ]
+
+-- | The arguments that print this line of the run.
+denialShown :: Text -> Natural -> [Text]
+denialShown run n = ["show", run <> ":" <> tshow n]
 
 -- | The run's refused spawns and hand-backs, and its denials, by event name.
 refusalsAndDenials :: IORef World -> IO [Text]

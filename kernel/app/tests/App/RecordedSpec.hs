@@ -3,7 +3,7 @@ module App.RecordedSpec (spec) where
 import App.Recorded
 import Data.Function (on)
 import Data.List (mapAccumL)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

@@ -8,6 +8,7 @@ import App.Friction (
     friction,
     windowStart,
  )
+import App.Testlib.Store (rowsUnder)
 import Data.Char (isControl)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
@@ -24,7 +25,6 @@ import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (Gen, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Testlib.Store.Fixtures (rowsUnder)
 import Shared.Stored.Id (EventRef (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (runId, uri)

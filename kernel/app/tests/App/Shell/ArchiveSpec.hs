@@ -27,26 +27,24 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Effectful (Eff, (:>))
 import Effectful.Exception (catch, throwIO)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
 import Engine.Run.Stored.Event (EngineEvent (SessionStarted, Stopped))
 import Facts.Workgraph.Api (WorkgraphEvent (Spawned))
-import Processes.Chief.Data.Stored.Event (
+import Processes.Chief.Api (
     ActCase (ArchivedCase),
-    Deed (Archived),
- )
-import Processes.Chief.Logic.ChiefArchive (prStateQuery)
-import Processes.Chief.Logic.LiveSessions (
     Activity (Resting),
+    Deed (Archived),
     Listing (Partial),
+    prStateQuery,
  )
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen (live)
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     Launch (..),
     SelfResume (SuccessorLaunched),
     Successor (..),
  )
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Hooks.Api (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
  )
@@ -766,11 +764,11 @@ spec = describe "state chief archive over the doubles" $ before fleetWorld $ do
             agent <- agentOf world []
             agentRecords world []
             asAgent world (succeeds world ("ask" : picking))
-            asAgent world (succeeds world ["forward", agent <> ":4"])
+            asAgent world (succeeds world ["forward", agent <> ":6"])
             quietFor 25 world
             closing <- state world sweep
             (closing.code, closing.out, closing.err)
-                `shouldBe` (0, ["closed " <> agent <> ": question R4 unanswered", reviveFix], [])
+                `shouldBe` (0, ["closed " <> agent <> ": question R6 unanswered", reviveFix], [])
             locksOf world `shouldReturn` Map.empty
             -- Stamped with the dead session, the stop would undo that session's end.
             written <- loggedIn world agentNotes

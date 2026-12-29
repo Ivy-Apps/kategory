@@ -1,6 +1,6 @@
-{- | What the steps' outcomes report - a commit, a PR, the picks, the tasks -
-and how the log spells each. The steps of every feature share them; the
-run's other events name some too ("Run.Event").
+{- | What the steps' outcomes report: a commit, a PR, the picks, the tasks.
+The steps of every feature share them; the run's other events name some too
+("Run.Event"). "Shared.Stored.Codec" holds their JSON.
 -}
 module Shared.Stored.StepArtifact (
     DraftPr (..),
@@ -15,6 +15,7 @@ module Shared.Stored.StepArtifact (
     shaRule,
     Url (..),
     Branch (..),
+    mainBranch,
     Label (..),
     Check (..),
     TaskId (..),
@@ -27,8 +28,8 @@ module Shared.Stored.StepArtifact (
     builtOn,
     baseText,
     parseBase,
-    baseForms,
     baseTextForms,
+    baseFormsBy,
     EpicName,
     parseEpicName,
     epicOnBranch,
@@ -73,6 +74,8 @@ module Shared.Stored.StepArtifact (
     shellPathRule,
     slugChar,
     shellWord,
+    quotedWord,
+    pathWord,
     taskIdText,
     topicText,
     judgementText,
@@ -81,92 +84,31 @@ module Shared.Stored.StepArtifact (
     areaText,
     areaName,
     planName,
-    headData,
-    urlData,
-    draftData,
-    commitData,
-    picksData,
-    verdictsData,
-    verdictKeyData,
-    requirementGroupData,
-    tasksData,
-    breakdownTasksData,
-    taskEncoding,
-    baseData,
-    shapeData,
-    planData,
-    headOf,
-    urlOf,
-    draftOf,
-    commitOf,
-    picksOf,
-    verdictsOf,
-    verdictKeyOf,
-    requirementGroupOf,
-    breakdownOf,
-    breakdownTasksOf,
-    taskOf,
-    baseOf,
-    shapeOf,
-    planOf,
-    distinct,
-    keyed,
-    named,
-    unknownCase,
-    tag,
-    tagged,
 ) where
 
 import Control.Monad (foldM, when)
-import Data.Aeson (
-    KeyValue,
-    Object,
-    Value (Object, String),
-    parseJSON,
-    withObject,
-    (.:),
-    (.:?),
-    (.=),
- )
-import Data.Aeson.Encoding (
-    Encoding,
-    encodingToLazyByteString,
-    list,
-    pair,
-    pairs,
- )
-import Data.Aeson.Types (Parser, Series)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit, isSpace)
 import Data.Foldable (asum, find, toList, traverse_)
 import Data.List.NonEmpty (NonEmpty)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
-import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Lazy qualified as Lazy
-import Data.Text.Lazy.Encoding qualified as Lazy
 import Numeric.Natural (Natural)
 import Shared.Stored.FlowName (
     FlowName,
     LedFlow,
     ReviewedFlow,
-    defaultFlow,
-    flowText,
     ledFlow,
-    namedFlowText,
     reviewedFlow,
  )
-import Shared.Stored.Fuel (Area (..), Fuel, fuelName, parseByName, parseFuel)
+import Shared.Stored.Fuel (Area (..), Fuel)
 import Shared.Stored.RequirementId (
     RequirementId,
     Version (..),
     atVersionText,
-    parseRequirementId,
-    requirementIdText,
  )
 import Shared.Stored.Words (breaksLine, parsePositive, tshow)
 import System.FilePath (isAbsolute)
@@ -228,6 +170,10 @@ newtype Url = Url Text
 
 newtype Branch = Branch Text
     deriving stock (Eq, Show)
+
+-- | The branch of origin a relay's own worktree starts at, and chief's proof quotes.
+mainBranch :: Branch
+mainBranch = Branch "main"
 
 newtype Label = Label Text
     deriving stock (Eq, Ord, Show)
@@ -303,13 +249,6 @@ parseBase raw = case Text.breakOn ":" raw of
 baseTextForms :: Text
 baseTextForms = baseFormsBy "<task id>" baseText
 
--- | The three bases a refusal names, as a task file spells them.
-baseForms :: Text
-baseForms =
-    baseFormsBy
-        "<earlier task id>"
-        (Lazy.toStrict . Lazy.decodeUtf8 . encodingToLazyByteString . baseEncoding)
-
 {- | The three bases, each spelt by the given function: placeholders stand in
 for the epic and the task, the given one, so the epic name skips 'parseEpicName'.
 -}
@@ -355,7 +294,7 @@ parseTaskId raw
 no comma or space, as @--after@ lists ids comma-separated, and neither
 @head@ (@state record task head@ takes its place) nor one that reads as none
 ('nonNone', as @--after none@ does).
-The log reads any id but @head@ ('taskOf'), so every id this gives reads back.
+The log reads any id but @head@ ('Shared.Stored.Codec.taskOf'), so every id this gives reads back.
 -}
 newTaskId :: Text -> Either Text TaskId
 newTaskId raw
@@ -526,13 +465,23 @@ shellWord :: Text -> Text
 shellWord text
     | not (Text.null text), Text.all slugChar text = text
     | Text.elem '\n' text = "$'" <> Text.concatMap escaped text <> "'"
-    | otherwise = "'" <> Text.replace "'" "'\\''" text <> "'"
+    | otherwise = quotedWord text
   where
     escaped = \case
         '\\' -> "\\\\"
         '\'' -> "\\'"
         '\n' -> "\\n"
         c -> Text.singleton c
+
+-- | Text as one word of a POSIX shell line: single-quoted, each quote in it escaped.
+quotedWord :: Text -> Text
+quotedWord text = "'" <> Text.replace "'" "'\\''" text <> "'"
+
+-- | A path as a shell line reads it back: bare when it can be, else single-quoted.
+pathWord :: FilePath -> Text
+pathWord path = case shellPath path of
+    Just _ -> Text.pack path
+    Nothing -> quotedWord (Text.pack path)
 
 {- | What the task's engineer does to its PR. A round on a PR that already
 exists leaves it open: its run skips @ready@, and the task settles kept.
@@ -668,305 +617,3 @@ planName :: PlanCall -> Text
 planName = \case
     ChildConfirms -> "child_confirms"
     ParentDecided -> "parent_decided"
-
-headData :: Sha -> Series
-headData sha = "head_sha" .= shaText sha
-
-urlData :: Url -> Series
-urlData url = "url" .= urlText url
-
-draftData :: DraftPr -> Series
-draftData draft =
-    urlData draft.url
-        <> "base" .= branchText draft.base
-        <> "branch" .= branchText draft.branch
-
-commitData :: Commit -> Series
-commitData commit = headData commit.head <> "touches" .= map areaName (Set.toList commit.touches)
-
-picksData :: Picks -> Series
-picksData picks =
-    "rows" .= map (\(Label label) -> label) (Set.toList picks.rows)
-        <> verdictsData picks.verdicts
-
--- | The verdicts under @verdicts@, each keyed by its requirement's version or its legacy text.
-verdictsData :: Map VerdictKey Judgement -> Series
-verdictsData verdicts = pair "verdicts" (list verdictEncoding (Map.toList verdicts))
-  where
-    verdictEncoding (key, judgement) =
-        pairs (verdictKeyData key <> "outcome" .= judgementName judgement)
-
--- | A verdict key, flat: tagged @keyed@ with its requirement and version, or @legacy@ with its text.
-verdictKeyData :: VerdictKey -> Series
-verdictKeyData = \case
-    Keyed rid (Version version) ->
-        tag "keyed"
-            <> "requirement" .= requirementIdText rid
-            <> "version" .= version
-    Legacy text -> tag "legacy" <> "text" .= text
-
-tasksData :: Tasks -> Series
-tasksData tasks = pair "tasks" (list taskEncoding (taskList tasks))
-
--- | No key for the tasks added, the legacy @tasks@ list for the tasks listed.
-breakdownTasksData :: BreakdownTasks -> Series
-breakdownTasksData = \case
-    TasksAdded -> mempty
-    TasksListed tasks -> tasksData tasks
-
-taskEncoding :: Task -> Encoding
-taskEncoding task =
-    pairs $
-        "id" .= taskIdText task.id
-            <> "title" .= nonBlankText task.title
-            <> "deps" .= map taskIdText task.deps
-            <> baseData task.base
-            <> "branch" .= branchText task.branch
-            <> "fuel" .= fuelName task.fuel
-            <> "qa" .= task.qa
-            <> "heavy" .= task.heavy
-            <> "security" .= map topicText (Set.toList task.security)
-            <> shapeData task.shape
-            <> planData task.plan
-            <> foldMap (("repo" .=) . repoText) task.repo
-            <> foldMap (("worktree" .=) . shellPathText) task.worktree
-            <> flowData task.flow
-
--- | The default flow is omitted: @flow@ is an optional key.
-flowData :: FlowName -> Series
-flowData = foldMap ("flow" .=) . namedFlowText
-
-planData :: PlanCall -> Series
-planData plan = "plan" .= planName plan
-
--- | A union under @base@: @{kind: on_default}@, @{kind: on_epic, epic}@ or @{kind: on_task, task}@.
-baseData :: Base -> Series
-baseData = pair "base" . baseEncoding
-
-baseEncoding :: Base -> Encoding
-baseEncoding base = pairs $ case base of
-    OnDefault -> tag "on_default"
-    OnEpic epic -> tag "on_epic" <> "epic" .= epicNameText epic
-    OnTask task -> tag "on_task" <> "task" .= taskIdText task
-
--- | A union under @shape@: @{kind: own_pr}@ or @{kind: round_on, pr_url}@.
-shapeData :: Shape -> Series
-shapeData shape = pair "shape" . pairs $ case shape of
-    OwnPr -> tag "own_pr"
-    RoundOn url -> tag "round_on" <> "pr_url" .= urlText url
-
-headOf :: Object -> Parser Sha
-headOf obj = Sha <$> obj .: "head_sha"
-
-urlOf :: Object -> Parser Url
-urlOf obj = Url <$> obj .: "url"
-
-draftOf :: Object -> Parser DraftPr
-draftOf obj =
-    DraftPr
-        <$> urlOf obj
-        <*> (Branch <$> obj .: "base")
-        <*> (Branch <$> obj .: "branch")
-
-commitOf :: Object -> Parser Commit
-commitOf obj =
-    Commit
-        <$> headOf obj
-        <*> ( Set.fromList
-                <$> (obj .: "touches" >>= traverse (named "area" (parseByName areaName)))
-            )
-
-picksOf :: Object -> Parser Picks
-picksOf obj =
-    Picks
-        <$> (obj .: "rows" >>= distinct "row" . map Label)
-        <*> verdictsOf obj
-
--- | The verdicts 'verdictsData' writes: one per key.
-verdictsOf :: Object -> Parser (Map VerdictKey Judgement)
-verdictsOf obj =
-    obj .: "verdicts"
-        >>= traverse (withObject "verdict" verdictOf)
-        >>= keyed "requirement"
-  where
-    verdictOf verdict =
-        (,)
-            <$> verdictKeyOf verdict
-            <*> (verdict .: "outcome" >>= named "outcome" (parseByName judgementName))
-
--- | The verdict key 'verdictKeyData' writes.
-verdictKeyOf :: Object -> Parser VerdictKey
-verdictKeyOf obj =
-    obj .: "kind" >>= \case
-        "keyed" ->
-            Keyed
-                <$> (obj .: "requirement" >>= named "requirement id" parseRequirementId)
-                <*> (Version <$> obj .: "version")
-        "legacy" -> Legacy <$> obj .: "text"
-        other -> unknownCase "verdict key" other
-
--- | A requirement group as the log lists it: its ids.
-requirementGroupData :: NonEmpty RequirementId -> [Text]
-requirementGroupData = map requirementIdText . toList
-
--- | A requirement group the log lists: one id at least.
-requirementGroupOf :: [Text] -> Parser (NonEmpty RequirementId)
-requirementGroupOf raw =
-    traverse (named "requirement id" parseRequirementId) raw
-        >>= maybe (fail "a requirement group is empty") pure . NonEmpty.nonEmpty
-
--- | A breakdown as a legacy @breakdown.done@ lists it.
-breakdownOf :: Value -> Parser Tasks
-breakdownOf value = do
-    tasks <- parseJSON value >>= traverse taskOf
-    case NonEmpty.nonEmpty tasks of
-        Nothing -> fail "a breakdown has a task at least"
-        Just some -> either (fail . Text.unpack . breakdownErrorText) pure (breakdown some)
-  where
-    breakdownErrorText = \case
-        TaskTwice (TaskId task) -> "task " <> task <> " is named twice"
-        DependsLater (TaskId task) (TaskId dep) ->
-            "unknown_task - task "
-                <> task
-                <> " depends on "
-                <> dep
-                <> ", which is not an earlier task"
-        BaseLater (TaskId task) (TaskId base) ->
-            "unknown_task - task "
-                <> task
-                <> " has base "
-                <> base
-                <> ", which is not an earlier task"
-
-{- | A breakdown's tasks: none listed for the tasks added, else the legacy
-list ('BreakdownTasks').
--}
-breakdownTasksOf :: Object -> Parser BreakdownTasks
-breakdownTasksOf obj = maybe TasksAdded TasksListed <$> (obj .:? "tasks" >>= traverse breakdownOf)
-
--- | A task as the log holds it.
-taskOf :: Value -> Parser Task
-taskOf = withObject "task" taskFieldsOf
-
-{- | By name, as a field a later breakdown adds is one more line; an optional
-one is omitted when absent. The id @head@ is refused: @state record task
-head@ takes that word's place.
--}
-taskFieldsOf :: Object -> Parser Task
-taskFieldsOf obj = do
-    taskId <- obj .: "id" >>= taskIdOf
-    title <- obj .: "title" >>= titleOf
-    deps <- map TaskId <$> obj .: "deps"
-    base <- obj .: "base" >>= baseOf
-    branch <- Branch <$> obj .: "branch"
-    fuel <- obj .: "fuel" >>= named "fuel" parseFuel
-    qa <- obj .: "qa"
-    heavy <- obj .: "heavy"
-    security <-
-        obj .: "security"
-            >>= traverse (named "topic" (parseByName topicText))
-            >>= distinct "topic"
-    shape <- shapeOf obj
-    plan <- planOf obj
-    repo <- obj .:? "repo" >>= traverse (named "repo" parseRepo)
-    worktree <- obj .:? "worktree" >>= traverse worktreeOf
-    flow <-
-        fromMaybe defaultFlow
-            <$> (obj .:? "flow" >>= traverse (named "flow" (parseByName flowText)))
-    pure
-        Task
-            { id = taskId
-            , title
-            , deps
-            , base
-            , branch
-            , fuel
-            , qa
-            , heavy
-            , security
-            , shape
-            , plan
-            , repo
-            , worktree
-            , flow
-            }
-  where
-    taskIdOf raw
-        | raw == "head" =
-            fail
-                ( "task id "
-                    <> show raw
-                    <> " is taken by state record task "
-                    <> Text.unpack raw
-                    <> ": name the task otherwise"
-                )
-        | otherwise = pure (TaskId raw)
-    titleOf raw =
-        maybe
-            (fail ("a title is one line, not blank, not " <> show raw))
-            pure
-            (parseNonBlank raw)
-    worktreeOf path =
-        maybe
-            (fail ("a worktree is " <> shellPathRule <> ", not " <> show path))
-            pure
-            (shellPath path)
-
-{- | A task's base, the union by @kind@. A bare branch name, as a base once
-was, is refused with the three forms: a base names no branch itself.
--}
-baseOf :: Value -> Parser Base
-baseOf = \case
-    value@(Object _) -> tagged "base" caseOf value
-    String raw -> fail ("a base is " <> forms <> ", not the bare name " <> show raw)
-    _ -> fail ("a base is " <> forms)
-  where
-    forms = Text.unpack baseForms
-    caseOf obj = \case
-        "on_default" -> pure OnDefault
-        "on_epic" -> obj .: "epic" >>= fmap OnEpic . named "epic name" parseEpicName
-        "on_task" -> OnTask . TaskId <$> obj .: "task"
-        other -> unknownCase "base" other
-
-shapeOf :: Object -> Parser Shape
-shapeOf obj =
-    obj .: "shape" >>= tagged "shape" caseOf
-  where
-    caseOf shape = \case
-        "own_pr" -> pure OwnPr
-        "round_on" -> RoundOn . Url <$> shape .: "pr_url"
-        other -> unknownCase "shape" other
-
-planOf :: Object -> Parser PlanCall
-planOf obj = obj .: "plan" >>= named "plan" (parseByName planName)
-
-{- | A list read as a set, refusing a repeat: a set would keep one copy
-silently, and a log naming one twice is a bug in its writer.
--}
-distinct :: (Ord a) => String -> [a] -> Parser (Set a)
-distinct what = fmap Map.keysSet . keyed what . map (,())
-
--- | Pairs read as a map, refusing a repeated key, where a map would keep the last.
-keyed :: (Ord k) => String -> [(k, v)] -> Parser (Map k v)
-keyed what entries
-    | Map.size byKey == length entries = pure byKey
-    | otherwise = fail ("repeated " <> what)
-  where
-    byKey = Map.fromList entries
-
-named :: String -> (Text -> Maybe a) -> Text -> Parser a
-named what parse raw = maybe (unknownCase what raw) pure (parse raw)
-
--- | The refusal of a word, or a union's @kind@, that names no case.
-unknownCase :: String -> Text -> Parser a
-unknownCase what raw = fail ("unknown " <> what <> " " <> show raw)
-
-{- | A union's tag, RFC 8927's discriminator: the one key named @kind@. A
-'Series' for an encoding, a pair for a 'Value'.
--}
-tag :: (KeyValue e kv) => Text -> kv
-tag = ("kind" .=)
-
--- | The case of a union by its @kind@: each case reads the object's other keys.
-tagged :: String -> (Object -> Text -> Parser a) -> Value -> Parser a
-tagged what caseOf = withObject what (\obj -> obj .: "kind" >>= caseOf obj)

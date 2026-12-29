@@ -44,11 +44,18 @@ import Processes.Hooks.Data.Stored.Observation (
     wakeReasonText,
     watchdogWait,
  )
-import Shared.Stored.Codec (ijsonNatural, spanIdOf, verbatimAt)
+import Shared.Stored.Codec (
+    ijsonNatural,
+    named,
+    spanIdOf,
+    tag,
+    tagged,
+    unknownCase,
+    verbatimAt,
+ )
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
-import Shared.Stored.StepArtifact (named, tag, tagged, unknownCase)
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Words (parseTimeText, timeText)
 

@@ -5,8 +5,8 @@ import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Run.Codec (parseStopLine)
 import Engine.Run.Stored.Child qualified as Event (
     Stop (..),
@@ -18,10 +18,10 @@ import Engine.Run.Stored.Weight (Weight (..))
 import Facts.Gaps.Api (
     Gap (..),
     GapArea (..),
+    GapKind (Tool),
     GapSource (Code),
     Severity (Papercut),
  )
-import Facts.Gaps.Data.Stored.Gap (GapKind (Tool))
 import Facts.Gaps.Testlib.GapGen (gapText)
 import Facts.Questions.Api (Kind (..), Question (..))
 import Facts.Questions.Testlib.QuestionGen (genQuestion)

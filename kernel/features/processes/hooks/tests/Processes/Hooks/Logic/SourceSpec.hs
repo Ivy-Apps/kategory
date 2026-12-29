@@ -7,7 +7,7 @@ import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Facts.Gaps.Api (GapArea (..))
 import Facts.Review.Api (Outcome (FixDone))
 import Hedgehog (forAll, (===))

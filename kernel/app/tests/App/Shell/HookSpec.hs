@@ -27,8 +27,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
-import Engine.Graph.Flow (AgentRole (..), scopePath)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Flow (scopePath)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Decision (decisionLine)
 import Engine.Run.Stored.Event (
     EngineEvent (SessionStarted, SpanBound, SpanEnded, SpanStarted),
@@ -48,26 +49,21 @@ import Engine.Run.Stored.Span (
     Told (Told),
  )
 import Facts.Delivery.Api (Readiness (..))
-import Facts.Gaps.Api (GapEvent (Gapped))
-import Facts.Gaps.Data.Stored.Gap (Gap (..), gapAreaText, gapTextText)
-import Facts.Notes.Api (NoteEvent (Instructed))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Gaps.Api (Gap (..), GapEvent (Gapped), gapAreaText, gapTextText)
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (GoalInstruction),
+    NoteEvent (Instructed),
  )
-import Facts.Planning.Data.Stored.Step.Gather (Outcome (ResearchSpawned))
-import Facts.Questions.Api (QuestionEvent (Asked))
-import Facts.Questions.Data.Stored.Asking (Asking (..))
-import Facts.Questions.Data.Stored.Question (Question (..))
+import Facts.Planning.Api (Outcome (ResearchSpawned))
+import Facts.Questions.Api (Asking (..), Question (..), QuestionEvent (Asked))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
+import Processes.Chief.Api qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
-import Processes.Handbacks.Data.Stored.Refusal (Refusal (NoArea, NoToken, Why))
-import Processes.Hooks.Data.Stored.Observation (
-    Observation (DecisionMade, HandbackRefused),
- )
+import Processes.Handbacks.Api (Refusal (NoArea, NoToken, Why))
+import Processes.Hooks.Api (Observation (DecisionMade, HandbackRefused))
 import Run.Event (
     Envelope (..),
     Event (Observed, OfEngine, OfGap, OfNote, OfQuestion),
@@ -242,6 +238,40 @@ spec = describe "state-hook over the doubles" $ do
 
                 after <- logged world
                 (said.code, said.out, length after) `shouldBe` (0, [], length before')
+
+            it "says which page is due in place of the next step, and counts no page" $ \world -> do
+                sessionExported world
+                run <- longRun world
+                step <- Text.unlines <$> called world ["next"]
+                takenOverBy world "s1" Null run
+
+                early <- hook world "resume" sessionStart
+                pages <- replicateM 2 (called world ["next"])
+                late <- hook world "resume" sessionStart
+
+                map pageLines pages `shouldBe` [["page 2 of 3"], ["page 3 of 3"]]
+                take 1 (contextLines early)
+                    `shouldBe` ["run " <> run <> ": page 2 is due: run state next"]
+                contextLines early `shouldSatisfy` any ("session_started" `Text.isInfixOf`)
+                map (fmap (step `Text.isInfixOf`) . contextOf) [early, late]
+                    `shouldBe` [Just False, Just True]
+
+            it
+                "names state resume after a compaction, before the page due and the run's facts"
+                $ \world -> do
+                    sessionExported world
+                    run <- longRun world
+                    takenOverBy world "s1" Null run
+
+                    said <-
+                        hook
+                            world
+                            "resume"
+                            (editedEvent (KeyMap.insert "source" "compact") sessionStart)
+
+                    take 1 (contextLines said)
+                        `shouldSatisfy` any (("state resume " <> run) `Text.isInfixOf`)
+                    take 1 (drop 1 (contextLines said)) `shouldBe` ["page 2 is due: run state next"]
 
         describe "handback" $ do
             it "records a hand-back seen twice once, telling what it recorded as context" $ \world -> do
@@ -1413,14 +1443,14 @@ spec = describe "state-hook over the doubles" $ do
 
                 leadModels world `shouldReturn` [Nothing]
 
-            it "binds a take-over whose output a tail cut to its last line" $ \world -> do
+            it "binds a take-over whose output a tail cut to its last two lines" $ \world -> do
                 run <- startedRun world
                 resumed <- called world ["init", "--resume", run]
 
                 hookSucceeds
                     world
                     "bind"
-                    (leadInitRan (Text.unlines (drop (length resumed - 1) resumed)))
+                    (leadInitRan (Text.unlines (drop (length resumed - 2) resumed)))
 
                 fileBytes world (bindings <> "/main")
                     `shouldReturn` Just (encodeUtf8 ("run " <> run <> "\n"))
@@ -1801,6 +1831,35 @@ spec = describe "state-hook over the doubles" $ do
                     said
                         `shouldSatisfy` any (Text.isInfixOf "fix: stop: make no more calls for this run")
                     said `shouldSatisfy` (not . any (Text.isInfixOf "cd "))
+
+            it
+                "logs a takeover in the session that led before as no restart: its child stays at work"
+                $ \world -> do
+                    parent <- tenXAtFanOut world
+                    succeeds world ["record", "instructed", "goal", "ship it"]
+                    takenOverBy world "s1" (subagentOf "10x" "l1") parent
+                    _ <- spawnedChildOf world parent
+                    atWorktree world "/work"
+                    succeeds world userHandover
+                    later world 60
+
+                    takenOverBy world "s1" (subagentOf "10x" "l2") parent
+
+                    binds <-
+                        filter (`elem` ["session_started", "restarted"]) <$> loggedEvents world
+                    advised <- called world ["next"]
+                    packet <- called world ["resume"]
+                    ( binds
+                        , filter ("lost at a restart" `Text.isInfixOf`) advised
+                        , takeWhile (/= "") . dropWhile (/= "sessions:") $ packet
+                        )
+                        `shouldBe` ( ["session_started", "session_started"]
+                                   , []
+                                   ,
+                                       [ "sessions:"
+                                       , "  s1 claude-code 2026-11-13T00:00:00.000Z to 2026-11-13T00:01:00.000Z transcript /home/u/.claude/projects/p/s1.jsonl"
+                                       ]
+                                   )
 
             it "lets the session that took a run over call state on it" $ \world -> do
                 _ <- boundThenTakenOver world
@@ -2219,6 +2278,10 @@ goalsLogged world =
         , OfNote (Instructed (Instruction GoalInstruction text Nothing) _) <-
             [envelope.event]
         ]
+
+-- | The lines a hook gave as context.
+contextLines :: Ran -> [Text]
+contextLines = foldMap Text.lines . contextOf
 
 -- | The model an OpenCode lead asks for in CI.
 leadModel :: Model

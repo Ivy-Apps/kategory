@@ -27,19 +27,21 @@ module Processes.Hooks.Logic.Source (
     spanOfCall,
     spanContinuedSource,
     loggedAlready,
+    plannedSource,
 ) where
 
 import Control.Applicative ((<|>))
 import Data.Foldable (toList)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty)
-import Data.Maybe (mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Engine.Run.Stored.Decision (Decision (Decision))
 import Engine.Run.Stored.Decision qualified as Decision (DecidedBy (Worker))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Facts.Gaps.Api (
     Gap (..),
@@ -58,18 +60,13 @@ import Processes.Hooks.Data.Stored.Observation (
     observationType,
  )
 import Processes.Hooks.Logic.Binding (SpanLink (..))
-import Run.Event (
-    Envelope (..),
-    Event (Observed, OfGap),
-    Source (..),
-    eventType,
- )
+import Run.Event (Envelope (..), Event (..), Source (..), eventType)
+import Shared.Id (digestOf)
 import Shared.Stored.Id (
     AgentId (..),
     RunId,
     SessionId,
     SpanId (..),
-    digestOf,
     runIdText,
     sessionText,
  )
@@ -318,3 +315,15 @@ loggedAlready :: NonEmpty Envelope -> [Source] -> Bool
 loggedAlready envelopes = \case
     source : _ -> any ((== source) . (.source)) envelopes
     [] -> False
+
+{- | Who writes an event a command planned: the CLI, but a span's end is
+keyed on its span as the hook keys it ('spanEndedSource'), so the store
+logs it once, whoever ends the span first. A command ends only an open span
+('Fold.returnOf'), never one a hand-back replaces.
+-}
+plannedSource :: RunId -> Event -> Source
+plannedSource run event =
+    maybe
+        Cli
+        (spanEndedSource run)
+        (listToMaybe [ended | OfEngine (SpanEnded ended _ _ _) <- [event]])

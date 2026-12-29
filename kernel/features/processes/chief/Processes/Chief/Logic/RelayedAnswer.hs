@@ -36,6 +36,7 @@ import Facts.Questions.Api (
     Question (..),
     QuestionEvent (Answered, Asked),
     deliver,
+    isUsersWord,
  )
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (OfEngine, OfNote, OfQuestion))
@@ -199,9 +200,6 @@ toLog state logged qid reply decider = case decider of
             , about.question == qid
             ]
 
--- | Whether chief decided it on its own. Every other decision is the user's word.
+-- | Whether chief decided it on its own.
 isChiefs :: Decided -> Bool
-isChiefs one = case one.decider of
-    ByProof _ -> True
-    UserSaid _ -> False
-    InAgentSession -> False
+isChiefs = not . isUsersWord . (.decider)

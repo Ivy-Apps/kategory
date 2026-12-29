@@ -3,7 +3,7 @@ module Processes.Hooks.Logic.HookSpec (spec) where
 import Data.Aeson (Object, Value (..), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Span (
     Model (..),
     ModelId (..),
@@ -243,8 +243,8 @@ spec = describe "the hooks" $ do
                            ]
 
         it "ends the session, and runs no other hook at an error or a session's end" $
-            ( wants steps StopHook (SessionEnded (called Nothing) EndedByExit (Just 7))
-            , wants steps ResumeHook (SessionEnded (called Nothing) EndedByExit Nothing)
+            ( wants steps StopHook (SessionEnd (called Nothing) EndedByExit (Just 7))
+            , wants steps ResumeHook (SessionEnd (called Nothing) EndedByExit Nothing)
             , wants steps BindHook (AgentError (called Nothing) UnknownError "")
             )
                 `shouldBe` ( Right (Just (Ends (EndsSession EndedByExit (Just 7))))
@@ -517,7 +517,7 @@ oneOfEach =
     , PromptExpansion lead "qa" Nothing
     , AgentStop lead [] unreported Nothing [] noRequests
     , AgentError lead UnknownError ""
-    , SessionEnded lead EndedByExit Nothing
+    , SessionEnd lead EndedByExit Nothing
     , ToolDenied lead Nothing (ShellCall "") (Reviewer NoVerdict) ""
     ]
   where

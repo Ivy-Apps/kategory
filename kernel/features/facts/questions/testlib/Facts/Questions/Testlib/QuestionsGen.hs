@@ -8,7 +8,7 @@ module Facts.Questions.Testlib.QuestionsGen (
 
 import Data.Map.Strict (Map)
 import Data.Set qualified as Set
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Derived.State (Questions (..))
 import Facts.Questions.Data.Stored.Asking (Asking (..))

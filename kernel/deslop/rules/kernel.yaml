@@ -22,11 +22,11 @@ rules:
     allows: [{import: "Facts/{{FeatureName}}/**"}]
     fix: Pass the value in, in this fact's own words, and join in a process (see .claude/rules/kernel-architecture.md)
   - id: flows-know-no-run
-    description: A flow is a plan. It knows no run, process or app, and another feature by its Api only
+    description: A flow is a plan. It knows no run, process or app, and of another feature only its Api and a fact's saved steps
     target: "Flows/{{FeatureName}}/**"
     forbids: [{import: "Run/**"}, {import: "Processes/**"}, {import: "App/**"}, {import: "Flows/**"}, {import: "Facts/**"}]
-    allows: [{import: "Flows/{{FeatureName}}/**"}, {import: "Flows/*/Api"}, {import: "Facts/*/Api"}, {import: "*/*/Testlib/**"}]
-    fix: Move what the flow needs to a fact, the engine or shared, or import the feature's Api (see .claude/rules/kernel-architecture.md)
+    allows: [{import: "Flows/{{FeatureName}}/**"}, {import: "Flows/*/Api"}, {import: "Facts/*/Api"}, {import: "Facts/*/Data/Stored/Step/**"}, {import: "*/*/Testlib/**"}]
+    fix: Move what the flow needs to a fact, the engine or shared, or import the feature's Api or the fact's Data.Stored.Step module (see .claude/rules/kernel-architecture.md)
   - id: run-knows-only-stored-processes
     description: The joined run reads what processes store, nothing else of them
     target: "Run/**"
@@ -34,11 +34,19 @@ rules:
     allows: [{import: "Processes/*/Data/Stored/**"}]
     fix: Move the stored type into the process's stored library (see .claude/rules/kernel-architecture.md)
   - id: processes-use-doors
-    description: A process enters another feature by its Api only
+    description: A process enters another feature by its Api only, or reads another process's stored types
     target: "Processes/{{FeatureName}}/**"
+    exclude: ["Processes/*/Data/Stored/**"]
     forbids: [{import: "Processes/**"}, {import: "Facts/**"}, {import: "Flows/**"}, {import: "App/**"}]
-    allows: [{import: "Processes/{{FeatureName}}/**"}, {import: "Processes/*/Api"}, {import: "Facts/*/Api"}, {import: "Flows/*/Api"}, {import: "*/*/Testlib/**"}]
-    fix: Import the feature's Api, and export there what is missing (see .claude/rules/kernel-architecture.md)
+    allows: [{import: "Processes/{{FeatureName}}/**"}, {import: "Processes/*/Api"}, {import: "Processes/*/Data/Stored/**"}, {import: "Facts/*/Api"}, {import: "Flows/*/Api"}, {import: "*/*/Testlib/**"}]
+    fix: Import the feature's Api, and export there what is missing. A process's Data.Stored only where its Api makes a loop or a clash (see .claude/rules/kernel-architecture.md)
+  # processes-use-doors leaves these modules out, as only they may read a fact's stored types.
+  - id: stored-processes-read-stored-facts
+    description: What a process stores may be built from what facts and other processes store. It enters another feature by its Api otherwise
+    target: "Processes/{{FeatureName}}/Data/Stored/**"
+    forbids: [{import: "Processes/**"}, {import: "Facts/**"}, {import: "Flows/**"}, {import: "App/**"}]
+    allows: [{import: "Processes/{{FeatureName}}/**"}, {import: "Processes/*/Api"}, {import: "Processes/*/Data/Stored/**"}, {import: "Facts/*/Api"}, {import: "Facts/*/Data/Stored/**"}, {import: "Flows/*/Api"}, {import: "*/*/Testlib/**"}]
+    fix: Import the fact's or the process's Data.Stored module, or move the type there (see .claude/rules/kernel-architecture.md)
   - id: a-feature-has-one-door
     description: Code outside the features enters one by its Api, the app also by Workflows and Effects
     target: "**"
@@ -48,17 +56,18 @@ rules:
     fix: Import the feature's Api, and export there what is missing (see .claude/rules/kernel-architecture.md)
 
   # Effects. These two are direct on purpose: each pure module is checked, so
-  # nothing a pure module or an Api reaches can hold an effect.
+  # nothing a pure module or an Api reaches can hold an effect. Each excluded App
+  # module runs effects and is named alone: a folder would let its pure modules in too.
   - id: pure-code-knows-no-effect
-    description: Only Workflows, Effects and the app know an effect. Api, data, logic, view, flows and run are pure
+    description: Only Workflows, Effects and the app modules named here know an effect. Api, data, logic, view, flows, run and the rest of the app are pure
     target: "**"
-    exclude: ["**/Workflows/**", "**/Effects/**", "App/**", "Main", "**/Testlib/**", "**/*Spec", "**/*Specs"]
+    exclude: ["**/Workflows/**", "**/Effects/**", "App/Shell", "App/Shell/Artifacts", "App/Shell/ChiefArchive", "App/Shell/ChiefGitHub", "App/Shell/ChiefInbox", "App/Shell/ChiefLog", "App/Shell/ChiefStart", "App/Shell/Commit", "App/Shell/Gather", "App/Shell/Handback", "App/Shell/Handover", "App/Shell/Here", "App/Shell/HookAnswer", "App/Shell/HookStart", "App/Shell/Init", "App/Shell/Links", "App/Shell/OnRun", "App/Shell/Poster", "App/Shell/Program", "App/Shell/Reading", "App/Shell/Reads", "App/Shell/Replay", "App/Shell/Takeover", "Main", "**/Testlib/**", "**/*Spec", "**/*Specs"]
     forbids: [{import: "**/Workflows/**"}, {import: "**/Effects/**"}, {import: "Effectful"}, {import: "Effectful/**"}]
-    fix: Take the value as an argument, or move the code to Workflows (see .claude/rules/kernel-architecture.md)
+    fix: Take the value as an argument, or move the code to Workflows. An app module that runs an effect is named in this rule's exclude (see .claude/rules/kernel-architecture.md)
   - id: io-lives-in-effects-impl
-    description: Raw IO is named only where an effect is implemented, and in the app
+    description: Raw IO, its exceptions and exit codes are named only where an effect is implemented, and in the app modules named here
     target: "**"
-    exclude: ["**/Effects/Impl/**", "App/**", "Main", "**/Testlib/**", "**/*Spec", "**/*Specs"]
+    exclude: ["**/Effects/Impl/**", "App/Cli", "App/Effects/Log", "App/RulesCheck/Shell", "App/Shell", "App/Shell/Gather", "App/Shell/Handover", "App/Shell/Here", "App/Shell/OnRun", "App/Shell/Poster", "App/Shell/Program", "App/Shell/Reads", "App/Upgrader/Shell", "App/E2E/Drive", "App/E2E/Effects/TempRepo", "App/E2E/Harness", "Main", "**/Testlib/**", "**/*Spec", "**/*Specs"]
     forbids: [{import: "System/IO"}, {import: "System/IO/**"}, {import: "System/Process"}, {import: "System/Process/**"}, {import: "System/Directory"}, {import: "System/Environment"}, {import: "System/Exit"}, {import: "System/Timeout"}, {import: "System/Random"}, {import: "Control/Exception"}, {import: "Control/Exception/**"}, {import: "Control/Concurrent"}, {import: "Control/Concurrent/**"}, {import: "Control/Monad/IO/**"}, {import: "Data/IORef"}, {import: "Data/Text/IO"}, {import: "Data/Text/IO/**"}, {import: "Data/Text/Lazy/IO"}, {import: "GHC/IO"}, {import: "GHC/IO/**"}, {import: "GHC/Conc"}, {import: "Network/HTTP/**"}, {import: "Network/Socket"}, {import: "Network/Socket/**"}, {import: "Network/Wai/**"}, {import: "Debug/Trace"}]
     fix: Add it to an effect, and implement that in Effects.Impl (see .claude/rules/kernel-architecture.md)
   - id: only-the-store-names-sqlite
@@ -67,6 +76,28 @@ rules:
     exclude: ["Engine/Store/**", "**/Testlib/**", "**/*Spec"]
     forbids: [{import: "Database/**"}]
     fix: Ask the store's effect (see .claude/rules/kernel-architecture.md)
+  # Upcast is left out: it takes the scopes off an event's name with Engine.Graph.Flow.
+  # The rule is transitive, so no other store module may import Upcast.
+  - id: the-store-knows-no-run
+    description: The store keeps rows. It reaches no run word, flow graph or plan of the engine, also not through another module
+    target: "Engine/Store/**"
+    exclude: ["Engine/Store/Upcast", "**/*Spec"]
+    forbids: [{import: "Engine/Run/**", transitive: true}, {import: "Engine/Graph/**", transitive: true}, {import: "Engine/Plan/**", transitive: true}]
+    fix: Take a row, and map the run to it where the store is called (see .claude/rules/kernel-architecture.md)
+  - id: the-engine-core-knows-no-store
+    description: The flow graph, the plan and the run words do not know how a run is saved. In the engine only the store names itself
+    target: "Engine/**"
+    exclude: ["Engine/Store/**"]
+    forbids: [{import: "Engine/Store/**"}]
+    fix: Take the value as an argument, or map it to a row in the app (see .claude/rules/kernel-architecture.md)
+  # The commands are the targets, as a rule takes one target: through them it holds
+  # App.Upgrader, App.RulesCheck and App.Cli. A new command is held too.
+  - id: repository-commands-know-no-run
+    description: The upgrader's commands, adr-check and rules-check read a repository. They reach no run, also not through another module. Only state, state-hook and poster work on a run
+    target: "exe/**"
+    exclude: ["exe/state/**", "exe/state-hook/**", "exe/poster/**"]
+    forbids: [{import: "Run/**", transitive: true}]
+    fix: Take the value as an argument, or move what both need to a flow, the engine or shared (see .claude/rules/kernel-architecture.md)
   - id: only-the-app-picks-effects
     description: Only the app chooses an implementation
     target: "**"
@@ -98,11 +129,11 @@ rules:
     forbids: [{import: "{{RankName}}/{{FeatureName}}/Logic/Decide/**", transitive: true}]
     fix: Move what both need below them (see .claude/rules/kernel-architecture.md)
   - id: stored-is-closed
-    description: A stored type is built from stored types, pure base and plain containers only. A step holds its codec
+    description: A stored type is built from stored types, pure base, plain containers and the pure path checks of System.FilePath only. A step holds its codec
     target: "**/Stored/**"
     exclude: ["**/Stored/Step/*", "**/Stored/Codec", "**/Stored/Upcast", "**/Testlib/**", "**/*Spec"]
-    allows-only: [{import: "**/Stored/**"}, {import: "Shared/List"}, {import: "Data/Text"}, {import: "Data/Text/Read"}, {import: "Control/Applicative"}, {import: "Control/Monad"}, {import: "Data/Bifunctor"}, {import: "Data/Bits"}, {import: "Data/Coerce"}, {import: "Data/Either"}, {import: "Data/Foldable"}, {import: "Data/Function"}, {import: "Data/Functor"}, {import: "Data/Int"}, {import: "Data/Kind"}, {import: "Data/List"}, {import: "Data/Monoid"}, {import: "Data/Ord"}, {import: "Data/Proxy"}, {import: "Data/Ratio"}, {import: "Data/Semigroup"}, {import: "Data/String"}, {import: "Data/Traversable"}, {import: "Data/Type/Equality"}, {import: "Data/Void"}, {import: "Data/Word"}, {import: "GHC/Generics"}, {import: "GHC/Records"}, {import: "GHC/TypeLits"}, {import: "Numeric"}, {import: "Text/Read"}, {import: "Data/Char"}, {import: "Data/Maybe"}, {import: "Data/List/NonEmpty"}, {import: "Data/Map/Strict"}, {import: "Data/Set"}, {import: "Data/Time"}, {import: "Numeric/Natural"}, {import: "Network/URI"}]
-    fix: Move the type it needs to Data.Stored or Shared.Stored (see .claude/rules/kernel-architecture.md)
+    allows-only: [{import: "**/Stored/**"}, {import: "Shared/List"}, {import: "Data/Text"}, {import: "Data/Text/Read"}, {import: "Control/Applicative"}, {import: "Control/Monad"}, {import: "Data/Bifunctor"}, {import: "Data/Bits"}, {import: "Data/Coerce"}, {import: "Data/Either"}, {import: "Data/Foldable"}, {import: "Data/Function"}, {import: "Data/Functor"}, {import: "Data/Int"}, {import: "Data/Kind"}, {import: "Data/List"}, {import: "Data/Monoid"}, {import: "Data/Ord"}, {import: "Data/Proxy"}, {import: "Data/Ratio"}, {import: "Data/Semigroup"}, {import: "Data/String"}, {import: "Data/Traversable"}, {import: "Data/Type/Equality"}, {import: "Data/Void"}, {import: "Data/Word"}, {import: "GHC/Generics"}, {import: "GHC/Records"}, {import: "GHC/TypeLits"}, {import: "Numeric"}, {import: "Text/Read"}, {import: "Data/Char"}, {import: "Data/Maybe"}, {import: "Data/List/NonEmpty"}, {import: "Data/Map/Strict"}, {import: "Data/Set"}, {import: "Data/Time"}, {import: "Numeric/Natural"}, {import: "Network/URI"}, {import: "System/FilePath"}]
+    fix: Move the type it needs to Data.Stored or Shared.Stored, and JSON, bytes and hashing out of it. A path is checked with System.FilePath, no other System module (see .claude/rules/kernel-architecture.md)
   - id: a-stored-event-has-a-codec
     description: A stored event says how it is written
     target: "{{RankName}}/{{FeatureName}}/Data/Stored/Event"

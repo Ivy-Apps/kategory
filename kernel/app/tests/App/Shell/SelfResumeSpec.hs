@@ -84,6 +84,24 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
         contextOf successor
             `shouldSatisfy` any ("handover mode" `Text.isInfixOf`)
 
+    it
+        "warns a lead past the limit again once it took its own handed-over run back, no bind hook run"
+        $ \world -> do
+            run <- boundLead world
+            sessionExported world
+            drainedToHandover world
+
+            handedOn <- hook world "context" (contextAt 150 160)
+            succeeds world ["init", "--resume", run]
+            again <- hook world "context" (contextAt 160 170)
+            once <- hook world "context" (contextAt 170 180)
+
+            events <- loggedEvents world
+            (contextOf handedOn, contextOf once, filter (== "drain_started") events)
+                `shouldBe` (Nothing, Nothing, ["drain_started", "drain_started"])
+            contextOf again
+                `shouldSatisfy` any ("handover mode" `Text.isInfixOf`)
+
     it "records nothing when AGENT_CONTEXT_LIMITS names no file" $ \world -> do
         _ <- drive world atResearch
 
@@ -354,6 +372,24 @@ spec = describe "self-resume over the doubles" $ before newWorld $ do
             (refused.code, filter (== "spawning") events) `shouldBe` (2, [])
             Text.unlines refused.err
                 `shouldSatisfy` saysAll ["state handover", "`state next`"]
+
+    describe "with two faults at once, a task's spawning tells" $ do
+        it "the unknown task, before the drain" $ \world -> do
+            _ <- boundTenX world
+            drained world
+            refused <- state world ["record", "spawning", "t9"]
+
+            refused
+                `shouldRefuseSaying` "state record: unknown_task - task t9 is not in the breakdown"
+
+        it "the drain, before the run's stop" $ \world -> do
+            _ <- boundTenX world
+            drained world
+            stopRun world
+            refused <- state world ["record", "spawning", "t1"]
+
+            refused
+                `shouldRefuseSaying` "state record: spawning t1 - the lead hands its run over, its context past its handover limit: it spawns no new task"
 
     it
         "keeps the predecessor in handover mode after its handover, and lets its successor spawn"

@@ -29,7 +29,9 @@ import Facts.Review.Data.Derived.ReviewView (
     Spent (..),
     Tokens (..),
  )
-import Facts.Review.Data.Derived.Verification (GroupStanding (PastCap, Settled))
+import Facts.Review.Data.Derived.Verification (
+    GroupStanding (GroupPastCap, GroupSettled),
+ )
 import Facts.Review.Data.Stored.Finding (
     Category (..),
     Confidence (..),
@@ -515,7 +517,7 @@ spec = describe "Facts.Review.View.Render" $ do
             "labels a finding no verifier checked not verified once the review is verified alone"
             $ map
                 (any (Text.isInfixOf "*Not verified: ") . bodiesAt)
-                [Map.empty, Map.singleton resets.id Settled]
+                [Map.empty, Map.singleton resets.id GroupSettled]
                 `shouldBe` [False, True]
 
         it
@@ -523,11 +525,11 @@ spec = describe "Facts.Review.View.Render" $ do
             $ do
                 let bodies standing = bodiesAt (Map.singleton resets.id standing)
                     labels = map (foldMap (take 1 . Text.lines . (!! 2) . Text.splitOn "\n\n") . bodies)
-                labels [Settled, PastCap]
+                labels [GroupSettled, GroupPastCap]
                     `shouldBe` [ ["*Not verified: a verifier ran but gave no verdict.*"]
                                , ["*Not verified: no verifier checked it.*"]
                                ]
-                map (map whyRead . bodies) [Settled, PastCap]
+                map (map whyRead . bodies) [GroupSettled, GroupPastCap]
                     `shouldBe` [[Just resets.why], [Just resets.why]]
 
         it "blocks on a finding no verifier checked, at triage's severity" $
@@ -586,7 +588,8 @@ spec = describe "Facts.Review.View.Render" $ do
                     "<details><summary>How this review ran</summary>\n\nRound 2 · Fuel Max · 12m 34s\n\n8 subagents: 5 reviewers · 1 skeptic · 2 verifiers\n\nModels: 3 on claude-opus-4-5 · 4 on claude-sonnet-4-5 · 1 on the default model\n\nRead 2 of 2 files\n\nThis round: 5 raised → 3 kept → 1 proven · 1 disproven · 1 unchecked\n\nSubagent tokens:\n- 5 reviewers: 182K in (82% cached) · 9.3K out\n- 1 skeptic: 30K in · 1.2K out\n- 2 verifiers: 52K in (77% cached) · 2.1K out\n\n</details>"
 
         it "shows no funnel before the lead triaged" $
-            summaryOffDiff (viewOf funnelFindings) {shortfalls = [NotTerminal Untriaged]}
+            summaryOffDiff
+                (viewOf funnelFindings) {shortfalls = [NotTerminal UntriagedStage]}
                 `shouldNotSatisfy` Text.isInfixOf "This round:"
 
         it "ends the funnel at kept when this round kept no finding" $
@@ -1129,7 +1132,7 @@ spec = describe "Facts.Review.View.Render" $ do
                             (viewWith current findings)
                                 { verifications =
                                     Map.fromList [(fid, noPathShown) | fid <- unproven]
-                                , standings = Map.fromList [(fid, Settled) | fid <- settled]
+                                , standings = Map.fromList [(fid, GroupSettled) | fid <- settled]
                                 }
                     labelled label = any (Text.isInfixOf label) (inlineBodies review)
                 -- Each label shows in about 4% of reviews, so 300 tests see each about 12 times.
@@ -1445,7 +1448,7 @@ spec = describe "Facts.Review.View.Render" $ do
                         (viewWith current kept)
                             { flow
                             , verifications = Map.fromList verifications
-                            , standings = Map.fromList [(fid, Settled) | fid <- settled]
+                            , standings = Map.fromList [(fid, GroupSettled) | fid <- settled]
                             }
                     keptAt' = [k | (k, (_, Kept _ _)) <- zip [0 :: Int ..] findings]
                 raised <-
@@ -2442,7 +2445,7 @@ minorAt k =
         , location = limiterLine k
         , severity = Minor
         }
-    , Kept Minor Tests
+    , Kept Minor TestGap
     )
 
 {- | Round 2: three Minors kept, one discarded, and one kept from round 1,
@@ -2531,7 +2534,7 @@ changesNeededView =
     routes = [path ("src/routes/" <> Text.pack (show n) <> ".ts") | n <- [1 .. 7 :: Int]]
     findings =
         [ (resets, Kept Major (Bug Confirmed))
-        , (testGap, Kept Minor Tests)
+        , (testGap, Kept Minor TestGap)
         ,
             ( Finding
                 { id = findingId "2.house-rules.1"
@@ -2612,7 +2615,7 @@ prReviewView =
                     )
                 , (findingId "1.regressions.5", Unproven (reason "No caller sends a blank id."))
                 ]
-        , standings = Map.singleton (findingId "1.regressions.3") Settled
+        , standings = Map.singleton (findingId "1.regressions.3") GroupSettled
         }
   where
     reach = reaching (limiterAt 35 37)
@@ -2695,7 +2698,7 @@ unsettledMajorView =
         [(resets {id = unsettled, exposure = Unstated}, Kept Major Design)]
     )
         { flow = PrReview
-        , standings = Map.singleton unsettled Settled
+        , standings = Map.singleton unsettled GroupSettled
         }
   where
     unsettled = findingId "1.regressions.1"
@@ -2797,7 +2800,7 @@ dontMergeView =
                     , location = limiterLine (60 + k)
                     , title = text t
                     }
-                , Kept s Tests
+                , Kept s TestGap
                 )
               | (k, (s, t)) <-
                     zip

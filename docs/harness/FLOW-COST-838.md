@@ -52,7 +52,7 @@ Max, diff `origin/main...origin/epic/flow-cost` at `df801d43`.
 
 - 40 rows. 4 are real defects, fixed in `c16fc418`. 36 are not
   defects. No row needed a follow-up issue.
-- Paths are under `programs/agents/`.
+- Paths are under `programs/agents/` at `df801d43`.
 
 | file | rows | fixed |
 |---|--:|---|

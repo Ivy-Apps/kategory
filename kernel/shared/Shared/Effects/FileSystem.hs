@@ -1,4 +1,4 @@
-{- | Files and directories other than the log, which "App.Store.Log" owns: the
+{- | Files and directories other than the log, which "App.Effects.Log" owns: the
 step table, the notes dir, the hooks' bindings and the
 directory a hook runs in.
 Split read from write, so that code which only reads cannot change the disk.
@@ -30,7 +30,8 @@ import Data.ByteString (ByteString)
 import Data.Text (Text)
 import Effectful (Dispatch (Dynamic), DispatchOf, Eff, Effect, (:>))
 import Effectful.Dispatch.Dynamic (send)
-import Shared.Stored.Artifact (AbsPath, Contents (..))
+import Shared.Artifact (Contents (..))
+import Shared.Stored.Artifact (AbsPath)
 
 data RoFileSystem :: Effect where
     ReadBytes :: FilePath -> RoFileSystem m ByteString

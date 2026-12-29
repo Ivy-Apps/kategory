@@ -10,9 +10,9 @@
 # to turning fork mode off, so a subagent's spawn runs in the foreground, and
 # to naming the continue tool in STATE_CONTINUER. The
 # factory's settings hold every context cut (context-cuts.jq: the built-ins
-# and bridge tools it turns off, and the auto-mode researcher rule). Every
-# flavor's lead instructions carry the engineering topic. The factory has
-# /chief, hidden from the model, so it adds nothing to a session's listing.
+# and bridge tools it turns off, and the auto-mode researcher rule). The
+# factory has /chief, hidden from the model, so it adds nothing to a session's
+# listing.
 #
 # Sizes are frontend' budget and budget/'s, each `<ceiling key> <subject>
 # <bytes>` lines, against their ceilings in tokens merged. A size over its ceiling
@@ -36,8 +36,6 @@
   flavorSettings,
   # Seconds the lead's sleeper (wake/) sleeps before its check.
   wakeSleep,
-  # Each flavor's lead instructions (~/.claude/CLAUDE.md), by flavor name.
-  flavorInstructions,
   # budget-compare, see budget/.
   compare,
   sizes,
@@ -184,12 +182,6 @@ pkgs.runCommand "claude-config-check"
       '') flavorSettings
     )}
     jq -f ${./context-cuts.jq} ${flavorSettings.claude-factory}
-    ${lib.concatStrings (
-      lib.mapAttrsToList (name: file: ''
-        grep -q '^# Engineering$' ${file} ||
-          { echo "${name} instructions: no engineering topic" >&2; exit 1; }
-      '') flavorInstructions
-    )}
 
     # Given synthetic byte sizes against token ceilings, each way to break the
     # budget must fail and name the row on stderr, which reaches the build log.

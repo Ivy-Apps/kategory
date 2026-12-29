@@ -3,6 +3,7 @@
 -}
 module Processes.Chief.View.Pull.Query (
     parsePulls,
+    ReplyParser,
 
     -- * Shared with the reply about open PRs
     statusOutcome,
@@ -30,16 +31,15 @@ import Shared.Github.GraphQl (
     optionalErrors,
     optionalIn,
  )
-import Shared.Stored.StepArtifact (
-    Branch (..),
-    Sha,
-    named,
-    parseSha,
-    unknownCase,
- )
+import Shared.Stored.Codec (named, unknownCase)
+import Shared.Stored.Login (Login (..))
+import Shared.Stored.StepArtifact (Branch (..), Sha, parseSha)
+
+-- | How a view reads GitHub's reply to its query, or why it does not read.
+type ReplyParser answer = Value -> Either String answer
 
 -- | The reply to the query for these PRs.
-parsePulls :: NonEmpty Natural -> Value -> Either String PullsReply
+parsePulls :: NonEmpty Natural -> ReplyParser PullsReply
 parsePulls numbers value = do
     missing <- traverse notFound =<< optionalErrors [["repository"]] value
     flip parseEither value . withObject "reply" $ \reply ->

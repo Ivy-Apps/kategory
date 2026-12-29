@@ -32,6 +32,8 @@ module App.Reports (
     decisions,
     TreeDecisions (..),
     treeDecisions,
+    fixed,
+    readBack,
 ) where
 
 import App.Decisions (Decided)
@@ -41,9 +43,9 @@ import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Engine.Store.Effects.Log (Reader (..), giveUp)
 import Engine.Store.EventRow (placingTypes)
 import Engine.Store.Projection (enumIn)
+import Engine.Store.Reader (Reader (..), giveUp)
 import Engine.Store.Report (
     SpanTime (..),
     Visit (..),
@@ -53,7 +55,7 @@ import Engine.Store.Report (
  )
 import Engine.Store.Table (Value (..))
 import Engine.Store.Tsv (Cell (..), Result (..))
-import Facts.Gaps.View.Report (StoredGap)
+import Facts.Gaps.Api (StoredGap)
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
 import Shared.Json (jsonText)
@@ -519,8 +521,8 @@ bound ro window = do
 inRun :: Text -> Text
 inRun column = "(?2 IS NULL OR " <> column <> " IN (SELECT value FROM json_each(?2)))"
 
--- | A report's statement: fixed text, so a guard refusing it is a bug.
+-- | A statement of the kernel's own: fixed text, so a guard refusing it is a bug.
 fixed :: (Monad n) => Reader n -> [Text] -> [Value] -> n Result
 fixed ro statement params =
     ro.select (Text.unlines statement) params
-        >>= either (giveUp ro . ("a report's SQL was refused: " <>) . show) pure
+        >>= either (giveUp ro . ("the kernel's own SQL was refused: " <>) . show) pure

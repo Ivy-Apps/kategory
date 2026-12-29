@@ -10,6 +10,7 @@ module Processes.Handover.View.Drain (
 ) where
 
 import Data.Text (Text)
+import Facts.Workgraph.Api (goneCommand)
 import Processes.Handover.Data.Derived.Drain (
     DrainPace (..),
     Handing (..),
@@ -21,7 +22,7 @@ import Processes.Handover.Data.Stored.SelfResume (SpawnRefusal (..))
 import Processes.Handover.Logic.Context (Crossing (..))
 import Processes.Handover.Logic.Spawn (maxChildLeads)
 import Processes.Handover.View.Relay (endingCommand)
-import Run.Commands (failedCommand, failedHandback, goneCommand)
+import Run.Commands (failedCommand, failedHandback)
 import Run.Strictness (Strictness)
 import Shared.Stored.Tier (tierChoice)
 import Shared.Stored.Words (tshow)
@@ -40,7 +41,7 @@ spawnHeldText strictness mode ending = \case
                     <> "` in Bash, as written: "
                     <> why
         HandsOver Drains -> drainingText
-        -- 'spawnRefusal' holds no spawn as draining while the session leads.
+        -- 'Processes.Handover.Logic.Spawn.spawnRefusal' holds no spawn as draining while the session leads.
         Leads -> drainingText
     HeldAtCap ->
         "state: "
@@ -49,7 +50,7 @@ spawnHeldText strictness mode ending = \case
   where
     drainingText =
         "state: the lead hands its run over, its context past its handover limit: "
-            -- A lead that paces its drain has no spawn held while it drains ('spawnMode').
+            -- A lead that paces its drain has no spawn held while it drains ('Processes.Handover.Logic.Drain.spawnMode').
             <> drainRule HoldsNewWork
             <> "\nfix: "
             <> drainFix strictness
@@ -76,7 +77,7 @@ notReadyText =
     "state: the run's ready list holds no such spawn now: not its role, not what its brief assigns, or one past how many may start\nfix: run `state next --json` and start only the spawns it lists"
 
 {- | What a lead that drains may spawn, as every drain text says it. A drain
-that holds new work: the spawns it owes ('owing'), then a researcher alone. A
+that holds new work: the spawns it owes ('Processes.Handover.Logic.Spawn.owing'), then a researcher alone. A
 text that only forbade new work read as forbidding the owed spawn too, so a
 lead never made it and the drain waited on it forever (#669). A drain its lead
 paces: no new helper but the short one its own answers need, told and never

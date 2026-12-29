@@ -22,7 +22,7 @@ import Engine.Graph.Graph (
     placeName,
     places,
  )
-import Engine.Graph.Step (StateName (..), stateNameText)
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Facts.Workgraph.Api (awaitedNamed)
 
 {- | In the graph's order, which is the term's: a block's states before the

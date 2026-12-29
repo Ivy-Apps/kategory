@@ -49,7 +49,7 @@ flowchart LR
     alone; a lead's write before its
     `state init` (an edit, a commit, a push, a PR opened or merged, a
     spawn); a spawn its run holds back while it drains for a handover
-    (`Processes.Handover.Logic.Relay`).
+    (`Processes.Handover.Logic.Spawn`).
   - `spawn`: in a run whose spawner starts its spawns, a spawn its ready
     list does not admit; in any run, a verifier whose prompt is not its
     brief. Each is logged as `spawn_refused` in the same write.
@@ -88,7 +88,7 @@ flowchart LR
   event type and line, so a retry logs it once. A line piped with no agent id
   equals the same role's same line from any agent. A gap's area is not
   compared, as the run may have moved on.
-- **A vendor-free hook layer.** `programs/agents/hooks/` declares hooks
+- **A vendor-free hook layer.** `frontend/hooks/` declares hooks
   with the Nix module system (`hooks.<name> = { on; tools; command;
   order; }`, events and tools from `vocabulary.json`). A hook is a program
   on a neutral contract: one event in as JSON, one result or nothing out
@@ -98,18 +98,18 @@ flowchart LR
   call becomes its own `toolDenied` event. `.claude/rules/agents-frontend.md`
   holds the details.
 - **Each backend maps its events onto the contract.** Claude Code's mapping
-  and adapter are `programs/claude-code/codegen/hooks.nix` and
+  and adapter are `backends/claude-code/codegen/hooks.nix` and
   `.claude/rules/claude-code-hooks.md`.
 
 ## Consequences
 
 - The skills teach what each hook adds and keep only the records the lead
   decides. `state help`, `show` and `next` still work by hand.
-- The guards (`hooks/guards/`) run on the same contract, so every backend
+- The guards (`frontend/hooks/guards/`) run on the same contract, so every backend
   gets them.
 - Vendors differ in hook order and in who wins a rewrite; the dispatcher
   makes them the same. The OpenCode backend reuses every hook through its
-  plugin (`programs/opencode/plugin/`).
+  plugin (`backends/opencode/plugin/`).
 - A review run a user starts is strict and names no hand fallback
   ([ADR 0026](0026-strict-review-runs.md)).
 

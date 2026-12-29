@@ -12,15 +12,6 @@ module Facts.Review.Logic.Verification (
     prTreatment,
     countedSeverity,
     shownSeverity,
-
-    -- * For task owners: import these from their home, then drop them here
-    GroupStanding (..),
-    Checking (..),
-    Unchecked (..),
-    Treatment (..),
-    Proof (..),
-    Dropped (..),
-    Unverdicted (..),
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
@@ -86,8 +77,8 @@ checking verdicts standings findingId = case Map.lookup findingId verdicts of
   where
     unverified = \case
         Open -> Pending
-        Settled -> NotChecked VerifierGaveNone
-        PastCap -> NotChecked NoVerifierRan
+        GroupSettled -> NotChecked VerifierGaveNone
+        GroupPastCap -> NotChecked NoVerifierRan
 
 {- | How far a review got: untriaged without the lead's judgement, verified
 once no kept finding is still 'Pending' ('checking'), else triaged. A
@@ -101,9 +92,9 @@ stageOf ::
     [FindingId] ->
     Stage
 stageOf judgement standings verdicts kept = case (judgement, any pending kept) of
-    (Nothing, _) -> Untriaged
-    (Just _, True) -> Triaged
-    (Just _, False) -> Verified
+    (Nothing, _) -> UntriagedStage
+    (Just _, True) -> TriagedStage
+    (Just _, False) -> VerifiedStage
   where
     pending fid = checking verdicts standings fid == Pending
 
@@ -124,7 +115,7 @@ treatment triaged = \case
 the verifier's severity under the caps of the finding's stated exposure,
 its category and the code of the reviewer's location and the evidence's. A
 Proven Potential one keeps its reach: where its assumption holds. One with
-no reach, a verdict an older kernel took before 'verdictRefusal' refused
+no reach, a verdict an older kernel took before 'Facts.Review.Logic.Decide.verdictRefusal' refused
 it, proves nothing, so it collapses as one the verifier gave none for.
 Every other one collapses: one no verifier settled at triage's severity
 under the same caps, its reviewer's location alone.

@@ -3,12 +3,8 @@ module App.CommandSpec (spec) where
 import App.Command (
     Command (..),
     InitArgs (..),
-    Location (..),
     Origin (..),
-    Relayed (..),
-    Review (..),
     RunCommand (..),
-    Until (..),
     anyEvent,
     argvText,
     explain,
@@ -22,12 +18,14 @@ import App.Command (
 import App.Command qualified as Command
 import App.Record (Recordable (..), Recording (..), recordables, usageOf)
 import App.Render (fuelRoleName, fuelRoles)
+import App.ShowTarget (ShowTarget (LineOf))
 import App.Testlib.World (saysAll)
 import Control.Monad ((>=>))
 import Data.Bifunctor (first)
 import Data.Either (fromLeft, fromRight)
-import Data.Foldable (toList)
+import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
 import Data.Set (Set)
@@ -35,11 +33,13 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Engine.Graph.Flow (AgentRole (..), scopePath, unqualify)
+import Engine.Graph.Flow (scopePath, unqualify)
 import Engine.Graph.Graph (Cap (..), Node (..), OpenGraph (..), Place (..))
 import Engine.Graph.Meter (someMeterName)
 import Engine.Graph.Path (unrecorded)
-import Engine.Graph.Step (SomeStep (..), StateName (..), eventText)
+import Engine.Graph.Step (SomeStep (..), eventText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Stop (..), StopReason (..))
 import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (Decision))
@@ -48,61 +48,66 @@ import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Query (
+    Bounds (..),
     DecisionsForm (..),
     Group (..),
     Period (..),
     Range (..),
+    Report (RunsReport),
     Window (..),
-    parseBound,
+    parseSince,
  )
+import Engine.Store.Search qualified as Search
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
+    Location (..),
+    NoteEvent (..),
+    StopgapAt (..),
+    stopgapKeyRule,
  )
-import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
-import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
-import Facts.Questions.Api (QuestionEvent (..), Route (..))
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Planning.Api (Outcome (..), parseCorrection)
+import Facts.Questions.Api (
     Above (..),
     Kind (..),
+    Need (..),
     Proposal (..),
+    QuestionEvent (..),
+    Route (..),
  )
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.Finding qualified as Review
-import Facts.Review.Data.Stored.Reviewer (ReviewerId (GroupId))
-import Facts.Review.Data.Stored.Shard qualified as Log (
-    Shard (..),
-    ShardScope (..),
- )
-import Facts.Review.Data.Stored.Slot (ShardRef (WholeDiff), Slot (..))
-import Facts.Review.Data.Stored.Step.Review (Outcome (..))
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
-import Facts.Review.Logic.Seed (
+import Facts.Review.Api (
     DiffFacts (..),
+    Outcome (..),
+    ReviewEvent (..),
+    ReviewerId (GroupId),
+    ShardRef (WholeDiff),
+    Slot (..),
     Sweep (..),
     Tier (..),
     Tiered (..),
     noFacts,
  )
+import Facts.Review.Api qualified as Log (ShardScope (..))
+import Facts.Review.Api qualified as Review
 import Facts.Review.Testlib.Fixtures qualified as Review
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Api qualified as Task
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
-import Processes.Chief.Logic.ProvenAnswer (
+import Processes.Chief.Api (
     Claim (..),
     ClaimedSource (..),
+    Relayed (..),
     pickedText,
+    typedText,
  )
-import Processes.Chief.Logic.Waiting (typedText)
-import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Chief.Api qualified as Command (ChiefStep (ListActs))
+import Processes.Handover.Api (Handover (..), Review (..), cursorText)
 import Run.Catalog (
     AnyStep (..),
     historicalSteps,
@@ -117,7 +122,7 @@ import Run.Event (Event (..), decisionEvent, stepTook, tookIn)
 import Run.Fold (childFlowAt)
 import Run.Job (BriefPart (..))
 import Run.Role (drawnDecoders)
-import Run.State (Break (..), Refusal (..), RunState (..))
+import Run.State (Refusal (..), RunState (..))
 import Run.Strictness (Strictness (..))
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.Outcomes (pickOf)
@@ -224,6 +229,8 @@ spec = describe "App.Command" $ do
         helpOf argv = case parseCommand steps argv of
             Left said -> fromRight "not help" (usage "state" said)
             Right _ -> "not help"
+        -- Read on one line: optparse breaks the help at the terminal's width.
+        helpSays argv words' = words' `Text.isInfixOf` Text.unwords (Text.words (helpOf argv))
 
     describe "brief" $ do
         it "takes one step's section" $
@@ -674,6 +681,16 @@ spec = describe "App.Command" $ do
                     (ref, note) `shouldBe` (EventRef (runId "r7f2") 5, Just (titled "added"))
                 _ -> expectationFailure "not a need done"
 
+        it "records the run's title, its words joined" $
+            case parse ["record", "title", "Add", "the title event"] of
+                Right (OnRun (Record (Plain (OfEngine (Titled title))))) ->
+                    title `shouldBe` oneLine "Add the title event"
+                _ -> expectationFailure "not a title"
+
+        it "refuses a title that is blank or holds a line break" $
+            map whyOf [["title"], ["title", " "], ["title", "Add\nit"]]
+                `shouldBe` replicate 3 "the run's title, one line"
+
         it "refuses a need with a bad url, a blank text, or flags of the other form" $
             map
                 whyOf
@@ -836,14 +853,21 @@ spec = describe "App.Command" $ do
                 [["--span", "5"], [], ["--span", "five"]]
                 `shouldBe` [Right (Just (SpanId 5)), Right Nothing, Left "seq five"]
 
-        it "names the artifact to show by its run and seq" $
-            ( case parse ["artifact", "show", "r1:4"] of
-                Right (ShowArtifact ref) -> Right (ref.run, ref.seq)
-                Right _ -> Left "not a show"
-                Left why -> Left why
-            , failureWhat (parse ["artifact", "show", "r1"])
-            )
-                `shouldBe` (Right (runId "r1", 4), Just "artifact r1")
+        it
+            "refuses artifact show, whatever follows it, naming state show of the line given"
+            $ map
+                ( fmap (\failure -> (failure.exit, failure.fixes))
+                    . refusal
+                    . (["artifact", "show"] <>)
+                )
+                [["r1:4"], ["--tier", "r1:4", "x"], [], ["r1"], ["a", "b"], ["--help"]]
+                `shouldBe` map
+                    (\line -> Right (BadInput, pure ("state show " <> line)))
+                    (replicate 2 "r1:4" <> replicate 4 "<run:seq>")
+
+        it "still registers a file named show" $
+            registered (parse ["artifact", "./show", "--kind", "plan", "--tier", "core"])
+                `shouldBe` Right (AtPath Artifact.Plan "./show", Nothing)
 
         it "takes a note's topic and tier, and the rest as its text" $
             case parse ["note", "--topic", "traps", "--tier", "core", "the", "cache", "-lies"] of
@@ -1364,13 +1388,18 @@ spec = describe "App.Command" $ do
             (fmap dumped . parse <$> [["dump", "r1"], ["dump", "r1:2"]])
                 `shouldBe` [Right (Just (runId "r1")), Left "no run id r1:2"]
 
-        it "takes resume with an optional run id and an --until seq from 1" $
+        it "takes resume with an optional run id and a --page <n>@<seq>, both from 1" $
             map
                 (fmap resumed . parse)
-                [["resume"], ["resume", "r1", "--until", "3"], ["resume", "--until", "0"]]
+                [ ["resume"]
+                , ["resume", "r1", "--page", "2@3"]
+                , ["resume", "--page", "0@3"]
+                , ["resume", "--page", "2"]
+                ]
                 `shouldBe` [ Right (Just (Nothing, Nothing))
-                           , Right (Just (Just (runId "r1"), Just 3))
-                           , Left "--until 0"
+                           , Right (Just (Just (runId "r1"), Just "2@3"))
+                           , Left "--page 0@3"
+                           , Left "--page 2"
                            ]
 
         it
@@ -1520,14 +1549,14 @@ spec = describe "App.Command" $ do
 
         it
             "explains a void that breaks the replay by what breaks, fixing it by voiding the later line first"
-            $ whyAndFixes (explainedAt fueled (VoidBreaks 5 (BreaksAt 6 StartedTwice)))
+            $ whyAndFixes (explainedAt fueled (VoidBreaks 5 StartedTwice (pure 6)))
                 `shouldBe` ( "the log without it does not replay: line 6 refuses, started - the run has started already"
                            , pure
                                 "state void 6 \"<why>\" && state void 5 \"<why>\"  # the later line that needs it first"
                            )
 
         it "refuses a void of the started line for good, the run going on" $
-            whyAndFixes (explainedAt fueled (VoidBreaks 0 StartGone))
+            whyAndFixes (explainedAt fueled (StartVoided 0))
                 `shouldBe` ( "it is the run's started line: the log without it has no run"
                            , pure "state next  # the run keeps its started line"
                            )
@@ -1633,7 +1662,7 @@ spec = describe "App.Command" $ do
         it "lists every event with no run, fixed by the help" $
             ( \failure ->
                 ( Text.isPrefixOf
-                    "the events are gap, instructed, decision, user_needed, research.spawned, "
+                    "the events are gap, instructed, decision, user_needed, title, research.spawned, "
                     failure.why
                 , failure.fixes
                 )
@@ -1656,7 +1685,8 @@ spec = describe "App.Command" $ do
                 parse ("report" : "usage" : argv) >>= \case
                     ReportUsage range run groups -> Right (range, run, groups)
                     _ -> Left "not a usage report"
-            time = parseBound
+            -- A full time, which reads the same at either end.
+            time = parseSince
         it "takes --since and --until, each alone or none, as a range between them" $
             map
                 reportedUsage
@@ -1672,6 +1702,14 @@ spec = describe "App.Command" $ do
                     , Between Nothing (time "2026-12-02T00:00:00Z")
                     , Between (time "2026-12-01T00:00:00Z") (time "2026-12-02T00:00:00Z")
                     ]
+        it
+            "takes a date as that whole UTC day: --since at its start, --until at the next day's"
+            $ reportedUsage ["--since", "2026-12-01", "--until", "2026-12-01"]
+                `shouldBe` Right
+                    ( Between (time "2026-12-01T00:00:00Z") (time "2026-12-02T00:00:00Z")
+                    , Nothing
+                    , []
+                    )
         it "takes a trailing --window of 5h or week" $
             map (\window -> reportedUsage ["--window", window]) ["5h", "week", "day"]
                 `shouldBe` [ Right (Trailing FiveHours, Nothing, [])
@@ -1683,9 +1721,17 @@ spec = describe "App.Command" $ do
                 (failureWhat . reportedUsage . (["--window", "week"] <>))
                 [["--since", "2026-12-01T00:00:00Z"], ["--until", "2026-12-02T00:00:00Z"]]
                 `shouldBe` replicate 2 (Just "--window with --since or --until")
-        it "refuses an --until that is no RFC 3339 date-time" $
-            failureWhat (reportedUsage ["--until", "2026-12-02"])
-                `shouldBe` Just "--until 2026-12-02"
+        it
+            "refuses a time that is neither a date nor an RFC 3339 date-time, saying what is"
+            $ map
+                (\option -> whatAndWhy <$> refusal ["report", "usage", option, "yesterday"])
+                ["--since", "--until"]
+                `shouldBe` [ Right
+                                ( option <> " yesterday"
+                                , "a time is a date, such as 2026-11-27, or an RFC 3339 date-time, such as 2026-11-27T09:00:00Z"
+                                )
+                           | option <- ["--since", "--until"]
+                           ]
         it "groups by --by's comma list in its order, and refuses an unknown group" $
             map
                 (\by -> reportedUsage ["--by", by])
@@ -1710,7 +1756,7 @@ spec = describe "App.Command" $ do
                     _ -> Left "not the friction report"
         it "takes --since, or none for the default window" $
             map since [[], ["--since", "2026-12-01T00:00:00Z"]]
-                `shouldBe` [Right Nothing, Right (parseBound "2026-12-01T00:00:00Z")]
+                `shouldBe` [Right Nothing, Right (parseSince "2026-12-01T00:00:00Z")]
         it "refuses a --since that is no RFC 3339 date-time" $
             failureWhat (since ["--since", "3 days"]) `shouldBe` Just "--since 3 days"
 
@@ -1725,7 +1771,7 @@ spec = describe "App.Command" $ do
                 form
                 [[], ["--since", at, "--run", "r7f2"], ["--run", "r7f2", "--pr"]]
                 `shouldBe` [ Right (DecisionsTable (Window Nothing Nothing))
-                           , Right (DecisionsTable (Window (parseBound at) (Just (runId "r7f2"))))
+                           , Right (DecisionsTable (Window (parseSince at) (Just (runId "r7f2"))))
                            , Right (DecisionsBlock (runId "r7f2"))
                            ]
         it "refuses --pr without --run or with --since, and names the call that works" $
@@ -1738,6 +1784,115 @@ spec = describe "App.Command" $ do
                 `shouldBe` [ Right (what, pure "state report decisions --run <run> --pr")
                            | what <- ["--pr without --run", "--pr with --since", "--pr with --since"]
                            ]
+
+    describe "a report's --since" $
+        it "takes a date as the start of that UTC day" $ do
+            let sinceOf argv =
+                    parse ("report" : argv) >>= \case
+                        Report RunsReport window -> Right window.since
+                        ReportGaps window _ _ -> Right window.since
+                        _ -> Left "not a report of rows"
+            map (\report -> sinceOf [report, "--since", "2026-12-01"]) ["runs", "gaps"]
+                `shouldBe` replicate 2 (Right (parseSince "2026-12-01T00:00:00Z"))
+
+    describe "a report's help" $ do
+        let says words' report = helpSays ["report", report, "--help"] words'
+        it "says a --since date is from the start of that UTC day, on every report" $
+            filter
+                (not . says "or a date, from the start of that UTC day")
+                ["runs", "steps", "signals", "gaps", "feedback", "waits", "usage"]
+                `shouldBe` []
+        it "says an --until date is that whole UTC day" $
+            "usage"
+                `shouldSatisfy` says "or a date for that whole UTC day, the end included"
+
+    describe "show <run:seq>" $ do
+        it "names the line to show by its run and seq" $
+            ( case parse ["show", "r1:4"] of
+                Right (ShowStored (LineOf ref Nothing)) -> Right (ref.run, ref.seq)
+                Right _ -> Left "not a show"
+                Left why -> Left why
+            , failureWhat (parse ["show", "r1:"])
+            )
+                `shouldBe` (Right (runId "r1", 4), Just "line r1:")
+        it "refuses a search's options beside it, with the show that runs" $
+            [ (\failure -> (failure.exit, failure.fixes))
+                <$> refusal ["show", "r1:4", option, "2026-12-01"]
+            | option <- ["--find", "--since", "--until"]
+            ]
+                `shouldBe` replicate 3 (Right (BadInput, pure "state show r1:4"))
+        it "refuses a search beside a bad part with the show of its run" $
+            ((.fixes) <$> refusal ["show", "r1", "note", "--find", "x"])
+                `shouldBe` Right (pure "state show r1")
+
+    describe "show --page" $
+        it "is refused where nothing prints in pages, with a show that runs" $
+            map
+                (\argv -> (.fixes) <$> refusal ("show" : argv <> ["--page", "1@2"]))
+                [[], ["--find", "issues"], ["r1"]]
+                `shouldBe` map
+                    (Right . pure)
+                    ["state show", "state show --find \"issues roadmap\"", "state show r1"]
+
+    describe "show --find" $ do
+        let searchOf argv =
+                parse ("show" : argv) >>= \case
+                    Search words' window -> Right (words', window)
+                    _ -> Left "not a search"
+            refused argv =
+                (\failure -> (failure.exit, failure.what, failure.fixes))
+                    <$> refusal ("show" : argv)
+        it "shows this run without it, as before" $
+            (parse ["show"] >>= \case OnRun ShowRun -> Right (); _ -> Left "not this run")
+                `shouldBe` Right ()
+        it "searches for the words, in the window whose ends are given" $
+            [ (NonEmpty.toList (fmap Search.wordText words'), window.since, window.until)
+            | argv <-
+                [ ["--find", " issues\troadmap "]
+                , ["--find", "issues", "--since", "2026-12-01", "--until", "2026-12-01"]
+                ]
+            , Right (words', window) <- [searchOf argv]
+            ]
+                `shouldBe` [ (["issues", "roadmap"], Nothing, Nothing)
+                           ,
+                               ( ["issues"]
+                               , parseSince "2026-12-01T00:00:00Z"
+                               , parseSince "2026-12-02T00:00:00Z"
+                               )
+                           ]
+        it "refuses --since or --until without it, with a search that runs" $
+            map (\option -> refused [option, "2026-12-01"]) ["--since", "--until"]
+                `shouldBe` [ Right
+                                ( BadInput
+                                , option <> " without --find"
+                                , pure ("state show --find \"issues roadmap\" " <> option <> " 2026-11-27")
+                                )
+                           | option <- ["--since", "--until"]
+                           ]
+        it "refuses a search with no word, exit 2" $
+            map (\words' -> refused ["--find", words']) ["", " \t\n", "\NUL"]
+                `shouldBe` replicate
+                    3
+                    ( Right
+                        ( BadInput
+                        , "--find with no word"
+                        , pure "state show --find \"issues roadmap\""
+                        )
+                    )
+        it "refuses a time that does not read, with a search that runs" $
+            refused ["--find", "issues", "--until", "yesterday"]
+                `shouldBe` Right
+                    ( BadInput
+                    , "--until yesterday"
+                    , pure "state show --find \"issues roadmap\" --until 2026-11-27T09:00:00Z"
+                    )
+        it "says in its help which part of a date's day each end takes" $
+            filter
+                (not . helpSays ["show", "--help"])
+                [ "or a date, from the start of that UTC day"
+                , "or a date for that whole UTC day, the end included"
+                ]
+                `shouldBe` []
 
     describe "help" $ do
         it "record's help lists every event the flow's arrows take from a lead" $
@@ -1762,57 +1917,28 @@ spec = describe "App.Command" $ do
         it "of a surplus argument, is the usage of the command it follows" $
             map
                 (take 3 . Text.lines . usageError "state" . parseCommand steps)
-                [["record", "gather.enough", "nope"], ["show", "nope"]]
+                [["record", "gather.enough", "nope"], ["show", "r1", "notes", "nope"]]
                 `shouldBe` [ ["Invalid argument `nope'", "", "Usage: state record gather.enough"]
-                           , ["Invalid argument `nope'", "", "Usage: state show"]
+                           ,
+                               [ "Invalid argument `nope'"
+                               , ""
+                               , "Usage: state show [<run>|<run:seq> [<decisions|notes|files|agents|events>]]"
+                               ]
                            ]
 
         -- The text a reader sees, pinned whole.
         it "of state" $ golden "usage/state.txt" (help steps)
-        it "of state record" $
-            golden "usage/state-record-help.txt" (helpOf ["record", "--help"])
         it "of an unknown command" $
             golden "usage/state-nope.txt" (usageError "state" (parseCommand steps ["nope"]))
-        it "of state rule" $
-            golden "usage/state-rule-help.txt" (helpOf ["rule", "--help"])
-        it "of state report usage" $
-            golden
-                "usage/state-report-usage-help.txt"
-                (helpOf ["report", "usage", "--help"])
-        it "of state report" $
-            golden "usage/state-report-help.txt" (helpOf ["report", "--help"])
-        it "of state report friction" $
-            golden
-                "usage/state-report-friction-help.txt"
-                (helpOf ["report", "friction", "--help"])
-        it "of state report decisions" $
-            golden
-                "usage/state-report-decisions-help.txt"
-                (helpOf ["report", "decisions", "--help"])
-        it "of state brief" $
-            golden "usage/state-brief-help.txt" (helpOf ["brief", "--help"])
-        it "of state task" $
-            golden "usage/state-task-help.txt" (helpOf ["task", "--help"])
-        it "of state task add" $
-            golden "usage/state-task-add-help.txt" (helpOf ["task", "add", "--help"])
-        it "of state task change" $
-            golden "usage/state-task-change-help.txt" (helpOf ["task", "change", "--help"])
-        it "of state slice" $
-            golden "usage/state-slice-help.txt" (helpOf ["slice", "--help"])
-        it "of state slice add" $
-            golden "usage/state-slice-add-help.txt" (helpOf ["slice", "add", "--help"])
-        it "of state slice change" $
-            golden
-                "usage/state-slice-change-help.txt"
-                (helpOf ["slice", "change", "--help"])
-        it "of state requirement" $
-            golden "usage/state-requirement-help.txt" (helpOf ["requirement", "--help"])
-        it "of state requirement add" $
-            golden
-                "usage/state-requirement-add-help.txt"
-                (helpOf ["requirement", "add", "--help"])
-        it "of state reviewers" $
-            golden "usage/state-reviewers-help.txt" (helpOf ["reviewers", "--help"])
+        for_ helpGoldens $ \path ->
+            it ("of " <> Text.unpack (Text.unwords ("state" : path))) $
+                golden
+                    ("usage/" <> Text.unpack (Text.intercalate "-" ("state" : path)) <> "-help.txt")
+                    (helpOf (path <> ["--help"]))
+        -- @chief@ is hidden from the help above it, so it is named here.
+        it "of every other command, at every depth" $
+            golden "usage/state-every-help.txt" . foldMap (helpBelow helpOf) $
+                [[], ["chief"]]
         it "of an unknown hook" $
             golden "usage/state-hook-bad.txt" (usageError "state-hook" (parseHook ["bad"]))
   where
@@ -1843,6 +1969,50 @@ spec = describe "App.Command" $ do
     capOf meter = case [cap | cap <- Map.elems g.caps, someMeterName cap.meter == meter] of
         [cap] -> cap
         caps -> error ("no single cap of " <> show meter <> ": " <> show caps)
+    -- The commands whose help has its own golden.
+    helpGoldens :: [[Text]]
+    helpGoldens =
+        [ ["record"]
+        , ["rule"]
+        , ["report"]
+        , ["handover"]
+        , ["retier"]
+        , ["report", "usage"]
+        , ["report", "friction"]
+        , ["report", "decisions"]
+        , ["brief"]
+        , ["task"]
+        , ["task", "add"]
+        , ["task", "change"]
+        , ["slice"]
+        , ["slice", "add"]
+        , ["slice", "change"]
+        , ["requirement"]
+        , ["requirement", "add"]
+        , ["reviewers"]
+        ]
+    -- The help of this command, then of each one below it, each under the line that asks for it. One with its own golden is left out.
+    helpBelow :: ([Text] -> Text) -> [Text] -> Text
+    helpBelow helpOf path =
+        own
+            <> foldMap (helpBelow helpOf . (path <>) . pure) (commandsIn text)
+      where
+        own
+            | path `elem` [] : helpGoldens = ""
+            | otherwise = "$ " <> Text.unwords ("state" : asked) <> "\n" <> text <> "\n"
+        asked = path <> ["--help"]
+        text = helpOf asked
+    -- The names under a help's @Available commands:@: indented by two, a wrapped description further.
+    commandsIn :: Text -> [Text]
+    commandsIn help' =
+        [ name
+        | line <-
+            takeWhile (/= "") . drop 1 . dropWhile (/= "Available commands:") . Text.lines $
+                help'
+        , Just rest <- [Text.stripPrefix "  " line]
+        , not (" " `Text.isPrefixOf` rest)
+        , name <- take 1 (Text.words rest)
+        ]
     -- optparse's text: help asked for on the right, a usage error on the left.
     usage :: String -> Usage -> Either Text Text
     usage program (Usage failure) = case Optparse.renderFailure failure program of
@@ -1875,9 +2045,9 @@ spec = describe "App.Command" $ do
     changed = \case
         ChangeGap ref change -> Just (ref, change)
         _ -> Nothing
-    resumed :: Command -> Maybe (Maybe RunId, Maybe Natural)
+    resumed :: Command -> Maybe (Maybe RunId, Maybe Text)
     resumed = \case
-        Resume run k -> Just (run, (.seq) <$> k)
+        Resume run cursor -> Just (run, cursorText <$> cursor)
         _ -> Nothing
     goalOf :: Command -> Maybe Text
     goalOf = initArgs >=> fmap verbatimText . (.goal)
@@ -1940,7 +2110,7 @@ categories =
     , ("performance", Review.Performance)
     , ("design", Review.Design)
     , ("rule:docs/rules.md", Review.Rule (Review.path "docs/rules.md"))
-    , ("tests", Review.Tests)
+    , ("tests", Review.TestGap)
     , ("other", Review.Other)
     ]
 

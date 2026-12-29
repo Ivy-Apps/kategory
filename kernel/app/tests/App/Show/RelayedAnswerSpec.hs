@@ -10,17 +10,18 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
-    Instruction (..),
-    InstructionKind (..),
+import Facts.Notes.Api (Instruction (..), InstructionKind (..), NoteEvent (..))
+import Facts.Questions.Api (
+    Above (..),
+    Asker (..),
+    Decider (..),
+    Kind (..),
+    ProofSource (..),
+    QuestionEvent (..),
+    replyWords,
  )
-import Facts.Questions.Api (QuestionEvent (..), replyWords)
-import Facts.Questions.Data.Stored.Asking (Asker (..))
-import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
-import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Questions.Testlib.QuestionGen (yesOn)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, assert, cover, forAll, (===))
@@ -31,7 +32,8 @@ import Run.Table (Steps)
 import Run.Testlib.EventGen (answeredHere, asksWhich, provenBy, ruleAbout)
 import Run.Testlib.LogLines (fuelSet, logOf, start)
 import Run.Testlib.RunGen (childLead, g, happyPath, loadSteps, runUnder)
-import Shared.Stored.Artifact (sha256Of)
+import Shared.Artifact (sha256Of)
+import Shared.Layout (sectionText)
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))
@@ -276,7 +278,7 @@ shown steps logged@(Logged from _) =
 
 resumed :: Logged -> Text
 resumed logged@(Logged from _) =
-    Resume.packet
+    foldMap sectionText . Resume.packetSections $
         Resume.Input
             { state = runUnder from (eventsOf logged)
             , logged = logOfRun logged

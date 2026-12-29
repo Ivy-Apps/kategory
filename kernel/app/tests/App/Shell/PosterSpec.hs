@@ -3,7 +3,7 @@ in-memory disk holding the plan.
 -}
 module App.Shell.PosterSpec (spec) where
 
-import App.Shell (poster)
+import App.Shell.Poster (poster)
 import Data.Aeson qualified as Aeson
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LBS
@@ -18,18 +18,20 @@ import Effectful (runPureEff)
 import Effectful.State.Static.Local (runState)
 import Facts.Review.Api (
     PostPlan (..),
+    Progress (..),
+    Stage (..),
+    oneLine,
     partFileLevel,
     partInline,
     postPlanJson,
  )
-import Facts.Review.Data.Stored.Finding (Progress (..), Stage (..), oneLine)
 import Facts.Review.Testlib.Fixtures (known, line)
 import GHC.Stack (HasCallStack)
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Poster.Logic.Wait (maxServerWait, maxTries)
+import Processes.Poster.Api (maxServerWait, maxTries)
 import Processes.Poster.Testlib.Fixtures (
     Place (..),
     aSha,
@@ -55,7 +57,11 @@ import Processes.Poster.Testlib.GithubFake (
  )
 import Shared.Stored.StepArtifact (Sha, parseSha, shaText)
 import Shared.Testlib.Doubles.Clock (runClockFake)
-import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
+import Shared.Testlib.Doubles.Console (
+    Stdout (ToFile),
+    Streams (..),
+    runConsoleCaptured,
+ )
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
 import Shared.Testlib.Doubles.FileSystem (Disk (..), runFileSystemInMemory)
 import Shared.Testlib.Doubles.Random (runRandomFixed)
@@ -93,7 +99,7 @@ spec = describe "poster" $ do
     it "posts an unfinished review's findings inline on the commit it reviewed" $ do
         -- A run short of Complete still posts what it decided so far, its
         -- verified findings as line comments.
-        let plan = onePart {headSha = reviewed, progress = InProgress Verified}
+        let plan = onePart {headSha = reviewed, progress = InProgress VerifiedStage}
             ran = posting Map.empty start plan
         shouldPostInline ran
         map (.originalCommitId) ran.pr.comments `shouldBe` [shaText reviewed]
@@ -274,7 +280,7 @@ runPoster env faults before plan argv =
                 . runState disk
                 . runFileSystemInMemory
                 . runClockFake midnight
-                . runConsoleCaptured ""
+                . runConsoleCaptured ToFile ""
                 . runEnvironmentGiven env
                 . runRandomFixed (repeat 0)
                 . runGitHubFake faults before

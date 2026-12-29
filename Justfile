@@ -16,30 +16,39 @@ lint:
 # See docs/adr/0008-deslop-enforces-the-architecture.md.
 #
 # Check the module graph against the architecture rules
-architecture: _quiet && _prelude-io-fault
-    deslop check kernel
+architecture: (_quiet ".") (_quiet "kernel") && _prelude-io-fault
     rules-check alive .
+    rules-check alive kernel
     rules-check faults .
     rules-check faults kernel
 
-# `deslop check .`, and red where Deslop exits 0 all the same: on a WARNING,
-# such as no rules loaded, and on a break its baseline accepts. Colour codes
-# come before WARNING, so it is matched anywhere.
+# `deslop check DIR`, and red where Deslop exits 0 all the same: on a WARNING,
+# such as no rules loaded, and on a break its baseline accepts. The root's may
+# accept a path Deslop cannot resolve, the kernel has none. Colour codes come
+# before WARNING, so it is matched anywhere.
 # `quoted`: a path, an import or a baseline entry is pull request text, so no
 # line of it may read as a GitHub workflow command. The runner takes `::command::`
 # at a line's start, past blanks and after a carriage return too, and `##[command]`
 # anywhere in a line.
 [private]
-_quiet:
+_quiet dir:
     #!/usr/bin/env bash
     set -euo pipefail
+    dir={{ quote(dir) }}
     quoted='s/\r/\\r/g; s/##\[/##\\[/g; s/^/| /'
-    out=$(deslop check . 2>&1 | sed "$quoted") || { printf '%s\n' "$out" >&2; exit 1; }
+    out=$(deslop check "$dir" 2>&1 | sed "$quoted") || { printf '%s\n' "$out" >&2; exit 1; }
     printf '%s\n' "$out"
     [[ $out == *Checked* && $out != *WARNING* ]] || {
-      echo "ERROR: deslop check . must check the modules and warn of nothing." >&2
+      echo "ERROR: deslop check $dir must check the modules and warn of nothing." >&2
       exit 1
     }
+    if [[ $dir == kernel ]]; then
+      [[ ! -e kernel/deslop/baseline.yaml ]] || {
+        echo "ERROR: kernel/deslop/baseline.yaml must not exist: fix the break, do not accept it." >&2
+        exit 1
+      }
+      exit 0
+    fi
     accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml 2>&1 | sed "$quoted") || { printf '%s\n' "$accepted" >&2; exit 1; }
     [[ -z $accepted ]] || {
       printf 'ERROR: deslop/baseline.yaml may accept only a path Deslop cannot resolve. Fix these:\n%s\n' "$accepted" >&2
@@ -47,16 +56,19 @@ _quiet:
     }
 
 # hlint never says that a rule matches nothing, so this plants a break of the
-# one on Prelude's IO: refused in a pure module, allowed in the app.
+# one on Prelude's IO: refused in a pure module, the app's too, and allowed in
+# the app's e2e helpers.
 [private]
 _prelude-io-fault:
     #!/usr/bin/env bash
     set -euo pipefail
     hints() { printf 'module %s (shout) where\n\nshout :: IO ()\nshout = putStrLn "x"\n' "$1" | hlint --hint=.hlint.yaml - || true; }
+    e2e=$(hints App.E2E.Planted)
     app=$(hints App.Planted)
     pure=$(hints Facts.Gaps.Logic.Planted)
-    [[ $app == "No hints" && $pure == *"Do IO in an effect's Impl"* ]] || {
-      printf 'ERROR: .hlint.yaml must let the app print, and no pure module.\nApp: %s\nPure: %s\n' "$app" "$pure" >&2
+    refused="Do IO in an effect's Impl"
+    [[ $e2e == "No hints" && $app == *"$refused"* && $pure == *"$refused"* ]] || {
+      printf 'ERROR: .hlint.yaml must let the e2e helpers print, and no other module of the app or a feature.\nE2E: %s\nApp: %s\nFeature: %s\n' "$e2e" "$app" "$pure" >&2
       exit 1
     }
 
@@ -114,6 +126,27 @@ links: (_build-checks "links")
 # Check ADR references, stale ADR lines and the ADR index, as CI does
 adr-refs: (_build-checks "adr-refs")
 
+# Prints names and counts only: `--show "<case>"` runs one case and prints its
+# content. Exit codes: 0 same, 1 different, 2 no verdict. An argument just itself
+# refuses, such as an unknown option, exits 1 as well, with just's error. Needs
+# Linux and a run store, takes minutes, and is in no CI job: apps/same-kernel.
+#
+# Prove that this checkout's `state` behaves like the one where it left `base`
+[arg("show", long="show")]
+same-kernel base="origin/main" show="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'exit 2' ERR
+    base={{ quote(base) }} show={{ quote(show) }}
+    sha=$(git merge-base "$base" HEAD)
+    build() { nix build -j4 --no-link --print-out-paths "$1"; }
+    old=$(build "git+file://$PWD?rev=$sha#state")
+    new=$(build .#state)
+    tool=$(build .#same-kernel)
+    short=$(git rev-parse --short "$sha")
+    echo "comparing with $short" >&2
+    exec "$tool/bin/same-kernel" ${show:+--show "$show"} "$old" "$new"
+
 # CMD names a kernel runner, such as quick-test, test-<rank>-<feature>, lint or accept:
 # `just kernel test-engine Engine.Store.Tsv` runs one folder's specs matching a pattern.
 # The full ladder: .claude/rules/haskell.md.
@@ -125,11 +158,7 @@ kernel CMD *ARGS:
 # Builds this system's checks whose name matches `pattern` and not `leave_out`:
 # Nix's POSIX regex has no negation, hence two. The empty default leaves out
 # nothing, as a match covers the whole name. Matching nothing fails: a typo in
-# a group name must not pass with nothing built. A pass prints no build log. A
-# failure prints nix's errors with each tail swapped for the whole `nix log`:
-# `-L` would also print the passing logs, and `log-lines` is a setting only
-# trusted users may change. If a `nix log` fails, nix's raw errors follow, tails
-# included, so a failure never hides its error.
+# a group name must not pass with nothing built.
 [private]
 _build-checks pattern leave_out="":
     #!/usr/bin/env bash
@@ -139,9 +168,22 @@ _build-checks pattern leave_out="":
       'cs: toString (builtins.filter (n: builtins.match "{{ pattern }}" n != null && builtins.match "{{ leave_out }}" n == null) (builtins.attrNames cs))')
     [ -n "$names" ] || { echo "no checks match {{ pattern }} on $system" >&2; exit 1; }
     read -ra checks <<<"$names"
+    just _build "${checks[@]/#/.#checks.$system.}" >/dev/null
+    echo "All good (${#checks[@]})"
+
+# Builds the installables and prints their store paths. A pass prints no build
+# log. A failure prints nix's errors with each tail swapped for the whole `nix log`:
+# `-L` would also print the passing logs, and `log-lines` is a setting only
+# trusted users may change. If a `nix log` fails, nix's raw errors follow, tails
+# included, so a failure never hides its error.
+[positional-arguments]
+[private]
+_build +installables:
+    #!/usr/bin/env bash
+    set -euo pipefail
     errors=$(mktemp)
     trap 'rm -f "$errors"' EXIT
-    nix build --no-link --keep-going --quiet "${checks[@]/#/.#checks.$system.}" 2>"$errors" || {
+    nix build --no-link --print-out-paths --keep-going --quiet "$@" 2>"$errors" || {
       sed '/Last [0-9]* log lines:/,/^ *nix log \/nix\/store/d' "$errors" >&2
       log_lost=false
       # shellcheck disable=SC2013 # one store path a line, so a word is a line
@@ -149,7 +191,6 @@ _build-checks pattern leave_out="":
       if "$log_lost"; then cat "$errors" >&2; fi
       exit 1
     }
-    echo "All good (${#checks[@]})"
 
 # The ceilings, in tokens (ceil(bytes / 4)), live in frontend/budget.json
 # and backends/claude-code/budget/budget.json. Above one, checks.claude-config
@@ -174,30 +215,75 @@ mutation-diff $base="origin/main":
 mutation:
     nix run .#mutation -- full
 
-# Builds the flake checks `probe-agents-hooks` and `probe-opencode-hooks` (Linux
-# only), see probe.py and backends/opencode/probe-hooks.py.
-# Run it after a Claude Code or any agent update; `--update` rewrites the snapshot
-# from the check's run, `--live` runs the live probe on haiku with your login (live.py).
+# Builds four flake checks (Linux only): each client's hook contract,
+# `probe-agents-hooks` (probe.py) and `probe-opencode-hooks` (probe-hooks.py), and
+# what it sends for every agent, `claude-delivery` and `opencode-delivery`
+# (apps/agent-context/delivery.nix). Run it after a Claude Code or any agent update.
+# `--update` writes snapshot.json and both clients' records from the checks' runs,
+# or nothing while a text of ours does not arrive as built. `--live` runs the live
+# probe on haiku with your login (live.py).
 #
-# Snapshot the hook contract of the pinned Claude Code and diff it
+# Check the pinned clients: their hook contract, and what they send for every agent
 [positional-arguments]
 probe-agents-hooks *ARGS:
     #!/usr/bin/env bash
     set -euo pipefail
     checks=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem)"
-    check="$checks.probe-agents-hooks"
-    snapshot=backends/claude-code/hooks/contract/snapshot.json
+    contract=backends/claude-code/hooks/contract
     case "$*" in
       "")
-        # OpenCode's probe too: see backends/opencode/probe-hooks.py.
-        nix build --no-link --print-out-paths "$check" "$checks.probe-opencode-hooks" | xargs cat ;;
+        just _build "$checks".{probe-agents-hooks,probe-opencode-hooks,claude-delivery,opencode-delivery} | xargs cat ;;
       --update)
-        observed=$(nix build --no-link --print-out-paths "$check.observed")
-        cp "$observed" "$snapshot"
-        chmod u+w "$snapshot"
-        echo "probe-agents-hooks: wrote $snapshot" ;;
+        # All built before the first write.
+        built=$(just _build "$checks".{probe-agents-hooks.observed,claude-delivery.record,opencode-delivery.record})
+        for path in $built; do
+          case "$path" in
+            *-claude-delivery-record) records=$contract/records ;;
+            *-opencode-delivery-record) records=backends/opencode/records ;;
+            *) install -m 644 "$path" "$contract/snapshot.json"; continue ;;
+          esac
+          rm -f "$records"/*.lock
+          install -m 644 -t "$records" "$path"/*.lock
+        done
+        echo "probe-agents-hooks: wrote $contract/{snapshot.json,records} and backends/opencode/records" ;;
       *) nix run .#probe-agents-hooks -- "$@" ;;
     esac
+
+# A name, such as `role/researcher`, `lead/plain` or `skill/qa`: prints the whole
+# request the client sends for it, each part under its owner, from the first
+# flavor that has it, Claude Code's first. It works while a delivery check is
+# red (Linux only, see apps/agent-context/delivery.nix).
+#
+# `--update`: the check `agent-context` compares contexts.lock with what the
+# flavors install. This prints what changed since the merge base with <ref>
+# (origin/main) and the diff of those texts, then writes the lock: see
+# apps/agent-context/update.sh.
+#
+# Print all an agent reads: `<name>`; or write contexts.lock: `--update [--base <ref>]`
+[positional-arguments]
+agent-context *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    checks=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem)"
+    case "$#:${1:-}:${2:-}" in
+      1:--update:) exec nix run "$checks.agent-context.update" -- origin/main ;;
+      3:--update:--base) exec nix run "$checks.agent-context.update" -- "$3" ;;
+      1:[!-]*) ;;
+      *)
+        echo "usage: just agent-context <name> | --update [--base <ref>]" >&2
+        exit 2 ;;
+    esac
+    names=
+    for client in claude opencode; do
+      prints=$(just _build "$checks.$client-delivery.prints")
+      for print in "$prints"/*/"$1.txt"; do
+        if [ -e "$print" ]; then exec cat "$print"; fi
+      done
+      names+=$(cd "$prints" && find . -name '*.txt' | sed 's|^\./[^/]*/||; s|\.txt$||')$'\n'
+    done
+    echo "agent-context: no request for $1. The names:" >&2
+    sort -u <<<"${names%$'\n'}" >&2
+    exit 2
 
 # In the shell-script-tests check's environment.
 #

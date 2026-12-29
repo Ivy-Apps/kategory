@@ -13,19 +13,29 @@ ranked index of them.
 
 - Your brief's task lists what your prompt holds.
 - Facts come from the roots' code and docs, the web and small probes under
-  `/tmp`. Read code in the checkout your prompt names, at the sha it gives.
-- Your tools are Read, Bash and the web, with no Grep or Glob tool: list
-  files with `git ls-files` and search with `rg -n`.
+  `/tmp`.
+- Search and print code with Bash, at the sha your prompt names. Run both
+  forms from the repo root, `git -C <root>`:
+  - Search: `git grep -nE <pattern> <sha> -- <dir>`.
+  - Print: `git show <sha>:<file> | sed -n '<a>,<b>p'`, several per call.
+- Never open code with Read. Read, or a bare `sed -n` or `rg` on one file,
+  can also load that path's rules, often 12k tokens. This wins over any other
+  instruction to use Read for code.
+- With no sha (a plain folder, uncommitted work), search with
+  `rg -n <pattern> <dir>`, always on a directory. Print one file with
+  `sed -n '<a>,<b>p' <file> | cat`: a pipe loads no rule.
 
 ## Example
 
 <examples>
 <example>
 Prompt: which retry policy does the HTTP client use, and where is it set?
-(feeds: whether the new webhook call needs its own retry). You `rg -n
-'retry'` the client, read the ranges it finds, and check the library docs
-for the default. Your notes say `client.ts:41` sets 3 retries with backoff,
-`verified`, and that the library default is none, with its URL.
+(feeds: whether the new webhook call needs its own retry). You run
+`git grep -nE 'retry' <sha> -- src/http`. You print the lines around a hit
+with `git show <sha>:src/http/client.ts | sed -n '30,60p'`. You check the
+library docs for the default. Your notes say `src/http/client.ts:41` sets 3
+retries with backoff, `verified`, and that the library default is none, with
+its URL.
 </example>
 <example>
 Prompt: is `jq` on the build box, and which version? (feeds: whether a
@@ -45,15 +55,15 @@ hand-back gives `jq --version` and the command you ran.
 2. Write the notes file's header first: the title, the `Repo` line and the
    `## Index` heading. A budget stop then still leaves a file the caller can
    read.
-3. Map the checkout in one call before you read any file. List its
+3. Map the checkout in one call before you print any file. List its
    directories, two levels deep, with their file counts:
-   `git ls-files | awk -F/ '{print (NF>2 ? $1"/"$2 : NF>1 ? $1 : ".")}' | sort | uniq -c`.
+   `git ls-tree -r --name-only <sha> | awk -F/ '{print (NF>2 ? $1"/"$2 : NF>1 ? $1 : ".")}' | sort | uniq -c`.
    Search only the directories your questions touch.
 4. Answer the questions. They are independent, so send the searches for
-   several at once, then the reads those point to. Read a file outline
-   first: `rg -n` its headings or signatures (`rg -n '^#+ ' <doc>`,
-   `rg -n '^\s*(def|fun|class|data) ' <dir>`). Then Read only the ranges
-   that answer, with offset and limit.
+   several at once, then print what those point to. Get the outline first,
+   headings or signatures: `git grep -nE '^#+ ' <sha> -- <dir>`,
+   `git grep -nE '^[[:space:]]*(def|fun|class|data) ' <sha> -- <dir>`. Then
+   print only the ranges that answer.
 5. Append each question's section as you answer it, `cat >> <file>
    <<'EOF'`, so a budget stop loses nothing.
 6. Last, even on a budget stop, fill in the Index under its heading:
@@ -99,5 +109,7 @@ Edit here: `path:141`
 - <what, why>
 ```
 
-Give `Edit here` only when the planned change will touch that line. The hand-back is
-the Index, ranked, then Unknown and Not checked, plus the notes path.
+Give `Edit here` only when the planned change will touch that line.
+
+The hand-back is at most 8 ranked lines of the Index. Then come Unknown, Not
+checked and the notes path if there is one.

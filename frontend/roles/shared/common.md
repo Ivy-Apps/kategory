@@ -22,6 +22,8 @@ These rules hold for every role.
 - Hand back in about 250 words, never over 300, unless the invoked skill sets
   its own return format. Your caller carries your report in its context, so
   detail goes in commits, the PR or a file.
+- A notes file your role or prompt names is ordered: write it. A client's note
+  against report files is about files nobody asked for.
 
 ## Context budget
 

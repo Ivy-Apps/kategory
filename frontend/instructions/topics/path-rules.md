@@ -1,0 +1,1 @@
+- Read a range with Read (offset, limit), so path-scoped rules load.

@@ -40,7 +40,6 @@ import App.Command (
     failureText,
     initLineOf,
     parseCommand,
-    pathWord,
  )
 import App.Record (Recording (NeedDone))
 import Control.Monad (guard)
@@ -57,13 +56,15 @@ import Processes.Hooks.Api (
     LeadSkill (..),
  )
 import Run.Claim (Claim (..))
-import Run.Commands (commented, resumeInit)
+import Run.Commands (resumeInit)
 import Run.Role (leads, ledBy)
 import Run.Table (Steps)
 import Shared.Console (Exit (..), Failure (..))
+import Shared.FixLine (commented)
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
+import Shared.Stored.StepArtifact (pathWord)
 import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 
@@ -78,7 +79,7 @@ data Target = Target {top :: FilePath, parent :: Maybe RunId}
     deriving stock (Eq, Show)
 
 {- | The calls of a command run in this directory that read a run, in order.
-@init@, @help@, @roles@, @render@, @reviewers@, @show@, @dump@, @artifact show@, @resume@, @report@, @sql@ and argv @state@
+@init@, @help@, @roles@, @render@, @reviewers@, @show@, @dump@, @resume@, @report@, @sql@ and argv @state@
 refuses never route.
 -}
 stateCalls :: Steps -> FilePath -> Text -> [StateCall]
@@ -105,7 +106,7 @@ stateCalls steps cwd command =
         Tasks -> True
         -- It names its run and writes nothing, whatever directory it runs in.
         Dump _ -> False
-        ShowArtifact _ -> False
+        ShowStored _ -> False
         -- It names the gap's run, whatever directory it runs in.
         ChangeGap _ _ -> False
         HandOver _ _ -> True
@@ -129,6 +130,7 @@ stateCalls steps cwd command =
         ReportUsage {} -> False
         ReportFriction _ -> False
         ReportDecisions _ -> False
+        Search {} -> False
         ReportReview _ _ -> False
         Sql _ -> False
         -- It reads no run: its rows belong to none.
@@ -160,7 +162,7 @@ stateCalls steps cwd command =
 {- | Why a subagent's command is denied: a @state init@ in it starts a user's
 run, which may spawn in the background and ask the user, neither of which a
 subagent can (#459). Its run is a child: of its fan-out's run, or, spawned
-outside one, of its caller ('FromCaller').
+outside one, of its caller ('App.Command.FromCaller').
 -}
 parentlessInit :: Steps -> Text -> Maybe Text
 parentlessInit steps command =
@@ -363,7 +365,7 @@ route bound at calls =
             )
 
 {- | Why a session's first call is denied once another session's
-@state init@ bound its run since ('Hook.latestClaim'): the run is that
+@state init@ bound its run since ('Run.Claim.latestClaim'): the run is that
 session's now, as a take-over means the old agent stopped. It names no
 directory to follow the run to, so two sessions never lead one run.
 Nothing for the session whose bind is the run's latest, or a run no

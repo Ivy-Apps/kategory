@@ -8,6 +8,7 @@ module Facts.Review.Testlib.SourceGen (
     hunkLines,
 ) where
 
+import Facts.Review.Data.Stored.BodyKind qualified as Log (BodyKind (..))
 import Facts.Review.Data.Stored.Source (Hunk (..))
 import Facts.Review.Data.Stored.Source qualified as Log (
     Change (..),
@@ -17,7 +18,6 @@ import Facts.Review.Data.Stored.Source qualified as Log (
     Source (..),
     SourceKind (..),
  )
-import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.ConversationGen (
     genAssociation,
     genAuthor,

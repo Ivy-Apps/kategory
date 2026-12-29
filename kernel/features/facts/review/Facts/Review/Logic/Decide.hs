@@ -29,6 +29,10 @@ module Facts.Review.Logic.Decide (
     verdictRefusal,
     quoteRefusal,
     renderRefusal,
+    Ruling (..),
+    rulingOf,
+    Quoted (..),
+    quoteRefusalIn,
 ) where
 
 import Data.Either (rights)
@@ -79,6 +83,7 @@ import Facts.Review.Data.Stored.Finding (
     locationText,
     severityText,
  )
+import Facts.Review.Data.Stored.Finding qualified as Finding
 import Facts.Review.Data.Stored.Raise (RaisedIn (..))
 import Facts.Review.Data.Stored.Reviewer (
     LockedReviewer,
@@ -94,6 +99,7 @@ import Facts.Review.Data.Stored.Verification (
     Evidence (..),
     Verification (..),
  )
+import Facts.Review.Data.Stored.Verification qualified as Verification
 import Facts.Review.Logic.Evolve (ReviewerRefusal (..), kind, liveSlots)
 import Facts.Review.Logic.Log (
     ReadOf (..),
@@ -109,8 +115,10 @@ import Facts.Review.Logic.Log (
  )
 import Facts.Review.Logic.Seed (plants, readings, shardsPerReviewer)
 import Facts.Review.Logic.Verification (evidenceLocation, quoteText, quotes)
+import Facts.Review.Logic.Verification qualified as Verification
 import Numeric.Natural (Natural)
 import Shared.Stored.FilePath (FileAt (..), Line, Path, pathText)
+import Shared.Stored.FilePath qualified as Finding (FileAt (..))
 import Shared.Stored.Fuel (Fuel, atFuel)
 import Shared.Stored.Id (newShardId, seamsShard)
 import Shared.Stored.RequirementId (RequirementId)
@@ -471,3 +479,24 @@ renderRefusal = \case
 
 evidenceAt :: Evidence -> Text
 evidenceAt = locationText . evidenceLocation
+
+-- | A verdict ruled on before any file is read, or the evidence it still must quote.
+data Ruling
+    = Ruled (Either VerifyRefusal Verification.Verification)
+    | ToQuote Verification.Evidence Verification.Verification
+
+rulingOf :: Maybe Finding.Decision -> Verification.Verification -> Ruling
+rulingOf decision verdict = case (verdictRefusal decision verdict, Verification.evidenceOf verdict) of
+    (Just refusal, _) -> Ruled (Left refusal)
+    (Nothing, Nothing) -> Ruled (Right verdict)
+    (Nothing, Just evidence) -> ToQuote evidence verdict
+
+-- | The file a quote is read in: at a commit, or none as no base commit is known.
+data Quoted = NoBaseCommit | ReadAt Finding.FileAt
+
+quoteRefusalIn ::
+    Verification.Evidence -> Quoted -> Maybe VerifyRefusal
+quoteRefusalIn evidence = \case
+    NoBaseCommit -> Just (NoBase evidence)
+    ReadAt Finding.Absent -> Just (FileAbsent evidence)
+    ReadAt (Finding.Present fileLines) -> quoteRefusal evidence fileLines

@@ -13,6 +13,7 @@ import Data.Text qualified as Text
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Shared.Stored.Codec (breakdownOf, taskOf)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (newSliceId, sliceIdText)
 import Shared.Stored.StepArtifact (
@@ -23,7 +24,6 @@ import Shared.Stored.StepArtifact (
     Task (..),
     TaskId (..),
     Tasks,
-    breakdownOf,
     epicNameText,
     epicOnBranch,
     newTaskId,
@@ -33,7 +33,6 @@ import Shared.Stored.StepArtifact (
     shellPath,
     taskIdText,
     taskList,
-    taskOf,
  )
 import Shared.Stored.StepArtifact qualified as Artifact (Task (..))
 import Shared.Testlib.ArtifactGen (

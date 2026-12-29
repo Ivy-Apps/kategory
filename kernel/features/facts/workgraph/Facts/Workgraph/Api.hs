@@ -1,8 +1,7 @@
 {- | The door of the work graph: the tasks, the slices, the epics and the child
 runs, where each stands, and the steps that build them.
 
-A name two of its modules share is of one of them here: 'kind', 'Refusal' and
-the constructor 'Merged' are the task's, so 'Epic' comes without its constructors.
+A name two of its modules share is of one of them here: 'kind' is the task's.
 -}
 module Facts.Workgraph.Api (
     -- * Events
@@ -63,7 +62,9 @@ module Facts.Workgraph.Api (
     TaskState (..),
 
     -- * Epic
-    Epic,
+    Epic (..),
+    EpicRefusal (..),
+    MergedEpic (..),
     OpenEpic (..),
     ReadyEpic (..),
     allMerged,
@@ -86,6 +87,7 @@ module Facts.Workgraph.Api (
     briefVersion,
     briefedAt,
     dropCommand,
+    handbackMissing,
     liveFixes,
     liveVersion,
     parseVersion,
@@ -94,6 +96,7 @@ module Facts.Workgraph.Api (
     sliceAdded,
     sliceChanged,
     sliceDropped,
+    sliceHolds,
     sliceKind,
     sliceMoved,
     sliceText,
@@ -101,9 +104,33 @@ module Facts.Workgraph.Api (
     standing,
     worktreeOf,
 
+    -- * Slices, as text
+    atSlicesLine,
+    capSpentText,
+    closedOn,
+    drawnSliceLine,
+    sliceLine,
+
+    -- * A task, as text
+    agentLost,
+    orphanedText,
+    recordTask,
+    taskLine,
+
+    -- * The run's work, as text
+    briefWith,
+    sliceHead,
+    childRuns,
+    epicRow,
+    epics,
+    heldWakes,
+    owedMerges,
+    tasks,
+
     -- * Task
     Adding (..),
     Notes (..),
+    PlanDraft (..),
     Refusal (..),
     TaskWork,
     actedOn,
@@ -141,9 +168,59 @@ module Facts.Workgraph.Api (
     taskRef,
     unmerged,
     unnamed,
+
+    -- * Commands
+    EpicEdit (..),
+    Retrial (..),
+    Retrying (..),
+    SliceEdit (..),
+    TaskEdit (..),
+    epicInfo,
+    fixSliceAddUsage,
+    goneCommand,
+    recordGone,
+    retryInfo,
+    sliceAddUsage,
+    sliceInfo,
+    taskInfo,
+    taskNamed,
+
+    -- * Refusals
+    explainEpic,
+    explainSlice,
+    explainTask,
+    noSlice,
+
+    -- * A slice's move, as text
+    sliceMoveText,
+
+    -- * Tables
+    BreakdownRow (..),
+    ChildRunRow (..),
+    EpicRow (..),
+    HoldStatus (..),
+    Line (..),
+    Progress (..),
+    Reading (..),
+    TaskDependencyRow (..),
+    TaskHoldRow (..),
+    TaskRow (..),
+    breakdownInsert,
+    childRunInsert,
+    epicInsert,
+    projection,
+    rows,
+    taskDependencyInsert,
+    taskHoldInsert,
+    taskInsert,
 ) where
 
-import Facts.Workgraph.Data.Derived.Epic (Epic, OpenEpic (..), ReadyEpic (..))
+import Facts.Workgraph.Data.Derived.Epic (
+    Epic (..),
+    MergedEpic (..),
+    OpenEpic (..),
+    ReadyEpic (..),
+ )
 import Facts.Workgraph.Data.Derived.SliceWork (
     Count (..),
     Sending (..),
@@ -151,7 +228,11 @@ import Facts.Workgraph.Data.Derived.SliceWork (
     Spent (..),
     Standing (..),
  )
-import Facts.Workgraph.Data.Derived.TaskWork (Notes (..), TaskWork)
+import Facts.Workgraph.Data.Derived.TaskWork (
+    Notes (..),
+    PlanDraft (..),
+    TaskWork,
+ )
 import Facts.Workgraph.Data.Stored.Codec (
     prStates,
     sliceEndingText,
@@ -201,6 +282,7 @@ import Facts.Workgraph.Data.Stored.Step.Fan (
  )
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Epic (
+    EpicRefusal (..),
     allMerged,
     epicBranch,
     epicMoved,
@@ -224,6 +306,7 @@ import Facts.Workgraph.Logic.Slice (
     briefVersion,
     briefedAt,
     dropCommand,
+    handbackMissing,
     liveFixes,
     liveVersion,
     parseVersion,
@@ -232,6 +315,7 @@ import Facts.Workgraph.Logic.Slice (
     sliceAdded,
     sliceChanged,
     sliceDropped,
+    sliceHolds,
     sliceKind,
     sliceMoved,
     sliceText,
@@ -277,4 +361,71 @@ import Facts.Workgraph.Logic.Task (
     taskRef,
     unmerged,
     unnamed,
+ )
+import Facts.Workgraph.View.Brief (briefWith, sliceHead)
+import Facts.Workgraph.View.Command (
+    EpicEdit (..),
+    Retrial (..),
+    Retrying (..),
+    SliceEdit (..),
+    TaskEdit (..),
+    epicInfo,
+    retryInfo,
+    sliceInfo,
+    taskInfo,
+    taskNamed,
+ )
+import Facts.Workgraph.View.FixLines (
+    fixSliceAddUsage,
+    goneCommand,
+    recordGone,
+    sliceAddUsage,
+ )
+import Facts.Workgraph.View.Lines (
+    childRuns,
+    epicRow,
+    epics,
+    heldWakes,
+    owedMerges,
+    tasks,
+ )
+import Facts.Workgraph.View.Refusal (
+    explainEpic,
+    explainSlice,
+    explainTask,
+    noSlice,
+ )
+import Facts.Workgraph.View.Slices (
+    atSlicesLine,
+    capSpentText,
+    closedOn,
+    drawnSliceLine,
+    sliceLine,
+    sliceMoveText,
+ )
+import Facts.Workgraph.View.Table (
+    BreakdownRow (..),
+    ChildRunRow (..),
+    EpicRow (..),
+    HoldStatus (..),
+    Line (..),
+    Progress (..),
+    Reading (..),
+    TaskDependencyRow (..),
+    TaskHoldRow (..),
+    TaskRow (..),
+    breakdownInsert,
+    childRunInsert,
+    epicInsert,
+    projection,
+    rows,
+    taskDependencyInsert,
+    taskHoldInsert,
+    taskInsert,
+ )
+import Facts.Workgraph.View.Tasks (
+    agentLost,
+    orphanedText,
+    recordTask,
+    taskLine,
  )

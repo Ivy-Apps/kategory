@@ -1,0 +1,54 @@
+title: "How does the harness keep a free agent on its flow?" {class: title; near: top-center}
+
+fl: "a flow\n:: Flow s i e o\n= agree :> build :> …" {class: type}
+gr: "a flow graph\n:: OpenGraph\nstep, outcome ↦ next step" {class: type}
+rs: "a run state\n:: RunState" {class: type}
+cs: "a current step\n:: Place" {class: type}
+oc: "a list of legal outcomes\n:: [(EventName, Edge Node)]\nedges out of this step" {class: type}
+na: "a next action\n:: Advice\nwhat to do, what to record" {class: type}
+ag: "an agent\nfree to do anything" {class: type}
+wk: "an agent's work\nasked for, not enforced" {class: type}
+hm: "a moment hooks see\n:: HookEvent\ntool call, spawn,\nhand-back or stop" {class: type}
+hk: "a hook program\nruns by itself\nrecords the moment\nor denies the call\nthe lead records\nwhat it misses" {class: type}
+fu: "a Fuel level\n:: Fuel\nLow, Balanced or Max" {class: type}
+ro: "an agent's outcome\n:: Event\n= Took outcome" {class: type}
+ks: "a run-or-skip choice\n:: Event\nof an optional step,\nby the kernel" {class: type}
+ev: "an event\n:: Event" {class: type}
+cp: "a capped step's limit\n:: Cap\npast it: go another way,\nstop, or ask the user" {class: type}
+ck: "a check\n:: Either Refusal RunState" {class: type}
+rf: "a refusal\n:: Refusal\nno edge, past a limit, …\nthe run stays at its step" {class: type}
+ov: "an override\n:: Event\n= Overridden step why\nlogged, needs no edge" {class: type}
+ns: "a next run state\n:: RunState" {class: type}
+fx: "a fix line\n:: Text\nthe command to run instead" {class: type}
+nt: "a next turn\nby the same rules" {class: type}
+rn: "a run\na path in the graph,\noverrides aside" {class: type}
+kg: "kategory,\nan agent harness" {class: type}
+
+fl -> gr: "is turned into\ngraph" {class: aspect}
+rs -> cs: "stands at\n.at" {class: aspect}
+gr -> oc: "lists\n.edges" {class: aspect}
+cs -> oc: "has\noutOf step" {class: aspect}
+oc -> na: "is offered in" {class: aspect}
+rs -> na: "decides\nadvise" {class: aspect}
+na -> ag: "is printed for\nstate next" {class: aspect}
+ag -> wk: "does" {class: aspect}
+wk -> ro: "is reported as\nstate record" {class: aspect}
+wk -> hm: "passes" {class: aspect}
+hm -> hk: "starts\nstate-hook" {class: aspect}
+hk -> ev: "writes" {class: aspect}
+ro -> ev: "is" {class: aspect}
+fu -> ks: "decides\ndue facts" {class: aspect}
+ks -> ev: "is" {class: aspect}
+fu -> cp: "sets\natFuel" {class: aspect}
+ev -> ck: "is tested by\nappend graph state" {class: aspect}
+oc -> ck: "gives the\nedges to" {class: aspect}
+cp -> ck: "is counted by\nspend" {class: aspect}
+ck <- rf: "is one case of\nLeft" {class: aspect}
+ck <- ns: "is one case of\nRight" {class: aspect}
+ov -> ns: "moves the run to\noverridden" {class: aspect}
+cp -> fx: "picks the\ncommand in\ncapFixes" {class: aspect}
+rf -> fx: "prints\nexplain" {class: aspect}
+fx -> nt: "is the way on in" {class: aspect}
+ns -> nt: "is the start of" {class: aspect}
+nt -> rn: "is one part of" {class: aspect}
+rn -> kg: "is kept on its flow by" {class: aspect}

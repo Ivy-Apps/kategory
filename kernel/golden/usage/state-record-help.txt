@@ -15,6 +15,7 @@ Available commands:
   decision                 '<words>' [--important]
   user_needed              <text> | <run:seq> [--blocks <task>,...] [--url
                            <url>] [--done] [--note <text>]
+  title                    <words>
   research.spawned         no arguments
   research.handed_back     no arguments
   interview.asked          no arguments

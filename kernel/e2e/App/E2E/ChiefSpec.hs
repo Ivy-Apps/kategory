@@ -19,17 +19,18 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
-import Processes.Chief.Logic.LiveSessions (Activity (Resting))
-import Processes.Chief.Logic.Pull (
+import Processes.Chief.Api (
+    Activity (Resting),
     OpenFacts (..),
     Opinion (..),
     Outcome (Unfinished),
     PullFacts (..),
+    PullsQuery (..),
     RepoFacts (..),
     Stage (..),
+    openPrsQuery,
+    pullsQueries,
  )
-import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery)
-import Processes.Chief.Logic.Pull.Query (PullsQuery (..), pullsQueries)
 import Processes.Chief.Testlib.GithubPulls (
     GitHub (..),
     answer,

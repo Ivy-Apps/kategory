@@ -7,12 +7,6 @@ reaches it.
 -}
 module Facts.Review.Logic.Adr (
     -- * The tree listing
-    Mode (..),
-    BlobId (..),
-    Listed (..),
-    Spec (..),
-    pathspec,
-    parseListing,
 
     -- * Discovery
     firstSpecs,
@@ -56,8 +50,6 @@ import Shared.Stored.GitTree (
     Listed (..),
     Mode (..),
     Spec (..),
-    parseListing,
-    pathspec,
  )
 
 -- * The tree listing

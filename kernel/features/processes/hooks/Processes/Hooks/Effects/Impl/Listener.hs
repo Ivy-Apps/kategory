@@ -145,7 +145,7 @@ answering ::
     Request ->
     (Response -> IO ResponseReceived) ->
     IO ResponseReceived
-answering append port seen stop request respond = do
+answering store port seen stop request respond = do
     writeIORef seen =<< getMonotonicTime
     (answer, ended) <- case decide port (Head request.requestMethod request.pathInfo request.requestHeaders) of
         Refuse refusal -> pure (Refused (HeadRefused refusal), Nothing)
@@ -153,7 +153,7 @@ answering append port seen stop request respond = do
             body <- capped (getRequestBodyChunk request)
             case body >>= batch encoding of
                 Left refusal -> pure (Refused (BodyRefused refusal), Nothing)
-                Right usage -> (storeAnswer &&& storeEnded) <$> stored append usage
+                Right usage -> (storeAnswer &&& storeEnded) <$> stored store usage
     let Reply {status, headers, body} = reply answer
     respond (responseLBS (httpStatus status) headers body) <* traverse stop ended
 
@@ -194,10 +194,10 @@ data Storing
 -- | The batch's rows stored, or why the store took none.
 stored ::
     (NonEmpty UsageRow -> IO (Either OpenRefusal ())) -> OtlpUsage -> IO Storing
-stored append usage = case nonEmpty usage.rows of
+stored store usage = case nonEmpty usage.rows of
     Nothing -> pure (Took usage.rejected)
     Just rows ->
-        try (append rows) >>= \case
+        try (store rows) >>= \case
             Right (Right ()) -> pure (Took usage.rejected)
             Right (Left refusal) -> pure (Refusing refusal)
             Left (e :: IOException) -> do
