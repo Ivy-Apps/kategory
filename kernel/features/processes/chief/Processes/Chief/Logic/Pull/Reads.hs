@@ -14,12 +14,14 @@ module Processes.Chief.Logic.Pull.Reads (
     freshPaces,
     pollGap,
     nowAndBefore,
+    askedSince,
     failingSince,
     ofRuns,
     ofItems,
     PullList (..),
     TickCall (..),
     tickCall,
+    Heard (..),
     listAnswered,
     limitToldBoth,
     ancestryFailed,
@@ -247,7 +249,7 @@ listAnswered ::
     UTCTime ->
     PullList ->
     QueryKey ->
-    Either Text (PullsReply ItemAnswer) ->
+    Either Text Heard ->
     Paces pair answer ->
     Paces pair answer
 listAnswered now list key answer paces = case list of
@@ -276,9 +278,12 @@ type QueryKey = (RepoKey, Int)
 data Polled = Polled
     { due :: UTCTime
     , trouble :: Maybe Trouble
-    , good :: [PullsReply ItemAnswer]
+    , good :: [Heard]
     -- ^ The last two good replies at most, the newest first.
     }
+
+-- | A good reply, and when its call began: GitHub may not tell of what came after.
+data Heard = Heard {asked :: UTCTime, reply :: PullsReply ItemAnswer}
 
 -- | The failures in a row: since when, how many, and why the last one.
 data Trouble = Trouble {since :: UTCTime, times :: Int, why :: Text}
@@ -332,7 +337,7 @@ limitAfter = either (const ToAsk) (const NotLimited)
 pollAnswered ::
     UTCTime ->
     QueryKey ->
-    Either Text (PullsReply ItemAnswer) ->
+    Either Text Heard ->
     Polls ->
     Polls
 pollAnswered now key answer polls = case answer of
@@ -346,15 +351,15 @@ pollAnswered now key answer polls = case answer of
             }
       where
         trouble = failedAgain now why (before >>= (.trouble))
-    Right reply ->
+    Right heard ->
         polls
             { queries =
                 Map.insert
                     key
-                    (Polled (addUTCTime pollGap now) Nothing (reply : take 1 good))
+                    (Polled (addUTCTime pollGap now) Nothing (heard : take 1 good))
                     polls.queries
-            , merged = Map.union polls.merged (mergedIn reply)
-            , account = viewerIn reply <|> polls.account
+            , merged = Map.union polls.merged (mergedIn heard.reply)
+            , account = viewerIn heard.reply <|> polls.account
             }
   where
     before = Map.lookup key polls.queries
@@ -403,35 +408,55 @@ nowAndBefore ::
     )
 nowAndBefore named prs polls = (told 0, told 1)
   where
-    asked =
-        [ (repo, polled.good)
-        | (key, (repo, _)) <- keyed polls prs
-        , Just polled <- [Map.lookup key polls.queries]
-        ]
     told age =
         answer
             { approver = maybe named (`independentOf` named) polls.account
             , pulls =
                 [ maybe pull (\(at, head') -> (held, Just (mergedAs at head'))) (seenMerged held)
                 | pull@(held, _) <- answer.pulls
-                , isJust (seenMerged held) || isTold held
+                , isJust (seenMerged held) || any (tellsOf (snd held)) replies
                 ]
             }
       where
         replies =
-            [(repo, toldOf reply) | (repo, good) <- asked, reply <- take 1 (drop age good)]
+            [ (repo, toldOf heard.reply)
+            | (repo, good) <- goodReplies prs polls
+            , heard <- take 1 (drop age good)
+            ]
         answer = replied named prs replies
-        isTold (_, held) =
-            or
-                [ case reply of
-                    RepoNotFound -> True
-                    PullsRead _ pulls -> isJust (lookup pr.number pulls)
-                | Just pr <- [prAddress held.url]
-                , (repo, reply) <- replies
-                , repoKey repo == repoKey pr.repo
-                ]
     seenMerged (_, held) = (`Map.lookup` polls.merged) =<< prKey held.url
     mergedAs at head' = Stands head' Nothing (Settled (Merged at))
+
+-- | Since when both replies 'nowAndBefore' goes by were asked for, of each PR that the older one tells of.
+askedSince ::
+    (HasField "url" pr Url, Ord owner) =>
+    [(owner, pr)] -> Polls -> Map owner UTCTime
+askedSince prs polls =
+    Map.fromListWith
+        min
+        [ (owner, older.asked)
+        | (owner, held) <- prs
+        , (repo, [_, older]) <- goodReplies prs polls
+        , tellsOf held (repo, toldOf older.reply)
+        ]
+
+-- | The last good replies to each query of these PRs, the newest first.
+goodReplies ::
+    (HasField "url" pr Url) => [(owner, pr)] -> Polls -> [(Repo, [Heard])]
+goodReplies prs polls =
+    [ (repo, polled.good)
+    | (key, (repo, _)) <- keyed polls prs
+    , Just polled <- [Map.lookup key polls.queries]
+    ]
+
+-- | Whether this reply on that repository tells of the PR.
+tellsOf ::
+    (HasField "url" pr Url) => pr -> (Repo, PullsReply PullAnswer) -> Bool
+tellsOf held (repo, reply) = case prAddress held.url of
+    Just pr | repoKey repo == repoKey pr.repo -> case reply of
+        RepoNotFound -> True
+        PullsRead _ pulls -> isJust (lookup pr.number pulls)
+    _ -> False
 
 -- | The reply without the PRs it does not tell of yet.
 toldOf :: PullsReply ItemAnswer -> PullsReply PullAnswer

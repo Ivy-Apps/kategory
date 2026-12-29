@@ -4,6 +4,7 @@ import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
+import Data.Time (UTCTime (..), fromGregorian)
 import Facts.Roadmap.Api (Ended (..))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -16,7 +17,7 @@ import Test.Hspec.Hedgehog (hedgehog)
 spec :: Spec
 spec = describe "which starts are over" $ do
     for_
-        [ ("is over once its own run is over", OwnRunOver, Just RunOver, False)
+        [ ("is over once its own run is over", OwnRunOver over, Just RunOver, False)
         , ("is at work while its own run goes on", OwnRunGoesOn, Nothing, False)
         , ("never ran if it died with no run", NoRunAndDead, Just NeverRan, True)
         , ("is at work until proven dead", NoRunMaybeAlive, Nothing, True)
@@ -27,6 +28,17 @@ spec = describe "which starts are over" $ do
 
                 Map.lookup one (endedStarts starts) `shouldBe` ended
                 Set.member one (withNoRun starts) `shouldBe` noRun
+
+    it "gives when a run was over, and nothing for a start with none that is" $
+        runEnds
+            ( Map.fromList
+                [ (one, OwnRunOver over)
+                , (SessionId "two", OwnRunGoesOn)
+                , (SessionId "three", NoRunAndDead)
+                , (SessionId "four", NoRunMaybeAlive)
+                ]
+            )
+            `shouldBe` Map.singleton one over
 
     it "gives a session at work no entry, and leaves the others as they are" $
         hedgehog $ do
@@ -42,8 +54,15 @@ spec = describe "which starts are over" $ do
 one :: SessionId
 one = SessionId "one"
 
+over :: UTCTime
+over = UTCTime (fromGregorian 2026 12 28) 0
+
 genStarts :: Gen (Map SessionId StartSession)
-genStarts = Gen.map (Range.linear 0 4) ((,) <$> genSession <*> Gen.enumBounded)
+genStarts =
+    Gen.map (Range.linear 0 4) $
+        (,)
+            <$> genSession
+            <*> Gen.element [OwnRunOver over, OwnRunGoesOn, NoRunAndDead, NoRunMaybeAlive]
 
 genSession :: Gen SessionId
 genSession = SessionId <$> Gen.element ["one", "two", "three", "four"]

@@ -7,6 +7,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (UTCTime (..), fromGregorian)
 import Facts.Roadmap.Api
 import Facts.Roadmap.Testlib.Fixtures
 import Facts.Roadmap.Testlib.RoadmapGen (Accepted (..), genAccepted)
@@ -261,7 +262,7 @@ spec = describe "how the roadmap reads" $ do
                 )
             ,
                 ( "the one way out of an inherited base"
-                , [("three", OwnRunOver)]
+                , [("three", runOver)]
                 , chained <> [takenOutOf other, needing [] other, seenAs Closed]
                 ,
                     [ "held: upper"
@@ -302,7 +303,7 @@ spec = describe "how the roadmap reads" $ do
             drop
                 1
                 ( hub
-                    [(name, OwnRunOver) | name <- ["one", "two", "three"]]
+                    [(name, runOver) | name <- ["one", "two", "three"]]
                     (single <> [building name lower [] | name <- ["one", "two", "three"]])
                 )
                 `shouldBe` [ "parked: lower"
@@ -328,12 +329,12 @@ spec = describe "how the roadmap reads" $ do
 
         it "gives one item's facts and next step on one line" $ do
             let roadmap = roadmapOf (single <> [building "one" lower []])
-                runOver = Map.singleton (SessionId "one") OwnRunOver
-            nextStepOf roadmap runOver lower
+                known = Map.singleton (SessionId "one") runOver
+            nextStepOf roadmap known lower
                 `shouldBe` ( "its agent ended, and the work is not finished; start it again, on main: "
                                 <> start "lower"
                            )
-            nextStepOf roadmap runOver other `shouldBe` ""
+            nextStepOf roadmap known other `shouldBe` ""
 
         it "names the mode and its guide only while the mode is on" $ do
             hubLines emptyRoadmap Map.empty (Just 7)
@@ -400,7 +401,7 @@ spec = describe "how the roadmap reads" $ do
     upperSeenAs = PrSeen upper otherPr sha . SeenUnmerged
     blockedBy obstacle = single <> [seenAs (Cannot (HasObstacle obstacle))]
     reviewed fact next = ["in review: lower", "  " <> fact, noAgent, "  " <> next]
-    over = [("one", OwnRunOver)]
+    over = [("one", runOver)]
     noAgent = "  no agent started for it is at work"
     nothingNow = "  nothing to do now"
     ended = "  its agent ended, and the work is not finished"
@@ -442,12 +443,17 @@ linesOf item lines' = case dropWhile (not . Text.isSuffixOf (": " <> item)) line
     [] -> []
     heading : rest -> heading : takeWhile (Text.isPrefixOf " ") rest
 
+runOver :: StartSession
+runOver = OwnRunOver (UTCTime (fromGregorian 2026 12 28) 0)
+
 -- | What is known of some of the sessions a generated roadmap has.
 genStarts :: Gen (Map SessionId StartSession)
 genStarts =
     Map.mapMaybe id
         <$> traverse
-            (const (Gen.maybe Gen.enumBounded))
+            ( const . Gen.maybe . Gen.element $
+                [runOver, OwnRunGoesOn, NoRunAndDead, NoRunMaybeAlive]
+            )
             ( Map.fromSet
                 id
                 (Set.fromList (map SessionId ["session-1", "session-2", "session-3"]))
