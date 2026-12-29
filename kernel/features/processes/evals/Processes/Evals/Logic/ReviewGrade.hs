@@ -25,7 +25,7 @@ import Processes.Evals.Data.Derived.Review (
     ReviewPlacement (..),
     ReviewTrial (..),
     Sides (..),
-    UnknownWord,
+    UnknownReportWord,
  )
 import Processes.Evals.Data.Derived.Run (CaseCounts (..), GraderVersion (..))
 import Processes.Evals.Logic.Counted (countGrades)
@@ -79,7 +79,8 @@ data BarVerdict = Pass | Fail | NoVerdict
 barVerdict :: Sides SideScore -> BarVerdict
 barVerdict score
     | not (all isFull score) = NoVerdict
-    | score.bug.counts.pass >= foundNeeded && score.twin.counts.pass >= quietNeeded = Pass
+    | score.bug.counts.pass >= foundNeeded && score.twin.counts.pass >= quietNeeded =
+        Pass
     | otherwise = Fail
   where
     isFull side = side.counts.error == 0 && side.counts.pass + side.counts.fail == fullSide
@@ -114,7 +115,7 @@ gradeReview passes = \case
     graded blockers = if passes blockers then Passed else Failed
 
 -- | Whether the review posts it as a proven Blocker or Major.
-blocks :: ReviewFinding -> Either UnknownWord Bool
+blocks :: ReviewFinding -> Either UnknownReportWord Bool
 blocks finding = do
     severity <- finding.severity
     placement <- finding.placement

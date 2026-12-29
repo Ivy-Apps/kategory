@@ -1,15 +1,26 @@
 module Processes.Evals.View.ReviewTrialSpec (spec) where
 
-import Data.Aeson (Object, Value (..), decodeStrict, encode, object, toJSON, (.=))
+import Data.Aeson (
+    Object,
+    Value (..),
+    decodeStrict,
+    eitherDecodeFileStrict,
+    encode,
+    object,
+    toJSON,
+    (.:),
+    (.=),
+ )
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (Parser, parseEither)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Facts.Review.Api (Severity (..))
-import Processes.Evals.Api
-import Shared.Stored.FilePath (Path (..))
+import Facts.Review.Testlib.Fixtures (path)
+import Processes.Evals.Api hiding (report)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -48,11 +59,11 @@ spec = do
                 `shouldBe` Right
                     ( Finished
                         [ ReviewFinding
-                            { path = Path "a.sh"
+                            { path = path "a.sh"
                             , title = "t"
                             , why = Nothing
-                            , severity = Left (UnknownWord "critical")
-                            , placement = Left (UnknownWord "thread")
+                            , severity = Left (UnknownReportWord "critical")
+                            , placement = Left (UnknownReportWord "thread")
                             }
                         ]
                     )
@@ -61,6 +72,13 @@ spec = do
             readReview "{" `shouldSatisfy` isLeft
             report <- edited [("verdict", "maybe")]
             readReview report `shouldBe` Left "Error in $: unknown verdict maybe"
+
+    describe "placementText" $
+        it "holds the placements of the report's schema" $ do
+            schema <- eitherDecodeFileStrict "schema/review-report.v3.schema.json"
+
+            (schema >>= parseEither placementEnum)
+                `shouldBe` Right (map placementText [minBound .. maxBound])
 
     describe "readTrialUse" $ do
         it "reads the tokens, the cost and whether an agent went looking" $
@@ -80,20 +98,27 @@ spec = do
             map
                 unfinishedText
                 [ NoReviewBegan
-                , FellShort (ReviewShortfall "slot_failed" (Just "tests") :| [ReviewShortfall "no_diff" Nothing])
+                , FellShort
+                    ( ReviewShortfall "slot_failed" (Just "tests")
+                        :| [ReviewShortfall "no_diff" Nothing]
+                    )
                 ]
                 `shouldBe` ["no review began", "slot failed (tests), no diff"]
   where
     kept why severity placement =
         ReviewFinding
-            { path = Path "src/Api.hs"
+            { path = path "src/Api.hs"
             , title = "the limiter resets on restart"
             , why
             , severity = Right severity
             , placement = Right placement
             }
     shortfalls =
-        [ object ["kind" .= ("slot_failed" :: Text), "reviewer" .= ("blockers" :: Text), "shard" .= Null]
+        [ object
+            [ "kind" .= ("slot_failed" :: Text)
+            , "reviewer" .= ("blockers" :: Text)
+            , "shard" .= Null
+            ]
         , object ["kind" .= ("not_terminal" :: Text)]
         ]
     use input =
@@ -119,12 +144,27 @@ edited changes = do
         Just obj -> ByteString.toStrict . encode $ KeyMap.fromList changes <> obj
         Nothing -> ""
 
+placementEnum :: Object -> Parser [Text]
+placementEnum schema =
+    schema .: "$defs"
+        >>= (.: "finding")
+        >>= (.: "properties")
+        >>= (.: "properties")
+        >>= (.: "properties")
+        >>= (.: "placement")
+        >>= (.: "enum")
+
 strange :: Value
 strange =
     object
         [ "message" .= object ["text" .= ("t" :: Text)]
         , "suppressions" .= ([] :: [Value])
-        , "locations" .= [object ["physicalLocation" .= object ["artifactLocation" .= object ["uri" .= ("a.sh" :: Text)]]]]
+        , "locations"
+            .= [ object
+                    [ "physicalLocation"
+                        .= object ["artifactLocation" .= object ["uri" .= ("a.sh" :: Text)]]
+                    ]
+               ]
         , "properties"
             .= object
                 [ "findingId" .= ("1.blockers.1" :: Text)

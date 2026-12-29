@@ -3,13 +3,13 @@ module Processes.Evals.Logic.ReviewGradeSpec (spec) where
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Facts.Review.Api (Severity (..))
+import Facts.Review.Testlib.Fixtures (path)
 import Hedgehog (Gen, assert, cover, forAll, (/==), (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Evals.Api
-import Shared.Stored.FilePath (Path (..))
-import Shared.Stored.StepArtifact (NonBlank (..))
+import Processes.Evals.Api hiding (trials)
+import Shared.Stored.StepArtifact (knownNonBlank)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -31,20 +31,29 @@ spec = do
             , let trial = Finished [named {severity = Right severity, placement = Right placement}]
             , score [trial] [trial] == Sides {bug = passing, twin = failing}
             ]
-                `shouldBe` [(severity, placement) | severity <- [Major, Blocker], placement <- [Inline, FileLevel, Summary]]
+                `shouldBe` [ (severity, placement)
+                           | severity <- [Major, Blocker]
+                           , placement <- [Inline, FileLevel, Summary]
+                           ]
 
         it "takes no finding in another file for a hit" $
-            found' named {path = Path "src/other.sh"} `shouldBe` False
+            found' named {path = path "src/other.sh"} `shouldBe` False
 
         it "finds the word in the title, or in the why when there is one" $
-            map found' [named {why = Nothing}, offTopic {why = Just "the retry loops"}, offTopic {why = Nothing}]
+            map
+                found'
+                [ named {why = Nothing}
+                , offTopic {why = Just "the retry loops"}
+                , offTopic {why = Nothing}
+                ]
                 `shouldBe` [True, True, False]
 
         it "cannot grade a trial with a word it does not know" $
-            [ (score [trial] [trial]).bug.counts.error + (score [trial] [trial]).twin.counts.error
+            [ (score [trial] [trial]).bug.counts.error
+                + (score [trial] [trial]).twin.counts.error
             | odd' <-
-                [ named {severity = Left (UnknownWord "critical")}
-                , named {placement = Left (UnknownWord "thread")}
+                [ named {severity = Left (UnknownReportWord "critical")}
+                , named {placement = Left (UnknownReportWord "thread")}
                 ]
             , let trial = Finished [named, odd']
             ]
@@ -79,7 +88,9 @@ spec = do
 
     describe "barVerdict" $ do
         it "passes at 20 bugs found and 24 twins quiet of 30, and at no less" $
-            [barVerdict (full bugs quiet) | (bugs, quiet) <- [(20, 24), (19, 24), (20, 23), (19, 30), (30, 23)]]
+            [ barVerdict (full bugs quiet)
+            | (bugs, quiet) <- [(20, 24), (19, 24), (20, 23), (19, 30), (30, 23)]
+            ]
                 `shouldBe` [Pass, Fail, Fail, Fail, Fail]
 
         it "gives none for a run that is short, or longer than a full one" $
@@ -97,7 +108,9 @@ spec = do
                 lost = scorePair case' (if bugLost then Sides [Lost] [] else Sides [] [Lost])
                 replaced =
                     scorePair case' $
-                        if bugLost then Sides (Lost : drop 1 bugs) twins else Sides bugs (Lost : drop 1 twins)
+                        if bugLost
+                            then Sides (Lost : drop 1 bugs) twins
+                            else Sides bugs (Lost : drop 1 twins)
 
             barVerdict whole /== NoVerdict
             barVerdict (whole <> lost) === NoVerdict
@@ -134,27 +147,28 @@ spec = do
     score bug twin = scorePair case' Sides {bug, twin}
     both' trials = score trials trials
     both trial = both' [trial]
-    found' finding = (score [Finished [finding]] []).bug.counts.pass == 1
+    found' one = (score [Finished [one]] []).bug.counts.pass == 1
     passing = side 1 0
     failing = side 0 1
     full bugs quiet = Sides {bug = side bugs (30 - bugs), twin = side quiet (30 - quiet)}
 
 side :: Natural -> Natural -> SideScore
-side pass failed = SideScore {counts = CaseCounts {pass, fail = failed, error = 0}, unfinished = 0}
+side pass failed =
+    SideScore {counts = CaseCounts {pass, fail = failed, error = 0}, unfinished = 0}
 
 case' :: ReviewCase
 case' =
     ReviewCase
-        { files = Path "src/a.sh" :| [Path "src/b.sh"]
-        , words = NonBlank "retry" :| [NonBlank "extra argument", NonBlank "--force"]
-        , hit = NonBlank "The retry never ends."
-        , offTopic = NonBlank "A name is unclear."
+        { files = path "src/a.sh" :| [path "src/b.sh"]
+        , words =
+            knownNonBlank "retry"
+                :| [knownNonBlank "extra argument", knownNonBlank "--force"]
+        , hit = knownNonBlank "The retry never ends."
+        , offTopic = knownNonBlank "A name is unclear."
         }
 
 found, missed, stopped :: ReviewTrial
-found = Finished [offTopic', named]
-  where
-    offTopic' = offTopic
+found = Finished [offTopic, named]
 missed = Finished []
 stopped = Unfinished NoReviewBegan
 
@@ -166,7 +180,7 @@ offTopic = finding "A name is unclear"
 finding :: Text -> ReviewFinding
 finding title =
     ReviewFinding
-        { path = Path "src/b.sh"
+        { path = path "src/b.sh"
         , title
         , why = Just "Seen in the diff."
         , severity = Right Major
@@ -189,7 +203,7 @@ genFindings = Gen.list (Range.linear 0 3) genFinding
 genFinding :: Gen ReviewFinding
 genFinding = do
     base <- Gen.element [named, offTopic]
-    path <- Gen.element (Path <$> ["src/a.sh", "src/b.sh", "src/other.sh"])
+    file <- Gen.element (path <$> ["src/a.sh", "src/b.sh", "src/other.sh"])
     severity <- Right <$> Gen.enumBounded
     placement <- Right <$> Gen.enumBounded
-    pure base {path, severity, placement}
+    pure base {path = file, severity, placement}

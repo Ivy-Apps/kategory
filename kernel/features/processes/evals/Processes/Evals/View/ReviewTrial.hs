@@ -38,11 +38,15 @@ import Processes.Evals.Data.Derived.Review (
     ReviewTrial (..),
     TrialUse (..),
     UnfinishedReason (..),
-    UnknownWord (..),
+    UnknownReportWord (..),
     placementText,
  )
 import Processes.Evals.Data.Derived.Run (cacheOverInput)
-import Processes.Evals.View.Baseline (BadRun (CacheOverInput), badRunText, tokensOf)
+import Processes.Evals.View.Baseline (
+    BadRun (CacheOverInput),
+    badRunText,
+    tokensOf,
+ )
 import Processes.Evals.View.JsonObject (readObject)
 import Shared.Stored.Codec (named)
 import Shared.Stored.FilePath (parsePath)
@@ -120,4 +124,4 @@ findingOf whys obj =
             pure . Just $
                 ReviewFinding {path, title, why = Map.lookup fid whys, severity, placement}
   where
-    known parse word = maybe (Left (UnknownWord word)) Right (parse word)
+    known parse word = maybe (Left (UnknownReportWord word)) Right (parse word)

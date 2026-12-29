@@ -1,3 +1,5 @@
+{-# LANGUAGE DerivingVia #-}
+
 -- | What the review eval has of one pair, a bug and its twin without it, and of one trial on either.
 module Processes.Evals.Data.Derived.Review (
     ReviewCase (..),
@@ -9,7 +11,7 @@ module Processes.Evals.Data.Derived.Review (
     ReviewFinding (..),
     ReviewPlacement (..),
     placementText,
-    UnknownWord (..),
+    UnknownReportWord (..),
     TrialUse (..),
 ) where
 
@@ -62,8 +64,8 @@ data ReviewFinding = ReviewFinding
     , title :: Text
     , why :: Maybe Text
     -- ^ None for a finding with no comment of its own: in the summary alone, or grouped under another.
-    , severity :: Either UnknownWord Severity
-    , placement :: Either UnknownWord ReviewPlacement
+    , severity :: Either UnknownReportWord Severity
+    , placement :: Either UnknownReportWord ReviewPlacement
     }
     deriving stock (Eq, Show)
 
@@ -88,7 +90,7 @@ placementText = \case
     Unsettled -> "unsettled"
 
 -- | A word a newer report may hold: its version stays 3 when an enum grows.
-newtype UnknownWord = UnknownWord Text
+newtype UnknownReportWord = UnknownReportWord Text
     deriving stock (Eq, Show)
 
 -- | What a trial used.
