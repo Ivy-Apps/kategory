@@ -2,6 +2,7 @@
 module App.Shell.WatchSpec (spec) where
 
 import App.Shell qualified as Shell
+import App.Shell.Program qualified as Program
 import App.Store.Log (Log (LastPosition, Roots, RootsMovedSince))
 import App.Store.Log qualified as RunLog
 import App.Testlib.ChiefWorld
@@ -953,7 +954,7 @@ begins session run' principal = do
 -- | How a watch ends: its code, what it prints and logs as shown, and after how long.
 ended ::
     IORef World ->
-    (forall es. (Shell.Shell es) => Eff es ExitCode) ->
+    (forall es. (Program.Shell es) => Eff es ExitCode) ->
     IO (Int, [Text], [Event], NominalDiffTime)
 ended world watch = do
     (watched, took) <- timed world (ranFor 1500 world watch)

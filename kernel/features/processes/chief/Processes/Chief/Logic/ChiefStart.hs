@@ -13,6 +13,7 @@ module Processes.Chief.Logic.ChiefStart (
     NewAgent (..),
     Round (..),
     ItemStart (..),
+    StartOn (..),
     Role (..),
     roleName,
     Lead,
@@ -56,6 +57,8 @@ module Processes.Chief.Logic.ChiefStart (
     itemPrompt,
     roundPrompt,
     revivePrompt,
+    NamedRepo (..),
+    launchesIn,
 ) where
 
 import Control.Applicative ((<|>))
@@ -89,7 +92,12 @@ import Processes.Handover.Api qualified as SelfResume
 import Processes.Hooks.Api (flowSkill, leadSkillName, resumePrompt)
 import Run.Caller (OwnRun (..))
 import Run.Claim (Claim (..), latestClaim)
-import Run.Event (Envelope (..), Event (Roadmap, SelfResumed), placeOf)
+import Run.Event (
+    Envelope (..),
+    Event (Roadmap, SelfResumed),
+    launches,
+    placeOf,
+ )
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Place (claudeWorktreeIn)
@@ -124,6 +132,9 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Text (Verbatim, knownVerbatim, verbatimText)
+
+-- | What a start on an open PR is of, as its refusals name it, and the help they point to.
+data StartOn = StartOn {asking :: Text, subject :: Text}
 
 -- | A session the launcher may start, its worktree placed and locked.
 data Starting = Starting
@@ -746,3 +757,13 @@ bounded body
   where
     size = ByteString.length (encodeUtf8 text)
     text = Text.intercalate "\n" (NonEmpty.toList body)
+
+-- | The repository a revive names, by a directory in it.
+data NamedRepo = NamedRepo
+    { dir :: AbsPath
+    , mainCheckout :: FilePath
+    , repo :: Repo
+    }
+
+launchesIn :: [Envelope] -> [AgentLaunch]
+launchesIn = launches . map (.event) . fst . Fold.unvoided

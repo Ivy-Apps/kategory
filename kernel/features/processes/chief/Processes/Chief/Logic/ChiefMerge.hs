@@ -24,6 +24,7 @@ module Processes.Chief.Logic.ChiefMerge (
     -- * What the merge did
     Landed (..),
     landed,
+    Change (..),
 ) where
 
 import Data.List (nub)
@@ -213,3 +214,6 @@ landed head' = \case
             | otherwise -> LandedOther now
         Passing _ _ -> Unexplained
         Lacking -> NotLanded state
+
+-- | What changed since the approval beyond main taken in, whole and per file.
+data Change = Change {patch :: Text, stat :: Text}

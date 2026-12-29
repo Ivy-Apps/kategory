@@ -28,7 +28,7 @@ module Facts.Workgraph.Logic.Slice (
     sliceChanged,
     sliceDropped,
     sliceMoved,
-    holds,
+    sliceHolds,
     liveVersion,
     briefedAt,
     briefHead,
@@ -40,6 +40,7 @@ module Facts.Workgraph.Logic.Slice (
     worktreeOf,
     revisionsIn,
     standing,
+    handbackMissing,
 
     -- * For task owners: import these from their home, then drop them here
     kind,
@@ -55,6 +56,7 @@ import Control.Monad (mfilter)
 import Data.Bifunctor (first)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
@@ -229,8 +231,8 @@ nothing: a worker's move leaves the slice's work as it is ('sliceMoved'), or
 the slice merged at this commit. A slice the plan lacks holds nothing: the
 record is refused.
 -}
-holds :: Fuel -> SliceId -> SliceMove -> SliceWork -> Bool
-holds fuel slice move work = case (Work.known sliceKind slice work, move) of
+sliceHolds :: Fuel -> SliceId -> SliceMove -> SliceWork -> Bool
+sliceHolds fuel slice move work = case (Work.known sliceKind slice work, move) of
     (Left _, _) -> False
     -- A merge writes its stamp even at the same commit, so its status decides.
     (Right _, SliceMerged sha _) -> Work.statusOf work slice == Just (Merged sha)
@@ -375,3 +377,18 @@ standing fuel work slice =
                 Successor (Count (Work.successorsAt work slice.id live) successorCap)
         ([], []) -> Fresh
         ([], _ : _) -> Rebriefed
+
+{- | The slice's worker's closing message, if it left one, when it ended
+with no hand-back recorded while the run still counts it running: a stop
+or a hand-back recorded since ends its attempt, so the flag clears.
+-}
+handbackMissing ::
+    Map SliceId (Maybe Text) -> SliceId -> Standing -> Maybe (Maybe Text)
+handbackMissing unreported slice = \case
+    RunsLive -> Map.lookup slice unreported
+    RunsStale -> Map.lookup slice unreported
+    MergedAt _ -> Nothing
+    Built -> Nothing
+    Waits _ -> Nothing
+    Sendable _ -> Nothing
+    Spent _ -> Nothing

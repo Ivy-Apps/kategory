@@ -8,6 +8,8 @@ module Facts.Questions.View.Lines (
     handback,
     byWeight,
     rulingLine,
+    answerCommand,
+    forwardCommand,
 ) where
 
 import Data.List (sortOn)
@@ -23,8 +25,9 @@ import Facts.Questions.Data.Stored.Question (
     Question (..),
     kindName,
  )
+import Shared.FixLine (Slot (AnswerSlot), slot)
 import Shared.Stored.Id (RunId, eventIdText, runIdText)
-import Shared.Stored.QId (qidText)
+import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.Text (oneLineText)
 
@@ -104,3 +107,11 @@ basisText :: Basis -> Text
 basisText = \case
     AnsweredBy event -> eventIdText event
     Obvious why -> "obvious: " <> oneLineText why
+
+-- | @state answer@ to this question, the answer a slot.
+answerCommand :: QId -> Text
+answerCommand qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
+
+-- | @state forward@ of this question, up to whoever started the run.
+forwardCommand :: QId -> Text
+forwardCommand qid = "state forward " <> qidText qid

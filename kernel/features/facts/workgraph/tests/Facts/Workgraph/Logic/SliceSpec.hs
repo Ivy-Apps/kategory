@@ -136,7 +136,7 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
 
     describe "a slice's worker" $ do
         let held work =
-                [ Slice.holds Low (s "s1") move work
+                [ Slice.sliceHolds Low (s "s1") move work
                 | move <- [WorkerSent 1, WorkerStopped, SliceMerged sha Nothing]
                 ]
         it

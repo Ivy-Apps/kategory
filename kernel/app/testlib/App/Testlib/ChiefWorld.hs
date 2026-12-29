@@ -46,6 +46,7 @@ module App.Testlib.ChiefWorld (
 ) where
 
 import App.Shell qualified as Shell
+import App.Shell.Program qualified as Program
 import App.Store.Log (Log (LastPosition))
 import App.Store.Log qualified as RunLog
 import App.Testlib.World
@@ -263,7 +264,7 @@ toldS2 run = Told (LeadOf run (Address "uds:/s2")) . verbatim
 ranFor ::
     NominalDiffTime ->
     IORef World ->
-    (forall es. (Shell.Shell es) => Eff es ExitCode) ->
+    (forall es. (Program.Shell es) => Eff es ExitCode) ->
     IO Ran
 ranFor wait world watch = do
     ends <- addUTCTime wait <$> clockOf world

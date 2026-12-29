@@ -11,6 +11,9 @@ module Facts.Feedback.Api (
     -- * Feedback
     Sentiment (..),
     sentimentText,
+
+    -- * Commands
+    feedbackInfo,
 ) where
 
 import Facts.Feedback.Data.Stored.Codec (
@@ -19,3 +22,4 @@ import Facts.Feedback.Data.Stored.Codec (
  )
 import Facts.Feedback.Data.Stored.Event (FeedbackEvent (..), feedbackEventType)
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..), sentimentText)
+import Facts.Feedback.View.Command (feedbackInfo)

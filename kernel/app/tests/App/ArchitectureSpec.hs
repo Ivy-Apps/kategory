@@ -159,13 +159,33 @@ spec = describe "kernel architecture" $ do
           ]
             `shouldBe` []
 
-    -- Read, decide in pure code, write: only the effects and "App.Shell" do
-    -- IO or name an effect; the mains, under @app/mains@, only interpret. The
+    -- Read, decide in pure code, write: only the effects, "App.Shell", its modules
+    -- and the workflows that run effects do IO or name an effect; the mains, under
+    -- @app/mains@, only interpret. Each such workflow is named, as the other
+    -- workflows are pure; Deslop keeps raw IO out of them all. The
     -- upgrader and rules-check run no effectful shell: their IO is plain, in
     -- "App.Upgrader.Shell", "App.RulesCheck.Shell" and "App.Cli".
     it "keeps IO and effects out of every module but the effects' and the shell's" $ do
         kernel <- kernelModules
-        shells <- named kernel ["App.Shell"]
+        shells <-
+            named
+                kernel
+                [ "App.Shell"
+                , "App.Shell."
+                , "Processes.Chief.Workflows.AtWork"
+                , "Processes.Chief.Workflows.ChiefArchive"
+                , "Processes.Chief.Workflows.ChiefMerge"
+                , "Processes.Chief.Workflows.ChiefStart"
+                , "Processes.Chief.Workflows.CloseIssue"
+                , "Processes.Chief.Workflows.Failing"
+                , "Processes.Chief.Workflows.GitHub"
+                , "Processes.Chief.Workflows.ReadNow"
+                , "Processes.Chief.Workflows.Runs"
+                , "Processes.Handbacks.Workflows.Verdicts"
+                , "Processes.Hooks.Workflows.Slot"
+                , "Processes.Hooks.Workflows.Telling"
+                , "Processes.Poster.Workflows.Posting"
+                ]
         -- Pure modules of a layer that may do IO.
         judges <-
             named
@@ -276,6 +296,7 @@ data Library
     | Handover
     | Handbacks
     | Hooks
+    | StepRules
     | Chief
     | Poster
     | App
@@ -319,6 +340,7 @@ featureDir = \case
     Handover -> "features/processes/handover"
     Handbacks -> "features/processes/handbacks"
     Hooks -> "features/processes/hooks"
+    StepRules -> "features/processes/steps"
     Chief -> "features/processes/chief"
     Poster -> "features/processes/poster"
     App -> "app"
@@ -361,6 +383,7 @@ allowed =
         Handover -> before Handover
         Handbacks -> before Handover
         Hooks -> before Hooks
+        StepRules -> before StepRules
         Chief -> before Chief
         Poster -> before Handover
         App -> before App
@@ -376,8 +399,7 @@ of its process or of @run@.
 -}
 untested :: [FilePath]
 untested =
-    [ "features/facts/delivery"
-    , "features/facts/feedback"
+    [ "features/facts/feedback"
     , "features/flows/architect"
     , "features/flows/chief"
     , "features/flows/review"
@@ -872,7 +894,10 @@ inLayer = \case
         , "Engine.Graph.Step"
         , "Engine.Graph.Ty"
         , "Engine.Store.Path"
+        , "Shared.Console"
+        , "Shared.FixLine"
         , "Shared.Json"
+        , "Shared.Layout"
         , "Shared.List"
         , "Shared.Repaired"
         , "Shared.ShellCommand"
@@ -885,6 +910,7 @@ inLayer = \case
         , "Facts.Delivery.Api"
         , "Facts.Delivery.Data.Derived.Readiness"
         , "Facts.Delivery.Data.Stored.Step.Ship"
+        , "Facts.Delivery.Logic.Evolve"
         , "Facts.Planning."
         , "Facts.Requirements.Data.Stored.Requirement"
         , "Facts.Review.Data.Stored.BodyKind"
@@ -948,6 +974,8 @@ inLayer = \case
         , "Facts.Review.Logic.Skip"
         , "Facts.Review.Logic.TestCode"
         , "Facts.Review.Logic.Verification"
+        , "Facts.Review.View.Decision"
+        , "Facts.Review.View.FixLines"
         , "Facts.Review.View.Github"
         , "Facts.Review.View.Packet"
         , "Facts.Review.View.PostPlan"
@@ -970,12 +998,17 @@ inLayer = \case
         , "Facts.Feedback.Data.Stored.Codec"
         , "Facts.Feedback.Data.Stored.Event"
         , "Facts.Feedback.Data.Stored.Feedback"
+        , "Facts.Feedback.View.Command"
         , "Facts.Gaps.Api"
         , "Facts.Gaps.Data.Derived."
         , "Facts.Gaps.Data.Stored.Codec"
         , "Facts.Gaps.Data.Stored.Event"
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
+        , "Facts.Gaps.View.Command"
+        , "Facts.Gaps.View.FixLines"
+        , "Facts.Gaps.View.Lines"
+        , "Facts.Gaps.View.Refusal"
         , "Facts.Notes.Api"
         , "Facts.Notes.Data.Derived.State"
         , "Facts.Notes.Data.Stored.Codec"
@@ -983,6 +1016,9 @@ inLayer = \case
         , "Facts.Notes.Data.Stored.Instruction"
         , "Facts.Notes.Data.Stored.Stopgap"
         , "Facts.Notes.Logic."
+        , "Facts.Notes.View.Command"
+        , "Facts.Notes.View.Lines"
+        , "Facts.Notes.View.Refusal"
         , "Facts.Questions.Api"
         , "Facts.Questions.Data.Derived."
         , "Facts.Questions.Data.Stored.Asking"
@@ -992,15 +1028,20 @@ inLayer = \case
         , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
         , "Facts.Questions.Logic."
+        , "Facts.Questions.View.Asked"
+        , "Facts.Questions.View.Command"
         , "Facts.Questions.View.Lines"
         , "Facts.Questions.View.Proof"
+        , "Facts.Questions.View.Refusal"
         , "Facts.Requirements.Api"
         , "Facts.Requirements.Data.Derived.Judged"
         , "Facts.Requirements.Data.Derived.State"
         , "Facts.Requirements.Data.Stored.Codec"
         , "Facts.Requirements.Data.Stored.Event"
         , "Facts.Requirements.Logic."
+        , "Facts.Requirements.View.Command"
         , "Facts.Requirements.View.Lines"
+        , "Facts.Requirements.View.Refusal"
         , "Facts.Review.Api"
         , "Facts.Review.Data.Derived.Work"
         , "Facts.Review.Data.Stored.Codec"
@@ -1009,6 +1050,11 @@ inLayer = \case
         , "Facts.Review.Logic.Decide"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
+        , "Facts.Review.View.Brief"
+        , "Facts.Review.View.Command"
+        , "Facts.Review.View.Plan"
+        , "Facts.Review.View.Refusal"
+        , "Facts.Review.View.Workers"
         , "Facts.Roadmap.Api"
         , "Facts.Roadmap.Data."
         , "Facts.Roadmap.Logic."
@@ -1020,6 +1066,13 @@ inLayer = \case
         , "Facts.Workgraph.Data.Stored.Event"
         , "Facts.Workgraph.Data.Stored.Slice"
         , "Facts.Workgraph.Logic."
+        , "Facts.Workgraph.View.Brief"
+        , "Facts.Workgraph.View.Command"
+        , "Facts.Workgraph.View.FixLines"
+        , "Facts.Workgraph.View.Lines"
+        , "Facts.Workgraph.View.Refusal"
+        , "Facts.Workgraph.View.Slices"
+        , "Facts.Workgraph.View.Tasks"
         , "Processes.Chief.Data.Stored.Codec"
         , "Processes.Chief.Data.Stored.Event"
         , "Processes.Handbacks.Data.Stored.Codec"
@@ -1042,6 +1095,8 @@ inLayer = \case
         , "Run.State"
         , "Run.Strictness"
         , "Run.Wake"
+        , "Shared.ArgumentText"
+        , "Shared.Arguments"
         , "Shared.Stored.Codec"
         , "Shared.Stored.HttpStatus"
         , "Shared.Stored.IJson"
@@ -1071,7 +1126,8 @@ inLayer = \case
         , "Engine.Store.Table"
         , "Engine.Store.Tsv"
         , "Facts.Feedback.View.Table"
-        , "Facts.Gaps.View."
+        , "Facts.Gaps.View.Report"
+        , "Facts.Gaps.View.Table"
         , "Facts.Questions.View.Table"
         , "Facts.Review.View.Table"
         , "Facts.Usage.View.Row"
@@ -1107,16 +1163,26 @@ inLayer = \case
         , "Processes.Chief.View.ChiefArchive"
         , "Processes.Chief.View.ChiefStart"
         , "Processes.Chief.View.CloseIssue"
+        , "Processes.Chief.View.GitRefusal"
+        , "Processes.Chief.View.LaterWords"
+        , "Processes.Chief.View.NotChief"
         , "Processes.Chief.View.Pull."
+        , "Processes.Chief.View.StartRefusal"
+        , "Processes.Handbacks.Api"
+        , "Processes.Handbacks.Data.Derived."
         , "Processes.Handbacks.Logic."
+        , "Processes.Handbacks.View."
         , "Processes.Handover.Api"
-        , "Processes.Handover.Logic.Relay"
-        , "Processes.Handover.View.Packet"
+        , "Processes.Handover.Data.Derived."
+        , "Processes.Handover.Logic."
+        , "Processes.Handover.View."
         , "Processes.Hooks.Api"
-        , "Processes.Hooks.Logic.Binding"
-        , "Processes.Hooks.Logic.Hook"
+        , "Processes.Hooks.Data.Derived."
+        , "Processes.Hooks.Logic."
+        , "Processes.Hooks.View."
         , "Processes.RoadmapCommands."
         , "Processes.RoadmapWatch."
+        , "Processes.Steps."
         , "Run.Caller"
         , "Shared.Github.PrView"
         , "Shared.Github.PullRequest"
@@ -1154,18 +1220,22 @@ inLayer = \case
         , "App.Resume"
         , "App.Route"
         , "App.Shell"
+        , "App.Shell."
         , "App.Show"
         , "Processes.Chief.Api"
+        , "Processes.Chief.View.Command"
+        , "Processes.Chief.View.Command.Answer"
         , "Processes.Chief.View.Inbox"
+        , "Processes.Chief.View.MergeText"
         , "Processes.Chief.View.Open"
         , "Processes.Chief.View.PullState"
         , "Processes.Chief.View.RenderActs"
         , "Processes.Chief.View.Waiting"
         , "Processes.Chief.Workflows."
-        , "Processes.Hooks.Workflows.Listener"
+        , "Processes.Handbacks.Workflows."
+        , "Processes.Hooks.Workflows."
         , "Processes.Poster."
         , "Processes.RoadmapStart."
-        , "Shared.Console"
         , "Shared.Github.Answer"
         , "Shared.Github.Rest"
         ]

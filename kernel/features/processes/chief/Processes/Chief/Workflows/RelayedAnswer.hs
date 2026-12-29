@@ -47,15 +47,11 @@ import Processes.Chief.Logic.RelayedAnswer (askingOf)
 import Processes.Chief.Logic.Waiting (Askable (..), Root (..), Typed (..))
 import Processes.Chief.Logic.Waiting qualified as Waiting
 import Run.Commands (
-    Slot (AnswerSlot, WhySlot),
-    commented,
     questionInRun,
     relayForm,
     relayOtherForm,
     reopenInit,
     reviveForm,
-    slot,
-    slotName,
  )
 import Run.Event (Envelope (..), Event (OfEngine, OfQuestion))
 import Run.Fold qualified as Fold
@@ -63,6 +59,7 @@ import Run.Lifecycle (Standing (..))
 import Run.State (RunState (..), pendingAt)
 import Run.State qualified as State
 import Shared.Console (Exit (BadInput), Failure (..))
+import Shared.FixLine (Slot (AnswerSlot, WhySlot), commented, slot, slotName)
 import Shared.Show (quoted)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.QId (QId (..), qidText)
