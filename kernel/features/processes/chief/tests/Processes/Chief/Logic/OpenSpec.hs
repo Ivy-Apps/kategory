@@ -29,7 +29,7 @@ import Processes.Chief.Logic.Pull.OpenPrs (
     OpenPrs (..),
  )
 import Processes.Chief.Logic.Pull.OpenPrs qualified as OpenPrs (NoPrs (Unread))
-import Processes.Chief.Logic.Pull.Reads (UnreadRoot, unreadRoot)
+import Processes.Chief.Logic.Pull.Reads (UnreadRoot)
 import Processes.Chief.Logic.Waiting (
     Ending (..),
     OpenQuestion (..),
@@ -50,6 +50,7 @@ import Processes.Chief.Testlib.LineageGen (
     stoppedShort,
  )
 import Processes.Chief.Testlib.PullGen (api, web)
+import Processes.Chief.View.Pull.Reads (unreadRoot)
 import Run.Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Shared.Stored.Id (SessionId (..))

@@ -482,11 +482,9 @@ import Processes.Chief.Logic.Pull (
  )
 import Processes.Chief.Logic.Pull.OpenPrs (
     openPrsQuery,
-    parseOpenPrs,
  )
 import Processes.Chief.Logic.Pull.Query (
     PullsQuery (..),
-    parsePulls,
     pullsQueries,
  )
 import Processes.Chief.Logic.Pull.Reads (
@@ -507,7 +505,6 @@ import Processes.Chief.Logic.Pull.Reads (
     pullsAsked,
     replied,
     unloggedOn,
-    unreadRoot,
  )
 import Processes.Chief.Logic.RelayedAnswer (
     Decided (..),
@@ -557,6 +554,15 @@ import Processes.Chief.View.Inbox (
  )
 import Processes.Chief.View.Open (
     fixes,
+ )
+import Processes.Chief.View.Pull.OpenPrs (
+    parseOpenPrs,
+ )
+import Processes.Chief.View.Pull.Query (
+    parsePulls,
+ )
+import Processes.Chief.View.Pull.Reads (
+    unreadRoot,
  )
 import Processes.Chief.View.PullState (
     pullStateText,

@@ -102,9 +102,6 @@
 - kernel#io-lives-in-effects-impl#lib/processes-hooks/Processes/Hooks/Workflows/Listener
 - kernel#json-in-codec-and-view#lib/facts-review/Facts/Review/Logic/Gather
 - kernel#json-in-codec-and-view#lib/facts-review/Facts/Review/Logic/Post
-- kernel#json-in-codec-and-view#lib/processes-chief/Processes/Chief/Logic/Pull/OpenPrs
-- kernel#json-in-codec-and-view#lib/processes-chief/Processes/Chief/Logic/Pull/Query
-- kernel#json-in-codec-and-view#lib/processes-chief/Processes/Chief/Logic/Pull/Reads
 - kernel#json-in-codec-and-view#lib/processes-handover/Processes/Handover/Logic/Relay
 - kernel#json-in-codec-and-view#lib/processes-hooks/Processes/Hooks/Logic/Binding
 - kernel#json-in-codec-and-view#lib/processes-hooks/Processes/Hooks/Logic/Hook

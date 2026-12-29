@@ -1076,6 +1076,7 @@ inLayer = \case
         , "Processes.Chief.View.ChiefArchive"
         , "Processes.Chief.View.ChiefStart"
         , "Processes.Chief.View.CloseIssue"
+        , "Processes.Chief.View.Pull."
         , "Processes.Handbacks.Logic."
         , "Processes.Handover.Api"
         , "Processes.Handover.Logic.Relay"

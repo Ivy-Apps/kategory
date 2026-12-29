@@ -707,6 +707,9 @@ library processes-chief
     Processes.Chief.View.CloseIssue
     Processes.Chief.View.Inbox
     Processes.Chief.View.Open
+    Processes.Chief.View.Pull.OpenPrs
+    Processes.Chief.View.Pull.Query
+    Processes.Chief.View.Pull.Reads
     Processes.Chief.View.PullState
     Processes.Chief.View.RenderActs
     Processes.Chief.View.Waiting
@@ -1896,6 +1899,8 @@ library processes-chief-tests
     Processes.Chief.View.CloseIssueSpec
     Processes.Chief.View.InboxSpec
     Processes.Chief.View.OpenSpec
+    Processes.Chief.View.Pull.OpenPrsSpec
+    Processes.Chief.View.Pull.QuerySpec
     Processes.Chief.View.RenderActsSpec
     Processes.Chief.View.WaitingSpec
     Processes.Chief.Workflows.RelayedAnswerSpec
