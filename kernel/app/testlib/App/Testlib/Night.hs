@@ -16,6 +16,7 @@ module App.Testlib.Night (
     itemStarted,
     itemFinished,
     chiefMerges,
+    pullUrl,
     watchedUntil,
 
     -- * The world outside
@@ -69,8 +70,8 @@ import Processes.Chief.Testlib.GithubPulls qualified as GitHub (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen
 import Processes.RoadmapStart.Testlib.DraftReads (acme)
 import Run.Event (Envelope (..), Event (Roadmap))
-import Shared.Github.PullRequest (PrState (..))
 import Shared.Effects.Git (DiffShape (..), Reapply (..))
+import Shared.Github.PullRequest (PrState (..))
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.MergedTree (Merged (Clean), TreeId (..))
 import Shared.Stored.StepArtifact (
@@ -180,14 +181,14 @@ itemStarted world options item = do
             (runOpened world session options)
     pure ()
 
-{- | The agent of this item, in this worktree, has this PR ready and its run is
-over: its session is idle.
+{- | The agent of this item, in this worktree, brings its run to the last step, and
+ends it there: its session is idle.
 -}
-itemFinished :: IORef World -> ItemId -> FilePath -> Natural -> IO ()
-itemFinished world item top number = do
+itemFinished :: IORef World -> ItemId -> FilePath -> IO () -> IO ()
+itemFinished world item top toLastStep = do
     session <- sessionOf world item
     bySession world (Text.unpack session) top $ do
-        readiedWith world (pullUrl number)
+        toLastStep
         succeeds world ["record", "gaps.done"]
     sessionIs world session Idle
 

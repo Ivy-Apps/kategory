@@ -73,7 +73,17 @@ import Test.Hspec (
  )
 
 -- | The night's steps, in order. A new one takes an arm in 'play', one in 'readyAfter' and its example.
-data Step = Add | Take | On | Start | Answer | Stack | Merge | Handover | Deploy | Off
+data Step
+    = Add
+    | Take
+    | On
+    | Start
+    | Answer
+    | Stack
+    | Merge
+    | Handover
+    | Deploy
+    | Off
     deriving stock (Bounded, Enum, Eq, Show)
 
 spec :: Spec
@@ -128,8 +138,8 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
 
     after Merge "each merge is an act of chief, with its item and the mode" $ \world ->
         mergesListed world
-            `shouldReturn` [ [shaText newerHead, "lower", "autonomous mode"]
-                           , [shaText upperWhole, "upper", "autonomous mode"]
+            `shouldReturn` [ [shaText upperWhole, "upper", "autonomous mode"]
+                           , [shaText newerHead, "lower", "autonomous mode"]
                            ]
 
     it "Handover: a fresh chief is told the mode, its guide and the same roadmap" $ \night -> do
@@ -143,7 +153,7 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
     after Deploy "ship is live, merged by the fresh chief" $ \world -> do
         listed <- called world ["roadmap"]
         listed `shouldContain` ["ship: merged", "  it is live"]
-        (drop 2 <$> mergesListed world)
+        (take 1 <$> mergesListed world)
             `shouldReturn` [[shaText shipHead, "ship", "autonomous mode"]]
 
     after Off "the question chief answered at night is the user's again" $ \world -> do
@@ -163,7 +173,7 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
 
     it "an approved lower merges first, and upper builds on it once it is left open" $ \night -> do
         world <- worldAfter Answer night
-        itemFinished world lower lowerTop 1
+        itemFinished world lower lowerTop (readiedWith world (pullUrl 1))
         gained world lowerBranch lowerHead
         pullStands world 1 (approvedAt lowerHead)
         sees world lower lowerHead (SeenUnmerged CanMerge)
@@ -171,7 +181,9 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
         readyItems world `shouldReturn` []
         Text.unlines next `shouldSay` "merge first: lower"
 
-        succeeds world ["chief", "roadmap", "leave-open", "lower", "the user looks first"]
+        succeeds
+            world
+            ["chief", "roadmap", "leave-open", "lower", "the user looks first"]
 
         readyItems world `shouldReturn` upperOnBranch
         modeSwitched world
@@ -220,7 +232,7 @@ play step world = case step of
         qid <- asksWhichStore world session lowerTop
         succeeds world ("answer" : byMode qid)
     Stack -> do
-        itemFinished world lower lowerTop 1
+        itemFinished world lower lowerTop (readiedWith world (pullUrl 1))
         gained world lowerBranch lowerHead
         pullStands world 1 (UpForMerge approvable {opinions = []})
         sees world lower lowerHead (blockedBy NotApproved)
@@ -228,7 +240,9 @@ play step world = case step of
         itemStarted world ["--flow", "10x"] "upper"
     Merge -> do
         draftHead <- tipOf world upperEpic
-        itemFinished world upper (topOf "epic-upper") 2
+        -- A 10x flow has no @ready@ step, so its lead goes to its last one.
+        itemFinished world upper (topOf "epic-upper") $
+            succeeds world ["override", "gaps", "the", "epic", "is", "merged"]
         gained world upperEpic upperHead
         -- The user approved upper's plan, its empty draft, and lower after one more fix.
         pullStands world 2 (approvedAt draftHead)
@@ -259,7 +273,7 @@ play step world = case step of
         sessionIs world "chief-2" Idle
     Deploy -> do
         let ship = itemId "ship"
-        itemFinished world ship (topOf "roadmap-ship") 3
+        itemFinished world ship (topOf "roadmap-ship") (readiedWith world (pullUrl 3))
         gained world (Branch "roadmap-ship") shipHead
         pullStands world 3 (approvedAt shipHead)
         sees world ship shipHead (SeenUnmerged CanMerge)
@@ -331,9 +345,10 @@ approvedAt sha = UpForMerge approvable {opinions = [approval {commit = Just sha}
 
 tipOf :: IORef World -> Branch -> IO Sha
 tipOf world branch =
-    maybe (fail "no such branch") pure . lookup branch . (.refs) =<< trackerNow world
+    maybe (fail "no such branch") pure . lookup branch . (.refs)
+        =<< trackerNow world
 
--- | The head, the item and the decider of each merge among chief's acts.
+-- | The head, the item and the decider of each merge among chief's acts, the last merge first.
 mergesListed :: IORef World -> IO [[Text]]
 mergesListed world = do
     listed <- called world ["chief", "acts"]
