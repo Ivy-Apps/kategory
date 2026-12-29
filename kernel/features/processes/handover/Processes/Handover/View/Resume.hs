@@ -464,7 +464,10 @@ apartFromFacts state = filter (not . isFact)
 repeatsGoal :: Input -> Item -> Bool
 repeatsGoal input item = case item.ref of
     FileItem n _ -> case item.tier of
-        Core -> any ((`elem` body n) . Text.strip . verbatimText . snd) (currentGoal input.state)
+        Core ->
+            any
+                ((`elem` body n) . Text.strip . verbatimText . snd)
+                (currentGoal input.state)
         Useful -> False
         Archive -> False
     NoteItem _ _ -> False

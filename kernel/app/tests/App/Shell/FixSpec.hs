@@ -100,8 +100,10 @@ spec = describe "a refusal's fix line, run as written" $ before newWorld $ do
             run <- runShown world
             fixes <- refusedWith world "unknown_item" ["retier", "99", "--tier", "useful"]
             let shows' = filter ("state show " `Text.isPrefixOf`) fixes
-            shows' `shouldBe` ["state show " <> run <> ":" <> n <> "  # an instruction in force"]
-            for_ fixes (ranAsWritten world)
+            shows'
+                `shouldBe` ["state show " <> run <> ":" <> n <> "  # an instruction in force"]
+            -- Its first line is SQL, which the in-memory store has none of.
+            for_ shows' (ranAsWritten world)
 
         it
             "outside the run's worktree: the call run in the worktree of the session's run"

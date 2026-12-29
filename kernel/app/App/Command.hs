@@ -4791,13 +4791,13 @@ explain g strict fuel at = \case
             ("item " <> tshow n)
             "the run logged no live note, artifact or instruction in force at this seq: none, or one voided or replaced"
             ( ( sqlLoad
-                ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
-                    <> sqlText (runIdText run)
-                    <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
-                    <> sqlText (runIdText run)
-                    <> " order by id"
-                )
-                `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+                    ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
+                        <> sqlText (runIdText run)
+                        <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
+                        <> sqlText (runIdText run)
+                        <> " order by id"
+                    )
+                    `commented` "it lists the run's notes and artifacts, each by its seq and tier"
               )
                 :| [ storedLoad (EventRef run seq') `commented` "an instruction in force"
                    | seq' <- inForce

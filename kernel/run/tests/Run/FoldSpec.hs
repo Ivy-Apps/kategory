@@ -4017,7 +4017,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 )
             , -- An archived goal's move, whose own void alone leaves the older goal current.
 
-                (Leads Fleet, chained, 3)
+              (Leads Fleet, chained, 3)
             ]
         , let voids = printedVoids flow events target
         ]
@@ -4080,7 +4080,10 @@ userFacts = describe "the user's instructions and needs" $ do
                 ]
         size <- Gen.int (Range.linear 1 (10 - length first))
         (flow,)
-            <$> foldM (\events _ -> (events <>) . pure <$> genNext flow events) first [1 .. size]
+            <$> foldM
+                (\events _ -> (events <>) . pure <$> genNext flow events)
+                first
+                [1 .. size]
     {- A void of line 3 needs line 4 gone, and a void of 4 alone leaves goal 2
     archived and goal 1 current, so line 5 refuses. -}
     chained =
