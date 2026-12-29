@@ -13,8 +13,10 @@ import Facts.Notes.Data.Stored.Instruction (
     InstructionKind (AutonomousInstruction),
  )
 import Facts.Notes.Logic.Evolve (evolve)
-import Facts.Notes.Testlib.NotesGen (genNoteEvent, genNotes)
+import Facts.Notes.Testlib.NotesGen (genNoteEvent, genNotes, genSeq)
 import Hedgehog (cover, forAll, (===))
+import Hedgehog.Gen qualified as Gen
+import Shared.Testlib.Spelled (verbatim)
 import Test.Hspec (Spec, describe, it)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -75,21 +77,17 @@ spec = describe "the notes after an event" $ do
             === ((Nothing, Nothing) <$ replaced)
 
     it "mode: a line of the autonomous mode ends the mode's older one, and its tier"
-        . hedgehog $ do
-        before <- forAll genNotes
-        event <- forAll genNoteEvent
-        let after = evolve before logged event
-            older = case event of
-                Instructed instruction _ -> olderMode instruction before
-                ArtifactLogged {} -> []
-                Noted {} -> []
-                Retiered _ _ -> []
-                StopgapSet {} -> []
-                StopgapUnset _ _ -> []
-        cover 1 "an older mode ended" (not (null older))
-        [n | n <- older, Map.member n after.instructions || Map.member n after.tiers]
-            === []
+        . hedgehog
+        $ do
+            before <- forAll genNotes
+            replaces <- forAll (Gen.maybe genSeq)
+            let after = evolve before logged (Instructed mode replaces)
+                older = olderMode mode before
+            cover 10 "an older mode ended" (not (null older))
+            [n | n <- older, Map.member n after.instructions || Map.member n after.tiers]
+                === []
   where
+    mode = Instruction AutonomousInstruction (verbatim "go on") Nothing
     olderMode instruction notes =
         [ n
         | instruction.kind == AutonomousInstruction
