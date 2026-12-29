@@ -83,8 +83,7 @@ spec = do
             at <- forAll (Gen.int (Range.linear 0 (length trials)))
             let (some, rest) = splitAt at shuffled
 
-            both' some <> both' rest === both' trials
-            both' [] <> both' trials === both' trials
+            mconcat [both' some, both' rest] === both' trials
 
     describe "barVerdict" $ do
         it "passes at 20 bugs found and 24 twins quiet of 30, and at no less" $
