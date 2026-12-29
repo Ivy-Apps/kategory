@@ -55,6 +55,9 @@ module Processes.Handbacks.Api (
     Continuing,
     continuing,
     cover,
+
+    -- * Commands
+    failedPipe,
 ) where
 
 import Processes.Handbacks.Data.Derived.Attempt (
@@ -109,3 +112,4 @@ import Processes.Handbacks.Logic.TokenLine (
     tokenLine,
  )
 import Processes.Handbacks.Logic.Typing (typeHandback)
+import Processes.Handbacks.View.Lines (failedPipe)

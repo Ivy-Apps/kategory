@@ -97,12 +97,6 @@ import App.Ready qualified as Ready
 import App.Record (
     Option (..),
     Recording (..),
-    concernRaiseCommand,
-    failedPipe,
-    ownersDone,
-    recordGapCommand,
-    recordGone,
-    reviewPlanDone,
  )
 import App.Recorded qualified as Recorded
 import App.Render qualified as Render
@@ -256,6 +250,7 @@ import Facts.Gaps.Api (
     GapEvent (..),
     OpenRoot (..),
     Scored (..),
+    recordGapCommand,
  )
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
@@ -293,6 +288,7 @@ import Facts.Review.Api (
     Tiered (..),
     VerdictBlock (..),
     concernIdText,
+    concernRaiseCommand,
     decodePostPlan,
     exampleBlock,
     findingBlocks,
@@ -323,6 +319,7 @@ import Facts.Workgraph.Api (
     EpicMove (..),
     SliceMove (..),
     WorkgraphEvent (..),
+    recordGone,
     sliceEndingText,
     taskStateArgs,
  )
@@ -425,6 +422,7 @@ import Processes.Chief.View.PullState (pullStateText)
 import Processes.Chief.View.RenderActs qualified as ActsText (row)
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.RelayedAnswer qualified as RelayedAnswer
+import Processes.Handbacks.Api (failedPipe)
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..), refusalCase)
 import Processes.Handbacks.Logic.Attempt qualified as Attempt
 import Processes.Handbacks.Logic.Handback (
@@ -556,9 +554,11 @@ import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (
     failedHandback,
+    ownersDone,
     relayForm,
     reopenInit,
     resumeInit,
+    reviewPlanDone,
     reviveForm,
  )
 import Run.Commands qualified as Commands

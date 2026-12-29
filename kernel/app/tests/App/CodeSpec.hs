@@ -12,7 +12,7 @@ import App.Command (
     hatchOf,
     refusalCode,
  )
-import App.Record (Recording (Plain), ownersDone, reviewPlanDone)
+import App.Record (Recording (Plain))
 import App.Route (stateCommands)
 import App.Testlib.Continues (continues)
 import App.Testlib.SlotFill (fill)
@@ -71,6 +71,7 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Run.Commands (ownersDone, reviewPlanDone)
 import Run.Event (Event (OfReview))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))

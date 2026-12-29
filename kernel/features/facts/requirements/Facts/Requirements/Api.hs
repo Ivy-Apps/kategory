@@ -32,6 +32,10 @@ module Facts.Requirements.Api (
     statusLine,
     totality,
     verdictKey,
+
+    -- * Commands
+    requirementGroup,
+    requirementVerdict,
 ) where
 
 import Facts.Requirements.Data.Derived.Judged (Judged (rows, verdicts))
@@ -65,4 +69,5 @@ import Facts.Requirements.Logic.Grouping (
     requirementGroups,
  )
 import Facts.Requirements.Logic.Judge (judgedAgainst, totality, verdictKey)
+import Facts.Requirements.View.Command (requirementGroup, requirementVerdict)
 import Facts.Requirements.View.Lines (markdown, statusLine)

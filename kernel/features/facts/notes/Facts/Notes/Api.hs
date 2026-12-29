@@ -26,6 +26,9 @@ module Facts.Notes.Api (
     Refusal (..),
     decide,
     evolve,
+
+    -- * Refusal
+    ijsonRefusalText,
 ) where
 
 import Facts.Notes.Data.Derived.State (
@@ -49,3 +52,4 @@ import Facts.Notes.Data.Stored.Stopgap (
  )
 import Facts.Notes.Logic.Decide (decide)
 import Facts.Notes.Logic.Evolve (evolve)
+import Facts.Notes.View.Refusal (ijsonRefusalText)

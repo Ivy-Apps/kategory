@@ -142,6 +142,14 @@ module Facts.Workgraph.Api (
     taskRef,
     unmerged,
     unnamed,
+
+    -- * Commands
+    depsOf,
+    fixSliceAddUsage,
+    goneCommand,
+    recordGone,
+    sliceAddUsage,
+    taskNamed,
 ) where
 
 import Facts.Workgraph.Data.Derived.Epic (Epic, OpenEpic (..), ReadyEpic (..))
@@ -279,4 +287,11 @@ import Facts.Workgraph.Logic.Task (
     taskRef,
     unmerged,
     unnamed,
+ )
+import Facts.Workgraph.View.Command (depsOf, taskNamed)
+import Facts.Workgraph.View.Lines (
+    fixSliceAddUsage,
+    goneCommand,
+    recordGone,
+    sliceAddUsage,
  )

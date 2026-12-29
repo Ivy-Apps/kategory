@@ -103,6 +103,7 @@ import Facts.Questions.Api (
     answerCommand,
     forwardCommand,
  )
+import Facts.Workgraph.Api (goneCommand)
 import Facts.Workgraph.Api qualified as Task
 import Processes.Chief.Logic.Lineage (
     AtWork (..),
@@ -127,7 +128,6 @@ import Processes.Handover.Api (
  )
 import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (
-    goneCommand,
     reopenInit,
     resumeInit,
     tellToStop,

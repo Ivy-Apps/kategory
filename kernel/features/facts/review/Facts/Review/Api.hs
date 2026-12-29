@@ -484,6 +484,22 @@ module Facts.Review.Api (
     shortfallsOf,
     verdictOf,
     viewStage,
+
+    -- * Commands
+    attachNote,
+    causeOwnerCommand,
+    causeSettledCommand,
+    concernDropFlag,
+    concernRaiseCommand,
+    decisionOn,
+    decisionUsage,
+    noteOn,
+    settledDecision,
+    shardAddUsage,
+    shardDeferCommand,
+    shardDeferUsage,
+    shardDropCommand,
+    shardDropUsage,
 ) where
 
 import Facts.Review.Data.Derived.PostPlan (
@@ -910,6 +926,13 @@ import Facts.Review.Logic.Verifiers (
     verifierBriefPrefix,
     verifierKind,
  )
+import Facts.Review.View.Decision (
+    attachNote,
+    decisionOn,
+    decisionUsage,
+    noteOn,
+    settledDecision,
+ )
 import Facts.Review.View.Github (
     Earlier (finding, posted),
     FromPr (..),
@@ -927,6 +950,17 @@ import Facts.Review.View.Github (
     similarPrsBody,
     similarPrsQuery,
     threadOwner,
+ )
+import Facts.Review.View.Lines (
+    causeOwnerCommand,
+    causeSettledCommand,
+    concernDropFlag,
+    concernRaiseCommand,
+    shardAddUsage,
+    shardDeferCommand,
+    shardDeferUsage,
+    shardDropCommand,
+    shardDropUsage,
  )
 import Facts.Review.View.Packet (
     fencedCauses,

@@ -58,6 +58,7 @@ library shared
   hs-source-dirs:  shared
   exposed-modules:
     Shared.Arguments
+    Shared.ArgumentText
     Shared.Backoff
     Shared.Console
     Shared.Effects.Clock
@@ -365,6 +366,7 @@ library facts-gaps
     Facts.Gaps.Logic.Report
     Facts.Gaps.Logic.Similar
     Facts.Gaps.Logic.Status
+    Facts.Gaps.View.Lines
     Facts.Gaps.View.Report
     Facts.Gaps.View.Table
 
@@ -387,6 +389,7 @@ library facts-notes
     Facts.Notes.Data.Stored.Stopgap
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
+    Facts.Notes.View.Refusal
 
   build-depends:
     , aeson
@@ -455,6 +458,7 @@ library facts-requirements
     Facts.Requirements.Logic.Evolve
     Facts.Requirements.Logic.Grouping
     Facts.Requirements.Logic.Judge
+    Facts.Requirements.View.Command
     Facts.Requirements.View.Lines
 
   build-depends:
@@ -513,7 +517,9 @@ library facts-review
     Facts.Review.Logic.TestCode
     Facts.Review.Logic.Verification
     Facts.Review.Logic.Verifiers
+    Facts.Review.View.Decision
     Facts.Review.View.Github
+    Facts.Review.View.Lines
     Facts.Review.View.Packet
     Facts.Review.View.PostPlan
     Facts.Review.View.Render
@@ -570,6 +576,8 @@ library facts-workgraph
     Facts.Workgraph.Logic.Evolve
     Facts.Workgraph.Logic.Slice
     Facts.Workgraph.Logic.Task
+    Facts.Workgraph.View.Command
+    Facts.Workgraph.View.Lines
     Facts.Workgraph.View.Table
 
   build-depends:
@@ -785,6 +793,7 @@ library processes-handbacks
     Processes.Handbacks.Logic.Step
     Processes.Handbacks.Logic.TokenLine
     Processes.Handbacks.Logic.Typing
+    Processes.Handbacks.View.Lines
 
   build-depends:
     , containers

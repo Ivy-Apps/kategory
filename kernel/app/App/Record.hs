@@ -9,11 +9,8 @@ module App.Record (
     Arity (..),
     recordables,
     usageOf,
-    depsOf,
     recordCommand,
     recordFix,
-    recordGone,
-    failedPipe,
     Option (..),
     Starts (..),
     commandOption,
@@ -25,23 +22,6 @@ module App.Record (
     capRecords,
     capFixes,
     stopOption,
-    reviewPlanDone,
-    ownersDone,
-    triageDone,
-    decisionUsage,
-    sliceAddUsage,
-    fixSliceAddUsage,
-    shardAddUsage,
-    shardDropUsage,
-    shardDeferUsage,
-    shardDeferCommand,
-    concernRaiseCommand,
-    concernDropFlag,
-    shardDropCommand,
-    causeOwnerCommand,
-    causeSettledCommand,
-    gapSourceUsage,
-    recordGapCommand,
     fillWith,
     Args (..),
     option,
@@ -50,15 +30,12 @@ module App.Record (
 ) where
 
 import Control.Monad qualified as Monad
-import Data.Aeson.Key qualified as Key
 import Data.Bifunctor qualified as Bifunctor
-import Data.Char (ord)
 import Data.Either (partitionEithers)
 import Data.Foldable (find, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -85,10 +62,9 @@ import Facts.Gaps.Api (
     Evidence (..),
     GapArea (..),
     GapDraft (..),
-    GapText,
     gapKindText,
     gapSourceText,
-    gapTextText,
+    gapSourceUsage,
     parseGapText,
     severityText,
  )
@@ -97,39 +73,29 @@ import Facts.Notes.Api (
     Instruction (..),
     NoteEvent (..),
     StopgapAt (..),
+    ijsonRefusalText,
     instructionKindText,
     parseStopgapKey,
     stopgapKeyRule,
  )
 import Facts.Planning.Api (Outcome (..), Sing (..), parseCorrection)
 import Facts.Questions.Api (Need (..), QuestionEvent (..))
+import Facts.Requirements.Api (requirementGroup, requirementVerdict)
 import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
-    CategoryCase (..),
     ConcernId,
-    DecisionCase (..),
     Discard,
-    DropReason,
-    DropReasonCase (..),
     FindingId,
     Outcome (..),
     Sing (..),
     TierRefusal (..),
-    Undecided (..),
-    categoryCaseText,
-    concernIdText,
-    confidenceText,
-    decisionCaseText,
-    discarding,
-    dropReasonCaseText,
+    attachNote,
+    decisionOn,
     factSwitches,
-    parseConfidence,
-    parseSeverity,
-    parseUndecided,
-    severityName,
+    noteOn,
+    settledDecision,
     tierChoices,
     tieredBy,
-    undecidedText,
  )
 import Facts.Review.Api qualified as Finding
 import Facts.Workgraph.Api (
@@ -141,26 +107,29 @@ import Facts.Workgraph.Api (
     WorkgraphEvent (..),
     fanOuts,
     prStates,
+    taskNamed,
  )
-import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
-import Run.Commands (
-    failedCommand,
-    goneCommand,
- )
+import Run.Commands (reviewPlanDone, triageDone)
 import Run.Event (Event (..), tookIn)
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
 import Run.Strictness (Strictness (..), byHand)
+import Shared.ArgumentText (
+    because,
+    commitSha,
+    known,
+    oneLine,
+    seqOf,
+ )
 import Shared.FixLine (Slot (..), commented, slot, slotName)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (FileKind, parseUri, uriRule)
 import Shared.Stored.Artifact qualified as Artifact
-import Shared.Stored.FilePath qualified as Finding (parseLine, parsePath)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Fuel (Area, choices, parseByName, parseFuel)
-import Shared.Stored.IJson (IJsonRefusal (..), ijsonCap, parseIJson)
+import Shared.Stored.IJson (parseIJson)
 import Shared.Stored.Id (
     EventRef (..),
     RunId,
@@ -168,12 +137,9 @@ import Shared.Stored.Id (
     TaskRef,
     parseEventRef,
     parseRunId,
-    parseSeq,
-    runIdText,
  )
 import Shared.Stored.Problem (Problem)
 import Shared.Stored.RequirementId (RequirementId)
-import Shared.Stored.RequirementId qualified as Requirement (parseRequirementId)
 import Shared.Stored.StepArtifact (
     Branch (..),
     BreakdownTasks (..),
@@ -192,16 +158,10 @@ import Shared.Stored.StepArtifact (
     judgementText,
     nonBlankText,
     parseNamesOrNone,
-    parseNonBlank,
     parsePrUrl,
-    parseSha,
-    parseTaskId,
     prUrlRule,
-    shaRule,
-    shellWord,
  )
 import Shared.Stored.Text (flattened, parseVerbatim)
-import Shared.Stored.Words (tshow)
 
 {- | An event to record. Most carry the commit the worktree is at, which only
 the shell can read. A plan's event names its file: the shell registers it
@@ -418,75 +378,6 @@ fillWith value line =
         line
         [Text.replace (slotName s) v | s <- [minBound .. maxBound], Just v <- [value s]]
 
-{- | The fix that releases a child run whose agent is gone while its run
-does not say so: it ended without a hand-back, or its handover never
-reached the parent. The lead's @state record gone@, its why the agent's to
-fill.
--}
-recordGone :: RunId -> Text
-recordGone child =
-    goneCommand (runIdText child)
-        `commented` "if its agent is gone"
-
-{- | The fix that records a hook-tracked worker whose agent ended with no
-hand-back while no hook saw it end: this hand-back command, fed a FAILED
-line, its why the agent's to fill.
--}
-failedPipe :: Text -> Text
-failedPipe handback =
-    failedCommand handback
-        `commented` "if its agent ended with no hand-back and state next still counts it"
-
--- | @state slice add@ as the advice and a fix name it.
-sliceAddUsage :: Text
-sliceAddUsage = "state slice add <id> [--after <id>,...] \"<brief>\""
-
--- | @state slice add@ of a fix slice as the advice names it: a @--row@ or @--unmet@ at least.
-fixSliceAddUsage :: Text
-fixSliceAddUsage = "state slice add <id> [--row <label>]... [--unmet R<number>]... \"<brief>\""
-
--- | @state shard add@ as the advice names it.
-shardAddUsage :: Text
-shardAddUsage =
-    "state shard add <id> --title \"<title>\" --why \"<why>\" --assign <path>... [--context <path>]... [--port <path>]... [--tests]"
-
-shardDropUsage :: Text
-shardDropUsage = shardDropCommand "<id>"
-
-shardDeferUsage :: Text
-shardDeferUsage = shardDeferCommand "<path>"
-
--- | @state shard defer@ of a path, already a shell word or a slot, for a reason the agent gives.
-shardDeferCommand :: Text -> Text
-shardDeferCommand path = "state shard defer " <> path <> " --why " <> slot WhySlot
-
-{- | @state cause@ giving one cause, its id already a shell word or a slot,
-a lane's reviewer as its owner.
--}
-causeOwnerCommand :: Text -> Text
-causeOwnerCommand cid = "state cause " <> cid <> " --owner " <> slot LaneSlot
-
--- | @state cause@ settling one cause, its id already a shell word or a slot, for a reason the agent gives.
-causeSettledCommand :: Text -> Text
-causeSettledCommand cid = "state cause " <> cid <> " --settled --why " <> slot WhySlot
-
--- | @state shard drop@ of one shard, its id already a shell word or a slot.
-shardDropCommand :: Text -> Text
-shardDropCommand = ("state shard drop " <>)
-
-{- | @state concern raise@ of one concern, its id already a shell word or a
-slot: the findings its text holds on stdin, as finding blocks a reviewer
-writes under @## Findings@.
--}
-concernRaiseCommand :: Text -> Text
-concernRaiseCommand cid = "state concern raise " <> cid <> " < " <> slot PathSlot
-
-{- | The @--decide@ flag of @triage.done@ that drops one concern, its id and
-reason already shell words or slots: a concern is never kept, only raised.
--}
-concernDropFlag :: Text -> Text -> Text
-concernDropFlag cid reason = "--decide " <> cid <> "=dropped:" <> reason
-
 {- | What the run may record at a used-up budget of the step at this state:
 the ways out of its loop, then as its 'AtCap' says - nothing more, a stop,
 or an @extend@ (with the step's own outcomes when no way leaves).
@@ -523,137 +414,6 @@ stopOption word =
     commandOption
         ("state stop rounds " <> word WhySlot)
         "stops the run: the budget is used up"
-
--- | The event that records a review's tier and requirement groups.
-reviewPlanDone :: EventName
-reviewPlanDone = builtEvent ReviewPlanS (uncurry ReviewPlanDone)
-
--- | The event that ends a pr-review's owners step.
-ownersDone :: EventName
-ownersDone = builtEvent Owners (\() -> OwnersDone)
-
--- | The event that records the lead's decision on each finding and the verdicts.
-triageDone :: EventName
-triageDone = builtEvent TriageS TriageDone
-
-{- | A decision as @--decide@ takes it after the @=@, every form, one part a
-line so each fits an advice line: @<decision>@, then each category's, the
-proof word's and each reason's. The triage advice lists them and a refusal
-spells them.
--}
-decisionUsage :: [Text]
-decisionUsage =
-    [ "<decision>: " <> Text.intercalate "|" (map decisionForm [minBound .. maxBound])
-    , "<category>: " <> Text.intercalate "|" (map categoryForm [minBound .. maxBound])
-    , "<proof>: " <> choices confidenceText
-    , "<reason>: "
-        <> Text.intercalate "|" (map dropForm [minBound .. maxBound])
-        <> ", "
-        <> Text.intercalate
-            " and "
-            [dropReasonCaseText r | r <- [minBound .. maxBound], not (discarding r)]
-        <> " only on an earlier round's finding"
-    ]
-  where
-    decisionForm decision =
-        decisionCaseText decision <> ":" <> case decision of
-            KeptCase -> "<" <> choices severityName <> ">:<category>"
-            DroppedCase -> "<reason>"
-
--- | A category as a keep takes it after its severity: @bug:<proof>@.
-categoryForm :: CategoryCase -> Text
-categoryForm category =
-    categoryCaseText category <> case category of
-        BugCase -> proof
-        SecurityCase -> proof <> "[:CWE-<number>]"
-        DataIntegrityCase -> proof
-        RequirementCase -> ":R<number>"
-        PerformanceCase -> ""
-        DesignCase -> ""
-        RuleCase -> ":<path>"
-        TestsCase -> ""
-        OtherCase -> ""
-  where
-    proof = ":<proof>"
-
--- | A drop reason as a drop takes it after @dropped:@: @false_positive:<path>:<line>@.
-dropForm :: DropReasonCase -> Text
-dropForm reason =
-    dropReasonCaseText reason <> case reason of
-        DuplicateCase -> ":<finding-id>"
-        FalsePositiveCase -> ":<path>:<line>"
-        OutsideDiffCase -> ""
-        DisputedCase -> ":<text>"
-        FixedCase -> ""
-        RefutedCase -> ""
-
-{- | A decision as @--decide@ takes it after the @=@, or 'Nothing'. The
-reason's own text may hold colons: a dispute's is the rest whole.
--}
-parseDecision :: Text -> Maybe Finding.Decision
-parseDecision raw =
-    caseNamed decisionCaseText raw >>= \(decision, rest) -> case decision of
-        KeptCase -> do
-            (severity, category) <- Text.breakOn ":" <$> Text.stripPrefix ":" rest
-            Finding.Kept
-                <$> parseSeverity severity
-                <*> (Text.stripPrefix ":" category >>= parseCategory)
-        DroppedCase -> Finding.Dropped <$> (Text.stripPrefix ":" rest >>= parseDropReason)
-
--- | A category as a keep takes it after its severity: @bug:potential@.
-parseCategory :: Text -> Maybe Finding.Category
-parseCategory raw =
-    caseNamed categoryCaseText raw >>= \(category, rest) -> case category of
-        BugCase -> Finding.Bug <$> (parseConfidence =<< Text.stripPrefix ":" rest)
-        SecurityCase -> do
-            (level, cwe) <- Text.breakOn ":" <$> Text.stripPrefix ":" rest
-            Finding.Security
-                <$> parseConfidence level
-                <*> if Text.null cwe
-                    then Just Nothing
-                    else Just <$> (Text.stripPrefix ":" cwe >>= Finding.parseCweId)
-        DataIntegrityCase ->
-            Finding.DataIntegrity <$> (parseConfidence =<< Text.stripPrefix ":" rest)
-        RequirementCase ->
-            Finding.Requirement
-                <$> (Requirement.parseRequirementId =<< Text.stripPrefix ":" rest)
-        PerformanceCase -> Finding.Performance <$ noData rest
-        DesignCase -> Finding.Design <$ noData rest
-        RuleCase -> Finding.Rule <$> (Finding.parsePath =<< Text.stripPrefix ":" rest)
-        TestsCase -> Finding.Tests <$ noData rest
-        OtherCase -> Finding.Other <$ noData rest
-
--- | A drop reason as it follows @dropped:@.
-parseDropReason :: Text -> Maybe DropReason
-parseDropReason raw =
-    caseNamed dropReasonCaseText raw >>= \(reason, rest) -> case reason of
-        DuplicateCase ->
-            discarded
-                (Finding.Duplicate <$> (Finding.parseFindingId =<< Text.stripPrefix ":" rest))
-        FalsePositiveCase -> discarded $ do
-            (path, line) <- Text.breakOn ":" <$> Text.stripPrefix ":" rest
-            Finding.FalsePositive
-                <$> Finding.parsePath path
-                <*> (Text.stripPrefix ":" line >>= Finding.parseLine)
-        OutsideDiffCase -> discarded (Finding.OutsideDiff <$ noData rest)
-        DisputedCase ->
-            discarded (Finding.Disputed <$> (parseNonBlank =<< Text.stripPrefix ":" rest))
-        FixedCase -> Finding.Fixed <$ noData rest
-        RefutedCase -> Finding.Refuted <$ noData rest
-  where
-    discarded = fmap (\why -> Finding.Discarded (Finding.Discard why Nothing))
-
-{- | A form's case, named before its first colon, and the rest after the
-name: empty, or a colon and the case's data.
--}
-caseNamed :: (Bounded a, Enum a) => (a -> Text) -> Text -> Maybe (a, Text)
-caseNamed name raw =
-    let (word, rest) = Text.breakOn ":" raw
-     in (,rest) <$> parseByName name word
-
--- | A case that takes no data has nothing after its name.
-noData :: Text -> Maybe ()
-noData = Monad.guard . Text.null
 
 -- | The user's yes to one more interview round, and why.
 extend :: Recordable
@@ -1002,113 +762,13 @@ recordables =
                     decided <- traverse decisionOn (options "decide" a)
                     annotated <-
                         Monad.foldM attachNote decided =<< traverse noteOn (options "note" a)
-                    (findings, concerns) <- partitionEithers <$> traverse settled annotated
+                    (findings, concerns) <- partitionEithers <$> traverse settledDecision annotated
                     verdicts <- traverse requirementVerdict (options "verdict" a)
                     Right (Triaging findings concerns verdicts (tookIn a.scope . TriageDone))
                 _ -> Left "decisions, notes and verdicts are options"
     url noun filled s done = outcome (builtEvent s done) (slotName filled) [filled] [] $ \a -> case a.positional of
         [raw] -> Right (Plain (tookIn a.scope (done (Url raw))))
         _ -> Left noun
-
--- | A group's requirement ids, joined by commas.
-requirementGroup :: Text -> Either Text (NonEmpty RequirementId)
-requirementGroup raw =
-    traverse
-        (known "requirement id" Requirement.parseRequirementId)
-        (Text.splitOn "," raw)
-        >>= maybe (Left "a requirement group names one id at least") Right
-            . NonEmpty.nonEmpty
-
--- | @R1=met@, as @--verdict@ takes it.
-requirementVerdict :: Text -> Either Text (RequirementId, Judgement)
-requirementVerdict raw = case Text.breakOn "=" raw of
-    (requirement, judgement)
-        | Just rid <- Requirement.parseRequirementId requirement
-        , Just j <- Text.stripPrefix "=" judgement ->
-            (rid,) <$> known "verdict" (parseByName judgementText) j
-    _ -> Left (raw <> " is not R<number>=<verdict>")
-
-{- | A finding's or a concern's decision. A wrong one is refused with every
-form, the lines the triage advice lists.
--}
-decisionOn :: Text -> Either Text (Undecided, Finding.Decision)
-decisionOn raw = case Text.breakOn "=" raw of
-    (undecided, decision)
-        | Just target <- parseUndecided undecided
-        , Just call <- Text.stripPrefix "=" decision ->
-            maybe
-                (Left (Text.intercalate "; " ((call <> " is not a <decision>") : decisionUsage)))
-                (Right . (target,))
-                (parseDecision call)
-    _ -> Left (raw <> " is not <finding-id>=<decision>")
-
-noteOn :: Text -> Either Text (Undecided, NonBlank)
-noteOn raw = case Text.breakOn "=" raw of
-    (undecided, text)
-        | Just target <- parseUndecided undecided
-        , Just note <- parseNonBlank =<< Text.stripPrefix "=" text ->
-            Right (target, note)
-    _ -> Left (raw <> " is not <finding-id>=<why>, the why one non-blank line")
-
--- | The note joins each discard of its id in this call, which has none yet: one note per id.
-attachNote ::
-    [(Undecided, Finding.Decision)] ->
-    (Undecided, NonBlank) ->
-    Either Text [(Undecided, Finding.Decision)]
-attachNote decided (target, note) =
-    case [ discard
-         | (on, Finding.Dropped (Finding.Discarded discard)) <- decided
-         , on == target
-         ] of
-        [] ->
-            Left
-                ( undecidedText target
-                    <> " is not discarded in this call: a --note goes with --decide "
-                    <> undecidedText target
-                    <> "=dropped:<reason>, one of "
-                    <> discardForms
-                )
-        discards
-            | any (isJust . (.note)) discards ->
-                Left (undecidedText target <> " has a --note already: one per id")
-            | otherwise ->
-                Right [(on, if on == target then noted d else d) | (on, d) <- decided]
-  where
-    noted = \case
-        Finding.Dropped (Finding.Discarded discard) ->
-            Finding.Dropped (Finding.Discarded (Finding.Discard discard.reason (Just note)))
-        Finding.Dropped Finding.Fixed -> Finding.Dropped Finding.Fixed
-        Finding.Dropped Finding.Refuted -> Finding.Dropped Finding.Refuted
-        Finding.Kept severity category -> Finding.Kept severity category
-
--- | A finding's decision, or the discard a concern is dropped with: a concern is never kept.
-settled ::
-    (Undecided, Finding.Decision) ->
-    Either Text (Either (FindingId, Finding.Decision) (ConcernId, Discard))
-settled (target, decision) = case target of
-    OnFinding fid -> Right (Left (fid, decision))
-    OnConcern cid -> case Finding.parseNewDecision decision of
-        Just (Finding.Reject discard) -> Right (Right (cid, discard))
-        Just (Finding.KeepNew _ _) -> Left (concernOnly cid)
-        Nothing -> Left (concernOnly cid)
-  where
-    concernOnly cid =
-        concernIdText cid
-            <> " is a concern: raise findings from it with state concern raise, or drop it with "
-            <> concernDropFlag (concernIdText cid) "<reason>"
-            <> ", one of "
-            <> discardForms
-
--- | Every reason that discards, as a drop takes it.
-discardForms :: Text
-discardForms = Text.intercalate "|" [dropForm r | r <- [minBound .. maxBound], discarding r]
-
--- | The value this parser takes, or that there is no such one.
-known :: Text -> (Text -> Maybe a) -> Text -> Either Text a
-known what parse raw = maybe (Left ("no " <> what <> " " <> raw)) Right (parse raw)
-
-commitSha :: Text -> Either Text Sha
-commitSha raw = maybe (Left (raw <> " is not " <> shaRule)) Right (parseSha raw)
 
 childRun :: Text -> Either Text RunId
 childRun raw = maybe (Left (raw <> " is no run id")) Right (parseRunId raw)
@@ -1153,28 +813,6 @@ draftOf words' a = do
         (Just ref, _) -> Right (OfEvent ref)
         (Nothing, Just uri) -> Right (OfUrl uri)
         (Nothing, Nothing) -> Left (raw <> " is no <run>:<seq>, nor " <> uriRule)
-
--- | The value @--source@ takes on a gap.
-gapSourceUsage :: Text
-gapSourceUsage = "<" <> choices gapSourceText <> ">"
-
--- | @state record gap@ of this text, its source, kind and severity slots the agent fills.
-recordGapCommand :: GapText -> Text
-recordGapCommand text =
-    "state record gap --source "
-        <> gapSourceUsage
-        <> " --kind <kind> --severity <severity> "
-        <> shellWord (gapTextText text)
-
--- | @--after@: the tasks a task waits on, or @none@ ('parseNamesOrNone').
-depsOf :: Text -> Either Text (Set TaskId)
-depsOf =
-    parseNamesOrNone
-        (taskNamed "a dependency's task id, as --after t1,t2 or --after none")
-
--- | A task id a flag names, or the given error.
-taskNamed :: Text -> Text -> Either Text TaskId
-taskNamed missing = maybe (Left missing) Right . parseTaskId
 
 {- | @user_needed "<text>"@: what the user must do by hand, the tasks it
 holds up, a repeat counted once, and where to do it.
@@ -1245,50 +883,11 @@ stopgap =
     keyOf raw =
         maybe (Left (raw <> " is not " <> stopgapKeyRule)) Right (parseStopgapKey raw)
 
--- | Why a stopgap's value is refused, and what to do instead.
-ijsonRefusalText :: IJsonRefusal -> Text
-ijsonRefusalText = \case
-    NotJson why -> "the value is no JSON text, or holds a lone surrogate: " <> Text.strip why
-    RepeatedKey key -> "an object repeats the key " <> Key.toText key <> ": keep one"
-    BigInteger _ ->
-        "an integer past 2^53-1, which not every JSON reader reads exactly: quote it as a string"
-    OutOfRange _ -> "a number past a double's range: quote it as a string"
-    Noncharacter c ->
-        "a key or string holds the noncharacter U+"
-            <> (Text.justifyRight 4 '0' . Text.toUpper . Text.pack $ showHex (ord c) "")
-            <> ", which I-JSON forbids: drop it"
-    TopLevelNull ->
-        "the value is null: to clear the key, state record stopgap <key> --unset --reason "
-            <> slotName WhySlot
-    OverCap octets ->
-        "the value takes "
-            <> tshow octets
-            <> " octets, past the cap of "
-            <> tshow ijsonCap
-            <> ": keep a stopgap small"
-
--- | A line's seq in the run's log.
-seqOf :: Text -> Either Text Natural
-seqOf raw =
-    maybe
-        (Left (raw <> " is no seq: a line's number in the log"))
-        Right
-        (parseSeq raw)
-
-oneLine :: Text -> Text -> Either Text NonBlank
-oneLine what = maybe (Left (what <> ", one line")) Right . parseNonBlank
-
 -- | Refuses any of these flags: they belong to another form of the event, named.
 without :: [Text] -> Text -> Args -> Either Text ()
 without names form a = traverse_ misplaced (find (`switched` a) names)
   where
     misplaced name = Left ("--" <> name <> " has no place in " <> form)
-
--- | The reason a lead gives, its words joined back.
-because :: [Text] -> Either Text Text
-because = \case
-    [] -> Left "why"
-    why -> Right (Text.unwords why)
 
 {- | The scope the event's step sits in, from its qualified name, then
 positionals and @--name value@ options, the only kind of flag there is.

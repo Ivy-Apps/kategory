@@ -1,6 +1,7 @@
--- | The command lines a fix or an advice names: each form once, with a slot for what only the agent knows.
+{- | The command lines a fix or an advice names: each form once, with a slot for
+what only the agent knows. Also the events of a review a rule and its fix name.
+-}
 module Run.Commands (
-    goneCommand,
     voidCommand,
     resumeInit,
     reopenInit,
@@ -15,20 +16,21 @@ module Run.Commands (
     questionInRun,
     relayForm,
     relayOtherForm,
+    reviewPlanDone,
+    ownersDone,
+    triageDone,
 ) where
 
 import Data.Text (Text)
 import Data.Time (NominalDiffTime)
+import Engine.Graph.Step (EventName, builtEvent)
+import Facts.Review.Api (Outcome (..), Sing (..))
 import Run.Strictness (Strictness (..))
 import Shared.FixLine (Slot (..), commented, slot, slotName)
 import Shared.Show (spanText)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (shellWord)
-
--- | @state record gone@ for this child run, its why a slot.
-goneCommand :: Text -> Text
-goneCommand child = "state record gone " <> child <> " " <> slot WhySlot
 
 -- | @state void@ of the line with this seq, its why a slot.
 voidCommand :: Text -> Text
@@ -130,3 +132,15 @@ failedHandback = \case
 -- | A FAILED line, its why a slot, piped into this hand-back command.
 failedCommand :: Text -> Text
 failedCommand handback = "echo FAILED " <> slot WhySlot <> " | " <> handback
+
+-- | The event that records a review's tier and requirement groups.
+reviewPlanDone :: EventName
+reviewPlanDone = builtEvent ReviewPlanS (uncurry ReviewPlanDone)
+
+-- | The event that ends a pr-review's owners step.
+ownersDone :: EventName
+ownersDone = builtEvent Owners (\() -> OwnersDone)
+
+-- | The event that records the lead's decision on each finding and the verdicts.
+triageDone :: EventName
+triageDone = builtEvent TriageS TriageDone

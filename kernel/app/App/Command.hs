@@ -67,25 +67,13 @@ import App.Record (
     Recordable (..),
     Recording (..),
     capFixes,
-    causeOwnerCommand,
-    causeSettledCommand,
-    concernDropFlag,
-    concernRaiseCommand,
-    depsOf,
     extend,
     extendOption,
-    failedPipe,
-    gapSourceUsage,
     recordCommand,
     recordFix,
-    recordGone,
     recordables,
-    reviewPlanDone,
-    shardDeferCommand,
-    shardDropCommand,
     spawnChildOption,
     stopOption,
-    triageDone,
     usageOf,
  )
 import App.Render (FuelRole, fuelRoleName, fuelRoles)
@@ -165,7 +153,11 @@ import Engine.Store.Query (
 import Facts.Feedback.Api (FeedbackEvent (FedBack))
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Feedback.Api qualified as Feedback
-import Facts.Gaps.Api (GapChange, GapMove)
+import Facts.Gaps.Api (
+    GapChange,
+    GapMove,
+    gapSourceUsage,
+ )
 import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
@@ -210,13 +202,19 @@ import Facts.Review.Api (
     Tiered (..),
     Undecided (..),
     VerifierGroup,
+    causeOwnerCommand,
+    causeSettledCommand,
+    concernDropFlag,
     concernIdText,
+    concernRaiseCommand,
     factSwitches,
     findingIdText,
     locationText,
     parseConcernId,
     parseSlot,
     pathFromTop,
+    shardDeferCommand,
+    shardDropCommand,
     slotText,
     tierChoices,
     tieredBy,
@@ -236,6 +234,8 @@ import Facts.Workgraph.Api (
     SliceMove (..),
     TaskState (Kept),
     WorkgraphEvent (SliceDropped, TaskDropped),
+    depsOf,
+    recordGone,
     taskStateArgs,
  )
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
@@ -281,6 +281,7 @@ import Processes.Chief.Logic.Waiting qualified as Waiting
 import Processes.Chief.View.Inbox qualified as Inbox (help)
 import Processes.Chief.View.Open qualified as Open (help)
 import Processes.Chief.View.RenderActs qualified as Acts (help)
+import Processes.Handbacks.Api (failedPipe)
 import Processes.Handover.Api (
     EndWait,
     endWaitName,
@@ -305,6 +306,8 @@ import Run.Commands (
     relayOtherForm,
     reopenInit,
     resumeInit,
+    reviewPlanDone,
+    triageDone,
     voidCommand,
  )
 import Run.Event (

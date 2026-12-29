@@ -67,6 +67,10 @@ module Facts.Gaps.Api (
     OpenRoot (..),
     Scored (..),
     similar,
+
+    -- * Commands
+    gapSourceUsage,
+    recordGapCommand,
 ) where
 
 import Facts.Gaps.Data.Derived.Cluster (LinkDecision (..), LinkRefusal (..))
@@ -122,3 +126,4 @@ import Facts.Gaps.Logic.Line (
 import Facts.Gaps.Logic.Report (ofRepo, schemaName)
 import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..), similar)
 import Facts.Gaps.Logic.Status (isOpen, statusGapChange)
+import Facts.Gaps.View.Lines (gapSourceUsage, recordGapCommand)
