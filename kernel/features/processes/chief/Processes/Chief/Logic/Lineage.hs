@@ -808,6 +808,10 @@ PR be merged, so any doubt says no:
 
 - The child acted, or a session bound it. Its log and its lead's share no seq,
   only a clock, so 'ts' tells, and a tie counts as since.
+- A command on the child was refused: its agent may be alive and get nothing
+  else logged. Another run's command on a line of the child, such as a gap it
+  moves, may be the one refused: that holds the PR too, the safe side. Not every
+  act counts, as chief's own close of the child would hold the PR for good.
 - Its lead sent an agent that is still open. One that resumes the child in the
   session that led it logs nothing there, and the span names no run, so any counts.
 
@@ -819,32 +823,69 @@ isGone leadKept open child = case releaseOf child.state.run leadKept of
     Nothing -> False
     Just release ->
         not
-            ( any (\line -> goesOn line && line.ts >= release.ts) child.logged
+            ( any ((>= release.ts) . (.ts)) (filter goesOn (toList child.logged) <> refusals)
                 || any ((>= release.ts) . (.ts)) (latestClaim child.logged)
                 || any (sentAfter release) open
             )
   where
+    refusals =
+        [ line
+        | line <- toList child.logged
+        , line.source == Cli
+        , OfEngine (Refused _) <- [line.event]
+        ]
     sentAfter release = \case
         SpanChild (SpanId sent) -> sent > release.seq
         RunChild _ -> False
 
 {- | The line by which the lead released the child's agent, when it is the lead's
-newest word on the child. After a handover a successor comes, so that is none.
+newest word on the child.
 -}
 releaseOf :: RunId -> [Envelope] -> Maybe Envelope
 releaseOf child leadKept = do
-    newest <- find (tellsOf . (.event)) (reverse leadKept)
-    case newest.event of
-        OfWorkgraph (Gone _ cause) -> case cause of
-            Released _ -> Just newest
-            HandoverBy _ -> Nothing
-        _ -> Nothing
-  where
-    tellsOf = \case
-        OfWorkgraph (Gone named _) -> named == child
-        OfWorkgraph (Resumed named _) -> named == child
-        OfWorkgraph (HandedBack named _ _) -> named == child
-        _ -> False
+    (newest, word) <-
+        lastMaybe
+            [ (line, word)
+            | line <- leadKept
+            , OfWorkgraph event <- [line.event]
+            , Just (named, word) <- [wordOn event]
+            , named == child
+            ]
+    case word of
+        LetGo -> Just newest
+        Expected -> Nothing
+
+-- | What a lead's line says of the agent on a child run.
+data LeadWord
+    = -- | It is gone, and no other is on its way.
+      LetGo
+    | -- | It worked until this line, or it or a successor works after it.
+      Expected
+
+-- | The child run whose agent the event tells of, and what it says.
+wordOn :: WorkgraphEvent -> Maybe (RunId, LeadWord)
+wordOn = \case
+    Gone child cause -> case cause of
+        Released _ -> Just (child, LetGo)
+        HandoverBy _ -> Just (child, Expected)
+    Resumed child _ -> Just (child, Expected)
+    HandedBack child _ _ -> Just (child, Expected)
+    Spawning _ -> Nothing
+    -- The child's first line in this log, so never the newest after a 'Gone'.
+    Spawned _ -> Nothing
+    TaskMoved _ _ -> Nothing
+    Held _ _ -> Nothing
+    ActedOn _ _ -> Nothing
+    TaskAdded _ _ -> Nothing
+    TaskChanged _ _ -> Nothing
+    TaskDropped _ -> Nothing
+    EpicMoved _ _ -> Nothing
+    TaskHead _ _ -> Nothing
+    TaskBaseChanged {} -> Nothing
+    SliceAdded _ -> Nothing
+    SliceChanged _ -> Nothing
+    SliceDropped _ -> Nothing
+    SliceMoved _ _ -> Nothing
 
 {- | The spans whose agents went with their session: it ended after it started
 them, though it may be resumed since, or it is not the one that leads the run
