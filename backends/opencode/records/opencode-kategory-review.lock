@@ -1,0 +1,547 @@
+{
+  "contexts": {
+    "lead/headless": [
+      "lead/headless",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool skill",
+      "lead/headless tool spawn_agents",
+      "lead/headless tool subagent",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch",
+      "lead/headless tool write"
+    ],
+    "lead/headless/engineer": [
+      "lead/headless/engineer",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool spawn_agents",
+      "lead/headless tool subagent",
+      "lead/headless tool write"
+    ],
+    "lead/headless/review-lead": [
+      "lead/headless/engineer",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool spawn_agents",
+      "lead/headless tool subagent"
+    ],
+    "role/align-plan": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/blockers-reviewer": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/category-theorist": [
+      "role/align-plan",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch",
+      "lead/headless tool write"
+    ],
+    "role/checker": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/ci-fixer": [
+      "role/align-plan",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool write"
+    ],
+    "role/data-model-reviewer": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/engineer": [
+      "role/engineer",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool spawn_agents",
+      "lead/headless tool subagent",
+      "lead/headless tool write"
+    ],
+    "role/fixer": [
+      "role/align-plan",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool write"
+    ],
+    "role/generalizer": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch"
+    ],
+    "role/house-rules-reviewer": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/implementer": [
+      "role/align-plan",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool write"
+    ],
+    "role/pr-describer": [
+      "role/align-plan",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool write"
+    ],
+    "role/pr-simplifier": [
+      "role/align-plan",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool write"
+    ],
+    "role/pr-visualizer": [
+      "role/align-plan",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool write"
+    ],
+    "role/qa-evidence": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/qa-planner": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch"
+    ],
+    "role/qa-runner": [
+      "role/align-plan",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch",
+      "lead/headless tool write"
+    ],
+    "role/refactorer": [
+      "role/align-plan",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool write"
+    ],
+    "role/regressions-reviewer": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/requirement-reviewer": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/researcher": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch"
+    ],
+    "role/review-lead": [
+      "role/review-lead",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool spawn_agents",
+      "lead/headless tool subagent"
+    ],
+    "role/reviewer": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/second-opinion": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read"
+    ],
+    "role/simplify-plan": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch"
+    ],
+    "role/skeptic": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch"
+    ],
+    "role/skill-dry-run": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/spike": [
+      "role/align-plan",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch",
+      "lead/headless tool write"
+    ],
+    "role/standards-plan": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch"
+    ],
+    "role/tenx-audit": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/tests-reviewer": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "role/verifier": [
+      "role/align-plan",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell"
+    ],
+    "skill/architect": [
+      "skill/architect",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool skill",
+      "lead/headless tool spawn_agents",
+      "lead/headless tool subagent",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch",
+      "lead/headless tool write"
+    ],
+    "skill/engineer": [
+      "skill/engineer",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool skill",
+      "lead/headless tool spawn_agents",
+      "lead/headless tool subagent",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch",
+      "lead/headless tool write"
+    ],
+    "skill/pr-description": [
+      "skill/pr-description",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool skill",
+      "lead/headless tool spawn_agents",
+      "lead/headless tool subagent",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch",
+      "lead/headless tool write"
+    ],
+    "skill/presenting": [
+      "skill/presenting",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool skill",
+      "lead/headless tool spawn_agents",
+      "lead/headless tool subagent",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch",
+      "lead/headless tool write"
+    ],
+    "skill/qa": [
+      "skill/qa",
+      "lead/headless tool edit",
+      "lead/headless tool glob",
+      "lead/headless tool grep",
+      "lead/headless tool read",
+      "lead/headless tool shell",
+      "lead/headless tool skill",
+      "lead/headless tool spawn_agents",
+      "lead/headless tool subagent",
+      "lead/headless tool webfetch",
+      "lead/headless tool websearch",
+      "lead/headless tool write"
+    ]
+  },
+  "flavors": {
+    "opencode-kategory-review": {
+      "contexts": [
+        "lead/headless",
+        "lead/headless/engineer",
+        "lead/headless/review-lead",
+        "role/align-plan",
+        "role/blockers-reviewer",
+        "role/category-theorist",
+        "role/checker",
+        "role/ci-fixer",
+        "role/data-model-reviewer",
+        "role/engineer",
+        "role/fixer",
+        "role/generalizer",
+        "role/house-rules-reviewer",
+        "role/implementer",
+        "role/pr-describer",
+        "role/pr-simplifier",
+        "role/pr-visualizer",
+        "role/qa-evidence",
+        "role/qa-planner",
+        "role/qa-runner",
+        "role/refactorer",
+        "role/regressions-reviewer",
+        "role/requirement-reviewer",
+        "role/researcher",
+        "role/review-lead",
+        "role/reviewer",
+        "role/second-opinion",
+        "role/simplify-plan",
+        "role/skeptic",
+        "role/skill-dry-run",
+        "role/spike",
+        "role/standards-plan",
+        "role/tenx-audit",
+        "role/tests-reviewer",
+        "role/verifier",
+        "skill/architect",
+        "skill/engineer",
+        "skill/pr-description",
+        "skill/presenting",
+        "skill/qa"
+      ],
+      "everyAgent": [],
+      "files": []
+    }
+  },
+  "texts": {
+    "lead/headless": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2149, "d9fcbd9d1a7f"],
+      ["user message: (start)", 7, "762a124a490f"]
+    ],
+    "lead/headless tool edit": [
+      ["tool description: (start)", 950, "2d71b0c3a25d"],
+      ["tool schema: (start)", 506, "0f4a3beb0cd6"]
+    ],
+    "lead/headless tool glob": [
+      ["tool description: (start)", 77, "e31392c5c846"],
+      ["tool schema: (start)", 490, "8c881f9a9f22"]
+    ],
+    "lead/headless tool grep": [
+      ["tool description: (start)", 255, "7f673e0439d3"],
+      ["tool schema: (start)", 888, "327a857d1af0"]
+    ],
+    "lead/headless tool read": [
+      ["tool description: (start)", 436, "f32b56eed9b5"],
+      ["tool schema: (start)", 406, "a4306e7a4341"]
+    ],
+    "lead/headless tool shell": [
+      ["tool description: (start)", 600, "b8b2953bfbd9"],
+      ["tool schema: (start)", 1017, "57b18e1d098e"]
+    ],
+    "lead/headless tool skill": [
+      ["tool description: (start)", 220, "54cd97d5d528"],
+      ["tool schema: (start)", 192, "0f797af54d65"]
+    ],
+    "lead/headless tool spawn_agents": [
+      ["tool description: (start)", 383, "94fb8070dc36"],
+      ["tool schema: (start)", 277, "0c12a41ad551"]
+    ],
+    "lead/headless tool subagent": [
+      ["tool description: (start)", 730, "583ab358495e"],
+      ["tool schema: (start)", 1130, "e243bffcf2b6"]
+    ],
+    "lead/headless tool webfetch": [
+      ["tool description: (start)", 287, "b958b70f4a4e"],
+      ["tool schema: (start)", 422, "28d19e70a0bf"]
+    ],
+    "lead/headless tool websearch": [
+      ["tool description: (start)", 218, "0734d6f02b7a"],
+      ["tool schema: (start)", 140, "3077c725c48a"]
+    ],
+    "lead/headless tool write": [
+      ["tool description: (start)", 232, "95008cb3f8ec"],
+      ["tool schema: (start)", 234, "7a4a81bfc4c2"]
+    ],
+    "lead/headless/engineer": [
+      ["system: (start)", 7, "18f537698c8b"],
+      ["system: Your Model", 487, "bd7c36b52a8c"],
+      ["user message: (start)", 7, "762a124a490f"]
+    ],
+    "role/align-plan": [
+      ["system: (start)", 7, "18f537698c8b"],
+      ["system: Your Model", 483, "40810f82c8fd"],
+      ["user message: (start)", 54, "9420b63812c7"]
+    ],
+    "role/engineer": [
+      ["system: (start)", 7, "18f537698c8b"],
+      ["system: Your Model", 489, "1e0474b5d127"],
+      ["user message: (start)", 54, "9420b63812c7"]
+    ],
+    "role/review-lead": [
+      ["system: (start)", 7, "18f537698c8b"],
+      ["system: Your Model", 479, "36293e24bbef"],
+      ["user message: (start)", 54, "9420b63812c7"]
+    ],
+    "skill/architect": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2149, "d9fcbd9d1a7f"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 33, "be5be9c19938"],
+      ["tool message: Skill: architect", 388, "0489df07692c"]
+    ],
+    "skill/engineer": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2149, "d9fcbd9d1a7f"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 32, "9d69d4a02789"],
+      ["tool message: Skill: engineer", 446, "e21cc4a22f60"]
+    ],
+    "skill/pr-description": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2149, "d9fcbd9d1a7f"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 38, "adad6705a57f"],
+      ["tool message: Skill: pr-description", 265, "7dd36247d160"]
+    ],
+    "skill/presenting": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2149, "d9fcbd9d1a7f"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 34, "c6b79cbaf051"],
+      ["tool message: Skill: presenting", 316, "5ff61cc21b75"]
+    ],
+    "skill/qa": [
+      ["system: (start)", 139, "ffcb413e5319"],
+      ["system: Harness", 1294, "1eee139f6ab3"],
+      ["system: Communication", 141, "37f451af699f"],
+      ["system: Working in codebases", 235, "63ff77b2608d"],
+      ["system: Your Model", 2149, "d9fcbd9d1a7f"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["tool message: (start)", 26, "d5a9bfa8e985"],
+      ["tool message: Skill: qa", 404, "975b34237f9c"]
+    ]
+  }
+}

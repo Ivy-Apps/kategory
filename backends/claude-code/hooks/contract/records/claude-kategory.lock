@@ -1,0 +1,903 @@
+{
+  "contexts": {
+    "lead/engineer": [
+      "lead/engineer",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Agent"
+    ],
+    "lead/plain": [
+      "lead/plain",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "lead/review-lead": [
+      "lead/review-lead",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "lead/plain tool Agent",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/review-lead tool SendMessage"
+    ],
+    "role/align-plan": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/blockers-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/category-theorist": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "role/category-theorist tool WebFetch",
+      "role/category-theorist tool WebSearch",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/checker": [
+      "role/checker",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/ci-fixer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/data-model-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/engineer": [
+      "role/engineer",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Agent",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/fixer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/generalizer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/category-theorist tool WebFetch",
+      "role/category-theorist tool WebSearch",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/house-rules-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/implementer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/pr-describer": [
+      "role/pr-describer",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/pr-simplifier": [
+      "role/pr-describer",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/pr-visualizer": [
+      "role/pr-describer",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/qa-evidence": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/qa-planner": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/category-theorist tool WebFetch",
+      "role/category-theorist tool WebSearch",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/qa-runner": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "role/category-theorist tool WebFetch",
+      "role/category-theorist tool WebSearch",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/refactorer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/regressions-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/requirement-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/researcher": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/category-theorist tool WebFetch",
+      "role/category-theorist tool WebSearch",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/review-lead": [
+      "role/review-lead",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "lead/plain tool Agent",
+      "lead/review-lead tool SendMessage",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/reviewer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/second-opinion": [
+      "role/second-opinion",
+      "lead/engineer tool Read",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/simplify-plan": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/category-theorist tool WebFetch",
+      "role/category-theorist tool WebSearch",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/skeptic": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/category-theorist tool WebFetch",
+      "role/category-theorist tool WebSearch",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/skill-dry-run": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/spike": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Edit",
+      "lead/engineer tool Write",
+      "lead/engineer tool Bash",
+      "role/category-theorist tool WebFetch",
+      "role/category-theorist tool WebSearch",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/standards-plan": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/category-theorist tool WebFetch",
+      "role/category-theorist tool WebSearch",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/tenx-audit": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/tests-reviewer": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "role/verifier": [
+      "role/align-plan",
+      "lead/engineer tool Read",
+      "lead/engineer tool Bash",
+      "role/align-plan tool SubagentHandback"
+    ],
+    "skill/10x-engineer": [
+      "skill/10x-engineer",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/architect": [
+      "skill/architect",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/category-theory-doc": [
+      "skill/category-theory-doc",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/chief": [
+      "skill/chief",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/deep-security": [
+      "skill/deep-security",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/domain-modeling": [
+      "skill/domain-modeling",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/engineer": [
+      "skill/engineer",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/grilling": [
+      "skill/grilling",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/pr-description": [
+      "skill/pr-description",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/presenting": [
+      "skill/presenting",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/qa": [
+      "skill/qa",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/ui-coding": [
+      "skill/ui-coding",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ],
+    "skill/upgrader": [
+      "skill/upgrader",
+      "lead/plain tool Agent",
+      "lead/engineer tool Bash",
+      "lead/engineer tool Edit",
+      "lead/plain tool ListAgents",
+      "lead/engineer tool Read",
+      "lead/plain tool Skill",
+      "lead/plain tool ToolSearch",
+      "lead/engineer tool DeferredToolPlaceholder",
+      "lead/engineer tool Write"
+    ]
+  },
+  "flavors": {
+    "claude-kategory": {
+      "contexts": [
+        "lead/engineer",
+        "lead/plain",
+        "lead/review-lead",
+        "role/align-plan",
+        "role/blockers-reviewer",
+        "role/category-theorist",
+        "role/checker",
+        "role/ci-fixer",
+        "role/data-model-reviewer",
+        "role/engineer",
+        "role/fixer",
+        "role/generalizer",
+        "role/house-rules-reviewer",
+        "role/implementer",
+        "role/pr-describer",
+        "role/pr-simplifier",
+        "role/pr-visualizer",
+        "role/qa-evidence",
+        "role/qa-planner",
+        "role/qa-runner",
+        "role/refactorer",
+        "role/regressions-reviewer",
+        "role/requirement-reviewer",
+        "role/researcher",
+        "role/review-lead",
+        "role/reviewer",
+        "role/second-opinion",
+        "role/simplify-plan",
+        "role/skeptic",
+        "role/skill-dry-run",
+        "role/spike",
+        "role/standards-plan",
+        "role/tenx-audit",
+        "role/tests-reviewer",
+        "role/verifier",
+        "skill/10x-engineer",
+        "skill/architect",
+        "skill/category-theory-doc",
+        "skill/chief",
+        "skill/deep-security",
+        "skill/domain-modeling",
+        "skill/engineer",
+        "skill/grilling",
+        "skill/pr-description",
+        "skill/presenting",
+        "skill/qa",
+        "skill/ui-coding",
+        "skill/upgrader"
+      ],
+      "everyAgent": [],
+      "files": []
+    }
+  },
+  "texts": {
+    "lead/engineer": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 6, "18f537698c8b"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["system message: Environment", 2249, "8cd822f00786"]
+    ],
+    "lead/engineer tool Agent": [
+      ["tool description: (start)", 353, "6bc1b12e2855"],
+      ["tool description: When to use", 2515, "f9b6be39411e"],
+      ["tool schema: (start)", 1999, "ad39d83c5218"]
+    ],
+    "lead/engineer tool Bash": [
+      ["tool description: (start)", 970, "29c3aeb42429"],
+      ["tool description: Git", 841, "a71573f4e0ff"],
+      ["tool schema: (start)", 1840, "bae86609866b"]
+    ],
+    "lead/engineer tool DeferredToolPlaceholder": [
+      ["tool description: (start)", 83, "97f0a3ed59c7"],
+      ["tool schema: (start)", 33, "efddc7bd8bbc"]
+    ],
+    "lead/engineer tool Edit": [
+      ["tool description: (start)", 362, "2eaaa8e08e0b"],
+      ["tool schema: (start)", 552, "73c20da9a0cd"]
+    ],
+    "lead/engineer tool Read": [
+      ["tool description: (start)", 909, "ca7980eed2d1"],
+      ["tool schema: (start)", 1071, "1348bedf9eb7"]
+    ],
+    "lead/engineer tool Write": [
+      ["tool description: (start)", 240, "c5d31bd00109"],
+      ["tool schema: (start)", 348, "32dd0537e15f"]
+    ],
+    "lead/plain": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["system message: Environment", 2622, "01c387285376"]
+    ],
+    "lead/plain tool Agent": [
+      ["tool description: (start)", 353, "6bc1b12e2855"],
+      ["tool description: When to use", 2565, "c4d4301f4f9a"],
+      ["tool schema: (start)", 1999, "ad39d83c5218"]
+    ],
+    "lead/plain tool ListAgents": [
+      ["tool description: (start)", 1443, "f55cb6d9e5f0"],
+      ["tool schema: (start)", 472, "85ab340b8716"]
+    ],
+    "lead/plain tool Skill": [
+      ["tool description: (start)", 1425, "186157398a37"],
+      ["tool schema: (start)", 327, "3f335f6d6bd8"]
+    ],
+    "lead/plain tool ToolSearch": [
+      ["tool description: (start)", 962, "2b34428bc5e7"],
+      ["tool schema: (start)", 392, "b36ba25ab0b4"]
+    ],
+    "lead/review-lead": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 6, "18f537698c8b"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 7, "762a124a490f"],
+      ["system message: Environment", 1796, "b90004c46255"]
+    ],
+    "lead/review-lead tool SendMessage": [
+      ["tool description: SendMessage", 969, "32dfc594201c"],
+      ["tool description: Cross-session", 3818, "546bf3a70423"],
+      ["tool schema: (start)", 1297, "0b7fa79f1652"]
+    ],
+    "role/align-plan": [
+      ["system: (start)", 99, "14c2479bb55e"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 1676, "f62907ca3d03"],
+      ["user message: (start)", 373, "7de5402ff976"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 8, "762a124a490f"],
+      ["user message: (start)", 341, "e45814f1c2c1"],
+      ["system message: Environment", 894, "f40550dc8284"]
+    ],
+    "role/align-plan tool SubagentHandback": [
+      ["tool description: (start)", 583, "5b8714aa922b"],
+      ["tool schema: (start)", 218, "4827595361ce"]
+    ],
+    "role/category-theorist tool WebFetch": [
+      ["tool description: (start)", 471, "28495ef9c5ab"],
+      ["tool schema: (start)", 554, "ec841b02dcd7"]
+    ],
+    "role/category-theorist tool WebSearch": [
+      ["tool description: (start)", 336, "034ffd576127"],
+      ["tool schema: (start)", 468, "ce035ada7312"]
+    ],
+    "role/checker": [
+      ["system: (start)", 99, "14c2479bb55e"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 1676, "f62907ca3d03"],
+      ["user message: (start)", 373, "7de5402ff976"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 585, "c33a8a97259a"],
+      ["user message: (start)", 8, "762a124a490f"],
+      ["user message: (start)", 341, "e45814f1c2c1"],
+      ["system message: Environment", 898, "36635414f4a0"]
+    ],
+    "role/engineer": [
+      ["system: (start)", 99, "14c2479bb55e"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 1676, "f62907ca3d03"],
+      ["user message: (start)", 373, "7de5402ff976"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 8, "762a124a490f"],
+      ["user message: (start)", 115, "2ac3cccb5297"],
+      ["user message: (start)", 79, "d2c5c3d6bae3"],
+      ["user message: (start)", 341, "e45814f1c2c1"],
+      ["system message: (start)", 11, "74cc3b3d9a2e"],
+      ["system message: Environment", 894, "f40550dc8284"]
+    ],
+    "role/pr-describer": [
+      ["system: (start)", 99, "14c2479bb55e"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 1676, "f62907ca3d03"],
+      ["user message: (start)", 373, "7de5402ff976"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 8, "762a124a490f"],
+      ["user message: (start)", 119, "843cc67ede5a"],
+      ["user message: (start)", 81, "1c9122689e25"],
+      ["user message: (start)", 127, "4dc49ff9af48"],
+      ["user message: (start)", 85, "b85fe3c611c1"],
+      ["user message: (start)", 341, "e45814f1c2c1"],
+      ["system message: Environment", 894, "f40550dc8284"]
+    ],
+    "role/review-lead": [
+      ["system: (start)", 99, "14c2479bb55e"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 1676, "f62907ca3d03"],
+      ["user message: (start)", 373, "7de5402ff976"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 8, "762a124a490f"],
+      ["user message: (start)", 419, "924634f52ab1"],
+      ["system message: Environment", 894, "f40550dc8284"]
+    ],
+    "role/second-opinion": [
+      ["system: (start)", 99, "14c2479bb55e"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 1676, "f62907ca3d03"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 504, "9a111f6a7e4e"],
+      ["user message: (start)", 8, "762a124a490f"],
+      ["user message: (start)", 341, "e45814f1c2c1"],
+      ["system message: Environment", 894, "f40550dc8284"]
+    ],
+    "skill/10x-engineer": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 128, "79246034154f"],
+      ["user message: (start)", 82, "b72d071f19a5"],
+      ["system message: Environment", 2633, "f565b35abf0b"]
+    ],
+    "skill/architect": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 122, "9d4147ae4d40"],
+      ["user message: (start)", 79, "7347c0646005"],
+      ["system message: Environment", 2633, "f565b35abf0b"]
+    ],
+    "skill/category-theory-doc": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 142, "f7ca67d76c1f"],
+      ["user message: (start)", 98, "1df86d32159c"],
+      ["system message: Environment", 2622, "01c387285376"]
+    ],
+    "skill/chief": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 114, "66e66422060b"],
+      ["user message: (start)", 84, "ad4a4b62bddd"],
+      ["system message: Environment", 2633, "f565b35abf0b"]
+    ],
+    "skill/deep-security": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 130, "59a6fe7899c8"],
+      ["user message: (start)", 92, "a317bca3b80d"],
+      ["system message: Environment", 2622, "01c387285376"]
+    ],
+    "skill/domain-modeling": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 134, "8a1edede8928"],
+      ["user message: (start)", 94, "355ca34fa8ee"],
+      ["system message: Environment", 2622, "01c387285376"]
+    ],
+    "skill/engineer": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 120, "8e7f6f1ebe72"],
+      ["user message: (start)", 78, "d2c5c3d6bae3"],
+      ["system message: Environment", 2633, "f565b35abf0b"]
+    ],
+    "skill/grilling": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 120, "6d47e55557e3"],
+      ["user message: (start)", 87, "6bd0c0808b0e"],
+      ["system message: Environment", 2622, "01c387285376"]
+    ],
+    "skill/pr-description": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 132, "fbb94b8ffc31"],
+      ["user message: (start)", 93, "912f40621964"],
+      ["system message: Environment", 2622, "01c387285376"]
+    ],
+    "skill/presenting": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 124, "0e9b43628905"],
+      ["user message: (start)", 89, "a8a66a157da8"],
+      ["system message: Environment", 2622, "01c387285376"]
+    ],
+    "skill/qa": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 108, "16186f139c82"],
+      ["user message: (start)", 72, "8d1d127f4f0f"],
+      ["system message: Environment", 2622, "01c387285376"]
+    ],
+    "skill/ui-coding": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 122, "e931633b23b3"],
+      ["user message: (start)", 88, "21c56c0f7ccb"],
+      ["system message: Environment", 2622, "01c387285376"]
+    ],
+    "skill/upgrader": [
+      ["system: (start)", 78, "5189e34b1e40"],
+      ["system: (start)", 62, "0d7062851dd7"],
+      ["system: (start)", 561, "82673b0b99fa"],
+      ["system: Harness", 3061, "7a522f4e68f8"],
+      ["system: Session-specific guidance", 167, "6596a0131800"],
+      ["system: Environment", 624, "d65f5e328f05"],
+      ["system: Context management", 561, "406a0480d880"],
+      ["user message: (start)", 18, "0a90886aa758"],
+      ["user message: Auto mode rules", 1683, "99786f14147e"],
+      ["user message: (start)", 339, "73ad45f44e14"],
+      ["user message: (start)", 89, "c791feb4f33f"],
+      ["user message: gitStatus", 503, "9a111f6a7e4e"],
+      ["user message: (start)", 583, "c664c3253b17"],
+      ["user message: (start)", 120, "6c46d3060a46"],
+      ["user message: (start)", 87, "318ec7ec7179"],
+      ["system message: Environment", 2633, "f565b35abf0b"]
+    ]
+  }
+}

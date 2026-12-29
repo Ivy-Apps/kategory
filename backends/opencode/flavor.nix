@@ -141,7 +141,7 @@ let
       shared
       leadRoles
       ;
-    inherit (agents) renderRole;
+    inherit (agents) renderRole roleStart;
     skillSources = agents.skills.all;
     models = removeAttrs models [ "lead" ];
   };
@@ -179,43 +179,75 @@ let
     }
   );
 
-  # The config dir's files, folded so one path with two sources is an eval
-  # error.
+  # The config dir's files but opencode.json, which the build below adds and
+  # which holds no agent text: each its path in the dir, its source and what
+  # it holds. The build and the manifest both read this list.
+  placements = [
+    {
+      # Every session's: opencode.json's instructions name it.
+      path = "AGENTS.md";
+      source = glossary;
+      holds = glossaryText;
+    }
+    {
+      # The lead's alone: the plugin puts it in a root session's system
+      # prompt, where instructions would reach every subagent too.
+      path = leadFile;
+      source = pkgs.concatText "${name}-lead.md" (agents.renderLead profile.instructions);
+      holds = contents.lead;
+    }
+    {
+      path = "plugin/kategory.js";
+      source = pkgs.replaceVars ./plugin/kategory.js {
+        inherit userXdgVar leadFile;
+        # A file: a JSON string literal in the plugin would not survive
+        # its formatter.
+        roleLeadFiles = pkgs.writeText "${name}-role-lead-files.json" (builtins.toJSON roleLeadFiles);
+        inherit (tools.delegate) spawner;
+        # The subagent tool's id, which the spawner's children's envelopes name.
+        taskTool = lib.head tools.delegate.tools;
+        # The profile's hooks, which the plugin runs through the adapter.
+        hookAdapter = lib.getExe' adapter.bin "agent-hook-opencode";
+        hookTools = adapter.toolsFile;
+        hookManifest = hookAdapter.manifest;
+        shellTools = toString tools.shell.tools;
+      };
+      holds = agents.holds.noText;
+    }
+    {
+      # A private server per launch. Else `opencode` joins a shared
+      # background one on a fixed port, which keeps the config and
+      # environment of the launch that started it.
+      path = "service.json";
+      source = pkgs.writeText "${name}-service.json" (builtins.toJSON { disabled = true; });
+      holds = agents.holds.noText;
+    }
+  ]
+  ++ lib.mapAttrsToList (role: render: {
+    path = roleLeadFiles.${role};
+    source = pkgs.concatText "${name}-lead-${role}.md" render;
+    holds = contents.leadBeside.${role};
+  }) roleLeadRenders
+  ++ map (skill: {
+    path = "skills/${skill}";
+    source = agents.skills.all.${skill};
+    holds = agents.holds.skill skill;
+  }) profile.skills
+  ++ lib.mapAttrsToList (role: source: {
+    path = "agents/${role}.md";
+    inherit source;
+    holds = contents.roles.${role};
+  }) roleSources;
+  contents = agents.holds.contents profile.instructions;
+  glossary = import ./codegen/glossary.nix { inherit pkgs lib; };
+  glossaryText = agents.holds.text {
+    source = ./codegen/glossary.nix;
+    file = glossary;
+  };
+
+  # Folded so one path with two sources is an eval error.
   links = pkgs.linkFarm "${name}-links" (
-    agents.foldTargets (
-      [
-        {
-          # Every session's: opencode.json's instructions name it.
-          "AGENTS.md" = import ./codegen/glossary.nix { inherit pkgs lib; };
-          # The lead's alone: the plugin puts it in a root session's system
-          # prompt, where instructions would reach every subagent too.
-          ${leadFile} = pkgs.concatText "${name}-lead.md" (agents.renderLead profile.instructions);
-          "plugin/kategory.js" = pkgs.replaceVars ./plugin/kategory.js {
-            inherit userXdgVar leadFile;
-            # A file: a JSON string literal in the plugin would not survive
-            # its formatter.
-            roleLeadFiles = pkgs.writeText "${name}-role-lead-files.json" (builtins.toJSON roleLeadFiles);
-            inherit (tools.delegate) spawner;
-            # The subagent tool's id, which the spawner's children's envelopes name.
-            taskTool = lib.head tools.delegate.tools;
-            # The profile's hooks, which the plugin runs through the adapter.
-            hookAdapter = lib.getExe' adapter.bin "agent-hook-opencode";
-            hookTools = adapter.toolsFile;
-            hookManifest = hookAdapter.manifest;
-            shellTools = toString tools.shell.tools;
-          };
-          # A private server per launch. Else `opencode` joins a shared
-          # background one on a fixed port, which keeps the config and
-          # environment of the launch that started it.
-          "service.json" = pkgs.writeText "${name}-service.json" (builtins.toJSON { disabled = true; });
-        }
-      ]
-      ++ lib.mapAttrsToList (role: render: {
-        ${roleLeadFiles.${role}} = pkgs.concatText "${name}-lead-${role}.md" render;
-      }) roleLeadRenders
-      ++ map (skill: { "skills/${skill}" = agents.skills.all.${skill}; }) profile.skills
-      ++ lib.mapAttrsToList (role: source: { "agents/${role}.md" = source; }) roleSources
-    )
+    agents.foldTargets (map ({ path, source, ... }: { ${path} = source; }) placements)
   );
 
   # The config dir: the files relocated, every link resolved and every
@@ -280,6 +312,21 @@ assert lib.assertMsg (lib.intersectAttrs shared permission == { })
       # adapter's own spawns.
       restoredXdg = lib.attrNames userXdgDefaults;
     };
+  };
+
+  # This flavor's entry in `agents.manifest`.
+  manifest = {
+    inherit configDir;
+    # A role's file holds the skills it preloads: see codegen/role.nix.
+    preloads = "file";
+    everyAgent = [ glossaryText ];
+    rows = map (
+      { path, holds, ... }:
+      {
+        file = "${configDir}/${path}";
+        inherit holds;
+      }
+    ) placements;
   };
 
   # For `python-tests`: none of it needs the OpenCode package.
