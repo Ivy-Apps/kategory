@@ -369,7 +369,7 @@ below).
   `AtCap = Refuse | Stop | Extend`, a branch is a label of a `Sum`. No
   boolean that encodes a state.
 - **Pure core, effect shell.** `fold` decides over plain values.
-  `Engine.Store.Effects.Impl.*` and `App.*` do the reads and writes.
+  The `Effects.Impl` modules and `App.*` do the reads and writes.
 - **Every law has a test.** Or this file says it is assumed.
 
 ## Laws and tests

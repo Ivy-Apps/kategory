@@ -95,7 +95,7 @@ They sit in each kind of work:
 [`Slice.hs`](../../kernel/features/facts/workgraph/Facts/Workgraph/Logic/Slice.hs),
 [`Evolve.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Evolve.hs) for reviewers and
 [`Verifiers.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Verifiers.hs). The
-groups cap is in [`Requirement.hs`](../../kernel/features/facts/requirements/Facts/Requirements/Data/Stored/Requirement.hs).
+groups cap is in [`Grouping.hs`](../../kernel/features/facts/requirements/Facts/Requirements/Logic/Grouping.hs).
 
 Every cap the kernel counts, but the in-flight one, refuses the spend past
 it, whatever its mode

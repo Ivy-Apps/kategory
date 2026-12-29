@@ -57,8 +57,9 @@ flowchart BT
 
 The kernel is `state` and its hook entry point `state-hook`
 (`kernel/`). Each box is a rank. The arrows show the design: a module imports
-only its own rank or a lower one, and a test holds the import order between
-modules ([layers test][archlayers], [`layers`][layers]). Inside a feature, the
+only its own rank or a lower one, and a fact never imports another fact.
+Deslop holds the ranks and layers ([`kernel.yaml`][kernelrules]), but for the
+known breaks in its baseline. Inside a feature, the
 code is split again into layers, such as `Data/Stored/`, `Logic/` and
 `Workflows/`. A module's name gives its folder:
 
@@ -187,8 +188,7 @@ and the tools, skills, operations and prose it needs.
 [doubles]: ../../kernel/shared/testlib/Shared/Testlib/Doubles
 [kernelhooks]: ../../kernel/hooks.nix
 [guardshooks]: ../../frontend/hooks/guards/hooks.nix
-[archlayers]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L28
-[layers]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L96
+[kernelrules]: ../../kernel/deslop/rules/kernel.yaml
 [archio]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L53
 [fuelhs]: ../../kernel/shared/Shared/Stored/Fuel.hs
 [question]: ../../kernel/features/facts/questions/Facts/Questions/Data/Stored/Question.hs
