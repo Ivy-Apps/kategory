@@ -40,8 +40,11 @@ in
 # build the checks by that prefix.
 checksOf "haskell" kernelDev
 // checksOf "haskell-olog" ologDev
-# Its e2e specs run bubblewrap, which is Linux only.
-// pkgs.lib.optionalAttrs pkgs.stdenv.isLinux (checksOf "haskell-same-kernel" sameKernelDev)
+# Linux only, as bubblewrap is. Its e2e suite is no check: GitHub's runner
+# refuses bubblewrap inside a Nix build. `nix run .#same-kernel-e2e` runs it.
+// pkgs.lib.optionalAttrs pkgs.stdenv.isLinux (
+  removeAttrs (checksOf "haskell-same-kernel" sameKernelDev) [ "haskell-same-kernel-e2e" ]
+)
 // {
   # It finds by type and by name with no network, which the sandbox lacks.
   # hspec documents `shouldBe` only in its dependency hspec-expectations.

@@ -4,7 +4,7 @@ codes, as @diff@'s: 0 same, 1 different, 2 no verdict.
 module Main (main) where
 
 import Control.Exception (SomeException (..), try)
-import Control.Monad (when)
+import Control.Monad (unless, when)
 import Data.ByteString qualified as ByteString
 import Data.Foldable (for_, toList, traverse_)
 import Data.Maybe (isJust)
@@ -66,7 +66,7 @@ inside store arguments = do
     let told = verdict ((.compared) <$> found)
     traverse_ Text.putStrLn (verdictLines told)
     for_ found $ \all' -> do
-        list "kinds of event no command writes again" (toList all'.uncovered)
+        list "kinds of event not written again" (toList all'.uncovered)
         list "kinds of event whose payload lacks a word" (toList all'.lacking)
         list "moments the base kernel has no state for" all'.refused
         when showing (traverse_ (ByteString.putStr . shown) all'.compared)
@@ -78,7 +78,7 @@ inside store arguments = do
     showing = isJust arguments.only
     list :: Text -> [Text] -> IO ()
     list about names =
-        when (not (null names)) . Text.putStrLn $
+        unless (null names) . Text.putStrLn $
             about <> ": " <> Text.intercalate ", " names
 
 complain :: Text -> IO ()

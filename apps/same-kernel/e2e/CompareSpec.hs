@@ -1,8 +1,10 @@
 -- | The whole command, on a store of the real @state@.
 module CompareSpec (spec) where
 
+import Control.Exception (evaluate)
 import Data.List (isInfixOf, isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (isJust)
 import Harness (aCase, ran, theKernel, withFixture)
 import SameKernel.Sandbox
 import SameKernel.Store (keepStore)
@@ -13,6 +15,7 @@ import System.FilePath (takeDirectory, (</>))
 import System.IO (hGetContents, hGetLine)
 import System.IO.Temp (withSystemTempDirectory)
 import System.Process
+import System.Timeout (timeout)
 import Test.Hspec (
     Spec,
     around,
@@ -81,8 +84,8 @@ spec = describe "same-kernel" . around withHome $ do
                     Just pid <- getPid process
                     callProcess "kill" ["-KILL", show pid]
                     -- It ends when the last process that holds it has.
-                    rest <- hGetContents err
-                    length rest `shouldSatisfy` (>= 0)
+                    ended <- timeout 20_000_000 (evaluate . length =<< hGetContents err)
+                    ended `shouldSatisfy` isJust
 
         left <- listDirectory "/dev/shm"
         filter ("same-kernel" `isPrefixOf`) left `shouldBe` []

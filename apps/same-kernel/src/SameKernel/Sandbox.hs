@@ -159,7 +159,10 @@ inPrivateMemory tools program =
 
 -- | The binding files of all sessions in a home, by their path below it.
 bindingsLeft :: FilePath -> IO (Map FilePath ByteString)
-bindingsLeft home = below "state/bindings"
+bindingsLeft home = do
+    -- A command that starts from no store may bind nothing.
+    some <- doesDirectoryExist (home </> "state/bindings")
+    if some then below "state/bindings" else pure Map.empty
   where
     below path = do
         isFolder <- doesDirectoryExist (home </> path)

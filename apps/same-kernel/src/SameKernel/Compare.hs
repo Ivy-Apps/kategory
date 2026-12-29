@@ -98,7 +98,7 @@ compareKernels tools asked =
                 ]
                     <> [ compareMoment bench context moment
                        | moment <- moments (`Map.member` context.payloads) context.events
-                       , maybe True (Text.isPrefixOf (momentName moment <> " / ")) asked.arguments.only
+                       , all (Text.isPrefixOf (momentName moment <> " / ")) asked.arguments.only
                        ]
         let all' = mconcat (onlyCompared refolded : found)
         pure
@@ -278,7 +278,7 @@ partsOf context run =
             ]
   where
     named kind key use =
-        foldMap (maybe [] use . field key) . toList
+        foldMap (maybe [] use . field key)
             <$> traverse (storedData context.whole) (find (first' kind) context.events)
     first' kind event = event.run == run && event.kind == kind
 
@@ -323,7 +323,7 @@ compareCase bench this writing = during this.name $ do
     logged kind = fmap (length . filter ((== kind) . (.kind))) . loggedEvents
 
 wanted :: Bench -> Case -> Bool
-wanted bench this = maybe True (== this.name) bench.asked.arguments.only
+wanted bench this = all (== this.name) bench.asked.arguments.only
 
 streams :: Bench -> Ran -> IO Streams
 streams bench ran = do
