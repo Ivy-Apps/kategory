@@ -6,7 +6,7 @@ import Data.Bifunctor (bimap)
 import Data.Either (isLeft, isRight)
 import Data.Foldable (for_, toList)
 import Data.Functor ((<&>))
-import Data.List (find, genericLength, inits, intercalate)
+import Data.List (find, genericLength, inits, intercalate, isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
@@ -270,7 +270,7 @@ import Run.Testlib.RunGen (
 import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (agentBegan, childSpawned)
 import Run.Testlib.Store.Fixtures qualified as Fixtures
-import Run.Tiers (Movable (CurrentFleetGoal), tiersFor)
+import Run.Tiers (Bound (CurrentFleetGoal), tiersFor)
 import Shared.Stored.Artifact qualified as Registry
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
 import Shared.Stored.Problem (Problem (..))
@@ -3807,7 +3807,7 @@ userFacts = describe "the user's instructions and needs" $ do
 
     it "refuses a retier of a seq that logged no live line to move unknown_item" $
         map
-            ( either (\case UnknownItem _ n -> Just n; _ -> Nothing) (const Nothing)
+            ( either (\case UnknownItem _ n _ -> Just n; _ -> Nothing) (const Nothing)
                 . replayed
             )
             [ [OfNote (Retiered 1 Core)]
@@ -3860,7 +3860,7 @@ userFacts = describe "the user's instructions and needs" $ do
                 g
                 state
                 (line ((NonEmpty.last logged).seq + 1) (OfNote (Retiered n tier)))
-                === Left (UnknownItem state.run n)
+                === Left (UnknownItem state.run n (Map.keys state.instructions))
 
     it
         "retier_takes_what_the_line_may: a current goal is never useful, only a fleet's goal is archived, and each stays in force"
@@ -3961,6 +3961,10 @@ userFacts = describe "the user's instructions and needs" $ do
             let gone = printedVoids flow events target
             cover 10 "one line in the way" (length gone == 2)
             cover 5 "more lines in the way" (length gone > 2)
+            cover
+                1
+                "a line in the way whose own void needs a newer one first"
+                (chained `isPrefixOf` events && target == 3)
             NonEmpty.last gone === target
             after <- evalEither (voidedInTurn flow events (toList gone))
             kept <-
@@ -4011,6 +4015,9 @@ userFacts = describe "the user's instructions and needs" $ do
                     ]
                 , 2
                 )
+            , -- An archived goal's move, whose own void alone leaves the older goal current.
+
+                (Leads Fleet, chained, 3)
             ]
         , let voids = printedVoids flow events target
         ]
@@ -4018,6 +4025,7 @@ userFacts = describe "the user's instructions and needs" $ do
                        , ([3, 2, 1], Right Map.empty)
                        , ([3, 2, 1], Right Map.empty)
                        , ([3, 2], Right (Map.singleton 1 Core))
+                       , ([5, 4, 3], Right (Map.fromList [(1, Core), (2, Core)]))
                        ]
 
     it
@@ -4064,10 +4072,24 @@ userFacts = describe "the user's instructions and needs" $ do
         (logged <> pure void') <$ appendTo g state logged void'
     -- A run's flow and events: instructions and notes, each moved and replaced as it may be.
     genMoved = do
-        flow <- Gen.frequency [(2, pure (Leads Fleet)), (1, genRunFlow)]
-        size <- Gen.int (Range.linear 1 10)
+        -- Random events alone draw the chained moves about once in 10,000 logs.
+        (flow, first) <-
+            Gen.frequency
+                [ (2, (,[]) <$> Gen.frequency [(2, pure (Leads Fleet)), (1, genRunFlow)])
+                , (1, pure (Leads Fleet, chained))
+                ]
+        size <- Gen.int (Range.linear 1 (10 - length first))
         (flow,)
-            <$> foldM (\events _ -> (events <>) . pure <$> genNext flow events) [] [1 .. size]
+            <$> foldM (\events _ -> (events <>) . pure <$> genNext flow events) first [1 .. size]
+    {- A void of line 3 needs line 4 gone, and a void of 4 alone leaves goal 2
+    archived and goal 1 current, so line 5 refuses. -}
+    chained =
+        [ OfNote (Instructed goal Nothing)
+        , OfNote (Instructed goal Nothing)
+        , OfNote (Retiered 2 Archive)
+        , OfNote (Retiered 2 Useful)
+        , OfNote (Retiered 1 Useful)
+        ]
     genNext flow events =
         Gen.frequency
             ( [ (2, OfNote . (`Instructed` Nothing) <$> genInstruction)

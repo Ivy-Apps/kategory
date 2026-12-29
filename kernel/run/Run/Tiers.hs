@@ -4,6 +4,7 @@ refuses. 'Run.State.movableAt' says what a line of a run is.
 -}
 module Run.Tiers (
     Movable (..),
+    Bound (..),
     tiersFor,
 ) where
 
@@ -12,13 +13,17 @@ import Shared.Stored.Tier (Tier (..))
 
 -- | What a live line of a run is to a retier.
 data Movable
-    = -- | A note, a file or a link.
-      Item
-    | -- | An instruction in force that is no goal, or a past goal of any run but a fleet's.
+    = -- | A note, a file or a link, or a past goal of a fleet run: it takes any tier.
+      Free
+    | Bound Bound
+    deriving stock (Eq, Ord, Show)
+
+-- | A line kept from a tier.
+data Bound
+    = -- | An instruction in force that is no goal, or a past goal of any run but a fleet's.
       Rule
-    | -- | A fleet run's goal, a newer one its current goal or itself archived.
-      PastFleetGoal
-    | CurrentFleetGoal
+    | -- | A fleet run's newest goal in force that is not archived.
+      CurrentFleetGoal
     | -- | The current goal of any run but a fleet's.
       CurrentGoal
     deriving stock (Eq, Ord, Show, Enum, Bounded)
@@ -29,8 +34,7 @@ run outlives its goals, so only it archives one.
 -}
 tiersFor :: Movable -> NonEmpty Tier
 tiersFor = \case
-    Item -> Core :| [Useful, Archive]
-    Rule -> Core :| [Useful]
-    PastFleetGoal -> Core :| [Useful, Archive]
-    CurrentFleetGoal -> Core :| [Archive]
-    CurrentGoal -> Core :| []
+    Free -> Core :| [Useful, Archive]
+    Bound Rule -> Core :| [Useful]
+    Bound CurrentFleetGoal -> Core :| [Archive]
+    Bound CurrentGoal -> Core :| []

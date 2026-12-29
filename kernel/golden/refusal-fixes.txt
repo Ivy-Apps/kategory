@@ -239,6 +239,8 @@ no_open_need
   fix: state record user_needed r7f2:2 --done
 unknown_item
   fix: state sql "select id, 'note' as item, topic as about, tier from notes where run_id = 'r7f2' union all select id, kind, coalesce(path, url), tier from artifacts where run_id = 'r7f2' order by id"  # it lists the run's notes and artifacts, each by its seq and tier
+  fix: state show r7f2:3  # an instruction in force
+  fix: state show r7f2:6  # an instruction in force
 tier_refused
   fix: state record instructed goal "<text>" --replaces 9  # if the user gave a new goal
 file_unreadable

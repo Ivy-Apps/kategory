@@ -81,7 +81,7 @@ import Run.Strictness (Hatch (..), Strictness (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (flowGraph, g, loadSteps, runAt)
-import Run.Tiers (Movable (..))
+import Run.Tiers (Bound (..))
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (FlowName (ReviewFlow))
@@ -504,7 +504,7 @@ voidVariants :: Ids -> [CommandRefusal]
 voidVariants given =
     map
         FoldRefused
-        [StartVoided 0, VoidBreaks 4 (UnknownItem given.run 4) (5 :| [7, 9])]
+        [StartVoided 0, VoidBreaks 4 (UnknownItem given.run 4 []) (5 :| [7, 9])]
 
 -- | The refusals that share a code with a constructor sample: every other line kept from a tier.
 tierVariants :: [CommandRefusal]
@@ -728,7 +728,7 @@ constructorSamples given =
         , EpicRefused (Epic.EpicUnmerged epic)
         , NoActiveInstruction 7 GoalInstruction [3, 6]
         , NoOpenNeed 8 [EventRef run 2]
-        , UnknownItem given.run 9
+        , UnknownItem given.run 9 [3, 6]
         , TierRefused 9 CurrentGoal Useful
         ]
     live = [requirement, requirementId 2]
