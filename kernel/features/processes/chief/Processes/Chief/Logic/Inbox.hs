@@ -1161,6 +1161,18 @@ openAt now session logged items =
       where
         within wait = stillWithin now wait line
 
+-- | The plans chief may confirm among these: whoever prints them reads each file.
+plansIn :: [Showing] -> [AbsPath]
+plansIn showings =
+    [ path
+    | showing <- showings
+    , (_, QuestionItem _ (ChiefOnPlan path)) <- NonEmpty.toList showing.items
+    ]
+
+-- | How many times a watch prints an item for chief to act on, before it is for the user.
+printsForChief :: Int
+printsForChief = 2
+
 {- | Whether an agent quiet for 'hungAfter' still has some of the time chief's
 message gave it, so chief may not stop it yet. The first message since its last
 progress counts: a later one, such as news of a merge, would hide a hung agent
@@ -1178,18 +1190,6 @@ hasTimeLeft now logged item =
         line.ts >= progress && case line.event of
             Chief (Acted (Did (Told (LeadOf to _) _) _)) -> to == run
             _ -> False
-
--- | The plans chief may confirm among these: whoever prints them reads each file.
-plansIn :: [Showing] -> [AbsPath]
-plansIn showings =
-    [ path
-    | showing <- showings
-    , (_, QuestionItem _ (ChiefOnPlan path)) <- NonEmpty.toList showing.items
-    ]
-
--- | How many times a watch prints an item for chief to act on, before it is for the user.
-printsForChief :: Int
-printsForChief = 2
 
 -- | Whether the agent to act on it works now, or may: one told is left alone until it rests, or hangs.
 agentWorks :: Item -> Bool
