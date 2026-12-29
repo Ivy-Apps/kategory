@@ -88,6 +88,9 @@ module App.Testlib.World (
     delegating,
     untaskedChild,
     atWorktree,
+    briefStored,
+    adding,
+    autonomousMode,
     later,
     clockOf,
     cdInto,
@@ -302,6 +305,11 @@ import Engine.Store.Testlib.Doubles.Log (
     withAccess,
  )
 import Engine.Store.Upcast (shipped)
+import Facts.Notes.Api (NoteEvent (Instructed))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (AutonomousInstruction),
+ )
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Review.Data.Stored.Conversation qualified as Conversation (
     Conversation (..),
@@ -404,7 +412,7 @@ import Shared.Testlib.Doubles.Github (
     runGhScripted,
  )
 import Shared.Testlib.Doubles.Random (runRandomFixed)
-import Shared.Testlib.Spelled (absolutePath)
+import Shared.Testlib.Spelled (absolutePath, verbatim)
 import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)
 import System.Environment (getEnv)
 import System.Exit (ExitCode (..))
@@ -973,6 +981,28 @@ putFile world path = putBytes world path . encodeUtf8
 -- | 'putFile' of bytes, in no encoding.
 putBytes :: IORef World -> FilePath -> ByteString -> IO ()
 putBytes world path = editFiles world . Map.insert path
+
+-- | The brief stored by this run, which calls run in now: its worktree's top and its notes.
+briefStored :: IORef World -> FilePath -> FilePath -> Text -> IO Text
+briefStored world top dir run' = do
+    putFile world (top </> "brief.md") "the brief\n"
+    succeeds
+        world
+        ["artifact", "brief.md", "--kind", "research", "--tier", "useful"]
+    stored <- length <$> loggedEventsIn world dir
+    pure (run' <> ":" <> Text.pack (show stored))
+
+-- | @state roadmap add@ of this item, with this brief.
+adding :: Text -> Text -> [Text]
+adding item brief = ["roadmap", "add", item, "--brief", brief, "--role", "engineer"]
+
+-- | The user turned the autonomous mode on.
+autonomousMode :: Event
+autonomousMode =
+    OfNote $
+        Instructed
+            (Instruction AutonomousInstruction (verbatim "decide for me") Nothing)
+            Nothing
 
 -- | A file deleted outside @state@.
 removeFile :: IORef World -> FilePath -> IO ()
