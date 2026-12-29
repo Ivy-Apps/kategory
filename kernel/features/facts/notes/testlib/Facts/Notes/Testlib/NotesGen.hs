@@ -1,12 +1,15 @@
 -- | Notes a run may keep, and events that often name what they hold.
 module Facts.Notes.Testlib.NotesGen (
     genNotes,
+    genMovables,
     genNoteEvent,
-    genSeq,
+    genRetierOf,
 ) where
 
+import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict (Map)
-import Facts.Notes.Data.Derived.State (Notes (..), Stopgap (..))
+import Data.Map.Strict qualified as Map
+import Facts.Notes.Data.Derived.State (Movable (..), Notes (..), Stopgap (..))
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
 import Facts.Notes.Data.Stored.Instruction (Instruction (..))
 import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..))
@@ -27,6 +30,10 @@ genNotes =
         <*> few genSeq genInstruction
         <*> few genAt (Stopgap <$> genSeq <*> genIJson <*> genNonBlank)
 
+-- | What some of the seqs of 'genNotes' are to a retier.
+genMovables :: Gen (Map Natural Movable)
+genMovables = few genSeq (Gen.element (Free : map Bound [minBound ..]))
+
 few :: (Ord key) => Gen key -> Gen a -> Gen (Map key a)
 few key value = Gen.map (Range.linear 0 4) ((,) <$> key <*> value)
 
@@ -46,6 +53,13 @@ genNoteEvent =
         , StopgapSet <$> genAt <*> genIJson <*> genNonBlank
         , StopgapUnset <$> genAt <*> genNonBlank
         ]
+
+-- | A retier of one of these lines to any tier, or of any seq where there are none.
+genRetierOf :: Map Natural Movable -> Gen NoteEvent
+genRetierOf movables =
+    Retiered
+        <$> maybe genSeq Gen.element (nonEmpty (Map.keys movables))
+        <*> Gen.enumBounded
 
 -- | A line's seq, 1 to 6.
 genSeq :: Gen Natural

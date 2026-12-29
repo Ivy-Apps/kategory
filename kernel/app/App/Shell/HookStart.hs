@@ -46,7 +46,6 @@ import App.Shell.OnRun (Ran (..), onLog, onRun)
 import App.Shell.Program (Shell)
 import App.Shell.Replay (
     liveAt,
-    parentRun,
     replayedRun,
     runAt,
     startedAs,
@@ -69,6 +68,7 @@ import Engine.Graph.Graph (OpenGraph (..))
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
+import Engine.Run.Stored.Principal (parentRun)
 import Engine.Run.Stored.Span (
     Checkout (..),
     Model,
@@ -106,7 +106,6 @@ import Processes.Hooks.Api (
     modelIn,
     offAdvice,
     resolve,
-    restartOf,
     reviewerSlot,
     reviewerSpent,
     reviewerUnplanned,
@@ -150,7 +149,6 @@ import Shared.Stored.Id (
  )
 import Shared.Stored.StepArtifact (Sha)
 import Shared.Stored.Text (Verbatim, parseVerbatim)
-import Shared.Stored.Trigger (StartSource (..))
 
 {- | Why the run refuses this session's spawn of this role, by this call:
 none once the run is over. The spawn and route hooks both ask, in either
@@ -282,10 +280,9 @@ spawnBrief slot =
 
 {- | The caller's session started on the run its @state init@ bound it to,
 logged once, by the session's own facts and the model its start asked for
-('App.Shell.HookAnswer.stashModel', 'initSession'). A new session lost
-every agent the run had at work, as a fresh start does ('restartOf'): a resume
-from a session whose start hook read another worktree's run still sends them
-again. The goal the caller typed with its lead skill ('App.Shell.HookAnswer.stashGoal'), else the
+('App.Shell.HookAnswer.stashModel', 'initSession'), with the restart of the agents it lost
+('restartAtBind'): a resume from a session whose start hook read another
+worktree's run still sends them again. The goal the caller typed with its lead skill ('App.Shell.HookAnswer.stashGoal'), else the
 brief it was spawned with ('spawnBrief'), is the run's instructed goal, as
 @init --goal@ logs it, unless the run has one: a goal given to init, or a
 resumed run's own, wins.
@@ -310,7 +307,8 @@ sessionBound steps call model typed run = Monad.void <$> onLog start run
     started loaded = case initSession call model loaded.logged of
         Just session ->
             OfEngine (SessionStarted session)
-                : maybeToList (restartOf steps Startup loaded.state)
+                : maybeToList
+                    (Hook.restartAtBind steps call.session (keptLines loaded) loaded.state)
         Nothing -> []
     goal loaded = case (typed, goalOf loaded.state) of
         (Just text, Nothing) -> [OfNote (Instructed (Instruction GoalInstruction text Nothing) Nothing)]
