@@ -52,7 +52,7 @@ import Facts.Notes.Api (
     stopgapKeyText,
  )
 import Numeric.Natural (Natural)
-import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Handover.Api (Handover (..))
 import Run.Event (Envelope (..), Event (..), labelsOf)
 import Run.State (RunState (..))
 import Shared.Json (jsonText)
@@ -67,7 +67,7 @@ import Shared.Stored.Artifact (
     uriText,
     urlKindText,
  )
-import Shared.Stored.IJson (ijsonValue)
+import Shared.Stored.Codec (ijsonValue)
 import Shared.Stored.Id (RunId, SpanId (..), TaskRef (..))
 import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (nonBlankText, taskIdText)

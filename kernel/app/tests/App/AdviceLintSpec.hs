@@ -23,13 +23,13 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (OpenGraph)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (Started), Start (..))
 import Hedgehog (cover, discard, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
-import Processes.Handover.Logic.Relay qualified as Relay
-import Processes.Hooks.Logic.Hook qualified as Hook
+import Processes.Handover.Api qualified as Relay
+import Processes.Hooks.Api qualified as Hook
 import Run.Event (Event (OfEngine))
 import Run.Fold (leadsChildRuns, replay)
 import Run.State (RunState (..), Worker (..), WorkerNode (..))

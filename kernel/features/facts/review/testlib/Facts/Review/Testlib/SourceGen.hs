@@ -3,26 +3,33 @@ module Facts.Review.Testlib.SourceGen (
     genSource,
     genSourceOf,
     genDiffFile,
+    genFiltered,
+    genAnyLine,
+    hunkLines,
 ) where
 
+import Facts.Review.Data.Stored.BodyKind qualified as Log (BodyKind (..))
 import Facts.Review.Data.Stored.Source (Hunk (..))
 import Facts.Review.Data.Stored.Source qualified as Log (
     Change (..),
     Diff (..),
     DiffFile (..),
+    Filter,
     Source (..),
     SourceKind (..),
  )
-import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.ConversationGen (
     genAssociation,
     genAuthor,
     genConversation,
  )
 import Facts.Review.Testlib.FindingGen qualified as Review
+import Facts.Review.Testlib.Fixtures (line)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
+import Shared.Stored.FilePath (Line)
 import Shared.Stored.StepArtifact (Branch (..))
 import Shared.Testlib.ArtifactGen (genSha)
 import Shared.Testlib.JsonGen (genIJsonNatural)
@@ -75,3 +82,16 @@ genDiffFile =
         <*> Gen.maybe Gen.enumBounded
         <*> Review.genTestMarks
         <*> Gen.list (Range.linear 0 3) (Hunk <$> genIJsonNatural <*> genIJsonNatural)
+
+-- | A file's filter: none as often as one, as a reviewer reads half the diff.
+genFiltered :: Gen (Maybe Log.Filter)
+genFiltered = Gen.choice [pure Nothing, Just <$> Gen.enumBounded]
+
+-- | A line near the few lines a small generated diff holds, from 1.
+genAnyLine :: Gen Line
+genAnyLine = line <$> Gen.integral (Range.linear 1 40)
+
+-- | Every line the hunks hold, from 1: a hunk of count 0 holds none.
+hunkLines :: [Hunk] -> [Natural]
+hunkLines fileHunks =
+    [n | h <- fileHunks, n <- takeWhile (< h.start + h.count) [max 1 h.start ..]]

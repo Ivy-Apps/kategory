@@ -26,10 +26,10 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Engine.Graph.Flow (AgentRole, roleText)
 import Engine.Graph.Graph (Metered (..), Node (..), OpenGraph, Place (..))
 import Engine.Graph.Meter (Limit (..))
 import Engine.Graph.Step (stepName)
+import Engine.Graph.Stored.AgentRole (AgentRole, roleText)
 import Engine.Run.Stored.Event (Start (..), childDeadline)
 import Facts.Planning.Api (Sing (DeriskResearch))
 import Facts.Review.Api (skeptic)
@@ -37,8 +37,8 @@ import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api qualified as Slice
 import Numeric.Natural (Natural)
-import Processes.Handover.Data.Stored.SelfResume (SpawnRefusal (..))
-import Processes.Hooks.Logic.Hook (Origin (..))
+import Processes.Handover.Api (SpawnRefusal (..))
+import Processes.Hooks.Api (Origin (..))
 import Run.Event (Envelope)
 import Run.Fold (Budget (..), budgets, loopOf, respawnsLeft, standingRoles)
 import Run.State (RunState (..))
@@ -76,7 +76,7 @@ listed g logged state = map entry . spawnsOf state.start
             budget =
                 listToMaybe
                     [b | (metered, b) <- Map.toList (budgets g state), metered.place == place]
-        -- 'advise' spawns for a step only where the run stands at one.
+        -- 'App.Next.advise' spawns for a step only where the run stands at one.
         Out -> OfStep role (left Nothing)
         Exit -> OfStep role (left Nothing)
 

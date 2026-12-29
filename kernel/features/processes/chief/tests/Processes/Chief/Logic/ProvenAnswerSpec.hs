@@ -6,8 +6,8 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start)
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Span (
@@ -17,16 +17,19 @@ import Engine.Run.Stored.Span (
     unreported,
  )
 import Engine.Run.Stored.Span qualified as Event (SpanStart (..))
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
+    NoteEvent (..),
  )
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..))
-import Facts.Questions.Data.Stored.Decider (ProofSource (..))
-import Facts.Questions.Data.Stored.Decider qualified as Event (Proof (..))
-import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
+import Facts.Questions.Api (
+    Above (..),
+    Asker (..),
+    Kind (..),
+    ProofSource (..),
+    QuestionEvent (..),
+ )
+import Facts.Questions.Api qualified as Event (Proof (..))
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -41,7 +44,8 @@ import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead)
 import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (leadSpawn)
-import Shared.Stored.Artifact (FileKind (Notes, Plan), sha256Of)
+import Shared.Artifact (sha256Of)
+import Shared.Stored.Artifact (FileKind (Notes, Plan))
 import Shared.Stored.FilePath (FileAt (..), Path)
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Id (SessionId (..), SpanId (..))

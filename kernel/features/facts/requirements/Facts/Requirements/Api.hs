@@ -32,8 +32,29 @@ module Facts.Requirements.Api (
     statusLine,
     totality,
     verdictKey,
+
+    -- * Commands
+    RequirementEdit (..),
+    requirementGroup,
+    requirementInfo,
+    requirementVerdict,
+    requirementsInfo,
+
+    -- * Refusals
+    explainGrouping,
+    explainRequirement,
+    explainUnjudged,
+    requirementAddFix,
 ) where
 
+import Facts.Requirements.Data.Derived.Judged (Judged (rows, verdicts))
+import Facts.Requirements.Data.Derived.State (
+    Refusal (..),
+    Requirements,
+    empty,
+    live,
+    nextId,
+ )
 import Facts.Requirements.Data.Stored.Codec (
     requirementEventData,
     requirementEventReaders,
@@ -43,27 +64,31 @@ import Facts.Requirements.Data.Stored.Event (
     requirementEventType,
  )
 import Facts.Requirements.Data.Stored.Requirement (
-    GroupingRefusal (..),
-    Judged (rows, verdicts),
-    Refusal (..),
     Requirement (Requirement),
-    Requirements,
-    added,
+    sourceText,
+ )
+import Facts.Requirements.Logic.Decide (added, changed, dropped)
+import Facts.Requirements.Logic.Grouping (
+    GroupingRefusal (..),
     balancedCeiling,
     cappedPartition,
-    changed,
-    dropped,
-    empty,
     groupSize,
-    judgedAgainst,
-    live,
     lowCeiling,
-    markdown,
-    nextId,
     partition,
     requirementGroups,
-    sourceText,
-    statusLine,
-    totality,
-    verdictKey,
+ )
+import Facts.Requirements.Logic.Judge (judgedAgainst, totality, verdictKey)
+import Facts.Requirements.View.Command (
+    RequirementEdit (..),
+    requirementGroup,
+    requirementInfo,
+    requirementVerdict,
+    requirementsInfo,
+ )
+import Facts.Requirements.View.Lines (markdown, statusLine)
+import Facts.Requirements.View.Refusal (
+    explainGrouping,
+    explainRequirement,
+    explainUnjudged,
+    requirementAddFix,
  )

@@ -14,7 +14,8 @@ Prints one line per problem; exit 0 with none, 1 with any.
 -}
 module App.Upgrader.Shell (runDetect, runScrub, runAdrCheck) where
 
-import App.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
+import App.Cli (decodePath, exitNumber, exitWithLine, readProcessBytes, setUtf8)
+import App.Upgrader.Tools (ghAnswer, gitleaksArgs, gitleaksSpans)
 import Control.Exception (
     IOException,
     SomeAsyncException,
@@ -56,9 +57,6 @@ import Flows.Upgrader.Api (
     adrDirs,
     checkAdrs,
     detect,
-    ghAnswer,
-    gitleaksArgs,
-    gitleaksSpans,
     parseDenyFile,
     parseRepoName,
     render,
@@ -279,7 +277,7 @@ runGitleaks body = withSystemTempDirectory "upgrader-scrub" $ \dir -> do
             (proc "gitleaks" gitleaksArgs) {cwd = Just dir, env = Just env}
             (encodeUtf8 body)
     -- Its stderr is left out: a log line might quote the body.
-    pure (gitleaksSpans body exit report)
+    pure (gitleaksSpans body (exitNumber exit) report)
 
 {- | @gh repo view github.com/<owner/name> --json visibility@. The host is
 named so a @GH_HOST@ of an enterprise server cannot answer for github.com;
@@ -302,7 +300,7 @@ askGh name = do
                 { env = Just env
                 }
             ""
-    pure (ghAnswer exit out err)
+    pure (ghAnswer (exitNumber exit) out err)
 
 environmentWithout :: [String] -> IO [(String, String)]
 environmentWithout names =

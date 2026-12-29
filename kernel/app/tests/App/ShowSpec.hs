@@ -23,8 +23,9 @@ import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf16LE)
-import Engine.Graph.Flow (AgentRole (..), Runner (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Flow (Runner (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanStarted, Started), Start (..))
 import Engine.Run.Stored.Span (
     Checkout (..),
@@ -35,29 +36,34 @@ import Engine.Run.Stored.Span (
 import Facts.Gaps.Api (GapEvent (Gapped))
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Notes.Api (NoteEvent (Noted))
-import Facts.Review.Api (ReviewEvent (ReviewerPlanted))
-import Facts.Review.Data.Stored.Repair (Repair (..))
-import Facts.Review.Data.Stored.Reviewer (
+import Facts.Review.Api (
     Depth (..),
     LockedReviewer (..),
+    Repair (..),
+    ReviewEvent (ReviewerPlanted),
     Reviewer (..),
+    placedSlot,
+    wholeDiff,
  )
-import Facts.Review.Data.Stored.Slot (placedSlot, wholeDiff)
 import Facts.Review.Testlib.Fixtures (findingId)
-import Facts.Workgraph.Api (WorkgraphEvent (SliceAdded))
-import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceJob (..))
-import Facts.Workgraph.Data.Stored.Step.Build (Outcome (SliceDone))
+import Facts.Workgraph.Api (
+    Outcome (SliceDone),
+    Slice (..),
+    SliceJob (..),
+    WorkgraphEvent (SliceAdded),
+ )
 import Hedgehog (assert, forAll)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Handbacks.Logic.Handback (tokenWords)
-import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Handbacks.Api (tokenWords)
+import Processes.Handover.Api (Tokens (..))
+import Processes.Hooks.Api (
+    Begin (..),
     ErrorKind (..),
+    LeadSkill (..),
     Observation (..),
     SessionEndReason (..),
  )
-import Processes.Hooks.Logic.Hook (Begin (..), LeadSkill (..))
 import Run.Catalog (outcome)
 import Run.Event (
     Event (Observed, OfEngine, OfGap, OfNote, OfReview, OfWorkgraph, Took),

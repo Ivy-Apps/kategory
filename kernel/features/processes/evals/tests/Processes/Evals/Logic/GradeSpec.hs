@@ -3,7 +3,7 @@ module Processes.Evals.Logic.GradeSpec (spec) where
 import Data.List.NonEmpty (NonEmpty (..), toList)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Span (TokenWord (..))
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen

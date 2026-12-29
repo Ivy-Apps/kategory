@@ -18,7 +18,7 @@ module Processes.Evals.Data.Derived.Case (
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Span (TokenWord)
 
 data Case = Case {accept :: NonEmpty Act, bad :: NonEmpty Act}

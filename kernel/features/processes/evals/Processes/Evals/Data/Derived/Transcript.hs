@@ -8,7 +8,7 @@ module Processes.Evals.Data.Derived.Transcript (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Span (ModelId)
 import Processes.Evals.Data.Derived.Run (ClientVersion, Tokens)
 

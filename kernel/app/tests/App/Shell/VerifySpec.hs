@@ -1,6 +1,5 @@
 module App.Shell.VerifySpec (spec) where
 
-import App.Shell qualified as Shell
 import App.Testlib.World (World (..), headOf, inWorld, newWorld)
 import Data.IORef (IORef, modifyIORef')
 import Data.List.NonEmpty (NonEmpty (..))
@@ -21,15 +20,16 @@ import Facts.Review.Api (
     Reach (..),
     Severity (..),
     Verification (..),
+    VerifyRefusal (..),
     atLine,
  )
-import Facts.Review.Logic.Verification (VerifyRefusal (..))
 import Facts.Review.Testlib.Fixtures (diffFile, findingId, path, quoted, reason)
+import Processes.Handbacks.Workflows.Verdicts qualified as Verdicts
 import Shared.Stored.StepArtifact (Branch (..), Sha (..))
 import Test.Hspec (Spec, describe, it, shouldReturn, shouldThrow)
 
 spec :: Spec
-spec = describe "App.Shell checkVerdicts" $ do
+spec = describe "Processes.Handbacks.Workflows.Verdicts checkVerdicts" $ do
     it "passes a verdict whose quote is on its line at head" $ do
         world <- withFile atHead "src/a.hs"
         check world Nothing [] [(finding, proven (quoted "src/a.hs" 2 "x = 1"))]
@@ -79,7 +79,7 @@ spec = describe "App.Shell checkVerdicts" $ do
             dropped = Map.singleton finding (Dropped Refuted)
         inWorld
             world
-            ( Shell.checkVerdicts
+            ( Verdicts.checkVerdicts
                 atHead
                 Nothing
                 []
@@ -132,10 +132,10 @@ checkUnfetched ::
     [(FindingId, Verification)] ->
     IO [(FindingId, Either VerifyRefusal Verification)]
 checkUnfetched world verdicts =
-    inWorld world (Shell.checkVerdicts unfetched Nothing [] findingKept verdicts)
+    inWorld world (Verdicts.checkVerdicts unfetched Nothing [] findingKept verdicts)
 
-verdictsUnread :: Shell.VerdictsUnread -> Bool
-verdictsUnread (Shell.VerdictsUnread _) = True
+verdictsUnread :: Verdicts.VerdictsUnread -> Bool
+verdictsUnread (Verdicts.VerdictsUnread _) = True
 
 unfetched :: Sha
 unfetched = Sha (Text.replicate 40 "c")
@@ -148,7 +148,7 @@ check ::
     [(FindingId, Verification)] ->
     IO [(FindingId, Either VerifyRefusal Verification)]
 check world base files verdicts =
-    inWorld world (Shell.checkVerdicts atHead base files findingKept verdicts)
+    inWorld world (Verdicts.checkVerdicts atHead base files findingKept verdicts)
 
 -- | A world whose repo holds 'fileText' at this commit and path.
 withFile :: Sha -> Text -> IO (IORef World)

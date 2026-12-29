@@ -10,8 +10,10 @@ module Main (main, spec) where
 
 import AppSpecs qualified
 import EngineSpecs qualified
+import FactsDeliverySpecs qualified
 import FactsGapsSpecs qualified
 import FactsNotesSpecs qualified
+import FactsPlanningSpecs qualified
 import FactsQuestionsSpecs qualified
 import FactsRequirementsSpecs qualified
 import FactsReviewSpecs qualified
@@ -27,6 +29,7 @@ import ProcessesHandbacksSpecs qualified
 import ProcessesHandoverSpecs qualified
 import ProcessesHooksSpecs qualified
 import ProcessesPosterSpecs qualified
+import ProcessesStepsSpecs qualified
 import RunSpecs qualified
 import Shared.Testlib.TestHook (unitHook)
 import SharedSpecs qualified
@@ -38,6 +41,9 @@ main = hspec spec
 spec :: Spec
 spec =
     unitHook $ do
+        ProcessesStepsSpecs.spec
+        FactsDeliverySpecs.spec
+        FactsPlanningSpecs.spec
         AppSpecs.spec
         EngineSpecs.spec
         FactsGapsSpecs.spec

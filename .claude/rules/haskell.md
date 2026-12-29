@@ -5,7 +5,7 @@ paths:
   - "tools/haskell/**"
 ---
 
-## Haskell (`tools/haskell`, the kernel in `kernel`, `olog` in `apps/olog`)
+## Haskell (`tools/haskell`, the kernel in `kernel`, `olog` in `apps/olog`, `same-kernel` in `apps/same-kernel`)
 
 Check ladder, fastest first. Stop at the rung that covers the edit:
 
@@ -95,8 +95,10 @@ The frozen events are no goldens, and `accept` never touches them:
 `golden/event-cases.tsv` one case per line for every shape the kernel
 writes. All are append-only. A red `SnapshotSpec` on an old one means stored
 rows no longer read the same: fix the code, or bump the type's version with an
-upcaster (ADR 0023). For a new shape it prints the line to append. A version the
-kernel no longer reads leaves with an entry in `golden/CHANGELOG.md`.
+upcaster (ADR 0023). For a new shape it prints the line to append. When the
+owner drops a version, `Dropped <reason>` replaces its upcaster and is never
+removed: its place holds the version number. The samples of that version and of
+each one below it go, with one entry per version in `golden/CHANGELOG.md`.
 
 A new Haskell package gets the whole toolset from one call in its
 `default.nix`, as `kernel/default.nix` does:
@@ -147,3 +149,8 @@ ladder above with `kernel` swapped for `olog` (no feature suites): `olog-test`,
 specs run goes in `testToolDepends`, since the checks run the unwrapped
 binary. Name a multi-output tool's binary output, `lib.getBin pkgs.librsvg`:
 stdenv swaps a bare one for its `dev`, which the runners' PATH then lacks.
+
+`same-kernel` is the third, Linux only, wired as olog is: `same-kernel-<call>`
+and `haskell-same-kernel-<check>`. Its e2e suite is no check, as GitHub's runner
+refuses bubblewrap inside a Nix build. After an edit there run it by hand:
+`nix run .#same-kernel-e2e`. CI runs its unit suite only.

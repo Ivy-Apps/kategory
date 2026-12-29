@@ -11,19 +11,16 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..), Runner (..))
+import Engine.Graph.Flow (Runner (..))
 import Engine.Graph.Graph (
     GroupAt (..),
     GroupOf (..),
     Metered (..),
     OpenGraph (..),
  )
-import Engine.Graph.Step (
-    EventName (..),
-    OutcomeName (..),
-    SomeStep (..),
-    StateName (..),
- )
+import Engine.Graph.Step (EventName (..), OutcomeName (..), SomeStep (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Facts.Review.Api (groupRole, laneRole, spawnable)
 import Facts.Review.Api qualified as Roles
 import Run.Catalog (AnyStep (..), stepNamed)

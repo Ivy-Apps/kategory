@@ -39,7 +39,7 @@ in
     };
     # Denies a `state` call aimed at another run than the agent is bound to,
     # and a lead's write (an edit, a commit, a push, a PR, a spawn) before its
-    # `state init` (Processes.Hooks.Logic.Route.gate).
+    # `state init` (App.Route.gate).
     state-route = {
       on = "beforeTool";
       tools = [
@@ -67,7 +67,7 @@ in
       command = command "begin";
     };
     # A child run whose agent stopped with no hand-back records it ended
-    # (App.Shell.agentsEnded): at an agent's stop, its children not
+    # (App.Shell.HookAnswer.agentsEnded): at an agent's stop, its children not
     # running on too, and after a stop call, as a lead's stop of its child
     # fires no stop at the child.
     state-stop = {
@@ -80,7 +80,7 @@ in
       command = command "stop";
     };
     # A message chief sent another session, which no `state chief` command
-    # logged, is logged in chief's run (App.Shell.chiefSent).
+    # logged, is logged in chief's run (App.Shell.ChiefInbox.chiefSent).
     state-sent = {
       on = "afterTool";
       tools = [ "continueAgent" ];
@@ -88,7 +88,7 @@ in
     };
     # An agent whose request failed for good stops with no hand-back and no
     # agentStop: its span ends as a stop's, and the error is recorded in the
-    # runs its session is bound to (App.Shell.agentsEnded).
+    # runs its session is bound to (App.Shell.HookAnswer.agentsEnded).
     state-stop-error = {
       on = "agentError";
       command = command "stop";

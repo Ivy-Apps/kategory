@@ -16,30 +16,39 @@ lint:
 # See docs/adr/0008-deslop-enforces-the-architecture.md.
 #
 # Check the module graph against the architecture rules
-architecture: _quiet && _prelude-io-fault
-    deslop check kernel
+architecture: (_quiet ".") (_quiet "kernel") && _prelude-io-fault
     rules-check alive .
+    rules-check alive kernel
     rules-check faults .
     rules-check faults kernel
 
-# `deslop check .`, and red where Deslop exits 0 all the same: on a WARNING,
-# such as no rules loaded, and on a break its baseline accepts. Colour codes
-# come before WARNING, so it is matched anywhere.
+# `deslop check DIR`, and red where Deslop exits 0 all the same: on a WARNING,
+# such as no rules loaded, and on a break its baseline accepts. The root's may
+# accept a path Deslop cannot resolve, the kernel has none. Colour codes come
+# before WARNING, so it is matched anywhere.
 # `quoted`: a path, an import or a baseline entry is pull request text, so no
 # line of it may read as a GitHub workflow command. The runner takes `::command::`
 # at a line's start, past blanks and after a carriage return too, and `##[command]`
 # anywhere in a line.
 [private]
-_quiet:
+_quiet dir:
     #!/usr/bin/env bash
     set -euo pipefail
+    dir={{ quote(dir) }}
     quoted='s/\r/\\r/g; s/##\[/##\\[/g; s/^/| /'
-    out=$(deslop check . 2>&1 | sed "$quoted") || { printf '%s\n' "$out" >&2; exit 1; }
+    out=$(deslop check "$dir" 2>&1 | sed "$quoted") || { printf '%s\n' "$out" >&2; exit 1; }
     printf '%s\n' "$out"
     [[ $out == *Checked* && $out != *WARNING* ]] || {
-      echo "ERROR: deslop check . must check the modules and warn of nothing." >&2
+      echo "ERROR: deslop check $dir must check the modules and warn of nothing." >&2
       exit 1
     }
+    if [[ $dir == kernel ]]; then
+      [[ ! -e kernel/deslop/baseline.yaml ]] || {
+        echo "ERROR: kernel/deslop/baseline.yaml must not exist: fix the break, do not accept it." >&2
+        exit 1
+      }
+      exit 0
+    fi
     accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml 2>&1 | sed "$quoted") || { printf '%s\n' "$accepted" >&2; exit 1; }
     [[ -z $accepted ]] || {
       printf 'ERROR: deslop/baseline.yaml may accept only a path Deslop cannot resolve. Fix these:\n%s\n' "$accepted" >&2
@@ -47,16 +56,19 @@ _quiet:
     }
 
 # hlint never says that a rule matches nothing, so this plants a break of the
-# one on Prelude's IO: refused in a pure module, allowed in the app.
+# one on Prelude's IO: refused in a pure module, the app's too, and allowed in
+# the app's e2e helpers.
 [private]
 _prelude-io-fault:
     #!/usr/bin/env bash
     set -euo pipefail
     hints() { printf 'module %s (shout) where\n\nshout :: IO ()\nshout = putStrLn "x"\n' "$1" | hlint --hint=.hlint.yaml - || true; }
+    e2e=$(hints App.E2E.Planted)
     app=$(hints App.Planted)
     pure=$(hints Facts.Gaps.Logic.Planted)
-    [[ $app == "No hints" && $pure == *"Do IO in an effect's Impl"* ]] || {
-      printf 'ERROR: .hlint.yaml must let the app print, and no pure module.\nApp: %s\nPure: %s\n' "$app" "$pure" >&2
+    refused="Do IO in an effect's Impl"
+    [[ $e2e == "No hints" && $app == *"$refused"* && $pure == *"$refused"* ]] || {
+      printf 'ERROR: .hlint.yaml must let the e2e helpers print, and no other module of the app or a feature.\nE2E: %s\nApp: %s\nFeature: %s\n' "$e2e" "$app" "$pure" >&2
       exit 1
     }
 
@@ -118,6 +130,27 @@ links: (_build-checks "links")
 
 # Check ADR references, stale ADR lines and the ADR index, as CI does
 adr-refs: (_build-checks "adr-refs")
+
+# Prints names and counts only: `--show "<case>"` runs one case and prints its
+# content. Exit codes: 0 same, 1 different, 2 no verdict. An argument just itself
+# refuses, such as an unknown option, exits 1 as well, with just's error. Needs
+# Linux and a run store, takes minutes, and is in no CI job: apps/same-kernel.
+#
+# Prove that this checkout's `state` behaves like the one where it left `base`
+[arg("show", long="show")]
+same-kernel base="origin/main" show="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'exit 2' ERR
+    base={{ quote(base) }} show={{ quote(show) }}
+    sha=$(git merge-base "$base" HEAD)
+    build() { nix build -j4 --no-link --print-out-paths "$1"; }
+    old=$(build "git+file://$PWD?rev=$sha#state")
+    new=$(build .#state)
+    tool=$(build .#same-kernel)
+    short=$(git rev-parse --short "$sha")
+    echo "comparing with $short" >&2
+    exec "$tool/bin/same-kernel" ${show:+--show "$show"} "$old" "$new"
 
 # CMD names a kernel runner, such as quick-test, test-<rank>-<feature>, lint or accept:
 # `just kernel test-engine Engine.Store.Tsv` runs one folder's specs matching a pattern.

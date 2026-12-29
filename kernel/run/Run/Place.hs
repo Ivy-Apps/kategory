@@ -1,5 +1,5 @@
 {- | Where a run works, and whether it may work at a worktree. The log
-places a run: its start's worktree, then its last move ('placeOf'). A
+places a run: its start's worktree, then its last move ('Run.Event.placeOf'). A
 worktree holds at most one live run, so a start, a take-over or a move into
 a worktree another live run holds is refused. The shell decides each under
 the store's write lock, over the live runs it read there in the same

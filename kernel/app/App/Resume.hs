@@ -1,0 +1,751 @@
+{- | @state resume@'s packet (#552's Appendix B section E, tiered by #651):
+what a fresh agent needs to take a run up again. Core is printed in full:
+every kernel fact, then the core notes and files. Every useful item is one
+line with its cost and the command that loads it; the archive is a count.
+A pure function of the run's log, so the same log prints the same bytes,
+and the log cut at @--until k@ prints the packet as it was after line @k@.
+
+Each kernel fact is one function of the 'Input', in the order 'kernelFacts'
+lists: a new one is one more entry there. The items and their costs are
+"Processes.Handover.Logic.Packet"'s index, and
+"Processes.Handover.View.Packet" prints them.
+-}
+module App.Resume (
+    Input (..),
+    coreFiles,
+    ContextCall (..),
+    contextCalls,
+    contextObserved,
+    keptOf,
+    loadedItems,
+    packet,
+    tieredIndex,
+    Missing (..),
+    missingOf,
+    missingFix,
+    plannedScope,
+) where
+
+import App.Command (
+    Command (HandOver, InitResume, Resume, ShowArtifact, Sql),
+    pathWord,
+ )
+import App.Render (fuelBlock)
+import App.Route qualified as Route
+import App.Show (answerLine, labelled)
+import Data.Containers.ListUtils (nubOrd)
+import Data.Foldable (toList)
+import Data.List (find)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Engine.Graph.Step (SomeOutcome (..))
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
+import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
+import Engine.Run.Stored.Principal (Principal (..))
+import Engine.Run.Stored.Span (Harness (..), SpanStart (..))
+import Facts.Gaps.Api (openGaps)
+import Facts.Notes.Api (
+    About (..),
+    Instruction (..),
+    InstructionKind (GoalInstruction),
+    NoteEvent (..),
+    instructionLine,
+    instructions,
+    stopgaps,
+ )
+import Facts.Planning.Api (Outcome (..))
+import Facts.Questions.Api (
+    Asking (..),
+    Pending (..),
+    Question (..),
+    QuestionEvent (..),
+    kindName,
+    needLine,
+    openQuestions,
+    owedAnswers,
+    replyWords,
+    rulingLine,
+ )
+import Facts.Workgraph.Api (
+    TaskWork,
+    childRuns,
+    epics,
+    heldWakes,
+    owedMerges,
+    tasks,
+ )
+import Numeric.Natural (Natural)
+import Processes.Chief.Api (LaterWords (..), laterWords, replacedNote)
+import Processes.Handover.Api (
+    Cost (..),
+    Handover (..),
+    Item (..),
+    ItemRef (..),
+    Tokens (..),
+    archiveTier,
+    coreTier,
+    coreTokens,
+    handover,
+    itemLoad,
+    itemSeq,
+    loadingRule,
+    usefulTier,
+ )
+import Processes.Handover.Api qualified as Packet
+import Processes.Hooks.Api (Called (..), Observation (..), observationType)
+import Run.Catalog (AnyOutcome (..), Layer (..))
+import Run.Claim (Claim (..), latestClaim)
+import Run.Commands (reopenInit, resumeInit)
+import Run.Event (
+    Envelope (..),
+    Event (..),
+    artifactsOf,
+    eventType,
+    placeOf,
+    spansOf,
+ )
+import Run.Fold (unvoided)
+import Run.Lifecycle (Standing (..))
+import Run.State (
+    Answer (..),
+    RunState (..),
+    askedAt,
+    fuelOf,
+    goalOf,
+    recordedPr,
+    standingOf,
+    unarchived,
+ )
+import Run.Table (Steps)
+import Shared.Artifact (Blob (..))
+import Shared.Layout (block, section)
+import Shared.List (lastMaybe)
+import Shared.Show (sqlLoad, sqlText)
+import Shared.Stored.Artifact (
+    Artifact (..),
+    FileArtifact (..),
+    FileRef (..),
+    absPathText,
+    fileKindText,
+    snapshotted,
+ )
+import Shared.Stored.Artifact qualified as Artifact
+import Shared.Stored.FlowName (LedFlow (Fleet), flowText)
+import Shared.Stored.Fuel (fuelName)
+import Shared.Stored.Id (
+    RunId,
+    SessionId (..),
+    SpanId (..),
+    numberedText,
+    runIdText,
+ )
+import Shared.Stored.QId (QId)
+import Shared.Stored.RunLabel (runLabelText)
+import Shared.Stored.StepArtifact (
+    RunFlow (Leads),
+    repoText,
+    runFlowName,
+    urlText,
+ )
+import Shared.Stored.Text (oneLineText, verbatimText)
+import Shared.Stored.Tier (Tier (..), tierFlag)
+import Shared.Stored.Words (timeText, tshow)
+
+{- | A run's log as the packet reads it. The shell cuts the log at
+@--until@ before it replays it, so this one log feeds every section.
+-}
+data Input = Input
+    { state :: RunState
+    -- ^ The run, replayed over 'logged'.
+    , logged :: NonEmpty Envelope
+    -- ^ The run's log, voids and the lines they name still in.
+    , notesDirs :: Map RunId FilePath
+    -- ^ Each child run's notes dir, from its own first line.
+    , bodies :: Map Natural Blob
+    -- ^ The stored bytes of each core file, by its seq: what core prints in full.
+    , logBytes :: Natural
+    -- ^ The bytes @state dump@ prints of the log: what the archive costs to load.
+    }
+
+{- | The core files whose stored bytes the packet prints in full, by seq:
+the shell loads their bytes into 'bodies'.
+-}
+coreFiles :: RunState -> NonEmpty Envelope -> [(Natural, FileArtifact)]
+coreFiles state logged =
+    [ (n, file)
+    | item <- Packet.index state.tiers (keptOf logged)
+    , item.tier == Core
+    , FileItem n file <- [item.ref]
+    , snapshotted file.kind file.ref.size
+    ]
+
+-- | What a lead's tool call may tell of its context, read off the call alone.
+data ContextCall = HandoverCall | ResumeCall | LoadCall
+    deriving stock (Eq, Show)
+
+{- | What this call may tell ('contextObserved'): none for most calls, so
+the hook reads no log for them.
+-}
+contextCalls :: Steps -> Called -> [ContextCall]
+contextCalls steps = \case
+    CalledRead _ -> [LoadCall]
+    CalledShell command ->
+        concat
+            [ [HandoverCall | HandOver {} <- [c]]
+                <> [ResumeCall | InitResume {} <- [c]]
+                <> [ResumeCall | Resume {} <- [c]]
+                <> [LoadCall | ShowArtifact _ <- [c]]
+                <> [LoadCall | Sql _ <- [c]]
+            | c <- stateCalls steps command
+            ]
+    CalledTool _ -> []
+
+{- | What a lead's tool call at this context size tells of its run, from the
+run's kept lines: the context it handed over at, its successor's when it
+took the run up, and the indexed items it loaded.
+
+Both are told only to the session whose claim of the run is the latest.
+The handover's is logged once after a @handed_over@ since that claim, so a
+refused handover logs nothing, nor a predecessor's handover read as the
+caller's. A resume's is logged once after the claim: the size at session
+start, before the packet lands, as the call that prints it was sent
+without it.
+-}
+contextObserved ::
+    Steps ->
+    Maybe SessionId ->
+    RunState ->
+    [Envelope] ->
+    Called ->
+    Tokens ->
+    [Observation]
+contextObserved steps session state logged called tokens = handedOverAt <> resumedAt <> itemsLoaded
+  where
+    handedOverAt =
+        [ HandoverContext tokens
+        | HandoverCall `elem` calls
+        , claim <- own
+        , Just handedOver <-
+            [lastMaybe [line.seq | line <- since claim.seq, HandedOver _ <- [line.event]]]
+        , noneSince handedOver (HandoverContext tokens)
+        ]
+    resumedAt =
+        [ ResumeContext tokens
+        | ResumeCall `elem` calls
+        , claim <- own
+        , noneSince claim.seq (ResumeContext tokens)
+        ]
+    itemsLoaded =
+        [ ItemLoaded (itemSeq item.ref) cost
+        | LoadCall `elem` calls
+        , item <- loadedItems steps state.run (Packet.index state.tiers logged) called
+        , Sized cost <- [item.cost]
+        ]
+    calls = contextCalls steps called
+    own = [claim | Just claim <- [latestClaim logged], Just claim.session == session]
+    since from = filter ((> from) . (.seq)) logged
+    -- No observation of this one's type was logged after this seq.
+    noneSince from seen =
+        observationType seen
+            `notElem` [observationType other | line <- since from, Observed other <- [line.event]]
+
+{- | The indexed items a tool's call loaded, matched against the command the
+packet prints for each ('itemLoad'), both parsed as a shell runs them: a
+@state sql@ of the very query or a @state artifact show@ of the very seq. A
+read of a file item's path loads it too, its bytes stored or not. A core
+item is in the packet already and a URL has no cost: neither is a load. A
+query written any other way, or a path through @..@ or a symlink, misses.
+-}
+loadedItems :: Steps -> RunId -> [Item] -> Called -> [Item]
+loadedItems steps run items called =
+    [ item
+    | item <- items
+    , item.tier /= Core
+    , isLoaded item.ref
+    , Sized _ <- [item.cost]
+    ]
+  where
+    isLoaded ref = case called of
+        CalledRead path -> path `elem` [file.ref.path | FileItem _ file <- [ref]]
+        CalledShell command ->
+            let (queries, shown) = loads (itemLoad pathWord run ref)
+                (calledQueries, calledShown) = loads command
+             in any (`elem` calledQueries) queries || any (`elem` calledShown) shown
+        CalledTool _ -> False
+    -- The queries and the artifacts a command's @state@ calls load.
+    loads command =
+        let parsed = stateCalls steps command
+         in ([q | Sql q <- parsed], [ref | ShowArtifact ref <- parsed])
+
+-- | The @state@ calls of a shell command that parse, in order.
+stateCalls :: Steps -> Text -> [Command]
+stateCalls steps command = [c | (_, _, c, _) <- Route.stateCommands steps Nothing command]
+
+{- | What a handover's packet lacks for a fresh agent to go on, each filled
+by the command 'missingFix' names.
+-}
+data Missing
+    = {- | The run's goal: it logged no instructed goal, and the user started
+      it, so no spawner's brief stands for one.
+      -}
+      NoGoal
+    | -- | The plan the run's @plan.done@ named at this path, which it registered as no file.
+      NoPlan FilePath
+    deriving stock (Eq, Show)
+
+{- | What the run's packet lacks, goal first. A plan is due once the run took
+its plan step's outcome ('PlanDone'), which names the plan's path: a run
+before it has none yet.
+-}
+missingOf :: (Foldable t) => RunState -> t Envelope -> [Missing]
+missingOf state logged =
+    userStarted state.start.principal [NoGoal | Nothing <- [goalOf state]]
+        <> [NoPlan path | not planFiled, Just path <- [latestPlan lines']]
+  where
+    lines' = keptOf logged
+    planFiled = Artifact.Plan `elem` [file.kind | (_, File file) <- artifactsOf lines']
+
+{- | What a run asked for, as a child review holds the diff to it: its
+latest plan's path, its goal and its decisions. None for a run with no
+plan: an engineer run's review always follows its plan step. An answer that
+was replaced is left out: the diff is held to what stands.
+-}
+plannedScope :: RunState -> NonEmpty Envelope -> [Text]
+plannedScope state logged = foldMap scope (latestPlan (keptOf logged))
+  where
+    scope path =
+        ("plan: " <> Text.pack path)
+            : foldMap (block "goal:" . verbatimText . snd) (goalOf state)
+                <> decisions (const []) state logged
+
+-- | The path of the latest plan these lines took: the plan step's outcome names it.
+latestPlan :: [Envelope] -> Maybe FilePath
+latestPlan lines' =
+    lastMaybe
+        [path | line <- lines', Took _ o <- [line.event], Just path <- [planPath o]]
+
+-- | The plan's path a step outcome names: only the plan step's does.
+planPath :: AnyOutcome -> Maybe FilePath
+planPath (AnyOutcome l (SomeOutcome _ _ o)) = case l of
+    PlanLayer -> case o of
+        PlanDone path -> Just path
+        SimplifyPlanDone -> Nothing
+        GeneralizePlanDone -> Nothing
+        StandardsPlanDone -> Nothing
+        AlignPlanDone -> Nothing
+        PresentDone -> Nothing
+        ConfirmConfirmed -> Nothing
+        ConfirmAdjusted -> Nothing
+        ConfirmQuestions -> Nothing
+        AdoptDone -> Nothing
+        AdjustDone _ -> Nothing
+    GatherLayer -> Nothing
+    BuildLayer -> Nothing
+    ReviewLayer -> Nothing
+    ReviewRunLayer -> Nothing
+    ShipLayer -> Nothing
+    TicketLayer -> Nothing
+    FanLayer -> Nothing
+    PickLayer -> Nothing
+    FuelLayer -> Nothing
+
+-- | The command that fills what the packet lacks.
+missingFix :: Missing -> Text
+missingFix = \case
+    NoGoal -> "state record instructed goal '<the user's request, word for word>'"
+    NoPlan path ->
+        "state artifact "
+            <> pathWord path
+            <> " --kind "
+            <> fileKindText Artifact.Plan
+            <> " "
+            <> tierFlag Core
+
+{- | The packet's lines, as @state resume@ prints them: the line the context
+size prints under, who and where the run is, then each tier, most important
+first, then the rule for loading them.
+-}
+packet :: Input -> Text
+packet input =
+    Text.unlines
+        ( "Your context size prints right below this packet."
+            : header input
+                <> takeOver input
+                <> tieredIndex input
+                <> loadingRule (coreTokens (factsTokens input) (itemsOf input))
+        )
+
+{- | The packet's tiers, most important first: core in full, each useful item
+a line, the archive a count. What a context handover shows before it is
+taken, so the leaving agent retiers what its successor would load.
+-}
+tieredIndex :: Input -> [Text]
+tieredIndex input =
+    coreTier pathWord run input.bodies items (factsOf input) (factsTokens input)
+        <> usefulTier pathWord run items
+        <> archiveTier run (length input.logged) input.logBytes items
+  where
+    run = input.state.run
+    items = itemsOf input
+
+-- | The run's items, tiered ("Processes.Handover.Logic.Packet").
+itemsOf :: Input -> [Item]
+itemsOf input = Packet.index input.state.tiers (kept input)
+
+-- | The kernel's facts, the first of core.
+factsOf :: Input -> [Text]
+factsOf input = foldMap ($ input) kernelFacts
+
+factsTokens :: Input -> Tokens
+factsTokens = Packet.textCost . Text.unlines . factsOf
+
+{- | The kernel's facts, core by kind, what a fresh agent acts on first:
+what the user asked, what the last agent handed over and what happened
+since, where the run works, then the decisions and what is still open. An
+empty one prints nothing.
+-}
+kernelFacts :: [Input -> [Text]]
+kernelFacts =
+    [ goal
+    , \input -> instructions replyWords (inForce input.state)
+    , \input -> foldMap (handover input.state.run) (lastHandover input)
+    , sinceHandover
+    , place
+    , owed
+    , \input -> epics input.state.epics
+    , \input -> tasks input.state.run (fans input)
+    , \input -> heldWakes input.state.run (fans input)
+    , \input -> openQuestions input.state.pending
+    , \input ->
+        decisions (replacedNote input.state.run input.logged) input.state input.logged
+    , openWorkers
+    , \input -> openGaps input.state.run input.state.gaps
+    , \input -> stopgaps input.state.run input.state.stopgaps
+    , labels
+    , \input -> childRuns input.notesDirs (fans input)
+    , sessions
+    , liveState
+    ]
+
+{- | The run, its role (the flow it leads), where it stands and its Fuel,
+then its lead's Fuel rows at that level once the run recorded one.
+-}
+header :: Input -> [Text]
+header input =
+    ( "resume run "
+        <> runIdText input.state.run
+        <> " ("
+        <> flowText flow
+        <> "), "
+        <> standingText (standingOf input.state)
+        <> " at "
+        <> stateNameText (askedAt input.state)
+        <> ", fuel "
+        <> fuelName (fuelOf input.state)
+    )
+        -- The recorded level, never 'fuelOf''s default: rows at a level nobody chose would mislead.
+        -- Blank lines around it: a line right after a table would read as its row.
+        : foldMap
+            (\shown -> "" : Text.lines shown <> [""])
+            (fuelBlock flow =<< input.state.fuel)
+  where
+    flow = runFlowName input.state.start.flow
+
+-- | Where a run stands, as the header names it.
+standingText :: Standing -> Text
+standingText = \case
+    RunActive -> "active"
+    RunStopped _ -> "stopped"
+    RunFinished -> "finished"
+
+{- | The run's goal in the user's words, or its spawner's brief, in full: a
+spawned lead's bind logs that brief as its goal. With none, the command that
+logs it. An archived goal gives way to the newest one that is not. A fleet
+run archives each goal once done, so its line names the goal by its seq.
+-}
+goal :: Input -> [Text]
+goal input = case (goalOf (unarchived input.state), goalOf input.state) of
+    (Just (n, text), _)
+        | input.state.start.flow == Leads Fleet ->
+            ["goal: " <> instructionLine n GoalInstruction text]
+        | otherwise -> block "goal:" (verbatimText text)
+    (Nothing, Just _) -> ["goal: none open, each is archived"]
+    (Nothing, Nothing) -> ["goal: none - log it: " <> missingFix NoGoal]
+
+{- | The user's instructions in force, newest first. The goal the goal line
+shows is left out, and so is an archived one; an older goal still in force
+keeps its line and seq.
+-}
+inForce :: RunState -> [(Natural, Instruction)]
+inForce state =
+    [ (n, instruction)
+    | (n, instruction) <- Map.toDescList open.instructions
+    , Just n /= fmap fst (goalOf open)
+    ]
+  where
+    open = unarchived state
+
+-- | Where the run works: its worktree and repo, its PR and its notes dir.
+place :: Input -> [Text]
+place input =
+    section
+        "where:"
+        [ "worktree: "
+            <> Text.pack (absPathText worktree)
+            <> "   repo: "
+            <> maybe "none" repoText repo
+        , "pr: " <> maybe "none yet" urlText (recordedPr input.state)
+        , "notes dir: " <> Text.pack input.state.start.notes
+        ]
+  where
+    (worktree, repo) = placeOf input.state.start (kept input)
+
+{- | How a fresh session takes an active run over, from any worktree: only
+init binds a session. A stopped run is reopened first, saying why; a
+finished one takes no one over.
+-}
+takeOver :: Input -> [Text]
+takeOver input = case standingOf input.state of
+    RunActive ->
+        [ "take over: "
+            <> resumeInit run
+            <> "   (takes run "
+            <> runIdText run
+            <> " over, binds this session)"
+        ]
+    RunStopped _ ->
+        [ "reopen: "
+            <> reopenInit run "\"<why>\""
+            <> "   (takes stopped run "
+            <> runIdText run
+            <> " over where it stopped, binds this session)"
+        ]
+    RunFinished -> []
+  where
+    run = input.state.run
+
+{- | What moved the run after its latest handover, oldest first: each step
+taken, each override and each question asked since and still open, the newest
+'sinceCap' of them. Printed at all, it marks the handover's next steps stale.
+-}
+sinceHandover :: Input -> [Text]
+sinceHandover input = foldMap (since . fst) (lastHandover input)
+  where
+    since n =
+        let moved = foldMap movedBy (filter ((> n) . (.seq)) (kept input))
+         in section
+                ( "since the handover ("
+                    <> tshow (length moved)
+                    <> ", its next steps may be stale):"
+                )
+                (newestOnes ("state dump " <> runIdText input.state.run) moved)
+    movedBy line =
+        map
+            (\what -> here input line.seq <> " " <> what)
+            ( [eventType line.event | Took {} <- [line.event]]
+                <> [ "overridden to " <> stateNameText to <> ": " <> why
+                   | OfEngine (Overridden to why) <- [line.event]
+                   ]
+                <> [ "asked "
+                        <> kindName asking.question.kind
+                        <> ": "
+                        <> oneLineText asking.question.text
+                   | OfQuestion (Asked asking _) <- [line.event]
+                   , asking.question.qid `elem` [p.asking.question.qid | p <- input.state.pending]
+                   ]
+            )
+
+-- | The items only a run the user started owes or lacks: none in any other run.
+userStarted :: Principal -> [a] -> [a]
+userStarted = \case
+    ByUser _ -> id
+    ByRole {} -> const []
+    ByCaller _ -> const []
+
+{- | What the user owes the run: each epic's final PR to merge, then what
+the user must do by hand, oldest first, then each forwarded question's
+answer. Epics and answers wait on the user only in a run the user started;
+a need waits on the user in any run.
+-}
+owed :: Input -> [Text]
+owed input =
+    section
+        "owed to the user:"
+        ( userStarted principal (owedMerges input.state.epics)
+            <> map (uncurry (needLine input.state.run)) (Map.toList input.state.needs)
+            <> userStarted principal (owedAnswers input.state.pending)
+        )
+  where
+    principal = input.state.start.principal
+
+{- | Every ruling of the run and every answer that came down, in full,
+oldest first, so the decisions the later ones build on lead: each at the
+latest line that decided it, with this note on its answer and the user's
+later words under it.
+-}
+decisions :: (QId -> [Text]) -> RunState -> NonEmpty Envelope -> [Text]
+decisions noteOn state logged =
+    section
+        ("decisions (" <> tshow (length decided) <> ", oldest first):")
+        (concat decided)
+  where
+    decided =
+        reverse
+            ( mapMaybe
+                (`Map.lookup` lines')
+                -- The same answer logged again is no news: the newest line names it.
+                (nubOrd (reverse (foldMap decidedBy (keptOf logged))))
+            )
+    later = laterWords state logged
+    lines' =
+        Map.fromList
+            ( [(qid, [words']) | (qid, words') <- later.alone]
+                <> [ (ruling.qid, rulingLine ruling : later.under ruling.qid)
+                   | ruling <- state.rulings
+                   ]
+                <> [ (qid, answerLine answer : noteOn qid <> later.under qid)
+                   | answer <- state.answers
+                   , let qid = answer.about.qid
+                   ]
+            )
+    decidedBy line =
+        [qid | OfQuestion (RuledOn qid _) <- [line.event]]
+            <> [qid | OfQuestion (Answered qid _ _ _) <- [line.event]]
+            <> [ about.question
+               | OfNote (Instructed Instruction {about = Just about} _) <- [line.event]
+               ]
+
+{- | Each subagent the run spawned that has not ended: its span, role and
+the first line of its brief.
+-}
+openWorkers :: Input -> [Text]
+openWorkers input =
+    section
+        ("open workers (" <> tshow (length open) <> "):")
+        [ here input spanId.spanSeq
+            <> " "
+            <> roleText started.role
+            <> " - "
+            <> firstLine started.brief
+        | (spanId, started) <- open
+        ]
+  where
+    open =
+        [ (spanId, started)
+        | (spanId, started) <- spansOf (kept input)
+        , spanId `notElem` ended
+        ]
+    ended =
+        [spanId | line <- kept input, OfEngine (SpanEnded spanId _ _ _) <- [line.event]]
+    firstLine =
+        fromMaybe "" . find (not . Text.null . Text.strip) . Text.lines
+
+-- | Each label's count of lines and its newest, by label, with the command that loads its lines.
+labels :: Input -> [Text]
+labels input = case Map.toList (labelled (kept input)) of
+    [] -> []
+    byLabel ->
+        ( "labels: "
+            <> Text.intercalate
+                ", "
+                [ runLabelText label
+                    <> " "
+                    <> tshow (length seqs)
+                    <> " (last "
+                    <> here input (NonEmpty.last seqs)
+                    <> ")"
+                | (label, seqs) <- byLabel
+                ]
+        )
+            : [ "  load: "
+                    <> sqlLoad
+                        ( "select seq, type, data from events where run_id = "
+                            <> run
+                            <> " and seq in (select event_seq from labels where run_id = "
+                            <> run
+                            <> " and label = "
+                            <> sqlText (runLabelText label)
+                            <> ") order by seq"
+                        )
+              | (label, _) <- byLabel
+              ]
+  where
+    run = sqlText (runIdText input.state.run)
+
+-- | Each harness session, as @v_sessions@ has it: from its first line in the run to its last.
+sessions :: Input -> [Text]
+sessions input =
+    section
+        "sessions:"
+        [ Text.unwords
+            [ sid
+            , maybe "-" (\s -> let Harness name = s.harness in name) started
+            , timeText (minimum (fmap (.ts) lines'))
+            , "to"
+            , timeText (maximum (fmap (.ts) lines'))
+            , "transcript"
+            , maybe "-" (Text.pack . absPathText) ((.transcript) =<< started)
+            ]
+        | (SessionId sid, lines') <- sessionsOf input
+        , let started =
+                lastMaybe
+                    [s | line <- toList lines', OfEngine (SessionStarted s) <- [line.event]]
+        ]
+
+-- | CI and mergeable state are live GitHub reads: the run's own PR's commands.
+liveState :: Input -> [Text]
+liveState input = foldMap (reads' . urlText) (recordedPr input.state)
+  where
+    reads' url =
+        [ "live state (not in the log): gh pr checks "
+            <> url
+            <> "; gh pr view "
+            <> url
+            <> " --json mergeable"
+        ]
+
+-- | The lines replay keeps: every fact of the packet reads these alone.
+kept :: Input -> [Envelope]
+kept input = keptOf input.logged
+
+-- | The lines of a log replay keeps: voids and the lines they name out.
+keptOf :: (Foldable t) => t Envelope -> [Envelope]
+keptOf = fst . unvoided . toList
+
+-- | A line of this run, as @<run>:<seq>@.
+here :: Input -> Natural -> Text
+here input = numberedText input.state.run
+
+fans :: Input -> [TaskWork]
+fans input = Map.elems input.state.fans
+
+lastHandover :: Input -> Maybe (Natural, Handover)
+lastHandover input = lastMaybe [(line.seq, h) | line <- kept input, HandedOver h <- [line.event]]
+
+-- | The run's lines of each session, in the order each session first wrote one.
+sessionsOf :: Input -> [(SessionId, NonEmpty Envelope)]
+sessionsOf input = grouped [(sid, line) | line <- kept input, Just sid <- [line.session]]
+  where
+    grouped = \case
+        [] -> []
+        (sid, line) : rest ->
+            (sid, line :| [other | (s, other) <- rest, s == sid])
+                : grouped [p | p@(s, _) <- rest, s /= sid]
+
+{- | The newest 'sinceCap' of these items, oldest first as given, after how
+many earlier ones there are and the command that lists them all.
+-}
+newestOnes :: Text -> [Text] -> [Text]
+newestOnes load items = case splitAt (length items - sinceCap) items of
+    ([], latest') -> latest'
+    (earlier, latest') -> ("... " <> tshow (length earlier) <> " earlier: " <> load) : latest'
+
+-- | The lines since a handover the packet prints.
+sinceCap :: Int
+sinceCap = 15

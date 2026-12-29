@@ -138,7 +138,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
   This is by design, and is no vendor compaction.
   A successor starts small and focused and loads big files on demand; a handover never fills most of its context.
   The goal: the kernel serves the packet in parts that each fit one output, so nothing is cut, and a chain of handovers does not grow the start context.
-  Example: a handover that lacks the run's goal or plan is refused. (`Processes/Handover/View/Resume.hs`)
+  Example: a handover that lacks the run's goal or plan is refused. (`App/Resume.hs`)
 - **A limit never kills a run** *(law)*: a vendor limit pauses a run, never ends it: every pause ends in a resume or a handover.
   A vendor limit is the context window, which our context guard watches, or a 5-hour or weekly usage limit.
   The goal: at the guard the lead starts nothing new, lets in-flight work finish and records a handover; a successor then resumes from it in fresh context.
@@ -235,7 +235,7 @@ Unranked, save the first: easy work through tools is the core principle, and the
 - **Flows compose lawfully** *(law)*: flows are terms built from small flows, and every rule of the algebra has a test.
   Example: the engineer flow is six blocks in series. (ADR 0020, `Flows/Engineer/Logic/Flow.hs`)
 - **Authority is code** *(law)*: who answers each kind of question is a table in the kernel, not a sentence in a prompt.
-  Example: a worker's Design question climbs to its lead. (`Facts/Questions/Data/Stored/Question.hs`)
+  Example: a worker's Design question climbs to its lead. (`Facts/Questions/Logic/Authority.hs`)
 - **Nothing waits silently** *(law)*: every wait is named, and a loop that repeats itself becomes a question.
   Example: `state next` prints `AWAIT ci <PR>`. (`App/Next.hs`)
 - **No agent stays stuck** *(law)*: a lead that falls silent is woken within 30 minutes and runs `state next`.
@@ -259,12 +259,12 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
 | Property | Law | Gives | Where |
 |---|---|---|---|
 | Replayable | `fold s (a ++ b) = fold (fold s a) b` | a run is its log | `Run/Fold.hs` |
-| Resumable | the next action is a function of the log and the facts read at that moment | a run is its log | `Processes/Handover/View/Resume.hs`, `state handover` |
+| Resumable | the next action is a function of the log and the facts read at that moment | a run is its log | `App/Resume.hs`, `state handover` |
 | Observable | an observation folds to a no-op in any run state: `fold s [Observed o] = s` | a run is observable | `Run/Fold.hs`, `kernel/run/tests/Run/FoldSpec.hs` |
 | Bounded | every loop is bounded between overrides: every cap the kernel counts refuses the spend past it; a higher Fuel never allows less | every loop is bounded | `Engine/Graph/Meter.hs`, `kernel/shared/tests/Shared/Stored/FuelSpec.hs` |
 | Fuel is the only dial | at every skip state, in every flow, at every Fuel, the kernel records `run` or `skip` itself; no agent picks | Fuel is the only dial | `kernel/app/tests/App/NextSpec.hs` `fuel_is_the_only_dial`, `kernel/app/tests/App/Shell/MainSpec.hs` "leaves no skip to the agent" |
 | Lawful composition | `Id :> f = f = f :> Id`; `Loop n f = Catch (f :> Loop n f)` | flows compose lawfully | `kernel/app/tests/App/CategoryLawsSpec.hs` |
-| Authority as code | `authority :: Rung -> Kind -> Rule`, total | authority is code | `Facts/Questions/Data/Stored/Question.hs` |
+| Authority as code | `authority :: Rung -> Kind -> Rule`, total | authority is code | `Facts/Questions/Logic/Authority.hs` |
 | Nothing waits silently | every state has an edge out; the same problems two rounds running become a question | nothing waits silently | `Engine/Graph/Graph.hs`, `Run/Fold.hs`, `hooks/guards/wait-guard/` |
 
 ## Architecture
@@ -273,7 +273,7 @@ They hold whatever model drives the flow: a cheaper model lowers only the qualit
   Each rung up is more deterministic and more testable.
   The kernel is the source of truth, hooks are thin adapters, prose only encourages.
 - Above the ladder sits each project's own CI (`just check`, tests, lint): the last gate, outside the harness.
-- The hooks gate a lead's work until it runs `state init`, so every lead knows `state` and is pushed to use it (`Processes/Hooks/Logic/Route.hs`).
+- The hooks gate a lead's work until it runs `state init`, so every lead knows `state` and is pushed to use it (`App/Route.hs`).
 - The kernel's layers, data flow, tech stack and decisions: [`docs/harness/ARCHITECTURE.md`](../docs/harness/ARCHITECTURE.md).
 
 ## Direction

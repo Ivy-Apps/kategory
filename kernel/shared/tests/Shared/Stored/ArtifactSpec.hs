@@ -8,25 +8,27 @@ import Data.Text qualified as Text
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Stored.Artifact (
-    Artifact (File),
+import Shared.Artifact (
     Blob (..),
     Contents (..),
+    Snapshot (..),
+    blobKey,
+    blobsOf,
+    register,
+    resnapshot,
+    sha256Of,
+ )
+import Shared.Stored.Artifact (
+    Artifact (File),
     FileArtifact (..),
     FileKind (..),
     FileRef (..),
     Size (..),
-    Snapshot (..),
-    blobKey,
-    blobsOf,
     cap,
     isBelow,
     newest,
     originRepo,
     parseUri,
-    register,
-    resnapshot,
-    sha256Of,
     sha256Text,
     snapshotted,
     uriText,

@@ -6,7 +6,7 @@ module App.Testlib.SlotFill (fill, filler) where
 
 import App.Record (fillWith)
 import Data.Text (Text)
-import Run.Commands (Slot (..))
+import Shared.FixLine (Slot (..))
 
 -- | The line with each slot filled by 'filler'.
 fill :: Text -> Text

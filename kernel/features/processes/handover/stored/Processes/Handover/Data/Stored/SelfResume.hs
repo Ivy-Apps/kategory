@@ -5,7 +5,7 @@ where a reset spent its time. A session chief starts for a run whose own died is
 the same step taken from outside: 'Revived'.
 
 The fold takes each as a no-op ("Run.Fold"), in any run state. Only
-"Processes.Handover.Logic.Relay" reads them back from the log: a drain started and no
+the handover's @Logic@ reads them back from the log: a drain started and no
 handover since holds the lead's spawns, and a successor launched since the
 latest handover holds the next relay.
 -}
@@ -23,7 +23,7 @@ module Processes.Handover.Data.Stored.SelfResume (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.StepArtifact (NonBlank, nonBlankText)
 import Shared.Stored.Words (tshow)
@@ -55,7 +55,7 @@ data SelfResume
     deriving stock (Eq, Show)
 
 {- | Tokens of context: what a model call sent, or an estimate of what a
-text costs to load ("Processes.Handover.View.Packet").
+text costs to load ("Processes.Handover.Logic.Packet").
 -}
 newtype Tokens = Tokens {tokenCount :: Natural}
     deriving stock (Eq, Ord, Show)

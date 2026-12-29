@@ -6,15 +6,17 @@ kernel.
 -}
 module App.ReplaySpec (spec) where
 
+import App.Effects.Log (Logged (..), loggedUntil)
 import App.Next (advise, nothingRead)
 import App.Projections qualified as Registry
+import App.Resume qualified as Resume
 import App.ReviewReport qualified as Report
 import App.Show (showRun)
 import App.Store.Context qualified as Context
-import App.Store.Log (Logged (..), loggedUntil)
 import App.Store.Runs qualified as Runs
 import App.Testlib.AdviceLint (lint)
 import App.Testlib.Printed (printed)
+import App.Testlib.Projected (inserted)
 import App.Testlib.ReviewReport.Fixtures (reviewFacts)
 import App.Testlib.World qualified as World
 import Control.Monad ((<=<))
@@ -35,38 +37,41 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Text.IO qualified as Text
 import Engine.Graph.Graph (Node (Out), OpenGraph)
-import Engine.Graph.Step (StateName (..), eventText)
+import Engine.Graph.Step (eventText)
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Projection (Projection (..))
 import Engine.Store.Table (Table (..))
 import Engine.Store.Table qualified as Table
 import Engine.Store.Upcast (shipped)
-import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
-import Facts.Review.Api (ReviewEvent (FindingVerified))
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Reviewer (Lane (ScreamLane), ReviewerId (..))
-import Facts.Review.Data.Stored.Slot (Placed (..), Slot (..))
-import Facts.Review.Data.Stored.Step.Review (Outcome (PickFinal))
-import Facts.Review.Data.Stored.Verification qualified as Verification (
+import Facts.Delivery.Api (Outcome (GapsDone))
+import Facts.Review.Api (
+    Lane (ScreamLane),
+    Outcome (PickFinal),
+    Placed (..),
+    ReviewEvent (FindingVerified),
+    ReviewerId (..),
+    Slot (..),
+ )
+import Facts.Review.Api qualified as Finding
+import Facts.Review.Api qualified as Log (ShardRef (..), Triage (..))
+import Facts.Review.Api qualified as Post
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as Verification (
     Evidence (..),
     FixVerdict (..),
     Verification (..),
  )
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Post qualified as Post
 import Facts.Review.Testlib.Fixtures (findingId, prUrl, text)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
-import Facts.Workgraph.View.Table qualified as Tasks
-import Processes.Handover.View.Packet (utf8Bytes)
-import Processes.Handover.View.Resume qualified as Resume
+import Facts.Workgraph.Api qualified as Tasks
+import Processes.Handover.Api (utf8Bytes)
 import Run.Event (Envelope (..), Event (OfReview), eventType, stepTook)
 import Run.Fold (replay, replayLenient)
 import Run.Lifecycle (Standing (RunActive, RunFinished))
 import Run.State (Refusal (NoEdge), RunState (..), nodeName, standingOf)
 import Run.Table (Steps)
-import Run.Testlib.Projected (inserted)
 import Run.Testlib.RunGen (
     architectGraph,
     g,
@@ -86,7 +91,7 @@ import Test.Hspec (Spec, describe, it, runIO, shouldBe, shouldNotBe)
 spec :: Spec
 spec = describe "an in-flight log, as stored" $ do
     steps <- runIO loadSteps
-    {- Written by the kernel of the fan-out ("State.Run.Fan"), never since: a
+    {- Written by the kernel of the fan-out, never since: a
     breakdown of six tasks, a stacked one rebased once its base merged, one
     merged, one in CI with a held wake acted on and one still held, one in
     review, one in a round and respawned, one parked, one added, then a

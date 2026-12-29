@@ -67,7 +67,8 @@ Fair to the other columns:
   author's headless server first; anyone with Nix can use it
   ([Scope](../../frontend/VISION.md#scope)).
 - **No benchmarks yet.** No measured comparison is committed. The session
-  analyzer (`python3 -I programs/agents/analyze/analyze.py`) could produce one.
+  analyzer (`python3 -I backends/claude-code/analyze/analyze.py`) could produce
+  one.
 
 [restartOf]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Hook.hs#L676
 [hookspec231]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/Protocol/HookSpec.hs#L496
@@ -99,7 +100,7 @@ Fair to the other columns:
 [katcheck]: ../../backends/claude-code/kategory/check.nix
 [derive106]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/lib/derive.nix#L125
 [derive109]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/lib/derive.nix#L128
-[route]: ../../kernel/features/processes/hooks/Processes/Hooks/Logic/Route.hs
+[route]: ../../kernel/app/App/Route.hs
 [routehook]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/hooks.nix#L37-L49
 [gate]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Cli/Route.hs#L241-L261
 [advise]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/src/State/Protocol/Advice.hs#L454-L455

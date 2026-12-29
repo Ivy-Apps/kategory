@@ -1,8 +1,7 @@
 -- | When chief may end an agent's session, and which worktrees it then unlocks.
 module Processes.Chief.Logic.ChiefArchiveSpec (spec) where
 
-import Data.Aeson (Value (..), decodeStrictText, object, (.=))
-import Data.Aeson.Types (Pair)
+import Data.Aeson (Value (..), decodeStrictText)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (isRight)
 import Data.Foldable (for_, toList)
@@ -16,24 +15,15 @@ import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
-import Engine.Run.Stored.Child (
-    Stop (..),
-    StopCause (..),
-    StopReason (..),
- )
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason (..))
 import Engine.Run.Stored.Event (AgentLaunch, EngineEvent (..), Session (..))
 import Engine.Run.Stored.Event qualified as AgentLaunch (AgentLaunch (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
-import Engine.Run.Stored.Span (
-    Harness (..),
- )
-import Facts.Questions.Data.Derived.Pending (Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..))
-import Facts.Questions.Data.Stored.Question (Kind (Pick), Question (..))
-import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
+import Engine.Run.Stored.Span (Harness (..))
+import Facts.Questions.Api (Asker (..), Kind (Pick), Question (..), Waits (..))
+import Facts.Workgraph.Api (TaskState (..), WorkgraphEvent (..))
 import Hedgehog (Gen, annotateShow, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -46,7 +36,8 @@ import Processes.Chief.Logic.Lineage (
     PrClaim (PrReady),
  )
 import Processes.Chief.Testlib.LineageGen
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Chief.View.ChiefArchive (passJson)
+import Processes.Handover.Api (
     Launch (..),
     SelfResume (SuccessorLaunched),
     Successor (..),
@@ -67,10 +58,7 @@ import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (RunId, SessionId (..))
 import Shared.Stored.QId (QId (..))
-import Shared.Stored.StepArtifact (
-    RunFlow (..),
-    Sha (..),
- )
+import Shared.Stored.StepArtifact (RunFlow (..))
 import Shared.Stored.StepArtifact qualified as Event (Url (..))
 import Shared.Stored.Trigger (Trigger (..))
 import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, titled)
@@ -125,7 +113,7 @@ spec = describe "Processes.Chief.Logic.ChiefArchive" $ do
             . hedgehog
             $ do
                 bads <- forAll (Set.fromList <$> Gen.list (Range.constant 0 4) Gen.enumBounded)
-                settled <- forAll (Gen.element [PrMerged sha, PrClosed])
+                settled <- forAll (Gen.element [PrMergedAt sha, PrClosed])
                 handed <- forAll (Gen.element [settled, PrOpen, PrUnknown "offline"])
                 ending <- forAll (Gen.element [finished, [stopped]])
                 cover 20 "stopped runs" (ending == [stopped])
@@ -177,7 +165,7 @@ spec = describe "Processes.Chief.Logic.ChiefArchive" $ do
             [ Map.lookup
                 "unfinished"
                 (jsonOf (alone (finishedEngineer (ready one))) {prs = const state})
-            | state <- [PrOpen, PrUnknown "offline", PrMerged sha, PrClosed]
+            | state <- [PrOpen, PrUnknown "offline", PrMergedAt sha, PrClosed]
             ]
                 `shouldBe` map (Just . Bool) [True, True, False, False]
 
@@ -265,30 +253,6 @@ spec = describe "Processes.Chief.Logic.ChiefArchive" $ do
                                    ]
                            , "ask the user to end the session by hand" :| []
                            ]
-
-    describe "parsePrState" $ do
-        it "reads each state, a merged PR with its head" $
-            map
-                (parsePrState . pullRequest)
-                [ ["state" .= String "OPEN", "headRefOid" .= commit]
-                , ["state" .= String "CLOSED", "headRefOid" .= commit]
-                , ["state" .= String "MERGED", "headRefOid" .= commit]
-                ]
-                `shouldBe` [PrOpen, PrClosed, PrMerged (Sha commit)]
-
-        it "knows no state from a reply that shows none"
-            $ for_
-                [ Null
-                , object ["data" .= object ["repository" .= Null]]
-                , object ["data" .= object ["repository" .= object ["pullRequest" .= Null]]]
-                , pullRequest ["state" .= String "QUEUED", "headRefOid" .= commit]
-                , pullRequest ["state" .= String "MERGED"]
-                , pullRequest ["state" .= String "MERGED", "headRefOid" .= String "main"]
-                ]
-            $ \reply ->
-                parsePrState reply `shouldSatisfy` \case
-                    PrUnknown why -> "its reply shows no PR: " `Text.isPrefixOf` why
-                    _ -> False
 
     describe "placesToCheck" $ do
         it "names each run's place, the launch and where the session began, each once" $
@@ -688,21 +652,11 @@ handover =
 asks :: RunId -> Natural -> Event
 asks asker n = asksAt (StateName "context") "Which?" (QId asker n) Pick Itself
 
--- | A commit as GitHub writes it, in full.
-commit :: Text
-commit = Text.replicate 40 "a"
-
 -- | A question of the run @r@, waiting so.
 asksIn :: Standing -> Waits -> Refusal
 asksIn standing waits = Asks run leadSession question waits standing
   where
     question = Question (QId run 2) Pick (oneLine "Which?")
-
--- | GitHub's reply to 'prStateQuery' with these fields of the PR.
-pullRequest :: [Pair] -> Value
-pullRequest fields =
-    object
-        ["data" .= object ["repository" .= object ["pullRequest" .= object fields]]]
 
 genLocalWork :: Gen LocalWork
 genLocalWork =

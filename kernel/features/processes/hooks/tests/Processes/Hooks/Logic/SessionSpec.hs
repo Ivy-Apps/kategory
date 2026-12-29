@@ -1,0 +1,167 @@
+module Processes.Hooks.Logic.SessionSpec (spec) where
+
+import Data.List.NonEmpty (NonEmpty (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
+import Engine.Run.Stored.Event (
+    EngineEvent (Restarted, SpanStarted, Stopped, Voided),
+    Session (..),
+ )
+import Engine.Run.Stored.Span (
+    Checkout (..),
+    Harness (..),
+    SpanOrigin (..),
+    SpanStart (..),
+ )
+import Engine.Testlib.ChildGen (childOf)
+import Facts.Delivery.Api (Readiness (..))
+import Facts.Workgraph.Api (Outcome (DraftDone), WorkgraphEvent (Spawned))
+import Processes.Hooks.Data.Derived.Call
+import Processes.Hooks.Logic.Session
+import Processes.Hooks.Testlib.Fixtures (
+    called,
+    claudeModel,
+    claudeOpened,
+    transcriptFile,
+ )
+import Run.Event (Event (OfEngine, OfWorkgraph), stepTook)
+import Run.Testlib.LogLines (inSession, line, logOf, started)
+import Run.Testlib.RunGen (loadSteps, runAt, tenXAt)
+import Run.Testlib.SessionGen (sessionBegun)
+import Shared.Stored.Artifact (absPath)
+import Shared.Stored.Id (AgentId (..), SessionId (..))
+import Shared.Stored.StepArtifact (Branch (..), DraftPr (..), Url (..))
+import Shared.Stored.Trigger (StartSource (..), Trigger (..))
+import Shared.Testlib.TaskFixtures (plainTask)
+import Test.Hspec (Spec, describe, it, runIO, shouldBe)
+
+spec :: Spec
+spec = describe "the hooks" $ do
+    steps <- runIO loadSteps
+
+    describe "reading an event" $ do
+        it "keeps the session as its run logs it, its source by the hook's own word" $
+            sessionOf (called Nothing) (claudeOpened Resumed)
+                `shouldBe` Session
+                    { harness = Harness "claude-code"
+                    , transcript = absPath transcriptFile
+                    , launchDir = absPath "/w"
+                    , trigger = ByHarness Resumed
+                    , model = Just claudeModel
+                    }
+
+        it
+            "names the subagent whose state init binds a run's session, as a child run's lead"
+            $ ( (.trigger)
+                    <$> initSession
+                        ( called
+                            (Just (Agent (Just (AgentId "a1")) (Just (AgentRole "engineer")) Nothing))
+                        )
+                        Nothing
+                        []
+              )
+                `shouldBe` Just (ByInit (Just (AgentId "a1")))
+
+        it
+            "binds a session after a subagent's bind only when the subagent is another session's"
+            $ do
+                let resumedAfter session =
+                        (.trigger)
+                            <$> initSession
+                                (called Nothing)
+                                Nothing
+                                [ inSession (SessionId "s") (line 1 (sessionBegun (ByInit Nothing)))
+                                , inSession session (line 2 (sessionBegun (ByInit (Just (AgentId "a1")))))
+                                ]
+
+                map resumedAfter [SessionId "s", SessionId "s0"]
+                    `shouldBe` [Nothing, Just (ByInit Nothing)]
+
+    describe "silence" $ do
+        let drafted =
+                stepTook
+                    ( DraftDone
+                        (DraftPr (Url "https://github.com/o/r/pull/1") (Branch "main") (Branch "feat"))
+                    )
+        it "speaks on a run at a step" $
+            silent (Just (Branch "feat")) Nothing (logOf (started :| [])) (runAt [])
+                `shouldBe` False
+
+        it "is silent on a stopped run" $
+            let stop = OfEngine (Stopped (Stop (Gave Blocked) "no access"))
+             in silent (Just (Branch "feat")) Nothing (logOf (started :| [stop])) (runAt [stop])
+                    `shouldBe` True
+
+        it "is silent when HEAD is off the branch the draft PR bound the run to" $
+            [ silent branch Nothing (logOf (started :| [drafted])) (runAt [])
+            | branch <- [Just (Branch "feat"), Just (Branch "other"), Nothing]
+            ]
+                `shouldBe` [False, True, True]
+
+        it "speaks off the branch of a voided draft PR" $
+            silent
+                (Just (Branch "other"))
+                Nothing
+                (logOf (started :| [drafted, OfEngine (Voided 1 "wrong branch")]))
+                (runAt [])
+                `shouldBe` False
+
+        it "is silent once GitHub reports the drafted PR merged or closed" $
+            [ silent
+                (Just (Branch "feat"))
+                (Just readiness)
+                (logOf (started :| [drafted]))
+                (runAt [])
+            | readiness <- [IsDraft, IsReady, IsMerged, IsClosed]
+            ]
+                `shouldBe` [False, False, True, True]
+
+        it "speaks before the run drafts, whatever an old PR on the branch says" $
+            [ silent
+                (Just (Branch "feat"))
+                (Just readiness)
+                (logOf (started :| []))
+                (runAt [])
+            | readiness <- [IsMerged, IsClosed]
+            ]
+                `shouldBe` [False, False]
+
+    describe "a session start" $ do
+        let childAtWork = tenXAt (plainTask "t1" [] :| []) [OfWorkgraph (Spawned (childOf "c1" "t1"))]
+        it "records a restart when a fresh or resumed session lost an agent at work" $
+            map (\source -> restartOf steps source childAtWork) [Startup, Resumed]
+                `shouldBe` [Just (OfEngine Restarted), Just (OfEngine Restarted)]
+
+        it "records nothing after a compaction or a clear, which keep the agents" $
+            map (\source -> restartOf steps source childAtWork) [Compact, Clear]
+                `shouldBe` [Nothing, Nothing]
+
+        it
+            "records a restart when the lead lost a span of a step runner, and none for another role's"
+            $ do
+                let spanOf role =
+                        SpanStart
+                            role
+                            role
+                            (Harness "claude-code")
+                            "b"
+                            Nothing
+                            Nothing
+                            Nothing
+                            NoRepo
+                            Fresh
+                map
+                    ( restartOf steps Startup
+                        . runAt
+                        . pure
+                        . OfEngine
+                        . SpanStarted
+                        . spanOf
+                        . AgentRole
+                    )
+                    ["fixer", "Explore"]
+                    `shouldBe` [Just (OfEngine Restarted), Nothing]
+
+        it "records nothing on a run with no agent at work" $
+            map (\source -> restartOf steps source (runAt [])) [Startup, Resumed]
+                `shouldBe` [Nothing, Nothing]

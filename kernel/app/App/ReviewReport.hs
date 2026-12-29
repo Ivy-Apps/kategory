@@ -43,7 +43,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (diffUTCTime)
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (Model (..), SpanStart (..), Usage (..), isSpawn)
 import Facts.Review.Api (
@@ -63,6 +63,7 @@ import Facts.Review.Api (
     Location (..),
     MergeVerdict (..),
     NonBlocking (..),
+    Origin (..),
     PartFile (..),
     PartInline (..),
     Placement (..),
@@ -86,6 +87,7 @@ import Facts.Review.Api (
     Tokens (..),
     Treatment (..),
     Unverdicted (..),
+    Verdict (..),
     VerificationCase (..),
     aspectText,
     blocking,
@@ -127,7 +129,6 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as Verifier
-import Facts.Review.Data.Stored.Finding (Origin (..), Verdict (..))
 import Run.Event (Envelope (..), spansOf)
 import Run.Lifecycle (Standing (..), StatusCase (..), statusName)
 import Run.State (RunState (..), fuelOf, standingOf)
@@ -499,7 +500,7 @@ shownProperties = \case
             Performance -> []
             Design -> []
             Rule path -> ["rulePath" .= pathText path]
-            Tests -> []
+            TestGap -> []
             Other -> []
     Suppressed reason _ ->
         ("discardReason" .= dropReasonCaseText (dropReasonCase reason)) : case reason of
@@ -561,7 +562,7 @@ taxa = \case
         Performance -> []
         Design -> []
         Rule _ -> []
-        Tests -> []
+        TestGap -> []
         Other -> []
     Suppressed _ _ -> []
 
@@ -648,9 +649,9 @@ verificationName = \case
 
 verdictName :: Verdict -> Text
 verdictName = \case
-    Judged Mergeable -> "mergeable"
-    Judged ChangesNeeded -> "changes_needed"
-    Judged DontMerge -> "dont_merge"
+    JudgedAs Mergeable -> "mergeable"
+    JudgedAs ChangesNeeded -> "changes_needed"
+    JudgedAs DontMerge -> "dont_merge"
     Incomplete _ -> "incomplete"
 
 {- | A shortfall by its @kind@, with the slot it names: its reviewer's id
@@ -758,8 +759,8 @@ data DroppedWeighed
 
 reported :: Hunks -> ReviewView -> (Finding FindingId, Decision) -> Reported
 reported hunks view (finding, decision) = case (origin current finding.id, decision) of
-    (ThisRound, Kept kept category) -> shownAs New (keptAs kept category)
-    (ThisRound, Dropped reason) -> suppressedAs New reason
+    (RaisedThisRound, Kept kept category) -> shownAs New (keptAs kept category)
+    (RaisedThisRound, Dropped reason) -> suppressedAs New reason
     (Earlier _, Kept kept category) ->
         let held = keptAs kept category
          in shownAs

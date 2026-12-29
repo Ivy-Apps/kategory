@@ -13,36 +13,30 @@ import Data.Maybe (fromJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Testlib.Doubles.Log (Access (Writable), withAccess)
 import Facts.Notes.Api (NoteEvent (Instructed))
-import Facts.Questions.Api (QuestionEvent (Answered, Asked))
-import Facts.Questions.Data.Stored.Asking (Asker (ChildRun), Asking (..))
-import Facts.Questions.Data.Stored.Decider (
+import Facts.Questions.Api (
+    Above (ParentRun),
+    Asker (ChildRun),
+    Asking (..),
     Decider (..),
+    Kind (Pick),
     Proof (..),
     ProofSource (..),
- )
-import Facts.Questions.Data.Stored.Question (
-    Above (ParentRun),
-    Kind (Pick),
     Question (..),
+    QuestionEvent (Answered, Asked),
  )
 import Facts.Review.Testlib.Fixtures (path)
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (
-    AnswerBy (PlanPermission),
-    AnswerGiven (by),
- )
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (
-    Deed (Answered),
- )
+import Processes.Chief.Api (AnswerBy (PlanPermission), AnswerGiven (by))
+import Processes.Chief.Api qualified as ChiefEvent (Deed (Answered))
 import Processes.Chief.Effects.Sessions (SessionState (Idle))
 import Run.Event (Envelope (..), Event (OfEngine, OfNote, OfQuestion))
 import Run.Testlib.EventGen (answeredHere)
-import Shared.Stored.Artifact (sha256Of)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.FilePath (lineFrom)
 import Shared.Stored.Id (SessionId (..), parseRunId)
 import Shared.Stored.PlanFile (PlanFile (..))

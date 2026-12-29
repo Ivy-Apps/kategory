@@ -24,6 +24,7 @@ module Processes.Chief.Logic.ChiefMerge (
     -- * What the merge did
     Landed (..),
     landed,
+    Change (..),
 ) where
 
 import Data.List (nub)
@@ -61,7 +62,7 @@ data Verdict
     | Refuse Refused
     deriving stock (Eq, Show)
 
-data Mergeable = Mergeable
+data Mergeable = ReadyToMerge
     { commits :: Commits
     , words :: [Said]
     -- ^ The approver's, at the approval or later.
@@ -89,7 +90,7 @@ verdict judged = \case
         Lacking -> Refuse (NotApproved state)
         Passing approval words'
             | any ((/= head') . (.head)) judged -> Refuse (JudgedOther head')
-            | otherwise -> MayMerge (Mergeable (Commits approval.commit head') words')
+            | otherwise -> MayMerge (ReadyToMerge (Commits approval.commit head') words')
 
 {- | The verdict on a PR a run logged as merged: only GitHub's word makes it so,
 and nobody merges what a run says is done.
@@ -213,3 +214,6 @@ landed head' = \case
             | otherwise -> LandedOther now
         Passing _ _ -> Unexplained
         Lacking -> NotLanded state
+
+-- | What changed since the approval beyond main taken in, whole and per file.
+data Change = Change {patch :: Text, stat :: Text}

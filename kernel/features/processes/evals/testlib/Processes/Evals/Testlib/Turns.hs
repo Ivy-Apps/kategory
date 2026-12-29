@@ -18,7 +18,7 @@ module Processes.Evals.Testlib.Turns (
 import Data.List.NonEmpty (NonEmpty (..), toList)
 import Data.Maybe (maybeToList)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

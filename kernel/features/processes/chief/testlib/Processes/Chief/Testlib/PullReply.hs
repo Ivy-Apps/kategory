@@ -41,6 +41,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Processes.Chief.Logic.Pull
+import Shared.Stored.Login (Login (..))
 import Shared.Stored.StepArtifact (Branch, Sha, branchText, shaText)
 
 -- * The reply

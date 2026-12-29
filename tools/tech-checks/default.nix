@@ -23,6 +23,8 @@
       kernelDev,
       # olog's (apps/olog), the same.
       ologDev,
+      # same-kernel's (apps/same-kernel), the same. Read on Linux only.
+      sameKernelDev,
       # The Haskell library search (tools/haskell).
       hoogle,
       # The installed `state`, which python-tests builds a real run store with.
@@ -71,6 +73,7 @@
         pkgs
         kernelDev
         ologDev
+        sameKernelDev
         hoogle
         ;
     };

@@ -26,7 +26,9 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   It stands alone or runs as a child, each the same graph. The verdict and
   the report are pure functions of the log, not steps.
 - **CI's `pr-review` flow is the same core with three more steps**
-  (`prReview` in the same file): the skeptic forks beside `review_plan`,
+  (`prReview` in
+  [`Flow.hs`](../../kernel/features/flows/review/Flows/Review/Logic/Flow.hs)):
+  the skeptic forks beside `review_plan`,
   an `owners` step gives each risk cause a lane before the reviewers
   spawn, and after triage the kernel plants the kept findings in verifier
   groups (`verify_plan`, `verifiers`). Drawn in
@@ -80,7 +82,7 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   diff (`maxShardFiles`), a `--port` path neither in the checkout nor
   deleted by the diff, a tests-only `seams`, and a shard planned after a
   whole-diff read (`MixedShards`)
-  ([`plannable`](../../kernel/features/facts/review/Facts/Review/Logic/Log.hs)).
+  ([`plannable`](../../kernel/features/facts/review/Facts/Review/Logic/Decide.hs)).
   `defer` leaves files out of the plan for a reason; they still count as
   unread. As `review_plan.done` is recorded the kernel checks the plan
   (`planHolds`): every file of the diff sits in some shard and every
@@ -165,7 +167,7 @@ reviewers:     lane@api     lane@ui     lane@seams    <- in parallel
   - The engineer flow's child review keeps its verdict and has no clamp.
 - **`pr-review` drops a finding outside the diff.** The kernel does it, at
   every severity, by the reviewer's location alone (`place` in
-  [`Render.hs`](../../kernel/features/facts/review/Facts/Review/View/Render.hs)).
+  [`Place.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Place.hs)).
   A `review` keeps such a finding for its lead to decide.
 
   ```text
@@ -212,11 +214,11 @@ Test paths are under `kernel/` unless named in full.
 
 | Law | Rule | Test |
 |---|---|---|
-| Partition | a plan is refused exactly when a file is in no shard, naming each one | `features/facts/review/tests/Facts/Review/Logic/LogSpec.hs` |
-| Seams | two or more shards hold `seams`; dropping any other shard keeps a plan that holds | `LogSpec.hs`, `app/tests/App/Shell/ReviewRunSpec.hs` |
-| Shard size | `state shard add` refuses a shard over 12 files of the diff, deferred ones aside, or porting from a path neither in the checkout nor deleted | `LogSpec.hs`, `ReviewRunSpec.hs` |
-| Bounded | a plan past the cap at a Fuel is past it at every lower Fuel | `features/facts/review/tests/Facts/Review/Logic/EvolveSpec.hs` |
-| In flight | never more workers in flight than the in-flight cap | `EvolveSpec.hs` |
+| Partition | a plan is refused exactly when a file is in no shard, naming each one | `features/facts/review/tests/Facts/Review/Logic/DecideSpec.hs` |
+| Seams | two or more shards hold `seams`; dropping any other shard keeps a plan that holds | `DecideSpec.hs`, `app/tests/App/Shell/ReviewRunSpec.hs` |
+| Shard size | `state shard add` refuses a shard over 12 files of the diff, deferred ones aside, or porting from a path neither in the checkout nor deleted | `DecideSpec.hs`, `ReviewRunSpec.hs` |
+| Bounded | a plan past the cap at a Fuel is past it at every lower Fuel | `DecideSpec.hs` |
+| In flight | never more workers in flight than the in-flight cap | `features/facts/review/tests/Facts/Review/Logic/EvolveSpec.hs` |
 | Locked | no sequence of operations drops a locked reviewer once planted | `EvolveSpec.hs` |
 | Low lanes | at Low the kernel seeds house-rules and blockers alone, whatever the tier, facts and groups | `features/facts/review/tests/Facts/Review/Logic/SeedSpec.hs` |
 | Low unread | at Low a READY that left files unread settles its slot, with no successor; no level leaves unread what a lower one hands on | `app/tests/App/Shell/ReviewRunSpec.hs`, `shared/tests/Shared/Stored/FuelSpec.hs` `unread_files_is_monotone` |
@@ -232,7 +234,7 @@ Test paths are under `kernel/` unless named in full.
 | Only proven counts | the `pr-review` verdict reads Proven findings only | `features/facts/review/tests/Facts/Review/View/RenderSpec.hs` |
 | Unsettled is honest | an unsettled triage Blocker or Major gives `Incomplete`; adding or raising a finding never moves the verdict toward Mergeable | `features/facts/review/tests/Facts/Review/View/RenderSpec.hs` |
 | On the diff | in `pr-review` a finding outside the diff is dropped as it is raised, and the PR reads as if it never was; a `review` keeps it | `RenderSpec.hs`, `ReviewRunSpec.hs`, `features/processes/handbacks/tests/Processes/Handbacks/Logic/AttemptSpec.hs` |
-| Antichain | slots run at once, seams among them | the end-to-end test in `programs/pr-review/test_post.py` |
+| Antichain | slots run at once, seams among them | the end-to-end test in `apps/pr-review/test_post.py` |
 
 ## Consequences
 

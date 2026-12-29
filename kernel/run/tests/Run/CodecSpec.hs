@@ -22,10 +22,11 @@ import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
 import Data.Time (UTCTime (..), fromGregorian)
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..), scopePath, unqualify)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Flow (scopePath, unqualify)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Run.Codec (
     causeText,
     handoverReasonText,
@@ -75,7 +76,7 @@ import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.EventRow qualified as Row
 import Engine.Store.RunRow (RunRow (..))
-import Engine.Store.Upcast (shipped)
+import Engine.Store.Upcast (Cause (..), DropReason (..), shipped)
 import Engine.Testlib.SpanGen (genResponse)
 import Facts.Delivery.Api (Outcome (..))
 import Facts.Feedback.Api (FeedbackEvent (..), Sentiment (..))
@@ -124,6 +125,7 @@ import Facts.Review.Api (
     Hunk (..),
     Lane (..),
     Location (..),
+    LockedReviewer (..),
     Outcome (..),
     Placed (..),
     Repair (..),
@@ -157,6 +159,7 @@ import Facts.Review.Api qualified as Conversation (
     Association (..),
     Author (..),
     BotComment (..),
+    Conversation (..),
     Reason (..),
     Visibility (..),
  )
@@ -170,10 +173,6 @@ import Facts.Review.Api qualified as Verification (
     fixVerdictCaseText,
     verificationCaseText,
  )
-import Facts.Review.Data.Stored.Conversation qualified as Conversation (
-    Conversation (..),
- )
-import Facts.Review.Data.Stored.Reviewer (LockedReviewer (..))
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
@@ -261,9 +260,10 @@ import Run.Testlib.EventGen (
 import Run.Testlib.LogLines (line, unlabelled, untiered)
 import Run.Testlib.ObservationGen (aWait)
 import Run.Testlib.Outcomes (pickOf)
-import Run.Testlib.Payload.Fixtures (retiring)
+import Run.Testlib.Payload.Fixtures (dropping, retiring)
 import Run.Testlib.RunGen (securityScope)
 import Run.Testlib.SessionGen (genStart, launchIn, runLabels)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -272,10 +272,10 @@ import Shared.Stored.Artifact (
     Size (..),
     UrlKind (Pr),
     fileKindText,
-    sha256Of,
     urlKindText,
  )
 import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
+import Shared.Stored.Codec (repeatedKeys)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (..),
@@ -283,7 +283,6 @@ import Shared.Stored.FlowName (
     flowText,
  )
 import Shared.Stored.Fuel (Fuel (..), fuelName)
-import Shared.Stored.IJson (repeatedKeys)
 import Shared.Stored.Id (
     AgentId (..),
     Digest (..),
@@ -363,7 +362,7 @@ import Test.Hspec (
 import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
-spec = describe "Run.EventCodec" $ do
+spec = describe "Run.Codec" $ do
     -- Enough cases that every event type, about 30, is drawn some 30 times.
     modifyMaxSuccess (const 1000) $ do
         it "envelope_row_round_trips: every event type's row decodes to it" . hedgehog $ do
@@ -1394,6 +1393,18 @@ spec = describe "Run.EventCodec" $ do
     it "reads a row whose type it does not know as unknown" $
         readsAsUnknown (eventRow refused) {Row.eventType = "no_such_event"}
 
+    describe "reads a row of a dropped version as unknown, for the drop's reason"
+        $ for_
+            [ ("every column fits", id)
+            , ("a column does not fit", \row -> row {Row.time = "yesterday"})
+            ]
+        $ \(name, change) ->
+            it name $
+                let row = change (eventRow refused) {Row.eventType = "no_such_event"}
+                 in decodeRow dropping row
+                        `shouldBe` Unknown
+                            (unknownFor (DroppedFor (DropReason "its shape held no owner")) row)
+
     it "reads a row whose payload does not fit its type as unknown" $
         readsAsUnknown (eventRow refused) {Row.payload = "{}"}
 
@@ -1745,13 +1756,18 @@ eventOf = fmap (.event) . known . decodeRow shipped
 readsAsUnknown :: (HasCallStack) => EventRow -> Expectation
 readsAsUnknown row = decodeRow shipped row `shouldBe` Unknown (unknownOf row)
 
--- | The row as unknown to this kernel: its type, version and data as stored.
+-- | The row as not readable by this kernel.
 unknownOf :: EventRow -> UnknownEvent
-unknownOf row =
+unknownOf = unknownFor NotReadable
+
+-- | The row as unknown for this cause: its type, version and data as stored.
+unknownFor :: Cause -> EventRow -> UnknownEvent
+unknownFor cause row =
     UnknownEvent
         { eventType = row.eventType
         , schemaVersion = row.schemaVersion
         , payload = row.payload
+        , cause
         }
 
 -- | The event's type, out of any scope: one label per type a property draws.
@@ -2767,7 +2783,7 @@ eventGoldens =
                 , Review.Performance
                 , Review.Design
                 , Review.Rule (Review.path ".claude/rules/haskell.md")
-                , Review.Tests
+                , Review.TestGap
                 , Review.Other
                 ]
            ]

@@ -1,41 +1,28 @@
 -- | Values as the 'Text' of the lines the kernel prints.
 module Shared.Show (
     counted,
-    table,
     spanText,
     firstLine,
     onOneLine,
     jsonText,
+    quoted,
     sqlLoad,
     sqlText,
 ) where
 
-import Data.Aeson (Value, encode)
+import Data.Aeson (Value (String), encode)
 import Data.ByteString.Lazy qualified as Lazy
-import Data.List (transpose)
+import Data.Char (isControl, ord)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8)
 import Data.Time (NominalDiffTime)
+import Numeric (showHex)
 import Shared.Stored.Words (breaksLine, tshow)
 
 -- | A count and its noun, singular for one: @counted 2 "file" "files"@ is @2 files@.
 counted :: Int -> Text -> Text -> Text
 counted n one many = tshow n <> " " <> if n == 1 then one else many
-
-{- | Columns padded to their widest cell, two spaces apart; a row's cells
-past the header's columns trail it unpadded.
--}
-table :: [[Text]] -> [Text]
-table rows =
-    [ Text.stripEnd
-        (Text.intercalate "  " (zipWith pad widths row <> drop (length widths) row))
-    | row <- rows
-    ]
-  where
-    header' = concat (take 1 rows)
-    widths = take (length header') (map (maximum . map Text.length) (transpose rows))
-    pad width = Text.justifyLeft width ' '
 
 -- | A time limit in whole hours, @24 h@, else in minutes, @30 min@.
 spanText :: NominalDiffTime -> Text
@@ -63,6 +50,17 @@ quoted, its quotes and line breaks escaped, so a user's words print whole.
 jsonText :: Value -> Text
 -- aeson encodes UTF-8, so the bytes decode whole.
 jsonText = decodeUtf8 . Lazy.toStrict . encode
+
+{- | Text as a JSON string on one line, so no line break or terminal escape in
+it can fake a line. JSON itself leaves some of both as they are.
+-}
+quoted :: Text -> Text
+quoted = Text.concatMap escaped . jsonText . String
+  where
+    escaped c
+        | isControl c || breaksLine c =
+            "\\u" <> Text.justifyRight 4 '0' (Text.pack (showHex (ord c) ""))
+        | otherwise = Text.singleton c
 
 {- | @state sql "<query>"@, quoted for a POSIX shell's double quotes: the
 query's own quotes stay SQL's single ones.

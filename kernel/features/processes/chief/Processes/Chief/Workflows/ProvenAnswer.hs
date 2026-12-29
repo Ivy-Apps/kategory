@@ -10,13 +10,11 @@ module Processes.Chief.Workflows.ProvenAnswer (
     notFetched,
 ) where
 
-import App.Command (Exit (..), Failure (..), relayForm)
-import App.Show (proofSourceText, quoted)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Questions.Api (Proof (..), kindName, replyWords)
+import Facts.Questions.Api (Proof (..), kindName, proofSourceText, replyWords)
 import Facts.Review.Api (quoteText)
 import Processes.Chief.Logic.ProvenAnswer (
     Claim (..),
@@ -24,7 +22,10 @@ import Processes.Chief.Logic.ProvenAnswer (
     NotOpen (..),
     Refusal (..),
  )
-import Run.Commands (commented)
+import Run.Commands (relayForm)
+import Shared.Console (Exit (..), Failure (..))
+import Shared.FixLine (commented)
+import Shared.Show (quoted)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.Artifact qualified as Artifact (pathText)
 import Shared.Stored.FilePath (pathText)

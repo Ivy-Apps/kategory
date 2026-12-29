@@ -239,11 +239,13 @@ module App.Testlib.World (
     ownWorktreeNamed,
 ) where
 
-import App.Next (PullRequest (..), Readiness (..))
+import App.Cli (exitNumber)
+import App.Effects.Log qualified as RunLog
+import App.Next (PullRequest (..))
 import App.Record (fillWith)
 import App.Shell qualified as Shell
-import App.Store.Log qualified as RunLog
-import App.Testlib.Doubles.Log (runLogInMemory)
+import App.Shell.Program qualified as Program
+import App.Testlib.Doubles.Log (interceptingLog, runLogInMemory)
 import App.Testlib.PrintedPr (printedPr)
 import App.Testlib.SlotFill (filler)
 import Control.Monad (void, (<=<), (>=>))
@@ -278,10 +280,9 @@ import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Data.Word (Word8)
 import Effectful (Eff, runPureEff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Effectful.State.Static.Local (runState)
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Span (
@@ -301,14 +302,17 @@ import Engine.Store.Testlib.Doubles.Log (
     rowsOf,
     withAccess,
  )
-import Engine.Store.Upcast (shipped)
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.Conversation qualified as Conversation (
-    Conversation (..),
+import Engine.Store.Upcast (Upcasts, shipped)
+import Facts.Delivery.Api (Readiness (..))
+import Facts.Review.Api (
+    DiffFolder (..),
+    Hunk (..),
+    ReviewEvent (..),
+    gatherQuery,
  )
-import Facts.Review.Data.Stored.Slot qualified as Review
-import Facts.Review.Data.Stored.Source (Hunk (..))
-import Facts.Review.Data.Stored.Source qualified as Log (
+import Facts.Review.Api qualified as Conversation
+import Facts.Review.Api qualified as Log (
+    BodyKind (..),
     Diff (..),
     Source (..),
     SourceKind (..),
@@ -316,21 +320,19 @@ import Facts.Review.Data.Stored.Source qualified as Log (
     sourceKind,
     sourceKindText,
  )
+import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Effects.Ctx (CtxDiff (..))
-import Facts.Review.Logic.Conversation qualified as Conversation
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Gather (DiffFolder (..), gatherQuery)
-import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Numeric.Natural (Natural)
-import Processes.Chief.Effects.Sessions (SessionState)
-import Processes.Chief.Logic.Lineage (leaderOf)
-import Processes.Chief.Logic.LiveSessions (
+import Processes.Chief.Api (
     Activity (Resting),
     Listing (..),
     LiveSession,
+    leaderOf,
  )
+import Processes.Chief.Effects.Sessions (SessionState)
 import Processes.Chief.Testlib.Doubles.Sessions (runSessionsScripted)
 import Processes.Chief.Testlib.GithubPulls (GitHub, noPulls, runGitHubPulls)
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen (
@@ -338,17 +340,17 @@ import Processes.Chief.Testlib.LineageGen qualified as LineageGen (
     running,
  )
 import Processes.Chief.Testlib.PullGen qualified as PullGen (repo)
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Hooks.Api (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
  )
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
 import Run.Codec (Decoded (..), decodeRow, eventRow)
-import Run.Commands (Slot)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Shared.Effects.Clock (Clock (..))
 import Shared.Effects.Git (Git, Since (..))
 import Shared.Effects.Github (RateLimit (..))
+import Shared.FixLine (Slot)
 import Shared.Github.GraphQl (GraphQl)
 import Shared.Github.PrView (PrView (..))
 import Shared.ShellCommand (Segment (..), segments)
@@ -367,7 +369,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.StepArtifact qualified as Task (Task (flow))
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Doubles.Clock (runClockFake)
+import Shared.Testlib.Doubles.Clock (interceptingClock, runClockFake)
 import Shared.Testlib.Doubles.Console (Streams (..), runConsoleCaptured)
 import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
 import Shared.Testlib.Doubles.FileSystem (Disk (..), runFileSystemInMemory)
@@ -392,17 +394,14 @@ import Shared.Testlib.Doubles.Git (
         reaches,
         trees
     ),
+    interceptingGit,
     noCheckouts,
     noTrees,
     runGitMissing,
     runGitScripted,
  )
 import Shared.Testlib.Doubles.Git qualified as Git (Worktree (origin))
-import Shared.Testlib.Doubles.Github (
-    Tracker,
-    noTracker,
-    runGhScripted,
- )
+import Shared.Testlib.Doubles.Github (Tracker, noTracker, runGhScripted)
 import Shared.Testlib.Doubles.Random (runRandomFixed)
 import Shared.Testlib.Spelled (absolutePath)
 import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)
@@ -426,6 +425,8 @@ data World = World
     , disk :: Disk
     , runs :: Runs
     -- ^ The run store's runs, apart from the disk as the real store's are.
+    , upcasts :: Upcasts
+    -- ^ How the kernel reads the store's rows of older versions.
     , storeRefuses :: Maybe OpenRefusal
     -- ^ Why every open of the run store is refused, as the real one's is on a file it cannot take.
     , gitDir :: Either Text FilePath
@@ -490,6 +491,7 @@ newWorld = do
                     , cwd = "/work"
                     }
             , runs = noRuns
+            , upcasts = shipped
             , storeRefuses = Nothing
             , gitDir = Right "/work/.git"
             , others = []
@@ -552,7 +554,7 @@ hook world name input = run world (LBS.toStrict input) (Shell.hook [name])
 run ::
     IORef World ->
     ByteString ->
-    (forall es. (Shell.Shell es) => Eff es ExitCode) ->
+    (forall es. (Program.Shell es) => Eff es ExitCode) ->
     IO Ran
 run world input program = atomicModifyIORef' world $ \w ->
     let ((code, streams), after) = withDoubles input program w
@@ -563,24 +565,20 @@ run world input program = atomicModifyIORef' world $ \w ->
             (Text.lines streams.stderr)
             streams.stdout
         )
-  where
-    exitNumber = \case
-        ExitSuccess -> 0
-        ExitFailure n -> n
 
 -- | A shell program run in the world, as a call runs it but for its streams: what it returns.
-inWorld :: IORef World -> (forall es. (Shell.Shell es) => Eff es a) -> IO a
+inWorld :: IORef World -> (forall es. (Program.Shell es) => Eff es a) -> IO a
 inWorld world program = atomicModifyIORef' world $ \w ->
     let ((a, _), after) = withDoubles "" program w in (after, a)
 
 -- | A program's run with nothing on stdin, its output kept, unlike 'inWorld'.
 ranProgram ::
-    IORef World -> (forall es. (Shell.Shell es) => Eff es ExitCode) -> IO Ran
+    IORef World -> (forall es. (Program.Shell es) => Eff es ExitCode) -> IO Ran
 ranProgram world = run world ""
 
 withDoubles ::
     ByteString ->
-    (forall es. (Shell.Shell es) => Eff es a) ->
+    (forall es. (Program.Shell es) => Eff es a) ->
     World ->
     ((a, Streams), World)
 withDoubles input program w =
@@ -605,7 +603,7 @@ withDoubles input program w =
                     . runListenerIdle
                     . runErrorNoCallStack @OpenRefusal
                     . runState w.runs
-                    . runLogInMemory shipped
+                    . runLogInMemory w.upcasts
                     . runRandomFixed w.entropy
                     $ maybe program (`refusingStore` program) w.storeRefuses
         -- Only 'refusingStore' refuses an open, and the program tells it.
@@ -618,7 +616,7 @@ withDoubles input program w =
 refusingStore ::
     (Error OpenRefusal :> es, RunLog.Log :> es) =>
     OpenRefusal -> Eff es a -> Eff es a
-refusingStore why = interpose @RunLog.Log (\_ _ -> throwError why)
+refusingStore why = interceptingLog (\_ _ -> throwError why)
 
 worktreeOf :: World -> Worktree
 worktreeOf w =
@@ -1778,9 +1776,9 @@ unlocked read of the run, before its lock.
 -}
 takenOverFirst ::
     (Clock :> es, RunLog.Log :> es) => RunId -> Eff es a -> Eff es a
-takenOverFirst run' = interpose $ \env -> \case
-    Now -> takenOver "s2" run' *> passthrough env Now
-    other -> passthrough env other
+takenOverFirst run' = interceptingClock $ \below -> \case
+    Now -> takenOver "s2" run' *> below Now
+    other -> below other
 
 -- | This session takes the run over inside another program: its last bind again, for this session.
 takenOver :: (RunLog.Log :> es) => Text -> RunId -> Eff es ()
@@ -1800,8 +1798,8 @@ movedTo top =
 asGitIsAsked ::
     (Git :> es) =>
     (forall m b. Git m b -> Bool) -> Eff es () -> Eff es a -> Eff es a
-asGitIsAsked asked act = interpose $ \env call ->
-    Monad.when (asked call) act *> passthrough env call
+asGitIsAsked asked act = interceptingGit $ \below call ->
+    Monad.when (asked call) act *> below call
 
 -- | The run's last bind again, changed so.
 boundAgain :: (RunLog.Log :> es) => (Envelope -> Envelope) -> RunId -> Eff es ()

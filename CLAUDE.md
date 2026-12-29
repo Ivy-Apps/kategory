@@ -13,7 +13,7 @@ adapters/       - bind flake inputs to the parts below (agents.nix, claude-code.
 kernel/         - the Haskell `state` kernel, its own Cabal package
 frontend/       - agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
 backends/       - one folder per vendor: its build of that config (claude-code, opencode)
-apps/           - products beside the harness (olog, playwright, pr-review, harness-dry-run)
+apps/           - products beside the harness (olog, same-kernel, playwright, pr-review, harness-dry-run)
 tools/          - checks and build helpers for any project
   tech-checks/  - `<tech>-<kind>` checks, treefmt
   shell-check/  - `writeShellApplication` and its rules
@@ -102,9 +102,11 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 5. A script or recipe: `nix develop -c just tech <name>` (`shell`, `python`).
 6. A harness behaviour change: `nix run .#harness-dry-run -- probe <flow> <fuel>`
    compares the branch with main's runs, stored on this machine only; never rerun main by hand.
-7. `nix develop -c just quick-check` before handing back mid-work: lint,
+7. A kernel refactoring: `nix develop -c just same-kernel [base]` replays the local run
+   store with both builds of `state` and says `same` or which case differs. By hand only.
+8. `nix develop -c just quick-check` before handing back mid-work: lint,
    architecture, format and every `checks` derivation for this system but `eval-wall`.
-8. `nix develop -c just check` once on the final state, run as the Checks
+9. `nix develop -c just check` once on the final state, run as the Checks
    rules in `frontend/instructions/lead.md` say. Never after a
    docs-only edit or behind a chained build, lint or test.
 

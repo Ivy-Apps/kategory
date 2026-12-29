@@ -27,26 +27,24 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Effectful (Eff, (:>))
 import Effectful.Exception (catch, throwIO)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
 import Engine.Run.Stored.Event (EngineEvent (SessionStarted, Stopped))
 import Facts.Workgraph.Api (WorkgraphEvent (Spawned))
-import Processes.Chief.Data.Stored.Event (
+import Processes.Chief.Api (
     ActCase (ArchivedCase),
-    Deed (Archived),
- )
-import Processes.Chief.Logic.ChiefArchive (prStateQuery)
-import Processes.Chief.Logic.LiveSessions (
     Activity (Resting),
+    Deed (Archived),
     Listing (Partial),
+    prStateQuery,
  )
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen (live)
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     Launch (..),
     SelfResume (SuccessorLaunched),
     Successor (..),
  )
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Hooks.Api (
     Observation (SessionEnded),
     SessionEndReason (EndedByChiefsClose),
  )

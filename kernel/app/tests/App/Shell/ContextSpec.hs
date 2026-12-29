@@ -1,7 +1,6 @@
 -- | @state@'s context facts over the doubles: init's goal and repo, artifacts, show, notes and handovers.
 module App.Shell.ContextSpec (spec) where
 
-import App.Next (Readiness (..))
 import App.Testlib.World (
     Act (..),
     Ran (..),
@@ -50,6 +49,7 @@ import Engine.Run.Stored.Event (
     RefusalCode (..),
     Start (..),
  )
+import Facts.Delivery.Api (Readiness (..))
 import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
@@ -60,6 +60,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (..))
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),
@@ -68,7 +69,6 @@ import Shared.Stored.Artifact (
     absPathText,
     fileKindText,
     keepsContent,
-    sha256Of,
     sha256Text,
  )
 import Shared.Stored.Id (SpanId (..))

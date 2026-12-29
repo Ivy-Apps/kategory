@@ -33,7 +33,8 @@ import Processes.Evals.Data.Derived.Run (
     passes,
  )
 import Processes.Evals.Logic.Compare (oneErrorIn)
-import Shared.Show (counted, table)
+import Shared.Layout (table)
+import Shared.Show (counted)
 import Shared.Stored.StepArtifact (shortSha)
 import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))

@@ -6,6 +6,7 @@ module Facts.Review.Testlib.ConversationGen (
     genJunkBody,
     limiterConversation,
     conversationBodies,
+    epoch,
 ) where
 
 import Data.Maybe (fromMaybe)
@@ -36,9 +37,9 @@ import Facts.Review.Data.Stored.Finding (
     atLine,
     renderMarker,
  )
-import Facts.Review.Logic.Gather (threadOwner)
 import Facts.Review.Testlib.FindingGen (genFindingId, genPath, genRound)
 import Facts.Review.Testlib.Fixtures (findingId, line, path, round')
+import Facts.Review.View.Github (threadOwner)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -49,7 +50,7 @@ GitHub stamps them.
 -}
 genConversation :: Gen Text -> Gen Conversation
 genConversation genBody =
-    Conversation
+    ReadConversation
         <$> Gen.list (Range.linear 0 4) (Entry <$> Gen.enumBounded <*> genTrusted genBody)
         <*> Gen.list (Range.linear 0 3) (genThread genBody)
         <*> Gen.list (Range.linear 0 2) (genBot genBody)
@@ -185,7 +186,7 @@ limiterInline :: Text
 limiterInline =
     "🟠 Major · 💬 Other\n\n**The limit resets on restart.**\n\nThe counter lives in memory.\n\n**Fix:** Keep the counter in Redis.\n\n<!-- review-location: src/limiter.ts:42 -->\n<!-- review:1.regressions.1 round:1 -->"
 
--- | 2026-01-02T03:04:05Z.
+-- | 2026-01-02T03:04:05Z: comments are stamped from it on.
 epoch :: UTCTime
 epoch = UTCTime (fromGregorian 2026 1 2) (3 * 3600 + 4 * 60 + 5)
 
@@ -196,7 +197,7 @@ something of each kind left out.
 -}
 limiterConversation :: Conversation
 limiterConversation =
-    Conversation
+    ReadConversation
         { entries =
             [ Entry PrComment (member "alice" 0 "Why not Redis?" Shown)
             , Entry ReviewBody (member "bob" 30 "Looks fine, one nit." Shown)
