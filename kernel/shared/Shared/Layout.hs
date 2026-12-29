@@ -25,7 +25,7 @@ block title text = case Text.lines text of
     [one] -> [title <> " " <> one]
     many -> title : map (\line -> if Text.null line then line else "  " <> line) many
 
-{- | At most 'cap' items, newest first as given, then how many more and the
+{- | At most 'cap' items, the first ones as given, then how many more and the
 command that lists them all (Appendix E's inline caps).
 -}
 capped :: Text -> [Text] -> [Text]
