@@ -500,12 +500,6 @@ autonomousOn world = do
     maybe (fail "chief's run is empty") (pure . (.seq) . snd) . unsnoc
         =<< logged world
 
--- | Chief's run logs these now.
-chiefLogs :: IORef World -> [Event] -> IO ()
-chiefLogs world events = do
-    chief <- parsedRunId =<< runOf world
-    inWorld world (appendsIn chief (const events))
-
 -- | The PR merged at this head, and what chief tells of why.
 mergedAt :: Sha -> MergeRecord -> Deed
 mergedAt head' = ChiefEvent.Merged (Url prUrl) head' . Recorded

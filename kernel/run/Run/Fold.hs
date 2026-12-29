@@ -305,6 +305,7 @@ import Run.State (
     askedAt,
     askingChildren,
     autonomousNow,
+    besidesMode,
     fanAt,
     fanIn,
     fuelOf,
@@ -1274,7 +1275,7 @@ instructed n instruction replaces state = do
     for_ replaces $ \old ->
         unless
             (Map.member old replaceable)
-            (Left (NoActiveInstruction old instruction.kind (Map.keys besidesMode)))
+            (Left (NoActiveInstruction old instruction.kind (Map.keys (besidesMode state))))
     Right
         state
             { instructions =
@@ -1286,14 +1287,13 @@ instructed n instruction replaces state = do
     ended =
         Set.fromList
             (toList replaces <> [mode | setsMode, mode <- toList (autonomousNow state)])
-    besidesMode = Map.filter ((/= AutonomousInstruction) . (.kind)) state.instructions
     replaceable = case instruction.kind of
         AutonomousInstruction -> state.instructions
         -- What turns the mode off: the user's rule in its place.
         RuleInstruction -> state.instructions
-        GoalInstruction -> besidesMode
-        ScopeInstruction -> besidesMode
-        PermissionInstruction -> besidesMode
+        GoalInstruction -> besidesMode state
+        ScopeInstruction -> besidesMode state
+        PermissionInstruction -> besidesMode state
 
 -- | Refuses what only chief's own run logs in any other run.
 ledByChief :: RunState -> Either Refusal ()

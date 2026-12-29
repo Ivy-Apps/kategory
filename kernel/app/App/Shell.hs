@@ -11,6 +11,8 @@ module App.Shell (
     runArgvIO,
     storeDurability,
     recordedEvent,
+    modeSwitch,
+    linesInForce,
     AtGather (..),
     gatherAt,
     gatherSources,
@@ -264,7 +266,7 @@ import Facts.Gaps.Api qualified as GapCluster
 import Facts.Gaps.Api qualified as GapSimilar
 import Facts.Notes.Api (
     Instruction (..),
-    InstructionKind (GoalInstruction),
+    InstructionKind (..),
     NoteEvent (..),
  )
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
@@ -273,11 +275,10 @@ import Facts.Questions.Api (
     Asker (..),
     Asking (..),
     Decider (..),
-    Pending (asking, waits),
+    Pending (asking),
     Proposal (..),
     Question (..),
     QuestionEvent (..),
-    Waits (..),
     kindName,
  )
 import Facts.Questions.Api qualified as Ask
@@ -334,6 +335,7 @@ import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
+import Processes.Autonomous.Api qualified as Autonomous
 import Processes.Chief.Data.Stored.Event (
     Act (..),
     Address (..),
@@ -402,6 +404,7 @@ import Processes.Chief.Logic.Pull.Reads qualified as Reads
 import Processes.Chief.Logic.RelayedAnswer (
     Decided (..),
     askerBelow,
+    forwardDue,
     logWith,
     newestDecided,
     toLog,
@@ -3249,6 +3252,7 @@ executeChief = \case
     CloseIssue closing -> saying $ chiefCloseIssue closing
     ArchiveRun run ended -> saying $ chiefArchive run ended
     ArchiveDead -> chiefArchiveDead
+    SwitchMode command -> saying $ chiefSwitchesMode command
 
 -- | A worker's hand-back piped in by hand: what its command line names, and its message.
 data PipedIn = PipedIn
@@ -5483,13 +5487,16 @@ answersRelayed ::
 answersRelayed relayed = runExceptT $ do
     chief <- ExceptT chiefRunHere
     members <- lift (traverse memberOf =<< Log.roots)
-    let resolved = except . RelayedAnswer.resolve members
+    let resolved reach = except . RelayedAnswer.resolve reach members
     case relayed of
         InTheirWords said answers -> do
-            relays <- resolved answers
+            relays <- resolved RelayedAnswer.SentUp answers
             lift (toList <$> traverse (written (UserSaid said) "") relays)
         OnProof claim to picked -> do
-            relay :| _ <- resolved (pure (to, Ask.Chose (ProvenAnswer.pickedText picked)))
+            relay :| _ <-
+                resolved
+                    RelayedAnswer.InTriageToo
+                    (pure (to, Ask.Chose (ProvenAnswer.pickedText picked)))
             (proof, line) <- ExceptT (outageAware (provenFor chief claim picked relay))
             lift (pure <$> written (ByProof proof) (Proven.evidenceLine proof line) relay)
   where
@@ -5533,7 +5540,11 @@ writtenAtRoot decider relay stamp run = case landed of
   where
     qid = relay.question.qid
     landed =
-        RelayedAnswer.takesUsers run.state run.logged qid
+        RelayedAnswer.takesUsers
+            (RelayedAnswer.reachOf decider)
+            run.state
+            run.logged
+            qid
             *> relayedInto decider relay stamp run
 
 -- | What was recorded, then this, and why each other answer was not.
@@ -5722,6 +5733,56 @@ markedAs mark handles = onChiefLog $ \stamp run _ ->
     case traverse (itemNamed (toList run.logged)) handles of
         Left failure -> ([], Left failure)
         Right keys -> (keys <$) <$> loggedOnRun stamp run (Event.Chief (Acted (Marked mark keys)))
+
+-- | @state chief autonomous@: the user's words logged as what they switch the mode to.
+chiefSwitchesMode ::
+    (Shell es) => Autonomous.Command -> Eff es (Either Failure Text)
+chiefSwitchesMode command = onChiefLog $ \stamp run _ ->
+    let before = linesInForce run.state
+     in case modeSwitch before command of
+            Left refusal -> ([], Left (switchRefused before command refusal))
+            Right (done, event) ->
+                fmap (switchedText done . snd)
+                    <$> loggedAll stamp run (map (Cli,) (toList event))
+  where
+    switchedText done after =
+        Autonomous.outcomeText (linesInForce after.state) command done
+
+-- | What the command does to the mode, and the line it logs, if any.
+modeSwitch ::
+    Autonomous.InForce ->
+    Autonomous.Command ->
+    Either Autonomous.Refusal (Autonomous.Outcome, Maybe Event)
+modeSwitch inForce command =
+    Autonomous.switched inForce command <&> \done -> (done, lineFor done)
+  where
+    lineFor = \case
+        Autonomous.LogsMode replaces -> Just (said AutonomousInstruction replaces)
+        Autonomous.LogsRule mode -> Just (said RuleInstruction (Just mode))
+        Autonomous.AlreadyOn -> Nothing
+        Autonomous.AlreadyOff -> Nothing
+    said kind = OfNote . Instructed (Instruction kind command.words Nothing)
+
+-- | The user's instructions in force, as the switch of the mode reads them.
+linesInForce :: RunState -> Autonomous.InForce
+linesInForce state = switchLine <$> state.instructions
+  where
+    switchLine (Instruction kind text _) = Autonomous.Line (switchKind kind) text
+    switchKind = \case
+        AutonomousInstruction -> Autonomous.TheMode
+        RuleInstruction -> Autonomous.Rule
+        GoalInstruction -> Autonomous.AnotherKind
+        ScopeInstruction -> Autonomous.AnotherKind
+        PermissionInstruction -> Autonomous.AnotherKind
+
+switchRefused ::
+    Autonomous.InForce -> Autonomous.Command -> Autonomous.Refusal -> Failure
+switchRefused inForce command refusal =
+    Failure
+        BadInput
+        "autonomous mode"
+        (Autonomous.refusalWhy refusal)
+        (Autonomous.fixTexts inForce command refusal)
 
 {- | The item a command to this run is for, read only: refused for an item about
 another run, which the act would hide, naming the same command to that one.
@@ -6294,7 +6355,7 @@ chiefCloseIssue closing = runErrorNoCallStack $ do
     mayClose loaded
         | any
             ((`CloseIssue.namedIn` repo) . verbatimText . (.text))
-            loaded.state.instructions =
+            (State.besidesMode loaded.state) =
             Right ()
         | otherwise = Left (repoNotNamed loaded.state.run repo)
 
@@ -7001,19 +7062,33 @@ chiefStartsAdmin ask = runErrorNoCallStack $ do
         run <- stillChief stamp loaded
         Bifunctor.first
             adminRefused
-            (ChiefAdmin.admitted session run loaded.state.instructions ask)
+            ( ChiefAdmin.admitted
+                session
+                run
+                loaded.state.roadmap
+                loaded.state.instructions
+                ask
+            )
 
 adminRefused :: ChiefAdmin.Refusal -> Failure
 adminRefused = \case
     ChiefAdmin.NotInForce order ->
-        Failure
-            BadInput
-            ("--order " <> eventRefText order)
+        onOrder
+            order
             "no instruction in force has this seq: name the user's line that asks for the session"
-            ( pure
-                ( "state record instructed permission '<the user's words that ask for it>'"
-                    `commented` "only once the user said them: then --order its seq"
-                )
+    ChiefAdmin.NoDeployAsked order ->
+        onOrder
+            order
+            ( "the autonomous mode's line starts only a deploy of the roadmap: the prompt must end with exactly '"
+                <> ChiefAdmin.deploySentence
+                <> "'"
+            )
+    ChiefAdmin.NotDeploying order item ->
+        onOrder
+            order
+            ( "the autonomous mode's line starts only a deploy the roadmap waits for: that of "
+                <> Roadmap.itemIdText item
+                <> " is not logged as requested, is live already, or is parked"
             )
     ChiefAdmin.TooLong tooLong ->
         startRefused
@@ -7021,6 +7096,17 @@ adminRefused = \case
             "the prompt"
             ( overLimit tooLong
                 <> ": shorten it, or log the user's line that asks for the session alone"
+            )
+  where
+    onOrder order why =
+        Failure
+            BadInput
+            ("--order " <> eventRefText order)
+            why
+            ( pure
+                ( "state record instructed permission '<the user's words that ask for it>'"
+                    `commented` "only once the user said them: then --order its seq"
+                )
             )
 
 -- | The start of a launch on this branch, as its launcher reads it, by the earlier launches there.
@@ -8890,13 +8976,9 @@ refuses the forward ('Ask.passOn'), and so does a confirmed run one bound
 for the user ('forwardable').
 -}
 forwardedFirst :: RunState -> QId -> Either Unplanned [Event]
-forwardedFirst state qid = case (.waits) <$> State.pendingAt state qid of
-    Just ForTriage ->
-        [OfQuestion (Forwarded qid (Ask.deliver state.start.principal))]
-            <$ forwardable state qid
-    Just ForAnswer -> Right []
-    Just (ForLater _) -> Right []
-    Nothing -> Right []
+forwardedFirst state qid = case forwardDue state qid of
+    [] -> Right []
+    forward -> forward <$ forwardable state qid
 
 {- | The shell's refusal of a forward the fold would replay: once the run's
 plan is confirmed, the run rules on a question bound for the user.

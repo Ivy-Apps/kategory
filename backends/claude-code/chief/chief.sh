@@ -41,8 +41,10 @@
 # chief tell <run> [--item <handle>] "<text>": where the run's session takes
 # messages, and the text to send. Exit 2: that session is gone.
 # chief answer "<code> <answer>" ...: `state answer` of chief, then the same two.
+# chief autonomous on|off "<words>" [--replaces <seq>]: switches the autonomous
+# mode on the user's words, logged in chief's run.
 #
-# These eight are the kernel's: its output, words and exit codes are chief's.
+# These nine are the kernel's: its output, words and exit codes are chief's.
 #
 # chief sessions alive|last-text|live ...: claude-sessions, for chief alone. Its
 # output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
@@ -65,7 +67,7 @@ main() {
       shift
       admin "$@"
       ;;
-    open | acts | merge | seen | take | tell | answer) in_kernel "$@" ;;
+    open | acts | merge | seen | take | tell | answer | autonomous) in_kernel "$@" ;;
     watch) watch "$@" ;;
     sessions)
       shift
@@ -92,6 +94,7 @@ usage() {
   echo "       chief take <handle>"
   echo "       chief tell <run> [--item <handle>] \"<text>\""
   echo "       chief answer \"<code> <answer>\" --said \"<words>\" | --quote \"<line>\" [--file <path>]"
+  echo "       chief autonomous on|off \"<the user's words>\" [--replaces <seq>]"
   echo "       chief sessions alive <session id> | last-text <session id> | live"
   echo "         (exit 1 is a proven no: not running, or no text; exit 2 is \"cannot tell\")"
 }
