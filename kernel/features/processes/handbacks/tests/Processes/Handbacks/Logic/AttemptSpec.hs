@@ -104,12 +104,14 @@ import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Handbacks.Logic.Attempt (
+import Processes.Handbacks.Data.Derived.Attempt (
     AttemptCtx (..),
     Checked (..),
     Continuing (..),
     Cover (..),
     Settled (..),
+ )
+import Processes.Handbacks.Logic.Attempt (
     continuing,
     cover,
     settleAttempt,

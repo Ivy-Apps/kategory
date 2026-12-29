@@ -26,6 +26,10 @@ switch), finished, or started 'maxRestarts' successors: the user then
 resumes by hand. The successor's session is titled by the run's slug, chief's
 by its role and day ('sessionTitle'). The 10x runs at most 'maxChildLeads'
 child leads at once.
+
+This module holds the relay and what follows it. Its neighbours hold the rest:
+"Processes.Handover.Logic.Drain" the mode, "Processes.Handover.Logic.Spawn"
+the spawns and their cap, "Processes.Handover.Logic.Title" the title.
 -}
 module Processes.Handover.Logic.Relay (
     relay,

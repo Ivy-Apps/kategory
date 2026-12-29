@@ -14,7 +14,6 @@ module Processes.Handbacks.Logic.Attempt (
     cover,
 
     -- * For task owners: import these from their home, then drop them here
-    AttemptCtx (..),
     Settled (..),
     Checked (..),
     Cover (..),

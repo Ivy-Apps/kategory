@@ -2,7 +2,8 @@
 trailer lines the kernel reads anywhere below it, or on a line 1 with no
 token; other lines are prose.
 'parseHandback' and 'renderHandback' are the two directions of the one
-format, and 'typeHandback' turns a parsed hand-back into what the run records.
+format. "Processes.Handbacks.Logic.Typing" turns a parsed hand-back into what
+the run records.
 -}
 module Processes.Handbacks.Logic.Handback (
     parseHandback,
@@ -21,8 +22,6 @@ module Processes.Handbacks.Logic.Handback (
     Token (..),
     Need (..),
     Waiting (..),
-    TokenWord (..),
-    tokenWordText,
     tokenWords,
     Refusal (..),
     refusalText,

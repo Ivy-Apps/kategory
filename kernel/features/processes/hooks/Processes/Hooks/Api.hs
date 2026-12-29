@@ -1,5 +1,5 @@
 {- | The door of the hooks: what a hook call says, what it asks the kernel to do,
-the binding that ties a session to its run, and the reply.
+the binding that ties a session to its run, the reply, and the listener's port.
 -}
 module Processes.Hooks.Api (
     -- * Hook
@@ -125,6 +125,13 @@ module Processes.Hooks.Api (
     ledFile,
     goalFile,
     modelFile,
+
+    -- * Listener port
+    Port,
+    portText,
+    defaultPort,
+    parsePort,
+    portRangeText,
 ) where
 
 import Processes.Hooks.Data.Derived.Call (
@@ -158,6 +165,13 @@ import Processes.Hooks.Data.Derived.Job (
     Spawn (..),
     Typed (..),
     Want (..),
+ )
+import Processes.Hooks.Data.Derived.Port (
+    Port,
+    defaultPort,
+    parsePort,
+    portRangeText,
+    portText,
  )
 import Processes.Hooks.Logic.Binding (
     Lookup (..),
