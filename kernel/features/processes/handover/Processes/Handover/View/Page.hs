@@ -83,7 +83,8 @@ resumePages :: RunId -> LogPoint -> NonEmpty Section -> NonEmpty Page
 resumePages run = cutFor (resumeCommand (Just run))
 
 -- | A text at one point of the log, cut with room under each page for the command of the next.
-cutFor :: (Maybe Cursor -> Text) -> LogPoint -> NonEmpty Section -> NonEmpty Page
+cutFor ::
+    (Maybe Cursor -> Text) -> LogPoint -> NonEmpty Section -> NonEmpty Page
 cutFor command at =
     -- The widest command is longer than 'lastPageLine', so its room fits both.
     cutBy [commandAt command at widest]
