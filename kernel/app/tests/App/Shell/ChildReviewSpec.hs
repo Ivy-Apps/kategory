@@ -945,6 +945,76 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
 
             refused `shouldRefuseSaying` parentsUnjudged
 
+    describe "with two faults at once, pick.final tells" $ do
+        it "the Re-review left, before the live fix slice" $ \world -> do
+            pastNotMetReview world
+            succeeds
+                world
+                ["slice", "add", "f1", "--row", "1.blockers.1", "--unmet", "R2", "Fix", "it"]
+            refused <- state world ["record", "pick.final"]
+
+            refused `shouldRefuseSaying` reReviewLeft
+
+    describe "with two faults at once, a record tells the run no session took over" $ do
+        it "before the strict run's hatch" $ \world -> do
+            untaken <- untakenAlone world
+            refused <- state world ["record", "risk/derisk_research.spawned"]
+
+            refused `shouldRefuseSaying` untaken
+
+        it "before the duplicate of a finding not kept" $ \world -> do
+            untaken <- untakenAlone world
+            refused <-
+                state
+                    world
+                    [ "record"
+                    , "triage.done"
+                    , "--decide"
+                    , "1.blockers.1=dropped:duplicate:1.tests.3"
+                    ]
+
+            refused `shouldRefuseSaying` untaken
+
+        it "before the event no run has" $ \world -> do
+            untaken <- untakenAlone world
+            refused <-
+                state
+                    world
+                    ["record", "gap", "--source", "harness", "--evidence", "nope:9", "a", "gap"]
+
+            refused `shouldRefuseSaying` untaken
+
+        it "before the edit of the parent's requirements" $ \world -> do
+            untaken <- untakenReview world
+            refused <- state world ["requirement", "add", "--source", "plan", "Own"]
+
+            refused `shouldRefuseSaying` toldBy "requirement" untaken
+
+        it "before the plan step it is not at" $ \world -> do
+            untaken <- untakenAlone world
+            refused <- state world ["shard", "drop", "ui"]
+
+            refused `shouldRefuseSaying` toldBy "shard" untaken
+
+    describe "with two faults at once, a record tells before the run's stop" $ do
+        it "the edit of the parent's requirements" $ \world -> do
+            childAtPlan world
+            child <- runIdText . (.run) <$> lastLoggedIn world "/review"
+            stopRun world
+            -- The stop removes the child's worktree: back at its path, as after a removal that failed.
+            atWorktree world (ownWorktreeOf child)
+            refused <- state world ["requirement", "add", "--source", "plan", "Own"]
+
+            refused
+                `shouldRefuseSaying` "state requirement: a requirement's edit - a review run under a parent run reviews the parent's requirements: it keeps none of its own"
+
+        it "the Re-review left" $ \world -> do
+            pastNotMetReview world
+            stopRun world
+            refused <- state world ["record", "pick.final"]
+
+            refused `shouldRefuseSaying` reReviewLeft
+
     it "a standalone review run still lists its own requirements" $ \world -> do
         _ <- startedIn world ["--flow", "review", "--pr", prUrl]
         succeeds world ["requirement", "add", "--source", "plan", "Own"]
@@ -997,6 +1067,16 @@ untakenReview world = do
     childAtPlan world
     waitsUntaken world "/review"
 
+-- | A review the user started, at its first step, that 'waitsUntaken'; the refusal that says so.
+untakenAlone :: IORef World -> IO Text
+untakenAlone world = do
+    _ <- startedIn world ["--flow", "review", "--pr", prUrl]
+    waitsUntaken world notes
+
+-- | This refusal of a @state record@ as this command tells it.
+toldBy :: Text -> Text -> Text
+toldBy command = Text.replace "state record: " ("state " <> command <> ": ")
+
 -- | 'pastNotMetReview', the engineer run one that 'waitsUntaken'; the refusal that says so.
 untakenPick :: IORef World -> IO Text
 untakenPick world = do
@@ -1036,6 +1116,11 @@ unreadIn world dir = do
 lastLoggedIn :: IORef World -> FilePath -> IO Envelope
 lastLoggedIn world dir =
     loggedIn world dir >>= maybe (fail "no event logged") (pure . snd) . unsnoc
+
+-- | What a @pick.final@ is told while R2 is not met and a Re-review is left.
+reReviewLeft :: Text
+reReviewLeft =
+    "state record: pick.final - a Re-review is left and the pick judges R2 not met: a Not met requirement is fixed and reviewed again"
 
 -- | The record that ends @review_plan@: a code tier, R1 and R2 in one group.
 planDone :: [Text]
