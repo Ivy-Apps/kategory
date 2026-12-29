@@ -29,7 +29,8 @@ before it, and a new takeover starts them again.
 takeoverOf :: [Envelope] -> Takeover
 takeoverOf logged = case break handsOver (reverse logged) of
     (since, _ : before)
-        | not (any takesOver since) -> NotTaken {leader = (.session) =<< find takesOver before}
+        | not (any takesOver since) ->
+            NotTaken {leader = (.session) =<< find takesOver before}
     (since, _) -> case break (handsOut TakenOver) since of
         (after, taking : _) -> pagesOf taking after
         (_, []) -> NothingDue

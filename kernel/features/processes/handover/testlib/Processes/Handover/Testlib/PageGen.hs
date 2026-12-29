@@ -16,7 +16,12 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Handover.Api (Cursor (..), LogPoint (..), PageNo (..), Section (..))
+import Processes.Handover.Api (
+    Cursor (..),
+    LogPoint (..),
+    PageNo (..),
+    Section (..),
+ )
 import Shared.Stored.Words (tshow)
 
 {- | Last lines that leave a page room for its widest page line (22 bytes), the

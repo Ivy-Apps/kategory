@@ -45,20 +45,22 @@ spec = do
                 diff (utf8Bytes (initText around restored first)) (<=) 25_000
                 for_ cut $ \page -> diff (utf8Bytes (nextText around.command page)) (<=) 25_000
 
-        it "hands out every page once and in order, though each is refused first" . hedgehog $ do
-            around <- forAllAround
-            sections <- forAll genPacket
-            let cut = takeoverPages around sections
-                step logged = do
-                    asked <- due Nothing logged
-                    let page = pageNumbered asked.number cut
-                        out = if asked.refused then handoutOf page else PageRefused
-                    pure ((out, page), logged <> [logLine (genericLength logged + 1) out])
-                walked = take 500 (unfoldr step [logLine 1 TakenOver])
-                printed = [page | (out, page) <- walked, out /= PageRefused]
-            cover 20 "several pages" (length cut > 1)
-            printed === toList cut
-            foldMap (.body) printed === foldMap sectionText sections
+        it "hands out every page once and in order, though each is refused first"
+            . hedgehog
+            $ do
+                around <- forAllAround
+                sections <- forAll genPacket
+                let cut = takeoverPages around sections
+                    step logged = do
+                        asked <- due Nothing logged
+                        let page = pageNumbered asked.number cut
+                            out = if asked.refused then handoutOf page else PageRefused
+                        pure ((out, page), logged <> [logLine (genericLength logged + 1) out])
+                    walked = take 500 (unfoldr step [logLine 1 TakenOver])
+                    printed = [page | (out, page) <- walked, out /= PageRefused]
+                cover 20 "several pages" (length cut > 1)
+                printed === toList cut
+                foldMap (.body) printed === foldMap sectionText sections
 
     describe "pageNumbered" $
         it "is the last page past the end, which ends the takeover" $ do
