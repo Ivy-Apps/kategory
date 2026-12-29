@@ -5,8 +5,8 @@ unlocks. Pure: the caller gathers the facts in this order.
 target    the named run and its session, or why it is not to be ended
 scopeOf   all the session leads: 'prsToAsk' and 'placesToCheck' say what to read
           ('treeOf' a run whose session is gone, for "Processes.Chief.Logic.DeadRuns")
-gate      every reason to refuse, or a 'Pass', whose 'passJson' the wrapper reads
-          (the wrapper ends the session)
+gate      every reason to refuse, or a 'Pass', which the wrapper reads as the JSON
+          of "Processes.Chief.View.ChiefArchive" (the wrapper ends the session)
 unlocks, endLogged, outputLine
 @
 

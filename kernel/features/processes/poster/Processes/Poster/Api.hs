@@ -1,5 +1,5 @@
-{- | The door of the poster: its command line, the plan it may post, and
-GitHub's requests and lists for a review.
+{- | The door of the poster: its command line, the plan it may post,
+GitHub's requests and lists for a review, and the limits of its tries and waits.
 
 Left out: @post@ and its @Action@. They are the use case, which @app@ imports
 from "Processes.Poster.Workflows.Step", as an Api never reaches a workflow.

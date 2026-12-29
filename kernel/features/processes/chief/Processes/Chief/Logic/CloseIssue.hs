@@ -1,6 +1,7 @@
 {- | @state chief close-issue@, its pure core: which repository the user's
-words name, the GraphQL calls that read and close an issue with their replies
-read back, and the one public line posted after. The shell runs the calls.
+words name, the GraphQL calls that read and close an issue, what their replies
+can say, and the one public line posted after. The shell runs the calls, and
+"Processes.Chief.View.CloseIssue" reads the replies.
 
 Closing comes before the comment, so a run killed between the two loses the
 line and never posts it twice.

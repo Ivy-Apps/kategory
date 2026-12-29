@@ -1,5 +1,6 @@
 {- | The open pull requests of many repositories, read from GitHub in one
-GraphQL query: its document, and its reply. A repository that GitHub does not
+GraphQL query: its document, and what its reply can say, which
+"Processes.Chief.View.Pull.OpenPrs" reads. A repository that GitHub does not
 show or fails on is told as that, and the others are still read.
 -}
 module Processes.Chief.Logic.Pull.OpenPrs (

@@ -1,5 +1,5 @@
 {- | The door of chief: what waits for the user, the pull requests, the agents it
-starts, revives and ends, and the answers it relays.
+starts, revives and ends, the issues it closes, and the answers it relays.
 
 A name two of its modules share is of one of them here, if others use only that
 one: 'leadOf' and 'Revive' are those of a start, 'Ending' and 'Ended' those of an
