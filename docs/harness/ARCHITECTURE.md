@@ -45,7 +45,7 @@ flowchart BT
   facts["facts: one feature per kind of state, such as review or questions"]
   flows["flows: the named flows and the blocks they share"]
   run["run: the event log, its fold, the step table, the roles"]
-  processes["processes: join facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, poster"]
+  processes["processes: join facts: hand-backs, hooks, handover, steps, roadmap-commands, roadmap-start, roadmap-watch, autonomous, chief, poster. Also evals, which reads no fact and judges eval runs"]
   app["app: commands, advice, the effect shell, render"]
   shared --> engine
   engine --> facts
