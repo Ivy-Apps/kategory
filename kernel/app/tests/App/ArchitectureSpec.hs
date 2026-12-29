@@ -1000,6 +1000,7 @@ inLayer = \case
         , "Facts.Workgraph.Data.Stored.Event"
         , "Facts.Workgraph.Data.Stored.Slice"
         , "Facts.Workgraph.Logic."
+        , "Facts.Workgraph.View.Slices"
         , "Processes.Chief.Data.Stored.Codec"
         , "Processes.Chief.Data.Stored.Event"
         , "Processes.Handbacks.Data.Stored.Codec"
