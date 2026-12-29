@@ -189,9 +189,8 @@ usageOut program (Usage failure) = case Optparse.renderFailure failure program o
     (text, ExitSuccess) -> Console.out (optparseText text) $> ExitSuccess
     (text, ExitFailure _) -> Console.err (optparseText text) $> ExitFailure 2
 
-{- | A store that is not this kernel's, or a newer kernel's, or with other
-projections than a refusing open allows, is bad input: the user moves,
-upgrades or restarts.
+{- | A store that is not this kernel's, or a newer kernel's, is bad input: the
+user moves the file or upgrades.
 -}
 refusalAware ::
     (Error OpenRefusal :> es) =>

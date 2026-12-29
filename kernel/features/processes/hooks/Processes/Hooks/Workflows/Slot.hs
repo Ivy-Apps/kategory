@@ -135,10 +135,13 @@ readBinding path = (>>= bindingIn) <$> FileSystem.readText path
 writeBinding :: (WrFileSystem :> es) => FilePath -> RunId -> Eff es ()
 writeBinding path run = writeWhole path (renderBinding run <> "\n")
 
--- | A file of the bindings' store, whole, as hooks of one session may run at once.
+{- | A file of the bindings' store, whole, as hooks of one session may run at
+once. Its directory is in the run store's, which this may be the first to
+create: for the user only, as "Engine.Store.Effects.Impl.Connection" does.
+-}
 writeWhole :: (WrFileSystem :> es) => FilePath -> Text -> Eff es ()
 writeWhole path text = do
-    FileSystem.createDirectory (takeDirectory path)
+    FileSystem.createPrivateDirectory (takeDirectory path)
     FileSystem.writeTextAtomic path text
 
 -- | The only writer of a link file: each caller logs its 'SpanBound' line first.

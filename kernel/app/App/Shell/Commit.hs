@@ -16,6 +16,7 @@ module App.Shell.Commit (
     heldAlready,
     handbackPlan,
     childrenTold,
+    underState,
     recordedLines,
     Written (..),
     Stamp (..),
@@ -69,7 +70,6 @@ import Engine.Graph.Stored.StateName (StateName)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
-import Facts.Gaps.Api qualified as Gap
 import Facts.Questions.Api (
     Above (ParentRun),
     Asker (..),
@@ -90,7 +90,6 @@ import Processes.Handbacks.Api (
     Typed (..),
     parseHandback,
     typeHandback,
-    unloggedGaps,
  )
 import Processes.Handbacks.Api qualified as Handback
 import Processes.Steps.Api qualified as Steps
@@ -231,21 +230,18 @@ handbackPlan steps head' g state next role agent child slice message = do
                     parsed {Handback.run = from}
             Right
                 ( fromMaybe
-                    (typedPlan (maybe (roleText role) runIdText from) parsed.gaps typed)
+                    (typedPlan (maybe (roleText role) runIdText from) typed)
                     (typedAlready state from typed)
                 )
 
 {- | The plan of a typed hand-back: its events, then each line of it left to
-triage, as asked by @from@, and each gap it could not log.
+triage, as asked by @from@.
 -}
-typedPlan :: Text -> [Gap.GapLine] -> Handback.Typed -> Plan
-typedPlan from gaps typed =
+typedPlan :: Text -> Handback.Typed -> Plan
+typedPlan from typed =
     Plan
         typed.events
-        ( \_ new ->
-            printed
-                (recordedLines new <> foldMap triage typed.untriaged <> unloggedGaps gaps)
-        )
+        (\_ new -> printed (recordedLines new <> foldMap triage typed.untriaged))
   where
     triage line =
         "triage: "
@@ -272,8 +268,8 @@ typedAlready state child typed = sliceHeld <|> childHeld
         Just (heldAlready ("child " <> runIdText over <> " handed back"))
 
 {- | What a hook tells of the lines it wrote: a child's spawn or hand-back by
-its line and its budget ('Advice.childBudget'), then what the rest say, each
-line under @state: @.
+its line and its budget ('Advice.childBudget'), then what the rest say
+('underState').
 -}
 childrenTold ::
     OpenGraph ->
@@ -281,7 +277,7 @@ childrenTold ::
     RunState ->
     [Written] ->
     Output
-childrenTold g say state new = printed (foldMap childText children) <> underState (say state others)
+childrenTold g say state new = printed (foldMap childText children) <> prefixed (say state others)
   where
     (others, children) =
         partitionEithers
@@ -291,7 +287,11 @@ childrenTold g say state new = printed (foldMap childText children) <> underStat
     childText (w, budget) =
         Text.unlines
             ("recorded event " <> Recorded.movedText (writtenMove w) : map ("  " <>) budget)
-    underState (Output text handback down) = Output (Text.unlines (map ("state: " <>) (Text.lines text))) handback down
+    prefixed (Output text handback down) = Output (underState text) handback down
+
+-- | What the run says in a hook, each line under @state: @.
+underState :: Text -> Text
+underState = Text.unlines . map ("state: " <>) . Text.lines
 
 -- | A line per run of like events written, each with where it left the run.
 recordedLines :: [Written] -> Text

@@ -1,6 +1,7 @@
 -- | What a hook answers: the gate's denials, a stop, a hand-back, a resumed session, a grown context.
 module App.Shell.HookAnswer (
     begunText,
+    denialLogged,
     boundGate,
     unboundGate,
     spawnUnadmitted,
@@ -28,6 +29,7 @@ import App.Shell.Commit (
     commit,
     keptEvents,
     keptLines,
+    loggedAs,
     printed,
     record,
     recordedLines,
@@ -86,9 +88,11 @@ import Processes.Handover.Api qualified as Relay
 import Processes.Hooks.Api (
     Answer (..),
     Bind (..),
+    Bound (..),
     Call (..),
     Called (..),
     Delivery (..),
+    Denial (..),
     End (..),
     Gate (..),
     GrownContext (..),
@@ -108,9 +112,11 @@ import Processes.Hooks.Api (
     bindingFile,
     callOf,
     delivery,
+    denialRun,
     goalFile,
     handbackAsked,
     hookName,
+    isLead,
     keyOf,
     leadFile,
     leadSkillName,
@@ -138,6 +144,7 @@ import Processes.Hooks.Workflows.Slot (
     sessionAgents,
     sessionRuns,
     skillBegun,
+    slotBinding,
     slotFor,
     slotSpan,
     writeBinding,
@@ -153,6 +160,8 @@ import Run.Strictness (strictness)
 import Run.Table (Steps)
 import Shared.Effects.Console (Console)
 import Shared.Effects.Console qualified as Console
+import Shared.Effects.Environment (Environment)
+import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Stored.Id (AgentId (..), Key (..), RunId, SessionId (..))
 import Shared.Stored.StepArtifact (runFlowName)
@@ -266,6 +275,32 @@ spawnUnadmitted run toolCall =
                     , Just told <- [Relay.unadmittedText why]
                     ]
         Left _ -> Nothing
+
+{- | A blocked call, logged once in the run 'denialRun' gives, in any state: a
+run that stopped too. The dispatcher waits less than two store operations may
+take, so this makes one.
+-}
+denialLogged :: (Shell es) => Steps -> Call -> Denial -> Eff es ()
+denialLogged steps call denial = do
+    bound <- boundOfSession call
+    traverse_ (onLog logged) (denialRun (isLead steps call.agent) bound denial)
+  where
+    logged stamp loaded =
+        loggedAs
+            (observedSource loaded.state.run denial.toolCall seen)
+            (Stamp stamp.ts stamp.head call.session)
+            loaded
+            (Observed seen)
+    seen = Observation.CallDenied denial
+
+-- | The caller's own binding, else its session's lead's.
+boundOfSession ::
+    (Environment :> es, RoFileSystem :> es) => Call -> Eff es Bound
+boundOfSession call =
+    callerBinding call >>= \case
+        (_, Just own) -> pure (OwnRun own)
+        (_, Nothing) ->
+            maybe Nowhere SessionRun <$> (slotBinding =<< slotFor call.session Main)
 
 -- | Marks the caller a lead of the skill it began; a disk error is told, the skill begins regardless.
 markLead :: (Shell es) => Call -> LeadSkill -> Eff es Text
@@ -704,6 +739,7 @@ unreadByHook name unread = case name of
     StopHook -> ""
     SentHook -> ""
     ContextHook -> ""
+    DeniedHook -> ""
   where
     byHand =
         "state hook "

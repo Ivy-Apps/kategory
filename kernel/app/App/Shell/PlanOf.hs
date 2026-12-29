@@ -195,9 +195,10 @@ epicMoved after epic move =
 
 {- | What a recording prints: a task's head as its row, @task t4 head
 <sha>@; a requirement's edit, where the requirement stands after it, then
-a line per event it wrote; a gap, its line, then each open gap it may
-repeat ('similar') with the link that names it its root; any other, a line
-per event it wrote. Then the command to run next.
+a line per event it wrote; a decision, its line with its weight, then the
+same; a gap, its line, then each open gap it may repeat ('similar') with the
+link that names it its root; any other, a line per event it wrote. Then the
+command to run next.
 -}
 recordedAs ::
     RunState -> (GapDraft -> [Scored]) -> Recording -> [Written] -> Output
@@ -205,7 +206,8 @@ recordedAs after alike recording written = case recording of
     HeadOf task sha ->
         printed
             ("task " <> taskIdText task <> " head " <> shaText sha <> "\n" <> nextLine)
-    Plain _ -> requirementsEdited after written <> recorded written
+    Plain _ ->
+        requirementsEdited after written <> decisionsLogged written <> recorded written
     AddsRequirement _ -> requirementsEdited after written <> recorded written
     Judging _ _ -> recorded written
     JoinsFix _ -> recorded written
@@ -229,6 +231,18 @@ recordedAs after alike recording written = case recording of
     AddsSlice {} -> recorded written
     ChangesSlice {} -> recorded written
     MovesSlice _ _ -> recorded written
+
+{- | Each decision these lines log, with its weight: a mistyped @--important@
+became part of the words, and shows here.
+-}
+decisionsLogged :: [Written] -> Output
+decisionsLogged written =
+    printed $
+        Text.unlines
+            [ Hook.observationLine decision
+            | w <- written
+            , Observed decision@(Hook.DecisionMade _) <- [w.envelope.event]
+            ]
 
 -- | What a command appends and prints, from what it read and the run under its lock, or why not.
 planOf ::

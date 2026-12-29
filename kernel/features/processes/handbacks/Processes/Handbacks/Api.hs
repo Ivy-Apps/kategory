@@ -80,8 +80,8 @@ module Processes.Handbacks.Api (
     -- * A hand-back piped in
     PipedIn (..),
 
-    -- * Why a hand-back records nothing or logs no gap, with the fix
-    unloggedGaps,
+    -- * Why a hand-back records nothing or a line of it logs nothing, with the fix
+    unloggedText,
     handbackFailure,
 
     -- * A child run's hand-back on its way up
@@ -155,4 +155,4 @@ import Processes.Handbacks.View.Command (
     handbackInfo,
  )
 import Processes.Handbacks.View.FixLines (failedPipe)
-import Processes.Handbacks.View.Refusal (handbackFailure, unloggedGaps)
+import Processes.Handbacks.View.Refusal (handbackFailure, unloggedText)

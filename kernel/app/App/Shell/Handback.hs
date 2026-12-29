@@ -2,7 +2,7 @@
 module App.Shell.Handback (
     handbackAnswer,
     aheadOfWorked,
-    pipedPlan,
+    pipedIn,
     commandEnding,
 ) where
 
@@ -34,6 +34,7 @@ import App.Shell.Commit (
     recordedLines,
     refusedText,
     strictHatch,
+    underState,
     unlogged,
  )
 import App.Shell.Gather (runPrRef)
@@ -53,12 +54,12 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Either (fromRight)
-import Data.Foldable (toList, traverse_)
+import Data.Foldable (toList)
 import Data.Functor ((<&>))
 import Data.Maybe (maybeToList)
 import Data.Text (Text)
 import Effectful (Eff, (:>))
-import Engine.Graph.Graph (OpenGraph (..))
+import Engine.Graph.Graph (placeName)
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback))
@@ -79,7 +80,6 @@ import Processes.Handbacks.Api (
     refusalCase,
     sectionsAhead,
     tokenOf,
-    unloggedGaps,
     verifierTold,
  )
 import Processes.Handbacks.Api qualified as Attempt
@@ -97,6 +97,7 @@ import Processes.Hooks.Api (
     handbackVerdict,
     hookSources,
     loggedAlready,
+    mapSaid,
     runsNoStep,
     spanEnd,
     spanIn,
@@ -116,30 +117,19 @@ import Shared.Stored.Id (AgentId (..), Key (..), RunId, SliceId, SpanId (..))
 
 {- | A hand-back no step of the run reads, its report its spawner's alone: it
 ends its worker's span ('Fold.returnOf'), at its node if it names one,
-whatever its report says (one with no token reads as ready). A role of no
-step of this flow ('runsNoStep') logs its Gap: lines here, as a step's
-hand-back logs them ('handbackPlan'); any other logs none here (a
-reviewer's log as 'reviewerTold' settles it). It is silent but for each
-Gap: line that logs no gap.
+whatever its report says (one with no token reads as ready). It is silent.
 -}
 returnedAlone ::
-    Steps ->
-    OpenGraph ->
     RunState ->
     AgentRole ->
     Maybe AgentId ->
     Maybe WorkerNode ->
     Text ->
     Plan
-returnedAlone steps g state role agent node message =
+returnedAlone state role agent node message =
     Plan
-        (maybeToList (Fold.returnOf state role agent node (endingOf message)) <> gaps)
-        (\_ _ -> printed (unloggedGaps (Handback.messageGapLines message)))
-  where
-    gaps
-        | runsNoStep steps g role =
-            Handback.messageGaps (Handback.stepArea (askedAt state)) role message
-        | otherwise = []
+        (maybeToList (Fold.returnOf state role agent node (endingOf message)))
+        (\_ _ -> mempty)
 
 {- | A reviewer's hand-back the lead pipes in when the hook missed it: it
 ends that reviewer's worker as the kernel settles it ('reviewerTold'), with
@@ -157,9 +147,7 @@ reviewerHandback stamp run role reviewer ahead message
     | otherwise =
         Plan
             (added <> [OfReview (ReviewerMoved reviewer move)] <> maybeToList ended)
-            ( \_ new ->
-                printed (recordedLines new <> unloggedGaps (Handback.messageGapLines message))
-            )
+            (\_ new -> printed (recordedLines new))
   where
     -- Piped in by hand, it names no span: its findings name none ('Facts.Review.Data.Stored.Raise.RaisedIn').
     (added, told') = reviewerTold stamp run role reviewer Nothing ahead message
@@ -182,8 +170,7 @@ reviewerHandback stamp run role reviewer ahead message
 takes ('Attempt.settleAttempt'), raised by its worker's span when known:
 its block's as far as it reads, the told keeping what did not read as its
 concern; none when the run refuses its
-events, so rejected. Its @Gap:@ lines log however it settles,
-met at the step the run is at. Its findings' lines read by the diff
+events, so rejected. Its findings' lines read by the diff
 sections read before the lock ('readAhead'). A slot the plan lacks is told by its token,
 as any hand-back is: the work graph refuses or ignores its end.
 -}
@@ -238,15 +225,78 @@ handbackAnswer steps call found handback = do
     -- GitHub unread is no PR: the hook speaks.
     runPr = fromRight Nothing . pullRequestOf <$> (Gh.prView =<< runPrRef)
 
--- | The lines a step runner's hand-back logs, and what its hook answers.
+{- | What a step runner's hand-back logs, and what its hook answers: its
+@Gap:@ and @Decided:@ lines first ('linesLogged'), whatever its route then
+does. A replay logs and tells nothing.
+-}
 handbackSettled ::
     Steps ->
     HookHandback ->
     Maybe HandbackSpan ->
     LockedRun ->
     ([Envelope], Answer)
-handbackSettled steps handback spanned locked@(LockedRun stamp run) =
-    case ( loggedAlready run.logged sources || pipedFirst
+handbackSettled steps handback spanned locked@(LockedRun _ run)
+    | loggedAlready run.logged sources = ([], Says "")
+    | otherwise =
+        let lines' =
+                linesLogged steps handback.agent.agentId handback.role handback.message locked
+            (routed, answer) = handbackRouted steps handback spanned sources lines'.after
+         in (lines'.written <> routed, mapSaid (underState lines'.told <>) answer)
+  where
+    sources = hookSources run.state.run handback.agent handback.role handback.message
+
+{- | What a hand-back's @Gap:@ and @Decided:@ lines wrote and told, and the
+run after them, which the hand-back's route acts on: its question's qid
+counts on from them, and its refusal takes none of them away.
+-}
+data LinesLogged = LinesLogged
+    { written :: [Envelope]
+    , told :: Text
+    , after :: LockedRun
+    }
+
+{- | A hand-back's lines the run does not hold yet, logged, each line that
+logs nothing told with its fix. A run that refuses them is left as it was,
+and says why.
+-}
+linesLogged ::
+    Steps -> Maybe AgentId -> AgentRole -> Text -> LockedRun -> LinesLogged
+linesLogged steps agent role message locked@(LockedRun stamp run) =
+    case commit stamp run (map sourced unheld) of
+        Right (new, after) ->
+            LinesLogged
+                (map (.envelope) new)
+                (recordedLines new <> untold)
+                (LockedRun stamp after)
+        Left refusal ->
+            LinesLogged [] (refusedText "handback" run refusal <> untold) locked
+  where
+    sourced line = (Hook.lineSource run.state.run agent line, Handback.lineEvent line)
+    unheld =
+        Hook.unheldLines
+            run.state.run
+            agent
+            run.logged
+            (Handback.loggedLines area role message)
+    area =
+        Handback.stepArea
+            ( maybe
+                (askedAt run.state)
+                (placeName . fst)
+                (Handback.stepHere steps run.g run.state role)
+            )
+    untold = foldMap Handback.unloggedText (Handback.unloggedLines message)
+
+-- | What a hand-back's route logs, on the run after its lines, and what its hook answers.
+handbackRouted ::
+    Steps ->
+    HookHandback ->
+    Maybe HandbackSpan ->
+    [Source] ->
+    LockedRun ->
+    ([Envelope], Answer)
+handbackRouted steps handback spanned sources locked@(LockedRun stamp run) =
+    case ( pipedFirst
          , Fold.childRunsAwaited run.g run.state (familyOf steps role)
          , followedAt steps run.g run.state role
          ) of
@@ -258,12 +308,11 @@ handbackSettled steps handback spanned locked@(LockedRun stamp run) =
         (False, Nothing, True) -> planned Nothing
         -- A worker beside the advice, a reviewer among them, or of no step of this flow.
         (False, Nothing, False) ->
-            settled (returnedAlone steps run.g run.state role agentId Nothing message)
+            settled (returnedAlone run.state role agentId Nothing message)
   where
     message = handback.message
     role = handback.role
     agentId = handback.agent.agentId
-    sources = hookSources run.state.run handback.agent role message
     own = spanIn run.state.run ((.link) <$> spanned)
     node = State.spanNode run.state =<< own
     -- The lead piped this hand-back in first, ending the span with it: the hook's is held.
@@ -398,25 +447,44 @@ aheadOfWorked worked message = case worked of
                 (pure (Right NoneAhead))
                 (\run -> readAhead run (const (Just node)) message)
 
--- | What a piped hand-back records, by the node its worker worked. A strict run takes none.
+{- | What a piped hand-back appends and prints: its @Gap:@ and @Decided:@
+lines first ('linesLogged'), whatever its plan then does. A strict run takes
+none, its lines neither.
+-}
+pipedIn ::
+    Steps ->
+    Reread ->
+    PipedIn ->
+    Either Failure ReadAhead ->
+    LockedRun ->
+    (Appending, Either Failure Output)
+pipedIn steps again piped ahead locked@(LockedRun stamp run) =
+    case strictHatch run.state.start (HandbackOf piped.role piped.child piped.worked) of
+        Just hatch -> ending again [] stamp run (Left (Refusing (StrictHatch hatch)))
+        Nothing ->
+            let lines' = linesLogged steps Nothing piped.role piped.message locked
+                LockedRun _ after = lines'.after
+                plan = unlogged (pipedPlan steps piped ahead lines'.after)
+                (appending, result) = ending again [] stamp after plan
+             in ( Appending (lines'.written <> appending.events) appending.blobs
+                , (printed lines'.told <>) <$> result
+                )
+
+-- | What a piped hand-back records, by the node its worker worked.
 pipedPlan ::
     Steps ->
     PipedIn ->
     Either Failure ReadAhead ->
     LockedRun ->
-    Either Unplanned Plan
-pipedPlan steps piped ahead locked@(LockedRun stamp run) = do
-    traverse_
-        (Left . Refusing . StrictHatch)
-        (strictHatch run.state.start (HandbackOf piped.role piped.child piped.worked))
-    unlogged $ case piped.worked of
-        Just (WorkedReviewer reviewer) ->
-            ahead <&> \read' ->
-                reviewerHandback stamp run piped.role reviewer read' piped.message
-        Just (WorkedSlice slice) -> pipedWorkerPlan steps piped (Just slice) locked
-        Just (WorkedVerifier group) ->
-            ahead >>= \read' -> verifierHandback run group read' piped.message
-        Nothing -> pipedWorkerPlan steps piped Nothing locked
+    Either Failure Plan
+pipedPlan steps piped ahead locked@(LockedRun stamp run) = case piped.worked of
+    Just (WorkedReviewer reviewer) ->
+        ahead <&> \read' ->
+            reviewerHandback stamp run piped.role reviewer read' piped.message
+    Just (WorkedSlice slice) -> pipedWorkerPlan steps piped (Just slice) locked
+    Just (WorkedVerifier group) ->
+        ahead >>= \read' -> verifierHandback run group read' piped.message
+    Nothing -> pipedWorkerPlan steps piped Nothing locked
 
 -- | 'pipedPlan' for a worker that is no reviewer or verifier, on the slice it names.
 pipedWorkerPlan ::
@@ -426,8 +494,6 @@ pipedWorkerPlan steps piped slice (LockedRun stamp run)
     | runsNoStep steps run.g piped.role =
         Right
             ( returnedAlone
-                steps
-                run.g
                 run.state
                 piped.role
                 Nothing

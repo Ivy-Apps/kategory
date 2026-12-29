@@ -1,4 +1,4 @@
--- | Commands that print where a run is: the next step, the tasks, a stored artifact, a dump, the resume packet.
+-- | Commands that print where a run is: the next step, the tasks, a stored artifact, a dump, its decisions, the resume packet.
 module App.Shell.Reading (
     nextStep,
     awaitFor,
@@ -8,6 +8,7 @@ module App.Shell.Reading (
     storedArtifact,
     tasks,
     dump,
+    decisionsBlock,
     resumePacket,
     Beside (..),
     besideHere,
@@ -274,6 +275,15 @@ dump run =
 -- | The rows as @state dump@ prints them: one line each.
 dumpText :: [Text] -> Text
 dumpText = foldMap (<> "\n")
+
+{- | @state report decisions --run <run> --pr@. It refuses a run the store does
+not hold: a mistyped id would print "None logged." for a PR.
+-}
+decisionsBlock :: (Log :> es) => RunId -> Eff es (Either Failure Text)
+decisionsBlock run =
+    Log.exists run >>= \case
+        False -> pure (Left (noSuchRun run))
+        True -> Right <$> Log.decisionsBlock run
 
 {- | @state resume [<run>] [--until <seq>]@: the packet a fresh agent takes
 the run up from ("App.Resume"), of the run named, else the run the
