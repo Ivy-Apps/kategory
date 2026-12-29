@@ -8,6 +8,7 @@ module Processes.RoadmapCommands.Logic.Input (
     acceptedForms,
     InputRefusal (..),
     BriefTaker (..),
+    BriefFault (..),
     readItem,
     readNewItem,
     readTookOut,
@@ -130,8 +131,17 @@ data InputRefusal
       NotAForm Input Text
     | -- | No word on how the code left the branch, where @--took-out@ asks for it.
       BlankWhy
-    | -- | The brief's line holds a URL, and a start hands its agent stored bytes.
-      BriefAtUrl BriefTaker EventRef
+    | -- | The brief's line holds no stored bytes, which a start hands its agent.
+      BriefNotStored BriefTaker EventRef BriefFault
+    deriving stock (Eq, Show)
+
+-- | What a brief's line holds instead of a stored file.
+data BriefFault
+    = AtUrl
+    | -- | A file, but only its path and digest were logged.
+      BytesNotKept
+    | -- | Nothing registered, and why.
+      NotAnArtifact Text
     deriving stock (Eq, Show)
 
 -- | The item a command gives a brief to.

@@ -86,13 +86,12 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Hooks.Logic.Route (stateCommands)
 import Processes.RoadmapCommands.Api qualified as Roadmap (
+    BriefFault (..),
     BriefTaker (..),
     EditRefusal (..),
     Input (AfterFlag, ItemName, RoleFlag),
     InputRefusal (..),
-    parksRefused,
-    takeOfOwnRun,
-    takeRefused,
+    TakeStop (..),
  )
 import Run.Commands (slotName)
 import Run.Event (Event (OfReview))
@@ -514,12 +513,12 @@ roadmapVariants given =
         , Roadmap.NoUserStep Roadmap.lower Nothing
         ]
         <> map
-            (RoadmapTakeRefused . Roadmap.takeRefused given.run . Roadmap.NotAdded)
+            (RoadmapTakeRefused given.run . Roadmap.NotTaken . Roadmap.NotAdded)
             [ Roadmap.ItemGraph (Work.Exists Roadmap.lower)
             , Roadmap.ItemGraph (Work.Dropped Roadmap.lower)
             , Roadmap.PrOfAnother Roadmap.upper Roadmap.onePr Roadmap.lower
             ]
-        <> [RoadmapTakeRefused (Roadmap.parksRefused given.run)]
+        <> [RoadmapTakeRefused given.run Roadmap.BringsPark]
 
 -- | The refusals that share a code with a constructor sample: every other hatch a strict run refuses.
 hatchVariants :: [CommandRefusal]
@@ -609,16 +608,20 @@ constructorSamples given =
            , RoadmapInputRefused (Roadmap.BadNewItem "a b" "it holds a space")
            , RoadmapInputRefused (Roadmap.NotAForm Roadmap.RoleFlag "boss")
            , RoadmapInputRefused Roadmap.BlankWhy
-           , RoadmapInputRefused (Roadmap.BriefAtUrl Roadmap.AddedItem (EventRef run 4))
+           , briefNotStored Roadmap.AtUrl
+           , briefNotStored Roadmap.BytesNotKept
+           , briefNotStored (Roadmap.NotAnArtifact "it is a started line")
            , RoadmapEditRefused (Roadmap.NothingToChange Roadmap.lower)
            , RoadmapEditRefused (Roadmap.NotFailed Roadmap.lower)
            , RoadmapEditRefused (Roadmap.NothingToLeaveOpen Roadmap.lower)
-           , RoadmapTakeRefused . Roadmap.takeRefused run $
+           , RoadmapTakeRefused run . Roadmap.NotTaken $
                 Roadmap.StartedThere (Roadmap.lower :| [Roadmap.upper])
-           , RoadmapTakeRefused (Roadmap.takeOfOwnRun run)
+           , RoadmapTakeRefused run Roadmap.OwnRoadmap
            ]
   where
     unsliced groups = FixSliceRefused . Fold.Unsliced groups
+    briefNotStored =
+        RoadmapInputRefused . Roadmap.BriefNotStored Roadmap.AddedItem (EventRef run 4)
     linkRefused = LinkRefused (EventRef run 5) (EventRef (runId "a1b2") 3)
     task = given.task
     slice = given.slice

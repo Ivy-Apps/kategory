@@ -324,6 +324,7 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     Fix (..),
     InputRefusal,
     Refused (..),
+    TakeStop,
     TypedEdit (..),
     TypedFlags (..),
     acceptedLines,
@@ -331,6 +332,7 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     editRefused,
     inputRefused,
     notMade,
+    takeRefused,
  )
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
@@ -2641,7 +2643,7 @@ commandInfo steps scope argv =
                    , "Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not chief`: this session leads the fleet run no more."
                    ]
     roadmapFooter =
-        "What a flag also reads, and the form it reads it as. It prints a `read` line for each. The items here are a and b:"
+        "What a flag also reads, and the form it reads it as. Where that changes the text, it prints a `read` line. The items here are a and b:"
             : map ("- " <>) Roadmap.acceptedLines
     rowsFooter kinds =
         "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
@@ -3510,8 +3512,8 @@ data CommandRefusal
       RoadmapInputRefused Roadmap.InputRefusal
     | -- | A roadmap command that made no event of its flags. Only told.
       RoadmapEditRefused Roadmap.EditRefusal
-    | -- | A take of another run's roadmap, in the words of its refusal. Only told.
-      RoadmapTakeRefused Roadmap.Refused
+    | -- | A take of the roadmap of the run it names. Only told.
+      RoadmapTakeRefused RunId Roadmap.TakeStop
     deriving stock (Eq, Show)
 
 {- | The escape hatch a command is, if any: a move the run's hooks or its
@@ -3759,7 +3761,7 @@ explainRefusal g strict fuel at = \case
     LinkRefused dup root refusal -> linkRefused dup root refusal
     RoadmapInputRefused refusal -> roadmapFailure (Roadmap.inputRefused refusal)
     RoadmapEditRefused refusal -> roadmapFailure (Roadmap.notMade refusal)
-    RoadmapTakeRefused refusal -> roadmapFailure refusal
+    RoadmapTakeRefused from stop -> roadmapFailure (Roadmap.takeRefused from stop)
     ReReviewLeft rids ->
         let unmet = Text.unwords (map Requirement.requirementIdText (toList rids))
          in Failure
@@ -5536,7 +5538,7 @@ refusalCode =
             Log.PastFileEnd {} -> "past_file_end"
         RoadmapInputRefused inner -> (Roadmap.inputRefused inner).code
         RoadmapEditRefused inner -> (Roadmap.notMade inner).code
-        RoadmapTakeRefused inner -> inner.code
+        RoadmapTakeRefused from inner -> (Roadmap.takeRefused from inner).code
         LinkRefused _ _ inner -> case inner of
             GapCluster.UnknownRoot -> "unknown_root"
             GapCluster.ClosedRoot {} -> "root_closed"

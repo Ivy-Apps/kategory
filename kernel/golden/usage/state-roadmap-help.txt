@@ -15,8 +15,8 @@ Available commands:
                            none: an item already here stays as it is, and what
                            differs is printed
 
-What a flag also reads, and the form it reads it as. It prints a `read` line for
-each. The items here are a and b:
+What a flag also reads, and the form it reads it as. Where that changes the
+text, it prints a `read` line. The items here are a and b:
 - <item> a: also A | ' a '
 - add <item> a: also ' a '
 - --took-out a: also A | ' a '

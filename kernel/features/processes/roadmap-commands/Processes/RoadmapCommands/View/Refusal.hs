@@ -8,8 +8,6 @@ module Processes.RoadmapCommands.View.Refusal (
     inputRefused,
     notMade,
     takeRefused,
-    parksRefused,
-    takeOfOwnRun,
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
@@ -19,6 +17,7 @@ import Engine.Plan.Work qualified as Work
 import Facts.Roadmap.Api hiding (bases)
 import Processes.RoadmapCommands.Logic.Edit (EditRefusal (..))
 import Processes.RoadmapCommands.Logic.Input
+import Processes.RoadmapCommands.Logic.Typed (TakeStop (..))
 import Processes.RoadmapCommands.View.Command
 import Processes.RoadmapCommands.View.Forms (formsOf)
 import Shared.Stored.Id (RunId, eventRefText, runIdText)
@@ -71,12 +70,14 @@ inputRefused = \case
                 "it takes the item and how its code left the branch, and that text is blank"
             , fixes = pure listsItems
             }
-    BriefAtUrl taker brief ->
+    BriefNotStored taker brief fault ->
         textRefused
             BriefFlag
             (eventRefText brief)
-            "brief_at_url"
-            "that line holds a URL, and an item's agent is handed the stored text of its brief"
+            (faultCode fault)
+            ( faultText fault
+                <> ", and an item's agent is handed the stored text of its brief"
+            )
             . pure
             $ case taker of
                 AddedItem -> addNew storedLine
@@ -84,6 +85,14 @@ inputRefused = \case
   where
     textRefused flag given code why fixes =
         Refused {code, what = inputText flag <> " " <> given, why, fixes}
+    faultCode = \case
+        AtUrl -> "brief_at_url"
+        BytesNotKept -> "brief_bytes_not_stored"
+        NotAnArtifact _ -> "brief_no_artifact"
+    faultText = \case
+        AtUrl -> "that line holds a URL"
+        BytesNotKept -> "that file's bytes are not stored: a transcript, or over the cap"
+        NotAnArtifact why -> why
     storedLine = "with the line of a file that state artifact stored"
 
 -- | Of a command that made no event of what it read.
@@ -109,9 +118,29 @@ notMade = \case
             $ pure showsItem
 
 -- | Of a take from this run. It takes all or nothing.
-takeRefused :: RunId -> TakeRefusal -> Refused
+takeRefused :: RunId -> TakeStop -> Refused
 takeRefused run = \case
-    StartedThere started ->
+    OwnRoadmap ->
+        Refused
+            { code = "own_roadmap"
+            , what = "the take"
+            , why = "run " <> runIdText run <> " is this run: its items are here already"
+            , fixes =
+                pure (Fix (commandText TakeItems) "name the other run, such as the architect's")
+            }
+    -- The code is the one that the run's own rule on who logs what has.
+    BringsPark ->
+        Refused
+            { code = "not_chiefs_run"
+            , what = "the take"
+            , why =
+                "a new item is parked in run "
+                    <> runIdText run
+                    <> ", a take brings its park too, and only chief's own run logs a park: nothing was taken"
+            , fixes =
+                pure (addNew "to add here, by hand, the items you need: that logs no park")
+            }
+    NotTaken (StartedThere started) ->
         Refused
             { code = "started_there"
             , what = "the take"
@@ -125,7 +154,7 @@ takeRefused run = \case
                 Fix (commandText (ResumeRun run)) "to finish them in that run"
                     :| [addNew "to add here, by hand, an item that run did not start"]
             }
-    NotAdded refusal ->
+    NotTaken (NotAdded refusal) ->
         let refused = refusedOf (TakenOf run) refusal
          in Refused
                 { code = refused.code
@@ -133,32 +162,6 @@ takeRefused run = \case
                 , why = refused.why <> ", so nothing was taken"
                 , fixes = refused.fixes
                 }
-
-{- | Of a take that brings a park into a run that is not chief's. The code is the
-one that the run's own rule on who logs what has.
--}
-parksRefused :: RunId -> Refused
-parksRefused run =
-    Refused
-        { code = "not_chiefs_run"
-        , what = "the take"
-        , why =
-            "a new item is parked in run "
-                <> runIdText run
-                <> ", a take brings its park too, and only chief's own run logs a park: nothing was taken"
-        , fixes =
-            pure (addNew "to add here, by hand, the items you need: that logs no park")
-        }
-
-takeOfOwnRun :: RunId -> Refused
-takeOfOwnRun run =
-    Refused
-        { code = "own_roadmap"
-        , what = "the take"
-        , why = "run " <> runIdText run <> " is this run: its items are here already"
-        , fixes =
-            pure (Fix (commandText TakeItems) "name the other run, such as the architect's")
-        }
 
 -- | Whose the refused item is: one of this run, or one a take was about to add from that run.
 data Origin = OfThisRun | TakenOf RunId

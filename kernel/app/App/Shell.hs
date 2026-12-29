@@ -554,20 +554,19 @@ import Processes.Poster.Workflows.GitHub (
  )
 import Processes.Poster.Workflows.Step qualified as Step
 import Processes.RoadmapCommands.Api qualified as Roadmap (
+    BriefFault (..),
     ChiefAct,
     EditStop (..),
     StartSession (..),
+    TakeStop (..),
     TypedEdit,
     actEvent,
-    briefAtUrl,
+    briefNotStored,
     editEvents,
     endedStarts,
     hubLines,
     listLines,
-    parksRefused,
     takeEvents,
-    takeOfOwnRun,
-    takeRefused,
     takenLines,
     typedBrief,
  )
@@ -3402,29 +3401,30 @@ roadmapEdited edit = do
         let (repairs, made) = Roadmap.editEvents run.state.roadmap edit
          in roadmapSaved stamp run repairs $
                 (toList <$> Bifunctor.first (roadmapStopped run) made)
-                    <* Bifunctor.first (either id (atUrl run)) brief
+                    <* Bifunctor.first ($ run) brief
   where
-    atUrl run =
-        explainedIn run
-            . RoadmapInputRefused
-            . Roadmap.briefAtUrl run.state.roadmap edit
     briefStored ref =
-        storedArtifact ref <&> \case
-            Left failure -> Left (Left failure)
-            Right (StoredUrl _) -> Left (Right ref)
+        artifactOf ref <&> \case
             Right (StoredFile _) -> Right ()
+            Right (StoredUrl _) -> Left (unusable ref Roadmap.AtUrl)
+            Left (BytesUnstored _) -> Left (unusable ref Roadmap.BytesNotKept)
+            Left (NoArtifact why) -> Left (unusable ref (Roadmap.NotAnArtifact why))
+            Left (LogUnread unread) -> Left (const (unreadRefusal ref.run unread))
+    unusable ref fault run =
+        explainedIn run . RoadmapInputRefused $
+            Roadmap.briefNotStored run.state.roadmap edit ref fault
 
 -- | @state roadmap take@: the new items of the other run and their parks, in one append.
 roadmapTaken :: (Shell es) => RunId -> Eff es (Either Failure Text)
 roadmapTaken from =
     runHere >>= \case
-        Just own | own == from -> onLedRun $ \_ run -> refusing run (Roadmap.takeOfOwnRun from)
+        Just own | own == from -> onLedRun $ \_ run -> refusing run Roadmap.OwnRoadmap
         _ -> runExceptT $ do
             theirs <- (.roadmap) <$> ExceptT (replayedRun from)
             ExceptT . onLedRun $ \stamp run ->
                 let mine = run.state.roadmap
                  in case Roadmap.take theirs mine of
-                        Left refusal -> refusing run (Roadmap.takeRefused from refusal)
+                        Left refusal -> refusing run (Roadmap.NotTaken refusal)
                         Right taken ->
                             (Text.unlines (Roadmap.takenLines from theirs mine taken) <$)
                                 <$> loggedOr
@@ -3433,11 +3433,11 @@ roadmapTaken from =
                                     run
                                     (map ((Cli,) . Event.Roadmap) (Roadmap.takeEvents taken))
   where
-    refusing run = ([],) . Left . explainedIn run . RoadmapTakeRefused
+    refusing run = ([],) . Left . explainedIn run . RoadmapTakeRefused from
     notLogged run =
         explainedIn run . \case
             -- Any run logs the adds, so it is a park that this run may not log.
-            State.NotChiefsRun -> RoadmapTakeRefused (Roadmap.parksRefused from)
+            State.NotChiefsRun -> RoadmapTakeRefused from Roadmap.BringsPark
             refusal -> FoldRefused refusal
 
 -- | @state chief roadmap@: chief's act on the item of this name, in chief's run.
@@ -7283,8 +7283,10 @@ fleetLaunches :: (Log :> es) => Eff es [AgentLaunch]
 fleetLaunches = do
     fleets <- Monad.filterM isFleet =<< Log.roots
     foldMap (launchesIn . toList) . rights <$> traverse wholeLog fleets
-  where
-    isFleet run = any ((== Leads Fleet) . (.flow)) <$> startedAs run
+
+-- | Whether the run was started as a fleet run.
+isFleet :: (Log :> es) => RunId -> Eff es Bool
+isFleet run = any ((== Leads Fleet) . (.flow)) <$> startedAs run
 
 launchesIn :: [Envelope] -> [AgentLaunch]
 launchesIn = launches . map (.event) . fst . Fold.unvoided
@@ -7829,12 +7831,10 @@ startsHere :: (Shell es) => Eff es (Map SessionId Roadmap.StartSession)
 startsHere = runHere >>= maybe (pure mempty) startsOf
   where
     startsOf run =
-        startedAs run >>= \case
-            Just start
-                | start.flow == Leads Fleet ->
-                    either (const (pure mempty)) (startSessions . (.roadmap))
-                        =<< replayedRun run
-            _ -> pure mempty
+        isFleet run >>= \case
+            True ->
+                either (const (pure mempty)) (startSessions . (.roadmap)) =<< replayedRun run
+            False -> pure mempty
 
 -- | Where chief's roadmap stands and what each item needs next, in chief's own run alone.
 chiefsHub :: Map SessionId Roadmap.StartSession -> RunState -> [Text]
@@ -7892,9 +7892,38 @@ worktree. Refused as 'showArtifact' says.
 -}
 storedArtifact ::
     (Shell es) => EventRef -> Eff es (Either Failure StoredArtifact)
-storedArtifact ref = runExceptT $ do
-    stored <- ExceptT (Bifunctor.first (unreadRefusal ref.run) <$> storedLine ref)
-    artifact <- except . Bifunctor.first noArtifact $ case stored of
+storedArtifact ref = Bifunctor.first refused <$> artifactOf ref
+  where
+    refused = \case
+        LogUnread unread -> unreadRefusal ref.run unread
+        NoArtifact why ->
+            Failure
+                NotAnArtifact
+                ("artifact " <> eventRefText ref)
+                why
+                (pure "state resume")
+        BytesUnstored file ->
+            Failure
+                NotStored
+                (pathText file.path)
+                ( digestText file.sha256
+                    <> ", its bytes not stored: a transcript, or over the cap"
+                )
+                (pure ("read the file at " <> pathText file.path))
+
+-- | Why a line gives no artifact to read.
+data NoneStored
+    = LogUnread Log.Unread
+    | -- | The line is no artifact, or there is none, and why.
+      NoArtifact Text
+    | -- | The file was logged by its path and digest alone.
+      BytesUnstored FileRef
+
+artifactOf ::
+    (Shell es) => EventRef -> Eff es (Either NoneStored StoredArtifact)
+artifactOf ref = runExceptT $ do
+    stored <- ExceptT (Bifunctor.first LogUnread <$> storedLine ref)
+    artifact <- except . Bifunctor.first NoArtifact $ case stored of
         NoSuchRun -> Left "no such run in the run store"
         NoSuchLine -> Left "the run has no such line"
         StoredLine line ->
@@ -7908,23 +7937,8 @@ storedArtifact ref = runExceptT $ do
         Url _ uri -> pure (StoredUrl uri)
         File file ->
             ExceptT $
-                maybe (Left (notStored file.ref)) (Right . StoredFile)
+                maybe (Left (BytesUnstored file.ref)) (Right . StoredFile)
                     <$> Log.blob file.ref.sha256
-  where
-    noArtifact why =
-        Failure
-            NotAnArtifact
-            ("artifact " <> eventRefText ref)
-            why
-            (pure "state resume")
-    notStored file =
-        Failure
-            NotStored
-            (pathText file.path)
-            ( digestText file.sha256
-                <> ", its bytes not stored: a transcript, or over the cap"
-            )
-            (pure ("read the file at " <> pathText file.path))
 
 {- | @state tasks@: the worktree's run's reviewers, then a line per child
 run in the store, with how long ago it last logged an event. Only a child
@@ -9843,7 +9857,7 @@ record stamp run sources = \case
                 (nextSeq run)
                 (OfEngine (Refused (refusedNote g strict fuel at refusal)))
             ]
-        , Left (explainRefusal g strict fuel at refusal)
+        , Left (explainedIn run refusal)
         )
     g = run.g
     strict = strictness run.state.start

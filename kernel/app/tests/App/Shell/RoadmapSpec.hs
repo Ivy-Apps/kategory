@@ -4,7 +4,7 @@ module App.Shell.RoadmapSpec (spec) where
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.IORef (IORef)
+import Data.IORef (IORef, modifyIORef')
 import Data.List (sort)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -21,12 +21,20 @@ import Facts.Roadmap.Testlib.Fixtures (
     seenMerged,
     sha,
  )
-import Run.Event (Event (Roadmap))
+import Processes.Chief.Effects.Sessions (SessionState (Dead))
+import Processes.Hooks.Data.Stored.Observation (
+    FlagName (..),
+    InputRepair (..),
+    Observation (InputRepaired),
+ )
+import Run.Event (Envelope (..), Event (Observed, Roadmap), eventType)
+import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact qualified as Artifact (
     prUrl,
     shaText,
     urlText,
  )
+import Shared.Stored.Words (tshow)
 import Test.Hspec (
     Spec,
     before,
@@ -66,29 +74,60 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
     it "saves none of a change where one of its events is refused" $ \world -> do
         brief <- briefed world
         for_ ["lower", "upper"] $ \item -> succeeds world (adding item brief)
-        listed <- called world ["roadmap"]
+        succeeds world ["roadmap", "change", "lower", "--pr", prUrl]
 
+        -- The role comes first and is fine, the pull request after it is not.
         (said, _) <-
             loggingNothing world $
                 refusal
                     world
                     ""
-                    (["roadmap", "change", "upper", "--took-out"] <> ["lower", "rebased", "--first"])
+                    (["roadmap", "change", "upper", "--role", "10x-engineer"] <> ["--pr", prUrl])
 
-        said `shouldSay` "chief"
-        called world ["roadmap"] `shouldReturn` listed
+        said `shouldSay` "is the pull request of lower"
+
+    describe "lists an item as stopped" $ do
+        it "once the run of the session that built it is over" $ \world -> do
+            chiefsItem world []
+            prOfItem world
+            exported world "STATE_SESSION" "s9"
+            _ <- inRunWith world [] "/other" otherNotes pure
+            sessionExported world
+            logsHere world (building "s9" lower [])
+            goingOn <- lineOf "lower" <$> called world ["roadmap"]
+
+            closedByChiefIn world otherNotes
+
+            goingOn `shouldBe` ["lower: building"]
+            (lineOf "lower" <$> called world ["roadmap"]) `shouldReturn` ["lower: stopped"]
+
+        it "once the session that built it died before it opened a run" $ \world -> do
+            chiefsItem world []
+            prOfItem world
+            logsHere world (building "s9" lower [])
+
+            modifyIORef' world $ \w -> w {sessions = [(SessionId "s9", Dead)]}
+
+            (lineOf "lower" <$> called world ["roadmap"]) `shouldReturn` ["lower: stopped"]
 
     describe "a flag read as another form" $ do
         it "is printed, and logged beside the edit in one append" $ \world -> do
             brief <- briefed world
-            before' <- loggedEvents world
+            before' <- logged world
 
             printed <-
                 called world (["roadmap", "add", "a", "--brief", brief] <> ["--role", "10x"])
 
             printed `shouldContain` ["read --role 10x as 10x-engineer"]
-            (sort <$> loggedEvents world `gainedSince` before')
-                `shouldReturn` ["input_repaired", "roadmap_item_added"]
+            gained <- map (.event) <$> logged world `gainedSince` before'
+            sort (map eventType gained) `shouldBe` ["input_repaired", "roadmap_item_added"]
+            [repair | Observed (InputRepaired repair) <- gained]
+                `shouldBe` [ InputRepair
+                                { flag = FlagName "--role"
+                                , given = "10x"
+                                , readAs = "10x-engineer"
+                                }
+                           ]
 
         it "is printed and not logged where the edit is refused" $ \world -> do
             brief <- briefed world
@@ -104,24 +143,27 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
             ran.code `shouldBe` 2
             ran `complainsOf` "read --role 10x as 10x-engineer"
 
-    it "refuses a brief whose bytes are not stored" $ \world -> do
-        brief <- briefed world
-        succeeds world (adding "a" brief)
-        succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
-        url <-
-            (\run lines' -> run <> ":" <> Text.pack (show (length lines')))
-                <$> runOf world
-                <*> loggedEvents world
-
-        for_
-            [ (adding "b" url, "state roadmap add")
-            , (["roadmap", "change", "a", "--brief", url], "state roadmap change a")
+    describe "refuses a brief, and leads on with a roadmap command, where its line"
+        $ for_
+            [ ("holds a URL", urlLine, "holds a URL")
+            , ("is a file whose bytes are not stored", bigFileLine, "bytes are not stored")
+            , ("is no artifact", startLine, "it is a started line")
+            , ("is none of its run", noLine, "the run has no such line")
             ]
-            $ \(argv, leadsOn) -> do
-                (said, fixes) <- loggingNothing world (refusal world "" argv)
+        $ \(name, lineIn, why) -> it name $ \world -> do
+            brief <- briefed world
+            succeeds world (adding "a" brief)
+            line <- lineIn world
 
-                said `shouldSay` "holds a URL"
-                Text.unlines fixes `shouldSay` leadsOn
+            for_
+                [ (adding "b" line, "state roadmap add ")
+                , (["roadmap", "change", "a", "--brief", line], "state roadmap change a ")
+                ]
+                $ \(argv, leadsOn) -> do
+                    (said, fixes) <- loggingNothing world (refusal world "" argv)
+
+                    said `shouldSay` why
+                    fixes `shouldSatisfy` all (leadsOn `Text.isPrefixOf`)
 
     describe "a take of another run's roadmap" $ do
         it "twice gives the same items as once, and the second logs nothing" $ \world -> do
@@ -295,6 +337,21 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
 -- | A run here that is not chief's, and the stored file an item is briefed with.
 briefed :: IORef World -> IO Text
 briefed = briefedIn startedRun
+
+-- | A line of the run here, which this logs where it needs to: none is a brief.
+urlLine, bigFileLine, startLine, noLine :: IORef World -> IO Text
+urlLine world = do
+    succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
+    lineHere world . length =<< logged world
+bigFileLine world = do
+    putFile world "/work/big.md" (Text.replicate 1048577 "a")
+    succeeds world ["artifact", "big.md", "--kind", "research", "--tier", "useful"]
+    lineHere world . length =<< logged world
+startLine world = lineHere world 1
+noLine world = lineHere world 99
+
+lineHere :: IORef World -> Int -> IO Text
+lineHere world line = (<> ":" <> tshow line) <$> runOf world
 
 -- | The run this starts, and the stored file an item is briefed with.
 briefedIn :: (IORef World -> IO Text) -> IORef World -> IO Text

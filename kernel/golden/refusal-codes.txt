@@ -168,6 +168,8 @@ bad_new_item
 unread_flag
 blank_took_out
 brief_at_url
+brief_bytes_not_stored
+brief_no_artifact
 nothing_to_change
 item_not_failed
 nothing_to_leave_open
