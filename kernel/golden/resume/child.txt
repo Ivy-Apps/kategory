@@ -1,4 +1,3 @@
-Your context size prints right below this packet.
 resume run 04050607 (engineer), active at gather, fuel balanced
 take over: state init --resume 04050607   (takes run 04050607 over, binds this session)
 
@@ -37,7 +36,7 @@ archive [0.0]: 0 items and 4 events, ~309 tok
   state dump 04050607
 
 How to load:
-- Core is printed above: ~59 tok.
+- Core is ~59 tok.
 - Load a core item now when only its load command or URL is above.
 - Load a useful item when your task touches its topic.
 - BIG = over ~10k tok: read its digest, or have a researcher make one
