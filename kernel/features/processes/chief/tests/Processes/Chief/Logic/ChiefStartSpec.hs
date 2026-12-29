@@ -157,7 +157,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                     \Fuel: low\n\
                     \Repository: acme/widget\n\
                     \state init --notes /tmp/engineer-acme-widget-fix-a-3f2a1b4c/ --goal 'Build the roadmap item log: https://github.com/acme/widget/issues/1 https://github.com/acme/widget/issues/2'\n\
-                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+                    \Your brief, to read before you plan: state show 0a1b2c3d:7"
 
         it "gives a 10x its fixed Fuel, and the goal as no words of the user's" $
             fmap promptText (itemPromptOf TenXRole Nothing [issue 1] secondStart)
@@ -168,7 +168,7 @@ spec = describe "Processes.Chief.Logic.ChiefStart" $ do
                     \Fuel: max\n\
                     \Repository: acme/widget\n\
                     \Goal: Build the roadmap item log: https://github.com/acme/widget/issues/1\n\
-                    \Your brief, to read before you plan: state artifact show 0a1b2c3d:7"
+                    \Your brief, to read before you plan: state show 0a1b2c3d:7"
 
         it "names the item alone where it has no issue" $
             fmap

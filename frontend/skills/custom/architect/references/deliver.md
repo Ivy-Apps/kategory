@@ -140,7 +140,7 @@ For a roadmap item:
 - With no issue, drop `## Issues`. The last section then holds the whole
   task, with its decisions and acceptance criteria.
 - Link, never copy: no issue text in the prompt. Never cite a `/tmp` path.
-  Use an issue URL or `state artifact show <run>:<seq>`.
+  Use an issue URL or `state show <run>:<seq>`.
 - Leave out the slash command, the `state init` line, Base, Branch and
   chief's own rules. Chief sends them when it starts the item.
 
