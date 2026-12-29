@@ -57,6 +57,7 @@ import Facts.Gaps.View.Report (StoredGap)
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
 import Shared.Json (jsonText)
+import Shared.Stored.Id (RunId, runIdText)
 
 {- | The rows a report keeps: at or after this time, as the store spells
 times, and of this run's tree, the run and every run below it, each when
@@ -448,9 +449,9 @@ A voided move still counts as a place: the run may have worked there. A run
 whose log holds none counts as a place with no repository. The words of a
 withheld row never leave the store.
 -}
-treeDecisions :: (Monad n) => Reader n -> Text -> n TreeDecisions
+treeDecisions :: (Monad n) => Reader n -> RunId -> n TreeDecisions
 treeDecisions ro root =
-    bound ro Filter {since = Nothing, run = Just root}
+    bound ro Filter {since = Nothing, run = Just (runIdText root)}
         >>= readBack
             ro
             [ "SELECT json_object("

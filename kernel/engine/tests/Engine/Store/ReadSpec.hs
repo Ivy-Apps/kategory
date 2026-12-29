@@ -74,13 +74,14 @@ import Run.Testlib.Store.Fixtures (
     column,
     contextRun,
     listItems,
+    raw,
     record,
     refusedRun,
     rowsUnder,
     writeLogs,
  )
 import Shared.Stored.Field qualified as Field
-import Shared.Stored.Id (EventRef (..), RunId, runIdText)
+import Shared.Stored.Id (EventRef (..), RunId)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Repo (..))
@@ -198,14 +199,10 @@ spec = describe "the store's read side" $ do
 
         it
             "runs: signal_count counts a refused hand-back, a refused spawn and an agent error"
-            $ withSystemTempDirectory "state-read"
-            $ \dir ->
-                atStore
-                    dir
-                    ( writeLogs [refusedRun run]
-                        >> column "signal_count" <$> Log.report RunsReport everything
-                    )
-                    `shouldReturn` ["3"]
+            $ withLogs
+                [refusedRun run]
+                (column "signal_count" <$> Log.report RunsReport everything)
+                `shouldReturn` ["3"]
 
         it "steps and signals: the columns of v_steps and v_signals, one run's" $
             withFixture
@@ -231,55 +228,47 @@ spec = describe "the store's read side" $ do
 
         it
             "friction: ranks the window's signals by runs hit, each with its newest detail"
-            $ withSystemTempDirectory "state-read"
-            $ \dir ->
-                atStore
-                    dir
-                    ( writeLogs
-                        [ gapRun
-                        , refusedRun run
-                        , refusedRun rootRunId
-                        , balancedRun
-                            memberRunId
-                            start
-                            (map (OfEngine . Extended) ["before the window", "older", "newest"])
-                        ]
-                        >> rowsUnder "runs\ttimes"
-                            <$> Log.frictionReport
-                                (lineOf run 60 started).ts
-                                (Just (lineOf run 4 started).ts)
-                    )
-                    `shouldReturn` [
-                                       [ "2"
-                                       , "2"
-                                       , at 5
-                                       , "agent_error"
-                                       , "rate_limited"
-                                       , "You've hit your limit"
-                                       ]
-                                   , ["2", "2", at 4, "spawn_refused", "draining", "\\N"]
-                                   , ["1", "2", at 5, "extend", "\\N", "newest"]
+            $ withLogs
+                [ gapRun
+                , refusedRun run
+                , refusedRun rootRunId
+                , balancedRun
+                    memberRunId
+                    start
+                    (map (OfEngine . Extended) ["before the window", "older", "newest"])
+                ]
+                ( rowsUnder "runs\ttimes"
+                    <$> Log.frictionReport
+                        (lineOf run 60 started).ts
+                        (Just (lineOf run 4 started).ts)
+                )
+                `shouldReturn` [
+                                   [ "2"
+                                   , "2"
+                                   , at 5
+                                   , "agent_error"
+                                   , "rate_limited"
+                                   , "You've hit your limit"
                                    ]
+                               , ["2", "2", at 4, "spawn_refused", "draining", "\\N"]
+                               , ["1", "2", at 5, "extend", "\\N", "newest"]
+                               ]
 
         it "friction: leaves a gap from before the window out of the clusters" $
-            withSystemTempDirectory "state-read" $
-                \dir ->
-                    atStore
-                        dir
-                        ( writeLogs
-                            [ balancedRun
-                                memberRunId
-                                start
-                                [ OfGap (Gapped (bareGap "before the window"))
-                                , OfGap (Gapped (bareGap "inside"))
-                                ]
-                            ]
-                            >> rowsUnder "runs\tgaps"
-                                <$> Log.frictionReport
-                                    (lineOf run 60 started).ts
-                                    (Just (lineOf run 4 started).ts)
-                        )
-                        `shouldReturn` [["1", "1", "m3mb:4", "slowdown", "inside"]]
+            withLogs
+                [ balancedRun
+                    memberRunId
+                    start
+                    [ OfGap (Gapped (bareGap "before the window"))
+                    , OfGap (Gapped (bareGap "inside"))
+                    ]
+                ]
+                ( rowsUnder "runs\tgaps"
+                    <$> Log.frictionReport
+                        (lineOf run 60 started).ts
+                        (Just (lineOf run 4 started).ts)
+                )
+                `shouldReturn` [["1", "1", "m3mb:4", "slowdown", "inside"]]
 
         it "gaps: each gap as <run>:<seq>, where its fix stands" $
             withFixture (cellsOf <$> gapsTsv everything)
@@ -427,24 +416,20 @@ spec = describe "the store's read side" $ do
                 `shouldReturn` [["0", "f1", "6", "Own words"], ["0", "a1", "7", "v1"]]
 
         it "lists lines logged at one time by run, then in log order" $
-            withSystemTempDirectory "state-read" $ \dir ->
-                atStore
-                    dir
-                    ( writeLogs
-                        [ atOnce
-                            ( balancedRun
-                                (runId name)
-                                start
-                                [leadDecided Routine "x", leadDecided Routine "y"]
-                            )
-                        | name <- ["b1", "a1"]
-                        ]
-                        >> decisionsIn everything
+            withLogs
+                [ atOnce
+                    ( balancedRun
+                        (runId name)
+                        start
+                        [leadDecided Routine "x", leadDecided Routine "y"]
                     )
-                    `shouldReturn` [ ["0", name, seq', words']
-                                   | name <- ["a1", "b1"]
-                                   , (seq', words') <- [("3", "x"), ("4", "y")]
-                                   ]
+                | name <- ["b1", "a1"]
+                ]
+                (decisionsIn everything)
+                `shouldReturn` [ ["0", name, seq', words']
+                               | name <- ["a1", "b1"]
+                               , (seq', words') <- [("3", "x"), ("4", "y")]
+                               ]
 
         it "--pr shows the words of a tree in one repo, and counts those of security" $ do
             printed <- withDecisions (Log.decisionsBlock leadId)
@@ -500,7 +485,7 @@ spec = describe "the store's read side" $ do
                             [leadDecided Routine "Lead words"]
                         ]
                     )
-                SQLite.withConnection (dir </> "state" </> "kernel-v2.db") $ \c ->
+                raw (dir </> "state") $ \c ->
                     SQLite.execute_
                         c
                         "INSERT INTO runs (id, flow, notes_dir, created_at, parent_run_id) VALUES ('b1', 'f', 'n', '2026-01-01T00:00:00.000Z', 'a1')"
@@ -527,7 +512,7 @@ spec = describe "the store's read side" $ do
                             <*> Log.report WaitsReport everything
                             <*> Log.report SignalsReport everything
                 counted <-
-                    SQLite.withConnection (dir </> "state" </> "kernel-v2.db") $ \c ->
+                    raw (dir </> "state") $ \c ->
                         traverse
                             (fmap (\rows -> sum [n | SQLite.Only n <- rows]) . SQLite.query_ c)
                             [ "SELECT count(*) FROM events"
@@ -577,15 +562,23 @@ spec = describe "the store's read side" $ do
 
 -- | The items of the lead's block over these logs.
 itemsOf :: [NonEmpty Envelope] -> IO [Text]
-itemsOf logs = withSystemTempDirectory "state-read" $ \dir ->
-    atStore dir (writeLogs logs >> listItems <$> Log.decisionsBlock leadId)
+itemsOf logs = withLogs logs (listItems <$> Log.decisionsBlock leadId)
+
+-- | What the program reads from a fresh store that holds these logs.
+withLogs :: [NonEmpty Envelope] -> (forall es. (Log :> es) => Eff es a) -> IO a
+withLogs logs program =
+    withSystemTempDirectory "state-read" $ \dir ->
+        atStore dir (writeLogs logs >> program)
 
 -- | The store a test reads: the context run, and a run of gaps, one closed, then feedback.
 withFixture :: (forall es. (Log :> es) => Eff es a) -> IO a
-withFixture program = withSystemTempDirectory "state-read" $ \dir -> seed dir >> atStore dir program
+withFixture = withLogs fixtureLogs
 
 seed :: FilePath -> IO ()
-seed dir = atStore dir (writeLogs [contextRun, gapRun])
+seed dir = atStore dir (writeLogs fixtureLogs)
+
+fixtureLogs :: [NonEmpty Envelope]
+fixtureLogs = [contextRun, gapRun]
 
 gapRunId :: RunId
 gapRunId = runId "g1ap"
@@ -605,29 +598,24 @@ gapRun =
 of two gaps linked into its cluster and one gap of its own.
 -}
 withLinked :: (forall es. (Log :> es) => Eff es a) -> IO a
-withLinked program =
-    withSystemTempDirectory "state-read" $ \dir ->
-        atStore
-            dir
-            ( writeLogs
-                [ balancedRun
-                    rootRunId
-                    (start {Event.repo = Just rootRepo})
-                    [ OfGap (Gapped (bareGap "root"))
-                    , OfGap (GapMoved 3 (Close (Fixed (uri fixUrl))))
-                    ]
-                , balancedRun
-                    memberRunId
-                    start
-                    [ OfGap (Gapped (bareGap "dup"))
-                    , OfGap (Gapped (bareGap "dup of dup"))
-                    , OfGap (Gapped (bareGap "own"))
-                    , OfGap (GapSame 3 (EventRef rootRunId 3))
-                    , OfGap (GapSame 4 (EventRef memberRunId 3))
-                    ]
-                ]
-                >> program
-            )
+withLinked =
+    withLogs
+        [ balancedRun
+            rootRunId
+            (start {Event.repo = Just rootRepo})
+            [ OfGap (Gapped (bareGap "root"))
+            , OfGap (GapMoved 3 (Close (Fixed (uri fixUrl))))
+            ]
+        , balancedRun
+            memberRunId
+            start
+            [ OfGap (Gapped (bareGap "dup"))
+            , OfGap (Gapped (bareGap "dup of dup"))
+            , OfGap (Gapped (bareGap "own"))
+            , OfGap (GapSame 3 (EventRef rootRunId 3))
+            , OfGap (GapSame 4 (EventRef memberRunId 3))
+            ]
+        ]
 
 rootRunId, memberRunId :: RunId
 rootRunId = runId "rt1"
@@ -667,7 +655,7 @@ treeAsOneMoves after = withSystemTempDirectory "state-read" $ \dir -> do
                     pure result
                 , broken = fail
                 }
-            (runIdText leadId)
+            leadId
   where
     moves = [movedTo (Just otherRepo), leadDecided Routine "Foreign words"]
 
@@ -676,42 +664,37 @@ a1 holds chief's proven answer. f1 holds a security ruling and one on a
 question it never asked, which the fold refuses.
 -}
 withDecisions :: (forall es. (Log :> es) => Eff es a) -> IO a
-withDecisions program =
-    withSystemTempDirectory "state-read" $ \dir ->
-        atStore
-            dir
-            ( writeLogs
-                [ balancedRun
-                    leadId
-                    (start {Event.repo = Just rootRepo})
-                    [ leadDecided Routine "One table"
-                    , leadDecided Important "Kept it"
-                    , asksWhich answered Design Itself
-                    , OfQuestion (Forwarded answered TheUser)
-                    , OfQuestion
-                        ( Answered
-                            answered
-                            (Chose "v1")
-                            TheUser
-                            (provenBy "quotetoken" (InstructedLine 3))
-                        )
-                    ]
-                , below "b1" (Just rootRepo) [leadDecided Routine "Child words"]
-                , balancedRun
-                    (runId "z1")
-                    (start {Event.repo = Just rootRepo})
-                    [leadDecided Important "Unrelated words"]
-                , below
-                    "f1"
-                    (Just rootRepo)
-                    [ asksWhich (QId (runId "f1") 3) Security Itself
-                    , rules (QId (runId "f1") 3) "Secret"
-                    , rules (QId (runId "f1") 99) "Lost"
-                    , leadDecided Routine "Own words"
-                    ]
-                ]
-                >> program
-            )
+withDecisions =
+    withLogs
+        [ balancedRun
+            leadId
+            (start {Event.repo = Just rootRepo})
+            [ leadDecided Routine "One table"
+            , leadDecided Important "Kept it"
+            , asksWhich answered Design Itself
+            , OfQuestion (Forwarded answered TheUser)
+            , OfQuestion
+                ( Answered
+                    answered
+                    (Chose "v1")
+                    TheUser
+                    (provenBy "quotetoken" (InstructedLine 3))
+                )
+            ]
+        , below "b1" (Just rootRepo) [leadDecided Routine "Child words"]
+        , balancedRun
+            (runId "z1")
+            (start {Event.repo = Just rootRepo})
+            [leadDecided Important "Unrelated words"]
+        , below
+            "f1"
+            (Just rootRepo)
+            [ asksWhich (QId (runId "f1") 3) Security Itself
+            , rules (QId (runId "f1") 3) "Secret"
+            , rules (QId (runId "f1") 99) "Lost"
+            , leadDecided Routine "Own words"
+            ]
+        ]
   where
     answered = QId leadId 5
 

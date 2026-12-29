@@ -596,7 +596,7 @@ overRows upcasts = \case
                 (\ro -> terminalTsv <$> Report.decisions ro (filterOf window.since window.run))
             )
     PrDecisions run -> do
-        tree <- send (Store.Reading (`Report.treeDecisions` runIdText run))
+        tree <- send (Store.Reading (`Report.treeDecisions` run))
         places <- orThrow (traverse (traverse placeRead) tree.places)
         pure (Decisions.block run places tree.rows)
     Sql text -> send (Store.Reading (\ro -> bimap sqlRefusal tsv <$> ro.select text []))
