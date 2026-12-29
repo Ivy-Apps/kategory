@@ -57,9 +57,40 @@ module Facts.Questions.Api (
     -- * Pending
     Pending (..),
     Waits (..),
+
+    -- * The run's questions
+    EventRefusal (..),
+    Grounds (..),
+    Questions (..),
+    Row (..),
+    decide,
+    evolve,
+    evolveNeeds,
+    forTriage,
+    forwardedAsking,
+    fromAbove,
 ) where
 
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
+import Facts.Questions.Data.Derived.Routing (
+    Cond (..),
+    Delivery (..),
+    PlanStage (..),
+    Route (..),
+    Rule (..),
+ )
+import Facts.Questions.Data.Derived.Ruling (
+    Decision (..),
+    Reading (..),
+    Refusal (..),
+    Ruling,
+ )
+import Facts.Questions.Data.Derived.State (
+    EventRefusal (..),
+    Grounds (..),
+    Questions (..),
+    Row (..),
+ )
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
 import Facts.Questions.Data.Stored.Codec (
     questionEventData,
@@ -76,33 +107,29 @@ import Facts.Questions.Data.Stored.Need (Need (..))
 import Facts.Questions.Data.Stored.Question (
     Above (..),
     Basis (..),
-    Cond (..),
-    Decision (..),
-    Delivery (..),
     Kind (..),
-    PlanStage (..),
     Proposal (..),
     Question (..),
-    Reading (..),
-    Refusal (..),
-    Route (..),
-    Rule (..),
-    Ruling,
-    authority,
-    byWeight,
-    deliver,
-    handback,
     kindName,
-    otherNote,
     parseKind,
-    pass,
-    passOn,
+ )
+import Facts.Questions.Logic.Authority (authority)
+import Facts.Questions.Logic.Decide (
+    decide,
+    forTriage,
+    forwardedAsking,
+    fromAbove,
+ )
+import Facts.Questions.Logic.Evolve (evolve, evolveNeeds)
+import Facts.Questions.Logic.Route (deliver, route, sendUp)
+import Facts.Questions.Logic.Triage (pass, passOn, rule)
+import Facts.Questions.View.Lines (
+    byWeight,
+    handback,
+    otherNote,
     questionLine,
     replyText,
     replyWords,
-    route,
-    rule,
     rulingLine,
-    sendUp,
  )
 import Facts.Questions.View.Proof (proofSourceText)
