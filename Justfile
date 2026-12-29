@@ -114,6 +114,27 @@ links: (_build-checks "links")
 # Check ADR references, stale ADR lines and the ADR index, as CI does
 adr-refs: (_build-checks "adr-refs")
 
+# Prints names and counts only: `--show "<case>"` runs one case and prints its
+# content. Exit codes: 0 same, 1 different, 2 no verdict. An argument just itself
+# refuses, such as an unknown option, exits 1 as well, with just's error. Needs
+# Linux and a run store, takes minutes, and is in no CI job: apps/same-kernel.
+#
+# Prove that this checkout's `state` behaves like the one where it left `base`
+[arg("show", long="show")]
+same-kernel base="origin/main" show="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'exit 2' ERR
+    base={{ quote(base) }} show={{ quote(show) }}
+    sha=$(git merge-base "$base" HEAD)
+    build() { nix build -j4 --no-link --print-out-paths "$1"; }
+    old=$(build "git+file://$PWD?rev=$sha#state")
+    new=$(build .#state)
+    tool=$(build .#same-kernel)
+    short=$(git rev-parse --short "$sha")
+    echo "comparing with $short" >&2
+    exec "$tool/bin/same-kernel" ${show:+--show "$show"} "$old" "$new"
+
 # CMD names a kernel runner, such as quick-test, test-<rank>-<feature>, lint or accept:
 # `just kernel test-engine Engine.Store.Tsv` runs one folder's specs matching a pattern.
 # The full ladder: .claude/rules/haskell.md.

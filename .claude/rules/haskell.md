@@ -5,7 +5,7 @@ paths:
   - "tools/haskell/**"
 ---
 
-## Haskell (`tools/haskell`, the kernel in `kernel`, `olog` in `apps/olog`)
+## Haskell (`tools/haskell`, the kernel in `kernel`, `olog` in `apps/olog`, `same-kernel` in `apps/same-kernel`)
 
 Check ladder, fastest first. Stop at the rung that covers the edit:
 
@@ -149,3 +149,8 @@ ladder above with `kernel` swapped for `olog` (no feature suites): `olog-test`,
 specs run goes in `testToolDepends`, since the checks run the unwrapped
 binary. Name a multi-output tool's binary output, `lib.getBin pkgs.librsvg`:
 stdenv swaps a bare one for its `dev`, which the runners' PATH then lacks.
+
+`same-kernel` is the third, Linux only, wired as olog is: `same-kernel-<call>`
+and `haskell-same-kernel-<check>`. Its e2e suite is no check, as GitHub's runner
+refuses bubblewrap inside a Nix build. After an edit there run it by hand:
+`nix run .#same-kernel-e2e`. CI runs its unit suite only.

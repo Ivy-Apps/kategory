@@ -12,9 +12,9 @@ paths:
   more complex. That covers a new program, a hook or a check. Its types catch
   at build time what a script finds in production, and our Haskell shows far
   fewer bugs than our Python. How to build and test it:
-  `.claude/rules/haskell.md`. `apps/olog` is the exception: its own
-  package, since its task forbade any kernel diff, and it shares no code
-  with the kernel.
+  `.claude/rules/haskell.md`. `apps/olog` and `apps/same-kernel` are the
+  exceptions: their own packages, since their tasks forbade any kernel diff,
+  and they share no code with the kernel.
 - **Python** is being sunset. Write no new Python, save Claude-Code-specific
   glue, such as code tied to Claude Code's own files, settings or hook
   payloads where the kernel does not fit. Fix or extend an existing
