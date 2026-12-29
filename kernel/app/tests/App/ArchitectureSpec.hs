@@ -205,9 +205,9 @@ flowModules =
     , "Shared.Stored.Fuel"
     ]
 
-{- | The modules that define or re-export 'Engine.Run.Stored.Principal.Principal'
-and 'Engine.Run.Stored.Principal.Op', and every module on who answers a run's
-questions.
+{- | The module that defines 'Engine.Run.Stored.Principal.Principal' and
+'Engine.Run.Stored.Principal.Op', every module on who answers a run's questions,
+and the run's joined event, which holds both.
 -}
 environmentModules :: [String]
 environmentModules =
@@ -231,12 +231,8 @@ closure kernel = go Set.empty . pure
 -- | Every module a kernel module's source imports, found by its name alone.
 importsOf :: Map String FilePath -> String -> IO [String]
 importsOf kernel name = case Map.lookup name kernel of
-    Just found -> importsIn found
+    Just file -> mapMaybe imported . lines <$> readFile file
     Nothing -> fail ("no feature dir holds " <> name)
-
--- | Every module a source file imports, found by its name alone.
-importsIn :: FilePath -> IO [String]
-importsIn file = mapMaybe imported . lines <$> readFile file
   where
     imported line = case words <$> stripPrefix "import " line of
         Just ("qualified" : target : _) -> Just target

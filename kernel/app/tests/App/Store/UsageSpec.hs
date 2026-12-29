@@ -6,8 +6,7 @@ module App.Store.UsageSpec (spec) where
 import App.Effects.Log (Log)
 import App.Effects.Log qualified as Log
 import App.Testlib.Doubles.Log (runLogInMemory)
-import App.Testlib.RunStore (atStore, record, writeLogs)
-import App.Testlib.Store (cellsOf, column)
+import App.Testlib.Store (atStore, cellsOf, column, record, writeLogs)
 import Data.Either (isRight)
 import Data.Foldable (traverse_)
 import Data.List (nub, sort)

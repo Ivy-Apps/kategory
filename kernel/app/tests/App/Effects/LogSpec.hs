@@ -20,7 +20,7 @@ import App.Effects.Log (
  )
 import App.Effects.Log qualified as Log
 import App.Testlib.Doubles.Log (runLogInMemory)
-import App.Testlib.RunStore (atStore, atStoreWith, record)
+import App.Testlib.Store (atStore, atStoreWith, record)
 import Control.Exception (IOException)
 import Control.Exception qualified as Exception
 import Control.Monad (replicateM_, void)

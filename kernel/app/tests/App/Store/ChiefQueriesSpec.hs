@@ -6,8 +6,7 @@ module App.Store.ChiefQueriesSpec (spec) where
 
 import App.Effects.Log (Log)
 import App.Effects.Log qualified as Log
-import App.Testlib.RunStore (atStore, writeLogs)
-import App.Testlib.Store (cellsOf, column)
+import App.Testlib.Store (atStore, cellsOf, column, writeLogs)
 import Control.Monad (filterM)
 import Data.Char (isAsciiLower)
 import Data.Either (isRight)

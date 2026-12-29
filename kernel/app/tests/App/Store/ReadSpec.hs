@@ -5,8 +5,7 @@ temp dir. The in-memory double has no SQL.
 module App.Store.ReadSpec (spec) where
 
 import App.Effects.Log qualified as Log
-import App.Testlib.RunStore (atStore, writeLogs)
-import App.Testlib.Store (cellsOf, column)
+import App.Testlib.Store (atStore, cellsOf, column, writeLogs)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)

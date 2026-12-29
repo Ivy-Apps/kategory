@@ -42,13 +42,13 @@ _quiet dir:
       echo "ERROR: deslop check $dir must check the modules and warn of nothing." >&2
       exit 1
     }
-    [[ $dir != kernel ]] || {
+    if [[ $dir == kernel ]]; then
       [[ ! -e kernel/deslop/baseline.yaml ]] || {
         echo "ERROR: kernel/deslop/baseline.yaml must not exist: fix the break, do not accept it." >&2
         exit 1
       }
       exit 0
-    }
+    fi
     accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml 2>&1 | sed "$quoted") || { printf '%s\n' "$accepted" >&2; exit 1; }
     [[ -z $accepted ]] || {
       printf 'ERROR: deslop/baseline.yaml may accept only a path Deslop cannot resolve. Fix these:\n%s\n' "$accepted" >&2

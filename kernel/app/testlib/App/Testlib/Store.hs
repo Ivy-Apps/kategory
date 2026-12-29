@@ -1,5 +1,9 @@
--- | A store in a temp dir, opened, written and read past its commands, and a report's cells.
+-- | The run store in a temp dir, run through the log or opened below it, and a report's cells.
 module App.Testlib.Store (
+    atStore,
+    atStoreWith,
+    writeLogs,
+    record,
     opened,
     raw,
     appended,
@@ -9,27 +13,59 @@ module App.Testlib.Store (
     column,
 ) where
 
-import App.Effects.Log (projected)
+import App.Effects.Impl.Log (runLogWith)
+import App.Effects.Log (Log, locked, projected)
+import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQLite
+import Effectful (Eff, runEff, (:>))
+import Effectful.Error.Static (runErrorNoCallStack)
 import Engine.Store.Batch (Batch (..), Write (..))
 import Engine.Store.Effects.Impl.Connection (
-    Durability (Unsynced),
+    Durability (Full, Unsynced),
     OnStale (Refresh),
     Store,
     patience,
     withStore,
  )
 import Engine.Store.Effects.Impl.Events qualified as Store
+import Engine.Store.Open (OpenRefusal)
 import Engine.Store.Projection (Projections)
-import Engine.Store.Upcast (shipped)
+import Engine.Store.Upcast (Upcasts, shipped)
 import Run.Codec (eventRow, runRow)
 import Run.Event (Envelope (..))
-import Shared.Stored.Id (runIdText)
+import Shared.Stored.Id (RunId, runIdText)
+import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
 import System.FilePath ((</>))
+
+-- | A program on the run store under this @XDG_STATE_HOME@, which it must open.
+atStore :: FilePath -> (forall es. (Log :> es) => Eff es a) -> IO a
+atStore = atStoreWith shipped
+
+atStoreWith ::
+    Upcasts -> FilePath -> (forall es. (Log :> es) => Eff es a) -> IO a
+atStoreWith upcasts dir program =
+    runEff
+        ( runErrorNoCallStack @OpenRefusal
+            . runEnvironmentGiven (Map.fromList [("XDG_STATE_HOME", dir)])
+            . runLogWith upcasts Refresh Full
+            $ program
+        )
+        >>= either (fail . show) pure
+
+-- | Appends each run's whole log to the store, under that run's lock.
+writeLogs :: (Log :> es) => [NonEmpty Envelope] -> Eff es ()
+writeLogs logs =
+    for_ logs $ \logged -> record (NonEmpty.head logged).run (toList logged)
+
+-- | Appends these lines to the run's log, whatever it holds.
+record :: (Log :> es) => RunId -> [Envelope] -> Eff es ()
+record ofRun events = locked ofRun (const (events, ()))
 
 shippedProjections :: Projections
 shippedProjections = projected shipped
