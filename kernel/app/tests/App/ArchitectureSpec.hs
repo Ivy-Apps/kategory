@@ -997,6 +997,7 @@ inLayer = \case
         , "Facts.Review.Logic.Decide"
         , "Facts.Review.Logic.Evolve"
         , "Facts.Review.Logic.Verifiers"
+        , "Facts.Review.View.Brief"
         , "Facts.Review.View.Plan"
         , "Facts.Review.View.Workers"
         , "Facts.Workgraph.Api"

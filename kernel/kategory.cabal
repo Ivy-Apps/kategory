@@ -515,6 +515,7 @@ library facts-review
     Facts.Review.Logic.TestCode
     Facts.Review.Logic.Verification
     Facts.Review.Logic.Verifiers
+    Facts.Review.View.Brief
     Facts.Review.View.Github
     Facts.Review.View.Packet
     Facts.Review.View.Plan

@@ -46,7 +46,7 @@ import Data.Foldable (find, fold, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe, mapMaybe, maybeToList)
+import Data.Maybe (isJust, listToMaybe, maybeToList)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -88,29 +88,17 @@ import Facts.Questions.Api (
  )
 import Facts.Questions.Api qualified as Question
 import Facts.Review.Api (
-    Decision (..),
-    Finding (..),
-    Placed (..),
-    Reader (Verifier),
-    ReviewerId (..),
-    Slot (..),
+    Slot,
     Tiered (..),
     VerifierGroup,
-    fenced,
-    findingIdText,
-    locationPath,
-    locationText,
-    originText,
+    lastRejection,
     packet,
     quoteText,
-    readerSources,
-    slotText,
-    verifierText,
+    reviewerHead,
+    verifierHead,
+    verifierKind,
  )
-import Facts.Review.Api qualified as Finding
-import Facts.Review.Api qualified as Log
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Review.Api qualified as Reviewer
 import Facts.Workgraph.Api (
     Epic,
     Slice (..),
@@ -175,7 +163,6 @@ import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (Fleet),
-    ReviewedFlow (..),
     fixedFuel,
     flowText,
     namedFlowText,
@@ -202,7 +189,6 @@ import Shared.Stored.StepArtifact (
     branchText,
     nonBlankText,
     runFlowName,
-    shaText,
     taskIdText,
     urlText,
  )
@@ -536,22 +522,7 @@ sliceBrief steps g state agent slice = do
         Builds -> []
         Fixes problems -> ["Fixes: " <> Text.intercalate ", " (map problemText (toList problems))]
 
-{- | A verifier's brief for a planted group: the @Verifier:@ line its spawn
-and hand-back hooks read, where it reads the diff, the security references
-(above the findings, so a cut paste keeps them), on a retry why the last
-hand-back was rejected, then each finding of the group with no verdict yet. A
-finding's id, place and kept severity stay outside the fence; its title, why and fix are a reviewer's words, so they sit in an
-@untrusted-data@ fence (OWASP LLM01:2025). So does the whole rejection: it
-quotes the verifier's own lines and quotes, which can carry PR text. Then the
-gathered sources a verifier reads, fenced as a reviewer's
-('Facts.Review.View.Packet.readerSources'): the description when its author is
-trusted, and the conversation with its threads on the group's files before
-its timeline, our and app bots' comments labelled unverified automated
-claims and fitted to its share ('Facts.Review.Logic.Conversation.forVerifier',
-'Facts.Review.Logic.Conversation.fitView'). Then the step's brief where the run
-is.
-Refused for a group the run never planted.
--}
+-- | A verifier's brief for a planted group: its 'verifierHead', then the step's where the run is.
 verifierBrief ::
     Steps ->
     OpenGraph ->
@@ -563,97 +534,20 @@ verifierBrief steps g state agent group = do
     found <-
         Bifunctor.first
             (const (NoGroup group))
-            (Work.known Verifier.kind group state.verifiers)
-    let groupFindings = mapMaybe (`Map.lookup` state.review.found) (toList found.findings)
-        -- GitHub's thread path and a finding's are both repo-relative: they match exactly.
-        groupPaths = Set.fromList (map (locationPath . (.finding.location)) groupFindings)
+            (Work.known verifierKind group state.verifiers)
     pure
-        ( Text.unlines
-            ( [Verifier.briefPrefix <> " " <> Verifier.groupText group]
-                <> reviewDirLine (Log.diffOf state.review)
-                <> ( "For a security finding, read the reference whose \"read when\" matches before you rule on it:"
-                        : securityReferences steps
-                   )
-                <> concat
-                    [ "The last hand-back was rejected:"
-                        : Text.lines (fenced "rejection" (nonBlankText why))
-                    | Just why <- [Verifier.lastRejection group state.verifiers]
-                    ]
-                <> [ ""
-                   , Verifier.briefMarker
-                   , -- A verdict line has no Exposure slot: an extra word there fails its parse.
-                     "Check the Exposure too: its cap is a ceiling, never a target, so rate by the bar's impact, and never write Exposure in the verdict line."
-                   ]
-                <> foldMap
-                    findingLines
-                    ( filter
-                        ((`Map.notMember` state.review.verifications) . (.finding.id))
-                        groupFindings
-                    )
-                <> case readerSources Verifier state.run (verifierText groupPaths state.review) of
-                    [] -> []
-                    gathered -> "" : gathered
-            )
+        ( verifierHead
+            (securityReferences steps)
+            state.run
+            (lastRejection group state.verifiers)
+            state.review
+            found
             <> fold (stepBrief steps g state agent)
         )
 
--- | One finding as its verifier reads it: the kernel's facts, then the reviewer's words in a fence.
-findingLines :: Log.Logged -> [Text]
-findingLines logged =
-    [ ""
-    , Text.unwords
-        [ findingIdText logged.finding.id
-        , locationText logged.finding.location
-        , Finding.severityText keptSeverity
-        ]
-    , exposureLine logged.finding.exposure
-    ]
-        <> proofLine
-        <> Text.lines
-            ( fenced
-                "finding"
-                ( Text.unlines
-                    [ nonBlankText logged.finding.title
-                    , nonBlankText logged.finding.why
-                    , "Fix: " <> nonBlankText logged.finding.fix
-                    ]
-                )
-            )
-  where
-    -- Only kept findings are planted: the raised severity stands for no other call.
-    keptSeverity = case logged.triage of
-        Log.Triaged (Kept severity _) -> severity
-        Log.Triaged (Dropped _) -> logged.finding.severity
-        Log.Untriaged -> logged.finding.severity
-    -- From the parsed enum, never the reviewer's raw word: it sits outside the fence.
-    exposureLine = \case
-        Finding.Stated exposure -> "Exposure: " <> Finding.exposureText exposure
-        Finding.Unstated -> "Exposure: unstated"
-    -- A Potential finding is proven only with the line its assumption holds at, so the verifier must know it is one.
-    proofLine =
-        [ "Proof: Potential"
-        | Log.Triaged (Kept _ category) <- [logged.triage]
-        , Just Finding.Potential <- [Finding.categoryConfidence category]
-        ]
-
--- | Where a reviewer or verifier reads the diff, once the review recorded it.
-reviewDirLine :: Maybe Log.Diff -> [Text]
-reviewDirLine = \case
-    Just Log.Diff {base = Just base, headSha = Just head'} ->
-        [ "The review directory `$D`: line 1 of what `ctx diff "
-            <> branchText base
-            <> " "
-            <> shaText head'
-            <> "` prints."
-        ]
-    _ -> []
-
-{- | A reviewer's brief for a reviewer of the plan: the @Reviewer:@ line its
-spawn and hand-back hooks read, what it reviews, where it reads the diff, in
-a pr-review which lines a finding may name, a group's requirements file, the
-duties it carries for lanes the plan left out ('Reviewer.duties'), its slot's
-packet, then the step's where the run is. Whole without the lead's prompt.
-Refused for a reviewer the plan lacks.
+{- | A reviewer's brief for a reviewer of the plan: its 'reviewerHead', its
+slot's packet, then the step's where the run is. Whole without the lead's
+prompt. Refused for a reviewer the plan lacks.
 -}
 reviewerBrief ::
     Steps ->
@@ -672,51 +566,16 @@ reviewerBrief steps g state agent slot = do
             (NoNode . State.ReviewRefused)
             (packet state.run state.review slot)
     pure
-        ( Text.unlines
-            ( [ Reviewer.briefPrefix <> " " <> slotText slot
-              , "Reviews: " <> originText found.reviewer
-              ]
-                <> reviewDirLine (Log.diffOf state.review)
-                <> onDiffLine state.start.flow
-                <> requirementsLine slot.reviewer
-                <> map
-                    dutyLine
-                    ( foldMap
-                        (\tiered -> Reviewer.duties tiered.tier origin live slot)
-                        state.tiered
-                    )
-                <> [""]
-            )
+        ( reviewerHead
+            state.start.flow
+            (Text.pack (requirementsPath state.start.notes))
+            ((.tier) <$> state.tiered)
+            state.review
+            state.reviewers
+            found
             <> packed
             <> fold (stepBrief steps g state agent)
         )
-  where
-    live = Reviewer.liveSlots state.reviewers
-    origin = Log.researchOrigin state.review
-    requirementsLine = \case
-        GroupId _ ->
-            [ "The requirements file: " <> Text.pack (requirementsPath state.start.notes)
-            ]
-        LaneId _ -> []
-    -- A pr-review drops a finding placed outside the diff's hunks.
-    onDiffLine = \case
-        Reviews PrReview _ ->
-            [ "Give each finding a line of the new file the diff shows; for a deleted line, the nearest line left in its hunk. When the diff breaks code elsewhere, give the changed line and name the broken place in the why."
-            ]
-        Reviews Review _ -> []
-        Leads _ -> []
-
--- | What a reviewer is told of a duty it carries for a lane the plan left out.
-dutyLine :: Reviewer.Duty -> Text
-dutyLine = \case
-    Reviewer.RegressionsSteps ->
-        "No regressions reviewer runs: you cover the `regressions` lane too. Follow the Regressions steps in your instructions and put those findings in your one `## Findings` list, never a `## Regressions` section."
-    Reviewer.RedFirstTest ->
-        "No tests reviewer runs: also ask whether each bug fix comes with a test that was red before it."
-    -- The categories follow Google's code review guide, "Complexity" and
-    -- "Comments": https://google.github.io/eng-practices/review/reviewer/looking-for.html
-    Reviewer.UnaskedScope ->
-        "Unasked scope: open the plan file the `plan:` line at the head of the requirements file names, then read the goal and decisions under that line and every requirement in the file, not only yours. Then read the whole `$D/diff`. Raise a Minor finding for each hunk that no goal, decision, requirement or ruling asks for and that adds an extra feature or option, unneeded back-compat, dead code, handling of one odd case, or a comment that narrates the change. Name the hunk and say why. Never flag tests of in-scope code, a generalization the plan chose, or what the repo's rules require. These findings may pass your word cap."
 
 {- | A brief for a child that takes no task, to fill in: the fields a task
 would give it, the request in the user's words, the plan it carries out and
