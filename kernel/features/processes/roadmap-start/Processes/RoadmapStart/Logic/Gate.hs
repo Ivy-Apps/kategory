@@ -11,6 +11,8 @@ module Processes.RoadmapStart.Logic.Gate (
     StartRefusal (..),
 ) where
 
+import Control.Monad (when)
+import Data.Foldable (traverse_)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
@@ -20,7 +22,7 @@ import Facts.Roadmap.Api (
     Hold,
     Item (..),
     ItemId,
-    Obstacle (Conflicting),
+    Obstacle (..),
     Review (..),
     Roadmap,
     Role (..),
@@ -43,7 +45,7 @@ import Shared.Stored.StepArtifact (
 data Planned = Planned
     { pr :: PrAddress
     , onto :: Set ItemId
-    -- ^ The open items whose branches it newly builds on, for the log.
+    -- ^ The open items whose branches it newly builds on.
     , cause :: Cause
     }
     deriving stock (Eq, Show)
@@ -116,11 +118,23 @@ after its merges: this one finishes it.
 -}
 mayBringNothing :: Roadmap -> Item -> Planned -> Either StartRefusal ()
 mayBringNothing roadmap item start =
-    case (start.cause, nonEmpty (Map.keys (openNeeds roadmap item))) of
-        (Obstructed Conflicting, Just open)
-            | start.onto `Set.isSubsetOf` basesOf roadmap item.id ->
-                Left (NothingToBring open)
-        _ -> Right ()
+    case start.cause of
+        Obstructed obstacle -> case obstacle of
+            Conflicting ->
+                when (start.onto `Set.isSubsetOf` basesOf roadmap item.id) $
+                    traverse_ (Left . NothingToBring) open
+            NotApproved -> Right ()
+            ChangesRequested -> Right ()
+            Commented -> Right ()
+            Blocked -> Right ()
+            OtherBase -> Right ()
+            AgentAtWork -> Right ()
+        FirstStart -> Right ()
+        EndedEarly -> Right ()
+        HeldBack _ -> Right ()
+        KeptOpen _ -> Right ()
+  where
+    open = nonEmpty (Map.keys (openNeeds roadmap item))
 
 -- | Who builds the item. A 10x builds it as the epic of its branch.
 data Lead = LeadsPr | LeadsEpic EpicName

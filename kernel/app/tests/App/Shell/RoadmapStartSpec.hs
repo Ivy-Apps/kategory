@@ -6,13 +6,15 @@ module App.Shell.RoadmapStartSpec (spec) where
 import App.Testlib.ItemDrafts
 import App.Testlib.Starts
 import App.Testlib.World
-import Data.Aeson (object, (.=))
+import Control.Monad ((<=<), (>=>))
+import Data.Aeson (object, (.:), (.=))
+import Data.Aeson.Types (parseMaybe)
 import Data.Foldable (for_)
 import Data.IORef (IORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Roadmap.Api (RoadmapEvent (PrSeen))
+import Facts.Roadmap.Api (Obstacle (NotApproved), RoadmapEvent (PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
 import Facts.Roadmap.Testlib.Fixtures (lower)
 import Processes.RoadmapStart.Testlib.DraftReads (acme)
@@ -20,6 +22,7 @@ import Shared.Effects.Git (HeadAt (..), LockReason (..))
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.StepArtifact (
     Branch (..),
+    Sha (..),
     repoText,
     shaText,
     urlText,
@@ -85,6 +88,26 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
         drafted world "lower" "engineer" lowerBranch
 
         loggingNothing world (succeeds world (starting "lower"))
+
+    it "builds on an open item it needs: merges that one's head alone, and names it" $ \world -> do
+        lowerInReview world
+
+        ran <- state world (starting "upper")
+
+        basesOfStart ran `shouldBe` Just ["lower"]
+        mergedInto upperBranch <$> trackerNow world `shouldReturn` [lowerHead]
+
+    it "names an open item again in a restart, as its new head can bring more" $ \world -> do
+        lowerInReview world
+        upperBuilt world
+        tracking world (pushed lowerBranch newerHead)
+        logsHere world (PrSeen lower firstPull newerHead (blockedBy NotApproved))
+
+        ran <- state world (starting "upper")
+
+        basesOfStart ran `shouldBe` Just ["lower"]
+        mergedInto upperBranch <$> trackerNow world
+            `shouldReturn` [lowerHead, newerHead]
 
     it "merges a merged base's final head before main in a restart" $ \world -> do
         restartable world
@@ -179,8 +202,16 @@ restartable world = do
     tracking world (pushed (Branch "main") newMain . pushed lowerBranch lowerHead)
     logsHere world (PrSeen lower firstPull lowerHead Seen.Merged)
 
+-- | The open items the start says it builds on.
+basesOfStart :: Ran -> Maybe [Text]
+basesOfStart = parseMaybe ((.: "roadmap") >=> (.: "bases")) <=< printed "case"
+
 promptOf :: Ran -> [Text]
 promptOf = foldMap Text.lines . printed "prompt"
+
+-- | What @lower@ gained after 'lowerHead'.
+newerHead :: Sha
+newerHead = Sha (Text.replicate 40 "5")
 
 -- | The line that has an agent pull this branch.
 pullsFirst :: Text -> Text

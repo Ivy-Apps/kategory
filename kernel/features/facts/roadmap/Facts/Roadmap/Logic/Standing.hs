@@ -1,5 +1,5 @@
 -- | Where each item stands: what it waits for, and on what its next start builds.
-module Facts.Roadmap.Logic.Standing (standings, standing) where
+module Facts.Roadmap.Logic.Standing (standings, standing, inOtherRepo) where
 
 import Control.Applicative (asum)
 import Control.Monad (guard)

@@ -45,11 +45,21 @@ spec = describe "the heads a start merges in" $ do
         headsOf upper (stacked <> [seenAs draft, ItemPrSet lower otherPr])
             `shouldBe` Right []
 
+    it "leave out an open item whose pull request moved to another repository" $
+        headsOf upper (inOneRepo <> [movedAway, seenAway (SeenUnmerged notApproved)])
+            `shouldBe` Right [mainTip]
+
+    it "leave out the final head of a pull request in another repository" $
+        headsOf upper (inOneRepo <> [movedAway, seenAway Merged])
+            `shouldBe` Right [mainTip]
+
     it "begin with every final head, and have main last if at all" $ hedgehog $ do
         (_, roadmap) <- forAll genEndedRoadmap
         item <- forAll (Gen.element (items roadmap))
         let heads = baseHeads mainTip roadmap item
-            final = Map.elems (finalHeads roadmap item.id)
+            away = [need.id | need <- items roadmap, inOtherRepo item.pr need.pr]
+            final =
+                Map.elems (finalHeads roadmap item.id `Map.withoutKeys` Set.fromList away)
             merged = any (hasMerged roadmap) item.after
         annotateShow heads
 
@@ -60,11 +70,56 @@ spec = describe "the heads a start merges in" $ do
         for_ (elemIndex mainTip heads) (=== length heads - 1)
         assert (not merged || mainTip `elem` heads)
         assert (not (Set.null item.after) || heads == final <> [mainTip])
+
+    it "are logged with the open item each is of, one it was built on before too" $
+        openOf upper (stacked <> [seenAs notApproved])
+            `shouldBe` Right [(lower, sha)]
+
+    it "bring what an open item was built on since into the bases" $ do
+        let builtOnOther =
+                [ ItemAdded (itemOf other)
+                , needing [other] lower
+                , building "two" lower [other]
+                , seenAs notApproved
+                ]
+        basesAfterStart upper (stacked <> builtOnOther)
+            `shouldBe` Right (Set.fromList [lower, other])
+
+    it "have one of each open item newly built on, and none of another repository" $ hedgehog $ do
+        (ended, roadmap) <- forAll genEndedRoadmap
+        let open item = Map.keysSet (openHeads roadmap item)
+            starts =
+                [ (item, start.onto)
+                | (item, stands) <- standings ended roadmap
+                , Right start <- [mayStart item.pr stands]
+                ]
+            abroad =
+                [ (item, need.id)
+                | item <- items roadmap
+                , need <- items roadmap
+                , need.id `Set.member` item.after
+                , inOtherRepo item.pr need.pr
+                ]
+
+        cover 5 "a start on a new one" (not (all (null . snd) starts))
+        cover 10 "a needed one is in another repository" (not (null abroad))
+        [item.id | (item, onto) <- starts, not (onto `Set.isSubsetOf` open item)] === []
+        [(item.id, need) | (item, need) <- abroad, need `Set.member` open item] === []
   where
     headsOf name events = do
         roadmap <- decided events
-        pure . foldMap (baseHeads mainTip roadmap) $
-            [item | item <- items roadmap, item.id == name]
+        pure (foldMap (baseHeads mainTip roadmap) (itemsNamed name roadmap))
+    openOf name events = do
+        roadmap <- decided events
+        pure (foldMap (Map.toList . openHeads roadmap) (itemsNamed name roadmap))
+    basesAfterStart name events = do
+        open <- openOf name events
+        (`basesOf` name) <$> decided (events <> [building "next" name (map fst open)])
+    itemsNamed name roadmap = [item | item <- items roadmap, item.id == name]
+    inOneRepo = stacked <> [ItemPrSet upper otherPr]
+    movedAway = ItemPrSet lower onePrInOtherRepo
+    seenAway = PrSeen lower onePrInOtherRepo sha
+    notApproved = Cannot (HasObstacle NotApproved)
     onBoth =
         [ added
         , prSet

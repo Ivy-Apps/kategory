@@ -7016,6 +7016,12 @@ itemStarted asked run item = do
     (path, placing) <- roundPlacing onItem asked.dir mainCheckout branches.head
     earlier <- launchedOn repo branches.head
     session <- newSession
+    let building =
+            ChiefStart.Building
+                { item = item.id
+                , bases = Map.keysSet (RoadmapStart.openHeads roadmap item)
+                }
+    _ <- orStop (takesBuilding session building)
     let promptWith conflicts =
             orStop . Bifunctor.first tooLong
                 $ ChiefStart.itemPrompt
@@ -7053,9 +7059,16 @@ itemStarted asked run item = do
             (roundPlaced path branches.head placing)
     pure
         . launchText session title repo worktree prompt earlier branches.head Nothing
-        $ Just ChiefStart.Building {item = item.id, bases = planned.onto}
+        $ Just building
   where
     roadmap = run.state.roadmap
+    -- The log judges the bases only once the session runs, after the merges.
+    takesBuilding session building =
+        Bifunctor.first (explainIn run.g run.state . State.RoadmapRefused) $
+            Roadmap.decide
+                (EventRef run.state.run (nextSeq run))
+                (Roadmap.ItemBuilding building.item session building.bases)
+                roadmap
     subject = "item " <> Roadmap.itemIdText item.id
     otherFuel fixed =
         startRefused

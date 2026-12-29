@@ -107,6 +107,16 @@ spec = do
             bringingNothing (onLower <> [upperSeen Conflicting, seenMerged])
                 `shouldBe` Just (Right ())
 
+        it "goes on where the item it needs is in another repository" $
+            bringingNothing
+                ( onLower
+                    <> [ upperSeen Conflicting
+                       , ItemPrSet lower onePrInOtherRepo
+                       , PrSeen lower onePrInOtherRepo sha (SeenUnmerged draft)
+                       ]
+                )
+                `shouldBe` Just (Right ())
+
         it "goes on where a planned base is not logged yet" $
             bringingNothing
                 [ added
