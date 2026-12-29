@@ -25,18 +25,26 @@ import App.Shell.Commit (
     Stamp (..),
     keptEvents,
     keptLines,
+    loggedAll,
     loggedOnRun,
  )
 import App.Shell.Here (stateSession, toplevelAt)
 import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell, outageAware, refusalAware)
 import App.Shell.Reads (Answerer (..))
-import App.Shell.Replay (lineageOf, replayed, startedAs, wholeLog, withOwnRun)
+import App.Shell.Replay (
+    isFleet,
+    lineageOf,
+    replayed,
+    startedAs,
+    wholeLog,
+    withOwnRun,
+ )
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
+import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import Data.Bifunctor qualified as Bifunctor
 import Data.Either (rights)
 import Data.Foldable (for_, toList)
@@ -52,6 +60,7 @@ import Effectful.Error.Static (Error)
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))
 import Engine.Store.Open (OpenRefusal (..))
 import Processes.Chief.Api (
+    Building,
     Lineage (..),
     itemNamed,
     launchedItself,
@@ -76,7 +85,7 @@ import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.Runs (Root (..), Runs (..))
 import Run.Caller qualified as Caller
-import Run.Event (Envelope (..), Event (..), launches, placeOf)
+import Run.Event (Envelope (..), Event (..), Source (..), launches, placeOf)
 import Run.Event qualified as Event
 import Run.State (RunState (..))
 import Shared.Console (Exit (..), Failure (..))
@@ -89,14 +98,12 @@ import Shared.Effects.Git (Git, originRepoHere)
 import Shared.Effects.Git qualified as Git
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.FilePath (Path)
-import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText, sessionText)
 import Shared.Stored.QId qualified as Ask (QId)
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
     Repo,
-    RunFlow (..),
     mainBranch,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
@@ -133,22 +140,31 @@ answererHere = \case
 {- | @state chief launched@: the launch logged to the run this session leads
 as chief, found in the store and not by the directory. Chief launches another
 session, never its own. A session is launched once: the same launch again logs
-nothing, other facts for its session are refused.
+nothing, other facts for its session are refused. The start of the roadmap item
+it builds is logged with it, both or none.
 -}
 chiefLaunched ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
-    AgentLaunch -> Eff es (Either Failure Text)
-chiefLaunched launch =
+    AgentLaunch -> Maybe Building -> Eff es (Either Failure Text)
+chiefLaunched launch building =
     onChiefLog launched
   where
     launched stamp run chief
-        | stamp.session == Just launch.session = ([], Left (launchedItself launch))
+        | stamp.session == Just launch.session =
+            ([], Left (launchedItself launch building))
         | otherwise =
-            case find ((== launch.session) . (.session)) (launches (keptEvents run)) of
+            case find ((== launch.session) . (.session)) (launches kept) of
                 Just known
-                    | known == launch -> ([], Right (saidIn chief))
+                    | known == launch
+                    , ChiefStart.buildingOf launch.session kept == building ->
+                        ([], Right (saidIn chief))
                     | otherwise -> ([], Left (launchedOtherwise chief launch.session))
-                Nothing -> (saidIn chief <$) <$> loggedOnRun stamp run (OfEngine (Launched launch))
+                Nothing -> (saidIn chief <$) <$> loggedAll stamp run (map (Cli,) events)
+      where
+        kept = keptEvents run
+    events =
+        OfEngine (Launched launch)
+            : map (ChiefStart.buildingEvent launch.session) (toList building)
     saidIn chief =
         "launch of session "
             <> sessionText launch.session
@@ -194,14 +210,16 @@ foldedRuns before = do
     readAnew position = runExceptT $ do
         chief <-
             ExceptT $ maybe (Left (notChief Caller.NoSession)) Right <$> stateSession
-        chiefLog <- ExceptT . wholeLog =<< ExceptT chiefRunHere
+        chiefRun <- ExceptT chiefRunHere
+        chiefLog <- ExceptT (wholeLog chiefRun)
+        (_, state) <- except (replayed chiefRun chiefLog)
         launched <- lift $ traverse withOwnRun =<< fleetLaunches
         still <- lift (unmovedSince before)
         roots <-
             lift $
                 traverse (\run -> (run,) <$> maybe (rootRead run) pure (Map.lookup run still))
                     =<< Log.roots
-        pure Runs {position, chief, chiefLog, launched, roots}
+        pure Runs {position, chief, chiefLog, roadmap = state.roadmap, launched, roots}
     unmovedSince = \case
         Just runs | Just at <- runs.position -> do
             moved <- Log.rootsMovedSince at
@@ -361,8 +379,6 @@ fleetLaunches :: (Log :> es) => Eff es [AgentLaunch]
 fleetLaunches = do
     fleets <- Monad.filterM isFleet =<< Log.roots
     foldMap (launchesIn . toList) . rights <$> traverse wholeLog fleets
-  where
-    isFleet run = any ((== Leads Fleet) . (.flow)) <$> startedAs run
 
 {- | The run this session leads as chief ('Caller.chiefRun'), read without the
 lock. Each run's first event tells its flow, so only a fleet run's log is
