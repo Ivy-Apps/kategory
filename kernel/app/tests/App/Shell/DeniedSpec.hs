@@ -17,6 +17,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Effectful (Eff, (:>))
+import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Query (Bounds (..), Window (..), reportName)
 import Facts.Gaps.Api (Format (Json, Tsv))
 import Numeric.Natural (Natural)
@@ -190,6 +191,21 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
                                 <> " prints both\n"
                            ]
 
+        it "names state dump for a line of a newer version, which it cannot read" $ \world -> do
+            run <- boundRun world
+            hookSucceeds world "denied" blockedSecret
+            seqs <- denialSeqs world
+            editLog world newerDenials
+
+            shown <- traverse (called world . denialShown run) seqs
+
+            map Text.unlines shown
+                `shouldBe` [ "call denied, in a line this state cannot read\n\
+                             \its command and reason may hold a secret: state dump "
+                                <> run
+                                <> " prints both\n"
+                           ]
+
         it "covers every report the kernel has" $ \world -> do
             _ <- boundRun world
             listed <- commandsIn <$> called world ["report", "--help"]
@@ -276,6 +292,13 @@ denialSeqs :: IORef World -> IO [Natural]
 denialSeqs world =
     logged world <&> \envelopes ->
         [line.seq | line@Envelope {event = Observed (CallDenied _)} <- envelopes]
+
+-- | The run's rows, its denials of a version no state reads yet.
+newerDenials :: [EventRow] -> [EventRow]
+newerDenials rows =
+    [ if row.eventType == "tool_denied" then row {schemaVersion = 99} else row
+    | row <- rows
+    ]
 
 -- | The arguments that print this line of the run.
 denialShown :: Text -> Natural -> [Text]

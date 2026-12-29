@@ -23,7 +23,7 @@ module App.Shell.Reading (
 import App.Command (Block (..), NextFormat (..), initLineOf)
 import App.Effects.Log (Log, eventsOnly)
 import App.Effects.Log qualified as Log
-import App.LineText (LineText (..), agentText, lineText, voidMark)
+import App.LineText (LineText (..), agentText, lineText, unreadText, voidMark)
 import App.Next (Advice (..), deliver)
 import App.Next qualified as Advice
 import App.Render qualified as Render
@@ -212,7 +212,7 @@ showLine ref cursor = runExceptT $ do
             (Console.err . ("state show: " <>) . (<> "\n"))
             (voidMark ref . snd =<< whole)
     case stored of
-        Left _ -> row
+        Left unread -> maybe row paged (unreadText ref.run unread.eventType)
         -- A retired row is no line of the log, yet it is stored.
         Right NoSuchRun -> row
         Right NoSuchLine -> row

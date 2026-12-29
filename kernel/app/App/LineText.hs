@@ -4,6 +4,7 @@ a reader wants whole, or the line's row where no text stands for it.
 module App.LineText (
     LineText (..),
     lineText,
+    unreadText,
     agentText,
     voidMark,
 ) where
@@ -141,8 +142,20 @@ so only @state dump@ and @state sql@ print them.
 -}
 deniedText :: RunId -> Denial -> Text
 deniedText run denial =
-    ended (observationLine (CallDenied denial))
-        <> "its command and reason may hold a secret: state dump "
+    ended (observationLine (CallDenied denial)) <> withheldText run
+
+{- | What stands for a line this state cannot read, by its stored type: only a
+blocked call has a text, as its row may hold a secret. Any other prints its row.
+-}
+unreadText :: RunId -> Text -> Maybe Text
+unreadText run = \case
+    "tool_denied" ->
+        Just ("call denied, in a line this state cannot read\n" <> withheldText run)
+    _ -> Nothing
+
+withheldText :: RunId -> Text
+withheldText run =
+    "its command and reason may hold a secret: state dump "
         <> runIdText run
         <> " prints both\n"
 
