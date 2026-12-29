@@ -1,6 +1,5 @@
 module Olog.D2Spec (spec) where
 
-import Control.Arrow ((&&&))
 import Data.Either (isRight)
 import Data.Function (applyWhen)
 import Data.Text (Text)
@@ -9,53 +8,45 @@ import Hedgehog (assert, cover, forAll, success, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Olog.D2
-import Olog.Gen (genBody, withHeader)
+import Olog.Gen (genBody, withTitle)
 import Test.Hspec (Expectation, Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = do
-    describe "the header" $ do
-        it "parses alone as an empty olog" $
-            parts <$> parseOlog header `shouldBe` Right ([], [])
+    describe "an olog" $ do
+        it "is refused at line 1 with no title" $
+            refusedLine (parseOlog "") `shouldBe` Just 1
 
-        it "is required: an empty file is refused at line 1" $
-            parseOlog "" `shouldBe` Left (refusalAt 1)
-
-        it "is required exactly, refused at the first line off" $
-            parseOlog (Text.replace "pad: 20" "pad: 30" header)
-                `shouldBe` Left (refusalAt 5)
-
-    describe "a body" $ do
-        it "reads boxes of each shape and both arrow kinds, in order" $
+        it "reads its title, boxes of each shape and arrows, in order" $
             parts
-                <$> parseBody
-                    [ "direction: up"
-                    , "title: \"What is it?\" {class: title; near: top-center}"
-                    , "# a comment"
-                    , "a: \"a run\" {class: type}"
-                    , "u: \"a step\\nor a \\\"stop\\\"\" {class: [type; union]}"
-                    , "p: \"a pair\" {class: [type; pullback]; width: 340}"
-                    , ""
-                    , "a -> u: \"has as next\" {class: aspect}"
-                    , "  p -> a: \"✓\" {class: check; style.opacity: 1}"
-                    ]
+                <$> parseOlog
+                    ( Text.unlines
+                        [ "title: \"What\\nis it?\" {class: title; near: top-center}"
+                        , "# a comment"
+                        , "a: \"a run\" {class: type}"
+                        , "u: \"a step\\nor a \\\"stop\\\"\" {class: [type; union]}"
+                        , "p: \"a pair\" {class: [type; pullback]; width: 340}"
+                        , ""
+                        , "a -> u: \"has as next\" {class: aspect}"
+                        , "  p -> a: \"starts with\" {class: aspect; style.opacity: 1}"
+                        ]
+                    )
                 `shouldBe` Right
-                    ( [run, step, pair]
+                    ( Label "What\nis it?"
+                    , [run, step, pair]
                     ,
                         [ Arrow
-                            { line = bodyLine 8
-                            , kind = Aspect
+                            { line = 7
                             , source = run
                             , target = step
                             , label = Label "has as next"
                             }
                         , Arrow
-                            { line = bodyLine 9
-                            , kind = Fact
+                            { line = 8
                             , source = pair
                             , target = run
-                            , label = Label "✓"
+                            , label = Label "starts with"
                             }
                         ]
                     )
@@ -117,13 +108,16 @@ spec = do
         it "ends an arrow at a title" $
             refusedAt
                 2
-                [ "t: \"Why?\" {class: title}"
-                , "a -> t: \"has\" {class: aspect}"
+                [ "a: \"a run\" {class: type}"
+                , "a -> title: \"has\" {class: aspect}"
                 ]
         it "gives an arrow a box class" $ refused "a -> b: \"has\" {class: type}"
-        it "labels a check other than ✓" $ refused "a -> b: \"has\" {class: check}"
+        it "is a check mark" $ refused "a -> b: \"✓\" {class: check}"
+        it "is a legend" $ refused "c: \"solid box: a type\" {class: legend}"
+        it "is a second title" $ refused "c: \"Why?\" {class: title}"
         it "declares a key twice" $ refused "a: \"a run\" {class: type}"
-        it "has an unknown direction" $ refused "direction: sideways"
+        it "sets the direction" $ refused "direction: down"
+        it "names the direction as a box" $ refused "direction: \"up\" {class: type}"
 
         it "reports its real line number" $ hedgehog $ do
             before <- forAll genBody
@@ -154,7 +148,8 @@ spec = do
                     Right _ -> assert . not . any opens $ lines'
                     Left _ -> success
   where
-    parts = ologBoxes &&& ologArrows
+    parts olog = (ologTitle olog, ologBoxes olog, ologArrows olog)
+    refusedLine = either (Just . (.line)) (const Nothing)
     insertAt n char line =
         let (before, after) = Text.splitAt n line
          in before <> Text.singleton char <> after
@@ -167,9 +162,9 @@ spec = do
             }
     pair = Box {key = BoxKey "p", label = Label "a pair", shape = Pullback}
 
--- | Parses the header, then these body lines.
+-- | Parses a title, then these body lines.
 parseBody :: [Text] -> Either Refusal Olog
-parseBody = parseOlog . withHeader
+parseBody = parseOlog . withTitle
 
 -- | These body lines are refused at the body's line @n@, from 1.
 refusedAt :: Int -> [Text] -> Expectation
@@ -177,13 +172,6 @@ refusedAt n lines' = case parseBody lines' of
     Left refusal -> refusal.line `shouldBe` bodyLine n
     Right olog -> fail ("parsed: " <> show olog)
 
-refusalAt :: Int -> Refusal
-refusalAt n =
-    Refusal
-        n
-        "differs from the house-style header: start the file with\
-        \ what `olog header` prints"
-
--- | The file line of the body's line @n@, from 1.
+-- | The file line of the body's line @n@, from 1: the title is above it.
 bodyLine :: Int -> Int
-bodyLine n = length (Text.lines header) + n
+bodyLine n = n + 1

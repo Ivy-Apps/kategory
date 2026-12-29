@@ -20,7 +20,7 @@ tools/          - checks and build helpers for any project
 modules/        - Home Manager modules a host imports (state-listener)
 shells/         - dev shells (default for repo recipes)
 deslop/         - the architecture rules `deslop check .` enforces, and their baseline; the kernel's: `kernel/deslop/`
-docs/           - harness docs (docs/harness/) and ADRs (docs/adr/)
+docs/           - harness docs (docs/harness/), ADRs (docs/adr/) and ologs (docs/ologs/)
 .claude/rules/  - path-scoped detail for agents: each file's `paths:` says when it loads
 ```
 A rule loads on a Read of a matching path, or a shell view of that one file with no pipe or redirect
@@ -98,7 +98,8 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
    such as in `frontend/`, `claude-delivery` and `opencode-delivery` (Linux only)
    for `backends/` and the kernel's hook lines, `playwright`, `qa` (Linux only)
    and `just tech ts` for `apps/playwright`,
-   `.claude/rules/haskell.md` for Haskell, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
+   `.claude/rules/haskell.md` for Haskell, `ologs` for `apps/olog` or
+   `docs/ologs`, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
    A `modules/<x>` edit builds its check the same way (`<name>-module`).
    An added, moved or re-pointed import: `nix develop -c just architecture`.
 3. A `.github/` edit: `nix build --no-link .#checks.x86_64-linux.zizmor` and

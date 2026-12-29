@@ -43,7 +43,16 @@
           inherit pkgs;
           haskell = import ./tools/haskell { inherit pkgs; };
         };
-      ologOf = haskellApp (import ./apps/olog);
+      # Its example and the check of docs/ologs are in `passthru` too.
+      ologOf = haskellApp (
+        args:
+        import ./apps/olog (
+          args
+          // {
+            ologs = builtins.mapAttrs (slug: _: ./docs/ologs + "/${slug}") (builtins.readDir ./docs/ologs);
+          }
+        )
+      );
       agentContextOf = haskellApp (import ./apps/agent-context);
       # `same-kernel` (apps/same-kernel), which also takes `state`. Linux only.
       sameKernelOf =
@@ -154,6 +163,10 @@
           # `require('playwright')` from an empty directory and finds Chromium,
           # which on Linux it also launches headless.
           playwright = (import ./apps/playwright { inherit pkgs; }).check;
+
+          # That every olog in docs/ologs draws, and that its saved olog.svg is
+          # that drawing.
+          ologs = (ologOf pkgs).saved;
 
           # Spell check. Pinned to the locked nixpkgs deliberately: typos' dictionary
           # is its product and grows with every release, so a floating version could
@@ -537,7 +550,8 @@
           # The engineer flow's event log, for a machine without the harness,
           # such as a CI job: `nix run "github:Ivy-Apps/kategory#state"`.
           inherit state;
-          # Checks and draws ologs: `nix run .#olog -- check olog.d2`.
+          # Checks and draws ologs: `nix run .#olog -- render <dir>`, a dir
+          # with olog.d2 and equations.tex.
           olog = ologOf pkgs;
           # Fingerprints and compares the texts each agent receives.
           agent-context = agentContextOf pkgs;

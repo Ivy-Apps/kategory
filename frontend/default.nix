@@ -320,6 +320,16 @@ let
         ${lib.concatStringsSep "\n" deepSecurity.lines}
       ''}";
     };
+    # Built, not written: the folder is the drawn olog's store path. Its two
+    # sources are `standing` texts below.
+    "category-theorist/example.md" = mkFragment {
+      layer = "role";
+      source = ./default.nix;
+      file = "${pkgs.writeText "example.md" ''
+        The shipped example: `${olog.example}`, a folder with `olog.d2`,
+        `equations.tex` and `olog.png`.
+      ''}";
+    };
     "shared/data-model.md" = mkFragment {
       layer = "role";
       file = ./roles/shared/data-model.md;
@@ -447,7 +457,19 @@ let
         file = engineeringTests;
         kind = "markdown";
       }
-    ];
+    ]
+    # category-theorist/example.md names their folder.
+    ++
+      map
+        (name: {
+          source = "${toString olog.example.source}/${name}";
+          file = "${olog.example}/${name}";
+          kind = "markdown";
+        })
+        [
+          "olog.d2"
+          "equations.tex"
+        ];
   };
   # Each text of a flow step the kernel prints, as `<step>.<field>`.
   stepTexts = lib.concatMapAttrs (

@@ -70,6 +70,7 @@
       "frontend/instructions/agent.md",
       "frontend/roles/shared/common.md",
       "frontend/roles/category-theorist/role.md",
+      "frontend/default.nix",
       "frontend/instructions/topics/engineering.md",
       "frontend/instructions/topics/path-rules.md",
       "frontend/instructions/topics/structure.md",
@@ -1244,6 +1245,15 @@
     "backends/opencode/codegen/glossary.nix": [
       ["OpenCode", 1290, "9019f5926af7"]
     ],
+    "docs/ologs/harness-overview/equations.tex": [
+      ["(start)", 1112, "b318f40496ab"]
+    ],
+    "docs/ologs/harness-overview/olog.d2": [
+      ["(start)", 2232, "1dc05970f703"]
+    ],
+    "frontend/default.nix": [
+      ["(start)", 112, "abaed7d731c3"]
+    ],
     "frontend/flows/steps.nix": [
       ["adjust.task", 308, "8a50b26ba31e"],
       ["adopt.task", 139, "fa847ab582c3"],
@@ -1413,11 +1423,11 @@
     ],
     "frontend/roles/category-theorist/role.md": [
       ["Category theorist", 127, "327781021ae5"],
-      ["Task", 4510, "0154c028e825"],
-      ["Where to look", 608, "de4558d04e19"],
-      ["Example", 1207, "1909ea4086d9"],
-      ["Steps", 1837, "bd73452176b0"],
-      ["Output", 392, "7738d031b374"]
+      ["Task", 6185, "b16f06f89ddb"],
+      ["Where to look", 768, "5baf7ccc98a0"],
+      ["Example", 973, "c4697a52a693"],
+      ["Steps", 2094, "3d2bf7da4cf6"],
+      ["Output", 481, "75508880525f"]
     ],
     "frontend/roles/checker/role.md": [
       ["Checker", 89, "41c275a60c43"],
@@ -1749,7 +1759,7 @@
       ["Impact questions", 1263, "c70785cf9dac"],
       ["Research", 289, "dba19307c228"],
       ["Review", 718, "57f0d9532d7d"],
-      ["Olog", 6213, "cb22e72b167c"],
+      ["Olog", 6225, "cc15bbc63f38"],
       ["Finalize", 2463, "781f47fd2bcd"],
       ["Prompt", 3407, "18b876c60f71"],
       ["Ending", 293, "a702994048d1"],
@@ -1770,12 +1780,12 @@
       ["Levels", 336, "90c151379bbb"],
       ["The ladder", 1442, "8c825c9f1825"],
       ["Moves", 2464, "d5526b84e062"],
-      ["The olog", 1115, "df27032bcf0b"],
+      ["The olog", 1120, "d8ae622f9bcc"],
       ["Category theory", 864, "07168c7fba5b"],
       ["Idea", 145, "5ec4001d9bd2"],
       ["Requirements", 706, "c53d1aeeaf9a"],
       ["Principles", 762, "afc2f606d1b8"],
-      ["Information flow", 611, "fa874be8cf63"],
+      ["Information flow", 630, "b6f28bbec188"],
       ["Architecture", 632, "b00dd459767a"],
       ["Implementation", 284, "d4fb73b5ac6e"],
       ["A code case", 2279, "1f7d1571199e"],

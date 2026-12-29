@@ -6,7 +6,6 @@ import AgentContext.LockGen (provides)
 import AgentContext.Manifest
 import AgentContext.Section (SectionName (..))
 import AgentContext.Testlib (config, name, replaced, role, skill)
-import Data.ByteString (ByteString)
 import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -233,6 +232,8 @@ spec = do
             withContent content =
                 snd <$> built naming (Map.singleton (StorePath secrets) content)
             place = InSource (Key "steps.nix")
+            ref = ("ref.md", "see ${CLAUDE_SKILL_DIR}/x\n")
+            picture = ("x.png", "\x89PNG")
 
         it "is asked for, with the text that names it" $
             storePathsNamed . fmap (contentOf naming)
@@ -240,11 +241,26 @@ spec = do
                 `shouldBe` Right (Map.singleton (StorePath secrets) place)
 
         it "passes with the bytes of a text of any name" $
-            withContent (Right "see ${CLAUDE_SKILL_DIR}/x\n") `shouldBe` Right []
+            withContent (Right (File "see ${CLAUDE_SKILL_DIR}/x\n")) `shouldBe` Right []
 
         it "is found when its bytes are none of the texts" $
-            withContent (Right "other\n")
+            withContent (Right (File "other\n"))
                 `shouldBe` Right [NoSuchText (StorePath secrets) place]
+
+        for_
+            [ ("passes as a folder of a text and a picture", [ref, picture], [])
+            ,
+                ( "is found by the file when a folder's other text is none of them"
+                , [ref, ("new.md", "other\n")]
+                , ["/new.md"]
+                )
+            , ("is found as a folder with no text", [picture], [""])
+            ]
+            $ \(what, inFolder, found) ->
+                it what $
+                    withContent (Right (Folder (Map.fromList inFolder)))
+                        `shouldBe` Right
+                            [NoSuchText (StorePath (secrets <> file)) place | file <- found]
 
         it "is found when it cannot be read" $
             withContent (Left "gone")
@@ -258,7 +274,9 @@ spec = do
                         . Map.insert "ref.md" (reading secrets)
                         $ files
 
-            fmap snd (built contents (Map.singleton (StorePath rebuilt) (Right "other\n")))
+            fmap
+                snd
+                (built contents (Map.singleton (StorePath rebuilt) (Right (File "other\n"))))
                 `shouldBe` Right
                     [ NoSuchText
                         (StorePath rebuilt)
@@ -305,14 +323,14 @@ findings contents = snd <$> built contents Map.empty
 
 built ::
     Map FilePath Text ->
-    Map StorePath (Either Text ByteString) ->
+    Map StorePath (Either Text Stored) ->
     Either Refusal (Lock, [Finding])
 built = builtFrom manifestJson
 
 builtFrom ::
     Text ->
     Map FilePath Text ->
-    Map StorePath (Either Text ByteString) ->
+    Map StorePath (Either Text Stored) ->
     Either Refusal (Lock, [Finding])
 builtFrom json contents stores = do
     manifest <- fmap (contentOf contents) <$> parsed json

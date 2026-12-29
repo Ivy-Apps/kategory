@@ -16,6 +16,7 @@ module AgentContext.Manifest (
     held,
     installs,
     entries,
+    Stored (..),
     storePathsNamed,
     Place (..),
     build,
@@ -40,6 +41,7 @@ import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
 import Data.ByteString (ByteString)
 import Data.Containers.ListUtils (nubOrd)
+import Data.Either (isRight)
 import Data.Foldable (traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -47,7 +49,7 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
+import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 
 {- | Over each file's path first, then over its text. 'parse' gives only one
 whose keys and names are all there: see 'refusals'.
@@ -254,12 +256,17 @@ storePathsNamed manifest =
                , path <- storePaths install.configDir installed.file
                ]
 
+-- | What a store path holds. A folder's files are by name.
+data Stored = File ByteString | Folder (Map FilePath ByteString)
+    deriving stock (Eq, Show)
+
 {- | The lock of the texts, and what is wrong with the installed files. The store
-paths are those of 'storePathsNamed', each with its bytes or why it has none.
+paths are those of 'storePathsNamed', each with what it holds or why it cannot
+be read.
 -}
 build ::
     Manifest Text ->
-    Map StorePath (Place, Either Text ByteString) ->
+    Map StorePath (Place, Either Text Stored) ->
     Either Refusal (Lock, [Finding])
 build manifest stores = do
     rows <- Map.traverseWithKey rowsOf manifest.texts
@@ -274,7 +281,18 @@ build manifest stores = do
             manifest.installed
     badPath (path, (place, content)) = case content of
         Left why -> [Unreadable path place why]
-        Right bytes -> [NoSuchText path place | Set.notMember bytes ours]
+        Right (File bytes) -> [NoSuchText path place | Set.notMember bytes ours]
+        Right (Folder files) -> inFolder path place (Map.filter isText files)
+    -- A file that is no text, such as a picture, can be none of ours. A folder
+    -- of only those would hide a change, so it is found itself.
+    inFolder path@(StorePath folder) place texts
+        | Map.null texts = [NoSuchText path place]
+        | otherwise =
+            [ NoSuchText (StorePath (folder <> "/" <> Text.pack name)) place
+            | (name, bytes) <- Map.toList texts
+            , Set.notMember bytes ours
+            ]
+    isText = isRight . decodeUtf8'
     -- By content: two of our files share a name.
     ours = Set.fromList [encodeUtf8 source.file | source <- Map.elems manifest.texts]
 

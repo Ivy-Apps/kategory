@@ -36,7 +36,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Data.Text.IO qualified as Text
 import Options.Applicative
-import System.Directory (listDirectory)
+import System.Directory (doesDirectoryExist, listDirectory)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath ((</>))
 import System.IO (Handle, hFlush, hSetEncoding, stderr, stdout, utf8)
@@ -127,7 +127,13 @@ lock file = do
   where
     readStore (StorePath path) place =
         (place,) . first (Text.pack . displayException)
-            <$> tryIOError (ByteString.readFile (Text.unpack path))
+            <$> tryIOError (stored (Text.unpack path))
+    stored path =
+        doesDirectoryExist path >>= \case
+            True ->
+                Manifest.Folder
+                    <$> (traverse ByteString.readFile =<< filesIn path)
+            False -> Manifest.File <$> ByteString.readFile path
 
 diff :: FilePath -> FilePath -> IO ExitCode
 diff oldFile newFile = do
@@ -141,9 +147,10 @@ drift check committedDir builtDir = do
     files <- match <$> filesIn committedDir <*> filesIn builtDir
     records <- traverse (traverse (uncurry readLocks)) files
     found stdout . Map.elems . Map.mapMaybeWithKey (driftText check) $ records
-  where
-    -- By name, with the path.
-    filesIn dir = Map.fromList . map (id &&& (dir </>)) <$> listDirectory dir
+
+-- | The paths of a folder's files, by name.
+filesIn :: FilePath -> IO (Map FilePath FilePath)
+filesIn dir = Map.fromList . map (id &&& (dir </>)) <$> listDirectory dir
 
 -- | The old lock and the new one. An empty old file has no texts.
 readLocks :: FilePath -> FilePath -> IO (Lock, Lock)

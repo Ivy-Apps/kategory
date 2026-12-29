@@ -1,0 +1,16 @@
+\begin{array}{c}
+\text{solid box: a type} \\[6pt]
+\texttt{::}\ \text{ its Haskell type} \qquad =\ \text{ how it is computed} \\[6pt]
+\text{under an arrow: its function} \\[24pt]
+\textbf{Line 1 of a hand-back gives the outcome} \\[8pt]
+\begin{array}{rcl}
+\texttt{READY} & \mapsto & \mathrm{BriefDone} \\[4pt]
+\texttt{FAILED},\ \texttt{BLOCKED} & \mapsto & \mathrm{BriefFailed}\text{: try again} \\[4pt]
+\texttt{NEEDS_DECISION} & \mapsto & \mathrm{BriefHandedOver}\text{: not finished}
+\end{array} \\[36pt]
+\textbf{A start event } e \textbf{ logged twice is one worker} \\[8pt]
+\mathrm{hook}(\mathrm{spawn}) = \mathrm{byHand}(\mathrm{spawn}) = e \\[10pt]
+\mathrm{workers}\,(\mathrm{fold}\ s\ [e, e]) = \mathrm{workers}\,(\mathrm{fold}\ s\ [e]) \\[24pt]
+\textbf{Law: every logged worker is at work or ended, never both} \\[8pt]
+\mathrm{workers} = \mathrm{atWork} \uplus \mathrm{ended}
+\end{array}
