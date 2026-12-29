@@ -131,7 +131,8 @@ same-kernel base="origin/main" show="":
     old=$(build "git+file://$PWD?rev=$sha#state")
     new=$(build .#state)
     tool=$(build .#same-kernel)
-    echo "comparing with $(git rev-parse --short "$sha")" >&2
+    short=$(git rev-parse --short "$sha")
+    echo "comparing with $short" >&2
     exec "$tool/bin/same-kernel" ${show:+--show "$show"} "$old" "$new"
 
 # CMD names a kernel runner, such as quick-test, test-<rank>-<feature>, lint or accept:
