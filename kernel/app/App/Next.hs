@@ -182,7 +182,6 @@ import Engine.Run.Stored.Child (
     StopCause (..),
     StopReason,
  )
-import Engine.Run.Stored.Concern (concernItems)
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
@@ -220,20 +219,24 @@ import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
     FindingId,
     Reader (PlanLead),
-    ReviewLog,
-    Shard (..),
     Sing (ReReview, ReviewGroup, ReviewPlanS, TriageS, Verify),
     VerifierGroup,
     VerifierWork,
-    concernIdText,
-    fencedCauses,
-    findingIdText,
+    atReviewersLine,
+    atVerifiersLine,
+    causesLines,
     gatheredText,
+    groupsCapLine,
     placedSlot,
+    reReviewScope,
     readerSources,
-    renderFinding,
     resumeMessage,
+    reviewsLines,
+    seededLine,
+    shardsLines,
+    skepticBudgetLine,
     slotText,
+    triageLines,
  )
 import Facts.Review.Api qualified as Cause
 import Facts.Review.Api qualified as Event (ReviewEvent (..))
@@ -345,13 +348,11 @@ import Shared.Show (firstLine)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (PrReview))
 import Shared.Stored.Fuel (
-    Area,
     Fuel,
     SkipWhen (..),
     atFuel,
     fuelLabel,
     fuelName,
-    skepticCalls,
  )
 import Shared.Stored.Fuel qualified as Category
 import Shared.Stored.Id (
@@ -359,8 +360,6 @@ import Shared.Stored.Id (
     RunId,
     SliceId,
     runIdText,
-    seamsShard,
-    shardIdText,
     sliceIdText,
  )
 import Shared.Stored.Problem qualified as Problem
@@ -384,7 +383,6 @@ import Shared.Stored.StepArtifact (
     epicOnBranch,
     judgementText,
     named,
-    nonBlankText,
     parseSha,
     runFlowName,
     taskIdText,
@@ -1954,7 +1952,9 @@ factLines g facts state =
                 || not (Work.settled Slice.kind state.slices)
            , slice <- Work.nodesOf Slice.kind state.slices
            ]
-        <> [reReviewScope (fuelOf state) state.fixTouched | atState (stepName ReReview)]
+        <> [ reReviewScope (touchesText state.fixTouched) (fuelOf state) state.fixTouched
+           | atState (stepName ReReview)
+           ]
         -- While the run is still where it asked, a reply that is none of the options says what it asks.
         <> [ qidText answer.about.qid
                 <> " answered: "
@@ -1976,19 +1976,6 @@ factLines g facts state =
         IsReady -> " (ready)"
         IsMerged -> " (merged)"
         IsClosed -> " (closed)"
-
-{- | @fixers touched: auth - a full review, no --fixes@: the areas the fix's
-join recorded, and the re-review they call for at this Fuel: the whole
-branch once one is an area its Full review of a fix to row names
-('Category.fullReview'), else the fixes alone.
--}
-reReviewScope :: Fuel -> Set Area -> Text
-reReviewScope fuel touched =
-    "fixers touched: "
-        <> touchesText touched
-        <> if Set.disjoint touched (Category.fullReview fuel)
-            then " - a --fixes review"
-            else " - a full review, no --fixes"
 
 {- | A task of the 10x's breakdown: its latest child and what it said, its PR,
 its tries. A child's question shows while it is open, these its ids.
@@ -2777,9 +2764,28 @@ atLine steps g state action more = case state.at of
                 (sliceWorkersRunning state)
                 state.slices
         | place.name == reviewersAwait ->
-            atReviewersLine place spawned (fuelOf state) state.review state.reviewers
+            atReviewersLine
+                (atPlace place)
+                (batchLines Reviewer.kind.noun)
+                (missedHook id . Just)
+                (spawnedRole spawned)
+                (slotName IdSlot)
+                (spawnedId spawned)
+                (fuelOf state)
+                state.review
+                state.reviewers
         | place.name == verifiersAwait ->
-            atVerifiersLine place spawned (fuelOf state) (verifiedOf state) state.verifiers
+            atVerifiersLine
+                (atPlace place)
+                (batchLines Verifier.kind.noun)
+                -- The spawn hook alone records a verifier's span: no command records it by hand.
+                (missedHook id Nothing)
+                (spawnedRole spawned)
+                (slotName IdSlot)
+                (spawnedId spawned)
+                (fuelOf state)
+                (verifiedOf state)
+                state.verifiers
         | otherwise -> atStepLine steps g action place (stepFacts state place.name)
     Out -> ended
     Exit -> ended
@@ -2810,78 +2816,6 @@ sliceRole spawned work = case (spawned, nubOrd (map (Slice.roleOf . (.job)) slic
   where
     slices = Work.nodesOf Slice.kind work
 
--- | 'atLine' at the reviewers' await.
-atReviewersLine ::
-    Place ->
-    Spawned ->
-    Fuel ->
-    ReviewLog ->
-    Reviewer.ReviewerWork ->
-    (NonEmpty Text, Maybe Text)
-atReviewersLine place spawned fuel review work =
-    ( atPlace
-        place
-        (tshow (total - unsettled) <> " of " <> tshow total <> " reviewers done")
-        :| "next: the await ends by itself once every reviewer is done"
-        : batchLines Reviewer.kind.noun
-            <> [ "each reviewer's brief holds, after the shared block, the line "
-                    <> Reviewer.briefPrefix
-                    <> " "
-                    <> slotName IdSlot
-                    <> ", the id SPAWN names: its spawn and hand-back move that reviewer"
-               ]
-            <> [ "a reviewer that reads two shards needs the files and causes of both in its prompt: "
-                    <> Log.slotReadsText slot (Just ((.id) <$> shards))
-               | slot <- Reviewer.liveSlots work
-               , Just shards@(_ :| _ : _) <- [Log.slotShards review slot]
-               ]
-    , Just $
-        missedHook
-            id
-            (Just ("state reviewer spawned " <> spawnedId spawned))
-            (spawnedRole spawned <> " --reviewer " <> spawnedId spawned)
-    )
-  where
-    total = length (Work.nodesOf Reviewer.kind work)
-    unsettled = length (Reviewer.unsettled fuel work)
-
--- | 'atLine' at the verifiers' await.
-atVerifiersLine ::
-    Place ->
-    Spawned ->
-    Fuel ->
-    Set FindingId ->
-    VerifierWork ->
-    (NonEmpty Text, Maybe Text)
-atVerifiersLine place spawned fuel verified work =
-    ( atPlace
-        place
-        (tshow (total - unsettled) <> " of " <> tshow total <> " verifier groups done")
-        :| "next: the await ends by itself once every verifier group is done"
-        : batchLines Verifier.kind.noun
-            <> [ "each verifier's prompt is the whole output of state brief "
-                    <> spawnedRole spawned
-                    <> " --verifier "
-                    <> slotName IdSlot
-                    <> ", pasted as printed: the spawn hook refuses any other prompt"
-               , "its line "
-                    <> Verifier.briefPrefix
-                    <> " "
-                    <> slotName IdSlot
-                    <> " names the group SPAWN names: its spawn and hand-back move that group"
-               ]
-    , -- The spawn hook alone records a verifier's span: no command records it by hand.
-      Just
-        ( missedHook
-            id
-            Nothing
-            (spawnedRole spawned <> " --verifier " <> spawnedId spawned)
-        )
-    )
-  where
-    total = length (Work.nodesOf Verifier.kind work)
-    unsettled = length (Verifier.unsettled fuel verified work)
-
 -- | The facts of the run a step's lines add to what the step is.
 stepFacts :: RunState -> StateName -> [Text]
 stepFacts state name
@@ -2889,16 +2823,27 @@ stepFacts state name
         reviewsLines state.start.flow
             <> [ seededLine
                , groupsCapLine
-                    (fuelOf state)
-                    (genericLength (Requirement.live state.requirements))
+                    (atFuel (fuelOf state) (Requirement.requirementGroups liveRequirements))
+                    liveRequirements
                ]
-            <> shardsLines
-            <> causesLines state.review.causes state.review.owners
-    | name == stepName TriageS = triageLines state.review
+            <> shardsLines shardAddUsage shardDropUsage shardDeferUsage
+            <> causesLines
+                (causeOwnerCommand (slotName IdSlot))
+                (causeSettledCommand (slotName IdSlot))
+                state.review.causes
+                state.review.owners
+    | name == stepName TriageS =
+        triageLines
+            decisionUsage
+            (concernRaiseCommand (slotName IdSlot))
+            (concernDropFlag (slotName IdSlot) (slotName DropReasonSlot))
+            state.review
     | name == stepName DeriskResearch
     , Reviews PrReview _ <- state.start.flow =
         [skepticBudgetLine (fuelOf state)]
     | otherwise = []
+  where
+    liveRequirements = genericLength (Requirement.live state.requirements)
 
 -- | What kind of step the run is at, what to do there, its facts; and what to do if a hook missed.
 atStepLine ::
@@ -2975,128 +2920,6 @@ awaits = \case
 sliceWorkersRunning :: RunState -> Int
 sliceWorkersRunning state =
     length (filter ((`Set.member` Slice.kind.workers) . (.family)) state.workers)
-
-{- | A pr-review skeptic's call budget at this level, as its brief states it:
-nothing counts its calls, so the line is all that bounds it.
--}
-skepticBudgetLine :: Fuel -> Text
-skepticBudgetLine fuel =
-    "put this line in the skeptic's brief: Call budget: up to "
-        <> tshow (atFuel fuel skepticCalls)
-        <> " tool calls"
-
--- | What a review run reviews, in words.
-reviewsLines :: RunFlow -> [Text]
-reviewsLines = \case
-    Reviews _ (ReviewsPr pr) -> ["it reviews the PR " <> urlText pr]
-    Reviews _ (ReviewsFrom (Branch base)) -> ["it reviews the diff from " <> base <> " to HEAD"]
-    Leads _ -> []
-
-{- | The locked reviewers the kernel seeds at @review_plan@, by its one rule
-("Facts.Review.Logic.Seed"), from the tier and facts the lead records there: @state
-reviewers@ names them first.
--}
-seededLine :: Text
-seededLine =
-    "the tier and facts you record seed the locked reviewers, never dropped: state reviewers with the same --tier and switches names them first"
-
--- | The requirement-groups cap for the live requirements now: it moves as they do.
-groupsCapLine :: Fuel -> Natural -> Text
-groupsCapLine fuel live =
-    "requirement groups: up to "
-        <> tshow (atFuel fuel (Requirement.requirementGroups live))
-        <> " for "
-        <> tshow live
-        <> " live requirements"
-
-{- | Every form a decision takes ('decisionUsage'), then the findings the
-triage still decides, each by the id its @--decide@ names; the reviewers'
-hand-backs logged them ('Log.raised'). Then the concerns it still settles, each with what its hand-back said that the
-kernel did not read ('Log.concerned').
--}
-triageLines :: ReviewLog -> [Text]
-triageLines review =
-    findingLines <> case Log.openConcerns review of
-        [] -> []
-        concerns ->
-            ( "settle each concern below: "
-                <> concernRaiseCommand (slotName IdSlot)
-                <> " raises the findings its text holds, or "
-                <> concernDropFlag (slotName IdSlot) (slotName DropReasonSlot)
-                <> " drops it"
-            )
-                : foldMap concernLines concerns
-  where
-    findingLines = case Log.untriaged review of
-        [] -> ["no finding is left to decide"]
-        findings ->
-            "decide each finding below with --decide <finding-id>=<decision>"
-                : decisionUsage
-                    <> foldMap (renderFinding findingIdText) findings
-    concernLines (cid, logged) =
-        (concernIdText cid <> " from " <> slotText logged.slot <> ":")
-            : map ("  " <>) (toList (concernItems logged.concern))
-
-{- | How a review splits its diff, at @review_plan@, and the laws its plan
-keeps ("Facts.Review.Logic.Log.planHolds").
--}
-shardsLines :: [Text]
-shardsLines =
-    [ "shard the diff by context: " <> shardAddUsage
-    , "with no shard one reviewer reads the diff whole, "
-        <> tshow Log.maxShardFiles
-        <> " files at most; every picked lane reviews every shard but a --tests one"
-    , "--tests marks a shard of tests alone: the "
-        <> Reviewer.skippingTests
-        <> " lanes skip it"
-    , "a shard holding goldens, schemas, behaviour-encoding fixtures, seed data or credential-like files is not tests-only"
-    , "every changed file but a filtered, deferred or deleted one is in a shard"
-    , "two or more shards hold shard "
-        <> shardIdText seamsShard
-        <> "; at most "
-        <> tshow Log.maxShardFiles
-        <> " files of the diff a shard; "
-        <> shardDropUsage
-        <> " takes one back"
-    , shardDeferUsage
-        <> " leaves files no reviewer needs out of the plan; they still count as unread"
-    ]
-
-{- | At @review_plan@, each cause the risk's skeptics listed, by its id,
-with its owner, then their titles fenced ('fencedCauses'), and a loud line
-when a skeptic listed none in the @C<n>@ format: its causes are in the risk
-alone. None for a review whose skeptics never handed back.
--}
-causesLines :: Cause.Listing -> Map Cause.CauseId Cause.Owner -> [Text]
-causesLines listed owners =
-    ( case Cause.causes listed of
-        [] -> []
-        causes ->
-            "the skeptics' causes that hold, each to be owned by one reviewer:"
-                : map causeLine causes
-                    <> [ "own each: "
-                            <> causeOwnerCommand (slotName IdSlot)
-                            <> "[@<shard>], or "
-                            <> causeSettledCommand (slotName IdSlot)
-                            <> " when no lane fits: review_plan.done is refused while one has neither"
-                       , "their titles, as the skeptics wrote them:"
-                       ]
-                    <> fencedCauses causes
-    )
-        <> [ "LOUD: "
-                <> tshow listed.silent
-                <> " skeptic hand-back(s) listed no C<n>. line: read their causes in the risk below, as no id lists them"
-           | listed.silent > 0
-           ]
-  where
-    causeLine cause =
-        "  "
-            <> Cause.causeIdText cause.id
-            <> " - "
-            <> maybe "owner: none" ownerText (Map.lookup cause.id owners)
-    ownerText = \case
-        Cause.OwnedBy owner -> "owner: " <> slotText (Cause.laneSlotOf owner)
-        Cause.Settled why -> "settled: " <> nonBlankText why
 
 {- | At @review_plan@, the sources the lead writes requirements and shards
 from ('PlanLead'), in reading priority, fenced as a reviewer's packet

@@ -464,6 +464,16 @@ module Facts.Review.Api (
     resumeMessage,
     verifierText,
 
+    -- * Plan
+    causesLines,
+    groupsCapLine,
+    reReviewScope,
+    reviewsLines,
+    seededLine,
+    shardsLines,
+    skepticBudgetLine,
+    triageLines,
+
     -- * Render
     FileComment (..),
     Hunks,
@@ -484,6 +494,10 @@ module Facts.Review.Api (
     shortfallsOf,
     verdictOf,
     viewStage,
+
+    -- * Workers
+    atReviewersLine,
+    atVerifiersLine,
 ) where
 
 import Facts.Review.Data.Derived.PostPlan (
@@ -936,6 +950,16 @@ import Facts.Review.View.Packet (
     resumeMessage,
     verifierText,
  )
+import Facts.Review.View.Plan (
+    causesLines,
+    groupsCapLine,
+    reReviewScope,
+    reviewsLines,
+    seededLine,
+    shardsLines,
+    skepticBudgetLine,
+    triageLines,
+ )
 import Facts.Review.View.PostPlan (
     decodePostPlan,
     postPlanJson,
@@ -957,3 +981,4 @@ import Facts.Review.View.Render (
     verdictOf,
     viewStage,
  )
+import Facts.Review.View.Workers (atReviewersLine, atVerifiersLine)

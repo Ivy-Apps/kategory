@@ -514,9 +514,11 @@ library facts-review
     Facts.Review.Logic.Verifiers
     Facts.Review.View.Github
     Facts.Review.View.Packet
+    Facts.Review.View.Plan
     Facts.Review.View.PostPlan
     Facts.Review.View.Render
     Facts.Review.View.Table
+    Facts.Review.View.Workers
 
   build-depends:
     , aeson
