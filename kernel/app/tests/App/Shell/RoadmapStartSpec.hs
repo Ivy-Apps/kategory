@@ -67,7 +67,7 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
 
     it "merges main into the item's branch on GitHub first" $ \world -> do
         drafted world "lower" "engineer" lowerBranch
-        tracking world (pushed (Branch "main") newMain)
+        mainGained world
 
         succeeds world (starting "lower")
 

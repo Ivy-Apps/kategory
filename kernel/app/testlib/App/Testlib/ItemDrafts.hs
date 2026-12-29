@@ -11,6 +11,7 @@ module App.Testlib.ItemDrafts (
     draftedOnLower,
     lowerInReview,
     lowerGained,
+    mainGained,
     upperBuilt,
     drafting,
     starting,
@@ -123,6 +124,10 @@ lowerGained :: IORef World -> IO ()
 lowerGained world = do
     tracking world (pushed lowerBranch newerHead)
     logsHere world (PrSeen lower firstPull newerHead (blockedBy NotApproved))
+
+-- | Main has a new head: a start that merges it before a refusal changes GitHub.
+mainGained :: IORef World -> IO ()
+mainGained world = tracking world (pushed (Branch "main") newMain)
 
 -- | The item @upper@ started on the open branch of @lower@, its agent ended.
 upperBuilt :: IORef World -> IO ()

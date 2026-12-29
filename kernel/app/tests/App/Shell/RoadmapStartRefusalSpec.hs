@@ -305,10 +305,6 @@ failedStart world session = do
     succeeds world (starting "lower")
     agentEnded world session lowerTop "lower" []
 
--- | Main has a new head: a start that merges it before a refusal changes GitHub.
-mainGained :: IORef World -> IO ()
-mainGained world = tracking world (pushed (Branch "main") newMain)
-
 -- | The item @lower@, a session @s9@ in this state launched on its PR for a round.
 roundLaunched :: IORef World -> SessionState -> IO ()
 roundLaunched world standing = do
