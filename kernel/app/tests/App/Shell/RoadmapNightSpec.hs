@@ -30,12 +30,12 @@ import Facts.Questions.Data.Stored.Decider (
 import Facts.Roadmap.Api (
     RoadmapEvent (PrSeen),
     Seen (SeenUnmerged),
-    UnmergedPr (Unfinished),
  )
-import Facts.Roadmap.Testlib.Fixtures (itemId, lower)
+import Facts.Roadmap.Testlib.Fixtures (draft, itemId, lower)
 import Run.Event (Envelope (..), Event (OfNote))
 import Shared.Stored.Id (runIdText)
 import Shared.Stored.Reply (Reply (Chose))
+import Shared.Stored.StepArtifact (Branch (..))
 import Shared.Testlib.Doubles.Github (Entry (..), Pull (..), Tracker (..))
 import Test.Hspec (
     Spec,
@@ -66,7 +66,7 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
         (itemsIn <$> called world ["roadmap"])
             `shouldReturn` ["lower", "upper", "ship", "after-ship"]
         tracker <- trackerNow world
-        [(pull.head, pull.draft) | APullRequest pull <- Map.elems tracker.entries]
+        [(branch, pull.draft) | APullRequest pull <- Map.elems tracker.entries, let Branch branch = pull.head]
             `shouldBe` [ ("roadmap-lower", True)
                        , ("epic-upper", True)
                        , ("roadmap-ship", True)
@@ -93,13 +93,13 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
     describe "the mode switched the other way leaves the same roadmap and the same ready items" $
         for_ [minBound ..] $ \step ->
             after step "" $ \world -> do
-                ready <- readyItems world
+                items <- readyItems world
                 listed <- called world ["roadmap"]
 
                 modeSwitched world
 
-                ready `shouldBe` readyAfter step
-                readyItems world `shouldReturn` ready
+                items `shouldBe` readyAfter step
+                readyItems world `shouldReturn` items
                 called world ["roadmap"] `shouldReturn` listed
 
 -- | What chief and the agents do in this step.
@@ -120,7 +120,7 @@ play step world = case step of
         traverse_ (itemStarted world ["--flow", "engineer"]) ["lower", "ship"]
         for_ ["lower", "ship"] $ \item ->
             watchedUntil world $ \case
-                PrSeen seen _ _ (SeenUnmerged Unfinished) -> seen == itemId item
+                PrSeen seen _ _ (SeenUnmerged now) -> (seen, now) == (itemId item, draft)
                 _ -> False
     Answer -> do
         session <- Text.unpack <$> sessionOf world lower

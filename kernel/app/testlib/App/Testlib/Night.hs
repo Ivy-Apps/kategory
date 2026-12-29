@@ -25,7 +25,7 @@ module App.Testlib.Night (
 import App.Testlib.ChiefWorld (approverSet, change, shownPr, watchedAWhile)
 import App.Testlib.ItemDrafts (drafting, runOpened, startWorld, starting)
 import App.Testlib.Starts (printed)
-import App.Testlib.World
+import App.Testlib.World hiding (OpenPr)
 import Control.Exception (
     SomeAsyncException,
     SomeException,
@@ -33,7 +33,6 @@ import Control.Exception (
     fromException,
     tryJust,
  )
-import Control.Monad ((<=<))
 import Data.Aeson ((.:))
 import Data.Aeson.Types (parseMaybe)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
@@ -48,12 +47,13 @@ import Processes.Chief.Data.Derived.LiveSessions (Listing (Whole))
 import Processes.Chief.Effects.Sessions (SessionState (..))
 import Processes.Chief.Logic.LiveSessions (Activity (Resting, Working))
 import Processes.Chief.Logic.Pull (
-    OpenFacts (..),
     PullFacts (..),
     RepoFacts (..),
     Stage (..),
  )
+import Processes.Chief.Logic.Pull qualified as Pull (OpenFacts (..))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
+import Processes.Chief.Testlib.GithubPulls qualified as GitHub (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen
 import Processes.RoadmapStart.Testlib.DraftReads (acme)
 import Run.Event (Envelope (..), Event (Roadmap))
@@ -66,7 +66,6 @@ import Shared.Stored.StepArtifact (
     repoText,
     shaText,
  )
-import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Git (Trees (..))
 import Shared.Testlib.Doubles.Github (
     Entry (..),
@@ -110,7 +109,7 @@ nightWorld :: IO (IORef World)
 nightWorld = do
     world <- startWorld
     approverSet world
-    change world (\hub -> hub {repo = acme})
+    change world (\hub -> hub {GitHub.repo = acme})
     _ <- chiefOf world
     sessionIs world "s1" Idle
     world <$ synced world
@@ -200,8 +199,7 @@ GitHub and after a push. A merge moves no @main@ here: push its commit too.
 synced :: IORef World -> IO ()
 synced world = modifyIORef' world $ \w ->
     let tracker = w.tracker
-        pulls =
-            Map.mapMaybe id . Map.mapWithKey (pullOf w.github tracker) $ tracker.entries
+        pulls = Map.mapMaybeWithKey (pullOf w.github tracker) tracker.entries
         entries = Map.mapWithKey (standing pulls) tracker.entries
      in w
             { tracker = tracker {entries}
@@ -224,7 +222,7 @@ synced world = modifyIORef' world $ \w ->
             let stage = maybe InDraft (.stage) (Map.lookup number hub.pulls)
             pure (PullFacts tip (onBranch pull.head stage))
     onBranch branch = \case
-        UpForMerge open -> UpForMerge open {branch}
+        UpForMerge open -> UpForMerge open {Pull.branch}
         other -> other
     standing pulls number = \case
         APullRequest pull

@@ -380,7 +380,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
 
         left <-
             ranFor 300 world $
-                during (addUTCTime 95 start') (answersIn asker) (Shell.main ["chief", "watch"])
+                during (addUTCTime 95 start') (answersItsOwn asker) (Shell.main ["chief", "watch"])
 
         headings open.out `shouldBe` ["an agent asks a question"]
         left.out `shouldBe` []
@@ -881,8 +881,8 @@ unheard = interpose $ \env -> \case
     Out _ -> pure ()
     other -> passthrough env other
 
-answersIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
-answersIn asker = appendsIn asker $ \line ->
+answersItsOwn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
+answersItsOwn asker = appendsIn asker $ \line ->
     [answeredA (QId asker (line - 2))]
 
 answeredA :: QId -> Event
