@@ -92,14 +92,6 @@ spec = describe "state chief roadmap draft over the doubles" $ before draftWorld
         Responded
             (RestResponse (httpStatus 429) (headers [("retry-after", seconds)]) "")
 
--- | What this gives, the run's log and GitHub the same after it as before.
-unchanged :: IORef World -> IO a -> IO a
-unchanged world act = do
-    tracker <- trackerNow world
-    done <- loggingNothing world act
-    trackerNow world `shouldReturn` tracker
-    pure done
-
 -- | GitHub's branches, and the number of each pull request from the item's, with whether it is a draft.
 draftsNow :: IORef World -> IO ([Branch], [(Int, Bool)])
 draftsNow world = shape <$> trackerNow world

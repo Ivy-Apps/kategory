@@ -1,0 +1,187 @@
+{- | The starts @state chief start item@ refuses over the doubles: its words, its
+fix line, and that GitHub, git and the log stay as they were.
+-}
+module App.Shell.RoadmapStartRefusalSpec (spec) where
+
+import App.Testlib.ItemDrafts
+import App.Testlib.World
+import Data.Aeson (Value (Null))
+import Data.Foldable (for_)
+import Data.IORef (IORef)
+import Data.Text (Text)
+import Facts.Roadmap.Api (
+    Obstacle (..),
+    RoadmapEvent (PrSeen),
+    Seen (SeenUnmerged),
+    UnmergedPr (Cannot),
+    Why (HasObstacle),
+ )
+import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
+import Facts.Roadmap.Testlib.Fixtures (lower, onePrInOtherRepo, upper)
+import Run.Event (Event (Roadmap))
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    Sha (..),
+    urlText,
+ )
+import Shared.Stored.StepArtifact qualified as Artifact (prUrl)
+import Shared.Testlib.Doubles.Github (Tracker (..))
+import Test.Hspec (Spec, before, describe, it, shouldReturn)
+
+spec :: Spec
+spec = describe "state chief start item refuses" $ before startWorld $ do
+    it "an item with no pull request" $ \world -> do
+        chiefsItem world "lower" "engineer"
+
+        refusedStart world (starting "lower")
+            `shouldReturn` ( "state chief: item lower - it has no draft PR"
+                           , ["chief roadmap draft lower --repo '<owner/name>'"]
+                           )
+
+    it "an item whose agent is still at work, naming how to revive its run" $ \world -> do
+        drafted world "lower" "engineer" lowerBranch
+        succeeds world (starting "lower")
+        run <- agentAtWork world "s2" lowerTop "lower" []
+
+        refusedStart world (starting "lower")
+            `shouldReturn` ( "state chief: item lower - its agent is still at work"
+                           , ["chief start revive " <> run <> "  # when its session is dead"]
+                           )
+
+    describe "an item whose agents failed three times" $ do
+        it "at the fourth start" $ \world -> do
+            failedThrice world
+
+            refusedStart world (starting "lower") `shouldReturn` outOfStarts
+
+        it "from a fresh session of chief too" $ \world -> do
+            failedThrice world
+            exported world "STATE_SESSION" "s9"
+            takenOverBy world "s9" Null =<< runOf world
+
+            refusedStart world (starting "lower") `shouldReturn` outOfStarts
+
+        it "until a retry, which allows one start more" $ \world -> do
+            failedThrice world
+            succeeds
+                world
+                ["chief", "roadmap", "retry", "lower", "--changed", "the token has access now"]
+
+            failedStart world "s5"
+
+            refusedStart world (starting "lower") `shouldReturn` outOfStarts
+
+    describe "an item with nothing new to merge, a needed one still open" $ do
+        it "where its PR only conflicts with main, naming the open item" $ \world -> do
+            builtOnLower world
+            upperSeen world Conflicting
+
+            refusedStart world (starting "upper")
+                `shouldReturn` ( "state chief: item upper - its PR only conflicts with main, which goes in once lower merged: a start changes nothing until then"
+                               , [seeRoadmap]
+                               )
+
+        it "but not where a review asks for changes" $ \world -> do
+            builtOnLower world
+            upperSeen world ChangesRequested
+
+            succeeds world (starting "upper")
+
+    describe "an item that needs one whose PR is in another repository" $ do
+        it "while that one is open" $ \world -> do
+            lowerElsewhere world
+            seen world (PrSeen lower onePrInOtherRepo lowerHead (blockedBy NotApproved))
+
+            refusedStart world (starting "upper")
+                `shouldReturn` ("state chief: item upper - it waits for lower", [seeRoadmap])
+
+        it "but not once that one merged: it starts from main" $ \world -> do
+            lowerElsewhere world
+            tracking world (pushed (Branch "main") newMain)
+            seen world (PrSeen lower onePrInOtherRepo lowerHead Seen.Merged)
+
+            succeeds world (starting "upper")
+
+            mergedInto upperBranch <$> trackerNow world `shouldReturn` [newMain]
+
+    it "a 10x at another Fuel than its own" $ \world -> do
+        drafted world "log" "10x-engineer" (Branch "epic-log")
+
+        refusedStart world (replacing "--fuel" "low" (starting "log"))
+            `shouldReturn` ( "state chief: --fuel low - the Fuel of a 10x-engineer is always max"
+                           , ["chief start item --help"]
+                           )
+
+    it "an item whose PR is not to the default branch" $ \world -> do
+        drafted world "lower" "engineer" lowerBranch
+        tracking world $ \t -> (pushed (Branch "trunk") newMain t) {defaultBranch = Branch "trunk"}
+
+        refusedStart world (starting "lower")
+            `shouldReturn` ( "state chief: item lower - its PR is to main, not to the default branch"
+                           , ["gh pr edit " <> urlText (Artifact.prUrl firstPull) <> " --base trunk"]
+                           )
+
+    it "a 10x whose PR's branch is no epic's" $ \world -> do
+        drafted world "lower" "engineer" lowerBranch
+        succeeds world ["roadmap", "change", "lower", "--role", "10x-engineer"]
+
+        refusedStart world (starting "lower")
+            `shouldReturn` ( "state chief: item lower - a 10x-engineer builds an epic, and its PR's branch roadmap-lower names none, as epic-<name> does"
+                           , ["state roadmap change --help  # set a PR whose branch does"]
+                           )
+  where
+    outOfStarts =
+        ( "state chief: item lower - it is parked: too many starts ended with no finished PR"
+        , ["chief roadmap retry --help  # once what stopped it is gone"]
+        )
+    seeRoadmap = "state roadmap  # where each item stands"
+
+-- | The refusal of this start, its words and its fixes, which changed nothing.
+refusedStart :: IORef World -> [Text] -> IO (Text, [Text])
+refusedStart world = unchanged world . refusal world ""
+
+-- | The item @lower@, its first three agents each ended with no finished PR.
+failedThrice :: IORef World -> IO ()
+failedThrice world = do
+    drafted world "lower" "engineer" lowerBranch
+    for_ ["s2", "s3", "s4"] (failedStart world)
+
+-- | A start of @lower@, whose agent, this session, ended with no finished PR.
+failedStart :: IORef World -> Text -> IO ()
+failedStart world session = do
+    succeeds world (starting "lower")
+    agentEnded world session lowerTop "lower" []
+
+-- | The item @upper@, whose agent built on the open branch of @lower@ and ended.
+builtOnLower :: IORef World -> IO ()
+builtOnLower world = do
+    drafted world "lower" "engineer" lowerBranch
+    draftedOnLower world upperPull
+    tracking world (pushed lowerBranch lowerHead)
+    seen world (PrSeen lower firstPull lowerHead (blockedBy NotApproved))
+    succeeds world (starting "upper")
+    agentEnded world "s2" upperTop "upper" ["lower"]
+  where
+    upperTop = "/work/.claude/worktrees/chief-roadmap-upper"
+
+-- | The item @upper@, never started, which needs @lower@, whose PR is in another repository.
+lowerElsewhere :: IORef World -> IO ()
+lowerElsewhere world = do
+    chiefsItem world "lower" "engineer"
+    succeeds world ["roadmap", "change", "lower", "--pr", elsewhere]
+    draftedOnLower world firstPull
+  where
+    elsewhere = urlText (Artifact.prUrl onePrInOtherRepo)
+
+-- | The watch saw the PR of @upper@ finished, but for this.
+upperSeen :: IORef World -> Obstacle -> IO ()
+upperSeen world = seen world . PrSeen upper upperPull upperHead . blockedBy
+  where
+    upperHead = Sha "4444444444444444444444444444444444444444"
+
+blockedBy :: Obstacle -> Seen
+blockedBy = SeenUnmerged . Cannot . HasObstacle
+
+-- | Chief's watch logged this.
+seen :: IORef World -> RoadmapEvent -> IO ()
+seen world = editLog world . appendEvent . Roadmap

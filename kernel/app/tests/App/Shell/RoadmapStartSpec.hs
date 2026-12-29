@@ -3,14 +3,12 @@ merges on GitHub first and the worktree it places.
 -}
 module App.Shell.RoadmapStartSpec (spec) where
 
-import App.Testlib.ChiefWorld (gitHubShowsPr)
 import App.Testlib.ItemDrafts
 import App.Testlib.Starts
 import App.Testlib.World
-import Data.Aeson (Value (Null), object, (.=))
-import Data.Foldable (for_, toList)
+import Data.Aeson (object, (.=))
+import Data.Foldable (for_)
 import Data.IORef (IORef)
-import Data.List (unfoldr)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -23,8 +21,6 @@ import Shared.Effects.Git (HeadAt (..), LockReason (..))
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.StepArtifact (
     Branch (..),
-    PrAddress (..),
-    Sha (..),
     repoText,
     shaText,
     urlText,
@@ -32,7 +28,6 @@ import Shared.Stored.StepArtifact (
 import Shared.Stored.StepArtifact qualified as Artifact (prUrl)
 import Shared.Testlib.Doubles.Git (Checkouts (..))
 import Shared.Testlib.Doubles.Github (Fault (..), Tracker (..))
-import Shared.Testlib.Doubles.Github qualified as Github (Commit (..))
 import Shared.Testlib.Spelled (httpStatus)
 import Test.Hspec (
     Spec,
@@ -141,7 +136,7 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
     it "has a later agent pull first, then take over, in the same worktree" $ \world -> do
         drafted world "lower" "engineer" lowerBranch
         succeeds world (starting "lower")
-        agentEnded world lowerTop "lower" []
+        agentEnded world "s2" lowerTop "lower" []
 
         ran <- state world (starting "lower")
 
@@ -173,70 +168,18 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
         take 1 ran.err `shouldBe` ["read <item> Lower as lower"]
         loggedEvents world `gainedSince` before' `shouldReturn` ["input_repaired"]
 
--- | 'draftWorld', its repository the one of the main checkout here.
-startWorld :: IO (IORef World)
-startWorld = do
-    world <- draftWorld
-    world <$ withOrigin world ("https://github.com/" <> repoText acme <> ".git")
-
--- | Chief's roadmap has this item for this role, its draft PR open from this branch.
-drafted :: IORef World -> Text -> Text -> Branch -> IO ()
-drafted world item role branch = do
-    chiefsItem world item role
-    succeeds world (drafting item)
-    gitHubShowsPr world firstPull branch "OPEN" (repoText acme)
-
 {- | The item @upper@, whose agent built on the open branch of @lower@ and ended.
 Since then @lower@ was squashed into main at 'lowerHead', which main lacks.
 -}
 restartable :: IORef World -> IO ()
 restartable world = do
     drafted world "lower" "engineer" lowerBranch
-    brief <- briefStored world "/work" notes =<< runOf world
-    succeeds world (adding "upper" brief <> ["--after", "lower"])
-    succeeds world (drafting "upper")
-    gitHubShowsPr world (PrAddress acme 2) upperBranch "OPEN" (repoText acme)
+    draftedOnLower world upperPull
     addWorktree world "/agent"
-    agentEnded world "/agent" "upper" ["lower"]
+    agentEnded world "s2" "/agent" "upper" ["lower"]
     tracking world (pushed (Branch "main") newMain . pushed lowerBranch lowerHead)
     editLog world . appendEvent . Roadmap $
         PrSeen lower firstPull lowerHead Seen.Merged
-
--- | The item's launch on these bases is logged, and the run of its session, in this worktree, stopped.
-agentEnded :: IORef World -> FilePath -> Text -> [Text] -> IO ()
-agentEnded world top item bases = do
-    succeeds world $
-        ["chief", "launched", "--repo", repoText acme, "--worktree", Text.pack top]
-            <> ["--branch", "roadmap-" <> item, "--title", "Item " <> item, "--session", "s2"]
-            <> ["--roadmap-item", item]
-            <> foldMap (\base -> ["--base", base]) bases
-    byOthersSession world top $ do
-        run <- startedIn world ["--notes", "/agent-notes"]
-        takenOverBy world "s2" Null run
-        succeeds world ["stop", "failed", "no access"]
-
--- | This branch has this new commit on top.
-pushed :: Branch -> Sha -> Tracker -> Tracker
-pushed branch new tracker =
-    tracker
-        { refs = (branch, new) : filter ((/= branch) . fst) tracker.refs
-        , commits =
-            (new, Github.Commit new (toList (lookup branch tracker.refs)) "More")
-                : tracker.commits
-        }
-
--- | The heads merged into this branch, the first merged first.
-mergedInto :: Branch -> Tracker -> [Sha]
-mergedInto branch tracker = reverse (unfoldr merged (lookup branch tracker.refs))
-  where
-    merged at = do
-        commit <- (`lookup` tracker.commits) =<< at
-        case commit.parents of
-            [before', head'] -> Just (head', Just before')
-            _ -> Nothing
-
-starting :: Text -> [Text]
-starting item = ["chief", "start", "item", item, "--repo", "/work", "--fuel", "max"]
 
 promptOf :: Ran -> [Text]
 promptOf = foldMap Text.lines . printed "prompt"
@@ -247,15 +190,3 @@ pullsFirst branch =
     "Commit what is here, then git pull --no-rebase origin "
         <> branch
         <> ". Never reset, rebase or force push."
-
-lowerBranch, upperBranch :: Branch
-lowerBranch = Branch "roadmap-lower"
-upperBranch = Branch "roadmap-upper"
-
--- | Where the start places the worktree of 'lowerBranch'.
-lowerTop :: FilePath
-lowerTop = "/work/.claude/worktrees/chief-roadmap-lower"
-
-newMain, lowerHead :: Sha
-newMain = Sha (Text.replicate 40 "2")
-lowerHead = Sha (Text.replicate 40 "3")
