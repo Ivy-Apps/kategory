@@ -672,6 +672,16 @@ goingOn =
             fixedAfter world code ["void", "1", "the", "wrong", "run"]
         )
     ,
+        ( "revives_mode"
+        , \code world -> do
+            _ <- chiefOf world
+            succeeds world ["chief", "autonomous", "on", "go on alone"]
+            succeeds world ["chief", "autonomous", "off", "ask me again"]
+            -- The last line is the rule that ended the mode's.
+            rule <- tshow . length <$> loggedEvents world
+            fixedAfter world code ["void", rule, "misheard"]
+        )
+    ,
         ( "nothing_to_extend"
         , \code world -> do
             _ <- driveOut world (Record ["fuel.set", "balanced"] : toSliceStep)
@@ -826,6 +836,20 @@ goingOn =
                 "AWAIT ci\nWaiting.\n"
                 ["handback", "requirement-reviewer", "--reviewer", "G1"]
         )
+    ,
+        ( "not_chiefs_run"
+        , \_ world -> do
+            brief <- briefStored world "/work" notes =<< startedRun world
+            for_ ["lower", "upper"] $ \item -> succeeds world (adding item brief)
+            -- A refused edit of the roadmap logs nothing, so its words tell it.
+            (said, fixes) <-
+                refusal
+                    world
+                    ""
+                    ["roadmap", "change", "upper", "--took-out", "lower", "rebased"]
+            said `shouldSatisfy` Text.isInfixOf "only chief's own run logs"
+            traverse_ (ranAsWritten world) (take 1 fixes)
+        )
     ]
 
 -- | The codes of 'continues' a section above runs, each with the value or worktree its fix needs.
@@ -909,6 +933,10 @@ neverReached =
     ,
         ( "not_this_round"
         , "no command raises a finding yet: k6 parses the reviewers' findings"
+        )
+    ,
+        ( "no_active_instruction"
+        , "its fix goes on only for the autonomous mode's line, whose switch refuses a seq not in force, uncoded, before the fold"
         )
     ]
 

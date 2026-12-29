@@ -7,6 +7,7 @@ module Processes.Chief.Workflows.AtWork (
 import Data.List.NonEmpty (nonEmpty)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Effectful (Eff, (:>))
+import GHC.Records (HasField)
 import Processes.Chief.Effects.Sessions (
     SessionState (..),
     Sessions,
@@ -15,7 +16,7 @@ import Processes.Chief.Effects.Sessions (
  )
 import Processes.Chief.Effects.Sessions qualified as Reach (Reach (..))
 import Processes.Chief.Logic.DeadRuns qualified as DeadRuns
-import Processes.Chief.Logic.Lineage (HeldPr (..), Lineage (..))
+import Processes.Chief.Logic.Lineage (Lineage (..))
 import Processes.Chief.Logic.Pull (
     Approvable (branch),
     Gated (..),
@@ -30,9 +31,9 @@ import Shared.Stored.StepArtifact qualified as Artifact
 
 -- | Who may be at work on each approved PR. Its sessions are asked for only when nothing else holds it up.
 ownersAtWork ::
-    (Sessions :> es) =>
+    (HasField "url" pr Artifact.Url, Sessions :> es) =>
     Runs ->
-    [((Lineage, HeldPr), Maybe Reads.Stands)] ->
+    [((owner, pr), Maybe Reads.Stands)] ->
     Eff es [(Artifact.Url, OwnerAtWork)]
 ownersAtWork runs pulls =
     sequenceA

@@ -47,6 +47,7 @@ import App.Record (
     Args (..),
     Arity (..),
     Flag (..),
+    Misuse (..),
     Option (..),
     Recordable (..),
     Recording (..),
@@ -219,6 +220,20 @@ import Processes.Handover.Api (
 import Processes.Handover.Api qualified as Handover
 import Processes.Hooks.Api (HookName, Port)
 import Processes.Hooks.Api qualified as Hooks
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    EditRefusal,
+    Fix (..),
+    InputRefusal,
+    Refused (..),
+    RoadmapStep (..),
+    TakeStop,
+    TypedEdit,
+    editRefused,
+    inputRefused,
+    notMade,
+    roadmapInfo,
+    takeRefused,
+ )
 import Processes.Steps.Api qualified as Steps
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
@@ -412,6 +427,12 @@ data Command
       -}
       ChangeGap EventRef GapChange
     | OnRun RunCommand
+    | -- | The items of the worktree's run.
+      ShowRoadmap
+    | -- | An edit of them, its flags as typed: some read only against the roadmap.
+      EditRoadmap Roadmap.TypedEdit
+    | -- | The items of this other run's roadmap, taken into the worktree's run.
+      TakeRoadmap RunId
     | -- | Answers chief writes into the root runs that asked.
       RelayAnswers Relayed
     | -- | The findings on stdin raised from this concern ('RaiseFrom').
@@ -784,6 +805,7 @@ commandInfo steps scope argv =
             , Optparse.command "epic" (fmap epicCommand <$> Task.epicInfo)
             , Optparse.command "task" (fmap taskCommand <$> Task.taskInfo)
             , Optparse.command "slice" (fmap sliceCommand <$> Task.sliceInfo)
+            , Optparse.command "roadmap" (fmap roadmapCommand <$> Roadmap.roadmapInfo)
             , Optparse.command "shard" (fmap reviewCommand <$> Review.shardInfo)
             , Optparse.command "concern" (fmap ConcernRaise <$> Review.concernInfo)
             , Optparse.command "cause" (fmap reviewCommand <$> Review.causeInfo)
@@ -1149,7 +1171,7 @@ commandInfo steps scope argv =
                 ( textOption
                     "quote"
                     "<line>"
-                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. A line of a permission of the user's in force needs no opinion, and answers any open question"
+                    "chief only: chief's own answer to one question, on proof: a line of the user's own words in chief's run, or with --file of that file, and a second-opinion agent that agreed. A line of a permission of the user's in force needs no opinion, and answers any open question. The autonomous mode's line needs none either, and answers a parked question too, and one not yet handed up that may go to the user"
                 )
             <*> optional
                 ( textOption
@@ -1207,6 +1229,12 @@ sliceCommand = \case
     Task.DropSlice slice -> OnRun (Record (Plain (OfWorkgraph (SliceDropped slice))))
     Task.MoveSlice slice move -> OnRun (Record (MovesSlice slice move))
     Task.MergedSlice slice sha -> MergeSlice slice sha
+
+roadmapCommand :: Roadmap.RoadmapStep -> Command
+roadmapCommand = \case
+    Roadmap.ListItems -> ShowRoadmap
+    Roadmap.EditItems edit -> EditRoadmap edit
+    Roadmap.TakeFrom run -> TakeRoadmap run
 
 retryCommand :: Task.Retrial -> Command
 retryCommand (Task.Retrial task retrying why) = OnRun (Retry task retrying why)
@@ -1377,12 +1405,12 @@ recordEvent scope = Optparse.hsubparser (Optparse.metavar "EVENT" <> foldMap eve
     recording r positional options =
         OnRun . Record
             <$> first (badArguments r) (r.parse (Args scope positional options))
-    badArguments r why =
-        Failure
-            BadInput
-            ("record " <> qualified r)
-            why
-            (pure (Text.strip ("state record " <> qualified r <> " " <> usageOf r)))
+    badArguments r misuse = Failure BadInput ("record " <> qualified r) why (pure fix)
+      where
+        (why, fix) = case misuse of
+            Misshaped misshaped ->
+                (misshaped, Text.strip ("state record " <> qualified r <> " " <> usageOf r))
+            LoggedBy elsewhere command -> (elsewhere, command)
     qualified r = qualifyText scope r.name
     positionals r
         | Text.null r.positional = pure []
@@ -1546,6 +1574,12 @@ data CommandRefusal
       logs it.
       -}
       LinkRefused EventRef EventRef GapCluster.LinkRefusal
+    | -- | A flag of a roadmap command that was not read. Only told.
+      RoadmapInputRefused Roadmap.InputRefusal
+    | -- | A roadmap command that made no event of its flags. Only told.
+      RoadmapEditRefused Roadmap.EditRefusal
+    | -- | A take of the roadmap of the run it names. Only told.
+      RoadmapTakeRefused RunId Roadmap.TakeStop
     deriving stock (Eq, Show)
 
 {- | The escape hatch a command is, if any: a move the run's hooks or its
@@ -1609,6 +1643,9 @@ hatchOf = \case
     Reviewers {} -> Nothing
     ConcernRaise {} -> Nothing
     MergeSlice {} -> Nothing
+    ShowRoadmap -> Nothing
+    EditRoadmap _ -> Nothing
+    TakeRoadmap _ -> Nothing
 
 -- | The hatch a @state record@ is: a worker's spawn or hand-back the hook records.
 recordingHatch :: Recording -> Maybe Hatch
@@ -1728,6 +1765,7 @@ eventHatch = \case
     Event.HandedOut {} -> Nothing
     Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
+    Event.Roadmap {} -> Nothing
 
 -- | A refusal as the log keeps it, for @next@ and @show@ to warn of.
 refusedNote :: OpenGraph -> Strictness -> Fuel -> Node -> CommandRefusal -> Note
@@ -1789,6 +1827,9 @@ explainRefusal g strict fuel at = \case
     OutsideRunTree ref caller open -> outsideRunTree ref caller open
     SqlRefused refusal -> sqlRefused refusal
     LinkRefused dup root refusal -> Gap.linkRefused dup root refusal
+    RoadmapInputRefused refusal -> roadmapFailure (Roadmap.inputRefused refusal)
+    RoadmapEditRefused refusal -> roadmapFailure (Roadmap.notMade refusal)
+    RoadmapTakeRefused from stop -> roadmapFailure (Roadmap.takeRefused from stop)
     StepRefused refusal -> Steps.explain fixes (explain g strict fuel at) refusal
   where
     fixes =
@@ -1799,6 +1840,15 @@ explainRefusal g strict fuel at = \case
             , triageAgain = triageAgain at
             , decide = decideFlag
             }
+
+-- | The library's words of a refusal, as a failure.
+roadmapFailure :: Roadmap.Refused -> Failure
+roadmapFailure refusal =
+    Failure
+        BadInput
+        refusal.what
+        refusal.why
+        (fmap (\fix -> fix.command `commented` fix.fitsWhen) refusal.fixes)
 
 -- | A hatch as the refusal names it.
 hatchText :: Hatch -> Text
@@ -2046,6 +2096,20 @@ explain g strict fuel at = \case
                    ]
             )
     TierRefused n bound tier -> Notes.tierRefused n bound tier
+    RoadmapRefused refusal -> roadmapFailure (Roadmap.editRefused refusal)
+    NotChiefsRun ->
+        refused
+            "the event"
+            "only chief's own run logs the autonomous mode and what chief did about a roadmap item"
+            goOn
+    RevivesMode n mode ->
+        refused
+            ("the void of " <> tshow n)
+            ( "the log without it puts the autonomous mode's line "
+                <> tshow mode
+                <> " back in force, and only the user's own words turn the mode on"
+            )
+            goOn
   where
     question = Ask.explainQuestion []
     records = atPlace $ \place ->
@@ -2261,6 +2325,9 @@ refusalCode =
                 NoOpenNeed {} -> "no_open_need"
                 UnknownItem {} -> "unknown_item"
                 TierRefused {} -> "tier_refused"
+                RoadmapRefused inner -> (Roadmap.editRefused inner).code
+                NotChiefsRun -> "not_chiefs_run"
+                RevivesMode {} -> "revives_mode"
             Steps.ReReviewLeft {} -> "re_review_left"
             Steps.FixSliceRefused inner -> case inner of
                 Steps.Unsliced _ grouping -> case grouping of
@@ -2292,6 +2359,9 @@ refusalCode =
             SqlError {} -> "sql_error"
             SqlUnknownName {} -> "sql_unknown_name"
         StrictHatch {} -> "strict_hatch"
+        RoadmapInputRefused inner -> (Roadmap.inputRefused inner).code
+        RoadmapEditRefused inner -> (Roadmap.notMade inner).code
+        RoadmapTakeRefused from inner -> (Roadmap.takeRefused from inner).code
         LinkRefused _ _ inner -> case inner of
             GapCluster.UnknownRoot -> "unknown_root"
             GapCluster.ClosedRoot {} -> "root_closed"

@@ -18,7 +18,7 @@ A module imports its own rank and the ranks below it, highest first here:
 | Folder | Modules | Holds |
 |---|---|---|
 | `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`, one `App.Shell.<Name>` per topic; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, steps (the rules a recorded event meets), poster, chief |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, steps (the rules a recorded event meets), poster, chief, the autonomous mode, the roadmap's commands, starts and watch |
 | `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
@@ -28,8 +28,9 @@ A module imports its own rank and the ranks below it, highest first here:
 - A fact never imports another fact, not even its `Api`.
 - `run` may import a process's `Data/Stored`, nothing else of it.
 - A process may use another by its `Api`, never in a loop: handover and
-  handbacks, then hooks, then chief. It may also read another process's
-  `Data/Stored`, only where the `Api` makes a loop or a name clash.
+  handbacks, then hooks, autonomous, roadmap-commands and roadmap-watch, then
+  chief. It may also read another process's `Data/Stored`, only where the `Api`
+  makes a loop or a name clash.
 - Outside the fact, only a process's `Data/Stored` may import its
   `Data/Stored`, and a flow its `Data/Stored/Step`.
 - Else a feature is entered only by its `Api.hs`, which only re-exports pure

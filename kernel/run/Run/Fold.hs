@@ -71,6 +71,7 @@ module Run.Fold (
     awaitedOpen,
     awaitedBy,
     leadsChildRuns,
+    leadsFleet,
     childRunsAwaited,
     inScope,
     plantedBy,
@@ -191,7 +192,11 @@ import Facts.Delivery.Api (Sing (Ready), keepsPr, shipped)
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
-import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Api (
+    Instruction (..),
+    InstructionKind (AutonomousInstruction),
+    NoteEvent (..),
+ )
 import Facts.Notes.Api qualified as Note
 import Facts.Planning.Api (
     Correction,
@@ -246,6 +251,8 @@ import Facts.Review.Api qualified as Review
 import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as ReviewerMove
 import Facts.Review.Api qualified as Verifier
+import Facts.Roadmap.Api (Writer (..), loggedBy, roadmapEventType)
+import Facts.Roadmap.Api qualified as Roadmap
 import Facts.Workgraph.Api (
     Awaited (..),
     SliceMove (..),
@@ -292,6 +299,7 @@ import Run.State (
     WorkerNode (..),
     askedAt,
     askingChildren,
+    autonomousNow,
     fanAt,
     fanIn,
     fuelOf,
@@ -500,7 +508,8 @@ unvoided logged = partition (\envelope -> Set.notMember envelope.seq voided) log
 
 {- | One more line to the log the state replays. A void is no step of the
 fold, so the log is replayed with it: it must name a line the replay keeps,
-and the log without that line must still replay.
+the log without that line must still replay, and no line of the autonomous
+mode may come back in force by it. A replay takes a logged void as it is.
 -}
 appendTo ::
     OpenGraph -> RunState -> NonEmpty Envelope -> Envelope -> Either Refusal Append
@@ -512,7 +521,9 @@ appendTo g state logged envelope
         | n `notElem` map (.seq) (fst (unvoided (NonEmpty.toList logged))) =
             Left (NotVoidable n)
         | otherwise = case replayLess (pure n) of
-            Right after -> Right (Appended after)
+            Right after -> case autonomousNow after of
+                Just mode | Just mode /= autonomousNow state -> Left (RevivesMode n mode)
+                _ -> Right (Appended after)
             Left StartGone -> Left (StartVoided n)
             Left (BreaksAt later why) ->
                 Left (VoidBreaks n why (inTheWay n [] later why))
@@ -628,6 +639,7 @@ begin g envelope = case runStart envelope.event of
                 , corrections = Map.empty
                 , tiers = Map.empty
                 , agreed = NothingAgreed
+                , roadmap = Roadmap.emptyRoadmap
                 }
 
 -- | The run an event starts: a log's first line must start one.
@@ -713,6 +725,7 @@ runStart = \case
     HandedOut _ -> Nothing
     OfEngine (Titled _) -> Nothing
     Chief _ -> Nothing
+    Roadmap _ -> Nothing
 
 -- | The outcome an event records, in its scope: none for any other event.
 outcomeOf :: Event -> Maybe (ScopePath, AnyOutcome)
@@ -797,6 +810,7 @@ outcomeOf = \case
     HandedOut _ -> Nothing
     OfEngine (Titled _) -> Nothing
     Chief _ -> Nothing
+    Roadmap _ -> Nothing
 
 {- | The logged event that answers an effect ('Eff'), its handler's input. A
 run's live command and its replay append the same event, so one handler
@@ -898,6 +912,11 @@ applyArm g state n = \case
     OfEngine (Titled _) -> Right state
     -- Logged only: a watch writes it beside the agent, so it clears no refusal the agent has yet to read.
     Chief _ -> Right state
+    Roadmap event -> case loggedBy (roadmapEventType event) of
+        AnyRun -> going (inRoadmap event)
+        ChiefsAgent -> going (ledByChief state >> inRoadmap event)
+        -- The watch writes a sighting beside the agent too: it clears no refusal and joins nothing.
+        ChiefsWatch -> ledByChief state >> inRoadmap event
     OfEngine (Started _) -> going (Left StartedTwice)
     OfEngine (Extended _) -> going (extended g state)
     OfGap event@(Gapped _) -> going (inGaps n event state)
@@ -977,7 +996,9 @@ applyArm g state n = \case
     OfWorkgraph (TaskBaseChanged ref base _ deps) ->
         going
             (epicsOf [base] state >> inTaskFan ref.task (Task.rebased ref.task base deps))
-    OfNote event@(Instructed _ _) -> going (inNotes n event state)
+    OfNote event@(Instructed instruction _) -> going $ do
+        when (instruction.kind == AutonomousInstruction) (ledByChief state)
+        inNotes n event state
     OfQuestion event@(UserNeeded _) -> going (inNeeds n event state)
     -- The user may do it after the run stopped or finished: taken in any state, as a gap's fix is.
     OfQuestion event@(UserNeededDone _ _) -> unrefused <$> inNeeds n event state
@@ -1013,6 +1034,11 @@ applyArm g state n = \case
     inSlices change =
         (\slices -> state {slices})
             <$> Bifunctor.first SliceRefused (change state.slices)
+    inRoadmap event =
+        (\roadmap -> state {roadmap})
+            <$> Bifunctor.first
+                RoadmapRefused
+                (Roadmap.decide (EventRef state.run n) event state.roadmap)
     -- A task's event goes to the fan-out that holds the task, wherever the run is ('taskHolder').
     inTaskFan task change = do
         holder <- holderOf state task
@@ -1279,6 +1305,12 @@ inReviewers ::
 inReviewers change state =
     (\reviewers -> state {reviewers})
         <$> Bifunctor.first ReviewerRefused (change state.reviewers)
+
+-- | Refuses what only chief's own run logs in any other run.
+ledByChief :: RunState -> Either Refusal ()
+ledByChief state
+    | leadsFleet state = Right ()
+    | otherwise = Left NotChiefsRun
 
 -- | The run with its notes after the event of this seq, or why it is refused.
 inNotes :: Natural -> NoteEvent -> RunState -> Either Refusal RunState
@@ -2625,6 +2657,7 @@ reviewerRefused state = \case
     HandedOut _ -> Right ()
     OfEngine (Titled _) -> Right ()
     Chief _ -> Right ()
+    Roadmap _ -> Right ()
 
 -- | The run's Fuel lets the agent, or the changed lines, skip the block.
 fuelSkips :: RunState -> PerFuel SkipWhen -> Bool
@@ -3273,6 +3306,10 @@ pickedProblems :: Picks -> Set Problem
 pickedProblems picks =
     Set.map Row picks.rows
         <> Set.map Unmet (Map.keysSet (Map.filter (== NotMet) picks.verdicts))
+
+-- | The run is chief's own.
+leadsFleet :: RunState -> Bool
+leadsFleet state = state.start.flow == Leads Fleet
 
 -- | A loop making no progress: these problems were in both of its last two rounds.
 data Stuck = Stuck {loop :: Name, same :: Set Problem}

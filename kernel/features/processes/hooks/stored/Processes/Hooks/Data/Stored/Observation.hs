@@ -41,6 +41,8 @@ module Processes.Hooks.Data.Stored.Observation (
     decisionReasonText,
     Quiet (..),
     quietText,
+    InputRepair (..),
+    FlagName (..),
 ) where
 
 import Data.Text (Text)
@@ -105,6 +107,8 @@ data Observation
       only after this repair: its id names the raise, and so its span.
       -}
       HandbackRepaired AgentRole FindingId Repair
+    | -- | A command read a flag's value in another form than it was typed.
+      InputRepaired InputRepair
     deriving stock (Eq, Show)
 
 -- | An observation's event type, as the log and @state sql@'s @events.type@ spell it.
@@ -120,6 +124,7 @@ observationType = \case
     ItemLoaded _ _ -> "item_loaded"
     HandbackRefused {} -> "handback_refused"
     HandbackRepaired {} -> "handback_repaired"
+    InputRepaired _ -> "input_repaired"
 
 -- | An observation as @state show@ lists it: one line.
 observationLine :: Observation -> Text
@@ -174,6 +179,13 @@ observationLine = \case
             <> findingIdText finding
             <> "): "
             <> repairCaseText (repairCase repair)
+    InputRepaired repair ->
+        "input repaired: "
+            <> repair.flag.flagNameText
+            <> " "
+            <> tshow repair.given
+            <> " read as "
+            <> tshow repair.readAs
   where
     agentKeyText = \case
         Main -> "main agent"
@@ -308,3 +320,15 @@ newtype Quiet = Quiet {quietSeconds :: Natural}
 -- | A quiet in whole minutes, as a line shows it: @31m@.
 quietText :: Quiet -> Text
 quietText quiet = tshow (quiet.quietSeconds `div` 60) <> "m"
+
+-- | A flag's value in the two forms: as it was typed, and as the command read it.
+data InputRepair = InputRepair
+    { flag :: FlagName
+    , given :: Text
+    , readAs :: Text
+    }
+    deriving stock (Eq, Show)
+
+-- | A flag as it is typed, its dashes too: @--tasks@.
+newtype FlagName = FlagName {flagNameText :: Text}
+    deriving stock (Eq, Show)

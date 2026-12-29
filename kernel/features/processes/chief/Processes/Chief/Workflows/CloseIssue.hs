@@ -19,7 +19,8 @@ import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Github (Gh)
 import Shared.Effects.Github qualified as Gh
 import Shared.FixLine (commented)
-import Shared.Github.Rest (ApiPath (..), RestResponse (..), RestResult (..))
+import Shared.Github.Rest (RestResponse (..), RestResult (..))
+import Shared.Github.Rest qualified as Rest (inRepo)
 import Shared.Stored.HttpStatus (HttpStatus (..))
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Words (tshow)
@@ -53,13 +54,9 @@ postReason ::
     (Error Failure :> es, Gh :> es) => CloseIssue.Closing -> Eff es ()
 postReason closing =
     Gh.restPost
-        ( ApiPath
-            ( "repos/"
-                <> Artifact.repoText closing.issue.repo
-                <> "/issues/"
-                <> tshow closing.issue.number
-                <> "/comments"
-            )
+        ( Rest.inRepo
+            closing.issue.repo
+            ("issues/" <> tshow closing.issue.number <> "/comments")
         )
         (commentBody closing.why)
         >>= \case

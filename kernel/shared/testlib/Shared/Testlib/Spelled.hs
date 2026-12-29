@@ -1,5 +1,6 @@
 -- | Values a test spells as text, parsed: a bad one is the test's bug, so it errors.
 module Shared.Testlib.Spelled (
+    text,
     requirementId,
     fromRight',
     lenient,
@@ -13,6 +14,9 @@ module Shared.Testlib.Spelled (
     run,
     absolutePath,
     uri,
+    httpStatus,
+    response,
+    responded,
     ijson,
     sliceId,
     shardId,
@@ -21,14 +25,17 @@ module Shared.Testlib.Spelled (
     listedOf,
 ) where
 
+import Data.ByteString (ByteString)
 import Data.Either (fromRight)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
+import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.Artifact (AbsPath, Uri, absPath, parseUri)
 import Shared.Stored.Codec (IJson, parseIJson)
+import Shared.Stored.HttpStatus (HttpStatus, parseHttpStatus)
 import Shared.Stored.Id (
     RunId,
     ShardId,
@@ -49,6 +56,10 @@ import Shared.Stored.StepArtifact (
     parseEpicName,
  )
 import Shared.Stored.Text (OneLine, Verbatim, parseOneLine, parseVerbatim)
+
+-- | A literal as text, where nothing else gives its type, as after @.=@.
+text :: Text -> Text
+text = id
 
 -- | @R<n>@, n from 1.
 requirementId :: Natural -> RequirementId
@@ -133,6 +144,18 @@ ijson raw =
 -- | A URL the test spells, which must be an absolute URI.
 uri :: Text -> Uri
 uri = spelled "not a URI" parseUri
+
+-- | A status code the test spells, which must be one of HTTP.
+httpStatus :: Natural -> HttpStatus
+httpStatus = spelled "not an HTTP status" parseHttpStatus
+
+-- | GitHub's response with this status, these headers and this body.
+response :: Natural -> [(Text, Text)] -> ByteString -> RestResponse
+response status fields = RestResponse (httpStatus status) (headers fields)
+
+-- | What a call gives when GitHub answers it with this 'response'.
+responded :: Natural -> [(Text, Text)] -> ByteString -> RestResult
+responded status fields = Responded . response status fields
 
 run :: RunId
 run = runId "r7f2"

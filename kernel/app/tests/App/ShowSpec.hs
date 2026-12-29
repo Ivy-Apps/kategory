@@ -60,6 +60,8 @@ import Processes.Handover.Api (Tokens (..))
 import Processes.Hooks.Api (
     Begin (..),
     ErrorKind (..),
+    FlagName (..),
+    InputRepair (..),
     LeadSkill (..),
     Observation (..),
     SessionEndReason (..),
@@ -288,6 +290,14 @@ spec = describe "the texts that need no run" $ do
             shown steps events
                 `shouldSatisfy` Text.isInfixOf
                     "observed:\n  2 hand-back repaired (blockers-reviewer, 1.blockers.4): exposure_unread\n  3 hand-back repaired (verifier, 1.blockers.4): verdict_reread\n"
+
+        it "lists a repaired input on one line, its line breaks escaped" $ do
+            let repaired =
+                    Observed . InputRepaired $
+                        InputRepair {flag = FlagName "--tasks", given = "t1,\nt2", readAs = "t1,t2"}
+            shown steps [fuelSet Balanced, repaired]
+                `shouldSatisfy` Text.isInfixOf
+                    "observed:\n  2 input repaired: --tasks \"t1,\\nt2\" read as \"t1,t2\"\n"
 
         it "lists no labels when no line carries one" $
             shown

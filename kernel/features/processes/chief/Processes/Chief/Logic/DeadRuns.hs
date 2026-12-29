@@ -7,6 +7,7 @@ module Processes.Chief.Logic.DeadRuns (
     DeadRun (named, session),
     deadRuns,
     leading,
+    leadSessions,
     leadsToTell,
     graceText,
 
@@ -112,7 +113,7 @@ leading :: NonEmpty Envelope -> [LiveSession] -> [LiveSession]
 leading logged = filter ((`elem` leadSessions logged) . (.id))
 
 {- | The sessions that may lead the log's run, oldest first: the one that bound
-it last, and each that started in it since.
+it last, and each that started in it since. None when no session bound it.
 -}
 leadSessions :: NonEmpty Envelope -> [SessionId]
 leadSessions logged =

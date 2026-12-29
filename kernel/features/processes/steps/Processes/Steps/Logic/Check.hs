@@ -306,6 +306,7 @@ ownersRefusal state = \case
     Event.HandedOut {} -> Nothing
     Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
+    Event.Roadmap {} -> Nothing
 
 {- | The causes the step's end @done@ leaves with no owner among @planted@,
 and each planted slot on a lane they name, with the shards it reads.
@@ -440,6 +441,7 @@ outsidePlanStep absent state = \case
     Event.HandedOut {} -> Nothing
     Event.OfEngine Event.Titled {} -> Nothing
     Event.Chief {} -> Nothing
+    Event.Roadmap {} -> Nothing
   where
     atPlan = atStepOf reviewPlanDone state.at
     outside = if atPlan then Nothing else Just ShardOutsidePlan

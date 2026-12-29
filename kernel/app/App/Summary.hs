@@ -231,6 +231,7 @@ agentRows run kept =
         OfRequirement _ -> Nothing
         OfReview _ -> Nothing
         OfWorkgraph _ -> Nothing
+        Roadmap _ -> Nothing
         Took _ _ -> Nothing
         HandedOver _ -> Nothing
         Observed _ -> Nothing

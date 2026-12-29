@@ -64,6 +64,7 @@ import Facts.Questions.Api (
  )
 import Facts.Requirements.Api (RequirementEvent (..), requirementEventType)
 import Facts.Review.Api (ReviewEvent (..), reviewEventType)
+import Facts.Roadmap.Api (RoadmapEvent, roadmapEventType, roadmapEventTypeText)
 import Facts.Workgraph.Api (
     WorkgraphEvent (..),
     workgraphEventType,
@@ -139,6 +140,8 @@ data Event
       HandedOut Handout
     | -- | What chief's run logs of its inbox: the fold takes it as a no-op ("Processes.Chief.Data.Stored.Event").
       Chief ChiefEvent
+    | -- | What the run logs of its roadmap ("Facts.Roadmap.Api").
+      Roadmap RoadmapEvent
     deriving stock (Eq, Show)
 
 -- | An event's type, as the log names it.
@@ -158,6 +161,7 @@ eventType = \case
     SelfResumed step -> selfResumeType step
     HandedOut handout -> handoutType handout
     Chief event -> chiefEventType event
+    Roadmap event -> roadmapEventTypeText (roadmapEventType event)
 
 -- | The event a step's outcome appends, at a step in no scope.
 stepTook :: (KnownLayer k) => Outcome (s :: k) l -> Event
@@ -254,6 +258,7 @@ labelsOf = \case
     SelfResumed _ -> mempty
     HandedOut _ -> mempty
     Chief _ -> mempty
+    Roadmap _ -> mempty
 
 -- | Whether the event is what the harness saw ('Observed'): it changes nothing the run knows.
 isObservation :: Event -> Bool
@@ -338,6 +343,7 @@ isObservation = \case
     SelfResumed {} -> False
     HandedOut {} -> False
     Chief {} -> False
+    Roadmap {} -> False
 
 -- | The artifacts these lines log, each with its seq.
 artifactsOf :: (Foldable t) => t Envelope -> [(Natural, Artifact)]

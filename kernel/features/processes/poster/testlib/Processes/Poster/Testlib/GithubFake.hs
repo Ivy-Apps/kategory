@@ -47,7 +47,7 @@ import Data.Functor (($>))
 import Data.List (unfoldr)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (
@@ -74,10 +74,10 @@ import Shared.Github.Rest (
     RestResult (..),
     headers,
  )
-import Shared.Stored.HttpStatus (HttpStatus, parseHttpStatus)
 import Shared.Stored.Login (Login (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Github (reinterpretingGh)
+import Shared.Testlib.Spelled (httpStatus)
 
 -- | The pull request: the lines its diff touches, and what was posted on it, oldest first.
 data PullRequest = PullRequest
@@ -463,12 +463,7 @@ nextId = (+ 1) . maximum . (0 :)
 -- * Responses
 
 response :: Natural -> [(Text, Text)] -> Value -> RestResponse
-response code fields json = RestResponse (statusOf code) (headers fields) (LBS.toStrict (encode json))
-
--- | The fake answers only with literal statuses, all valid.
-statusOf :: Natural -> HttpStatus
-statusOf code =
-    fromMaybe (error ("not an HTTP status: " <> show code)) (parseHttpStatus code)
+response code fields json = RestResponse (httpStatus code) (headers fields) (LBS.toStrict (encode json))
 
 -- | What a list prints: every item, in pages of 100, an empty list one empty page.
 slurped :: [Value] -> ByteString

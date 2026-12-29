@@ -63,6 +63,7 @@ import Facts.Notes.Api (NoteEvent (..))
 import Facts.Questions.Api (Decider (..), QuestionEvent (..))
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
+import Facts.Roadmap.Api (Writer (..), loggedBy, roadmapEventType)
 import Facts.Workgraph.Api (
     Epic,
     TaskState (..),
@@ -697,6 +698,11 @@ showsOf = \case
         -- A watch prints while its chief is at rest.
         ItemsShown _ -> Observes
         Acted _ -> Elsewhere
+    Roadmap event -> case loggedBy (roadmapEventType event) of
+        AnyRun -> Moves
+        ChiefsAgent -> Elsewhere
+        -- The watch logs while its chief is at rest.
+        ChiefsWatch -> Observes
     OfGap (Gapped _) -> Moves
     OfGap (GapMoved _ _) -> Elsewhere
     OfGap (GapSourced _ _) -> Elsewhere
