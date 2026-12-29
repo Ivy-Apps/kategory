@@ -74,7 +74,8 @@ Change the roadmap, or add facts to a prompt, when that moves the work.
 
 ## Merge a roadmap PR
 
-Merge first. Stacking is the fallback. Merge when all of this holds:
+Merge first. Stacking is the fallback. An item that prints `chief merge` still
+needs this check. Merge when all of this holds:
 
 - the user approved it on GitHub
 - its checks are green and its engineer's review is done
@@ -138,10 +139,11 @@ out `seen`: the tell hides the item, and it comes back if nothing happens.
 - **Only the user can reopen its run:** leave the run closed. Start a fresh agent
   on the item.
 - **Its starts ran out, or its PR was closed:** the kernel shows the item as
-  failed, and the watch wakes you with it. You cannot retry it yet: park it as
-  failed, so it stays quiet.
+  failed, and the watch wakes you with it. If what stopped it has not changed,
+  park it as failed, so it stays quiet.
 - **Failed:** look at these after each merge or deploy. What stopped one has
-  changed: `chief roadmap retry <item> --changed "<what>"`, then start it.
+  changed: `chief roadmap retry <item> --changed "<what>"`, then do what
+  `state next` prints for it.
 - **Needs the user:** it stays parked until they say the step is done. Then
   `chief roadmap retry <item> --user-did '<their words>'`. A deploy item: look at
   the result before you deploy again. It is live: log only that.

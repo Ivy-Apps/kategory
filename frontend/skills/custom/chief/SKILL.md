@@ -49,13 +49,13 @@ again.
 |---|---|
 | you answer or confirm a plan by yourself, an odd line of `chief answer` | `${CLAUDE_SKILL_DIR}/references/answers.md` |
 | each launch or round, new work for a running agent | `${CLAUDE_SKILL_DIR}/references/launch.md` |
-| an approval `with words` or with an edit first, a merge that fails, a blocked PR, a refused archive, a red main, whom a merge affects | `${CLAUDE_SKILL_DIR}/references/pull-requests.md` |
+| an approval `with words` or with an edit first, a roadmap item to merge, a merge that fails, a blocked PR, a refused archive, a red main, whom a merge affects | `${CLAUDE_SKILL_DIR}/references/pull-requests.md` |
 | a PR to show for review | `~/.claude/skills/presenting/SKILL.md` |
 | a message that does not arrive, an agent to stop, a restart or a reboot, many sessions gone at once | `${CLAUDE_SKILL_DIR}/references/agents.md` |
 | what each run is about, one agent in depth, a remark you cannot place | `${CLAUDE_SKILL_DIR}/references/state.md` |
 | a handover, a hub ended by mistake | `${CLAUDE_SKILL_DIR}/references/handover.md` |
 | triage, closing issues | `${CLAUDE_SKILL_DIR}/references/triage.md` |
-| `state next` says `mode: autonomous`, or the user switches that mode | `${CLAUDE_SKILL_DIR}/references/autonomous.md` |
+| `state next` says `mode: autonomous`, the user switches that mode, a roadmap item is parked (Stuck and parked) | `${CLAUDE_SKILL_DIR}/references/autonomous.md` |
 
 ## At a wake
 
@@ -68,9 +68,9 @@ In this order, in few turns:
 3. The user is needed: notify once.
 4. `chief seen <handle>` for each item you are about to show. Any other item not
    settled this turn: `chief take <handle>`. An item that says
-   `a roadmap item waits for you` needs neither: do what it prints. You cannot:
-   `chief roadmap park <item> --failed "<why>"`, or `--needs-user "<step>"` for
-   a step only the user can do.
+   `a roadmap item waits for you` needs neither: do what it prints. If you
+   cannot do it now, park it: `chief roadmap park <item> --failed "<why>"`, or
+   `--needs-user "<step>"` for a step only the user can do.
 5. Start `chief watch` only when none runs, alone in a Bash call with
    `run_in_background: true, timeout: 7200000` and no `&`.
 6. Write your final text.
@@ -167,6 +167,7 @@ Reply like: `K52 A`
   fill it from the body's facts, never the diff. Name what is missing.
 - **An approved PR:** the approval is the go: `chief merge <url>`. `with words`:
   read them first. A change they ask for goes to the agent, and nothing merges.
+  On a roadmap item also run `chief roadmap leave-open <item> "<why>"`.
 - **A PR its agent must fix:** send the fact with the command the item prints. A
   conflict takes the Both sides line. The user's words on a PR: answer them there.
   Red or conflicting, but approved (`gh pr view <url> --json latestReviews`): say

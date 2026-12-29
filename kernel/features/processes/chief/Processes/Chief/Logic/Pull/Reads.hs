@@ -27,6 +27,7 @@ module Processes.Chief.Logic.Pull.Reads (
     ancestryTold,
 
     -- * Who may be at work
+    holdersOf,
     holdInLogs,
     leadsOf,
     UnreadRoot (run, leads),

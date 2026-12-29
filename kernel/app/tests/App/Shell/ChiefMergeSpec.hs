@@ -13,7 +13,12 @@ import Data.Text qualified as Text
 import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Facts.Notes.Api (NoteEvent (Noted))
-import Facts.Roadmap.Testlib.Fixtures (upper)
+import Facts.Roadmap.Api (
+    RoadmapEvent (ItemDropped, ItemPrSet, PrSeen),
+    Seen (SeenUnmerged),
+    UnmergedPr (Closed),
+ )
+import Facts.Roadmap.Testlib.Fixtures (added, failed, lower, needsUser, upper)
 import Hedgehog (PropertyT, cover, evalIO, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -30,6 +35,7 @@ import Processes.Chief.Effects.Sessions (SessionState (..))
 import Processes.Chief.Logic.Pull hiding (PullState (..))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (
+    approvable,
     approval,
     approvedSha,
     approver,
@@ -38,6 +44,7 @@ import Processes.Chief.Testlib.PullGen (
     check,
     genApprovable,
     mainSha,
+    pull,
     repo,
     says,
  )
@@ -48,7 +55,7 @@ import Run.Event (
 import Shared.Effects.Clock (Clock, sleep)
 import Shared.Effects.Git (DiffShape (..), Reapply (..))
 import Shared.Effects.Github (Gh (..))
-import Shared.Stored.Id (SessionId (..))
+import Shared.Stored.Id (SessionId (..), runIdText)
 import Shared.Stored.MergedTree (Merged (Clean), TreeId (..))
 import Shared.Stored.MergedTree qualified as Tree
 import Shared.Stored.StepArtifact (
@@ -194,7 +201,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
                 merged' <- isMerged world
                 (ran.code, merged') `shouldBe` (2, False)
-                ran `complainsOf` "no run holds it handed over"
+                ran `complainsOf` noRunHoldsIt
 
         it "of an approved PR while an agent launched on its branch shows no run yet" $ \world -> do
             approvedAsIs world
@@ -302,6 +309,99 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
         approvedAsIs world
         roadmapLogs world (upperOnLower (inRepo 3))
         mergeOutcome world [] `shouldReturn` (0, True)
+
+    describe "a PR that no run holds" $ do
+        it "merges once an item of chief's roadmap has it, logged with that item" $ \world -> do
+            unheld world ofLower
+
+            mergeOutcome world [] `shouldReturn` (0, True)
+            deeds world
+                `shouldReturn` [ mergedAt
+                                    approvedSha
+                                    MergeRecord
+                                        { approved = approvedSha
+                                        , mergedAs = AsItem lower
+                                        , mode = WithUser
+                                        }
+                               ]
+
+        for_
+            [ ("a draft", onPull InDraft, "it reads as draft")
+            , ("not approved", onOpen (\o -> o {opinions = []}), "it reads as ready")
+            , ("red", onOpen (blocked [check "ci-ok" Failed]), "it reads as red")
+            ]
+            $ \(name, changed', why) -> it ("is refused while it is " <> name) $ \world -> do
+                unheld world ofLower
+                change world changed'
+                refusedFor world [why]
+
+        for_
+            [ ("chief, for a step of the user", needsUser, "--user-did \"<answer>\"")
+            , ("chief, as failed", failed, "--changed \"<why>\"")
+            ,
+                ( "its close, though GitHub shows it open again"
+                , PrSeen lower (inRepo 1) approvedSha (SeenUnmerged Closed)
+                , "--changed \"<why>\""
+                )
+            ]
+            $ \(name, parked, flag) -> it ("is refused while its item is parked by " <> name) $ \world -> do
+                unheld world (ofLower <> [parked])
+                refusedFor
+                    world
+                    ["its roadmap item lower is parked", "fix: chief roadmap retry lower " <> flag]
+
+        for_
+            [ ("its item was dropped", ofLower <> [ItemDropped lower])
+            , ("no item has it", upperOnLower (inRepo 3))
+            ]
+            $ \(name, events) -> it ("is refused as " <> name) $ \world -> do
+                unheld world events
+                refusedFor world [noRunHoldsIt]
+
+        it "waits for the lower item, then for its final head" $ \world -> do
+            unheld world (upperOnLower (inRepo 1))
+            refusedFor world ["it merges after lower, not merged yet"]
+
+            roadmapLogs world [lowerMerged]
+            modifyIORef' world $ \w ->
+                w
+                    { originShas = [approvedSha, lowerHead]
+                    , mergeBases = [((approvedSha, Branch (shaText lowerHead)), mainSha)]
+                    }
+            refusedFor world ["its branch lacks the final head of lower"]
+
+        it "is refused while an agent launched on its branch shows no run yet" $ \world -> do
+            unheld world ofLower
+            launchedOnto world "o/r" "fix/a"
+            modifyIORef' world $ \w -> w {sessions = [(SessionId "s9", AtWork "busy")]}
+            refusedFor world ["someone is at work"]
+
+        it "is refused while a run goes on whose child run does not read" $ \world -> do
+            unheld world ofLower
+            inOtherRun world $ do
+                parent <- otherRun world
+                _ <- untaskedChild world (runIdText parent)
+                editLogIn world "/child" appendUnread
+            refusedFor world ["which may hold it, does not read"]
+
+    describe "a PR of an item that a run does hold" $ do
+        for_
+            [ ("at work on it", \world -> taskMoved world [["ci", prUrl]])
+            ,
+                ( "having set it aside"
+                , \world -> taskMoved world [["review", prUrl], ["parked", "later", "--pr", prUrl]]
+                )
+            ,
+                ( "which another agent started"
+                , \world ->
+                    inRunWith world ["--child"] "/other" otherNotes . const $
+                        succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
+                )
+            ]
+            $ \(name, holds) -> it ("is refused, the run " <> name) $ \world -> do
+                unheld world ofLower
+                holds world
+                refusedFor world [noRunHoldsIt]
 
     describe "logs why the merge was right" $ do
         for_
@@ -430,6 +530,33 @@ mergesAsWatched approvedWorld = do
 -- | 'handedOver', the PR's head being the very commit approved.
 approvedAsIs :: IORef World -> IO ()
 approvedAsIs world = handedOver world *> change world (onHead approvedSha)
+
+-- | Chief's roadmap of these events, in a worktree of the approved PR's repository, and no run that holds it.
+unheld :: IORef World -> [RoadmapEvent] -> IO ()
+unheld world events = do
+    withOrigin world "https://github.com/o/r.git"
+    _ <- chiefOf world
+    approverSet world
+    change
+        world
+        (\hub -> hub {pulls = Map.singleton 1 (pull (UpForMerge approvable))})
+    change world (onHead approvedSha)
+    roadmapLogs world events
+
+-- | The lower item, with the PR.
+ofLower :: [RoadmapEvent]
+ofLower = [added, ItemPrSet lower (inRepo 1)]
+
+-- | A merge now is refused, saying each of these, and merges nothing.
+refusedFor :: IORef World -> [Text] -> IO ()
+refusedFor world said = do
+    ran <- merge world []
+    merged' <- isMerged world
+    (ran.code, merged') `shouldBe` (2, False)
+    for_ said (ran `complainsOf`)
+
+noRunHoldsIt :: Text
+noRunHoldsIt = "no run holds it handed over"
 
 -- | 'approvedHere', the PR being the upper item's, built on the open one of the lower item.
 stackedOnLower :: IORef World -> IO ()

@@ -577,6 +577,8 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     listLines,
     nextStepOf,
     parksRefused,
+    retryText,
+    stoppedText,
     takeEvents,
     takeOfOwnRun,
     takeRefused,
@@ -5025,29 +5027,32 @@ loggedOr inWords stamp run events = case commit stamp run events of
     Right (written, after) -> (map (.envelope) written, Right (written, after))
 
 {- | @state chief merge@: merge the PR at the head this call read, if it reads
-as approved then ('ChiefMerge.verdict') and the roadmap does not hold it. A
-change since the approval is written to a file first, for chief to judge.
+as approved then ('ChiefMerge.verdict') and the roadmap does not hold it. A run
+of the user's handed it over, or an item of chief's roadmap where no run holds
+it. A change since the approval is written to a file first, for chief to judge.
 -}
 chiefMerge ::
     (Shell es) => PrAddress -> Maybe Judged -> Eff es (Either Failure Text)
 chiefMerge pr judged = runErrorNoCallStack $ do
     runs <- orStop =<< foldedRuns Nothing
-    held <-
-        maybe (throwError notHandedOver) pure
-            . find ((== prKey url) . prKey . (.url) . snd)
-            . Waiting.usersPrs
-            . membersOf
-            $ runs
-    case (snd held).claim of
-        PrMerged -> mergeBy ChiefMerge.verdictOnceLogged runs held
-        PrReady -> mergeBy (ChiefMerge.verdict judged) runs held
-        PrWorking -> throwError notHandedOver
-        PrSetAside -> throwError notHandedOver
+    let held =
+            find ((== prKey url) . prKey . (.url) . snd)
+                . Waiting.usersPrs
+                . membersOf
+                $ runs
+    case held of
+        Just (root, byRun) ->
+            let handed = HandedPr (ByRun root) byRun.url
+             in case byRun.claim of
+                    PrMerged -> mergeBy ChiefMerge.verdictOnceLogged runs handed
+                    PrReady -> mergeBy (ChiefMerge.verdict judged) runs handed
+                    PrWorking -> throwError (notHandedOver url)
+                    PrSetAside -> throwError (notHandedOver url)
+        Nothing -> mergeBy (ChiefMerge.verdict judged) runs =<< handedOverByItem pr runs
   where
     url = Artifact.prUrl pr
-    notHandedOver = mergeRefused url "no run holds it handed over"
-    mergeBy verdict runs held = do
-        now' <- heldPullNow url runs held
+    mergeBy verdict runs handed = do
+        now' <- handedPullNow url runs handed
         case verdict (foundIn now') of
             ChiefMerge.Refuse why -> throwError . mergeRefused url . mergeRefusedText $ why
             ChiefMerge.AlreadyMerged head' -> pure (mergedLine url head')
@@ -5067,10 +5072,64 @@ chiefMerge pr judged = runErrorNoCallStack $ do
                 mergeNow
                     url
                     runs
-                    held
+                    handed
                     mergeable
                     (mergeRecord mergeable.commits.approved item (State.autonomousNow chief))
-                    (foldMap (Inbox.pullKeys . (.read)) now'.pulls)
+                    (itemsShowing handed (foundIn now'))
+
+-- | A PR that waits for chief's merge, and what handed it over.
+data HandedPr = HandedPr {by :: HandedBy, url :: Artifact.Url}
+
+data HandedBy
+    = ByRun Lineage
+    | -- | A live item of chief's roadmap, of a PR that no run holds.
+      ByItem
+
+-- | The watch's items of the PR. The roadmap's own events settle those of an item.
+itemsShowing :: HandedPr -> Found -> [ItemKey]
+itemsShowing handed found = case handed.by of
+    ByRun root -> Inbox.pullKeys (PullRead root handed.url found)
+    ByItem -> []
+
+{- | The PR as its live item on chief's roadmap hands it over. Refused when any
+run holds it, whoever started that one, or may hold it unread, and while the
+item is parked, by chief or by what its log tells. Merged already, no park of its
+deploy matters.
+-}
+handedOverByItem ::
+    (Error Failure :> es, Shell es) => PrAddress -> Runs -> Eff es HandedPr
+handedOverByItem pr runs = do
+    item <-
+        maybe (throwError (notHandedOver url)) pure $
+            Monad.guard (null (Reads.holdersOf members url))
+                *> Roadmap.itemOfPr pr runs.roadmap
+    for_ (ChiefStart.mayHold pr [root | Read root <- members]) $ \(root, child) ->
+        throwError . mergeRefused url $
+            "run "
+                <> runIdText root
+                <> " is not over, and its child run "
+                <> runIdText child
+                <> ", which may hold it, does not read"
+    ended <- Roadmap.endedStarts <$> startSessions runs.roadmap
+    for_ (stoppedBeforeMerge ended item) $ \stopped ->
+        throwError . mergeRefusedWith (Roadmap.retryText item stopped) url $
+            "its roadmap item "
+                <> Roadmap.itemIdText item
+                <> " is parked ("
+                <> Roadmap.stoppedText stopped
+                <> ")"
+    pure (HandedPr ByItem url)
+  where
+    url = Artifact.prUrl pr
+    members = membersOf runs
+    stoppedBeforeMerge ended item =
+        [ stopped
+        | Roadmap.Unmerged _ <- [Roadmap.progressOf runs.roadmap item]
+        , Just (Roadmap.Parked stopped) <- [Roadmap.standing ended runs.roadmap item]
+        ]
+
+notHandedOver :: Artifact.Url -> Failure
+notHandedOver url = mergeRefused url "no run holds it handed over"
 
 -- | Why the merge is right: the head approved, the PR's item if it has one, and the mode's line if it is on.
 mergeRecord ::
@@ -5133,14 +5192,14 @@ mergeNow ::
     (Error Failure :> es, Shell es) =>
     Artifact.Url ->
     Runs ->
-    (Lineage, HeldPr) ->
+    HandedPr ->
     Mergeable ->
     ChiefEvent.MergeRecord ->
     [ItemKey] ->
     Eff es Text
-mergeNow url runs held mergeable why approved = do
-    gh <- Gh.prMerge (snd held).url head'
-    after' <- heldPullNow url runs held
+mergeNow url runs handed mergeable why approved = do
+    gh <- Gh.prMerge handed.url head'
+    after' <- handedPullNow url runs handed
     case ChiefMerge.landed head' (foundIn after') of
         ChiefMerge.Landed ->
             (wordsText mergeable.words <> mergedLine url head')
@@ -5158,17 +5217,17 @@ mergeNow url runs held mergeable why approved = do
   where
     head' = mergeable.commits.head
 
--- | Where the held PR stands on GitHub now, or the failure that it did not tell.
-heldPullNow ::
+-- | Where the PR handed over stands on GitHub now, or the failure that it did not tell.
+handedPullNow ::
     (Error Failure :> es, Shell es) =>
-    Artifact.Url -> Runs -> (Lineage, HeldPr) -> Eff es (Reads.Replied PullNow)
-heldPullNow url runs held =
+    Artifact.Url -> Runs -> HandedPr -> Eff es (Reads.Replied Found)
+handedPullNow url runs handed =
     orStop
         . Bifunctor.first (mergeFailed url . ("GitHub did not tell where it stands: " <>))
-        =<< readPulls runs [held]
+        =<< readPull runs handed
 
-foundIn :: Reads.Replied PullNow -> Found
-foundIn = maybe NotFound (.read.found) . listToMaybe . (.pulls)
+foundIn :: Reads.Replied Found -> Found
+foundIn = fromMaybe NotFound . listToMaybe . (.pulls)
 
 mergedLine :: Artifact.Url -> Artifact.Sha -> Text
 mergedLine url head' = "merged " <> Artifact.urlText url <> " " <> Artifact.shaText head' <> "\n"
@@ -5738,16 +5797,17 @@ foldedRuns before = do
             Left _ -> UnreadableRoot . Reads.unreadRoot run <$> Log.rows run
             Right root -> pure (ReadRoot root)
 
--- | Where these PRs stand now, or which repository GitHub did not answer for and why.
-readPulls ::
+-- | Where this PR stands now, or why GitHub did not answer for its repository.
+readPull ::
     (Environment :> es, Gh :> es, RoFileSystem :> es, Sessions :> es) =>
-    Runs -> [(Lineage, HeldPr)] -> Eff es (Either Text (Reads.Replied PullNow))
-readPulls runs prs = do
+    Runs -> HandedPr -> Eff es (Either Text (Reads.Replied Found))
+readPull runs handed = do
     named <- approverNamed
     replies <- runErrorNoCallStack (traverse (uncurry asked) (Reads.pullsAsked prs))
     for (Reads.replied named prs <$> replies) $ \told ->
-        (<$> told) . settledBy <$> ownersAtWork runs told.pulls
+        (<$> told) . foundBy <$> ownersAtWork runs told.pulls
   where
+    prs = [(handed.by, handed)]
     asked repo query =
         fmap (repo,)
             . orStop
@@ -5759,12 +5819,20 @@ settledBy ::
     [(Artifact.Url, OwnerAtWork)] ->
     ((Lineage, HeldPr), Maybe Reads.Stands) ->
     PullNow
-settledBy atWork ((owner, pr), stands) = case stands of
-    Nothing -> PullNow (PullRead owner pr.url NotFound) Nothing
-    Just found ->
-        PullNow
-            (PullRead owner pr.url (Found found.head (stateBy atWork pr.url found.gated)))
-            found.awaited
+settledBy atWork pull@((owner, pr), stands) =
+    PullNow (PullRead owner pr.url (foundBy atWork pull)) ((.awaited) =<< stands)
+
+-- | What GitHub shows of the PR, given who may be at work on each approved one.
+foundBy ::
+    (HasField "url" pr Artifact.Url) =>
+    [(Artifact.Url, OwnerAtWork)] ->
+    ((owner, pr), Maybe Reads.Stands) ->
+    Found
+foundBy atWork ((_, pr), stands) =
+    maybe
+        NotFound
+        (\found -> Found found.head (stateBy atWork pr.url found.gated))
+        stands
 
 -- | How far this PR's gates let it, given who may be at work on each approved one.
 stateBy :: [(Artifact.Url, OwnerAtWork)] -> Artifact.Url -> Gated -> PullState
