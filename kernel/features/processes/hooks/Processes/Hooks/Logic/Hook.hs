@@ -42,49 +42,20 @@ spawn or question is ignored, but a hand-back, which only a subagent makes. A ch
 @state@'s to record in its parent's run, so the hook leaves it be.
 -}
 module Processes.Hooks.Logic.Hook (
-    HookName (..),
-    hookName,
-    hookPurpose,
-    HookEvent (..),
-    Call (..),
-    Caller (..),
-    callOf,
-    ToolCallId (..),
-    Origin (..),
-    Earlier (..),
-    Spawn (..),
-    Agent (..),
-    Tool (..),
-    StartSource (..),
-    Opened (..),
     sessionOf,
     initSession,
     awaitsTakeOver,
-    parseHookEvent,
-    Job (..),
-    Want (..),
-    Called (..),
-    Bind (..),
-    Begin (..),
-    End (..),
-    Send (..),
-    Requests (..),
-    LeadSkill (..),
-    Typed (..),
     typedOf,
     leadSkill,
     leadSkillName,
     flowSkill,
     resumePrompt,
-    Gate (..),
     wants,
     keyOf,
     spawnedBegin,
     Delivery (..),
     delivery,
     wantRun,
-    aboutRun,
-    aboutKnown,
     silent,
     offAdvice,
     followedAt,
@@ -125,33 +96,13 @@ module Processes.Hooks.Logic.Hook (
     restartOf,
     drainOf,
     loggedAlready,
-    Reply (..),
-    replyOf,
-    toldOf,
-    encodeReply,
 ) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (guard, mfilter)
-import Data.Aeson (
-    Object,
-    Value (..),
-    eitherDecode,
-    encode,
-    object,
-    withObject,
-    (.:),
-    (.:?),
-    (.=),
- )
-import Data.Aeson.Key qualified as Key
-import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
-import Data.ByteString.Lazy qualified as LBS
-import Data.Either (partitionEithers)
 import Data.Foldable qualified as Foldable
-import Data.List (find, genericLength)
+import Data.List (find)
 import Data.List.NonEmpty (NonEmpty, nonEmpty, toList)
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Set qualified as Set
@@ -177,31 +128,22 @@ import Engine.Graph.Step (
     stepName,
  )
 import Engine.Plan.Work (Kind (..))
-import Engine.Run.Codec (modelOf, responseModelOf)
 import Engine.Run.Stored.Event (EngineEvent (Restarted), Session (..))
 import Engine.Run.Stored.Span (
     Checkout,
     Harness,
-    Model (..),
-    Provider (..),
-    Response (..),
+    Model,
     SpanOrigin (..),
     SpanStart (..),
-    namedModel,
-    noTokens,
-    parseHarness,
  )
 import Facts.Delivery.Api (Readiness (..))
 import Facts.Planning.Api qualified as Gather
 import Facts.Planning.Api qualified as Ticket
 import Facts.Review.Api qualified as Roles
-import Facts.Usage.Api (Reported (..))
-import Facts.Usage.Api qualified as Usage
 import Facts.Workgraph.Api (Outcome (DraftDone))
 import Facts.Workgraph.Api qualified as Build
 import Facts.Workgraph.Api qualified as Fan
 import Facts.Workgraph.Logic.Slice qualified as Slice
-import GHC.Records (HasField (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (Recipient (..))
 import Processes.Handbacks.Data.Stored.Refusal (
@@ -213,20 +155,42 @@ import Processes.Handover.Api (
     AtWork (..),
     Drain (..),
     SelfResume,
-    Tokens (..),
     childLeadTasks,
     selfResumeType,
  )
-import Processes.Hooks.Data.Stored.Codec (watchdogWaitOf)
+import Processes.Hooks.Data.Derived.Call (
+    Agent (..),
+    Call (..),
+    Earlier (..),
+    Opened (..),
+    Tool (..),
+    ToolCallId (..),
+ )
+import Processes.Hooks.Data.Derived.Event (
+    Fields,
+    HookEvent (..),
+    ToolOutput (..),
+    eventName,
+    textAt,
+ )
+import Processes.Hooks.Data.Derived.HookName (HookName (..), hookName)
+import Processes.Hooks.Data.Derived.Job (
+    Begin (..),
+    Bind (..),
+    Called (..),
+    End (..),
+    Gate (..),
+    Job (..),
+    LeadSkill (..),
+    Send (..),
+    Spawn (..),
+    Typed (..),
+    Want (..),
+ )
 import Processes.Hooks.Data.Stored.Observation (
-    ErrorKind,
     Observation (HandbackRefused),
-    SessionEndReason (..),
-    WatchdogWait,
-    errorKindText,
     observationLine,
     observationType,
-    sessionEndReasonText,
  )
 import Processes.Hooks.Logic.Binding (Slot, SpanLink (..), bindingIn)
 import Run.Catalog (AnyOutcome (..), AnyStep (..), Layer (..))
@@ -242,8 +206,7 @@ import Run.Fold (Open (..), forks, leadsChildRuns, ledger, unvoided)
 import Run.Role (drawnOutcomes, leads)
 import Run.State (RunState (..), Worker (..), over)
 import Run.Table (Steps, agentRoles, checker, familyOf, stepsRunBy)
-import Shared.Stored.Artifact (AbsPath, absPath)
-import Shared.Stored.Codec (ijsonNatural)
+import Shared.Stored.Artifact (absPath)
 import Shared.Stored.FlowName (LedFlow (..))
 import Shared.Stored.Id (
     AgentId (..),
@@ -252,203 +215,15 @@ import Shared.Stored.Id (
     SessionId,
     SpanId (..),
     digestOf,
-    parseSessionId,
     runIdText,
     sessionText,
  )
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (Branch, DraftPr (..))
-import Shared.Stored.Text (OneLine, Verbatim, oneLineText, parseVerbatim)
-import Shared.Stored.Trigger (StartSource (..), Trigger (..), startSourceName)
+import Shared.Stored.Text (OneLine, oneLineText, parseVerbatim)
+import Shared.Stored.Trigger (StartSource (..), Trigger (..))
 import Shared.Stored.Words (tshow)
 import System.FilePath (normalise, (</>))
-
-data HookName
-    = ResumeHook
-    | SpawnHook
-    | HandbackHook
-    | BindHook
-    | RouteHook
-    | BeginHook
-    | StopHook
-    | SentHook
-    | ContextHook
-    deriving stock (Eq, Show, Enum, Bounded)
-
--- | As @kernel/hooks.nix@ names them on the command line.
-hookName :: HookName -> Text
-hookName = \case
-    ResumeHook -> "resume"
-    SpawnHook -> "spawn"
-    HandbackHook -> "handback"
-    BindHook -> "bind"
-    RouteHook -> "route"
-    BeginHook -> "begin"
-    StopHook -> "stop"
-    SentHook -> "sent"
-    ContextHook -> "context"
-
--- | What the hook does, as @state-hook --help@ lists it.
-hookPurpose :: HookName -> Text
-hookPurpose = \case
-    ResumeHook -> "At session start: prints the run and its next action"
-    SpawnHook -> "Before a delegate: next, and a warning off the advice"
-    HandbackHook -> "Before a hand-back: records it, printing the record"
-    BindHook -> "After a shell or delegate: binds the agent to its run"
-    RouteHook -> "Denies a state call off its run, a write before init"
-    BeginHook -> "At a spawn or a lead skill: how its work begins"
-    StopHook -> "At a stop, error or session end: records what ended"
-    SentHook -> "After a send to a session: records it in chief's run"
-    ContextHook ->
-        "After a tool: shows a lead its context under a state call, records it past its limits"
-
-{- | One event of the neutral contract. @history@ and @context@ are required,
-never read. A tool's call carries the harness's id of it, when it gives one; a
-hand-back and a stop what the agent's own requests got back.
--}
-data HookEvent
-    = SessionStart Call Opened
-    | {- | The tool's call, its input, a spawn's model and its provider
-      ('spawnModel'), what a hand-back's requests got back (none reported
-      for any other tool), who made the call, and whether a hook before
-      this one denied it.
-      -}
-      BeforeTool
-        Call
-        Tool
-        (Maybe ToolCallId)
-        Object
-        (Maybe Model)
-        Response
-        Origin
-        Earlier
-    | {- | The tool's call, its input, its output as the client gave it, and
-      the context the agent's newest model call sent, when the client knows it.
-      -}
-      AfterTool Call Tool (Maybe ToolCallId) Object Value (Maybe Tokens)
-    | -- | A subagent starts, before its first turn.
-      AgentStart Call
-    | {- | A typed @/name@ expanded to its skill or command, by that name, and
-      the words typed after it, verbatim: none when the harness gives none, or
-      they are not the person's own.
-      -}
-      PromptExpansion Call Text (Maybe Text)
-    | {- | The caller stops, and the agents still running in its session: its
-      own id is among them when it is a subagent, so it is never read for it.
-      What its own requests got back, and its closing message, when
-      it left one: no hand-back, but what the lead may pipe in. Last, the
-      harness's watchdog waits in its last turn, oldest first. Then the
-      model requests the harness reports it made, each by its counts.
-      -}
-      AgentStop Call [AgentId] Response (Maybe Text) [WatchdogWait] Requests
-    | {- | The caller's request failed for good, of this kind, with the
-      harness's error text: it stops with no hand-back, and no 'AgentStop'
-      follows.
-      -}
-      AgentError Call ErrorKind Text
-    | {- | The caller's session ended, and why, with the most context one of
-      its main agent's requests sent, when the harness reports it.
-      -}
-      SessionEnded Call SessionEndReason (Maybe Natural)
-    deriving stock (Eq, Show)
-
-{- | A hook's caller; a hook naming an empty session names none. The harness
-running the session, the session's transcript and the directory it was
-launched in, each when the harness names one.
--}
-data Call = Call
-    { session :: Maybe SessionId
-    , cwd :: FilePath
-    , caller :: Caller
-    , harness :: Harness
-    , transcript :: Maybe AbsPath
-    , launchDir :: Maybe AbsPath
-    }
-    deriving stock (Eq, Show)
-
-{- | Who makes a hook's call: the lead's root session, by the role it was
-started as (@claude --agent review-lead@, the wire's @lead_role@) if any, or
-a spawned subagent. One field, so no subagent names a lead's role.
--}
-data Caller = Root (Maybe AgentRole) | SpawnedAgent Agent
-    deriving stock (Eq, Show)
-
--- | The subagent making the call; the lead is none.
-instance HasField "agent" Call (Maybe Agent) where
-    getField call = case call.caller of
-        Root _ -> Nothing
-        SpawnedAgent agent -> Just agent
-
-callOf :: HookEvent -> Call
-callOf = \case
-    SessionStart call _ -> call
-    BeforeTool call _ _ _ _ _ _ _ -> call
-    AfterTool call _ _ _ _ _ -> call
-    AgentStart call -> call
-    PromptExpansion call _ _ -> call
-    AgentStop call _ _ _ _ _ -> call
-    AgentError call _ _ -> call
-    SessionEnded call _ _ -> call
-
-{- | The harness's id of one tool call (OpenTelemetry's
-@gen_ai.tool.call.id@): a spawn's before and after events share it.
--}
-newtype ToolCallId = ToolCallId Text
-    deriving stock (Eq, Show)
-
-{- | Who made a tool's call, as the wire's @origin@ names it: the agent
-itself (@agent@, the wire's default), or the harness's spawner tool
-(@spawner@), which starts a run's spawns for its lead. Only the harness sets
-it, in no field of the call's input, so no agent can claim the spawner's.
--}
-data Origin = ByAgentCall | BySpawnerTool
-    deriving stock (Eq, Show, Enum, Bounded)
-
--- | As the wire spells it.
-originName :: Origin -> Text
-originName = \case
-    ByAgentCall -> "agent"
-    BySpawnerTool -> "spawner"
-
-{- | The verdict of the hooks before this one in @agent_hook.py@'s chain,
-as the wire's @denied@ tells it: a call one of them denied never runs, and
-no event after it tells so.
--}
-data Earlier = EarlierAllowed | EarlierDenied
-    deriving stock (Eq, Show)
-
--- | The wire's @denied@: left out or null, as an adapter older than the key sends it, is allowed so far.
-earlierFrom :: Maybe Bool -> Earlier
-earlierFrom = \case
-    Just True -> EarlierDenied
-    Just False -> EarlierAllowed
-    Nothing -> EarlierAllowed
-
-{- | The subagent making the call; the lead is none. Each field is absent
-when its harness gives none. Its prompt is the brief it was spawned with,
-word for word: what binds it to its span when it starts (OpenCode gives none).
--}
-data Agent = Agent {agentId :: Maybe AgentId, role :: Maybe AgentRole, prompt :: Maybe Text}
-    deriving stock (Eq, Show)
-
--- | @vocabulary.json@'s tools, in its order.
-data Tool
-    = Shell
-    | Read
-    | Edit
-    | Write
-    | Delegate
-    | HandbackTool
-    | Web
-    | Skill
-    | StopAgent
-    | ContinueAgent
-    | Other
-    deriving stock (Eq, Show, Enum, Bounded)
-
--- | What a session start tells beside its caller: why it started, and the model it asked for.
-data Opened = Opened {source :: StartSource, model :: Maybe Model}
-    deriving stock (Eq, Show)
 
 -- | The session as its run keeps it ('SessionStarted').
 sessionOf :: Call -> Opened -> Session
@@ -504,336 +279,6 @@ awaitsTakeOver caller logged = case (caller, latestClaim logged) of
     (Just _, Nothing) -> False
     (Nothing, _) -> False
 
--- | The event on stdin; an unknown event, tool or source is an error, as in @agent_hook.py@.
-parseHookEvent :: LBS.ByteString -> Either Text HookEvent
-parseHookEvent input =
-    first Text.pack $
-        parseEither (withObject "hook event" eventFrom) =<< eitherDecode input
-
-{- | An event's fields, its caller's first. The first key a parser here
-cannot read is the error told, so the order of the keys is behaviour.
--}
-eventFrom :: Object -> Parser HookEvent
-eventFrom o = do
-    call <- callFrom o
-    (o .: "event" :: Parser Text) >>= \case
-        "sessionStart" -> SessionStart call <$> openedFrom o
-        "beforeTool" -> beforeToolFrom call o
-        "afterTool" -> afterToolFrom call o
-        "agentStart" -> pure (AgentStart call)
-        "promptExpansion" -> PromptExpansion call <$> o .: "skill" <*> o .: "args"
-        "agentStop" -> agentStopFrom call o
-        "agentError" ->
-            AgentError call <$> namedAt "error_type" errorKindText o <*> o .: "detail"
-        "sessionEnded" ->
-            SessionEnded call
-                <$> (namedAt "reason" sessionEndReasonText o >>= byHarness)
-                <*> (o .: "context_peak_tokens" >>= traverse ijsonNatural)
-        other ->
-            fail $
-                "no event "
-                    <> Text.unpack other
-                    <> ": sessionStart, beforeTool, afterTool, agentStart, promptExpansion, agentStop, agentError or sessionEnded"
-
-callFrom :: Object -> Parser Call
-callFrom o =
-    Call . parseSessionId
-        <$> o .: "session"
-        <*> o .: "cwd"
-        <*> callerFrom o
-        <*> (o .: "harness" >>= harnessFrom)
-        <*> pathAt "transcript_path" o
-        <*> pathAt "launch_dir" o
-  where
-    harnessFrom = maybe (fail "no harness: empty") pure . parseHarness
-
--- | Both keys are required, as @agent_hook.py@ sends them; null is none.
-callerFrom :: Object -> Parser Caller
-callerFrom o = do
-    agent <- o .: "agent"
-    leadRole <- o .: "lead_role"
-    case (agent, leadRole) of
-        (Null, _) -> pure (Root (AgentRole <$> leadRole))
-        (_, Nothing) -> SpawnedAgent <$> withObject "agent" agentFrom agent
-        (_, Just _) -> fail "lead_role names the lead's role: a subagent's event names none"
-
--- | The prompt is optional: left out, as a harness that reads none sends it, is none.
-agentFrom :: Object -> Parser Agent
-agentFrom a =
-    Agent . fmap AgentId
-        <$> a .: "id"
-        <*> (fmap AgentRole <$> a .: "role")
-        <*> a .:? "prompt"
-
-openedFrom :: Object -> Parser Opened
-openedFrom o =
-    Opened
-        <$> namedAt "source" startSourceName o
-        -- The key is required, as @agent_hook.py@ sends it; null is none.
-        <*> ((o .: "request_model" :: Parser (Maybe Text)) *> modelOf o)
-
-beforeToolFrom :: Call -> Object -> Parser HookEvent
-beforeToolFrom call o = do
-    _ <- o .: "history" :: Parser [Text]
-    toolInput <- o .: "input"
-    BeforeTool call
-        <$> toolFrom o
-        <*> toolCallFrom o
-        <*> pure toolInput
-        <*> spawnModel o toolInput
-        <*> responseFrom o
-        -- Left out or null is the agent's own, as @agent_hook.py@ reads it.
-        <*> (o .:? "origin" >>= maybe (pure ByAgentCall) (named "origin" originName))
-        <*> (earlierFrom <$> o .:? "denied")
-
-afterToolFrom :: Call -> Object -> Parser HookEvent
-afterToolFrom call o =
-    AfterTool call
-        <$> toolFrom o
-        <*> toolCallFrom o
-        <*> o .: "input"
-        <*> o .: "output"
-        <*> (o .: "context" >>= traverse (withObject "context" contextSize))
-  where
-    contextSize c = Tokens <$> c .: "tokens"
-
-agentStopFrom :: Call -> Object -> Parser HookEvent
-agentStopFrom call o =
-    AgentStop call . map AgentId
-        <$> o .: "running"
-        <*> responseFrom o
-        <*> o .: "final_message"
-        <*> (o .: "waits" >>= traverse (withObject "watchdog wait" watchdogWaitOf))
-        <*> requestsOf o
-
-toolFrom :: Object -> Parser Tool
-toolFrom = namedAt "tool" toolName
-
-toolCallFrom :: Object -> Parser (Maybe ToolCallId)
-toolCallFrom o = fmap ToolCallId <$> o .: "call"
-
-{- | No hook event carries a summed usage: v_usage sums the agent's requests,
-so a span records none, and the key an older adapter still sends is ignored.
--}
-responseFrom :: Object -> Parser Response
-responseFrom o = Response noTokens <$> responseModelOf o
-
--- | A session's end as a harness tells it: chief's close is the kernel's own word.
-byHarness :: SessionEndReason -> Parser SessionEndReason
-byHarness reason = case reason of
-    EndedByClear -> pure reason
-    EndedByResume -> pure reason
-    EndedByLogout -> pure reason
-    EndedByExit -> pure reason
-    EndedOtherwise -> pure reason
-    EndedByChiefsClose -> fail "no harness ends a session by chief's close"
-
--- | The path at a key, null none. Not absolute is no path the contract allows: refused, as an unknown source is.
-pathAt :: String -> Object -> Parser (Maybe AbsPath)
-pathAt key o = o .: Key.fromString key >>= traverse absolute
-  where
-    absolute raw =
-        maybe
-            (fail ("no absolute normalised " <> key <> " " <> raw))
-            pure
-            (absPath raw)
-
--- | The value a required key names, by its own word ('named').
-namedAt :: (Enum a, Bounded a) => String -> (a -> Text) -> Object -> Parser a
-namedAt key name o = o .: Key.fromString key >>= named key name
-
--- | The value of this name; a word that names none is an error, telling what it should name.
-named :: (Enum a, Bounded a) => String -> (a -> Text) -> Text -> Parser a
-named what name raw =
-    maybe
-        (fail ("no " <> what <> " " <> Text.unpack raw))
-        pure
-        (find ((== raw) . name) [minBound ..])
-
-{- | An agentStop's @requests@, a key left out or @null@ none. An item that
-is no request is counted and left out, so one bad item never fails the stop.
--}
-requestsOf :: Object -> Parser Requests
-requestsOf o = do
-    items <- fromMaybe [] <$> o .:? "requests"
-    let (bad, good) = partitionEithers (map (parseEither (withObject "request" reportedOf)) items)
-    pure (Requests good (genericLength bad))
-
-{- | One request's counts in its harness's own kinds ('Reported'): a hook's
-are Claude Code's, a plugin's OpenCode's, which names no effort. A count left
-out or @null@ is none, where the request may have none.
--}
-reportedOf :: Object -> Parser Reported
-reportedOf r = do
-    effort <- r .:? "effort"
-    reasoning <- r .:? "reasoning_output_tokens" >>= traverse ijsonNatural
-    source <-
-        (r .: "source" :: Parser Text) >>= \case
-            "hook" -> pure (Usage.Hook effort reasoning)
-            "plugin" -> case effort of
-                Nothing -> pure (Usage.Plugin reasoning)
-                Just _ -> fail "a plugin's request names no effort"
-            other -> fail ("no request source " <> Text.unpack other <> ": hook or plugin")
-    Reported
-        <$> r .: "request_id"
-        <*> r .: "time"
-        <*> r .: "model"
-        <*> pure source
-        <*> count "input_tokens"
-        <*> count "cache_read_input_tokens"
-        <*> count "cache_write_input_tokens"
-        <*> optionalCount "cache_write_5m_input_tokens"
-        <*> optionalCount "cache_write_1h_input_tokens"
-        <*> count "output_tokens"
-  where
-    count key = r .: key >>= ijsonNatural
-    optionalCount key = r .:? key >>= traverse ijsonNatural
-
-{- | A beforeTool's spawn model: its @input.model@, and its @provider_name@,
-a key left out or @null@ none. A provider with no model is refused
-('namedModel'), as @agent_hook.py@'s @parse_spawn_provider@ does.
--}
-spawnModel :: Object -> Object -> Parser (Maybe Model)
-spawnModel o input = do
-    provider <- o .:? "provider_name"
-    case namedModel (textAt "model" input) (Provider <$> provider) of
-        Right model -> pure model
-        Left (Provider alone) ->
-            fail ("provider_name " <> Text.unpack alone <> " names no input.model")
-
-toolName :: Tool -> Text
-toolName = \case
-    Shell -> "shell"
-    Read -> "read"
-    Edit -> "edit"
-    Write -> "write"
-    Delegate -> "delegate"
-    HandbackTool -> "handback"
-    Web -> "web"
-    Skill -> "skill"
-    StopAgent -> "stopAgent"
-    ContinueAgent -> "continueAgent"
-    Other -> "other"
-
-{- | What a hook does: ask the caller's run, bind an agent to its run, route
-a call to the agent's run, tell how work begins, end an agent, or record a send.
--}
-data Job
-    = Asks Want
-    | Binds Bind
-    | Routes Gate
-    | Begins Begin
-    | Ends End
-    | Sends Send
-    deriving stock (Eq, Show)
-
-{- | A call @route@ weighs: a shell command (its text), or a write no run may
-miss. An edit or write carries its file, joined to the caller's directory
-when relative; 'Nothing' when its input names none.
--}
-data Gate
-    = RunsShell Text
-    | Edits (Maybe FilePath)
-    | Writes (Maybe FilePath)
-    | -- | A spawn, of the role its input names, if any, by its call, if named.
-      Spawns (Maybe AgentRole) (Maybe ToolCallId)
-    deriving stock (Eq, Show)
-
--- | What a hook asks of the worktree's run.
-data Want
-    = -- | Why the session started.
-      ResumeRun Opened
-    | {- | The role the lead spawns, when its input names one, the span it
-      starts, when its call makes one, who made the call, and whether an
-      earlier hook denied it.
-      -}
-      SpawnRole (Maybe AgentRole) (Maybe Spawn) Origin Earlier
-    | -- | A subagent's spawn: only the span it starts.
-      StartsSpan Spawn
-    | {- | A step runner's hand-back ('trackedRole'): its message, who sent it,
-      its role, and what its own requests got back.
-      -}
-      HandedBack Text Agent AgentRole Response
-    | -- | Any other subagent's hand-back, its message and what its requests got back: only its span ends.
-      SpanHandback Text Response
-    | {- | A lead's context after a tool's call ran, and what it ran: the run
-      records the limits it crossed, and the lead sees its context.
-      -}
-      ContextGrew (Maybe ToolCallId) Called Tokens
-    deriving stock (Eq, Show)
-
-{- | What a tool's call ran: a shell call's command, a read's file, else
-only its tool.
--}
-data Called = CalledShell Text | CalledRead AbsPath | CalledTool Tool
-    deriving stock (Eq, Show)
-
-{- | A subagent spawned, as its spawn call names it: the call, its role, its
-brief in full, and the model it asks for, if any.
--}
-data Spawn = Spawn
-    { toolCall :: ToolCallId
-    , role :: AgentRole
-    , brief :: Text
-    , model :: Maybe Model
-    }
-    deriving stock (Eq, Show)
-
-data Bind
-    = -- | The caller to the run its @state init@ printed.
-      BindSelf RunId
-    | {- | A subagent the caller spawned, by its agent id: linked to the span
-      its spawn call started, and, a flow role's worker, by its role, bound to
-      the caller's run.
-      -}
-      BindSpawned AgentId (Maybe ToolCallId) (Maybe AgentRole)
-    deriving stock (Eq, Show)
-
--- | Whose work begins, and where its text goes.
-data Begin
-    = -- | A spawned lead (an engineer, a 10x), which leads a run of its own.
-      SpawnedLead
-    | -- | A spawned step runner.
-      SpawnedWorker AgentRole
-    | -- | A lead skill typed as @/name@, and what its words ask: context beside the prompt.
-      TypedSkill LeadSkill (Maybe Typed)
-    | -- | A lead skill the agent called: context beside the call.
-      CalledSkill LeadSkill
-    deriving stock (Eq, Show)
-
-{- | What ends with an agent: its span, and the child run it leads, if it
-handed nothing back ("App.Shell"'s @agentEnded@).
--}
-data End
-    = {- | The caller stopped, by its key (the lead's is 'Main'), and the agents
-      still running: its children absent from them ended too. What its own
-      requests got back, and its closing message, if any: a subagent's span
-      ends on it; the lead has no span. The watchdog's waits in its last turn,
-      and the requests it reported.
-      -}
-      Stops Key [AgentId] Response (Maybe Text) [WatchdogWait] Requests
-    | -- | The caller stopped this agent.
-      StopsAgent AgentId
-    | {- | The caller, by its key, failed for good, of this kind, with this
-      text: it stopped with no hand-back.
-      -}
-      Fails Key ErrorKind Text
-    | -- | The caller's session ended, and why, with its main agent's context peak.
-      EndsSession SessionEndReason (Maybe Natural)
-    deriving stock (Eq, Show)
-
-{- | A message the session's lead sent to another session, which took it: the
-call, the address or name it went to, and its text.
--}
-data Send = Send {toolCall :: ToolCallId, to :: Recipient, message :: Verbatim}
-    deriving stock (Eq, Show)
-
-{- | The model requests an agent's stop reported, and how many of its items
-were no request: counted, so an adapter's bug never reads as no usage.
--}
-data Requests = Requests {reported :: [Reported], unread :: Natural}
-    deriving stock (Eq, Show)
-
 {- | What the hook asks of the run, 'Nothing' when it has nothing to do: a
 subagent's spawn or question, or a hand-back the run does not follow (a
 reviewer's goes to its review-lead). A hook at an event it is not declared on
@@ -853,18 +298,6 @@ wants steps hook event = first told $ case hook of
   where
     told Undeclared =
         "state-hook " <> hookName hook <> " does not run at " <> eventName event
-
--- | As the wire spells the event.
-eventName :: HookEvent -> Text
-eventName = \case
-    SessionStart _ _ -> "sessionStart"
-    BeforeTool {} -> "beforeTool"
-    AfterTool {} -> "afterTool"
-    AgentStart _ -> "agentStart"
-    PromptExpansion {} -> "promptExpansion"
-    AgentStop {} -> "agentStop"
-    AgentError {} -> "agentError"
-    SessionEnded {} -> "sessionEnded"
 
 -- | The hook ran at an event @kernel/hooks.nix@ does not declare it on: 'wants' tells which.
 data Undeclared = Undeclared
@@ -1010,7 +443,7 @@ askedByLead steps agent want =
     if isLead steps agent then Just (Asks want) else Nothing
 
 -- | The call @route@ weighs, if it is one.
-gateOf :: Call -> Tool -> Maybe ToolCallId -> Object -> Maybe Gate
+gateOf :: Call -> Tool -> Maybe ToolCallId -> Fields -> Maybe Gate
 gateOf call tool toolCall input = case tool of
     Shell -> RunsShell <$> textAt "command" input
     Edit -> Just (Edits (fileOf call input))
@@ -1028,9 +461,9 @@ gateOf call tool toolCall input = case tool of
 and a resumed subagent have none. A call with no id is none: a hook run twice
 would log it twice.
 -}
-sendOf :: Maybe ToolCallId -> Object -> Value -> Maybe Send
-sendOf toolCall input output = do
-    _ <- textAt "msg_id" =<< objectOf output
+sendOf :: Maybe ToolCallId -> Fields -> ToolOutput -> Maybe Send
+sendOf toolCall input (ToolOutput output) = do
+    _ <- textAt "msg_id" output
     Send
         <$> toolCall
         <*> (Recipient <$> textAt "to" input)
@@ -1047,14 +480,6 @@ spawnedBegin steps spawned = case leads spawned of
         | tracked steps spawned -> Just (SpawnedWorker spawned)
         | otherwise -> Nothing
 
-{- | What the words typed after a lead skill ask: to take a run over
-(@/engineer resume <run>@, or @/10x-engineer resume@ for its newest run), or
-a new run's goal, word for word. A take-over is never a goal: its run keeps
-the one it started with.
--}
-data Typed = Resume | Goal Verbatim
-    deriving stock (Eq, Show)
-
 {- | What these typed words ask; 'Nothing' for blank ones. Any words led by
 @resume@ are a take-over: the skill reads its run id, not the kernel.
 -}
@@ -1062,22 +487,6 @@ typedOf :: Text -> Maybe Typed
 typedOf args = case Text.words args of
     "resume" : _ -> Just Resume
     _ -> Goal <$> parseVerbatim args
-
-{- | The skills a lead's run begins under, as the skill catalog names them
-(@frontend/skills/custom@): the engineer's, the 10x's, the architect's
-and the upgrader's.
-
-Typed here, as no source names them apart: the step table's @skills@ (which
-the kernel does not read) puts them on the leads' inline steps, and a flow's
-name is not its skill's (the @10x@ flow runs under @10x-engineer@).
--}
-data LeadSkill
-    = EngineerSkill
-    | TenXSkill
-    | ArchitectSkill
-    | UpgraderSkill
-    | ChiefSkill
-    deriving stock (Eq, Show, Enum, Bounded)
 
 -- | The lead skill a name names; 'Nothing' for any other skill.
 leadSkill :: Text -> Maybe LeadSkill
@@ -1110,16 +519,17 @@ its subagent to its span, and binds a flow role's worker, which never inits.
 A lead spawned (an engineer) binds itself by its own init, in its own
 worktree; any other role is no worker of the run, never under its gates.
 -}
-bindOf :: Steps -> Tool -> Maybe ToolCallId -> Object -> Value -> Maybe Bind
-bindOf steps tool toolCall input output = case tool of
+bindOf ::
+    Steps -> Tool -> Maybe ToolCallId -> Fields -> ToolOutput -> Maybe Bind
+bindOf steps tool toolCall input (ToolOutput output) = case tool of
     Shell
         | Just command <- textAt "command" input
         , "state init" `Text.isInfixOf` command ->
-            BindSelf <$> (bindingIn =<< textAt "stdout" =<< objectOf output)
+            BindSelf <$> (bindingIn =<< textAt "stdout" output)
         | otherwise -> Nothing
     Delegate ->
         (\child -> BindSpawned (AgentId child) toolCall worker)
-            <$> (textAt "agentId" =<< objectOf output)
+            <$> textAt "agentId" output
       where
         worker = mfilter (inFlows steps) (roleAt input)
     Read -> Nothing
@@ -1182,25 +592,15 @@ wantRun want led bound linked = case want of
     StartsSpan _ -> bound
     ContextGrew {} -> bound
 
--- | A hook's text, naming the run it acted on; nothing said is nothing.
-aboutRun :: RunId -> Text -> Text
-aboutRun run said
-    | Text.null said = said
-    | otherwise = "run " <> runIdText run <> ": " <> said
-
--- | A hook's text, naming the run when one is known: none is before the hook found it.
-aboutKnown :: Maybe RunId -> Text -> Text
-aboutKnown = maybe id aboutRun
-
 -- | The file a read, edit or write names, joined to the caller's directory: an absolute one stays as it is.
-fileOf :: Call -> Object -> Maybe FilePath
+fileOf :: Call -> Fields -> Maybe FilePath
 fileOf call input = (call.cwd </>) . Text.unpack <$> textAt "file_path" input
 
 {- | What a call of this tool with this input ran. A read's file is
 normalised, so it equals an artifact's path ('AbsPath'); a @..@ or a
 symlink stays as written.
 -}
-calledOf :: Call -> Tool -> Object -> Called
+calledOf :: Call -> Tool -> Fields -> Called
 calledOf call tool input = case tool of
     Shell -> maybe (CalledTool Shell) CalledShell (textAt "command" input)
     Read ->
@@ -1216,19 +616,8 @@ calledOf call tool input = case tool of
     Other -> CalledTool tool
 
 -- | The role a spawn's input names, if any.
-roleAt :: Object -> Maybe AgentRole
+roleAt :: Fields -> Maybe AgentRole
 roleAt input = AgentRole <$> textAt "subagent_type" input
-
-textAt :: Text -> Object -> Maybe Text
-textAt key input = case KeyMap.lookup (Key.fromText key) input of
-    Just (String text) -> Just text
-    _ -> Nothing
-
--- | A tool's output when it is an object: a client may give any value.
-objectOf :: Value -> Maybe Object
-objectOf = \case
-    Object o -> Just o
-    _ -> Nothing
 
 {- | The lead is no subagent, or one whose role the flows do not know: the
 engineer a 10x spawns runs its own flow. A review-lead spawning reviewers is a
@@ -1687,54 +1076,3 @@ loggedAlready :: NonEmpty Envelope -> [Source] -> Bool
 loggedAlready envelopes = \case
     source : _ -> any ((== source) . (.source)) envelopes
     [] -> False
-
--- | What a hook prints: nothing, or the result of its event.
-data Reply
-    = Quiet
-    | -- | @beforeTool@'s context.
-      Allow Text
-    | -- | @beforeTool@'s refusal of the call, and why: @route@'s, and @spawn@'s in a spawner's run.
-      Deny Text
-    | -- | The context of every other event.
-      Note Text
-    deriving stock (Eq, Show)
-
--- | The reply carrying what the run said; an empty text is nothing to say.
-replyOf :: Job -> Text -> Reply
-replyOf job said
-    | Text.null said = Quiet
-    | otherwise = toldOf job said
-
--- | Context only: what a refusal or an error says, never a deny.
-toldOf :: Job -> Text -> Reply
-toldOf job said = case job of
-    Asks (ResumeRun _) -> Note said
-    Asks (SpawnRole {}) -> Allow said
-    Asks (StartsSpan _) -> Allow said
-    Asks (HandedBack {}) -> Allow said
-    Asks (SpanHandback {}) -> Allow said
-    Asks (ContextGrew {}) -> Note said
-    Binds _ -> Note said
-    Routes _ -> Allow said
-    Begins SpawnedLead -> Note said
-    Begins (SpawnedWorker _) -> Note said
-    Begins (TypedSkill _ _) -> Note said
-    Begins (CalledSkill _) -> Allow said
-    -- Any context at an agent's stop keeps it going: a failure there is told nowhere.
-    Ends (Stops {}) -> Quiet
-    Ends (StopsAgent _) -> Note said
-    -- The harness drops what a hook says at an error or a session's end.
-    Ends (Fails {}) -> Quiet
-    Ends (EndsSession {}) -> Quiet
-    -- A record chief never asked for: it is best effort, and its failure is no news.
-    Sends _ -> Quiet
-
--- | @agent_hook.py@'s @emit_result@: nothing when there is nothing to say.
-encodeReply :: Reply -> Maybe LBS.ByteString
-encodeReply = \case
-    Quiet -> Nothing
-    Allow context -> printed ["decision" .= ("allow" :: Text), "context" .= context]
-    Deny reason -> printed ["decision" .= ("deny" :: Text), "reason" .= reason]
-    Note context -> printed ["context" .= context]
-  where
-    printed = Just . encode . object

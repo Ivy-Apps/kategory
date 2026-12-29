@@ -40,27 +40,17 @@ module Processes.Hooks.Logic.Binding (
     ledFile,
     goalFile,
     modelFile,
-    renderModel,
-    modelIn,
     sessionDir,
     slottedAgents,
     Lookup (..),
     resolve,
 ) where
 
-import Control.Monad (join)
-import Data.Aeson (decodeStrict, pairs)
-import Data.Aeson.Encoding (encodingToLazyByteString)
-import Data.Aeson.Types (parseMaybe)
-import Data.ByteString.Lazy qualified as LBS
 import Data.Char (isSpace)
 import Data.List (isPrefixOf)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
-import Engine.Run.Codec (modelData, modelOf)
-import Engine.Run.Stored.Span (Model)
 import Engine.Store.Path (stateHome)
 import Shared.Stored.Artifact (pathComponent)
 import Shared.Stored.Id (
@@ -159,23 +149,13 @@ removes it.
 goalFile :: Slot -> FilePath
 goalFile slot = slot.dir </> (goalPrefix <> slot.name)
 
-{- | The model the session's latest start asked for, as 'renderModel' writes
+{- | The model the session's latest start asked for, as 'Processes.Hooks.View.Event.renderModel' writes
 it: a harness starts the session before its @state init@ makes the run, so
 the bind logs it ('Session'). A start that names none removes it. Kept past
 the bind, as a later bind of the same session leads with the same model.
 -}
 modelFile :: Slot -> FilePath
 modelFile slot = slot.dir </> (modelPrefix <> slot.name)
-
--- | A model file's text: the model by the hook payload's own keys ('modelData').
-renderModel :: Model -> Text
-renderModel model =
-    decodeUtf8Lenient
-        (LBS.toStrict (encodingToLazyByteString (pairs (modelData (Just model)))))
-
--- | The model a model file's text names; any other text names none.
-modelIn :: Text -> Maybe Model
-modelIn text = join (parseMaybe modelOf =<< decodeStrict (encodeUtf8 text))
 
 -- | The session's own agent's slot, and the prefixes of the files beside a slot.
 mainName

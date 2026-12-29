@@ -65,6 +65,9 @@ import Processes.Handover.Api (
     SelfResume (DrainFinished),
     Tokens (..),
  )
+import Processes.Hooks.Data.Derived.Call
+import Processes.Hooks.Data.Derived.Event
+import Processes.Hooks.Data.Derived.Job
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
     Observation (HandbackRefused),
@@ -73,6 +76,8 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Processes.Hooks.Logic.Binding (SpanLink (..), slotOf)
 import Processes.Hooks.Logic.Hook
+import Processes.Hooks.View.Event (fieldsOf, parseHookEvent)
+import Processes.Hooks.View.Reply
 import Run.Event (
     Envelope (..),
     Event (Observed, OfEngine, OfWorkgraph, Took),
@@ -108,7 +113,7 @@ import Shared.Stored.Id (
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (Branch (..), DraftPr (..), Url (..))
 import Shared.Stored.Text (parseVerbatim, verbatimText)
-import Shared.Stored.Trigger (Trigger (..))
+import Shared.Stored.Trigger (StartSource (..), Trigger (..))
 import Shared.Testlib.Spelled (oneLine, run, runId)
 import Shared.Testlib.TaskFixtures (commit, plainTask)
 import System.Environment (getEnv)
@@ -143,7 +148,7 @@ spec = describe "the hooks" $ do
                         (called (Just fixerAgent))
                         HandbackTool
                         Nothing
-                        (message "READY")
+                        (textsOf (message "READY"))
                         Nothing
                         unreported
                         ByAgentCall
@@ -162,7 +167,7 @@ spec = describe "the hooks" $ do
                         (called Nothing)
                         Delegate
                         Nothing
-                        (KeyMap.insert "model" "deepseek-v4" spawnInput)
+                        (textsOf (KeyMap.insert "model" "deepseek-v4" spawnInput))
                         (Just (Model "deepseek-v4" (Just (Provider "deepseek"))))
                         unreported
                         ByAgentCall
@@ -568,8 +573,8 @@ spec = describe "the hooks" $ do
                         (called (Just reviewLead))
                         Delegate
                         Nothing
-                        KeyMap.empty
-                        (String "ok")
+                        (textsOf KeyMap.empty)
+                        (gave (String "ok"))
                         Nothing
                     )
 
@@ -589,8 +594,10 @@ spec = describe "the hooks" $ do
                 `shouldBe` concat
                     ( replicate
                         2
-                        [ Left "Error in $.input: parsing KeyMap failed, expected Object, but encountered String"
-                        , Left "Error in $.input: parsing KeyMap failed, expected Object, but encountered Null"
+                        [ Left
+                            "Error in $.input: parsing KeyMap failed, expected Object, but encountered String"
+                        , Left
+                            "Error in $.input: parsing KeyMap failed, expected Object, but encountered Null"
                         , Left "Error in $: key \"input\" not found"
                         ]
                     )
@@ -616,18 +623,19 @@ spec = describe "the hooks" $ do
             ]
                 `shouldBe` Right (Just (Routes (RunsShell "ls"))) : replicate 4 (Right Nothing)
 
-        it "reads an output that is no object, or whose value is no text, as naming nothing" $
-            [ wants steps BindHook
-                =<< parseHookEvent
-                    (encodeObject (KeyMap.insert "output" output (afterToolFields "delegate")))
-            | output <-
-                [ object ["agentId" .= ("c1" :: Text)]
-                , object ["agentId" .= (1 :: Int)]
-                , String "c1"
-                , Null
-                , toJSON [object ["agentId" .= ("c1" :: Text)]]
-                ]
-            ]
+        it
+            "reads an output that is no object, or whose value is no text, as naming nothing"
+            $ [ wants steps BindHook
+                    =<< parseHookEvent
+                        (encodeObject (KeyMap.insert "output" output (afterToolFields "delegate")))
+              | output <-
+                    [ object ["agentId" .= ("c1" :: Text)]
+                    , object ["agentId" .= (1 :: Int)]
+                    , String "c1"
+                    , Null
+                    , toJSON [object ["agentId" .= ("c1" :: Text)]]
+                    ]
+              ]
                 `shouldBe` Right (Just (Binds (BindSpawned (AgentId "c1") Nothing Nothing)))
                     : replicate 4 (Right Nothing)
 
@@ -709,7 +717,7 @@ spec = describe "the hooks" $ do
                     (called Nothing)
                     Delegate
                     toolCall
-                    input
+                    (textsOf input)
                     model
                     unreported
                     ByAgentCall
@@ -807,8 +815,8 @@ spec = describe "the hooks" $ do
                     (called Nothing)
                     tool
                     Nothing
-                    (KeyMap.fromList [("task_id", String "c1")])
-                    (object [])
+                    (textsOf (KeyMap.fromList [("task_id", String "c1")]))
+                    (gave (object []))
                     Nothing
                 )
             | tool <- [StopAgent, Shell]
@@ -819,7 +827,10 @@ spec = describe "the hooks" $ do
             let input = KeyMap.fromList [("to", String "uds:/s2"), ("message", String "go on")]
                 taken = object ["msg_id" .= ("m1" :: Text)]
                 sent by tool toolCall given output =
-                    wants steps SentHook (AfterTool (called by) tool toolCall given output Nothing)
+                    wants
+                        steps
+                        SentHook
+                        (AfterTool (called by) tool toolCall (textsOf given) (gave output) Nothing)
                 call = Just (ToolCallId "c1")
             sent Nothing ContinueAgent call input taken
                 `shouldBe` Right
@@ -884,7 +895,12 @@ spec = describe "the hooks" $ do
                     wants
                         steps
                         ContextHook
-                        . AfterTool (called agent) tool (Just spawnCall) (KeyMap.fromList input) Null
+                        . AfterTool
+                            (called agent)
+                            tool
+                            (Just spawnCall)
+                            (textsOf (KeyMap.fromList input))
+                            (gave Null)
                 noted = Right . Just . Asks . flip (ContextGrew (Just spawnCall)) (Tokens 7)
             it "notes the lead's, with the command, the file or the tool its call ran" $
                 [ grew Nothing Shell [("command", "state next")] (Just (Tokens 7))
@@ -1049,8 +1065,8 @@ spec = describe "the hooks" $ do
                         (called Nothing)
                         Shell
                         Nothing
-                        (KeyMap.fromList [("command", String command)])
-                        (object ["stdout" .= (stdout :: Text), "stderr" .= ("" :: Text)])
+                        (textsOf (KeyMap.fromList [("command", String command)]))
+                        (gave (object ["stdout" .= (stdout :: Text), "stderr" .= ("" :: Text)]))
                         Nothing
                     )
             spawnedOf role =
@@ -1061,8 +1077,8 @@ spec = describe "the hooks" $ do
                         (called Nothing)
                         Delegate
                         (Just spawnCall)
-                        (KeyMap.fromList [("subagent_type", String role)])
-                        (object ["status" .= ("completed" :: Text), "agentId" .= ("c1" :: Text)])
+                        (textsOf (KeyMap.fromList [("subagent_type", String role)]))
+                        (gave (object ["status" .= ("completed" :: Text), "agentId" .= ("c1" :: Text)]))
                         Nothing
                     )
         it "binds the caller to the run its state init printed" $
@@ -1481,6 +1497,14 @@ called agent =
         , launchDir = absPath "/w"
         }
 
+-- | A tool's raw input, narrowed as the parser narrows it.
+textsOf :: Object -> Fields
+textsOf = fieldsOf . Object
+
+-- | A tool's raw output, narrowed as the parser narrows it.
+gave :: Value -> ToolOutput
+gave = ToolOutput . fieldsOf
+
 -- | This agent about to call this tool: with no id, model or usage, by itself, denied by no hook.
 callsTool :: Maybe Agent -> Tool -> Object -> HookEvent
 callsTool agent tool input =
@@ -1488,7 +1512,7 @@ callsTool agent tool input =
         (called agent)
         tool
         Nothing
-        input
+        (textsOf input)
         Nothing
         unreported
         ByAgentCall
@@ -1497,7 +1521,8 @@ callsTool agent tool input =
 -- | This agent about to spawn, naming no model.
 spawns ::
     Maybe Agent -> Maybe ToolCallId -> Object -> Origin -> Earlier -> HookEvent
-spawns agent toolCall input = BeforeTool (called agent) Delegate toolCall input Nothing unreported
+spawns agent toolCall input =
+    BeforeTool (called agent) Delegate toolCall (textsOf input) Nothing unreported
 
 -- | This agent about to hand back, after these 'tokens'.
 handsBack :: Maybe Agent -> Object -> HookEvent
@@ -1506,7 +1531,7 @@ handsBack agent input =
         (called agent)
         HandbackTool
         Nothing
-        input
+        (textsOf input)
         Nothing
         tokens
         ByAgentCall
@@ -1525,7 +1550,7 @@ oneOfEach :: [HookEvent]
 oneOfEach =
     [ SessionStart lead (claudeOpened Startup)
     , callsTool Nothing Other KeyMap.empty
-    , AfterTool lead Other Nothing KeyMap.empty Null Nothing
+    , AfterTool lead Other Nothing (textsOf KeyMap.empty) (gave Null) Nothing
     , AgentStart lead
     , PromptExpansion lead "qa" Nothing
     , AgentStop lead [] unreported Nothing [] noRequests
