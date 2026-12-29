@@ -7,7 +7,7 @@ module Run.Testlib.SpanLines (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..))

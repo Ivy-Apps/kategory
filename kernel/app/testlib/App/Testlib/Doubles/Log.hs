@@ -1,12 +1,12 @@
-{- | Run logs in memory: "App.Store.Log"'s own mapping of each operation
+{- | Run logs in memory: "App.Effects.Log"'s own mapping of each operation
 ('overRows') over the store's rows in memory
 ("Engine.Store.Testlib.Doubles.Log"), so they fail and read as the real ones
 do. What the store reads by SQL is folded here from those rows, or throws.
 -}
-module App.Testlib.Doubles.Log (runLogInMemory) where
+module App.Testlib.Doubles.Log (runLogInMemory, interceptingLog) where
 
+import App.Effects.Log (Log (..), openRootRead, overRows, projected)
 import App.Reports (StoredOpen (..))
-import App.Store.Log (Log (..), openRootRead, overRows, projected)
 import Data.Foldable (toList)
 import Data.Int (Int64)
 import Data.List (minimumBy, sortOn)
@@ -17,7 +17,7 @@ import Data.Maybe (listToMaybe)
 import Data.Ord (Down (..), comparing)
 import Data.Text (Text)
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpret)
+import Effectful.Dispatch.Dynamic (interpose, interpret, passthrough)
 import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, get)
 import Engine.Run.Stored.Span (Usage (..))
@@ -26,7 +26,7 @@ import Engine.Store.Table (Insert (..), Value (SqlInteger, SqlText))
 import Engine.Store.Testlib.Doubles.Log (Runs, keptOf, rowsOf)
 import Engine.Store.Testlib.Doubles.Log qualified as Rows
 import Engine.Store.Upcast (Upcasts)
-import Facts.Gaps.View.Table qualified as Gaps
+import Facts.Gaps.Api qualified as Gaps
 import Shared.Stored.Id (SpanId (..), runIdText)
 
 runLogInMemory :: (State Runs :> es) => Upcasts -> Eff (Log : es) a -> Eff es a
@@ -230,3 +230,13 @@ integerIn :: NonEmpty (Text, Value) -> Text -> Maybe Int64
 integerIn values column = case lookup column (toList values) of
     Just (SqlInteger n) -> Just n
     _ -> Nothing
+
+{- | The logs as this handler answers: it takes each call, and the logs
+below, to pass a call on to.
+-}
+interceptingLog ::
+    (Log :> es) =>
+    (forall m b. (Log m b -> Eff es b) -> Log m b -> Eff es b) ->
+    Eff es a ->
+    Eff es a
+interceptingLog handler = interpose $ \env -> handler (passthrough env)

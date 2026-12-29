@@ -13,7 +13,7 @@ module Processes.Chief.Logic.DeadRuns (
     -- * Closing one
     asJudged,
     closeWhy,
-    Outcome (..),
+    DeadOutcome (..),
     canRevive,
     outcomeLine,
 ) where
@@ -27,11 +27,11 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime, nominalDay)
 import Engine.Run.Stored.Event (EngineEvent (SessionStarted), Start (..))
 import Facts.Questions.Api (Question (qid))
-import Processes.Chief.Logic.ChiefArchive (
-    Kept,
-    PrState (..),
-    keptLine,
+import Processes.Chief.Data.Derived.LiveSessions (
+    LiveSession (..),
+    LiveSessions (..),
  )
+import Processes.Chief.Logic.ChiefArchive (Kept, PrState (..), keptLine)
 import Processes.Chief.Logic.ChiefStart (revivedFlow)
 import Processes.Chief.Logic.Lineage (
     Lineage (..),
@@ -39,11 +39,7 @@ import Processes.Chief.Logic.Lineage (
     endedFor,
     sinceBound,
  )
-import Processes.Chief.Logic.LiveSessions (
-    LiveSession (..),
-    LiveSessions (..),
-    tellOf,
- )
+import Processes.Chief.Logic.LiveSessions (tellOf)
 import Processes.Chief.Logic.Waiting (
     Lead (..),
     OpenQuestion (..),
@@ -151,7 +147,7 @@ closeWhy judged =
         <> timeText (treeActivity judged.named)
 
 -- | What the sweep did with a run it judged dead.
-data Outcome
+data DeadOutcome
     = -- | Closed. Whether it can come back, 'canRevive' says.
       StoppedNow
     | -- | Over before: only its session's end was missing.
@@ -161,7 +157,7 @@ data Outcome
     deriving stock (Bounded, Enum, Eq, Show)
 
 -- | Whether @chief start revive@ brings the run of this flow back.
-canRevive :: RunFlow -> Outcome -> Bool
+canRevive :: RunFlow -> DeadOutcome -> Bool
 canRevive flow = \case
     StoppedNow -> isRight (revivedFlow flow)
     WasOver -> False
@@ -169,7 +165,7 @@ canRevive flow = \case
 
 -- | On one line, whatever the reasons in it hold: what was done, and what the run leaves behind.
 outcomeLine ::
-    Lineage -> [(Url, PrState)] -> [(AbsPath, Kept)] -> Outcome -> Text
+    Lineage -> [(Url, PrState)] -> [(AbsPath, Kept)] -> DeadOutcome -> Text
 outcomeLine lineage prs kept = \case
     StoppedNow -> line "closed" leaves
     WasOver -> line "closed" ("it was over" : leaves)
@@ -195,5 +191,5 @@ outcomeLine lineage prs kept = \case
     prLeft (url, state) = case state of
         PrOpen -> ["open PR " <> urlText url]
         PrUnknown why -> ["PR " <> urlText url <> " may be open: " <> why]
-        PrMerged _ -> []
+        PrMergedAt _ -> []
         PrClosed -> []

@@ -1,5 +1,8 @@
--- | A subagent's role, as a flow names it and the log keeps it.
-module Engine.Graph.Stored.AgentRole (AgentRole (..), roleText) where
+-- | A subagent's role, by name.
+module Engine.Graph.Stored.AgentRole (
+    AgentRole (..),
+    roleText,
+) where
 
 import Data.Text (Text)
 

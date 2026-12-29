@@ -242,8 +242,7 @@ replay :: OpenGraph -> NonEmpty Envelope -> Either Refusal RunState
 ```
 
 **↑ realizes [Architecture]** The kernel's design is ranks: each imports only
-itself or a rank below. Deslop's rules hold it, less a baseline of known
-breaks. `->` reads "imports":
+itself or a rank below. Deslop's rules hold it. `->` reads "imports":
 
 ```text
 app -> processes -> run -> flows

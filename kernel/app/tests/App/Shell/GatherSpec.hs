@@ -3,7 +3,7 @@ doubles: every source a read gives, or an outage and no source.
 -}
 module App.Shell.GatherSpec (spec) where
 
-import App.Shell qualified as Shell
+import App.Shell.Gather qualified as Gather
 import App.Testlib.World (
     World (..),
     headOf,
@@ -24,27 +24,29 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Engine.Graph.Flow (Branches (End), Flow (..))
 import Engine.Graph.Graph (Node (At), OpenGraph (..), graph)
 import Engine.Graph.Meter (AtCap (Stop))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Facts.Delivery.Api (Readiness (IsReady))
-import Facts.Review.Api (ReviewEvent (..), similarPrsQuery)
-import Facts.Review.Data.Stored.Finding (Finding (..), findingIdText)
-import Facts.Review.Data.Stored.Source (Hunk (..))
-import Facts.Review.Data.Stored.Source qualified as Log (
-    Diff (..),
+import Facts.Review.Api (
+    Finding (..),
+    Hunk (..),
+    ReviewEvent (..),
+    Sing (GatherSources),
+    findingIdText,
+    riskLoop,
+    similarPrsQuery,
+ )
+import Facts.Review.Api qualified as Adr
+import Facts.Review.Api qualified as Log (
     Source (..),
     SourceOrigin (..),
  )
-import Facts.Review.Data.Stored.Step.ReviewRun (Sing (GatherSources), riskLoop)
 import Facts.Review.Effects.Ctx (CtxDiff (..))
-import Facts.Review.Logic.Adr qualified as Adr
-import Facts.Review.Logic.Log qualified as Log (Logged (..), ReviewLog (..))
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
-import Flows.Blocks.Logic.Block qualified as Block
+import Flows.Blocks.Api qualified as Block
 import Run.Event (Event (..))
 import Run.Fold (replay)
 import Run.Fold qualified as Fold
@@ -55,6 +57,7 @@ import Shared.Effects.Git (Git (ListBlobs))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (ReviewedFlow (..))
 import Shared.Stored.GitTree (BlobId (..))
+import Shared.Stored.GitTree qualified as Adr (Listed (..))
 import Shared.Stored.LineCounts (Lines (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -66,6 +69,7 @@ import Shared.Stored.StepArtifact (
     shaText,
  )
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Doubles.Git (interceptingGit)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -178,7 +182,7 @@ spec = describe "App.Shell gather" $ do
             world <- newWorld
             modifyIORef' world (atHead [("docs/adrs/0001-a.md", "# A\n")] . onGitHub)
             gathered <-
-                inWorld world (failingListing (Shell.gatherSources (atGather (ReviewsPr pr))))
+                inWorld world (failingListing (Gather.gatherSources (atGather (ReviewsPr pr))))
             fmap adrsTold gathered
                 `shouldBe` Right
                     ( Nothing
@@ -198,7 +202,7 @@ spec = describe "App.Shell gather" $ do
                 world
                 ( unreadableBlob
                     (Fixtures.path "docs/adrs/0001-a.md")
-                    (Shell.gatherSources (atGather (ReviewsPr pr)))
+                    (Gather.gatherSources (atGather (ReviewsPr pr)))
                 )
         let leavesOut = Text.isSuffixOf "ADRs in docs/adrs left out." . last . Text.lines
         fmap (first (fmap leavesOut) . adrsTold) gathered
@@ -322,7 +326,7 @@ spec = describe "App.Shell gather" $ do
     it "reads at a review run's gather only, and not once past it" $ do
         written <- gatherWith id
         let targetAfter first' events =
-                fmap (.target) . Shell.gatherAt
+                fmap (.target) . Gather.gatherAt
                     <$> replay gatherGraph (logOf (first' :| events))
             review = OfEngine (Started start {flow = Reviews Review (ReviewsPr pr)})
         fmap
@@ -342,14 +346,14 @@ gatherWith :: (World -> World) -> IO Gathered
 gatherWith changed = do
     world <- newWorld
     modifyIORef' world (changed . onGitHub)
-    inWorld world (Shell.gatherSources . atGather $ ReviewsPr pr)
+    inWorld world (Gather.gatherSources . atGather $ ReviewsPr pr)
 
 -- | The gather of the diff from this branch, with no PR.
 gatherFrom :: Branch -> IO Gathered
 gatherFrom from = do
     world <- newWorld
     modifyIORef' world (\w -> w {ctxDiffs = [((from, headOf 0), World.prDiff)]})
-    inWorld world (Shell.gatherSources . atGather $ ReviewsFrom from)
+    inWorld world (Gather.gatherSources . atGather $ ReviewsFrom from)
 
 {- | A review run started on the PR, its fuel not set: the world changed so
 once the PR is on GitHub.
@@ -389,8 +393,8 @@ ownWrite :: [Event] -> [Event]
 ownWrite = Fold.gatherWrite mempty []
 
 -- | A review run at its gather, the step in no scope.
-atGather :: ReviewTarget -> Shell.AtGather
-atGather target = Shell.AtGather target mempty
+atGather :: ReviewTarget -> Gather.AtGather
+atGather target = Gather.AtGather target mempty
 
 -- | GitHub's reply holding our round 1 summary, its one bullet a finding.
 withEarlier :: World -> World
@@ -434,7 +438,7 @@ similarGathered :: [Value] -> IO (Either String (Maybe Text))
 similarGathered nodes = do
     world <- newWorld
     modifyIORef' world (withSimilar nodes . onGitHub)
-    gathered <- inWorld world (Shell.gatherSources (atGather (ReviewsPr pr)))
+    gathered <- inWorld world (Gather.gatherSources (atGather (ReviewsPr pr)))
     pure (bimap show (lookup "similar_prs" . sourcesOf . fst) gathered)
 
 -- | ctx naming one earlier commit, which GitHub links to these PR nodes.
@@ -497,17 +501,17 @@ adrLine = Text.isPrefixOf "ADR index"
 
 -- | Git whose @ls-tree@ fails, as on a commit whose trees are gone; every other call as before.
 failingListing :: (Git :> es) => Eff es a -> Eff es a
-failingListing = interpose $ \env -> \case
+failingListing = interceptingGit $ \below -> \case
     ListBlobs _ _ -> throwIO (userError "git ls-tree: fatal: not a tree object")
-    other -> passthrough env other
+    other -> below other
 
 {- | Git whose blob at this path does not read, as one @ls-tree@ lists but
 @cat-file@ cannot read; every other call as before.
 -}
 unreadableBlob :: (Git :> es) => Path -> Eff es a -> Eff es a
-unreadableBlob at = interpose $ \env -> \case
-    ListBlobs sha specs -> map broken <$> passthrough env (ListBlobs sha specs)
-    other -> passthrough env other
+unreadableBlob at = interceptingGit $ \below -> \case
+    ListBlobs sha specs -> map broken <$> below (ListBlobs sha specs)
+    other -> below other
   where
     broken file
         | file.path == at = file {Adr.blob = BlobId "dead"}

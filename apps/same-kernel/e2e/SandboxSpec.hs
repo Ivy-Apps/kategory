@@ -1,0 +1,86 @@
+-- | The case sandbox around the real @state@.
+module SandboxSpec (spec) where
+
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Char8 qualified as Char8
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict qualified as Map
+import Harness (aCase, ran, theKernel, withFixture)
+import SameKernel.Moment (SessionId (..))
+import SameKernel.Sandbox
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import Test.Hspec (Spec, around, describe, it, shouldBe, shouldSatisfy)
+
+spec :: Spec
+spec = describe "the case sandbox" . around withFixture $ do
+    it "gives equal output and an equal store for the same init" $ \fixture -> do
+        let run = ran fixture init' $ \left ->
+                (,) (left.exit, left.stdout, left.stderr)
+                    <$> ByteString.readFile (storeIn left.home)
+
+        one <- run
+        two <- run
+
+        fmap (\((exit, _, _), _) -> exit) one `shouldBe` Right 0
+        fmap fst two `shouldBe` fmap fst one
+        -- As a Bool: a red run would print the whole file.
+        (two == one) `shouldBe` True
+
+    it "gives a command its directory, bindings, clock, stdin and stubs" $
+        \fixture -> withSystemTempDirectory "store" $ \work -> do
+            ByteString.writeFile (work </> "store.db") ""
+            let stored =
+                    Stored
+                        { database = work </> "store.db"
+                        , worktree = "/work/tree"
+                        , session = SessionId "s"
+                        , bindings = Map.singleton "run" "bound\n"
+                        }
+                script =
+                    "pwd; cat /st/state/bindings/$STATE_SESSION/run; date +%FT%T; cat - /notes/plan.md"
+                asked =
+                    (aCase ("sh" :| ["-c", script]))
+                        { start = StoreFile stored
+                        , stdin = "in\n"
+                        , stubs = ["/notes/plan.md"]
+                        }
+
+            told <- ran fixture asked (pure . (.stdout))
+
+            told
+                `shouldBe` Right
+                    "/work/tree\nbound\n2026-01-02T03:04:05\nin\nstub\n"
+
+    it "shows a command nothing of the host" $ \fixture -> do
+        -- The specs' own process has both variables.
+        let look =
+                "ls -A / /nix /tmp; printenv SAME_KERNEL_TOOLS STATE_BIN; \
+                \tail -n +3 /proc/net/dev | cut -d: -f1"
+
+        seen <- ran fixture (aCase ("sh" :| ["-c", look])) (pure . (.stdout))
+
+        Char8.words <$> seen
+            `shouldBe` Right
+                ( ["/:", "bin", "dev", "fake", "kernel", "nix", "origin.git"]
+                    <> ["proc", "repo", "st", "tmp"]
+                    <> ["/nix:", "store", "/tmp:"]
+                    <> ["lo"]
+                )
+
+    it "gives no answer for a missing program" $ \fixture -> do
+        answer <- ran fixture (aCase ("missing" :| [])) (pure . (.exit))
+
+        answer `shouldSatisfy` \case
+            Left (NotStarted _) -> True
+            _ -> False
+
+    it "gives no answer for a command that hangs" $ \fixture -> do
+        kernel <- theKernel
+        let hangs = aCase ("sleep" :| ["60"])
+
+        answer <- withRan 1 fixture kernel hangs (pure . (.exit))
+
+        answer `shouldBe` Left TimedOut
+  where
+    init' = aCase ("state" :| ["init", "--notes", "/tmp/notes", "--goal", "g"])

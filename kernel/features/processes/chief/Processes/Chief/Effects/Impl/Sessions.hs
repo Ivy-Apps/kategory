@@ -13,17 +13,17 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, IOE, liftIO, (:>))
 import Effectful.Dispatch.Dynamic (interpret)
+import Processes.Chief.Data.Derived.LiveSessions (
+    Activity (..),
+    Listing (..),
+    LiveSession (..),
+    LiveSessions (..),
+ )
 import Processes.Chief.Data.Stored.Event (Address (..))
 import Processes.Chief.Effects.Sessions (
     Reach (..),
     SessionState (..),
     Sessions (..),
- )
-import Processes.Chief.Logic.LiveSessions (
-    Activity (..),
-    Listing (..),
-    LiveSession (..),
-    LiveSessions (..),
  )
 import Shared.Effects.Environment (Environment, lookupEnv)
 import Shared.Effects.FileSystem (RoFileSystem)

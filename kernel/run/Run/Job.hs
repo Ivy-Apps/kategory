@@ -16,8 +16,8 @@ module Run.Job (
 import Data.Maybe (listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
-import Engine.Graph.Flow (AgentRole)
-import Engine.Graph.Step (StateName)
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Graph.Stored.StateName (StateName)
 import Facts.Review.Api (Slot, VerifierGroup)
 import Run.State (Worker (..), WorkerNode (..))
 import Shared.Stored.Id (SliceId, SpanId (..))

@@ -109,4 +109,4 @@ spec = describe "the admin session's start" $ do
             (SessionId "s9")
             run
             inForce
-            Ask {order, opening = fromJust (parseOpening words')}
+            AdminAsk {order, opening = fromJust (parseOpening words')}

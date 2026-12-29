@@ -27,8 +27,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
-import Engine.Graph.Flow (AgentRole (..), scopePath)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Flow (scopePath)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Decision (decisionLine)
 import Engine.Run.Stored.Event (
     EngineEvent (SessionStarted, SpanBound, SpanEnded, SpanStarted),
@@ -48,26 +49,21 @@ import Engine.Run.Stored.Span (
     Told (Told),
  )
 import Facts.Delivery.Api (Readiness (..))
-import Facts.Gaps.Api (GapEvent (Gapped))
-import Facts.Gaps.Data.Stored.Gap (Gap (..), gapAreaText, gapTextText)
-import Facts.Notes.Api (NoteEvent (Instructed))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Gaps.Api (Gap (..), GapEvent (Gapped), gapAreaText, gapTextText)
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (GoalInstruction),
+    NoteEvent (Instructed),
  )
-import Facts.Planning.Data.Stored.Step.Gather (Outcome (ResearchSpawned))
-import Facts.Questions.Api (QuestionEvent (Asked))
-import Facts.Questions.Data.Stored.Asking (Asking (..))
-import Facts.Questions.Data.Stored.Question (Question (..))
+import Facts.Planning.Api (Outcome (ResearchSpawned))
+import Facts.Questions.Api (Asking (..), Question (..), QuestionEvent (Asked))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
+import Processes.Chief.Api qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
-import Processes.Handbacks.Data.Stored.Refusal (Refusal (NoArea, NoToken, Why))
-import Processes.Hooks.Data.Stored.Observation (
-    Observation (DecisionMade, HandbackRefused),
- )
+import Processes.Handbacks.Api (Refusal (NoArea, NoToken, Why))
+import Processes.Hooks.Api (Observation (DecisionMade, HandbackRefused))
 import Run.Event (
     Envelope (..),
     Event (Observed, OfEngine, OfGap, OfNote, OfQuestion),

@@ -28,6 +28,7 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Chief.Logic.Pull
+import Shared.Stored.Login (Login (..))
 import Shared.Stored.StepArtifact (Branch (..), Repo (..), Sha (..))
 
 approver, agent, someone :: Login

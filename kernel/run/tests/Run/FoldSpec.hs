@@ -1,6 +1,5 @@
 module Run.FoldSpec (spec) where
 
-import App.Next (due, nothingRead)
 import Control.Monad (foldM, void)
 import Data.Bifunctor (bimap)
 import Data.Either (isLeft, isRight)
@@ -16,9 +15,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Combinator qualified as Combinator
-import Engine.Graph.Effect (Waiting (Ci))
 import Engine.Graph.Flow (
-    AgentRole (..),
     Flow (..),
     Group (..),
     Name (..),
@@ -43,13 +40,15 @@ import Engine.Graph.Path (ty, unrecorded)
 import Engine.Graph.Step (
     EventName (..),
     OutcomeName (..),
-    StateName (..),
     StepSet (stepName),
     spawnedOutcome,
-    stateNameText,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
+import Engine.Graph.Stored.Waiting (Waiting (Ci))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Rung qualified as Role (Rung (..))
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -135,7 +134,7 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Cause
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Review
-import Facts.Review.Logic.Evolve qualified as Reviewer
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Testlib.FindingGen (
     genDecision,
     genFinding,
@@ -203,6 +202,7 @@ import Run.Role qualified as Role
 import Run.State hiding (Answer (..))
 import Run.State qualified as State
 import Run.Testlib.ChiefGen (genAct, genItemKey)
+import Run.Testlib.ContextRun qualified as ContextRun
 import Run.Testlib.EventGen (
     answeredHere,
     asksAt,
@@ -264,7 +264,6 @@ import Run.Testlib.RunGen (
  )
 import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (agentBegan, childSpawned)
-import Run.Testlib.Store.Fixtures qualified as Fixtures
 import Shared.Stored.Artifact qualified as Registry
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
@@ -1352,13 +1351,13 @@ spec = describe "Run.Fold" $ do
         it "halts a resumed reviewer the kernel stopped, so a successor may follow" $
             doneAfter
                 (upToResume <> [OfReview (ReviewerMoved g2 ReviewerStopped)])
-                `shouldBe` Right Reviewer.Planned
+                `shouldBe` Right Reviewer.PlannedSlot
         it "moves nothing by a stopped resumed reviewer's late hand-back" $
             doneAfter
                 ( upToResume
                     <> [OfReview (ReviewerMoved g2 ReviewerStopped), continuationEnds 7 ReadyWord]
                 )
-                `shouldBe` Right Reviewer.Planned
+                `shouldBe` Right Reviewer.PlannedSlot
         it
             "leaves the successor of a stopped resumed reviewer running at its late hand-back"
             $
@@ -1400,7 +1399,7 @@ spec = describe "Run.Fold" $ do
                        , continuationEnds 8 ReadyWord
                        ]
                 )
-                `shouldBe` Right Reviewer.Planned
+                `shouldBe` Right Reviewer.PlannedSlot
         it
             "replays an older log whose lead recorded a resumed reviewer's spawn and hand-back after it ended"
             $ doneAfter
@@ -2036,7 +2035,7 @@ spec = describe "Run.Fold" $ do
         "labels_move_no_run: a log replays to the run it replays to with its labels dropped"
         . hedgehog
         $ do
-            logged <- forAll (genAccepted >>= Fixtures.asking)
+            logged <- forAll (genAccepted >>= ContextRun.asking)
             cover 20 "a label" (not (all (Set.null . labelsOf . (.event)) logged))
             replay g (fmap (\e -> e {event = unlabelled e.event}) logged)
                 === replay g logged
@@ -3177,19 +3176,6 @@ proposeWalk = describe "the propose block" $ do
               ]
                 `shouldBe` replicate 2 (Right (Just (StateName "present")))
 
-    it
-        "runs a settled plan's refine passes at Balanced, for an architect's and a 10x's child"
-        $ [ ( due nothingRead <$> planned principal Balanced []
-            , atName <$> planned principal Balanced [runOf "refine"]
-            )
-          | principal <- [forked, settled]
-          ]
-            `shouldBe` replicate
-                2
-                ( Right (Just (Took mempty (runOf "refine")))
-                , Right (Just (StateName "simplify_plan"))
-                )
-
     it "refuses a new refine skip, of an own plan or a settled one, above Low" $
         [ pastPlan principal fuel (Took mempty (skipOf "refine"))
         | principal <- [ByUser OwnPr, settled]
@@ -3223,8 +3209,6 @@ proposeWalk = describe "the propose block" $ do
     adjustedOnce = [stepTook ConfirmAdjusted, stepTook (AdjustDone (corrected "fewer files"))]
     settled =
         ByRole (Parent (runId "p1") (InFan (Tasked (TaskId "t1")))) OwnPr ParentDecided
-    -- An architect's forked engineer: untasked, its plan always decided by its parent.
-    forked = ByRole (Parent (runId "p1") (InFan Untasked)) OwnPr ParentDecided
     -- The engineer's run past its plan's done, then these outcomes.
     planned principal fuel outcomes =
         replay g . logOf $
@@ -3840,7 +3824,7 @@ userFacts = describe "the user's instructions and needs" $ do
         "retier_moves_only_its_item: the latest retier of a live item wins, and nothing else changes"
         . hedgehog
         $ do
-            logged <- forAll (genAccepted >>= Fixtures.asking)
+            logged <- forAll (genAccepted >>= ContextRun.asking)
             let events = map (.event) (toList logged)
             cover 5 "a retier logged" (or [True | OfNote Retiered {} <- events])
             state <- evalEither (replay g logged)
@@ -3863,7 +3847,7 @@ userFacts = describe "the user's instructions and needs" $ do
         "retier_of_no_item_is_refused: a seq no live note or artifact has is refused unknown_item"
         . hedgehog
         $ do
-            logged <- forAll (genAccepted >>= Fixtures.asking)
+            logged <- forAll (genAccepted >>= ContextRun.asking)
             state <- evalEither (replay g logged)
             n <-
                 forAll
@@ -3921,7 +3905,7 @@ userFacts = describe "the user's instructions and needs" $ do
         "reads_untiered_items_as_useful: a log written before tiers folds each item it never retiered to useful"
         . hedgehog
         $ do
-            logged <- forAll (genAccepted >>= Fixtures.asking)
+            logged <- forAll (genAccepted >>= ContextRun.asking)
             let events = map (.event) (toList logged)
                 retiered = Set.fromList [n | OfNote (Retiered n _) <- events]
             cover

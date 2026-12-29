@@ -95,7 +95,7 @@ They sit in each kind of work:
 [`Slice.hs`](../../kernel/features/facts/workgraph/Facts/Workgraph/Logic/Slice.hs),
 [`Evolve.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Evolve.hs) for reviewers and
 [`Verifiers.hs`](../../kernel/features/facts/review/Facts/Review/Logic/Verifiers.hs). The
-groups cap is in [`Requirement.hs`](../../kernel/features/facts/requirements/Facts/Requirements/Data/Stored/Requirement.hs).
+groups cap is in [`Grouping.hs`](../../kernel/features/facts/requirements/Facts/Requirements/Logic/Grouping.hs).
 
 Every cap the kernel counts, but the in-flight one, refuses the spend past
 it, whatever its mode
@@ -214,7 +214,7 @@ sequenceDiagram
 ```
 
 The model judges the conditions ("is this obvious?"); no code can. The
-kernel checks the structure ([`Question.hs`](../../kernel/features/facts/questions/Facts/Questions/Data/Stored/Question.hs)):
+kernel checks the structure ([`Triage.hs`](../../kernel/features/facts/questions/Facts/Questions/Logic/Triage.hs)):
 
 - A ruling where the row says forward, or never asked, is refused.
 - A forward is refused only for a `Fact` below the user, or for any

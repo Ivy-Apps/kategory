@@ -23,12 +23,13 @@ import Effectful (Eff, (:>))
 import Effectful.Dispatch.Dynamic (interpret, localSeqUnlift)
 import Effectful.Exception (finally, throwIO)
 import Effectful.State.Static.Local (State, gets, modify)
+import Shared.Artifact (Contents (..))
 import Shared.Effects.FileSystem (
     RoFileSystem (..),
     WorkDir (..),
     WrFileSystem (..),
  )
-import Shared.Stored.Artifact (Contents (..), absPath, absPathText)
+import Shared.Stored.Artifact (absPath, absPathText)
 import System.FilePath (
     dropTrailingPathSeparator,
     normalise,

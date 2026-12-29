@@ -4,11 +4,14 @@ one object the wrapper reads once the gate passes.
 module Processes.Chief.View.ChiefArchive (
     parsePrState,
     passJson,
+    archiveRefused,
 ) where
 
 import Data.Aeson (Value, object, withObject, (.:), (.=))
 import Data.Aeson.Types (parseEither)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Semigroup (sconcat)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Span (Harness (..))
@@ -17,12 +20,14 @@ import Processes.Chief.Logic.ChiefArchive (
     PrState (..),
     atWorkText,
  )
+import Processes.Chief.Logic.ChiefArchive qualified as ChiefArchive
+import Shared.Console (Exit (..), Failure (..))
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (pathText)
 import Shared.Stored.Id (sessionText)
 import Shared.Stored.StepArtifact (parseSha)
 
--- | 'prStateQuery''s reply. One that shows no PR is unknown, never closed.
+-- | 'Processes.Chief.Logic.ChiefArchive.prStateQuery''s reply. One that shows no PR is unknown, never closed.
 parsePrState :: Value -> PrState
 parsePrState =
     either (PrUnknown . ("its reply shows no PR: " <>) . Text.pack) id
@@ -35,7 +40,7 @@ parsePrState =
             "CLOSED" -> pure PrClosed
             "MERGED" ->
                 pr .: "headRefOid"
-                    >>= maybe (fail "its head is no sha") (pure . PrMerged) . parseSha
+                    >>= maybe (fail "its head is no sha") (pure . PrMergedAt) . parseSha
             other -> fail ("no PR state: " <> Text.unpack other)
 
 {- | The one JSON object the wrapper reads, every key always there:
@@ -54,3 +59,17 @@ passJson pass =
                 .= (atWorkText pass.releasable <$> NonEmpty.nonEmpty pass.working)
             ]
         )
+
+-- | Every reason chief may not end the session, the first one's as the failure's own.
+archiveRefused :: NonEmpty ChiefArchive.Refusal -> Failure
+archiveRefused refusals =
+    Showing
+        { exit = BadInput
+        , what = first'.what
+        , why = first'.why
+        , shown =
+            foldMap (\more -> "also " <> more.what <> " - " <> more.why <> "\n") others
+        , fixes = ChiefArchive.fixLines (sconcat ((.fixes) <$> said))
+        }
+  where
+    said@(first' :| others) = ChiefArchive.worded <$> refusals

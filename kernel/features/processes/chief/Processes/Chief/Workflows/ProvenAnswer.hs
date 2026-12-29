@@ -22,8 +22,9 @@ import Processes.Chief.Logic.ProvenAnswer (
     NotOpen (..),
     Refusal (..),
  )
-import Run.Commands (commented, relayForm)
+import Run.Commands (relayForm)
 import Shared.Console (Exit (..), Failure (..))
+import Shared.FixLine (commented)
 import Shared.Show (quoted)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.Artifact qualified as Artifact (pathText)

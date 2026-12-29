@@ -83,7 +83,7 @@ import Facts.Review.Data.Stored.Step.ReviewRun (
     Sing (..),
     riskLoop,
  )
-import Facts.Review.Logic.Roles qualified as Roles
+import Facts.Review.Data.Stored.Step.ReviewRun qualified as Roles (reviewer)
 import Facts.Workgraph.Data.Stored.Step.Build (BuildStep (..), Sing (..))
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
 import GHC.TypeLits (Symbol)

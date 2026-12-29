@@ -22,7 +22,7 @@ hold it. Each rung down is less deterministic and harder to test.
 | Rung | Where | How it is tested | Example |
 |---|---|---|---|
 | Pure kernel | Haskell modules with no IO | property, law and golden tests | the next action, `state next` ([`advise`][advise]) |
-| Effect shell | [`App/Shell.hs`][shell] and `Effects/` | the shell's tests on in-memory doubles | read the PR state from GitHub, append to the log |
+| Effect shell | [`App/Shell.hs`][shell], `App/Shell/` and `Effects/` | the shell's tests on in-memory doubles | read the PR state from GitHub, append to the log |
 | Hooks | [`kernel/hooks.nix`][kernelhooks], [guards][guardshooks] | hook and guard tests; works only when the client fires it | record a spawn before the subagent starts |
 | Prose | skills, roles, instructions | only by a model reading and obeying it | how to split a plan into slices |
 
@@ -57,10 +57,10 @@ flowchart BT
 
 The kernel is `state` and its hook entry point `state-hook`
 (`kernel/`). Each box is a rank. The arrows show the design: a module imports
-only its own rank or a lower one, and a test holds the import order between
-modules ([layers test][archlayers], [`layers`][layers]). Inside a feature, the
-code is split again into layers, such as `Data/Stored/`, `Logic/` and
-`Workflows/`. A module's name gives its folder:
+only its own rank or a lower one, and a fact never imports another fact.
+Deslop holds the ranks and layers ([`kernel.yaml`][kernelrules]). Inside a
+feature, the code is split again into layers, such as `Data/Stored/`, `Logic/`
+and `Workflows/`. A module's name gives its folder:
 
 - `App/`, `Run/`, `Engine/` and `Shared/` are under the folder of that name,
   such as `kernel/run/Run/Fold.hs`.
@@ -76,24 +76,29 @@ for ranks, layers and libraries, and what the code does not follow yet:
 |---|---|---|
 | `Shared/` | what every rank uses: Fuel, ids, JSON, the base effects | [`Fuel.hs`][fuelhs] |
 | `Engine/` | the model: artifact types, typed steps, the `Flow` term, its graph, meters and combinators (`Graph/`); the generic work graph (`Plan/`); the store (`Store/`) | [`Flow.hs`][flowhs], [`Combinator.hs`][combinator], [CATEGORY-THEORY](CATEGORY-THEORY.md) |
-| `Facts/` | one feature per kind of state, with its saved types and concrete steps (`Data/Stored/`), its rules (`Logic/`) and its text (`View/`): questions and the authority table, reviews, the kinds of work (epic, tasks, slices) | [`Question.hs`][question], [`Evolve.hs`][evolve] |
+| `Facts/` | one feature per kind of state, with its saved types and concrete steps (`Data/Stored/`), its rules (`Logic/`) and its text (`View/`): questions and the authority table, reviews, the kinds of work (epic, tasks, slices) | [`Authority.hs`][authority], [`Evolve.hs`][evolve] |
 | `Flows/` | the blocks every flow shares and the named flows, each in `Logic/Flow.hs` (engineer, 10x, architect, upgrader, and chief for the fleet) | [`Block.hs`][block], [`flows/`][flows], [FLOWS](FLOWS.md) |
 | `Run/` | the log's events, their codec, the fold that turns a log into state, the catalog of steps, the step table, the roles that lead the flows | [`Fold.hs`][fold], [`Catalog.hs`][catalog], [RUN-LOOP](RUN-LOOP.md) |
 | `Processes/` | what joins several facts: hand-backs, hooks, handover, chief, the poster | [`Hook.hs`][hook] |
 | `App/` | the command line, the effect shell, the next action, the record grammar, the Mermaid render | [`Command.hs`][command], [`Next.hs`][advice] |
 
-IO lives only in `App/`, mostly its effect shell [`App/Shell.hs`][shell], and in
-the effect modules (the base ones in [`Shared/Effects/`][effects]), built on
-the [`effectful`](https://hackage.haskell.org/package/effectful) library. An
-effect is one file with its IO interpreter, such as `Clock`, `Git` or
-`Github`. The log's is `App/Store/Log.hs`, over the store's
-`Engine/Store/Effects/Impl/`. Tests run the shell on in-memory doubles, each
-in its folder's testlib, such as
-[`Shared/Testlib/Doubles/`][doubles]. The rest is
-pure, and a test holds that too ([IO test][archio]). The run store is one SQLite file, `kernel-v2.db`
+IO is only in the `Effects/Impl/` folders and in `App/`, mostly its effect
+shell, [`App/Shell.hs`][shell] and the modules in `App/Shell/`. Effects are
+built on the [`effectful`](https://hackage.haskell.org/package/effectful)
+library. An effect is two files: `Effects/X` is its interface, and
+`Effects/Impl/X` is its real code, which only `App/` and tests import. The
+base ones, such as `Clock`, `Git` or `Github`, are in
+[`Shared/Effects/`][effects]. `App/Effects/Log.hs` is the typed log, over the
+row effect `Engine/Store/Effects/Log.hs`. Tests run the shell on in-memory
+doubles, each in its folder's testlib, such as
+[`Shared/Testlib/Doubles/`][doubles]. A few `Workflows/` modules call effects
+by their interface. The rest is pure, and Deslop's rules hold that too
+([`kernel.yaml`][kernelrules]). The run store is one SQLite file,
+`kernel-v2.db`
 ([ADR 0023](../adr/0023-append-only-event-store-with-rebuilt-projections.md)).
 
-The store has three layers of its own, and the layers test holds them too:
+The store has three layers of its own. The same rules hold its imports, and
+[`ArchitectureSpec.hs`][archio] that it declares no row type:
 
 ```text
 Domain  <-  Rows  <-  Effects/Impl
@@ -106,7 +111,7 @@ Domain  <-  Rows  <-  Effects/Impl
   (`Shared/Stored/Field.hs`), the DDL and row types the tables share
   (`Engine/Store/Table.hs`), each permanent table's row type, DDL and insert
   (such as `Engine/Store/EventRow.hs`), and the mapping between events and
-  rows (`Run/EventCodec.hs`).
+  rows (`Run/Codec.hs`).
 - `Engine/Store/Effects/Impl/` runs SQL on rows: `Connection.hs`,
   `Migration.hs`, `Events.hs`. It holds no row type and no mapping.
 
@@ -114,9 +119,9 @@ Domain  <-  Rows  <-  Effects/Impl
 
 ```mermaid
 flowchart TD
-  src["programs/agents: roles, profiles, skills, instructions, flows; kernel/"]
+  src["frontend: roles, profiles, skills, instructions, flows; kernel/"]
   fold["fold the profiles into one checked profile"]
-  codegen["programs/claude-code codegen: profile to Claude Code files"]
+  codegen["backends/claude-code codegen: profile to Claude Code files"]
   link["link: store files into the config dir"]
   load["load: start Claude Code"]
   src --> fold
@@ -126,13 +131,13 @@ flowchart TD
 ```
 
 The agent config is built like a compiler
-([ADR 0011](../adr/0011-agent-compiler.md)). `programs/agents` is
-the vendor-free frontend; each `programs/<vendor>` only translates and
+([ADR 0011](../adr/0011-agent-compiler.md)). `frontend` is
+the vendor-free frontend; each `backends/<vendor>` only translates and
 installs.
 
-- **Vendor-free frontend.** Nothing under `programs/agents` may reach a
-  vendor backend, even through another program; Deslop enforces it
-  ([`agents-name-no-vendor`][novendor]). The kernel knows nothing of Claude
+- **Vendor-free frontend.** Nothing under `frontend` may reach a
+  vendor backend, even through another folder; Deslop enforces it
+  ([`the-frontend-knows-no-backend`][novendor]). The kernel knows nothing of Claude
   Code either.
 - **Claude Code and OpenCode backends.** Codex is planned
   ([COMPARISON](COMPARISON.md#planned-not-built)).
@@ -187,11 +192,10 @@ and the tools, skills, operations and prose it needs.
 [doubles]: ../../kernel/shared/testlib/Shared/Testlib/Doubles
 [kernelhooks]: ../../kernel/hooks.nix
 [guardshooks]: ../../frontend/hooks/guards/hooks.nix
-[archlayers]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L28
-[layers]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L96
-[archio]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/programs/agents/kernel/test/State/ArchitectureSpec.hs#L53
+[kernelrules]: ../../kernel/deslop/rules/kernel.yaml
+[archio]: ../../kernel/app/tests/App/ArchitectureSpec.hs
 [fuelhs]: ../../kernel/shared/Shared/Stored/Fuel.hs
-[question]: ../../kernel/features/facts/questions/Facts/Questions/Data/Stored/Question.hs
+[authority]: ../../kernel/features/facts/questions/Facts/Questions/Logic/Authority.hs
 [evolve]: ../../kernel/features/facts/review/Facts/Review/Logic/Evolve.hs
 [hook]: ../../kernel/features/processes/hooks/Processes/Hooks/Logic/Hook.hs
 [flowhs]: ../../kernel/engine/Engine/Graph/Flow.hs
@@ -202,7 +206,7 @@ and the tools, skills, operations and prose it needs.
 [fold]: ../../kernel/run/Run/Fold.hs
 [advice]: ../../kernel/app/App/Next.hs
 [command]: ../../kernel/app/App/Command.hs
-[novendor]: https://github.com/ILIYANGERMANOV/nixos/blob/1d114af7f556b904900b6aea70b733cabfd3ab32/deslop/rules/architecture.yaml#L30
+[novendor]: ../../deslop/rules/architecture.yaml
 [katdefault]: ../../backends/claude-code/kategory/default.nix
 [linksh]: ../../backends/claude-code/kategory/link.sh
 [steps]: ../../frontend/flows/steps.nix

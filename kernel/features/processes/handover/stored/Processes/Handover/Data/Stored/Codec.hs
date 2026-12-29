@@ -10,7 +10,7 @@ module Processes.Handover.Data.Stored.Codec (
 import Data.Aeson (Object, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, Series)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Codec (handoverReasonText)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
@@ -21,9 +21,8 @@ import Processes.Handover.Data.Stored.SelfResume (
     relayRefusalText,
     spawnRefusalText,
  )
-import Shared.Stored.Codec (ijsonNatural, nonBlankAt, verbatimAt)
+import Shared.Stored.Codec (ijsonNatural, named, nonBlankAt, verbatimAt)
 import Shared.Stored.Fuel (parseByName)
-import Shared.Stored.StepArtifact (named)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (parseVerbatim, verbatimText)
 

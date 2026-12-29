@@ -17,6 +17,7 @@ module Shared.Testlib.Doubles.Git (
     noCheckouts,
     runGitScripted,
     runGitMissing,
+    interceptingGit,
 ) where
 
 import Control.Applicative ((<|>))
@@ -35,7 +36,12 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpret, reinterpret)
+import Effectful.Dispatch.Dynamic (
+    interpose,
+    interpret,
+    passthrough,
+    reinterpret,
+ )
 import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, evalState, get, gets, modify, put)
 import Numeric (readHex, showHex)
@@ -653,3 +659,13 @@ runGitMissing = interpret $ \_ _ ->
             Nothing
             (Just "git")
         )
+
+{- | The git as this handler answers: it takes each call, and the git
+below, to pass a call on to.
+-}
+interceptingGit ::
+    (Git :> es) =>
+    (forall m b. (Git m b -> Eff es b) -> Git m b -> Eff es b) ->
+    Eff es a ->
+    Eff es a
+interceptingGit handler = interpose $ \env -> handler (passthrough env)

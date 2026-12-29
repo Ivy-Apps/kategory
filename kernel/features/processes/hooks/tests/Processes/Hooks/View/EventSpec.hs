@@ -20,7 +20,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Span (
     Harness (..),
     Model (..),
@@ -443,7 +443,7 @@ spec = do
 
             it "reads a session's end and why" $
                 parseHookEvent (sessionEnded "cleared")
-                    `shouldBe` Right (SessionEnded (called Nothing) EndedByClear Nothing)
+                    `shouldBe` Right (SessionEnd (called Nothing) EndedByClear Nothing)
 
             it "reads a session's end with its main agent's context peak" $
                 parseHookEvent
@@ -451,7 +451,7 @@ spec = do
                         (KeyMap.insert "context_peak_tokens" (Number 180000))
                         (sessionEnded "exited")
                     )
-                    `shouldBe` Right (SessionEnded (called Nothing) EndedByExit (Just 180000))
+                    `shouldBe` Right (SessionEnd (called Nothing) EndedByExit (Just 180000))
 
             it "refuses a session end that leaves its context peak out" $
                 parseHookEvent (without "context_peak_tokens" (sessionEnded "exited"))
@@ -915,7 +915,7 @@ answeredBy = \case
     AgentStart {} -> Nothing
     PromptExpansion {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
     ToolDenied {} -> Nothing
 
 withBool :: Text -> Bool -> LBS.ByteString -> LBS.ByteString
@@ -942,7 +942,7 @@ eventOf = \case
     PromptExpansion {} -> "promptExpansion"
     AgentStop {} -> "agentStop"
     AgentError {} -> "agentError"
-    SessionEnded {} -> "sessionEnded"
+    SessionEnd {} -> "sessionEnded"
     ToolDenied {} -> "toolDenied"
 
 providerOf :: HookEvent -> Maybe Provider
@@ -954,7 +954,7 @@ providerOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
     ToolDenied {} -> Nothing
 
 originOf :: HookEvent -> Maybe Origin
@@ -966,7 +966,7 @@ originOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
     ToolDenied {} -> Nothing
 
 earlierOf :: HookEvent -> Maybe Earlier
@@ -978,7 +978,7 @@ earlierOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
     ToolDenied {} -> Nothing
 
 toolOf :: HookEvent -> Maybe Tool
@@ -990,7 +990,7 @@ toolOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
     ToolDenied {} -> Nothing
 
 sourceOf :: HookEvent -> Maybe StartSource
@@ -1002,7 +1002,7 @@ sourceOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
     ToolDenied {} -> Nothing
 
 errorOf :: HookEvent -> Maybe ErrorKind
@@ -1014,12 +1014,12 @@ errorOf = \case
     AgentStart _ -> Nothing
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
     ToolDenied {} -> Nothing
 
 reasonOf :: HookEvent -> Maybe SessionEndReason
 reasonOf = \case
-    SessionEnded _ reason _ -> Just reason
+    SessionEnd _ reason _ -> Just reason
     SessionStart _ _ -> Nothing
     BeforeTool {} -> Nothing
     AfterTool {} -> Nothing

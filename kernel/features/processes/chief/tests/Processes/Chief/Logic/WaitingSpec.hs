@@ -7,8 +7,8 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (
     EngineEvent (..),
     Note (..),
@@ -17,23 +17,19 @@ import Engine.Run.Stored.Event (
  )
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Principal (..))
-import Facts.Delivery.Data.Stored.Step.Ship (Outcome (GapsDone))
+import Facts.Delivery.Api (Outcome (GapsDone))
 import Facts.Gaps.Api (GapEvent (..))
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
-    Instruction (..),
-    InstructionKind (..),
- )
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..))
-import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Notes.Api (Instruction (..), InstructionKind (..), NoteEvent (..))
+import Facts.Questions.Api (
     Above (..),
+    Asker (..),
+    Decider (..),
     Kind (Pick),
+    ProofSource (..),
     Question (..),
+    QuestionEvent (..),
  )
-import Facts.Workgraph.Api (WorkgraphEvent (TaskMoved))
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (Merged))
+import Facts.Workgraph.Api (TaskState (Merged), WorkgraphEvent (TaskMoved))
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -78,10 +74,7 @@ import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (Digest (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.StepArtifact (
-    Repo (..),
-    Shape (..),
- )
+import Shared.Stored.StepArtifact (Repo (..), Shape (..))
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
 import Shared.Stored.Words (tshow)

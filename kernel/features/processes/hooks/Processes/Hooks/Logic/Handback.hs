@@ -6,31 +6,45 @@ module Processes.Hooks.Logic.Handback (
     followedAt,
     HandbackVerdict (..),
     handbackVerdict,
+    HandbackSpan (..),
+    spanEnd,
+    handbackAsked,
+    stopTold,
 ) where
 
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole)
 import Engine.Graph.Graph (Metered (..), OpenGraph)
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Run.Stored.Span (SpanEnding)
+import Engine.Run.Stored.Span qualified as Event (Response (..), unreported)
 import Processes.Handbacks.Api (
-    Refusal (NoToken),
+    ReadAhead (..),
+    Refusal (..),
     RefusalCase (..),
     refusalText,
  )
-import Processes.Hooks.Data.Derived.Job (Want (..))
+import Processes.Hooks.Data.Derived.Event qualified as Hook
+import Processes.Hooks.Data.Derived.HookName (HookName (..))
+import Processes.Hooks.Data.Derived.Job (Job (..), Want (..))
 import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRefused))
 import Processes.Hooks.Logic.Binding (Slot, SpanLink (..))
+import Processes.Hooks.Logic.Hook (wants)
 import Processes.Hooks.Logic.Role (
     atStep,
     runsNoStep,
     runsStep,
     spawnedBeside,
  )
-import Run.Event (Event (Observed))
+import Processes.Hooks.Logic.Source (spanEndedSource, spanReplacedSource)
+import Run.Event (Event (..), Source (..))
 import Run.Fold (Open (..), forks, leadsChildRuns, ledger)
+import Run.Fold qualified as Fold
 import Run.State (RunState (..))
+import Run.State qualified as State
 import Run.Table (Steps, familyOf)
-import Shared.Stored.Id (Key (..), RunId)
+import Shared.Stored.Id (Key (..), RunId, SpanId (..))
+import Shared.Stored.StepArtifact (Sha)
 
 -- | Where a want goes: to the caller's run, or into its slot's stash to wait for its binding.
 data Delivery = ToRun | Stash Slot
@@ -122,3 +136,54 @@ handbackVerdict key logged = \case
     WhyCase -> LetThrough
   where
     refusedBefore = key `elem` [by | Observed (HandbackRefused by _ _ _ _) <- logged]
+
+{- | The span's end so, with its id, when 'Fold.endSpan' takes it: logged
+once ('spanEndedSource'), and once more for a real hand-back replacing the
+hand-back-less end it had ('spanReplacedSource').
+-}
+spanEnd ::
+    RunState ->
+    SpanId ->
+    SpanEnding ->
+    Event.Response ->
+    Maybe Sha ->
+    Maybe (Source, Event)
+spanEnd state span' spanEnding usage head' =
+    (endSource,) <$> Fold.endSpan state span' spanEnding usage head'
+  where
+    endSource
+        | State.spanOpen state span' = spanEndedSource state.run span'
+        | otherwise = spanReplacedSource state.run span'
+
+-- | What a stashed hand-back asks of a run: none for an event that is no hand-back.
+handbackAsked :: Steps -> Hook.HookEvent -> Maybe Want
+handbackAsked steps event =
+    either (const Nothing) (>>= asked) (wants steps HandbackHook event)
+  where
+    asked = \case
+        Asks want -> Just want
+        Binds _ -> Nothing
+        Routes _ -> Nothing
+        Begins _ -> Nothing
+        Ends _ -> Nothing
+        Sends _ -> Nothing
+
+-- | A stashed stop's closing message and usage: none for an event that is no stop.
+stopTold :: Hook.HookEvent -> Maybe (Maybe Text, Event.Response)
+stopTold = \case
+    Hook.AgentStop _ _ usage message _ _ -> Just (message, usage)
+    -- A failed agent's stashed error ends its span as a stop with no message.
+    Hook.AgentError {} -> Just (Nothing, Event.unreported)
+    Hook.SessionStart _ _ -> Nothing
+    Hook.BeforeTool {} -> Nothing
+    Hook.AfterTool {} -> Nothing
+    Hook.AgentStart _ -> Nothing
+    Hook.PromptExpansion {} -> Nothing
+    Hook.SessionEnd {} -> Nothing
+
+-- | What is read of a hand-back's span before its run is locked.
+data HandbackSpan = HandbackSpan
+    { link :: SpanLink
+    , head :: Maybe Sha
+    , ahead :: ReadAhead
+    }

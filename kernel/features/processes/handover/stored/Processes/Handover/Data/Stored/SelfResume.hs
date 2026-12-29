@@ -23,7 +23,7 @@ module Processes.Handover.Data.Stored.SelfResume (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.StepArtifact (NonBlank, nonBlankText)
 import Shared.Stored.Words (tshow)

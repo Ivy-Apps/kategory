@@ -5,6 +5,7 @@ import Data.Foldable (for_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Facts.Workgraph.Data.Derived.Epic (Epic (..), OpenEpic (..))
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Facts.Workgraph.Logic.Epic
 import Facts.Workgraph.Testlib.EpicGen (genEpicMove)
@@ -88,14 +89,14 @@ replacement = Url "https://github.com/o/r/pull/41"
 open', ready', merged' :: Epic
 open' = Open (OpenEpic repo branch)
 ready' = Ready (ready (OpenEpic repo branch) pr)
-merged' = Merged (merge (ready (OpenEpic repo branch) pr))
+merged' = MergedInto (merge (ready (OpenEpic repo branch) pr))
 
 -- | The run's epics: @limits@ at this stage, or none.
 at :: Maybe Epic -> Map EpicName Epic
 at = maybe Map.empty (Map.singleton limits)
 
 -- | Each cell: the stage before, the move, and the stage after or the refusal.
-table :: [(Maybe Epic, EpicMove, Either Refusal Text)]
+table :: [(Maybe Epic, EpicMove, Either EpicRefusal Text)]
 table =
     [ (Nothing, Opens repo branch, Right "open")
     , (Nothing, Readies pr, Left (UnknownEpic limits))

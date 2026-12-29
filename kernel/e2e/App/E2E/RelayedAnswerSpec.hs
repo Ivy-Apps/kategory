@@ -3,6 +3,7 @@ module App.E2E.RelayedAnswerSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
+import App.E2E.Testlib.StoreRows (OlderEvent (..), appendByHand, olderEvent)
 import App.Testlib.World (codeFor)
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Foldable (for_)
@@ -128,7 +129,7 @@ twoAsking bin hookBin repo = do
 appendLast :: FilePath -> Repo -> Text -> OlderEvent -> IO ()
 appendLast bin repo run event = do
     next <- (+ 1) . length <$> dumpOf bin repo run
-    appendByHand repo run next event
+    appendByHand (storeOf repo) run next event
 
 -- | These answers, relayed by chief's session with the user's words: what it printed.
 relayed :: FilePath -> Repo -> Text -> String -> IO [Text]

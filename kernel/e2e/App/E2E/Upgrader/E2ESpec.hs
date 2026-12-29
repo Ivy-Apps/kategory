@@ -13,8 +13,7 @@ import Data.List (isPrefixOf)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
-import Flows.Upgrader.Logic.Detect (detect)
-import Flows.Upgrader.Logic.Detect.Marker (Tree)
+import Flows.Upgrader.Api (Tree, detect)
 import Flows.Upgrader.Testlib.Fixtures (frozenTree, pathOf, rendered, treeOf)
 import Flows.Upgrader.Testlib.ScrubGen (token)
 import System.Directory (

@@ -11,7 +11,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Plan.Work (
     AsSpan (..),
     Attempt (..),
@@ -136,7 +136,7 @@ spec = describe "Facts.Workgraph.Logic.Slice" $ do
 
     describe "a slice's worker" $ do
         let held work =
-                [ Slice.holds Low (s "s1") move work
+                [ Slice.sliceHolds Low (s "s1") move work
                 | move <- [WorkerSent 1, WorkerStopped, SliceMerged sha Nothing]
                 ]
         it

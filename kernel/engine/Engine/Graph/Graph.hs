@@ -87,12 +87,12 @@ import Engine.Graph.Step (
     Outcomes (..),
     Sig,
     Sing,
-    StateName (..),
     StepSet,
     eventText,
     outcomes,
     stepName,
  )
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (
     Elem (..),
     IsSum,

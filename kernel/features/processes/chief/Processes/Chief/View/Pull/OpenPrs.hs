@@ -23,7 +23,8 @@ import Shared.Github.GraphQl (
     objectAt,
     optionalErrors,
  )
-import Shared.Stored.StepArtifact (Repo, named, parsePrAddress)
+import Shared.Stored.Codec (named)
+import Shared.Stored.StepArtifact (Repo, parsePrAddress)
 
 {- | The reply to the query for these repositories, one answer for each, in
 their order. 'Left' when it is no answer about them at all, as in an outage.

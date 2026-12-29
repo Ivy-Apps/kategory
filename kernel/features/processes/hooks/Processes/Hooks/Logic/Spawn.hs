@@ -4,12 +4,20 @@ module Processes.Hooks.Logic.Spawn (
     opensChild,
     offAdvice,
     spanStartOf,
+    spawnCallOf,
+    verifierUnbriefed,
+    reviewerSlot,
+    reviewerUnplanned,
+    reviewerSpent,
+    spanStarted,
+    spanIn,
 ) where
 
+import Control.Monad qualified as Monad
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole, ScopePath, roleText)
+import Engine.Graph.Flow (ScopePath)
 import Engine.Graph.Graph (
     Edge (..),
     Node (..),
@@ -18,25 +26,37 @@ import Engine.Graph.Graph (
     outOf,
     pickInto,
  )
-import Engine.Graph.Step (Sing, SomeStep (..), StateName, stepName)
+import Engine.Graph.Step (Sing, SomeStep (..), stepName)
+import Engine.Graph.Stored.AgentRole (AgentRole, roleText)
+import Engine.Graph.Stored.StateName (StateName)
 import Engine.Plan.Work (Kind (..))
+import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (
-    Checkout,
+    Checkout (..),
     Harness,
     SpanOrigin (..),
     SpanStart (..),
  )
+import Engine.Run.Stored.Span qualified as Event (Harness (..))
 import Facts.Planning.Api qualified as Gather
 import Facts.Planning.Api qualified as Ticket
+import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api qualified as Build
 import Facts.Workgraph.Api qualified as Fan
-import Processes.Hooks.Data.Derived.Job (Spawn (..))
+import Processes.Hooks.Data.Derived.Call (ToolCallId)
+import Processes.Hooks.Data.Derived.Job (Spawn (..), Want (..))
+import Processes.Hooks.Logic.Binding (SpanLink (..))
 import Processes.Hooks.Logic.Role (atStep, inFlows, spawnedBeside)
+import Processes.Hooks.Logic.Source (spanStartedSource)
 import Run.Catalog (AnyStep (..), Layer (..))
-import Run.Event (Event (Took), tookEvent, tookIn)
+import Run.Event (Event (..), Source (..), tookEvent, tookIn)
 import Run.Role (drawnOutcomes)
+import Run.State (RunState (..), askedAt)
+import Run.State qualified as State
 import Run.Table (Steps, familyOf, stepsRunBy)
-import Shared.Stored.Id (SpanId)
+import Shared.Stored.Id (RunId, SpanId (..))
 
 {- | What a lead's spawn of this role records: at a fork of the step the
 role runs, the spawn of a child the group then waits for. At a place one
@@ -137,3 +157,74 @@ spanStartOf steps harness parent step checkout spawn =
         , checkout
         , origin = Fresh
         }
+
+-- | The call of a lead's spawn, when it names one: the spawn hook may deny it.
+spawnCallOf :: Want -> Maybe ToolCallId
+spawnCallOf = \case
+    SpawnRole _ spawn _ _ -> (.toolCall) <$> spawn
+    ResumeRun _ -> Nothing
+    StartsSpan _ -> Nothing
+    HandedBack {} -> Nothing
+    SpanHandback {} -> Nothing
+    ContextGrew {} -> Nothing
+
+-- | The reviewer's slot a spawn's brief names, if its role takes one.
+reviewerSlot :: Steps -> Spawn -> Maybe Review.Slot
+reviewerSlot steps spawn = Reviewer.briefSlot (familyOf steps spawn.role) spawn.brief
+
+{- | A reviewer briefed for a slot the run's plan lacks, refused as it is
+recorded: the fold skips such a span, so the lead would never learn its
+brief names no slot.
+-}
+reviewerUnplanned :: Reviewer.ReviewerWork -> Review.Slot -> Maybe State.Refusal
+reviewerUnplanned reviewers slot =
+    State.ReviewerRefused <$> Reviewer.unplanned slot reviewers
+
+{- | A reviewer's worker its slot takes no more, as one past its cap of
+workers, refused as it starts and never logged: the fold skips such a
+span ('Facts.Review.Logic.Evolve.spanned'), so an older log written under
+looser caps replays.
+-}
+reviewerSpent :: RunState -> Review.Slot -> Maybe State.Refusal
+reviewerSpent state slot =
+    State.ReviewerRefused
+        <$> Reviewer.spent (State.fuelOf state) slot state.reviewers
+
+{- | A verifier spawned on a prompt the lead wrote itself, not its brief as
+printed, refused as it starts and never logged: the lead's own brief
+drops the gathered sources the verifier checks against.
+-}
+verifierUnbriefed :: Steps -> Spawn -> Maybe State.Refusal
+verifierUnbriefed steps spawn =
+    State.VerifierUnbriefed
+        <$> Verifier.unbriefed (familyOf steps spawn.role) spawn.brief
+
+{- | The span a spawn starts. The caller's own span is the parent only in this
+run ('spanIn'). Its step is the run's before the batch: the step that
+spawned it, not one the spawn's own events move to.
+-}
+spanStarted ::
+    Steps ->
+    Event.Harness ->
+    RunState ->
+    Maybe SpanLink ->
+    (Spawn, Checkout) ->
+    (Source, Event)
+spanStarted steps harness state parent (spawn, checkout) =
+    ( spanStartedSource state.run spawn.toolCall
+    , OfEngine
+        ( SpanStarted
+            ( spanStartOf
+                steps
+                harness
+                (spanIn state.run parent)
+                (askedAt state)
+                checkout
+                spawn
+            )
+        )
+    )
+
+-- | The span a link names in this run: a span names none of another run.
+spanIn :: RunId -> Maybe SpanLink -> Maybe SpanId
+spanIn run = fmap (.spanId) . Monad.mfilter ((== run) . (.run))

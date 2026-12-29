@@ -5,7 +5,8 @@ import Data.Text qualified as Text
 import Hedgehog (assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Shared.Stored.Id (SessionId (..), newSessionId, parseRunId, runIdText)
+import Shared.Id (newSessionId)
+import Shared.Stored.Id (SessionId (..), parseRunId, runIdText)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

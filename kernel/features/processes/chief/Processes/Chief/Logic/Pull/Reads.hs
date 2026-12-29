@@ -62,6 +62,7 @@ import Processes.Chief.Logic.Waiting (Lead, leadOf)
 import Run.State (RunState (..))
 import Shared.Stored.FlowName (LedFlow (TenX))
 import Shared.Stored.Id (RunId, SessionId)
+import Shared.Stored.Login (Login (..))
 import Shared.Stored.StepArtifact (
     Branch,
     PrAddress (..),
@@ -373,7 +374,7 @@ unloggedOn launched unread branch pr =
             ]
     url = Text.toCaseFold (urlText (prUrl pr))
 
--- | Each root run that holds this PR, not only the one 'heldAcross' picks, and how it does.
+-- | Each root run that holds this PR, not only the one 'Processes.Chief.Logic.Lineage.heldAcross' picks, and how it does.
 holdersOf :: [Member] -> Url -> [(Lineage, HeldPr)]
 holdersOf members url =
     [ (root, pr)

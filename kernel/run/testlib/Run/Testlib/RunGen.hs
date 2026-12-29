@@ -30,6 +30,7 @@ module Run.Testlib.RunGen (
     spawnedIn,
     enoughIn,
     toPlan,
+    toPick,
     runAt,
     runUnder,
     replayedOn,
@@ -73,7 +74,8 @@ import Engine.Graph.Graph (
  )
 import Engine.Graph.Graph qualified as Graph
 import Engine.Graph.Path (awaitDone, landing, unrecorded)
-import Engine.Graph.Step (EventName (..), StateName (..), stateNameText)
+import Engine.Graph.Step (EventName (..))
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Graph.Ty (NotSum, TyOf (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
@@ -97,7 +99,7 @@ import Flows.Chief.Api (fleet)
 import Flows.Engineer.Api (engineer)
 import Flows.Review.Api (prReview)
 import Flows.Tenx.Api (tenX)
-import Flows.Upgrader.Logic.Flow (upgrader)
+import Flows.Upgrader.Api (upgrader)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -341,6 +343,16 @@ enoughIn choice =
 -- | The gather's then derisk's enough, no researcher open: from the gather's pick to @plan@.
 toPlan :: [Event]
 toPlan = enoughIn "gather" <> enoughIn "derisk"
+
+-- | From the gather to the first review's pick, its one slice merged and the review with rows.
+toPick :: [Event]
+toPick =
+    toSlice
+        <> oneSliceMerged
+        <> [ Took mempty (runOf "refactor")
+           , stepTook (RefactorDone sha)
+           , stepTook (ReviewRows sha)
+           ]
 
 {- | Up to 300 tries at an event on an edge out of where the run is, or a
 researcher's hand-back while one is open, any Fuel at a Fuel step, keeping

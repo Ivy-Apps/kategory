@@ -27,7 +27,7 @@ module Facts.Gaps.Data.Stored.Gap (
 
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Shared.Stored.Artifact (Uri)
 import Shared.Stored.Id (EventRef)
 import Shared.Stored.Text (OneLine, oneLineText, parseOneLine)

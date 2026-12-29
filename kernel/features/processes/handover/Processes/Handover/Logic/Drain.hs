@@ -3,6 +3,7 @@ module Processes.Handover.Logic.Drain (
     modeOf,
     drainedBy,
     paceOf,
+    drainPace,
     spawnMode,
 ) where
 
@@ -16,6 +17,7 @@ import Processes.Handover.Logic.Marks (draining)
 import Run.Event (Envelope (..), Event (HandedOver, SelfResumed))
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (SessionId)
+import Shared.Stored.StepArtifact (RunFlow, runFlowName)
 
 {- | The caller session's 'Mode', from the run's log (oldest first): once
 it logged a @drain_started@ itself, draining until a handover follows its
@@ -52,7 +54,11 @@ paceOf = \case
     ReviewFlow -> HoldsNewWork
     PrReviewFlow -> HoldsNewWork
 
-{- | The mode a spawn is judged in ('spawnRefusal'): a lead that paces its own
+-- | What a drain does to the lead of a run of this flow.
+drainPace :: RunFlow -> DrainPace
+drainPace = paceOf . runFlowName
+
+{- | The mode a spawn is judged in ('Processes.Handover.Logic.Spawn.spawnRefusal'): a lead that paces its own
 drain spawns as one that leads, until it handed over.
 -}
 spawnMode :: DrainPace -> Mode -> Mode

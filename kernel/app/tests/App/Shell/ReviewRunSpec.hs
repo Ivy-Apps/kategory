@@ -23,50 +23,45 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (addUTCTime, diffUTCTime)
 import Data.Traversable (for)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanEnded, SpanStarted))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback), SpanStart (..))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Table (Insert (..), Value (..))
 import Facts.Review.Api (
+    DiffFolder (..),
+    Exposure (Stored),
+    Finding (..),
+    FindingId (..),
+    Hunk (..),
+    Location (InFile),
+    Outcome (ReviewPlanDone),
     ReviewEvent (FindingRaised, ReviewGathered, ReviewerPlanted, ShardPlanned),
+    Reviewer (Grouped),
+    Severity (Major, Minor, Nit),
+    Stated (Stated),
+    Tier (Code),
+    Tiered (..),
+    atLine,
+    findingIdText,
+    noFacts,
+    severityText,
+    wholeDiff,
  )
-import Facts.Review.Data.Stored.Conversation qualified as Conversation (
+import Facts.Review.Api qualified as Conversation (
     Conversation (threads),
     ReviewThread (file),
     ThreadFile (AtPath),
  )
-import Facts.Review.Data.Stored.Finding (
-    Exposure (Stored),
-    Finding (..),
-    FindingId (..),
-    Location (InFile),
-    Severity (Major, Minor, Nit),
-    Stated (Stated),
-    atLine,
-    findingIdText,
-    severityText,
- )
-import Facts.Review.Data.Stored.Raise qualified as Log (
+import Facts.Review.Api qualified as Log (
+    BodyKind (..),
     Raise (..),
     RaisedIn (..),
- )
-import Facts.Review.Data.Stored.Reviewer (Reviewer (Grouped))
-import Facts.Review.Data.Stored.Slot (wholeDiff)
-import Facts.Review.Data.Stored.Source (Hunk (..))
-import Facts.Review.Data.Stored.Source qualified as Log (
+    ShardRef (..),
     Source (..),
     SourceOrigin (..),
  )
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (ReviewPlanDone))
-import Facts.Review.Logic.Gather (DiffFolder (..))
-import Facts.Review.Logic.Log qualified as Log
-import Facts.Review.Logic.Seed (
-    Tier (Code),
-    Tiered (..),
-    noFacts,
- )
-import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Review.Api qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (plannedShard)
@@ -2204,6 +2199,90 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
                 counted "span_started" <$> loggedEvents world `gainedSince` planned
                     `shouldReturn` 1
 
+    describe "with two faults at once, a reviewer's spawn recorded by hand tells" $ do
+        it "the strict run's hatch, before the spawn its hook recorded already" $ \world -> do
+            grouped world
+            spawnReviewer world "a1" "blockers"
+            refused <- state world ["reviewer", "spawned", "blockers"]
+
+            refused `shouldRefuseSaying` spawnedByHand
+
+        it "the strict run's hatch, before the reviewer never planted" $ \world -> do
+            grouped world
+            refused <- state world ["reviewer", "spawned", "G9"]
+
+            refused `shouldRefuseSaying` spawnedByHand
+
+    describe "with two faults at once, an edit of the review's plan tells" $ do
+        it "the plan step it is past, before the shard never planned" $ \world -> do
+            grouped world
+            refused <- state world ["shard", "drop", "ui"]
+
+            refused `shouldRefuseSaying` shardOutsidePlan
+
+    describe "with two faults at once, triage.done tells" $ do
+        it "the duplicate of a finding not kept, before the unknown requirement" $ \world -> do
+            atTriage world
+            refused <-
+                state
+                    world
+                    [ "record"
+                    , "triage.done"
+                    , "--decide"
+                    , "2.G1.1=dropped:duplicate:1.tests.3"
+                    , "--verdict"
+                    , "R9=met"
+                    ]
+
+            refused
+                `shouldRefuseSaying` "state record: 2.G1.1 - a duplicate names a finding kept, in this triage or an earlier one, and 1.tests.3 is not kept"
+
+    describe
+        "with two faults at once, a review's record tells before the run's stop"
+        $ do
+            it "the plan step it is past" $ \world -> do
+                grouped world
+                stopRun world
+                refused <- state world ["shard", "drop", "ui"]
+
+                refused `shouldRefuseSaying` shardOutsidePlan
+
+            it "the shard dropped already" $ \world -> do
+                atShards world
+                succeeds world ["shard", "drop", "ui"]
+                stopRun world
+                again <- called world ["shard", "drop", "ui"]
+
+                again
+                    `shouldBe` ["shard ui dropped already: nothing written", "next: state next"]
+
+            it "the reviewer never planted" $ \world -> do
+                groupedLenient world
+                stopRun world
+                refused <- state world ["reviewer", "spawned", "G9"]
+
+                refused
+                    `shouldRefuseSaying` "state reviewer: unknown_reviewer - reviewer G9 is not in the review's plan"
+
+            it "the research with no facts" $ \world -> do
+                gatherAt world [] "balanced"
+                stopRun world
+                refused <- state world ["record", "risk.enough"]
+
+                refused
+                    `shouldRefuseSaying` "state record: risk.enough - a review the user started plans on research: no researcher of the loop handed back READY with its facts after line 1"
+
+            it "the respawns spent" $ \world -> do
+                gatherAt world [] "balanced"
+                for_ ["skeptic-1", "skeptic-2", "skeptic-3"] $ \agent ->
+                    researchedIn world "risk" "skeptic" agent "FAILED\nNo access.\n"
+                researchedIn world "risk" "researcher" "researcher-4" "FAILED\nNo access.\n"
+                stopRun world
+                refused <- state world ["record", "risk.research"]
+
+                refused
+                    `shouldRefuseSaying` "state record: the research - the review's researchers handed back no facts to plan on, 3 respawns spent: it spawns none again"
+
     describe "a strict run's lost hand-back" $ do
         it "is never released by a FAILED pipe when a drain holds a reviewer's spawn" $ \world -> do
             grouped world
@@ -2306,6 +2385,25 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             advice
                 `shouldContain` [ "  if a hook missed: after the spawn, if state next does not count it running, run state reviewer spawned <id> once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback <role> --reviewer <id>, or echo FAILED \"<why>\" | state handback <role> --reviewer <id> if it died with none"
                                 ]
+
+        it
+            "names the one reviewer SPAWN names, and leaves the id every brief holds to fill"
+            $ \world -> do
+                groupedLenient world
+                handsBackReady world "a0" "house-rules"
+                spawnReviewer world "a1" "blockers"
+                advice <- called world ["next"]
+
+                filter ("SPAWN " `Text.isPrefixOf`) advice
+                    `shouldBe` ["SPAWN requirement-reviewer --reviewer G1 background: no"]
+                filter
+                    ( \line ->
+                        any (`Text.isPrefixOf` line) ["  each reviewer's brief", "  if a hook missed"]
+                    )
+                    advice
+                    `shouldBe` [ "  each reviewer's brief holds, after the shared block, the line Reviewer: <id>, the id SPAWN names: its spawn and hand-back move that reviewer"
+                               , "  if a hook missed: after the spawn, if state next does not count it running, run state reviewer spawned G1 once; at its hand-back, if you recorded its spawn by hand or state next still counts it running, pipe it into state handback requirement-reviewer --reviewer G1, or echo FAILED \"<why>\" | state handback requirement-reviewer --reviewer G1 if it died with none"
+                               ]
 
         it
             "walks from the spawns to the hand-back with no hook firing, by state reviewer spawned and state handback reviewer"
@@ -2964,6 +3062,16 @@ briefPrinted world argv = do
     ran <- state world argv
     _ <- succeeded ran
     pure (decodeUtf8 ran.stdout)
+
+-- | What @state reviewer spawned@ is told in a strict run.
+spawnedByHand :: Text
+spawnedByHand =
+    "state reviewer: a spawn recorded by hand - a review run the user started is strict: its hooks and its graph's edges alone move it"
+
+-- | What a @state shard@ away from @review_plan@ is told.
+shardOutsidePlan :: Text
+shardOutsidePlan =
+    "state shard: a shard or deferral - a review adds, drops and defers at review_plan, before review_plan.done plants its reviewers"
 
 -- | At @review_agents@: 'groupedReviewers' planted by a code tier, no worker sent.
 grouped :: IORef World -> IO ()

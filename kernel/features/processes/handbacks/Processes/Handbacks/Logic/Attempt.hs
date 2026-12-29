@@ -1,7 +1,7 @@
 {- | A review reviewer's attempt as its hand-back settles it: the block it
 carries read into the log's events, and the token its end records. Pure:
 the shell dry-runs the events on the run before it writes them, and a
-refusal there fails the attempt too ('Run.Event.Rejected').
+refusal there fails the attempt too ('Engine.Run.Stored.Span.Rejected').
 -}
 module Processes.Handbacks.Logic.Attempt (
     attemptCtx,
@@ -12,15 +12,12 @@ module Processes.Handbacks.Logic.Attempt (
     settleVerdicts,
     continuing,
     cover,
-
-    -- * For task owners: import these from their home, then drop them here
-    Settled (..),
-    Checked (..),
-    Cover (..),
-    Continuing (..),
+    sectionsAhead,
+    verifierTold,
 ) where
 
 import Data.Foldable (fold, toList)
+import Data.Functor ((<&>))
 import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
@@ -30,11 +27,12 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Continuer))
 import Engine.Run.Stored.Span (TokenWord (..), Told (..))
+import Engine.Run.Stored.Span qualified as Event (Told (..))
 import Facts.Review.Api (
     Decision (Dropped),
     Discard (..),
@@ -76,14 +74,17 @@ import Facts.Review.Api (
     sourcePlace,
     verdictRepairs,
  )
+import Facts.Review.Api qualified as DiffLines
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as Roles
+import Facts.Review.Api qualified as Verifier
 import Processes.Handbacks.Data.Derived.Attempt (
     AttemptCtx (..),
     Checked (..),
     Continuing (..),
     Cover (..),
+    ReadAhead (..),
     Settled (..),
  )
 import Processes.Handbacks.Logic.Handback (
@@ -94,7 +95,8 @@ import Processes.Handbacks.Logic.Handback (
  )
 import Processes.Handbacks.Logic.Refusal (refusalText)
 import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRepaired))
-import Run.Event (Event (Observed, OfReview))
+import Run.Event (Event (..))
+import Run.State (RunState (..))
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.Fuel (Fuel, UnreadFiles, atFuel, unreadFiles)
 import Shared.Stored.Fuel qualified as Fuel
@@ -333,3 +335,25 @@ verdictsOf findings message =
     sole = \case
         fid :| [] -> Just fid
         _ :| (_ : _) -> Nothing
+
+sectionsAhead :: ReadAhead -> DiffLines.Sections
+sectionsAhead = \case
+    SectionsAhead sections -> sections
+    NoneAhead -> mempty
+    VerdictsAhead _ _ -> mempty
+
+{- | What a verifier's hand-back tells, and the verdicts it adds, by its
+group's findings and the verdicts logged before ('settleVerdicts'):
+none for a group the run lacks.
+-}
+verifierTold ::
+    RunState ->
+    ReadAhead ->
+    Text ->
+    Maybe ([Event], Event.Told)
+verifierTold state ahead message = case ahead of
+    VerdictsAhead group checks ->
+        Verifier.groupFindings group state.verifiers <&> \findings ->
+            settleVerdicts findings state.review.verifications message checks
+    NoneAhead -> Nothing
+    SectionsAhead _ -> Nothing

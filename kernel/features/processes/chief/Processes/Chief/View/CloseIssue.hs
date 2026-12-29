@@ -1,11 +1,14 @@
--- | GitHub's replies about an issue to close, and to its close, read back.
+-- | An issue to close: GitHub's replies about it read back, and its one public line.
 module Processes.Chief.View.CloseIssue (
     parseIssue,
     parseCloseReply,
+    commentBody,
+    commentByHand,
+    repoNotNamed,
 ) where
 
 import Control.Monad (join)
-import Data.Aeson (Object, Value (Null), withObject, (.:), (.:?))
+import Data.Aeson (Object, Value (Null), object, withObject, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
 import Data.Foldable (find, traverse_)
@@ -14,15 +17,23 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Chief.Logic.CloseIssue (
     CloseReply (..),
+    Closing (..),
     Issue (..),
     IssueId (..),
     IssueRef (..),
     Standing (..),
     Unusable (..),
+    commentText,
  )
-import Shared.Stored.StepArtifact (named, parseRepo, sameRepo)
+import Shared.Console (Exit (..), Failure (..))
+import Shared.FixLine (commented)
+import Shared.Stored.Codec (named)
+import Shared.Stored.Id (RunId, runIdText)
+import Shared.Stored.StepArtifact (NonBlank, parseRepo, sameRepo, shellWord)
+import Shared.Stored.StepArtifact qualified as Artifact
+import Shared.Stored.Words (tshow)
 
--- | 'issueQuery''s reply to this reference.
+-- | 'Processes.Chief.Logic.CloseIssue.issueQuery''s reply to this reference.
 parseIssue :: IssueRef -> Value -> Either Unusable Issue
 parseIssue ref reply = do
     errors <- first unreadable (errorsOf reply)
@@ -64,7 +75,7 @@ standingOf archived o = do
             | otherwise -> pure NoRightToClose
         other -> fail ("no issue state: " <> Text.unpack other)
 
--- | 'closeMutation''s reply. Only an issue it shows as closed is closed.
+-- | 'Processes.Chief.Logic.CloseIssue.closeMutation''s reply. Only an issue it shows as closed is closed.
 parseCloseReply :: Value -> CloseReply
 parseCloseReply reply = case (parseEither stateAfter reply, errorsOf reply) of
     (Right "CLOSED", _) -> Closed
@@ -84,3 +95,35 @@ errorsOf = parseEither . withObject "reply" $ \o ->
     (o .:? "errors") >>= traverse replyError . fromMaybe []
   where
     replyError = withObject "error" $ \e -> ReplyError <$> e .:? "type" <*> e .: "message"
+
+-- | The request that posts the closed issue's line.
+commentBody :: NonBlank -> Value
+commentBody why = object ["body" .= commentText why]
+
+-- | The fix that posts the closed issue's line, and when to run it.
+commentByHand :: Closing -> Text -> Text
+commentByHand closing when' =
+    Text.unwords
+        [ "gh issue comment"
+        , tshow closing.issue.number
+        , "--repo " <> Artifact.repoText closing.issue.repo
+        , "--body " <> shellWord (commentText closing.why)
+        ]
+        `commented` when'
+
+-- | A repository no instruction in force names: only the user can name it.
+repoNotNamed :: RunId -> Artifact.Repo -> Failure
+repoNotNamed run repo =
+    Failure
+        BadInput
+        ("repo " <> Artifact.repoText repo)
+        ( "no instruction in force in run "
+            <> runIdText run
+            <> " names it: ask the user which repository, record the answer, then run this again"
+        )
+        ( pure
+            ( "state record instructed permission '<the user's words, which name "
+                <> Artifact.repoText repo
+                <> ">'"
+            )
+        )

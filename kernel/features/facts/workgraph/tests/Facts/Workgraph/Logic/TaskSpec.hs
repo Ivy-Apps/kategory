@@ -10,7 +10,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
-import Engine.Graph.Effect (Waiting (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Plan.Work (
     ChildRefusal (..),
     ChildRun (..),
@@ -39,6 +39,7 @@ import Engine.Run.Stored.Span (
  )
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Testlib.ChildGen (genSaid)
+import Facts.Workgraph.Data.Derived.TaskWork (Notes (..), TaskWork)
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Facts.Workgraph.Logic.Task hiding (
     Refusal,

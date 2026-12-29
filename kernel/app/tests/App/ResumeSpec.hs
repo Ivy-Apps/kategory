@@ -1,7 +1,8 @@
 -- | @state resume@ over the doubles: the packet a fresh agent takes a run up from.
 module App.ResumeSpec (spec) where
 
-import App.Resume (itemLoad, loadedItems)
+import App.Command (pathWord)
+import App.Resume (loadedItems)
 import App.Testlib.World (
     Act (..),
     Ran (..),
@@ -59,7 +60,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Traversable (for)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Decision (DecidedBy (..), Decision (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
 import Engine.Run.Stored.Span (
@@ -80,21 +81,21 @@ import Processes.Handover.Api (
     Item (..),
     ItemRef (..),
     Span (..),
+    Tokens (..),
+    itemLoad,
  )
 import Processes.Handover.Api qualified as Packet
-import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Hooks.Api (Called (..))
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Event (OfEngine), decisionEvent)
 import Run.Testlib.Payload.Fixtures (dropping)
 import Run.Testlib.RunGen (loadSteps)
+import Shared.Artifact (sha256Of, sizeOf)
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileKind (..),
     FileRef (..),
     UrlKind (..),
-    sha256Of,
-    sizeOf,
  )
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Text (knownVerbatim)
@@ -134,7 +135,8 @@ loadedSpec = describe "loadedItems" $ do
         loaded (CalledShell "cd /w && state artifact show r7f2:3 | head")
             `shouldBe` [planItem]
     it "maps the very query the packet printed for a note to its note" $
-        loaded (CalledShell (itemLoad Spelled.run noteItem.ref)) `shouldBe` [noteItem]
+        loaded (CalledShell (itemLoad pathWord Spelled.run noteItem.ref))
+            `shouldBe` [noteItem]
     it "maps a query written any other way to nothing" $
         loaded (CalledShell "state sql \"select text from notes where id = 2\"")
             `shouldBe` []
@@ -164,7 +166,7 @@ loadCall item = case (item.ref, Text.isPrefixOf "state " printed) of
     (FileItem _ file, False) -> CalledRead file.ref.path
     _ -> CalledShell printed
   where
-    printed = itemLoad Spelled.run item.ref
+    printed = itemLoad pathWord Spelled.run item.ref
 
 -- | Items of every kind at distinct seqs and paths, each at any tier.
 genItems :: Gen [Item]

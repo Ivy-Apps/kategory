@@ -1,7 +1,7 @@
 module Processes.Hooks.Logic.SessionSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Event (
     EngineEvent (Restarted, SpanStarted, Stopped, Voided),

@@ -4,7 +4,7 @@
 sizes="$1" ceilings="$2" status=0
 
 # About 4 bytes per token for English across modern tokenizers, rounded up:
-# the kernel's bytesPerToken (kernel/features/processes/handover/Processes/Handover/View/Packet.hs).
+# the kernel's bytesPerToken (kernel/features/processes/handover/Processes/Handover/Logic/Packet.hs).
 tokens() {
   echo $((($1 + 3) / 4))
 }

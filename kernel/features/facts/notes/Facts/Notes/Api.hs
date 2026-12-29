@@ -13,6 +13,8 @@ module Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
     instructionKindText,
+    instructionLine,
+    instructions,
 
     -- * Stopgap
     Stopgap (..),
@@ -20,12 +22,29 @@ module Facts.Notes.Api (
     parseStopgapKey,
     stopgapKeyRule,
     stopgapKeyText,
+    stopgaps,
 
     -- * The run's notes
     Notes (..),
     Refusal (..),
     decide,
     evolve,
+
+    -- * Refusal
+    ijsonRefusalText,
+    noActiveInstruction,
+
+    -- * Artifact
+    locatedArtifact,
+    artifactLine,
+
+    -- * Commands
+    NewNote (..),
+    noteInfo,
+    retierInfo,
+    ArtifactAsk (..),
+    Location (..),
+    artifactInfo,
 ) where
 
 import Facts.Notes.Data.Derived.State (
@@ -49,3 +68,19 @@ import Facts.Notes.Data.Stored.Stopgap (
  )
 import Facts.Notes.Logic.Decide (decide)
 import Facts.Notes.Logic.Evolve (evolve)
+import Facts.Notes.View.Command (
+    ArtifactAsk (..),
+    Location (..),
+    NewNote (..),
+    artifactInfo,
+    locatedArtifact,
+    noteInfo,
+    retierInfo,
+ )
+import Facts.Notes.View.Lines (
+    artifactLine,
+    instructionLine,
+    instructions,
+    stopgaps,
+ )
+import Facts.Notes.View.Refusal (ijsonRefusalText, noActiveInstruction)
