@@ -19,8 +19,9 @@ import SameKernel.Moment (RunId (..), SessionId (..))
 import Test.Hspec (Spec, describe, it, sequential, shouldBe)
 
 spec :: Spec
--- Sequential: side by side, about one run in six of this spec hung at -O1 on
--- GHC 9.10.3, the examples sharing the lazy list below. The cause is not known.
+-- Sequential: the examples share the lazy list below. On GHC 9.10.3 threads that
+-- force one `encode` at the same time can block for good, when that is what
+-- forces the `formatTime` in its value. A value forced before is safe.
 spec = sequential . describe "the hooks of a moment" $ do
     it "tell each event where and in which session it happened" $
         [KeyMap.lookup key event | (_, event) <- told, key <- ["session", "cwd"]]
