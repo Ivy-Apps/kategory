@@ -22,7 +22,7 @@ hold it. Each rung down is less deterministic and harder to test.
 | Rung | Where | How it is tested | Example |
 |---|---|---|---|
 | Pure kernel | Haskell modules with no IO | property, law and golden tests | the next action, `state next` ([`advise`][advise]) |
-| Effect shell | [`App/Shell.hs`][shell] and `Effects/` | the shell's tests on in-memory doubles | read the PR state from GitHub, append to the log |
+| Effect shell | [`App/Shell.hs`][shell], `App/Shell/` and `Effects/` | the shell's tests on in-memory doubles | read the PR state from GitHub, append to the log |
 | Hooks | [`kernel/hooks.nix`][kernelhooks], [guards][guardshooks] | hook and guard tests; works only when the client fires it | record a spawn before the subagent starts |
 | Prose | skills, roles, instructions | only by a model reading and obeying it | how to split a plan into slices |
 
@@ -82,8 +82,8 @@ for ranks, layers and libraries, and what the code does not follow yet:
 | `Processes/` | what joins several facts: hand-backs, hooks, handover, chief, the poster | [`Hook.hs`][hook] |
 | `App/` | the command line, the effect shell, the next action, the record grammar, the Mermaid render | [`Command.hs`][command], [`Next.hs`][advice] |
 
-IO lives only in `App/`, mostly its effect shell [`App/Shell.hs`][shell], and in
-the effect modules (the base ones in [`Shared/Effects/`][effects]), built on
+IO lives only in `App/`, mostly its effect shell, [`App/Shell.hs`][shell] and
+the modules in `App/Shell/`, and in the effect modules (the base ones in [`Shared/Effects/`][effects]), built on
 the [`effectful`](https://hackage.haskell.org/package/effectful) library. An
 effect is one file with its IO interpreter, such as `Clock`, `Git` or
 `Github`. The log's is `App/Store/Log.hs`, over the store's

@@ -5,6 +5,7 @@ module Facts.Workgraph.View.Slices (
     sliceLine,
     capSpentText,
     closedOn,
+    sliceMoveText,
 ) where
 
 import Data.Foldable (find)
@@ -22,12 +23,14 @@ import Facts.Workgraph.Data.Derived.SliceWork (
     Spent (..),
     Standing (..),
  )
-import Facts.Workgraph.Data.Stored.Slice (Slice (..))
+import Facts.Workgraph.Data.Stored.Codec (sliceEndingText)
+import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceMove (..))
 import Facts.Workgraph.Logic.Slice (sliceText)
 import Facts.Workgraph.Logic.Slice qualified as Slice
+import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.Fuel (Fuel)
 import Shared.Stored.Id (SliceId, sliceIdText)
-import Shared.Stored.StepArtifact (shortSha)
+import Shared.Stored.StepArtifact (shaText, shortSha)
 import Shared.Stored.Words (tshow)
 
 {- | The lines at a slices' await, then how to record by hand what a hook
@@ -157,3 +160,13 @@ closedOn = foldMap (("; it closed on: " <>) . cut . firstMessageLine)
 -- | The characters of a closing message 'closedOn' shows.
 closingWidth :: Int
 closingWidth = 120
+
+-- | A slice's move as @state slice@ spells it, its version after a spawn.
+sliceMoveText :: SliceMove -> Text
+sliceMoveText = \case
+    WorkerSent version -> "spawned v" <> tshow version
+    WorkerStopped -> "stopped"
+    WorkerEnded version end _ ->
+        "handed back v" <> tshow version <> " " <> sliceEndingText end
+    SliceMerged sha _ -> "merged " <> shaText sha
+    WorktreeCut worktree -> "worktree " <> Text.pack (absPathText worktree)

@@ -242,6 +242,7 @@ module App.Testlib.World (
 import App.Next (PullRequest (..))
 import App.Record (fillWith)
 import App.Shell qualified as Shell
+import App.Shell.Program qualified as Program
 import App.Store.Log qualified as RunLog
 import App.Testlib.Doubles.Log (runLogInMemory)
 import App.Testlib.PrintedPr (printedPr)
@@ -345,11 +346,11 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
 import Run.Codec (Decoded (..), decodeRow, eventRow)
-import Run.Commands (Slot)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
 import Shared.Effects.Clock (Clock (..))
 import Shared.Effects.Git (Git, Since (..))
 import Shared.Effects.Github (RateLimit (..))
+import Shared.FixLine (Slot)
 import Shared.Github.GraphQl (GraphQl)
 import Shared.Github.PrView (PrView (..))
 import Shared.ShellCommand (Segment (..), segments)
@@ -556,7 +557,7 @@ hook world name input = run world (LBS.toStrict input) (Shell.hook [name])
 run ::
     IORef World ->
     ByteString ->
-    (forall es. (Shell.Shell es) => Eff es ExitCode) ->
+    (forall es. (Program.Shell es) => Eff es ExitCode) ->
     IO Ran
 run world input program = atomicModifyIORef' world $ \w ->
     let ((code, streams), after) = withDoubles input program w
@@ -573,18 +574,18 @@ run world input program = atomicModifyIORef' world $ \w ->
         ExitFailure n -> n
 
 -- | A shell program run in the world, as a call runs it but for its streams: what it returns.
-inWorld :: IORef World -> (forall es. (Shell.Shell es) => Eff es a) -> IO a
+inWorld :: IORef World -> (forall es. (Program.Shell es) => Eff es a) -> IO a
 inWorld world program = atomicModifyIORef' world $ \w ->
     let ((a, _), after) = withDoubles "" program w in (after, a)
 
 -- | A program's run with nothing on stdin, its output kept, unlike 'inWorld'.
 ranProgram ::
-    IORef World -> (forall es. (Shell.Shell es) => Eff es ExitCode) -> IO Ran
+    IORef World -> (forall es. (Program.Shell es) => Eff es ExitCode) -> IO Ran
 ranProgram world = run world ""
 
 withDoubles ::
     ByteString ->
-    (forall es. (Shell.Shell es) => Eff es a) ->
+    (forall es. (Program.Shell es) => Eff es a) ->
     World ->
     ((a, Streams), World)
 withDoubles input program w =

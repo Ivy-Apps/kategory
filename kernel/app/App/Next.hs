@@ -68,22 +68,12 @@ import App.Record (
     Option (..),
     Starts (..),
     capRecords,
-    causeOwnerCommand,
-    causeSettledCommand,
     commandOption,
-    concernDropFlag,
-    concernRaiseCommand,
-    decisionUsage,
     extendOption,
     fillWith,
-    fixSliceAddUsage,
     goes,
     recordCommand,
     recordOption,
-    shardAddUsage,
-    shardDeferUsage,
-    shardDropUsage,
-    sliceAddUsage,
     spawnChildOption,
     stopOption,
  )
@@ -216,6 +206,7 @@ import Facts.Questions.Api (
     QuestionEvent (Asked, Forwarded),
     Route,
     Waits (..),
+    forwardCommand,
     kindName,
     otherNote,
     questionLine,
@@ -245,7 +236,12 @@ import Facts.Review.Api (
     VerifierWork,
     atReviewersLine,
     atVerifiersLine,
+    causeOwnerCommand,
+    causeSettledCommand,
     causesLines,
+    concernDropFlag,
+    concernRaiseCommand,
+    decisionUsage,
     gatheredText,
     groupsCapLine,
     placedSlot,
@@ -254,6 +250,9 @@ import Facts.Review.Api (
     resumeMessage,
     reviewsLines,
     seededLine,
+    shardAddUsage,
+    shardDeferUsage,
+    shardDropUsage,
     shardsLines,
     skepticBudgetLine,
     slotText,
@@ -281,9 +280,12 @@ import Facts.Workgraph.Api (
     closedOn,
     drawnSliceLine,
     fanNamed,
+    fixSliceAddUsage,
+    goneCommand,
     handbackMissing,
     orphanedText,
     recordTask,
+    sliceAddUsage,
     sliceLine,
     sliceText,
     taskLine,
@@ -313,12 +315,8 @@ import Run.Catalog (
  )
 import Run.Catalog qualified as Catalog
 import Run.Commands (
-    Slot (..),
     failedCommand,
     failedHandback,
-    forwardCommand,
-    goneCommand,
-    slotName,
     voidCommand,
  )
 import Run.Event (Envelope (..), Event (OfEngine, OfQuestion, OfReview))
@@ -371,6 +369,7 @@ import Run.Table (
     families,
     row,
  )
+import Shared.FixLine (Slot (..), slotName)
 import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
 import Shared.Show (firstLine)
 import Shared.Stored.FilePath (Path)

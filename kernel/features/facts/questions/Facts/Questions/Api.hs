@@ -38,10 +38,12 @@ module Facts.Questions.Api (
     Route (..),
     Rule (..),
     Ruling,
+    answerCommand,
     answerLine,
     authority,
     byWeight,
     deliver,
+    forwardCommand,
     handback,
     kindName,
     otherNote,
@@ -75,8 +77,28 @@ module Facts.Questions.Api (
     forTriage,
     forwardedAsking,
     fromAbove,
+
+    -- * Commands
+    Asked (..),
+    Raise (..),
+    Raised (..),
+    Ruled (..),
+    askInfo,
+    forwardInfo,
+    pendingInfo,
+    ruleInfo,
+
+    -- * Refusals
+    explainQuestion,
+    needCloses,
+    answeredBy,
+
+    -- * An answer on its way down
+    Down (..),
+    Sent (..),
 ) where
 
+import Facts.Questions.Data.Derived.Down (Down (..), Sent (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Derived.Routing (
     Cond (..),
@@ -137,8 +159,20 @@ import Facts.Questions.View.Asked (
     pendingLine,
     questionHead,
  )
+import Facts.Questions.View.Command (
+    Asked (..),
+    Raise (..),
+    Raised (..),
+    Ruled (..),
+    askInfo,
+    forwardInfo,
+    pendingInfo,
+    ruleInfo,
+ )
 import Facts.Questions.View.Lines (
+    answerCommand,
     byWeight,
+    forwardCommand,
     handback,
     otherNote,
     questionLine,
@@ -147,3 +181,4 @@ import Facts.Questions.View.Lines (
     rulingLine,
  )
 import Facts.Questions.View.Proof (proofSourceText)
+import Facts.Questions.View.Refusal (answeredBy, explainQuestion, needCloses)

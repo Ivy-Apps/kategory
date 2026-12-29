@@ -3,6 +3,7 @@ module Facts.Notes.View.Lines (
     instructions,
     instructionLine,
     stopgaps,
+    artifactLine,
 ) where
 
 import Data.Map.Strict (Map)
@@ -20,6 +21,17 @@ import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyText)
 import Numeric.Natural (Natural)
 import Shared.Layout (section)
 import Shared.Show (jsonText, quoted)
+import Shared.Stored.Artifact (
+    Artifact (..),
+    FileArtifact (..),
+    FileRef (..),
+    Size (..),
+    digestText,
+    fileKindText,
+    snapshotted,
+    uriText,
+    urlKindText,
+ )
 import Shared.Stored.IJson (ijsonValue)
 import Shared.Stored.Id (RunId, TaskRef (..), numberedText)
 import Shared.Stored.QId (qidText)
@@ -79,3 +91,20 @@ stopgaps run inForce =
             ]
         | (at, stopgap) <- Map.toList inForce
         ]
+
+{- | @artifact 7f3a:14 plan sha256:3b9c... 14212 bytes, content stored@, or
+@path only@ when its bytes are not kept; a URL's names the URL instead.
+-}
+artifactLine :: RunId -> Natural -> Artifact -> Text
+artifactLine run n artifact =
+    "artifact " <> numberedText run n <> " " <> case artifact of
+        File file ->
+            fileKindText file.kind
+                <> " "
+                <> digestText file.ref.sha256
+                <> " "
+                <> tshow file.ref.size.bytes
+                <> " bytes, "
+                <> (if snapshotted file.kind file.ref.size then "content stored" else "path only")
+                <> "\n"
+        Url kind uri -> urlKindText kind <> " " <> uriText uri <> "\n"

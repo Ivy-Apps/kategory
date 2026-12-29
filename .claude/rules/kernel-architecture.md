@@ -17,8 +17,8 @@ A module imports its own rank and the ranks below it, highest first here:
 
 | Folder | Modules | Holds |
 |---|---|---|
-| `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief |
+| `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`, one `App.Shell.<Name>` per topic; each executable's `Main` in `mains/<name>/` |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, steps (the rules a recorded event meets), poster, chief |
 | `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
@@ -40,7 +40,7 @@ Each layer imports only the ones below it, highest first here:
 |---|---|
 | `Workflows/` | use cases with side effects |
 | `Effects/` | an effect's interface; its real code in `Effects/Impl/`, which only `app` imports |
-| `View/` | text, tables and JSON for a reader |
+| `View/` | text, tables and JSON for a reader; a command's arguments (`Command`), a refusal's words (`Refusal`), the commands a fix names (`FixLines`) |
 | `Logic/` | decisions and folds over plain values |
 | `Data/Derived/` | types computed from the log, never saved |
 | `Data/Stored/` | types in the log, built from stored types only |
@@ -57,7 +57,8 @@ Each layer imports only the ones below it, highest first here:
 ### Workflow and flow
 
 - A **workflow** is a use case of one feature that runs steps with side
-  effects. Example: posting a review, `Processes.Poster.Workflows.Step`.
+  effects. Example: posting a review,
+  `Processes.Poster.Workflows.Posting`.
 - A **flow** is a pure graph of steps an agent is led through. Example:
   `Flows.Engineer.Logic.Flow`.
 
@@ -67,18 +68,12 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- Of the processes only handover and hooks have an `Api.hs`: callers of the
-  others import the modules inside. Each fact and flow has one. Some callers
-  still import an inner module, as when two modules of a feature export the
-  same name.
-- No feature has a `Logic/Decide`. Only `facts/planning`, `facts/review` and
-  `facts/workgraph` have a `Logic/Evolve`, and only `facts/delivery`,
-  `facts/questions` and `facts/workgraph` a `Data/Derived/`: `Run.Fold` still
-  does that work.
+- Some callers import a feature's inner module and not its `Api`, as when two
+  modules of a feature export the same name.
+- No process has a `Logic/Decide` or a `Logic/Evolve`: `Run.Fold` still does
+  that work.
 - Some specs and test helpers import a rank above their own, such as
   `Run.Testlib.Projected`.
-- No `Workflows/` module names an effect: `Step` returns the next action and
-  `posting` in `App.Shell` runs it.
 
 ### What holds it
 
@@ -106,7 +101,9 @@ Copy the target above, not these:
    may import, and each new module to its list in `inLayer`.
 4. Add its tests, as below.
 5. A new event: the steps below.
-6. A new command: `App.Command` parses it, `App.Shell` runs it.
+6. A new command: its feature's `View.Command` parses its arguments,
+   `App.Command` lists it, `App.Shell` dispatches it, and the `App.Shell.<Name>`
+   of its topic runs it. The events a run command plans: `App.Shell.PlanOf`.
 
 ### Add an event
 
@@ -192,7 +189,7 @@ law in `App.CategoryLawsSpec`. A named flow composes the blocks of
 `Flows.Blocks.Logic.Block`, glued by `Engine.Graph.Combinator` (`choice`,
 `choiceLoop`, `skippable`, `parallel`, `upTo`). A flow effect (Pick, Ask,
 Await) is an `Eff` with its `Handler`, answered purely in `Run.Fold`. An IO
-effect is an `Effects` module, run by `App.Shell`. The words, their laws and
+effect is an `Effects` module, run by `App.Shell.Program`. The words, their laws and
 the drawn flows: `docs/harness/FLOWS.md` and
 `docs/harness/CATEGORY-THEORY.md`.
 

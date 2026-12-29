@@ -250,6 +250,22 @@ spec = describe "the engineer's slices over the doubles" $ before newWorld $ do
                 map (.job) . slicesLogged <$> logged world
                     `shouldReturn` [Builds, Fixes (Row (Label "A") :| [])]
 
+        describe "with two faults at once, a slice's change tells" $ do
+            it "the unknown requirement, before the job its worker fixed" $ \world -> do
+                drawnAndSent world
+                refused <- state world ["slice", "change", "s1", "--unmet", "R9"]
+
+                refused
+                    `shouldRefuseSaying` "state slice: R9 - the run has no requirement of this id"
+
+            it "the job its worker fixed, before the run's stop" $ \world -> do
+                drawnAndSent world
+                stopRun world
+                refused <- state world ["slice", "change", "s1", "--row", "A"]
+
+                refused
+                    `shouldRefuseSaying` "state slice: slice change s1 - a worker was sent to it, and this job takes a fixer: a slice keeps its worker's role once one was sent"
+
         it "log a stop once, the hook's first" $ \world -> do
             drawnAndSent world
             hookSucceeds world "stop" (stopCall "a1")

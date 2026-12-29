@@ -6,6 +6,9 @@ module Processes.Hooks.View.Reply (
     encodeReply,
     aboutRun,
     aboutKnown,
+    Answer (..),
+    answerText,
+    mapSaid,
 ) where
 
 import Data.Aeson (encode, object, (.=))
@@ -80,3 +83,25 @@ aboutRun run said
 -- | A hook's text, naming the run when one is known: none is before the hook found it.
 aboutKnown :: Maybe RunId -> Text -> Text
 aboutKnown = maybe id aboutRun
+
+{- | What a run answers a want: context to tell, or a deny of the call with
+the worker's why ('handbackVerdict') and the context the lead gets once no
+call is left to deny.
+-}
+data Answer
+    = Says Text
+    | Denies Text Text
+
+{- | An answer as the lead's context, where no call is left to deny: a stashed
+hand-back replayed, whose worker is already gone.
+-}
+answerText :: Answer -> Text
+answerText = \case
+    Says said -> said
+    Denies _ told -> told
+
+-- | An answer with its context changed; a deny's why stays as it is.
+mapSaid :: (Text -> Text) -> Answer -> Answer
+mapSaid f = \case
+    Says said -> Says (f said)
+    Denies why told -> Denies why (f told)

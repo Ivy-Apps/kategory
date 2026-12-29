@@ -51,6 +51,8 @@ module Processes.Chief.Logic.ChiefStart (
     newPrompt,
     roundPrompt,
     revivePrompt,
+    NamedRepo (..),
+    launchesIn,
 ) where
 
 import Data.ByteString qualified as ByteString
@@ -81,7 +83,7 @@ import Processes.Handover.Api qualified as SelfResume
 import Processes.Hooks.Api (flowSkill, leadSkillName, resumePrompt)
 import Run.Caller (OwnRun (..))
 import Run.Claim (Claim (..), latestClaim)
-import Run.Event (Envelope (..), Event (SelfResumed), placeOf)
+import Run.Event (Envelope (..), Event (SelfResumed), launches, placeOf)
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Place (claudeWorktreeIn)
@@ -667,3 +669,13 @@ bounded body
   where
     size = ByteString.length (encodeUtf8 text)
     text = Text.intercalate "\n" (NonEmpty.toList body)
+
+-- | The repository a revive names, by a directory in it.
+data NamedRepo = NamedRepo
+    { dir :: AbsPath
+    , mainCheckout :: FilePath
+    , repo :: Repo
+    }
+
+launchesIn :: [Envelope] -> [AgentLaunch]
+launchesIn = launches . map (.event) . fst . Fold.unvoided

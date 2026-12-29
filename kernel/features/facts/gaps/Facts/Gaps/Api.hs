@@ -66,9 +66,24 @@ module Facts.Gaps.Api (
     schemaName,
 
     -- * Similar
+    similarLines,
     OpenRoot (..),
     Scored (..),
     similar,
+
+    -- * Commands
+    GapEdit (..),
+    gapInfo,
+    gapSameLine,
+    gapSourceUsage,
+    recordGapCommand,
+
+    -- * Refusal
+    explainUnknownGap,
+    explainClosedGap,
+    explainLinkedGap,
+    explainPendingGap,
+    linkRefused,
 ) where
 
 import Facts.Gaps.Data.Derived.Cluster (LinkDecision (..), LinkRefusal (..))
@@ -124,4 +139,14 @@ import Facts.Gaps.Logic.Line (
 import Facts.Gaps.Logic.Report (ofRepo, schemaName)
 import Facts.Gaps.Logic.Similar (OpenRoot (..), Scored (..), similar)
 import Facts.Gaps.Logic.Status (isOpen, statusGapChange)
-import Facts.Gaps.View.Lines (gapShown, openGaps)
+import Facts.Gaps.View.Command (GapEdit (..), gapInfo)
+import Facts.Gaps.View.FixLines (gapSourceUsage, recordGapCommand)
+import Facts.Gaps.View.Lines (gapShown, openGaps, similarLines)
+import Facts.Gaps.View.Refusal (
+    explainClosedGap,
+    explainLinkedGap,
+    explainPendingGap,
+    explainUnknownGap,
+    gapSameLine,
+    linkRefused,
+ )

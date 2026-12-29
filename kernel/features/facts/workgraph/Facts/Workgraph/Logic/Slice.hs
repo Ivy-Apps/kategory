@@ -28,7 +28,7 @@ module Facts.Workgraph.Logic.Slice (
     sliceChanged,
     sliceDropped,
     sliceMoved,
-    holds,
+    sliceHolds,
     liveVersion,
     briefedAt,
     briefHead,
@@ -231,8 +231,8 @@ nothing: a worker's move leaves the slice's work as it is ('sliceMoved'), or
 the slice merged at this commit. A slice the plan lacks holds nothing: the
 record is refused.
 -}
-holds :: Fuel -> SliceId -> SliceMove -> SliceWork -> Bool
-holds fuel slice move work = case (Work.known sliceKind slice work, move) of
+sliceHolds :: Fuel -> SliceId -> SliceMove -> SliceWork -> Bool
+sliceHolds fuel slice move work = case (Work.known sliceKind slice work, move) of
     (Left _, _) -> False
     -- A merge writes its stamp even at the same commit, so its status decides.
     (Right _, SliceMerged sha _) -> Work.statusOf work slice == Just (Merged sha)
