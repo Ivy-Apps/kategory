@@ -2011,6 +2011,7 @@ library processes-hooks-tests
 
   build-depends:
     , aeson
+    , async
     , bytestring
     , containers
     , effectful
