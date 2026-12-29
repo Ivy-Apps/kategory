@@ -377,9 +377,9 @@ ownChildSpec steps = describe "a root session's init of its own run's child" $ d
         ownChildInit
             steps
             (runId "0a1b2c3d")
-            "cd /p && state init --flow review --parent 0a1b2c3d --pr https://github.com/o/r/pull/7"
+            "cd /p && state init --notes /n --flow review --parent 0a1b2c3d --pr https://github.com/o/r/pull/7"
             `shouldBe` Just
-                ( "state init: state init --flow review --parent 0a1b2c3d --pr https://github.com/o/r/pull/7 starts a child of run 0a1b2c3d, which this session leads - the init would bind this session to the child, and leave its own run with no lead\n"
+                ( "state init: state init --notes /n --flow review --parent 0a1b2c3d --pr https://github.com/o/r/pull/7 starts a child of run 0a1b2c3d, which this session leads - the init would bind this session to the child, and leave its own run with no lead\n"
                     <> "fix: spawn the child's role with that line as its brief; if no spawn is due, run state next\n"
                 )
 
