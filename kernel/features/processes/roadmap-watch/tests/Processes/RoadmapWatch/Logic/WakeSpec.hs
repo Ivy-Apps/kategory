@@ -2,6 +2,7 @@ module Processes.RoadmapWatch.Logic.WakeSpec (spec) where
 
 import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -19,14 +20,14 @@ spec = describe "the wake of a roadmap item" $ do
         it "comes for each that needs chief alone" $
             keysOf
                 Map.empty
-                Set.empty
+                Map.empty
                 (const Nothing)
                 [added, prSet, addedUpper, ItemPrSet upper thirdPr]
                 `shouldBe` Right [["roadmap_item", "lower", "ready"]]
 
         it "comes for a missing final head only where git said so" $ do
             let lacking ancestry =
-                    keysOf ancestry Set.empty (const Nothing) $
+                    keysOf ancestry Map.empty (const Nothing) $
                         stacked
                             <> [ ItemPrSet upper thirdPr
                                , PrSeen upper thirdPr otherSha (SeenUnmerged lacksLower)
@@ -42,7 +43,7 @@ spec = describe "the wake of a roadmap item" $ do
             let deploying quiet =
                     keysOf
                         Map.empty
-                        Set.empty
+                        Map.empty
                         (const (Just (addUTCTime (-(quiet * 60)) start)))
                         [added, prSet, seenMerged, DeployRequested lower]
 
@@ -61,17 +62,39 @@ spec = describe "the wake of a roadmap item" $ do
                 it ("comes for one " <> name <> " only once its pull request is settled") $ do
                     let settling items' = keysOf Map.empty items' (const Nothing) (added : events)
 
-                    settling Set.empty `shouldBe` Right []
-                    settling (Set.singleton lower)
+                    settling Map.empty `shouldBe` Right []
+                    settling (Map.singleton lower start)
                         `shouldBe` Right [["roadmap_item", "lower"] <> key]
 
         it "comes, settled or not, for one with no pull request whose starts ran out" $
             keysOf
                 Map.empty
-                Set.empty
+                Map.empty
                 (const Nothing)
                 (added : map start' ["one", "two", "three"])
                 `shouldBe` Right [["roadmap_item", "lower", "out_of_starts"]]
+
+        for_
+            [ ("holds one back asked before the run was over", [("one", 1)], False)
+            , ("gives one asked as the run was over", [("one", 0)], True)
+            , ("gives one asked after the run was over", [("one", -1)], True)
+            , ("gives one where no start opened a run", [], True)
+            ,
+                ( "goes by the newest start, whatever an older one's end"
+                , [("two", -1), ("one", 1)]
+                , True
+                )
+            , ("goes by the older start where the newest opened no run", [("one", 1)], False)
+            ]
+            $ \(name, ends, wakes) ->
+                it ("a settled pull request " <> name) $
+                    keysAfterEnds
+                        [(SessionId session, addUTCTime seconds start) | (session, seconds) <- ends]
+                        Map.empty
+                        (Map.singleton lower start)
+                        (const Nothing)
+                        [added, prSet, start' "one", start' "two"]
+                        `shouldBe` Right [["roadmap_item", "lower", "building"] | wakes]
 
     describe "comes, with a key stored for good, for one"
         $ for_
@@ -158,13 +181,24 @@ keyWith = keyAfter 0
 -- | The keys of the wakes of the roadmap these events make, its engineers gone.
 keysOf ::
     Ancestry ->
-    Set ItemId ->
+    Map ItemId UTCTime ->
     (ItemId -> Maybe UTCTime) ->
     [RoadmapEvent] ->
     Either Refusal [[Text]]
-keysOf ancestry settled newest = fmap (map (toList . wakeKey) . wakes) . decided
+keysOf = keysAfterEnds []
+
+-- | 'keysOf', the runs of these sessions over at these times.
+keysAfterEnds ::
+    [(SessionId, UTCTime)] ->
+    Ancestry ->
+    Map ItemId UTCTime ->
+    (ItemId -> Maybe UTCTime) ->
+    [RoadmapEvent] ->
+    Either Refusal [[Text]]
+keysAfterEnds ends ancestry settled newest =
+    fmap (map (toList . wakeKey) . wakes) . decided
   where
-    wakes = wakesOf start newest ancestry settled gone
+    wakes = wakesOf start newest ancestry settled (Map.fromList ends) gone
     gone = Map.fromList [(SessionId name, RunOver) | name <- ["one", "two", "three"]]
 
 -- | The key of the upper item's wake, so long after its newest event.

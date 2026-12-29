@@ -31,6 +31,7 @@ module Processes.RoadmapCommands.Api (
     -- * Where each item stands
     StartSession (..),
     endedStarts,
+    runEnds,
     hubLines,
     listLines,
     nextStepOf,

@@ -529,6 +529,32 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             (headings watched.out, took) `shouldBe` ([itemWaits], 70)
             watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
 
+        for_
+            [
+                ( "merges first a PR its engineer made ready"
+                , UpForMerge approvable
+                , "next step: chief merge '"
+                )
+            , ("has an item built on whose PR is still a draft", InDraft, "start it again")
+            ]
+            $ \(name, stage, nextStep) ->
+                it (name <> ", after two replies since its run ended") $ \world -> do
+                    onRoadmap world withPr InDraft
+                    inWorld world $ begins (SessionId "s2") s2Run (ByUser OwnPr)
+                    plan world [(75, onPull stage)]
+                    start' <- clockOf world
+
+                    (watched, took) <-
+                        timed world $
+                            ranFor 600 world $
+                                during
+                                    (addUTCTime 85 start')
+                                    (appendsIn s2Run (const [LineageGen.stopped]))
+                                    (Shell.main ["chief", "watch"])
+
+                    (headings watched.out, took) `shouldBe` ([itemWaits], 190)
+                    watched.out `tells` nextStep
+
         it "says GitHub does not show an item's PR once a second reply says so" $ \world -> do
             onRoadmap world withPr notApproved
             change world (\hub -> hub {pulls = Map.empty})
@@ -784,6 +810,10 @@ engineerGone world = do
     besideChief world []
     modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Dead)]}
 
+-- | A run @s2@ starts for itself.
+s2Run :: RunId
+s2Run = runId "r2"
+
 -- | An item @s2@ builds with the one PR, then the same merged, its deploy still to come.
 withPr, deployDue :: [RoadmapEvent]
 withPr = [added, building "s2" lower [], ItemPrSet lower (inRepo 1)]
@@ -879,12 +909,15 @@ genMove =
 amid :: (Clock :> es, Log :> es) => UTCTime -> [Move] -> Eff es a -> Eff es a
 amid start' moves program = foldr duringTick program moves
   where
+    gone = SessionId "gone"
     duringTick (tick, root, child, does) =
         during (addUTCTime (10 * fromIntegral tick + 5) start') $ do
             let rootRun = runId root
                 childRun' = runId . (root <>) <$> child
-            begins rootRun (ByUser OwnPr)
-            for_ childRun' (`begins` ByRole (Parent rootRun Direct) OwnPr minBound)
+            begins gone rootRun (ByUser OwnPr)
+            for_
+                childRun'
+                (\child' -> begins gone child' (ByRole (Parent rootRun Direct) OwnPr minBound))
             let mover = fromMaybe rootRun childRun'
             appendsIn mover (logsAs does . QId mover)
 
@@ -897,11 +930,13 @@ logsAs does qid = case does of
   where
     asks = [asksWhich qid Pick Itself, OfQuestion (Forwarded qid TheUser)]
 
-begins :: (Clock :> es, Log :> es) => RunId -> Principal -> Eff es ()
-begins run' principal = do
+-- | A run starts now, in this session.
+begins ::
+    (Clock :> es, Log :> es) => SessionId -> RunId -> Principal -> Eff es ()
+begins session run' principal = do
     ts <- now
     RunLog.locked run' $ \before' ->
-        ( [ (inSession (SessionId "gone") (lineOf run' seq' event)) {ts}
+        ( [ (inSession session (lineOf run' seq' event)) {ts}
           | null (foldMap (.events) before')
           , (seq', event) <-
                 [ (1, OfEngine (Started LogLines.start {Event.principal = principal}))

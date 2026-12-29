@@ -1,9 +1,10 @@
 -- | Which standings of a roadmap item need chief.
 module Processes.RoadmapWatch.Logic.Wake (wakesOf, wakeOf, wakeKey) where
 
-import Data.Foldable (toList)
+import Data.Foldable (asum, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isNothing)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -16,34 +17,43 @@ import Shared.Stored.Id (SessionId)
 
 {- | The items that need chief now, in the roadmap's order. It takes the time now,
 that of each item's newest roadmap event, git's answers, the items whose pull
-request the log tells of as GitHub does ('settled'), and the starts that ended.
+request the log tells of as GitHub does ('settled'), each with when the older of
+the two replies that agree on it was asked for, when the runs of the starts were
+over, and the starts that ended.
 
-An engineer may make its pull request ready and end before the log tells of that,
-so an item not settled gives no wake that a finished pull request would undo.
-Known gap: the last two replies may be older than that end. An engineer that ends
-before GitHub is next read, a minute later or once it answers again, can still
-give such a wake.
+An engineer may make its pull request ready and end before the log tells of that.
+So a wake that a finished pull request would undo comes only for an item settled
+by replies asked for since the run of its newest ended start was over.
 -}
 wakesOf ::
     UTCTime ->
     (ItemId -> Maybe UTCTime) ->
     Ancestry ->
-    Set ItemId ->
+    Map ItemId UTCTime ->
+    Map SessionId UTCTime ->
     Map SessionId Ended ->
     Roadmap ->
     [Wake]
-wakesOf now newest ancestry settled ended roadmap =
+wakesOf now newest ancestry settled runEnds ended roadmap =
     [ wake
     | (item, stands) <- standings ended roadmap
     , let lacked = trulyLacked ancestry roadmap item.id
     , Just wake <- [wakeOf now (changed item.id) lacked item.id stands]
     , isNothing item.pr
-        || item.id `Set.member` settled
         || not (undoneByPr wake.reason)
+        || any (`sinceEnd` item.id) (Map.lookup item.id settled)
     ]
   where
     -- The event that added it is one, so every item has a time.
     changed = fromMaybe now . newest
+    sinceEnd asked = all (<= asked) . lastRunEnd runEnds roadmap
+
+-- | When the run of the item's newest ended start was over. A start that opened no run has none.
+lastRunEnd :: Map SessionId UTCTime -> Roadmap -> ItemId -> Maybe UTCTime
+lastRunEnd runEnds roadmap item = case progressOf roadmap item of
+    Landed _ -> Nothing
+    Unmerged underway ->
+        asum [Map.lookup start.session runEnds | start <- allStarts underway.starts]
 
 {- | The wake of an item that stands so, if chief has something to do for it.
 It takes the time now, that of the item's newest roadmap event, and the items

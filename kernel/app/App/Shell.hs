@@ -571,6 +571,7 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     listLines,
     nextStepOf,
     retryText,
+    runEnds,
     stoppedText,
     takeEvents,
     takenLines,
@@ -3534,10 +3535,15 @@ startSessions roadmap = sequenceA (Map.fromSet known sessions)
     known session = do
         opened <- firstEventsOf session
         case Caller.ownRun session opened of
-            Caller.OwnRun run -> either (const Roadmap.OwnRunGoesOn) overOrOn <$> replayedRun run
+            Caller.OwnRun run ->
+                fromRight Roadmap.OwnRunGoesOn . (overOrOn run =<<) <$> wholeLog run
             Caller.OwnRunUnread -> pure Roadmap.OwnRunGoesOn
             Caller.NoOwnRun -> unopened <$> sessionState session
-    overOrOn state = if State.over state then Roadmap.OwnRunOver else Roadmap.OwnRunGoesOn
+    overOrOn run logged =
+        replayed run logged <&> \(_, state) ->
+            if State.over state
+                then Roadmap.OwnRunOver (NonEmpty.last logged).ts
+                else Roadmap.OwnRunGoesOn
     unopened = \case
         Dead -> Roadmap.NoRunAndDead
         Idle -> Roadmap.NoRunMaybeAlive
@@ -5535,6 +5541,8 @@ roadmapNow at named runs settled known = do
         next = Roadmap.nextStepOf runs.roadmap started
         lastChanged item = (.ts) <$> Inbox.lastRoadmapEvent item (toList runs.chiefLog)
         (latest, before) = itemsTold named runs.roadmap known
+        asked =
+            Reads.askedSince (RoadmapWatch.openPrs runs.roadmap) (Reads.ofItems known)
     pure
         Inbox.RoadmapNow
             { wakes =
@@ -5544,7 +5552,8 @@ roadmapNow at named runs settled known = do
                         at
                         lastChanged
                         (Reads.ancestryTold known)
-                        settled
+                        (Map.restrictKeys asked settled)
+                        (Roadmap.runEnds started)
                         ended
                         runs.roadmap
                     )
@@ -5597,7 +5606,7 @@ gitHubAsked at runs prs unread known =
         Just (Reads.ReadPulls list key _ query) -> do
             told <- gitHubTells query.request (parserOf query.numbers list)
             done <- Clock.now
-            let after' = Reads.listAnswered done list key told known
+            let after' = Reads.listAnswered done list key (Reads.Heard at <$> told) known
             case list of
                 Reads.OfRuns -> pure (Right after')
                 Reads.OfItems -> sightingsLogged runs after'

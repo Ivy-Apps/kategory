@@ -938,6 +938,7 @@ library processes-roadmap-commands
     , kategory:facts-roadmap
     , kategory:shared
     , text
+    , time
     , transformers
 
 library processes-roadmap-watch
@@ -2207,6 +2208,7 @@ library processes-roadmap-commands-tests
     , kategory:shared
     , kategory:shared-testlib
     , text
+    , time
 
 library processes-roadmap-watch-tests
   import:             shared-properties, test-code

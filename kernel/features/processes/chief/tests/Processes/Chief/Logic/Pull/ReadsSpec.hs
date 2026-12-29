@@ -221,6 +221,22 @@ spec = describe "Processes.Chief.Logic.Pull.Reads, the pace of a watch" $ do
                 ]
                 `shouldBe` ([("first", True)], [("first", True)])
 
+        it
+            "gives when the older of a PR's last two replies was asked for, if that one tells of it"
+            $ askedSince
+                items
+                ( ofItems . pacesAfter $
+                    [ [(2, Known NotShown), (3, Known NotShown)]
+                    , [(2, Known NotShown), (3, NotToldYet)]
+                    , [(2, Known NotShown), (3, Known NotShown)]
+                    ]
+                )
+                `shouldBe` Map.singleton "first" (at 65)
+
+        it "gives no such time after one reply" $
+            askedSince items (ofItems (pacesAfter [[(2, Known NotShown)]]))
+                `shouldBe` Map.empty
+
 data Answer
     = Tells
     | -- | The query fails, the limit then spent until this time, if that is still to come.
@@ -354,7 +370,7 @@ ticksOver long answers failing runs items' pairs =
                         , reset'
                         , drop 1 left
                         , (fails, unread)
-                        , listAnswered now list key told paces
+                        , listAnswered now list key (Heard now <$> told) paces
                         )
                     )
             Just (ReadAncestry pair ())
@@ -381,14 +397,27 @@ ticksOver long answers failing runs items' pairs =
 before, each with whether GitHub shows it.
 -}
 shownAfter :: [[(Natural, ItemAnswer)]] -> ([(Text, Bool)], [(Text, Bool)])
-shownAfter replies = bimap shown shown (nowAndBefore (Approver approver) items (ofItems paces))
+shownAfter =
+    bimap shown shown
+        . nowAndBefore (Approver approver) items
+        . ofItems
+        . pacesAfter
   where
     shown half = [(name, isJust stands) | ((name, _), stands) <- half.pulls]
-    paces = foldl' told (freshPaces :: Paces Text ()) (zip [0, 60 ..] replies)
+
+-- | A watch of the items' PRs after these replies, each asked for 60 s after the one before and 5 s on its way.
+pacesAfter :: [[(Natural, ItemAnswer)]] -> Paces Text ()
+pacesAfter = foldl' told freshPaces . zip [0, 65 ..]
+  where
     told before (after, answers) =
         case tickCall (at after) ([] :: [(Text, ItemPr)]) items [] before of
             Just (ReadPulls list key _ _) ->
-                listAnswered (at after) list key (Right (PullsRead repo answers)) before
+                listAnswered
+                    (at (after + 5))
+                    list
+                    key
+                    (Right (Heard (at after) (PullsRead repo answers)))
+                    before
             Just CheckLimit -> error "the limit is asked for, though no query failed"
             Just (ReadAncestry _ _) -> error "an ancestry read is made, though none is due"
             Nothing -> error "no query is due a minute after the last one"
