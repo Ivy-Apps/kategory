@@ -123,7 +123,7 @@ to_worker() { # S1's implementer at work in its own worktree
 to_pick() { # <kept findings: 0|1> <Met|Not met> [--child]: S1 merged, then a real review child's judgement
   local head
   to_worker "${@:3}"
-  echo hello >"$WORLD/s1/hello.txt"
+  if [[ $2 == Met ]]; then echo hello; else echo goodbye; fi >"$WORLD/s1/hello.txt"
   (cd "$WORLD/s1" && commit 'Add hello')
   back READY implementer --slice S1
   git merge -q --ff-only feat-s1
@@ -211,7 +211,7 @@ review() ( # <kept findings: 0|1> <Met|Not met>
   met=${2,,}
   met=${met/ /-}
   if [[ $1 == 1 ]]; then
-    finding=$'F1 hello.txt:1 Major the check is gone\n   a blank input reaches the write\n   Fix: check it again'
+    finding=$'F1 hello.txt:1 Major the line is wrong\n   it reads goodbye and the plan asks for hello\n   Fix: write hello'
     coverage=$'hello.txt\n'
     decide=(--decide 1.blockers.1=kept:major:bug:confirmed)
   fi
