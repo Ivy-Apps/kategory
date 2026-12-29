@@ -17,8 +17,9 @@ data Notes = Notes
     { tiers :: Map Natural Tier
     -- ^ The tier of each live note and artifact, and of a goal once archived, by its line's seq.
     , instructions :: Map Natural Instruction
-    -- ^ The user's instructions in force, by the seq that logged each: one replaced is gone.
-    -- At most one is the autonomous mode's.
+    {- ^ The user's instructions in force, by the seq that logged each: one replaced is gone.
+    At most one is the autonomous mode's.
+    -}
     , stopgaps :: Map StopgapAt Stopgap
     -- ^ Each stopgap in force, its newest value.
     }

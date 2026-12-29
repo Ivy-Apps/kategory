@@ -74,7 +74,8 @@ spec = describe "the notes after an event" $ do
             replaced
             === ((Nothing, Nothing) <$ replaced)
 
-    it "mode: a line of the autonomous mode ends the mode's older one, and its tier" . hedgehog $ do
+    it "mode: a line of the autonomous mode ends the mode's older one, and its tier"
+        . hedgehog $ do
         before <- forAll genNotes
         event <- forAll genNoteEvent
         let after = evolve before logged event
@@ -86,7 +87,8 @@ spec = describe "the notes after an event" $ do
                 StopgapSet {} -> []
                 StopgapUnset _ _ -> []
         cover 1 "an older mode ended" (not (null older))
-        [n | n <- older, Map.member n after.instructions || Map.member n after.tiers] === []
+        [n | n <- older, Map.member n after.instructions || Map.member n after.tiers]
+            === []
   where
     olderMode instruction notes =
         [ n
