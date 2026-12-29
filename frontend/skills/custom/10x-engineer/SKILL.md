@@ -564,7 +564,7 @@ with the session, so:
 1. In the run directory, `state init --resume <run>`: it takes the run
    over, prints page 1 of its packet and, in a new session, records
    `restarted`. Loop `state next`, alone and with no pipe, until it prints a
-   step, not a page. Leave that step for 3.
+   step, not a page. Do not act on that step: 3 runs `state next` again.
    Then read each task's PR and issues on
    GitHub. GitHub wins: a PR merged or closed meanwhile goes through Wakes in
    `${CLAUDE_SKILL_DIR}/references/merge.md`.
@@ -574,8 +574,8 @@ with the session, so:
    once with "Run `state next`." An epic's PR red or conflicting: Red epic.
    A change request or comment on a task with a running child: `state record
    held`.
-3. With `restarted` logged, `state next` prints `RESUME` for each child that
-   lost its agent: a fresh agent of the role it names, with its spawn
+3. Run `state next`. With `restarted` logged, it prints `RESUME` for each child
+   that lost its agent: a fresh agent of the role it names, with its spawn
    prompt; its `state init` line resumes its run. A ci-fixer whose `<head>` is no longer the live head pushed: a rebase
    takes Rebase in
    `${CLAUDE_SKILL_DIR}/references/merge.md`, any other CI; a fixer: a
