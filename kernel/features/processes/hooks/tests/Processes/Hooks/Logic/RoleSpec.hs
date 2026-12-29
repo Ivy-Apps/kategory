@@ -4,9 +4,9 @@ import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (Node (..), OpenGraph (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanEnded, SpanStarted))
 import Engine.Run.Stored.Span (
     Checkout (..),

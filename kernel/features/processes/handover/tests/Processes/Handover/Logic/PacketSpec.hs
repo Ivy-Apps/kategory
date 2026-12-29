@@ -9,7 +9,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Tuple (swap)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Facts.Notes.Api (NoteEvent (..))
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen

@@ -30,8 +30,6 @@ module Engine.Graph.Step (
     opsOf,
     stepAwaits,
     confirmText,
-    StateName (..),
-    stateNameText,
     OutcomeName (..),
     Outcomes (..),
     outcomeNames,
@@ -52,6 +50,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Type.Equality ((:~:) (..))
 import Engine.Graph.Effect (KnownOps (..), Op, OpVal, awaiting)
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (
     HasLabel,
     KnownTy,
@@ -313,13 +312,6 @@ confirmText s what =
         <> ": "
         <> Text.intercalate ", or " [o | OutcomeName o <- outcomeNames (outcomes s)]
         <> "?"
-
--- | A state of a flow's graph, by name: what people read, and an override's target.
-newtype StateName = StateName Text
-    deriving stock (Eq, Ord, Show)
-
-stateNameText :: StateName -> Text
-stateNameText (StateName name) = name
 
 -- | One outcome of a step, the second half of its events.
 newtype OutcomeName = OutcomeName Text

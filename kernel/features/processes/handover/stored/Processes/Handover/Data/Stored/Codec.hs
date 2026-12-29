@@ -10,7 +10,7 @@ module Processes.Handover.Data.Stored.Codec (
 import Data.Aeson (Object, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, Series)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Codec (handoverReasonText)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (

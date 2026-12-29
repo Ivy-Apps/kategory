@@ -282,7 +282,7 @@ import Effectful (Eff, runPureEff, (:>))
 import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Effectful.State.Static.Local (runState)
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Span (

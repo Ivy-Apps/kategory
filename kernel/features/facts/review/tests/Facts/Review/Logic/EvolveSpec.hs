@@ -13,7 +13,7 @@ import Data.Function ((&))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Plan.Work (
     Ending (..),
     Refusal (..),

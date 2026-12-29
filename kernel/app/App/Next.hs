@@ -99,10 +99,9 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
-import Engine.Graph.Effect (KnownOps, Waiting (..))
+import Engine.Graph.Effect (KnownOps)
 import Engine.Graph.Effect qualified as Op
 import Engine.Graph.Flow (
-    AgentRole (..),
     FanEvent (Leaves),
     Name,
     enoughOutcome,
@@ -110,7 +109,6 @@ import Engine.Graph.Flow (
     nameText,
     namedState,
     qualify,
-    roleText,
  )
 import Engine.Graph.Graph (
     Arrow (..),
@@ -140,16 +138,17 @@ import Engine.Graph.Step (
     OutcomeName (..),
     Sing,
     SomeStep (..),
-    StateName,
     StepSet (..),
     confirmText,
     eventText,
     opsOf,
     outcomeNames,
     spawnedOutcome,
-    stateNameText,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
+import Engine.Graph.Stored.StateName (StateName, stateNameText)
 import Engine.Graph.Stored.Step.Fuel (Sing (Fuel))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Graph.Ty (TyOf (..), TyVal)
 import Engine.Plan.Work (ChildRun (..), Work (..))
 import Engine.Plan.Work qualified as Work

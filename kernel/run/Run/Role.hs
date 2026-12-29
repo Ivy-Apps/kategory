@@ -41,14 +41,11 @@ import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, listToMaybe)
 import Engine.Graph.Effect (Handler (..), Unhandled)
-import Engine.Graph.Flow (AgentRole (..), Effects, Flow (..), Runner (..))
+import Engine.Graph.Flow (Effects, Flow (..), Runner (..))
 import Engine.Graph.Graph (OpenGraph (..), Place (..), graph)
-import Engine.Graph.Step (
-    EventName (..),
-    SomeStep (..),
-    StateName (..),
-    StepSet (stepName),
- )
+import Engine.Graph.Step (EventName (..), SomeStep (..), StepSet (stepName))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (Running, Skipping), Sing (Skip))
 import Engine.Graph.Ty (KnownTy (..), NotSum, TyOf (..), TyVal)
 import Engine.Run.Rung (Rung (..))

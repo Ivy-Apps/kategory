@@ -17,12 +17,8 @@ import Engine.Graph.Graph (
     places,
  )
 import Engine.Graph.Path (step, ty)
-import Engine.Graph.Step (
-    EventName (..),
-    OutcomeEdge (..),
-    OutcomeName (..),
-    StateName (..),
- )
+import Engine.Graph.Step (EventName (..), OutcomeEdge (..), OutcomeName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..), TyVal)
 import Facts.Review.Api (Sing (..))
 import Facts.Workgraph.Api (Sing (..))

@@ -27,8 +27,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Data.Traversable (for)
-import Engine.Graph.Flow (AgentRole (..), scopePath)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Flow (scopePath)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (
     EngineEvent (SessionStarted, SpanBound, SpanEnded, SpanStarted),
     Session (..),

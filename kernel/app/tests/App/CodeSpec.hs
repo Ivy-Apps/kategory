@@ -27,7 +27,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (Name (..))
 import Engine.Graph.Graph (Node (..), OpenGraph (..), places)
-import Engine.Graph.Step (EventName (..), OutcomeName (..), StateName (..))
+import Engine.Graph.Step (EventName (..), OutcomeName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Rung (Rung (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))

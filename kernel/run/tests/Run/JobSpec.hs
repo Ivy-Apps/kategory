@@ -5,8 +5,8 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.List (mapAccumL)
 import Data.Maybe (catMaybes)
 import Data.Set qualified as Set
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Hedgehog (Gen, assert, forAll)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

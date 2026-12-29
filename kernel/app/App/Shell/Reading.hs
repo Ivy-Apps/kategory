@@ -49,7 +49,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Effectful (Eff, (:>))
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Child (..))
 import Engine.Run.Stored.Event (Start (..))

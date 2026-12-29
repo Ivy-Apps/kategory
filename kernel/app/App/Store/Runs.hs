@@ -27,7 +27,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Engine.Graph.Flow (Name, nameText)
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Run.Codec (causeText)
 import Engine.Run.Stored.Child (Stop (..), StopCause)
 import Engine.Store.Column (runIdValue, timeValue)

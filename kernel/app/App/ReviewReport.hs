@@ -43,7 +43,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (diffUTCTime)
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Event (Start (..))
 import Engine.Run.Stored.Span (Model (..), SpanStart (..), Usage (..), isSpawn)
 import Facts.Review.Api (

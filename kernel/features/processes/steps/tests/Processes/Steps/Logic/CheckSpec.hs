@@ -10,9 +10,10 @@ import Data.Set qualified as Set
 import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..), Name (..), scopePath)
+import Engine.Graph.Flow (Name (..), scopePath)
 import Engine.Graph.Graph (OpenGraph)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Span (SpanEnding (..), unreported)
 import Facts.Planning.Api (Outcome (DeriskResearchSpawned))

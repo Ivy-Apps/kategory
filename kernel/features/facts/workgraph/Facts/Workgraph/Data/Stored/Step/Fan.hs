@@ -32,9 +32,12 @@ module Facts.Workgraph.Data.Stored.Step.Fan (
 import Data.List (find)
 import Data.Text (Text)
 import Engine.Graph.Effect qualified as Effect
-import Engine.Graph.Flow (AgentRole (..), Name, nameText, namedState)
+import Engine.Graph.Flow (Name, nameText, namedState)
 import Engine.Graph.Meter (Meter (..), Spend (..))
 import Engine.Graph.Step
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Graph.Stored.Waiting qualified as Waiting
 import Engine.Graph.Ty (TyOf (..))
 import Shared.Stored.StepArtifact (
     BreakdownTasks,
@@ -50,8 +53,8 @@ type data FanStep = Breakdown | Merge
 instance StepSet FanStep where
     type Raises Breakdown = '[]
 
-    -- This layer's step 'Merge' shares its name with 'Effect.Waiting''s, so that one is qualified.
-    type Raises Merge = '[ 'Effect.Awaits 'Effect.Merge]
+    -- This layer's step 'Merge' shares its name with 'Waiting.Waiting''s, so that one is qualified.
+    type Raises Merge = '[ 'Effect.Awaits 'Waiting.Merge]
 
     type Sig Breakdown = '( 'Plan, 'Nothing, 'List 'Ctx)
     type Sig Merge = '( 'List 'PR, 'Just 'PR, 'Ctx)

@@ -23,8 +23,9 @@ import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf16LE)
-import Engine.Graph.Flow (AgentRole (..), Runner (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Flow (Runner (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanStarted, Started), Start (..))
 import Engine.Run.Stored.Span (
     Checkout (..),

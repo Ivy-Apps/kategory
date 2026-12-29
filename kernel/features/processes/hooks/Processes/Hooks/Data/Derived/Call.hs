@@ -13,7 +13,7 @@ module Processes.Hooks.Data.Derived.Call (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Span (Harness, Model)
 import GHC.Records (HasField (..))
 import Shared.Stored.Artifact (AbsPath)

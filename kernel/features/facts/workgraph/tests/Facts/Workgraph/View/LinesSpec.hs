@@ -4,7 +4,7 @@ module Facts.Workgraph.View.LinesSpec (spec) where
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
-import Engine.Graph.Effect (Waiting (Ci))
+import Engine.Graph.Stored.Waiting (Waiting (Ci))
 import Engine.Plan.Work (Stamp (..))
 import Engine.Run.Stored.Child (Said (..), Stop (..), StopReason (..))
 import Facts.Workgraph.Logic.Task (broken, handedBack, spawned)

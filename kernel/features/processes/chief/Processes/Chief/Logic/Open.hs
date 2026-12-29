@@ -22,7 +22,7 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Ord (Down (..))
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Engine.Graph.Step (StateName)
+import Engine.Graph.Stored.StateName (StateName)
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Derived.LiveSessions (
     Activity (..),

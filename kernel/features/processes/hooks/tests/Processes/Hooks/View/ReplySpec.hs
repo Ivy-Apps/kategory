@@ -2,7 +2,7 @@ module Processes.Hooks.View.ReplySpec (spec) where
 
 import Data.Aeson (Value (..), eitherDecode, object, (.=))
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Processes.Hooks.Data.Derived.Call (Earlier (..), Origin (..))
 import Processes.Hooks.Data.Derived.Job
 import Processes.Hooks.Testlib.Fixtures (claudeOpened, handedBack)

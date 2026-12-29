@@ -49,7 +49,7 @@ import Data.Bifunctor (first)
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Processes.Chief.Data.Stored.Event (Recipient (..))
 import Processes.Hooks.Data.Derived.Call (
     Agent (..),

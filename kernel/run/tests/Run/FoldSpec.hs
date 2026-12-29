@@ -16,9 +16,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Combinator qualified as Combinator
-import Engine.Graph.Effect (Waiting (Ci))
 import Engine.Graph.Flow (
-    AgentRole (..),
     Flow (..),
     Group (..),
     Name (..),
@@ -43,12 +41,13 @@ import Engine.Graph.Path (ty, unrecorded)
 import Engine.Graph.Step (
     EventName (..),
     OutcomeName (..),
-    StateName (..),
     StepSet (stepName),
     spawnedOutcome,
-    stateNameText,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
+import Engine.Graph.Stored.Waiting (Waiting (Ci))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Rung qualified as Role (Rung (..))
 import Engine.Run.Stored.Child (

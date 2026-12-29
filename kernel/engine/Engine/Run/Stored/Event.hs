@@ -13,8 +13,8 @@ module Engine.Run.Stored.Event (
 import Data.Set (Set)
 import Data.Text (Text)
 import Data.Time (UTCTime, addUTCTime, diffUTCTime)
-import Engine.Graph.Flow (AgentRole)
-import Engine.Graph.Step (StateName)
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Graph.Stored.StateName (StateName)
 import Engine.Run.Stored.Child (Stop, StopCause)
 import Engine.Run.Stored.Principal (Op (..), Principal (..))
 import Engine.Run.Stored.Span (

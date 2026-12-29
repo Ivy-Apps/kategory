@@ -6,7 +6,7 @@ import Data.Map.Strict qualified as Map
 import Engine.Graph.Flow (Flow (..), Group (..), Name, branchesWith, scoped)
 import Engine.Graph.Graph (Cap (..), OpenGraph (..), graph)
 import Engine.Graph.Meter (AtCap (..), Limit (..), someMeterName)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Facts.Workgraph.Data.Stored.Step.Fan (engineers)
 import Flows.Blocks.Testlib.Skips (skipsKept)
 import Flows.Tenx.Logic.Flow (tenX)

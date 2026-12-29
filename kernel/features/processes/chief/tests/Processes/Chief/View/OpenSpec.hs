@@ -3,7 +3,7 @@ module Processes.Chief.View.OpenSpec (spec) where
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Store.Tsv (terminalLines)
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen

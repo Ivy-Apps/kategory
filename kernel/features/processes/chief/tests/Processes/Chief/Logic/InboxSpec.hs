@@ -11,9 +11,9 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
-import Engine.Graph.Effect qualified as Event (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Graph.Stored.Waiting qualified as Event (Waiting (..))
 import Engine.Run.Stored.Child (
     Said (Awaits),
     Stop (..),

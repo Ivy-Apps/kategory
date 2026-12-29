@@ -21,7 +21,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
-import Engine.Graph.Flow (roleText)
+import Engine.Graph.Stored.AgentRole (roleText)
 import Engine.Run.Codec (handoverReasonText)
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Derived.Packet (

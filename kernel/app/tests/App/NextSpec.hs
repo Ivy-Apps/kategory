@@ -19,10 +19,12 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, addUTCTime)
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..), scopePath)
+import Engine.Graph.Flow (scopePath)
 import Engine.Graph.Graph (Node (..), Place (..), placeName, places)
-import Engine.Graph.Step (SomeStep (..), StateName (..), StepSet (stepName))
+import Engine.Graph.Step (SomeStep (..), StepSet (stepName))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Lead))

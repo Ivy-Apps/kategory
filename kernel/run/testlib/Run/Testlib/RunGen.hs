@@ -74,7 +74,8 @@ import Engine.Graph.Graph (
  )
 import Engine.Graph.Graph qualified as Graph
 import Engine.Graph.Path (awaitDone, landing, unrecorded)
-import Engine.Graph.Step (EventName (..), StateName (..), stateNameText)
+import Engine.Graph.Step (EventName (..))
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Graph.Ty (NotSum, TyOf (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))

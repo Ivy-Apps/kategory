@@ -52,7 +52,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole, Name (..), ScopePath)
+import Engine.Graph.Flow (Name (..), ScopePath)
 import Engine.Graph.Graph (
     Cap (..),
     Metered (..),
@@ -60,7 +60,9 @@ import Engine.Graph.Graph (
     Place (..),
     placeName,
  )
-import Engine.Graph.Step (EventName (..), StateName (..))
+import Engine.Graph.Step (EventName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Rung qualified as Role (Rung (..))
 import Engine.Run.Stored.Child (Stop, StopCause)

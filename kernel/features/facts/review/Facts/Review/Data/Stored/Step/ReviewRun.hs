@@ -21,9 +21,11 @@ import Data.Aeson.Types (Parser)
 import Data.Bool (bool)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
-import Engine.Graph.Flow (AgentRole (..), Name)
+import Engine.Graph.Flow (Name)
 import Engine.Graph.Meter (Meter (..), Spend (..))
 import Engine.Graph.Step
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..))
 import Facts.Review.Data.Stored.Tier (
     DiffFacts (..),

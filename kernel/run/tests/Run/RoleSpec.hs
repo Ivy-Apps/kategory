@@ -4,13 +4,9 @@ import Data.Either (isRight)
 import Data.Type.Equality ((:~:) (..))
 import Engine.Graph.Combinator (ParallelS)
 import Engine.Graph.Effect (Eff (..), Handler (..))
-import Engine.Graph.Flow (
-    AgentRole (..),
-    Effects,
-    Flow (Handle),
-    Shape (HandleS),
- )
+import Engine.Graph.Flow (Effects, Flow (Handle), Shape (HandleS))
 import Engine.Graph.Graph (graph)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Ty (TyOf (..))
 import Engine.Run.Rung (Rung (..))
 import Flows.Architect.Api (ArchitectS)

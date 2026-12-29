@@ -77,7 +77,7 @@ import Data.Semigroup (sconcat)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (roleText)
+import Engine.Graph.Stored.AgentRole (roleText)
 import Engine.Plan.Work (ChildRun (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (reasonText, stopText)

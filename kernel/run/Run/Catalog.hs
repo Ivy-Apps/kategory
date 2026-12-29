@@ -67,7 +67,6 @@ import Engine.Graph.Step (
     Sig,
     SomeOutcome,
     SomeStep (..),
-    StateName,
     StepSet (..),
     decodeWith,
     decoderEvent,
@@ -75,6 +74,7 @@ import Engine.Graph.Step (
     sameOutcome,
  )
 import Engine.Graph.Step qualified as Step
+import Engine.Graph.Stored.StateName (StateName)
 import Engine.Graph.Stored.Step.Fuel (FuelStep, Sing (Skip), skipOutcomes)
 import Engine.Graph.Stored.Step.Pick (PickStep, Sing (Pick), pickOutcomes)
 import Engine.Graph.Ty (KnownTy, TyOf (Ctx))

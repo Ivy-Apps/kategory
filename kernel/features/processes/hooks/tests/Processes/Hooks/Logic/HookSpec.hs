@@ -3,7 +3,7 @@ module Processes.Hooks.Logic.HookSpec (spec) where
 import Data.Aeson (Object, Value (..), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Span (
     Model (..),
     ModelId (..),

@@ -43,8 +43,9 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (roleText)
-import Engine.Graph.Step (SomeOutcome (..), stateNameText)
+import Engine.Graph.Step (SomeOutcome (..))
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (Principal (..))
 import Engine.Run.Stored.Span (Harness (..), SpanStart (..))

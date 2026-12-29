@@ -4,7 +4,7 @@ module Facts.Review.Logic.Roles (
     groupRole,
 ) where
 
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Facts.Review.Data.Stored.Reviewer (Lane, laneText)
 
 {- | The role a lane's reviewer runs as: @<lane>-reviewer@. TableSpec pins

@@ -8,7 +8,7 @@ module Processes.Handbacks.View.Command (
 
 import Control.Applicative (optional, (<|>))
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Facts.Review.Api (Slot (..), VerifierGroup, groupOf, roleOf, slotOf)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse

@@ -14,8 +14,8 @@ module Processes.Hooks.Logic.Handback (
 
 import Data.Maybe (isJust)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole)
 import Engine.Graph.Graph (Metered (..), OpenGraph)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Span (SpanEnding)
 import Engine.Run.Stored.Span qualified as Event (Response (..), unreported)
 import Processes.Handbacks.Api (

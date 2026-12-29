@@ -6,7 +6,6 @@ import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Engine.Graph.Combinator (choiceLoop, parallel, upTo)
 import Engine.Graph.Flow (
-    AgentRole (..),
     Branch (..),
     Branches (..),
     CapTarget (..),
@@ -36,10 +35,11 @@ import Engine.Graph.Path (step, ty)
 import Engine.Graph.Step (
     EventName (..),
     OutcomeName (..),
-    StateName (..),
     outcomeNames,
     outcomes,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (NotSum, TyOf (..))
 import Facts.Delivery.Api (ShipStep (..), Sing (..))
 import Facts.Planning.Api (GatherStep (..), PlanStep (..), Sing (..))

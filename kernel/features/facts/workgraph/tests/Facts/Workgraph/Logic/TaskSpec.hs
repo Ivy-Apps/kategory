@@ -10,7 +10,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
-import Engine.Graph.Effect (Waiting (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Plan.Work (
     ChildRefusal (..),
     ChildRun (..),

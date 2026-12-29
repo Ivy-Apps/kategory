@@ -27,7 +27,7 @@ import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Effectful (Eff, (:>))
 import Effectful.Exception (catch, throwIO)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (ClosedByChief))
 import Engine.Run.Stored.Event (EngineEvent (SessionStarted, Stopped))
 import Facts.Workgraph.Api (WorkgraphEvent (Spawned))

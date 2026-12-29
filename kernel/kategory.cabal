@@ -140,8 +140,11 @@ library engine
     Engine.Graph.Meter
     Engine.Graph.Path
     Engine.Graph.Step
+    Engine.Graph.Stored.AgentRole
+    Engine.Graph.Stored.StateName
     Engine.Graph.Stored.Step.Fuel
     Engine.Graph.Stored.Step.Pick
+    Engine.Graph.Stored.Waiting
     Engine.Graph.Ty
     Engine.Plan.Work
     Engine.Run.Codec

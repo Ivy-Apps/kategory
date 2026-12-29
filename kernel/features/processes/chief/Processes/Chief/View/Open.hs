@@ -13,7 +13,7 @@ import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Facts.Questions.Api (Question (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Derived.LiveSessions (Activity (..))

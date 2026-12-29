@@ -81,13 +81,11 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
 import Data.Version (showVersion)
 import Engine.Graph.Flow (
-    AgentRole (..),
     ScopePath,
     namedState,
     qualify,
     qualifyEvent,
     qualifyText,
-    roleText,
     unqualify,
  )
 import Engine.Graph.Graph (
@@ -105,12 +103,12 @@ import Engine.Graph.Meter (someMeterName)
 import Engine.Graph.Path (unrecorded)
 import Engine.Graph.Step (
     EventName (..),
-    StateName (..),
     eventText,
     handedBackOutcome,
     spawnedOutcome,
-    stateNameText,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (reasonText, stopText)
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopReason)

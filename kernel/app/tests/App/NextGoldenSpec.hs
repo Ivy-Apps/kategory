@@ -36,10 +36,10 @@ import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (Node (..), OpenGraph, placeName, places)
 import Engine.Graph.Path (forkPasses, joinPasses)
-import Engine.Graph.Step (StateName (..), stateNameText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))

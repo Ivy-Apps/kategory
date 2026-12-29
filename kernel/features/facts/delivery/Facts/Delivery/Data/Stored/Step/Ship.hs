@@ -12,9 +12,11 @@ module Facts.Delivery.Data.Stored.Step.Ship (
 import Data.Aeson ((.:), (.=))
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Engine.Graph.Effect (OpOf (Awaits), Waiting (Ci))
+import Engine.Graph.Effect (OpOf (Awaits))
 import Engine.Graph.Meter (Meter (..), Spend (..))
 import Engine.Graph.Step
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Graph.Stored.Waiting (Waiting (Ci))
 import Engine.Graph.Ty (TyOf (..))
 import Shared.Stored.StepArtifact (
     Check (..),

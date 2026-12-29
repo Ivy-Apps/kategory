@@ -65,8 +65,8 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Effectful (Eff)
-import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (OpenGraph (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Span (

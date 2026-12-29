@@ -40,9 +40,9 @@ import Data.Maybe (listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..), roleText)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),

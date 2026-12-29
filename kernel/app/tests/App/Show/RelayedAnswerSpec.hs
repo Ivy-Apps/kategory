@@ -10,7 +10,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Facts.Notes.Api (Instruction (..), InstructionKind (..), NoteEvent (..))
 import Facts.Questions.Api (

@@ -26,7 +26,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Codec (handoverReasonText, tokenWordText, waitingText)
 import Engine.Run.Stored.Span (TokenWord (..))
 import Engine.Run.Stored.Span qualified as Event (HandoverReason)

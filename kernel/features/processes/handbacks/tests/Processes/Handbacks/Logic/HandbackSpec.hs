@@ -5,7 +5,7 @@ import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Effect (Waiting (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Run.Codec (parseStopLine)
 import Engine.Run.Stored.Child qualified as Event (
     Stop (..),

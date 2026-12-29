@@ -14,6 +14,7 @@ module Facts.Review.Data.Stored.Step.Review (
 import Data.Text (Text)
 import Engine.Graph.Meter (Meter (..), Spend (..))
 import Engine.Graph.Step
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..))
 import Shared.Stored.Fuel (PerFuel (..))
 import Shared.Stored.StepArtifact (

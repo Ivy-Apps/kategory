@@ -36,7 +36,8 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Text.IO qualified as Text
 import Engine.Graph.Graph (Node (Out), OpenGraph)
-import Engine.Graph.Step (StateName (..), eventText)
+import Engine.Graph.Step (eventText)
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Projection (Projection (..))

@@ -28,8 +28,8 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (roleText)
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Store.Column (runIdValue)
 import Engine.Store.Projection (Projection (..), enumLiteral, spellings)
 import Engine.Store.Table (

@@ -2,7 +2,7 @@
 module Processes.Chief.Testlib.InboxGen (samples, r1, agent, row) where
 
 import Data.Time (UTCTime)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Processes.Chief.Data.Derived.LiveSessions (Activity (..))
 import Processes.Chief.Logic.Inbox (
     Answerer (..),

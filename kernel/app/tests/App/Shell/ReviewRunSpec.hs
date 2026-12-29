@@ -23,7 +23,7 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (addUTCTime, diffUTCTime)
 import Data.Traversable (for)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanEnded, SpanStarted))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback), SpanStart (..))
 import Engine.Store.EventRow (EventRow (..))

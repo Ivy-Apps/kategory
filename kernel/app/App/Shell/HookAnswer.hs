@@ -72,7 +72,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Effectful (Eff, (:>))
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Engine.Run.Stored.Span (Model, SpanEnding (NoHandback))

@@ -11,6 +11,7 @@ module Facts.Workgraph.Data.Stored.Step.Build (
 ) where
 
 import Engine.Graph.Step
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..))
 import Shared.Stored.StepArtifact (
     Commit,

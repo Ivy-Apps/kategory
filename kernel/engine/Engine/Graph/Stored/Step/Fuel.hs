@@ -18,6 +18,7 @@ import Data.Aeson ((.:), (.=))
 import Data.Typeable (Typeable)
 import Engine.Graph.Flow (Name, nameText)
 import Engine.Graph.Step
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (KnownTy, NotSum, Ty, TyOf (..))
 import Shared.Stored.Fuel (PerFuel, SkipWhen, fuelName)
 import Shared.Stored.Fuel qualified as Level

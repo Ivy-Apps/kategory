@@ -30,8 +30,8 @@ import Database.SQLite.Simple (Connection)
 import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, runEff, (:>))
 import Effectful.Error.Static (runErrorNoCallStack)
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason (..))
 import Engine.Run.Stored.Event (
     EngineEvent (

@@ -47,16 +47,16 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, diffUTCTime)
-import Engine.Graph.Flow (AgentRole (..), Runner (..), roleText)
+import Engine.Graph.Flow (Runner (..))
 import Engine.Graph.Graph (Edge (..), Node (..), OpenGraph (..), Place (..))
 import Engine.Graph.Step (
     EventName (..),
     SomeStep (..),
-    StateName,
     spawnedOutcome,
-    stateNameText,
     stepName,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
+import Engine.Graph.Stored.StateName (StateName, stateNameText)
 import Engine.Plan.Work (Breakdown (..), ChildRun (child), Work (..), asWork)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (stopText)

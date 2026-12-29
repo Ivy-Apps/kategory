@@ -8,7 +8,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Store.Effects.Impl.Connection (Durability (..))

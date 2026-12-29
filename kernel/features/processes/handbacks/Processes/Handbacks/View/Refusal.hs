@@ -9,7 +9,7 @@ import Data.List (find)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Facts.Gaps.Api (recordGapCommand)
 import Facts.Gaps.Api qualified as Gap
 import Facts.Workgraph.Api (recordGone)

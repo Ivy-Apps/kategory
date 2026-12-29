@@ -12,7 +12,7 @@ module Processes.Handover.Data.Derived.Packet (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Shared.Stored.Artifact (FileArtifact, Uri, UrlKind)

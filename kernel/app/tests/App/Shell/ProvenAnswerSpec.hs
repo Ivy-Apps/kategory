@@ -13,7 +13,7 @@ import Data.Maybe (fromJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (EngineEvent (SpanEnded))
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Testlib.Doubles.Log (Access (Writable), withAccess)

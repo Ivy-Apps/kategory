@@ -8,7 +8,7 @@ import Data.Aeson (Object, Value, (.:), (.:?), (.=))
 import Data.Aeson.Encoding (Encoding, list, pair, pairs)
 import Data.Aeson.Types (Parser, Series)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Facts.Gaps.Data.Stored.Event (GapEvent (..))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),

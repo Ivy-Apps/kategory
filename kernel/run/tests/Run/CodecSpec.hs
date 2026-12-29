@@ -22,10 +22,11 @@ import Data.Text qualified as Text
 import Data.Text.Lazy qualified as Lazy
 import Data.Text.Lazy.Encoding qualified as Lazy
 import Data.Time (UTCTime (..), fromGregorian)
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..), scopePath, unqualify)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Flow (scopePath, unqualify)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Run.Codec (
     causeText,
     handoverReasonText,

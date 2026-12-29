@@ -49,8 +49,8 @@ import Database.SQLite.Simple (
     query_,
  )
 import Database.SQLite.Simple qualified as SQLite
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Child (
     Child (..),
     Said (Ended),

@@ -63,10 +63,9 @@ import Engine.Graph.Step (
     OutcomeEdge (..),
     OutcomeName (..),
     Sing,
-    StateName (..),
     StepSet,
-    stateNameText,
  )
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Graph.Stored.Step.Fuel (FuelStep, Sing (Fuel, Skip))
 import Engine.Graph.Ty (NotSum, TyOf (..))
 import Engine.Plan.Work qualified as Work

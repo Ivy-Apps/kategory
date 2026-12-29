@@ -40,7 +40,7 @@ import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (Name, nameText, roleText)
+import Engine.Graph.Flow (Name, nameText)
 import Engine.Graph.Graph (
     Cap (..),
     Edge (..),
@@ -56,7 +56,9 @@ import Engine.Graph.Graph (
     shownOrder,
  )
 import Engine.Graph.Meter (Limit (..), SomeMeter (..), someMeterName)
-import Engine.Graph.Step (SomeStep (..), stateNameText)
+import Engine.Graph.Step (SomeStep (..))
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Orchestrator, ReviewLead, User, Worker))

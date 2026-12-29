@@ -8,7 +8,7 @@ module Processes.Hooks.Data.Stored.Codec (
 import Data.Aeson (Object, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, Series)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Facts.Review.Api (findingIdAt, findingIdData, repairData, repairOf)
 import Processes.Handbacks.Data.Stored.Codec (
     handbackRefusalData,

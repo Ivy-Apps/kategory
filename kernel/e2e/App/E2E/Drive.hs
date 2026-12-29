@@ -95,9 +95,10 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Traversable (for)
-import Engine.Graph.Flow (AgentRole, qualify)
+import Engine.Graph.Flow (qualify)
 import Engine.Graph.Graph (Node (At), OpenGraph (..), Place (..), placeName)
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Facts.Workgraph.Api (breakdownName, fanOuts)
 import Run.Fold qualified as Fold
 import Run.Role (graphOf, runnerRole)

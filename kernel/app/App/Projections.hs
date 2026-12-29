@@ -13,7 +13,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Store.Projection (Projection)
 import Engine.Store.Table (Insert)
