@@ -36,15 +36,14 @@ import App.Show (
     LaterWords (..),
     answerLine,
     epicRow,
-    gapHeadline,
     labelled,
     laterWords,
     pendingLines,
     replacedNote,
  )
-import Data.Containers.ListUtils (nubOrd, nubOrdOn)
+import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
-import Data.List (find, sortOn)
+import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
@@ -72,26 +71,25 @@ import Engine.Run.Stored.Child (
 import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
 import Engine.Run.Stored.Span (Harness (..), SpanStart (..), TokenWord (..))
-import Facts.Gaps.Api (Gap (..), Severity (Blocker), Tracked (..), isOpen)
+import Facts.Gaps.Api (openGaps)
 import Facts.Notes.Api (
     About (..),
     Instruction (..),
     InstructionKind (GoalInstruction),
     NoteEvent (..),
-    Stopgap (..),
-    StopgapAt (..),
-    instructionKindText,
-    stopgapKeyText,
+    instructionLine,
+    instructions,
+    stopgaps,
  )
 import Facts.Planning.Api (Outcome (..))
 import Facts.Questions.Api (
     Asking (..),
-    Need (..),
     Pending (..),
     Question (..),
     QuestionEvent (..),
-    Waits (..),
     kindName,
+    needLine,
+    owedAnswers,
     replyWords,
     rulingLine,
  )
@@ -154,7 +152,7 @@ import Run.State (
 import Run.Table (Steps)
 import Shared.Layout (block, capped, section, table)
 import Shared.List (lastMaybe)
-import Shared.Show (jsonText, quoted, sqlLoad, sqlText)
+import Shared.Show (sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     Artifact (..),
     Blob (..),
@@ -163,35 +161,31 @@ import Shared.Stored.Artifact (
     absPathText,
     fileKindText,
     snapshotted,
-    uriText,
  )
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (Fleet), flowText)
 import Shared.Stored.Fuel (fuelName)
-import Shared.Stored.IJson (ijsonValue)
 import Shared.Stored.Id (
     RunId,
     SessionId (..),
     SpanId (..),
-    TaskRef (..),
     numberedText,
     runIdText,
  )
-import Shared.Stored.QId (QId, qidText)
+import Shared.Stored.QId (QId)
 import Shared.Stored.RunLabel (runLabelText)
 import Shared.Stored.StepArtifact (
     RunFlow (Leads),
     Task (..),
     baseText,
     epicNameText,
-    nonBlankText,
     repoText,
     runFlowName,
     shortSha,
     taskIdText,
     urlText,
  )
-import Shared.Stored.Text (Verbatim, oneLineText, verbatimText)
+import Shared.Stored.Text (oneLineText, verbatimText)
 import Shared.Stored.Tier (Tier (..), tierFlag)
 import Shared.Stored.Words (timeText, tshow)
 
@@ -451,7 +445,7 @@ empty one prints nothing.
 kernelFacts :: [Input -> [Text]]
 kernelFacts =
     [ goal
-    , instructions
+    , \input -> instructions replyWords (inForce input.state)
     , \input -> foldMap (handover input.state.run) (lastHandover input)
     , sinceHandover
     , place
@@ -463,8 +457,8 @@ kernelFacts =
     , \input ->
         decisions (replacedNote input.state.run input.logged) input.state input.logged
     , openWorkers
-    , openGaps
-    , stopgaps
+    , \input -> openGaps input.state.run input.state.gaps
+    , \input -> stopgaps input.state.run input.state.stopgaps
     , labels
     , childRuns
     , sessions
@@ -516,40 +510,18 @@ goal input = case (goalOf (unarchived input.state), goalOf input.state) of
     (Nothing, Just _) -> ["goal: none open, each is archived"]
     (Nothing, Nothing) -> ["goal: none - log it: " <> missingFix NoGoal]
 
-{- | The user's instructions in force, newest first, each in the user's own
-words, by the bare seq @--replaces@ takes. The goal the goal line shows is
-left out, and so is an archived one; an older goal still in force keeps its
-line and seq. Words chief relayed on a question name it and its reply, as other
-parts of them may answer other runs.
+{- | The user's instructions in force, newest first. The goal the goal line
+shows is left out, and so is an archived one; an older goal still in force
+keeps its line and seq.
 -}
-instructions :: Input -> [Text]
-instructions input =
-    section
-        ("instructions (" <> tshow (length active) <> ", newest first):")
-        [ Text.unwords
-            ( [instructionLine n instruction.kind instruction.text]
-                <> [ "(the reply to "
-                        <> qidText about.question
-                        <> ": "
-                        <> quoted (replyWords about.reply)
-                        <> ")"
-                   | Just about <- [instruction.about]
-                   ]
-            )
-        | (n, instruction) <- active
-        ]
+inForce :: RunState -> [(Natural, Instruction)]
+inForce state =
+    [ (n, instruction)
+    | (n, instruction) <- Map.toDescList open.instructions
+    , Just n /= fmap fst (goalOf open)
+    ]
   where
-    active =
-        [ (n, instruction)
-        | (n, instruction) <- Map.toDescList open.instructions
-        , Just n /= fmap fst (goalOf open)
-        ]
-    open = unarchived input.state
-
--- | An instruction in one line, by the seq that logged it.
-instructionLine :: Natural -> InstructionKind -> Verbatim -> Text
-instructionLine n kind text =
-    Text.unwords [tshow n, instructionKindText kind, quoted (verbatimText text)]
+    open = unarchived state
 
 -- | Where the run works: its worktree and repo, its PR and its notes dir.
 place :: Input -> [Text]
@@ -648,28 +620,11 @@ owed input =
                 <> ")"
             | (name, epic@(Ready ready)) <- Map.toList input.state.epics
             ]
-            <> map (uncurry needLine) (Map.toList input.state.needs)
-            <> userStarted
-                principal
-                ( capped
-                    "state pending"
-                    [ "- answer " <> qidText p.asking.question.qid
-                    | p <- reverse input.state.pending
-                    , ForAnswer <- [p.waits]
-                    ]
-                )
+            <> map (uncurry (needLine input.state.run)) (Map.toList input.state.needs)
+            <> userStarted principal (owedAnswers input.state.pending)
         )
   where
     principal = input.state.start.principal
-    needLine n need =
-        Text.unwords
-            ( ["- do", here input n, quoted (nonBlankText need.text)]
-                <> [ "blocks "
-                        <> Text.intercalate "," (map (taskIdText . (.task)) (toList need.blocks))
-                   | not (null need.blocks)
-                   ]
-                <> ["at " <> uriText url | Just url <- [need.url]]
-            )
 
 -- | The run's epics by name, each at its stage.
 epics :: Input -> [Text]
@@ -811,53 +766,6 @@ openWorkers input =
         [spanId | line <- kept input, OfEngine (SpanEnded spanId _ _ _) <- [line.event]]
     firstLine =
         fromMaybe "" . find (not . Text.null . Text.strip) . Text.lines
-
-{- | The gaps still open, a fix proposed counting as open: each blocker in
-full, oldest first and once per text, then a count of the rest. The header
-counts them all, and the blockers among them.
--}
-openGaps :: Input -> [Text]
-openGaps input =
-    section
-        ( "open gaps ("
-            <> tshow (length open)
-            <> ", "
-            <> tshow (length blockers)
-            <> " blocker):"
-        )
-        ( [ here input n <> " " <> gapHeadline gap
-          | (n, gap) <- nubOrdOn (gapHeadline . snd) blockers
-          ]
-            <> [ "... " <> tshow rest <> " more, none a blocker: state show"
-               | let rest = length open - length blockers
-               , rest > 0
-               ]
-        )
-  where
-    open = [(n, tracked.gap) | (n, tracked) <- input.state.gaps, isOpen tracked.status]
-    blockers = sortOn fst [(n, gap) | (n, gap) <- open, gap.severity == Blocker]
-
-{- | Each stopgap in force, its line, scope, key, value and reason inline:
-what an agent recorded when no typed command fit, and when and why, so a
-stale one shows. Nothing the kernel decides reads them.
--}
-stopgaps :: Input -> [Text]
-stopgaps input =
-    section
-        ( "stopgaps ("
-            <> tshow (Map.size input.state.stopgaps)
-            <> ", never read by the kernel):"
-        )
-        [ Text.unwords
-            [ here input stopgap.seq
-            , maybe "run" (taskIdText . (.task)) at.scope
-            , stopgapKeyText at.key
-            , jsonText (ijsonValue stopgap.value)
-            , "-"
-            , nonBlankText stopgap.reason
-            ]
-        | (at, stopgap) <- Map.toList input.state.stopgaps
-        ]
 
 -- | Each label's count of lines and its newest, by label, with the command that loads its lines.
 labels :: Input -> [Text]
