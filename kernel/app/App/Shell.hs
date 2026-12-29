@@ -3281,15 +3281,19 @@ executeChief step = runExceptT $ do
 
 {- | Refused while this session has a page of chief's run due. A session that
 leads no fleet run, or whose log cannot be read, is let through: the act itself
-then says why it is refused.
+then says why it is refused. The log is read without the lock, which a disk
+that takes no write would refuse: an act goes on when it cannot be logged.
 -}
 everyPageRead ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es) =>
     Eff es (Either Failure ())
-everyPageRead = chiefRunHere >>= either (const . pure $ Right ()) (onLog noneDue)
+everyPageRead = chiefRunHere >>= either (const . pure $ Right ()) noneDueIn
   where
+    noneDueIn run = do
+        stamp <- now
+        orNoRun . snd . loadedThen run (noneDue stamp) <$> Log.readUntil run Nothing
     noneDue stamp run =
-        ( []
+        ( eventsOnly []
         , traverse_ (Left . uncurry (pageFirst run.state.run)) (pageDueHere stamp run)
         )
 
