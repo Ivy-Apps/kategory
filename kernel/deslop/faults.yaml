@@ -62,6 +62,14 @@ tree:
       hs-source-dirs: app/state
       main-is: Main.hs
       build-depends: base, toy:app
+    executable rules-check
+      hs-source-dirs: app/rules-check
+      main-is: Main.hs
+      build-depends: base, toy:app
+    executable upgrader-detect
+      hs-source-dirs: app/upgrader-detect
+      main-is: Main.hs
+      build-depends: base, toy:app
     test-suite state-e2e
       type: exitcode-stdio-1.0
       hs-source-dirs: e2e
@@ -127,7 +135,12 @@ tree:
   app/App/Shell.hs: [Effectful, System.Exit, App.Shell.Program, App.Shell.Plans]
   app/App/Shell/Plans.hs: [Run.Event]
   app/App/Shell/Program.hs: [System.IO, Facts.Gaps.Api, Facts.Gaps.Workflows.Close, Facts.Gaps.Effects.Impl.Asker, Processes.Chief.Workflows.Start, Engine.Store.Effects.Impl.Log, Run.Codec]
+  app/App/Cli.hs: [System.Exit]
+  app/App/RulesCheck/Shell.hs: [App.Cli]
+  app/App/Upgrader/Shell.hs: [App.Cli]
   app/state/Main.hs: [App.Shell.Program]
+  app/rules-check/Main.hs: [App.RulesCheck.Shell]
+  app/upgrader-detect/Main.hs: [App.Upgrader.Shell]
   test/gaps/Main.hs: [GapsSpecs]
   e2e/Main.hs: [App.E2E.StartSpec, App.E2E.StopSpec]
   e2e/App/E2E/Harness.hs: [System.Process]
@@ -172,8 +185,10 @@ faults:
   - {rule: the-engine-core-knows-no-store, add: {engine/Engine/Graph.hs: [Engine.Store.Effects.Log]}}
   - {rule: the-engine-core-knows-no-store, add: {engine/Engine/Run/Codec.hs: [Engine.Store.Effects.Log]}}
   - {rule: the-engine-core-knows-no-store, add: {engine/Engine/Plan/Work.hs: [Engine.Store.Effects.Log]}}
-  - {rule: the-upgrader-knows-no-run, add: {app/App/Upgrader/Shell.hs: [Run.Fold]}}
-  - {rule: the-upgrader-knows-no-run, add: {app/App/Upgrader/Shell.hs: [App.Next]}}
+  - {rule: repository-commands-know-no-run, add: {app/App/Upgrader/Shell.hs: [Run.Fold]}}
+  - {rule: repository-commands-know-no-run, add: {app/App/Upgrader/Shell.hs: [App.Next]}}
+  - {rule: repository-commands-know-no-run, add: {app/App/RulesCheck/Shell.hs: [Run.Fold]}}
+  - {rule: repository-commands-know-no-run, add: {app/App/Cli.hs: [Run.Fold]}}
   - {rule: only-the-app-picks-effects, add: {features/facts/gaps/Facts/Gaps/Workflows/Close.hs: [Facts.Gaps.Effects.Impl.Asker]}}
   - {rule: an-api-only-re-exports, add: {features/facts/gaps/Facts/Gaps/Api.hs: [Shared.Stored.Id]}}
   - {rule: data-is-lowest, add: {features/facts/gaps/Facts/Gaps/Data/Derived/State.hs: [Facts.Gaps.Logic.Words], features/facts/gaps/Facts/Gaps/Logic/Words.hs: []}}

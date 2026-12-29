@@ -90,9 +90,12 @@ rules:
     exclude: ["Engine/Store/**"]
     forbids: [{import: "Engine/Store/**"}]
     fix: Take the value as an argument, or map it to a row in the app (see .claude/rules/kernel-architecture.md)
-  - id: the-upgrader-knows-no-run
-    description: The upgrader's commands read a repository. They reach no run, also not through another module
-    target: "App/Upgrader/**"
+  # The commands are the targets, as a rule takes one target: through them it holds
+  # App.Upgrader, App.RulesCheck and App.Cli. A new command is held too.
+  - id: repository-commands-know-no-run
+    description: The upgrader's commands, adr-check and rules-check read a repository. They reach no run, also not through another module. Only state, state-hook and poster work on a run
+    target: "exe/**"
+    exclude: ["exe/state/**", "exe/state-hook/**", "exe/poster/**"]
     forbids: [{import: "Run/**", transitive: true}]
     fix: Take the value as an argument, or move what both need to a flow, the engine or shared (see .claude/rules/kernel-architecture.md)
   - id: only-the-app-picks-effects
