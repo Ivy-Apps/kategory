@@ -17,6 +17,8 @@ module App.Shell.Reading (
 ) where
 
 import App.Command (Block (..), NextFormat (..), Until (..), initLineOf)
+import App.Effects.Log (Log, eventsOnly)
+import App.Effects.Log qualified as Log
 import App.Next (Advice (..), deliver)
 import App.Next qualified as Advice
 import App.Render qualified as Render
@@ -33,8 +35,6 @@ import App.Shell.Reads (Stored (..), storedLine)
 import App.Shell.Replay (noSuchRun, replayed, runAt, startedAs, unreadRefusal)
 import App.Shell.Settled (adviceOf, fuelSetText, gatheredText, readyOf)
 import App.Show qualified as View
-import App.Store.Log (Log, eventsOnly)
-import App.Store.Log qualified as Log
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import Data.Bifunctor qualified as Bifunctor

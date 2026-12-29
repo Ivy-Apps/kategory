@@ -3,8 +3,8 @@ usage report over it, and the span and run totals derived from it.
 -}
 module App.Store.UsageSpec (spec) where
 
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Testlib.Doubles.Log (runLogInMemory)
 import Data.Either (isRight)
 import Data.Foldable (traverse_)

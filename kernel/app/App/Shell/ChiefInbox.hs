@@ -10,6 +10,8 @@ module App.Shell.ChiefInbox (
 ) where
 
 import App.Command (failureText)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Resume (keptOf)
 import App.Shell.ChiefLog (
     chiefHere,
@@ -35,8 +37,6 @@ import App.Shell.Commit (
 import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell, Told (..), outageAware, refusalAware)
 import App.Shell.Replay (firstEventsOf, lineageOf, memberOf, wholeLog)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Monad ((<=<))
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)

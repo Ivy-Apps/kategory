@@ -11,6 +11,8 @@ module App.Shell.HookAnswer (
 ) where
 
 import App.Command (failureText)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Next (Advice (..), Facts (..), handsBackOn, nothingRead)
 import App.Render qualified as Render
 import App.Resume qualified as Resume
@@ -55,8 +57,6 @@ import App.Shell.Program (Shell)
 import App.Shell.Replay (standingRun, startedAs, unreadText, worktreeOf)
 import App.Shell.Settled (relayEnding, settledAdvice)
 import App.Show (beginText, showRun)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Monad qualified as Monad
 import Data.ByteString qualified as BS

@@ -239,11 +239,11 @@ module App.Testlib.World (
     ownWorktreeNamed,
 ) where
 
+import App.Effects.Log qualified as RunLog
 import App.Next (PullRequest (..))
 import App.Record (fillWith)
 import App.Shell qualified as Shell
 import App.Shell.Program qualified as Program
-import App.Store.Log qualified as RunLog
 import App.Testlib.Doubles.Log (runLogInMemory)
 import App.Testlib.PrintedPr (printedPr)
 import App.Testlib.SlotFill (filler)

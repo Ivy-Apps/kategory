@@ -26,9 +26,9 @@ module App.Shell.Replay (
 ) where
 
 import App.Command (explain, notStarted)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Shell.Here (toplevelAt, worktreeHere)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import Data.Bifunctor qualified as Bifunctor

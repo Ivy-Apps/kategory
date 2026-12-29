@@ -4,7 +4,7 @@ event alike. Below it is the kernel's run store ("Engine.Store.Effects.Log"),
 which keeps rows: this module maps them to the domain and back through
 "Run.Codec", for the store and the test double alike.
 -}
-module App.Store.Log (
+module App.Effects.Log (
     Log (..),
     exists,
     firstEvent,
@@ -42,10 +42,7 @@ module App.Store.Log (
     gapsReport,
     usageReport,
     sql,
-    runLogIO,
-    runLogWith,
     overRows,
-    appendedIO,
     loggedUntil,
     projected,
 ) where
@@ -73,24 +70,17 @@ import Effectful (
     DispatchOf,
     Eff,
     Effect,
-    IOE,
-    runEff,
     (:>),
  )
-import Effectful.Dispatch.Dynamic (interpret, send)
-import Effectful.Error.Static (Error, runErrorNoCallStack)
+import Effectful.Dispatch.Dynamic (send)
 import Effectful.Exception (throwIO)
 import Engine.Run.Stored.Span (ModelId (..), Usage (Usage))
 import Engine.Store.Batch (Batch (..), Write (..))
 import Engine.Store.Blob (BlobRow)
 import Engine.Store.BlobCodec (blobOf, blobRow)
-import Engine.Store.Effects.Impl.Connection (Durability, OnStale (RefuseStale))
-import Engine.Store.Effects.Impl.Log qualified as Impl
 import Engine.Store.Effects.Log (Position (..))
 import Engine.Store.Effects.Log qualified as Store
 import Engine.Store.EventRow (EventRow (..))
-import Engine.Store.Open (OpenRefusal)
-import Engine.Store.Path (runStore)
 import Engine.Store.Projection (Projections (..))
 import Engine.Store.Query (
     Bounds (..),
@@ -102,7 +92,7 @@ import Engine.Store.Query (
  )
 import Engine.Store.Refused (Refused (..))
 import Engine.Store.Tsv (Result, tsv)
-import Engine.Store.Upcast (Cause (..), DropReason (..), Upcasts, shipped)
+import Engine.Store.Upcast (Cause (..), DropReason (..), Upcasts)
 import Facts.Gaps.Api (
     Format,
     GapEvent (GapSame),
@@ -139,8 +129,6 @@ import Run.Codec (
  )
 import Run.Event (Envelope (..), Event (OfGap))
 import Run.Lifecycle (StatusCase (ActiveCase), statusName)
-import Shared.Effects.Environment (Environment, lookupEnv)
-import Shared.Effects.Impl.Environment (runEnvironmentIO)
 import Shared.Stored.Artifact (Blob, Sha256, digestText)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.Fuel (parseByName)
@@ -461,45 +449,6 @@ usageReport bounds run = send . ReportUsage bounds run
 -- | One read-only SELECT's rows as TSV with a header, or why it does not run.
 sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
 sql = send . Sql
-
-{- | The log in the run store the environment names ('runStore'), opened for
-each operation at this durability and keeping its projections as 'OnStale'
-says, its rows read through the upcasts this kernel ships. A
-file that is not this kernel's store is an 'OpenRefusal'. A busy store is
-retried for up to 'patience'. A store error, such as a lock still held past
-that, or no store at all, throws an 'IOException': an outage the shell tells.
--}
-runLogIO ::
-    (Environment :> es, Error OpenRefusal :> es, IOE :> es) =>
-    OnStale -> Durability -> Eff (Log : es) a -> Eff es a
-runLogIO = runLogWith shipped
-
-{- | 'runLogIO' through these upcasts. The path is read at each operation, never
-at the start: a command that never opens the store runs with no @HOME@.
--}
-runLogWith ::
-    (Environment :> es, Error OpenRefusal :> es, IOE :> es) =>
-    Upcasts -> OnStale -> Durability -> Eff (Log : es) a -> Eff es a
-runLogWith upcasts onStale durability = interpret $ \_ op -> do
-    db <- storePath
-    Impl.runLogIO db (projected upcasts) onStale durability (overRows upcasts op)
-
--- | The run store's file, from the environment as it is now.
-storePath :: (Environment :> es) => Eff es FilePath
-storePath =
-    maybe (throwIO noStore) pure
-        =<< (runStore <$> lookupEnv "XDG_STATE_HOME" <*> lookupEnv "HOME")
-  where
-    noStore = userError "no run store: neither XDG_STATE_HOME nor HOME is an absolute path"
-
--- | The listener's append: a store another kernel replaced refuses it.
-appendedIO :: Durability -> NonEmpty UsageRow -> IO (Either OpenRefusal ())
-appendedIO durability =
-    runEff
-        . runEnvironmentIO
-        . runErrorNoCallStack
-        . runLogIO RefuseStale durability
-        . appendUsage
 
 -- | Each operation as one of the store's, its rows read through these upcasts.
 overRows :: (Store.Log :> es) => Upcasts -> Log m a -> Eff es a

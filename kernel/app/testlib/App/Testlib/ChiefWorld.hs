@@ -32,10 +32,10 @@ module App.Testlib.ChiefWorld (
     onHead,
 ) where
 
+import App.Effects.Log (Log (LastPosition))
+import App.Effects.Log qualified as RunLog
 import App.Shell qualified as Shell
 import App.Shell.Program qualified as Program
-import App.Store.Log (Log (LastPosition))
-import App.Store.Log qualified as RunLog
 import App.Testlib.World
 import Control.Arrow ((&&&))
 import Control.Monad (when)

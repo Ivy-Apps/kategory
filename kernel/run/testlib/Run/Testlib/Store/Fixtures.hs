@@ -19,7 +19,8 @@ module Run.Testlib.Store.Fixtures (
     column,
 ) where
 
-import App.Store.Log (Log, locked, projected, runLogWith)
+import App.Effects.Impl.Log (runLogWith)
+import App.Effects.Log (Log, locked, projected)
 import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty

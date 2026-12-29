@@ -4,8 +4,8 @@ temp dir. The in-memory double has no SQL.
 -}
 module Engine.Store.ReadSpec (spec) where
 
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)

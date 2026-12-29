@@ -1,6 +1,6 @@
 {- | One row of @usage@, flat as SQL holds it: one model request's token
 counts from one source, text and integers, a 'Maybe' for each nullable column.
-What a row means is "Facts.Usage.Data.Stored.Usage"'s; "App.Store.Log" maps one to a
+What a row means is "Facts.Usage.Data.Stored.Usage"'s; "App.Effects.Log" maps one to a
 row. Beside it the table's DDL, its
 append-only triggers and a row's 'Insert'.
 -}

@@ -1,10 +1,10 @@
 -- | @state chief watch@ over the doubles: what ends it, when, and how.
 module App.Shell.WatchSpec (spec) where
 
+import App.Effects.Log (Log (LastPosition, Roots, RootsMovedSince))
+import App.Effects.Log qualified as RunLog
 import App.Shell qualified as Shell
 import App.Shell.Program qualified as Program
-import App.Store.Log (Log (LastPosition, Roots, RootsMovedSince))
-import App.Store.Log qualified as RunLog
 import App.Testlib.ChiefWorld
 import App.Testlib.World
 import Control.Monad (replicateM, when)

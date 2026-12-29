@@ -19,6 +19,7 @@ module App.Shell.HookStart (
 ) where
 
 import App.Command (failureText)
+import App.Effects.Log qualified as Log
 import App.Next (Advice (..), Facts (..), PullRequest (..), Tools)
 import App.Next qualified as Advice
 import App.Ready qualified as Ready
@@ -53,7 +54,6 @@ import App.Shell.Replay (
  )
 import App.Shell.Settled (adviceOf, settledAdvice)
 import App.Show (Holding (..), WorkerBegin (..), workerBegin)
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)

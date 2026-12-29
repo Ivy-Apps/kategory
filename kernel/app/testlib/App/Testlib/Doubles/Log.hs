@@ -1,12 +1,12 @@
-{- | Run logs in memory: "App.Store.Log"'s own mapping of each operation
+{- | Run logs in memory: "App.Effects.Log"'s own mapping of each operation
 ('overRows') over the store's rows in memory
 ("Engine.Store.Testlib.Doubles.Log"), so they fail and read as the real ones
 do. What the store reads by SQL is folded here from those rows, or throws.
 -}
 module App.Testlib.Doubles.Log (runLogInMemory) where
 
+import App.Effects.Log (Log (..), openRootRead, overRows, projected)
 import App.Reports (StoredOpen (..))
-import App.Store.Log (Log (..), openRootRead, overRows, projected)
 import Data.Foldable (toList)
 import Data.Int (Int64)
 import Data.List (minimumBy, sortOn)

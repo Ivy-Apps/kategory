@@ -74,10 +74,10 @@ spec = describe "kernel architecture" $ do
         shells <-
             named
                 kernel
-                [ "App.Reports"
+                [ "App.Effects."
+                , "App.Reports"
                 , "App.Shell"
                 , "App.Shell."
-                , "App.Store.Log"
                 , "Engine.Store.Effects."
                 , "Engine.Store.Open"
                 , "Facts.Review.Effects."

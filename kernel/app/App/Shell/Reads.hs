@@ -27,14 +27,14 @@ module App.Shell.Reads (
 ) where
 
 import App.Command (RunCommand (..), noReviewedHead, reviewInitFix)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Record (Recording (..))
 import App.Resume qualified as Resume
 import App.ReviewReport qualified as Review
 import App.Shell.Commit (Loaded (..), Plan (..), printed, recordedLines)
 import App.Shell.Program (Told (..))
 import App.Shell.Replay (replayed, replayedRun, runHere, startedAs, wholeLog)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Exception (IOException)
 import Control.Monad qualified as Monad

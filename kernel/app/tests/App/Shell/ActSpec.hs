@@ -1,8 +1,8 @@
 -- | Chief's acts on what a watch printed: each consumes its own item, and nothing when it is refused.
 module App.Shell.ActSpec (spec) where
 
+import App.Effects.Log (Log (Locked))
 import App.Shell qualified as Shell
-import App.Store.Log (Log (Locked))
 import App.Testlib.ChiefWorld
 import App.Testlib.World
 import Data.Aeson (Value (Null))

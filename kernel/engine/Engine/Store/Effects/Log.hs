@@ -1,5 +1,5 @@
 {- | The run store as rows: every run's log, read and appended by its id, and
-nothing of what a row means. It names no event: "App.Store.Log" maps the rows.
+nothing of what a row means. It names no event: "App.Effects.Log" maps the rows.
 -}
 module Engine.Store.Effects.Log (
     Log (..),

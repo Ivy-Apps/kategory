@@ -12,6 +12,7 @@ import App.Command (
     RunCommand (..),
     failureText,
  )
+import App.Effects.Log (Appending (..), Log, eventsOnly)
 import App.Next (pullRequestOf)
 import App.Shell.Artifacts (Reread, ending, readBytes)
 import App.Shell.Commit (
@@ -48,7 +49,6 @@ import App.Shell.Reads (
  )
 import App.Shell.Replay (runHere)
 import App.Shell.Settled (dueBefore, settledFirst)
-import App.Store.Log (Appending (..), Log, eventsOnly)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Bifunctor qualified as Bifunctor

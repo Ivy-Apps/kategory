@@ -6,13 +6,13 @@ kernel.
 -}
 module App.ReplaySpec (spec) where
 
+import App.Effects.Log (Logged (..), loggedUntil)
 import App.Next (advise, nothingRead)
 import App.Projections qualified as Registry
 import App.Resume qualified as Resume
 import App.ReviewReport qualified as Report
 import App.Show (showRun)
 import App.Store.Context qualified as Context
-import App.Store.Log (Logged (..), loggedUntil)
 import App.Store.Runs qualified as Runs
 import App.Testlib.AdviceLint (lint)
 import App.Testlib.Printed (printed)

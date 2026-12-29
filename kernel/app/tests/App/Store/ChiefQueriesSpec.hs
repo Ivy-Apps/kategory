@@ -4,8 +4,8 @@ kernel's own rule ('launchedBy') names, and it dates a run as 'lastActivity' doe
 -}
 module App.Store.ChiefQueriesSpec (spec) where
 
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import Control.Monad (filterM)
 import Data.Char (isAsciiLower)
 import Data.Either (isRight)

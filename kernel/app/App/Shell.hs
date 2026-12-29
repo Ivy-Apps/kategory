@@ -18,6 +18,7 @@ import App.Command (
     sqlRefused,
  )
 import App.Command qualified as Command (Command (Chief))
+import App.Effects.Log qualified as Log
 import App.Record (Recording (..))
 import App.Render qualified as Render
 import App.Route qualified as Route
@@ -108,7 +109,6 @@ import App.Shell.Reads (
     stdinText,
     unstored,
  )
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)

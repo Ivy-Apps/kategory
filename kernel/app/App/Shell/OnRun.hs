@@ -20,6 +20,8 @@ module App.Shell.OnRun (
 ) where
 
 import App.Command (initFix)
+import App.Effects.Log (Appending (..), Log, eventsOnly)
+import App.Effects.Log qualified as Log
 import App.Route (cdThen)
 import App.Route qualified as Route
 import App.Shell.Commit (
@@ -56,8 +58,6 @@ import App.Shell.Replay (
     standingRun,
     unreadRefusal,
  )
-import App.Store.Log (Appending (..), Log, eventsOnly)
-import App.Store.Log qualified as Log
 import Control.Exception (IOException)
 import Control.Monad qualified as Monad
 import Data.Bifunctor qualified as Bifunctor
