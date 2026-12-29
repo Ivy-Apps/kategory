@@ -199,7 +199,9 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   another session's `state init` bound the run (its latest `session_started`
   with trigger `init`), the old session's `state` calls are denied with
   `was taken over by session <s> at seq <n>` and a `fix:` line that says to
-  stop, no `cd`. A subagent's `chief`, `state chief` or relayed `state answer`
+  stop, no `cd`. A root session's `state init --parent <run>` naming its own
+  bound run is denied (`ownChildInit`): its fix is to spawn the child's role
+  with that line. A subagent's is not. A subagent's `chief`, `state chief` or relayed `state answer`
   (a code, `--said` or `--quote`) is denied, bound to a run or not (`chiefOnly`); its
   plain `state answer <qid> <text>` is not. It is read past leading assignments and
   `shellPrefixes` (`timeout`, `nice`, `xargs`...), as Claude Code
