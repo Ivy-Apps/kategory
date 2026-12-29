@@ -35,7 +35,6 @@ import App.Route qualified as Route
 import App.Show (
     LaterWords (..),
     answerLine,
-    epicRow,
     labelled,
     laterWords,
     pendingLines,
@@ -53,24 +52,9 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (roleText)
 import Engine.Graph.Step (SomeOutcome (..), stateNameText)
-import Engine.Plan.Work (
-    Breakdown (..),
-    ChildRun (..),
-    Work (..),
-    asWork,
-    latest,
- )
-import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (stopToken, tokenWordName)
-import Engine.Run.Stored.Child (
-    Child (..),
-    Said (..),
-    Stop (..),
-    StopCause (..),
- )
 import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
-import Engine.Run.Stored.Principal (ChildTask (..), Principal (..))
-import Engine.Run.Stored.Span (Harness (..), SpanStart (..), TokenWord (..))
+import Engine.Run.Stored.Principal (Principal (..))
+import Engine.Run.Stored.Span (Harness (..), SpanStart (..))
 import Facts.Gaps.Api (openGaps)
 import Facts.Notes.Api (
     About (..),
@@ -94,16 +78,13 @@ import Facts.Questions.Api (
     rulingLine,
  )
 import Facts.Workgraph.Api (
-    ReadyEpic (..),
-    TaskState (Parked),
     TaskWork,
-    childTaskId,
-    pullRequest,
-    stageName,
-    taskStateKind,
+    childRuns,
+    epics,
+    heldWakes,
+    owedMerges,
+    tasks,
  )
-import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Epic (Epic (..))
 import Numeric.Natural (Natural)
 import Processes.Handover.Api (
     Cost (..),
@@ -150,7 +131,7 @@ import Run.State (
     unarchived,
  )
 import Run.Table (Steps)
-import Shared.Layout (block, capped, section, table)
+import Shared.Layout (block, capped, section)
 import Shared.List (lastMaybe)
 import Shared.Show (sqlLoad, sqlText)
 import Shared.Stored.Artifact (
@@ -176,13 +157,8 @@ import Shared.Stored.QId (QId)
 import Shared.Stored.RunLabel (runLabelText)
 import Shared.Stored.StepArtifact (
     RunFlow (Leads),
-    Task (..),
-    baseText,
-    epicNameText,
     repoText,
     runFlowName,
-    shortSha,
-    taskIdText,
     urlText,
  )
 import Shared.Stored.Text (oneLineText, verbatimText)
@@ -450,9 +426,9 @@ kernelFacts =
     , sinceHandover
     , place
     , owed
-    , epics
-    , tasks
-    , heldWakes
+    , \input -> epics input.state.epics
+    , \input -> tasks input.state.run (fans input)
+    , \input -> heldWakes input.state.run (fans input)
     , openQuestions
     , \input ->
         decisions (replacedNote input.state.run input.logged) input.state input.logged
@@ -460,7 +436,7 @@ kernelFacts =
     , \input -> openGaps input.state.run input.state.gaps
     , \input -> stopgaps input.state.run input.state.stopgaps
     , labels
-    , childRuns
+    , \input -> childRuns input.notesDirs (fans input)
     , sessions
     , liveState
     ]
@@ -609,93 +585,12 @@ owed :: Input -> [Text]
 owed input =
     section
         "owed to the user:"
-        ( userStarted
-            principal
-            [ "- merge epic "
-                <> epicNameText name
-                <> " ("
-                <> stageName epic
-                <> ", "
-                <> urlText ready.pr
-                <> ")"
-            | (name, epic@(Ready ready)) <- Map.toList input.state.epics
-            ]
+        ( userStarted principal (owedMerges input.state.epics)
             <> map (uncurry (needLine input.state.run)) (Map.toList input.state.needs)
             <> userStarted principal (owedAnswers input.state.pending)
         )
   where
     principal = input.state.start.principal
-
--- | The run's epics by name, each at its stage.
-epics :: Input -> [Text]
-epics input =
-    section
-        "epics:"
-        [epicRow name epic | (name, epic) <- Map.toList input.state.epics]
-
-{- | The tasks of each fan-out's breakdown, in its order, with the columns
-the fold knows: first those of each breakdown a later one replaced, as
-they stood then.
--}
-tasks :: Input -> [Text]
-tasks input =
-    concat
-        [ title listed.seq
-            : map
-                ("  " <>)
-                ( table
-                    ( ["id", "status", "at_work", "base", "pr", "head", "child run"]
-                        : map (taskRow fan) (Work.nodesOf Task.kind fan)
-                    )
-                )
-        | current <- fans input
-        , (title, fan) <-
-            map ((replacedTitle,) . asWork) current.replaced <> [(currentTitle, current)]
-        , Just listed <- [fan.breakdown]
-        ]
-  where
-    currentTitle n = "tasks (breakdown " <> here input n <> ", in breakdown order):"
-    replacedTitle n = "tasks (breakdown " <> here input n <> ", replaced by a later one):"
-
-{- | A task's row. Its status is Appendix B section F's: a task an agent
-took is running until a @task@ event moves it, and planned again once a
-restart leaves it no child run.
--}
-taskRow :: TaskWork -> Task -> [Text]
-taskRow fan task =
-    [ taskIdText task.id
-    , status
-    , if atWork then "yes" else "no"
-    , baseText task.base
-    , maybe "-" urlText (pullRequest fan task.id)
-    , -- A short sha, as git abbreviates one.
-      maybe "-" shortSha (Map.lookup task.id fan.notes.heads)
-    , maybe "-" (runIdText . (.child.run)) (lastMaybe children)
-    ]
-        <> extra
-  where
-    atWork = task.id `elem` fan.atWork
-    children = Work.childrenOf Task.kind fan task.id
-    (status, extra) = case (Work.statusOf fan task.id, null children && not atWork) of
-        (Just moved@(Parked why _), _) -> (taskStateKind moved, ["reason: " <> why])
-        (Just moved, _) -> (taskStateKind moved, [])
-        (Nothing, True) ->
-            ( "planned"
-            , ["after " <> Text.unwords (map taskIdText task.deps) | not (null task.deps)]
-            )
-        (Nothing, False) -> ("running", [])
-
-heldWakes :: Input -> [Text]
-heldWakes input =
-    section
-        ("held wakes (" <> tshow (length held) <> "):")
-        (capped ("state dump " <> runIdText input.state.run) (reverse held))
-  where
-    held =
-        [ taskIdText task <> " " <> urlText url
-        | fan <- fans input
-        , (task, url) <- fan.notes.held
-        ]
 
 openQuestions :: Input -> [Text]
 openQuestions input =
@@ -798,38 +693,6 @@ labels input = case Map.toList (labelled (kept input)) of
               ]
   where
     run = sqlText (runIdText input.state.run)
-
--- | Every child run of the run's fan-outs, with its notes dir and the command that resumes it.
-childRuns :: Input -> [Text]
-childRuns input =
-    section
-        "child runs:"
-        ( concat
-            [ [ Text.unwords
-                    [ runIdText childRun.child.run
-                    , case childTaskId childRun.child of
-                        Tasked task -> taskIdText task
-                        Untasked -> "-"
-                    , standing
-                    , token
-                    , "notes dir"
-                    , maybe "-" Text.pack (Map.lookup childRun.child.run input.notesDirs)
-                    ]
-              , "  load: state resume " <> runIdText childRun.child.run
-              ]
-            | fan <- fans input
-            , childRun <- fan.children
-            , let (standing, token) = said (latest childRun)
-            ]
-        )
-  where
-    said = \case
-        Nothing -> ("active", "-")
-        Just (Finished _ _) -> ("finished", word ReadyWord)
-        Just (AsksUp _) -> ("active", word NeedsDecisionWord)
-        Just (Awaits _ _) -> ("active", word AwaitWord)
-        Just (Ended stop) -> ("stopped", word (fst (stopToken (Gave stop.reason))))
-    word = tokenWordName
 
 -- | Each harness session, as @v_sessions@ has it: from its first line in the run to its last.
 sessions :: Input -> [Text]

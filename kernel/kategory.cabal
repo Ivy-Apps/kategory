@@ -574,6 +574,8 @@ library facts-workgraph
     Facts.Workgraph.Logic.Evolve
     Facts.Workgraph.Logic.Slice
     Facts.Workgraph.Logic.Task
+    Facts.Workgraph.View.Brief
+    Facts.Workgraph.View.Lines
     Facts.Workgraph.View.Slices
     Facts.Workgraph.View.Table
 
@@ -1907,6 +1909,8 @@ library facts-workgraph-tests
     Facts.Workgraph.Logic.EvolveSpec
     Facts.Workgraph.Logic.SliceSpec
     Facts.Workgraph.Logic.TaskSpec
+    Facts.Workgraph.View.BriefSpec
+    Facts.Workgraph.View.LinesSpec
     Facts.Workgraph.View.SlicesSpec
     Facts.Workgraph.View.TableSpec
 
