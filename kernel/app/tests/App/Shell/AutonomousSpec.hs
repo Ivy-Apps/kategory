@@ -3,7 +3,7 @@ the ones the library's model says.
 -}
 module App.Shell.AutonomousSpec (spec) where
 
-import App.Shell (linesInForce, modeSwitch)
+import App.Shell.Autonomous (linesInForce, modeSwitch)
 import Control.Monad (foldM, foldM_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map

@@ -57,10 +57,11 @@ import Processes.Hooks.Api (
     LeadSkill (..),
  )
 import Run.Claim (Claim (..))
-import Run.Commands (commented, resumeInit)
+import Run.Commands (resumeInit)
 import Run.Role (leads, ledBy)
 import Run.Table (Steps)
 import Shared.Console (Exit (..), Failure (..))
+import Shared.FixLine (commented)
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)

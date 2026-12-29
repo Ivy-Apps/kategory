@@ -14,6 +14,7 @@ module Shared.Effects.Git (
     numstatRange,
     diffCounts,
     originUrl,
+    originRepoHere,
     worktreeAdd,
     Removal (..),
     worktreeRemove,
@@ -59,11 +60,12 @@ import Data.Text qualified as Text
 import Effectful (Dispatch (Dynamic), DispatchOf, Eff, Effect, (:>))
 import Effectful.Dispatch.Dynamic (send)
 import Numeric.Natural (Natural)
+import Shared.Stored.Artifact (originRepo)
 import Shared.Stored.FilePath (FileAt (..), Path)
 import Shared.Stored.GitTree (BlobId (..), Listed (..), Spec (..))
 import Shared.Stored.LineCounts (LineCounts, lineCountsOf)
 import Shared.Stored.MergedTree (Merged (..), TreeId (..))
-import Shared.Stored.StepArtifact (Branch (..), Sha (..), shaText)
+import Shared.Stored.StepArtifact (Branch (..), Repo, Sha (..), shaText)
 import Shared.Stored.Words (tshow)
 
 data Git :: Effect where
@@ -158,6 +160,12 @@ or why git has none.
 -}
 originUrl :: (Git :> es) => Eff es (Either Text Text)
 originUrl = send OriginUrl
+
+{- | The GitHub repo of the current directory's @origin@, if it names one: a
+repo with no @origin@, or another host's, has none.
+-}
+originRepoHere :: (Git :> es) => Eff es (Maybe Repo)
+originRepoHere = either (const Nothing) originRepo <$> originUrl
 
 {- | A new worktree of this repo at the path, its HEAD detached at the
 commit, the path's missing parents made; or why git refused, as for a path

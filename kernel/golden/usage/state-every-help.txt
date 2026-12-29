@@ -1,0 +1,2071 @@
+$ state init --help
+Usage: state init (--resume <run> [--reopen <why>] | --notes <dir>
+                    [--flow engineer|10x|architect|upgrader|fleet|review|pr-review]
+                    [--parent <run>] [--task <id>] [--pr <url>] [--base <ref>]
+                    [--child] [--goal <goal>])
+
+  Start a run: a child of --parent, a round on --pr; or take a run over with
+  --resume, a stopped one with --reopen
+
+Available options:
+  --resume <run>           the run to take over, with its notes restored: it
+                           stays in its worktree while that is one, else moves
+                           here
+  --reopen <why>           a stopped run goes on where it stopped, saying why
+  --notes <dir>            the directory of the run's notes, an absolute path
+  --flow engineer|10x|architect|upgrader|fleet|review|pr-review
+                           the flow (default engineer)
+  --parent <run>           a child run's parent run
+  --task <id>              the task of the parent's fan-out this child run takes
+  --pr <url>               the open PR a user's run takes another round on, or a
+                           review run reviews
+  --base <ref>             a review run's base: it reviews the diff from it
+  --child                  a subagent's run whose spawner holds no run to link:
+                           it hands everything back
+  --goal <goal>            the run's goal, word for word
+  -h,--help                Show this help text
+
+$ state record gap --help
+Usage: state record gap [<text>] [--source <harness|code|setup>]
+                        [--kind <kernel|prose|tool|permission|ci|process|other>]
+                        [--severity <blocker|slowdown|papercut>] [--area <area>]
+                        [--evidence <run:seq|url>]
+
+  <text> --source <harness|code|setup> [--kind
+  <kernel|prose|tool|permission|ci|process|other>] [--severity
+  <blocker|slowdown|papercut>] [--area <area>] [--evidence <run:seq|url>]...
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record instructed --help
+Usage: state record instructed [<goal|scope|rule|permission> <verbatim>]
+                               [--replaces <seq>]
+
+  <goal|scope|rule|permission> <verbatim> [--replaces <seq>]
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record user_needed --help
+Usage: state record user_needed [<text> | <run:seq>] [--blocks <task>,...]
+                                [--url <url>] [--done] [--note <text>]
+
+  <text> | <run:seq> [--blocks <task>,...] [--url <url>] [--done] [--note
+  <text>]
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record research.spawned --help
+Usage: state record research.spawned
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record research.handed_back --help
+Usage: state record research.handed_back
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record interview.asked --help
+Usage: state record interview.asked
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record derisk_research.spawned --help
+Usage: state record derisk_research.spawned
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record derisk_research.handed_back --help
+Usage: state record derisk_research.handed_back
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record derisk_interview.asked --help
+Usage: state record derisk_interview.asked
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record discuss.asked --help
+Usage: state record discuss.asked
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record notes.done --help
+Usage: state record notes.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record owners.done --help
+Usage: state record owners.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record detect.done --help
+Usage: state record detect.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record fuel.set --help
+Usage: state record fuel.set [<fuel>]
+
+  <fuel>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record extend --help
+Usage: state record extend [<why>]
+
+  <why>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record plan.done --help
+Usage: state record plan.done [<path>]
+
+  <path>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record simplify_plan.done --help
+Usage: state record simplify_plan.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record generalize_plan.done --help
+Usage: state record generalize_plan.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record standards_plan.done --help
+Usage: state record standards_plan.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record align_plan.done --help
+Usage: state record align_plan.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record present.done --help
+Usage: state record present.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record confirm.confirmed --help
+Usage: state record confirm.confirmed
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record confirm.adjusted --help
+Usage: state record confirm.adjusted
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record confirm.questions --help
+Usage: state record confirm.questions
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record adopt.done --help
+Usage: state record adopt.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record adjust.done --help
+Usage: state record adjust.done [<correction>]
+
+  <correction>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record draft.done --help
+Usage: state record draft.done [<pr-url> <base> <branch>]
+
+  <pr-url> <base> <branch>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record slice.done --help
+Usage: state record slice.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record refactor.done --help
+Usage: state record refactor.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record pick.final --help
+Usage: state record pick.final [--row <label>]
+                               [--verdict R<number>=<met|not-met|unverified>]
+
+  [--row <label>]... [--verdict R<number>=<met|not-met|unverified>]...
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record pick.loop --help
+Usage: state record pick.loop [--row <label>]
+                              [--verdict R<number>=<met|not-met|unverified>]
+
+  [--row <label>]... [--verdict R<number>=<met|not-met|unverified>]...
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record fix.done --help
+Usage: state record fix.done [<sha>]
+
+  <sha>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record re_review.clean --help
+Usage: state record re_review.clean
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record re_review.rows --help
+Usage: state record re_review.rows
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record review_plan.done --help
+Usage: state record review_plan.done
+         [<docs-only|code|sensitive> [R<number>,... ...]] [--changes-model]
+         [--changes-tests] [--sweep-hit]
+
+  <docs-only|code|sensitive> [R<number>,... ...] [--changes-model]
+  [--changes-tests] [--sweep-hit]
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record triage.done --help
+Usage: state record triage.done [--decide <finding-id>=<decision>]
+                                [--note <finding-id>=<why>]
+                                [--verdict R<number>=<met|not-met|unverified>]
+
+  [--decide <finding-id>=<decision>]... [--note <finding-id>=<why>]...
+  [--verdict R<number>=<met|not-met|unverified>]...
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record triage.regroup --help
+Usage: state record triage.regroup
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record handback.done --help
+Usage: state record handback.done [--assessment <text>]
+
+  [--assessment <text>]
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record describe.done --help
+Usage: state record describe.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record visual.done --help
+Usage: state record visual.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record simplify_pr.done --help
+Usage: state record simplify_pr.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record await_ci.green --help
+Usage: state record await_ci.green
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record await_ci.red --help
+Usage: state record await_ci.red [<check>...]
+
+  <check>...
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record fix_pr.done --help
+Usage: state record fix_pr.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record ready.done --help
+Usage: state record ready.done [<pr-url>]
+
+  <pr-url>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record ready.skipped --help
+Usage: state record ready.skipped [<pr-url>]
+
+  <pr-url>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record gaps.done --help
+Usage: state record gaps.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record ticket.written --help
+Usage: state record ticket.written [<url>]
+
+  <url>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record explain.done --help
+Usage: state record explain.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record doc.written --help
+Usage: state record doc.written [<path>]
+
+  <path>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record brief.written --help
+Usage: state record brief.written [<path>]
+
+  <path>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record review_code.spawned --help
+Usage: state record review_code.spawned
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record review_code.handed_back --help
+Usage: state record review_code.handed_back
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record breakdown.done --help
+Usage: state record breakdown.done
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record task --help
+Usage: state record task [<id> <ci|review|merged|kept|round|delivered> <pr> | head <id> <sha> | <id> parked <why>]
+                         [--pr <pr-url>]
+
+  <id> <ci|review|merged|kept|round|delivered> <pr> | head <id> <sha> | <id>
+  parked <why> [--pr <pr-url>]
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record held --help
+Usage: state record held [<task> <url>]
+
+  <task> <url>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record acted --help
+Usage: state record acted [<task> <url>]
+
+  <task> <url>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record spawning --help
+Usage: state record spawning [<task>]
+
+  <task>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record resumed --help
+Usage: state record resumed [<child run>]
+
+  <child run>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record gone --help
+Usage: state record gone [<child run> <why>]
+
+  <child run> <why>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record merge.done --help
+Usage: state record merge.done [<pr-url>]
+
+  <pr-url>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record merge.next_round --help
+Usage: state record merge.next_round
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record gather.enough --help
+Usage: state record gather.enough
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record gather.research --help
+Usage: state record gather.research
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record gather.interview --help
+Usage: state record gather.interview
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record skip_derisk.skip --help
+Usage: state record skip_derisk.skip
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record skip_derisk.run --help
+Usage: state record skip_derisk.run
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record derisk.enough --help
+Usage: state record derisk.enough
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record derisk.research --help
+Usage: state record derisk.research
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record derisk.interview --help
+Usage: state record derisk.interview
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record skip_refine.skip --help
+Usage: state record skip_refine.skip
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record skip_refine.run --help
+Usage: state record skip_refine.run
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record skip_refactor.skip --help
+Usage: state record skip_refactor.skip
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record skip_refactor.run --help
+Usage: state record skip_refactor.run
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record skip_polish.skip --help
+Usage: state record skip_polish.skip
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record skip_polish.run --help
+Usage: state record skip_polish.run
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record architect.enough --help
+Usage: state record architect.enough
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record architect.research --help
+Usage: state record architect.research
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record architect.discuss --help
+Usage: state record architect.discuss
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record architect.explain --help
+Usage: state record architect.explain
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record architect.review --help
+Usage: state record architect.review
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record architect.finalize --help
+Usage: state record architect.finalize
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record architect.prompt --help
+Usage: state record architect.prompt
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record deliver.issue --help
+Usage: state record deliver.issue
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record deliver.doc --help
+Usage: state record deliver.doc
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record deliver.notes --help
+Usage: state record deliver.notes
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record prompt_kind.engineer --help
+Usage: state record prompt_kind.engineer
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record prompt_kind.10x --help
+Usage: state record prompt_kind.10x
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record prompt_how.give --help
+Usage: state record prompt_how.give
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record prompt_how.spawn --help
+Usage: state record prompt_how.spawn
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record mode.bootstrap --help
+Usage: state record mode.bootstrap
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record mode.stop --help
+Usage: state record mode.stop
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record fleet.enough --help
+Usage: state record fleet.enough
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record fleet.research --help
+Usage: state record fleet.research
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record risk.enough --help
+Usage: state record risk.enough
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record risk.research --help
+Usage: state record risk.research
+
+  no arguments
+
+Available options:
+  -h,--help                Show this help text
+
+$ state record stopgap --help
+Usage: state record stopgap [<key> <json> | <key>] [--unset] [--task <id>]
+                            [--reason <why>]
+
+  <key> <json> | <key> [--unset] [--task <id>] --reason <why>
+
+Available options:
+  -h,--help                Show this help text
+
+$ state handback --help
+Usage: state handback <role> [--child <run>]
+                      [--slice <id> | --reviewer <id> | --verifier <group>]
+
+  Record a role's hand-back, read from stdin
+
+Available options:
+  --child <run>            the child run handing back, when the hand-back names
+                           none
+  --slice <id>             the slice its worker worked
+  --reviewer <id>          the reviewer a reviewer worked, when its hand-back
+                           hook missed it
+  --verifier <group>       the group a verifier checked, when its hand-back hook
+                           missed it
+  -h,--help                Show this help text
+
+$ state next --help
+Usage: state next [--json]
+
+  Print the next action, its facts and the step's task
+
+Available options:
+  --json                   the ready list: the spawns to start now, as versioned
+                           JSON for a spawner
+  -h,--help                Show this help text
+
+$ state show --help
+Usage: state show
+
+  Print where the run is and what it holds
+
+Available options:
+  -h,--help                Show this help text
+
+$ state override --help
+Usage: state override <state> <why>
+
+  Move the run to a state by hand, saying why
+
+Available options:
+  -h,--help                Show this help text
+
+$ state void --help
+Usage: state void <seq> <why>
+
+  Void a line logged in error, by its seq, saying why
+
+Available options:
+  -h,--help                Show this help text
+
+$ state move --help
+Usage: state move <worktree>
+
+  Move the run to another worktree; its notes stay
+
+Available options:
+  -h,--help                Show this help text
+
+$ state dump --help
+Usage: state dump <run>
+
+  Print a run's events, one JSON envelope per line
+
+Available options:
+  -h,--help                Show this help text
+
+$ state render --help
+Usage: state render [fuel|states|mermaid|kinds|stop-rule|plan-wrong|hooks|init|gaps|review-handback|severity-caps]
+                    [--flow engineer|10x|architect|upgrader|fleet|review|pr-review]
+                    [--role engineer|10x|architect|upgrader|fleet|review-lead|researcher|refactorer]
+
+  Print a block of the flow, as the skills paste it
+
+Available options:
+  --flow engineer|10x|architect|upgrader|fleet|review|pr-review
+                           the flow (default engineer)
+  --role engineer|10x|architect|upgrader|fleet|review-lead|researcher|refactorer
+                           whose Fuel rows (fuel only)
+  -h,--help                Show this help text
+
+$ state ask --help
+Usage: state ask --kind Fact|Pick|Design|Scope|Confirm|Security|Stuck
+                 [--from <role|run>] [--to user] [--label <l>] <question>
+
+  Ask a question: the run's, a worker's or a child's
+
+Available options:
+  --kind Fact|Pick|Design|Scope|Confirm|Security|Stuck
+                           the question's kind
+  --from <role|run>        the worker or child run that asked it
+  --to user                the run's own question, sent up at once: asked of the
+                           user, or handed back by a child
+  --label <l>              a label to select it by later, as state sql reads the
+                           labels table; repeatable
+  -h,--help                Show this help text
+
+$ state retry --help
+Usage: state retry <task> [--reopen] --why <why>
+
+  Retry a stopped child's task, printing its brief
+
+Available options:
+  --reopen                 reopen the stopped child under its id, to go on where
+                           it stopped
+  --why <why>              why another try may succeed
+  -h,--help                Show this help text
+
+$ state forward --help
+Usage: state forward <qid> [--raise security]
+
+  Forward a question up, to the parent run or the user
+
+Available options:
+  --raise security         raise the question to a Security one first
+  -h,--help                Show this help text
+
+$ state answer --help
+Usage: state answer <qid> [--other | --park] <answer> [--by user|<run>]
+                    [--said <words>] [--quote <line>] [--file <path>]
+
+  Record the answer to a question, or park it
+
+Available options:
+  --other                  a reply none of the options covers, or a new request
+  --park                   leave the question open for a later answer: the words
+                           say why
+  --by user|<run>          who answered, when not whoever started the run
+  --said <words>           chief only: the user's own words, for answers to the
+                           questions of any run, each by its code or qid: state
+                           answer "K52 A, N7 3" --said "<words>". A comma before
+                           a code starts the next answer; with --other the text
+                           is one answer
+  --quote <line>           chief only: chief's own answer to one question, on
+                           proof: a line of the user's own words in chief's run,
+                           or with --file of that file, and a second-opinion
+                           agent that agreed. A line of a permission of the
+                           user's in force needs no opinion, and answers any
+                           open question. The autonomous mode's line needs none
+                           either, and answers a parked question too, and one
+                           not yet handed up that may go to the user
+  --file <path>            with --quote: the file that holds it on origin's
+                           main, from the top of the asking run's repo
+  -h,--help                Show this help text
+
+$ state stop --help
+Usage: state stop blocked|failed|replan|rounds <why>
+
+  Stop the run, with a reason and why
+
+Available options:
+  -h,--help                Show this help text
+
+$ state pending --help
+Usage: state pending
+
+  List the questions awaiting an answer
+
+Available options:
+  -h,--help                Show this help text
+
+$ state tasks --help
+Usage: state tasks
+
+  Print the run's reviewers and each child run
+
+Available options:
+  -h,--help                Show this help text
+
+$ state await --help
+Usage: state await
+
+  Wait on a resumed reviewer's hand-back, then print the next step
+
+Available options:
+  -h,--help                Show this help text
+
+$ state artifact --help
+Usage: state artifact (COMMAND | <path|url> --kind <kind> [--from <seq>]
+                        [--span <seq>] [--label <l>]
+                        [--tier core|useful|archive])
+
+  Register a file or URL; 'artifact show' prints one
+
+Available options:
+  --kind <kind>            a file's kind,
+                           plan|requirements|task_list|intent|brief|report|notes|research|review|pr_body|transcript|download|other,
+                           or a URL's, ticket|issue|pr|doc|other
+  --from <seq>             the seq of the artifact of this run it derives from
+  --span <seq>             the seq of the span_started of the agent that made it
+  --label <l>              a label to select it by later, as state sql reads the
+                           labels table; repeatable
+  --tier core|useful|archive
+                           how much it matters to a fresh agent resuming the run
+  -h,--help                Show this help text
+
+Available commands:
+  show                     Print an artifact's stored bytes or its URL; exit 3
+                           when its bytes were not stored, 4 when the line is no
+                           artifact
+
+$ state artifact show --help
+Usage: state artifact show <run:seq>
+
+  Print an artifact's stored bytes or its URL; exit 3 when its bytes were not
+  stored, 4 when the line is no artifact
+
+Available options:
+  -h,--help                Show this help text
+
+$ state note --help
+Usage: state note --topic <topic> [--label <l>] [--tier core|useful|archive]
+                  <text>
+
+  Note context for a fresh agent, under a topic
+
+Available options:
+  --topic <topic>          what the note is about
+  --label <l>              a label to select it by later, as state sql reads the
+                           labels table; repeatable
+  --tier core|useful|archive
+                           how much it matters to a fresh agent resuming the run
+  -h,--help                Show this help text
+
+$ state epic --help
+Usage: state epic COMMAND
+
+  Open an epic, mark it ready for review, or merged
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  open                     Open an epic: the branch its tasks build on
+  ready                    An epic's final PR is open for review
+  merged                   An epic's final PR merged
+
+$ state epic open --help
+Usage: state epic open <name> --repo <owner/name> --branch <b>
+
+  Open an epic: the branch its tasks build on
+
+Available options:
+  --repo <owner/name>      the GitHub repo of the epic's branch
+  --branch <b>             the epic's branch
+  -h,--help                Show this help text
+
+$ state epic ready --help
+Usage: state epic ready <name> --pr <url>
+
+  An epic's final PR is open for review
+
+Available options:
+  --pr <url>               the epic's final PR
+  -h,--help                Show this help text
+
+$ state epic merged --help
+Usage: state epic merged <name>
+
+  An epic's final PR merged
+
+Available options:
+  -h,--help                Show this help text
+
+$ state task drop --help
+Usage: state task drop <id>
+
+  Drop a task no agent works on and no live task builds on
+
+Available options:
+  -h,--help                Show this help text
+
+$ state slice drop --help
+Usage: state slice drop <id>
+
+  Drop a slice no worker runs on and no live slice waits on
+
+Available options:
+  -h,--help                Show this help text
+
+$ state slice worktree --help
+Usage: state slice worktree <id> <path>
+
+  The slice's worktree, cut by git worktree add before its worker is spawned:
+  its workers' commits are read there
+
+Available options:
+  -h,--help                Show this help text
+
+$ state slice merged --help
+Usage: state slice merged <id> <sha>
+
+  The slice's branch merged into the PR branch, at this commit
+
+Available options:
+  -h,--help                Show this help text
+
+$ state slice spawned --help
+Usage: state slice spawned <id>
+
+  A worker was sent to the slice, at its live version: when the spawn hook
+  missed it
+
+Available options:
+  -h,--help                Show this help text
+
+$ state slice stopped --help
+Usage: state slice stopped <id>
+
+  The slice's worker was stopped: when the stop hook missed it
+
+Available options:
+  -h,--help                Show this help text
+
+$ state roadmap drop --help
+Usage: state roadmap drop <item>
+
+  Drop an item: its id is never used again
+
+Available options:
+  -h,--help                Show this help text
+
+$ state shard --help
+Usage: state shard COMMAND
+
+  Add or drop a shard of the review's plan, at review_plan
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  add                      Add a shard at review_plan
+  drop                     Drop a shard at review_plan
+  defer                    Leave the diff's files under a path out of the plan
+                           at review_plan, for a reason: they still count as
+                           unread
+
+$ state shard add --help
+Usage: state shard add <id> --title <title> --why <why> (--assign <path>)
+                       [--context <path>] [--port <path>] [--tests]
+
+  Add a shard at review_plan
+
+Available options:
+  --title <title>          what the shard is, in a few words
+  --why <why>              why its files belong together
+  --assign <path>          a file or directory its reviewers review, one per
+                           flag; repeatable
+  --context <path>         a file or directory its reviewers read for context,
+                           one per flag; repeatable
+  --port <path>            a file or directory, in the checkout or deleted by
+                           the diff, whose code the shard moves or rewrites;
+                           repeatable
+  --tests                  its files are tests alone: the blockers, regressions,
+                           data-model lanes skip it
+  -h,--help                Show this help text
+
+$ state shard drop --help
+Usage: state shard drop <id>
+
+  Drop a shard at review_plan
+
+Available options:
+  -h,--help                Show this help text
+
+$ state shard defer --help
+Usage: state shard defer <path> --why <why>
+
+  Leave the diff's files under a path out of the plan at review_plan, for a
+  reason: they still count as unread
+
+Available options:
+  --why <why>              why no reviewer needs to read them
+  -h,--help                Show this help text
+
+$ state concern --help
+Usage: state concern COMMAND
+
+  Raise findings from a reviewer's concern, at triage
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  raise                    Raise the findings on stdin, as a reviewer's ##
+                           Findings holds them, from an open concern: that
+                           settles it
+
+$ state concern raise --help
+Usage: state concern raise <concern-id>
+
+  Raise the findings on stdin, as a reviewer's ## Findings holds them, from an
+  open concern: that settles it
+
+Available options:
+  -h,--help                Show this help text
+
+$ state cause --help
+Usage: state cause <id> (--owner <lane>[@<shard>] | --settled --why <why>)
+
+  Give a skeptic's cause, C<n>, the lane's reviewer that answers for it, or
+  settle it for a reason
+
+Available options:
+  --owner <lane>[@<shard>] the lane's reviewer that files the cause as a
+                           finding, or says in its coverage why not
+  --settled                no lane answers for it
+  --why <why>              why no reviewer needs to
+  -h,--help                Show this help text
+
+$ state requirement change --help
+Usage: state requirement change <id> <text>
+
+  Change a live requirement's text: its next version
+
+Available options:
+  -h,--help                Show this help text
+
+$ state requirement drop --help
+Usage: state requirement drop <id>
+
+  Drop a live requirement: its id is never used again
+
+Available options:
+  -h,--help                Show this help text
+
+$ state requirements --help
+Usage: state requirements
+
+  Print the run's requirements (a review child: its parent's)
+
+Available options:
+  -h,--help                Show this help text
+
+$ state feedback --help
+Usage: state feedback --sentiment negative|neutral|positive <the user's words>
+
+  Log the user's feedback, its sentiment and words: the run reads it nowhere
+
+Available options:
+  --sentiment negative|neutral|positive
+                           how the user feels about the work
+  -h,--help                Show this help text
+
+$ state reviewer --help
+Usage: state reviewer COMMAND
+
+  Drop a requirement group's reviewer, or record a reviewer's spawn
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  drop                     Drop a group's reviewer, G<n>: its id is never used
+                           again
+  spawned                  A worker was sent to the reviewer: when the spawn
+                           hook missed it
+
+$ state reviewer drop --help
+Usage: state reviewer drop <id>
+
+  Drop a group's reviewer, G<n>: its id is never used again
+
+Available options:
+  -h,--help                Show this help text
+
+$ state reviewer spawned --help
+Usage: state reviewer spawned <id>
+
+  A worker was sent to the reviewer: when the spawn hook missed it
+
+Available options:
+  -h,--help                Show this help text
+
+$ state handover --help
+Usage: state handover --reason context|user|crash --summary <s> --next <step>
+                      [--reviewed]
+
+  Hand the run over to a fresh agent
+
+Available options:
+  --reason context|user|crash
+                           why the agent hands over
+  --summary <s>            where the work stands
+  --next <step>            a next step, once per step
+  --next <step>            a next step, once per step
+  --reviewed               a context handover's index, which it prints first,
+                           was seen; a user's or crash handover ignores it
+  -h,--help                Show this help text
+
+$ state relay --help
+Usage: state relay COMMAND
+
+  Let a fresh session take the run on after its handover, await it, or record
+  its predecessor ended
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  successor                Whether a successor session may start, recorded: exit
+                           0 lets the launcher start it, under the name and in
+                           the directory its session name: and successor dir:
+                           lines name
+  ended                    The run's predecessor session ended, after its
+                           successor started
+  await                    Wait until the successor bound the run, or the
+                           predecessor's turn ended, read only: exit 0 once it
+                           holds; exit 1 when the seconds run out
+
+$ state relay successor --help
+Usage: state relay successor --tmux-session <session> --platform <platform>
+
+  Whether a successor session may start, recorded: exit 0 lets the launcher
+  start it, under the name and in the directory its session name: and successor
+  dir: lines name
+
+Available options:
+  --tmux-session <session> the tmux session it runs in
+  --platform <platform>    the platform it starts on
+  -h,--help                Show this help text
+
+$ state relay ended --help
+Usage: state relay ended <run>
+
+  The run's predecessor session ended, after its successor started
+
+Available options:
+  -h,--help                Show this help text
+
+$ state relay await --help
+Usage: state relay await bound|idle --seconds <n>
+
+  Wait until the successor bound the run, or the predecessor's turn ended, read
+  only: exit 0 once it holds; exit 1 when the seconds run out
+
+Available options:
+  --seconds <n>            the longest it waits
+  -h,--help                Show this help text
+
+$ state wake --help
+Usage: state wake COMMAND
+
+  Arm a sleeper as the lead's turn ends, poll for a child's end, or check
+  whether it wakes the lead
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  arm                      Arm the sleeper: exit 0 for a live run, logged; exit
+                           1 for none, which needs no sleeper
+  ended                    Whether a child the lead spawned ended since the arm,
+                           read only: exit 0 names it; exit 1 for none
+  check                    Check the run, logged: exit 2 wakes the lead, with
+                           what to tell it on stderr; exit 0 lets it sleep
+
+$ state wake arm --help
+Usage: state wake arm
+
+  Arm the sleeper: exit 0 for a live run, logged; exit 1 for none, which needs
+  no sleeper
+
+Available options:
+  -h,--help                Show this help text
+
+$ state wake ended --help
+Usage: state wake ended
+
+  Whether a child the lead spawned ended since the arm, read only: exit 0 names
+  it; exit 1 for none
+
+Available options:
+  -h,--help                Show this help text
+
+$ state wake check --help
+Usage: state wake check
+
+  Check the run, logged: exit 2 wakes the lead, with what to tell it on stderr;
+  exit 0 lets it sleep
+
+Available options:
+  -h,--help                Show this help text
+
+$ state resume --help
+Usage: state resume [<run>] [--until <seq>]
+
+  Print the packet a fresh agent resumes the run from
+
+Available options:
+  --until <seq>            the packet as it was after the line of this seq
+  -h,--help                Show this help text
+
+$ state gap --help
+Usage: state gap COMMAND
+
+  Move a gap on: a fix proposed, fixed, or won't fix; name who owns its fix; or
+  link it to the gap it duplicates
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  proposed                 A gap's fix is proposed in a PR
+  fixed                    A gap is fixed by a PR
+  wontfix                  A gap is left as it is, saying why
+  source                   Who owns a gap's fix: the newest source wins
+  same                     A gap duplicates another, maybe of another run: that
+                           gap's fix is its fix
+
+$ state gap proposed --help
+Usage: state gap proposed <run:seq> --pr <url>
+
+  A gap's fix is proposed in a PR
+
+Available options:
+  --pr <url>               the PR
+  -h,--help                Show this help text
+
+$ state gap fixed --help
+Usage: state gap fixed <run:seq> --pr <url>
+
+  A gap is fixed by a PR
+
+Available options:
+  --pr <url>               the PR
+  -h,--help                Show this help text
+
+$ state gap wontfix --help
+Usage: state gap wontfix <run:seq> <reason>
+
+  A gap is left as it is, saying why
+
+Available options:
+  -h,--help                Show this help text
+
+$ state gap source --help
+Usage: state gap source <run:seq> <harness|code|setup>
+
+  Who owns a gap's fix: the newest source wins
+
+Available options:
+  -h,--help                Show this help text
+
+$ state gap same --help
+Usage: state gap same <run:seq> <root run:seq>
+
+  A gap duplicates another, maybe of another run: that gap's fix is its fix
+
+Available options:
+  -h,--help                Show this help text
+
+$ state retier --help
+Usage: state retier <seq> [--tier core|useful|archive]
+
+  Move a note, an artifact or a fleet run's goal, by its seq, to another tier
+
+Available options:
+  --tier core|useful|archive
+                           how much it matters to a fresh agent resuming the run
+  -h,--help                Show this help text
+
+$ state report --help
+Usage: state report COMMAND
+
+  Print a fixed report as TSV, or a PR's review
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  runs                     One row per run: its status, counts, tokens, open
+                           gaps and signals; then the tokens no run claims, as
+                           unattributed
+  steps                    Each step visit: its length and the agent time in it
+                           (v_steps)
+  signals                  Each refusal, stop, override, void, extension and
+                           stuck question (v_signals)
+  feedback                 Each recorded feedback: its sentiment, words, and
+                           where the run stood
+  waits                    Per run and step: visits, time, agent time and time
+                           with no agent
+  gaps                     Each gap: who owns its fix, where it stands, and who
+                           reported it
+  usage                    Per group, the tokens of every model request
+                           (v_usage), with --run only its tree's; estimated 1:
+                           some counts are estimates
+  review                   A PR's latest review run: exit 0 once it finished,
+                           else 3
+
+$ state report runs --help
+Usage: state report runs [--since <time>] [--run <run>]
+
+  One row per run: its status, counts, tokens, open gaps and signals; then the
+  tokens no run claims, as unattributed
+
+Available options:
+  --since <time>           only rows at or after this RFC 3339 time, by each
+                           row's own time
+  --run <run>              only the rows of this run's tree: it and every run
+                           below it
+  -h,--help                Show this help text
+
+$ state report steps --help
+Usage: state report steps [--since <time>] [--run <run>]
+
+  Each step visit: its length and the agent time in it (v_steps)
+
+Available options:
+  --since <time>           only rows at or after this RFC 3339 time, by each
+                           row's own time
+  --run <run>              only the rows of this run's tree: it and every run
+                           below it
+  -h,--help                Show this help text
+
+$ state report signals --help
+Usage: state report signals [--since <time>] [--run <run>]
+
+  Each refusal, stop, override, void, extension and stuck question (v_signals)
+
+Available options:
+  --since <time>           only rows at or after this RFC 3339 time, by each
+                           row's own time
+  --run <run>              only the rows of this run's tree: it and every run
+                           below it
+  -h,--help                Show this help text
+
+$ state report feedback --help
+Usage: state report feedback [--since <time>] [--run <run>]
+
+  Each recorded feedback: its sentiment, words, and where the run stood
+
+Available options:
+  --since <time>           only rows at or after this RFC 3339 time, by each
+                           row's own time
+  --run <run>              only the rows of this run's tree: it and every run
+                           below it
+  -h,--help                Show this help text
+
+$ state report waits --help
+Usage: state report waits [--since <time>] [--run <run>]
+
+  Per run and step: visits, time, agent time and time with no agent
+
+Available options:
+  --since <time>           only rows at or after this RFC 3339 time, by each
+                           row's own time
+  --run <run>              only the rows of this run's tree: it and every run
+                           below it
+  -h,--help                Show this help text
+
+$ state report gaps --help
+Usage: state report gaps [--since <time>] [--run <run>] [--repo <owner/name>]
+                         [--json]
+
+  Each gap: who owns its fix, where it stands, and who reported it
+
+Available options:
+  --since <time>           only rows at or after this RFC 3339 time, by each
+                           row's own time
+  --run <run>              only the rows of this run's tree: it and every run
+                           below it
+  --repo <owner/name>      only the gaps of runs in this GitHub repo, in any
+                           case
+  --json                   the versioned JSON: gaps-report.v1.schema.json
+  -h,--help                Show this help text
+
+$ state report review --help
+Usage: state report review --pr <url> [--json [--sha <sha>] | --markdown]
+
+  A PR's latest review run: exit 0 once it finished, else 3
+
+Available options:
+  --pr <url>               the PR the review run reviews
+  --json                   the versioned JSON: review-report.v3.schema.json
+  --sha <sha>              with --json, the head the review read when its run
+                           stored none
+  --markdown               the summary the review posts
+  -h,--help                Show this help text
+
+$ state sql --help
+Usage: state sql <select>
+
+  Run one read-only SELECT on the run store, as TSV
+
+Available options:
+  -h,--help                Show this help text
+
+$ state listener --help
+Usage: state listener [--port <port>]
+
+  Serve OTLP/HTTP JSON logs on 127.0.0.1, storing each model request as a usage
+  row
+
+Available options:
+  --port <port>            the port, 1 to 65535; else 4318, OTLP/HTTP's
+  -h,--help                Show this help text
+
+$ state roles --help
+Usage: state roles
+
+  Print each role and its family
+
+Available options:
+  -h,--help                Show this help text
+
+$ state help --help
+Usage: state help
+
+  Print this help
+
+Available options:
+  -h,--help                Show this help text
+
+$ state chief --help
+Usage: state chief COMMAND
+
+  What the fleet run this session leads as chief is, what it launched, the PRs
+  it merges, the issues it closes and the sessions it ends
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  check                    Whether this session is chief, read only: exit 0
+                           prints its run's id alone; any other exit says why it
+                           is not
+  start                    Place and lock the worktree of an agent's session and
+                           print the start as one JSON object: the chief program
+                           starts it
+  admin                    The start of the one admin session, on a line of the
+                           user, read only: one JSON object, which the chief
+                           program starts it from
+  launched                 Log an agent chief launched, to chief's run wherever
+                           it is called: the same launch again logs nothing
+  revived                  Log in chief's run that a session started for a run
+                           whose own was gone, once it runs
+  round-started            Log in chief's run that a round started for an item
+                           of `chief watch`, once its session runs
+  open                     What is open now, read only: the questions that wait,
+                           the agents that run and the PRs not merged, of these
+                           repositories and of each one a run handed a PR over
+                           in
+  acts                     What chief did for the user, newest first, read only,
+                           from its own run's log alone
+  watch                    Wait until there is something for chief to act on,
+                           then print it with all it needs and what to do
+  seen                     Items `chief watch` printed that need no other act,
+                           such as those the user was shown: none wakes chief
+                           again
+  take                     An item this session works on now: it does not wake
+                           it for 30 min, and taking it again starts them anew
+  tell                     Where a run's session takes messages just now, and
+                           the message for it, to send. Exit 2: the session is
+                           gone
+  answer                   Record an answer as `state answer` does with --said
+                           or --quote, then print where the agent takes messages
+                           and what to send it
+  merge                    Squash-merge a PR that `chief watch` prints as
+                           approved, at the head it read
+  close-issue              Close one GitHub issue and say why in one public
+                           line, only in a repository the user named to chief: a
+                           closed one is left as it is
+  archive                  Whether the session that leads a run may end, read
+                           only: exit 0 prints it as JSON, exit 2 says what is
+                           open. With --ended and --session, once that session
+                           is gone: log its end and unlock its worktrees. With
+                           --dead alone: close every run whose session is gone
+                           and that is quiet for 24 h, and say what each leaves
+  roadmap                  Open the draft pull request of an item of chief's
+                           roadmap, or log in chief's run what became of the
+                           item
+  autonomous               Switch the autonomous mode, in which chief answers
+                           every open question itself, on the user's own words
+                           alone
+
+$ state chief check --help
+Usage: state chief check
+
+  Whether this session is chief, read only: exit 0 prints its run's id alone;
+  any other exit says why it is not
+
+Available options:
+  -h,--help                Show this help text
+
+$ state chief start new --help
+Usage: state chief start new --repo <dir> --title <t> --brief <run>:<seq>
+                             --goal <goal> --base <branch> --branch <b>
+                             --role engineer|10x-engineer|architect
+                             [--fuel low|balanced|max]
+
+  A new agent, on a new branch in a worktree of its own
+
+Available options:
+  --repo <dir>             a directory of the repository it works in, absolute
+  --title <t>              its session's title, one line
+  --brief <run>:<seq>      its brief, an artifact of your run
+  --goal <goal>            the user's words, word for word
+  --base <branch>          origin's branch its own is cut from
+  --branch <b>             its new branch
+  --role engineer|10x-engineer|architect
+                           the lead it runs as
+  --fuel low|balanced|max  its run's Fuel: without it the agent asks the user
+  -h,--help                Show this help text
+
+$ state chief start round --help
+Usage: state chief start round --repo <dir> --title <t> --brief <run>:<seq>
+                               --goal <goal> --pr <url>
+                               [--fuel low|balanced|max] [--item <handle>]
+
+  An engineer's round on an open PR, in the worktree of its head branch
+
+Available options:
+  --repo <dir>             a directory of the repository it works in, absolute
+  --title <t>              its session's title, one line
+  --brief <run>:<seq>      its brief, an artifact of your run
+  --goal <goal>            the user's words, word for word
+  --pr <url>               the PR, open, its head in the repository
+  --fuel low|balanced|max  its run's Fuel: without it the agent asks the user
+  --item <handle>          the item of `chief watch` this round is about
+  -h,--help                Show this help text
+
+$ state chief start revive --help
+Usage: state chief start revive <run> [--repo <dir>] [--item <handle>]
+
+  A new session for a run whose own is dead, in the run's worktree
+
+Available options:
+  --repo <dir>             a directory of the run's repository, absolute: needed
+                           when its worktree is gone
+  --item <handle>          the item of `chief watch` this revive is about
+  -h,--help                Show this help text
+
+$ state chief admin --help
+Usage: state chief admin --order <seq> <prompt>
+
+  The start of the one admin session, on a line of the user, read only: one JSON
+  object, which the chief program starts it from
+
+Available options:
+  --order <seq>            the line of your run with the user's words that ask
+                           for the session. The autonomous mode's line starts
+                           only a deploy the roadmap waits for: the prompt then
+                           ends with exactly 'Roadmap deploy of <item>.'
+  -h,--help                Show this help text
+
+$ state chief launched --help
+Usage: state chief launched --repo <owner/name> --worktree <path> --branch <b>
+                            --title <t> --session <id>
+                            [--roadmap-item <item> [--base <item>]]
+
+  Log an agent chief launched, to chief's run wherever it is called: the same
+  launch again logs nothing
+
+Available options:
+  --repo <owner/name>      the GitHub repo it works in
+  --worktree <path>        its worktree, absolute
+  --branch <b>             its branch
+  --title <t>              its session's title, one line
+  --session <id>           its session's id
+  --roadmap-item <item>    the roadmap item it builds
+  --base <item>            an item whose branch it builds on; repeatable, only
+                           with --roadmap-item
+  -h,--help                Show this help text
+
+$ state chief revived --help
+Usage: state chief revived <run> --session <id> [--item <handle>]
+
+  Log in chief's run that a session started for a run whose own was gone, once
+  it runs
+
+Available options:
+  --session <id>           the new session's id
+  --item <handle>          the item of `chief watch` the revive is about
+  -h,--help                Show this help text
+
+$ state chief round-started --help
+Usage: state chief round-started <handle>
+
+  Log in chief's run that a round started for an item of `chief watch`, once its
+  session runs
+
+Available options:
+  -h,--help                Show this help text
+
+$ state chief open --help
+Usage: state chief open [<owner/name>...]
+
+  What is open now, read only: the questions that wait, the agents that run and
+  the PRs not merged, of these repositories and of each one a run handed a PR
+  over in
+
+Available options:
+  -h,--help                Show this help text
+
+One line per row, tab-separated, no header. The first cell is the row's kind,
+the rest its columns:
+- question, parked: code, question id, question kind, run, flow, repo, session,
+  text. A code is the first letter of the repo's name, X with none known, and
+  the question's number. The run goes on without a parked one's answer.
+- unmoved: question id, run, session. An answer given through chief. The run
+  logged no work of its own since.
+- agent: run, flow, repo, step, doing, session, title. Each session that runs,
+  but chief's own and one whose run this `state` cannot read. The step is
+  finished or stopped for a run over.
+- dead: to close, too young. Runs whose session is gone. chief archive --dead
+  closes the first number, the others were at work less than 24 h ago.
+- pr: url, draft or ready, checks, run, title. An open PR. The run is the one
+  that holds it.
+- dependabot: repo, count, PR numbers. Dependabot's open PRs.
+- more: repo, count. How many PRs are open past the newest 50.
+- no_repo: no repository was named, and no run handed over a PR.
+- error: part, why. What could not be read: agents, prs, or the PRs of one repo.
+  The other rows hold.
+An absent value is \N, a count of 0 has no line.
+The rows end with a `fix:` line for each thing to do about an error or no_repo
+row.
+A repository you did not name and GitHub does not show has no row: chief watch
+tells of its PR that GitHub does not show a PR.
+Exit 0: all was read. Exit 1: the error rows say what was not. Exit 2: this
+session is not chief, or a repository's name is malformed.
+
+$ state chief acts --help
+Usage: state chief acts
+
+  What chief did for the user, newest first, read only, from its own run's log
+  alone
+
+Available options:
+  -h,--help                Show this help text
+
+One line per row, tab-separated, no header. The first cell is the row's kind,
+the rest its columns:
+- answered: time, question id, question, answer, decided by. Decided by the
+  user's words or chief's proof.
+- plan_approved: time, question id, answer, plan. A plan chief confirmed by the
+  user's permission.
+- told: time, run or receiver, text. The message was printed or sent. That does
+  not say it arrived.
+- merged: time, PR url, head.
+- archived, revived: time, run.
+- issue_closed: time, issue url.
+- launched: time, title, branch. An agent or a round chief started.
+- more: count. How many acts are older than the newest 50.
+No line: chief did nothing yet. Exit 2: this session is not chief.
+
+$ state chief watch --help
+Usage: state chief watch
+
+  Wait until there is something for chief to act on, then print it with all it
+  needs and what to do
+
+Available options:
+  -h,--help                Show this help text
+
+What is open, and what to do about it:
+- an agent asks a question: answer it if a permission covers it, or it is small
+  and you have proof, else show the user
+- an agent asks in its last text: show the user, then `chief seen <handle>`
+- an agent you started asks only in its last text: tell it to ask the user with
+  `state ask`
+- an agent waits at a dialog: show the user, then `chief seen <handle>`
+- an agent did not use its answer: tell the agent again
+- the session of an agent you started is gone: revive it
+- the session of an agent you did not start is gone: show the user, then `chief
+  seen <handle>`
+- agents gone and quiet for 24 h: chief archive --dead
+- an agent stopped before it was done: archive it
+- an agent's last turn failed: solve it and tell the agent, or show the user
+- an agent rests at its plan's confirm and asked nothing: tell it to ask the
+  user with `state ask`
+- an agent went quiet: find the cause, then send one message on how to go on
+- an agent is quiet for 6 h: find the cause and tell the agent, or stop and
+  archive it as the item says
+- an agent is done: archive it
+- a check of a PR failed: tell the agent, or if it is gone or done, revive it or
+  start a round as the item says
+- a PR has a conflict: tell the agent, or if it is gone or done, revive it or
+  start a round as the item says
+- a check of a PR has no result after 1 h: tell the agent, or if it is gone or
+  done, revive it or start a round as the item says
+- the user wrote on a PR: tell the agent, or if it is gone or done, revive it or
+  start a round as the item says
+- a PR is ready for review: show the user, then `chief seen <handle>`
+- GitHub blocks the merge of an approved PR: show the user, then `chief seen
+  <handle>`
+- an approved PR is behind main: tell the agent, or if it is gone or done,
+  revive it or start a round as the item says
+- GitHub does not show a PR: show the user, then `chief seen <handle>`
+- a PR is approved: merge it
+- a PR is merged and its agent does not know: tell the agent, or if it is gone
+  or done, revive it or start a round as the item says
+- the main branch is red: tell the agent that broke it, or start a fix
+- nobody is set to approve PRs: show the user, then `chief seen <handle>`
+- the sessions cannot all be read: show the user, then `chief seen <handle>`
+- GitHub gives no answer: show the user, then `chief seen <handle>`
+- a roadmap item waits for you: do the next step the item names, or park it
+An item is printed again by each watch until chief acted on it. After 2 prints
+it is for the user.
+A question shows within 30 seconds. What GitHub tells shows once two reads 1 min
+apart agree.
+It waits without an end. While GitHub gives no answer it goes on with the rest.
+Exit 1, `watch: error`: it could not read, and says why. Exit 2, `watch: not
+chief`: this session leads the fleet run no more.
+
+$ state chief seen --help
+Usage: state chief seen [<handle>...]
+
+  Items `chief watch` printed that need no other act, such as those the user was
+  shown: none wakes chief again
+
+Available options:
+  -h,--help                Show this help text
+
+$ state chief take --help
+Usage: state chief take <handle>
+
+  An item this session works on now: it does not wake it for 30 min, and taking
+  it again starts them anew
+
+Available options:
+  -h,--help                Show this help text
+
+$ state chief tell --help
+Usage: state chief tell <run> [--item <handle>] <text>
+
+  Where a run's session takes messages just now, and the message for it, to
+  send. Exit 2: the session is gone
+
+Available options:
+  --item <handle>          the item of `chief watch` this message is about
+  -h,--help                Show this help text
+
+$ state chief answer --help
+Usage: state chief answer <qid> [--other | --park] [<answer>] [--by user|<run>]
+                          [--said <words>] [--quote <line>] [--file <path>]
+
+  Record an answer as `state answer` does with --said or --quote, then print
+  where the agent takes messages and what to send it
+
+Available options:
+  --other                  a reply none of the options covers, or a new request
+  --park                   leave the question open for a later answer: the words
+                           say why
+  --by user|<run>          who answered, when not whoever started the run
+  --said <words>           chief only: the user's own words, for answers to the
+                           questions of any run, each by its code or qid: state
+                           answer "K52 A, N7 3" --said "<words>". A comma before
+                           a code starts the next answer; with --other the text
+                           is one answer
+  --quote <line>           chief only: chief's own answer to one question, on
+                           proof: a line of the user's own words in chief's run,
+                           or with --file of that file, and a second-opinion
+                           agent that agreed. A line of a permission of the
+                           user's in force needs no opinion, and answers any
+                           open question. The autonomous mode's line needs none
+                           either, and answers a parked question too, and one
+                           not yet handed up that may go to the user
+  --file <path>            with --quote: the file that holds it on origin's
+                           main, from the top of the asking run's repo
+  -h,--help                Show this help text
+
+$ state chief merge --help
+Usage: state chief merge <pr url> [--judged <head> <why it may land>]
+
+  Squash-merge a PR that `chief watch` prints as approved, at the head it read
+
+Available options:
+  --judged <head>          the full sha of the PR's head, whose change since the
+                           approval you read
+  -h,--help                Show this help text
+
+It also takes the PR of a live roadmap item that no run holds.
+Exit 0: GitHub reads merged. It prints the words the approver wrote at the
+approval or later, `merged <url> <head>`.
+Exit 2: nothing was merged, and it says why. When the head changed since the
+approval, it names a file with the change: read it, then merge with --judged.
+Exit 1 with `it is not merged`: run it once more. If it is still not merged,
+show the user. Any other exit 1 is an outage, safe to run again: it reads where
+the PR stands first.
+
+$ state chief close-issue --help
+Usage: state chief close-issue <owner/name>#<number>
+                               (--reason completed|not_planned |
+                                 --duplicate-of <number>) --why <one line>
+
+  Close one GitHub issue and say why in one public line, only in a repository
+  the user named to chief: a closed one is left as it is
+
+Available options:
+  --reason completed|not_planned
+                           why GitHub records it closed
+  --duplicate-of <number>  the issue of the same repository it repeats
+  --why <one line>         the public line's words, after its AI disclosure
+  -h,--help                Show this help text
+
+$ state chief archive --help
+Usage: state chief archive (--dead | <run>
+                             [--ended gone|interrupted|terminated
+                               --session <id>])
+
+  Whether the session that leads a run may end, read only: exit 0 prints it as
+  JSON, exit 2 says what is open. With --ended and --session, once that session
+  is gone: log its end and unlock its worktrees. With --dead alone: close every
+  run whose session is gone and that is quiet for 24 h, and say what each leaves
+
+Available options:
+  --dead                   close every dead run
+  --ended gone|interrupted|terminated
+                           how the session ended: gone before, interrupted or
+                           terminated
+  --session <id>           the session that ended
+  -h,--help                Show this help text
+
+$ state chief autonomous --help
+Usage: state chief autonomous COMMAND
+
+  Switch the autonomous mode, in which chief answers every open question itself,
+  on the user's own words alone
+
+Available options:
+  -h,--help                Show this help text
+
+Available commands:
+  on                       Log the user's words as the mode's line, which
+                           chief's answers quote. On already: logs nothing
+  off                      Log the user's words as a rule that ends the mode:
+                           questions go to the user again, the work goes on
+
+$ state chief autonomous on --help
+Usage: state chief autonomous on [--replaces <seq>] <the user's words>
+
+  Log the user's words as the mode's line, which chief's answers quote. On
+  already: logs nothing
+
+Available options:
+  --replaces <seq>         a line these words replace: a rule that no longer
+                           holds, or the mode's own for new words
+  -h,--help                Show this help text
+
+$ state chief autonomous off --help
+Usage: state chief autonomous off [--replaces <seq>] <the user's words>
+
+  Log the user's words as a rule that ends the mode: questions go to the user
+  again, the work goes on
+
+Available options:
+  --replaces <seq>         the mode's line, which it ends without this too
+  -h,--help                Show this help text
+

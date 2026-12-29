@@ -561,6 +561,16 @@ spec = describe "state over the doubles" $ do
                                            , "fix: state record simplify_pr.done"
                                            ]
 
+            describe "with two faults at once, a skip tells" $
+                it "the Fuel that does not take it, before the run's stop" $ \world -> do
+                    _ <- drive world [Record ["fuel.set", "balanced"]]
+                    stopRun world
+
+                    refused <- state world ["record", "skip_derisk.skip"]
+
+                    refused
+                        `shouldRefuseSaying` "state record: the skip - this Fuel never skips the block"
+
             it "appends the event and prints it with where the run is now" $ \world -> do
                 _ <- startedRun world
 

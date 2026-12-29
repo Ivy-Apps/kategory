@@ -57,6 +57,8 @@ library shared
   import:          shared-properties
   hs-source-dirs:  shared
   exposed-modules:
+    Shared.Arguments
+    Shared.ArgumentText
     Shared.Backoff
     Shared.Console
     Shared.Effects.Clock
@@ -73,12 +75,14 @@ library shared
     Shared.Effects.Impl.Github
     Shared.Effects.Impl.Random
     Shared.Effects.Random
+    Shared.FixLine
     Shared.Github.Answer
     Shared.Github.GraphQl
     Shared.Github.PrView
     Shared.Github.PullRequest
     Shared.Github.Rest
     Shared.Json
+    Shared.Layout
     Shared.List
     Shared.Repaired
     Shared.ShellCommand
@@ -267,6 +271,35 @@ library app
     App.RulesCheck.Samples
     App.RulesCheck.Shell
     App.Shell
+    App.Shell.Artifacts
+    App.Shell.Autonomous
+    App.Shell.ChiefArchive
+    App.Shell.ChiefGitHub
+    App.Shell.ChiefInbox
+    App.Shell.ChiefLog
+    App.Shell.ChiefStart
+    App.Shell.Commit
+    App.Shell.Gather
+    App.Shell.Handback
+    App.Shell.Handover
+    App.Shell.Here
+    App.Shell.HookAnswer
+    App.Shell.HookStart
+    App.Shell.Init
+    App.Shell.Links
+    App.Shell.OnRun
+    App.Shell.PlanOf
+    App.Shell.Plans
+    App.Shell.Poster
+    App.Shell.Program
+    App.Shell.Reading
+    App.Shell.Reads
+    App.Shell.Replay
+    App.Shell.Roadmap
+    App.Shell.RoadmapMerge
+    App.Shell.RoadmapStart
+    App.Shell.RoadmapWatch
+    App.Shell.Settled
     App.Show
     App.Store.Context
     App.Store.Log
@@ -312,6 +345,7 @@ library app
     , kategory:processes-roadmap-commands
     , kategory:processes-roadmap-start
     , kategory:processes-roadmap-watch
+    , kategory:processes-steps
     , kategory:run
     , kategory:shared
     , optparse-applicative
@@ -330,9 +364,11 @@ library facts-delivery
     Facts.Delivery.Api
     Facts.Delivery.Data.Derived.Readiness
     Facts.Delivery.Data.Stored.Step.Ship
+    Facts.Delivery.Logic.Evolve
 
   build-depends:
     , aeson
+    , containers
     , kategory:engine
     , kategory:shared
 
@@ -344,12 +380,14 @@ library facts-feedback
     Facts.Feedback.Data.Stored.Codec
     Facts.Feedback.Data.Stored.Event
     Facts.Feedback.Data.Stored.Feedback
+    Facts.Feedback.View.Command
     Facts.Feedback.View.Table
 
   build-depends:
     , aeson
     , kategory:engine
     , kategory:shared
+    , optparse-applicative
     , text
 
 library facts-gaps
@@ -371,6 +409,10 @@ library facts-gaps
     Facts.Gaps.Logic.Report
     Facts.Gaps.Logic.Similar
     Facts.Gaps.Logic.Status
+    Facts.Gaps.View.Command
+    Facts.Gaps.View.FixLines
+    Facts.Gaps.View.Lines
+    Facts.Gaps.View.Refusal
     Facts.Gaps.View.Report
     Facts.Gaps.View.Table
 
@@ -379,6 +421,7 @@ library facts-gaps
     , containers
     , kategory:engine
     , kategory:shared
+    , optparse-applicative
     , text
 
 library facts-notes
@@ -394,11 +437,16 @@ library facts-notes
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
     Facts.Notes.Logic.Mode
+    Facts.Notes.View.Command
+    Facts.Notes.View.Lines
+    Facts.Notes.View.Refusal
 
   build-depends:
     , aeson
+    , bytestring
     , containers
     , kategory:shared
+    , optparse-applicative
     , text
 
 library facts-planning
@@ -422,6 +470,7 @@ library facts-questions
   hs-source-dirs:  features/facts/questions
   exposed-modules:
     Facts.Questions.Api
+    Facts.Questions.Data.Derived.Down
     Facts.Questions.Data.Derived.Pending
     Facts.Questions.Data.Derived.Routing
     Facts.Questions.Data.Derived.Ruling
@@ -437,8 +486,11 @@ library facts-questions
     Facts.Questions.Logic.Evolve
     Facts.Questions.Logic.Route
     Facts.Questions.Logic.Triage
+    Facts.Questions.View.Asked
+    Facts.Questions.View.Command
     Facts.Questions.View.Lines
     Facts.Questions.View.Proof
+    Facts.Questions.View.Refusal
     Facts.Questions.View.Table
 
   build-depends:
@@ -446,6 +498,7 @@ library facts-questions
     , containers
     , kategory:engine
     , kategory:shared
+    , optparse-applicative
     , text
 
 library facts-requirements
@@ -462,12 +515,15 @@ library facts-requirements
     Facts.Requirements.Logic.Evolve
     Facts.Requirements.Logic.Grouping
     Facts.Requirements.Logic.Judge
+    Facts.Requirements.View.Command
     Facts.Requirements.View.Lines
+    Facts.Requirements.View.Refusal
 
   build-depends:
     , aeson
     , containers
     , kategory:shared
+    , optparse-applicative
     , text
 
 library facts-review
@@ -520,11 +576,18 @@ library facts-review
     Facts.Review.Logic.TestCode
     Facts.Review.Logic.Verification
     Facts.Review.Logic.Verifiers
+    Facts.Review.View.Brief
+    Facts.Review.View.Command
+    Facts.Review.View.Decision
+    Facts.Review.View.FixLines
     Facts.Review.View.Github
     Facts.Review.View.Packet
+    Facts.Review.View.Plan
     Facts.Review.View.PostPlan
+    Facts.Review.View.Refusal
     Facts.Review.View.Render
     Facts.Review.View.Table
+    Facts.Review.View.Workers
 
   build-depends:
     , aeson
@@ -536,6 +599,7 @@ library facts-review
     , kategory:engine
     , kategory:shared
     , network-uri
+    , optparse-applicative
     , process
     , text
     , time
@@ -605,13 +669,21 @@ library facts-workgraph
     Facts.Workgraph.Logic.Evolve
     Facts.Workgraph.Logic.Slice
     Facts.Workgraph.Logic.Task
+    Facts.Workgraph.View.Brief
+    Facts.Workgraph.View.Command
+    Facts.Workgraph.View.FixLines
+    Facts.Workgraph.View.Lines
+    Facts.Workgraph.View.Refusal
+    Facts.Workgraph.View.Slices
     Facts.Workgraph.View.Table
+    Facts.Workgraph.View.Tasks
 
   build-depends:
     , aeson
     , containers
     , kategory:engine
     , kategory:shared
+    , optparse-applicative
     , text
 
 library flows-architect
@@ -761,6 +833,7 @@ library processes-chief
     Processes.Chief.Logic.Pull.OpenPrs
     Processes.Chief.Logic.Pull.Query
     Processes.Chief.Logic.Pull.Reads
+    Processes.Chief.Logic.PullNow
     Processes.Chief.Logic.RelayedAnswer
     Processes.Chief.Logic.Snapshot
     Processes.Chief.Logic.Waiting
@@ -769,16 +842,32 @@ library processes-chief
     Processes.Chief.View.ChiefArchive
     Processes.Chief.View.ChiefStart
     Processes.Chief.View.CloseIssue
+    Processes.Chief.View.Command
+    Processes.Chief.View.Command.Answer
+    Processes.Chief.View.GitRefusal
     Processes.Chief.View.Inbox
+    Processes.Chief.View.LaterWords
+    Processes.Chief.View.MergeText
+    Processes.Chief.View.NotChief
     Processes.Chief.View.Open
     Processes.Chief.View.Pull.OpenPrs
     Processes.Chief.View.Pull.Query
     Processes.Chief.View.Pull.Reads
     Processes.Chief.View.PullState
     Processes.Chief.View.RenderActs
+    Processes.Chief.View.StartRefusal
     Processes.Chief.View.Waiting
+    Processes.Chief.Workflows.AtWork
+    Processes.Chief.Workflows.ChiefArchive
+    Processes.Chief.Workflows.ChiefMerge
+    Processes.Chief.Workflows.ChiefStart
+    Processes.Chief.Workflows.CloseIssue
+    Processes.Chief.Workflows.Failing
+    Processes.Chief.Workflows.GitHub
     Processes.Chief.Workflows.ProvenAnswer
+    Processes.Chief.Workflows.ReadNow
     Processes.Chief.Workflows.RelayedAnswer
+    Processes.Chief.Workflows.Runs
 
   build-depends:
     , aeson
@@ -796,17 +885,21 @@ library processes-chief
     , kategory:facts-review
     , kategory:facts-roadmap
     , kategory:facts-workgraph
+    , kategory:processes-autonomous
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
     , kategory:processes-handover
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
+    , kategory:processes-roadmap-commands
     , kategory:processes-roadmap-watch
     , kategory:run
     , kategory:shared
+    , optparse-applicative
     , process
     , text
     , time
+    , transformers
 
 library processes-chief-stored
   import:          shared-properties
@@ -825,11 +918,27 @@ library processes-handbacks
   import:          shared-properties
   hs-source-dirs:  features/processes/handbacks
   exposed-modules:
+    Processes.Handbacks.Api
+    Processes.Handbacks.Data.Derived.Attempt
+    Processes.Handbacks.Data.Derived.Handback
+    Processes.Handbacks.Data.Derived.Up
     Processes.Handbacks.Logic.Attempt
+    Processes.Handbacks.Logic.Child
+    Processes.Handbacks.Logic.Done
+    Processes.Handbacks.Logic.Ending
     Processes.Handbacks.Logic.Handback
+    Processes.Handbacks.Logic.Refusal
+    Processes.Handbacks.Logic.Step
+    Processes.Handbacks.Logic.TokenLine
+    Processes.Handbacks.Logic.Typing
+    Processes.Handbacks.View.Command
+    Processes.Handbacks.View.FixLines
+    Processes.Handbacks.View.Refusal
+    Processes.Handbacks.Workflows.Verdicts
 
   build-depends:
     , containers
+    , effectful
     , kategory:engine
     , kategory:facts-delivery
     , kategory:facts-gaps
@@ -841,6 +950,7 @@ library processes-handbacks
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:shared
+    , optparse-applicative
     , text
 
 library processes-handbacks-stored
@@ -860,8 +970,23 @@ library processes-handover
   hs-source-dirs:  features/processes/handover
   exposed-modules:
     Processes.Handover.Api
+    Processes.Handover.Data.Derived.Drain
+    Processes.Handover.Data.Derived.GoneUp
+    Processes.Handover.Data.Derived.Packet
+    Processes.Handover.Data.Derived.Relay
+    Processes.Handover.Logic.Context
+    Processes.Handover.Logic.Drain
+    Processes.Handover.Logic.Marks
+    Processes.Handover.Logic.Packet
     Processes.Handover.Logic.Relay
+    Processes.Handover.Logic.Spawn
+    Processes.Handover.Logic.Title
+    Processes.Handover.View.Command
+    Processes.Handover.View.Context
+    Processes.Handover.View.Drain
     Processes.Handover.View.Packet
+    Processes.Handover.View.Refusal
+    Processes.Handover.View.Relay
 
   build-depends:
     , aeson
@@ -875,6 +1000,7 @@ library processes-handover
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:shared
+    , optparse-applicative
     , text
     , time
 
@@ -897,16 +1023,37 @@ library processes-hooks
   hs-source-dirs:  features/processes/hooks
   exposed-modules:
     Processes.Hooks.Api
+    Processes.Hooks.Data.Derived.Call
+    Processes.Hooks.Data.Derived.Event
+    Processes.Hooks.Data.Derived.HookName
+    Processes.Hooks.Data.Derived.Job
+    Processes.Hooks.Data.Derived.Port
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
+    Processes.Hooks.Logic.Handback
     Processes.Hooks.Logic.Hook
+    Processes.Hooks.Logic.LeadSkill
+    Processes.Hooks.Logic.Listener
+    Processes.Hooks.Logic.Role
+    Processes.Hooks.Logic.Session
+    Processes.Hooks.Logic.Slice
+    Processes.Hooks.Logic.Source
+    Processes.Hooks.Logic.Spawn
+    Processes.Hooks.View.Command
+    Processes.Hooks.View.Event
+    Processes.Hooks.View.Listener
+    Processes.Hooks.View.Recorded
+    Processes.Hooks.View.Reply
     Processes.Hooks.Workflows.Listener
+    Processes.Hooks.Workflows.Slot
+    Processes.Hooks.Workflows.Telling
 
   build-depends:
     , aeson
     , async
     , bytestring
+    , case-insensitive
     , containers
     , effectful
     , filepath
@@ -919,12 +1066,12 @@ library processes-hooks
     , kategory:facts-workgraph
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:shared
     , network
+    , optparse-applicative
     , text
     , time
     , wai
@@ -958,17 +1105,43 @@ library processes-poster
     Processes.Poster.View.Command
     Processes.Poster.View.GitHub
     Processes.Poster.Workflows.GitHub
+    Processes.Poster.Workflows.Posting
     Processes.Poster.Workflows.Step
 
   build-depends:
     , aeson
     , bytestring
     , containers
+    , effectful
     , kategory:facts-review
     , kategory:shared
     , optparse-applicative
     , text
     , time
+    , transformers
+
+library processes-steps
+  import:          shared-properties
+  hs-source-dirs:  features/processes/steps
+  exposed-modules:
+    Processes.Steps.Api
+    Processes.Steps.Logic.Check
+    Processes.Steps.Logic.Pick
+    Processes.Steps.View.Refusal
+
+  build-depends:
+    , containers
+    , kategory:engine
+    , kategory:facts-feedback
+    , kategory:facts-gaps
+    , kategory:facts-notes
+    , kategory:facts-questions
+    , kategory:facts-requirements
+    , kategory:facts-review
+    , kategory:facts-workgraph
+    , kategory:run
+    , kategory:shared
+    , text
 
 library processes-roadmap-commands
   import:          shared-properties
@@ -990,6 +1163,7 @@ library processes-roadmap-commands
     , kategory:engine
     , kategory:facts-roadmap
     , kategory:shared
+    , optparse-applicative
     , text
     , time
     , transformers
@@ -1428,13 +1602,50 @@ library processes-chief-testlib
     , text
     , time
 
+library processes-handbacks-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/handbacks/testlib
+  exposed-modules: Processes.Handbacks.Testlib.Fixtures
+  build-depends:
+    , kategory:engine
+    , kategory:processes-handbacks
+    , kategory:run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
+library processes-handover-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/handover/testlib
+  exposed-modules: Processes.Handover.Testlib.RelayGen
+  build-depends:
+    , hedgehog
+    , kategory:engine
+    , kategory:processes-handover-stored
+    , kategory:run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+
 library processes-hooks-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/hooks/testlib
-  exposed-modules: Processes.Hooks.Testlib.Doubles.Listener
+  exposed-modules:
+    Processes.Hooks.Testlib.Doubles.Listener
+    Processes.Hooks.Testlib.Fixtures
+
   build-depends:
+    , aeson
     , effectful
+    , kategory:engine
+    , kategory:facts-usage
     , kategory:processes-hooks
+    , kategory:processes-hooks-stored
+    , kategory:run-testlib
+    , kategory:shared
+    , text
+    , time
 
 library processes-poster-testlib
   import:          shared-properties, test-code
@@ -1780,6 +1991,7 @@ library app-tests
     , kategory:processes-poster-testlib
     , kategory:processes-roadmap-commands
     , kategory:processes-roadmap-start-testlib
+    , kategory:processes-steps
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -1790,6 +2002,22 @@ library app-tests
     , temporary
     , text
     , time
+
+library facts-delivery-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/delivery/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsDeliverySpecs
+  other-modules:      Facts.Delivery.Logic.EvolveSpec
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:engine
+    , kategory:facts-delivery
+    , kategory:shared
+    , kategory:shared-testlib
 
 library facts-gaps-tests
   import:             shared-properties, test-code
@@ -1805,6 +2033,7 @@ library facts-gaps-tests
     Facts.Gaps.Logic.ReportSpec
     Facts.Gaps.Logic.SimilarSpec
     Facts.Gaps.Logic.StatusSpec
+    Facts.Gaps.View.LinesSpec
     Facts.Gaps.View.ReportSpec
     Facts.Gaps.View.TableSpec
 
@@ -1872,6 +2101,7 @@ library facts-questions-tests
     Facts.Questions.Logic.EvolveSpec
     Facts.Questions.Logic.RouteSpec
     Facts.Questions.Logic.TriageSpec
+    Facts.Questions.View.AskedSpec
     Facts.Questions.View.LinesSpec
     Facts.Questions.View.TableSpec
 
@@ -2027,7 +2257,11 @@ library facts-workgraph-tests
     Facts.Workgraph.Logic.EvolveSpec
     Facts.Workgraph.Logic.SliceSpec
     Facts.Workgraph.Logic.TaskSpec
+    Facts.Workgraph.View.BriefSpec
+    Facts.Workgraph.View.LinesSpec
+    Facts.Workgraph.View.SlicesSpec
     Facts.Workgraph.View.TableSpec
+    Facts.Workgraph.View.TasksSpec
 
   build-depends:
     , containers
@@ -2204,8 +2438,9 @@ library processes-handbacks-tests
   exposed-modules:    ProcessesHandbacksSpecs
   other-modules:
     Processes.Handbacks.Logic.AttemptSpec
+    Processes.Handbacks.Logic.ChildSpec
     Processes.Handbacks.Logic.HandbackSpec
-    Processes.Handbacks.Logic.ImportantSpec
+    Processes.Handbacks.Logic.TypingSpec
 
   build-depends:
     , containers
@@ -2225,6 +2460,8 @@ library processes-handbacks-tests
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:processes-handbacks
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handbacks-testlib
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
@@ -2238,8 +2475,14 @@ library processes-handover-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesHandoverSpecs
   other-modules:
+    Processes.Handover.Logic.ContextSpec
+    Processes.Handover.Logic.DrainSpec
+    Processes.Handover.Logic.MarksSpec
+    Processes.Handover.Logic.PacketSpec
     Processes.Handover.Logic.RelaySpec
-    Processes.Handover.View.PacketSpec
+    Processes.Handover.Logic.SpawnSpec
+    Processes.Handover.Logic.TitleSpec
+    Processes.Handover.View.ContextSpec
 
   build-depends:
     , containers
@@ -2252,6 +2495,7 @@ library processes-handover-tests
     , kategory:facts-workgraph
     , kategory:processes-handover
     , kategory:processes-handover-stored
+    , kategory:processes-handover-testlib
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
@@ -2266,20 +2510,31 @@ library processes-hooks-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesHooksSpecs
   other-modules:
+    Processes.Hooks.Data.Derived.PortSpec
     Processes.Hooks.Effects.ListenerSpec
     Processes.Hooks.Logic.BindingSpec
+    Processes.Hooks.Logic.HandbackSpec
     Processes.Hooks.Logic.HookSpec
-    Processes.Hooks.Workflows.ListenerSpec
+    Processes.Hooks.Logic.LeadSkillSpec
+    Processes.Hooks.Logic.ListenerSpec
+    Processes.Hooks.Logic.RoleSpec
+    Processes.Hooks.Logic.SessionSpec
+    Processes.Hooks.Logic.SourceSpec
+    Processes.Hooks.Logic.SpawnSpec
+    Processes.Hooks.View.EventSpec
+    Processes.Hooks.View.ListenerSpec
+    Processes.Hooks.View.ReplySpec
 
   build-depends:
     , aeson
+    , async
     , bytestring
+    , case-insensitive
     , containers
     , effectful
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , http-types
     , kategory:engine
     , kategory:engine-testlib
     , kategory:facts-delivery
@@ -2288,10 +2543,10 @@ library processes-hooks-tests
     , kategory:facts-workgraph
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
+    , kategory:processes-hooks-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -2412,6 +2667,35 @@ library processes-roadmap-watch-tests
     , text
     , time
 
+library processes-steps-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/steps/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesStepsSpecs
+  other-modules:
+    Processes.Steps.Logic.CheckSpec
+    Processes.Steps.Logic.PickSpec
+
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:engine
+    , kategory:facts-planning
+    , kategory:facts-requirements
+    , kategory:facts-requirements-testlib
+    , kategory:facts-review
+    , kategory:facts-review-testlib
+    , kategory:facts-workgraph
+    , kategory:facts-workgraph-testlib
+    , kategory:processes-steps
+    , kategory:run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 -- One folder's unit specs alone, from its gate: `<folder>-test`, its Main
 -- `test/<suite>/Main.hs`.
 test-suite shared-test
@@ -2441,6 +2725,13 @@ test-suite app-test
   hs-source-dirs: test/app-test
   main-is:        Main.hs
   build-depends:  kategory:app-tests
+
+test-suite facts-delivery-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-delivery-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-delivery-tests
 
 test-suite facts-gaps-test
   import:         shared-properties, test-properties
@@ -2596,6 +2887,13 @@ test-suite processes-roadmap-watch-test
   main-is:        Main.hs
   build-depends:  kategory:processes-roadmap-watch-tests
 
+test-suite processes-steps-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-steps-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-steps-tests
+
 -- Every folder's unit specs in one binary: CI's suite, and the quick
 -- runners' first GHCi unit.
 test-suite unit-test
@@ -2606,6 +2904,7 @@ test-suite unit-test
   build-depends:
     , kategory:app-tests
     , kategory:engine-tests
+    , kategory:facts-delivery-tests
     , kategory:facts-gaps-tests
     , kategory:facts-notes-tests
     , kategory:facts-planning-tests
@@ -2628,6 +2927,7 @@ test-suite unit-test
     , kategory:processes-roadmap-commands-tests
     , kategory:processes-roadmap-start-tests
     , kategory:processes-roadmap-watch-tests
+    , kategory:processes-steps-tests
     , kategory:run-tests
     , kategory:shared-tests
 

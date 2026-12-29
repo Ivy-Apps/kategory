@@ -1,299 +1,309 @@
-{- | The resume packet's index (#651): every note, file, URL and span a run
-holds, each with its tier and its estimated cost in tokens, and the rules
-that read them: what is BIG, which span is still useful, and which core
-items push core over its soft budget. Pure, so the same log gives the same
-index; "App.Resume" prints it.
+{- | The resume packet's tiers, printed from its index
+("Processes.Handover.Logic.Packet"): core in full, each useful item a line
+with the command that loads it, the archive a count, and the rule for loading
+them. And the latest handover, core's own fact of this feature.
+
+A @pathWord@ argument prints a path as one word of a shell line.
 -}
 module Processes.Handover.View.Packet (
+    coreTier,
+    usefulTier,
+    archiveTier,
+    loadingRule,
+    itemLoad,
+    handover,
+) where
+
+import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8Lenient)
+import Engine.Graph.Flow (roleText)
+import Engine.Run.Codec (handoverReasonText)
+import Numeric.Natural (Natural)
+import Processes.Handover.Data.Derived.Packet (
+    Cost (..),
+    Digest (..),
+    Freshness (..),
     Item (..),
     ItemRef (..),
     Note (..),
     Span (..),
-    Cost (..),
-    Digest (..),
-    Freshness (..),
-    itemSeq,
-    cost,
-    textCost,
-    fileCost,
-    utf8Bytes,
     costTokens,
+    itemSeq,
+ )
+import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
+import Processes.Handover.Logic.Packet (
+    big,
     bigCutoff,
     coreBudget,
-    big,
-    tokensText,
-    spanTier,
-    index,
     coreTokens,
-    overBudget,
+    cost,
     digestLabel,
-) where
-
-import Data.ByteString qualified as ByteString
-import Data.List (sortOn)
-import Data.Map.Strict (Map)
-import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
-import Data.Ord (Down (..))
-import Data.Set qualified as Set
-import Data.Text (Text)
-import Data.Text.Encoding (encodeUtf8)
-import Engine.Graph.Flow (AgentRole)
-import Engine.Run.Stored.Span (SpanEnding (..), SpanStart (..))
-import Facts.Notes.Api (NoteEvent (..))
-import Numeric.Natural (Natural)
-import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Run.Event (Envelope (..), Event (..), artifactsOf, lastEnd, spansOf)
-import Shared.List (lastMaybe)
+    fileCost,
+    overBudget,
+ )
+import Processes.Handover.View.Context (tokensText)
+import Shared.Layout (block, table)
+import Shared.Show (quoted, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
-    AbsPath,
-    Artifact (..),
+    Blob (..),
     FileArtifact (..),
     FileRef (..),
-    Size (..),
-    Uri,
-    UrlKind,
-    newest,
+    absPathText,
+    fileKindText,
+    snapshotted,
+    uriText,
+    urlKindText,
  )
-import Shared.Stored.Id (SpanId (..))
-import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
-import Shared.Stored.Tier (Tier (..))
+import Shared.Stored.Artifact qualified as Artifact
+import Shared.Stored.Id (RunId, SpanId (..), numberedText, runIdText)
+import Shared.Stored.RunLabel (runLabelText)
+import Shared.Stored.Text (verbatimText)
+import Shared.Stored.Tier (Tier (..), tierFlag, tierPriority, tierText)
 import Shared.Stored.Words (tshow)
+import System.FilePath (takeFileName)
 
--- | One thing a fresh agent may load: its tier, its cost and its digests.
-data Item = Item
-    { ref :: ItemRef
-    , tier :: Tier
-    , cost :: Cost
-    , digests :: [Digest]
-    -- ^ The digests listed under it, newest first.
-    }
-    deriving stock (Eq, Show)
-
-{- | An item, by the line that names it, with what the packet prints of it.
-A file is one item per path: its newest snapshot, so a re-snapshot never
-adds a second.
+{- | Core, in full: the kernel facts, then each core item, then, past the
+soft budget, the items to demote, each with the command that does.
 -}
-data ItemRef
-    = NoteItem Natural Note
-    | FileItem Natural FileArtifact
-    | UrlItem Natural UrlKind Uri
-    | SpanItem Span
-    deriving stock (Eq, Show)
+coreTier ::
+    (FilePath -> Text) ->
+    RunId ->
+    -- | The stored bytes of each core file, by its seq.
+    Map Natural Blob ->
+    [Item] ->
+    -- | The kernel facts' lines.
+    [Text] ->
+    -- | What those lines cost.
+    Tokens ->
+    [Text]
+coreTier pathWord run bodies items facts factsCost =
+    [ ""
+    , tierTitle Core
+        <> ": printed below, "
+        <> tokensText (coreTokens factsCost items)
+        <> " tok"
+    ]
+        <> facts
+        <> foldMap (coreItem pathWord run bodies) [item | item <- items, item.tier == Core]
+        <> foldMap demotions (nonEmpty (overBudget factsCost items))
 
-data Note = Note {topic :: Text, text :: Text}
-    deriving stock (Eq, Show)
-
--- | A subagent's span: its role, the seq of the last line that ended it, and its brief and hand-back bytes.
-data Span = Span
-    {spanId :: SpanId, role :: AgentRole, ended :: Maybe Natural, bytes :: Natural}
-    deriving stock (Eq, Show)
-
--- | What an item costs to load: a URL has no bytes the run kept.
-data Cost = Sized Tokens | Unsized
-    deriving stock (Eq, Show)
-
--- | A digest of an item: its newest snapshot, by seq, and whether its source moved on.
-data Digest = Digest {seq :: Natural, file :: FileArtifact, freshness :: Freshness}
-    deriving stock (Eq, Show)
-
--- | 'Stale': the source's path has a snapshot newer than the one the digest derives from.
-data Freshness = Fresh | Stale
-    deriving stock (Eq, Show)
-
--- | The line an item is named by: a span's start.
-itemSeq :: ItemRef -> Natural
-itemSeq = \case
-    NoteItem n _ -> n
-    FileItem n _ -> n
-    UrlItem n _ _ -> n
-    SpanItem s -> s.spanId.spanSeq
-
-{- | Every item of the run's kept lines (voided ones out), by tier, then by
-seq. A note's and an artifact's tier is the fold's ('Run.State.tiers'
-holds every live one); a span's is 'spanTier''s. A digest lists under its
-source, whatever its own tier, and not again on its own ('digestsOf').
--}
-index :: Map Natural Tier -> [Envelope] -> [Item]
-index tiers kept =
-    sortOn
-        (\item -> (item.tier, itemSeq item.ref))
-        (notes <> files <> urls <> spans)
+-- | The items to demote, each with its cost and the command that does.
+demotions :: NonEmpty Item -> [Text]
+demotions demoted =
+    ( "core is over its soft budget of "
+        <> tokensText coreBudget
+        <> " tok. Demote what you do not need now:"
+    )
+        : map ("  " <>) (table (map row (toList demoted)))
   where
-    tiered n = Map.lookup n tiers
-    notes =
-        [ Item (NoteItem line.seq (Note topic text)) tier (Sized (textCost text)) []
-        | line <- kept
-        , OfNote (Noted topic text _ _) <- [line.event]
-        , Just tier <- [tiered line.seq]
+    row item =
+        [ itemName item.ref
+        , costText item.cost
+        , "state retier " <> tshow (itemSeq item.ref) <> " " <> tierFlag Useful
         ]
-    digested = digestsOf tiers kept
-    files =
-        [ Item
-            (FileItem n file)
-            tier
-            (Sized (fileCost file))
-            (sortOn (Down . (.seq)) [d | (source, d) <- Map.elems digested, source == path])
-        | (path, (n, file)) <- Map.toList (newest (artifactsOf kept))
-        , Map.notMember path digested
-        , Just tier <- [tiered n]
-        ]
-    urls =
-        [ Item (UrlItem n kind uri) tier Unsized []
-        | (n, Url kind uri) <- artifactsOf kept
-        , Just tier <- [tiered n]
-        ]
-    spans =
-        [ Item (SpanItem s) (spanTier handedOver s) (Sized (cost s.bytes)) []
-        | s <- spansIn kept
-        ]
-    handedOver = lastMaybe [line.seq | line <- kept, HandedOver _ <- [line.event]]
 
-{- | A span's tier, from the seq of the run's latest handover: useful if it
-ended after it, else archive. With no handover yet every span is useful,
-and so is one still running.
+{- | A core item in full: a note's text, a file's stored bytes, a URL. A file
+whose bytes the run never stored prints its line and the command that loads it.
+Its digests follow, a line each.
 -}
-spanTier :: Maybe Natural -> Span -> Tier
-spanTier handedOver s = case (handedOver, s.ended) of
-    (Nothing, _) -> Useful
-    (Just _, Nothing) -> Useful
-    (Just n, Just ended)
-        | ended > n -> Useful
-        | otherwise -> Archive
+coreItem :: (FilePath -> Text) -> RunId -> Map Natural Blob -> Item -> [Text]
+coreItem pathWord run bodies item =
+    coreBody pathWord run bodies item
+        <> table (map (digestRow pathWord run) item.digests)
 
-{- | Each digest path, with its source's path and the digest it lists as.
+coreBody :: (FilePath -> Text) -> RunId -> Map Natural Blob -> Item -> [Text]
+coreBody pathWord run bodies item = case item.ref of
+    NoteItem n note ->
+        block
+            ( "note "
+                <> quoted note.topic
+                <> bigMark item.cost
+                <> " "
+                <> numberedText run n
+                <> ":"
+            )
+            note.text
+    FileItem n file -> case Map.lookup n bodies of
+        Just (Blob bytes) ->
+            block
+                ( Text.unwords
+                    [ fileKindText file.kind
+                    , numberedText run n
+                    , Text.pack (absPathText file.ref.path) <> bigMark item.cost
+                    , costText item.cost
+                    , "tok:"
+                    ]
+                )
+                (decodeUtf8Lenient bytes)
+        Nothing -> table [itemRow pathWord run item]
+    UrlItem n kind uri -> [Text.unwords [urlKindText kind, numberedText run n, uriText uri]]
+    SpanItem _ -> table [itemRow pathWord run item]
 
-In PROV-O terms a snapshot @--from@ the same path is a revision of it
-(@prov:wasRevisionOf@): a re-snapshot, which keeps the labels. One @--from@
-a different path derives from it (@prov:wasDerivedFrom@). So a path is a
-digest when a snapshot of it carries 'digestLabel' and derives from a
-different path; the latest such snapshot names the source seq. It is
-'Stale' when the source path has a newer snapshot than that seq.
-
-It lists under its source only while the source is an item of its own: a
-file the fold tiers and no digest itself, so a digest of a digest, or a
-cycle, lists on its own and every item stays in exactly one place.
+{- | Each useful item, one line each, with its cost and the command that
+loads it, and its digests indented under it.
 -}
-digestsOf :: Map Natural Tier -> [Envelope] -> Map AbsPath (AbsPath, Digest)
-digestsOf tiers kept =
-    Map.fromList
-        [ (path, (source, Digest n file freshness))
-        | (path, (from, source)) <- Map.toList derived
-        , Map.notMember source derived
-        , Just (sourceNewest, _) <- [Map.lookup source latest]
-        , Map.member sourceNewest tiers
-        , let freshness = if sourceNewest > from then Stale else Fresh
-        , Just (n, file) <- [Map.lookup path latest]
-        ]
+usefulTier :: (FilePath -> Text) -> RunId -> [Item] -> [Text]
+usefulTier pathWord run items = case foldMap rowsOf (filter ((== Useful) . (.tier)) items) of
+    [] -> ["", tierTitle Useful <> ": none"]
+    rows -> "" : (tierTitle Useful <> ": load on demand") : map ("  " <>) (table rows)
   where
-    latest = newest (artifactsOf kept)
-    pathAt = Map.fromList [(n, file.ref.path) | (n, File file) <- artifactsOf kept]
-    derived =
-        Map.fromList
-            [ (file.ref.path, (from, source))
-            | line <- kept
-            , OfNote (ArtifactLogged (File file) (Just from) _ labels _) <- [line.event]
-            , Set.member digestLabel labels
-            , Just source <- [Map.lookup from pathAt]
-            , source /= file.ref.path
-            ]
+    rowsOf item = itemRow pathWord run item : map (digestRow pathWord run) item.digests
 
--- | Each span these lines start, ended by the last line that names it, if any.
-spansIn :: [Envelope] -> [Span]
-spansIn kept =
-    [ Span
-        { spanId
-        , role = started.role
-        , ended = fst <$> end
-        , bytes = utf8Bytes started.brief + maybe 0 (utf8Bytes . handedBack . snd) end
-        }
-    | (spanId, started) <- spansOf kept
-    , let end = lastEnd kept spanId
+{- | The archive: how many items and log lines, what they cost and the one
+command that loads the log. Archived notes and spans are in the log; an
+archived file's bytes are not, so its cost adds to the log's. An archived
+item's digests count as items too.
+-}
+archiveTier ::
+    RunId ->
+    -- | How many lines the run's log has.
+    Int ->
+    -- | The bytes @state dump@ prints of the log.
+    Natural ->
+    [Item] ->
+    [Text]
+archiveTier run events logBytes items =
+    [ ""
+    , tierTitle Archive
+        <> ": "
+        <> tshow (length archived + length digests)
+        <> " items and "
+        <> tshow events
+        <> " events, "
+        <> tokensText
+            ( Tokens
+                ( logCost
+                    + sum [costTokens i.cost | i <- archived, FileItem {} <- [i.ref]]
+                    + sum [(fileCost d.file).tokenCount | d <- digests]
+                )
+            )
+        <> " tok"
+    , "  state dump " <> runIdText run
     ]
   where
-    handedBack = \case
-        WithHandback _ text -> text
-        NoHandback message -> fromMaybe "" message
+    archived = [item | item <- items, item.tier == Archive]
+    digests = foldMap (.digests) archived
+    logCost = (cost logBytes).tokenCount
 
-{- | The core notes and files to demote to bring core, these kernel facts'
-tokens and every core item, under 'coreBudget': largest first, until the
-rest fits. Kernel facts are never named, and an unsized item frees nothing.
+-- | How to load the tiers, with this run's core cost, budget and BIG cutoff.
+loadingRule :: Tokens -> [Text]
+loadingRule core =
+    [ ""
+    , "How to load:"
+    , "- Read every core item now: "
+        <> tokensText core
+        <> " tok, against a soft budget of "
+        <> tokensText coreBudget
+        <> " tok."
+    , "- Load a useful item when your task touches its topic."
+    , "- BIG = over "
+        <> tokensText bigCutoff
+        <> " tok: read its digest, or have a researcher make one"
+    , "  and register it with `state artifact <path> --kind "
+        <> fileKindText Artifact.Research
+        <> " --label "
+        <> runLabelText digestLabel
+        <> " --from <seq> "
+        <> tierFlag Useful
+        <> "`."
+    ]
+
+-- | A tier's section title, with its weight.
+tierTitle :: Tier -> Text
+tierTitle tier = tierText tier <> " [" <> tierPriority tier <> "]"
+
+-- | An item's line: its name, BIG when it is, its cost and the command that loads it.
+itemRow :: (FilePath -> Text) -> RunId -> Item -> [Text]
+itemRow pathWord run item =
+    [ itemName item.ref <> bigMark item.cost
+    , costText item.cost
+    , itemLoad pathWord run item.ref
+    ]
+
+{- | A digest's line under its item: BIG when it is, stale when its source
+has a newer snapshot.
 -}
-overBudget :: Tokens -> [Item] -> [Item]
-overBudget facts items =
-    map fst . takeWhile ((> coreBudget.tokenCount) . snd) $ zip largestFirst totals
+digestRow :: (FilePath -> Text) -> RunId -> Digest -> [Text]
+digestRow pathWord run d =
+    [ "  "
+        <> runLabelText digestLabel
+        <> bigMark (Sized tokens)
+        <> case d.freshness of
+            Fresh -> ""
+            Stale -> "  stale"
+    , tokensText tokens
+    , fileLoad pathWord run d.seq d.file
+    ]
   where
-    largestFirst =
-        sortOn
-            (Down . tokensOf)
-            [item | item <- items, item.tier == Core, Sized _ <- [item.cost]]
-    tokensOf item = costTokens item.cost
-    -- What core costs before each demotion, those before it done.
-    totals = scanl (-) (coreTokens facts items).tokenCount (map tokensOf largestFirst)
+    tokens = fileCost d.file
 
--- | What core costs to load: these kernel facts' tokens and every core item.
-coreTokens :: Tokens -> [Item] -> Tokens
-coreTokens facts items =
-    Tokens
-        ( facts.tokenCount
-            + sum [costTokens item.cost | item <- items, item.tier == Core]
+-- | The mark after a name that costs over 'bigCutoff', else nothing.
+bigMark :: Cost -> Text
+bigMark = \case
+    Sized tokens | big tokens -> "  BIG"
+    Sized _ -> ""
+    Unsized -> ""
+
+-- | What an item is, in a few words.
+itemName :: ItemRef -> Text
+itemName = \case
+    NoteItem _ note -> "note " <> quoted note.topic
+    FileItem _ file -> Text.pack (takeFileName (absPathText file.ref.path))
+    UrlItem _ kind _ -> urlKindText kind
+    SpanItem s -> "span " <> roleText s.role <> " " <> tshow s.spanId.spanSeq
+
+{- | The command that loads an item: a file whose bytes the run never stored
+is read at its path, a URL fetched.
+-}
+itemLoad :: (FilePath -> Text) -> RunId -> ItemRef -> Text
+itemLoad pathWord runId = \case
+    NoteItem n _ ->
+        sqlLoad
+            ("select text from notes where run_id = " <> run <> " and id = " <> tshow n)
+    FileItem n file -> fileLoad pathWord runId n file
+    UrlItem _ _ uri -> uriText uri
+    SpanItem s ->
+        sqlLoad
+            ( "select brief, handback from spans where run_id = "
+                <> run
+                <> " and id = "
+                <> tshow s.spanId.spanSeq
+            )
+  where
+    run = sqlText (runIdText runId)
+
+-- | The command that loads a file: its stored bytes, else its path.
+fileLoad :: (FilePath -> Text) -> RunId -> Natural -> FileArtifact -> Text
+fileLoad pathWord runId n file
+    | snapshotted file.kind file.ref.size =
+        "state artifact show " <> numberedText runId n
+    | otherwise = "read " <> pathWord (absPathText file.ref.path)
+
+costText :: Cost -> Text
+costText = \case
+    Sized tokens -> tokensText tokens
+    Unsized -> "-"
+
+-- | The latest handover, by the seq that logged it: why, its summary and its next steps, in full.
+handover :: RunId -> (Natural, Handover) -> [Text]
+handover run (n, handedOver) =
+    block
+        ( "handover "
+            <> numberedText run n
+            <> " ("
+            <> handoverReasonText handedOver.reason
+            <> "):"
         )
-
-{- | About 4 bytes per token for English across modern tokenizers: the
-ratio @backends/claude-code/budget/budget-compare.sh@ counts with too. It
-undercounts code by about 1.5x, accepted as a first ratio (#651).
--}
-bytesPerToken :: Natural
-bytesPerToken = 4
-
--- | Tokens of these many bytes, rounded up.
-cost :: Natural -> Tokens
-cost bytes = Tokens ((bytes + bytesPerToken - 1) `div` bytesPerToken)
-
--- | Tokens of a text's UTF-8 bytes.
-textCost :: Text -> Tokens
-textCost = cost . utf8Bytes
-
--- | Tokens of a file's logged size.
-fileCost :: FileArtifact -> Tokens
-fileCost file = cost file.ref.size.bytes
-
--- | An item's tokens, none for an unsized one.
-costTokens :: Cost -> Natural
-costTokens = \case
-    Sized tokens -> tokens.tokenCount
-    Unsized -> 0
-
-{- | Over this an item is BIG: a fixed cutoff, never the room left, so the
-same log prints the same packet. A first guess, to tune after a real resume.
--}
-bigCutoff :: Tokens
-bigCutoff = Tokens 10000
-
-{- | Core's soft budget: past it the packet still prints all of core, then
-names what to demote. A first guess, like 'bigCutoff'.
--}
-coreBudget :: Tokens
-coreBudget = Tokens 10000
-
-big :: Tokens -> Bool
-big tokens = tokens > bigCutoff
-
--- | Tokens as the packet prints them: @~850@, @~1.4k@ below 10k, @~18k@ from it, rounded down.
-tokensText :: Tokens -> Text
-tokensText (Tokens n)
-    | n < 1000 = "~" <> tshow n
-    | n < 10000 =
-        "~" <> tshow (n `div` 1000) <> "." <> tshow ((n `div` 100) `mod` 10) <> "k"
-    | otherwise = "~" <> tshow (n `div` 1000) <> "k"
-
-{- | The label that marks an artifact a digest of the one it is @--from@: a
-summary (@prov:wasDerivedFrom@ a different path, see 'digestsOf'), never a hash.
--}
-digestLabel :: RunLabel
-digestLabel = case parseRunLabel "digest" of
-    Just label -> label
-    Nothing -> error "digest is a valid label"
-
-utf8Bytes :: Text -> Natural
-utf8Bytes = fromIntegral . ByteString.length . encodeUtf8
+        (verbatimText handedOver.summary)
+        <> ( "next:"
+                : zipWith
+                    (\i step -> "  " <> tshow i <> ". " <> verbatimText step)
+                    [1 :: Int ..]
+                    (toList handedOver.next)
+           )

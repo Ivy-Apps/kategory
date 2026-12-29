@@ -11,7 +11,8 @@ Left out, as others use it from more than one owner. Import these from their mod
   ProvenAnswer), 'Check' (ChiefArchive, Pull) and 'Verdict' (ChiefMerge, Pull)
 * the 'Outcome' of DeadRuns: the one here is that of a pull request's check
 * types that share a constructor: 'Mergeable' and 'Mergeability', 'Pulls' and
-  'SplitFault', 'PrState' and 'PrClaim', 'Unusable' and 'Member'
+  'SplitFault', 'PrState' and 'PrClaim', and 'Unusable', as the 'Member' here is
+  that of Lineage
 * 'help' and 'row' of the views
 
 The effects and the workflows are left out too, as a door is pure, and the
@@ -33,7 +34,6 @@ module Processes.Chief.Api (
     -- * Chief admin
     parseOpening,
     startJson,
-    deploySentence,
     admitted,
 
     -- * Chief archive
@@ -86,10 +86,16 @@ module Processes.Chief.Api (
     Starting (..),
     Case (..),
     startingJson,
+    Building (..),
+    buildingEvent,
+    buildingOf,
+    ItemStart (..),
+    StartOn (..),
     NewAgent (..),
     Round (..),
     Role (..),
     roleName,
+    Lead,
     leadOf,
     chiefWorktree,
     BranchFound (..),
@@ -107,6 +113,8 @@ module Processes.Chief.Api (
     ofRepository,
     takesRound,
     notHeld,
+    epicOpenOn,
+    mayHold,
     AtPath (..),
     RoundPlacing (..),
     placeRound,
@@ -122,6 +130,7 @@ module Processes.Chief.Api (
     PromptTooLong (..),
     maxPromptBytes,
     newPrompt,
+    itemPrompt,
     roundPrompt,
     revivePrompt,
 
@@ -148,6 +157,7 @@ module Processes.Chief.Api (
     -- * Dead runs
     DeadRun (named, session),
     deadRuns,
+    leadSessions,
     leadsToTell,
     graceText,
     asJudged,
@@ -160,6 +170,7 @@ module Processes.Chief.Api (
     Sessions (..),
     GitHub (..),
     PullNow (..),
+    RoadmapNow (..),
     itemsToldTwice,
     runShownFor,
     shownForPr,
@@ -168,6 +179,7 @@ module Processes.Chief.Api (
     shownAs,
     Showing (..),
     openAt,
+    lastRoadmapEvent,
     plansIn,
     printsForChief,
     answerKeys,
@@ -179,6 +191,7 @@ module Processes.Chief.Api (
 
     -- * Lineage
     Lineage (..),
+    Member (..),
     HeldPr (..),
     prKey,
     endClosedIn,
@@ -222,6 +235,7 @@ module Processes.Chief.Api (
     OwnerAtWork (..),
     Hold (..),
     settle,
+    seenAs,
 
     -- * Pull: the open ones
     openPrsQuery,
@@ -232,6 +246,7 @@ module Processes.Chief.Api (
     pullsQueries,
     PullsReply (..),
     PullAnswer (Told),
+    ItemAnswer (..),
     parseItemPulls,
     parsePulls,
 
@@ -243,16 +258,26 @@ module Processes.Chief.Api (
     Paces,
     freshPaces,
     pollGap,
+    ofRuns,
+    ofItems,
+    PullList (..),
     TickCall (..),
     tickCall,
+    Heard (..),
     listAnswered,
     limitToldBoth,
+    ancestryFailed,
+    ancestryAnswered,
+    ancestryTold,
     nowAndBefore,
+    askedSince,
     failingSince,
+    holdersOf,
     holdInLogs,
     leadsOf,
     UnreadRoot (run, leads),
     unreadRoot,
+    namesPr,
     unloggedOn,
 
     -- * Relayed answer
@@ -263,6 +288,7 @@ module Processes.Chief.Api (
     askerBelow,
     toLog,
     logWith,
+    forwardDue,
 
     -- * Snapshot
     PullRead (..),
@@ -278,6 +304,17 @@ module Processes.Chief.Api (
     readyPrs,
     usersRoots,
 
+    -- * Command
+    ChiefStep (..),
+    chiefInfo,
+
+    -- * Command: an answer
+    Relayed (..),
+    AnswerMode (..),
+    relayedAnswers,
+    provenAnswer,
+    provenUsage,
+
     -- * Text of the acts shown
     actsDone,
 
@@ -286,11 +323,81 @@ module Processes.Chief.Api (
     handleText,
     answerMessage,
 
+    -- * Text beside an answer
+    LaterWords (..),
+    laterWords,
+    replacedNote,
+
     -- * Text of the open list
     fixes,
 
     -- * Text of a PR
     pullStateText,
+
+    -- * Where a PR stands now, given who may be at work on it
+    HandedPr (..),
+    HandedBy (..),
+    foundIn,
+    settledBy,
+    stateBy,
+    stateUnder,
+
+    -- * Chief merge: a change since the approval
+    Change (..),
+
+    -- * Chief start: a named repository, and the launches logged
+    NamedRepo (..),
+    launchesIn,
+
+    -- * What a merge prints, and why it is refused
+    mergedLine,
+    wordsText,
+    mergeRefusedText,
+    mergeRefused,
+    mergeRefusedWith,
+    mergeHeld,
+    notHandedOver,
+    mergeFailed,
+    mergeUnexplained,
+
+    -- * Why git placed no worktree, and the command that does by hand
+    branchUnnamed,
+    commitUnnamed,
+    worktreeFailed,
+    gitFailed,
+
+    -- * Why chief starts, revives or logs no agent
+    startRefused,
+    adminRefused,
+    newRefused,
+    roundRefused,
+    promptTooLong,
+    overLimit,
+    prUnread,
+    maybeHeldText,
+    launchedItself,
+    launchedOtherwise,
+    roundHelp,
+    reviveHelp,
+    reviveOnceDead,
+    revivedText,
+
+    -- * Text of a start
+    launchText,
+    startText,
+
+    -- * Why a session is not chief, and how it can be
+    notChief,
+
+    -- * Text of an archive refused
+    archiveRefused,
+
+    -- * Text of an issue refused
+    repoNotNamed,
+
+    -- * Text of an item and a message
+    itemNamed,
+    messageText,
 ) where
 
 import Processes.Chief.Data.Derived.LiveSessions (
@@ -338,6 +445,7 @@ import Processes.Chief.Logic.ChiefArchive (
     worded,
  )
 import Processes.Chief.Logic.ChiefMerge (
+    Change (..),
     Commits (..),
     Going (..),
     Judged (..),
@@ -356,8 +464,12 @@ import Processes.Chief.Logic.ChiefMerge (
 import Processes.Chief.Logic.ChiefStart (
     AtPath (..),
     BranchFound (..),
+    Building (..),
     Case (..),
+    ItemStart (..),
     Launched (..),
+    Lead,
+    NamedRepo (..),
     NewAgent (..),
     NewRefusal (..),
     Placing (..),
@@ -371,13 +483,20 @@ import Processes.Chief.Logic.ChiefStart (
     Round (..),
     RoundPlacing (..),
     RoundRefusal (..),
+    StartOn (..),
     Starting (..),
+    buildingEvent,
+    buildingOf,
     chiefWorktree,
     dropsHolder,
+    epicOpenOn,
+    itemPrompt,
     launchedTo,
+    launchesIn,
     leadOf,
     leftoverAt,
     maxPromptBytes,
+    mayHold,
     maybeLive,
     newPrompt,
     notHeld,
@@ -419,6 +538,7 @@ import Processes.Chief.Logic.DeadRuns (
     closeWhy,
     deadRuns,
     graceText,
+    leadSessions,
     leadsToTell,
     outcomeLine,
  )
@@ -427,12 +547,14 @@ import Processes.Chief.Logic.Inbox (
     GitHub (..),
     Kind (..),
     PullNow (..),
+    RoadmapNow (..),
     Sessions (..),
     Showing (..),
     Unresolved (..),
     answerKeys,
     itemsToldTwice,
     kindText,
+    lastRoadmapEvent,
     openAt,
     plansIn,
     printsForChief,
@@ -447,6 +569,7 @@ import Processes.Chief.Logic.Inbox (
 import Processes.Chief.Logic.Lineage (
     HeldPr (..),
     Lineage (..),
+    Member (..),
     endClosedIn,
     keptLines,
     leaderOf,
@@ -488,40 +611,61 @@ import Processes.Chief.Logic.Pull (
     gatesBehindConflict,
     lastTouched,
     parseApprover,
+    seenAs,
     settle,
  )
 import Processes.Chief.Logic.Pull.OpenPrs (
     openPrsQuery,
  )
 import Processes.Chief.Logic.Pull.Query (
+    ItemAnswer (..),
     PullAnswer (Told),
     PullsQuery (..),
     PullsReply (..),
     pullsQueries,
  )
 import Processes.Chief.Logic.Pull.Reads (
+    Heard (..),
     Paces,
+    PullList (..),
     Replied (..),
     Stands (..),
     TickCall (..),
     UnreadRoot (leads, run),
+    ancestryAnswered,
+    ancestryFailed,
+    ancestryTold,
+    askedSince,
     failingSince,
     freshPaces,
     holdInLogs,
+    holdersOf,
     leadsOf,
     limitToldBoth,
     listAnswered,
+    namesPr,
     nowAndBefore,
+    ofItems,
+    ofRuns,
     pollGap,
     pullsAsked,
     replied,
     tickCall,
     unloggedOn,
  )
+import Processes.Chief.Logic.PullNow (
+    HandedBy (..),
+    HandedPr (..),
+    foundIn,
+    settledBy,
+    stateBy,
+    stateUnder,
+ )
 import Processes.Chief.Logic.RelayedAnswer (
     Decided (..),
     askerBelow,
     askingOf,
+    forwardDue,
     logWith,
     newestDecided,
     replacedBefore,
@@ -545,26 +689,65 @@ import Processes.Chief.View.Acts (
     actsDone,
  )
 import Processes.Chief.View.ChiefAdmin (
-    deploySentence,
     startJson,
  )
 import Processes.Chief.View.ChiefArchive (
+    archiveRefused,
     parsePrState,
     passJson,
  )
 import Processes.Chief.View.ChiefStart (
+    launchText,
     parsePullRequest,
+    startText,
     startingJson,
  )
 import Processes.Chief.View.CloseIssue (
     parseCloseReply,
     parseIssue,
+    repoNotNamed,
+ )
+import Processes.Chief.View.Command (
+    ChiefStep (..),
+    chiefInfo,
+ )
+import Processes.Chief.View.Command.Answer (
+    AnswerMode (..),
+    Relayed (..),
+    provenAnswer,
+    provenUsage,
+    relayedAnswers,
+ )
+import Processes.Chief.View.GitRefusal (
+    branchUnnamed,
+    commitUnnamed,
+    gitFailed,
+    worktreeFailed,
  )
 import Processes.Chief.View.Inbox (
     answerMessage,
     handleText,
+    itemNamed,
+    messageText,
     wake,
  )
+import Processes.Chief.View.LaterWords (
+    LaterWords (..),
+    laterWords,
+    replacedNote,
+ )
+import Processes.Chief.View.MergeText (
+    mergeFailed,
+    mergeHeld,
+    mergeRefused,
+    mergeRefusedText,
+    mergeRefusedWith,
+    mergeUnexplained,
+    mergedLine,
+    notHandedOver,
+    wordsText,
+ )
+import Processes.Chief.View.NotChief (notChief)
 import Processes.Chief.View.Open (
     fixes,
  )
@@ -580,4 +763,20 @@ import Processes.Chief.View.Pull.Reads (
  )
 import Processes.Chief.View.PullState (
     pullStateText,
+ )
+import Processes.Chief.View.StartRefusal (
+    adminRefused,
+    launchedItself,
+    launchedOtherwise,
+    maybeHeldText,
+    newRefused,
+    overLimit,
+    prUnread,
+    promptTooLong,
+    reviveHelp,
+    reviveOnceDead,
+    revivedText,
+    roundHelp,
+    roundRefused,
+    startRefused,
  )

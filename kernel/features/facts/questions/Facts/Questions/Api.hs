@@ -21,6 +21,7 @@ module Facts.Questions.Api (
 
     -- * Need
     Need (..),
+    needLine,
 
     -- * Question
     Above (..),
@@ -37,15 +38,19 @@ module Facts.Questions.Api (
     Route (..),
     Rule (..),
     Ruling,
+    answerCommand,
+    answerLine,
     authority,
     byWeight,
     deliver,
+    forwardCommand,
     handback,
     kindName,
     otherNote,
     parseKind,
     pass,
     passOn,
+    questionHead,
     questionLine,
     replyText,
     replyWords,
@@ -57,6 +62,9 @@ module Facts.Questions.Api (
     -- * Pending
     Pending (..),
     Waits (..),
+    openQuestions,
+    owedAnswers,
+    pendingLine,
 
     -- * The run's questions
     EventRefusal (..),
@@ -69,8 +77,28 @@ module Facts.Questions.Api (
     forTriage,
     forwardedAsking,
     fromAbove,
+
+    -- * Commands
+    Asked (..),
+    Raise (..),
+    Raised (..),
+    Ruled (..),
+    askInfo,
+    forwardInfo,
+    pendingInfo,
+    ruleInfo,
+
+    -- * Refusals
+    explainQuestion,
+    needCloses,
+    answeredBy,
+
+    -- * An answer on its way down
+    Down (..),
+    Sent (..),
 ) where
 
+import Facts.Questions.Data.Derived.Down (Down (..), Sent (..))
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
 import Facts.Questions.Data.Derived.Routing (
     Cond (..),
@@ -123,8 +151,28 @@ import Facts.Questions.Logic.Decide (
 import Facts.Questions.Logic.Evolve (evolve, evolveNeeds)
 import Facts.Questions.Logic.Route (deliver, route, sendUp)
 import Facts.Questions.Logic.Triage (pass, passOn, rule)
+import Facts.Questions.View.Asked (
+    answerLine,
+    needLine,
+    openQuestions,
+    owedAnswers,
+    pendingLine,
+    questionHead,
+ )
+import Facts.Questions.View.Command (
+    Asked (..),
+    Raise (..),
+    Raised (..),
+    Ruled (..),
+    askInfo,
+    forwardInfo,
+    pendingInfo,
+    ruleInfo,
+ )
 import Facts.Questions.View.Lines (
+    answerCommand,
     byWeight,
+    forwardCommand,
     handback,
     otherNote,
     questionLine,
@@ -133,3 +181,4 @@ import Facts.Questions.View.Lines (
     rulingLine,
  )
 import Facts.Questions.View.Proof (proofSourceText)
+import Facts.Questions.View.Refusal (answeredBy, explainQuestion, needCloses)
