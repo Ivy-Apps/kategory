@@ -12,7 +12,12 @@ import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Stored.Waiting (Waiting (Ci))
 import Engine.Run.Stored.Child (Said (Awaits))
-import Engine.Run.Stored.Event (EngineEvent (..), Session (..))
+import Engine.Run.Stored.Event (
+    EngineEvent (..),
+    Note (..),
+    RefusalCode (..),
+    Session (..),
+ )
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Span (
     AgentGone (..),
@@ -99,7 +104,7 @@ import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (epicNamed, listedOf, oneLine, run, runId)
 import Shared.Testlib.TaskFixtures (plainTask, refTo, roundTask)
 import Test.Hspec (Spec, describe, it, shouldBe)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = describe "Processes.Chief.Logic.Lineage" $ do
@@ -460,6 +465,11 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 [[holder []], [holder [leadSpawn (AgentRole "ci-fixer")]]]
                 `shouldBe` [[[]], [[span' (runId "c1") 4 "ci-fixer"]]]
 
+        it "counts a child whose sibling alone is recorded as gone" $
+            workingOn
+                (tenX [spawned, sibling, siblingReleased] [holder [], engineer "c2" []])
+                `shouldBe` [[engineerC1]]
+
         it "counts a child whose agent a handover ended, as a successor comes" $
             map
                 (\events -> workingOn (tenX (spawned : events) [holder []]))
@@ -485,18 +495,18 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 `shouldBe` [[[engineerC1]], [[]], [[]]]
 
         it
-            "counts a gone child that acts at the time of the gone or later, not before it"
+            "counts a gone child that acts or is refused at the time of the gone or later, not before it"
             $ [ workingOn (tenX [spawned, released] [addedAt n event (holder [])])
-              | event <- [note, fixer, bound]
+              | event <- [note, fixer, bound, refused]
               , n <- [4, 5, 6]
               ]
-                `shouldBe` concat (replicate 3 [[[]], [[engineerC1]], [[engineerC1]]])
+                `shouldBe` concat (replicate 4 [[[]], [[engineerC1]], [[engineerC1]]])
 
         it "counts a gone child no more for the end of its agent, logged later" $
             workingOn
                 ( tenX
                     [spawned, released]
-                    [addedAt 6 (OfEngine (AgentEnded (AgentId "a1"))) (holder [])]
+                    [addedAt 6 agentEnded (holder [])]
                 )
                 `shouldBe` [[]]
 
@@ -513,11 +523,15 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                 [awaits, OfEngine Restarted]
                 `shouldBe` [[[engineerC1]], [[engineerC1]]]
 
-        it
-            "counts a gone child for one more line exactly when it moves its work or binds it, since"
+        -- 400 draws keep each case well clear of its cover on any seed.
+        modifyMaxSuccess (const 400)
+            . it
+                "counts a gone child for one more line exactly when it moves its work, binds it or is refused, since"
             . hedgehog
             $ do
-                event <- forAll (Gen.choice [genEvent, pure bound, pure fixer, pure note])
+                event <-
+                    forAll . Gen.choice $
+                        genEvent : map pure [bound, fixer, note, refused, agentEnded]
                 n <- forAll (Gen.integral (Range.constant 4 7))
                 let child = addedAt n event (holder [])
                     moved = movedSince 3 (rootOf child).logged
@@ -526,17 +540,24 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
                             ByInit _ -> True
                             ByHarness _ -> False
                         _ -> False
+                    isRefused = case event of
+                        OfEngine (Refused _) -> True
+                        _ -> False
                     since = n >= 5
                 cover 20 "it moves its work since" (moved && since)
                 cover 5 "it moves its work before" (moved && not since)
                 cover 5 "it binds since" (binds && since)
-                cover 5 "it does neither since" (not (moved || binds) && since)
+                cover 5 "it is refused since" (isRefused && since)
+                cover
+                    5
+                    "it does none of these since"
+                    (not (moved || binds || isRefused) && since)
 
                 atWorkOn
                     ( rootOf (tenX [spawned, released] [child])
                     , HeldPr one PrReady (runId "c1")
                     )
-                    === [engineerC1 | since && (moved || binds)]
+                    === [engineerC1 | since && (moved || binds || isRefused)]
 
     describe "unreadOn" $
         it "names the runs it cannot read below the PR's holder, not beside it" $
@@ -654,9 +675,12 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
     launched = OfEngine (Launched (launchIn (SessionId "b")))
     fixer = leadSpawn (AgentRole "fixer")
     -- At seq 5, so at 5 seconds, right after 'spawned'.
-    released = goneBy (Released (oneLine "no answer"))
-    handedOn = goneBy (HandoverBy Context)
-    goneBy = OfWorkgraph . Gone (runId "c1")
+    released = goneBy "c1" (Released (oneLine "no answer"))
+    siblingReleased = goneBy "c2" (Released (oneLine "no answer"))
+    handedOn = goneBy "c1" (HandoverBy Context)
+    goneBy child = OfWorkgraph . Gone (runId child)
+    refused = OfEngine (Refused (Note (RefusalCode "barred") "no" "do"))
+    agentEnded = OfEngine (AgentEnded (AgentId "a1"))
     awaits =
         OfWorkgraph
             (HandedBack (runId "c1") (Just (refTo "t1")) (Awaits Ci (oneLine "the PR")))

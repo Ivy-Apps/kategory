@@ -68,16 +68,18 @@ import Processes.Chief.Data.Derived.LiveSessions (
     LiveSessions (..),
  )
 import Processes.Chief.Data.Stored.Event (
-    Act (Did),
     ChiefEvent (..),
-    Deed (Told),
     Handle (..),
     ItemKey (..),
-    Receiver (LeadOf),
     Settling (..),
     Shown (..),
     actItems,
     settles,
+ )
+import Processes.Chief.Data.Stored.Event qualified as Chief (
+    Act (..),
+    Deed (..),
+    Receiver (..),
  )
 import Processes.Chief.Logic.Acts (stillWithin)
 import Processes.Chief.Logic.ChiefArchive (mayArchive)
@@ -1188,8 +1190,24 @@ hasTimeLeft now logged item =
   where
     isToldSince run progress line =
         line.ts >= progress && case line.event of
-            Chief (Acted (Did (Told (LeadOf to _) _) _)) -> to == run
+            Chief event -> toldLeadOf event == Just run
             _ -> False
+
+-- | The run whose lead the event says chief sent a message to.
+toldLeadOf :: ChiefEvent -> Maybe RunId
+toldLeadOf = \case
+    ItemsShown _ -> Nothing
+    Acted act -> case act of
+        Chief.Marked _ _ -> Nothing
+        Chief.Did deed _ -> case deed of
+            Chief.Told receiver _ -> case receiver of
+                Chief.LeadOf run _ -> Just run
+                Chief.SentTo _ -> Nothing
+            Chief.Answered _ -> Nothing
+            Chief.Merged _ _ -> Nothing
+            Chief.Archived _ _ -> Nothing
+            Chief.Revived _ _ -> Nothing
+            Chief.IssueClosed _ -> Nothing
 
 -- | Whether the agent to act on it works now, or may: one told is left alone until it rests, or hangs.
 agentWorks :: Item -> Bool
