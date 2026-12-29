@@ -267,6 +267,7 @@ import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (GoalInstruction),
     NoteEvent (..),
+    tiersFor,
  )
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Questions.Api (
@@ -607,7 +608,6 @@ import Run.State (RunState (..), WorkerNode (..), askedAt, goalOf)
 import Run.State qualified as State
 import Run.Strictness (Hatch, Strictness (..), spawning, strictness)
 import Run.Table (Steps, familyOf, parseRoles, parseSteps)
-import Run.Tiers (tiersFor)
 import Run.Title (titleCommand)
 import Run.Wake qualified as Wake
 import Shared.Backoff (fractionOf)

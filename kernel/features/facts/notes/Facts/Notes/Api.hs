@@ -20,8 +20,24 @@ module Facts.Notes.Api (
     parseStopgapKey,
     stopgapKeyRule,
     stopgapKeyText,
+
+    -- * The run's notes
+    Notes (..),
+    Movable (..),
+    Bound (..),
+    Refusal (..),
+    tiersFor,
+    decide,
+    evolve,
 ) where
 
+import Facts.Notes.Data.Derived.State (
+    Bound (..),
+    Movable (..),
+    Notes (..),
+    Refusal (..),
+    Stopgap (..),
+ )
 import Facts.Notes.Data.Stored.Codec (noteEventData, noteEventReaders)
 import Facts.Notes.Data.Stored.Event (NoteEvent (..), noteEventType)
 import Facts.Notes.Data.Stored.Instruction (
@@ -31,9 +47,11 @@ import Facts.Notes.Data.Stored.Instruction (
     instructionKindText,
  )
 import Facts.Notes.Data.Stored.Stopgap (
-    Stopgap (..),
     StopgapAt (..),
     parseStopgapKey,
     stopgapKeyRule,
     stopgapKeyText,
  )
+import Facts.Notes.Logic.Decide (decide)
+import Facts.Notes.Logic.Evolve (evolve)
+import Facts.Notes.Logic.Tiers (tiersFor)

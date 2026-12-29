@@ -1,0 +1,77 @@
+-- | Which events of a note are taken, and why one is refused.
+module Facts.Notes.Logic.DecideSpec (spec) where
+
+import Data.Map.Strict qualified as Map
+import Facts.Notes.Data.Derived.State (
+    Bound (..),
+    Movable (..),
+    Notes (..),
+    Refusal (..),
+ )
+import Facts.Notes.Data.Stored.Event (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (..),
+ )
+import Facts.Notes.Logic.Decide (decide)
+import Facts.Notes.Logic.Tiers (tiersFor)
+import Facts.Notes.Testlib.NotesGen (genMovables, genNoteEvent, genNotes)
+import Hedgehog (cover, forAll, (===))
+import Shared.Stored.Tier (Tier (..))
+import Shared.Testlib.Spelled (verbatim)
+import Test.Hspec (Spec, describe, it, shouldBe)
+import Test.Hspec.Hedgehog (hedgehog)
+
+spec :: Spec
+spec = describe "a note's event" $ do
+    it "archives a fleet run's current goal, and says why it never leaves the core as useful" $
+        map
+            (decide (const (Just (Bound CurrentFleetGoal))) Map.empty . Retiered 2)
+            [Archive, Useful, Core]
+            `shouldBe` [Right (), Left (TierRefused 2 CurrentFleetGoal Useful), Right ()]
+
+    it "names the instructions in force when a retier names no live line" $
+        decide (const Nothing) (Map.fromList [(3, goal), (6, rule)]) (Retiered 2 Useful)
+            `shouldBe` Left (UnknownItem 2 [3, 6])
+
+    it "names the new instruction's kind and those in force when it replaces none" $
+        decide
+            (const Nothing)
+            (Map.fromList [(3, goal), (6, goal)])
+            (Instructed rule (Just 4))
+            `shouldBe` Left (NoActiveInstruction 4 RuleInstruction [3, 6])
+
+    it
+        "refusal: only a retier of no item or to a tier it may not take and a replace of no instruction in force are refused"
+        . hedgehog
+        $ do
+            notes <- forAll genNotes
+            movables <- forAll genMovables
+            event <- forAll genNoteEvent
+            let inForce = Map.keys notes.instructions
+                refused = case event of
+                    Retiered n tier -> case Map.lookup n movables of
+                        Nothing -> Just (UnknownItem n inForce)
+                        Just Free -> Nothing
+                        Just (Bound bound)
+                            | tier `elem` tiersFor (Bound bound) -> Nothing
+                            | otherwise -> Just (TierRefused n bound tier)
+                    Instructed _ Nothing -> Nothing
+                    Instructed instruction (Just n)
+                        | n `elem` inForce -> Nothing
+                        | otherwise -> Just (NoActiveInstruction n instruction.kind inForce)
+                    ArtifactLogged {} -> Nothing
+                    Noted {} -> Nothing
+                    StopgapSet {} -> Nothing
+                    StopgapUnset _ _ -> Nothing
+            cover 3 "no item" (or [True | Just (UnknownItem _ _) <- [refused]])
+            cover 1 "a tier it may not take" (or [True | Just TierRefused {} <- [refused]])
+            cover
+                2
+                "no instruction in force"
+                (or [True | Just NoActiveInstruction {} <- [refused]])
+            cover 30 "taken" (null refused)
+            either Just (const Nothing) (decide (`Map.lookup` movables) notes.instructions event) === refused
+  where
+    goal = Instruction GoalInstruction (verbatim "ship it") Nothing
+    rule = Instruction RuleInstruction (verbatim "no new verb") Nothing

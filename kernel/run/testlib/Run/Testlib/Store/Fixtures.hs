@@ -82,6 +82,7 @@ import Facts.Gaps.Testlib.GapGen (genGap, genGapMove)
 import Facts.Notes.Api (
     NoteEvent (ArtifactLogged, Noted, Retiered, StopgapSet, StopgapUnset),
     StopgapAt (..),
+    tiersFor,
  )
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Api (
@@ -118,7 +119,6 @@ import Run.Testlib.LogLines (fuelSet, line, started)
 import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genRunLabels)
-import Run.Tiers (tiersFor)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),

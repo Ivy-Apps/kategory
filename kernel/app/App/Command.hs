@@ -174,9 +174,12 @@ import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
 import Facts.Gaps.Api qualified as Gaps
 import Facts.Notes.Api (
+    Bound (..),
     InstructionKind (GoalInstruction),
+    Movable (Bound),
     NoteEvent (Retiered),
     instructionKindText,
+    tiersFor,
  )
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Questions.Api (
@@ -356,7 +359,6 @@ import Run.Strictness (
  )
 import Run.Strictness qualified as Strictness
 import Run.Table (Steps, agentRoles, families, familyOf)
-import Run.Tiers (Bound (..), Movable (Bound), tiersFor)
 import Shared.Console (
     Exit (..),
     Failure (..),

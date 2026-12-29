@@ -68,8 +68,10 @@ import Engine.Run.Stored.Principal (principalPlan, principalShape)
 import Facts.Gaps.Api (Closure, GapSource, Tracked (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Notes.Api (
+    Bound (..),
     Instruction (..),
     InstructionKind (..),
+    Movable (..),
     Stopgap (..),
     StopgapAt,
  )
@@ -107,7 +109,6 @@ import Facts.Workgraph.Logic.Epic qualified as Epic
 import Numeric.Natural (Natural)
 import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role
-import Run.Tiers (Bound (..), Movable (..))
 import Shared.Stored.Artifact (Uri)
 import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Fuel (Area, Fuel (..), unrecorded)
@@ -425,7 +426,7 @@ data Refusal
       Then the seqs of the instructions in force, which no table of the store holds.
       -}
       UnknownItem RunId Natural [Natural]
-    | -- | A @retiered@ of the line at this seq to a tier 'Run.Tiers.tiersFor' does not let it take.
+    | -- | A @retiered@ of the line at this seq to a tier 'Facts.Notes.Logic.Tiers.tiersFor' does not let it take.
       TierRefused Natural Bound Tier
     deriving stock (Eq, Show)
 

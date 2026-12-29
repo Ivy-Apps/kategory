@@ -408,11 +408,6 @@ liftedSpecs =
       ("facts-gaps-tests", ["run", "run-testlib"])
     , -- A stopgap is read off a folded run.
       ("facts-notes-tests", ["run", "run-testlib"])
-    , -- A requirement is judged in a run's log.
-
-        ( "facts-requirements-tests"
-        , ["facts-workgraph-testlib", "run", "run-testlib"]
-        )
     , -- The review's fold is tried on logged runs.
       ("facts-review-tests", ["run", "run-testlib"])
     , -- The blocks are tried in the engineer's flow and the step table.
@@ -691,11 +686,14 @@ flowModules =
     , "Shared.Stored.Fuel"
     ]
 
--- | The modules that define or re-export 'Engine.Run.Stored.Principal.Principal' and 'Engine.Run.Stored.Principal.Op'.
+{- | The modules that define or re-export 'Engine.Run.Stored.Principal.Principal'
+and 'Engine.Run.Stored.Principal.Op', and every module on who answers a run's
+questions.
+-}
 environmentModules :: [String]
 environmentModules =
     [ "Engine.Run.Stored.Principal"
-    , "Facts.Questions.Data.Stored.Question"
+    , "Facts.Questions."
     , "Run.Event"
     ]
 
@@ -953,27 +951,36 @@ inLayer = \case
         , "Facts.Feedback.Data.Stored.Event"
         , "Facts.Feedback.Data.Stored.Feedback"
         , "Facts.Gaps.Api"
+        , "Facts.Gaps.Data.Derived."
         , "Facts.Gaps.Data.Stored.Codec"
         , "Facts.Gaps.Data.Stored.Event"
         , "Facts.Gaps.Data.Stored.Gap"
         , "Facts.Gaps.Logic."
         , "Facts.Notes.Api"
+        , "Facts.Notes.Data.Derived.State"
         , "Facts.Notes.Data.Stored.Codec"
         , "Facts.Notes.Data.Stored.Event"
         , "Facts.Notes.Data.Stored.Instruction"
         , "Facts.Notes.Data.Stored.Stopgap"
+        , "Facts.Notes.Logic."
         , "Facts.Questions.Api"
-        , "Facts.Questions.Data.Derived.Pending"
+        , "Facts.Questions.Data.Derived."
         , "Facts.Questions.Data.Stored.Asking"
         , "Facts.Questions.Data.Stored.Codec"
         , "Facts.Questions.Data.Stored.Decider"
         , "Facts.Questions.Data.Stored.Event"
         , "Facts.Questions.Data.Stored.Need"
         , "Facts.Questions.Data.Stored.Question"
+        , "Facts.Questions.Logic."
+        , "Facts.Questions.View.Lines"
         , "Facts.Questions.View.Proof"
         , "Facts.Requirements.Api"
+        , "Facts.Requirements.Data.Derived.Judged"
+        , "Facts.Requirements.Data.Derived.State"
         , "Facts.Requirements.Data.Stored.Codec"
         , "Facts.Requirements.Data.Stored.Event"
+        , "Facts.Requirements.Logic."
+        , "Facts.Requirements.View.Lines"
         , "Facts.Review.Api"
         , "Facts.Review.Data.Stored.Codec"
         , "Facts.Review.Data.Stored.Event"
@@ -1013,7 +1020,6 @@ inLayer = \case
         , "Run.Stall"
         , "Run.State"
         , "Run.Strictness"
-        , "Run.Tiers"
         , "Run.Title"
         , "Run.Wake"
         , "Shared.Stored.Codec"

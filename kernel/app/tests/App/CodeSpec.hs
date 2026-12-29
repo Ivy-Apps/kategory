@@ -34,12 +34,13 @@ import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Event (RefusalCode (..))
 import Engine.Store.Query (SqlRefusal (..))
 import Engine.Store.Relation (Relation (..))
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
-import Facts.Gaps.Logic.Cluster qualified as GapCluster
+import Facts.Gaps.Api qualified as Gap
+import Facts.Gaps.Api qualified as GapCluster
+import Facts.Notes.Api (Bound (..))
 import Facts.Notes.Data.Stored.Instruction (InstructionKind (GoalInstruction))
+import Facts.Questions.Api qualified as Ask
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
-import Facts.Questions.Data.Stored.Question qualified as Ask
-import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
+import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (ReviewEvent (ShardPlanned))
 import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))
 import Facts.Review.Data.Stored.Finding (
@@ -80,7 +81,6 @@ import Run.Strictness (Hatch (..), Strictness (..))
 import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (flowGraph, g, loadSteps, runAt)
-import Run.Tiers (Bound (..))
 import Shared.Console (Failure (..))
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FilePath (Path, pathText)
@@ -99,6 +99,7 @@ import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RequirementId (Version (..))
+import Shared.Stored.RequirementId qualified as Requirement (RequirementId)
 import Shared.Stored.StepArtifact (
     EpicName,
     Label (..),

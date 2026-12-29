@@ -27,7 +27,7 @@ data NoteEvent
       -}
       Noted Text Text (Set RunLabel) Tier
     | {- | The note, artifact or instruction logged at this seq of the run has
-      this tier from here on (@Run.Tiers.tiersFor@ says which). Taken whatever state the run is in, a finished one too.
+      this tier from here on (@Facts.Notes.Logic.Tiers.tiersFor@ says which). Taken whatever state the run is in, a finished one too.
       -}
       Retiered Natural Tier
     | {- | The user's instruction, word for word: it retires the active one

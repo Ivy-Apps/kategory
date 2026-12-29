@@ -89,7 +89,13 @@ import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..), Tracked (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Facts.Notes.Api (Instruction (..), InstructionKind (..), NoteEvent (..))
+import Facts.Notes.Api (
+    Bound (CurrentFleetGoal),
+    Instruction (..),
+    InstructionKind (..),
+    NoteEvent (..),
+    tiersFor,
+ )
 import Facts.Planning.Api (Outcome (..), Sing (PlanS))
 import Facts.Questions.Api (
     Above (..),
@@ -265,7 +271,6 @@ import Run.Testlib.RunGen (
 import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (agentBegan, childSpawned)
 import Run.Testlib.Store.Fixtures qualified as Fixtures
-import Run.Tiers (Bound (CurrentFleetGoal), tiersFor)
 import Shared.Stored.Artifact qualified as Registry
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Fuel (Area, Fuel (..), everyArea)
