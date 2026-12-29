@@ -214,7 +214,7 @@ sequenceDiagram
 ```
 
 The model judges the conditions ("is this obvious?"); no code can. The
-kernel checks the structure ([`Question.hs`](../../kernel/features/facts/questions/Facts/Questions/Data/Stored/Question.hs)):
+kernel checks the structure ([`Triage.hs`](../../kernel/features/facts/questions/Facts/Questions/Logic/Triage.hs)):
 
 - A ruling where the row says forward, or never asked, is refused.
 - A forward is refused only for a `Fact` below the user, or for any
