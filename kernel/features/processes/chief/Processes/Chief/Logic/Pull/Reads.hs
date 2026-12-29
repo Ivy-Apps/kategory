@@ -181,6 +181,78 @@ replied named prs replies =
         InDraft -> True
         UpForMerge _ -> True
 
+{- | What a watch knows between two calls when it reads the PRs of the runs and
+those of the roadmap's items. Each list has its own replies, so a bad one for
+one never blinds the other. The limit is one: GitHub counts per account.
+-}
+data Paces pair = Paces
+    { limit :: Limit
+    , runs :: Polls
+    , items :: Polls
+    , unread :: Map pair Retry
+    -- ^ The ancestry reads that failed.
+    }
+
+-- | A read that failed, and when it is due again.
+data Retry = Retry {due :: UTCTime, trouble :: Trouble}
+
+freshPaces :: Paces pair
+freshPaces = Paces NotLimited freshPolls freshPolls Map.empty
+
+-- | One list alone, to read what it tells.
+ofRuns, ofItems :: Paces pair -> Polls
+ofRuns = (.runs)
+ofItems = (.items)
+
+data PullList = OfRuns | OfItems
+    deriving stock (Bounded, Enum, Eq, Show)
+
+data TickCall pair branch
+    = CheckLimit
+    | ReadPulls PullList QueryKey Repo PullsQuery
+    | -- | Whether this PR's branch holds the head of the PR below it.
+      ReadAncestry pair branch
+
+{- | The one call of a tick: the check of the limit when it is to be asked for,
+else the 'longestDue' of the queries for the runs' PRs, those for the items' and
+the ancestry reads still to make, listed in this order. A spent limit holds back
+all of them: what a branch holds counts only beside a fresh reply.
+
+So no list can fill every tick. The limit aside, a due call waits for those due
+with it, once each, and for those that came new since. New ancestry reads come
+only from a reply, so they cannot hold a query back for good.
+-}
+tickCall ::
+    (HasField "url" ofRun Url, HasField "url" ofItem Url, Ord pair) =>
+    UTCTime ->
+    [(run, ofRun)] ->
+    [(item, ofItem)] ->
+    [(pair, branch)] ->
+    Paces pair ->
+    Maybe (TickCall pair branch)
+tickCall now runs items pairs paces =
+    withinLimit now paces.limit . longestDue now $
+        queryCalls OfRuns runs paces.runs
+            <> queryCalls OfItems items paces.items
+            <> [ ((.due) <$> Map.lookup pair paces.unread, ReadAncestry pair branch)
+               | (pair, branch) <- pairs
+               ]
+
+-- | What the query of this list told at this time, or why it told nothing.
+listAnswered ::
+    UTCTime ->
+    PullList ->
+    QueryKey ->
+    Either Text PullsReply ->
+    Paces pair ->
+    Paces pair
+listAnswered now list key answer paces = case list of
+    OfRuns -> paces {limit, runs = told paces.runs}
+    OfItems -> paces {limit, items = told paces.items}
+  where
+    limit = limitAfter answer
+    told = pollAnswered now key answer
+
 {- | What a watch knows of one list of PRs between two calls: each query's last
 good replies, when it is due again, and the PRs seen merged, which no later read
 can change, so they are asked for no more.
@@ -376,78 +448,6 @@ failingIn prs polls =
     | (key, (repo, _)) <- keyed polls prs
     , Just trouble <- [(.trouble) =<< Map.lookup key polls.queries]
     ]
-
-{- | What a watch knows between two calls when it reads the PRs of the runs and
-those of the roadmap's items. Each list has its own replies, so a bad one for
-one never blinds the other. The limit is one: GitHub counts per account.
--}
-data Paces pair = Paces
-    { limit :: Limit
-    , runs :: Polls
-    , items :: Polls
-    , unread :: Map pair Retry
-    -- ^ The ancestry reads that failed.
-    }
-
--- | A read that failed, and when it is due again.
-data Retry = Retry {due :: UTCTime, trouble :: Trouble}
-
-freshPaces :: Paces pair
-freshPaces = Paces NotLimited freshPolls freshPolls Map.empty
-
--- | One list alone, to read what it tells.
-ofRuns, ofItems :: Paces pair -> Polls
-ofRuns = (.runs)
-ofItems = (.items)
-
-data PullList = OfRuns | OfItems
-    deriving stock (Bounded, Enum, Eq, Show)
-
-data TickCall pair branch
-    = CheckLimit
-    | ReadPulls PullList QueryKey Repo PullsQuery
-    | -- | Whether this PR's branch holds the head of the PR below it.
-      ReadAncestry pair branch
-
-{- | The one call of a tick: the check of the limit when it is to be asked for,
-else the 'longestDue' of the queries for the runs' PRs, those for the items' and
-the ancestry reads still to make, listed in this order. A spent limit holds back
-all of them: what a branch holds counts only beside a fresh reply.
-
-So no list can fill every tick. The limit aside, a due call waits for those due
-with it, once each, and for those that came new since. New ancestry reads come
-only from a reply, so they cannot hold a query back for good.
--}
-tickCall ::
-    (HasField "url" ofRun Url, HasField "url" ofItem Url, Ord pair) =>
-    UTCTime ->
-    [(run, ofRun)] ->
-    [(item, ofItem)] ->
-    [(pair, branch)] ->
-    Paces pair ->
-    Maybe (TickCall pair branch)
-tickCall now runs items pairs paces =
-    withinLimit now paces.limit . longestDue now $
-        queryCalls OfRuns runs paces.runs
-            <> queryCalls OfItems items paces.items
-            <> [ ((.due) <$> Map.lookup pair paces.unread, ReadAncestry pair branch)
-               | (pair, branch) <- pairs
-               ]
-
--- | What the query of this list told at this time, or why it told nothing.
-listAnswered ::
-    UTCTime ->
-    PullList ->
-    QueryKey ->
-    Either Text PullsReply ->
-    Paces pair ->
-    Paces pair
-listAnswered now list key answer paces = case list of
-    OfRuns -> paces {limit, runs = told paces.runs}
-    OfItems -> paces {limit, items = told paces.items}
-  where
-    limit = limitAfter answer
-    told = pollAnswered now key answer
 
 -- | When the limit both lists share resets, if it is spent.
 limitToldBoth :: UTCTime -> Maybe UTCTime -> Paces pair -> Paces pair
