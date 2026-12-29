@@ -63,8 +63,7 @@ In this order, in few turns:
 
 1. Log the user's new words (What the run remembers).
 2. Act on every item in one turn, with the command its first line prints. It wins
-   over this file, but for an approval `with words` and a quiet agent you
-   already messaged (Quiet).
+   over this file, but for an approval `with words`.
 3. The user is needed: notify once.
 4. `chief seen <handle>` for each item you are about to show. Any other item not
    settled this turn: `chief take <handle>`.
@@ -178,12 +177,10 @@ Reply like: `K52 A`
   stopped and the way back it prints.
 - **Quiet:** read its last text with the command in the item. Find the cause, and
   send one message on how to go on. The item comes back: `chief seen <handle>`.
-  The 6 h item still comes. It counts from the last progress, not from your
-  message, so read that time in `chief acts`:
-  - No message since the last progress: send it.
-  - Sent less than 6 h ago: `chief take <handle>`.
-  - Sent 6 h ago or more: stop it without asking (`agents.md`), even when the item
-    says to show the user. Then tell the user, and archive it as Done or stopped says.
+  At the 6 h item, read in `chief acts` when you sent it:
+  - No message since the last progress: send one.
+  - Your first one since then is 6 h old: stop it without asking (`agents.md`).
+    Then tell the user, and archive it as Done or stopped says.
 - **A session gone:** do what its item prints. Several at once: `agents.md` first.
 - **Gone for 24 h:** `chief archive --dead` with `timeout: 600000`, also when the
   first count of a `dead` row in `chief open` is above 0. Tell the user in one line
@@ -250,7 +247,7 @@ not do it. Name it to the user.
 - These: your own proven answers. What a permission of the user's covers, a plan
   confirm included. A merge of a head
   the user did not approve. Closing an issue, an archive, and the stop of an agent
-  with no progress for 6 h since your message. An agent for a red main. The
+  6 h after your first message since its last progress. An agent for a red main. The
   references say when.
 - Unsure: ask the user. Away on a permission that covers it: get a second opinion
   as advice, then decide.

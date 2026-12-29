@@ -25,8 +25,7 @@ one that still goes on. It prints the text to send too.
 
 - Never stop one that waits for the user.
 - No progress for 6 h since your message: the user set this rule, so ask nobody.
-  Count from the time `chief acts` shows, not from the item. `SKILL.md`, Quiet,
-  says what to do before that.
+  Count from your first message since its last progress, as `chief acts` shows it.
 - The agent stops itself and shows up as stopped: archive it, unless its PR is open
   (`pull-requests.md`, Archive), and tell the user.
   It does not stop: show the user, with its session's name.
