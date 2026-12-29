@@ -21,7 +21,6 @@ import Facts.Review.Api (codeFenced, codeSpan, severityText)
 import Numeric.Natural (Natural)
 import Processes.Evals.Data.Derived.Outcome (Direction (..), Verdict (..))
 import Processes.Evals.Data.Derived.Review (
-    ReviewCase,
     ReviewFinding (..),
     ReviewTrial (..),
     ReviewedPair (..),
@@ -35,7 +34,7 @@ import Processes.Evals.Data.Derived.Review (
 import Processes.Evals.Data.Derived.Run (
     CaseCounts (..),
     CaseId (..),
-    Run (..),
+    Run,
     Tokens (..),
     trials,
  )
@@ -63,13 +62,23 @@ import Processes.Evals.Logic.ReviewRun (
  )
 import Processes.Evals.View.Report (comparison, ranOnText, reasonText)
 import Processes.Evals.View.ReviewTrial (unfinishedText)
+import Shared.MarkdownTable (table)
 import Shared.Show (controlsEscaped, counted, jsonText, onOneLine, utf8Bytes)
 import Shared.Stored.FilePath (pathText)
-import Shared.Stored.StepArtifact (shaText, shortSha)
+import Shared.Stored.StepArtifact (shaText)
 import Shared.Stored.Words (tshow)
 
 -- | The verdict with all it rests on, then each posted finding as a block of its own.
 data ReviewReport = ReviewReport {summary :: Text, findings :: [Text]}
+
+-- | One trial as the page names it, @<pair>/<side>/<trial>@. None came back of a lost one.
+data ShownTrial = ShownTrial
+    { place :: Text
+    , trial :: Text
+    , result :: Maybe TrialResult
+    , meaning :: ReviewFinding -> Text
+    -- ^ What a finding counts for on this side of its pair.
+    }
 
 {- | The report of the run in this folder, beside an earlier one if asked. The
 run is the one counted from these pairs.
@@ -84,45 +93,32 @@ reviewReport ::
 reviewReport folder meta run pairs earlier =
     ReviewReport
         { summary =
-            paragraphs $
+            foldMap (<> "\n\n") $
                 [ "# " <> verdictText (foldMap pairScore pairs)
-                , "The bar: at least "
-                    <> ofFull foundNeeded
-                    <> " bugs found, and at most "
-                    <> ofFull (fullSide - quietNeeded)
-                    <> " false alarms."
-                , madeWith meta run
+                , barText
+                , "Made with " <> madeWith meta <> "."
                 , usedText (foldMap usesOf pairs)
-                , pairTable pairs
+                , Text.stripEnd (pairTable pairs)
                 ]
-                    <> foldMap (againstText folder meta run) earlier
+                    <> foldMap (uncurry (besideText folder meta run)) earlier
                     <> [ "This eval shows large breaks only. A fall from 90% to 70% of bugs found\
-                         \ still passes the bar in about 3 of 4 runs, and beside another run it is\
-                         \ seen about 1 time in 3."
+                         \ still passes the bar in about 3 of 4 runs."
                        ]
-                    <> listed "Not finished, so counted against the review" unfinished
-                    <> listed "Not counted, so the run has no verdict" uncounted
+                    <> listed
+                        "Not finished, so counted against the review"
+                        (foldMap unfinishedLine shown)
+                    <> listed
+                        "Not as the eval asks, so the run has no verdict"
+                        (foldMap uncountedLines shown)
                     <> listed
                         "Went looking: an agent named this suite or the real repository, where the answers are"
-                        looked
+                        [code one.place | one <- shown, any (.use.wentLooking) one.result]
                     <> [if null findings then "No finding was posted." else "## Posted findings"]
         , findings
         }
   where
-    ofFull n = tshow n <> " of " <> tshow fullSide
-    named = foldMap namedTrials pairs
-    findings = foldMap (uncurry postedFindings) named
-    unfinished = [name <> ": " <> code (unfinishedText why) | (name, (_, _, Unfinished why)) <- named]
-    uncounted = [name <> ": " <> why | (name, (_, _, trial)) <- named, why <- uncountedWhy trial]
-    looked =
-        [ trialName pair.caseId side trial
-        | pair <- toList pairs
-        , (side, results) <- toList ((,) <$> sideNames <*> pair.results)
-        , (trial, _) <- sideTrials results
-        , result <- foldMap pure (lookup trial (resultsOf results))
-        , result.use.wentLooking
-        ]
-    resultsOf = foldMapWithKey (\key result -> [(key, result)])
+    shown = foldMap shownTrials pairs
+    findings = foldMap postedFindings shown
 
 -- | Everything, for the file in the run's folder.
 fullReport :: ReviewReport -> Text
@@ -137,12 +133,222 @@ runPage report
     | otherwise = report.summary <> fold shown <> leftOut
   where
     shown = map fst . takeWhile ((<= pageLimit) . snd) . zip report.findings $ ends
-    ends = drop 1 (scanl (+) (utf8Bytes report.summary + noteRoom) (map utf8Bytes report.findings))
+    ends =
+        drop
+            1
+            (scanl (+) (utf8Bytes report.summary + noteRoom) (map utf8Bytes report.findings))
     leftOut =
-        counted (length report.findings - length shown) "more finding is" "more findings are"
+        counted
+            (length report.findings - length shown)
+            "more finding is"
+            "more findings are"
             <> " in the full report, as this page has a size limit.\n"
     noteRoom = 200
 
 -- | In bytes. GitHub shows no job summary over 1 MiB.
 pageLimit :: Natural
 pageLimit = 1_000_000
+
+-- | The trials to run, as a GitHub matrix's list: a JSON object each.
+trialList :: NonEmpty CaseId -> Text
+trialList pairs =
+    jsonText (toJSON (foldMap ofPair pairs)) <> "\n"
+  where
+    ofPair (CaseId pair) =
+        [ object ["case" .= pair, "side" .= side, "trial" .= trial]
+        | side <- toList sideNames
+        , trial <- wantedTrials
+        ]
+
+-- * The verdict
+
+-- | One line, such as @FAIL: found 14 of 30 (9 unfinished), false alarms 3 of 30@.
+verdictText :: Sides SideScore -> Text
+verdictText score =
+    word
+        <> ": found "
+        <> foundText score.bug
+        <> ", false alarms "
+        <> alarmsText score.twin
+  where
+    word = case barVerdict score of
+        Pass -> "PASS"
+        Fail -> "FAIL"
+        NoVerdict -> "NO VERDICT"
+
+barText :: Text
+barText =
+    "The bar: at least "
+        <> ofFull foundNeeded
+        <> " bugs found, and at most "
+        <> ofFull (fullSide - quietNeeded)
+        <> " false alarms."
+  where
+    ofFull n = tshow n <> " of " <> tshow fullSide
+
+foundText, alarmsText :: SideScore -> Text
+foundText side = sharedText side side.counts.pass
+alarmsText side = sharedText side side.counts.fail
+
+-- | This many of the side's trials, and those that did not end as a trial should.
+sharedText :: SideScore -> Natural -> Text
+sharedText side n = tshow n <> " of " <> tshow (trials side.counts) <> aside
+  where
+    aside = case notes of
+        [] -> ""
+        _ : _ -> " (" <> Text.intercalate ", " notes <> ")"
+    notes =
+        [ tshow count <> " " <> what
+        | (count, what) <-
+            [(side.unfinished, "unfinished"), (side.counts.error, "not counted")]
+        , count > 0
+        ]
+
+madeWith :: ReviewMeta -> Text
+madeWith meta =
+    "harness commit "
+        <> code (shaText meta.madeFrom.mainCommit)
+        <> " on "
+        <> tshow meta.date
+        <> " (UTC), "
+        <> code (ranOnText meta.session.model meta.session.client)
+
+usedText :: [TrialUse] -> Text
+usedText uses =
+    "Tokens: "
+        <> tshow tokens.input
+        <> " input, of them "
+        <> tshow tokens.cacheRead
+        <> " read from the cache and "
+        <> tshow tokens.cacheWrite
+        <> " written to it, and "
+        <> tshow tokens.output
+        <> " output. Cost: $"
+        <> Text.pack (formatScientific Fixed (Just 2) (sum (map (.cost) uses)))
+        <> " by the client's own sum, up to double at peak."
+  where
+    tokens = foldMap (.tokens) uses
+
+pairTable :: NonEmpty ReviewedPair -> Text
+pairTable = table ["Pair", "Bug found", "False alarms", "Note"] . map row . toList
+  where
+    row pair =
+        let score = pairScore pair
+            CaseId name = pair.caseId
+         in [code name, foundText score.bug, alarmsText score.twin, note score.bug]
+    -- An unfinished trial has no findings to read.
+    note bug
+        | bug.counts.pass == 0 && bug.counts.fail > bug.unfinished =
+            "read its findings: the words may be wrong"
+        | otherwise = ""
+
+-- * Beside an earlier run
+
+besideText :: FilePath -> ReviewMeta -> Run -> ReviewMeta -> Run -> [Text]
+besideText folder meta now earlierMeta before =
+    [ "## Beside an earlier run"
+    , "Earlier: " <> madeWith earlierMeta <> ".\n\nThis run: " <> madeWith meta <> "."
+    ]
+        <> [ "**Warning: the two runs are of different days.** A model can change and keep its name,\
+             \ so a difference may not come from the harness."
+           | meta.date /= earlierMeta.date
+           ]
+        <> toList
+            (sideText <$> sideNames <*> Sides {bug = "Bugs found", twin = "Twins left quiet"})
+        <> [ "\"No change seen\" is no proof that nothing broke: beside another run, a fall from 90%\
+             \ to 70% of bugs found is seen about 1 time in 3."
+           ]
+  where
+    sideText side title =
+        title <> ": " <> case comparable (Just (ofSide side before)) (ofSide side now) of
+            Left reason -> "not compared: " <> code (reasonText "the earlier run" reason) <> "."
+            Right both ->
+                changeText (verdict both)
+                    <> "\n\n"
+                    <> codeFenced
+                        ( controlsEscaped
+                            (Text.unlines (comparison folder (ofSide side now) (ofSide side before)))
+                        )
+    changeText = \case
+        NoneSeen -> "no change seen."
+        Changed Worse -> "**significantly worse** than the earlier run."
+        Changed Better -> "significantly better than the earlier run."
+
+-- * The trials
+
+shownTrials :: ReviewedPair -> [ShownTrial]
+shownTrials pair = fold (ofSide' <$> sideNames <*> meanings <*> pair.results)
+  where
+    CaseId name = pair.caseId
+    ofSide' side meaning results =
+        [ ShownTrial
+            { place = Text.intercalate "/" [name, side, trial]
+            , trial
+            , result
+            , meaning
+            }
+        | (trial, result) <- sideTrials results
+        ]
+    meanings =
+        Sides
+            { bug = counts (isHit pair.answer) "a hit"
+            , twin = counts (const True) "a false alarm"
+            }
+    counts applies what finding = case blocks finding of
+        Left _ -> "cannot be graded"
+        Right True | applies finding -> what
+        Right _ -> "not counted"
+
+unfinishedLine :: ShownTrial -> [Text]
+unfinishedLine shown =
+    [ code shown.place <> ": " <> code (unfinishedText why)
+    | Just (Unfinished why) <- [(.trial) <$> shown.result]
+    ]
+
+uncountedLines :: ShownTrial -> [Text]
+uncountedLines shown = map ((code shown.place <> ": ") <>) (unasked <> ungraded)
+  where
+    unasked =
+        ["not one of the trials the eval asks for" | shown.trial `notElem` wantedTrials]
+    ungraded = case maybe Lost (.trial) shown.result of
+        Lost -> ["lost, it left no result"]
+        Unfinished _ -> []
+        Finished found ->
+            [ "a word in its report is unknown: " <> code word
+            | Left (UnknownReportWord word) <- map blocks found
+            ]
+
+-- | A block for each finding of the trial that the review posts. One with an unknown placement may be posted.
+postedFindings :: ShownTrial -> [Text]
+postedFindings shown = case (.trial) <$> shown.result of
+    Just (Finished found) -> map block (filter (either (const True) isPosted . (.placement)) found)
+    Just (Unfinished _) -> []
+    Just Lost -> []
+    Nothing -> []
+  where
+    block finding =
+        Text.intercalate
+            ", "
+            [ code shown.place
+            , code (word severityText finding.severity)
+            , code (word placementText finding.placement)
+            , code (pathText finding.path)
+            , shown.meaning finding
+            ]
+            <> ":\n\n"
+            <> codeFenced
+                ( controlsEscaped
+                    (Text.intercalate "\n\n" (finding.title : foldMap pure finding.why))
+                )
+            <> "\n\n"
+    word known = either (\(UnknownReportWord unknown) -> unknown) known
+
+-- * Markdown
+
+listed :: Text -> [Text] -> [Text]
+listed title = \case
+    [] -> []
+    items -> ["## " <> title, Text.intercalate "\n" (map ("- " <>) items)]
+
+code :: Text -> Text
+code = codeSpan . controlsEscaped . onOneLine

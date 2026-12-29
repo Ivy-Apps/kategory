@@ -57,13 +57,16 @@ reviewRun suite meta pairs =
     countsOf (CaseId pair) side score = (CaseId (pair <> "/" <> side), score.counts)
 
 pairScore :: ReviewedPair -> Sides SideScore
-pairScore pair = scorePair pair.answer (map snd . sideTrials <$> pair.results)
+pairScore pair =
+    scorePair
+        pair.answer
+        (map (maybe Lost (.trial) . snd) . sideTrials <$> pair.results)
 
--- | A side's trials by name: each one the eval asks for, lost or not, and any other that is there.
-sideTrials :: Map Text TrialResult -> [(Text, ReviewTrial)]
-sideTrials results = Map.toList (Map.map (.trial) results <> asked)
+-- | A side's trials by name: each one the eval asks for, with none for a lost one, and any other that is there.
+sideTrials :: Map Text TrialResult -> [(Text, Maybe TrialResult)]
+sideTrials results = Map.toList (Map.map Just results <> asked)
   where
-    asked = Map.fromList [(trial, Lost) | trial <- wantedTrials]
+    asked = Map.fromList [(trial, Nothing) | trial <- wantedTrials]
 
 -- | The names of a side's trials in a full run.
 wantedTrials :: [Text]

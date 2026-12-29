@@ -87,6 +87,7 @@ library shared
     Shared.Json
     Shared.Layout
     Shared.List
+    Shared.MarkdownTable
     Shared.Repaired
     Shared.ShellCommand
     Shared.Show
@@ -3095,6 +3096,7 @@ executable harness-eval
   main-is:        Main.hs
   build-depends:
     , bytestring
+    , containers
     , directory
     , filepath
     , kategory:processes-evals
