@@ -4,6 +4,7 @@ module Facts.Notes.Testlib.NotesGen (
     genMovables,
     genNoteEvent,
     genRetierOf,
+    genSeq,
 ) where
 
 import Data.List.NonEmpty (nonEmpty)

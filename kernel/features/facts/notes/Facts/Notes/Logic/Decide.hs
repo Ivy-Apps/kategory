@@ -41,11 +41,11 @@ decide movableAt inForce = \case
     StopgapSet {} -> Right ()
     StopgapUnset _ _ -> Right ()
   where
-    others = besidesMode notes.instructions
+    others = besidesMode inForce
     replaceable = \case
-        AutonomousInstruction -> notes.instructions
+        AutonomousInstruction -> inForce
         -- What turns the mode off: the user's rule in its place.
-        RuleInstruction -> notes.instructions
+        RuleInstruction -> inForce
         GoalInstruction -> others
         ScopeInstruction -> others
         PermissionInstruction -> others
