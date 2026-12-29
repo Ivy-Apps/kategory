@@ -101,9 +101,9 @@ spec = describe "an in-flight log, as stored" $ do
     -}
     tenXLog <- runIO (stored "10x-inflight")
     it
-        "replays a log from before the roadmap to an empty one, the autonomous mode off" $
-        let (_, state) = replayed tenXGraph tenXLog
-         in (state.roadmap, autonomousNow state) `shouldBe` (emptyRoadmap, Nothing)
+        "replays a log from before the roadmap to an empty one, the autonomous mode off"
+        $ let (_, state) = replayed tenXGraph tenXLog
+           in (state.roadmap, autonomousNow state) `shouldBe` (emptyRoadmap, Nothing)
     {- Written before verdicts were keyed by requirement id: an engineer run
     at its second fix, its two picks at version 1, each judging the
     requirements by their text, the same row and one not met in both.

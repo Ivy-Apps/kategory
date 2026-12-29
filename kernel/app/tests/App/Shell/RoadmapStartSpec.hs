@@ -198,20 +198,21 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
                             ]
 
     it
-        "has a fresh 10x lead take over a finished PR that conflicts with main, on its branch" $ \world -> do
-        tenXConflicts world
+        "has a fresh 10x lead take over a finished PR that conflicts with main, on its branch"
+        $ \world -> do
+            tenXConflicts world
 
-        ran <- state world (starting "log")
+            ran <- state world (starting "log")
 
-        shouldSucceedCleanly ran
-        (printed "worktree" ran, branchOfStart ran)
-            `shouldBe` (Just logTop, Just "epic-log")
-        take 1 (promptOf ran) `shouldBe` ["/10x-engineer Base: main"]
-        take 2 (drop 1 (promptOf ran))
-            `shouldBe` [ pullsFirst "epic-log"
-                       , "This item was started before. Why again: the PR conflicted with main."
-                       ]
-        mergedInto logBranch <$> trackerNow world `shouldReturn` [newMain]
+            shouldSucceedCleanly ran
+            (printed "worktree" ran, branchOfStart ran)
+                `shouldBe` (Just logTop, Just "epic-log")
+            take 1 (promptOf ran) `shouldBe` ["/10x-engineer Base: main"]
+            take 2 (drop 1 (promptOf ran))
+                `shouldBe` [ pullsFirst "epic-log"
+                           , "This item was started before. Why again: the PR conflicted with main."
+                           ]
+            mergedInto logBranch <$> trackerNow world `shouldReturn` [newMain]
 
     it "tells and logs a repaired item name, its stdout still the start alone" $ \world -> do
         drafted world "lower" "engineer" lowerBranch
