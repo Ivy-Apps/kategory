@@ -2,6 +2,7 @@ module Processes.Handover.View.LoadSpec (spec) where
 
 import Engine.Graph.Flow (AgentRole (..))
 import Facts.Notes.Api (Instruction (..), InstructionKind (RuleInstruction))
+import Processes.Handover.Data.Derived.Packet
 import Processes.Handover.View.Load
 import Shared.Stored.Artifact (
     FileArtifact (..),

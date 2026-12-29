@@ -408,6 +408,13 @@ spec = describe "Run.Fold" $ do
         it "refuses a decision on a finding the review never raised" $
             reviewed [OfReview (FindingTriaged fid (Review.Kept Review.Minor Review.Other))]
                 `shouldBe` Left (ReviewRefused (Log.UnknownFinding fid))
+        it "refuses a drop of a locked reviewer" $
+            let slot = Slot (Review.LaneId Review.RegressionsLane) WholeDiff
+             in reviewed
+                    [ OfReview (ReviewerPlanted (wholeDiff Review.regressions))
+                    , OfReview (ReviewerDropped slot)
+                    ]
+                    `shouldBe` Left (ReviewerRefused (Reviewer.KeptLocked slot))
         it "refuses another finding under a raised finding's id" $
             reviewed
                 [raised, raisedAt (Review.atLine (Review.path "src/Main.hs") (Review.line 3))]

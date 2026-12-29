@@ -3,18 +3,12 @@ span a run holds, each with its tier and its estimated cost in tokens, and the
 rules that read them: what is BIG and which span is still useful. Pure, so the
 same log gives the same index; "App.Resume" prints it.
 -}
-module Processes.Handover.View.Packet (
-    Item (..),
-    Cost (..),
-    Digest (..),
-    Freshness (..),
+module Processes.Handover.Logic.Packet (
     cost,
     textCost,
     fileCost,
-    costTokens,
     bigCutoff,
     big,
-    tokensText,
     spanTier,
     index,
     coreTokens,
@@ -30,13 +24,18 @@ import Data.Text (Text)
 import Engine.Run.Stored.Span (SpanStart (..), closingText)
 import Facts.Notes.Api (Instruction (..), NoteEvent (..))
 import Numeric.Natural (Natural)
-import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Processes.Handover.View.Load (
+import Processes.Handover.Data.Derived.Packet (
+    Cost (..),
+    Digest (..),
+    Freshness (..),
+    Item (..),
     ItemRef (..),
     Note (..),
     Span (..),
+    costTokens,
     itemSeq,
  )
+import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Run.Event (Envelope (..), Event (..), artifactsOf, lastEnd, spansOf)
 import Shared.List (lastMaybe)
 import Shared.Show (utf8Bytes)
@@ -51,29 +50,6 @@ import Shared.Stored.Artifact (
 import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Tier (Tier (..))
-import Shared.Stored.Words (tshow)
-
--- | One thing a fresh agent may load: its tier, its cost and its digests.
-data Item = Item
-    { ref :: ItemRef
-    , tier :: Tier
-    , cost :: Cost
-    , digests :: [Digest]
-    -- ^ The digests listed under it, newest first.
-    }
-    deriving stock (Eq, Show)
-
--- | What an item costs to load: a URL has no bytes the run kept.
-data Cost = Sized Tokens | Unsized
-    deriving stock (Eq, Show)
-
--- | A digest of an item: its newest snapshot, by seq, and whether its source moved on.
-data Digest = Digest {seq :: Natural, file :: FileArtifact, freshness :: Freshness}
-    deriving stock (Eq, Show)
-
--- | 'Stale': the source's path has a snapshot newer than the one the digest derives from.
-data Freshness = Fresh | Stale
-    deriving stock (Eq, Show)
 
 {- | Every item of the run's kept lines (voided ones out), by tier, then by
 seq. A note's, an artifact's and an instruction's tier is the fold's
@@ -215,12 +191,6 @@ textCost = cost . utf8Bytes
 fileCost :: FileArtifact -> Tokens
 fileCost file = cost file.ref.size.bytes
 
--- | An item's tokens, none for an unsized one.
-costTokens :: Cost -> Natural
-costTokens = \case
-    Sized tokens -> tokens.tokenCount
-    Unsized -> 0
-
 {- | Over this an item is BIG: a fixed cutoff, never the room left, so the
 same log prints the same packet. A first guess, to tune after a real resume.
 -}
@@ -229,14 +199,6 @@ bigCutoff = Tokens 10000
 
 big :: Tokens -> Bool
 big tokens = tokens > bigCutoff
-
--- | Tokens as the packet prints them: @~850@, @~1.4k@ below 10k, @~18k@ from it, rounded down.
-tokensText :: Tokens -> Text
-tokensText (Tokens n)
-    | n < 1000 = "~" <> tshow n
-    | n < 10000 =
-        "~" <> tshow (n `div` 1000) <> "." <> tshow ((n `div` 100) `mod` 10) <> "k"
-    | otherwise = "~" <> tshow (n `div` 1000) <> "k"
 
 {- | The label that marks an artifact a digest of the one it is @--from@: a
 summary (@prov:wasDerivedFrom@ a different path, see 'digestsOf'), never a hash.

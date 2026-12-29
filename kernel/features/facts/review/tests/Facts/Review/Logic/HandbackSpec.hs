@@ -34,6 +34,7 @@ import Facts.Review.Data.Stored.Verification (
     Reach (..),
     Verification (..),
  )
+import Facts.Review.Logic.Decide (quoteRefusal)
 import Facts.Review.Logic.Handback (
     BlockError (..),
     ExposureRead (..),
@@ -58,7 +59,6 @@ import Facts.Review.Logic.Handback (
     renderVerdictLine,
     verdictRepairs,
  )
-import Facts.Review.Logic.Verification (quoteRefusal)
 import Facts.Review.Testlib.FindingGen (
     genEvidence,
     genFinding,

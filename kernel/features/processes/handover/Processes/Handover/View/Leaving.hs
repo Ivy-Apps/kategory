@@ -18,7 +18,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.SelfResume (Tokens)
-import Processes.Handover.View.Packet (tokensText)
+import Processes.Handover.View.Context (tokensText)
 import Processes.Handover.View.Page (Bytes (..), pageLimit)
 import Shared.Show (counted, utf8Bytes)
 import Shared.Stored.Id (RunId, runIdText)

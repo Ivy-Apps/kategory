@@ -10,7 +10,7 @@ as it was then.
 
 Each kernel fact is one function of the 'Input', in the order 'kernelFacts'
 lists: a new one is one more entry there. The items and their costs are
-"Processes.Handover.View.Packet"'s index.
+"Processes.Handover.Logic.Packet"'s index.
 -}
 module App.Resume (
     Input (..),
@@ -480,7 +480,7 @@ spaced = \case
 itemsOf :: Input -> [Item]
 itemsOf input = apartFromFacts input.state (indexOf input)
 
-{- | Every item of the run, tiered ("Processes.Handover.View.Packet"), the
+{- | Every item of the run, tiered ("Processes.Handover.Logic.Packet"), the
 instructions the facts print among them. A core file that repeats the goal
 costs nothing: the packet prints its text once.
 -}
