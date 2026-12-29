@@ -535,7 +535,8 @@ tallyOf beforeDrain event =
 
 {- | Why the run holds its lead's spawn ('spawnRefusal'): the lead drains or
 handed over, or 'maxChildLeads' are at work. The spawn hook alone finds the
-other refusals, and tells them itself ('unadmittedText').
+other refusals, and tells them itself: the ready list's by 'unadmittedText',
+a verifier's off its brief as it is found ("App.Shell"'s @spawnLogged@).
 -}
 data Held = HeldByDrain | HeldAtCap
     deriving stock (Eq, Show)

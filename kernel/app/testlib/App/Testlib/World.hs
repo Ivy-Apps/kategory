@@ -81,6 +81,7 @@ module App.Testlib.World (
     implementing,
     reportedBy,
     reviewerHandsBack,
+    reviewersHandBackClean,
     researched,
     researchedLoops,
     childJudged,
@@ -1188,6 +1189,18 @@ reviewerHandsBack world agent reviewer report = do
         world
         "handback"
         (handedBackBy (reviewerRole reviewer) agent report)
+
+{- | Each reviewer these @state tasks@ lines plant spawned and handing back
+clean, each by its hook, as a strict run takes them.
+-}
+reviewersHandBackClean :: IORef World -> [Text] -> IO ()
+reviewersHandBackClean world tasks =
+    for_ (plantedReviewers tasks) $ \reviewer ->
+        reviewerHandsBack
+            world
+            ("of-" <> reviewer)
+            reviewer
+            (cleanHandback tasks reviewer)
 
 -- | A researcher of this role and agent id spawned and handing back this report, each by its hook.
 researched :: IORef World -> Text -> Text -> Text -> IO ()

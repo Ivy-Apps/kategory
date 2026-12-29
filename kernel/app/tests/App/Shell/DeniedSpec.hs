@@ -7,7 +7,6 @@ import App.Testlib.World
 import Data.Aeson (Value (Null, String), object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as LBS
-import Data.Foldable (for_)
 import Data.IORef (IORef)
 import Data.List.NonEmpty (nonEmpty)
 import Data.Maybe (isJust)
@@ -199,13 +198,7 @@ reviewFinished :: IORef World -> IO ()
 reviewFinished world = do
     addRequirements world
     succeeds world ["record", "review_plan.done", "code", "R1,R2"]
-    tasks <- called world ["tasks"]
-    for_ (plantedReviewers tasks) $ \reviewer ->
-        reviewerHandsBack
-            world
-            ("of-" <> reviewer)
-            reviewer
-            (cleanHandback tasks reviewer)
+    reviewersHandBackClean world =<< called world ["tasks"]
     succeeds world (["record", "triage.done"] <> bothMet)
     succeeds world ["record", "handback.done"]
 
