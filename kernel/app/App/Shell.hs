@@ -188,9 +188,8 @@ import Effectful.Error.Static (
  )
 import Effectful.Exception (Handler (..), catches, throwIO, try, tryJust)
 import Engine.Graph.Flow (AgentRole (..), ScopePath, roleText)
-import Engine.Graph.Graph (Node (..), OpenGraph (..), Place (..), atStepOf)
+import Engine.Graph.Graph (Node (..), OpenGraph (..), Place (..))
 import Engine.Graph.Step (
-    EventName,
     SomeOutcome (..),
     StateName,
     stateNameText,
@@ -243,7 +242,6 @@ import Engine.Store.Effects.Log (Position)
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Engine.Store.Path (stateHome)
 import Engine.Store.Query (boundsAt)
-import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Gaps.Api (
     Evidence (..),
     GapDraft (..),
@@ -261,7 +259,6 @@ import Facts.Notes.Api (
     InstructionKind (GoalInstruction),
     NoteEvent (..),
  )
-import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Questions.Api (
     Above (ParentRun),
     Asker (..),
@@ -275,9 +272,8 @@ import Facts.Questions.Api (
     kindName,
  )
 import Facts.Questions.Api qualified as Ask
-import Facts.Questions.Api qualified as Event (Proof (..), QuestionEvent (..))
+import Facts.Questions.Api qualified as Event (Proof (..))
 import Facts.Requirements.Api (RequirementEvent (..), Requirements)
-import Facts.Requirements.Api qualified as Event (RequirementEvent (..))
 import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
     ConcernId,
@@ -299,9 +295,7 @@ import Facts.Review.Api (
     slotText,
  )
 import Facts.Review.Api qualified as Adr
-import Facts.Review.Api qualified as Cause
 import Facts.Review.Api qualified as DiffLines
-import Facts.Review.Api qualified as Event (ReviewEvent (..))
 import Facts.Review.Api qualified as Finding
 import Facts.Review.Api qualified as Gather
 import Facts.Review.Api qualified as Review
@@ -549,20 +543,18 @@ import Processes.Poster.Workflows.GitHub (
     reviewsPath,
  )
 import Processes.Poster.Workflows.Step qualified as Step
+import Processes.Steps.Api qualified as Steps
 import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (
     failedHandback,
-    ownersDone,
     relayForm,
     reopenInit,
     resumeInit,
-    reviewPlanDone,
     reviveForm,
  )
 import Run.Commands qualified as Commands
-import Run.Edits qualified as Edits
 import Run.Event (
     Envelope (..),
     Event (..),
@@ -3827,9 +3819,7 @@ verifierTold state ahead message = case ahead of
 
 -- | The requirements the run's review is checked against, where it keeps them.
 reviewRequirements :: RequirementsAt ParentReview -> RunState -> Requirements
-reviewRequirements at state = case at of
-    OwnLog -> state.requirements
-    ParentLog parent -> parent.requirements
+reviewRequirements = Steps.reviewRequirements . fmap (.requirements)
 
 {- | The run's requirements file: a child review's opens with its parent's
 scope, then a blank line, when the parent has one.
@@ -4065,7 +4055,7 @@ notLinked ::
     GapCluster.Links -> EventRef -> Gap.StatusChange -> Either Unplanned ()
 notLinked named gap change =
     for_ (GapCluster.linkedTo named gap) $ \_ ->
-        Left . Refusing . FoldRefused $
+        Left . Refusing . StepRefused . Steps.ByFold $
             State.GapLinked gap (GapCluster.rootOf named gap) change
 
 {- | Every gap of this run and the runs beside it, each replayed leniently,
@@ -4167,7 +4157,10 @@ inRunWith lock replaying ref plan unknown fix = do
     noSuchLine =
         Failure
             BadInput
-            ((refusalCode (FoldRefused unknown)).codeText <> " " <> eventRefText ref)
+            ( (refusalCode (StepRefused (Steps.ByFold unknown))).codeText
+                <> " "
+                <> eventRefText ref
+            )
             "no such run in the run store"
             (pure fix)
 
@@ -7993,7 +7986,7 @@ raisedFrom flow review cid input = do
     findings <- Bifunctor.first (Told . unreadable) (findingBlocks diffPaths input)
     raises <-
         Bifunctor.first
-            (Refusing . FoldRefused . State.ReviewRefused)
+            (Refusing . StepRefused . Steps.ByFold . State.ReviewRefused)
             (ReviewLog.raiseFrom cid findings review)
     Right (Plan (foldMap logged raises) (const recorded))
   where
@@ -8013,144 +8006,6 @@ raisedFrom flow review cid input = do
                     finding.location
                 )
     diffPaths = Set.fromList (map (.path) (ReviewLog.diffFiles review))
-
-{- | Why a @review_plan.done@ planting these reviewers is refused: its plan
-of shards breaks a law ('ReviewLog.planHolds'), a review with no parent
-has no live requirement to judge, its plants leave more live reviewers
-than the cap at the run's Fuel, or a skeptic's cause has no reviewer to
-answer for it among the slots planted so far and these plants.
--}
-planRefusal ::
-    RequirementsAt a -> RunState -> Fold.Plants -> Maybe CommandRefusal
-planRefusal reviewing state plants = case ReviewLog.planHolds state.review of
-    Left broken -> Just (FoldRefused (State.ReviewRefused broken))
-    Right ()
-        | OwnLog <- reviewing
-        , null (Requirement.live state.requirements) ->
-            Just NoRequirement
-        | otherwise ->
-            ( (`ReviewersPastCap` plants.shardsFit)
-                <$> Reviewer.pastCap
-                    (State.fuelOf state)
-                    (Edits.slotEdits plants.events)
-                    state.reviewers
-            )
-                <|> unownedAt reviewPlanDone state planted
-  where
-    planted =
-        Set.fromList
-            ( Reviewer.liveSlots state.reviewers
-                <> [Review.placedSlot placed | OfReview (ReviewerPlanted placed) <- plants.events]
-            )
-
-{- | Why a pr-review's @owners.done@ is refused: a skeptic's cause, listed
-at the risk notes after the plan, has no owner among the slots the plan
-planted.
--}
-ownersRefusal :: RunState -> Event -> Maybe CommandRefusal
-ownersRefusal state = \case
-    Took scope took
-        | Event.tookEvent scope took == ownersDone ->
-            unownedAt ownersDone state (Set.fromList (Reviewer.liveSlots state.reviewers))
-        | otherwise -> Nothing
-    OfEngine Event.Started {} -> Nothing
-    OfEngine Event.Extended {} -> Nothing
-    OfGap Event.Gapped {} -> Nothing
-    OfEngine Event.Stopped {} -> Nothing
-    OfEngine Event.Reopened {} -> Nothing
-    OfEngine Event.Overridden {} -> Nothing
-    OfEngine Event.Refused {} -> Nothing
-    OfQuestion Event.Asked {} -> Nothing
-    OfQuestion Event.RetaggedSecurity {} -> Nothing
-    OfQuestion Event.RuledOn {} -> Nothing
-    OfQuestion Event.Forwarded {} -> Nothing
-    OfQuestion Event.Answered {} -> Nothing
-    OfQuestion Event.QuestionParked {} -> Nothing
-    OfWorkgraph Event.Spawning {} -> Nothing
-    OfWorkgraph Event.Spawned {} -> Nothing
-    OfWorkgraph Event.Resumed {} -> Nothing
-    OfWorkgraph Event.Gone {} -> Nothing
-    OfWorkgraph Event.HandedBack {} -> Nothing
-    OfWorkgraph Event.TaskMoved {} -> Nothing
-    OfWorkgraph Event.Held {} -> Nothing
-    OfWorkgraph Event.ActedOn {} -> Nothing
-    OfWorkgraph Event.TaskAdded {} -> Nothing
-    OfWorkgraph Event.TaskChanged {} -> Nothing
-    OfWorkgraph Event.TaskDropped {} -> Nothing
-    OfEngine Event.Restarted {} -> Nothing
-    OfEngine Event.WorkerHandedBack {} -> Nothing
-    OfEngine Event.AgentEnded {} -> Nothing
-    OfEngine Event.Voided {} -> Nothing
-    OfEngine Event.WorktreeMoved {} -> Nothing
-    OfNote Event.ArtifactLogged {} -> Nothing
-    OfNote Event.Noted {} -> Nothing
-    OfNote Event.Retiered {} -> Nothing
-    Event.HandedOver {} -> Nothing
-    OfEngine Event.SessionStarted {} -> Nothing
-    OfGap Event.GapMoved {} -> Nothing
-    OfGap Event.GapSourced {} -> Nothing
-    OfGap Event.GapSame {} -> Nothing
-    OfEngine Event.SpanStarted {} -> Nothing
-    OfEngine Event.SpanEnded {} -> Nothing
-    OfEngine Event.SpanBound {} -> Nothing
-    OfWorkgraph Event.EpicMoved {} -> Nothing
-    OfWorkgraph Event.TaskHead {} -> Nothing
-    OfWorkgraph Event.TaskBaseChanged {} -> Nothing
-    OfNote Event.Instructed {} -> Nothing
-    OfEngine Event.Launched {} -> Nothing
-    OfQuestion Event.UserNeeded {} -> Nothing
-    OfQuestion Event.UserNeededDone {} -> Nothing
-    OfNote Event.StopgapSet {} -> Nothing
-    OfNote Event.StopgapUnset {} -> Nothing
-    OfWorkgraph Event.SliceAdded {} -> Nothing
-    OfWorkgraph Event.SliceChanged {} -> Nothing
-    OfWorkgraph Event.SliceDropped {} -> Nothing
-    OfWorkgraph Event.SliceMoved {} -> Nothing
-    OfRequirement Event.RequirementAdded {} -> Nothing
-    OfRequirement Event.RequirementChanged {} -> Nothing
-    OfRequirement Event.RequirementDropped {} -> Nothing
-    OfFeedback Event.FedBack {} -> Nothing
-    OfReview Event.ReviewerMoved {} -> Nothing
-    OfReview Event.ReviewerPlanted {} -> Nothing
-    OfReview Event.ReviewerDropped {} -> Nothing
-    OfReview Event.ReviewGathered {} -> Nothing
-    OfReview Event.CausesListed {} -> Nothing
-    OfReview Event.CauseOwned {} -> Nothing
-    OfReview Event.ShardPlanned {} -> Nothing
-    OfReview Event.ShardDropped {} -> Nothing
-    OfReview Event.FileDeferred {} -> Nothing
-    OfReview Event.FileReviewed {} -> Nothing
-    OfReview Event.ConcernDropped {} -> Nothing
-    OfReview Event.FindingRaised {} -> Nothing
-    OfReview Event.FindingTriaged {} -> Nothing
-    OfReview Event.FindingVerified {} -> Nothing
-    OfReview Event.VerifierPlanted {} -> Nothing
-    OfReview Event.VerifiersPastCap {} -> Nothing
-    OfReview Event.RequirementJudged {} -> Nothing
-    Event.Observed {} -> Nothing
-    Event.SelfResumed {} -> Nothing
-    Event.Chief {} -> Nothing
-
-{- | The causes the step's end @done@ leaves with no owner among @planted@,
-and each planted slot on a lane they name, with the shards it reads.
--}
-unownedAt :: EventName -> RunState -> Set Review.Slot -> Maybe CommandRefusal
-unownedAt done state planted =
-    (\unowned -> UnownedCauses done unowned (sameLane unowned))
-        <$> nonEmpty
-            ( Cause.unownedCauses
-                (Cause.causes state.review.causes)
-                state.review.owners
-                planted
-            )
-  where
-    -- Descending, as 'ReviewLog.shardOrder' lists the shards.
-    sameLane unowned =
-        [ (slot, fmap (.id) <$> ReviewLog.slotShards state.review slot)
-        | slot <- Set.toDescList planted
-        , Just on <- [Cause.laneSlot slot]
-        , on.lane `elem` [owner.lane | Cause.NotPlanted _ owner <- toList unowned]
-        ]
 
 -- | A slice's move as @state slice@ spells it, its version after a spawn.
 sliceMoveText :: SliceMove -> Text
@@ -8189,11 +8044,13 @@ planOf steps reads' locked@(LockedRun _ run) = \case
     -- In this order: the first that refuses is told, and a refusal comes before a goal that holds.
     Record recording
         | Just refusal <-
-            triageRefused reviewed (linesAtHead reads'.wordsRead) state recording ->
-            Left (Refusing refusal)
+            uncurry (Steps.triageRefused reviewed (linesAtHead reads'.wordsRead) state)
+                =<< triageOf recording ->
+            Left (Refusing (StepRefused refusal))
         | Just failure <- parentsEdit reads'.reviewing recording -> Left (Told failure)
-        | Just refusal <- outsidePlanStep reads'.absent state recording ->
-            Left (Refusing refusal)
+        | Just refusal <-
+            Steps.outsidePlanStep reads'.absent state =<< plainEvent recording ->
+            Left (Refusing (StepRefused refusal))
         | Just plan <- recordedAlready state recording -> Right plan
         | otherwise -> recordPlan reads' locked recording
     NoteOn topic text labels tier ->
@@ -8235,7 +8092,7 @@ planOf steps reads' locked@(LockedRun _ run) = \case
 
 -- | The plan of a recording: its event, with the lines logged around it, or why the run takes none.
 recordPlan :: CommandReads -> LockedRun -> Recording -> Either Unplanned Plan
-recordPlan reads' locked@(LockedRun stamp run) recording = do
+recordPlan reads' (LockedRun stamp run) recording = do
     traverse_ (Left . Refusing . UnknownEvent) reads'.unstored
     event <-
         unlogged
@@ -8249,12 +8106,11 @@ recordPlan reads' locked@(LockedRun stamp run) recording = do
                 n
                 recording
             )
-    eventTaken reads'.reviewing locked n event
-    let plants = Fold.plantedBy g state n event
-        verifying = Fold.verifiersBy state n (foldMap fst (triageOf recording)) event
-    -- The plan's laws and cap are the command's: the fold takes any plan, so every log replays.
-    traverse_ (Left . Refusing) (planRefusal reads'.reviewing state =<< plants)
-    traverse_ (Left . Refusing) (ownersRefusal state event)
+    unlogged (heldInHandover strict (Relay.modeOf stamp.session kept) event)
+    plants <-
+        Bifunctor.first (Refusing . StepRefused) $
+            Steps.checked g strict kept ((.requirements) <$> reads'.reviewing) state n event
+    let verifying = Fold.verifiersBy state n (foldMap fst (triageOf recording)) event
     {- The file registered first, then the reviewers the outcome plants,
     then the outcome that names the file: the reviewers' await it leads
     to finds them, or it would pass at once. Only @review_plan.done@
@@ -8281,6 +8137,7 @@ recordPlan reads' locked@(LockedRun stamp run) recording = do
   where
     g = run.g
     state = run.state
+    strict = strictness state.start
     kept = keptLines run
     (registered, unread) = fileRead recording (namedFile reads'.wordsRead)
     -- The event's seq: the next, after the file's registration.
@@ -8292,50 +8149,6 @@ recordPlan reads' locked@(LockedRun stamp run) recording = do
             draft.source
             (snd (placeOf state.start kept))
             reads'.roots
-
-{- | Whether the run takes the event a recording appends at seq @n@, by the
-checks a command makes before the fold's own. The first that refuses is told.
--}
-eventTaken ::
-    RequirementsAt ParentReview ->
-    LockedRun ->
-    Natural ->
-    Event ->
-    Either Unplanned ()
-eventTaken reviewing (LockedRun stamp run) n event = do
-    unlogged (heldInHandover strict (Relay.modeOf stamp.session kept) event)
-    Bifunctor.first Refusing $ do
-        -- A strict review plans on research: a loop's enough waits for a READY researcher with facts.
-        case strict of
-            Strict -> traverse_ (Left . UnreadyResearch) (Fold.unreadyResearch kept event)
-            Lenient -> Right ()
-        -- A review's gather that spent its misses spawns no researcher again: the run stops.
-        traverse_ (Left . ResearchSpent) (Fold.spentResearch kept event)
-        byFold (Fold.skipRefused run.g state n event)
-        byFold (Fold.reviewerRefused state event)
-        -- The fold checks a run's own requirements as it appends; a parent's, the shell here.
-        case reviewing of
-            OwnLog -> Right ()
-            ParentLog parent -> byFold (Fold.reviewHolds parent.requirements n event)
-        traverse_ (Left . SliceJobFixed) (Fold.jobChanged state event)
-        -- The groups' cap is the command's: the fold takes any count, so a log under a looser cap replays.
-        byFold (Fold.groupsWithinCap reviewed state n event)
-        {- Only a pick the fold takes: the fold refuses, and logs, one
-        lacking a verdict. -}
-        case ( Fold.reviewHolds reviewed n event
-             , Fold.unmetWithReReviewLeft run.g state event
-             , Fold.fixSlicing run.g state event
-             ) of
-            (Right (), rid : more, _) -> Left (ReReviewLeft (rid :| more))
-            (Right (), [], Just unfit) -> Left (FixSliceRefused unfit)
-            (Right (), [], Nothing) -> Right ()
-            (Left _, _, _) -> Right ()
-  where
-    state = run.state
-    strict = strictness state.start
-    kept = keptLines run
-    reviewed = reviewRequirements reviewing state
-    byFold = Bifunctor.first FoldRefused
 
 -- | A line per note written under the topic, then the command to run next.
 notedAs :: RunId -> Text -> [Written] -> Output
@@ -8399,7 +8212,10 @@ forwardPlan state raw raise = do
     qid <- unlogged (openQid state raw)
     raised <- case raise of
         AsAsked -> Right state
-        ToSecurity -> Bifunctor.first (Refusing . FoldRefused) (Fold.retagged state qid)
+        ToSecurity ->
+            Bifunctor.first
+                (Refusing . StepRefused . Steps.ByFold)
+                (Fold.retagged state qid)
     forwardable raised qid
     Right
         ( Plan
@@ -8511,24 +8327,6 @@ briefRefused g state role = \case
         names ->
             "the role's sections are " <> Text.intercalate ", " (map stateNameText names)
 
--- | Why a triage is refused, of the requirements its review is checked against.
-triageRefused ::
-    Requirements ->
-    [ReviewLog.LineAtHead] ->
-    RunState ->
-    Recording ->
-    Maybe CommandRefusal
-triageRefused reviewed atHead state recording = do
-    (findings, concerns) <- triageOf recording
-    TriageRefused
-        <$> ReviewLog.triageRefusal
-            state.start.flow
-            (map fst (Requirement.live reviewed))
-            state.review
-            findings
-            concerns
-            atHead
-
 -- | A review run under a parent reviews the parent's requirements: it edits none of its own.
 parentsEdit :: RequirementsAt a -> Recording -> Maybe Failure
 parentsEdit reviewing recording = case reviewing of
@@ -8564,24 +8362,10 @@ parentsEdit reviewing recording = case reviewing of
             "a review run under a parent run reviews the parent's requirements: it keeps none of its own"
             (pure "state requirement add|change|drop in the parent run's worktree")
 
-{- | Why an edit of a review's plan is refused: made away from its plan step,
-before whose end its shards are planned and its reviewers planted, or one the
-plan does not take, given the ported paths the checkout lacks. A cause's
-owner is named there too, or at a pr-review's owners, whose end checks it
-against the plants.
--}
-outsidePlanStep ::
-    [Finding.Path] -> RunState -> Recording -> Maybe CommandRefusal
-outsidePlanStep absent state = \case
-    Plain (OfReview (CauseOwned _ _))
-        | not (atPlan || atStepOf ownersDone state.at) -> Just OwnerOutsidePlan
-    Plain (OfReview (ShardPlanned shard)) ->
-        outside
-            <|> refusedBy (ReviewLog.plannable (`notElem` absent) shard state.review)
-    Plain (OfReview (ShardDropped _)) -> outside
-    Plain (OfReview (FileDeferred path _)) ->
-        outside <|> refusedBy (ReviewLog.deferrable path state.review)
-    Plain _ -> Nothing
+-- | The event a recording holds as typed, if it is one.
+plainEvent :: Recording -> Maybe Event
+plainEvent = \case
+    Plain event -> Just event
     AtHead _ -> Nothing
     NamesFile {} -> Nothing
     Filing _ -> Nothing
@@ -8601,10 +8385,6 @@ outsidePlanStep absent state = \case
     JoinsFix _ -> Nothing
     Triaging {} -> Nothing
     Picking {} -> Nothing
-  where
-    atPlan = atStepOf reviewPlanDone state.at
-    outside = if atPlan then Nothing else Just ShardOutsidePlan
-    refusedBy = either (Just . FoldRefused . State.ReviewRefused) (const Nothing)
 
 {- | The plan of a recording whose goal holds already: it logs nothing, so a
 merge typed again is undone by voiding the one merge, and a worker's spawn or
@@ -8844,7 +8624,9 @@ forwardedFirst state qid = case (.waits) <$> State.pendingAt state qid of
 plan is confirmed, the run rules on a question bound for the user.
 -}
 forwardable :: RunState -> QId -> Either Unplanned ()
-forwardable state = Bifunctor.first (Refusing . FoldRefused) . Fold.forwardRefused state
+forwardable state =
+    Bifunctor.first (Refusing . StepRefused . Steps.ByFold)
+        . Fold.forwardRefused state
 
 {- | The event @state record@ appends at seq @n@: the one its recording
 names, placed in the scope the run is in.
@@ -9556,7 +9338,7 @@ record stamp run sources = \case
     Left (Refusing refusal) -> refuse refusal
     Right plan -> case commit stamp run (zip sources plan.events) of
         Right (new, after) -> (map (.envelope) new, Right (plan.say after.state new))
-        Left refusal -> refuse (FoldRefused refusal)
+        Left refusal -> refuse (StepRefused (Steps.ByFold refusal))
   where
     refuse refusal =
         (
@@ -10607,7 +10389,7 @@ relocatedIf check what run reopen top = do
         case commit stamp loaded (map (Cli,) reopening) of
             Left refusal ->
                 (loaded <$)
-                    <$> record stamp loaded [] (Left (Refusing (FoldRefused refusal)))
+                    <$> record stamp loaded [] (Left (Refusing (StepRefused (Steps.ByFold refusal))))
             Right (_, reopened) ->
                 case relocate
                     run

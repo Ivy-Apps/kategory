@@ -305,6 +305,7 @@ library app
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
     , kategory:processes-poster
+    , kategory:processes-steps
     , kategory:run
     , kategory:shared
     , optparse-applicative
@@ -962,6 +963,29 @@ library processes-poster
     , optparse-applicative
     , text
     , time
+
+library processes-steps
+  import:          shared-properties
+  hs-source-dirs:  features/processes/steps
+  exposed-modules:
+    Processes.Steps.Api
+    Processes.Steps.Logic.Check
+    Processes.Steps.Logic.Pick
+    Processes.Steps.View.Refusal
+
+  build-depends:
+    , containers
+    , kategory:engine
+    , kategory:facts-feedback
+    , kategory:facts-gaps
+    , kategory:facts-notes
+    , kategory:facts-questions
+    , kategory:facts-requirements
+    , kategory:facts-review
+    , kategory:facts-workgraph
+    , kategory:run
+    , kategory:shared
+    , text
 
 -- Test helpers other parts reuse: one library per folder's `testlib/`, and
 -- `testlib` for those of every part.
@@ -1675,6 +1699,7 @@ library app-tests
     , kategory:processes-hooks-stored
     , kategory:processes-poster
     , kategory:processes-poster-testlib
+    , kategory:processes-steps
     , kategory:run
     , kategory:run-testlib
     , kategory:shared

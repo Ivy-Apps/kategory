@@ -271,6 +271,7 @@ data Library
     | Handover
     | Handbacks
     | Hooks
+    | StepRules
     | Chief
     | Poster
     | App
@@ -309,6 +310,7 @@ featureDir = \case
     Handover -> "features/processes/handover"
     Handbacks -> "features/processes/handbacks"
     Hooks -> "features/processes/hooks"
+    StepRules -> "features/processes/steps"
     Chief -> "features/processes/chief"
     Poster -> "features/processes/poster"
     App -> "app"
@@ -346,6 +348,7 @@ allowed =
         Handover -> before Handover
         Handbacks -> before Handover
         Hooks -> before Hooks
+        StepRules -> before StepRules
         Chief -> before Chief
         Poster -> before Handover
         App -> before App
@@ -1110,6 +1113,7 @@ inLayer = \case
         , "Processes.Hooks.Data.Derived."
         , "Processes.Hooks.Logic."
         , "Processes.Hooks.View."
+        , "Processes.Steps."
         , "Run.Caller"
         , "Shared.Github.PrView"
         ]

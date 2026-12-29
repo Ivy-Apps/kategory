@@ -96,9 +96,7 @@ import Data.Text.Encoding (decodeUtf8')
 import Data.Version (showVersion)
 import Engine.Graph.Flow (
     AgentRole (..),
-    Name,
     ScopePath,
-    nameText,
     namedState,
     qualify,
     qualifyEvent,
@@ -188,7 +186,6 @@ import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (
     ConcernId,
     GroupCount (..),
-    LineCount (..),
     ReviewEvent (
         CauseOwned,
         FileDeferred,
@@ -202,14 +199,11 @@ import Facts.Review.Api (
     Tiered (..),
     Undecided (..),
     VerifierGroup,
-    causeOwnerCommand,
-    causeSettledCommand,
     concernDropFlag,
     concernIdText,
     concernRaiseCommand,
     factSwitches,
     findingIdText,
-    locationText,
     parseConcernId,
     parseSlot,
     pathFromTop,
@@ -229,7 +223,7 @@ import Facts.Review.Api qualified as Verifier
 import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Workgraph.Api (
     EpicMove (..),
-    Slice (Slice, id, job),
+    Slice (Slice),
     SliceJob (..),
     SliceMove (..),
     TaskState (Kept),
@@ -298,6 +292,7 @@ import Processes.Hooks.Workflows.Listener (
     portRangeText,
     portText,
  )
+import Processes.Steps.Api qualified as Steps
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
 import Run.Commands (
@@ -397,7 +392,7 @@ import Shared.Stored.Artifact (
     uriText,
     urlKindText,
  )
-import Shared.Stored.FilePath (lineText, pathText)
+import Shared.Stored.FilePath (pathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     ReviewedFlow (..),
@@ -435,13 +430,10 @@ import Shared.Stored.Id (
     sliceIdText,
  )
 import Shared.Stored.Id qualified as Event (SessionId (..))
-import Shared.Stored.Problem (Problem)
-import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, parseQId, qidText)
 import Shared.Stored.Quote (Quote (..))
 import Shared.Stored.Reply (Reply (..))
 import Shared.Stored.RequirementId qualified as Requirement (
-    RequirementId,
     parseRequirementId,
     requirementIdText,
  )
@@ -464,7 +456,6 @@ import Shared.Stored.StepArtifact (
     areaText,
     baseTextForms,
     epicNameText,
-    judgementText,
     parseBase,
     parseEpicName,
     parseNamesOrNone,
@@ -3110,7 +3101,10 @@ take it: the fold's, or one the command meets before it folds. A parse or
 usage failure is none: it logs nothing and has no code.
 -}
 data CommandRefusal
-    = FoldRefused Refusal
+    = {- | A step's event the run does not take: by the fold, or by a check
+      the command makes before it folds.
+      -}
+      StepRefused Steps.Refusal
     | -- | A file the command reads is missing, or may not be read.
       FileUnreadable AbsPath
     | -- | Evidence naming a line no run stores: the run, and the seq.
@@ -3122,67 +3116,8 @@ data CommandRefusal
       OutsideRunTree EventRef RunId [EventRef]
     | -- | A @state sql@ statement not run. Only told, as no run takes it.
       SqlRefused SqlRefusal
-    | {- | A final pick judging these requirements not met while a Re-review
-      is left. The fold takes it, so a log that holds one still replays.
-      -}
-      ReReviewLeft (NonEmpty Requirement.RequirementId)
-    | {- | A pick that does not fit the fix slices live now
-      ('Fold.fixSlicing'). The fold takes it, so a log that holds one still
-      replays.
-      -}
-      FixSliceRefused Fold.FixSlicing
-    | {- | A slice change to another worker's role once a worker was sent
-      to the slice ('Fold.jobChanged'). The fold takes it, so a log that
-      holds one still replays.
-      -}
-      SliceJobFixed Slice
-    | {- | A @review_plan.done@ of a review run with no parent while no
-      requirement is live: its verdict would judge nothing.
-      -}
-      NoRequirement
-    | {- | A @review_plan.done@ whose plants leave more live reviewers than
-      the cap at the run's Fuel, and how many shards a plan may have within
-      it ('Reviewer.shardsFit'). The fold takes them, so a log planted past
-      today's cap still replays.
-      -}
-      ReviewersPastCap Reviewer.PastCap Natural
-    | {- | The step's end, a review's @review_plan.done@ or a pr-review's
-      @owners.done@, that leaves these skeptics' causes with no reviewer
-      to answer for them ('Cause.unownedCauses'), and the slots planted on
-      the lanes their owners name, each with the shards it reads
-      ('Log.slotShards'). The fold takes it, so a log older than owners
-      still replays.
-      -}
-      UnownedCauses
-        EventName
-        (NonEmpty Cause.Unowned)
-        [(Review.Slot, Maybe (NonEmpty ShardId))]
-    | {- | A shard added or dropped, or a path deferred, away from
-      @review_plan@: its reviewers are planted as that step ends, so a plan
-      changed later has none.
-      -}
-      ShardOutsidePlan
-    | {- | A cause's owner named away from @review_plan@: @review_plan.done@
-      checks each owner against its plants, so an owner named later is
-      never checked.
-      -}
-      OwnerOutsidePlan
     | -- | An escape hatch ('hatchOf') in a strict run: its hooks and edges alone move it.
       StrictHatch Hatch
-    | {- | A strict review's research loop's @enough@ while none of its
-      researchers handed back @READY@ with facts ('Fold.qualifies'): the loop.
-      -}
-      UnreadyResearch Name
-    | {- | A review's research loop's @research@, a respawn, once its gather
-      made this many, its cap ('Fold.researchRespawnCap'): the run stops.
-      -}
-      ResearchSpent Natural
-    | {- | A triage's decision that does not hold: a keep on no live
-      requirement, a duplicate of a finding not kept, or a false positive
-      whose line the reviewed head lacks. The fold takes it, so every log
-      replays.
-      -}
-      TriageRefused Log.TriageRefusal
     | {- | A link of the gap of the first ref to the gap of the second, which
       the runs together refuse ('GapCluster.decideLink'): the dup's run
       logs it.
@@ -3404,7 +3339,6 @@ knows filled in, and only a 'Slot' for the agent's own.
 explainRefusal ::
     OpenGraph -> Strictness -> Fuel -> Node -> CommandRefusal -> Failure
 explainRefusal g strict fuel at = \case
-    FoldRefused refusal -> explain g strict fuel at refusal
     StrictHatch hatch ->
         Failure
             BadInput
@@ -3429,156 +3363,16 @@ explainRefusal g strict fuel at = \case
     OutsideRunTree ref caller open -> outsideRunTree ref caller open
     SqlRefused refusal -> sqlRefused refusal
     LinkRefused dup root refusal -> linkRefused dup root refusal
-    ReReviewLeft rids ->
-        let unmet = Text.unwords (map Requirement.requirementIdText (toList rids))
-         in Failure
-                BadInput
-                "pick.final"
-                ( "a Re-review is left and the pick judges "
-                    <> unmet
-                    <> " not met: a Not met requirement is fixed and reviewed again"
-                )
-                ( pure
-                    ( Text.unwords
-                        ( "state record pick.loop"
-                            : [ "--verdict "
-                                    <> Requirement.requirementIdText rid
-                                    <> "="
-                                    <> judgementText Artifact.NotMet
-                              | rid <- toList rids
-                              ]
-                        )
-                        `commented` "with the same --row flags: a fixer fixes them, then a re_review checks the fix"
-                    )
-                )
-    FixSliceRefused refusal -> fixSlicingRefused refusal
-    SliceJobFixed slice ->
-        Failure
-            BadInput
-            ("slice change " <> sliceIdText slice.id)
-            ( "a worker was sent to it, and this job takes a "
-                <> roleText (Slice.roleOf slice.job)
-                <> ": a slice keeps its worker's role once one was sent"
-            )
-            ( pure
-                ( Slice.dropCommand slice.id
-                    <> " && "
-                    <> Text.unwords
-                        ( ["state slice add", slot IdSlot]
-                            <> problemFlags (jobProblems slice.job)
-                            <> [slot BriefSlot]
-                        )
-                        `commented` "a new slice takes the new job"
-                )
-            )
-    NoRequirement ->
-        Failure
-            BadInput
-            "review_plan.done"
-            "no requirement is live, and a review with no parent run judges the diff against its own"
-            ( pure
-                ( requirementAddFix
-                    `commented` "one per thing the change must do, from the PR's text and linked issue"
-                )
-            )
-    ReviewersPastCap past shardsFit ->
-        Failure
-            BadInput
-            "review_plan.done"
-            ( "its plants leave "
-                <> tshow past.slots
-                <> " live reviewers, past the cap of "
-                <> tshow past.cap
-                <> " at the run's Fuel: "
-                <> case shardsFit of
-                    0 -> "no plan of shards fits it"
-                    _ ->
-                        tshow (shardsFit * fromIntegral Log.maxShardFiles)
-                            <> " files fit, in "
-                            <> case shardsFit of
-                                1 -> "1 shard"
-                                _ -> tshow shardsFit <> " shards"
-                            <> " of "
-                            <> tshow Log.maxShardFiles
-            )
-            ( ( atStep g at reviewPlanDone (recordPlan [])
-                    `commented` "with fewer requirement groups after it, and the switches it had"
-              )
-                :| [ shardDropCommand (slot IdSlot)
-                        `commented` "fewer shards, as each takes every lane; then record review_plan.done again"
-                   ]
-            )
-    UnownedCauses ending unowned sameLane ->
-        Failure
-            BadInput
-            (eventText ending)
-            ( "each skeptic's cause needs a planted lane's reviewer to answer for it, or a reason none does, and these lack one: "
-                <> Text.intercalate ", " (map unownedText (toList unowned))
-                <> case sameLane of
-                    [] -> ""
-                    _ : _ ->
-                        "; planted on the same lane: "
-                            <> Text.intercalate ", " (map (uncurry Log.slotReadsText) sameLane)
-            )
-            ( unowned >>= \cause ->
-                let cid = Cause.causeIdText (unownedId cause)
-                 in ( causeOwnerCommand cid
-                        `commented` ( "a lane state show lists, @shard after it on a planned shard; then record "
-                                        <> eventText ending
-                                        <> " again"
-                                    )
-                    )
-                        :| [ causeSettledCommand cid
-                                `commented` ("when no lane answers for it; then record " <> eventText ending <> " again")
-                           ]
-            )
-    ShardOutsidePlan ->
-        Failure
-            BadInput
-            "a shard or deferral"
-            "a review adds, drops and defers at review_plan, before review_plan.done plants its reviewers"
-            (pure (goOn `commented` "a plan changed later gets no reviewer"))
-    OwnerOutsidePlan ->
-        Failure
-            BadInput
-            "a cause's owner"
-            "a review names each cause's owner at review_plan, a pr-review at owners, whose done checks it against the planted reviewers"
-            (pure (goOn `commented` "an owner named later is never checked"))
-    UnreadyResearch loop ->
-        Failure
-            BadInput
-            (nameText loop <> ".enough")
-            "a review the user started plans on research: no researcher of the loop handed back READY with its facts after line 1"
-            ( pure
-                ( goOn
-                    `commented` ( "no research yet: record "
-                                    <> nameText loop
-                                    <> ".research to spawn a researcher, or end your turn while one runs"
-                                )
-                )
-            )
-    ResearchSpent respawns ->
-        Failure
-            BadInput
-            "the research"
-            (Fold.researchSpentText respawns <> ": it spawns none again")
-            (pure (stopOption slot).command)
-    TriageRefused refusal -> triageRefused at refusal
-
--- | An unowned cause as the refusal names it: @C2@, @C4 (blockers\@api not planted)@.
-unownedText :: Cause.Unowned -> Text
-unownedText = \case
-    Cause.NoOwner cid -> Cause.causeIdText cid
-    Cause.NotPlanted cid owner ->
-        Cause.causeIdText cid
-            <> " ("
-            <> slotText (Cause.laneSlotOf owner)
-            <> " not planted)"
-
-unownedId :: Cause.Unowned -> Cause.CauseId
-unownedId = \case
-    Cause.NoOwner cid -> cid
-    Cause.NotPlanted cid _ -> cid
+    StepRefused refusal -> Steps.explain fixes (explain g strict fuel at) refusal
+  where
+    fixes =
+        Steps.FixLines
+            { addRequirement = requirementAddFix
+            , planAgain = atStep g at reviewPlanDone (recordPlan [])
+            , stopRun = (stopOption slot).command
+            , triageAgain = triageAgain at
+            , decide = decideFlag
+            }
 
 -- | A hatch as the refusal names it.
 hatchText :: Hatch -> Text
@@ -3600,80 +3394,6 @@ hatchFix = \case
         "the hand-back hook records each one; "
             <> failedHandback Strict (failedPipe "state handback <role>")
 
-{- | A refused decision, its fix the triage again with that decision
-corrected: never a move past the triage.
--}
-triageRefused :: Node -> Log.TriageRefusal -> Failure
-triageRefused at = \case
-    Log.NoLiveRequirement target rid ->
-        Failure
-            BadInput
-            (undecidedText target)
-            ( "a requirement category names a live requirement the review checks, and "
-                <> Requirement.requirementIdText rid
-                <> " is none"
-            )
-            ( pure
-                ( redecided target
-                    `commented` ( "an id that state requirements lists, or another category; "
-                                    <> triageFlagsItHad
-                                )
-                )
-            )
-    Log.DuplicateNotKept target original ->
-        Failure
-            BadInput
-            (undecidedText target)
-            ( "a duplicate names a finding kept, in this triage or an earlier one, and "
-                <> findingIdText original
-                <> " is not kept"
-            )
-            ( pure
-                ( redecided target
-                    `commented` ( "a duplicate of a kept finding, or another reason; "
-                                    <> triageFlagsItHad
-                                )
-                )
-            )
-    Log.NotInDiff fid location ->
-        Failure
-            BadInput
-            (findingIdText fid)
-            ( locationText location
-                <> " is outside the PR's diff, and a pr-review only drops such a finding"
-            )
-            ( pure
-                ( triageAgain at ("--decide " <> findingIdText fid <> "=dropped:outside_diff")
-                    `commented` triageFlagsItHad
-                )
-            )
-    Log.NoFileAtHead target path ->
-        Failure
-            BadInput
-            (undecidedText target)
-            ( "a false positive names a line of a file at the reviewed head, and "
-                <> pathText path
-                <> " is no file there"
-            )
-            (pure (redecided target `commented` lineOrReason))
-    Log.PastFileEnd target path line (LineCount count) ->
-        Failure
-            BadInput
-            (undecidedText target)
-            ( pathText path
-                <> " has "
-                <> tshow count
-                <> " lines at the reviewed head: line "
-                <> lineText line
-                <> " is past its end"
-            )
-            (pure (redecided target `commented` lineOrReason))
-  where
-    redecided target = triageAgain at (decideFlag target)
-    lineOrReason =
-        "a path and line the reviewed head holds, or another reason; "
-            <> triageFlagsItHad
-
 -- | A triage whose false positives name no line to check: the review logged no head commit, as a log an older kernel wrote.
 noReviewedHead :: Node -> Failure
 noReviewedHead at =
@@ -3683,16 +3403,13 @@ noReviewedHead at =
         "the review logged no head commit to check a line at"
         ( pure
             ( triageAgain at ("--decide " <> slot IdSlot <> "=" <> slot DecisionSlot)
-                `commented` ("each false positive dropped for another reason; " <> triageFlagsItHad)
+                `commented` ("each false positive dropped for another reason; " <> Steps.triageFlagsItHad)
             )
         )
 
 -- | The triage again where the run stands, with this flag: a corrected triage, never a move past it.
 triageAgain :: Node -> Text -> Text
 triageAgain at flag = Text.unwords ["state record", eventText (qualifiedAt at triageDone), flag]
-
-triageFlagsItHad :: Text
-triageFlagsItHad = "with the other --decide, --note and --verdict flags it had"
 
 {- | A need's close naming a line outside the caller's run tree, told with
 its code, as no run logs it.
@@ -3764,111 +3481,6 @@ sqlRefused refusal =
             , "state sql \"SELECT sql FROM sqlite_schema\""
                 `commented` "it prints every table and view"
             )
-
-{- | A pick that does not fit the live fix slices, with the slice edits that
-make it fit: each fix line one command chain the lead runs before the pick
-again.
--}
-fixSlicingRefused :: Fold.FixSlicing -> Failure
-fixSlicingRefused = \case
-    Fold.Unsliced live grouping -> case grouping of
-        Requirement.NotLive extra ->
-            loop
-                ("the fix slices hold " <> problemsText extra <> ", which the pick does not pick")
-                ( refit (\_ problem -> problem `notElem` extra) live
-                    `commented` "so they fix only what the pick picks"
-                )
-        Requirement.Overlapping twice ->
-            loop
-                ( problemsText twice
-                    <> " sit in more than one fix slice: each sits in exactly one"
-                )
-                ( refit (flip notElem) live
-                    `commented` "so each stays in its first fix slice only"
-                )
-        Requirement.Ungrouped left ->
-            loop
-                (problemsText left <> " sit in no fix slice: each picked problem sits in one")
-                ( Text.unwords
-                    ( ["state slice add", slot IdSlot]
-                        <> problemFlags (toList left)
-                        <> [slot BriefSlot]
-                    )
-                    `commented` "or add them to a live fix slice with state slice change"
-                )
-        Requirement.TooManyGroups count _ ->
-            loop
-                ( tshow count
-                    <> " fix slices for "
-                    <> problemsText (foldMap (toList . snd) live)
-                    <> ": "
-                    <> tshow Fold.oneFixerUpTo
-                    <> " problems or fewer take one, as a fixer's start costs more than the split saves"
-                )
-                (merged live `commented` "so one fix slice holds them all")
-    Fold.FixSlicesLive ids ->
-        Failure
-            BadInput
-            "pick.final"
-            ( "fix slices "
-                <> Text.unwords (map sliceIdText (toList ids))
-                <> " are live: a final pick fixes nothing"
-            )
-            ( ( Text.intercalate
-                    " && "
-                    (map Slice.dropCommand (toList ids))
-                    `commented` "a final pick needs no fixer"
-              )
-                :| [ "state record pick.loop"
-                        `commented` "with the same flags: their fixers fix them"
-                   ]
-            )
-  where
-    loop why fix = Failure BadInput "pick.loop" why (pure fix)
-
-{- | The slice edits that leave each live fix slice the problems the
-predicate keeps, given the problems of the slices before it: a change, or a
-drop once none is left. The slices it keeps whole are left alone.
--}
-refit :: ([Problem] -> Problem -> Bool) -> [(SliceId, NonEmpty Problem)] -> Text
-refit keeps = Text.intercalate " && " . concat . snd . List.mapAccumL edit []
-  where
-    edit before (one, held) =
-        let problems = toList held
-            kept = filter (keeps before) problems
-         in (before <> problems, [sliceEdit one kept | kept /= problems])
-
--- | The first live fix slice takes every problem, the rest are dropped.
-merged :: [(SliceId, NonEmpty Problem)] -> Text
-merged live =
-    Text.intercalate
-        " && "
-        (zipWith sliceEdit (map fst live) (foldMap (toList . snd) live : repeat []))
-
--- | The slice holds these problems from now on: a drop when none.
-sliceEdit :: SliceId -> [Problem] -> Text
-sliceEdit one = \case
-    [] -> Slice.dropCommand one
-    problems ->
-        Text.unwords ("state slice change" : sliceIdText one : problemFlags problems)
-
--- | The problems a slice of this job fixes: none when it builds.
-jobProblems :: SliceJob -> [Problem]
-jobProblems = \case
-    Builds -> []
-    Fixes problems -> toList problems
-
--- | The @--row@ and @--unmet@ flags that name these problems to a fix slice.
-problemFlags :: [Problem] -> [Text]
-problemFlags = foldMap $ \case
-    Problem.Row (Label label) -> ["--row", Artifact.shellWord label]
-    Problem.Unmet (Artifact.Keyed rid _) -> ["--unmet", Requirement.requirementIdText rid]
-    -- A legacy verdict or a failing check: no pick picks one, no fix slice holds one.
-    Problem.Unmet (Artifact.Legacy _) -> []
-    Problem.Failing _ -> []
-
-problemsText :: (Foldable t) => t Problem -> Text
-problemsText = Text.intercalate ", " . map Problem.problemText . toList
 
 {- | A refusal of the fold, as the reader acts on it: what, why, and the
 commands to run instead, from the edges out of where the run is that the
@@ -5041,98 +4653,121 @@ own code before it builds.
 refusalCode :: CommandRefusal -> RefusalCode
 refusalCode =
     RefusalCode . \case
-        FoldRefused refusal -> case refusal of
-            NotStarted -> "not_started"
-            StartedTwice -> "started_twice"
-            OtherRun {} -> "other_run"
-            Barred _ inner -> case inner of
-                AfterStop {} -> "after_stop"
-                NotStopped -> "not_stopped"
-                AfterFinish -> "after_finish"
-            NoEdge {} -> "no_edge"
-            NotSkippable {} -> "not_skippable"
-            OutOfBudget {} -> "out_of_budget"
-            StillOpen {} -> "still_open"
-            NothingToExtend -> "nothing_to_extend"
-            NoSingleState {} -> "no_single_state"
-            AskedTwice {} -> "asked_twice"
-            NotPending {} -> "not_pending"
-            AlreadyForwarded {} -> "already_forwarded"
-            NotForwarded {} -> "not_forwarded"
-            IsParked {} -> "is_parked"
-            AnsweredOtherwise {} -> "answered_otherwise"
-            NotAllowed inner -> case inner of
-                Ask.MayNotRule {} -> "may_not_rule"
-                Ask.MustAnswer {} -> "must_answer"
-                Ask.NeverAskedOf {} -> "never_asked_of"
-                Ask.NoBasis {} -> "no_basis"
-                Ask.ConfirmedRules {} -> "confirmed_rules"
-            NotAbove {} -> "not_above"
-            UnknownBasis {} -> "unknown_basis"
-            FanRefused inner -> case inner of
-                Task.WorkRefused work -> childCode Task.kind.noun work
-                Task.Unmerged {} -> "unmerged"
-                Task.NotARound {} -> "not_a_round"
-                Task.NotItsRound {} -> "not_its_round"
-                Task.TaskMerged {} -> "task_merged"
-                Task.NoTaskAdded -> "no_task_added"
-                Task.Taken {} -> "task_id_taken"
-            SliceRefused inner -> spanCode Slice.kind.noun inner
-            NoSlice -> "no_slice"
-            RequirementRefused inner -> case inner of
-                Requirement.Unknown {} -> "unknown_requirement"
-                Requirement.Dropped {} -> "requirement_dropped"
-                Requirement.Taken {} -> "requirement_id_taken"
-            ReviewerRefused inner -> case inner of
-                Reviewer.KeptLocked {} -> "reviewer_locked"
-                Reviewer.SpanRefused spanned -> spanCode Reviewer.kind.noun spanned
-            VerifierUnbriefed {} -> "verifier_unbriefed"
-            ReviewRefused inner -> case inner of
-                Log.UnknownFinding {} -> "unknown_finding"
-                Log.FindingTaken {} -> "finding_id_taken"
-                Log.ShardTaken {} -> "shard_id_taken"
-                Log.UnknownShard {} -> "unknown_shard"
-                Log.MixedShards -> "mixed_shards"
-                Log.ShardReviewed {} -> "shard_reviewed"
-                Log.Unassigned {} -> "unassigned_files"
-                Log.Unmatched {} -> "unmatched_paths"
-                Log.SeamsMissing {} -> "seams_missing"
-                Log.SeamsTests {} -> "seams_tests"
-                Log.ShardTooLarge {} -> "shard_too_large"
-                Log.PortsMissing {} -> "ports_missing"
-                Log.NothingToDefer {} -> "nothing_to_defer"
-                Log.DeferredTwice {} -> "deferred_twice"
-                Log.GatheredTwice {} -> "gathered_twice"
-                Log.GatherIncomplete {} -> "gather_incomplete"
-                Log.NotThisRound {} -> "not_this_round"
-                Log.NotNew {} -> "not_new"
-                Log.Unsettled {} -> "findings_unsettled"
-                Log.UnknownConcern {} -> "unknown_concern"
-                Log.ConcernSettled {} -> "concern_settled"
-                Log.UnknownCause {} -> "unknown_cause"
-            Unjudged {} -> "requirement_unjudged"
-            Ungroupable _ inner -> case inner of
-                Requirement.NotLive {} -> "grouped_not_live"
-                Requirement.Overlapping {} -> "groups_overlap"
-                Requirement.Ungrouped {} -> "requirement_ungrouped"
-                Requirement.TooManyGroups {} -> "too_many_groups"
-            NotAtFan -> "not_at_fan"
-            NotVoidable {} -> "not_voidable"
-            VoidBreaks {} -> "void_breaks"
-            UnknownGap {} -> "unknown_gap"
-            GapClosed {} -> "gap_closed"
-            GapLinked {} -> "gap_linked"
-            GapPending {} -> "gap_pending"
-            SpanNotOpen {} -> "span_not_open"
-            EpicRefused inner -> case inner of
-                Epic.EpicExists {} -> "epic_exists"
-                Epic.EpicNotOpen {} -> "epic_not_open"
-                Epic.EpicNotReady {} -> "epic_not_ready"
-                Epic.UnknownEpic {} -> "unknown_epic"
-                Epic.EpicUnmerged {} -> "epic_unmerged"
-            NoActiveInstruction {} -> "no_active_instruction"
-            NoOpenNeed {} -> "no_open_need"
-            UnknownItem {} -> "unknown_item"
+        StepRefused step -> case step of
+            Steps.ByFold refusal -> case refusal of
+                NotStarted -> "not_started"
+                StartedTwice -> "started_twice"
+                OtherRun {} -> "other_run"
+                Barred _ inner -> case inner of
+                    AfterStop {} -> "after_stop"
+                    NotStopped -> "not_stopped"
+                    AfterFinish -> "after_finish"
+                NoEdge {} -> "no_edge"
+                NotSkippable {} -> "not_skippable"
+                OutOfBudget {} -> "out_of_budget"
+                StillOpen {} -> "still_open"
+                NothingToExtend -> "nothing_to_extend"
+                NoSingleState {} -> "no_single_state"
+                AskedTwice {} -> "asked_twice"
+                NotPending {} -> "not_pending"
+                AlreadyForwarded {} -> "already_forwarded"
+                NotForwarded {} -> "not_forwarded"
+                IsParked {} -> "is_parked"
+                AnsweredOtherwise {} -> "answered_otherwise"
+                NotAllowed inner -> case inner of
+                    Ask.MayNotRule {} -> "may_not_rule"
+                    Ask.MustAnswer {} -> "must_answer"
+                    Ask.NeverAskedOf {} -> "never_asked_of"
+                    Ask.NoBasis {} -> "no_basis"
+                    Ask.ConfirmedRules {} -> "confirmed_rules"
+                NotAbove {} -> "not_above"
+                UnknownBasis {} -> "unknown_basis"
+                FanRefused inner -> case inner of
+                    Task.WorkRefused work -> childCode Task.kind.noun work
+                    Task.Unmerged {} -> "unmerged"
+                    Task.NotARound {} -> "not_a_round"
+                    Task.NotItsRound {} -> "not_its_round"
+                    Task.TaskMerged {} -> "task_merged"
+                    Task.NoTaskAdded -> "no_task_added"
+                    Task.Taken {} -> "task_id_taken"
+                SliceRefused inner -> spanCode Slice.kind.noun inner
+                NoSlice -> "no_slice"
+                RequirementRefused inner -> case inner of
+                    Requirement.Unknown {} -> "unknown_requirement"
+                    Requirement.Dropped {} -> "requirement_dropped"
+                    Requirement.Taken {} -> "requirement_id_taken"
+                ReviewerRefused inner -> case inner of
+                    Reviewer.KeptLocked {} -> "reviewer_locked"
+                    Reviewer.SpanRefused spanned -> spanCode Reviewer.kind.noun spanned
+                VerifierUnbriefed {} -> "verifier_unbriefed"
+                ReviewRefused inner -> case inner of
+                    Log.UnknownFinding {} -> "unknown_finding"
+                    Log.FindingTaken {} -> "finding_id_taken"
+                    Log.ShardTaken {} -> "shard_id_taken"
+                    Log.UnknownShard {} -> "unknown_shard"
+                    Log.MixedShards -> "mixed_shards"
+                    Log.ShardReviewed {} -> "shard_reviewed"
+                    Log.Unassigned {} -> "unassigned_files"
+                    Log.Unmatched {} -> "unmatched_paths"
+                    Log.SeamsMissing {} -> "seams_missing"
+                    Log.SeamsTests {} -> "seams_tests"
+                    Log.ShardTooLarge {} -> "shard_too_large"
+                    Log.PortsMissing {} -> "ports_missing"
+                    Log.NothingToDefer {} -> "nothing_to_defer"
+                    Log.DeferredTwice {} -> "deferred_twice"
+                    Log.GatheredTwice {} -> "gathered_twice"
+                    Log.GatherIncomplete {} -> "gather_incomplete"
+                    Log.NotThisRound {} -> "not_this_round"
+                    Log.NotNew {} -> "not_new"
+                    Log.Unsettled {} -> "findings_unsettled"
+                    Log.UnknownConcern {} -> "unknown_concern"
+                    Log.ConcernSettled {} -> "concern_settled"
+                    Log.UnknownCause {} -> "unknown_cause"
+                Unjudged {} -> "requirement_unjudged"
+                Ungroupable _ inner -> case inner of
+                    Requirement.NotLive {} -> "grouped_not_live"
+                    Requirement.Overlapping {} -> "groups_overlap"
+                    Requirement.Ungrouped {} -> "requirement_ungrouped"
+                    Requirement.TooManyGroups {} -> "too_many_groups"
+                NotAtFan -> "not_at_fan"
+                NotVoidable {} -> "not_voidable"
+                VoidBreaks {} -> "void_breaks"
+                UnknownGap {} -> "unknown_gap"
+                GapClosed {} -> "gap_closed"
+                GapLinked {} -> "gap_linked"
+                GapPending {} -> "gap_pending"
+                SpanNotOpen {} -> "span_not_open"
+                EpicRefused inner -> case inner of
+                    Epic.EpicExists {} -> "epic_exists"
+                    Epic.EpicNotOpen {} -> "epic_not_open"
+                    Epic.EpicNotReady {} -> "epic_not_ready"
+                    Epic.UnknownEpic {} -> "unknown_epic"
+                    Epic.EpicUnmerged {} -> "epic_unmerged"
+                NoActiveInstruction {} -> "no_active_instruction"
+                NoOpenNeed {} -> "no_open_need"
+                UnknownItem {} -> "unknown_item"
+            Steps.ReReviewLeft {} -> "re_review_left"
+            Steps.FixSliceRefused inner -> case inner of
+                Steps.Unsliced _ grouping -> case grouping of
+                    Requirement.NotLive {} -> "fix_problem_unpicked"
+                    Requirement.Overlapping {} -> "fix_slices_overlap"
+                    Requirement.Ungrouped {} -> "fix_problem_unsliced"
+                    Requirement.TooManyGroups {} -> "too_many_fix_slices"
+                Steps.FixSlicesLive {} -> "fix_slice_live"
+            Steps.SliceJobFixed {} -> "slice_job_fixed"
+            Steps.NoRequirement -> "no_requirement"
+            Steps.ReviewersPastCap {} -> "reviewers_past_cap"
+            Steps.UnownedCauses {} -> "unowned_causes"
+            Steps.ShardOutsidePlan -> "shard_outside_plan"
+            Steps.OwnerOutsidePlan -> "owner_outside_plan"
+            Steps.UnreadyResearch {} -> "unready_research"
+            Steps.ResearchSpent {} -> "research_spent"
+            Steps.TriageRefused inner -> case inner of
+                Log.NoLiveRequirement {} -> "no_live_requirement"
+                Log.DuplicateNotKept {} -> "duplicate_not_kept"
+                Log.NotInDiff {} -> "not_in_diff"
+                Log.NoFileAtHead {} -> "no_file_at_head"
+                Log.PastFileEnd {} -> "past_file_end"
         FileUnreadable {} -> "file_unreadable"
         UnknownEvent {} -> "unknown_event"
         OutsideRunTree {} -> "outside_run_tree"
@@ -5140,29 +4775,7 @@ refusalCode =
             SqlNotReadOnly -> "sql_not_read_only"
             SqlNotOneStatement -> "sql_not_one_statement"
             SqlError {} -> "sql_error"
-        ReReviewLeft {} -> "re_review_left"
-        FixSliceRefused inner -> case inner of
-            Fold.Unsliced _ grouping -> case grouping of
-                Requirement.NotLive {} -> "fix_problem_unpicked"
-                Requirement.Overlapping {} -> "fix_slices_overlap"
-                Requirement.Ungrouped {} -> "fix_problem_unsliced"
-                Requirement.TooManyGroups {} -> "too_many_fix_slices"
-            Fold.FixSlicesLive {} -> "fix_slice_live"
-        SliceJobFixed {} -> "slice_job_fixed"
-        NoRequirement -> "no_requirement"
-        ReviewersPastCap {} -> "reviewers_past_cap"
-        UnownedCauses {} -> "unowned_causes"
-        ShardOutsidePlan -> "shard_outside_plan"
-        OwnerOutsidePlan -> "owner_outside_plan"
         StrictHatch {} -> "strict_hatch"
-        UnreadyResearch {} -> "unready_research"
-        ResearchSpent {} -> "research_spent"
-        TriageRefused inner -> case inner of
-            Log.NoLiveRequirement {} -> "no_live_requirement"
-            Log.DuplicateNotKept {} -> "duplicate_not_kept"
-            Log.NotInDiff {} -> "not_in_diff"
-            Log.NoFileAtHead {} -> "no_file_at_head"
-            Log.PastFileEnd {} -> "past_file_end"
         LinkRefused _ _ inner -> case inner of
             GapCluster.UnknownRoot -> "unknown_root"
             GapCluster.ClosedRoot {} -> "root_closed"

@@ -41,11 +41,6 @@ module Run.Fold (
     requirementsAt,
     reviewHolds,
     groupsWithinCap,
-    unmetWithReReviewLeft,
-    FixSlicing (..),
-    fixSlicing,
-    jobChanged,
-    oneFixerUpTo,
     roundOpened,
     touchedSince,
     Append (..),
@@ -68,6 +63,10 @@ module Run.Fold (
     budgets,
     extendable,
     usedUp,
+    budgetsHere,
+    askedStuck,
+    outcomeOf,
+    pickedProblems,
     forks,
     awaitedOpen,
     awaitedBy,
@@ -320,7 +319,6 @@ import Shared.Stored.Id (
     AgentId (..),
     EventRef (..),
     RunId,
-    SliceId,
     SpanId (..),
     TaskRef (..),
  )
@@ -3204,105 +3202,6 @@ fixedTouches = \case
     FixSliceDone -> Nothing
     ReReviewClean _ -> Nothing
     ReReviewRows _ -> Nothing
-
-{- | The requirements a @pick.final@ judges not met while a Re-review is
-left: the engineer's "Not met always" sends each to @pick.loop@, which a
-fixer fixes and a @re_review@ checks. None for another event, once the
-Re-reviews are used up (the pr-describer fixes it), or once the stuck guard
-asked here, which ends the loop early. The shell refuses such a pick; the
-fold takes it, so a log that recorded one still replays.
--}
-unmetWithReReviewLeft :: OpenGraph -> RunState -> Event -> [RequirementId]
-unmetWithReReviewLeft g state event =
-    [ rid
-    | reReviewsLeft g state
-    , not (askedStuck state.askedHere)
-    , Just (_, AnyOutcome ReviewLayer (SomeOutcome PickRows _ (PickFinal picks))) <-
-        [outcomeOf event]
-    , (Keyed rid _, NotMet) <- Map.toList picks.verdicts
-    ]
-
--- | Whether the loop around the run's state has a Re-review left to spend.
-reReviewsLeft :: OpenGraph -> RunState -> Bool
-reReviewsLeft g state = not (all usedUp (budgetsHere g state))
-
--- | Why a pick does not fit the fix slices live now ('Slice.liveFixes').
-data FixSlicing
-    = {- | A @pick.loop@ whose problems the live fix slices, each with its
-      problems, do not partition, or split too finely ('fixPartition').
-      -}
-      Unsliced [(SliceId, NonEmpty Problem)] (Requirement.GroupingRefusal Problem)
-    | -- | A @pick.final@ while these fix slices are live: a final pick fixes nothing.
-      FixSlicesLive (NonEmpty SliceId)
-    deriving stock (Eq, Show)
-
-{- | Why the shell refuses this pick, by the fix slices live now: a
-@pick.loop@'s problems sit each in exactly one ('fixPartition'), and a
-@pick.final@ takes none. None for another event, and none for a
-@pick.loop@ once the Re-reviews are used up: the fold refuses that loop
-itself, with its spend's fix. The fold takes such a pick, so a log that
-recorded one, or one older than fix slices, still replays.
--}
-fixSlicing :: OpenGraph -> RunState -> Event -> Maybe FixSlicing
-fixSlicing g state event =
-    listToMaybe
-        [ refusal
-        | Just (_, AnyOutcome ReviewLayer (SomeOutcome _ _ outcome)) <- [outcomeOf event]
-        , Just refusal <-
-            [pickSlicing (reReviewsLeft g state) (Slice.liveFixes state.slices) outcome]
-        ]
-
-{- | The slice as a change would leave it, when that gives it another
-worker's role once a worker was sent to it: its job names that role
-('Slice.roleOf'), so the role holds from the first send on. None for another
-event. The fold takes such a change, so a log that holds one still replays.
--}
-jobChanged :: RunState -> Event -> Maybe Slice.Slice
-jobChanged state event =
-    listToMaybe
-        [ slice
-        | OfWorkgraph (SliceChanged slice) <- [event]
-        , not (null (Work.attemptsOf state.slices slice.id))
-        , Just old <- [Work.lookupNode Slice.sliceKind state.slices slice.id]
-        , Slice.roleOf old.job /= Slice.roleOf slice.job
-        ]
-
-pickSlicing ::
-    Bool ->
-    [(SliceId, NonEmpty Problem)] ->
-    Outcome (s :: ReviewStep) l ->
-    Maybe FixSlicing
-pickSlicing loopLeft live = \case
-    PickLoop picks
-        | loopLeft ->
-            either
-                (Just . Unsliced live)
-                (const Nothing)
-                (fixPartition (pickedProblems picks) (map snd live))
-        | otherwise -> Nothing
-    PickFinal _ -> FixSlicesLive <$> NonEmpty.nonEmpty (map fst live)
-    ReviewClean _ -> Nothing
-    ReviewRows _ -> Nothing
-    JudgedDone -> Nothing
-    FixSliceDone -> Nothing
-    FixDone _ -> Nothing
-    ReReviewClean _ -> Nothing
-    ReReviewRows _ -> Nothing
-
-{- | The fix slices' problems partition the picked ones, and 'oneFixerUpTo'
-problems or fewer take one fix slice.
--}
-fixPartition ::
-    Set Problem ->
-    [NonEmpty Problem] ->
-    Either (Requirement.GroupingRefusal Problem) ()
-fixPartition picked groups
-    | Set.size picked <= oneFixerUpTo = Requirement.cappedPartition 1 picked groups
-    | otherwise = Requirement.partition picked groups
-
--- | The most picked problems one fixer takes alone: a fixer's start costs more than their split saves.
-oneFixerUpTo :: Int
-oneFixerUpTo = 2
 
 -- | Every live requirement has a verdict at its version now, or which lack one.
 total :: Requirements -> EventName -> Set VerdictKey -> Either Refusal ()
