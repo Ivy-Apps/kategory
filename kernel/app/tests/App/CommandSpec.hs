@@ -99,6 +99,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
+import Processes.Autonomous.Api qualified as Autonomous
 import Processes.Chief.Api (
     Claim (..),
     ClaimedSource (..),
@@ -106,7 +107,9 @@ import Processes.Chief.Api (
     pickedText,
     typedText,
  )
-import Processes.Chief.Api qualified as Command (ChiefStep (ListActs))
+import Processes.Chief.Api qualified as Command (
+    ChiefStep (ListActs, SwitchMode),
+ )
 import Processes.Handover.Api (Handover (..), Review (..), cursorText)
 import Run.Catalog (
     AnyStep (..),
@@ -647,6 +650,18 @@ spec = describe "App.Command" $ do
                            , Right (decisionEvent (Decision Lead Important (verbatim "Kept SQLite")))
                            , Right (decisionEvent (Decision Lead Routine (verbatim "--important")))
                            ]
+
+        it
+            "refuses to record the autonomous mode, with words or none, and names chief's own command for it"
+            $ for_ [["go on"], []]
+            $ \given ->
+                fmap
+                    (\failure -> (failure.why, failure.fixes))
+                    (refusal (["record", "instructed", "autonomous"] <> given))
+                    `shouldBe` Right
+                        ( "only chief's own command switches the autonomous mode"
+                        , pure "chief autonomous on '<the user's words>'"
+                        )
 
         it
             "records a need naming the tasks it blocks, a repeat once, by their breakdown"
@@ -1200,6 +1215,32 @@ spec = describe "App.Command" $ do
             | argv <- [["chief", "acts"], ["chief", "acts", "o/r"]]
             ]
                 `shouldBe` [True, False]
+
+        it "takes the words that switch the autonomous mode, and the line they replace" $
+            [ case parse ("chief" : "autonomous" : argv) of
+                Right (Command.Chief (Command.SwitchMode command)) ->
+                    Just (command.turn, verbatimText command.words, command.replaces)
+                _ -> Nothing
+            | argv <-
+                [ ["on", "go on"]
+                , ["on", "--replaces", "3", "--", "- go on"]
+                , ["off", "I'm back", "--replaces", "3"]
+                , ["on"]
+                , ["on", " "]
+                , ["on", "go on", "--replaces", "x"]
+                , ["on", "go on", "--replace", "3"]
+                , ["maybe", "go on"]
+                ]
+            ]
+                `shouldBe` [ Just (Autonomous.On, "go on", Nothing)
+                           , Just (Autonomous.On, "- go on", Just 3)
+                           , Just (Autonomous.Off, "I'm back", Just 3)
+                           , Nothing
+                           , Nothing
+                           , Nothing
+                           , Nothing
+                           , Nothing
+                           ]
 
         it "refuses an answer on proof it cannot take, showing the form" $
             traverse
@@ -1984,6 +2025,18 @@ spec = describe "App.Command" $ do
         , ["task"]
         , ["task", "add"]
         , ["task", "change"]
+        , ["roadmap"]
+        , ["roadmap", "add"]
+        , ["roadmap", "change"]
+        , ["roadmap", "take"]
+        , ["chief", "roadmap"]
+        , ["chief", "roadmap", "draft"]
+        , ["chief", "roadmap", "park"]
+        , ["chief", "roadmap", "retry"]
+        , ["chief", "roadmap", "leave-open"]
+        , ["chief", "roadmap", "deploy"]
+        , ["chief", "start"]
+        , ["chief", "start", "item"]
         , ["slice"]
         , ["slice", "add"]
         , ["slice", "change"]

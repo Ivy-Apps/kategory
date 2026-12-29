@@ -190,6 +190,8 @@ module Processes.Hooks.Api (
 
     -- * Observation
     ErrorKind (..),
+    FlagName (..),
+    InputRepair (..),
     Observation (..),
     Quiet (..),
     SessionEndReason (..),
@@ -251,6 +253,8 @@ import Processes.Hooks.Data.Stored.Denial (
  )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
+    FlagName (..),
+    InputRepair (..),
     Observation (..),
     Quiet (..),
     SessionEndReason (..),

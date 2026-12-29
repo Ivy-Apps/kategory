@@ -40,6 +40,8 @@ import Processes.Hooks.Data.Stored.Denial (
     Verdict (..),
  )
 import Processes.Hooks.Data.Stored.Observation (
+    FlagName (..),
+    InputRepair (..),
     Observation (..),
     Quiet (..),
     WakeDecision (..),
@@ -81,6 +83,7 @@ genObservation =
             <*> genRepair
         , DecisionMade <$> genDecision
         , CallDenied <$> genDenial
+        , InputRepaired <$> (InputRepair . FlagName <$> genText <*> genText <*> genText)
         ]
 
 -- | Any denial, of every case, its names rich in line breaks and control characters.

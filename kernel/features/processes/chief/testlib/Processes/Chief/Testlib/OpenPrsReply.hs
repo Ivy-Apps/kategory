@@ -17,9 +17,10 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Chief.Logic.Pull (Outcome (..))
 import Processes.Chief.Logic.Pull.OpenPrs (Author (..), OpenPr (..))
-import Processes.Chief.Testlib.PullReply (notFound, selectedBy)
+import Processes.Chief.Testlib.PullReply (notFound)
 import Shared.Github.GraphQl (GraphQl (..))
 import Shared.Stored.StepArtifact (prUrl, urlText)
+import Shared.Testlib.GraphQlSelection (selectedBy)
 import Text.Read (readMaybe)
 
 -- | What GitHub has for a repository asked for.

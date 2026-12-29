@@ -65,7 +65,9 @@ import Processes.Hooks.Api (
     DeniedCall (..),
     Denier (..),
     ErrorKind (..),
+    FlagName (..),
     GuardName (..),
+    InputRepair (..),
     LeadSkill (..),
     Observation (..),
     SessionEndReason (..),
@@ -315,6 +317,14 @@ spec = describe "the texts that need no run" $ do
             shown steps events
                 `shouldSatisfy` Text.isInfixOf
                     "observed:\n  2 decision by the lead, important: Kept SQLite\n  3 call denied (main agent) by hook wait-guard\n"
+
+        it "lists a repaired input on one line, its line breaks escaped" $ do
+            let repaired =
+                    Observed . InputRepaired $
+                        InputRepair {flag = FlagName "--tasks", given = "t1,\nt2", readAs = "t1,t2"}
+            shown steps [fuelSet Balanced, repaired]
+                `shouldSatisfy` Text.isInfixOf
+                    "observed:\n  2 input repaired: --tasks \"t1,\\nt2\" read as \"t1,t2\"\n"
 
         it "lists no labels when no line carries one" $
             shown

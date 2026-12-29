@@ -29,6 +29,11 @@ import Facts.Questions.Api (
     Question (..),
     QuestionEvent (..),
  )
+import Facts.Roadmap.Testlib.Fixtures qualified as Roadmap (
+    added,
+    needsUser,
+    seenMerged,
+ )
 import Facts.Workgraph.Api (TaskState (Merged), WorkgraphEvent (TaskMoved))
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -70,11 +75,11 @@ import Run.Testlib.EventGen (actOn, asksAt, provenBy, ruleAbout)
 import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead)
 import Run.Testlib.SpanLines (leadSpawn)
-import Shared.Stored.FlowName (FlowName (..))
+import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Id (Digest (..))
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (..))
-import Shared.Stored.StepArtifact (Repo (..), Shape (..))
+import Shared.Stored.StepArtifact (Repo (..), RunFlow (..), Shape (..))
 import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
 import Shared.Stored.Words (tshow)
@@ -313,6 +318,16 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             ]
                 `shouldBe` [(name, False, [QId run 2]) | (name, _) <- working]
 
+    describe "lastProgress" $
+        it "is the last edit of the roadmap, past chief's park and its watch's sighting" $
+            map
+                (lastProgress . rootOf . led "f1" start {Event.flow = Leads Fleet} . map Roadmap)
+                [ [Roadmap.added]
+                , [Roadmap.added, Roadmap.needsUser]
+                , [Roadmap.added, Roadmap.seenMerged]
+                ]
+                `shouldBe` [at 2, at 2, at 2]
+
     describe "splitAnswers" $ do
         it "gives each question its own answer, by a code or a full id" $
             map
@@ -388,6 +403,8 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
             ( "chief's act on another agent"
             , by' Cli (Chief (Chief.Acted (actOn inboxItems Chief.ToldCase)))
             )
+        , ("chief's park of an item", by' Cli (Roadmap Roadmap.needsUser))
+        , ("a sighting of chief's watch", by' Cli (Roadmap Roadmap.seenMerged))
         , ("a reopen", by' Cli (OfEngine (Reopened "go on")))
         ,
             ( "chief's close, then a reopen"
@@ -416,6 +433,7 @@ spec = describe "Processes.Chief.Logic.Waiting" $ do
     working =
         [ ("an outcome", by' Cli outcome)
         , ("a note", by' Cli note)
+        , ("an edit of the roadmap", by' Cli (Roadmap Roadmap.added))
         , ("a hand-back recorded", by' Cli (saidReady one))
         , ("an answer in its session", by' Cli (answerOf (QId run 3) InAgentSession))
         , ("a spawn, which a hook logs", by' hook span')

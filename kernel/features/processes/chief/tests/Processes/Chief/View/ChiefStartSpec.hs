@@ -3,9 +3,12 @@ module Processes.Chief.View.ChiefStartSpec (spec) where
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Either (isLeft)
 import Data.Maybe (fromJust)
+import Data.Set qualified as Set
 import Data.Text (Text)
+import Facts.Roadmap.Testlib.Fixtures (itemId)
 import Processes.Chief.Data.Stored.Event (ItemKey (..))
 import Processes.Chief.Logic.ChiefStart (
+    Building (..),
     Case (..),
     Starting (..),
     revivePrompt,
@@ -33,12 +36,34 @@ spec = describe "Processes.Chief.View.ChiefStart" $ do
                     , "case" .= object kind
                     ]
         it "writes a launch with every key of the launcher's contract" $
-            startingJson (starting (Launch (Repo "acme" "widget") (Branch "fix/a")))
+            startingJson (starting (Launch (Repo "acme" "widget") (Branch "fix/a") Nothing))
                 `shouldBe` contract
                     []
                     [ "kind" .= ("launch" :: Text)
                     , "repo" .= ("acme/widget" :: Text)
                     , "branch" .= ("fix/a" :: Text)
+                    , "roadmap" .= Null
+                    ]
+
+        it "names the roadmap item a launch builds, and its bases" $
+            startingJson
+                ( starting
+                    ( Launch
+                        (Repo "acme" "widget")
+                        (Branch "fix/a")
+                        (Just (Building (itemId "upper") (Set.fromList [itemId "other", itemId "lower"])))
+                    )
+                )
+                `shouldBe` contract
+                    []
+                    [ "kind" .= ("launch" :: Text)
+                    , "repo" .= ("acme/widget" :: Text)
+                    , "branch" .= ("fix/a" :: Text)
+                    , "roadmap"
+                        .= object
+                            [ "item" .= ("upper" :: Text)
+                            , "bases" .= ["lower" :: Text, "other"]
+                            ]
                     ]
 
         it "names a revive's run and the successors that never took it over" $

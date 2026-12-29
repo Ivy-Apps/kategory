@@ -13,14 +13,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Notes.Data.Derived.State (Bound (..), Movable (Bound))
 import Facts.Notes.Data.Stored.Instruction (
-    InstructionKind (GoalInstruction),
+    InstructionKind (..),
     instructionKindText,
  )
 import Facts.Notes.Logic.Tiers (tiersFor)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Shared.Console (Failure, choose, refused)
-import Shared.FixLine (Slot (..), commented, slot, slotName)
+import Shared.FixLine (Slot (..), commented, goOn, slot, slotName)
 import Shared.Stored.Codec (IJsonRefusal (..), ijsonCap)
 import Shared.Stored.Tier (Tier, tierFlag, tierMeaning, tierText)
 import Shared.Stored.Words (tshow)
@@ -52,12 +52,19 @@ noActiveInstruction :: Natural -> InstructionKind -> [Natural] -> Failure
 noActiveInstruction n kind inForce =
     choose
         ("the replaced instruction " <> tshow n)
-        "the run logged no instruction in force at this seq: none, or one replaced already"
-        ( NonEmpty.reverse
+        "the run logged no instruction in force at this seq that this one may replace: none, one replaced already, or the autonomous mode's, which only a rule or a newer line of the mode replaces"
+        $ case kind of
+            AutonomousInstruction -> pure goOn
+            GoalInstruction -> replacing
+            ScopeInstruction -> replacing
+            RuleInstruction -> replacing
+            PermissionInstruction -> replacing
+  where
+    replacing =
+        NonEmpty.reverse
             ( (instructedAs kind `commented` "if it replaces none")
                 :| [instructedAs kind <> " --replaces " <> tshow seq' | seq' <- inForce]
             )
-        )
 
 -- | An instruction of this seq moved to a tier it may not take while it holds this.
 tierRefused :: Natural -> Bound -> Tier -> Failure

@@ -1,0 +1,15 @@
+Usage: state roadmap add <item> --brief <run>:<seq> --role engineer|10x-engineer
+                         [--issue <url>] [--after <id>,...|none]
+                         [--until merged|live]
+
+  Add an item, last in the roadmap's order
+
+Available options:
+  --brief <run>:<seq>      the stored file its agent is started with
+  --role engineer|10x-engineer
+                           the lead that builds it
+  --issue <url>            an issue that holds its design; repeatable
+  --after <id>,...|none    all the items it needs first; given again, the lists
+                           join; quote a list with spaces
+  --until merged|live      when it is done
+  -h,--help                Show this help text

@@ -1,8 +1,9 @@
 # shellcheck shell=bash disable=SC2154 # set by another fragment: the assembled script is checked whole
-# chief start new|round|revive <flags>: starts an agent's session for the chief
+# chief start new|round|item|revive <flags>: starts an agent's session for the chief
 # session that calls it, in a tmux server of its own under Remote Control.
 #
 #   lock     one chief command at a time, held until the session is seen running
+#   clone    for an item, its clone is trusted, or fail before anything merges
 #   decide   `state chief start`: the kernel checks the caller, places and
 #            locks the worktree, and prints the start as one JSON object
 #   guard    no session that may still hold the run or the branch is running
@@ -36,14 +37,20 @@
 # time.
 # chief merge <pr url> [--judged <head> "<why>"]: merges a PR the watch prints
 # as approved.
+# chief roadmap draft <item> --repo <owner/name>: opens the item's empty draft PR
+# and sets it on the item. Run again, it makes only what is missing.
+# chief roadmap <act> <item> ...: logs in chief's run what chief did about an
+# item of its roadmap: park, retry, leave-open or deploy.
 # chief seen <handle>...: these items the watch printed wake chief no more.
 # chief take <handle>: this session works on the item, so it hides for 30 min.
 # chief tell <run> [--item <handle>] "<text>": where the run's session takes
 # messages, and the text to send. Exit 2: that session is gone, or a page of the
 # handover is due: run its fix: line, then tell again.
 # chief answer "<code> <answer>" ...: `state answer` of chief, then the same two.
+# chief autonomous on|off "<words>" [--replaces <seq>]: switches the autonomous
+# mode on the user's words, logged in chief's run.
 #
-# These eight are the kernel's: its output, words and exit codes are chief's.
+# These nine are the kernel's: its output, words and exit codes are chief's.
 #
 # chief sessions alive|last-text|live ...: claude-sessions, for chief alone. Its
 # output and exit codes are chief's, so exit 1 is a proven no and 2 "cannot tell".
@@ -66,7 +73,7 @@ main() {
       shift
       admin "$@"
       ;;
-    open | acts | merge | seen | take | tell | answer) in_kernel "$@" ;;
+    open | acts | merge | roadmap | seen | take | tell | answer | autonomous) in_kernel "$@" ;;
     watch) watch "$@" ;;
     sessions)
       shift
@@ -81,7 +88,7 @@ main() {
 }
 
 usage() {
-  echo "usage: chief start new|round|revive ... (chief start --help lists each one's flags)"
+  echo "usage: chief start new|round|item|revive ... (chief start --help lists each one's flags)"
   echo "       chief archive <run> | --dead"
   echo "       chief close-issue ... (chief close-issue --help lists its flags)"
   echo "       chief admin --order <seq> <prompt> | --close"
@@ -89,10 +96,13 @@ usage() {
   echo "       chief acts"
   echo "       chief watch"
   echo "       chief merge <pr url> [--judged <head> \"<why>\"]"
+  echo "       chief roadmap draft <item> --repo <owner/name>"
+  echo "       chief roadmap park|retry|leave-open|deploy <item> ... (chief roadmap --help lists each one)"
   echo "       chief seen <handle>..."
   echo "       chief take <handle>"
   echo "       chief tell <run> [--item <handle>] \"<text>\""
   echo "       chief answer \"<code> <answer>\" --said \"<words>\" | --quote \"<line>\" [--file <path>]"
+  echo "       chief autonomous on|off \"<the user's words>\" [--replaces <seq>]"
   echo "       chief sessions alive <session id> | last-text <session id> | live"
   echo "         (exit 1 is a proven no: not running, or no text; exit 2 is \"cannot tell\")"
 }
@@ -187,14 +197,16 @@ start() {
     *) ;;
   esac
   take_lock
+  if [ "${1-}" = item ]; then trust_clone "$@"; fi
 
   local planned
   # A refusal's exit and words are the kernel's. A process git leaves behind
-  # must not keep the lock, so the kernel does not get it.
-  planned=$(state chief start "$@" 9>&-) || exit
+  # must not keep the lock, so the kernel does not get it. Without the sessions
+  # program no session is provably gone (in_kernel).
+  planned=$(CHIEF_SESSIONS=$sessions_program state chief start "$@" 9>&-) || exit
   check_planned "$planned"
 
-  local session title worktree prompt item kind run repo branch tmux_name platform
+  local session title worktree prompt item kind run repo branch building tmux_name platform
   session=$(jq -r .session <<<"$planned")
   title=$(jq -r .title <<<"$planned")
   worktree=$(jq -r .worktree <<<"$planned")
@@ -215,7 +227,8 @@ start() {
       repo=$(jq -r .case.repo <<<"$planned")
       branch=$(jq -r .case.branch <<<"$planned")
       tmux_name=$(launch_name "$session")
-      record_launch "$repo" "$worktree" "$branch" "$title" "$session"
+      building=$(jq -c .case.roadmap <<<"$planned")
+      record_launch "$repo" "$worktree" "$branch" "$title" "$session" "$building"
       ;;
     *)
       echo "chief: a start of kind $kind, which check_planned lets through and start does not know" >&2
@@ -240,6 +253,23 @@ start() {
     fi
     printf 'chief: started "%s", session %s, in %s\n' "$title" "$session" "$worktree"
   fi
+}
+
+# trust_clone <flags of start item>: the kernel merges into the item's branch
+# before it answers, so an untrusted clone is refused ahead of it. A --repo that
+# is missing or no repository is the kernel's to refuse.
+trust_clone() {
+  local dir="" main
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --repo) dir=${2-} ;;
+      --repo=*) dir=${1#*=} ;;
+      *) ;;
+    esac
+    shift
+  done
+  main=$([ -z "$dir" ] || main_checkout "$dir" 2>/dev/null)
+  [ -z "$main" ] || trust_or_refuse "$main" "run the same command again"
 }
 
 close_issue() {
@@ -280,12 +310,17 @@ check_planned() {
     def text: type == "string" and length > 0;
     def id: type == "string" and test("\\A[A-Za-z0-9_-]+\\z");
     def ids: type == "array" and all(id);
+    def item: type == "string" and test("\\A[^\\s,]+\\z");
     (.session | id) and (.title | text)
       and (.worktree | text) and (.prompt | text)
       and (.dead | ids) and (.tmux_gone | ids)
       and (.item | . == null or id)
       and (.case
-        | (.kind == "launch" and (.repo | text) and (.branch | text))
+        | (.kind == "launch" and (.repo | text) and (.branch | text)
+            and has("roadmap")
+            and (.roadmap | . == null
+              or (type == "object" and (.item | item)
+                and (.bases | type == "array" and all(item)))))
           or (.kind == "revive" and (.run | id)))
   ' <<<"$1" >/dev/null || {
     echo "chief: state chief start printed no start this chief can read, so nothing was started" >&2
@@ -330,10 +365,17 @@ launch_name() {
   printf 'chief-%s\n' "${1:0:8}"
 }
 
-# record_launch <repo> <worktree> <branch> <title> <session id>
+# record_launch <repo> <worktree> <branch> <title> <session id> <roadmap item and
+# its bases, as check_planned lets them through, or null>
 record_launch() {
+  local flags
+  local -a building=()
+  flags=$(jq -r 'values | "--roadmap-item=\(.item)", "--base=\(.bases[])"' <<<"$6")
+  if [ -n "$flags" ]; then
+    mapfile -t building <<<"$flags"
+  fi
   state chief launched --repo "$1" --worktree "$2" --branch "$3" \
-    --title "$4" --session "$5" >&2
+    --title "$4" --session "$5" "${building[@]}" >&2
 }
 
 # record_revive <run> <session id> <item, empty for none>: the session runs, so a record that fails is

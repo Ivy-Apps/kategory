@@ -8,6 +8,9 @@ module Processes.Chief.Logic.Pull.Query (
     pullsQueries,
     alias,
     PullsReply (..),
+    PullAnswer (..),
+    pullTold,
+    ItemAnswer (..),
 ) where
 
 import Data.Foldable (toList)
@@ -94,9 +97,29 @@ alias number = "p" <> tshow number
 
 -- * The reply
 
-data PullsReply
+-- | What GitHub told, with an @answer@ for each PR.
+data PullsReply answer
     = -- | GitHub shows this account no such repository.
       RepoNotFound
-    | -- | Each PR asked for, in order: 'Nothing' for a number GitHub knows no PR by.
-      PullsRead RepoFacts [(Natural, Maybe PullFacts)]
+    | -- | Each PR asked for, in order.
+      PullsRead RepoFacts [(Natural, answer)]
+    deriving stock (Eq, Functor, Show)
+
+data PullAnswer
+    = -- | GitHub knows no PR by this number.
+      NotShown
+    | Told PullFacts
+    deriving stock (Eq, Show)
+
+-- | What GitHub told of the PR, if it knows one by this number.
+pullTold :: PullAnswer -> Maybe PullFacts
+pullTold = \case
+    NotShown -> Nothing
+    Told facts -> Just facts
+
+-- | The answer for an item's PR, which may be missing for that PR alone.
+data ItemAnswer
+    = -- | GitHub has not computed yet whether it merges.
+      NotToldYet
+    | Known PullAnswer
     deriving stock (Eq, Show)

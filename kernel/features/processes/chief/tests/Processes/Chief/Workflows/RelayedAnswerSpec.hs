@@ -18,7 +18,7 @@ import Numeric.Natural (Natural)
 import Processes.Chief.Logic.Lineage (Member (..))
 import Processes.Chief.Logic.Waiting (Typed, typedQuestion)
 import Processes.Chief.Testlib.LineageGen (engineerFrom, holding)
-import Processes.Chief.Workflows.RelayedAnswer (Relay (..), resolve)
+import Processes.Chief.Workflows.RelayedAnswer (Reach (..), Relay (..), resolve)
 import Run.Event (Event (OfQuestion))
 import Run.Testlib.EventGen (asksWhich)
 import Run.Testlib.LogLines (start)
@@ -29,7 +29,7 @@ import Shared.Stored.Reply (Reply (Chose))
 import Shared.Stored.StepArtifact (Repo (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (runId)
-import Test.Hspec (Spec, describe, it)
+import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
@@ -68,9 +68,25 @@ spec = describe "an answer to a code" $ do
         cover 10 "answered" (isRight answered)
         answered === answeredIn roots code
 
+    it
+        "goes to a question in triage only on proof, and only in the root its asker runs under"
+        $ do
+            let inTriage name = engineerFrom start name [asksWhich (QId (runId "r1") 2) Design Itself]
+            typed <- maybe (fail "no question id") pure (typedQuestion "r1:2")
+
+            [ either (const Nothing) Just (answeredWithin reach [root] typed)
+              | root <- [inTriage "r1", inTriage "r2"]
+              , reach <- [InTriageToo, SentUp]
+              ]
+                `shouldBe` [Just (pure (runId "r1")), Nothing, Nothing, Nothing]
+
 -- | The roots the answer to this question goes to.
 answeredIn :: [Member] -> Typed -> Either Failure (NonEmpty RunId)
-answeredIn members code = fmap (.root) <$> resolve members (pure (code, Chose "A"))
+answeredIn = answeredWithin SentUp
+
+answeredWithin :: Reach -> [Member] -> Typed -> Either Failure (NonEmpty RunId)
+answeredWithin reach members typed =
+    fmap (.root) <$> resolve reach members (pure (typed, Chose "A"))
 
 -- | A run that asked the user a question of this number, and the letter its repo gives the code.
 data Scene = Scene {name :: Text, letter :: Text, place :: Maybe Repo, number :: Natural}

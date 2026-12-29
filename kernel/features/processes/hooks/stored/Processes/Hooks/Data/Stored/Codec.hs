@@ -31,6 +31,8 @@ import Processes.Hooks.Data.Stored.Denial (
  )
 import Processes.Hooks.Data.Stored.Observation (
     Attempts (..),
+    FlagName (..),
+    InputRepair (..),
     Observation (..),
     Quiet (..),
     WakeDecision (..),
@@ -86,6 +88,10 @@ observationData = \case
         "role" .= role <> findingIdData finding <> repairData repair
     DecisionMade decision -> decisionData decision
     CallDenied denial -> denialData denial
+    InputRepaired repair ->
+        "flag" .= repair.flag.flagNameText
+            <> "given" .= repair.given
+            <> "read_as" .= repair.readAs
 
 observationReaders :: [(Text, Object -> Parser Observation)]
 observationReaders =
@@ -155,6 +161,15 @@ observationReaders =
         )
     , ("decision", fmap DecisionMade . decisionOf)
     , ("tool_denied", fmap CallDenied . denialOf)
+    ,
+        ( "input_repaired"
+        , \obj ->
+            fmap InputRepaired $
+                InputRepair . FlagName
+                    <$> obj .: "flag"
+                    <*> obj .: "given"
+                    <*> obj .: "read_as"
+        )
     ]
 
 inputTokensAt :: Object -> Parser Tokens

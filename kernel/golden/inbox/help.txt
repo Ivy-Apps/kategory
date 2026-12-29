@@ -26,3 +26,4 @@ the main branch is red: tell the agent that broke it, or start a fix
 nobody is set to approve PRs: show the user, then `chief seen <handle>`
 the sessions cannot all be read: show the user, then `chief seen <handle>`
 GitHub gives no answer: show the user, then `chief seen <handle>`
+a roadmap item waits for you: do the next step the item names, or park it

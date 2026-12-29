@@ -8,10 +8,16 @@ import Data.Maybe (isJust, maybeToList)
 import Data.Set qualified as Set
 import Facts.Notes.Data.Derived.State (Notes (..), Stopgap (..))
 import Facts.Notes.Data.Stored.Event (NoteEvent (..))
+import Facts.Notes.Data.Stored.Instruction (
+    Instruction (..),
+    InstructionKind (AutonomousInstruction),
+ )
 import Facts.Notes.Logic.Evolve (evolve)
-import Facts.Notes.Testlib.NotesGen (genNoteEvent, genNotes)
+import Facts.Notes.Testlib.NotesGen (genNoteEvent, genNotes, genSeq)
 import Hedgehog (cover, forAll, (===))
+import Hedgehog.Gen qualified as Gen
 import Shared.Stored.Tier (Tier (Core))
+import Shared.Testlib.Spelled (verbatim)
 import Test.Hspec (Spec, describe, it)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -45,11 +51,12 @@ spec = describe "the notes after an event" $ do
                     ArtifactLogged {} -> notes {tiers = Map.delete logged notes.tiers}
                     Noted {} -> notes {tiers = Map.delete logged notes.tiers}
                     Retiered target _ -> notes {tiers = Map.delete target notes.tiers}
-                    Instructed _ replaces ->
-                        let named = Set.fromList (logged : maybeToList replaces)
+                    Instructed instruction replaces ->
+                        let ended = Set.fromList (maybeToList replaces <> olderMode instruction before)
                          in notes
-                                { tiers = Map.withoutKeys notes.tiers named
-                                , instructions = Map.withoutKeys notes.instructions named
+                                { tiers = Map.withoutKeys notes.tiers (Set.insert logged ended)
+                                , instructions =
+                                    Map.withoutKeys notes.instructions (Set.insert logged ended)
                                 }
                     StopgapSet at _ _ -> notes {stopgaps = Map.delete at notes.stopgaps}
                     StopgapUnset at _ -> notes {stopgaps = Map.delete at notes.stopgaps}
@@ -71,6 +78,24 @@ spec = describe "the notes after an event" $ do
             (\old -> (Map.lookup old after.instructions, Map.lookup old after.tiers))
             replaced
             === ((Nothing, Nothing) <$ replaced)
+
+    it "mode: a line of the autonomous mode ends the mode's older one, and its tier"
+        . hedgehog
+        $ do
+            before <- forAll genNotes
+            replaces <- forAll (Gen.maybe genSeq)
+            let after = evolve before logged (Instructed mode replaces)
+                older = olderMode mode before
+            cover 10 "an older mode ended" (not (null older))
+            [n | n <- older, Map.member n after.instructions || Map.member n after.tiers]
+                === []
   where
+    mode = Instruction AutonomousInstruction (verbatim "go on") Nothing
+    olderMode instruction notes =
+        [ n
+        | instruction.kind == AutonomousInstruction
+        , (n, old) <- Map.toList notes.instructions
+        , old.kind == AutonomousInstruction
+        ]
     -- Past every seq the notes hold.
     logged = 7
