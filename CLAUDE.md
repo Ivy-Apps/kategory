@@ -13,7 +13,7 @@ adapters/       - bind flake inputs to the parts below (agents.nix, claude-code.
 kernel/         - the Haskell `state` kernel, its own Cabal package
 frontend/       - agent-agnostic config shared by every coding agent (instructions, skills, subagent roles)
 backends/       - one folder per vendor: its build of that config (claude-code, opencode)
-apps/           - products beside the harness (olog, same-kernel, playwright, pr-review, harness-dry-run)
+apps/           - products beside the harness (agent-context, olog, same-kernel, playwright, pr-review, harness-dry-run)
 tools/          - checks and build helpers for any project
   tech-checks/  - `<tech>-<kind>` checks, treefmt
   shell-check/  - `writeShellApplication` and its rules
@@ -23,7 +23,8 @@ deslop/         - the architecture rules `deslop check .` enforces, and their ba
 docs/           - harness docs (docs/harness/), ADRs (docs/adr/) and ologs (docs/ologs/)
 .claude/rules/  - path-scoped detail for agents: each file's `paths:` says when it loads
 ```
-A rule loads only on a Read of a matching path: read code with Read, or Read its rule yourself.
+A rule loads on a Read of a matching path, or a shell view of that one file with no pipe or redirect
+(`cat`, `head`, `sed -n`, `rg`): read code with Read, or Read its rule yourself.
 It does not load for a file in another worktree: Read that worktree's rule.
 
 ## Reproducibility
@@ -85,12 +86,17 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 
 1. A skill, subagent role or instruction `.md` edit: `nix build --no-link .#checks.x86_64-linux.agents`,
    `.#checks.x86_64-linux.claude-config` (size ceilings: `just skill-budget`)
-   and `.#checks.x86_64-linux.typos`.
+   and `.#checks.x86_64-linux.typos`. Then `.#checks.x86_64-linux.agent-context`:
+   it fails when what an agent is given differs from `apps/agent-context/contexts.lock`.
+   Read what it names. Only if you meant it, run `just agent-context --update`.
+   `just agent-context <name>`, such as `role/researcher`, prints all an agent reads.
 2. An edit in `frontend/`, `backends/`, `apps/`, `tools/` or `kernel/`: build that
    part's checks - `claude-code`, `claude-config`,
    `python-tests` and `shell-embedded` for `backends/claude-code`,
-   `shell-script-tests` for a `.bats` suite and `eval-suite.sh`, `eval-wall` for `wall.sh`, `eval.sh`
-   and their `*wall.bats` (Linux only, not in CI), `playwright`, `qa` (Linux only)
+   `shell-script-tests` for a `.bats` suite, but `agent-context` for the one in
+   `apps/agent-context` and for any edit that changes what an agent is given,
+   such as in `frontend/`, `claude-delivery` and `opencode-delivery` (Linux only)
+   for `backends/` and the kernel's hook lines, `playwright`, `qa` (Linux only)
    and `just tech ts` for `apps/playwright`,
    `.claude/rules/haskell.md` for Haskell, `ologs` for `apps/olog` or
    `docs/ologs`, `typos` - as `nix build --no-link .#checks.x86_64-linux.<name>`.
@@ -102,7 +108,8 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
    `.#checks.x86_64-linux.chief-vision` too, which fails on a glob that matches no file.
 5. A script or recipe: `nix develop -c just tech <name>` (`shell`, `python`).
 6. A harness behaviour change: `nix run .#harness-dry-run -- probe <flow> <fuel>`
-   compares the branch with main's runs, stored on this machine only; never rerun main by hand.
+   compares the branch with main's runs, on this machine only; never rerun main by hand.
+   Unsure a step, advice, role or instruction edit helps, or editing evals: `.claude/rules/evals.md`.
 7. A kernel refactoring: `nix develop -c just same-kernel [base]` replays the local run
    store with both builds of `state` and says `same` or which case differs. By hand only.
 8. `nix develop -c just quick-check` before handing back mid-work: lint,
@@ -110,21 +117,6 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 9. `nix develop -c just check` once on the final state, run as the Checks
    rules in `frontend/instructions/lead.md` say. Never after a
    docs-only edit or behind a chained build, lint or test.
-
-### Evals
-
-**Run one when you edited a step's text, the advice, or an instruction or role
-text a lead reads, and you are not certain that it helps:**
-`nix run .#harness-dry-run -- --detach eval first-call`, on a clean tree.
-
-- It measures a lead's first call only, no reviewer's text (issue 304).
-- The last line is the outcome: exit 0 says only that the runs were compared.
-- Read the moved cases first. On a significant result also count both sides' `timeout` turns:
-  a busy machine can look like a worse harness.
-- Report every run, not only the one you like.
-- Refresh the baseline (`--save`) only from main, with the first complete run.
-- Never write a case or its answer into the prose.
-- CI never runs one.
 
 ## Dependency Updates
 

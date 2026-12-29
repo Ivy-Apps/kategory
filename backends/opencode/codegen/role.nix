@@ -12,6 +12,7 @@
   pkgs,
   lib,
   renderRole,
+  roleStart,
   # name -> the catalog skill's store path.
   skillSources,
   # tier -> provider/model.
@@ -98,8 +99,10 @@ let
 
         '')
       ]
-      ++ renderRole instructions agent.instructions
-      ++ map preload agent.skills
+      ++ roleStart {
+        texts = renderRole instructions;
+        inherit preload;
+      } agent
     );
 in
 # The roles' files, by name, each given `instructions`' forAll and forRole on top

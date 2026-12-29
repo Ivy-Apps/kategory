@@ -152,8 +152,7 @@ let
         nativeBuildInputs = [ pkgs.makeWrapper ];
         meta.mainProgram = "olog";
         passthru = {
-          inherit tooling;
-          example = drawOlog "harness-overview";
+          inherit tooling example;
           saved = savedOlogs;
         };
       }
@@ -162,6 +161,16 @@ let
           --prefix PATH : ${lib.makeBinPath drawTools} \
           --set FONTCONFIG_FILE ${fontsConf}
       '';
+  # Only the files the category-theorist's instructions name: the check
+  # `agent-context` holds each text in it to `source`, its folder in docs/ologs.
+  example =
+    let
+      slug = "harness-overview";
+    in
+    pkgs.runCommand "olog-example" { passthru.source = ologs.${slug}; } ''
+      mkdir "$out"
+      cp ${drawOlog slug}/{olog.d2,equations.tex,olog.png} "$out"
+    '';
   # Every olog in docs/ologs draws, and its saved `olog.svg` is that drawing, so
   # a change to the tool or a source cannot leave one stale. Compared on
   # x86_64-linux alone: another CPU's d2 may round a coordinate differently.

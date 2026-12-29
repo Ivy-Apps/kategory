@@ -202,6 +202,7 @@ jq -e 'index("repo-skill") != null' <<<"$skill_ids" >/dev/null || fail "the proj
 # makes no skill a slash command: `serve`'s /api/command lists only its own
 # built-ins. The TUI offers each skill as an @-mention, from the list
 # /api/skill serves, which fills in once the server has scanned the skills.
+: >serve.log # the loop below may read it before the server's shell opens it
 "$kategory" serve --port 0 --hostname 127.0.0.1 >serve.log 2>&1 &
 server=$!
 trap 'kill "$model" "$server" 2>/dev/null || true' EXIT

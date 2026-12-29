@@ -43,8 +43,9 @@ cannot tell the two apart proves nothing: aim it at the changed behavior.
 
 ## Hook payloads
 
-- `just probe-agents-hooks` and `--live` cover the hook contract. The rule
-  file says when each one runs.
+- `just probe-agents-hooks` and `--live` cover the hook contract. The first
+  also covers the client's own text, tool lists and tool descriptions. The
+  rule file says when each one runs.
 - For a changed payload field the probes do not pin, run one live haiku
   session (`claude -p --model haiku --output-format json --permission-mode
   auto`) with a prompt that triggers the hook, on both binaries. Compare the
