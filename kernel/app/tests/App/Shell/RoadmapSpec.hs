@@ -2,6 +2,7 @@
 module App.Shell.RoadmapSpec (spec) where
 
 import App.Testlib.ChiefWorld (switchedOn)
+import App.Testlib.ItemDrafts (logsHere)
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
@@ -341,12 +342,11 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
         [ "  roadmap: 1 waiting, 1 ready"
         , "  ready: lower"
         , "    on main"
-        , "    chief start item lower --fuel \"<fuel>\""
+        , "    chief start item lower --repo \"<dir>\" --fuel \"<fuel>\""
         , "  waiting: upper"
         , "    waits for lower"
         ]
     isHub line = any (`Text.isPrefixOf` line) ["  roadmap: ", "  ready: "]
-    said `shouldSay` part = (part `Text.isInfixOf` said, said) `shouldBe` (True, said)
 
 -- | A run here that is not chief's, and the stored file an item is briefed with.
 briefed :: IORef World -> IO Text
@@ -384,9 +384,8 @@ roadmapElsewhere world options =
 elsewhere :: IORef World -> IO a -> IO a
 elsewhere world calls = atWorktree world "/other" *> calls <* atWorktree world "/work"
 
-logsElsewhere, logsHere :: IORef World -> RoadmapEvent -> IO ()
+logsElsewhere :: IORef World -> RoadmapEvent -> IO ()
 logsElsewhere world = editLogIn world otherNotes . appendEvent . Roadmap
-logsHere world = editLog world . appendEvent . Roadmap
 
 -- | Chief's run here, its roadmap the item @lower@ added with these flags.
 chiefsItem :: IORef World -> [Text] -> IO ()

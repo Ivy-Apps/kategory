@@ -266,6 +266,8 @@ import Processes.Chief.Logic.ChiefArchive (Ended (..), Ending (..))
 import Processes.Chief.Logic.ChiefMerge (Judged (..))
 import Processes.Chief.Logic.ChiefStart (
     Ask (Ask),
+    Building (Building),
+    ItemStart (ItemStart),
     NewAgent (NewAgent),
     Revive (Revive),
     Round (Round),
@@ -438,6 +440,7 @@ import Shared.Stored.Id (
     sliceIdText,
  )
 import Shared.Stored.Id qualified as Event (SessionId (..))
+import Shared.Stored.ItemId (parseItemId)
 import Shared.Stored.Problem (Problem)
 import Shared.Stored.Problem qualified as Problem
 import Shared.Stored.QId (QId, parseQId, qidText)
@@ -626,7 +629,8 @@ off.
 -}
 data ChiefStep
     = CheckChief
-    | LogLaunch AgentLaunch
+    | -- | The launch, and the roadmap item it builds, if it builds one.
+      LogLaunch AgentLaunch (Maybe Building)
     | -- | The run, and the session started for it.
       LogRevive RunId Event.SessionId (Maybe Handle)
     | -- | The item the round is for.
@@ -643,6 +647,8 @@ data ChiefStep
     | MergeChief PrAddress (Maybe Judged)
     | StartNew NewAgent
     | StartRound Round
+    | -- | On the roadmap's item of the name typed.
+      StartItem ItemStart
     | StartRevive Revive
     | StartAdmin ChiefAdmin.Ask
     | CloseIssue Closing
@@ -650,6 +656,8 @@ data ChiefStep
     | ArchiveDead
     | -- | On the roadmap's item of this name, as typed.
       ActOnItem Text Roadmap.ChiefAct
+    | -- | The empty draft pull request of the roadmap's item of this name, as typed, in this repository.
+      DraftItem Text Repo
     | SwitchMode Autonomous.Command
     deriving stock (Eq, Show)
 
@@ -1980,8 +1988,18 @@ commandInfo steps scope argv =
     chiefRoadmap =
         sub
             "roadmap"
-            "Log in chief's run what became of an item of its roadmap"
-            (Optparse.hsubparser (itemPark <> itemRetry <> itemLeaveOpen <> itemDeploy))
+            "Open the draft pull request of an item of chief's roadmap, or log in chief's run what became of the item"
+            ( Optparse.hsubparser
+                (itemDraft <> itemPark <> itemRetry <> itemLeaveOpen <> itemDeploy)
+            )
+    itemDraft =
+        sub
+            "draft"
+            "Open the item's empty draft pull request and set it on the item: run again, it makes only what is missing"
+            ( (\item repo -> Chief . DraftItem item <$> repoOf repo)
+                <$> textArgument "<item>"
+                <*> textOption "repo" "<owner/name>" "the GitHub repo the item is built in"
+            )
     itemPark =
         sub "park" "The item waits: for a step of the user, or as it failed" . onItem $
             fmap (Roadmap.Parks . Roadmap.NeedsUser)
@@ -2023,7 +2041,9 @@ commandInfo steps scope argv =
         sub
             "start"
             "Place and lock the worktree of an agent's session and print the start as one JSON object: the chief program starts it"
-            (Optparse.hsubparser (chiefStartNew <> chiefStartRound <> chiefStartRevive))
+            ( Optparse.hsubparser
+                (chiefStartNew <> chiefStartRound <> chiefStartItem <> chiefStartRevive)
+            )
     chiefStartNew =
         sub
             "new"
@@ -2061,6 +2081,22 @@ commandInfo steps scope argv =
                 <*> textOption "pr" "<url>" "the PR, open, its head in the repository"
                 <*> runFuel
                 <*> itemOption "this round"
+            )
+    chiefStartItem =
+        sub
+            "item"
+            "An agent on an item of the roadmap, on its draft PR: what the item builds on is merged into the PR's branch first"
+            ( ( \item dir fuel ->
+                    helpedBy
+                        "chief start item --help"
+                        (Chief . StartItem <$> (ItemStart item <$> repoDir dir <*> levelOf fuel))
+              )
+                <$> textArgument "<item>"
+                <*> repoOption
+                <*> textOption
+                    "fuel"
+                    (choices fuelName)
+                    "its run's Fuel: a 10x-engineer's is fixed, so name that"
             )
     chiefStartRevive =
         sub
@@ -2163,10 +2199,12 @@ commandInfo steps scope argv =
                     "the goal is the user's words: one character at least that is no space"
                     (parseVerbatim goal)
         )
-            <$> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
+            <$> repoOption
             <*> textOption "title" "<t>" "its session's title, one line"
             <*> textOption "brief" "<run>:<seq>" "its brief, an artifact of your run"
             <*> textOption "goal" "<goal>" "the user's words, word for word"
+    repoOption =
+        textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
     runFuel =
         optional
             ( textOption
@@ -2174,14 +2212,12 @@ commandInfo steps scope argv =
                 (choices fuelName)
                 "its run's Fuel: without it the agent asks the user"
             )
-    fuelAt =
-        traverse
-            ( \raw ->
-                parsedOr
-                    ("--fuel " <> raw)
-                    ("Fuel is one of " <> choices fuelName)
-                    (parseFuel raw)
-            )
+    fuelAt = traverse levelOf
+    levelOf raw =
+        parsedOr
+            ("--fuel " <> raw)
+            ("Fuel is one of " <> choices fuelName)
+            (parseFuel raw)
     leadAt roleRaw fuelRaw = do
         role <-
             parsedOr
@@ -2201,10 +2237,10 @@ commandInfo steps scope argv =
         sub
             "launched"
             "Log an agent chief launched, to chief's run wherever it is called: the same launch again logs nothing"
-            ( ( \repo worktree branch title session ->
+            ( ( \repo worktree branch title session building ->
                     first
                         (\failure -> failure {fixes = pure "state chief launched --help"})
-                        ( Chief . LogLaunch
+                        ( (\launch -> Chief . LogLaunch launch)
                             <$> ( AgentLaunch
                                     <$> repoOf repo
                                     <*> absoluteWorktree "--worktree" worktree
@@ -2215,6 +2251,7 @@ commandInfo steps scope argv =
                                     <*> (titleText <$> sessionTitleOf title)
                                     <*> sessionIdOf session
                                 )
+                            <*> traverse buildingAt building
                         )
               )
                 <$> textOption "repo" "<owner/name>" "the GitHub repo it works in"
@@ -2222,7 +2259,23 @@ commandInfo steps scope argv =
                 <*> textOption "branch" "<b>" "its branch"
                 <*> textOption "title" "<t>" "its session's title, one line"
                 <*> textOption "session" "<id>" "its session's id"
+                <*> optional
+                    ( (,)
+                        <$> textOption "roadmap-item" "<item>" "the roadmap item it builds"
+                        <*> many
+                            ( textOption
+                                "base"
+                                "<item>"
+                                "an item whose branch it builds on; repeatable, only with --roadmap-item"
+                            )
+                    )
             )
+    buildingAt (item, bases) =
+        Building
+            <$> itemAt "--roadmap-item" item
+            <*> (Set.fromList <$> traverse (itemAt "--base") bases)
+    -- The launcher hands back an id the kernel printed from its log, so the log's rule reads it.
+    itemAt flag raw = first (usage (flag <> " " <> raw)) (parseItemId raw)
     chiefRevived =
         sub
             "revived"

@@ -73,8 +73,10 @@ library shared
     Shared.Effects.Impl.Github
     Shared.Effects.Impl.Random
     Shared.Effects.Random
+    Shared.Github.Answer
     Shared.Github.GraphQl
     Shared.Github.PrView
+    Shared.Github.PullRequest
     Shared.Github.Rest
     Shared.Json
     Shared.List
@@ -308,6 +310,7 @@ library app
     , kategory:processes-hooks-stored
     , kategory:processes-poster
     , kategory:processes-roadmap-commands
+    , kategory:processes-roadmap-start
     , kategory:processes-roadmap-watch
     , kategory:run
     , kategory:shared
@@ -991,6 +994,26 @@ library processes-roadmap-commands
     , time
     , transformers
 
+library processes-roadmap-start
+  import:          shared-properties
+  hs-source-dirs:  features/processes/roadmap-start
+  exposed-modules:
+    Processes.RoadmapStart.Api
+    Processes.RoadmapStart.Logic.Base
+    Processes.RoadmapStart.Logic.Draft
+    Processes.RoadmapStart.Logic.Gate
+    Processes.RoadmapStart.View.Github
+    Processes.RoadmapStart.View.Words
+    Processes.RoadmapStart.Workflows.Merging
+
+  build-depends:
+    , aeson
+    , containers
+    , kategory:facts-roadmap
+    , kategory:shared
+    , text
+    , time
+
 library processes-roadmap-watch
   import:          shared-properties
   hs-source-dirs:  features/processes/roadmap-watch
@@ -1040,6 +1063,7 @@ library shared-testlib
     Shared.Testlib.Doubles.Github
     Shared.Testlib.Doubles.Random
     Shared.Testlib.FuelGen
+    Shared.Testlib.GraphQlSelection
     Shared.Testlib.IdGen
     Shared.Testlib.JsonGen
     Shared.Testlib.PathGen
@@ -1150,11 +1174,13 @@ library app-testlib
     App.Testlib.ChiefWorld
     App.Testlib.Continues
     App.Testlib.Doubles.Log
+    App.Testlib.ItemDrafts
     App.Testlib.Printed
     App.Testlib.PrintedPr
     App.Testlib.ReviewReport.Fixtures
     App.Testlib.SimilarGaps
     App.Testlib.SlotFill
+    App.Testlib.Starts
     App.Testlib.World
 
   build-depends:
@@ -1182,6 +1208,7 @@ library app-testlib
     , kategory:processes-chief-testlib
     , kategory:processes-hooks-stored
     , kategory:processes-hooks-testlib
+    , kategory:processes-roadmap-start-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -1426,6 +1453,7 @@ library processes-poster-testlib
     , kategory:facts-review-testlib
     , kategory:processes-poster
     , kategory:shared
+    , kategory:shared-testlib
     , text
     , time
 
@@ -1438,6 +1466,18 @@ library processes-roadmap-commands-testlib
     , kategory:processes-roadmap-commands
     , time
 
+library processes-roadmap-start-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/roadmap-start/testlib
+  exposed-modules: Processes.RoadmapStart.Testlib.DraftReads
+  build-depends:
+    , aeson
+    , kategory:facts-roadmap-testlib
+    , kategory:processes-roadmap-start
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 -- A folder's unit specs. Its gate, `<Rank><Feature>Specs`, runs them all.
 library shared-tests
   import:             shared-properties, test-code
@@ -1448,9 +1488,11 @@ library shared-tests
     Shared.BackoffSpec
     Shared.Effects.ClockSpec
     Shared.Effects.FileSystemSpec
+    Shared.Effects.GithubPostSpec
     Shared.Effects.GithubRestSpec
     Shared.Effects.GithubSpec
     Shared.Effects.RandomSpec
+    Shared.Github.AnswerSpec
     Shared.RepairedSpec
     Shared.ShellCommandSpec
     Shared.ShowSpec
@@ -1663,7 +1705,10 @@ library app-tests
     App.Shell.RequirementSpec
     App.Shell.ReviewerSpec
     App.Shell.ReviewRunSpec
+    App.Shell.RoadmapDraftSpec
     App.Shell.RoadmapSpec
+    App.Shell.RoadmapStartRefusalSpec
+    App.Shell.RoadmapStartSpec
     App.Shell.SelfResumeSpec
     App.Shell.SizesSpec
     App.Shell.SliceSpec
@@ -1734,6 +1779,7 @@ library app-tests
     , kategory:processes-poster
     , kategory:processes-poster-testlib
     , kategory:processes-roadmap-commands
+    , kategory:processes-roadmap-start-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -2315,6 +2361,36 @@ library processes-roadmap-commands-tests
     , kategory:shared-testlib
     , text
 
+library processes-roadmap-start-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/processes/roadmap-start/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    ProcessesRoadmapStartSpecs
+  other-modules:
+    Processes.RoadmapStart.Logic.BaseSpec
+    Processes.RoadmapStart.Logic.DraftSpec
+    Processes.RoadmapStart.Logic.GateSpec
+    Processes.RoadmapStart.View.GithubSpec
+    Processes.RoadmapStart.View.WordsSpec
+    Processes.RoadmapStart.Workflows.MergingSpec
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , effectful
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:facts-roadmap
+    , kategory:facts-roadmap-testlib
+    , kategory:processes-roadmap-start
+    , kategory:processes-roadmap-start-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+    , time
+
 library processes-roadmap-watch-tests
   import:             shared-properties, test-code
   hs-source-dirs:     features/processes/roadmap-watch/tests
@@ -2506,6 +2582,13 @@ test-suite processes-roadmap-commands-test
   main-is:        Main.hs
   build-depends:  kategory:processes-roadmap-commands-tests
 
+test-suite processes-roadmap-start-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/processes-roadmap-start-test
+  main-is:        Main.hs
+  build-depends:  kategory:processes-roadmap-start-tests
+
 test-suite processes-roadmap-watch-test
   import:         shared-properties, test-properties
   type:           exitcode-stdio-1.0
@@ -2543,6 +2626,7 @@ test-suite unit-test
     , kategory:processes-hooks-tests
     , kategory:processes-poster-tests
     , kategory:processes-roadmap-commands-tests
+    , kategory:processes-roadmap-start-tests
     , kategory:processes-roadmap-watch-tests
     , kategory:run-tests
     , kategory:shared-tests

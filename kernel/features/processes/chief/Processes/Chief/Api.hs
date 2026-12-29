@@ -8,8 +8,8 @@ archive, 'Row' is a row of the open list and 'Sessions' are those the inbox read
 Left out, as others use it from more than one owner. Import these from their module:
 
 * 'Ask' (ChiefAdmin, ChiefStart), 'Refusal' (ChiefAdmin, ChiefArchive,
-  ProvenAnswer), 'Check' (ChiefArchive, Pull), 'Outcome' (DeadRuns, Pull) and
-  'Verdict' (ChiefMerge, Pull)
+  ProvenAnswer), 'Check' (ChiefArchive, Pull) and 'Verdict' (ChiefMerge, Pull)
+* the 'Outcome' of DeadRuns: the one here is that of a pull request's check
 * types that share a constructor: 'Mergeable' and 'Mergeability', 'Pulls' and
   'SplitFault', 'PrState' and 'PrClaim', 'Unusable' and 'Member'
 * 'help' and 'row' of the views
@@ -105,7 +105,6 @@ module Processes.Chief.Api (
     parsePullRequest,
     RoundRefusal (..),
     ofRepository,
-    RoundBranches (..),
     takesRound,
     notHeld,
     AtPath (..),
@@ -208,6 +207,8 @@ module Processes.Chief.Api (
     PullFacts (..),
     Stage (..),
     OpenFacts (..),
+    Mergeability (Conflicted),
+    Outcome (Failed, Unfinished),
     Block (..),
     Opinion (..),
     Said (..),
@@ -215,6 +216,7 @@ module Processes.Chief.Api (
     Reported (..),
     Approver (..),
     parseApprover,
+    gatesBehindConflict,
     Gated (..),
     Approvable (branch),
     OwnerAtWork (..),
@@ -228,6 +230,8 @@ module Processes.Chief.Api (
     -- * Pull: the query
     PullsQuery (..),
     pullsQueries,
+    PullsReply (..),
+    PullAnswer (Told),
     parseItemPulls,
     parsePulls,
 
@@ -365,7 +369,6 @@ import Processes.Chief.Logic.ChiefStart (
     RevivedFrom (..),
     Role (..),
     Round (..),
-    RoundBranches (..),
     RoundPlacing (..),
     RoundRefusal (..),
     Starting (..),
@@ -472,14 +475,17 @@ import Processes.Chief.Logic.Pull (
     Block (..),
     Gated (..),
     Hold (..),
+    Mergeability (Conflicted),
     OpenFacts (..),
     Opinion (..),
+    Outcome (Failed, Unfinished),
     OwnerAtWork (..),
     PullFacts (..),
     RepoFacts (..),
     Reported (..),
     Said (..),
     Stage (..),
+    gatesBehindConflict,
     lastTouched,
     parseApprover,
     settle,
@@ -488,7 +494,9 @@ import Processes.Chief.Logic.Pull.OpenPrs (
     openPrsQuery,
  )
 import Processes.Chief.Logic.Pull.Query (
+    PullAnswer (Told),
     PullsQuery (..),
+    PullsReply (..),
     pullsQueries,
  )
 import Processes.Chief.Logic.Pull.Reads (

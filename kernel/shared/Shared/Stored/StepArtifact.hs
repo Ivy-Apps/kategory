@@ -62,6 +62,7 @@ module Shared.Stored.StepArtifact (
     shortSha,
     urlText,
     branchText,
+    headRef,
     branchSlug,
     repoText,
     sameRepo,
@@ -610,6 +611,10 @@ urlText (Url url) = url
 
 branchText :: Branch -> Text
 branchText (Branch branch) = branch
+
+-- | The branch's full ref name, which no tag of the same name shares.
+headRef :: Branch -> Text
+headRef branch = "refs/heads/" <> branchText branch
 
 taskIdText :: TaskId -> Text
 taskIdText (TaskId task) = task

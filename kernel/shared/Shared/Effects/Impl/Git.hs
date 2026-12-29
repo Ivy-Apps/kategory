@@ -46,7 +46,7 @@ import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.GitTree (BlobId (..), parseListing, pathspec)
 import Shared.Stored.MergedTree (Merged (..), TreeId (..))
-import Shared.Stored.StepArtifact (Branch (..), Sha (..), shaText)
+import Shared.Stored.StepArtifact (Branch (..), Sha (..), headRef, shaText)
 import Shared.Stored.Words (tshow)
 import System.Exit (ExitCode (..))
 import System.IO (hSetBinaryMode)
@@ -411,9 +411,6 @@ freshFromOrigin branch@(Branch name) =
             ]
   where
     tracking = "refs/remotes/origin/" <> name
-
-headRef :: Branch -> Text
-headRef (Branch name) = "refs/heads/" <> name
 
 -- | A worktree as git records it, its directory there or gone.
 data Record = Record

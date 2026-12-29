@@ -8,19 +8,22 @@ module Processes.Chief.View.ChiefStart (
 
 import Data.Aeson (Value, object, withObject, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, parseEither)
+import Data.Foldable (toList)
 import Data.Text (Text)
 import Facts.Review.Api (repoNamed)
 import Processes.Chief.Data.Stored.Event (ItemKey (..))
 import Processes.Chief.Logic.ChiefStart (
+    Building (..),
     Case (..),
-    PrState (..),
     PullRequest (..),
     Starting (..),
     promptText,
  )
 import Processes.Handover.Api (titleText)
+import Shared.Github.PullRequest (parsePrState)
 import Shared.Stored.Artifact (absPathText)
 import Shared.Stored.Id (Digest (..), runIdText, sessionText)
+import Shared.Stored.ItemId (itemIdText)
 import Shared.Stored.StepArtifact (
     Branch (..),
     branchText,
@@ -44,18 +47,24 @@ startingJson start =
         ]
   where
     (tmuxGone, caseJson) = case start.kind of
-        Launch repo branch ->
+        Launch repo branch building ->
             ( []
             , object
                 [ "kind" .= ("launch" :: Text)
                 , "repo" .= repoText repo
                 , "branch" .= branchText branch
+                , "roadmap" .= (buildingJson <$> building)
                 ]
             )
         TakesOver run successors ->
             ( map nonBlankText successors
             , object ["kind" .= ("revive" :: Text), "run" .= runIdText run]
             )
+    buildingJson building =
+        object
+            [ "item" .= itemIdText building.item
+            , "bases" .= map itemIdText (toList building.bases)
+            ]
 
 {- | 'prQuery''s reply: 'Nothing' for a PR, or a repository, GitHub does not
 show, which it says by a null beside its errors. Another shape is 'Left'.
@@ -69,14 +78,9 @@ parsePullRequest = parseEither . withObject "reply" $ \reply -> do
     pullRequest :: Value -> Parser PullRequest
     pullRequest = withObject "pull request" $ \pr ->
         PullRequest
-            <$> (pr .: "state" >>= named "pull request state" prState)
+            <$> (pr .: "state" >>= named "pull request state" parsePrState)
             <*> (Branch <$> pr .: "headRefName")
             <*> (Branch <$> pr .: "baseRefName")
             <*> ( pr .:? "headRepository"
                     >>= traverse (withObject "repository" repoNamed)
                 )
-    prState = \case
-        "OPEN" -> Just OpenPr
-        "CLOSED" -> Just ClosedPr
-        "MERGED" -> Just MergedPr
-        _ -> Nothing

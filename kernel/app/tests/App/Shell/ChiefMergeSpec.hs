@@ -425,7 +425,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
         it "is refused while its item's run does not read, its starter at work" $ \world -> do
             unheld world ofLowerStarted
-            run <- bySession world "s2" $ inRunAt world "/other" otherNotes pure
+            run <- bySession world "s2" "/work" $ inRunAt world "/other" otherNotes pure
             editLogIn world otherNotes appendUnread
             sessionsAre world [("s2", AtWork "busy")]
             refusedAsUnread world run
@@ -465,7 +465,7 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
 
         it "is refused while its item's session is at work on a second run" $ \world -> do
             unheld world ofLowerStarted
-            second <- bySession world "s2" $ do
+            second <- bySession world "s2" "/work" $ do
                 inRunAt world "/first" "/first-notes" . const $
                     succeeds world ["stop", "failed", "no access"]
                 inRunAt world "/other" otherNotes pure
@@ -699,7 +699,7 @@ unheld world events = do
         (\hub -> hub {pulls = Map.singleton 1 (pull (UpForMerge approvable))})
     change world (onHead approvedSha)
     modifyIORef' world $ \w ->
-        w {graphql = [shownOnFixA (inRepo 1) "OPEN" "o/r"]}
+        w {graphql = [shownPr (inRepo 1) (Branch "fix/a") "OPEN" "o/r"]}
     roadmapLogs world events
 
 -- | The lower item, with the PR.
@@ -716,7 +716,7 @@ prOfLower = ItemPrSet lower (inRepo 1)
 -- | A root run that session @s2@, now idle, leads and that did this, its log not read any more: its id.
 unreadRunOfS2 :: IORef World -> IO () -> IO Text
 unreadRunOfS2 world calls = do
-    run <- bySession world "s2" . inRunAt world "/other" otherNotes $ \run ->
+    run <- bySession world "s2" "/work" . inRunAt world "/other" otherNotes $ \run ->
         run <$ (takenOverBy world "s2" Null run *> calls)
     editLogIn world otherNotes appendUnread
     modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}
@@ -725,13 +725,8 @@ unreadRunOfS2 world calls = do
 -- | The run session @s2@ started for the item, which session @s3@ leads now: its id.
 itemRunRevived :: IORef World -> IO Text
 itemRunRevived world =
-    bySession world "s2" . inRunAt world "/other" otherNotes $ \run ->
+    bySession world "s2" "/work" . inRunAt world "/other" otherNotes $ \run ->
         run <$ takenOverBy world "s3" Null run
-
--- | These calls in this session, later ones in chief's again.
-bySession :: IORef World -> String -> IO a -> IO a
-bySession world session calls =
-    exported world "STATE_SESSION" session *> calls <* sessionExported world
 
 sessionsAre :: IORef World -> [(Text, SessionState)] -> IO ()
 sessionsAre world states =

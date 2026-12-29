@@ -6,9 +6,13 @@ places the worktree; the launcher starts the session.
 module Processes.Chief.Logic.ChiefStart (
     Starting (..),
     Case (..),
+    Building (..),
+    buildingEvent,
+    buildingOf,
     Ask (..),
     NewAgent (..),
     Round (..),
+    ItemStart (..),
     Role (..),
     roleName,
     Lead,
@@ -23,11 +27,9 @@ module Processes.Chief.Logic.ChiefStart (
     maybeLive,
     launchedTo,
     PullRequest (..),
-    PrState (..),
     prQuery,
     RoundRefusal (..),
     ofRepository,
-    RoundBranches (..),
     takesRound,
     notHeld,
     epicOpenOn,
@@ -51,21 +53,25 @@ module Processes.Chief.Logic.ChiefStart (
     bounded,
     usersWords,
     newPrompt,
+    itemPrompt,
     roundPrompt,
     revivePrompt,
 ) where
 
+import Control.Applicative ((<|>))
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList, traverse_)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (maybeToList)
+import Data.Maybe (listToMaybe, maybeToList)
+import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason)
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
+import Facts.Roadmap.Api (RoadmapEvent (ItemBuilding))
 import Facts.Workgraph.Api (OpenEpic (..))
 import Facts.Workgraph.Logic.Epic qualified as Epic (Epic (..))
 import Processes.Chief.Data.Stored.Event (Handle, ItemKey)
@@ -83,13 +89,14 @@ import Processes.Handover.Api qualified as SelfResume
 import Processes.Hooks.Api (flowSkill, leadSkillName, resumePrompt)
 import Run.Caller (OwnRun (..))
 import Run.Claim (Claim (..), latestClaim)
-import Run.Event (Envelope (..), Event (SelfResumed), placeOf)
+import Run.Event (Envelope (..), Event (Roadmap, SelfResumed), placeOf)
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Standing (..))
 import Run.Place (claudeWorktreeIn)
 import Run.State (RunState (..), standingOf)
 import Run.State qualified as State
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
+import Shared.Github.PullRequest (PrBranches (..), PrState (..))
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (..), fixedFuel, ledFlow)
 import Shared.Stored.Fuel (Fuel, fuelName)
@@ -99,6 +106,7 @@ import Shared.Stored.Id (
     SessionId (..),
     eventRefText,
  )
+import Shared.Stored.ItemId (ItemId, itemIdText)
 import Shared.Stored.StepArtifact (
     Branch (..),
     NonBlank,
@@ -110,11 +118,12 @@ import Shared.Stored.StepArtifact (
     branchSlug,
     branchText,
     prAddress,
+    repoText,
     sameRepo,
     shellWord,
     urlText,
  )
-import Shared.Stored.Text (Verbatim, verbatimText)
+import Shared.Stored.Text (Verbatim, knownVerbatim, verbatimText)
 
 -- | A session the launcher may start, its worktree placed and locked.
 data Starting = Starting
@@ -134,13 +143,29 @@ data Starting = Starting
 -- | What the launcher does for the start beside starting it.
 data Case
     = -- | A new session on this branch of the repository, which the launcher records as launched.
-      Launch Repo Branch
+      Launch Repo Branch (Maybe Building)
     | {- | A new session that takes this run over. The run logs it itself, and
       the launcher waits until each of these tmux sessions, the run's
       successors that never took it over, is gone.
       -}
       TakesOver RunId [NonBlank]
     deriving stock (Eq, Show)
+
+-- | The roadmap item a new session builds, and the items whose branches it builds on.
+data Building = Building {item :: ItemId, bases :: Set ItemId}
+    deriving stock (Eq, Show)
+
+buildingEvent :: SessionId -> Building -> Event
+buildingEvent session building = Roadmap (ItemBuilding building.item session building.bases)
+
+-- | What these events say the session was launched to build, if it is an item.
+buildingOf :: SessionId -> [Event] -> Maybe Building
+buildingOf session logged =
+    listToMaybe
+        [ Building item bases
+        | Roadmap (ItemBuilding item by bases) <- logged
+        , by == session
+        ]
 
 -- | What chief says of every agent it starts for work.
 data Ask = Ask
@@ -166,6 +191,10 @@ data Round = Round
     }
     deriving stock (Eq, Show)
 
+-- | A start on an item of the roadmap, by its name as typed: its brief, role and PR are the item's own.
+data ItemStart = ItemStart {item :: Text, dir :: AbsPath, fuel :: Fuel}
+    deriving stock (Eq, Show)
+
 -- | A lead chief starts for the user.
 data Role = EngineerRole | TenXRole | ArchitectRole
     deriving stock (Eq, Show, Enum, Bounded)
@@ -186,9 +215,13 @@ data Lead = Lead Role (Maybe Fuel)
 
 -- | The role at this Fuel; or the Fuel its flow is fixed at, which takes no other.
 leadOf :: Role -> Maybe Fuel -> Either Fuel Lead
-leadOf role fuel = case (fuel, fixedFuel . ledFlow . roleFlow $ role) of
+leadOf role fuel = case (fuel, roleFuel role) of
     (Just _, Just fixed) -> Left fixed
     _ -> Right (Lead role fuel)
+
+-- | The Fuel the role's flow is fixed at, if it is.
+roleFuel :: Role -> Maybe Fuel
+roleFuel = fixedFuel . ledFlow . roleFlow
 
 -- | Where a branch's worktree goes, under the repository's main checkout.
 chiefWorktree :: FilePath -> Branch -> FilePath
@@ -300,9 +333,6 @@ data PullRequest = PullRequest
     }
     deriving stock (Eq, Show)
 
-data PrState = OpenPr | ClosedPr | MergedPr
-    deriving stock (Eq, Show)
-
 -- | 'PullRequest' of this PR. @gh pr view@ names no head repository on a PR of its own.
 prQuery :: PrAddress -> GraphQl
 prQuery pr =
@@ -347,18 +377,14 @@ ofRepository repo pr
     | sameRepo repo pr.repo = Right ()
     | otherwise = Left (PrElsewhere repo)
 
--- | The PR's head, which the round works on, and the base it merges into.
-data RoundBranches = RoundBranches {head :: Branch, base :: Branch}
-    deriving stock (Eq, Show)
-
 -- | The branches of a PR that takes a round: open, its head in this repository.
-takesRound :: Repo -> Maybe PullRequest -> Either RoundRefusal RoundBranches
+takesRound :: Repo -> Maybe PullRequest -> Either RoundRefusal PrBranches
 takesRound repo = \case
     Nothing -> Left NoSuchPr
     Just pr -> case (pr.state, pr.headRepo) of
         (ClosedPr, _) -> Left PrIsClosed
         (MergedPr, _) -> Left PrIsMerged
-        (OpenPr, Just at) | sameRepo repo at -> Right (RoundBranches pr.head pr.base)
+        (OpenPr, Just at) | sameRepo repo at -> Right PrBranches {head = pr.head, base = pr.base}
         (OpenPr, at) -> Left (HeadElsewhere at)
 
 {- | Whether none of these root runs still has the PR of this head. One that holds it is
@@ -603,11 +629,48 @@ newPrompt session repo base branch (Lead role fuel) brief goal = case role of
                 <> [briefLine brief]
                 <> usersWords "" goal
 
+{- | The prompt of an agent that builds a roadmap item. The given lines, what a
+start says of the item's branch and PR, come right after the command line. Its
+goal is a sentence of ours, so it is never called the user's words, and the
+Fuel is named even where the flow fixes it.
+-}
+itemPrompt ::
+    SessionId ->
+    Repo ->
+    PrBranches ->
+    Lead ->
+    EventRef ->
+    ItemId ->
+    [Url] ->
+    [Text] ->
+    Either PromptTooLong Prompt
+itemPrompt session repo branches (Lead role fuel) brief item issues startLines =
+    bounded $
+        commandLine role branches.base
+            :| startLines
+            <> fuelLine (fuel <|> roleFuel role)
+            <> ["Repository: " <> repoText repo, goalLine, briefLine brief]
+  where
+    goal = itemGoal item issues
+    goalLine = case role of
+        EngineerRole -> initLine Nothing session repo branches.head goal
+        TenXRole -> typed
+        ArchitectRole -> typed
+    typed = "Goal: " <> verbatimText goal
+
+itemGoal :: ItemId -> [Url] -> Verbatim
+itemGoal item issues =
+    knownVerbatim $ "Build the roadmap item " <> itemIdText item <> designedIn
+  where
+    designedIn = case issues of
+        [] -> ""
+        _ -> ": " <> Text.unwords (map urlText issues)
+
 -- | An engineer's prompt for a round on this PR, with the branches it is on.
 roundPrompt ::
     SessionId ->
     Repo ->
-    RoundBranches ->
+    PrBranches ->
     Url ->
     Maybe Fuel ->
     EventRef ->
@@ -632,22 +695,24 @@ engineerPrompt ::
     EventRef ->
     Verbatim ->
     Either PromptTooLong Prompt
-engineerPrompt pr (SessionId session) repo base branch fuel brief goal =
+engineerPrompt pr session repo base branch fuel brief goal =
     bounded $
         commandLine EngineerRole base
             :| fuelLine fuel
             <> ["Round on PR: " <> urlText url | url <- toList pr]
-            <> [initLine]
+            <> [initLine pr session repo branch goal]
             <> [ "The branch here may be behind origin: pull it before you work."
                | Just _ <- [pr]
                ]
             <> [briefLine brief]
-  where
-    initLine =
-        Text.unwords $
-            ["state init --notes", engineerDir ("-" <> Text.take 8 session) branch repo]
-                <> concat [["--pr", shellWord (urlText url)] | url <- toList pr]
-                <> ["--goal", shellWord (verbatimText goal)]
+
+-- | An engineer's whole @state init@ line, with the PR of its round, if it is one.
+initLine :: Maybe Url -> SessionId -> Repo -> Branch -> Verbatim -> Text
+initLine pr (SessionId session) repo branch goal =
+    Text.unwords $
+        ["state init --notes", engineerDir ("-" <> Text.take 8 session) branch repo]
+            <> concat [["--pr", shellWord (urlText url)] | url <- toList pr]
+            <> ["--goal", shellWord (verbatimText goal)]
 
 {- | The skill's command and the base, joined by a space: Claude Code may end a
 command's name at a space only, not at a line break.

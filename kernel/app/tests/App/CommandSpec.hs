@@ -1784,6 +1784,10 @@ spec = describe "App.Command" $ do
             golden
                 "usage/state-chief-roadmap-help.txt"
                 (helpOf ["chief", "roadmap", "--help"])
+        it "of state chief roadmap draft" $
+            golden
+                "usage/state-chief-roadmap-draft-help.txt"
+                (helpOf ["chief", "roadmap", "draft", "--help"])
         it "of state chief roadmap park" $
             golden
                 "usage/state-chief-roadmap-park-help.txt"
@@ -1800,6 +1804,12 @@ spec = describe "App.Command" $ do
             golden
                 "usage/state-chief-roadmap-deploy-help.txt"
                 (helpOf ["chief", "roadmap", "deploy", "--help"])
+        it "of state chief start" $
+            golden "usage/state-chief-start-help.txt" (helpOf ["chief", "start", "--help"])
+        it "of state chief start item" $
+            golden
+                "usage/state-chief-start-item-help.txt"
+                (helpOf ["chief", "start", "item", "--help"])
         it "of state slice" $
             golden "usage/state-slice-help.txt" (helpOf ["slice", "--help"])
         it "of state slice add" $

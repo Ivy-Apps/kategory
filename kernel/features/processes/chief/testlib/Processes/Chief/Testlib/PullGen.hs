@@ -15,6 +15,7 @@ module Processes.Chief.Testlib.PullGen (
     approvable,
     blocked,
     approval,
+    wantsChanges,
     says,
     check,
     genApprovable,
@@ -88,6 +89,9 @@ blocked checks facts = facts {mergeability = Barred ByRule, checks}
 
 approval :: Opinion
 approval = Opinion (Just approver) Approves (at 100) (Just approvedSha)
+
+wantsChanges :: Opinion
+wantsChanges = approval {verdict = WantsChanges}
 
 says :: Login -> Integer -> Said
 says login seconds = Said (Just login) (at seconds) Nothing ["Why this way?"]

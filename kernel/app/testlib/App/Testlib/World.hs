@@ -23,6 +23,7 @@ module App.Testlib.World (
     shouldRefuseSaying,
     shouldSucceedCleanly,
     complainsOf,
+    shouldSay,
     gainedSince,
     saysAll,
     sectionOf,
@@ -100,6 +101,7 @@ module App.Testlib.World (
     inRunWith,
     byOthersAgent,
     byOthersSession,
+    bySession,
     handsOver,
     readied,
     readiedWith,
@@ -128,6 +130,8 @@ module App.Testlib.World (
     prReplyOf,
     prReplyWith,
     prHead,
+    tracking,
+    trackerNow,
     editLog,
     editLogIn,
     closedByChiefIn,
@@ -249,6 +253,7 @@ import App.Store.Log qualified as RunLog
 import App.Testlib.Doubles.Log (runLogInMemory)
 import App.Testlib.PrintedPr (printedPr)
 import App.Testlib.SlotFill (filler)
+import Control.Applicative ((<|>))
 import Control.Monad (void, (<=<), (>=>))
 import Control.Monad qualified as Monad (when)
 import Data.Aeson (
@@ -352,6 +357,7 @@ import Processes.Hooks.Data.Stored.Observation (
     SessionEndReason (EndedByChiefsClose),
  )
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
+import Processes.RoadmapStart.Testlib.DraftReads (draftReply)
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Commands (Slot)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
@@ -611,7 +617,7 @@ withDoubles input program w =
                     . runCtxScripted w.ctxDiffs
                     . runSessionsScripted w.sessions w.live
                     . runState w.github
-                    . runGhScripted w.branch w.pr w.graphql
+                    . runGhScripted w.branch w.pr replies
                     . runGitHubPulls
                     . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
                     . runListenerIdle
@@ -620,6 +626,7 @@ withDoubles input program w =
                     . runLogInMemory w.upcasts
                     . runRandomFixed w.entropy
                     $ maybe program (`refusingStore` program) w.storeRefuses
+        replies tracked query = lookup query w.graphql <|> draftReply tracked query
         -- Only 'refusingStore' refuses an open, and the program tells it.
         ((a, entropy), runs) = either (error . show) id opened
      in ( (a, streams)
@@ -710,6 +717,10 @@ shouldSucceedCleanly ran = (ran.code, ran.err) `shouldBe` (0, [])
 -- | The call says this on stderr.
 complainsOf :: (HasCallStack) => Ran -> Text -> Expectation
 complainsOf ran said = Text.unlines ran.err `shouldSatisfy` Text.isInfixOf said
+
+-- | The text holds this part. A failure shows the text.
+shouldSay :: (HasCallStack) => Text -> Text -> Expectation
+said `shouldSay` part = (part `Text.isInfixOf` said, said) `shouldBe` (True, said)
 
 -- | What a run's log, listed so, gained after this earlier listing of it: @loggedEvents world `gainedSince` before'@.
 gainedSince :: IO [a] -> [a] -> IO [a]
@@ -1308,9 +1319,13 @@ byOthersAgent world argv =
 
 -- | These calls at this worktree in session @s2@; later calls run at @/work@ in @s1@ again.
 byOthersSession :: IORef World -> FilePath -> IO a -> IO a
-byOthersSession world top calls = do
+byOthersSession world = bySession world "s2"
+
+-- | 'byOthersSession', in this session.
+bySession :: IORef World -> String -> FilePath -> IO a -> IO a
+bySession world session top calls = do
     atWorktree world top
-    exported world "STATE_SESSION" "s2"
+    exported world "STATE_SESSION" session
     done <- calls
     sessionExported world
     done <$ atWorktree world "/work"
@@ -1522,6 +1537,12 @@ prHead = Sha hexHead
 -- | @git diff --numstat@ of the PR's head against its base: a binary file and a lockfile change no line.
 prNumstat :: Text
 prNumstat = "12\t3\tsrc/Config.hs\n-\t-\tlogo.png\n40\t40\tflake.lock\n"
+
+tracking :: IORef World -> (Tracker -> Tracker) -> IO ()
+tracking world change = modifyIORef' world (\w -> w {tracker = change w.tracker})
+
+trackerNow :: IORef World -> IO Tracker
+trackerNow world = (.tracker) <$> readIORef world
 
 -- | Edit the log of the worktree's notes' run by hand, row by row, as a store's rows are.
 editLog :: IORef World -> ([EventRow] -> [EventRow]) -> IO ()

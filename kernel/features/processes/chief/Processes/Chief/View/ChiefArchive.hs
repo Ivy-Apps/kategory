@@ -17,10 +17,14 @@ import Processes.Chief.Logic.ChiefArchive (
     PrState (..),
     atWorkText,
  )
+import Shared.Github.PullRequest qualified as Github (
+    PrState (..),
+    parsePrState,
+ )
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (pathText)
 import Shared.Stored.Id (sessionText)
-import Shared.Stored.StepArtifact (parseSha)
+import Shared.Stored.StepArtifact (named, parseSha)
 
 -- | 'prStateQuery''s reply. One that shows no PR is unknown, never closed.
 parsePrState :: Value -> PrState
@@ -30,13 +34,12 @@ parsePrState =
   where
     shown = withObject "reply" $ \o -> do
         pr <- o .: "data" >>= (.: "repository") >>= (.: "pullRequest")
-        (pr .: "state") >>= \case
-            "OPEN" -> pure PrOpen
-            "CLOSED" -> pure PrClosed
-            "MERGED" ->
+        pr .: "state" >>= named "PR state" Github.parsePrState >>= \case
+            Github.OpenPr -> pure PrOpen
+            Github.ClosedPr -> pure PrClosed
+            Github.MergedPr ->
                 pr .: "headRefOid"
                     >>= maybe (fail "its head is no sha") (pure . PrMerged) . parseSha
-            other -> fail ("no PR state: " <> Text.unpack other)
 
 {- | The one JSON object the wrapper reads, every key always there:
 @refuse_if_live@ refuses only while the session lives, as a dead one works on

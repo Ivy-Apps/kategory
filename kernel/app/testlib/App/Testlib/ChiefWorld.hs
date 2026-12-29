@@ -38,7 +38,8 @@ module App.Testlib.ChiefWorld (
     onPull,
     onOpen,
     onHead,
-    shownOnFixA,
+    gitHubShowsPr,
+    shownPr,
 ) where
 
 import App.Shell qualified as Shell
@@ -102,7 +103,13 @@ import Shared.Effects.Clock (Clock (..), now)
 import Shared.Github.GraphQl (GraphQl)
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
-import Shared.Stored.StepArtifact (PrAddress (..), Repo (..), Sha (..))
+import Shared.Stored.StepArtifact (
+    Branch (..),
+    PrAddress (..),
+    Repo (..),
+    Sha (..),
+    branchText,
+ )
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (verbatim)
 import System.Exit (ExitCode)
@@ -356,9 +363,9 @@ plan world changes = modifyIORef' world $ \w ->
                 }
         }
 
--- | The query for the branches of this PR, and GitHub's reply: in this state, from @fix/a@ of this repository.
-shownOnFixA :: PrAddress -> Text -> Text -> (GraphQl, Value)
-shownOnFixA pr standing from =
+-- | The query for the branches of this PR, and GitHub's reply: in this state, its head this branch of this repository.
+shownPr :: PrAddress -> Branch -> Text -> Text -> (GraphQl, Value)
+shownPr pr head' standing from =
     ( prQuery pr
     , object ["data" .= object ["repository" .= object ["pullRequest" .= shown]]]
     )
@@ -366,7 +373,7 @@ shownOnFixA pr standing from =
     shown =
         object
             [ "state" .= standing
-            , "headRefName" .= ("fix/a" :: Text)
+            , "headRefName" .= branchText head'
             , "baseRefName" .= ("main" :: Text)
             , "headRepository" .= object ["nameWithOwner" .= from]
             ]
@@ -392,3 +399,11 @@ onHead sha = onPulls (\pr -> PullFacts sha pr.stage)
 
 onPulls :: (PullFacts -> PullFacts) -> GitHub -> GitHub
 onPulls f hub = hub {pulls = Map.map f hub.pulls}
+
+-- | GitHub shows this PR to @main@ in this state, its head this branch of this repository, and origin has that branch.
+gitHubShowsPr :: IORef World -> PrAddress -> Branch -> Text -> Text -> IO ()
+gitHubShowsPr world pr head' standing from = modifyIORef' world $ \w ->
+    w
+        { graphql = shownPr pr head' standing from : w.graphql
+        , originBranches = w.originBranches <> [head']
+        }

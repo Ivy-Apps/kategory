@@ -39,6 +39,8 @@ module Facts.Roadmap.Testlib.Fixtures (
     roadmapOf,
     decided,
     replayed,
+    standsAs,
+    allStartsOf,
 
     -- * What they carry
     userStep,
@@ -59,6 +61,7 @@ module Facts.Roadmap.Testlib.Fixtures (
 ) where
 
 import Control.Monad (foldM)
+import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Facts.Roadmap.Api
@@ -173,6 +176,18 @@ replayed ::
 replayed step line begin =
     foldM (\roadmap (n, event) -> step (line n) event roadmap) begin
         . zip [0 ..]
+
+-- | Where the item stands after these events, the named sessions ended so.
+standsAs ::
+    ItemId -> [(Text, Ended)] -> [RoadmapEvent] -> Either Refusal (Maybe Standing)
+standsAs item ends events = (\roadmap -> standing ended roadmap item) <$> decided events
+  where
+    ended = Map.fromList [(SessionId name, end) | (name, end) <- ends]
+
+allStartsOf :: Roadmap -> ItemId -> [Start]
+allStartsOf roadmap item = case progressOf roadmap item of
+    Unmerged underway -> allStarts underway.starts
+    Landed _ -> []
 
 userStep, failure :: Park
 userStep = NeedsUser loggingIn

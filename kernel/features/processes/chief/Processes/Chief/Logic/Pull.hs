@@ -40,6 +40,7 @@ module Processes.Chief.Logic.Pull (
     Gated (..),
     Approvable (branch),
     gates,
+    gatesBehindConflict,
     OwnerAtWork (..),
     Hold (..),
     settle,
@@ -328,6 +329,30 @@ gates named repo pull = case pull.stage of
     approver = case independentOf repo.viewer named of
         NoApprover _ -> Nothing
         Approver login -> Just login
+
+{- | 'gates' with a conflict taken off the PR: 'gates' names one state alone, so
+the conflict hides there whatever else keeps the PR from its merge.
+-}
+gatesBehindConflict :: Approver -> RepoFacts -> PullFacts -> Gated
+gatesBehindConflict named repo pull = gates named repo $ case pull.stage of
+    MergedAt _ -> pull
+    ClosedUnmerged -> pull
+    BasedOn _ _ -> pull
+    InDraft -> pull
+    UpForMerge open ->
+        pull {stage = UpForMerge open {mergeability = conflictOff repo.required open}}
+
+{- | GitHub's word on the merge, but for a conflict. Of a PR in conflict it says
+nothing more, so there the required checks tell: it bars a merge until they passed.
+-}
+conflictOff :: [Required] -> OpenFacts -> Mergeability
+conflictOff required open = case open.mergeability of
+    Mergeable -> Mergeable
+    Barred block -> Barred block
+    Conflicted
+        | all ((== Outcome Passed) . snd) (requiredChecks required open.checks) ->
+            Mergeable
+        | otherwise -> Barred ByRule
 
 {- | An approved PR may be merged exactly when GitHub merges it, so a check it
 does not require holds nothing up. Else, the first gate that does not hold.

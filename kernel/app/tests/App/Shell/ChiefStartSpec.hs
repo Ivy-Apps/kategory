@@ -6,22 +6,18 @@ module App.Shell.ChiefStartSpec (spec) where
 import App.Shell qualified as Shell
 import App.Store.Log (Log)
 import App.Store.Log qualified as Log
-import App.Testlib.ChiefWorld (shownOnFixA)
+import App.Testlib.ChiefWorld (gitHubShowsPr)
+import App.Testlib.Starts
 import App.Testlib.World
 import Control.Monad (join, replicateM_)
 import Data.Aeson (
-    FromJSON,
-    Key,
     Value (Null),
     decodeStrict,
     object,
-    withObject,
-    (.:),
     (.=),
  )
-import Data.Aeson.Types (parseMaybe)
 import Data.Foldable (for_, traverse_)
-import Data.IORef (IORef, modifyIORef', readIORef)
+import Data.IORef (IORef, modifyIORef')
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromJust)
 import Data.Text (Text)
@@ -107,6 +103,7 @@ spec = describe "state chief start over the doubles" $ do
                                                     [ "kind" .= ("launch" :: Text)
                                                     , "repo" .= ("acme/widget" :: Text)
                                                     , "branch" .= ("fix/a" :: Text)
+                                                    , "roadmap" .= Null
                                                     ]
                                             ]
                                         )
@@ -522,13 +519,13 @@ spec = describe "state chief start over the doubles" $ do
                     ( "a merged PR"
                     , "MERGED"
                     , "acme/widget"
-                    , "it is merged: a round needs an open PR"
+                    , "it is merged: a start needs an open PR"
                     )
                 ,
                     ( "a fork's PR"
                     , "OPEN"
                     , "x/widget"
-                    , "its head is in x/widget: a round needs it in the PR's own repository"
+                    , "its head is in x/widget: a start needs it in the PR's own repository"
                     )
                 ]
                 $ \(name, standing, from, why) -> it ("refuses " <> name) $ \world -> do
@@ -1045,14 +1042,6 @@ onLeftover why = "worktree " <> leftover <> " - " <> why
 ranThere :: Text -> Text
 ranThere run = onLeftover $ "run " <> run <> " started there: name another branch"
 
--- | The worktrees git has, and what they are on, locked by, and the branches.
-made :: IORef World -> IO ([FilePath], Checkouts)
-made world = (\w -> (w.others, w.checkouts)) <$> readIORef world
-
--- | One key of the JSON a start printed.
-printed :: (FromJSON a) => Key -> Ran -> Maybe a
-printed key ran = decodeStrict ran.stdout >>= parseMaybe (withObject "start" (.: key))
-
 {- | Session @s1@ leading a fleet run in acme/widget with its brief registered:
 the brief's @<run>:<seq>@. 'mintsFirstSession' holds.
 -}
@@ -1312,11 +1301,8 @@ refusesRevive world run options why =
 
 -- | GitHub shows 'roundUrl' in this state, its head @fix/a@ in this repository, and origin has that branch.
 showsRoundPr :: IORef World -> Text -> Text -> IO ()
-showsRoundPr world standing from = modifyIORef' world $ \w ->
-    w
-        { graphql = [shownOnFixA (fromJust (parsePrAddress roundUrl)) standing from]
-        , originBranches = w.originBranches <> [Branch "fix/a"]
-        }
+showsRoundPr world =
+    gitHubShowsPr world (fromJust (parsePrAddress roundUrl)) (Branch "fix/a")
 
 -- | What 'made' reads once this worktree alone is git's: on @fix/a@, locked by chief.
 onHead :: FilePath -> ([FilePath], Checkouts)
