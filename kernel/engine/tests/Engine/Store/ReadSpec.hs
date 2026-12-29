@@ -26,14 +26,17 @@ import Engine.Store.Query (
 import Engine.Store.Relation (Relation (..))
 import Facts.Feedback.Api (FeedbackEvent (FedBack))
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (Negative))
-import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, Gapped))
-import Facts.Gaps.Data.Stored.Gap (
-    Closure (..),
-    GapMove (..),
+import Facts.Gaps.Api (
+    Format (Tsv),
+    GapEvent (GapMoved, GapSame, Gapped),
     Tracked (..),
     isOpen,
  )
-import Facts.Gaps.Logic.Report (Format (Tsv), ReportedGap (..))
+import Facts.Gaps.Data.Derived.Report (ReportedGap (..))
+import Facts.Gaps.Data.Stored.Gap (
+    Closure (..),
+    GapMove (..),
+ )
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (Gen, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen

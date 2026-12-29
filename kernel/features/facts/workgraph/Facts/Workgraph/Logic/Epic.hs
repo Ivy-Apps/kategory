@@ -7,44 +7,36 @@ whose goal holds already succeeds: a ready epic takes a replacement final
 PR, a merged one merges again as it is.
 -}
 module Facts.Workgraph.Logic.Epic (
-    Epic (..),
-    OpenEpic (..),
-    ReadyEpic (..),
-    MergedEpic (..),
     Refusal (..),
     ready,
     merge,
-    moved,
+    epicMoved,
     opened,
     allMerged,
     stageName,
     epicRepo,
     epicBranch,
     epicPr,
+
+    -- * For task owners: import these from their home, then drop them here
+    Epic (..),
+    OpenEpic (..),
+    ReadyEpic (..),
+    MergedEpic (..),
 ) where
 
 import Data.Foldable (traverse_)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Facts.Workgraph.Data.Derived.Epic (
+    Epic (..),
+    MergedEpic (..),
+    OpenEpic (..),
+    ReadyEpic (..),
+ )
 import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
 import Shared.Stored.StepArtifact (Base (..), Branch, EpicName, Repo, Url)
-
--- | An epic by where it stands, each stage with what it knows.
-data Epic = Open OpenEpic | Ready ReadyEpic | Merged MergedEpic
-    deriving stock (Eq, Show)
-
--- | Opened on its branch of the repo: its tasks build on the branch.
-data OpenEpic = OpenEpic {repo :: Repo, branch :: Branch}
-    deriving stock (Eq, Show)
-
--- | Its final PR, of the branch into the default one, is open for review.
-data ReadyEpic = ReadyEpic {repo :: Repo, branch :: Branch, pr :: Url}
-    deriving stock (Eq, Show)
-
--- | Its final PR merged.
-data MergedEpic = MergedEpic {repo :: Repo, branch :: Branch, pr :: Url}
-    deriving stock (Eq, Show)
 
 -- | Why a move is refused: each names the epic.
 data Refusal
@@ -61,9 +53,9 @@ data Refusal
     deriving stock (Eq, Show)
 
 -- | The run's epics after the move, by name, or why the table refuses it.
-moved ::
+epicMoved ::
     EpicName -> EpicMove -> Map EpicName Epic -> Either Refusal (Map EpicName Epic)
-moved name move epics = (\epic -> Map.insert name epic epics) <$> next
+epicMoved name move epics = (\epic -> Map.insert name epic epics) <$> next
   where
     next = case (Map.lookup name epics, move) of
         (Nothing, Opens repo branch) -> Right (Open (OpenEpic repo branch))

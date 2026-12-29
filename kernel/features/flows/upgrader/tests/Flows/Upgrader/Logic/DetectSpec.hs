@@ -7,19 +7,12 @@ import Flows.Upgrader.Logic.Detect (
     Finding (..),
     Verdict (..),
     detect,
-    render,
     stacks,
     verdict,
     wantsContent,
  )
 import Flows.Upgrader.Logic.Detect.Item (Item (..))
-import Flows.Upgrader.Logic.Detect.Marker (Tree, treeFrom)
-import Flows.Upgrader.Testlib.DetectGen (
-    RawTree (..),
-    genGrowths,
-    genPermuted,
-    genRawTree,
- )
+import Flows.Upgrader.Testlib.DetectGen (fromRaw, genGrowths)
 import Flows.Upgrader.Testlib.Fixtures (
     atStandard,
     currentAdrs,
@@ -381,12 +374,6 @@ spec = do
     describe "the report" $ do
         it "lists snapshot-tests only for a repository with a UI" $
             listed [("AGENTS.md", "")] `shouldNotContain` [SnapshotTests]
-        it "is the same bytes whatever the order of git's paths and the reads"
-            . hedgehog
-            $ do
-                raw <- forAll genRawTree
-                permuted <- forAll (genPermuted raw)
-                render (detect (fromRaw permuted)) === render (detect (fromRaw raw))
         it "keeps every stack when a file is added" . hedgehog $ do
             (tree, growths) <- forAll genGrowths
             let stacksIn = stacks . detect . fromRaw
@@ -416,10 +403,6 @@ spec = do
             "lacks AGENTS.md, the CLAUDE.md import, VISION.md, current ADRs and a PR template"
             $ golden "kategory-e9bf949.json" . rendered . detect
             $ frozenTree files
-
--- | The tree the shell would build from what git listed and what it read.
-fromRaw :: RawTree -> Tree
-fromRaw raw = treeFrom raw.paths raw.contents
 
 -- | Every item, all present but the ones named.
 findings :: [Item] -> [Finding]

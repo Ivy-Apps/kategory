@@ -1,9 +1,9 @@
 module Processes.Chief.View.WaitingSpec (spec) where
 
-import App.Testlib.HelpColumns (linesUnlikeHelp)
 import Data.Text qualified as Text
 import Engine.Store.Tsv (terminalLines)
 import Processes.Chief.Logic.Waiting (Due (..), Lead (..), OpenQuestion (..))
+import Processes.Chief.Testlib.HelpColumns (linesUnlikeHelp)
 import Processes.Chief.Testlib.LineageGen (
     leadSession,
     leadTranscript,

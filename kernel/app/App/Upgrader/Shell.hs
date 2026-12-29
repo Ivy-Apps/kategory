@@ -15,6 +15,7 @@ Prints one line per problem; exit 0 with none, 1 with any.
 module App.Upgrader.Shell (runDetect, runScrub, runAdrCheck) where
 
 import App.Cli (decodePath, exitWithLine, readProcessBytes, setUtf8)
+import App.Upgrader.Tools (ghAnswer, gitleaksArgs, gitleaksSpans)
 import Control.Exception (
     IOException,
     SomeAsyncException,
@@ -56,9 +57,6 @@ import Flows.Upgrader.Api (
     adrDirs,
     checkAdrs,
     detect,
-    ghAnswer,
-    gitleaksArgs,
-    gitleaksSpans,
     parseDenyFile,
     parseRepoName,
     render,
