@@ -239,6 +239,40 @@ spec = describe "state-hook over the doubles" $ do
                 after <- logged world
                 (said.code, said.out, length after) `shouldBe` (0, [], length before')
 
+            it "says which page is due in place of the next step, and counts no page" $ \world -> do
+                sessionExported world
+                run <- longRun world
+                step <- Text.unlines <$> called world ["next"]
+                takenOverBy world "s1" Null run
+
+                early <- hook world "resume" sessionStart
+                pages <- replicateM 2 (called world ["next"])
+                late <- hook world "resume" sessionStart
+
+                map pageLines pages `shouldBe` [["page 2 of 3"], ["page 3 of 3"]]
+                take 1 (contextLines early)
+                    `shouldBe` ["run " <> run <> ": page 2 is due: run state next"]
+                contextLines early `shouldSatisfy` any ("session_started" `Text.isInfixOf`)
+                map (fmap (step `Text.isInfixOf`) . contextOf) [early, late]
+                    `shouldBe` [Just False, Just True]
+
+            it
+                "names state resume after a compaction, before the page due and the run's facts"
+                $ \world -> do
+                    sessionExported world
+                    run <- longRun world
+                    takenOverBy world "s1" Null run
+
+                    said <-
+                        hook
+                            world
+                            "resume"
+                            (editedEvent (KeyMap.insert "source" "compact") sessionStart)
+
+                    take 1 (contextLines said)
+                        `shouldSatisfy` any (("state resume " <> run) `Text.isInfixOf`)
+                    take 1 (drop 1 (contextLines said)) `shouldBe` ["page 2 is due: run state next"]
+
         describe "handback" $ do
             it "records a hand-back seen twice once, telling what it recorded as context" $ \world -> do
                 sliceBound world
@@ -1409,14 +1443,14 @@ spec = describe "state-hook over the doubles" $ do
 
                 leadModels world `shouldReturn` [Nothing]
 
-            it "binds a take-over whose output a tail cut to its last line" $ \world -> do
+            it "binds a take-over whose output a tail cut to its last two lines" $ \world -> do
                 run <- startedRun world
                 resumed <- called world ["init", "--resume", run]
 
                 hookSucceeds
                     world
                     "bind"
-                    (leadInitRan (Text.unlines (drop (length resumed - 1) resumed)))
+                    (leadInitRan (Text.unlines (drop (length resumed - 2) resumed)))
 
                 fileBytes world (bindings <> "/main")
                     `shouldReturn` Just (encodeUtf8 ("run " <> run <> "\n"))
@@ -1797,6 +1831,35 @@ spec = describe "state-hook over the doubles" $ do
                     said
                         `shouldSatisfy` any (Text.isInfixOf "fix: stop: make no more calls for this run")
                     said `shouldSatisfy` (not . any (Text.isInfixOf "cd "))
+
+            it
+                "logs a takeover in the session that led before as no restart: its child stays at work"
+                $ \world -> do
+                    parent <- tenXAtFanOut world
+                    succeeds world ["record", "instructed", "goal", "ship it"]
+                    takenOverBy world "s1" (subagentOf "10x" "l1") parent
+                    _ <- spawnedChildOf world parent
+                    atWorktree world "/work"
+                    succeeds world userHandover
+                    later world 60
+
+                    takenOverBy world "s1" (subagentOf "10x" "l2") parent
+
+                    binds <-
+                        filter (`elem` ["session_started", "restarted"]) <$> loggedEvents world
+                    advised <- called world ["next"]
+                    packet <- called world ["resume"]
+                    ( binds
+                        , filter ("lost at a restart" `Text.isInfixOf`) advised
+                        , takeWhile (/= "") . dropWhile (/= "sessions:") $ packet
+                        )
+                        `shouldBe` ( ["session_started", "session_started"]
+                                   , []
+                                   ,
+                                       [ "sessions:"
+                                       , "  s1 claude-code 2026-11-13T00:00:00.000Z to 2026-11-13T00:01:00.000Z transcript /home/u/.claude/projects/p/s1.jsonl"
+                                       ]
+                                   )
 
             it "lets the session that took a run over call state on it" $ \world -> do
                 _ <- boundThenTakenOver world
@@ -2215,6 +2278,10 @@ goalsLogged world =
         , OfNote (Instructed (Instruction GoalInstruction text Nothing) _) <-
             [envelope.event]
         ]
+
+-- | The lines a hook gave as context.
+contextLines :: Ran -> [Text]
+contextLines = foldMap Text.lines . contextOf
 
 -- | The model an OpenCode lead asks for in CI.
 leadModel :: Model

@@ -279,7 +279,7 @@ spec = stateSpec $ \bin hookBin -> do
                 (filter (Text.isInfixOf "context at ") shown, rows)
                     `shouldBe` (
                                    [ "  5 context at handover: 150000 tokens"
-                                   , "  7 context at resume: 20000 tokens"
+                                   , "  9 context at resume: 20000 tokens"
                                    ]
                                , ["type\ttokens", "handover_context\t150000", "resume_context\t20000"]
                                )
@@ -296,6 +296,48 @@ spec = stateSpec $ \bin hookBin -> do
                 eventsOf ["handover_context"] repo run `shouldReturn` []
 
         it
+            "let a subagent that takes a run over in its predecessor's session spawn again"
+            $ \repo -> do
+                limited <- exporting "STATE_SESSION" "s1" <$> withLimits repo
+                _ <-
+                    drive bin repo $
+                        Record ["fuel.set", "balanced"]
+                            : toSliceStep
+                                <> [Slicing ["add", "s1", "Build", "it"], Record ["slice.done"]]
+                _ <- called bin repo ["record", "instructed", "goal", "ship the fix"]
+                run <- runOf bin repo
+                let engineer = (`worker` "engineer")
+                    spawnBy agent =
+                        hooked
+                            hookBin
+                            limited
+                            "route"
+                            (spawnedAs repo (engineer agent) "implementer" "i1")
+                    spawnLines = filter ("SPAWN " `Text.isPrefixOf`) <$> called bin limited ["next"]
+                _ <- resumedAs "s1" (engineer "e1") bin hookBin limited run
+                _ <-
+                    hooked hookBin limited "context" $
+                        shellDone
+                            "s1"
+                            repo
+                            (engineer "e1")
+                            "ls"
+                            []
+                            (object ["tokens" .= (310000 :: Int)])
+                _ <- called bin limited contextHandover
+                held <- (,) <$> spawnLines <*> (replyField "decision" <$> spawnBy "e1")
+
+                _ <- resumedAs "s1" (engineer "e2") bin hookBin limited run
+
+                advised <- spawnLines
+                routed <- spawnBy "e2"
+                (held, advised, routed)
+                    `shouldBe` ( ([], Just "deny")
+                               , ["SPAWN implementer --slice s1 background: yes"]
+                               , []
+                               )
+
+        it
             "log a successor's context at a plain state resume"
             $ \repo -> do
                 run <- boundGoalRun bin hookBin repo
@@ -306,7 +348,7 @@ spec = stateSpec $ \bin hookBin -> do
                     `shouldReturn` [("resume_context", object ["input_tokens" .= (20000 :: Int)])]
 
         it
-            "log an artifact show of a stored file's seq as its load"
+            "log a show of a stored file's seq as its load"
             $ \repo -> do
                 run <- goalRun bin repo
                 let plan = repo.notes </> "plan.md"
@@ -314,7 +356,7 @@ spec = stateSpec $ \bin hookBin -> do
                 seq' <- (+ 1) <$> logLines bin repo
                 _ <-
                     called bin repo ["artifact", plan, "--kind", "notes", "--tier", "useful"]
-                let shown = "state artifact show " <> Text.unpack run <> ":" <> show seq'
+                let shown = "state show " <> Text.unpack run <> ":" <> show seq'
                 _ <- shellTold hookBin repo "s1" "a1" shown 90000
                 eventsOf ["item_loaded"] repo run
                     `shouldReturn` [("item_loaded", object ["seq" .= seq', "tokens" .= (100 :: Int)])]
@@ -357,7 +399,7 @@ spec = stateSpec $ \bin hookBin -> do
                                )
 
         it
-            "log the sql the packet printed for a note as its load, and nothing for another query"
+            "log the show the packet printed for a note as its load, and nothing for a query"
             $ \repo -> do
                 run <- goalRun bin repo
                 seq' <- (+ 1) <$> logLines bin repo
@@ -365,9 +407,9 @@ spec = stateSpec $ \bin hookBin -> do
                     called bin repo ["note", "--tier", "useful", "--topic", "traps", "a", "note"]
                 packet <- called bin repo ["resume"]
                 let printedLoad =
-                        [ Text.unpack (snd (Text.breakOn "state sql" l))
+                        [ Text.unpack (snd (Text.breakOn "state show" l))
                         | l <- packet
-                        , "state sql \"select text from notes" `Text.isInfixOf` l
+                        , "note \"traps\"" `Text.isInfixOf` l
                         ]
                 for_
                     ( zip

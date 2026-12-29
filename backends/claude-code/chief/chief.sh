@@ -39,7 +39,8 @@
 # chief seen <handle>...: these items the watch printed wake chief no more.
 # chief take <handle>: this session works on the item, so it hides for 30 min.
 # chief tell <run> [--item <handle>] "<text>": where the run's session takes
-# messages, and the text to send. Exit 2: that session is gone.
+# messages, and the text to send. Exit 2: that session is gone, or a page of the
+# handover is due: run its fix: line, then tell again.
 # chief answer "<code> <answer>" ...: `state answer` of chief, then the same two.
 #
 # These eight are the kernel's: its output, words and exit codes are chief's.

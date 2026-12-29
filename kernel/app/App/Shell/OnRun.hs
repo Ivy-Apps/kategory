@@ -17,6 +17,7 @@ module App.Shell.OnRun (
     noRunAware,
     runWorktreesRemoved,
     holds,
+    loadedThen,
 ) where
 
 import App.Command (initFix)

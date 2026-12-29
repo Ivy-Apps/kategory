@@ -12,7 +12,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseMaybe, withObject, (.:))
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
-import Data.Foldable (for_, toList)
+import Data.Foldable (for_, toList, traverse_)
 import Data.IORef (IORef, modifyIORef', readIORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -1361,6 +1361,21 @@ spec = describe "a review run over the doubles" $ before newWorld $ do
             returned <- clockOf world
 
             diffUTCTime returned begun `shouldBe` 100
+
+        it
+            "hands a takeover's due page out at once, though a resumed reviewer is awaited"
+            $ \world -> do
+                _ <- resumeAdvised world
+                traverse_
+                    (succeeds world)
+                    [["record", "instructed", "goal", "review it"], longNote, userHandover]
+                run <- runOf world
+                succeeds world ["init", "--resume", run]
+                begun <- clockOf world
+                page <- called world ["await"]
+                returned <- clockOf world
+
+                (take 1 page, returned) `shouldBe` (["page 2 of 3"], begun)
 
         it "stays at review_agents while a resumed reviewer works, until it hands back" $
             \world -> do

@@ -1,7 +1,15 @@
--- | The shapes the kernel's printed views share: a titled section, a titled text, a capped list and a table.
+{- | The shapes the kernel's printed views share: a titled section, a titled
+text, a capped list and a table. A section keeps its title apart from its
+lines, so a cut between two lines knows the title it is under.
+-}
 module Shared.Layout (
+    Section (..),
+    sectionLines,
+    sectionText,
+    titled,
+    blocked,
+    spaced,
     section,
-    block,
     capped,
     table,
 ) where
@@ -11,19 +19,45 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Shared.Stored.Words (tshow)
 
--- | A titled section, its items indented under it; none when it has no items.
-section :: Text -> [Text] -> [Text]
-section title = \case
+{- | Lines under a title, printed as they are: a body element carries its own
+indent, and may hold line breaks.
+-}
+data Section = Section {title :: Maybe Text, body :: [Text]}
+    deriving stock (Eq, Show)
+
+-- | A section's lines, its title first.
+sectionLines :: Section -> [Text]
+sectionLines part = foldMap pure part.title <> part.body
+
+-- | A section as it is printed. A packet is its sections' texts, joined.
+sectionText :: Section -> Text
+sectionText = Text.unlines . sectionLines
+
+-- | Rows indented under a title; no section when there are none.
+titled :: Text -> [Text] -> [Section]
+titled title = \case
     [] -> []
-    items -> title : map ("  " <>) items
+    rows -> [Section (Just title) (map ("  " <>) rows)]
 
 {- | A titled text in full: on the title's line when it is one line, else
 each of its lines indented under the title.
 -}
-block :: Text -> Text -> [Text]
-block title text = case Text.lines text of
-    [one] -> [title <> " " <> one]
-    many -> title : map (\line -> if Text.null line then line else "  " <> line) many
+blocked :: Text -> Text -> Section
+blocked title text = case Text.lines text of
+    [one] -> Section Nothing [title <> " " <> one]
+    many -> Section (Just title) (map indented many)
+  where
+    indented line = if Text.null line then line else "  " <> line
+
+-- | These sections under a blank line, nothing for none.
+spaced :: [Section] -> [Section]
+spaced = \case
+    [] -> []
+    sections -> Section Nothing [""] : sections
+
+-- | The lines of a 'titled' section.
+section :: Text -> [Text] -> [Text]
+section title = foldMap sectionLines . titled title
 
 {- | At most 'cap' items, the first ones as given, then how many more and the
 command that lists them all (Appendix E's inline caps).

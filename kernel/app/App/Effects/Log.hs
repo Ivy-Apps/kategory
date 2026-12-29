@@ -8,8 +8,8 @@ module App.Effects.Log (
     Log (..),
     exists,
     firstEvent,
+    lineAt,
     rows,
-    dumpedRow,
     readUntil,
     locked,
     appending,
@@ -44,6 +44,7 @@ module App.Effects.Log (
     frictionReport,
     decisionsReport,
     decisionsBlock,
+    search,
     sql,
     overRows,
     loggedUntil,
@@ -53,10 +54,12 @@ module App.Effects.Log (
 import App.Decisions qualified as Decisions
 import App.Friction qualified as Friction
 import App.Projections qualified as Registry
+import App.Relations (relations)
 import App.Reports qualified as Report
+import App.Search qualified as Search
 import App.Views qualified as Views
 import Control.Exception (IOException, throw)
-import Data.Bifunctor (bimap, first)
+import Data.Bifunctor (first)
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (traverse_)
 import Data.Int (Int64)
@@ -97,6 +100,7 @@ import Engine.Store.Query (
  )
 import Engine.Store.Reader (Reader (select))
 import Engine.Store.Refused (Refused (..))
+import Engine.Store.Relation (namesUnknown)
 import Engine.Store.Tsv (Result, terminalTsv, tsv)
 import Engine.Store.Upcast (Cause (..), DropReason (..), Upcasts)
 import Facts.Gaps.Api (
@@ -156,6 +160,8 @@ data Log :: Effect where
     Exists :: RunId -> Log m Bool
     -- | The run's first row the fold reads, decoded, without the write lock.
     FirstEvent :: RunId -> Log m (Maybe (Either Unread Envelope))
+    -- | The run's row of this seq, decoded alone, without the write lock.
+    LineAt :: EventRef -> Log m (Maybe (Either Unread Envelope))
     -- | The run's rows raw, one JSON Lines line each, without the write lock.
     Rows :: RunId -> Log m [Text]
     -- | The run's log as the fold reads it, its rows up to this seq if one is given, without the write lock.
@@ -215,6 +221,8 @@ data Log :: Effect where
     ("App.Decisions"). Only the real store answers it, as 'Report'.
     -}
     PrDecisions :: RunId -> Log m Text
+    -- | The runs this query finds, best first. Only the real store answers it, as 'Report'.
+    Search :: Search.Query -> Log m Search.Found
     -- | One read-only SELECT's rows as TSV, or why it does not run. Only the real store answers it.
     Sql :: Text -> Log m (Either SqlRefusal Text)
 
@@ -260,15 +268,17 @@ exists = send . Exists
 firstEvent :: (Log :> es) => RunId -> Eff es (Maybe (Either Unread Envelope))
 firstEvent = send . FirstEvent
 
+{- | The line this ref names, or that this state cannot read it, whatever the
+run's other rows are: none for a retired row, or for one no run stores.
+-}
+lineAt :: (Log :> es) => EventRef -> Eff es (Maybe (Either Unread Envelope))
+lineAt = send . LineAt
+
 {- | The run's rows as they are stored, one line each in seq order, a row of
 any type or version included: none for a run never started.
 -}
 rows :: (Log :> es) => RunId -> Eff es [Text]
 rows = send . Rows
-
--- | The row this event is stored as, one line as 'rows' reads it back.
-dumpedRow :: Envelope -> Text
-dumpedRow = dumpLine . eventRow
 
 {- | The run's log as the fold reads it, read in one statement without the
 lock: its first @k@ rows when @k@ is given, so a row it cannot read after
@@ -483,6 +493,10 @@ decisionsReport = send . ReportDecisions
 decisionsBlock :: (Log :> es) => RunId -> Eff es Text
 decisionsBlock = send . PrDecisions
 
+-- | What @state show --find@ prints: the runs that hold these words, best first.
+search :: (Log :> es) => Search.Query -> Eff es Text
+search query = Search.foundText query <$> send (Search query)
+
 -- | One read-only SELECT's rows as TSV with a header, or why it does not run.
 sql :: (Log :> es) => Text -> Eff es (Either SqlRefusal Text)
 sql = send . Sql
@@ -492,6 +506,9 @@ overRows :: (Store.Log :> es) => Upcasts -> Log m a -> Eff es a
 overRows upcasts = \case
     Exists run -> send (Store.Exists (runIdText run))
     FirstEvent run -> firstOf upcasts <$> send (Store.Rows (runIdText run))
+    LineAt ref ->
+        firstOf upcasts . filter ((== toInteger ref.seq) . toInteger . (.seq))
+            <$> send (Store.Rows (runIdText ref.run))
     Rows run -> map dumpLine <$> send (Store.Rows (runIdText run))
     ReadUntil run k -> loggedUntil upcasts k <$> send (Store.Rows (runIdText run))
     Locked run decide -> send (Store.Locked (runIdText run) (decision upcasts decide))
@@ -560,7 +577,21 @@ overRows upcasts = \case
         tree <- send (Store.Reading (`Report.treeDecisions` run))
         places <- orThrow (traverse (traverse placeRead) tree.places)
         pure (Decisions.block run places tree.rows)
-    Sql text -> send (Store.Reading (\ro -> bimap sqlRefusal tsv <$> ro.select text []))
+    Search query -> do
+        runs <- send (Store.Reading (\ro -> Search.inWindow upcasts ro query.window))
+        ranked <-
+            send (Store.Ranked query.words' (Search.docs query.chief runs.readable))
+        let (page, more) = Search.pageOf runs.readable ranked
+        whole <- traverse (send . Store.Rows . runIdText . (.run)) page
+        let hits = zipWith Search.hitOf page (map eventsIn whole)
+        pure Search.Found {hits, more, skipped = runs.skipped}
+    Sql text ->
+        send
+            ( Store.Reading
+                ( \ro ->
+                    ro.select text [] >>= either (fmap Left . sqlRefusal ro) (pure . Right . tsv)
+                )
+            )
   where
     orThrow = either (throwIO . userError) pure
     gapsShown =
@@ -568,6 +599,8 @@ overRows upcasts = \case
     logged (raw, stored) = (idIn raw, loggedOf upcasts stored)
     worktreeAt = Store.Worktree . Text.pack
     pathOf (Store.Worktree worktree) = Text.unpack worktree
+    -- None when a row of the run does not read.
+    eventsIn = either (const Nothing) (Just . (.events)) . loggedOf upcasts
     besideOf = \case
         PlacedAt worktree -> Store.InWorktree active (worktreeAt worktree)
         GapLinked root -> Store.Holding linkingType (map runIdText . linkedRoots root . map logged)
@@ -606,11 +639,13 @@ later than this before now is no loss yet.
 settling :: NominalDiffTime
 settling = 600
 
-sqlRefusal :: Refused -> SqlRefusal
-sqlRefusal = \case
-    NotReadOnly -> SqlNotReadOnly
-    NotOneStatement -> SqlNotOneStatement
-    Failed why -> SqlError why
+sqlRefusal :: (Monad n) => Reader n -> Refused -> n SqlRefusal
+sqlRefusal ro = \case
+    NotReadOnly -> pure SqlNotReadOnly
+    NotOneStatement -> pure SqlNotOneStatement
+    Failed why
+        | namesUnknown why -> SqlUnknownName why <$> relations ro
+        | otherwise -> pure (SqlError why)
 
 {- | The projections the store keeps, a run's rows in them folded from its
 rows read through these upcasts: none for a run with a row it cannot read

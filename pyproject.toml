@@ -29,7 +29,8 @@ ignore = [
 "tools/mutation/mutation_diff.py" = ["S603", "S607"]
 "frontend/ctx/ctx.py" = ["S603", "S607"]
 # The hook contract probe runs the pinned `claude` its package puts on PATH, and
-# the `state` its check puts there.
+# the `state` its check puts there; the capture runs git and the shipped wrappers.
+"backends/claude-code/hooks/contract/capture.py" = ["S603", "S607"]
 "backends/claude-code/hooks/contract/client.py" = ["S603", "S607"]
 "backends/claude-code/hooks/contract/probe.py" = ["S603", "S607"]
 # The dispatcher runs each hook's argv as declared in Nix.

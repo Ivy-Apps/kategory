@@ -16,6 +16,8 @@ and that lane's reviewer, `shared/regressions.md` `regressions-reviewer` and
 `requirement-reviewer`. `blockers-reviewer/deep-security.md` is
 `blockers-reviewer`'s alone, so it is not under `shared/`: `default.nix`
 renders it from the deep-security skill's `references.nix`.
+`category-theorist/example.md` is rendered there too: it names the drawn
+`docs/ologs/harness-overview`, `olog.example`.
 
 `shared/common.md` is what every worker needs: asking its caller, the
 hand-back, its context budget. No step row names it: the base profile lists
@@ -47,8 +49,10 @@ prose defines each term it uses, so a worker never needs it.
   comes from a `spawn:` op: `review-lead` spawns `reviewer`s, `engineer` its
   flow's runners. `skill` is a step's tool, but no step needs it: a step
   reads a skill by path.
-  `roles/golden.nix` pins every derived record; changing it is a reviewed
-  change to what a role may do.
+  `roles/golden.nix` pins each role's capabilities, skills and operations;
+  changing it is a reviewed change to what a role may do. The check
+  `agent-context` pins the texts a role gets, in
+  `apps/agent-context/contexts.lock`.
 - Every spawn site in a skill or shared instruction names a role, never
   `general-purpose`: research and probes `researcher`; derisk's pre-mortem
   `skeptic`; chief's blind check on an answer it gives alone,
@@ -95,4 +99,6 @@ place. `checks.agents` fails a role that breaks it.
 
 Add `roles/<name>/{role.nix,role.md}`, a row of `flows/steps.nix` it runs
 (under `offFlow`, by `role`, outside every flow) and its record in
-`roles/golden.nix`; the backends render it.
+`roles/golden.nix`: capabilities, skills and operations. The backends render
+it. Then `just agent-context --update` writes its texts to
+`apps/agent-context/contexts.lock`.

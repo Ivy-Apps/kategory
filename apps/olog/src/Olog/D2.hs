@@ -1,5 +1,5 @@
-{- | The D2 an olog is written in: the house-style 'header', then a body of
-one statement per line. The body is the subset the house style uses, so a
+{- | The D2 an olog is written in, the file @olog.d2@: one statement per line,
+with no style, which "Olog.Render" puts in front. It is a subset of D2, so a
 check reads an olog's boxes and arrows exactly as d2 draws them:
 
 > key: "label" {class: type}                  a box (a type)
@@ -7,16 +7,14 @@ check reads an olog's boxes and arrows exactly as d2 draws them:
 > key: "label" {class: [type; union]}         a box, "an X or a Y"
 > key -> key: "label" {class: aspect}         an arrow (an aspect)
 > key <- key: "label" {class: aspect}         the same arrow, from the right key
-> key -> key: "✓" {class: check}              a fact's mark
-> title: "label" {class: title; near: ...}    the title, likewise a legend
-> direction: up                               up, down, left or right
+> title: "label" {class: title; near: ...}    the title, exactly one
 
 Blank lines and @#@ comments are skipped. Anything else, such as a
 container, a nested key or an unquoted label, is refused with its line
 rather than misread.
 
 The invariant that keeps d2 and this parser reading the same file: no
-accepted body line holds @|@, a backtick, @\@@ or @$@, in a label or a
+accepted line holds @|@, a backtick, @\@@ or @$@, in a label or a
 comment alike, and every attribute value is a bare token of letters,
 digits, @_@, @.@ and @-@, or a @[...]@ list of them. So d2 meets no block
 string, import or substitution, nor a quoted value, and each line is one
@@ -24,23 +22,23 @@ statement to both: none can hide the next line, say an @icon@ d2 would
 inline into the SVG, behind a comment.
 -}
 module Olog.D2 (
-    header,
     Olog,
+    ologTitle,
     ologBoxes,
     ologArrows,
     Box (..),
     BoxKey (..),
     BoxShape (..),
     Arrow (..),
-    ArrowKind (..),
     Label (..),
     Refusal (..),
     parseOlog,
+    refuseOpener,
     oneLine,
     tshow,
 ) where
 
-import Control.Monad (foldM, zipWithM)
+import Control.Monad (foldM, when, zipWithM)
 import Data.Bifunctor (first)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
 import Data.Map.Strict (Map)
@@ -48,10 +46,6 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
 import Data.Text (Text)
 import Data.Text qualified as Text
-
--- | The house style every olog starts with, byte for byte.
-header :: Text
-header = Text.unlines headerLines
 
 -- | A box's key: letters, digits and @_@, so it needs no D2 quoting.
 newtype BoxKey = BoxKey Text
@@ -71,34 +65,33 @@ data Box = Box
     }
     deriving stock (Eq, Show)
 
--- | An aspect is a function between types; a fact arrow only carries a ✓.
-data ArrowKind = Aspect | Fact
-    deriving stock (Eq, Show)
-
 {- | Its ends are boxes, so naming one needs no lookup that could miss. Its
 line tells two arrows with the same ends and label apart.
 -}
 data Arrow = Arrow
     { line :: Int
-    , kind :: ArrowKind
     , source :: Box
     , target :: Box
     , label :: Label
     }
     deriving stock (Eq, Show)
 
-{- | Boxes and arrows in the order the file declares them. Only 'parseOlog'
-makes one, so its box keys are distinct and every arrow end is one of its
-boxes.
+{- | The title, then boxes and arrows in the order the file declares them.
+Only 'parseOlog' makes one, so its box keys are distinct and every arrow end
+is one of its boxes.
 -}
-data Olog = Olog [Box] [Arrow]
+data Olog = Olog Label [Box] [Arrow]
     deriving stock (Eq, Show)
 
+-- | The question the olog answers.
+ologTitle :: Olog -> Label
+ologTitle (Olog title _ _) = title
+
 ologBoxes :: Olog -> [Box]
-ologBoxes (Olog boxes _) = boxes
+ologBoxes (Olog _ boxes _) = boxes
 
 ologArrows :: Olog -> [Arrow]
-ologArrows (Olog _ arrows) = arrows
+ologArrows (Olog _ _ arrows) = arrows
 
 -- | Why a file is not an olog: its 1-based line and what is wrong there.
 data Refusal = Refusal
@@ -117,52 +110,41 @@ tshow = Text.pack . show
 
 parseOlog :: Text -> Either Refusal Olog
 parseOlog source = do
-    body <- stripHeader 1 headerLines (Text.lines source)
-    statements <- zipWithM statementAt [length headerLines + 1 ..] body
+    statements <- zipWithM statementAt [1 ..] (Text.lines source)
     resolve (catMaybes statements)
 
-stripHeader :: Int -> [Text] -> [Text] -> Either Refusal [Text]
-stripHeader number expected actual = case (expected, actual) of
-    ([], body) -> Right body
-    (want : wants, got : rest)
-        | want == got -> stripHeader (number + 1) wants rest
-    _ ->
+-- | One line, by its number.
+data Statement
+    = ShapeLine Int BoxKey Shape
+    | ArrowLine Int BoxKey BoxKey Label
+
+-- | The title is text on the canvas: no arrow may end at it.
+data Shape = BoxShaped Label BoxShape | TitleText Label
+
+-- | A blank or comment line is no statement.
+statementAt :: Int -> Text -> Either Refusal (Maybe Statement)
+statementAt number raw = do
+    refuseOpener number raw
+    case Text.strip raw of
+        "" -> Right Nothing
+        line
+            | "#" `Text.isPrefixOf` line -> Right Nothing
+            | otherwise -> first (Refusal number) (Just <$> statement number line)
+
+{- | Refuses a line, by its number, with a character that starts or ends a D2
+block string, import or substitution.
+-}
+refuseOpener :: Int -> Text -> Either Refusal ()
+refuseOpener number line =
+    when (Text.any (`elem` ("|`@$" :: String)) line) $
         Left
             ( Refusal
                 number
-                "differs from the house-style header: start the file with\
-                \ what `olog header` prints"
+                "unsupported character: |, `, @ and $ open a D2 block\
+                \ string, import or substitution, even in a comment"
             )
 
--- | One body line, numbered in the whole file.
-data Statement
-    = ShapeLine Int BoxKey Shape
-    | ArrowLine Int ArrowKind BoxKey BoxKey Label
-
--- | A title or legend is text on the canvas: no arrow may end at it.
-data Shape = BoxShaped Label BoxShape | Text
-
--- | A blank, comment or direction line is no statement.
-statementAt :: Int -> Text -> Either Refusal (Maybe Statement)
-statementAt number raw = case Text.strip raw of
-    line
-        | Text.any (`elem` opener) line ->
-            Left
-                ( Refusal
-                    number
-                    "unsupported character: |, `, @ and $ open a D2 block\
-                    \ string, import or substitution, even in a comment"
-                )
-    "" -> Right Nothing
-    line
-        | "#" `Text.isPrefixOf` line -> Right Nothing
-        | otherwise -> first (Refusal number) (statement number line)
-
--- | The characters that start a D2 block string, import or substitution.
-opener :: String
-opener = "|`@$"
-
-statement :: Int -> Text -> Either Text (Maybe Statement)
+statement :: Int -> Text -> Either Text Statement
 statement number line = do
     let (keys, colonRest) = Text.breakOn ":" line
     rest <-
@@ -171,25 +153,24 @@ statement number line = do
             Right
             (Text.stripPrefix ":" colonRest)
     keysOf keys >>= \case
-        One one -> case Text.strip one of
-            "direction" -> Nothing <$ direction (Text.strip rest)
-            name -> do
-                boxKey <- parseKey name
-                (label, attributes) <- labelled rest
-                shape <- shapeOf label =<< classOf attributes
-                pure (Just (ShapeLine number boxKey shape))
+        One one -> do
+            boxKey <- parseKey (Text.strip one)
+            (label, attributes) <- labelled rest
+            shape <- shapeOf label =<< classOf attributes
+            pure (ShapeLine number boxKey shape)
         Ends from to -> do
             source <- parseKey (Text.strip from)
             target <- parseKey (Text.strip to)
             (label, attributes) <- labelled rest
-            kind <- arrowKind label =<< classOf attributes
-            pure (Just (ArrowLine number kind source target label))
+            classOf attributes >>= \case
+                ["aspect"] -> pure (ArrowLine number source target label)
+                other -> Left ("unsupported arrow class " <> showClass other)
 
 -- | A statement's keys: one box, or an arrow's source and target.
 data Keys = One Text | Ends Text Text
 
-{- | D2's @b <- a@ is the arrow from a to b, with b ranked before a: under
-@direction: down@ a function from a later part to its earlier whole keeps
+{- | D2's @b <- a@ is the arrow from a to b, with b ranked before a: in a
+picture read downwards a function from a later part to its earlier whole keeps
 the whole above.
 -}
 keysOf :: Text -> Either Text Keys
@@ -198,14 +179,6 @@ keysOf keys = case (Text.splitOn "->" keys, Text.splitOn "<-" keys) of
     ([from, to], [_]) -> Right (Ends from to)
     ([_], [to, from]) -> Right (Ends from to)
     _ -> Left "unsupported statement: one arrow per line"
-
-direction :: Text -> Either Text ()
-direction = \case
-    "up" -> Right ()
-    "down" -> Right ()
-    "left" -> Right ()
-    "right" -> Right ()
-    other -> Left ("unsupported direction '" <> other <> "'")
 
 parseKey :: Text -> Either Text BoxKey
 parseKey name
@@ -248,6 +221,7 @@ reservedKeys =
     , "layers"
     , "scenarios"
     , "steps"
+    , "direction"
     ]
 
 -- | A quoted label, then one attribute block ending the line.
@@ -351,17 +325,8 @@ shapeOf label = \case
     ["type"] -> Right (BoxShaped label Plain)
     ["type", "pullback"] -> Right (BoxShaped label Pullback)
     ["type", "union"] -> Right (BoxShaped label Union)
-    ["title"] -> Right Text
-    ["legend"] -> Right Text
+    ["title"] -> Right (TitleText label)
     other -> Left ("unsupported box class " <> showClass other)
-
-arrowKind :: Label -> [Text] -> Either Text ArrowKind
-arrowKind (Label label) = \case
-    ["aspect"] -> Right Aspect
-    ["check"]
-        | label == "✓" -> Right Fact
-        | otherwise -> Left "a check arrow's label is \"✓\": a fact has no name"
-    other -> Left ("unsupported arrow class " <> showClass other)
 
 showClass :: [Text] -> Text
 showClass names = "[" <> Text.intercalate "; " names <> "]"
@@ -372,13 +337,24 @@ that name it: d2 would make a missing one up as an empty box.
 resolve :: [Statement] -> Either Refusal Olog
 resolve statements = do
     shapes <- foldM declare Map.empty statements
+    title <- case [(number, label) | ShapeLine number _ (TitleText label) <- statements] of
+        [(_, label)] -> Right label
+        [] ->
+            Left
+                ( Refusal
+                    1
+                    "no title: an olog has one line\
+                    \ `title: \"question\" {class: title; near: top-center}`"
+                )
+        _ : (number, _) : _ -> Left (Refusal number "a second title")
     arrows <-
         sequenceA
-            [ arrow shapes number kind from to label
-            | ArrowLine number kind from to label <- statements
+            [ arrow shapes number from to label
+            | ArrowLine number from to label <- statements
             ]
     pure
         ( Olog
+            title
             [ Box {key, label, shape}
             | ShapeLine _ key (BoxShaped label shape) <- statements
             ]
@@ -395,93 +371,22 @@ resolve statements = do
 arrow ::
     Map BoxKey Shape ->
     Int ->
-    ArrowKind ->
     BoxKey ->
     BoxKey ->
     Label ->
     Either Refusal Arrow
-arrow shapes number kind from to label = do
+arrow shapes number from to label = do
     source <- end from
     target <- end to
-    pure Arrow {line = number, kind, source, target, label}
+    pure Arrow {line = number, source, target, label}
   where
     end key = case Map.lookup key shapes of
         Just (BoxShaped boxLabel shape) -> Right Box {key, label = boxLabel, shape}
-        Just Text ->
-            refused ("'" <> keyText key <> "' is a title or legend, not a box")
+        Just (TitleText _) ->
+            refused ("'" <> keyText key <> "' is the title, not a box")
         Nothing ->
             refused ("unknown box '" <> keyText key <> "': declare it on its own line")
     refused = Left . Refusal number
 
 keyText :: BoxKey -> Text
 keyText (BoxKey text) = text
-
-{- | The lines of 'header'. Its unused @level@ class is left out: grey and
-dashed, it would break "no colours" and read as a union.
--}
-headerLines :: [Text]
-headerLines =
-    [ "# Olog house style v3. Boxes = types, arrows = aspects, ✓ = facts."
-    , "vars: {"
-    , "  d2-config: {"
-    , "    theme-id: 0"
-    , "    pad: 20"
-    , "    sketch: false"
-    , "  }"
-    , "}"
-    , ""
-    , "classes: {"
-    , "  type: {"
-    , "    shape: rectangle"
-    , "    style: {"
-    , "      fill: white"
-    , "      stroke: black"
-    , "      stroke-width: 1"
-    , "      font-color: black"
-    , "      font-size: 16"
-    , "      border-radius: 0"
-    , "      bold: false"
-    , "    }"
-    , "  }"
-    , "  # a box defined as a pullback: compose as [type; pullback]"
-    , "  pullback: {"
-    , "    style.double-border: true"
-    , "  }"
-    , "  # \"a X or a Y\": compose as [type; union]"
-    , "  union: {"
-    , "    style.stroke-dash: 4"
-    , "  }"
-    , "  aspect: {"
-    , "    style: {"
-    , "      stroke: black"
-    , "      stroke-width: 1"
-    , "      font-color: black"
-    , "      font-size: 14"
-    , "      italic: true"
-    , "    }"
-    , "  }"
-    , "  # the invisible arrow that carries a fact's ✓ into its region"
-    , "  check: {"
-    , "    style: {"
-    , "      stroke: transparent"
-    , "      font-color: black"
-    , "      font-size: 20"
-    , "      italic: false"
-    , "    }"
-    , "  }"
-    , "  title: {"
-    , "    shape: text"
-    , "    style: {"
-    , "      font-size: 20"
-    , "      bold: false"
-    , "    }"
-    , "  }"
-    , "  legend: {"
-    , "    shape: text"
-    , "    style: {"
-    , "      font-color: \"#666666\""
-    , "      font-size: 12"
-    , "    }"
-    , "  }"
-    , "}"
-    ]

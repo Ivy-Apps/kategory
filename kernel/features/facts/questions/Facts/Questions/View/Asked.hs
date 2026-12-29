@@ -21,7 +21,7 @@ import Facts.Questions.Data.Stored.Question (Question (..), kindName)
 import Facts.Questions.View.Lines (otherNote, replyText, replyWords)
 import Facts.Questions.View.Proof (proofSourceText)
 import Numeric.Natural (Natural)
-import Shared.Layout (capped, section)
+import Shared.Layout (Section, capped, titled)
 import Shared.Show (quoted)
 import Shared.Stored.Artifact (uriText)
 import Shared.Stored.Id (RunId, TaskRef (..), numberedText, runIdText)
@@ -55,9 +55,9 @@ pendingLine p =
         ChildRun run -> runIdText run
 
 -- | The open questions, newest first, under their count: given oldest first.
-openQuestions :: [Pending] -> [Text]
+openQuestions :: [Pending] -> [Section]
 openQuestions pending =
-    section
+    titled
         ("open questions (" <> tshow (length pending) <> "):")
         (capped "state pending" (reverse (map pendingLine pending)))
 

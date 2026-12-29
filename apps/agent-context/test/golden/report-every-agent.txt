@@ -1,0 +1,5 @@
+agent-context: what agents read changed.
+  every review agent: lost topics/engineering/tests.md
+  topics/engineering/tests.md > Tests
+    changed, still 10 bytes
+    reaches: every opencode agent

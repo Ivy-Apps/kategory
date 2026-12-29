@@ -62,7 +62,6 @@ import Facts.Review.Data.Derived.PostPlan (
     bodyBytes,
     bodyLimit,
     commentsPerReview,
-    prefixWithin,
  )
 import Facts.Review.Data.Derived.ReviewView (
     Hunks,
@@ -174,7 +173,7 @@ import Facts.Review.View.SafeText (
  )
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
 import Shared.Artifact (sha256Of)
-import Shared.Show (counted)
+import Shared.Show (counted, prefixWithin)
 import Shared.Stored.Artifact (sha256Text)
 import Shared.Stored.FilePath (
     Line,

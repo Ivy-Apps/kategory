@@ -13,6 +13,7 @@ module App.Shell.Here (
     ownWorktree,
     noStateHome,
     cdLine,
+    nextAt,
     ownWorktreeAdded,
     whyNotAdded,
     worktreeAdded,
@@ -26,8 +27,8 @@ module App.Shell.Here (
     worktreeHere,
 ) where
 
-import App.Command (pathWord)
 import App.Next (HarnessTool (..), Tools)
+import App.Route (cdThen)
 import App.Shell.Program (Shell)
 import Control.Exception (IOException)
 import Control.Monad qualified as Monad
@@ -241,7 +242,11 @@ command: a lead that chains its next calls behind init in the parent's
 directory would hit the parent run with a bare @cd@ line.
 -}
 cdLine :: AbsPath -> Text
-cdLine at = "next: cd " <> pathWord (absPathText at) <> " && state next\n"
+cdLine at = "next: " <> nextAt at <> "\n"
+
+-- | @state next@ in the run's worktree, from any directory.
+nextAt :: AbsPath -> Text
+nextAt at = cdThen (absPathText at) "state next"
 
 -- | A child run's own worktree at its path, detached at HEAD ('worktreeAdded').
 ownWorktreeAdded ::

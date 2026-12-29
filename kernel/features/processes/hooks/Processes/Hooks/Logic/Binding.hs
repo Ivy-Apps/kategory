@@ -21,8 +21,6 @@ agent binds itself by its @state init@; a worker, which never inits, is bound
 by its spawner's hook to the spawner's run.
 -}
 module Processes.Hooks.Logic.Binding (
-    renderBinding,
-    parseBinding,
     bindingIn,
     Slot,
     storeRoot,
@@ -47,7 +45,6 @@ module Processes.Hooks.Logic.Binding (
     runLines,
 ) where
 
-import Data.Char (isSpace)
 import Data.Foldable (toList)
 import Data.List (isPrefixOf)
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -66,22 +63,14 @@ import Shared.Stored.Id (
     RunId,
     SessionId (..),
     SpanId (..),
+    parseBinding,
     parseRunId,
+    renderBinding,
     runIdText,
  )
 import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 import Text.Read (readMaybe)
-
--- | @run <id>@: a binding's file, and the line @state init@ prints.
-renderBinding :: RunId -> Text
-renderBinding run = "run " <> runIdText run
-
--- | A line that is a whole binding, @run <id>@; any other line, one with more after the id too, is none.
-parseBinding :: Text -> Maybe RunId
-parseBinding line = case Text.stripPrefix "run " line of
-    Just raw | not (Text.any isSpace raw) -> parseRunId raw
-    _ -> Nothing
 
 -- | The binding among a text's lines: a binding's file, or a successful @state init@'s output.
 bindingIn :: Text -> Maybe RunId
@@ -239,7 +228,7 @@ boundToOthers key logged =
         , AgentKey bound /= key
         ]
 
--- | What init prints of its run: the verb and the run, then the binding line a hook parses ('Hook.bindOf').
+-- | What a plain init prints of its run: the verb and the run, then the binding line a hook parses ('Hook.bindOf').
 runLines :: Text -> RunId -> Text
 runLines verb run =
     Text.unlines [verb <> " " <> runIdText run, renderBinding run]

@@ -1,0 +1,8 @@
+agent-context: what agents read changed.
+  role skeptic: lost roles/shared/common.md
+  topics/researching.md > Sources
+    lost, 13 bytes
+    reaches: role researcher, role skeptic
+  topics/researching.md > Researching
+    17 -> 16 bytes
+    reaches: role researcher, role skeptic

@@ -1,11 +1,12 @@
-"""A scripted stand-in for the Anthropic Messages API, so `probe.py` drives the
-real `claude` client offline and the same way every run.
+"""A scripted stand-in for the Anthropic Messages API, so `probe.py` and
+`capture.py` drive the real `claude` client offline and the same way every run.
 
-It answers `POST /v1/messages` with one streamed turn
-(https://docs.anthropic.com/en/api/messages-streaming), picked by who asks
-(the lead, a probe subagent or the compactor) and how many turns that
-conversation already holds. A request it has no turn for gets a 400 naming it,
-which `claude` reports and exits on, where a 500 would be retried until timeout.
+`serve` answers `POST /v1/messages` with one streamed turn
+(https://docs.anthropic.com/en/api/messages-streaming), the one its caller's
+function picks. The probe's is `reply`, which picks by who asks (the lead, a
+probe subagent or the compactor) and how many turns that conversation already
+holds. A request it has no turn for gets a 400 naming it, which `claude`
+reports and exits on, where a 500 would be retried until timeout.
 The failing subagent gets a 400 on every request, so it ends in a StopFailure.
 A subagent lead resumes the subagent it spawned, which runs beside it.
 """
@@ -13,6 +14,7 @@ A subagent lead resumes the subagent it spawned, which runs beside it.
 import json
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -115,6 +117,19 @@ def bash(command: str) -> ToolUse:
     return ToolUse("Bash", {"command": command, "description": command})
 
 
+def spawn(subagent_type: str, description: str, prompt: str) -> ToolUse:
+    """A foreground spawn: the lead's next turn waits for the subagent's end."""
+    return ToolUse(
+        "Agent",
+        {
+            "subagent_type": subagent_type,
+            "description": description,
+            "prompt": prompt,
+            "run_in_background": False,
+        },
+    )
+
+
 # The conversations, one turn per request. Each Bash call but BLOCKED_COMMAND is
 # one the probe's settings allow, and the lead spawns in the foreground, so the
 # run needs no permission prompt and ends when the lead does.
@@ -125,33 +140,9 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
         bash("pwd"),
         bash(FAILING_COMMAND),
         bash(BLOCKED_COMMAND),
-        ToolUse(
-            "Agent",
-            {
-                "subagent_type": SUBAGENT_TYPE,
-                "description": "Probe the subagent's hooks",
-                "prompt": "Run the probe.",
-                "run_in_background": False,
-            },
-        ),
-        ToolUse(
-            "Agent",
-            {
-                "subagent_type": FAILING_SUBAGENT_TYPE,
-                "description": "Probe a subagent's failure",
-                "prompt": "Fail on purpose.",
-                "run_in_background": False,
-            },
-        ),
-        ToolUse(
-            "Agent",
-            {
-                "subagent_type": SUBLEAD_TYPE,
-                "description": "Probe a subagent's resume",
-                "prompt": "Resume your subagent.",
-                "run_in_background": False,
-            },
-        ),
+        spawn(SUBAGENT_TYPE, "Probe the subagent's hooks", "Run the probe."),
+        spawn(FAILING_SUBAGENT_TYPE, "Probe a subagent's failure", "Fail on purpose."),
+        spawn(SUBLEAD_TYPE, "Probe a subagent's resume", "Resume your subagent."),
         Text("LEAD-DONE"),
     ),
     Speaker.SUBAGENT: (
@@ -164,15 +155,7 @@ SCRIPTS: dict[Speaker, tuple[Turn, ...]] = {
     # It waits for the resume inside its turn: one that ends its turn
     # orphans the resumed agent, whose report then reaches the lead.
     Speaker.SUBLEAD: (
-        ToolUse(
-            "Agent",
-            {
-                "subagent_type": RESUMED_TYPE,
-                "description": "Probe the resumed subagent",
-                "prompt": "Hand back, then resume.",
-                "run_in_background": False,
-            },
-        ),
+        spawn(RESUMED_TYPE, "Probe the resumed subagent", "Hand back, then resume."),
         ToolUse("SendMessage", {"to": RESUMED_AGENT, "message": "Resume the probe."}),
         bash(AWAIT_COMMAND),
         ToolUse("SubagentHandback", {"message": "PROBE-SUBLEAD-HANDBACK"}),
@@ -202,7 +185,7 @@ class Seen:
     # The call the classifier was asked about and blocked, when no script issued it.
     blocked: str | None
 
-    def as_json(self) -> Json:
+    def as_json(self) -> Payload:
         return {
             "speaker": self.speaker.value,
             "tools": list(self.tools),
@@ -224,9 +207,7 @@ def reply(request: dict[str, Json]) -> Turn | Unscripted | Rejected:
         case (
             Speaker.LEAD | Speaker.SUBAGENT | Speaker.SUBLEAD | Speaker.RESUMED
         ) as who:
-            step = sum(
-                1 for message in messages(request) if message.get("role") == "assistant"
-            )
+            step = turns_taken(request)
             script = SCRIPTS[who]
             return (
                 addressed(script[step], request)
@@ -348,6 +329,11 @@ def last_user_text(request: dict[str, Json]) -> str:
     return text_of(users[-1].get("content")) if users else ""
 
 
+def turns_taken(request: dict[str, Json]) -> int:
+    """How many turns the model already gave this conversation."""
+    return sum(message.get("role") == "assistant" for message in messages(request))
+
+
 def messages(request: dict[str, Json]) -> list[dict[str, Json]]:
     match request.get("messages"):
         case list() as found:
@@ -459,9 +445,12 @@ def stream(message: dict[str, Json], block: dict[str, Json]) -> bytes:
     )
 
 
-def serve(log: Path) -> ThreadingHTTPServer:
-    """Listens on a free port of 127.0.0.1 in a daemon thread, appending what
-    each request offered to `log`. The caller shuts it down."""
+def serve(
+    log: Path, answer: Callable[[Payload], Turn | Unscripted | Rejected]
+) -> ThreadingHTTPServer:
+    """Listens on a free port of 127.0.0.1 in a daemon thread, appending each
+    request to `log` as it came and sending what `answer` gives it. The caller
+    shuts it down."""
     counter = iter(range(1_000_000))
     lock = threading.Lock()
 
@@ -473,9 +462,9 @@ def serve(log: Path) -> ThreadingHTTPServer:
             request = cast("dict[str, Json]", json.loads(body))
             with lock:
                 with log.open("a") as out:
-                    _ = out.write(json.dumps(seen(request).as_json()) + "\n")
+                    _ = out.write(json.dumps(request) + "\n")
                 turn_id = str(next(counter))
-            match reply(request) if self.path.startswith("/v1/messages") else None:
+            match answer(request) if self.path.startswith("/v1/messages") else None:
                 case Text() | ToolUse() as turn:
                     self.send(turn_id, 200, *response(turn, request, turn_id))
                 case Unscripted(who, step):

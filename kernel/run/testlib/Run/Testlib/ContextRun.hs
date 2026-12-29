@@ -6,6 +6,7 @@ module Run.Testlib.ContextRun (
     deniedRun,
     fileRef,
     asking,
+    movesIn,
     stopgapPool,
 ) where
 
@@ -52,6 +53,7 @@ import Facts.Gaps.Testlib.GapGen (genGap, genGapMove)
 import Facts.Notes.Api (
     NoteEvent (ArtifactLogged, Noted, Retiered, StopgapSet, StopgapUnset),
     StopgapAt (..),
+    tiersFor,
  )
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Api (
@@ -242,8 +244,8 @@ contextOn state before =
         , [ OfNote . StopgapUnset place <$> genNonBlank
           | place <- take 1 (Map.keys state.stopgaps)
           ]
-        , [ OfNote <$> (Retiered <$> Gen.element items <*> Gen.enumBounded)
-          | Just items <- [nonEmpty (Map.keys state.tiers)]
+        , [ Gen.element moves
+          | Just moves <- [nonEmpty (movesIn state)]
           ]
         ]
   where
@@ -300,6 +302,15 @@ contextOn state before =
     dangling = 100000
     artifacts = [e.seq | e <- before, OfNote ArtifactLogged {} <- [e.event]]
     spans' = [e.seq | e <- before, OfEngine (SpanStarted _) <- [e.event]]
+
+-- | Every retier the run takes.
+movesIn :: RunState -> [Event]
+movesIn state =
+    [ OfNote (Retiered n tier)
+    | n <- Map.keys state.tiers
+    , Just movable <- [State.movableAt state n]
+    , tier <- NonEmpty.toList (tiersFor movable)
+    ]
 
 -- | Where the generated stopgaps live: few, so a set often replaces one.
 stopgapPool :: [StopgapAt]

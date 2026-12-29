@@ -10,6 +10,7 @@ import Shared.Stored.Id (
     Key (..),
     RunId,
     SessionId (..),
+    renderBinding,
     runIdText,
  )
 import Shared.Testlib.IdGen (genRunId)

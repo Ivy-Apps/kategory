@@ -73,6 +73,8 @@ A `permission` line of the user in force lets you decide what its words cover.
 The kernel checks only that the question is open and that your quote is on that
 line. The rest is your judgment.
 
+A rule or permission under `useful` prints cut: first run its `state show` line.
+
 - It covers what its words say, for as long as they say. One for a night starts
   when the user says so and ends when the user is back.
 - The user is around: ask them.

@@ -1,0 +1,11 @@
+agent-context: what agents read changed.
+  skill ship: start context gone
+  role new: new start context
+  flavor review: gone
+  flavor opencode: new
+  flavor claude-code: lost role engineer
+  flavor claude-code: lost role refactorer
+  flavor claude-code: lost role researcher
+  flavor claude-code: lost role skeptic
+  flavor claude-code: lost skill ship
+  flavor claude-code: gained role new

@@ -21,9 +21,10 @@ import Facts.Gaps.Data.Stored.Gap (
 import Facts.Gaps.Logic.Status (statusGapChange)
 import Numeric.Natural (Natural)
 import Shared.Console (Exit (BadInput), Failure (..), choose, refused)
-import Shared.FixLine (Slot (..), commented, orNext, quotedWord, slot)
+import Shared.FixLine (Slot (..), commented, orNext, slot)
 import Shared.Stored.Artifact (Uri, uriText)
 import Shared.Stored.Id (EventRef, eventRefText)
+import Shared.Stored.StepArtifact (quotedWord)
 import Shared.Stored.Text (oneLineText)
 import Shared.Stored.Words (tshow)
 

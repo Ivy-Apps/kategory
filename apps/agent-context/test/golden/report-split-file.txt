@@ -1,0 +1,7 @@
+agent-context: what agents read changed.
+  topics/engineering.md > Coding style
+    moved to style.md > Coding style
+    reaches: the lead, 3 roles, skill ship
+  topics/engineering.md > Engineering
+    moved to intro.md > Engineering
+    reaches: the lead, 3 roles, skill ship

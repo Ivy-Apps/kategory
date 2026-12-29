@@ -3,14 +3,15 @@ module Facts.Notes.View.Command (
     NewNote (..),
     noteInfo,
     retierInfo,
-    ArtifactAsk (..),
+    RegisterAt (..),
     Location (..),
     artifactInfo,
     locatedArtifact,
 ) where
 
-import Control.Applicative (optional, (<|>))
+import Control.Applicative (many, optional, (<|>))
 import Data.ByteString (ByteString)
+import Data.Foldable (asum)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set (Set)
 import Data.Text (Text)
@@ -22,7 +23,6 @@ import Options.Applicative qualified as Optparse
 import Shared.Arguments (
     labelsOption,
     named,
-    parsedOr,
     rerunWith,
     sentence,
     seqOf,
@@ -31,8 +31,8 @@ import Shared.Arguments (
     usage,
  )
 import Shared.Artifact (Snapshot (..), register)
-import Shared.Console (Exit (..), Failure (..))
-import Shared.FixLine (commented, quotedWord)
+import Shared.Console (Exit (..), Failure (..), refused)
+import Shared.FixLine (commented)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -45,8 +45,9 @@ import Shared.Stored.Artifact (
     urlKindText,
  )
 import Shared.Stored.Fuel (choices, parseByName)
-import Shared.Stored.Id (EventRef, SpanId (..), parseEventRef)
+import Shared.Stored.Id (SpanId (..), parseEventRef, storedLoad)
 import Shared.Stored.RunLabel (RunLabel)
+import Shared.Stored.StepArtifact (quotedWord)
 import Shared.Stored.Tier (Tier, tierChoice, tierMeaning, tierText)
 
 -- | A note under its topic, then its text, labels and tier.
@@ -76,14 +77,12 @@ retierInfo argv =
             <*> tierOption
         )
         ( Optparse.progDesc
-            "Move a note, an artifact or a fleet run's goal, by its seq, to another tier"
+            "Move a note, an artifact or an instruction, by its seq, to another tier"
         )
 
--- | An artifact of a run shown, or one registered.
-data ArtifactAsk
-    = ShowStored EventRef
-    | -- | Derived from the artifact of this seq, and made by the agent of this span, if any, under these labels, at this tier.
-      RegisterAt
+-- | An artifact registered: derived from the artifact of this seq, and made by the agent of this span, if any, under these labels, at this tier.
+data RegisterAt
+    = RegisterAt
         (Location FilePath)
         (Maybe Natural)
         (Maybe SpanId)
@@ -96,34 +95,33 @@ path, as typed until the shell reads it.
 data Location path = AtUrl UrlKind Uri | AtPath FileKind path
     deriving stock (Eq, Show, Functor, Foldable, Traversable)
 
-artifactInfo :: [Text] -> ParserInfo (Either Failure ArtifactAsk)
+artifactInfo :: [Text] -> ParserInfo (Either Failure RegisterAt)
 artifactInfo argv =
     Optparse.info
-        (artifactShow <|> artifactRegister argv)
-        (Optparse.progDesc "Register a file or URL; 'artifact show' prints one")
+        (artifactShowGone <|> artifactRegister argv)
+        (Optparse.progDesc "Register a file or URL")
 
-artifactShow :: Optparse.Parser (Either Failure ArtifactAsk)
-artifactShow =
-    Optparse.hsubparser
-        ( Optparse.command
-            "show"
-            ( Optparse.info
-                (artifactAt <$> textArgument "<run:seq>")
-                ( Optparse.progDesc
-                    "Print an artifact's stored bytes or its URL; exit 3 when its bytes were not stored, 4 when the line is no artifact"
+-- | The old @state artifact show@: 'Optparse.subparser', as 'Optparse.hsubparser' would answer its @--help@.
+artifactShowGone :: Optparse.Parser (Either Failure a)
+artifactShowGone =
+    Optparse.subparser
+        ( Optparse.internal
+            <> Optparse.command
+                "show"
+                ( Optparse.info
+                    (Left . shownElsewhere <$> many (textArgument "<run:seq>"))
+                    Optparse.forwardOptions
                 )
-            )
         )
+  where
+    shownElsewhere given =
+        refused
+            "artifact show"
+            "state show prints any line or file"
+            (showing (asum (map parseEventRef given)))
+    showing = maybe "state show <run:seq>" storedLoad
 
-artifactAt :: Text -> Either Failure ArtifactAsk
-artifactAt raw =
-    ShowStored
-        <$> parsedOr
-            ("artifact " <> raw)
-            "an artifact is named <run:seq>, as state artifact printed it"
-            (parseEventRef raw)
-
-artifactRegister :: [Text] -> Optparse.Parser (Either Failure ArtifactAsk)
+artifactRegister :: [Text] -> Optparse.Parser (Either Failure RegisterAt)
 artifactRegister argv =
     ( \raw kind from by labels tier ->
         RegisterAt

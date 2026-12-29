@@ -6,7 +6,14 @@ import sys
 from pathlib import Path
 
 import pytest
-from client import ClaudeFailedError, claude, claude_version, hook, read_jsonl
+from client import (
+    ClaudeFailedError,
+    claude,
+    claude_version,
+    hook,
+    offline_env,
+    read_jsonl,
+)
 from model import Json, Payload
 
 
@@ -70,6 +77,18 @@ def test_version_is_the_first_word_claude_prints(
     monkeypatch.setenv("PATH", str(tmp_path))
 
     assert claude_version() == "2.1.314"
+
+
+def test_the_offline_env_reaches_only_the_mock_and_no_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "the person's")
+
+    env = offline_env(8123, tmp_path)
+
+    assert env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:8123"
+    assert env["HOME"] == str(tmp_path)
+    assert "ANTHROPIC_AUTH_TOKEN" not in env
 
 
 def test_read_jsonl_of_a_missing_file_is_empty(tmp_path: Path) -> None:

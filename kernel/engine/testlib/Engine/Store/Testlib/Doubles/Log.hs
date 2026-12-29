@@ -5,7 +5,7 @@ Events for a run never started that do not start it throw, and so do events
 whose seqs do not follow the log's or whose hook digest the run holds
 already. Blobs are the store's, not a run's: one per key, the first kept.
 The lock is the single-threaded run itself. It checks no projection
-table's constraints, and runs no SQL: 'Reading' throws.
+table's constraints, and runs no SQL: 'Reading' and 'Ranked' throw.
 -}
 module Engine.Store.Testlib.Doubles.Log (
     Runs,
@@ -148,6 +148,8 @@ runLogInMemory projections = interpret $ \_ -> \case
             ]
     Reading _ ->
         throwIO (userError "the in-memory store has no SQL: a Reading runs on SQLite")
+    Ranked _ _ ->
+        throwIO (userError "the in-memory store has no SQL: a Ranked runs on SQLite")
 
 -- | Whether the row starts its run or binds a session to it, by the raw row, as the store's query reads it.
 startsOrBinds :: EventRow -> Bool
