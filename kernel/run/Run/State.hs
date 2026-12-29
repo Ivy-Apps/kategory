@@ -10,7 +10,6 @@ module Run.State (
     Answer (..),
     Round (..),
     Refusal (..),
-    Retierable (..),
     Break (..),
     openGaps,
     openNeeds,
@@ -40,8 +39,9 @@ module Run.State (
     fuelOf,
     verifiedOf,
     goalOf,
-    goalsOf,
-    unarchived,
+    currentGoal,
+    isCurrentGoal,
+    movableAt,
 ) where
 
 import Control.Applicative ((<|>))
@@ -68,8 +68,10 @@ import Engine.Run.Stored.Principal (principalPlan, principalShape)
 import Facts.Gaps.Api (Closure, GapSource, Tracked (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Notes.Api (
+    Bound (..),
     Instruction (..),
     InstructionKind (..),
+    Movable (..),
     Stopgap (..),
     StopgapAt,
  )
@@ -108,6 +110,7 @@ import Numeric.Natural (Natural)
 import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role
 import Shared.Stored.Artifact (Uri)
+import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Fuel (Area, Fuel (..), unrecorded)
 import Shared.Stored.Id (
     AgentId (..),
@@ -127,6 +130,7 @@ import Shared.Stored.StepArtifact (
     NonBlank,
     Picks (..),
     PlanCall (ParentDecided),
+    RunFlow (Leads),
     Shape (..),
     Url,
     parsePrUrl,
@@ -255,9 +259,9 @@ data RunState = RunState
     , corrections :: Map Natural Correction
     -- ^ Every correction @adjust@ recorded, by its line's seq: 'correction' reads the current one.
     , tiers :: Map Natural Tier
-    {- ^ Each live note's and artifact's tier, by its line's seq: the latest
-    @retiered@ naming it, else the one it was logged at. A voided one is absent.
-    A fleet run's goal has one from its first @retiered@, to 'Archive', on.
+    {- ^ The tier of each live note and artifact and of each instruction in
+    force, by its line's seq: the latest @retiered@ naming it, else the one it
+    was logged at, 'Core' for an instruction. A voided or replaced one is absent.
     -}
     , agreed :: Agreed
     -- ^ What the user confirmed of the plan round: the 10x's next round plans anew.
@@ -381,8 +385,12 @@ data Refusal
       NotAtFan
     | -- | A void naming no line the run replays: no such seq, a line voided already, or a void.
       NotVoidable Natural
-    | -- | A void of this seq leaves a log that does not replay, so.
-      VoidBreaks Natural Break
+    | -- | A void of the run's @started@ line, by its seq: the log without it has no run.
+      StartVoided Natural
+    | {- | A void of this seq leaves a log that does not replay: why the first
+      line in its way refuses, then the lines to void before it, oldest first.
+      -}
+      VoidBreaks Natural Refusal (NonEmpty Natural)
     | {- | A gap's status or source event naming a seq whose line is no gap
       of the run: the seq, the change, and the run's open gaps.
       -}
@@ -414,19 +422,12 @@ data Refusal
       -}
       NoOpenNeed Natural [EventRef]
     | {- | A @retiered@ naming a seq of this run that logged no live note or
-      artifact: none, or one voided. Nor is it a goal a fleet run archives.
-      What the run's retier takes says what to name instead.
+      artifact and no instruction in force: none, or one voided or replaced.
+      Then the seqs of the instructions in force, which no table of the store holds.
       -}
-      UnknownItem RunId Natural Retierable
-    deriving stock (Eq, Show)
-
--- | What a run's @retiered@ takes.
-data Retierable
-    = NotesAndArtifacts
-    | {- | A fleet run's goals too, only to archive first: the seqs of those
-      not archived, newest first.
-      -}
-      GoalsToo [Natural]
+      UnknownItem RunId Natural [Natural]
+    | -- | A @retiered@ of the line at this seq to a tier 'Facts.Notes.Logic.Tiers.tiersFor' does not let it take.
+      TierRefused Natural Bound Tier
     deriving stock (Eq, Show)
 
 -- | Why a log less a voided line does not replay.
@@ -591,12 +592,32 @@ goalsOf state =
     | (n, Instruction GoalInstruction text _) <- Map.toDescList state.instructions
     ]
 
--- | The run without the instructions it archived: only a fleet run's goal can be.
-unarchived :: RunState -> RunState
-unarchived state =
-    state
-        { instructions =
-            Map.withoutKeys
-                state.instructions
-                (Map.keysSet (Map.filter (== Archive) state.tiers))
-        }
+{- | The goal the run works towards: its newest in force that is not
+archived, word for word, by its seq, if any.
+-}
+currentGoal :: RunState -> Maybe (Natural, Verbatim)
+currentGoal state = find ((/= Just Archive) . tierOf . fst) (goalsOf state)
+  where
+    tierOf n = Map.lookup n state.tiers
+
+isCurrentGoal :: RunState -> Natural -> Bool
+isCurrentGoal state n = Just n == fmap fst (currentGoal state)
+
+{- | What the line at this seq is to a retier, as the run stands before the
+move: none where it logged no live note, artifact or instruction in force.
+-}
+movableAt :: RunState -> Natural -> Maybe Movable
+movableAt state n = case Map.lookup n state.instructions of
+    Just instruction -> Just (instructionAs instruction.kind)
+    Nothing -> Free <$ Map.lookup n state.tiers
+  where
+    instructionAs = \case
+        GoalInstruction -> aGoal
+        ScopeInstruction -> Bound Rule
+        RuleInstruction -> Bound Rule
+        PermissionInstruction -> Bound Rule
+    aGoal = case (state.start.flow == Leads Fleet, isCurrentGoal state n) of
+        (True, True) -> Bound CurrentFleetGoal
+        (True, False) -> Free
+        (False, True) -> Bound CurrentGoal
+        (False, False) -> Bound Rule

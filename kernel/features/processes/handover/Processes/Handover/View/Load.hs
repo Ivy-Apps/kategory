@@ -26,6 +26,7 @@ itemLoad runId = \case
     NoteItem n _ -> storedLoad (EventRef runId n)
     FileItem n file -> fileLoad runId n file
     UrlItem _ _ uri -> uriText uri
+    InstructionItem n _ -> storedLoad (EventRef runId n)
     SpanItem s -> storedLoad (EventRef runId s.spanId.spanSeq)
 
 -- | The command that loads a file: its stored bytes, else its path.

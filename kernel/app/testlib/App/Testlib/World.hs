@@ -1879,7 +1879,7 @@ unreviewedHandover :: Text -> [Text]
 unreviewedHandover summary =
     ["handover", "--reason", "context", "--summary", summary, "--next", "go on"]
 
--- | 'unreviewedHandover', its index reviewed.
+-- | 'unreviewedHandover', its list reviewed.
 reviewedHandover :: Text -> [Text]
 reviewedHandover summary = unreviewedHandover summary <> ["--reviewed"]
 

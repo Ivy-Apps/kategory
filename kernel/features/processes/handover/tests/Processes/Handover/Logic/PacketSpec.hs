@@ -1,4 +1,4 @@
--- | The resume packet's index: costs, BIG, span tiers, items and the core budget.
+-- | The resume packet's index: costs, BIG, span tiers and items.
 module Processes.Handover.Logic.PacketSpec (spec) where
 
 import Data.List (sort, sortOn)
@@ -10,7 +10,11 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time (UTCTime (..), fromGregorian)
 import Data.Tuple (swap)
 import Engine.Graph.Flow (AgentRole (..))
-import Facts.Notes.Api (NoteEvent (..))
+import Facts.Notes.Api (
+    Instruction (..),
+    InstructionKind (RuleInstruction),
+    NoteEvent (..),
+ )
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -31,7 +35,7 @@ import Shared.Stored.Artifact (
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.Tier (Tier (..))
-import Shared.Testlib.Spelled (absolutePath, run, uri)
+import Shared.Testlib.Spelled (absolutePath, run, uri, verbatim)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -53,26 +57,26 @@ spec = do
         it "keeps a span useful that ended after the latest handover, or still runs" $
             map (spanTier (Just 5) . endedAt) [Just 6, Nothing] `shouldBe` [Useful, Useful]
 
-    describe "overBudget" $ do
-        it "names the largest core items first, and stops once the rest fits" $
-            seqsOver (Tokens 2000) [note 1 Core 5000, note 2 Core 9000, note 3 Core 100]
-                `shouldBe` [2]
-        it "names no item while core fits" $
-            overBudget (Tokens 2000) [note 1 Core 8000] `shouldBe` []
-        it
-            "names every sized core item when the kernel facts alone are over, never a useful or unsized one"
-            $ seqsOver
-                (Tokens 12000)
-                [note 1 Core 300, note 2 Useful 900, note 3 Core 200, url 4 Core]
-                `shouldBe` [1, 3]
-
     describe "index" $ do
-        it "prices a note by its text, a file by its logged size, a URL not at all" $
-            [ (itemSeq item.ref, item.cost)
-            | item <-
-                index (tiered [1, 2, 3] Useful) [noted 1 "12345", filed 2 "/w/a.md" 9, linked 3]
+        it
+            "prices a note and an instruction by its text, a file by its logged size, a URL not at all"
+            $ [ (itemSeq item.ref, item.cost)
+              | item <-
+                    index
+                        (tiered [1, 2, 3, 4] Useful)
+                        [noted 1 "12345", filed 2 "/w/a.md" 9, linked 3, instructed 4 "123456789"]
+              ]
+                `shouldBe` [ (1, Sized (Tokens 2))
+                           , (2, Sized (Tokens 3))
+                           , (3, Unsized)
+                           , (4, Sized (Tokens 3))
+                           ]
+
+        it "leaves out an instruction with no tier, as one replaced has none" $
+            [ itemSeq item.ref
+            | item <- index (tiered [2] Core) [instructed 1 "old", instructed 2 "new"]
             ]
-                `shouldBe` [(1, Sized (Tokens 2)), (2, Sized (Tokens 3)), (3, Unsized)]
+                `shouldBe` [2]
 
         it
             "lists one item per path, its newest snapshot, however often it was snapshotted"
@@ -178,23 +182,21 @@ spec = do
                             (Map.fromListWith max [(path, n) | (n, (path, _)) <- zip [1 ..] steps])
                         )
   where
-    seqsOver cap = map (itemSeq . (.ref)) . overBudget cap
     digestsIn tiers lines' =
         [ (itemSeq item.ref, [(d.seq, d.freshness) | d <- item.digests])
         | item <- index tiers lines'
         ]
     endedAt ended = Span {spanId = SpanId 1, role = AgentRole "researcher", ended, bytes = 0}
-    note n tier tokens = Item (NoteItem n (Note "t" "")) tier (Sized (Tokens tokens)) []
-    url n tier =
-        Item (UrlItem n Ticket (uri "https://github.com/o/r/issues/7")) tier Unsized []
 
-{- | A log of notes, files at distinct paths and URLs, each with a tier: the
+{- | A log of notes, files at distinct paths, URLs and instructions, each with a tier: the
 fold's tiers of what it logged.
 -}
 genLog :: Gen ([Envelope], Map Natural Tier)
 genLog = do
     kinds <-
-        Gen.list (Range.linear 1 15) (Gen.element [noteLine, fileLine, urlLine])
+        Gen.list
+            (Range.linear 1 15)
+            (Gen.element [noteLine, fileLine, urlLine, ruleLine])
     tiers <- Gen.list (Range.singleton (length kinds)) Gen.enumBounded
     let lines' = zipWith ($) kinds [1 ..]
     pure (lines', Map.fromList (zip [1 ..] tiers))
@@ -202,12 +204,22 @@ genLog = do
     noteLine n = noted n "a note"
     fileLine n = filed n ("/w/" <> show n <> ".md") 8
     urlLine = linked
+    ruleLine n = instructed n "a rule"
 
 tiered :: [Natural] -> Tier -> Map Natural Tier
 tiered seqs tier = Map.fromSet (const tier) (Set.fromList seqs)
 
 noted :: Natural -> Text.Text -> Envelope
 noted n text = line n (OfNote (Noted "traps" text mempty Useful))
+
+-- | A rule of the user's.
+instructed :: Natural -> Text.Text -> Envelope
+instructed n text =
+    line
+        n
+        ( OfNote
+            (Instructed (Instruction RuleInstruction (verbatim text) Nothing) Nothing)
+        )
 
 -- | A file of this many bytes at this path.
 filed :: Natural -> FilePath -> Int -> Envelope

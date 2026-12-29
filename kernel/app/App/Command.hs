@@ -176,7 +176,14 @@ import Facts.Gaps.Api qualified as Event (GapEvent (..))
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Api qualified as GapCluster
 import Facts.Gaps.Api qualified as Gaps
-import Facts.Notes.Api (NoteEvent (Retiered), instructionKindText)
+import Facts.Notes.Api (
+    Bound (..),
+    InstructionKind (GoalInstruction),
+    Movable (Bound),
+    NoteEvent (Retiered),
+    instructionKindText,
+    tiersFor,
+ )
 import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Questions.Api (
     Above (..),
@@ -342,7 +349,6 @@ import Run.Role qualified as Role
 import Run.State (
     Answer (about, given),
     Refusal (..),
-    Retierable (..),
     RunState (..),
  )
 import Run.State qualified as State
@@ -473,7 +479,7 @@ import Shared.Stored.Text (
     verbatimText,
  )
 import Shared.Stored.Text qualified as Ask (oneLineText)
-import Shared.Stored.Tier (Tier, tierChoice, tierMeaning, tierText)
+import Shared.Stored.Tier (Tier, tierChoice, tierFlag, tierMeaning, tierText)
 import Shared.Stored.Words (parsePositive, tshow)
 import System.FilePath (dropTrailingPathSeparator, normalise)
 import Text.Read (readMaybe)
@@ -669,7 +675,7 @@ path, as typed until the shell reads it.
 data Location path = AtUrl UrlKind Uri | AtPath FileKind path
     deriving stock (Eq, Show, Functor, Foldable, Traversable)
 
-{- | Whether a handover's caller saw the index its successor loads, which a
+{- | Whether a handover's caller saw the list of what can move, which a
 context handover prints first: a confirmation of the command, no fact of the
 run, so no event stores it.
 -}
@@ -1209,7 +1215,7 @@ commandInfo steps scope argv =
                         Reviewed
                         ( Optparse.long "reviewed"
                             <> Optparse.help
-                                "a context handover's index, which it prints first, was seen; a user's or crash handover ignores it"
+                                "hand over now: without it a context handover only lists what can move and logs nothing; a user's or crash handover ignores it"
                         )
             , sub
                 "relay"
@@ -1263,7 +1269,7 @@ commandInfo steps scope argv =
                 )
             , sub
                 "retier"
-                "Move a note, an artifact or a fleet run's goal, by its seq, to another tier"
+                "Move a note, an artifact or an instruction, by its seq, to another tier"
                 $ ( \n tier ->
                         OnRun . Record . Plain . OfNote
                             <$> (Retiered <$> seqOf n <*> tierOf argv tier)
@@ -4594,27 +4600,29 @@ explain g strict fuel at = \case
             ("seq " <> tshow n)
             "no line the run replays has it: none does, it is voided, or it is a void"
             (voidCommand (slot SeqSlot) `commented` "the seq of a line state dump prints")
-    VoidBreaks n broke -> case broke of
-        State.StartGone ->
-            refused
+    StartVoided n ->
+        refused
+            ("the void of " <> tshow n)
+            "it is the run's started line: the log without it has no run"
+            (goOn `commented` "the run keeps its started line")
+    VoidBreaks n refusal inTheWay@(later :| others) ->
+        let broken = explain g strict fuel at refusal
+         in refused
                 ("the void of " <> tshow n)
-                "it is the run's started line: the log without it has no run"
-                (goOn `commented` "the run keeps its started line")
-        State.BreaksAt later refusal ->
-            let broken = explain g strict fuel at refusal
-             in refused
-                    ("the void of " <> tshow n)
-                    ( "the log without it does not replay: line "
-                        <> tshow later
-                        <> " refuses, "
-                        <> broken.what
-                        <> " - "
-                        <> broken.why
-                    )
-                    ( voidCommand (tshow later)
-                        <> " && "
-                        <> voidCommand (tshow n) `commented` "the later line that needs it first"
-                    )
+                ( "the log without it does not replay: line "
+                    <> tshow later
+                    <> " refuses, "
+                    <> broken.what
+                    <> " - "
+                    <> broken.why
+                )
+                ( Text.intercalate
+                    " && "
+                    (map (voidCommand . tshow) (reverse (n : toList inTheWay)))
+                    `commented` if null others
+                        then "the later line that needs it first"
+                        else "the later lines that need it first, newest first"
+                )
     UnknownGap n change open ->
         choose
             ("gap " <> tshow n)
@@ -4695,53 +4703,69 @@ explain g strict fuel at = \case
             ("the replaced instruction " <> tshow n)
             "the run logged no instruction in force at this seq: none, or one replaced already"
             ( NonEmpty.reverse
-                ( (instructed `commented` "if it replaces none")
-                    :| [instructed <> " --replaces " <> tshow seq' | seq' <- inForce]
+                ( (instructedAs kind `commented` "if it replaces none")
+                    :| [instructedAs kind <> " --replaces " <> tshow seq' | seq' <- inForce]
                 )
             )
-      where
-        instructed =
-            "state record instructed "
-                <> instructionKindText kind
-                <> " "
-                <> slot TextSlot
     NoOpenNeed n open ->
         choose
             ("need " <> tshow n)
             "the run logged no open need at this seq: none, or one done already"
             (needCloses open)
-    UnknownItem run n takes -> case takes of
-        NotesAndArtifacts ->
+    UnknownItem run n inForce ->
+        choose
+            ("item " <> tshow n)
+            "the run logged no live note, artifact or instruction in force at this seq: none, or one voided or replaced"
+            ( ( sqlLoad
+                    ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
+                        <> sqlText (runIdText run)
+                        <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
+                        <> sqlText (runIdText run)
+                        <> " order by id"
+                    )
+                    `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+              )
+                :| [ storedLoad (EventRef run seq') `commented` "an instruction in force"
+                   | seq' <- inForce
+                   ]
+            )
+    TierRefused n bound tier -> case bound of
+        CurrentGoal ->
             refused
-                item
-                "the run logged no live note or artifact at this seq: none, or one voided"
-                items
-        GoalsToo goals
-            | n `elem` goals ->
-                refused
-                    item
-                    "it is a goal, and a fleet run's goal goes to archive first"
-                    (archive n)
-            | otherwise ->
-                choose
-                    item
-                    "the run logged no live note, artifact or goal in force at this seq: none, or one voided or replaced. A goal goes to archive first"
-                    (items :| [archive goal `commented` "a goal in force" | goal <- goals])
-      where
-        item = "item " <> tshow n
-        archive goal = "state retier " <> tshow goal <> " --tier archive"
-        items =
-            sqlLoad
-                ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
-                    <> sqlText (runIdText run)
-                    <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
-                    <> sqlText (runIdText run)
-                    <> " order by id"
+                (moved n tier)
+                (currentWhole <> ": it stays core until a new goal replaces it")
+                ( instructedAs GoalInstruction
+                    <> " --replaces "
+                    <> tshow n
+                        `commented` "if the user gave a new goal"
                 )
-                `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+        CurrentFleetGoal ->
+            retiers
+                n
+                bound
+                tier
+                (currentWhole <> ": it leaves only for the archive, once done")
+        Rule ->
+            retiers
+                n
+                bound
+                tier
+                "an instruction in force is never archived: the run still follows it"
   where
     refused what why fix = Failure BadInput what why (pure fix)
     choose = Failure BadInput
+    -- The lowest tier first: a move refused is nearly always one down.
+    retiers n bound tier why = choose (moved n tier) why . NonEmpty.reverse $ do
+        allowed <- tiersFor (Bound bound)
+        pure
+            ( Text.unwords ["state retier", tshow n, tierFlag allowed]
+                `commented` tierMeaning allowed
+            )
+    moved n tier = "item " <> tshow n <> " to " <> tierText tier
+    currentWhole = "it is the run's current goal, which a fresh agent reads whole"
+    instructedAs kind =
+        Text.unwords
+            ["state record instructed", instructionKindText kind, slot TextSlot]
     records = atPlace $ \place ->
         [ recordFix event
         | (event, edge) <- shownEdges g place
@@ -5295,6 +5319,7 @@ refusalCode =
                 Requirement.TooManyGroups {} -> "too_many_groups"
             NotAtFan -> "not_at_fan"
             NotVoidable {} -> "not_voidable"
+            StartVoided {} -> "void_breaks"
             VoidBreaks {} -> "void_breaks"
             UnknownGap {} -> "unknown_gap"
             GapClosed {} -> "gap_closed"
@@ -5310,6 +5335,7 @@ refusalCode =
             NoActiveInstruction {} -> "no_active_instruction"
             NoOpenNeed {} -> "no_open_need"
             UnknownItem {} -> "unknown_item"
+            TierRefused {} -> "tier_refused"
         FileUnreadable {} -> "file_unreadable"
         UnknownEvent {} -> "unknown_event"
         OutsideRunTree {} -> "outside_run_tree"

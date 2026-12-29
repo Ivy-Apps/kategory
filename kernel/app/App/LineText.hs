@@ -8,6 +8,7 @@ module App.LineText (
     voidMark,
 ) where
 
+import App.Show (aboutText)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -41,7 +42,7 @@ lineText :: Envelope -> LineText
 lineText line = case line.event of
     OfNote (ArtifactLogged artifact _ _ _ _) -> AnArtifact artifact
     OfNote (Noted _ text _ _) -> InWords (ended text)
-    OfNote (Instructed instruction _) -> InWords (ended (verbatimText instruction.text))
+    OfNote (Instructed instruction _) -> InWords (instructionText instruction)
     OfEngine (SpanStarted start) -> AnAgent (SpanId line.seq) start
     OfEngine Started {} -> AsRow
     OfEngine Extended {} -> AsRow
@@ -119,6 +120,14 @@ lineText line = case line.event of
     HandedOut {} -> AsRow
     OfEngine Titled {} -> AsRow
     Chief {} -> AsRow
+
+{- | The user's words, then the question and reply they are about, if any: a
+yes means nothing without what it answered.
+-}
+instructionText :: Instruction -> Text
+instructionText instruction =
+    ended (verbatimText instruction.text)
+        <> foldMap (ended . aboutText) instruction.about
 
 {- | A subagent's brief, then its hand-back, from the lines a replay keeps and
 those it drops: none when the run holds a row this state cannot read.

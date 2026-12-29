@@ -228,7 +228,8 @@ state artifact <path> --kind research --tier useful
 - A task request is a `goal`, verbatim. A standing do or don't is a `rule`. What
   you may do is a `permission`. An answer to an agent goes only in `--said`.
 - The user changes, lifts or revokes an earlier line: add `--replaces <seq>`.
-  `state resume` prints each line's seq.
+  `state resume` prints each line's seq. Under `useful` it is the number after
+  the colon.
 - Note each open request with what it waits for: "Y after X", a running agent, a
   launch. Your own question too, with its options. Settled: `state retier <seq>
   --tier archive`.

@@ -119,7 +119,7 @@ import Run.Event (Event (..), stepTook, tookIn)
 import Run.Fold (childFlowAt)
 import Run.Job (BriefPart (..))
 import Run.Role (drawnDecoders)
-import Run.State (Break (..), Refusal (..), RunState (..))
+import Run.State (Refusal (..), RunState (..))
 import Run.Strictness (Strictness (..))
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.Outcomes (pickOf)
@@ -1533,14 +1533,14 @@ spec = describe "App.Command" $ do
 
         it
             "explains a void that breaks the replay by what breaks, fixing it by voiding the later line first"
-            $ whyAndFixes (explainedAt fueled (VoidBreaks 5 (BreaksAt 6 StartedTwice)))
+            $ whyAndFixes (explainedAt fueled (VoidBreaks 5 StartedTwice (pure 6)))
                 `shouldBe` ( "the log without it does not replay: line 6 refuses, started - the run has started already"
                            , pure
                                 "state void 6 \"<why>\" && state void 5 \"<why>\"  # the later line that needs it first"
                            )
 
         it "refuses a void of the started line for good, the run going on" $
-            whyAndFixes (explainedAt fueled (VoidBreaks 0 StartGone))
+            whyAndFixes (explainedAt fueled (StartVoided 0))
                 `shouldBe` ( "it is the run's started line: the log without it has no run"
                            , pure "state next  # the run keeps its started line"
                            )
@@ -1882,6 +1882,10 @@ spec = describe "App.Command" $ do
             golden "usage/state-nope.txt" (usageError "state" (parseCommand steps ["nope"]))
         it "of state rule" $
             golden "usage/state-rule-help.txt" (helpOf ["rule", "--help"])
+        it "of state handover" $
+            golden "usage/state-handover-help.txt" (helpOf ["handover", "--help"])
+        it "of state retier" $
+            golden "usage/state-retier-help.txt" (helpOf ["retier", "--help"])
         it "of state report usage" $
             golden
                 "usage/state-report-usage-help.txt"

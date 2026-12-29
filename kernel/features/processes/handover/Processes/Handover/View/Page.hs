@@ -20,6 +20,7 @@ module Processes.Handover.View.Page (
     atCursor,
     resumeCommand,
     pagedBy,
+    resumePages,
 ) where
 
 import Data.Foldable (find)
@@ -66,14 +67,29 @@ pagedBy command cursor sections =
         (Right . printed)
         (pageAt cursor.page cut)
   where
-    -- The widest command is longer than 'lastPageLine', so its room fits both.
-    cut = pages (Bytes (printedBytes (commandOf widest))) sections
+    cut = cutBy command cursor.at sections
     printed page = pageText (under page) page
     under page = case placeOf page of
         Only -> []
         Before next -> [commandOf next]
         Last -> [lastPageLine]
-    commandOf page = command (Just Cursor {page, at = cursor.at})
+    commandOf = commandAt command cursor.at
+
+{- | This run's packet at this point of its log, cut as 'pagedBy' prints it.
+Sections cut alone end on the page they end on with more sections after them.
+-}
+resumePages :: RunId -> LogPoint -> NonEmpty Section -> NonEmpty Page
+resumePages run = cutBy (resumeCommand (Just run))
+
+-- | A text at one point of the log, cut with room under each page for the command of the next.
+cutBy :: (Maybe Cursor -> Text) -> LogPoint -> NonEmpty Section -> NonEmpty Page
+cutBy command at =
+    -- The widest command is longer than 'lastPageLine', so its room fits both.
+    pages . Bytes . printedBytes $ commandAt command at widest
+
+-- | The command that prints this page of the text.
+commandAt :: (Maybe Cursor -> Text) -> LogPoint -> PageNo -> Text
+commandAt command at page = command (Just Cursor {page, at})
 
 -- | What the last of several pages says under it.
 lastPageLine :: Text
