@@ -2630,6 +2630,7 @@ test-suite state-e2e
     App.E2E.SpecHook
     App.E2E.StoreSpec
     App.E2E.TenXSpec
+    App.E2E.Testlib.StoreRows
     App.E2E.Upgrader.AdrCheckSpec
     App.E2E.Upgrader.E2ESpec
     App.E2E.WaitingSpec
