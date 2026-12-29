@@ -6,6 +6,7 @@ import Data.Functor.Identity (Identity (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Effectful (Eff, runPureEff)
 import Effectful.State.Static.Local (State, evalState)
 import Facts.Roadmap.Api
@@ -19,11 +20,12 @@ import Shared.Stored.StepArtifact (Branch (..), Sha (..), shaText)
 import Shared.Testlib.Doubles.FileSystem (Disk (..))
 import Shared.Testlib.Doubles.Git (
     Checkouts,
+    Fetched (..),
     OtherTops (..),
     Worktree (..),
     noCheckouts,
     noTrees,
-    runGitScripted,
+    runGitFetching,
  )
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -79,6 +81,18 @@ spec = describe "the merge guard" $ do
         it "lacks one it only shares older history with" $
             inRepo (allOnOrigin [sha] []) (branchHolds tip sha) `shouldBe` Right Lacks
 
+        it "fetches the two in one fetch where neither is here" $
+            fetchesOf (allOnOrigin [sha] [sha]) (branchHolds tip sha)
+                `shouldBe` Fetched [[tip, sha]]
+
+        it "fetches only the one that is not here" $
+            fetchesOf (allOnOrigin [sha] [sha]) {history = [tip]} (branchHolds tip sha)
+                `shouldBe` Fetched [[sha]]
+
+        it "fetches nothing where both are here" $
+            fetchesOf (allOnOrigin [sha] [sha]) {history = [tip, sha]} (branchHolds tip sha)
+                `shouldBe` Fetched []
+
         it "is an error where either commit cannot be fetched" $ do
             let without gone = (allOnOrigin [sha] [sha]) {onOrigin = filter (/= gone) [tip, sha]}
             inRepo (without tip) (branchHolds tip sha) `shouldBe` Left (notServed tip)
@@ -95,7 +109,7 @@ spec = describe "the merge guard" $ do
     noNetwork = "no network" :: Text
     notServed gone =
         "git fetch --quiet --no-write-fetch-head origin "
-            <> shaText gone
+            <> Text.unwords (map shaText [tip, sha])
             <> ": fatal: remote error: upload-pack: not our ref "
             <> shaText gone
 
@@ -129,11 +143,18 @@ allOnOrigin lowers inBranch =
         , reaches = Map.empty
         }
 
-inRepo ::
-    Worktree -> Eff '[Git, State OtherTops, State Checkouts, State Disk] a -> a
-inRepo worktree =
+inRepo :: Worktree -> Eff OnGit a -> a
+inRepo worktree = fst . withFetches worktree
+
+fetchesOf :: Worktree -> Eff OnGit a -> Fetched
+fetchesOf worktree = snd . withFetches worktree
+
+type OnGit = '[Git, State OtherTops, State Checkouts, State Disk]
+
+withFetches :: Worktree -> Eff OnGit a -> (a, Fetched)
+withFetches worktree =
     runPureEff
         . evalState (Disk Map.empty Set.empty "/work")
         . evalState noCheckouts
         . evalState (OtherTops [])
-        . runGitScripted worktree
+        . runGitFetching worktree
