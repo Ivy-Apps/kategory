@@ -4,24 +4,14 @@ that read them: what is BIG, which span is still useful, and which core
 items push core over its soft budget. Pure, so the same log gives the same
 index; "App.Resume" prints it.
 -}
-module Processes.Handover.View.Packet (
-    Item (..),
-    ItemRef (..),
-    Note (..),
-    Span (..),
-    Cost (..),
-    Digest (..),
-    Freshness (..),
-    itemSeq,
+module Processes.Handover.Logic.Packet (
     cost,
     textCost,
     fileCost,
     utf8Bytes,
-    costTokens,
     bigCutoff,
     coreBudget,
     big,
-    tokensText,
     spanTier,
     index,
     coreTokens,
@@ -38,10 +28,20 @@ import Data.Ord (Down (..))
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
-import Engine.Graph.Flow (AgentRole)
 import Engine.Run.Stored.Span (SpanEnding (..), SpanStart (..))
 import Facts.Notes.Api (NoteEvent (..))
 import Numeric.Natural (Natural)
+import Processes.Handover.Data.Derived.Packet (
+    Cost (..),
+    Digest (..),
+    Freshness (..),
+    Item (..),
+    ItemRef (..),
+    Note (..),
+    Span (..),
+    costTokens,
+    itemSeq,
+ )
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Run.Event (Envelope (..), Event (..), artifactsOf, lastEnd, spansOf)
 import Shared.List (lastMaybe)
@@ -51,63 +51,10 @@ import Shared.Stored.Artifact (
     FileArtifact (..),
     FileRef (..),
     Size (..),
-    Uri,
-    UrlKind,
     newest,
  )
-import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.Tier (Tier (..))
-import Shared.Stored.Words (tshow)
-
--- | One thing a fresh agent may load: its tier, its cost and its digests.
-data Item = Item
-    { ref :: ItemRef
-    , tier :: Tier
-    , cost :: Cost
-    , digests :: [Digest]
-    -- ^ The digests listed under it, newest first.
-    }
-    deriving stock (Eq, Show)
-
-{- | An item, by the line that names it, with what the packet prints of it.
-A file is one item per path: its newest snapshot, so a re-snapshot never
-adds a second.
--}
-data ItemRef
-    = NoteItem Natural Note
-    | FileItem Natural FileArtifact
-    | UrlItem Natural UrlKind Uri
-    | SpanItem Span
-    deriving stock (Eq, Show)
-
-data Note = Note {topic :: Text, text :: Text}
-    deriving stock (Eq, Show)
-
--- | A subagent's span: its role, the seq of the last line that ended it, and its brief and hand-back bytes.
-data Span = Span
-    {spanId :: SpanId, role :: AgentRole, ended :: Maybe Natural, bytes :: Natural}
-    deriving stock (Eq, Show)
-
--- | What an item costs to load: a URL has no bytes the run kept.
-data Cost = Sized Tokens | Unsized
-    deriving stock (Eq, Show)
-
--- | A digest of an item: its newest snapshot, by seq, and whether its source moved on.
-data Digest = Digest {seq :: Natural, file :: FileArtifact, freshness :: Freshness}
-    deriving stock (Eq, Show)
-
--- | 'Stale': the source's path has a snapshot newer than the one the digest derives from.
-data Freshness = Fresh | Stale
-    deriving stock (Eq, Show)
-
--- | The line an item is named by: a span's start.
-itemSeq :: ItemRef -> Natural
-itemSeq = \case
-    NoteItem n _ -> n
-    FileItem n _ -> n
-    UrlItem n _ _ -> n
-    SpanItem s -> s.spanId.spanSeq
 
 {- | Every item of the run's kept lines (voided ones out), by tier, then by
 seq. A note's and an artifact's tier is the fold's ('Run.State.tiers'
@@ -258,12 +205,6 @@ textCost = cost . utf8Bytes
 fileCost :: FileArtifact -> Tokens
 fileCost file = cost file.ref.size.bytes
 
--- | An item's tokens, none for an unsized one.
-costTokens :: Cost -> Natural
-costTokens = \case
-    Sized tokens -> tokens.tokenCount
-    Unsized -> 0
-
 {- | Over this an item is BIG: a fixed cutoff, never the room left, so the
 same log prints the same packet. A first guess, to tune after a real resume.
 -}
@@ -278,14 +219,6 @@ coreBudget = Tokens 10000
 
 big :: Tokens -> Bool
 big tokens = tokens > bigCutoff
-
--- | Tokens as the packet prints them: @~850@, @~1.4k@ below 10k, @~18k@ from it, rounded down.
-tokensText :: Tokens -> Text
-tokensText (Tokens n)
-    | n < 1000 = "~" <> tshow n
-    | n < 10000 =
-        "~" <> tshow (n `div` 1000) <> "." <> tshow ((n `div` 100) `mod` 10) <> "k"
-    | otherwise = "~" <> tshow (n `div` 1000) <> "k"
 
 {- | The label that marks an artifact a digest of the one it is @--from@: a
 summary (@prov:wasDerivedFrom@ a different path, see 'digestsOf'), never a hash.

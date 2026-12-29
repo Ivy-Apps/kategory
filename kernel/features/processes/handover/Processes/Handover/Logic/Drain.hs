@@ -1,0 +1,63 @@
+-- | Whether a session is in handover mode, and whether its drain holds new work back.
+module Processes.Handover.Logic.Drain (
+    modeOf,
+    drainedBy,
+    paceOf,
+    spawnMode,
+) where
+
+import Processes.Handover.Data.Derived.Drain (
+    DrainPace (..),
+    Handing (..),
+    Mode (..),
+ )
+import Processes.Handover.Data.Stored.SelfResume (SelfResume (DrainStarted))
+import Processes.Handover.Logic.Marks (draining)
+import Run.Event (Envelope (..), Event (HandedOver, SelfResumed))
+import Shared.Stored.FlowName (FlowName (..))
+import Shared.Stored.Id (SessionId)
+
+{- | The caller session's 'Mode', from the run's log (oldest first): once
+it logged a @drain_started@ itself, draining until a handover follows its
+newest one, then handed over. A caller with no session cannot be told from the one that
+drained, so it knows only the run's drain.
+-}
+modeOf :: Maybe SessionId -> [Envelope] -> Mode
+modeOf session logged = case session of
+    Nothing
+        | draining (map (.event) logged) -> HandsOver Drains
+        | otherwise -> Leads
+    Just own -> case break (drainedBy (Just own)) (reverse logged) of
+        (_, []) -> Leads
+        (since, _ : _)
+            | any (handedOver . (.event)) since -> HandsOver HandedOn
+            | otherwise -> HandsOver Drains
+  where
+    handedOver event = not (null [() | HandedOver _ <- [event]])
+
+-- | The envelope is a @drain_started@ of this session; with none, of any.
+drainedBy :: Maybe SessionId -> Envelope -> Bool
+drainedBy session envelope =
+    all ((== envelope.session) . Just) session
+        && not (null [() | SelfResumed (DrainStarted _) <- [envelope.event]])
+
+-- | Chief serves the user and its agents all through its drain, so nothing holds it.
+paceOf :: FlowName -> DrainPace
+paceOf = \case
+    EngineerFlow -> HoldsNewWork
+    TenXFlow -> HoldsNewWork
+    ArchitectFlow -> HoldsNewWork
+    UpgraderFlow -> HoldsNewWork
+    FleetFlow -> LeadPaces
+    ReviewFlow -> HoldsNewWork
+    PrReviewFlow -> HoldsNewWork
+
+{- | The mode a spawn is judged in ('spawnRefusal'): a lead that paces its own
+drain spawns as one that leads, until it handed over.
+-}
+spawnMode :: DrainPace -> Mode -> Mode
+spawnMode pace mode = case (pace, mode) of
+    (LeadPaces, HandsOver Drains) -> Leads
+    (LeadPaces, HandsOver HandedOn) -> mode
+    (LeadPaces, Leads) -> mode
+    (HoldsNewWork, _) -> mode

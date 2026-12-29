@@ -320,9 +320,11 @@ library facts-delivery
     Facts.Delivery.Api
     Facts.Delivery.Data.Derived.Readiness
     Facts.Delivery.Data.Stored.Step.Ship
+    Facts.Delivery.Logic.Evolve
 
   build-depends:
     , aeson
+    , containers
     , kategory:engine
     , kategory:shared
 
@@ -770,8 +772,17 @@ library processes-handbacks
   import:          shared-properties
   hs-source-dirs:  features/processes/handbacks
   exposed-modules:
+    Processes.Handbacks.Api
+    Processes.Handbacks.Data.Derived.Attempt
+    Processes.Handbacks.Data.Derived.Handback
     Processes.Handbacks.Logic.Attempt
+    Processes.Handbacks.Logic.Child
+    Processes.Handbacks.Logic.Done
     Processes.Handbacks.Logic.Handback
+    Processes.Handbacks.Logic.Refusal
+    Processes.Handbacks.Logic.Step
+    Processes.Handbacks.Logic.TokenLine
+    Processes.Handbacks.Logic.Typing
 
   build-depends:
     , containers
@@ -805,8 +816,19 @@ library processes-handover
   hs-source-dirs:  features/processes/handover
   exposed-modules:
     Processes.Handover.Api
+    Processes.Handover.Data.Derived.Drain
+    Processes.Handover.Data.Derived.Packet
+    Processes.Handover.Data.Derived.Relay
+    Processes.Handover.Logic.Context
+    Processes.Handover.Logic.Drain
+    Processes.Handover.Logic.Marks
+    Processes.Handover.Logic.Packet
     Processes.Handover.Logic.Relay
-    Processes.Handover.View.Packet
+    Processes.Handover.Logic.Spawn
+    Processes.Handover.Logic.Title
+    Processes.Handover.View.Context
+    Processes.Handover.View.Drain
+    Processes.Handover.View.Relay
 
   build-depends:
     , aeson
@@ -842,16 +864,32 @@ library processes-hooks
   hs-source-dirs:  features/processes/hooks
   exposed-modules:
     Processes.Hooks.Api
+    Processes.Hooks.Data.Derived.Call
+    Processes.Hooks.Data.Derived.Event
+    Processes.Hooks.Data.Derived.HookName
+    Processes.Hooks.Data.Derived.Job
+    Processes.Hooks.Data.Derived.Port
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
+    Processes.Hooks.Logic.Handback
     Processes.Hooks.Logic.Hook
+    Processes.Hooks.Logic.LeadSkill
+    Processes.Hooks.Logic.Listener
+    Processes.Hooks.Logic.Role
+    Processes.Hooks.Logic.Session
+    Processes.Hooks.Logic.Source
+    Processes.Hooks.Logic.Spawn
+    Processes.Hooks.View.Event
+    Processes.Hooks.View.Listener
+    Processes.Hooks.View.Reply
     Processes.Hooks.Workflows.Listener
 
   build-depends:
     , aeson
     , async
     , bytestring
+    , case-insensitive
     , containers
     , effectful
     , filepath
@@ -864,7 +902,6 @@ library processes-hooks
     , kategory:facts-workgraph
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover
     , kategory:processes-hooks-stored
     , kategory:run
@@ -1276,13 +1313,50 @@ library processes-chief-testlib
     , text
     , time
 
+library processes-handbacks-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/handbacks/testlib
+  exposed-modules: Processes.Handbacks.Testlib.Fixtures
+  build-depends:
+    , kategory:engine
+    , kategory:processes-handbacks
+    , kategory:run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
+library processes-handover-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/handover/testlib
+  exposed-modules: Processes.Handover.Testlib.RelayGen
+  build-depends:
+    , hedgehog
+    , kategory:engine
+    , kategory:processes-handover-stored
+    , kategory:run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+
 library processes-hooks-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/hooks/testlib
-  exposed-modules: Processes.Hooks.Testlib.Doubles.Listener
+  exposed-modules:
+    Processes.Hooks.Testlib.Doubles.Listener
+    Processes.Hooks.Testlib.Fixtures
+
   build-depends:
+    , aeson
     , effectful
+    , kategory:engine
+    , kategory:facts-usage
     , kategory:processes-hooks
+    , kategory:processes-hooks-stored
+    , kategory:run-testlib
+    , kategory:shared
+    , text
+    , time
 
 library processes-poster-testlib
   import:          shared-properties, test-code
@@ -1600,6 +1674,22 @@ library app-tests
     , temporary
     , text
     , time
+
+library facts-delivery-tests
+  import:             shared-properties, test-code
+  hs-source-dirs:     features/facts/delivery/tests
+  build-tool-depends: hspec-discover:hspec-discover
+  exposed-modules:    FactsDeliverySpecs
+  other-modules:      Facts.Delivery.Logic.EvolveSpec
+  build-depends:
+    , containers
+    , hedgehog
+    , hspec
+    , hspec-hedgehog
+    , kategory:engine
+    , kategory:facts-delivery
+    , kategory:shared
+    , kategory:shared-testlib
 
 library facts-gaps-tests
   import:             shared-properties, test-code
@@ -1963,8 +2053,9 @@ library processes-handbacks-tests
   exposed-modules:    ProcessesHandbacksSpecs
   other-modules:
     Processes.Handbacks.Logic.AttemptSpec
+    Processes.Handbacks.Logic.ChildSpec
     Processes.Handbacks.Logic.HandbackSpec
-    Processes.Handbacks.Logic.ImportantSpec
+    Processes.Handbacks.Logic.TypingSpec
 
   build-depends:
     , containers
@@ -1984,6 +2075,8 @@ library processes-handbacks-tests
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:processes-handbacks
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handbacks-testlib
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
@@ -1997,8 +2090,14 @@ library processes-handover-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesHandoverSpecs
   other-modules:
+    Processes.Handover.Logic.ContextSpec
+    Processes.Handover.Logic.DrainSpec
+    Processes.Handover.Logic.MarksSpec
+    Processes.Handover.Logic.PacketSpec
     Processes.Handover.Logic.RelaySpec
-    Processes.Handover.View.PacketSpec
+    Processes.Handover.Logic.SpawnSpec
+    Processes.Handover.Logic.TitleSpec
+    Processes.Handover.View.ContextSpec
 
   build-depends:
     , containers
@@ -2011,6 +2110,7 @@ library processes-handover-tests
     , kategory:facts-workgraph
     , kategory:processes-handover
     , kategory:processes-handover-stored
+    , kategory:processes-handover-testlib
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
@@ -2025,20 +2125,31 @@ library processes-hooks-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesHooksSpecs
   other-modules:
+    Processes.Hooks.Data.Derived.PortSpec
     Processes.Hooks.Effects.ListenerSpec
     Processes.Hooks.Logic.BindingSpec
+    Processes.Hooks.Logic.HandbackSpec
     Processes.Hooks.Logic.HookSpec
-    Processes.Hooks.Workflows.ListenerSpec
+    Processes.Hooks.Logic.LeadSkillSpec
+    Processes.Hooks.Logic.ListenerSpec
+    Processes.Hooks.Logic.RoleSpec
+    Processes.Hooks.Logic.SessionSpec
+    Processes.Hooks.Logic.SourceSpec
+    Processes.Hooks.Logic.SpawnSpec
+    Processes.Hooks.View.EventSpec
+    Processes.Hooks.View.ListenerSpec
+    Processes.Hooks.View.ReplySpec
 
   build-depends:
     , aeson
+    , async
     , bytestring
+    , case-insensitive
     , containers
     , effectful
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , http-types
     , kategory:engine
     , kategory:engine-testlib
     , kategory:facts-delivery
@@ -2047,10 +2158,10 @@ library processes-hooks-tests
     , kategory:facts-workgraph
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
+    , kategory:processes-hooks-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
@@ -2120,6 +2231,13 @@ test-suite app-test
   hs-source-dirs: test/app-test
   main-is:        Main.hs
   build-depends:  kategory:app-tests
+
+test-suite facts-delivery-test
+  import:         shared-properties, test-properties
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test/facts-delivery-test
+  main-is:        Main.hs
+  build-depends:  kategory:facts-delivery-tests
 
 test-suite facts-gaps-test
   import:         shared-properties, test-properties
@@ -2250,6 +2368,7 @@ test-suite unit-test
   build-depends:
     , kategory:app-tests
     , kategory:engine-tests
+    , kategory:facts-delivery-tests
     , kategory:facts-gaps-tests
     , kategory:facts-notes-tests
     , kategory:facts-planning-tests
