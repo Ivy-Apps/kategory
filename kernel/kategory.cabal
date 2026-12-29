@@ -944,6 +944,7 @@ library processes-hooks
     Processes.Hooks.View.Recorded
     Processes.Hooks.View.Reply
     Processes.Hooks.Workflows.Listener
+    Processes.Hooks.Workflows.Slot
 
   build-depends:
     , aeson

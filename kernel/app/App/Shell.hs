@@ -488,104 +488,30 @@ import Processes.Handover.Data.Stored.SelfResume (
     SpawnRefusal,
     Successor (..),
  )
-import Processes.Hooks.Api (
-    Bind (..),
-    Call (..),
-    Called (..),
-    Delivery (..),
-    Earlier (..),
-    End (..),
-    Gate (..),
-    GrownContext (..),
-    HandbackSpan (..),
-    HandbackVerdict (..),
-    HookHandback (..),
-    HookName (..),
-    HookSpawn (..),
-    Job (..),
-    LeadSkill (..),
-    Lookup (..),
-    ParentChild (..),
-    Reply (..),
-    Requests (..),
-    Slot,
-    SpanLink (..),
-    Spawn (..),
-    ToolCallId,
-    Want (..),
-    aboutKnown,
-    aboutRun,
-    bindingFile,
-    bindingIn,
-    boundToOthers,
-    callOf,
-    delivery,
-    drainOf,
-    encodeReply,
-    followedAt,
-    goalFile,
-    handbackAsked,
-    handbackRefusedSource,
-    handbackVerdict,
-    hookName,
-    hookSources,
-    initSession,
-    keyOf,
-    leadFile,
-    leadSkill,
-    leadSkillName,
-    ledFile,
-    loggedAlready,
-    modelFile,
-    modelIn,
-    observedSource,
-    offAdvice,
-    parseHookEvent,
-    renderBinding,
-    renderModel,
-    renderSpanLink,
-    replyOf,
-    resolve,
-    restartOf,
-    resumePrompt,
-    reviewerSlot,
-    reviewerSpent,
-    reviewerUnplanned,
-    runsNoStep,
-    selfResumeSource,
-    sessionDir,
-    sessionOf,
-    silent,
-    sliceSentSource,
-    sliceStoppedSource,
-    slotOf,
-    slottedAgents,
-    spanContinuedSource,
-    spanEnd,
-    spanEndedSource,
-    spanFile,
-    spanIn,
-    spanLinkIn,
-    spanOfCall,
-    spanStarted,
-    spanStartedSource,
-    spawnCallOf,
-    spawnedAt,
-    stashFile,
-    stopFile,
-    stopTold,
-    storeRoot,
-    toldOf,
-    verifierUnbriefed,
-    wantRun,
-    wants,
- )
+import Processes.Hooks.Api (Bind (..), Call (..), Called (..), Delivery (..), Earlier (..), End (..), Gate (..), GrownContext (..), HandbackSpan (..), HandbackVerdict (..), HookHandback (..), HookName (..), HookSpawn (..), Job (..), LeadSkill (..), Lookup (..), ParentChild (..), Reply (..), Requests (..), Slot, SpanLink (..), Spawn (..), ToolCallId, Want (..), aboutKnown, aboutRun, bindingFile, boundToOthers, callOf, delivery, drainOf, encodeReply, followedAt, goalFile, handbackAsked, handbackRefusedSource, handbackVerdict, hookName, hookSources, initSession, keyOf, leadFile, leadSkillName, loggedAlready, modelFile, modelIn, observedSource, offAdvice, parseHookEvent, renderBinding, renderModel, replyOf, resolve, restartOf, resumePrompt, reviewerSlot, reviewerSpent, reviewerUnplanned, runsNoStep, selfResumeSource, sessionOf, silent, sliceSentSource, sliceStoppedSource, spanContinuedSource, spanEnd, spanEndedSource, spanIn, spanOfCall, spanStarted, spanStartedSource, spawnCallOf, spawnedAt, stashFile, stopFile, stopTold, toldOf, verifierUnbriefed, wantRun, wants)
 import Processes.Hooks.Api qualified as Hook
 import Processes.Hooks.Data.Stored.Observation qualified as Observation
 import Processes.Hooks.Effects.Impl.Listener (runListenerIO)
 import Processes.Hooks.Effects.Listener (Ended (..), Listener)
 import Processes.Hooks.Effects.Listener qualified as Listener
 import Processes.Hooks.Workflows.Listener (Port, portText)
+import Processes.Hooks.Workflows.Slot (
+    bindSelf,
+    callerBinding,
+    callerSpan,
+    ledRun,
+    readBinding,
+    sessionAgents,
+    sessionRuns,
+    skillBegun,
+    slotBinding,
+    slotFor,
+    slotRead,
+    slotSpan,
+    writeBinding,
+    writeLink,
+    writeWhole,
+ )
 import Processes.Poster.Logic.Ledger (PrNumber, capPlan)
 import Processes.Poster.Logic.Ledger qualified as Ledger
 import Processes.Poster.View.Command (
@@ -1185,10 +1111,6 @@ unboundGate call slot gate = do
         NotLead -> pure Nothing
     pure (Route.gate lead resumable gate)
 
--- | The lead skill the slot's agent began, if any ('markLead').
-skillBegun :: (RoFileSystem :> es) => Maybe Slot -> Eff es (Maybe LeadSkill)
-skillBegun = slotRead leadFile (leadSkill . Text.strip)
-
 {- | The context limits @AGENT_CONTEXT_LIMITS@ names (@hooks/context.json@):
 none when it names no file, so the hook records nothing. A file that does not
 read is told.
@@ -1404,18 +1326,6 @@ mapSaid f = \case
 -- | A disk or git error a hook tells as context: it never fails the agent.
 hookError :: HookName -> IOException -> Text
 hookError name e = "state hook " <> hookName name <> ": " <> tshow e
-
--- | The caller's slot in the session's bindings, and the binding it holds.
-callerBinding ::
-    (Environment :> es, RoFileSystem :> es) =>
-    Call -> Eff es (Maybe Slot, Maybe RunId)
-callerBinding call = do
-    slot <- slotFor call.session (keyOf call.agent)
-    (slot,) <$> slotBinding slot
-
--- | The binding a slot holds, if any.
-slotBinding :: (RoFileSystem :> es) => Maybe Slot -> Eff es (Maybe RunId)
-slotBinding = maybe (pure Nothing) (readBinding . bindingFile)
 
 {- | The top of the worktree the store places the run at ('Log.placeOf'),
 while it stands: git finds none there once it is removed, its run done.
@@ -1734,22 +1644,6 @@ sliceHalted state link =
     , Right _ <- [Work.known Slice.kind slice state.slices]
     ]
 
--- | The span a slot's agent is linked to, if any.
-slotSpan :: (RoFileSystem :> es) => Maybe Slot -> Eff es (Maybe SpanLink)
-slotSpan = slotRead spanFile spanLinkIn
-
--- | What a file of the slot holds: none without a slot or the file, or when it does not parse.
-slotRead ::
-    (RoFileSystem :> es) =>
-    (Slot -> FilePath) -> (Text -> Maybe a) -> Maybe Slot -> Eff es (Maybe a)
-slotRead file parse =
-    maybe (pure Nothing) (fmap (>>= parse) . FileSystem.readText . file)
-
--- | The span of the caller, if it is a subagent linked to one.
-callerSpan ::
-    (Environment :> es, RoFileSystem :> es) => Call -> Eff es (Maybe SpanLink)
-callerSpan call = slotSpan =<< slotFor call.session (keyOf call.agent)
-
 -- | A bind: the caller to the run its init printed, or a worker it spawned to the caller's run.
 bindAnswer ::
     (Shell es) =>
@@ -1880,12 +1774,6 @@ sessionBound steps call model typed run = Monad.void <$> onLog start run
         (Just _, Just _) -> []
         (Nothing, _) -> []
 
--- | The agent bound to the run its own init printed, and marked its lead ('ledFile').
-bindSelf :: (WrFileSystem :> es) => RunId -> Slot -> Eff es ()
-bindSelf run slot = do
-    writeBinding (bindingFile slot) run
-    writeWhole (ledFile slot) (runIdText run <> "\n")
-
 -- | The caller's run: its binding's, else the run of the worktree a lead runs in, as the lead may be unbound.
 boundOrHere :: (Shell es) => Call -> Maybe RunId -> Eff es (Maybe RunId)
 boundOrHere call bound = maybe (pure Nothing) lookedUp (resolve (keyOf call.agent) bound call.cwd)
@@ -2006,15 +1894,6 @@ observedInSession input session seen =
     events = Observed <$> toList seen
     sources = Hook.observedInputSources (decodeUtf8Lenient input)
 
--- | The runs the session's bindings name, each once: its lead's and its agents'.
-sessionRuns ::
-    (Environment :> es, RoFileSystem :> es) => Maybe SessionId -> Eff es [RunId]
-sessionRuns session = do
-    agents <- sessionAgents session
-    slots <- catMaybes <$> traverse (slotFor session) (Main : map AgentKey agents)
-    Set.toList . Set.fromList . catMaybes
-        <$> traverse (readBinding . bindingFile) slots
-
 {- | The agent's span ended with no hand-back, when it is linked to one in a
 run this takes and still open, with what else its end records
 ('endLinkedWith'). Seen from another agent's hook, its tokens are unknown.
@@ -2033,13 +1912,6 @@ spanStopped also session under agent =
             (pure "")
             (endLinkedWith also session (NoHandback Nothing) Event.unreported)
             . Monad.mfilter (under . (.run))
-
--- | The subagents with a slot in the session's bindings.
-sessionAgents ::
-    (Environment :> es, RoFileSystem :> es) => Maybe SessionId -> Eff es [AgentId]
-sessionAgents session =
-    maybe (pure []) (fmap slottedAgents . FileSystem.listDirectory . sessionDir)
-        =<< slotFor session Main
 
 {- | An agent ended with no hand-back, logged once: 'AgentEnded' in the child
 run it leads ('ledRun'), when a parent the test takes started it, then in
@@ -2093,16 +1965,6 @@ agentEnded steps session under agent =
             run
             [Hook.agentReturnedSource run.state.run agent]
             (noted (maybeToList (Fold.agentEndedIn run.state child agent)))
-
-{- | The run the slot's agent leads: the one it is bound to, when its own init
-bound it there. A worker bound to its spawner's run, or a session from before
-the marker, leads none.
--}
-ledRun :: (RoFileSystem :> es) => Slot -> Eff es (Maybe RunId)
-ledRun slot = do
-    bound <- readBinding (bindingFile slot)
-    led <- (>>= parseRunId . Text.strip) <$> FileSystem.readText (ledFile slot)
-    pure (Monad.mfilter (`elem` led) bound)
 
 -- | Whether the run's @state next@ hands it back now, read with no GitHub facts: what it delivers ('handsBack').
 handsBackNow :: Steps -> Stamp -> Loaded -> Bool
@@ -2174,27 +2036,6 @@ atRun steps name call want bound =
             standingRun run >>= \case
                 Just top -> FileSystem.inDirectory top (hookAnswer steps name call want run)
                 Nothing -> pure (Says "")
-
--- | A key's slot in the session's bindings; none without a session or a store root.
-slotFor :: (Environment :> es) => Maybe SessionId -> Key -> Eff es (Maybe Slot)
-slotFor session key =
-    (\root -> do at <- root; named <- session; slotOf at named key) <$> bindingsRoot
-
-bindingsRoot :: (Environment :> es) => Eff es (Maybe FilePath)
-bindingsRoot = storeRoot <$> lookupEnv "XDG_STATE_HOME" <*> lookupEnv "HOME"
-
--- | A binding file's binding; a file that holds none is no binding.
-readBinding :: (RoFileSystem :> es) => FilePath -> Eff es (Maybe RunId)
-readBinding path = (>>= bindingIn) <$> FileSystem.readText path
-
-writeBinding :: (WrFileSystem :> es) => FilePath -> RunId -> Eff es ()
-writeBinding path run = writeWhole path (renderBinding run <> "\n")
-
--- | A file of the bindings' store, whole, as hooks of one session may run at once.
-writeWhole :: (WrFileSystem :> es) => FilePath -> Text -> Eff es ()
-writeWhole path text = do
-    FileSystem.createDirectory (takeDirectory path)
-    FileSystem.writeTextAtomic path text
 
 {- | The live run the store places at the worktree a directory is in
 ('liveAt'); none outside a worktree.
@@ -2396,10 +2237,6 @@ workerAt steps role run holding =
     , worktreeOf run.state.start (keptLines run)
     , workerBegin steps run.g run.state role holding
     )
-
--- | The only writer of a link file: each caller logs its 'SpanBound' line first.
-writeLink :: (WrFileSystem :> es) => SpanLink -> Slot -> Eff es ()
-writeLink link at = writeWhole (spanFile at) (renderSpanLink link <> "\n")
 
 -- | The agent's 'SpanBound' to the span, once per span and agent by its source.
 boundLine ::

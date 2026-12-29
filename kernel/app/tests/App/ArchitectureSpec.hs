@@ -1185,7 +1185,7 @@ inLayer = \case
         , "Processes.Chief.View.RenderActs"
         , "Processes.Chief.View.Waiting"
         , "Processes.Chief.Workflows."
-        , "Processes.Hooks.Workflows.Listener"
+        , "Processes.Hooks.Workflows."
         , "Processes.Poster."
         , "Shared.Github.Rest"
         ]
