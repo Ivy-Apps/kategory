@@ -86,6 +86,7 @@ module Facts.Workgraph.Api (
     briefVersion,
     briefedAt,
     dropCommand,
+    handbackMissing,
     liveFixes,
     liveVersion,
     parseVersion,
@@ -106,7 +107,6 @@ module Facts.Workgraph.Api (
     capSpentText,
     closedOn,
     drawnSliceLine,
-    handbackMissing,
     sliceLine,
 
     -- * A task, as text
@@ -117,6 +117,7 @@ module Facts.Workgraph.Api (
 
     -- * The run's work, as text
     briefWith,
+    sliceHead,
     childRuns,
     epicRow,
     epics,
@@ -248,6 +249,7 @@ import Facts.Workgraph.Logic.Slice (
     briefVersion,
     briefedAt,
     dropCommand,
+    handbackMissing,
     liveFixes,
     liveVersion,
     parseVersion,
@@ -303,7 +305,7 @@ import Facts.Workgraph.Logic.Task (
     unmerged,
     unnamed,
  )
-import Facts.Workgraph.View.Brief (briefWith)
+import Facts.Workgraph.View.Brief (briefWith, sliceHead)
 import Facts.Workgraph.View.Lines (
     childRuns,
     epicRow,
@@ -317,7 +319,6 @@ import Facts.Workgraph.View.Slices (
     capSpentText,
     closedOn,
     drawnSliceLine,
-    handbackMissing,
     sliceLine,
  )
 import Facts.Workgraph.View.Tasks (

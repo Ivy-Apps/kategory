@@ -1,6 +1,7 @@
 -- | What was asked, as a run prints it: the questions open and answered, and what the user owes.
 module Facts.Questions.View.Asked (
     pendingLine,
+    openQuestions,
     questionHead,
     answerLine,
     needLine,
@@ -20,7 +21,7 @@ import Facts.Questions.Data.Stored.Question (Question (..), kindName)
 import Facts.Questions.View.Lines (otherNote, replyText, replyWords)
 import Facts.Questions.View.Proof (proofSourceText)
 import Numeric.Natural (Natural)
-import Shared.Layout (capped)
+import Shared.Layout (capped, section)
 import Shared.Show (quoted)
 import Shared.Stored.Artifact (uriText)
 import Shared.Stored.Id (RunId, TaskRef (..), numberedText, runIdText)
@@ -29,6 +30,7 @@ import Shared.Stored.Quote (Quote)
 import Shared.Stored.Reply (Reply)
 import Shared.Stored.StepArtifact (nonBlankText, taskIdText)
 import Shared.Stored.Text (oneLineText, verbatimText)
+import Shared.Stored.Words (tshow)
 
 -- | An open question on one line: what it waits on and who asked it.
 pendingLine :: Pending -> Text
@@ -51,6 +53,13 @@ pendingLine p =
         Itself -> "this run"
         Subagent (AgentRole role) -> role
         ChildRun run -> runIdText run
+
+-- | The open questions, newest first, under their count: given oldest first.
+openQuestions :: [Pending] -> [Text]
+openQuestions pending =
+    section
+        ("open questions (" <> tshow (length pending) <> "):")
+        (capped "state pending" (reverse (map pendingLine pending)))
 
 {- | A forwarded question and the answer that came down, and who decided it
 when chief relayed it.

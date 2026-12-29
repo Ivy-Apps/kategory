@@ -42,7 +42,7 @@ import Data.Foldable (find, fold, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, listToMaybe, maybeToList)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -91,11 +91,10 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Reviewer
 import Facts.Workgraph.Api (
     Epic,
-    Slice (..),
-    SliceJob (..),
     TaskWork,
     briefWith,
     epicRow,
+    sliceHead,
     taskLine,
  )
 import Facts.Workgraph.Api qualified as Fan
@@ -153,7 +152,6 @@ import Shared.Stored.Id (
     numberedText,
     runIdText,
  )
-import Shared.Stored.Problem (problemText)
 import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (
     Branch,
@@ -164,7 +162,6 @@ import Shared.Stored.StepArtifact (
     Task (..),
     TaskId,
     branchText,
-    nonBlankText,
     runFlowName,
     taskIdText,
     urlText,
@@ -364,10 +361,8 @@ brief steps g state worktree agent task = case (leads agent <|> forkedFlowOf g s
             Right
             (stepBrief steps g state agent)
 
-{- | A slice worker's brief: the slice and its live version, which its
-hand-back names on a @Brief:@ line, its worktree once the lead cut one, a fix
-slice's problems, the slice's own brief, then the step's where the run is.
-Refused for a slice the plan lacks.
+{- | A slice worker's brief: its 'sliceHead', then the step's where the run
+is. Refused for a slice the plan lacks.
 -}
 sliceBrief ::
     Steps ->
@@ -382,25 +377,12 @@ sliceBrief steps g state agent slice = do
             (NoNode . State.SliceRefused . Work.SpanGraph)
             (Work.known Slice.sliceKind slice state.slices)
     pure
-        ( Text.unlines
-            ( Slice.briefHead slice version
-                <> map Work.worktreeLine (maybeToList (Slice.worktreeOf state.slices slice))
-                <> fixesLine found.job
-                <> [ "Hand back with the line `"
-                        <> Slice.briefLine version
-                        <> "`: it says which brief you built."
-                   , ""
-                   , nonBlankText found.brief
-                   , ""
-                   ]
-            )
+        ( sliceHead
+            (Slice.liveVersion state.slices slice)
+            (Slice.worktreeOf state.slices slice)
+            found
             <> fold (stepBrief steps g state agent)
         )
-  where
-    version = Slice.liveVersion state.slices slice
-    fixesLine = \case
-        Builds -> []
-        Fixes problems -> ["Fixes: " <> Text.intercalate ", " (map problemText (toList problems))]
 
 {- | A verifier's brief for a planted group: its 'verifierHead', then the
 step's where the run is. Refused for a group the run never planted.

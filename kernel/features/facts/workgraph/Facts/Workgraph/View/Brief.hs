@@ -1,15 +1,23 @@
--- | A task's brief as its child engineer reads it: the task's fields, then its first command.
-module Facts.Workgraph.View.Brief (briefWith) where
+-- | The briefs of the work graph's workers: a task's child engineer's, and a slice worker's own part.
+module Facts.Workgraph.View.Brief (briefWith, sliceHead) where
 
 import Data.Bool (bool)
+import Data.Foldable (toList)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Engine.Plan.Work (worktreeLine)
 import Facts.Workgraph.Data.Derived.Epic (Epic)
+import Facts.Workgraph.Data.Stored.Slice (Slice (..), SliceJob (..))
 import Facts.Workgraph.Logic.Epic (epicBranch)
+import Facts.Workgraph.Logic.Slice (briefHead, briefLine)
+import Numeric.Natural (Natural)
+import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.Fuel (fuelLabel)
+import Shared.Stored.Problem (problemText)
 import Shared.Stored.StepArtifact (
     Base (..),
     EpicName,
@@ -65,3 +73,31 @@ baseBranchText epics base = case base of
     OnEpic name -> maybe (baseText base) (branchText . epicBranch) (Map.lookup name epics)
     OnDefault -> baseText base
     OnTask _ -> baseText base
+
+{- | A slice worker's brief up to its step's part: the slice and its live
+version, which its hand-back names on a @Brief:@ line, its worktree once the
+lead cut one, a fix slice's problems, then the slice's own brief.
+-}
+sliceHead ::
+    -- | The slice's live version.
+    Natural ->
+    Maybe AbsPath ->
+    Slice ->
+    Text
+sliceHead version worktree slice =
+    Text.unlines
+        ( briefHead slice.id version
+            <> map worktreeLine (maybeToList worktree)
+            <> fixesLine
+            <> [ "Hand back with the line `"
+                    <> briefLine version
+                    <> "`: it says which brief you built."
+               , ""
+               , nonBlankText slice.brief
+               , ""
+               ]
+        )
+  where
+    fixesLine = case slice.job of
+        Builds -> []
+        Fixes problems -> ["Fixes: " <> Text.intercalate ", " (map problemText (toList problems))]
