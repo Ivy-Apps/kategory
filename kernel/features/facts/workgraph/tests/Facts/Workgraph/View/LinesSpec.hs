@@ -26,8 +26,8 @@ spec = describe "Facts.Workgraph.View.Lines" $ do
                     . foldMap sectionLines
                     . childRuns resumed (Map.singleton c1 "/notes/c1")
                     . pure
-                    . fromRight' $
-                    spawned (Stamp 2) [] (childFor "c1" t1) oneTask >>= handedBack c1 said
+                    . fromRight'
+                    $ spawned (Stamp 2) [] (childFor "c1" t1) oneTask >>= handedBack c1 said
             c1 = runId "c1"
             resumed run = "state resume " <> runIdText run
         it "that asked or waits is still active, by the token it handed back" $
