@@ -7,9 +7,6 @@ module App.Show (
     labelled,
     pendingLines,
     answerLine,
-    replacedNote,
-    LaterWords (..),
-    laterWords,
     BriefRefusal (..),
     briefPart,
     brief,
@@ -76,14 +73,10 @@ import Engine.Run.Stored.Principal (
     Principal (ByRole),
  )
 import Facts.Gaps.Api (gapShown)
-import Facts.Notes.Api (Instruction (..))
 import Facts.Questions.Api (
-    Asking (..),
     Question (..),
     byWeight,
     pendingLine,
-    questionHead,
-    replyWords,
     rulingLine,
  )
 import Facts.Questions.Api qualified as Question
@@ -111,13 +104,7 @@ import Facts.Workgraph.Api qualified as Fan
 import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
-import Processes.Chief.Logic.RelayedAnswer (
-    Decided (..),
-    askerBelow,
-    askingOf,
-    newestDecided,
-    replacedBefore,
- )
+import Processes.Chief.Api (LaterWords (..), laterWords, replacedNote)
 import Processes.Handbacks.Logic.Handback qualified as Handback
 import Processes.Handover.Api (engineerDir)
 import Processes.Handover.Data.Stored.SelfResume (selfResumeLine)
@@ -158,7 +145,6 @@ import Run.Table (
     stepsRunBy,
  )
 import Shared.Layout (section)
-import Shared.Show (quoted)
 import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.FlowName (
     FlowName (..),
@@ -176,7 +162,6 @@ import Shared.Stored.Id (
     runIdText,
  )
 import Shared.Stored.Problem (problemText)
-import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (
     Branch,
@@ -192,7 +177,6 @@ import Shared.Stored.StepArtifact (
     taskIdText,
     urlText,
  )
-import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Words (timeText, tshow)
 
 {- | Where the run is and what it carries: step, mode, rounds, tasks,
@@ -295,62 +279,6 @@ labelled logged =
 answerLine :: Answer -> Text
 answerLine answered =
     Question.answerLine quoteText answered.about answered.decider answered.given
-
-{- | The line under an answer that replaced another one of chief's own: work
-may stand on the old one. A question a child run asked had its answer handed
-down, so that child is told too. None when nothing was replaced.
--}
-replacedNote :: RunId -> NonEmpty Envelope -> QId -> [Text]
-replacedNote run logged qid =
-    [ "  replaced: chief had answered "
-        <> quoted (replyWords old.reply)
-        <> ". Check what you did with it"
-        <> foldMap
-            (\child -> " and tell run " <> runIdText child)
-            (askerBelow run logged qid)
-    | old <- maybeToList (replacedBefore logged qid)
-    ]
-
-{- | The user's words chief logged beside a question, as they came after its
-answer or ruling and could not replace it.
--}
-data LaterWords = LaterWords
-    { under :: QId -> [Text]
-    -- ^ The line to print under the question's answer or ruling, if there is one.
-    , alone :: [(QId, Text)]
-    -- ^ The same for each question with neither, as its task was parked.
-    }
-
-laterWords :: RunState -> NonEmpty Envelope -> LaterWords
-laterWords state logged =
-    LaterWords
-        { under = \qid ->
-            [ "  the user also said, " <> said one | one <- maybeToList (Map.lookup qid later)
-            ]
-        , alone =
-            [ (qid, asked qid <> " - the user said, " <> said one)
-            | (qid, one) <- Map.toList (Map.withoutKeys later closed)
-            ]
-        }
-  where
-    -- An answer newer than the words settled them: its line is no instruction.
-    later =
-        Map.mapMaybe
-            (\one -> (one.reply,) <$> Map.lookup one.line state.instructions)
-            (newestDecided state logged)
-    closed =
-        Set.fromList (map (.qid) state.rulings <> map (.about.qid) state.answers)
-    said (reply, instruction) =
-        "through chief: "
-            <> quoted (replyWords reply)
-            <> " ("
-            <> quoted (verbatimText instruction.text)
-            <> ")"
-    asked qid =
-        maybe
-            (qidText qid)
-            (questionHead . (.question))
-            (askingOf logged qid)
 
 {- | What the hooks record of the flow's events, so no agent records them
 by hand: the spawn and the hand-back of each step a subagent runs as a child

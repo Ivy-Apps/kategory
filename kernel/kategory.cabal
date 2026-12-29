@@ -729,6 +729,7 @@ library processes-chief
     Processes.Chief.View.ChiefStart
     Processes.Chief.View.CloseIssue
     Processes.Chief.View.Inbox
+    Processes.Chief.View.LaterWords
     Processes.Chief.View.Open
     Processes.Chief.View.Pull.OpenPrs
     Processes.Chief.View.Pull.Query
