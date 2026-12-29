@@ -444,7 +444,6 @@ import Processes.Handover.Api (
     resumeCommand,
     storedLoad,
  )
-import Processes.Handover.Api qualified as Page (Section (..))
 import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
@@ -7630,7 +7629,7 @@ showLine ref cursor = runExceptT $ do
     let at = maybe end (.at) cursor
         paged text = except $ do
             withinLog command ref.run end (Just at)
-            pageOr command at cursor (Page.Section Nothing (Text.lines text) :| [])
+            pageOr command at cursor (Relay.Section Nothing (Text.lines text) :| [])
         row = paged =<< ExceptT (storedRow ref)
     whole <-
         lift $
@@ -7830,7 +7829,7 @@ pageOr ::
     (Maybe Cursor -> Text) ->
     LogPoint ->
     Maybe Cursor ->
-    NonEmpty Page.Section ->
+    NonEmpty Relay.Section ->
     Either Failure Text
 pageOr command at cursor =
     Bifunctor.first (pastLastPage command asked) . pagedBy command asked

@@ -26,6 +26,7 @@ import App.Testlib.World (
     newWorld,
     nextPage,
     onGitHub,
+    pagesFrom,
     prUrl,
     putFile,
     removeFile,
@@ -799,7 +800,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 run <- longRun world
                 at <- length <$> logRows world
 
-                printed <- pagesOf world ["resume"]
+                printed <- pagesFrom world ["resume"]
 
                 let total = length printed
                 map (take 1) printed
@@ -820,7 +821,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 registered world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
             succeeds world (digest "plan-digest.md" plan Useful)
 
-            printed <- pagesOf world ["resume"]
+            printed <- pagesFrom world ["resume"]
 
             [ Text.unwords (take 3 (Text.words title))
               | _ : title : row : _ <- printed
@@ -830,11 +831,11 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
         it "changes no page for what is logged after its point" $ \world -> do
             _ <- longRun world
-            before' <- pagesOf world ["resume"]
+            before' <- pagesFrom world ["resume"]
             first <- called world ["resume"]
             succeeds world ["note", "--tier", "core", "--topic", "late", "a late note"]
 
-            rest <- pagesOf world (nextPage first)
+            rest <- pagesFrom world (nextPage first)
 
             first : rest `shouldBe` before'
 
@@ -847,7 +848,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
             hookSucceeds world "route" $
                 stateCallFrom (subagentOf "Explore" "a1") ("state resume " <> run)
-            _ <- pagesOf world ["resume", run]
+            _ <- pagesFrom world ["resume", run]
 
             after <- logRows world
             after `shouldBe` rows
@@ -1275,16 +1276,6 @@ nextSeq world = (+ 1) . length <$> logRows world
 -- | What @state resume@ prints in this world, byte for byte.
 packet :: IORef World -> IO Text
 packet world = decodeUtf8Lenient . (.stdout) <$> state world ["resume"]
-
-{- | What this @state resume@ prints, then what each command under a page
-prints, up to the last page.
--}
-pagesOf :: IORef World -> [Text] -> IO [[Text]]
-pagesOf world argv = do
-    page <- called world argv
-    (page :) <$> case nextPage page of
-        [] -> pure []
-        next -> pagesOf world next
 
 -- | The packet @state init --resume@ prints whole, without the lines init prints around it.
 wholePacket :: IORef World -> Text -> IO [Text]

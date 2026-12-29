@@ -9,6 +9,7 @@ module App.RunTexts (
     TopicNote (..),
     runTexts,
     linksIn,
+    fileName,
     reviewedPr,
     RawType,
     SortedTypes (..),
@@ -18,7 +19,6 @@ module App.RunTexts (
 import Data.Containers.ListUtils (nubOrd)
 import Data.Foldable (toList)
 import Data.Int (Int64)
-import Data.List (unsnoc)
 import Data.Maybe (isJust, listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -35,6 +35,7 @@ import Run.Codec (decoderOf)
 import Run.Event
 import Run.Fold qualified as Fold
 import Run.Title (titleOf)
+import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (absPathText, uriText)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Id (RunId)
@@ -95,9 +96,7 @@ runTexts logged =
         , links = nubOrd (foldMap linksIn events)
         , files =
             nubOrd
-                [ Text.pack . takeFileName . absPathText $ file.ref.path
-                | (_, Artifact.File file) <- artifactsOf kept
-                ]
+                [fileName file | (_, Artifact.File file) <- artifactsOf kept]
         }
   where
     (kept, _) = Fold.unvoided logged
@@ -108,8 +107,7 @@ runTexts logged =
             , repo = snd (placeOf start kept)
             , parent = parentRun start.principal
             }
-    newestGoal =
-        (\(_, (n, said)) -> Goal n (verbatimText said)) <$> unsnoc (goalsOf kept)
+    newestGoal = uncurry Goal . fmap verbatimText <$> lastMaybe (goalsOf kept)
 
 {- | The URLs a line names: the PR it reviews or goes on with, what a step wrote,
 a registered one, the PR a task moved with.
@@ -128,6 +126,10 @@ linksIn = \case
     heldIn = \case
         RoundOn pr -> [pr]
         OwnPr -> []
+
+-- | A registered file's name, without its folders.
+fileName :: Artifact.FileArtifact -> Text
+fileName file = Text.pack (takeFileName (absPathText file.ref.path))
 
 -- | The PR a run of this flow reviews, if it reviews one.
 reviewedPr :: RunFlow -> Maybe Url

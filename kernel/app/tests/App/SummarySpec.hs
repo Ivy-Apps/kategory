@@ -8,7 +8,6 @@ import Data.Text qualified as Text
 import Engine.Graph.Step (StateName (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (Link (..), Parent (..), Principal (..))
-import Facts.Notes.Api (NoteEvent (..))
 import Facts.Questions.Api (
     Above (..),
     Asker (..),
@@ -31,7 +30,7 @@ import Run.Testlib.EventGen (
     userAnswered,
     userSaid,
  )
-import Run.Testlib.LogLines (logOf, noted, start, started)
+import Run.Testlib.LogLines (filed, logOf, noted, registered, start, started)
 import Shared.Show (utf8Bytes)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Id (SessionId (..))
@@ -44,7 +43,6 @@ import Shared.Stored.StepArtifact (
     Shape (..),
     Url (..),
  )
-import Shared.Stored.Tier (Tier (Useful))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, titled, uri)
 import Shared.Testlib.TaskFixtures (refTo)
@@ -206,21 +204,6 @@ question = QId run 1
 
 moved :: TaskState -> Event
 moved = OfWorkgraph . TaskMoved (refTo "t1")
-
-filed :: FilePath -> Event
-filed path = registered (Artifact.File file)
-  where
-    file =
-        Artifact.FileArtifact
-            Artifact.Report
-            ( Artifact.FileRef
-                (absolutePath path)
-                (Artifact.sha256Of "")
-                (Artifact.sizeOf "")
-            )
-
-registered :: Artifact.Artifact -> Event
-registered artifact = OfNote (ArtifactLogged artifact Nothing Nothing mempty Useful)
 
 -- | Any event, or one that holds a text up to well over a page, of characters that print long.
 genHeavy :: Gen Event

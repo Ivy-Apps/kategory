@@ -59,14 +59,6 @@ longNoteRun world = do
     succeeds world ["note", "--tier", "useful", "--topic", "traps", long]
     pure run
 
--- | What a call prints, then what the command under each page prints.
-pagesFrom :: IORef World -> [Text] -> IO [[Text]]
-pagesFrom world = \case
-    [] -> pure []
-    argv -> do
-        page <- called world argv
-        (page :) <$> pagesFrom world (nextPage page)
-
 -- | A page of one long line, less the page line over it and the line under it.
 bodyOf :: [Text] -> Text
 bodyOf = Text.concat . drop 1 . reverse . drop 1 . reverse

@@ -100,7 +100,6 @@ summary logged@(first' :| _) =
     decisionRow decision =
         cutTo 300 decision.question <> " -> " <> cutTo 500 decision.answer
     noteRow note = cutTo 300 (note.topic <> ": " <> note.text)
-    fileName = snd . Text.breakOnEnd "/" . pathText . (.ref.path)
     part room name rows = listed room (partLine name (length rows)) (partCommand run name Nothing) rows
     onlyCounted name count = [partLine name count | count > 0]
     partLine name count =

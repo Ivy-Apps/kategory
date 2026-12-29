@@ -10,6 +10,7 @@ module App.E2E.Harness (
     stateIn,
     hook,
     called,
+    pagesFrom,
     ruleOn,
     hooked,
     sessionStart,
@@ -101,7 +102,7 @@ module App.E2E.Harness (
     keysUrl,
 ) where
 
-import App.Testlib.World (ready)
+import App.Testlib.World (nextPage, ready)
 import Control.Monad (void, (<=<))
 import Data.Aeson (Value (..), object, (.=))
 import Data.Aeson qualified as Aeson
@@ -189,6 +190,14 @@ hook bin repo name stdin = stateIn bin repo stdin [name]
 -- | What a @state@ call that must succeed printed.
 called :: FilePath -> Repo -> [String] -> IO [Text]
 called bin repo = succeeded <=< state bin repo
+
+-- | What this call prints, then what each command under a page prints, up to the last page.
+pagesFrom :: FilePath -> Repo -> [String] -> IO [[Text]]
+pagesFrom bin repo argv = do
+    page <- called bin repo argv
+    (page :) <$> case nextPage page of
+        [] -> pure []
+        next -> pagesFrom bin repo (map Text.unpack next)
 
 -- | What this hook, which must succeed, printed on the event.
 hooked :: FilePath -> Repo -> String -> String -> IO [Text]

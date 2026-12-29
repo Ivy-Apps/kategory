@@ -14,7 +14,6 @@ import Engine.Run.Stored.Principal (
  )
 import Engine.Store.EventRow (EventRow (..))
 import Engine.Store.Upcast (shipped, versionOf)
-import Facts.Notes.Api (NoteEvent (..))
 import Facts.Workgraph.Api (TaskState (InCi), WorkgraphEvent (TaskMoved))
 import Hedgehog (cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -32,7 +31,15 @@ import Run.Testlib.EventGen (
     userSaid,
  )
 import Run.Testlib.FlowGen (genScopePath)
-import Run.Testlib.LogLines (line, logOf, noted, start, started)
+import Run.Testlib.LogLines (
+    filed,
+    line,
+    logOf,
+    noted,
+    registered,
+    start,
+    started,
+ )
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (ReviewedFlow (PrReview))
 import Shared.Stored.QId (QId (..))
@@ -48,7 +55,6 @@ import Shared.Stored.StepArtifact (
     Url (..),
     urlText,
  )
-import Shared.Stored.Tier (Tier (Useful))
 import Shared.Testlib.Spelled (absolutePath, oneLine, run, runId, uri)
 import Shared.Testlib.TaskFixtures (refTo, ticketUrl)
 import Test.Hspec (Spec, describe, it, shouldBe)
@@ -149,7 +155,7 @@ spec = describe "App.RunTexts" $ do
                , userSaid (QId run 1) (Chose "a choice") "my words"
                , userAnswered (QId run 2) (Other "my own")
                , noted "a note"
-               , registered (Artifact.File file)
+               , filed "/work/report.md"
                , registered (Artifact.Url Artifact.Doc (uri "https://example.com/doc"))
                , registered (Artifact.Url Artifact.Doc (uri "https://example.com/doc"))
                , drafted mempty draft
@@ -160,15 +166,6 @@ spec = describe "App.RunTexts" $ do
                , OfEngine (Titled (oneLine "the title"))
                , OfWorkgraph (TaskMoved (refTo "t1") (InCi (Url taskPr)))
                ]
-    registered artifact = OfNote (ArtifactLogged artifact Nothing Nothing mempty Useful)
-    file =
-        Artifact.FileArtifact
-            Artifact.Report
-            ( Artifact.FileRef
-                (absolutePath "/work/report.md")
-                (Artifact.sha256Of "")
-                (Artifact.sizeOf "")
-            )
     textsOfEvery =
         RunTexts
             { origin =
