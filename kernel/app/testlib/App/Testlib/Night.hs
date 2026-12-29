@@ -43,15 +43,15 @@ import Data.Text qualified as Text
 import Data.Traversable (mapAccumM)
 import Facts.Roadmap.Api (ItemId, RoadmapEvent (ItemBuilding))
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Derived.LiveSessions (Listing (Whole))
-import Processes.Chief.Effects.Sessions (SessionState (..))
-import Processes.Chief.Logic.LiveSessions (Activity (Resting, Working))
-import Processes.Chief.Logic.Pull (
+import Processes.Chief.Api (
+    Activity (Resting, Working),
+    Listing (Whole),
     PullFacts (..),
     RepoFacts (..),
     Stage (..),
  )
-import Processes.Chief.Logic.Pull qualified as Pull (OpenFacts (..))
+import Processes.Chief.Api qualified as Pull (OpenFacts (..))
+import Processes.Chief.Effects.Sessions (SessionState (..))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.GithubPulls qualified as GitHub (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen
@@ -72,7 +72,10 @@ import Shared.Testlib.Doubles.Github (
     Tracker (..),
     isWithin,
  )
-import Shared.Testlib.Doubles.Github qualified as Github (Commit (..), Pull (..))
+import Shared.Testlib.Doubles.Github qualified as Github (
+    Commit (..),
+    Pull (..),
+ )
 
 -- | The world each step left, or why there is none: the first step that failed.
 type Night step = [(step, Either String World)]
@@ -80,7 +83,8 @@ type Night step = [(step, Either String World)]
 {- | Each step played on the world the step before it left, the first on chief's
 new run. None is played after one that failed.
 -}
-played :: (Show step) => (step -> IORef World -> IO ()) -> [step] -> IO (Night step)
+played ::
+    (Show step) => (step -> IORef World -> IO ()) -> [step] -> IO (Night step)
 played play steps = do
     start <- readIORef =<< nightWorld
     snd <$> mapAccumM next (Right start) steps
@@ -128,7 +132,10 @@ readyItems world = do
 sessionOf :: IORef World -> ItemId -> IO Text
 sessionOf world item = do
     log' <- logged world
-    case [session | Envelope {event = Roadmap (ItemBuilding of' (SessionId session) _)} <- log', of' == item] of
+    case [ session
+         | Envelope {event = Roadmap (ItemBuilding of' (SessionId session) _)} <- log'
+         , of' == item
+         ] of
         [] -> fail ("no session builds " <> show item)
         sessions -> pure (last sessions)
 
@@ -144,10 +151,16 @@ itemStarted world options item = do
     ran <- state world (starting item)
     shouldSucceedCleanly ran
     synced world
-    (session, top, launch) <- maybe (fail "the start printed no launch") pure (launchIn ran)
+    (session, top, launch) <-
+        maybe (fail "the start printed no launch") pure (launchIn ran)
     succeeds world launch
     sessionIs world session (AtWork "busy")
-    _ <- bySession world (Text.unpack session) (Text.unpack top) (runOpened world session options)
+    _ <-
+        bySession
+            world
+            (Text.unpack session)
+            (Text.unpack top)
+            (runOpened world session options)
     pure ()
 
 -- | The session of a printed start, its worktree, and the command that logs its launch.
@@ -209,10 +222,12 @@ synced world = modifyIORef' world $ \w ->
                 | (number, APullRequest pull) <- Map.toList entries
                 ]
             , originShas = map fst tracker.commits
-            , originBranches = uncurry (<>) (partition (== tracker.defaultBranch) (map fst tracker.refs))
+            , originBranches =
+                uncurry (<>) (partition (== tracker.defaultBranch) (map fst tracker.refs))
             , originTips = tracker.refs
             , mergeBases = mergeBasesOf tracker
-            , trees = w.trees {ofCommits = [(sha, commit.tree) | (sha, commit) <- tracker.commits]}
+            , trees =
+                w.trees {ofCommits = [(sha, commit.tree) | (sha, commit) <- tracker.commits]}
             }
   where
     pullOf hub tracker number = \case
@@ -227,10 +242,14 @@ synced world = modifyIORef' world $ \w ->
     standing pulls number = \case
         APullRequest pull
             | Just shown <- Map.lookup number pulls ->
-                APullRequest pull {Github.state = stateOf shown.stage, Github.draft = isDraft shown.stage}
+                APullRequest
+                    pull {Github.state = stateOf shown.stage, Github.draft = isDraft shown.stage}
         entry -> entry
     factsOf tracker facts =
-        maybe facts (\mainHead -> facts {mainHead}) (lookup tracker.defaultBranch tracker.refs)
+        maybe
+            facts
+            (\mainHead -> facts {mainHead})
+            (lookup tracker.defaultBranch tracker.refs)
     isDraft = \case
         InDraft -> True
         _ -> False
@@ -253,7 +272,8 @@ mergeBasesOf tracker =
     [ ((sha, name), base)
     | sha <- shas
     , (name, at) <- tracker.refs <> [(Branch (shaText other), other) | other <- shas]
-    , Just base <- [find (\commit -> all (\tip -> isWithin commit tip tracker) [sha, at]) shas]
+    , Just base <-
+        [find (\commit -> all (\tip -> isWithin commit tip tracker) [sha, at]) shas]
     ]
   where
     shas = map fst tracker.commits

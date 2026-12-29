@@ -18,12 +18,12 @@ import Data.Text qualified as Text
 import Facts.Roadmap.Api (Obstacle (Conflicting), RoadmapEvent (PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
 import Facts.Roadmap.Testlib.Fixtures (itemId, lower)
-import Processes.Chief.Effects.Sessions (SessionState (Dead))
-import Processes.Chief.Logic.Pull (
+import Processes.Chief.Api (
     Mergeability (Conflicted),
     OpenFacts (..),
     Stage (UpForMerge),
  )
+import Processes.Chief.Effects.Sessions (SessionState (Dead))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (approvable, pull)
 import Processes.RoadmapStart.Testlib.DraftReads (acme)

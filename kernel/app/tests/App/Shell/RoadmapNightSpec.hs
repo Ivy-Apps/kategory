@@ -16,13 +16,14 @@ import App.Testlib.ChiefWorld (
 import App.Testlib.ItemDrafts (agentNotes, lowerTop)
 import App.Testlib.Night
 import App.Testlib.World
+import Control.Monad (void, (<=<))
 import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Notes.Api (NoteEvent (Instructed))
-import Facts.Questions.Data.Stored.Decider (
+import Facts.Questions.Api (
     Decider (ByProof),
     Proof (foundIn),
     ProofSource (InstructedLine),
@@ -56,8 +57,9 @@ data Step = Add | Take | On | Start | Answer
 spec :: Spec
 spec = describe "a night of roadmap mode, played once" $ beforeAll (played play [minBound ..]) $ do
     after Add "two architects' runs hold the items each added, and chief's none" $ \world -> do
-        for_ [(architectOne, ["lower", "upper"]), (architectTwo, ["ship", "after-ship"])] $
-            \((session, top), items) ->
+        for_
+            [(architectOne, ["lower", "upper"]), (architectTwo, ["ship", "after-ship"])]
+            $ \((session, top), items) ->
                 (itemsIn <$> bySession world session top (called world ["roadmap"]))
                     `shouldReturn` items
         (itemsIn <$> called world ["roadmap"]) `shouldReturn` []
@@ -66,7 +68,10 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
         (itemsIn <$> called world ["roadmap"])
             `shouldReturn` ["lower", "upper", "ship", "after-ship"]
         tracker <- trackerNow world
-        [(branch, pull.draft) | APullRequest pull <- Map.elems tracker.entries, let Branch branch = pull.head]
+        [ (branch, pull.draft)
+          | APullRequest pull <- Map.elems tracker.entries
+          , let Branch branch = pull.head
+          ]
             `shouldBe` [ ("roadmap-lower", True)
                        , ("epic-upper", True)
                        , ("roadmap-ship", True)
@@ -79,7 +84,8 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
 
     after Start "each ready item has an agent at work in a run of its own" $ \world -> do
         listed <- called world ["roadmap"]
-        filter (Text.isSuffixOf ": building") listed `shouldBe` ["lower: building", "ship: building"]
+        filter (Text.isSuffixOf ": building") listed
+            `shouldBe` ["lower: building", "ship: building"]
 
     after Answer "the asker's run holds chief's answer, on the line of the mode" $ \world -> do
         asker <- agentNotes <$> sessionOf world lower
@@ -90,8 +96,10 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
             `shouldBe` map ((Chose "A",) . InstructedLine) mode
         mode `shouldSatisfy` ((== 1) . length)
 
-    describe "the mode switched the other way leaves the same roadmap and the same ready items" $
-        for_ [minBound ..] $ \step ->
+    describe
+        "the mode switched the other way leaves the same roadmap and the same ready items"
+        $ for_ [minBound ..]
+        $ \step ->
             after step "" $ \world -> do
                 items <- readyItems world
                 listed <- called world ["roadmap"]
@@ -106,16 +114,20 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
 play :: Step -> IORef World -> IO ()
 play step world = case step of
     Add -> do
-        architect architectOne [("lower", "engineer", []), ("upper", "10x-engineer", ["--after", "lower"])]
-        architect architectTwo [("ship", "engineer", ["--until", "live"]), ("after-ship", "engineer", ["--after", "ship"])]
+        architect
+            architectOne
+            [("lower", "engineer", []), ("upper", "10x-engineer", ["--after", "lower"])]
+        architect
+            architectTwo
+            [ ("ship", "engineer", ["--until", "live"])
+            , ("after-ship", "engineer", ["--after", "ship"])
+            ]
     Take -> do
         for_ [architectOne, architectTwo] $ \(session, _) -> do
             run <- runOfArchitect session
             succeeds world ["roadmap", "take", run]
         traverse_ (itemDrafted world) ["lower", "upper", "ship", "after-ship"]
-    On -> do
-        _ <- switchedOn world
-        pure ()
+    On -> void (switchedOn world)
     Start -> do
         traverse_ (itemStarted world ["--flow", "engineer"]) ["lower", "ship"]
         for_ ["lower", "ship"] $ \item ->
@@ -132,7 +144,8 @@ play step world = case step of
     architect (session, top) items = do
         addWorktree world top
         bySession world session top $ do
-            run <- startedIn world ["--flow", "architect", "--notes", Text.pack (notesOf session)]
+            run <-
+                startedIn world ["--flow", "architect", "--notes", Text.pack (notesOf session)]
             brief <- briefStored world top (notesOf session) run
             for_ items $ \(item, role, needs) ->
                 succeeds world (replacing "--role" role (adding item brief) <> needs)
@@ -154,8 +167,8 @@ readyAfter = \case
 -- | An example on a copy of the world this step left.
 after :: Step -> String -> (IORef World -> IO ()) -> SpecWith (Night Step)
 after step says example =
-    it (show step <> (if null says then "" else ": " <> says)) $ \night ->
-        example =<< worldAfter step night
+    it (show step <> (if null says then "" else ": " <> says)) $
+        example <=< worldAfter step
 
 -- | The autonomous mode on where it was off, and off where it was on.
 modeSwitched :: IORef World -> IO ()
@@ -163,7 +176,7 @@ modeSwitched world = do
     next <- called world ["next"]
     if "  mode: autonomous" `elem` next
         then switchedOff world
-        else () <$ switchedOn world
+        else void (switchedOn world)
 
 -- | An architect's session and its worktree.
 architectOne, architectTwo :: (String, FilePath)
@@ -173,4 +186,9 @@ architectTwo = ("architect-2", "/architect-2")
 -- | The items of a listing, in its order: each starts a line that is not indented.
 itemsIn :: [Text] -> [Text]
 itemsIn listed =
-    [item | line <- listed, not (" " `Text.isPrefixOf` line), (item, rest) <- [Text.breakOn ":" line], not (Text.null rest)]
+    [ item
+    | line <- listed
+    , not (" " `Text.isPrefixOf` line)
+    , (item, rest) <- [Text.breakOn ":" line]
+    , not (Text.null rest)
+    ]
