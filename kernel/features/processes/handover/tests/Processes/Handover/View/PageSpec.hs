@@ -151,6 +151,23 @@ spec = do
                 === [total | total > 1]
             for_ printed $ \text -> diff (utf8Bytes text) (<=) 25_000
 
+    describe "resumePages"
+        $ it "cuts a packet's first sections alone where it cuts them with more after them"
+            . hedgehog
+        $ do
+            run <- forAll genRunId
+            at <- forAll genLogPoint
+            copies <- forAll (Gen.int (Range.constant 1 40))
+            first <- stimes copies <$> forAll genSections
+            later <- forAll genSections
+            let bodies = map (.body) . toList . resumePages run at
+                alone = bodies first
+                together = bodies (first <> later)
+            cover 20 "several pages" (length alone > 1)
+            take (length alone - 1) together === take (length alone - 1) alone
+            [(end, start) | (end, start) <- drop (length alone - 1) (zip alone together), not (end `Text.isPrefixOf` start)]
+                === []
+
     describe "parseCursor" $ do
         it "reads back every cursor's text" . hedgehog $ do
             cursor <- forAll genCursor

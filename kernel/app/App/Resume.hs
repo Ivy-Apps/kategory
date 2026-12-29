@@ -26,6 +26,7 @@ module App.Resume (
     loadedItems,
     packet,
     packetSections,
+    coreSections,
     shortName,
     Missing (..),
     missingOf,
@@ -436,6 +437,17 @@ tier's items and the rule for loading them.
 -}
 packetSections :: Input -> NonEmpty Section
 packetSections input =
+    coreSections input
+        `NonEmpty.appendList` ( usefulTier input items
+                                    <> archiveTier input items
+                                    <> loadingRule (coreSize input)
+                              )
+  where
+    items = itemsOf input
+
+-- | The packet's sections up to the end of its core: all before the useful list.
+coreSections :: Input -> NonEmpty Section
+coreSections input =
     Section
         Nothing
         ( ["Your context size prints right below this packet.", header input]
@@ -444,20 +456,9 @@ packetSections input =
         )
         :| factsOf input
         <> fuelRows input
-        <> itemSections input
-        <> loadingRule (coreSize input)
-
-{- | The run's items by tier: each core item in full, then the useful list, then
-the archive's count.
--}
-itemSections :: Input -> [Section]
-itemSections input =
-    spaced (map (coreItem input) (sortOn (coreRank . (.ref)) core))
-        <> usefulTier input items
-        <> archiveTier input items
+        <> spaced (map (coreItem input) (sortOn (coreRank . (.ref)) core))
   where
-    items = itemsOf input
-    core = [item | item <- items, item.tier == Core]
+    core = [item | item <- itemsOf input, item.tier == Core]
 
 -- | Where core prints an item: the notes, then the plan, then the rest.
 coreRank :: ItemRef -> Int
@@ -557,7 +558,6 @@ kernelFacts =
     , sessions
     , liveState
     ]
-
 
 {- | A core item in full: a note's text, a file's stored bytes, a URL. A file
 whose bytes the run never stored prints its line and the command that loads it.

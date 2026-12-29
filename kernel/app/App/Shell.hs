@@ -446,6 +446,7 @@ import Processes.Handover.Api (
     leavingList,
     resumeCommand,
     resumePage,
+    resumePages,
     storedLoad,
  )
 import Processes.Handover.Api qualified as Relay
@@ -4651,6 +4652,9 @@ leavingOf input typed =
     Leaving
         { run = input.state.run
         , coreTokens = Relay.tokensText (Resume.coreSize input)
+        , corePages =
+            length . resumePages input.state.run (LogPoint (NonEmpty.last input.logged).seq) $
+                Resume.coreSections input
         , rows = map row (sortOn (itemSeq . (.ref)) shown)
         , archived = length archive + length (foldMap (.digests) archive)
         , titleCommand

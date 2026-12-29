@@ -2591,7 +2591,7 @@ class TestStateCtx:
                     [
                         "SPAWN fixer",
                         "not handed over yet: nothing was logged",
-                        "core: ~14k tok",
+                        "core: ~14k tok, 2 pages",
                         '  12  core    permission "merge when green"  ~120',
                         '  31  useful  note "ci"  ~850',
                         "... 9 earlier: state dump 37c18d85",

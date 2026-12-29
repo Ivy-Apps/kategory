@@ -28,6 +28,8 @@ data Leaving = Leaving
     { run :: RunId
     , coreTokens :: Text
     -- ^ The core's size as the packet prints tokens, such as @~14k@.
+    , corePages :: Int
+    -- ^ The page of the packet its core ends on: what a successor reads to have it all.
     , rows :: [LeavingRow]
     -- ^ What can move, oldest first. The archive is only counted.
     , archived :: Int
@@ -72,7 +74,10 @@ leavingLines leaving shown =
     [ "not handed over yet: nothing was logged. Move a line with `state retier <seq> "
         <> tierChoice
         <> "`, then run the last line."
-    , "core: " <> leaving.coreTokens <> " tok"
+    , "core: "
+        <> leaving.coreTokens
+        <> " tok, "
+        <> counted leaving.corePages "page" "pages"
     ]
         <> map ("  " <>) (table (map rowCells shown))
         <> earlierOnes

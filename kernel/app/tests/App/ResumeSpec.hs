@@ -339,6 +339,18 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             map (.seq) (listedRows listed) `shouldBe` [plan]
             succeeds world ["retier", tshow plan, "--tier", "useful"]
 
+    it "counts the pages of the packet its core fills, not those its useful list adds" $ \world -> do
+        _ <- startedIn world ["--goal", "ship the fix"]
+        succeeds world ["note", "--tier", "core", "--topic", "long", Text.replicate 30_000 "n"]
+        for_ [1 :: Int .. 400] $ \n ->
+            succeeds world ["note", "--tier", "useful", "--topic", "topic-" <> tshow n, "t"]
+
+        listed <- called world (unreviewedHandover "s")
+        printed <- pagesOf world ["resume"]
+
+        filter ("core: " `Text.isPrefixOf`) listed `shouldBe` ["core: ~7.6k tok, 2 pages"]
+        length printed `shouldBe` 3
+
     it "keeps a name with an escape, a return or a line separator on its own row" $ \world -> do
         _ <- startedIn world ["--goal", "ship the fix"]
         succeeds

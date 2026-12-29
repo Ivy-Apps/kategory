@@ -1,5 +1,5 @@
 not handed over yet: nothing was logged. Move a line with `state retier <seq> --tier core|useful|archive`, then run the last line.
-core: ~262k tok
+core: ~262k tok, 1 page
   3   core    note "design"                         ~2
   4   useful  note "traps"                          ~5
   7   core    download "dump.bin"                   ~262k

@@ -37,7 +37,7 @@ spec = describe "Processes.Handover.View.Leaving" $ do
 
             leavingList (leaving rows)
                 `shouldBe` [ "not handed over yet: nothing was logged. Move a line with `state retier <seq> --tier core|useful|archive`, then run the last line."
-                           , "core: ~14k tok"
+                           , "core: ~14k tok, 2 pages"
                            , "  12  core    permission \"merge when gr...\"  ~120"
                            , "  31  useful  note \"ci\"                      ~850"
                            , "  40  useful  plan.md                        ~9.1k  (digest 41)"
@@ -50,7 +50,7 @@ spec = describe "Processes.Handover.View.Leaving" $ do
         it "prints no row and no count when nothing can move" $
             leavingList (leaving [])
                 `shouldBe` [ "not handed over yet: nothing was logged. Move a line with `state retier <seq> --tier core|useful|archive`, then run the last line."
-                           , "core: ~14k tok"
+                           , "core: ~14k tok, 2 pages"
                            , "archive: 168 items"
                            , "state record title \"<words>\""
                            , "state handover --reason context --summary \"half done\" --reviewed"
@@ -148,6 +148,7 @@ leaving rows =
     Leaving
         { run = Spelled.run
         , coreTokens = "~14k"
+        , corePages = 2
         , rows
         , archived = 168
         , titleCommand = "state record title \"<words>\""

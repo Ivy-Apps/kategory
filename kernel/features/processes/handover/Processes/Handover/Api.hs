@@ -131,6 +131,7 @@ module Processes.Handover.Api (
     parseCursor,
     resumeCommand,
     resumePage,
+    resumePages,
 ) where
 
 import Processes.Handover.Data.Stored.Handover (Handover (..))
@@ -243,6 +244,7 @@ import Processes.Handover.View.Page (
     placeOf,
     resumeCommand,
     resumePage,
+    resumePages,
     widest,
  )
 import Processes.Handover.View.Section (
