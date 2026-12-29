@@ -231,7 +231,7 @@ spec = stateSpec $ \bin hookBin -> do
                 (filter (Text.isInfixOf "context at ") shown, rows)
                     `shouldBe` (
                                    [ "  5 context at handover: 150000 tokens"
-                                   , "  7 context at resume: 20000 tokens"
+                                   , "  9 context at resume: 20000 tokens"
                                    ]
                                , ["type\ttokens", "handover_context\t150000", "resume_context\t20000"]
                                )

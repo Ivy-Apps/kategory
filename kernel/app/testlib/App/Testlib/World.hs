@@ -236,6 +236,7 @@ module App.Testlib.World (
     atResearch,
     hookEvent,
     nextIn,
+    nextAt,
     nextPage,
     ownWorktreeNamed,
 ) where
@@ -837,7 +838,11 @@ startedIn world argv =
 
 -- | The next line of a child run in its own worktree at this path.
 nextIn :: FilePath -> Text
-nextIn top = "next: cd " <> Text.pack top <> " && state next"
+nextIn top = "next: " <> nextAt top
+
+-- | The last line of a takeover's page, for a run in the worktree at this path.
+nextAt :: FilePath -> Text
+nextAt top = "cd " <> Text.pack top <> " && state next"
 
 -- | The worktree a child's next line names: @next: cd <path> && state next@.
 ownWorktreeNamed :: Text -> Maybe Text
