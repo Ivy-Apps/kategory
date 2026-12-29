@@ -28,9 +28,10 @@ reached limits tokens =
     [WarnCrossed | tokens >= limits.warn] <> [StopCrossed | tokens >= limits.stop]
 
 {- | The limits a session's context is at or past whose crossing it has not
-logged yet, from the run's log: each logged once per session and
-takeover by it ('sinceOwnClaim'). Level, not edge, triggered: a call the hook read stale or never saw (a failed tool
-runs no after-tool hook) leaves the crossing to the next call past it.
+logged yet, from the run's log: each logged once per session and takeover by
+it ('sinceOwnClaim'). Level, not edge, triggered: a call the hook read stale or
+never saw (a failed tool runs no after-tool hook) leaves the crossing to the
+next call past it.
 A successor logs its own.
 -}
 crossings :: Limits -> Tokens -> Maybe SessionId -> [Envelope] -> [Crossing]

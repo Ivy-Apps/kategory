@@ -82,9 +82,10 @@ initSession call model logged = do
 
 {- | Whether the caller must take the run over before it drives it: another
 session led it, by a bind or a @taken_over@, and it was handed over since
-('NotTaken'), so the run waits for a successor's own @state init --resume@, which logs the restart that tells
-the advice its agents are gone. Its predecessor and a caller of no known
-session are never held: a missed hook or env never blocks.
+('NotTaken'), so the run waits for a successor's own @state init --resume@,
+which logs the restart that tells the advice its agents are gone. Its
+predecessor and a caller of no known session are never held: a missed hook or
+env never blocks.
 -}
 awaitsTakeOver :: Maybe SessionId -> [Envelope] -> Bool
 awaitsTakeOver caller logged = case takeoverOf logged of
