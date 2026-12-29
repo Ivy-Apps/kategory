@@ -5,13 +5,14 @@ import App.Testlib.ChiefWorld
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Bifunctor (first)
-import Data.Foldable (for_)
+import Data.Foldable (for_, traverse_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Chief.Effects.Sessions (SessionState (..))
 import Processes.Chief.Testlib.PullGen (approvedSha)
 import Shared.Stored.Id (SessionId (..), runIdText)
+import Shared.Testlib.TaskFixtures (breakdownArgs, plainTask)
 import Test.Hspec (Spec, before, describe, it, shouldReturn)
 
 spec :: Spec
@@ -40,6 +41,31 @@ spec = describe "an approved PR" $ before newWorld $ do
         sessionsAre world [("s2", Idle), ("s3", AtWork "busy")]
 
         standing world `shouldReturn` ("approved", "bbbbbbb")
+
+    it
+        "is held by a 10x's child until its lead records it as gone, and again once it acts"
+        $ \world -> do
+            _ <- handedOver world
+            tenX <- startedAtThird world ["--flow", "10x"]
+            takenOverBy world "s3" Null tenX
+            traverse_ (succeeds world) (breakdownArgs [plainTask "t1" []])
+            child <- childRun world tenX "/child" "t1"
+            readied world
+            atWorktree world "/work"
+            sessionsAre world [("s2", Idle), ("s3", Idle)]
+            standing world `shouldReturn` ("held", "someone is at work")
+
+            later world 1
+            atWorktree world "/third"
+            succeeds world ["record", "gone", child, "no", "answer"]
+            atWorktree world "/work"
+            standing world `shouldReturn` ("approved", "bbbbbbb")
+
+            later world 1
+            atWorktree world childWorktree
+            succeeds world ["note", "--tier", "useful", "--topic", "back", "still here"]
+            atWorktree world "/work"
+            standing world `shouldReturn` ("held", "someone is at work")
 
     it "is held by a run that no session took over" $ \world -> do
         _ <- handedOver world

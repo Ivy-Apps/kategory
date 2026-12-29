@@ -3,29 +3,48 @@ module Processes.Chief.Logic.LineageSpec (spec) where
 
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Graph.Stored.Waiting (Waiting (Ci))
+import Engine.Run.Stored.Child (Said (Awaits))
 import Engine.Run.Stored.Event (EngineEvent (..), Session (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
+import Engine.Run.Stored.Span (
+    AgentGone (..),
+    HandoverReason (Context),
+    SpanEnding (NoHandback),
+    unreported,
+ )
 import Engine.Testlib.ChildGen (childOf)
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Workgraph.Api (
     EpicMove (..),
     Outcome (BreakdownDone, DraftDone),
     TaskState (..),
-    WorkgraphEvent (EpicMoved, Spawned, TaskDropped, TaskMoved),
+    WorkgraphEvent (
+        EpicMoved,
+        Gone,
+        HandedBack,
+        Resumed,
+        Spawned,
+        TaskDropped,
+        TaskMoved
+    ),
     engineers,
  )
 import Hedgehog (Gen, assert, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent (ItemsShown))
 import Processes.Chief.Logic.Lineage hiding (Past (..))
 import Processes.Chief.Testlib.LineageGen (
+    at,
     engineer,
     finished,
     holding,
@@ -56,14 +75,14 @@ import Run.Event
 import Run.Fold (ChildId (..), Open (..))
 import Run.State qualified as State (RunState (run), over)
 import Run.Testlib.EventGen (genEvent)
-import Run.Testlib.LogLines (fuelSet, inSession, line, start)
+import Run.Testlib.LogLines (fuelSet, inSession, line, lineOf, start)
 import Run.Testlib.RunGen (spawnPrompt)
 import Run.Testlib.SessionGen (launchIn)
 import Run.Testlib.SpanLines (childSpawned, leadSpawn)
 import Shared.Stored.Artifact (Artifact (Url), UrlKind (Pr), parseUri)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (Review))
 import Shared.Stored.Fuel (Fuel (Balanced))
-import Shared.Stored.Id (SessionId (..), SpanId (..), runIdText)
+import Shared.Stored.Id (AgentId (..), SessionId (..), SpanId (..), runIdText)
 import Shared.Stored.StepArtifact (
     Branch (..),
     DraftPr (..),
@@ -74,9 +93,10 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Stored.StepArtifact qualified as Event (Url (..))
 import Shared.Stored.Tier (Tier (Useful))
-import Shared.Stored.Trigger (StartSource (Resumed), Trigger (..))
+import Shared.Stored.Trigger (Trigger (..))
+import Shared.Stored.Trigger qualified as Trigger (StartSource (Resumed))
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Spelled (epicNamed, listedOf, run, runId)
+import Shared.Testlib.Spelled (epicNamed, listedOf, oneLine, run, runId)
 import Shared.Testlib.TaskFixtures (plainTask, refTo, roundTask)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -434,6 +454,90 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
         it "counts the turn of a root that holds the PR itself" $
             workingOn (led run start (map a (ready one))) `shouldBe` [[Turn]]
 
+        it "counts a child recorded as gone no more, but the workers it left open" $
+            map
+                (workingOn . tenX [spawned, released])
+                [[holder []], [holder [leadSpawn (AgentRole "ci-fixer")]]]
+                `shouldBe` [[[]], [[span' (runId "c1") 4 "ci-fixer"]]]
+
+        it "counts a child whose agent a handover ended, as a successor comes" $
+            map
+                (\events -> workingOn (tenX (spawned : events) [holder []]))
+                [[handedOn], [released, handedOn]]
+                `shouldBe` [[[engineerC1]], [[engineerC1]]]
+
+        it "counts a child again once its lead's log takes the gone back or hears of it" $
+            map
+                (\event -> workingOn (tenX [spawned, released, event] [holder []]))
+                [ OfEngine (Voided 5 "a slip")
+                , OfWorkgraph (Resumed (runId "c1") (Just (refTo "t1")))
+                , awaits
+                ]
+                `shouldBe` [[[engineerC1]], [[engineerC1]], [[engineerC1]]]
+
+        it "counts a child gone as long as an agent its lead sent later is open" $
+            map
+                (\events -> workingOn (tenX (spawned : events) [holder []]))
+                [ [released, successor]
+                , [released, successor, endOf 6]
+                , [successor, released]
+                ]
+                `shouldBe` [[[engineerC1]], [[]], [[]]]
+
+        it
+            "counts a gone child that acts at the time of the gone or later, not before it"
+            $ [ workingOn (tenX [spawned, released] [addedAt n event (holder [])])
+              | event <- [note, fixer, bound]
+              , n <- [4, 5, 6]
+              ]
+                `shouldBe` concat (replicate 3 [[[]], [[engineerC1]], [[engineerC1]]])
+
+        it "counts a gone child no more for the end of its agent, logged later" $
+            workingOn
+                ( tenX
+                    [spawned, released]
+                    [addedAt 6 (OfEngine (AgentEnded (AgentId "a1"))) (holder [])]
+                )
+                `shouldBe` [[]]
+
+        it "counts a gone child whose log does not read" $
+            atWorkOn
+                ( rootOf (tenX [spawned, released] [Unread (runId "c1")])
+                , HeldPr one PrReady (runId "c1")
+                )
+                `shouldBe` [engineerC1]
+
+        it "counts a child that waits, and one lost at a restart" $
+            map
+                (\event -> workingOn (tenX [spawned, event] [holder []]))
+                [awaits, OfEngine Restarted]
+                `shouldBe` [[[engineerC1]], [[engineerC1]]]
+
+        it
+            "counts a gone child for one more line exactly when it moves its work or binds it, since"
+            . hedgehog
+            $ do
+                event <- forAll (Gen.choice [genEvent, pure bound, pure fixer, pure note])
+                n <- forAll (Gen.integral (Range.constant 4 7))
+                let child = addedAt n event (holder [])
+                    moved = movedSince 3 (rootOf child).logged
+                    binds = case event of
+                        OfEngine (SessionStarted session) -> case session.trigger of
+                            ByInit _ -> True
+                            ByHarness _ -> False
+                        _ -> False
+                    since = n >= 5
+                cover 20 "it moves its work since" (moved && since)
+                cover 5 "it moves its work before" (moved && not since)
+                cover 5 "it binds since" (binds && since)
+                cover 5 "it does neither since" (not (moved || binds) && since)
+
+                atWorkOn
+                    ( rootOf (tenX [spawned, released] [child])
+                    , HeldPr one PrReady (runId "c1")
+                    )
+                    === [engineerC1 | since && (moved || binds)]
+
     describe "unreadOn" $
         it "names the runs it cannot read below the PR's holder, not beside it" $
             map
@@ -546,9 +650,29 @@ spec = describe "Processes.Chief.Logic.Lineage" $ do
     armed = Observed (WakeArmed (Quiet 1800))
     woken = Observed (WakeChecked (Woke Silent) (Quiet 1800))
     bound = sessionBy (ByInit Nothing)
-    restarted = sessionBy (ByHarness Resumed)
+    restarted = sessionBy (ByHarness Trigger.Resumed)
     launched = OfEngine (Launched (launchIn (SessionId "b")))
     fixer = leadSpawn (AgentRole "fixer")
+    -- At seq 5, so at 5 seconds, right after 'spawned'.
+    released = goneBy (Released (oneLine "no answer"))
+    handedOn = goneBy (HandoverBy Context)
+    goneBy = OfWorkgraph . Gone (runId "c1")
+    awaits =
+        OfWorkgraph
+            (HandedBack (runId "c1") (Just (refTo "t1")) (Awaits Ci (oneLine "the PR")))
+    successor = leadSpawn (AgentRole "engineer")
+    endOf n = OfEngine (SpanEnded (SpanId n) (NoHandback Nothing) unreported Nothing)
+
+{- | One more line of the run, by the session that leads it, this many seconds
+from the first. The event only joins the log, so any kind may be added.
+-}
+addedAt :: Natural -> Event -> Member -> Member
+addedAt n event child = Read lineage {logged = lineage.logged <> pure added}
+  where
+    lineage = rootOf child
+    newest = NonEmpty.last lineage.logged
+    added =
+        (inSession leadSession (lineOf newest.run (newest.seq + 1) event)) {ts = at n}
 
 otherSession :: SessionId
 otherSession = SessionId "b"
