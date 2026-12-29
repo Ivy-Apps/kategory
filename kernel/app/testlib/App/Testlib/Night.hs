@@ -297,13 +297,15 @@ synced world = modifyIORef' world $ \w ->
             pure (PullFacts tip (onBranch pull.head stage))
     onBranch branch = \case
         UpForMerge open -> UpForMerge open {Pull.branch}
-        other -> other
+        MergedAt at -> MergedAt at
+        ClosedUnmerged -> ClosedUnmerged
+        BasedOn base elsewhere -> BasedOn base elsewhere
+        InDraft -> InDraft
     standing pulls number = \case
-        APullRequest pull
-            | Just shown <- Map.lookup number pulls ->
-                APullRequest
-                    pull {Github.state = stateOf shown.stage, Github.draft = isDraft shown.stage}
-        entry -> entry
+        AnIssue issue -> AnIssue issue
+        APullRequest pull ->
+            APullRequest . maybe pull (staged pull . (.stage)) $ Map.lookup number pulls
+    staged pull stage = pull {Github.state = stateOf stage, Github.draft = isDraft stage}
     factsOf tracker facts =
         maybe
             facts
@@ -311,7 +313,10 @@ synced world = modifyIORef' world $ \w ->
             (lookup tracker.defaultBranch tracker.refs)
     isDraft = \case
         InDraft -> True
-        _ -> False
+        MergedAt _ -> False
+        ClosedUnmerged -> False
+        BasedOn _ _ -> False
+        UpForMerge _ -> False
     stateOf = \case
         MergedAt _ -> MergedPr
         ClosedUnmerged -> ClosedPr

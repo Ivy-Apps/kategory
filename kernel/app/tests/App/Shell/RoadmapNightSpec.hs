@@ -61,8 +61,10 @@ import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Github (
     Entry (..),
     Pull (..),
+    Tip (sha),
     Tracker (..),
     isWithin,
+    tipOf,
  )
 import Test.Hspec (
     Spec,
@@ -131,7 +133,7 @@ spec = describe "a night of roadmap mode, played once" $ beforeAll (played play 
 
     after Stack "upper's agent works on the branch of lower, not merged yet" $ \world -> do
         itemsBuilding world `shouldReturn` ["upper", "ship"]
-        tip <- tipOf world upperEpic
+        tip <- tipShaOf world upperEpic
         tracker <- trackerNow world
         isWithin lowerHead tip tracker `shouldBe` True
 
@@ -240,7 +242,7 @@ play step world = case step of
         readyItems world `shouldReturn` upperOnBranch
         itemStarted world ["--flow", "10x"] "upper"
     Merge -> do
-        draftHead <- tipOf world upperEpic
+        draftHead <- tipShaOf world upperEpic
         -- A 10x flow has no @ready@ step, so its lead goes to its last one.
         itemFinished world upper (worktreeOn upperEpic) $
             succeeds world ["override", "gaps", "the", "epic", "is", "merged"]
@@ -353,9 +355,10 @@ instructionsIn world =
 approvedAt :: Sha -> Stage
 approvedAt sha = UpForMerge approvable {opinions = [approval {commit = Just sha}]}
 
-tipOf :: IORef World -> Branch -> IO Sha
-tipOf world branch =
-    maybe (fail "no such branch") pure . lookup branch . (.refs)
+-- | The commit this branch is at on GitHub.
+tipShaOf :: IORef World -> Branch -> IO Sha
+tipShaOf world branch =
+    maybe (fail "no such branch") (pure . (.sha)) . tipOf branch
         =<< trackerNow world
 
 -- | The head, the item and the decider of each merge among chief's acts, the last merge first.
