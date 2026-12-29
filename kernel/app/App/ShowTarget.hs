@@ -9,7 +9,7 @@ module App.ShowTarget (
     parseCursorOr,
 ) where
 
-import App.Summary (Part, partCommand, partName, summaryCommand)
+import App.RunPart (Part, partCommand, partName, summaryCommand)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Handover.Api (Cursor, atCursor, parseCursor, storedLoad)

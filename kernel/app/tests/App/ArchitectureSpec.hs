@@ -1074,6 +1074,7 @@ inLayer = \case
         , "App.Ready"
         , "App.Record"
         , "App.Recorded"
+        , "App.RunPart"
         , "Facts.Usage.Api"
         , "Facts.Usage.Data.Stored.Codec"
         , "Facts.Usage.Data.Stored.Usage"

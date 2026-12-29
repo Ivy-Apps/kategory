@@ -19,14 +19,14 @@ spec = stateSpec $ \bin _ -> describe "show <run>" $ do
                 , "traps"
                 , "--tier"
                 , "useful"
-                , Text.replicate 6000 "0123456789"
+                , concat (replicate 6000 "0123456789")
                 ]
 
-        summary <- called bin repo ["show", run]
+        summary <- called bin repo ["show", Text.unpack run]
         let follow argv = case argv of
                 [] -> pure []
                 _ -> do
-                    page <- called bin repo argv
+                    page <- called bin repo (map Text.unpack argv)
                     (page :) <$> follow (nextPage page)
         pages <- follow ["show", run, "notes"]
 

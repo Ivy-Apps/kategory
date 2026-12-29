@@ -1,5 +1,6 @@
 module App.SummarySpec (spec) where
 
+import App.RunPart (Part (..))
 import App.Summary
 import Data.Foldable (for_)
 import Data.List.NonEmpty (NonEmpty (..))

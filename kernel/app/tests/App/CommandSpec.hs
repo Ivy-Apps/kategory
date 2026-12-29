@@ -1868,7 +1868,7 @@ spec = describe "App.Command" $ do
                            ,
                                [ "Invalid argument `nope'"
                                , ""
-                               , "Usage: state show [<run>|<run:seq> [<decisions|notes|files|agents|events>]] [--page <n>@<seq>] [--find <words>] [--since <time>] [--until <time>]"
+                               , "Usage: state show [<run>|<run:seq> [<decisions|notes|files|agents|events>]]"
                                ]
                            ]
 

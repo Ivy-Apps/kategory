@@ -137,6 +137,9 @@ loadedSpec = describe "loadedItems" $ do
             `shouldBe` [planItem]
     it "maps the load the packet printed for a note to its note" $
         loaded (CalledShell (itemLoad Spelled.run noteItem.ref)) `shouldBe` [noteItem]
+    it "maps a later page of a note's line to nothing: its first call was the load" $
+        loaded (CalledShell (itemLoad Spelled.run noteItem.ref <> " --page 2@9"))
+            `shouldBe` []
     it "maps a query, and a show of another run's line, to nothing" $
         [ loaded (CalledShell command)
         | command <-

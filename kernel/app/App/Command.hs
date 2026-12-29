@@ -89,9 +89,9 @@ import App.Record (
  )
 import App.Render (FuelRole, fuelRoleName, fuelRoles)
 import App.ReviewReport qualified as Review
+import App.RunPart (partName)
 import App.ShowTarget (ShowTarget, parseCursorOr, showTarget, targetCommand)
 import App.SqlHelp (relationFix, relationLines)
-import App.Summary (partName)
 import Control.Applicative (many, optional, some, (<**>), (<|>))
 import Control.Monad (guard)
 import Data.Bifunctor (first)

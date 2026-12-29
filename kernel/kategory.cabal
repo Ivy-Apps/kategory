@@ -267,6 +267,7 @@ library app
     App.RulesCheck.Faults
     App.RulesCheck.Samples
     App.RulesCheck.Shell
+    App.RunPart
     App.RunTexts
     App.Search
     App.Shell

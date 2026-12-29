@@ -1,8 +1,8 @@
 -- | What @state show <run>@ takes: a run, its parts and its lines, and the pages of both.
 module App.ShowTargetSpec (spec) where
 
+import App.RunPart (Part (..))
 import App.ShowTarget
-import App.Summary (Part (..))
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)

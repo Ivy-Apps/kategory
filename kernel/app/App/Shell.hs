@@ -125,6 +125,7 @@ import App.Route (
     stateCalls,
  )
 import App.Route qualified as Route
+import App.RunPart (Part, partCommand)
 import App.Search qualified as Search
 import App.Show (
     BriefRefusal (..),
@@ -143,7 +144,7 @@ import App.Show qualified as View
 import App.ShowTarget (ShowTarget (..), lineCommand)
 import App.Store.Log (Appending (..), Log, eventsOnly, runLogIO)
 import App.Store.Log qualified as Log
-import App.Summary (Part, partCommand, partSections, summary)
+import App.Summary (partSections, summary)
 import Control.Applicative ((<|>))
 import Control.Exception (Exception, IOException)
 import Control.Monad ((<=<))
@@ -444,7 +445,6 @@ import Processes.Handover.Api (
     storedLoad,
  )
 import Processes.Handover.Api qualified as Page (Section (..))
-
 import Processes.Handover.Api qualified as Relay
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
