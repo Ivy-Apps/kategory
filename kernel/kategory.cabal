@@ -438,8 +438,10 @@ library facts-questions
     Facts.Questions.Logic.Route
     Facts.Questions.Logic.Triage
     Facts.Questions.View.Asked
+    Facts.Questions.View.Command
     Facts.Questions.View.Lines
     Facts.Questions.View.Proof
+    Facts.Questions.View.Refusal
     Facts.Questions.View.Table
 
   build-depends:
@@ -447,6 +449,7 @@ library facts-questions
     , containers
     , kategory:engine
     , kategory:shared
+    , optparse-applicative
     , text
 
 library facts-requirements

@@ -21,7 +21,6 @@ module App.Command (
     LaunchSite (..),
     Origin (..),
     defaultFlow,
-    Raise (..),
     Block (..),
     argvText,
     parseCommand,
@@ -132,7 +131,6 @@ import Engine.Run.Stored.Event (
  )
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
-import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Query (
     Group,
     Range (..),
@@ -162,15 +160,12 @@ import Facts.Questions.Api (
     Above (..),
     Asker (..),
     Asking (..),
-    Basis (..),
     Kind,
-    Proposal (..),
+    Proposal,
     Question (..),
-    Route (..),
-    answerCommand,
-    forwardCommand,
+    Raise,
+    Route,
     kindName,
-    replyWords,
  )
 import Facts.Questions.Api qualified as Ask
 import Facts.Questions.Api qualified as Event (QuestionEvent (..))
@@ -356,16 +351,13 @@ import Shared.Stored.Fuel (
     atFuel,
     choices,
     parseByName,
-    parseByNameAnyCase,
  )
 import Shared.Stored.Id (
     EventRef (..),
     RunId,
     SliceId,
     SpanId (..),
-    eventIdText,
     eventRefText,
-    parseEventId,
     parseEventRef,
     runIdText,
     sliceIdText,
@@ -601,10 +593,6 @@ the agent that spawned this subagent with no run of its own to link, on a PR
 of its own or a round as the user's.
 -}
 data Origin = FromUser Shape | FromParent Parent | FromCaller Shape
-    deriving stock (Eq, Show)
-
--- | A question kept at its kind, or raised to 'Ask.Security' first.
-data Raise = AsAsked | ToSecurity
     deriving stock (Eq, Show)
 
 -- | What @state render@ prints: each a block the skills paste.
@@ -893,58 +881,12 @@ commandInfo steps scope argv =
                     <*> optional flowOption
                     <*> optional
                         (textOption "role" fuelRoleChoices "whose Fuel rows (fuel only)")
-            , freeText "ask" "Ask a question: the run's, a worker's or a child's" $
-                askOf
-                    <$> textOption "kind" (choices kindName) "the question's kind"
-                    <*> optional
-                        (textOption "from" "<role|run>" "the worker or child run that asked it")
-                    <*> optional
-                        ( textOption
-                            "to"
-                            "user"
-                            "the run's own question, sent up at once: asked of the user, or handed back by a child"
-                        )
-                    <*> labelsOption
-                    <*> sentence "<question>"
-            , sub "rule" "Rule on a question: the answer, why and its cost" $
-                ( \qid strays answer why cost basis weight raise ->
-                    OnRun
-                        <$> ( RuleOn
-                                <$> oneWordEach qid strays
-                                <*> raising raise
-                                <*> ( Proposal
-                                        <$> oneLine answer
-                                        <*> oneLine why
-                                        <*> oneLine cost
-                                        <*> traverse basisOf basis
-                                        <*> pure weight
-                                    )
-                            )
-                )
-                    <$> textArgument "<qid>"
-                    -- The words past an option's one: an unquoted answer, why or cost, refused below.
-                    <*> many (Optparse.strArgument @Text (Optparse.metavar "" <> Optparse.internal))
-                    <*> textOption "answer" (slotName AnswerSlot) "the answer"
-                    <*> textOption "why" (slotName WhySlot) "why it is the answer"
-                    <*> textOption "cost" (slotName CostSlot) "what the answer costs"
-                    <*> optional
-                        ( textOption
-                            "basis"
-                            "<event-id>|obvious:<why>"
-                            "the event that answered it, or why it is obvious"
-                        )
-                    <*> Optparse.flag
-                        Routine
-                        Important
-                        ( Optparse.long "important"
-                            <> Optparse.help "listed first, bold in the PR body"
-                        )
-                    <*> optional raiseOption
+            , Optparse.command
+                "ask"
+                (fmap askCommand <$> Ask.askInfo (asker steps (agentRoles steps)))
+            , Optparse.command "rule" (fmap ruleCommand <$> Ask.ruleInfo)
             , Optparse.command "retry" (fmap retryCommand <$> Task.retryInfo)
-            , sub "forward" "Forward a question up, to the parent run or the user" $
-                (\qid raise -> OnRun . Forward qid <$> raising raise)
-                    <$> textArgument "<qid>"
-                    <*> optional raiseOption
+            , Optparse.command "forward" (fmap forwardedCommand <$> Ask.forwardInfo)
             , freeText "answer" "Record the answer to a question, or park it" $
                 answerArgs ((if relays argv then many else some) (textArgument "<answer>"))
             , freeText "stop" "Stop the run, with a reason and why" $
@@ -954,10 +896,7 @@ commandInfo steps scope argv =
                 )
                     <$> textArgument (choices reasonText)
                     <*> sentence "<why>"
-            , sub
-                "pending"
-                "List the questions awaiting an answer"
-                (pure (Right (OnRun Pending)))
+            , Optparse.command "pending" (fmap (OnRun Pending <$) Ask.pendingInfo)
             , sub "tasks" "Print the run's reviewers and each child run" (pure (Right Tasks))
             , sub
                 "await"
@@ -1509,44 +1448,9 @@ commandInfo steps scope argv =
         , "Never a secret in any row. Single quotes keep the words verbatim in the shell."
         ]
     anyRole = agentRoles steps <> map (.name) Role.roles
-    raiseOption = textOption "raise" "security" "raise the question to a Security one first"
-    raising = \case
-        Nothing -> Right AsAsked
-        Just "security" -> Right ToSecurity
-        Just other -> Left (usage ("--raise " <> other) "a question is only raised to security")
-    basisOf raw = case Text.stripPrefix "obvious:" raw of
-        Just why -> Obvious <$> oneLine (Text.strip why)
-        Nothing ->
-            AnsweredBy
-                <$> parsedOr
-                    ("--basis " <> raw)
-                    "an event id such as r7f2:12, or obvious:<why>"
-                    (parseEventId raw)
     above = \case
         "user" -> Right TheUser
         raw -> ParentRun <$> runId raw
-    askOf kind from to labels question = case (from, to) of
-        (Nothing, Nothing) -> own ByRow
-        (Nothing, Just "user") -> own ToUser
-        (Nothing, Just other) -> Left (usage ("--to " <> other) "a question is only sent to the user")
-        (Just _, Just _) ->
-            Left
-                ( usage
-                    "--to with --from"
-                    "only the run's own question is sent up at once; a worker's or a child's is triaged here"
-                )
-        (Just raw, Nothing) ->
-            OnRun
-                <$> ( AskFrom
-                        <$> kindOf kind
-                        <*> asker steps (agentRoles steps) raw
-                        <*> oneLine question
-                        <*> labels
-                    )
-      where
-        own route =
-            OnRun
-                <$> (AskOwn <$> kindOf kind <*> pure route <*> oneLine question <*> labels)
     answerArgs given =
         answerOf
             <$> textArgument "<qid>"
@@ -1603,16 +1507,18 @@ commandInfo steps scope argv =
         (AsPark, Nothing) -> OnRun . Park qid <$> oneLine words'
         (AsPark, Just _) ->
             Left (usage "--park with --by" "a park is the run's own: it names no one above")
-    oneWordEach qid = \case
-        [] -> Right qid
-        _ : _ ->
-            Left
-                ( Failure
-                    BadInput
-                    "--answer, --why and --cost"
-                    "each takes one word: quote a longer one"
-                    (pure ("state rule " <> qid <> " --answer \"<a>\" --why \"<w>\" --cost \"<c>\""))
-                )
+
+askCommand :: Ask.Asked -> Command
+askCommand =
+    OnRun . \case
+        Ask.OwnQuestion kind route text labels -> AskOwn kind route text labels
+        Ask.PutQuestion kind from text labels -> AskFrom kind from text labels
+
+ruleCommand :: Ask.Ruled -> Command
+ruleCommand (Ask.Ruled qid raise proposal) = OnRun (RuleOn qid raise proposal)
+
+forwardedCommand :: Ask.Raised -> Command
+forwardedCommand (Ask.Raised qid raise) = OnRun (Forward qid raise)
 
 epicCommand :: Task.EpicEdit -> Command
 epicCommand (Task.EpicEdit epic move) = OnRun (MoveEpic epic move)
@@ -1900,14 +1806,6 @@ untilOf raw =
         0 ->
             Left (usage ("--until " <> raw) "a seq is a line's number in the log, from 1")
         n -> Right (Until n)
-
--- | A kind in any case: the hand-back's @NEEDS_DECISION <Kind>@ alone is spelled exactly.
-kindOf :: Text -> Either Failure Kind
-kindOf raw =
-    parsedOr
-        ("no kind " <> raw)
-        ("one of " <> choices kindName)
-        (parseByNameAnyCase kindName raw)
 
 -- | A role of the family of one of these roles, as named: a family's member is its own role.
 knownRole :: Steps -> [AgentRole] -> Text -> Either Failure AgentRole
@@ -2293,7 +2191,7 @@ outsideRunTree ref caller open =
             <> eventRefText ref
         )
         ("no run of run " <> runIdText caller <> "'s tree has such a line")
-        (needCloses open)
+        (Ask.needCloses open)
 
 -- | Why the runs refuse a link of gap @dup@ to the gap @root@ names, with the fix.
 linkRefused :: EventRef -> EventRef -> GapCluster.LinkRefusal -> Failure
@@ -2432,68 +2330,15 @@ explain g strict fuel at = \case
                                     )
                             )
             )
-    AskedTwice qid ->
-        refused
-            (qidText qid)
-            "it was asked already"
-            (goOn `commented` "its answer is awaited")
-    NotPending qid -> refused (qidText qid) "no such question is pending" goOn
-    AlreadyForwarded qid ->
-        refused
-            (qidText qid)
-            "it was forwarded: only its answer is left"
-            (answerCommand qid)
-    NotForwarded qid ->
-        choose
-            (qidText qid)
-            "it was never forwarded: this run rules on it or forwards it"
-            (triage qid)
-    IsParked qid ->
-        refused
-            (qidText qid)
-            "it is parked: only its answer is left"
-            (answerCommand qid)
-    AnsweredOtherwise qid earlier ->
-        refused
-            ("another answer to " <> qidText qid)
-            ("it was answered already: " <> replyWords earlier)
-            (goOn `commented` "the first answer stands")
-    NotAllowed refusal -> case refusal of
-        Ask.MayNotRule qid _ kind ->
-            refused
-                ("a ruling on " <> kindName kind)
-                ("this run forwards a " <> kindName kind <> " question")
-                ( forwardCommand qid
-                    -- A refused ruling logs no raise, so the forward raises again; one asked as Security stays so.
-                    <> (if kind == Ask.Security then " --raise security" else "")
-                )
-        Ask.MustAnswer qid _ kind ->
-            refused
-                ("a forward of " <> kindName kind)
-                ("this run answers a " <> kindName kind <> " question itself")
-                (rule qid)
-        Ask.NeverAskedOf _ kind ->
-            refused (kindName kind) "such a question never reaches this run" goOn
-        Ask.NoBasis qid ->
-            refused
-                ("a ruling on " <> qidText qid)
-                "a Security ruling names its basis"
-                (basedRule qid)
-        Ask.ConfirmedRules qid kind ->
-            refused
-                ("a forward of " <> kindName kind <> " to the user")
-                "the plan is confirmed: this run rules on it, the user reviews the PR"
-                (rule qid)
-    NotAbove qid _ ->
-        refused
-            "the answer"
-            "only whoever started the run answers it"
-            (answerCommand qid `commented` "with no --by: whoever started the run answers")
-    UnknownBasis qid event ->
-        refused
-            "unknown_basis"
-            ("the basis " <> eventIdText event <> " names no line this run logged")
-            (basedRule qid)
+    AskedTwice qid -> question (Ask.AskedTwice qid)
+    NotPending qid -> question (Ask.NotPending qid)
+    AlreadyForwarded qid -> question (Ask.AlreadyForwarded qid)
+    NotForwarded qid -> question (Ask.NotForwarded qid)
+    IsParked qid -> question (Ask.IsParked qid)
+    AnsweredOtherwise qid earlier -> question (Ask.AnsweredOtherwise qid earlier)
+    NotAllowed refusal -> question (Ask.NotAllowed refusal)
+    NotAbove qid who -> question (Ask.NotAbove qid who)
+    UnknownBasis qid event -> question (Ask.UnknownBasis qid event)
     FanRefused refusal -> Task.explainTask fuel (fanState <$> State.fanAt at) refusal
     SliceRefused refusal -> Task.explainSlice refusal
     NoSlice -> Task.noSlice
@@ -2647,11 +2492,7 @@ explain g strict fuel at = \case
                 <> instructionKindText kind
                 <> " "
                 <> slot TextSlot
-    NoOpenNeed n open ->
-        choose
-            ("need " <> tshow n)
-            "the run logged no open need at this seq: none, or one done already"
-            (needCloses open)
+    NoOpenNeed n open -> Ask.explainQuestion open (Ask.NoOpenNeed n)
     UnknownItem run n takes -> case takes of
         NotesAndArtifacts ->
             refused
@@ -2682,6 +2523,7 @@ explain g strict fuel at = \case
                 )
                 `commented` "it lists the run's notes and artifacts, each by its seq and tier"
   where
+    question = Ask.explainQuestion []
     records = atPlace $ \place ->
         [ recordFix event
         | (event, edge) <- shownEdges g place
@@ -2699,26 +2541,6 @@ explain g strict fuel at = \case
     -- A state's own name, or its name in a scope.
     namesState name state = state == name || ("/" <> name) `Text.isSuffixOf` state
     fanState scoped = stateNameText (qualify scoped.scope (namedState scoped.fan))
-    rule qid =
-        Text.unwords
-            [ "state rule"
-            , qidText qid
-            , "--answer"
-            , slot AnswerSlot
-            , "--why"
-            , slot WhySlot
-            , "--cost"
-            , slot CostSlot
-            ]
-    triage qid =
-        (rule qid `commented` "to rule on it here")
-            :| [forwardCommand qid `commented` "to send it up"]
-    basedRule qid =
-        rule qid
-            <> " --basis \"obvious:"
-            <> slotName WhySlot
-            <> "\""
-                `commented` "or --basis with the id of the line that answered it"
     requirementIds = Text.unwords . map Requirement.requirementIdText . toList
     {- One group of every live requirement is a partition within any cap: the
     plan step records it, so a run elsewhere is moved there first. -}
@@ -2812,13 +2634,6 @@ decideFlag = \case
 recordPlan :: [Text] -> EventName -> Text
 recordPlan groups event =
     Text.unwords (["state record", eventText event, slot TierSlot] <> groups)
-
--- | The close of each open need, @run:seq@ named.
-needCloses :: [EventRef] -> NonEmpty Text
-needCloses open =
-    orNext
-        "the run has no open need"
-        ["state record user_needed " <> eventRefText ref <> " --done" | ref <- open]
 
 -- | The gap command that changes the gap of this @run:seq@ so.
 gapChangeLine :: EventRef -> GapChange -> Text

@@ -28,7 +28,6 @@ import App.Command (
     Location (..),
     NextFormat (..),
     Origin (..),
-    Raise (..),
     Review (..),
     RunCommand (..),
     Until (..),
@@ -265,6 +264,7 @@ import Facts.Questions.Api (
     Proposal (..),
     Question (..),
     QuestionEvent (..),
+    Raise (..),
     Waits (..),
     kindName,
  )

@@ -77,6 +77,20 @@ module Facts.Questions.Api (
     forTriage,
     forwardedAsking,
     fromAbove,
+
+    -- * Commands
+    Asked (..),
+    Raise (..),
+    Raised (..),
+    Ruled (..),
+    askInfo,
+    forwardInfo,
+    pendingInfo,
+    ruleInfo,
+
+    -- * Refusals
+    explainQuestion,
+    needCloses,
 ) where
 
 import Facts.Questions.Data.Derived.Pending (Pending (..), Waits (..))
@@ -139,6 +153,16 @@ import Facts.Questions.View.Asked (
     pendingLine,
     questionHead,
  )
+import Facts.Questions.View.Command (
+    Asked (..),
+    Raise (..),
+    Raised (..),
+    Ruled (..),
+    askInfo,
+    forwardInfo,
+    pendingInfo,
+    ruleInfo,
+ )
 import Facts.Questions.View.Lines (
     answerCommand,
     byWeight,
@@ -151,3 +175,4 @@ import Facts.Questions.View.Lines (
     rulingLine,
  )
 import Facts.Questions.View.Proof (proofSourceText)
+import Facts.Questions.View.Refusal (explainQuestion, needCloses)
