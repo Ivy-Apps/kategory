@@ -31,7 +31,8 @@ spec = describe "Shared.Effects.Console" $ do
             written `shouldBe` 10
 
     it "tells a stdout that is a pipe from one that is a file" $ do
-        piped <- bracket createPipe (\(from, to) -> hClose from *> hClose to) (kindTo . snd)
+        piped <-
+            bracket createPipe (\(from, to) -> hClose from *> hClose to) (kindTo . snd)
         filed <- withSystemTempFile "stdout" (const kindTo)
 
         (piped, filed) `shouldBe` (Fifo, NotFifo)
