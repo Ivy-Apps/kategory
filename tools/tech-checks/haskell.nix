@@ -1,10 +1,12 @@
-# The repo's Haskell packages: the kernel in kernel/ and olog in
-# apps/olog. Their checks and runners come from tools/haskell.
+# The repo's Haskell packages: the kernel in kernel/, olog in apps/olog and
+# same-kernel in apps/same-kernel. Their checks and runners come from
+# tools/haskell.
 {
   pkgs,
   kernelDev,
   ologDev,
-  # The search over both packages' dependencies (tools/haskell).
+  sameKernelDev,
+  # The search over the kernel's and olog's dependencies (tools/haskell).
   hoogle,
 }:
 let
@@ -38,6 +40,8 @@ in
 # build the checks by that prefix.
 checksOf "haskell" kernelDev
 // checksOf "haskell-olog" ologDev
+# Its e2e specs run bubblewrap, which is Linux only.
+// pkgs.lib.optionalAttrs pkgs.stdenv.isLinux (checksOf "haskell-same-kernel" sameKernelDev)
 // {
   # It finds by type and by name with no network, which the sandbox lacks.
   # hspec documents `shouldBe` only in its dependency hspec-expectations.

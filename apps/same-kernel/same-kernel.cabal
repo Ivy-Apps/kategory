@@ -1,0 +1,85 @@
+cabal-version: 3.4
+name:          same-kernel
+version:       0.1.0
+synopsis:      Prove that two builds of the state kernel behave alike
+build-type:    Simple
+
+-- olog's shared-properties (apps/olog/olog.cabal).
+common shared-properties
+  default-language:   GHC2024
+  ghc-options:
+    -Wall -Werror -Wunused-packages -Wmissing-deriving-strategies
+    -Wprepositive-qualified-module -Wmissing-export-lists -Widentities
+    -Wincomplete-record-selectors
+
+  default-extensions:
+    DerivingStrategies
+    DuplicateRecordFields
+    LambdaCase
+    NoFieldSelectors
+    OverloadedRecordDot
+    OverloadedStrings
+
+  build-depends:      base >=4.18 && <5
+
+library
+  import:          shared-properties
+  hs-source-dirs:  src
+  exposed-modules:
+    SameKernel.Fixture
+    SameKernel.Sandbox
+
+  build-depends:
+    , aeson
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , process
+    , temporary
+    , text
+    , time
+
+executable same-kernel
+  import:         shared-properties
+  hs-source-dirs: app
+  main-is:        Main.hs
+
+-- The unit and property specs. Its Main exports `spec` for the quick runners.
+test-suite same-kernel-test
+  import:             shared-properties
+  type:               exitcode-stdio-1.0
+  ghc-options:        -threaded -with-rtsopts=-N
+  build-tool-depends: hspec-discover:hspec-discover
+  hs-source-dirs:     test
+  main-is:            Main.hs
+  other-modules:
+    SameKernel.FixtureSpec
+    Specs
+
+  build-depends:
+    , directory
+    , filepath
+    , hspec
+    , same-kernel
+    , temporary
+
+-- The specs that run a real `state` in the case sandbox. Threaded: the time
+-- limit of a case interrupts a wait for its process.
+test-suite same-kernel-e2e
+  import:             shared-properties
+  type:               exitcode-stdio-1.0
+  ghc-options:        -threaded -with-rtsopts=-N
+  build-tool-depends: hspec-discover:hspec-discover
+  hs-source-dirs:     e2e
+  main-is:            Main.hs
+  other-modules:      SandboxSpec
+  build-depends:
+    , bytestring
+    , containers
+    , directory
+    , filepath
+    , hspec
+    , same-kernel
+    , temporary
+    , time
