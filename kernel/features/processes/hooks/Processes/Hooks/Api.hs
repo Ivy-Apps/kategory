@@ -1,5 +1,5 @@
 {- | The door of the hooks: what a hook call says, what it asks the kernel to do,
-the binding that ties a session to its run, and the reply.
+the binding that ties a session to its run, the reply, and the listener's port.
 -}
 module Processes.Hooks.Api (
     -- * Hook
@@ -80,6 +80,7 @@ module Processes.Hooks.Api (
     sliceSentSource,
     sliceStoppedSource,
     selfResumeSource,
+    plannedSource,
     observedSource,
     observedInputSources,
     archivedInput,
@@ -100,8 +101,17 @@ module Processes.Hooks.Api (
     toldOf,
     encodeReply,
 
+    -- * Answer
+    Answer (..),
+    answerText,
+    mapSaid,
+
+    -- * What the hooks record, as text
+    hookLines,
+
     -- * Binding
     renderBinding,
+    runLines,
     bindingIn,
     Slot,
     slotOf,
@@ -125,23 +135,104 @@ module Processes.Hooks.Api (
     ledFile,
     goalFile,
     modelFile,
+
+    -- * Listener port
+    Port,
+    portText,
+    defaultPort,
+    parsePort,
+    portRangeText,
+
+    -- * Commands
+    hookInfo,
+    listenerInfo,
+
+    -- * What a hook told
+    HookSpawn (..),
+    GrownContext (..),
+    HookHandback (..),
+
+    -- * What a spawn asks and logs
+    spawnCallOf,
+    verifierUnbriefed,
+    reviewerSlot,
+    reviewerUnplanned,
+    reviewerSpent,
+    spanStarted,
+    spanIn,
+
+    -- * A slice's worker sent or stopped
+    sliceSent,
+    sliceHalted,
+
+    -- * A stop and its hand-back
+    HandbackSpan (..),
+    spanEnd,
+    handbackAsked,
+    stopTold,
+
+    -- * Spans bound to others
+    boundToOthers,
 ) where
 
+import Processes.Hooks.Data.Derived.Call (
+    Agent (..),
+    Call (..),
+    Caller (..),
+    Earlier (..),
+    Opened (..),
+    Origin (..),
+    ToolCallId,
+ )
+import Processes.Hooks.Data.Derived.Event (
+    HookEvent (..),
+    Requests (..),
+    callOf,
+ )
+import Processes.Hooks.Data.Derived.HookName (
+    HookName (..),
+    hookName,
+    hookPurpose,
+ )
+import Processes.Hooks.Data.Derived.Job (
+    Begin (..),
+    Bind (..),
+    Called (..),
+    End (..),
+    Gate (..),
+    GrownContext (..),
+    HookHandback (..),
+    HookSpawn (..),
+    Job (..),
+    LeadSkill (..),
+    Send (..),
+    Spawn (..),
+    Typed (..),
+    Want (..),
+ )
+import Processes.Hooks.Data.Derived.Port (
+    Port,
+    defaultPort,
+    parsePort,
+    portRangeText,
+    portText,
+ )
 import Processes.Hooks.Logic.Binding (
     Lookup (..),
     Slot,
     SpanLink (..),
     bindingFile,
     bindingIn,
+    boundToOthers,
     goalFile,
+    keyOf,
     leadFile,
     ledFile,
     modelFile,
-    modelIn,
     renderBinding,
-    renderModel,
     renderSpanLink,
     resolve,
+    runLines,
     sessionDir,
     slotOf,
     slottedAgents,
@@ -151,74 +242,59 @@ import Processes.Hooks.Logic.Binding (
     stopFile,
     storeRoot,
  )
-import Processes.Hooks.Logic.Hook (
-    Agent (..),
-    Begin (..),
-    Bind (..),
-    Call (..),
-    Called (..),
-    Caller (..),
+import Processes.Hooks.Logic.Handback (
     Delivery (..),
-    Earlier (..),
-    End (..),
-    Gate (..),
+    HandbackSpan (..),
     HandbackVerdict (..),
-    HookEvent (..),
-    HookName (..),
-    Job (..),
-    LeadSkill (..),
-    Opened (..),
-    Origin (..),
+    delivery,
+    followedAt,
+    handbackAsked,
+    handbackVerdict,
+    spanEnd,
+    stopTold,
+    wantRun,
+ )
+import Processes.Hooks.Logic.Hook (wants)
+import Processes.Hooks.Logic.LeadSkill (
+    flowSkill,
+    leadSkill,
+    leadSkillName,
+    resumePrompt,
+    typedOf,
+ )
+import Processes.Hooks.Logic.Role (
+    runsNoStep,
+    spawnedBegin,
+ )
+import Processes.Hooks.Logic.Session (
+    atWork,
+    awaitsTakeOver,
+    drainOf,
+    initSession,
+    restartOf,
+    sessionOf,
+    silent,
+ )
+import Processes.Hooks.Logic.Slice (sliceHalted, sliceSent)
+import Processes.Hooks.Logic.Source (
     ParentChild (..),
-    Reply (..),
-    Requests (..),
-    Send (..),
-    Spawn (..),
-    ToolCallId,
-    Typed (..),
-    Want (..),
-    aboutKnown,
-    aboutRun,
     agentEndedSource,
     agentReturnedSource,
     answeredDownSource,
     archivedInput,
-    atWork,
-    awaitsTakeOver,
-    callOf,
     chiefSentSource,
     childReopenedSource,
     childSpawnedSource,
-    delivery,
-    drainOf,
-    encodeReply,
-    flowSkill,
-    followedAt,
     goneSource,
     handbackRefusedSource,
-    handbackVerdict,
     handedUpSources,
-    hookName,
-    hookPurpose,
     hookSources,
-    initSession,
-    keyOf,
-    leadSkill,
-    leadSkillName,
     loggedAlready,
     observedInputSources,
     observedSource,
-    offAdvice,
-    opensChild,
     parkedDownSource,
-    parseHookEvent,
-    replyOf,
-    restartOf,
-    resumePrompt,
-    runsNoStep,
+    plannedSource,
     selfResumeSource,
-    sessionOf,
-    silent,
     sliceSentSource,
     sliceStoppedSource,
     spanBoundSource,
@@ -226,12 +302,32 @@ import Processes.Hooks.Logic.Hook (
     spanEndedSource,
     spanOfCall,
     spanReplacedSource,
-    spanStartOf,
     spanStartedSource,
+ )
+import Processes.Hooks.Logic.Spawn (
+    offAdvice,
+    opensChild,
+    reviewerSlot,
+    reviewerSpent,
+    reviewerUnplanned,
+    spanIn,
+    spanStartOf,
+    spanStarted,
+    spawnCallOf,
     spawnedAt,
-    spawnedBegin,
+    verifierUnbriefed,
+ )
+import Processes.Hooks.View.Command (hookInfo, listenerInfo)
+import Processes.Hooks.View.Event (modelIn, parseHookEvent, renderModel)
+import Processes.Hooks.View.Recorded (hookLines)
+import Processes.Hooks.View.Reply (
+    Answer (..),
+    Reply (..),
+    aboutKnown,
+    aboutRun,
+    answerText,
+    encodeReply,
+    mapSaid,
+    replyOf,
     toldOf,
-    typedOf,
-    wantRun,
-    wants,
  )

@@ -12,7 +12,7 @@ import App.Command (
     hatchOf,
     refusalCode,
  )
-import App.Record (Recording (Plain), ownersDone, reviewPlanDone)
+import App.Record (Recording (Plain))
 import App.Route (stateCommands)
 import App.Testlib.Continues (continues)
 import App.Testlib.SlotFill (fill)
@@ -93,9 +93,9 @@ import Processes.RoadmapCommands.Api qualified as Roadmap (
     InputRefusal (..),
     TakeStop (..),
  )
-import Run.Commands (slotName)
+import Processes.Steps.Api qualified as Steps
+import Run.Commands (ownersDone, reviewPlanDone)
 import Run.Event (Event (OfReview))
-import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
 import Run.State (Break (..), Refusal (..), Retierable (..), RunState (..))
 import Run.Strictness (Hatch (..), Strictness (..))
@@ -103,6 +103,7 @@ import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (flowGraph, g, loadSteps, runAt)
 import Shared.Console (Failure (..))
+import Shared.FixLine (slotName)
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (FlowName (ReviewFlow))
@@ -165,12 +166,18 @@ spec = do
 
         it "gives a wrapped refusal its inner code" $
             map
-                (refusalCode . FoldRefused)
+                (refusalCode . StepRefused . Steps.ByFold)
                 [NotAllowed (Ask.NoBasis ids.qid), childRefused (Work.AtWork ids.task)]
                 `shouldBe` [RefusalCode "no_basis", RefusalCode "at_work"]
 
         it "names a void that breaks the log void_breaks, whatever it breaks" $
-            (refusalCode . FoldRefused . VoidBreaks 3 . BreaksAt 4 . childGraphRefused)
+            ( refusalCode
+                . StepRefused
+                . Steps.ByFold
+                . VoidBreaks 3
+                . BreaksAt 4
+                . childGraphRefused
+            )
                 (Work.Unknown ids.task)
                 `shouldBe` RefusalCode "void_breaks"
 
@@ -198,7 +205,7 @@ spec = do
                         )
                 -- The fix drops the missing port, giving back the shard as drawn.
                 let refused =
-                        FoldRefused . ReviewRefused $
+                        StepRefused . Steps.ByFold . ReviewRefused $
                             Log.PortsMissing shard {Log.ports = shard.ports <> [missing]} (missing :| [])
                 [ event
                   | fix <- toList (fixesOf refused)
@@ -275,23 +282,23 @@ a task's or a roadmap's, which a review run has none of.
 -}
 reachableWhenStrict :: CommandRefusal -> Bool
 reachableWhenStrict = \case
-    FoldRefused refusal -> foldReachableWhenStrict refusal
+    StepRefused (Steps.ByFold refusal) -> foldReachableWhenStrict refusal
     FileUnreadable {} -> True
     UnknownEvent {} -> True
     OutsideRunTree {} -> True
     SqlRefused {} -> True
-    ReReviewLeft {} -> True
-    FixSliceRefused {} -> False
-    SliceJobFixed {} -> False
-    ReviewersPastCap {} -> True
-    NoRequirement -> True
-    UnownedCauses {} -> True
-    ShardOutsidePlan -> True
-    OwnerOutsidePlan -> True
+    StepRefused (Steps.ReReviewLeft {}) -> True
+    StepRefused (Steps.FixSliceRefused {}) -> False
+    StepRefused (Steps.SliceJobFixed {}) -> False
+    StepRefused (Steps.ReviewersPastCap {}) -> True
+    StepRefused Steps.NoRequirement -> True
+    StepRefused (Steps.UnownedCauses {}) -> True
+    StepRefused Steps.ShardOutsidePlan -> True
+    StepRefused Steps.OwnerOutsidePlan -> True
     StrictHatch {} -> True
-    UnreadyResearch {} -> True
-    ResearchSpent {} -> True
-    TriageRefused {} -> True
+    StepRefused (Steps.UnreadyResearch {}) -> True
+    StepRefused (Steps.ResearchSpent {}) -> True
+    StepRefused (Steps.TriageRefused {}) -> True
     LinkRefused {} -> True
     RoadmapInputRefused {} -> False
     RoadmapEditRefused {} -> False
@@ -356,8 +363,8 @@ problemsAt :: Steps -> OpenGraph -> Node -> Refusal -> [(Text, Text, Text)]
 problemsAt steps graph at refusal =
     linesProblems
         steps
-        (FoldRefused refusal)
-        (explainRefusal graph Lenient Balanced at (FoldRefused refusal)).fixes
+        (StepRefused (Steps.ByFold refusal))
+        (explainRefusal graph Lenient Balanced at (StepRefused (Steps.ByFold refusal))).fixes
 
 linesProblems ::
     Steps -> CommandRefusal -> NonEmpty Text -> [(Text, Text, Text)]
@@ -502,7 +509,10 @@ samplesWith given =
 
 -- | The refusals that share a code with a constructor sample: a pr-review's @owners.done@ with a cause unowned.
 ownersVariants :: [CommandRefusal]
-ownersVariants = [UnownedCauses ownersDone (Cause.NoOwner (causeId 2) :| []) []]
+ownersVariants =
+    [ StepRefused $
+        Steps.UnownedCauses ownersDone (Cause.NoOwner (causeId 2) :| []) []
+    ]
 
 {- | The refusals that share a code with a constructor sample: a roadmap's of
 another shape, and those of a take, whose fixes name the run it takes from.
@@ -510,7 +520,7 @@ another shape, and those of a take, whose fixes name the run it takes from.
 roadmapVariants :: Ids -> [CommandRefusal]
 roadmapVariants given =
     map
-        (FoldRefused . RoadmapRefused)
+        (StepRefused . Steps.ByFold . RoadmapRefused)
         [ Roadmap.ItemGraph (Work.Cycle (pure Roadmap.lower))
         , Roadmap.NoUserStep Roadmap.lower Nothing
         ]
@@ -528,11 +538,17 @@ hatchVariants = [StrictHatch hatch | hatch <- [minBound .. maxBound], hatch /= O
 
 -- | The refusals that share a code with a constructor sample: a child's agent at work is @at_work@.
 childVariants :: Ids -> [CommandRefusal]
-childVariants given = [FoldRefused . childRefused $ Work.ChildAtWork given.task given.run]
+childVariants given =
+    [ StepRefused . Steps.ByFold . childRefused $
+        Work.ChildAtWork given.task given.run
+    ]
 
 -- | The refusals that share a code with a constructor sample: a gap's source on a seq that is no gap is @unknown_gap@.
 sourceVariants :: Ids -> [CommandRefusal]
-sourceVariants given = [FoldRefused (UnknownGap 5 (Gap.Sources Gap.Code) [EventRef given.run 4])]
+sourceVariants given =
+    [ StepRefused . Steps.ByFold $
+        UnknownGap 5 (Gap.Sources Gap.Code) [EventRef given.run 4]
+    ]
 
 {- | One refusal per constructor, in declaration order, but a fan-out's in
 the order the golden first listed them, each new one after them. A constructor added
@@ -541,7 +557,7 @@ without a sample here goes unchecked for a distinct code: the no-@_@ case of
 -}
 constructorSamples :: Ids -> [CommandRefusal]
 constructorSamples given =
-    map FoldRefused folds
+    map (StepRefused . Steps.ByFold) folds
         <> [ FileUnreadable (absolutePath "/work/gone.md")
            , UnknownEvent (EventRef given.run 9)
            , OutsideRunTree
@@ -551,32 +567,37 @@ constructorSamples given =
            , SqlRefused SqlNotReadOnly
            , SqlRefused SqlNotOneStatement
            , SqlRefused (SqlError "no such table: nope")
-           , ReReviewLeft (requirementId 2 :| [])
-           , NoRequirement
-           , ReviewersPastCap (Reviewer.PastCap 9 8) 1
-           , UnownedCauses
-                reviewPlanDone
-                ( Cause.NoOwner (causeId 2)
-                    :| [ Cause.NotPlanted
-                            (causeId 4)
-                            (Cause.LaneSlot BlockersLane (Planned (shardId "api")))
-                       ]
-                )
-                [
-                    ( Slot (LaneId BlockersLane) (Planned (shardId "ui"))
-                    , Just (shardId "ui" :| [])
+           , StepRefused . Steps.ReReviewLeft $ requirementId 2 :| []
+           , StepRefused Steps.NoRequirement
+           , StepRefused $ Steps.ReviewersPastCap (Reviewer.PastCap 9 8) 1
+           , StepRefused $
+                Steps.UnownedCauses
+                    reviewPlanDone
+                    ( Cause.NoOwner (causeId 2)
+                        :| [ Cause.NotPlanted
+                                (causeId 4)
+                                (Cause.LaneSlot BlockersLane (Planned (shardId "api")))
+                           ]
                     )
-                ]
-           , ShardOutsidePlan
-           , OwnerOutsidePlan
+                    [
+                        ( Slot (LaneId BlockersLane) (Planned (shardId "ui"))
+                        , Just (shardId "ui" :| [])
+                        )
+                    ]
+           , StepRefused Steps.ShardOutsidePlan
+           , StepRefused Steps.OwnerOutsidePlan
            , StrictHatch Override
-           , UnreadyResearch (Name "risk")
-           , ResearchSpent 4
-           , TriageRefused (Log.NoLiveRequirement (OnFinding finding2) (requirementId 9))
-           , TriageRefused (Log.DuplicateNotKept (OnFinding finding2) finding1)
-           , TriageRefused (Log.NotInDiff finding2 (InFile (Review.path "src/Api.hs")))
-           , TriageRefused (Log.NoFileAtHead (OnConcern concern) (Review.path "src/Gone.hs"))
-           , TriageRefused $
+           , StepRefused . Steps.UnreadyResearch $ Name "risk"
+           , StepRefused . Steps.ResearchSpent $ 4
+           , StepRefused . Steps.TriageRefused $
+                Log.NoLiveRequirement (OnFinding finding2) (requirementId 9)
+           , StepRefused . Steps.TriageRefused $
+                Log.DuplicateNotKept (OnFinding finding2) finding1
+           , StepRefused . Steps.TriageRefused $
+                Log.NotInDiff finding2 (InFile (Review.path "src/Api.hs"))
+           , StepRefused . Steps.TriageRefused $
+                Log.NoFileAtHead (OnConcern concern) (Review.path "src/Gone.hs")
+           , StepRefused . Steps.TriageRefused $
                 Log.PastFileEnd
                     (OnFinding finding2)
                     (Review.path "src/Api.hs")
@@ -594,9 +615,10 @@ constructorSamples given =
            , unsliced
                 [(slice, row "F1" :| []), (other, row "F2" :| [])]
                 (Requirement.TooManyGroups 2 1)
-           , FixSliceRefused (Fold.FixSlicesLive (slice :| [other]))
-           , SliceJobFixed
-                (Slice.Slice slice [] (titled "Fix it") (Slice.Fixes (row "F1" :| [unmet 2])))
+           , StepRefused . Steps.FixSliceRefused $ Steps.FixSlicesLive (slice :| [other])
+           , StepRefused $
+                Steps.SliceJobFixed
+                    (Slice.Slice slice [] (titled "Fix it") (Slice.Fixes (row "F1" :| [unmet 2])))
            , linkRefused GapCluster.UnknownRoot
            , linkRefused $
                 GapCluster.ClosedRoot (EventRef (runId "a1b2") 2) (Gap.Fixed (uri pull7))
@@ -621,7 +643,7 @@ constructorSamples given =
            , RoadmapTakeRefused run Roadmap.OwnRoadmap
            ]
   where
-    unsliced groups = FixSliceRefused . Fold.Unsliced groups
+    unsliced groups = StepRefused . Steps.FixSliceRefused . Steps.Unsliced groups
     briefNotStored =
         RoadmapInputRefused . Roadmap.BriefNotStored Roadmap.AddedItem (EventRef run 4)
     linkRefused = LinkRefused (EventRef run 5) (EventRef (runId "a1b2") 3)
@@ -807,7 +829,7 @@ constructorSamples given =
 reviewerVariants :: Ids -> [CommandRefusal]
 reviewerVariants given =
     map
-        (FoldRefused . ReviewerRefused . Reviewer.SpanRefused)
+        (StepRefused . Steps.ByFold . ReviewerRefused . Reviewer.SpanRefused)
         [ Work.Unsettled (given.reviewer :| [])
         , Work.Full 3
         , Work.Unstopped given.reviewer
@@ -823,12 +845,15 @@ reviewerVariants given =
 -- | The refusals that name what is open, with none open.
 noneOpen :: Ids -> [CommandRefusal]
 noneOpen given =
-    [ FoldRefused (UnknownGap 5 (Gap.Moves . Gap.Propose $ uri pull7) [])
-    , FoldRefused (NoActiveInstruction 7 GoalInstruction [])
-    , FoldRefused (NoActiveInstruction 7 AutonomousInstruction [3])
-    , FoldRefused (NoOpenNeed 8 [])
+    [ StepRefused . Steps.ByFold $
+        UnknownGap 5 (Gap.Moves . Gap.Propose $ uri pull7) []
+    , StepRefused . Steps.ByFold $ NoActiveInstruction 7 GoalInstruction []
+    , StepRefused . Steps.ByFold $
+        NoActiveInstruction 7 AutonomousInstruction [3]
+    , StepRefused . Steps.ByFold $ NoOpenNeed 8 []
     , OutsideRunTree (EventRef given.run 10) (runId "a1b2") []
-    , FoldRefused (Ungroupable [] (Requirement.NotLive (requirement :| [])))
+    , StepRefused . Steps.ByFold $
+        Ungroupable [] (Requirement.NotLive (requirement :| []))
     ]
 
 -- | The fold's refusal of a task's child run.

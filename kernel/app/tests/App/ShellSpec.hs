@@ -1,7 +1,8 @@
 module App.ShellSpec (spec) where
 
 import App.Command (Command (OnRun), RunCommand (Record), parseCommand)
-import App.Shell (recordedEvent, storeDurability)
+import App.Shell.PlanOf (recordedEvent)
+import App.Shell.Program (storeDurability)
 import Data.Containers.ListUtils (nubOrd)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set

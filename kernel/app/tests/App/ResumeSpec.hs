@@ -1,7 +1,8 @@
 -- | @state resume@ over the doubles: the packet a fresh agent takes a run up from.
 module App.ResumeSpec (spec) where
 
-import App.Resume (itemLoad, loadedItems)
+import App.Command (pathWord)
+import App.Resume (loadedItems)
 import App.Testlib.World (
     Act (..),
     Ran (..),
@@ -78,6 +79,7 @@ import Processes.Handover.Api (
     Item (..),
     ItemRef (..),
     Span (..),
+    itemLoad,
  )
 import Processes.Handover.Api qualified as Packet
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
@@ -131,7 +133,8 @@ loadedSpec = describe "loadedItems" $ do
         loaded (CalledShell "cd /w && state artifact show r7f2:3 | head")
             `shouldBe` [planItem]
     it "maps the very query the packet printed for a note to its note" $
-        loaded (CalledShell (itemLoad Spelled.run noteItem.ref)) `shouldBe` [noteItem]
+        loaded (CalledShell (itemLoad pathWord Spelled.run noteItem.ref))
+            `shouldBe` [noteItem]
     it "maps a query written any other way to nothing" $
         loaded (CalledShell "state sql \"select text from notes where id = 2\"")
             `shouldBe` []
@@ -161,7 +164,7 @@ loadCall item = case (item.ref, Text.isPrefixOf "state " printed) of
     (FileItem _ file, False) -> CalledRead file.ref.path
     _ -> CalledShell printed
   where
-    printed = itemLoad Spelled.run item.ref
+    printed = itemLoad pathWord Spelled.run item.ref
 
 -- | Items of every kind at distinct seqs and paths, each at any tier.
 genItems :: Gen [Item]

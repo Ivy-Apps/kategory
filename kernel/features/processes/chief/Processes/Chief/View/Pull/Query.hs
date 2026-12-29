@@ -4,6 +4,7 @@
 module Processes.Chief.View.Pull.Query (
     parsePulls,
     parseItemPulls,
+    ReplyParser,
 
     -- * Shared with the reply about open PRs
     statusOutcome,
@@ -44,23 +45,23 @@ import Shared.Stored.StepArtifact (
     unknownCase,
  )
 
+-- | How a view reads GitHub's reply to its query, or why it does not read.
+type ReplyParser answer = Value -> Either String answer
+
 -- | The reply to the query for these PRs: one 'NotToldYet' fails it whole.
-parsePulls ::
-    NonEmpty Natural -> Value -> Either String (PullsReply PullAnswer)
+parsePulls :: NonEmpty Natural -> ReplyParser (PullsReply PullAnswer)
 parsePulls = parseWith $ \case
     NotToldYet -> fail "GitHub has not computed yet whether the PR merges"
     Known answer -> pure answer
 
 -- | The same reply, where a PR 'NotToldYet' leaves the others told.
-parseItemPulls ::
-    NonEmpty Natural -> Value -> Either String (PullsReply ItemAnswer)
+parseItemPulls :: NonEmpty Natural -> ReplyParser (PullsReply ItemAnswer)
 parseItemPulls = parseWith pure
 
 parseWith ::
     (ItemAnswer -> Parser answer) ->
     NonEmpty Natural ->
-    Value ->
-    Either String (PullsReply answer)
+    ReplyParser (PullsReply answer)
 parseWith accepted numbers value = do
     missing <- traverse notFound =<< optionalErrors [["repository"]] value
     flip parseEither value . withObject "reply" $ \reply ->

@@ -456,6 +456,10 @@ module Facts.Review.Api (
     verifierBriefPrefix,
     verifierKind,
 
+    -- * Brief
+    reviewerHead,
+    verifierHead,
+
     -- * Packet
     fencedCauses,
     gatheredText,
@@ -463,6 +467,16 @@ module Facts.Review.Api (
     readerSources,
     resumeMessage,
     verifierText,
+
+    -- * Plan
+    causesLines,
+    groupsCapLine,
+    reReviewScope,
+    reviewsLines,
+    seededLine,
+    shardsLines,
+    skepticBudgetLine,
+    triageLines,
 
     -- * Render
     FileComment (..),
@@ -484,6 +498,43 @@ module Facts.Review.Api (
     shortfallsOf,
     verdictOf,
     viewStage,
+
+    -- * Workers
+    atReviewersLine,
+    atVerifiersLine,
+
+    -- * Commands
+    ReviewersAsk (..),
+    attachNote,
+    causeInfo,
+    causeOwnerCommand,
+    causeSettledCommand,
+    concernDropFlag,
+    concernInfo,
+    concernRaiseCommand,
+    decisionOn,
+    decisionUsage,
+    groupOf,
+    noteOn,
+    reviewerInfo,
+    reviewersInfo,
+    settledDecision,
+    shardAddUsage,
+    shardDeferUsage,
+    shardDropCommand,
+    shardDropUsage,
+    shardInfo,
+    slotOf,
+
+    -- * Refusals
+    explainReview,
+    explainReviewer,
+
+    -- * The ruling on a verdict
+    Ruling (..),
+    rulingOf,
+    Quoted (..),
+    quoteRefusalIn,
 ) where
 
 import Facts.Review.Data.Derived.PostPlan (
@@ -739,6 +790,8 @@ import Facts.Review.Logic.Clamp (
 import Facts.Review.Logic.Conversation (render)
 import Facts.Review.Logic.Decide (
     LineAtHead (LineAtHead),
+    Quoted (..),
+    Ruling (..),
     TriageRefusal (..),
     VerifyRefusal (..),
     deferrable,
@@ -750,7 +803,9 @@ import Facts.Review.Logic.Decide (
     plannable,
     planting,
     quoteRefusal,
+    quoteRefusalIn,
     renderRefusal,
+    rulingOf,
     shardsFit,
     spent,
     triageRefusal,
@@ -910,6 +965,34 @@ import Facts.Review.Logic.Verifiers (
     verifierBriefPrefix,
     verifierKind,
  )
+import Facts.Review.View.Brief (reviewerHead, verifierHead)
+import Facts.Review.View.Command (
+    ReviewersAsk (..),
+    causeInfo,
+    concernInfo,
+    groupOf,
+    reviewerInfo,
+    reviewersInfo,
+    shardInfo,
+    slotOf,
+ )
+import Facts.Review.View.Decision (
+    attachNote,
+    decisionOn,
+    decisionUsage,
+    noteOn,
+    settledDecision,
+ )
+import Facts.Review.View.FixLines (
+    causeOwnerCommand,
+    causeSettledCommand,
+    concernDropFlag,
+    concernRaiseCommand,
+    shardAddUsage,
+    shardDeferUsage,
+    shardDropCommand,
+    shardDropUsage,
+ )
 import Facts.Review.View.Github (
     Earlier (finding, posted),
     FromPr (..),
@@ -936,12 +1019,23 @@ import Facts.Review.View.Packet (
     resumeMessage,
     verifierText,
  )
+import Facts.Review.View.Plan (
+    causesLines,
+    groupsCapLine,
+    reReviewScope,
+    reviewsLines,
+    seededLine,
+    shardsLines,
+    skepticBudgetLine,
+    triageLines,
+ )
 import Facts.Review.View.PostPlan (
     decodePostPlan,
     postPlanJson,
     postPlanPairs,
     reportVersion3,
  )
+import Facts.Review.View.Refusal (explainReview, explainReviewer)
 import Facts.Review.View.Render (
     FileComment (..),
     InlineComment (..),
@@ -957,3 +1051,4 @@ import Facts.Review.View.Render (
     verdictOf,
     viewStage,
  )
+import Facts.Review.View.Workers (atReviewersLine, atVerifiersLine)
