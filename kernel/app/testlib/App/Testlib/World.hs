@@ -100,6 +100,7 @@ module App.Testlib.World (
     inRunWith,
     byOthersAgent,
     byOthersSession,
+    bySession,
     handsOver,
     readied,
     readiedWith,
@@ -1308,9 +1309,13 @@ byOthersAgent world argv =
 
 -- | These calls at this worktree in session @s2@; later calls run at @/work@ in @s1@ again.
 byOthersSession :: IORef World -> FilePath -> IO a -> IO a
-byOthersSession world top calls = do
+byOthersSession world = bySession world "s2"
+
+-- | 'byOthersSession', in this session.
+bySession :: IORef World -> String -> FilePath -> IO a -> IO a
+bySession world session top calls = do
     atWorktree world top
-    exported world "STATE_SESSION" "s2"
+    exported world "STATE_SESSION" session
     done <- calls
     sessionExported world
     done <$ atWorktree world "/work"

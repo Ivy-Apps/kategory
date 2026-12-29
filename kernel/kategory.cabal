@@ -1601,6 +1601,7 @@ library app-tests
     App.Shell.ReviewRunSpec
     App.Shell.RoadmapDraftSpec
     App.Shell.RoadmapSpec
+    App.Shell.RoadmapStartRefusalSpec
     App.Shell.RoadmapStartSpec
     App.Shell.SelfResumeSpec
     App.Shell.SizesSpec
