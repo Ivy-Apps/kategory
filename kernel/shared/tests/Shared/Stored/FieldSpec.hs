@@ -5,8 +5,9 @@ import Data.Maybe (isNothing)
 import Data.Text qualified as Text
 import Data.Time (UTCTime (..), fromGregorian)
 import Hedgehog (forAll, tripping, (===))
+import Shared.Id (digestOf)
 import Shared.Stored.Field qualified as Field
-import Shared.Stored.Id (Digest (..), SessionId (..), digestOf)
+import Shared.Stored.Id (Digest (..), SessionId (..))
 import Shared.Stored.StepArtifact (Sha (..))
 import Shared.Testlib.IdGen (genRunId, genTime)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)

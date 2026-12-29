@@ -41,15 +41,6 @@ module Facts.Workgraph.Logic.Slice (
     revisionsIn,
     standing,
     handbackMissing,
-
-    -- * For task owners: import these from their home, then drop them here
-    kind,
-    SliceWork,
-    Merged (..),
-    Standing (..),
-    Sending (..),
-    Spent (..),
-    Count (..),
 ) where
 
 import Control.Monad (mfilter)
@@ -63,7 +54,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Read qualified as Text.Read
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Plan.Work (
     AsSpan (..),
     Attempt (..),
@@ -167,10 +158,6 @@ sliceKind =
         , releases = OnDone
         , seed = []
         }
-
--- | For task owners: 'sliceKind' under its old name.
-kind :: Kind AsSpan SliceId Slice Merged
-kind = sliceKind
 
 -- | A slice version's retries by Fuel: its workers sent after one failed or was stopped.
 retries :: PerFuel Natural

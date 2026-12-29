@@ -9,7 +9,7 @@ deferral hides no real mistake.
 @-dsuppress-module-prefixes@ has GHC print a name without its unit id and
 module, so a moved module changes no fragment below.
 -}
-module Engine.Graph.FlowSpec (spec) where
+module Run.Graph.FlowSpec (spec) where
 
 import Control.Exception (TypeError (..), evaluate, try)
 import Data.List (isInfixOf)
@@ -27,16 +27,15 @@ import Engine.Graph.Graph (graph)
 import Engine.Graph.Meter (AtCap (..))
 import Engine.Graph.Step (Leg (..), Outcome, Sing, outcomeEvent, packed)
 import Engine.Graph.Ty qualified as Ty
-import Facts.Delivery.Data.Stored.Step.Ship (Sing (..))
-import Facts.Planning.Data.Stored.Step.Gather (Sing (..))
-import Facts.Planning.Data.Stored.Step.Plan (Sing (..))
-import Facts.Review.Data.Stored.Step.Review (Outcome (..), Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Build (Sing (..))
-import Flows.Architect.Logic.Flow (architect)
-import Flows.Blocks.Logic.Block (gather)
+import Facts.Delivery.Api (Sing (..))
+import Facts.Planning.Api (Sing (..))
+import Facts.Review.Api (Outcome (..), Sing (..))
+import Facts.Workgraph.Api (Sing (..))
+import Flows.Architect.Api (architect)
+import Flows.Blocks.Api (gather)
 import Flows.Blocks.Testlib.Triage (Sing (..))
-import Flows.Engineer.Logic.Flow (engineer)
-import Flows.Tenx.Logic.Flow (tenX)
+import Flows.Engineer.Api (engineer)
+import Flows.Tenx.Api (tenX)
 import Run.Role (SomeFlow (..), flowOut)
 import Shared.Stored.Fuel (SkipWhen (..), always)
 import Shared.Stored.StepArtifact (Commit (..), Sha (..))

@@ -17,7 +17,7 @@ module Processes.Hooks.Data.Derived.Job (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Span (Model, Response)
 import Engine.Run.Stored.Span qualified as Event (Response (..))
 import Numeric.Natural (Natural)

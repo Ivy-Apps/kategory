@@ -2,7 +2,7 @@
 DDL, rebuilt whole and once when stale, replaced in each append to the rows
 a full rebuild makes, which are the rows the fold makes.
 -}
-module Engine.Store.Effects.Impl.ProjectionSpec (spec) where
+module App.Store.ProjectionSpec (spec) where
 
 import App.Projections qualified as Registry
 import App.Store.Context (
@@ -28,6 +28,14 @@ import App.Store.Runs (
     stepVisitInsert,
  )
 import App.Store.Spans (SpanEnd (..), SpanRow (..), spanInsert)
+import App.Testlib.Projected (Row, inserted, projectionRows)
+import App.Testlib.Store (
+    appended,
+    appendedAll,
+    opened,
+    raw,
+    shippedProjections,
+ )
 import Control.Exception (try)
 import Data.Either (isRight)
 import Data.Foldable (for_, toList, traverse_)
@@ -49,8 +57,8 @@ import Database.SQLite.Simple (
     query_,
  )
 import Database.SQLite.Simple qualified as SQLite
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Child (
     Child (..),
     Said (Ended),
@@ -91,41 +99,47 @@ import Engine.Store.Effects.Impl.Projection (insert)
 import Engine.Store.Open (OpenRefusal (StaleProjections))
 import Engine.Store.Projection (Projection (..), Projections (..))
 import Engine.Store.Table (Insert (..), Table (..), Value (..))
-import Facts.Feedback.Api (FeedbackEvent (FedBack))
-import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
-import Facts.Feedback.View.Table (FeedbackRow (..), feedbackInsert)
-import Facts.Gaps.Api (Evidence (..), Gap (..), Tracked (..))
+import Facts.Feedback.Api (
+    FeedbackEvent (FedBack),
+    FeedbackRow (..),
+    Sentiment (..),
+    feedbackInsert,
+ )
+import Facts.Gaps.Api (
+    Evidence (..),
+    Gap (..),
+    GapRow (..),
+    Tracked (..),
+    evidenceInserts,
+    gapInsert,
+ )
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Facts.Gaps.View.Table (GapRow (..), evidenceInserts, gapInsert)
 import Facts.Notes.Api (Stopgap (..), StopgapAt (..))
-import Facts.Notes.Api qualified as Event (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction qualified as Event (
+import Facts.Notes.Api qualified as Event (
     Instruction (..),
     InstructionKind (..),
+    NoteEvent (..),
  )
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Api (
-    QuestionEvent (Asked, Forwarded, QuestionParked, RuledOn, UserNeeded),
- )
-import Facts.Questions.Data.Derived.Pending (Waits (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (
     Above (..),
+    AnswerRow (..),
+    Asker (..),
+    Asking (..),
     Basis (..),
     Kind (..),
+    Need (..),
     Proposal (..),
     Question (..),
- )
-import Facts.Questions.View.Table (
-    AnswerRow (..),
+    QuestionEvent (Asked, Forwarded, QuestionParked, RuledOn, UserNeeded),
     QuestionRow (..),
     RulingBasis (..),
     RulingRow (..),
     Standing (..),
     UserNeedBlockRow (..),
     UserNeedRow (..),
+    Waits (..),
     answerInsert,
     questionInsert,
     rulingInsert,
@@ -133,6 +147,7 @@ import Facts.Questions.View.Table (
     userNeedInsert,
  )
 import Facts.Review.Api (
+    Lane (BlockersLane),
     ReviewEvent (
         FileReviewed,
         FindingRaised,
@@ -140,24 +155,40 @@ import Facts.Review.Api (
         ReviewGathered,
         ShardPlanned
     ),
+    ReviewerId (..),
+    fileReviewedInsert,
+    findingInsert,
  )
-import Facts.Review.Data.Stored.Finding qualified as Review
-import Facts.Review.Data.Stored.Raise qualified as Log (
+import Facts.Review.Api qualified as Log (
+    Diff (..),
+    Logged (..),
     Raise (..),
     RaisedIn (..),
- )
-import Facts.Review.Data.Stored.Reviewer (Lane (BlockersLane), ReviewerId (..))
-import Facts.Review.Data.Stored.Source qualified as Log (
-    Diff (..),
+    ShardRef (..),
     Source (..),
     SourceOrigin (..),
+    Triage (..),
  )
-import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Api qualified as Review
 import Facts.Review.Testlib.FindingGen qualified as FindingGen
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genSplitRef, plannedShard, splitPlan)
-import Facts.Review.View.Table (fileReviewedInsert, findingInsert)
 import Facts.Workgraph.Api (
+    BreakdownRow (..),
+    ChildRunRow (..),
+    EpicMove (..),
+    EpicRow (..),
+    HoldStatus (..),
+    MergedEpic (..),
+    OpenEpic (..),
+    Outcome (BreakdownDone),
+    Progress (..),
+    ReadyEpic (..),
+    SliceMove (SliceMerged),
+    TaskDependencyRow (..),
+    TaskHoldRow (..),
+    TaskRow (..),
+    TaskState (..),
     WorkgraphEvent (
         ActedOn,
         EpicMoved,
@@ -168,36 +199,18 @@ import Facts.Workgraph.Api (
         Spawned,
         TaskMoved
     ),
- )
-import Facts.Workgraph.Data.Stored.Codec (taskStateKind)
-import Facts.Workgraph.Data.Stored.EpicMove (EpicMove (..))
-import Facts.Workgraph.Data.Stored.Slice (SliceMove (SliceMerged))
-import Facts.Workgraph.Data.Stored.Step.Fan (Outcome (BreakdownDone), engineers)
-import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
-import Facts.Workgraph.Logic.Epic (
-    MergedEpic (..),
-    OpenEpic (..),
-    ReadyEpic (..),
-    stageName,
- )
-import Facts.Workgraph.Logic.Epic qualified as Epic
-import Facts.Workgraph.Testlib.SliceGen (sliceOf)
-import Facts.Workgraph.View.Table (
-    BreakdownRow (..),
-    ChildRunRow (..),
-    EpicRow (..),
-    HoldStatus (..),
-    Progress (..),
-    TaskDependencyRow (..),
-    TaskHoldRow (..),
-    TaskRow (..),
     breakdownInsert,
     childRunInsert,
+    engineers,
     epicInsert,
+    stageName,
     taskDependencyInsert,
     taskHoldInsert,
     taskInsert,
+    taskStateKind,
  )
+import Facts.Workgraph.Api qualified as Epic (Epic (..))
+import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -212,25 +225,15 @@ import Run.Event qualified as Event
 import Run.Fold qualified as Fold
 import Run.Role (graphOf)
 import Run.State (RunState (..))
+import Run.Testlib.ContextRun (asking, contextRun, fileRef, stopgapPool)
 import Run.Testlib.EventGen (answeredHere)
 import Run.Testlib.LogLines (fuelSet, line, lineOf, start, started)
-import Run.Testlib.Projected (Row, inserted, projectionRows)
 import Run.Testlib.RunGen (g, genAccepted, happyPath, toSlice)
 import Run.Testlib.SessionGen (handoverOf)
-import Run.Testlib.Store.Fixtures (
-    appended,
-    appendedAll,
-    asking,
-    contextRun,
-    fileRef,
-    opened,
-    raw,
-    shippedProjections,
-    stopgapPool,
- )
 import Shared.Stored.Artifact (Artifact (File), FileArtifact (..))
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Field qualified as Field
+import Shared.Stored.FilePath qualified as Review (Path)
 import Shared.Stored.FlowName (FlowName (TenXFlow), ReviewedFlow (..))
 import Shared.Stored.FlowName qualified as Event (LedFlow (..))
 import Shared.Stored.Fuel (Fuel (Balanced))
@@ -1380,19 +1383,19 @@ refusals =
         )
     ,
         ( "rulings_basis_kind_enum"
-        , with "basis_kind" "hunch" (rulingInsert (ruled NoBasis))
+        , with "basis_kind" "hunch" (rulingInsert (ruled Unbased))
         )
     ,
         ( "rulings_basis_event_run_id_only_event"
-        , with "basis_event_run_id" (runIdText run) (rulingInsert (ruled NoBasis))
+        , with "basis_event_run_id" (runIdText run) (rulingInsert (ruled Unbased))
         )
     ,
         ( "rulings_basis_event_seq_only_event"
-        , withValue "basis_event_seq" (SqlInteger 1) (rulingInsert (ruled NoBasis))
+        , withValue "basis_event_seq" (SqlInteger 1) (rulingInsert (ruled Unbased))
         )
     ,
         ( "rulings_basis_reason_iff_obvious"
-        , with "basis_reason" "plain" (rulingInsert (ruled NoBasis))
+        , with "basis_reason" "plain" (rulingInsert (ruled Unbased))
         )
     , ("answers_reply_kind_enum", with "reply_kind" "shrug" (answerInsert byUser))
     ,
@@ -1629,7 +1632,7 @@ epicRows =
     , EpicRow
         run
         (epicNamed "merged")
-        (Epic.Merged (MergedEpic repo branch (Url "u")))
+        (Epic.MergedInto (MergedEpic repo branch (Url "u")))
     ]
   where
     repo = Repo "o" "r"
@@ -1666,7 +1669,7 @@ questionRows =
            ]
         <> [ questionRow Pick Itself standing
            | standing <-
-                [Waiting ForAnswer, Waiting (ForLater (oneLine "later")), Ruled, Answered']
+                [Waiting ForAnswer, Waiting (ForLater (oneLine "later")), Ruled', Answered']
            ]
 
 -- | The run's question 1, of this kind, asker and standing.
@@ -1683,7 +1686,7 @@ rulingRows :: [RulingRow]
 rulingRows =
     [ RulingRow run 1 (oneLine "a") (oneLine "w") (oneLine "c") basis
     | basis <-
-        [ NoBasis
+        [ Unbased
         , OnEvent Nothing
         , OnEvent (Just (EventRef run 2))
         , ObviousFor (oneLine "plain")

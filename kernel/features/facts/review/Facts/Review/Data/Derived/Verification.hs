@@ -25,7 +25,7 @@ import Facts.Review.Data.Stored.Verification (
  )
 
 -- | Where a verifier group stands: still working, done, or never run as the cap was spent.
-data GroupStanding = Open | Settled | PastCap
+data GroupStanding = Open | GroupSettled | GroupPastCap
     deriving stock (Eq, Show, Enum, Bounded)
 
 -- | Whether a finding has a verdict, will get one, or never will, and why.

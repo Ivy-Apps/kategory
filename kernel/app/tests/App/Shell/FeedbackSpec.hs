@@ -6,8 +6,7 @@ module App.Shell.FeedbackSpec (spec) where
 import App.Testlib.World
 import Data.Foldable (for_)
 import Data.Text qualified as Text
-import Facts.Feedback.Api (FeedbackEvent (FedBack))
-import Facts.Feedback.Data.Stored.Feedback (Sentiment (..))
+import Facts.Feedback.Api (FeedbackEvent (FedBack), Sentiment (..))
 import Run.Event (Envelope (..), Event (OfFeedback))
 import Shared.Testlib.Spelled (titled)
 import Test.Hspec (Spec, before, describe, it, shouldBe)

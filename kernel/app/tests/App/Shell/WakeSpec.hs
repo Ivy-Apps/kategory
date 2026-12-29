@@ -9,10 +9,7 @@ import Data.Foldable (for_)
 import Data.IORef (modifyIORef')
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient)
-import Processes.Hooks.Data.Stored.Observation (
-    ErrorKind (..),
-    Observation (..),
- )
+import Processes.Hooks.Api (ErrorKind (..), Observation (..))
 import Run.Event (Event (Observed))
 import Shared.Stored.Id (Key (..))
 import Shared.Stored.Words (tshow)

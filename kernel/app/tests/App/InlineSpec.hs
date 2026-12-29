@@ -2,7 +2,7 @@
 'Scope' named after it. Its skill names its events bare, as in a run of
 its own; the run records them in the scope it sits in.
 -}
-module Run.InlineSpec (spec) where
+module App.InlineSpec (spec) where
 
 import App.Command (Command (OnRun), RunCommand (Record), parseCommand)
 import App.Next (
@@ -20,9 +20,10 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..), ScopePath, scopePath)
+import Engine.Graph.Flow (ScopePath, scopePath)
 import Engine.Graph.Graph (Node (..), OpenGraph)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work (Work (..))
 import Engine.Run.Stored.Child (Said (Finished))
 import Engine.Run.Stored.Event (EngineEvent (..))

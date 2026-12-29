@@ -25,6 +25,9 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Finding
 import Facts.Review.Api qualified as ReviewLog
 import Facts.Review.Api qualified as Verification
+import Processes.Handbacks.Data.Derived.Attempt qualified as Attempt (
+    Checked (..),
+ )
 import Processes.Handbacks.Logic.Attempt qualified as Attempt
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git

@@ -74,7 +74,8 @@ import Engine.Graph.Graph (
  )
 import Engine.Graph.Graph qualified as Graph
 import Engine.Graph.Path (awaitDone, landing, unrecorded)
-import Engine.Graph.Step (EventName (..), StateName (..), stateNameText)
+import Engine.Graph.Step (EventName (..))
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
 import Engine.Graph.Ty (NotSum, TyOf (..))
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
@@ -98,7 +99,7 @@ import Flows.Chief.Api (fleet)
 import Flows.Engineer.Api (engineer)
 import Flows.Review.Api (prReview)
 import Flows.Tenx.Api (tenX)
-import Flows.Upgrader.Logic.Flow (upgrader)
+import Flows.Upgrader.Api (upgrader)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

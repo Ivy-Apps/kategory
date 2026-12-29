@@ -1,18 +1,21 @@
 -- | A gap's events over a whole run's log: its status, and each refusal as the run words it.
-module Facts.Gaps.Data.Stored.GapSpec (spec) where
+module Run.GapSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, isNothing, listToMaybe)
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
-import Facts.Gaps.Data.Derived.State (
+import Facts.Gaps.Api (
+    Closure (..),
+    Gap (..),
     GapChange (..),
+    GapEvent (..),
+    GapMove (..),
+    GapSource (..),
     GapStatus (..),
     Tracked (..),
  )
-import Facts.Gaps.Data.Stored.Event (GapEvent (..))
-import Facts.Gaps.Data.Stored.Gap
 import Facts.Gaps.Testlib.GapGen (bareGap, genGap)
 import Facts.Gaps.Testlib.GapsGen (
     genClosure,

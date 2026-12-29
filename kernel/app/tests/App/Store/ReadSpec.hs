@@ -2,10 +2,10 @@
 and each fixed report, through the log's own interpreter on SQLite in a
 temp dir. The in-memory double has no SQL.
 -}
-module Engine.Store.ReadSpec (spec) where
+module App.Store.ReadSpec (spec) where
 
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
+import App.Effects.Log qualified as Log
+import App.Testlib.Store (atStore, cellsOf, column, writeLogs)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
@@ -20,34 +20,24 @@ import Engine.Store.Query (
     Window (..),
     parseBound,
  )
-import Facts.Feedback.Api (FeedbackEvent (FedBack))
-import Facts.Feedback.Data.Stored.Feedback (Sentiment (Negative))
+import Facts.Feedback.Api (FeedbackEvent (FedBack), Sentiment (Negative))
 import Facts.Gaps.Api (
+    Closure (..),
     Format (Tsv),
     GapEvent (GapMoved, GapSame, Gapped),
+    GapMove (..),
+    ReportedGap (..),
     Tracked (..),
     isOpen,
- )
-import Facts.Gaps.Data.Derived.Report (ReportedGap (..))
-import Facts.Gaps.Data.Stored.Gap (
-    Closure (..),
-    GapMove (..),
  )
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Hedgehog (evalIO, forAll, (===))
 import Run.Event (Envelope (..), Event (OfEngine, OfFeedback, OfGap))
 import Run.Fold qualified as Fold
 import Run.State (RunState (..))
+import Run.Testlib.ContextRun (asking, contextRun)
 import Run.Testlib.LogLines (fuelSet, lineOf, start, started)
 import Run.Testlib.RunGen (g, genAccepted)
-import Run.Testlib.Store.Fixtures (
-    asking,
-    atStore,
-    cellsOf,
-    column,
-    contextRun,
-    writeLogs,
- )
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (EventRef (..), RunId)
@@ -359,7 +349,7 @@ spec = describe "the store's read side" $ do
     timeOf n = Field.encode Field.time (lineOf run n started).ts
 
 -- | The store a test reads: the context run, and a run of gaps, one closed, then feedback.
-withFixture :: (forall es. (Log :> es) => Eff es a) -> IO a
+withFixture :: (forall es. (Log.Log :> es) => Eff es a) -> IO a
 withFixture program = withSystemTempDirectory "state-read" $ \dir -> seed dir >> atStore dir program
 
 seed :: FilePath -> IO ()
@@ -385,7 +375,7 @@ gapRun =
 {- | The store a linked-gap test reads: a run whose gap is fixed, and a run
 of two gaps linked into its cluster and one gap of its own.
 -}
-withLinked :: (forall es. (Log :> es) => Eff es a) -> IO a
+withLinked :: (forall es. (Log.Log :> es) => Eff es a) -> IO a
 withLinked program =
     withSystemTempDirectory "state-read" $ \dir ->
         atStore
@@ -424,7 +414,7 @@ rootRepo :: Repo
 rootRepo = Repo "Ivy-Apps" "kategory"
 
 -- | The gaps report as @state report gaps@ prints it with no flag.
-gapsTsv :: (Log :> es) => Window -> Eff es Text
+gapsTsv :: (Log.Log :> es) => Window -> Eff es Text
 gapsTsv window = Log.gapsReport window Nothing Tsv
 
 fixUrl :: Text

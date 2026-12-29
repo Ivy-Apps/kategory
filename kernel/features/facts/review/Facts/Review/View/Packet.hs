@@ -9,7 +9,6 @@ module Facts.Review.View.Packet (
     verifierText,
     gatheredLoad,
     framedSources,
-    fenced,
     fencedCauses,
     resumeMessage,
 ) where

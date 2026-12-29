@@ -1,4 +1,4 @@
-module Engine.Graph.PathSpec (spec) where
+module Run.Graph.PathSpec (spec) where
 
 import Data.Foldable (find)
 import Data.List (isPrefixOf)
@@ -17,16 +17,13 @@ import Engine.Graph.Graph (
     places,
  )
 import Engine.Graph.Path (step, ty)
-import Engine.Graph.Step (
-    EventName (..),
-    OutcomeEdge (..),
-    OutcomeName (..),
-    StateName (..),
- )
+import Engine.Graph.Step (EventName (..), OutcomeEdge (..), OutcomeName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..), TyVal)
-import Facts.Review.Data.Stored.Step.Review (Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Build (Sing (..))
+import Facts.Review.Api (Sing (..))
+import Facts.Workgraph.Api (Sing (..))
 import Flows.Blocks.Testlib.Collect (Sing (Collect), implementers)
+import Flows.Blocks.Testlib.Skips (pathTo)
 import Hedgehog (Gen, assert, evalEither, evalMaybe, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -38,7 +35,6 @@ import Run.Testlib.FlowGen (
     genFlow,
     genWalk,
     graphOf,
-    pathTo,
  )
 import Shared.Stored.Fuel (SkipWhen (..), always)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldNotBe)

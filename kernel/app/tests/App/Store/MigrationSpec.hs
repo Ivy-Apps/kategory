@@ -1,10 +1,11 @@
 {- | The store's schema as SQLite holds it: each named CHECK refusing its
 bad row, each append-only trigger aborting every way to change a row, and
 an open that refuses a file not this kernel's. The schema's text is the
-@schema-open.sql@ golden of "Engine.Store.Effects.Impl.ProjectionSpec".
+@schema-open.sql@ golden of "App.Store.ProjectionSpec".
 -}
-module Engine.Store.Effects.Impl.MigrationSpec (spec) where
+module App.Store.MigrationSpec (spec) where
 
+import App.Testlib.Store (opened, shippedProjections)
 import Control.Exception (try)
 import Data.ByteString qualified as BS
 import Data.Foldable (for_, traverse_)
@@ -28,7 +29,6 @@ import Engine.Store.Effects.Impl.Connection (
     withStore,
  )
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
-import Run.Testlib.Store.Fixtures (opened, shippedProjections)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (

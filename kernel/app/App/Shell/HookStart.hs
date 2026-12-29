@@ -19,6 +19,7 @@ module App.Shell.HookStart (
 ) where
 
 import App.Command (failureText)
+import App.Effects.Log qualified as Log
 import App.Next (Advice (..), Facts (..), PullRequest (..), Tools)
 import App.Next qualified as Advice
 import App.Ready qualified as Ready
@@ -53,7 +54,6 @@ import App.Shell.Replay (
  )
 import App.Shell.Settled (adviceOf, settledAdvice)
 import App.Show (Holding (..), WorkerBegin (..), workerBegin)
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
@@ -65,8 +65,8 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe, maybeToList)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Effectful (Eff)
-import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (OpenGraph (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Span (
@@ -82,9 +82,8 @@ import Facts.Notes.Api (
     NoteEvent (..),
  )
 import Facts.Workgraph.Api qualified as Slice
-import Processes.Handover.Api (drainPace)
+import Processes.Handover.Api (SelfResume (..), SpawnRefusal, drainPace)
 import Processes.Handover.Api qualified as Relay
-import Processes.Handover.Data.Stored.SelfResume (SelfResume (..), SpawnRefusal)
 import Processes.Hooks.Api (
     Answer (..),
     Call (..),

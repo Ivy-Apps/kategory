@@ -71,8 +71,8 @@ import Facts.Workgraph.Api (
     epicPr,
     fixer,
  )
+import Facts.Workgraph.Api qualified as Epic (Epic (..))
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Epic qualified as Epic (Epic (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent (..))
 import Processes.Hooks.Data.Stored.Observation (
@@ -478,7 +478,7 @@ epicClaim :: Epic -> Maybe PrClaim
 epicClaim = \case
     Epic.Open _ -> Nothing
     Epic.Ready _ -> Just PrReady
-    Epic.Merged _ -> Just PrMerged
+    Epic.MergedInto _ -> Just PrMerged
 
 {- | The PRs its children's READYs name, newest child first, then those its
 dropped tasks had.

@@ -15,12 +15,12 @@ import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Hedgehog (Gen, cover, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Logic.Lineage (Member (..))
-import Processes.Chief.Logic.LiveSessions (
+import Processes.Chief.Data.Derived.LiveSessions (
     Activity (..),
     Listing (..),
     LiveSession,
  )
+import Processes.Chief.Logic.Lineage (Member (..))
 import Processes.Chief.Logic.Open
 import Processes.Chief.Logic.Pull.OpenPrs (
     Author (..),
@@ -198,7 +198,7 @@ spec = describe "Processes.Chief.Logic.Open" $ do
     describe "the PRs" $ do
         it
             "each has a row with its run, Dependabot's share one, and those past the list a count"
-            $ (rowsNaming [web] 0 [engineer "r1" (ready one)] (whole []) . Answered)
+            $ (rowsNaming [web] 0 [engineer "r1" (ready one)] (whole []) . PullsAnswered)
                 ( (api, Right (OpenPrs 9 [pr 1, pr 2, bot 3, bot 4]))
                     :| [(web, Left RepoNotShown)]
                 )
@@ -211,7 +211,7 @@ spec = describe "Processes.Chief.Logic.Open" $ do
 
         it
             "have no error for a repository not shown that only a run named, but one it failed on has"
-            $ [ (rowsNaming named 0 [engineer "r1" (ready one)] (whole []) . Answered . pure)
+            $ [ (rowsNaming named 0 [engineer "r1" (ready one)] (whole []) . PullsAnswered . pure)
                     (api, Left why)
               | named <- [[], [Repo "Acme" "API"]]
               , why <- [RepoNotShown, OpenPrs.Unread "GitHub failed"]
@@ -226,7 +226,7 @@ spec = describe "Processes.Chief.Logic.Open" $ do
             prs <- forAll (Gen.list (Range.linear 0 8) genPr)
             past <- forAll (Gen.int (Range.linear 0 3))
             let rows =
-                    rowsAt 0 [] (whole []) . Answered . pure $
+                    rowsAt 0 [] (whole []) . PullsAnswered . pure $
                         (api, Right (OpenPrs (length prs + past) prs))
             sum (map told rows) === length prs + past
 

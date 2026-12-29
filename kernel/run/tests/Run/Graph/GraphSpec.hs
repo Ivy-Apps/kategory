@@ -1,4 +1,4 @@
-module Engine.Graph.GraphSpec (spec) where
+module Run.Graph.GraphSpec (spec) where
 
 import Control.Monad (foldM, void)
 import Data.Map.Strict qualified as Map
@@ -6,7 +6,6 @@ import Data.Maybe (isNothing)
 import Data.Set qualified as Set
 import Engine.Graph.Combinator (choiceLoop, parallel, upTo)
 import Engine.Graph.Flow (
-    AgentRole (..),
     Branch (..),
     Branches (..),
     CapTarget (..),
@@ -36,17 +35,17 @@ import Engine.Graph.Path (step, ty)
 import Engine.Graph.Step (
     EventName (..),
     OutcomeName (..),
-    StateName (..),
     outcomeNames,
     outcomes,
  )
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (NotSum, TyOf (..))
-import Facts.Delivery.Data.Stored.Step.Ship (ShipStep (..), Sing (..))
-import Facts.Planning.Data.Stored.Step.Gather (GatherStep (..), Sing (..))
-import Facts.Planning.Data.Stored.Step.Plan (PlanStep (..), Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Build (BuildStep (..), Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Fan (Sing (..))
+import Facts.Delivery.Api (ShipStep (..), Sing (..))
+import Facts.Planning.Api (GatherStep (..), PlanStep (..), Sing (..))
+import Facts.Workgraph.Api (BuildStep (..), Sing (..))
 import Flows.Blocks.Testlib.Collect (Sing (Collect), implementers)
+import Flows.Blocks.Testlib.Skips (pathTo)
 import Flows.Blocks.Testlib.Triage (Sing (..))
 import Hedgehog (Gen, PropertyT, forAll, (===))
 import Hedgehog.Gen qualified as Gen
@@ -62,7 +61,6 @@ import Run.Testlib.FlowGen (
     genWalk,
     genWalkTo,
     graphOf,
-    pathTo,
     series,
     threeWay,
  )

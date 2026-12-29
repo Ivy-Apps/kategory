@@ -10,7 +10,7 @@ import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Effect (Waiting (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Plan.Work (ChildRun (..), Work (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (handoverReasonText, reasonText)

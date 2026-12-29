@@ -3,33 +3,32 @@ group of tables is its fact's @View.Table@, or an @App.Store@ module when it
 joins several facts, and one entry in 'groups'. A run's rows in all of them
 come from one trace of its log.
 -}
-module App.Projections (projections, views, rows) where
+module App.Projections (projections, rows) where
 
 import App.Store.Context qualified as Context
 import App.Store.Runs qualified as Runs
 import App.Store.Spans qualified as Spans
-import App.Views (views)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Store.Projection (Projection)
 import Engine.Store.Table (Insert)
 import Facts.Feedback.Api (FeedbackEvent (..))
-import Facts.Feedback.View.Table qualified as Feedback
+import Facts.Feedback.Api qualified as Feedback
 import Facts.Gaps.Api (GapEvent (..))
-import Facts.Gaps.View.Table qualified as Gaps
+import Facts.Gaps.Api qualified as Gaps
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.View.Table qualified as Questions
+import Facts.Questions.Api qualified as Questions
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.View.Table qualified as Review
+import Facts.Review.Api qualified as Review
 import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.View.Table qualified as Tasks
+import Facts.Workgraph.Api qualified as Tasks
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.Fold (runStart, trace, traceLenient)
@@ -87,7 +86,7 @@ tasks trace' =
 questions :: NonEmpty (Envelope, RunState) -> [Insert]
 questions trace' =
     Questions.rows
-        Questions.Reading
+        Questions.TableReading
             { run = final.run
             , lines = linesOf question trace'
             , hooked =

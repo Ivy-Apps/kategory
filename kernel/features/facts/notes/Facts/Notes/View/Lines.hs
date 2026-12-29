@@ -32,7 +32,7 @@ import Shared.Stored.Artifact (
     uriText,
     urlKindText,
  )
-import Shared.Stored.IJson (ijsonValue)
+import Shared.Stored.Codec (ijsonValue)
 import Shared.Stored.Id (RunId, TaskRef (..), numberedText)
 import Shared.Stored.QId (qidText)
 import Shared.Stored.Reply (Reply)

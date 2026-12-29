@@ -2,7 +2,7 @@ module Processes.Handover.Logic.SpawnSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (SpanOrigin (..))
 import Facts.Workgraph.Api (WorkgraphEvent (..))

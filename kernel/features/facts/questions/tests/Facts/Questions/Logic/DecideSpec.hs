@@ -5,7 +5,7 @@ import Data.List (find)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing)
 import Data.Set qualified as Set
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Rung (Rung (..))
 import Engine.Run.Stored.Principal (Principal (..))
 import Engine.Testlib.ChildGen (genPrincipal)

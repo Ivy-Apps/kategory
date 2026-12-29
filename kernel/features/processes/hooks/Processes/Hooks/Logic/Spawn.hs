@@ -17,7 +17,7 @@ import Control.Monad qualified as Monad
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole, ScopePath, roleText)
+import Engine.Graph.Flow (ScopePath)
 import Engine.Graph.Graph (
     Edge (..),
     Node (..),
@@ -26,7 +26,9 @@ import Engine.Graph.Graph (
     outOf,
     pickInto,
  )
-import Engine.Graph.Step (Sing, SomeStep (..), StateName, stepName)
+import Engine.Graph.Step (Sing, SomeStep (..), stepName)
+import Engine.Graph.Stored.AgentRole (AgentRole, roleText)
+import Engine.Graph.Stored.StateName (StateName)
 import Engine.Plan.Work (Kind (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (

@@ -12,7 +12,6 @@ module Run.Table (
     parseRoles,
     parseSteps,
     namingProblems,
-    stepEvents,
     row,
     securityReferences,
     agentRoles,
@@ -40,20 +39,19 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Step (
     EventName (..),
     Sing,
     SomeStep (..),
-    StateName (..),
     StepSet,
     eventText,
-    stateNameText,
     stepName,
  )
-import Facts.Review.Data.Stored.Step.ReviewRun (Sing (ReviewGroup))
-import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..), stateNameText)
+import Facts.Review.Api (Sing (ReviewGroup))
+import Facts.Review.Api qualified as Roles (reviewer)
+import Facts.Workgraph.Api qualified as Fan
 import Run.Catalog (
     AnyStep (..),
     allSteps,

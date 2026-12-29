@@ -14,7 +14,7 @@ import Data.List.NonEmpty (nonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Plan.Work (Work (..))
 import Engine.Run.Stored.Event (EngineEvent (Restarted, SpanStarted))
 import Engine.Run.Stored.Span (SpanStart (..), isSpawn)

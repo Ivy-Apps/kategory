@@ -7,6 +7,8 @@ module Processes.Handover.Api (
 
     -- * Self-resume
     SelfResume (..),
+    SpawnRefusal (..),
+    selfResumeLine,
     selfResumeType,
     Tokens (..),
     Successor (..),
@@ -156,8 +158,10 @@ import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Processes.Handover.Data.Stored.SelfResume (
     Launch (..),
     SelfResume (..),
+    SpawnRefusal (..),
     Successor (..),
     Tokens (..),
+    selfResumeLine,
     selfResumeType,
  )
 import Processes.Handover.Logic.Context (

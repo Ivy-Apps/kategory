@@ -43,8 +43,9 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (roleText)
-import Engine.Graph.Step (SomeOutcome (..), stateNameText)
+import Engine.Graph.Step (SomeOutcome (..))
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Run.Stored.Event (EngineEvent (..), Session (..), Start (..))
 import Engine.Run.Stored.Principal (Principal (..))
 import Engine.Run.Stored.Span (Harness (..), SpanStart (..))
@@ -83,8 +84,10 @@ import Numeric.Natural (Natural)
 import Processes.Chief.Api (LaterWords (..), laterWords, replacedNote)
 import Processes.Handover.Api (
     Cost (..),
+    Handover (..),
     Item (..),
     ItemRef (..),
+    Tokens (..),
     archiveTier,
     coreTier,
     coreTokens,
@@ -95,13 +98,7 @@ import Processes.Handover.Api (
     usefulTier,
  )
 import Processes.Handover.Api qualified as Packet
-import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
-import Processes.Hooks.Api (Called (..))
-import Processes.Hooks.Data.Stored.Observation (
-    Observation (..),
-    observationType,
- )
+import Processes.Hooks.Api (Called (..), Observation (..), observationType)
 import Run.Catalog (AnyOutcome (..), Layer (..))
 import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (reopenInit, resumeInit)
@@ -126,12 +123,12 @@ import Run.State (
     unarchived,
  )
 import Run.Table (Steps)
+import Shared.Artifact (Blob (..))
 import Shared.Layout (block, section)
 import Shared.List (lastMaybe)
 import Shared.Show (sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     Artifact (..),
-    Blob (..),
     FileArtifact (..),
     FileRef (..),
     absPathText,

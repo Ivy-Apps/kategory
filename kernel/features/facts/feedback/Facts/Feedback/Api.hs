@@ -14,6 +14,12 @@ module Facts.Feedback.Api (
 
     -- * Commands
     feedbackInfo,
+
+    -- * Tables
+    FeedbackRow (..),
+    feedbackInsert,
+    projection,
+    rows,
 ) where
 
 import Facts.Feedback.Data.Stored.Codec (
@@ -23,3 +29,9 @@ import Facts.Feedback.Data.Stored.Codec (
 import Facts.Feedback.Data.Stored.Event (FeedbackEvent (..), feedbackEventType)
 import Facts.Feedback.Data.Stored.Feedback (Sentiment (..), sentimentText)
 import Facts.Feedback.View.Command (feedbackInfo)
+import Facts.Feedback.View.Table (
+    FeedbackRow (..),
+    feedbackInsert,
+    projection,
+    rows,
+ )

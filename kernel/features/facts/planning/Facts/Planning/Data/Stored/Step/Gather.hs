@@ -18,6 +18,7 @@ module Facts.Planning.Data.Stored.Step.Gather (
 import Engine.Graph.Effect (OpOf (Discusses))
 import Engine.Graph.Meter (Meter (..), Spend (..))
 import Engine.Graph.Step
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..))
 
 type data GatherStep

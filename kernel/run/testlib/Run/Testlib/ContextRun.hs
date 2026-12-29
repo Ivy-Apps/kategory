@@ -1,37 +1,16 @@
-{- | A store in a temp dir and the logs the store specs write to it: the
-same open, appends and runs for the projection, report and SQL specs.
--}
-module Run.Testlib.Store.Fixtures (
-    opened,
-    raw,
-    atStore,
-    atStoreWith,
-    writeLogs,
-    record,
-    appended,
-    appendedAll,
-    shippedProjections,
+-- | Runs whose logs hold every kind of context: spans, notes, artifacts, gaps, questions and stopgaps.
+module Run.Testlib.ContextRun (
     contextRun,
     fileRef,
     asking,
     stopgapPool,
-    cellsOf,
-    column,
 ) where
 
-import App.Store.Log (Log, locked, projected, runLogWith)
-import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
-import Data.Text (Text)
-import Data.Text qualified as Text
-import Database.SQLite.Simple (Connection)
-import Database.SQLite.Simple qualified as SQLite
-import Effectful (Eff, runEff, (:>))
-import Effectful.Error.Static (runErrorNoCallStack)
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (..), StopReason (..))
 import Engine.Run.Stored.Event (
     EngineEvent (
@@ -57,18 +36,6 @@ import Engine.Run.Stored.Span (
     Told (..),
     unreported,
  )
-import Engine.Store.Batch (Batch (..), Write (..))
-import Engine.Store.Effects.Impl.Connection (
-    Durability (Full, Unsynced),
-    OnStale (Refresh),
-    Store,
-    patience,
-    withStore,
- )
-import Engine.Store.Effects.Impl.Events qualified as Store
-import Engine.Store.Open (OpenRefusal)
-import Engine.Store.Projection (Projections)
-import Engine.Store.Upcast (Upcasts, shipped)
 import Engine.Testlib.SpanGen (
     genCheckout,
     genModel,
@@ -104,7 +71,6 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Stored.Handover (Handover (..))
-import Run.Codec (eventRow, runRow)
 import Run.Event (
     Envelope (..),
     Event (HandedOver, Observed, OfEngine, OfFeedback, OfGap, OfNote, OfQuestion),
@@ -117,30 +83,27 @@ import Run.Testlib.LogLines (fuelSet, line, started)
 import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genRunLabels)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),
     FileRef (..),
     Size (..),
-    sha256Of,
  )
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (
     AgentId (..),
     EventRef (..),
-    RunId,
     SessionId (..),
     SpanId (..),
     TaskRef (..),
-    runIdText,
  )
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.StepArtifact (TaskId (..))
 import Shared.Stored.Tier (Tier (..))
 import Shared.Stored.Trigger (StartSource (Startup), Trigger (..))
 import Shared.Testlib.ArtifactGen (genSha)
-import Shared.Testlib.Doubles.Environment (runEnvironmentGiven)
 import Shared.Testlib.JsonGen (genIJson)
 import Shared.Testlib.PathGen (genArtifact)
 import Shared.Testlib.Spelled (
@@ -153,7 +116,6 @@ import Shared.Testlib.Spelled (
     verbatim,
  )
 import Shared.Testlib.TextGen (genNonBlank, genOneLine, genText, genVerbatim)
-import System.FilePath ((</>))
 
 {- | The log of these events with questions and context put between them.
 A question asked, retagged, ruled on, forwarded, answered or parked; a
@@ -315,36 +277,6 @@ stopgapPool =
     , StopgapAt Nothing (stopgapKey "a.b")
     ]
 
-shippedProjections :: Projections
-shippedProjections = projected shipped
-
--- | A store under this directory, open with these projections for one action.
-opened :: FilePath -> Projections -> (Store -> IO a) -> IO a
-opened dir ps act =
-    withStore patience Refresh Unsynced (dir </> "kernel-v2.db") ps act
-        >>= either (fail . show) pure
-
--- | A connection to the store's file past the kernel, as an admin opens one.
-raw :: FilePath -> (Connection -> IO a) -> IO a
-raw dir = SQLite.withConnection (dir </> "kernel-v2.db")
-
--- | One line appended, as the kernel's write appends it.
-appended :: Store -> Envelope -> IO ()
-appended store = appendedAll store . (:| [])
-
--- | Every line appended in one write.
-appendedAll :: Store -> NonEmpty Envelope -> IO ()
-appendedAll store logged@(first :| _) =
-    Store.locked
-        store
-        (runIdText first.run)
-        (const (Just (Batch (writeOf logged) []), ()))
-
-writeOf :: NonEmpty Envelope -> Write
-writeOf logged@(first :| _) = case runRow first of
-    Just started' -> Start started' (fmap eventRow logged)
-    Nothing -> Append (fmap eventRow logged)
-
 {- | An engineer run, by the seq of each line: two spans, one under the
 other, each making an artifact, the second from the first; a note, a
 hand-over, a gap moved on, stopgaps set, replaced and unset, a visit left,
@@ -474,37 +406,3 @@ contextRun =
 -- | The file the fixtures' plan artifact registers.
 fileRef :: FileRef
 fileRef = FileRef (absolutePath "/w/plan.md") (sha256Of "plan") (Size 4)
-
--- | A program on the run store under this @XDG_STATE_HOME@, which it must open.
-atStore :: FilePath -> (forall es. (Log :> es) => Eff es a) -> IO a
-atStore = atStoreWith shipped
-
-atStoreWith ::
-    Upcasts -> FilePath -> (forall es. (Log :> es) => Eff es a) -> IO a
-atStoreWith upcasts dir program =
-    runEff
-        ( runErrorNoCallStack @OpenRefusal
-            . runEnvironmentGiven (Map.fromList [("XDG_STATE_HOME", dir)])
-            . runLogWith upcasts Refresh Full
-            $ program
-        )
-        >>= either (fail . show) pure
-
--- | Appends each run's whole log to the store, under that run's lock.
-writeLogs :: (Log :> es) => [NonEmpty Envelope] -> Eff es ()
-writeLogs logs =
-    for_ logs $ \logged -> record (NonEmpty.head logged).run (toList logged)
-
--- | Appends these lines to the run's log, whatever it holds.
-record :: (Log :> es) => RunId -> [Envelope] -> Eff es ()
-record ofRun events = locked ofRun (const (events, ()))
-
--- | A report's lines, each split into its cells: no cell holds a raw tab.
-cellsOf :: Text -> [[Text]]
-cellsOf = map (Text.splitOn "\t") . Text.lines
-
--- | A column's cells, under its header.
-column :: Text -> Text -> [Text]
-column name table = case cellsOf table of
-    header : rows -> [cell | row <- rows, (h, cell) <- zip header row, h == name]
-    [] -> []

@@ -1,5 +1,5 @@
 -- | The projection rows a store holds, read back past the kernel, for the specs that compare them.
-module Run.Testlib.Projected (Row, projectionRows, inserted, projectionTables) where
+module App.Testlib.Projected (Row, projectionRows, inserted, projectionTables) where
 
 import App.Projections (projections)
 import Data.Foldable (toList)

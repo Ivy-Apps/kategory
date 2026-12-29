@@ -8,7 +8,7 @@ module Processes.Hooks.Data.Stored.Codec (
 import Data.Aeson (Object, (.:), (.:?), (.=))
 import Data.Aeson.Types (Parser, Series)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Facts.Review.Api (findingIdAt, findingIdData, repairData, repairOf)
 import Processes.Handbacks.Data.Stored.Codec (
     handbackRefusalData,
@@ -31,11 +31,10 @@ import Processes.Hooks.Data.Stored.Observation (
     wakeReasonText,
     watchdogWait,
  )
-import Shared.Stored.Codec (ijsonNatural, spanIdOf)
+import Shared.Stored.Codec (ijsonNatural, named, spanIdOf, unknownCase)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
-import Shared.Stored.StepArtifact (named, unknownCase)
 import Shared.Stored.Words (parseTimeText, timeText)
 
 {- | An observation's payload: the main agent is the one with no @agent@
