@@ -6,6 +6,9 @@ module App.Shell.Reading (
     incomplete,
     showArtifact,
     storedArtifact,
+    StoredArtifact (..),
+    NoneStored (..),
+    artifactOf,
     tasks,
     dump,
     resumePacket,
@@ -30,7 +33,17 @@ import App.Shell.OnRun (Ran (..), handingBack, noRun, onLog, onRun, orNoRun)
 import App.Shell.PlanOf (untaken)
 import App.Shell.Program (Shell)
 import App.Shell.Reads (Stored (..), storedLine)
-import App.Shell.Replay (noSuchRun, replayed, runAt, startedAs, unreadRefusal)
+import App.Shell.Replay (
+    isFleet,
+    noSuchRun,
+    replayed,
+    replayedRun,
+    runAt,
+    runHere,
+    startSessions,
+    startedAs,
+    unreadRefusal,
+ )
 import App.Shell.Settled (adviceOf, fuelSetText, gatheredText, readyOf)
 import App.Show qualified as View
 import App.Store.Log (Log, eventsOnly)
@@ -57,7 +70,12 @@ import Facts.Notes.Api (NoteEvent (..))
 import Facts.Review.Api (exampleBlock, renderBlock)
 import Processes.Handover.Api (utf8Bytes)
 import Processes.Hooks.Workflows.Slot (slotBinding, slotFor)
+import Processes.RoadmapCommands.Api qualified as Roadmap (
+    StartSession,
+    hubLines,
+ )
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
+import Run.Fold qualified as Fold
 import Run.Role (RoleDef (..), graphOf)
 import Run.Role qualified as Role
 import Run.State (RunState (..), askedAt)
@@ -84,6 +102,7 @@ import Shared.Stored.Id (
     EventRef (..),
     Key (..),
     RunId,
+    SessionId,
     eventRefText,
     runIdText,
  )
@@ -98,6 +117,7 @@ nextStep ::
 nextStep steps shown format = do
     -- Read before the lock: GitHub may take its whole timeout.
     (facts, told) <- readFacts
+    starts <- startsHere
     top <- either (const Nothing) Just <$> Git.toplevel
     tools <- harnessTools
     -- Next reads no registered file: what it decides comes from the fold.
@@ -106,7 +126,15 @@ nextStep steps shown format = do
         let shownAfter stamp written after = case format of
                 NextLines ->
                     let (new, advice, out) =
-                            adviceOf steps shown facts (told <> gatherTold) top tools stamp after
+                            adviceOf
+                                steps
+                                shown
+                                facts
+                                (told <> gatherTold <> chiefsHub starts after.state)
+                                top
+                                tools
+                                stamp
+                                after
                      in ( new
                         , Right
                             ( printed (recordedLines written)
@@ -123,6 +151,26 @@ nextStep steps shown format = do
                 (logged, Left failure) -> (eventsOnly logged, Left failure)
                 (logged, Right (written, after)) ->
                     Bifunctor.first (eventsOnly . (logged <>)) (shownAfter stamp written after)
+
+{- | The sessions of the starts in the roadmap of chief's run here, read without
+the lock. Any other run has no hub to show them, so its log is not replayed. A
+log that does not replay has none: the locked read tells it.
+-}
+startsHere :: (Shell es) => Eff es (Map SessionId Roadmap.StartSession)
+startsHere = runHere >>= maybe (pure mempty) startsOf
+  where
+    startsOf run =
+        isFleet run >>= \case
+            True ->
+                either (const (pure mempty)) (startSessions . (.roadmap)) =<< replayedRun run
+            False -> pure mempty
+
+-- | Where chief's roadmap stands and what each item needs next, in chief's own run alone.
+chiefsHub :: Map SessionId Roadmap.StartSession -> RunState -> [Text]
+chiefsHub starts state
+    | Fold.leadsFleet state =
+        Roadmap.hubLines state.roadmap starts (State.autonomousNow state)
+    | otherwise = []
 
 {- | The longest one @state await@ blocks: under a typical agent shell's
 foreground timeout, so the call returns in the foreground and the lead
@@ -173,9 +221,38 @@ worktree. Refused as 'showArtifact' says.
 -}
 storedArtifact ::
     (Shell es) => EventRef -> Eff es (Either Failure StoredArtifact)
-storedArtifact ref = runExceptT $ do
-    stored <- ExceptT (Bifunctor.first (unreadRefusal ref.run) <$> storedLine ref)
-    artifact <- except . Bifunctor.first noArtifact $ case stored of
+storedArtifact ref = Bifunctor.first refused <$> artifactOf ref
+  where
+    refused = \case
+        LogUnread unread -> unreadRefusal ref.run unread
+        NoArtifact why ->
+            Failure
+                NotAnArtifact
+                ("artifact " <> eventRefText ref)
+                why
+                (pure "state resume")
+        BytesUnstored file ->
+            Failure
+                NotStored
+                (pathText file.path)
+                ( digestText file.sha256
+                    <> ", its bytes not stored: a transcript, or over the cap"
+                )
+                (pure ("read the file at " <> pathText file.path))
+
+-- | Why a line gives no artifact to read.
+data NoneStored
+    = LogUnread Log.Unread
+    | -- | The line is no artifact, or there is none, and why.
+      NoArtifact Text
+    | -- | The file was logged by its path and digest alone.
+      BytesUnstored FileRef
+
+artifactOf ::
+    (Shell es) => EventRef -> Eff es (Either NoneStored StoredArtifact)
+artifactOf ref = runExceptT $ do
+    stored <- ExceptT (Bifunctor.first LogUnread <$> storedLine ref)
+    artifact <- except . Bifunctor.first NoArtifact $ case stored of
         NoSuchRun -> Left "no such run in the run store"
         NoSuchLine -> Left "the run has no such line"
         StoredLine line ->
@@ -189,23 +266,8 @@ storedArtifact ref = runExceptT $ do
         Url _ uri -> pure (StoredUrl uri)
         File file ->
             ExceptT $
-                maybe (Left (notStored file.ref)) (Right . StoredFile)
+                maybe (Left (BytesUnstored file.ref)) (Right . StoredFile)
                     <$> Log.blob file.ref.sha256
-  where
-    noArtifact why =
-        Failure
-            NotAnArtifact
-            ("artifact " <> eventRefText ref)
-            why
-            (pure "state resume")
-    notStored file =
-        Failure
-            NotStored
-            (pathText file.path)
-            ( digestText file.sha256
-                <> ", its bytes not stored: a transcript, or over the cap"
-            )
-            (pure ("read the file at " <> pathText file.path))
 
 {- | @state tasks@: the worktree's run's reviewers, then a line per child
 run in the store, with how long ago it last logged an event. Only a child
