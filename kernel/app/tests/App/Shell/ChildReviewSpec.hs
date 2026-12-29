@@ -31,7 +31,7 @@ import Facts.Review.Api (
     Hunk (..),
     Outcome (PickFinal, PickLoop),
  )
-import Facts.Review.Data.Stored.Source qualified as Log (SourceOrigin (..))
+import Facts.Review.Api qualified as Log (SourceOrigin (..))
 import Facts.Review.Effects.Ctx (CtxDiff (..))
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Run.Event (Envelope (..), Event (OfEngine), stepTook)

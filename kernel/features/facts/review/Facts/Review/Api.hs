@@ -347,7 +347,7 @@ module Facts.Review.Api (
     verdictRepairs,
 
     -- * Log
-    Logged (finding, triage),
+    Logged (..),
     LoggedConcern (concern, slot),
     OrderedShard,
     ReadOf (..),
@@ -583,7 +583,7 @@ import Facts.Review.Data.Derived.PostPlan (
     withLine,
  )
 import Facts.Review.Data.Derived.ReviewLog (
-    Logged (finding, triage),
+    Logged (..),
     LoggedConcern (concern, slot),
     OrderedShard,
     Remaining (..),

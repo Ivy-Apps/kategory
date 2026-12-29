@@ -45,12 +45,12 @@ import Processes.Chief.Api (
     repoNotNamed,
     wordsText,
  )
+import Processes.Chief.Api qualified as ChiefEvent
+import Processes.Chief.Api qualified as ChiefMerge
+import Processes.Chief.Api qualified as CloseIssue
 import Processes.Chief.Api qualified as Inbox
 import Processes.Chief.Api qualified as Reads
 import Processes.Chief.Api qualified as Waiting
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
-import Processes.Chief.Logic.ChiefMerge qualified as ChiefMerge
-import Processes.Chief.Logic.CloseIssue qualified as CloseIssue
 import Processes.Chief.Workflows.ChiefMerge (changeSince)
 import Processes.Chief.Workflows.CloseIssue (closeOnGitHub, issueAt, postReason)
 import Processes.Chief.Workflows.Failing (orStop)

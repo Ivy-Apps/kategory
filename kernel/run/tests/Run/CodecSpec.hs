@@ -158,6 +158,7 @@ import Facts.Review.Api qualified as Conversation (
     Association (..),
     Author (..),
     BotComment (..),
+    Conversation (..),
     Reason (..),
     Visibility (..),
  )
@@ -170,9 +171,6 @@ import Facts.Review.Api qualified as Verification (
     VerifierGroup (..),
     fixVerdictCaseText,
     verificationCaseText,
- )
-import Facts.Review.Data.Stored.Conversation qualified as Conversation (
-    Conversation (..),
  )
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.ConversationGen (limiterConversation)

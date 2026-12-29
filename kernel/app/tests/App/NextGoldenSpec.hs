@@ -72,7 +72,7 @@ import Facts.Review.Api (
     placedSlot,
     wholeDiff,
  )
-import Facts.Review.Data.Stored.Raise qualified as Log (Raise (At))
+import Facts.Review.Api qualified as Log (Raise (At))
 import Facts.Review.Testlib.Fixtures (findingAt, line, path)
 import Facts.Workgraph.Api (
     Outcome (SliceDone),

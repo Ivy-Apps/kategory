@@ -122,7 +122,7 @@ import Processes.Handover.Api (
 import Processes.Handover.Api qualified as Relay
 import Processes.Hooks.Api (drainOf, loggedAlready)
 import Processes.Hooks.Api qualified as Hook
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Api qualified as Observation
 import Run.Commands (failedHandback, resumeInit)
 import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.Fold qualified as Fold

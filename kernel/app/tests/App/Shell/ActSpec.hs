@@ -29,7 +29,7 @@ import Processes.Chief.Api (
     Shown (..),
     Stage (InDraft),
  )
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Deed (Merged))
+import Processes.Chief.Api qualified as ChiefEvent (Deed (Merged))
 import Processes.Chief.Effects.Sessions (SessionState (CannotTell, Dead, Idle))
 import Processes.Chief.Testlib.LineageGen (live)
 import Processes.Chief.Testlib.PullGen (approvedSha, blocked, check)

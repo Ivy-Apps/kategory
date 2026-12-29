@@ -51,24 +51,15 @@ import Facts.Review.Api (
     Undecided (OnConcern, OnFinding),
     VerifierGroup (..),
  )
-import Facts.Review.Api qualified as Log (TriageRefusal (..))
-import Facts.Review.Data.Derived.Work qualified as Reviewer (PastCap (..))
-import Facts.Review.Data.Stored.BodyKind qualified as Log (BodyKind (..))
-import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))
-import Facts.Review.Data.Stored.Shard qualified as Log (
-    Shard (..),
-    ShardScope (..),
- )
-import Facts.Review.Data.Stored.Source qualified as Log (SourceKind (..))
-import Facts.Review.Logic.Cause qualified as Cause
-import Facts.Review.Logic.Evolve qualified as Reviewer
-import Facts.Review.Logic.Log qualified as Log
+import Facts.Review.Api qualified as Cause
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Testlib.CauseGen (causeId)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genShard)
-import Facts.Workgraph.Data.Stored.Slice qualified as Slice
-import Facts.Workgraph.Logic.Epic qualified as Epic
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Api qualified as Epic
+import Facts.Workgraph.Api qualified as Slice
+import Facts.Workgraph.Api qualified as Task
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

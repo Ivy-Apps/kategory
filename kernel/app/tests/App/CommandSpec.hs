@@ -75,13 +75,10 @@ import Facts.Review.Api (
     Tiered (..),
     noFacts,
  )
-import Facts.Review.Data.Stored.Finding qualified as Review
-import Facts.Review.Data.Stored.Shard qualified as Log (
-    Shard (..),
-    ShardScope (..),
- )
+import Facts.Review.Api qualified as Log (ShardScope (..))
+import Facts.Review.Api qualified as Review
 import Facts.Review.Testlib.Fixtures qualified as Review
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Api qualified as Task
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range

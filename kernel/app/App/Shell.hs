@@ -127,7 +127,7 @@ import Engine.Store.Query (boundsAt)
 import Facts.Review.Api (Tiered (..), lockedNames, lockedReviewers)
 import Facts.Workgraph.Api (Retrying (..), SliceMove (..))
 import Processes.Chief.Api (ChiefStep (..))
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
+import Processes.Chief.Api qualified as ChiefEvent
 import Processes.Handbacks.Api (PipedIn (..), Worked (..))
 import Processes.Hooks.Api (
     Answer (..),

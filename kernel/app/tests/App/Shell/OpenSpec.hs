@@ -14,7 +14,7 @@ import Processes.Chief.Api (
     LiveSession (title),
     Stage (..),
  )
-import Processes.Chief.Logic.Pull qualified as Pull (OpenFacts (branch))
+import Processes.Chief.Api qualified as Pull (OpenFacts (branch))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.LineageGen qualified as LineageGen (live)
 import Processes.Chief.Testlib.PullGen (approvable, at, pull)

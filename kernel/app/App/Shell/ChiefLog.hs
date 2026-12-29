@@ -64,13 +64,13 @@ import Processes.Chief.Api (
     notChief,
  )
 import Processes.Chief.Api qualified as Acts
+import Processes.Chief.Api qualified as ChiefEvent
 import Processes.Chief.Api qualified as ChiefStart
 import Processes.Chief.Api qualified as Inbox
 import Processes.Chief.Api qualified as InboxText (handleText)
 import Processes.Chief.Api qualified as Lineage
 import Processes.Chief.Api qualified as ProvenAnswer
 import Processes.Chief.Api qualified as Reads
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Workflows.ProvenAnswer qualified as Proven
 import Processes.Chief.Workflows.Runs (Root (..), Runs (..))
 import Run.Caller qualified as Caller

@@ -104,9 +104,9 @@ import Facts.Review.Api (
     atLine,
     placedSlot,
  )
-import Facts.Review.Data.Stored.Raise qualified as Raise (Raise (At))
-import Facts.Review.Data.Stored.Slot qualified as Slot
-import Facts.Review.Logic.Seed qualified as Seed
+import Facts.Review.Api qualified as Raise (Raise (At))
+import Facts.Review.Api qualified as Seed
+import Facts.Review.Api qualified as Slot
 import Facts.Review.Testlib.Fixtures (findingAt, findingId, path, reason)
 import Facts.Review.Testlib.Fixtures qualified as Review (line)
 import Facts.Workgraph.Api (
@@ -115,7 +115,7 @@ import Facts.Workgraph.Api (
     WorkgraphEvent (..),
     awaitedNamed,
  )
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Testlib.SliceGen (genTaskState)
 import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen

@@ -57,7 +57,7 @@ import Facts.Planning.Api (Outcome (ResearchSpawned))
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
+import Processes.Chief.Api qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
 import Processes.Handbacks.Api (Refusal (NoArea, NoToken, Why))
 import Processes.Hooks.Api (Observation (HandbackRefused))

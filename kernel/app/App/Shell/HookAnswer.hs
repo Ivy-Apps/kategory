@@ -130,7 +130,7 @@ import Processes.Hooks.Api (
     wantRun,
  )
 import Processes.Hooks.Api qualified as Hook
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Api qualified as Observation
 import Processes.Hooks.Workflows.Slot (
     callerBinding,
     ledRun,

@@ -48,22 +48,20 @@ import Facts.Review.Api (
     severityText,
     wholeDiff,
  )
-import Facts.Review.Data.Stored.BodyKind qualified as Log (BodyKind (..))
-import Facts.Review.Data.Stored.Conversation qualified as Conversation (
+import Facts.Review.Api qualified as Conversation (
     Conversation (threads),
     ReviewThread (file),
     ThreadFile (AtPath),
  )
-import Facts.Review.Data.Stored.Raise qualified as Log (
+import Facts.Review.Api qualified as Log (
+    BodyKind (..),
     Raise (..),
     RaisedIn (..),
- )
-import Facts.Review.Data.Stored.Slot qualified as Log (ShardRef (..))
-import Facts.Review.Data.Stored.Source qualified as Log (
+    ShardRef (..),
     Source (..),
     SourceOrigin (..),
  )
-import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Review.Api qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (plannedShard)

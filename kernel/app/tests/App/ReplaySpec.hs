@@ -52,19 +52,18 @@ import Facts.Review.Api (
     ReviewerId (..),
     Slot (..),
  )
+import Facts.Review.Api qualified as Finding
+import Facts.Review.Api qualified as Log (ShardRef (..), Triage (..))
 import Facts.Review.Api qualified as Post
-import Facts.Review.Data.Derived.ReviewLog qualified as Log (Triage (..))
-import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.Data.Stored.Slot qualified as Log (ShardRef (..))
-import Facts.Review.Data.Stored.Verification qualified as Verification (
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as Verification (
     Evidence (..),
     FixVerdict (..),
     Verification (..),
  )
-import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Testlib.Fixtures (findingId, prUrl, text)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
-import Facts.Workgraph.View.Table qualified as Tasks
+import Facts.Workgraph.Api qualified as Tasks
 import Processes.Handover.Api (utf8Bytes)
 import Run.Event (Envelope (..), Event (OfReview), eventType, stepTook)
 import Run.Fold (replay, replayLenient)

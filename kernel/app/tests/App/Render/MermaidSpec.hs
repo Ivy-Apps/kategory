@@ -12,7 +12,7 @@ import Engine.Graph.Ty (NotSum)
 import Facts.Delivery.Api (Sing (..))
 import Facts.Review.Api (Sing (..))
 import Facts.Workgraph.Api (Sing (..))
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
+import Facts.Workgraph.Api qualified as Fan
 import Flows.Architect.Api (architect)
 import Flows.Blocks.Api (reviewRun)
 import Flows.Blocks.Testlib.Triage (triaged)

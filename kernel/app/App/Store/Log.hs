@@ -113,8 +113,8 @@ import Facts.Gaps.Api (
     ofRepo,
     parseGapText,
  )
-import Facts.Gaps.View.Report qualified as GapsReport
-import Facts.Gaps.View.Table qualified as Gaps
+import Facts.Gaps.Api qualified as Gaps
+import Facts.Gaps.Api qualified as GapsReport
 import Facts.Usage.Api (
     CacheWrite (..),
     Sender (..),
@@ -126,7 +126,7 @@ import Facts.Usage.Api (
     reasoningTokens,
     requestIdText,
  )
-import Facts.Usage.View.Row qualified as Usage
+import Facts.Usage.Api qualified as Usage
 import Numeric.Natural (Natural)
 import Run.Codec (
     Decoded (..),

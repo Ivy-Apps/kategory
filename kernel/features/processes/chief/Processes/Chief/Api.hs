@@ -30,6 +30,7 @@ module Processes.Chief.Api (
     admitted,
 
     -- * Chief archive
+    Unlocks (kept, unlock),
     PrState (..),
     target,
     endedTarget,
@@ -79,6 +80,7 @@ module Processes.Chief.Api (
     landed,
 
     -- * Chief start
+    Revival (flow, from, leader, place, successors),
     Ask (..),
     Starting (..),
     Case (..),
@@ -144,6 +146,7 @@ module Processes.Chief.Api (
     commentText,
 
     -- * Dead runs
+    DeadRuns (closable, young),
     DeadOutcome (..),
     DeadRun (named, session),
     deadRuns,
@@ -193,6 +196,7 @@ module Processes.Chief.Api (
     Row (..),
 
     -- * Proven answer
+    Proven (line, proof),
     Claim (..),
     ClaimedSource (..),
     Picked,
@@ -427,6 +431,7 @@ import Processes.Chief.Logic.ChiefArchive (
     Place (..),
     PrState (..),
     Scope,
+    Unlocks (kept, unlock),
     Use (..),
     closedRoots,
     endLogged,
@@ -478,6 +483,7 @@ import Processes.Chief.Logic.ChiefStart (
     Prompt,
     PromptTooLong (..),
     PullRequest (..),
+    Revival (flow, from, leader, place, successors),
     Revive (..),
     ReviveRefusal (..),
     RevivedFrom (..),
@@ -531,6 +537,7 @@ import Processes.Chief.Logic.CloseIssue (
 import Processes.Chief.Logic.DeadRuns (
     DeadOutcome (..),
     DeadRun (named, session),
+    DeadRuns (closable, young),
     asJudged,
     canRevive,
     closeWhy,
@@ -582,6 +589,7 @@ import Processes.Chief.Logic.ProvenAnswer (
     ClaimedSource (..),
     Evidence (..),
     Picked,
+    Proven (line, proof),
     Refusal (..),
     Searched (..),
     launchedBy,

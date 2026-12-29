@@ -32,9 +32,7 @@ import Facts.Questions.Api (
 import Facts.Review.Testlib.Fixtures (path)
 import Numeric.Natural (Natural)
 import Processes.Chief.Api (AnswerBy (PlanPermission), AnswerGiven (by))
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (
-    Deed (Answered),
- )
+import Processes.Chief.Api qualified as ChiefEvent (Deed (Answered))
 import Processes.Chief.Effects.Sessions (SessionState (Idle))
 import Run.Event (Envelope (..), Event (OfEngine, OfNote, OfQuestion))
 import Run.Testlib.EventGen (answeredHere)

@@ -26,9 +26,7 @@ import Processes.Chief.Api (
     prQuery,
     prStateQuery,
  )
-import Processes.Chief.Data.Derived.LiveSessions qualified as LiveSessions (
-    LiveSession (..),
- )
+import Processes.Chief.Api qualified as LiveSessions (LiveSession (..))
 import Processes.Chief.Effects.Sessions (SessionState (Dead, Idle))
 import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))

@@ -41,19 +41,14 @@ import Facts.Review.Api (
     riskLoop,
     similarPrsQuery,
  )
-import Facts.Review.Data.Derived.ReviewLog qualified as Log (
-    Logged (..),
-    ReviewLog (..),
- )
-import Facts.Review.Data.Stored.Source qualified as Log (
-    Diff (..),
+import Facts.Review.Api qualified as Adr
+import Facts.Review.Api qualified as Log (
     Source (..),
     SourceOrigin (..),
  )
 import Facts.Review.Effects.Ctx (CtxDiff (..))
-import Facts.Review.Logic.Adr qualified as Adr
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
-import Flows.Blocks.Logic.Block qualified as Block
+import Flows.Blocks.Api qualified as Block
 import Run.Event (Event (..))
 import Run.Fold (replay)
 import Run.Fold qualified as Fold

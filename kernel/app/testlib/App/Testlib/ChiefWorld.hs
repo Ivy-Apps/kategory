@@ -72,7 +72,7 @@ import Processes.Chief.Api (
     actItems,
     handleText,
  )
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Act)
+import Processes.Chief.Api qualified as ChiefEvent (Act)
 import Processes.Chief.Effects.Sessions (SessionState (..))
 import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))

@@ -310,12 +310,9 @@ import Facts.Review.Api (
     ReviewEvent (..),
     gatherQuery,
  )
-import Facts.Review.Data.Stored.BodyKind qualified as Log (BodyKind (..))
-import Facts.Review.Data.Stored.Conversation qualified as Conversation (
-    Conversation (..),
- )
-import Facts.Review.Data.Stored.Slot qualified as Review
-import Facts.Review.Data.Stored.Source qualified as Log (
+import Facts.Review.Api qualified as Conversation
+import Facts.Review.Api qualified as Log (
+    BodyKind (..),
     Diff (..),
     Source (..),
     SourceKind (..),
@@ -323,9 +320,9 @@ import Facts.Review.Data.Stored.Source qualified as Log (
     sourceKind,
     sourceKindText,
  )
+import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Effects.Ctx (CtxDiff (..))
-import Facts.Review.Logic.Conversation qualified as Conversation
-import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Review.Testlib.Doubles.Ctx (runCtxScripted)
 import Facts.Review.Testlib.Fixtures qualified as Fixtures
 import Numeric.Natural (Natural)

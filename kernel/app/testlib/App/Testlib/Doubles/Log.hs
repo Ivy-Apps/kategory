@@ -26,7 +26,7 @@ import Engine.Store.Table (Insert (..), Value (SqlInteger, SqlText))
 import Engine.Store.Testlib.Doubles.Log (Runs, keptOf, rowsOf)
 import Engine.Store.Testlib.Doubles.Log qualified as Rows
 import Engine.Store.Upcast (Upcasts)
-import Facts.Gaps.View.Table qualified as Gaps
+import Facts.Gaps.Api qualified as Gaps
 import Shared.Stored.Id (SpanId (..), runIdText)
 
 runLogInMemory :: (State Runs :> es) => Upcasts -> Eff (Log : es) a -> Eff es a

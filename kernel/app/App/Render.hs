@@ -92,7 +92,7 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Finding
 import Facts.Review.Api qualified as ReviewLog
 import Facts.Review.Api qualified as Reviewer
-import Facts.Review.Logic.Verifiers qualified as Verifier
+import Facts.Review.Api qualified as Verifier
 import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
 import Numeric.Natural (Natural)

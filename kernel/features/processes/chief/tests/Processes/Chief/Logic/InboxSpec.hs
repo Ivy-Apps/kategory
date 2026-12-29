@@ -46,10 +46,10 @@ import Facts.Questions.Api (
     Question (qid),
     QuestionEvent (Asked, Forwarded, QuestionParked),
  )
-import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
-import Facts.Questions.Data.Stored.Question qualified as Ask (
+import Facts.Questions.Api qualified as Ask (
     Kind (Confirm, Design, Fact, Pick, Scope, Security),
  )
+import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Facts.Workgraph.Api (
     TaskState (InCi, InReview, Parked),
     WorkgraphEvent (HandedBack, TaskDropped, TaskMoved),

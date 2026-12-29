@@ -101,10 +101,10 @@ import Facts.Review.Api (
     VerifierWork,
  )
 import Facts.Review.Api qualified as Log
-import Facts.Review.Logic.Evolve qualified as Reviewer
+import Facts.Review.Api qualified as Reviewer
 import Facts.Workgraph.Api (Epic, SliceWork, TaskWork, fanOf)
+import Facts.Workgraph.Api qualified as Epic
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Epic qualified as Epic
 import Numeric.Natural (Natural)
 import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role

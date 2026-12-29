@@ -136,7 +136,7 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Cause
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Review
-import Facts.Review.Logic.Evolve qualified as Reviewer
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Testlib.FindingGen (
     genDecision,
     genFinding,

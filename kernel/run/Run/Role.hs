@@ -52,7 +52,7 @@ import Engine.Graph.Step (
 import Engine.Graph.Stored.Step.Fuel (Outcome (Running, Skipping), Sing (Skip))
 import Engine.Graph.Ty (KnownTy (..), NotSum, TyOf (..), TyVal)
 import Engine.Run.Rung (Rung (..))
-import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
+import Facts.Workgraph.Api qualified as Fan
 import Flows.Architect.Api (architect)
 import Flows.Blocks.Api (reviewRun)
 import Flows.Chief.Api (fleet)

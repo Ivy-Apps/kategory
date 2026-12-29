@@ -71,8 +71,8 @@ import Facts.Workgraph.Api (
     epicPr,
     fixer,
  )
+import Facts.Workgraph.Api qualified as Epic (Epic (..))
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Data.Derived.Epic qualified as Epic (Epic (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent (..))
 import Processes.Hooks.Data.Stored.Observation (

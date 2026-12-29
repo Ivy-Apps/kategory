@@ -175,19 +175,19 @@ import Facts.Review.Api (
 import Facts.Review.Api qualified as Event (ReviewEvent (..))
 import Facts.Review.Api qualified as Log
 import Facts.Review.Api qualified as Review
+import Facts.Review.Api qualified as Reviewer
 import Facts.Review.Api qualified as Roles
 import Facts.Review.Api qualified as Verifier
-import Facts.Review.Logic.Evolve qualified as Reviewer
 import Facts.Workgraph.Api (
     EpicMove (..),
     Retrying (..),
     SliceMove (..),
     WorkgraphEvent (SliceDropped, TaskDropped),
  )
+import Facts.Workgraph.Api qualified as Epic
 import Facts.Workgraph.Api qualified as Event (WorkgraphEvent (..))
 import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Epic qualified as Epic
 import Numeric.Natural (Natural)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse

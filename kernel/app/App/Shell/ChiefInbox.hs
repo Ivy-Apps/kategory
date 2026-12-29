@@ -84,25 +84,25 @@ import Processes.Chief.Api (
     toLog,
  )
 import Processes.Chief.Api qualified as Acts
+import Processes.Chief.Api qualified as ActsText (actRow)
+import Processes.Chief.Api qualified as ChiefEvent
 import Processes.Chief.Api qualified as Inbox
 import Processes.Chief.Api qualified as InboxText (
     answerMessage,
     handleText,
     wake,
  )
+import Processes.Chief.Api qualified as Lineage
 import Processes.Chief.Api qualified as LiveSessions (
     Listing (..),
  )
+import Processes.Chief.Api qualified as Open
+import Processes.Chief.Api qualified as OpenText (fixes, row)
+import Processes.Chief.Api qualified as ProvenAnswer
 import Processes.Chief.Api qualified as Reads
 import Processes.Chief.Api qualified as Waiting
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (Sessions, liveSessions)
 import Processes.Chief.Effects.Sessions qualified as Reach (Reach (..))
-import Processes.Chief.Logic.Lineage qualified as Lineage
-import Processes.Chief.Logic.Open qualified as Open
-import Processes.Chief.Logic.ProvenAnswer qualified as ProvenAnswer
-import Processes.Chief.View.Open qualified as OpenText (fixes, row)
-import Processes.Chief.View.RenderActs qualified as ActsText (actRow)
 import Processes.Chief.Workflows.AtWork (leadReach, ownersAtWork)
 import Processes.Chief.Workflows.Failing (orStop)
 import Processes.Chief.Workflows.GitHub (gitHubAsked, openPulls)

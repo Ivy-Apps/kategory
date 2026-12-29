@@ -108,10 +108,10 @@ import Facts.Gaps.Api (
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Notes.Api (Stopgap (..), StopgapAt (..))
-import Facts.Notes.Api qualified as Event (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction qualified as Event (
+import Facts.Notes.Api qualified as Event (
     Instruction (..),
     InstructionKind (..),
+    NoteEvent (..),
  )
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
 import Facts.Questions.Api (
@@ -151,21 +151,17 @@ import Facts.Review.Api (
     fileReviewedInsert,
     findingInsert,
  )
-import Facts.Review.Data.Derived.ReviewLog qualified as Log (
+import Facts.Review.Api qualified as Log (
+    Diff (..),
     Logged (..),
-    Triage (..),
- )
-import Facts.Review.Data.Stored.Finding qualified as Review
-import Facts.Review.Data.Stored.Raise qualified as Log (
     Raise (..),
     RaisedIn (..),
- )
-import Facts.Review.Data.Stored.Slot qualified as Log (ShardRef (..))
-import Facts.Review.Data.Stored.Source qualified as Log (
-    Diff (..),
+    ShardRef (..),
     Source (..),
     SourceOrigin (..),
+    Triage (..),
  )
+import Facts.Review.Api qualified as Review
 import Facts.Review.Testlib.FindingGen qualified as FindingGen
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (genSplitRef, plannedShard, splitPlan)
@@ -205,7 +201,7 @@ import Facts.Workgraph.Api (
     taskInsert,
     taskStateKind,
  )
-import Facts.Workgraph.Data.Derived.Epic qualified as Epic (Epic (..))
+import Facts.Workgraph.Api qualified as Epic (Epic (..))
 import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Hedgehog (Gen, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen

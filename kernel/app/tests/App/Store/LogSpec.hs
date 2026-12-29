@@ -73,10 +73,7 @@ import Engine.Store.Upcast (
  )
 import Facts.Gaps.Api (GapEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.Raise qualified as ReviewLog (
-    Raise (..),
-    RaisedIn (..),
- )
+import Facts.Review.Api qualified as ReviewLog (Raise (..), RaisedIn (..))
 import Facts.Usage.Testlib.UsageGen (genUsageRow)
 import Hedgehog (PropertyT, annotateShow, assert, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen

@@ -18,17 +18,17 @@ import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Store.Projection (Projection)
 import Engine.Store.Table (Insert)
 import Facts.Feedback.Api (FeedbackEvent (..))
-import Facts.Feedback.View.Table qualified as Feedback
+import Facts.Feedback.Api qualified as Feedback
 import Facts.Gaps.Api (GapEvent (..))
-import Facts.Gaps.View.Table qualified as Gaps
+import Facts.Gaps.Api qualified as Gaps
 import Facts.Notes.Api (NoteEvent (..))
 import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.View.Table qualified as Questions
+import Facts.Questions.Api qualified as Questions
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.View.Table qualified as Review
+import Facts.Review.Api qualified as Review
 import Facts.Workgraph.Api (WorkgraphEvent (..))
-import Facts.Workgraph.View.Table qualified as Tasks
+import Facts.Workgraph.Api qualified as Tasks
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (..), Source (..))
 import Run.Fold (runStart, trace, traceLenient)
