@@ -139,7 +139,7 @@ import Engine.Store.Query (
     periodName,
     reportName,
  )
-import Facts.Feedback.Api (FeedbackEvent (FedBack))
+import Facts.Feedback.Api (FeedbackEvent)
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Feedback.Api qualified as Feedback
 import Facts.Gaps.Api (
@@ -891,28 +891,7 @@ commandInfo steps scope argv =
             , Optparse.command
                 "requirements"
                 (fmap (OnRun ListRequirements <$) Requirement.requirementsInfo)
-            , freeText
-                "feedback"
-                "Log the user's feedback, its sentiment and words: the run reads it nowhere"
-                ( ( \sentiment text ->
-                        OnRun . Record . Plain . OfFeedback
-                            <$> ( FedBack
-                                    <$> parsedOr
-                                        ("--sentiment " <> sentiment)
-                                        ("a sentiment is " <> choices Feedback.sentimentText)
-                                        (parseByName Feedback.sentimentText sentiment)
-                                    <*> parsedOr
-                                        ("text " <> text)
-                                        "feedback is one line, not blank"
-                                        (parseNonBlank text)
-                                )
-                  )
-                    <$> textOption
-                        "sentiment"
-                        (choices Feedback.sentimentText)
-                        "how the user feels about the work"
-                    <*> sentence "<the user's words>"
-                )
+            , Optparse.command "feedback" (fmap feedbackCommand <$> Feedback.feedbackInfo)
             , Optparse.command "reviewer" (fmap reviewCommand <$> Review.reviewerInfo)
             , Optparse.command "reviewers" (fmap reviewersCommand <$> Review.reviewersInfo)
             , sub "handover" "Hand the run over to a fresh agent" $
@@ -1381,6 +1360,9 @@ artifactCommand = \case
 
 gapCommand :: Gap.GapEdit -> Command
 gapCommand (Gap.GapEdit gap change) = ChangeGap gap change
+
+feedbackCommand :: FeedbackEvent -> Command
+feedbackCommand = OnRun . Record . Plain . OfFeedback
 
 reviewersCommand :: Review.ReviewersAsk -> Command
 reviewersCommand (Review.ReviewersAsk fuel tiered groups) = Reviewers fuel tiered groups

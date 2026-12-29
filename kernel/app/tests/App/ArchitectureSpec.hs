@@ -962,6 +962,7 @@ inLayer = \case
         , "Facts.Feedback.Data.Stored.Codec"
         , "Facts.Feedback.Data.Stored.Event"
         , "Facts.Feedback.Data.Stored.Feedback"
+        , "Facts.Feedback.View.Command"
         , "Facts.Gaps.Api"
         , "Facts.Gaps.Data.Derived."
         , "Facts.Gaps.Data.Stored.Codec"

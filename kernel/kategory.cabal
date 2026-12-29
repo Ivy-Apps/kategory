@@ -341,12 +341,14 @@ library facts-feedback
     Facts.Feedback.Data.Stored.Codec
     Facts.Feedback.Data.Stored.Event
     Facts.Feedback.Data.Stored.Feedback
+    Facts.Feedback.View.Command
     Facts.Feedback.View.Table
 
   build-depends:
     , aeson
     , kategory:engine
     , kategory:shared
+    , optparse-applicative
     , text
 
 library facts-gaps
