@@ -4,7 +4,6 @@ import App.Command (
     Command (..),
     InitArgs (..),
     Origin (..),
-    Review (..),
     RunCommand (..),
     Until (..),
     anyEvent,
@@ -93,6 +92,7 @@ import Processes.Chief.Logic.ProvenAnswer (
     pickedText,
  )
 import Processes.Chief.Logic.Waiting (typedText)
+import Processes.Handover.Api (Review (..))
 import Processes.Handover.Data.Stored.Handover (Handover (..))
 import Run.Catalog (
     AnyStep (..),

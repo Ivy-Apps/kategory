@@ -14,9 +14,7 @@ module App.Command (
     BriefPart (..),
     briefCommand,
     Worked (..),
-    Review (..),
     InitArgs (..),
-    LaunchSite (..),
     Origin (..),
     defaultFlow,
     Block (..),
@@ -119,7 +117,10 @@ import Engine.Graph.Step (
     stateNameText,
  )
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (handoverReasonText, reasonText, stopText)
+import Engine.Run.Codec (
+    reasonText,
+    stopText,
+ )
 import Engine.Run.Stored.Child (Child (..), Stop (..), StopReason)
 import Engine.Run.Stored.Event (
     Note (..),
@@ -219,11 +220,9 @@ import Processes.Chief.Api (
  )
 import Processes.Chief.Api qualified as Chief (chiefInfo)
 import Processes.Handbacks.Api (failedPipe)
-import Processes.Handover.Api (
-    EndWait,
-    endWaitName,
- )
-import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Handover.Api (EndWait, LaunchSite, Review)
+import Processes.Handover.Api qualified as Handover
+import Processes.Handover.Data.Stored.Handover (Handover)
 import Processes.Hooks.Api (HookName, hookName, hookPurpose)
 import Processes.Hooks.Workflows.Listener (
     Port,
@@ -286,7 +285,6 @@ import Shared.Arguments (
     paragraph,
     parsedOr,
     repoOf,
-    rerunWith,
     runId,
     sentence,
     seqOf,
@@ -353,7 +351,6 @@ import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
     Branch (..),
     EpicName,
-    NonBlank,
     Repo,
     ReviewTarget (..),
     RunFlow (..),
@@ -362,7 +359,6 @@ import Shared.Stored.StepArtifact (
     Task (..),
     TaskId (..),
     areaText,
-    parseNonBlank,
     parsePrUrl,
     parseSha,
     prUrlRule,
@@ -381,7 +377,6 @@ import Shared.Stored.Text (
 import Shared.Stored.Tier (Tier, tierChoice)
 import Shared.Stored.Words (tshow)
 import System.FilePath (dropTrailingPathSeparator, normalise)
-import Text.Read (readMaybe)
 
 data Command
     = Init InitArgs
@@ -519,16 +514,6 @@ data RunCommand
     | -- | The findings the lead raises from a reviewer's open concern: its finding blocks, as read from stdin.
       RaiseFrom ConcernId Text
 
-{- | Whether a handover's caller saw the index its successor loads, which a
-context handover prints first: a confirmation of the command, no fact of the
-run, so no event stores it.
--}
-data Review
-    = -- | Not seen yet: the command line that confirms it, this argv with @--reviewed@.
-      Unreviewed Text
-    | Reviewed
-    deriving stock (Eq, Show)
-
 {- | What @state next@ prints: its advice's lines, or its ready list
 ("App.Ready") for a spawner.
 -}
@@ -540,10 +525,6 @@ data Worked
     = WorkedSlice SliceId
     | WorkedReviewer Review.Slot
     | WorkedVerifier VerifierGroup
-    deriving stock (Eq, Show)
-
--- | Where a launcher starts a successor: its tmux session and its platform.
-data LaunchSite = LaunchSite {tmux :: NonBlank, platform :: NonBlank}
     deriving stock (Eq, Show)
 
 {- | A child's flow, when not named, is its parent's fan-out's; a top run's
@@ -894,30 +875,10 @@ commandInfo steps scope argv =
             , Optparse.command "feedback" (fmap feedbackCommand <$> Feedback.feedbackInfo)
             , Optparse.command "reviewer" (fmap reviewCommand <$> Review.reviewerInfo)
             , Optparse.command "reviewers" (fmap reviewersCommand <$> Review.reviewersInfo)
-            , sub "handover" "Hand the run over to a fresh agent" $
-                ( \reason summary first' rest review ->
-                    (`HandOver` review)
-                        <$> ( Handover
-                                <$> named "handover reason" (parseByName handoverReasonText) reason
-                                <*> said "--summary" summary
-                                <*> traverse (said "--next") (first' :| rest)
-                            )
-                )
-                    <$> textOption "reason" (choices handoverReasonText) "why the agent hands over"
-                    <*> textOption "summary" "<s>" "where the work stands"
-                    <*> nextStep mempty
-                    <*> many (nextStep Optparse.hidden)
-                    <*> Optparse.flag
-                        (Unreviewed (rerunWith ["--reviewed"] argv))
-                        Reviewed
-                        ( Optparse.long "reviewed"
-                            <> Optparse.help
-                                "a context handover's index, which it prints first, was seen; a user's or crash handover ignores it"
-                        )
-            , sub
-                "relay"
-                "Let a fresh session take the run on after its handover, await it, or record its predecessor ended"
-                (Optparse.hsubparser (relaySuccessor <> relayEnded <> relayAwait))
+            , Optparse.command
+                "handover"
+                (fmap handoverCommand <$> Handover.handoverInfo argv)
+            , Optparse.command "relay" (fmap relayCommand <$> Handover.relayInfo)
             , sub
                 "wake"
                 "Arm a sleeper as the lead's turn ends, poll for a child's end, or check whether it wakes the lead"
@@ -1132,14 +1093,6 @@ commandInfo steps scope argv =
             Right
             (parseBound raw)
     reviewedPr raw = parsedOr ("--pr " <> raw) ("the PR is " <> prUrlRule) (parsePrUrl raw)
-    relaySuccessor =
-        sub
-            "successor"
-            "Whether a successor session may start, recorded: exit 0 lets the launcher start it, under the name and in the directory its session name: and successor dir: lines name"
-            ( (\tmux platform -> RelaySuccessor <$> (LaunchSite <$> tmux <*> platform))
-                <$> launcherField "tmux-session" "<session>" "the tmux session it runs in"
-                <*> launcherField "platform" "<platform>" "the platform it starts on"
-            )
     wakeArm =
         sub
             "arm"
@@ -1162,29 +1115,6 @@ commandInfo steps scope argv =
     relayedOnly = \case
         RelayAnswers relayed -> Just relayed
         _ -> Nothing
-    relayEnded =
-        sub
-            "ended"
-            "The run's predecessor session ended, after its successor started"
-            (fmap RelayEnded . runId <$> textArgument "<run>")
-    relayAwait =
-        sub
-            "await"
-            "Wait until the successor bound the run, or the predecessor's turn ended, read only: exit 0 once it holds; exit 1 when the seconds run out"
-            ( ( \wait seconds ->
-                    RelayAwait <$> named "wait" (parseByName endWaitName) wait <*> secondsOf seconds
-              )
-                <$> textArgument (choices endWaitName)
-                <*> textOption "seconds" "<n>" "the longest it waits"
-            )
-    launcherField flag meta about =
-        ( \raw ->
-            parsedOr
-                ("--" <> Text.pack flag <> " " <> raw)
-                "one line, not blank"
-                (parseNonBlank raw)
-        )
-            <$> textOption flag meta about
     -- Only the role a reviewer runs as works it; a slice's job's role is checked as its hand-back records.
     reviewerWorked role raw =
         slotOf raw >>= \reviewer -> case Reviewer.roleOf reviewer.reviewer of
@@ -1201,24 +1131,6 @@ commandInfo steps scope argv =
                             )
                         )
     portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
-    secondsOf raw =
-        parsedOr
-            ("--seconds " <> raw)
-            "whole seconds, from 0"
-            (readMaybe (Text.unpack raw))
-    -- A fresh agent reads the handover's words alone: none may be blank.
-    said flag =
-        parsedOr
-            flag
-            "a fresh agent resumes from it: one character at least that is no space"
-            . parseVerbatim
-    nextStep hiding =
-        Optparse.strOption
-            ( Optparse.long "next"
-                <> Optparse.metavar "<step>"
-                <> Optparse.help "a next step, once per step"
-                <> hiding
-            )
     footer =
         [ "kinds: " <> choices kindName
         , "stop reasons: " <> choices reasonText
@@ -1363,6 +1275,15 @@ gapCommand (Gap.GapEdit gap change) = ChangeGap gap change
 
 feedbackCommand :: FeedbackEvent -> Command
 feedbackCommand = OnRun . Record . Plain . OfFeedback
+
+handoverCommand :: Handover.HandingOver -> Command
+handoverCommand (Handover.HandingOver handover review) = HandOver handover review
+
+relayCommand :: Handover.RelayAsk -> Command
+relayCommand = \case
+    Handover.SuccessorAt site -> RelaySuccessor site
+    Handover.PredecessorGone run -> RelayEnded run
+    Handover.AwaitFor wait seconds -> RelayAwait wait seconds
 
 reviewersCommand :: Review.ReviewersAsk -> Command
 reviewersCommand (Review.ReviewersAsk fuel tiered groups) = Reviewers fuel tiered groups

@@ -870,6 +870,7 @@ library processes-handover
     Processes.Handover.Logic.Relay
     Processes.Handover.Logic.Spawn
     Processes.Handover.Logic.Title
+    Processes.Handover.View.Command
     Processes.Handover.View.Context
     Processes.Handover.View.Drain
     Processes.Handover.View.Packet
@@ -887,6 +888,7 @@ library processes-handover
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:shared
+    , optparse-applicative
     , text
     , time
 

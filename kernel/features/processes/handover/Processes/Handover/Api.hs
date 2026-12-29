@@ -101,6 +101,14 @@ module Processes.Handover.Api (
     loadingRule,
     itemLoad,
     handover,
+
+    -- * Commands
+    HandingOver (..),
+    Review (..),
+    handoverInfo,
+    RelayAsk (..),
+    LaunchSite (..),
+    relayInfo,
 ) where
 
 import Processes.Handover.Data.Derived.Drain (
@@ -181,6 +189,14 @@ import Processes.Handover.Logic.Title (
     sessionTitle,
     titleRule,
     titleText,
+ )
+import Processes.Handover.View.Command (
+    HandingOver (..),
+    LaunchSite (..),
+    RelayAsk (..),
+    Review (..),
+    handoverInfo,
+    relayInfo,
  )
 import Processes.Handover.View.Context (
     ContextLimits (..),
