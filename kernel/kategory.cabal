@@ -1429,6 +1429,15 @@ library processes-poster-testlib
     , text
     , time
 
+library processes-roadmap-commands-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/roadmap-commands/testlib
+  exposed-modules: Processes.RoadmapCommands.Testlib.StartSessionGen
+  build-depends:
+    , hedgehog
+    , kategory:processes-roadmap-commands
+    , time
+
 -- A folder's unit specs. Its gate, `<Rank><Feature>Specs`, runs them all.
 library shared-tests
   import:             shared-properties, test-code
@@ -2301,10 +2310,10 @@ library processes-roadmap-commands-tests
     , kategory:facts-roadmap
     , kategory:facts-roadmap-testlib
     , kategory:processes-roadmap-commands
+    , kategory:processes-roadmap-commands-testlib
     , kategory:shared
     , kategory:shared-testlib
     , text
-    , time
 
 library processes-roadmap-watch-tests
   import:             shared-properties, test-code

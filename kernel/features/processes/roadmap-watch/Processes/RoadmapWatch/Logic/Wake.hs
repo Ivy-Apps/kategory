@@ -1,11 +1,11 @@
 -- | Which standings of a roadmap item need chief.
 module Processes.RoadmapWatch.Logic.Wake (wakesOf, wakeOf, wakeKey) where
 
-import Data.Foldable (asum, toList)
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe, isNothing, mapMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -23,7 +23,8 @@ over, and the starts that ended.
 
 An engineer may make its pull request ready and end before the log tells of that.
 So a wake that a finished pull request would undo comes only for an item settled
-by replies asked for since the run of its newest ended start was over.
+by replies asked for since the last run of its starts was over. That may be an
+older start's: a run can be reopened.
 -}
 wakesOf ::
     UTCTime ->
@@ -46,14 +47,16 @@ wakesOf now newest ancestry settled runEnds ended roadmap =
   where
     -- The event that added it is one, so every item has a time.
     changed = fromMaybe now . newest
-    sinceEnd asked = all (<= asked) . lastRunEnd runEnds roadmap
+    sinceEnd asked = all (<= asked) . runEndsOf runEnds roadmap
 
--- | When the run of the item's newest ended start was over. A start that opened no run has none.
-lastRunEnd :: Map SessionId UTCTime -> Roadmap -> ItemId -> Maybe UTCTime
-lastRunEnd runEnds roadmap item = case progressOf roadmap item of
-    Landed _ -> Nothing
+-- | When the runs of the item's starts were over. A start that opened no run has none.
+runEndsOf :: Map SessionId UTCTime -> Roadmap -> ItemId -> [UTCTime]
+runEndsOf runEnds roadmap item = case progressOf roadmap item of
+    Landed _ -> []
     Unmerged underway ->
-        asum [Map.lookup start.session runEnds | start <- allStarts underway.starts]
+        mapMaybe
+            (\start -> Map.lookup start.session runEnds)
+            (allStarts underway.starts)
 
 {- | The wake of an item that stands so, if chief has something to do for it.
 It takes the time now, that of the item's newest roadmap event, and the items

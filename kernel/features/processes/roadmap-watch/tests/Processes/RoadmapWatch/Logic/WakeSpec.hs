@@ -80,9 +80,14 @@ spec = describe "the wake of a roadmap item" $ do
             , ("gives one asked after the run was over", [("one", -1)], True)
             , ("gives one where no start opened a run", [], True)
             ,
-                ( "goes by the newest start, whatever an older one's end"
+                ( "goes by the older start whose run, once reopened, was over last"
                 , [("two", -1), ("one", 1)]
-                , True
+                , False
+                )
+            ,
+                ( "goes by the newest start whose run was over last"
+                , [("two", 1), ("one", -1)]
+                , False
                 )
             , ("goes by the older start where the newest opened no run", [("one", 1)], False)
             ]

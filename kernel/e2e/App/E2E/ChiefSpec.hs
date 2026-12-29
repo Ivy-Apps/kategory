@@ -99,7 +99,7 @@ spec = stateSpec $ \bin hookBin ->
             (run, engineer) <- fleetAndEngineer bin hookBin repo
             head' <- committed engineer
             chief <- approvedOnGitHub repo head' head'
-            brief <- briefStored bin chief run
+            brief <- Text.unpack <$> storedBrief bin chief
             traverse_
                 (called bin chief)
                 [ ["roadmap", "add", "login", "--brief", brief, "--role", "engineer"]
@@ -212,16 +212,6 @@ handedOverBy session bin hookBin repo = do
         ]
     _ <- resumedBy session bin hookBin repo run
     void $ called bin repo ["record", "gaps.done"]
-
--- | A brief stored in chief's run, as @<run>:<seq>@.
-briefStored :: FilePath -> Repo -> Text -> IO String
-briefStored bin chief run = do
-    let file = chief.root </> "brief.md"
-    writeFile file "the brief\n"
-    _ <-
-        called bin chief ["artifact", file, "--kind", "research", "--tier", "useful"]
-    stored <- length <$> dumpOf bin chief run
-    pure (Text.unpack run <> ":" <> show stored)
 
 -- | What each item is that a watch prints.
 watched :: FilePath -> Repo -> IO [Text]
