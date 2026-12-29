@@ -109,7 +109,7 @@ predecessorEnded events =
 answer is no answer for this one.
 
 * 'Bound': a @session_started@ by @state init@. Only another session logs
-one ("Processes.Hooks.Logic.Hook"), and a session revived by hand logs its
+one ("Processes.Hooks.Logic.Session"), and a session revived by hand logs its
 harness's start instead.
 * 'Idle': a @wake_armed@ by the session that launched the successor. Its
 lead's every turn end logs one, while the run is live.

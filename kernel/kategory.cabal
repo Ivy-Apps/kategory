@@ -825,8 +825,14 @@ library processes-hooks
     Processes.Hooks.Effects.Impl.Listener
     Processes.Hooks.Effects.Listener
     Processes.Hooks.Logic.Binding
+    Processes.Hooks.Logic.Handback
     Processes.Hooks.Logic.Hook
+    Processes.Hooks.Logic.LeadSkill
     Processes.Hooks.Logic.Listener
+    Processes.Hooks.Logic.Role
+    Processes.Hooks.Logic.Session
+    Processes.Hooks.Logic.Source
+    Processes.Hooks.Logic.Spawn
     Processes.Hooks.View.Event
     Processes.Hooks.View.Listener
     Processes.Hooks.View.Reply
@@ -849,7 +855,6 @@ library processes-hooks
     , kategory:facts-workgraph
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover
     , kategory:processes-hooks-stored
     , kategory:run
@@ -2039,7 +2044,6 @@ library processes-hooks-tests
     , kategory:facts-workgraph
     , kategory:processes-chief-stored
     , kategory:processes-handbacks
-    , kategory:processes-handbacks-stored
     , kategory:processes-handover
     , kategory:processes-hooks
     , kategory:processes-hooks-stored

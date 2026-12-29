@@ -29,6 +29,7 @@ module Processes.Hooks.Logic.Binding (
     Slot,
     storeRoot,
     slotOf,
+    keyOf,
     bindingFile,
     stashFile,
     stopFile,
@@ -52,6 +53,7 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Store.Path (stateHome)
+import Processes.Hooks.Data.Derived.Call (Agent (..))
 import Shared.Stored.Artifact (pathComponent)
 import Shared.Stored.Id (
     AgentId (..),
@@ -117,6 +119,14 @@ slotOf root (SessionId session) key = Slot . (root </>) <$> pathComponent sessio
     keyName = case key of
         Main -> Text.pack mainName
         AgentKey agent -> agent.agentIdText
+
+-- | Whose binding a call reads: a subagent's own, else the session's.
+keyOf :: Maybe Agent -> Key
+keyOf = \case
+    Just Agent {agentId = Just agent} -> AgentKey agent
+    -- The adapter gives a lead started as an agent (@--agent@) no agent at all.
+    Just Agent {agentId = Nothing} -> Main
+    Nothing -> Main
 
 bindingFile :: Slot -> FilePath
 bindingFile slot = slot.dir </> slot.name

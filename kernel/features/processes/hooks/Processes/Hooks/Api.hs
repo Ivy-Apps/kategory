@@ -166,6 +166,7 @@ import Processes.Hooks.Logic.Binding (
     bindingFile,
     bindingIn,
     goalFile,
+    keyOf,
     leadFile,
     ledFile,
     modelFile,
@@ -181,44 +182,53 @@ import Processes.Hooks.Logic.Binding (
     stopFile,
     storeRoot,
  )
-import Processes.Hooks.Logic.Hook (
+import Processes.Hooks.Logic.Handback (
     Delivery (..),
     HandbackVerdict (..),
+    delivery,
+    followedAt,
+    handbackVerdict,
+    wantRun,
+ )
+import Processes.Hooks.Logic.Hook (wants)
+import Processes.Hooks.Logic.LeadSkill (
+    flowSkill,
+    leadSkill,
+    leadSkillName,
+    resumePrompt,
+    typedOf,
+ )
+import Processes.Hooks.Logic.Role (
+    runsNoStep,
+    spawnedBegin,
+ )
+import Processes.Hooks.Logic.Session (
+    atWork,
+    awaitsTakeOver,
+    drainOf,
+    initSession,
+    restartOf,
+    sessionOf,
+    silent,
+ )
+import Processes.Hooks.Logic.Source (
     ParentChild (..),
     agentEndedSource,
     agentReturnedSource,
     answeredDownSource,
     archivedInput,
-    atWork,
-    awaitsTakeOver,
     chiefSentSource,
     childReopenedSource,
     childSpawnedSource,
-    delivery,
-    drainOf,
-    flowSkill,
-    followedAt,
     goneSource,
     handbackRefusedSource,
-    handbackVerdict,
     handedUpSources,
     hookSources,
-    initSession,
-    keyOf,
-    leadSkill,
-    leadSkillName,
     loggedAlready,
     observedInputSources,
     observedSource,
-    offAdvice,
-    opensChild,
     parkedDownSource,
-    restartOf,
-    resumePrompt,
-    runsNoStep,
     selfResumeSource,
-    sessionOf,
-    silent,
     sliceSentSource,
     sliceStoppedSource,
     spanBoundSource,
@@ -226,13 +236,13 @@ import Processes.Hooks.Logic.Hook (
     spanEndedSource,
     spanOfCall,
     spanReplacedSource,
-    spanStartOf,
     spanStartedSource,
+ )
+import Processes.Hooks.Logic.Spawn (
+    offAdvice,
+    opensChild,
+    spanStartOf,
     spawnedAt,
-    spawnedBegin,
-    typedOf,
-    wantRun,
-    wants,
  )
 import Processes.Hooks.View.Event (modelIn, parseHookEvent, renderModel)
 import Processes.Hooks.View.Reply (
