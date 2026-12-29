@@ -159,8 +159,8 @@ spec = describe "kernel architecture" $ do
           ]
             `shouldBe` []
 
-    -- Read, decide in pure code, write: only the effects, "App.Shell" and the
-    -- workflows that run effects do IO or name an effect; the mains, under
+    -- Read, decide in pure code, write: only the effects, "App.Shell", its modules
+    -- and the workflows that run effects do IO or name an effect; the mains, under
     -- @app/mains@, only interpret. Each such workflow is named, as the other
     -- workflows are pure; Deslop keeps raw IO out of them all. The
     -- upgrader and rules-check run no effectful shell: their IO is plain, in
@@ -171,6 +171,7 @@ spec = describe "kernel architecture" $ do
             named
                 kernel
                 [ "App.Shell"
+                , "App.Shell."
                 , "Processes.Chief.Workflows.AtWork"
                 , "Processes.Chief.Workflows.ReadNow"
                 , "Processes.Chief.Workflows.Runs"
@@ -1186,6 +1187,7 @@ inLayer = \case
         , "App.Resume"
         , "App.Route"
         , "App.Shell"
+        , "App.Shell."
         , "App.Show"
         , "Processes.Chief.Api"
         , "Processes.Chief.View.Command"

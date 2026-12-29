@@ -6,7 +6,7 @@ child or by the parent's fallback, settles the await on to pick.
 -}
 module App.Shell.ChildReviewSpec (spec) where
 
-import App.Shell qualified as Shell
+import App.Shell.Reads qualified as Reads
 import App.Testlib.World
 import Control.Monad (void, (<=<))
 import Data.Foldable (for_)
@@ -132,13 +132,13 @@ spec = describe "a review run under an engineer run" $ before newWorld $ do
             engineer <- engineerWithRequirements world
             reviewedCleanly world engineer
             succeeds world $ ["record", "triage.done"] <> judging "met" "not-met"
-            judged <- inWorld world (Shell.childJudgement engineer)
+            judged <- inWorld world (Reads.childJudgement engineer)
             judged `shouldBe` Right (Just (Picks Set.empty (verdicts Met NotMet)))
 
         it "as none before the child triaged" $ \world -> do
             engineer <- engineerWithRequirements world
             reviewedCleanly world engineer
-            judged <- inWorld world (Shell.childJudgement engineer)
+            judged <- inWorld world (Reads.childJudgement engineer)
             judged `shouldBe` Right Nothing
 
     describe "the engineer's review, with no hook" $ do

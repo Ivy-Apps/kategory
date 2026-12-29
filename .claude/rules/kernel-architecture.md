@@ -17,7 +17,7 @@ A module imports its own rank and the ranks below it, highest first here:
 
 | Folder | Modules | Holds |
 |---|---|---|
-| `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`; each executable's `Main` in `mains/<name>/` |
+| `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`, one `App.Shell.<Name>` per topic; each executable's `Main` in `mains/<name>/` |
 | `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief |
 | `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
@@ -72,7 +72,7 @@ Copy the target above, not these:
   others import the modules inside. Each fact and flow has one. Some callers
   still import an inner module, as when two modules of a feature export the
   same name.
-- No feature has a `Logic/Decide`. Only `facts/planning`, `facts/review` and
+- Five facts have a `Logic/Decide`, no process has one. Only `facts/planning`, `facts/review` and
   `facts/workgraph` have a `Logic/Evolve`, and only `facts/delivery`,
   `facts/questions` and `facts/workgraph` a `Data/Derived/`: `Run.Fold` still
   does that work.
@@ -105,7 +105,9 @@ Copy the target above, not these:
    may import, and each new module to its list in `inLayer`.
 4. Add its tests, as below.
 5. A new event: the steps below.
-6. A new command: `App.Command` parses it, `App.Shell` runs it.
+6. A new command: its feature's `View.Command` parses its arguments,
+   `App.Command` lists it, `App.Shell` dispatches it, and the `App.Shell.<Name>`
+   of its topic runs it. The events a run command plans: `App.Shell.PlanOf`.
 
 ### Add an event
 
@@ -191,7 +193,7 @@ law in `App.CategoryLawsSpec`. A named flow composes the blocks of
 `Flows.Blocks.Logic.Block`, glued by `Engine.Graph.Combinator` (`choice`,
 `choiceLoop`, `skippable`, `parallel`, `upTo`). A flow effect (Pick, Ask,
 Await) is an `Eff` with its `Handler`, answered purely in `Run.Fold`. An IO
-effect is an `Effects` module, run by `App.Shell`. The words, their laws and
+effect is an `Effects` module, run by `App.Shell.Program`. The words, their laws and
 the drawn flows: `docs/harness/FLOWS.md` and
 `docs/harness/CATEGORY-THEORY.md`.
 

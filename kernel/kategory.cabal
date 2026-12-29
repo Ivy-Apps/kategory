@@ -266,6 +266,30 @@ library app
     App.RulesCheck.Samples
     App.RulesCheck.Shell
     App.Shell
+    App.Shell.Artifacts
+    App.Shell.ChiefArchive
+    App.Shell.ChiefGitHub
+    App.Shell.ChiefInbox
+    App.Shell.ChiefLog
+    App.Shell.ChiefStart
+    App.Shell.Commit
+    App.Shell.Gather
+    App.Shell.Handback
+    App.Shell.Handover
+    App.Shell.Here
+    App.Shell.HookAnswer
+    App.Shell.HookStart
+    App.Shell.Init
+    App.Shell.Links
+    App.Shell.OnRun
+    App.Shell.PlanOf
+    App.Shell.Plans
+    App.Shell.Poster
+    App.Shell.Program
+    App.Shell.Reading
+    App.Shell.Reads
+    App.Shell.Replay
+    App.Shell.Settled
     App.Show
     App.Store.Context
     App.Store.Log

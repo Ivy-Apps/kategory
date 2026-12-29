@@ -3,7 +3,7 @@ doubles: every source a read gives, or an outage and no source.
 -}
 module App.Shell.GatherSpec (spec) where
 
-import App.Shell qualified as Shell
+import App.Shell.Gather qualified as Gather
 import App.Testlib.World (
     World (..),
     headOf,
@@ -179,7 +179,7 @@ spec = describe "App.Shell gather" $ do
             world <- newWorld
             modifyIORef' world (atHead [("docs/adrs/0001-a.md", "# A\n")] . onGitHub)
             gathered <-
-                inWorld world (failingListing (Shell.gatherSources (atGather (ReviewsPr pr))))
+                inWorld world (failingListing (Gather.gatherSources (atGather (ReviewsPr pr))))
             fmap adrsTold gathered
                 `shouldBe` Right
                     ( Nothing
@@ -199,7 +199,7 @@ spec = describe "App.Shell gather" $ do
                 world
                 ( unreadableBlob
                     (Fixtures.path "docs/adrs/0001-a.md")
-                    (Shell.gatherSources (atGather (ReviewsPr pr)))
+                    (Gather.gatherSources (atGather (ReviewsPr pr)))
                 )
         let leavesOut = Text.isSuffixOf "ADRs in docs/adrs left out." . last . Text.lines
         fmap (first (fmap leavesOut) . adrsTold) gathered
@@ -330,7 +330,7 @@ spec = describe "App.Shell gather" $ do
     it "reads at a review run's gather only, and not once past it" $ do
         written <- gatherWith id
         let targetAfter first' events =
-                fmap (.target) . Shell.gatherAt
+                fmap (.target) . Gather.gatherAt
                     <$> replay gatherGraph (logOf (first' :| events))
             review = OfEngine (Started start {flow = Reviews Review (ReviewsPr pr)})
         fmap
@@ -350,14 +350,14 @@ gatherWith :: (World -> World) -> IO Gathered
 gatherWith changed = do
     world <- newWorld
     modifyIORef' world (changed . onGitHub)
-    inWorld world (Shell.gatherSources . atGather $ ReviewsPr pr)
+    inWorld world (Gather.gatherSources . atGather $ ReviewsPr pr)
 
 -- | The gather of the diff from this branch, with no PR.
 gatherFrom :: Branch -> IO Gathered
 gatherFrom from = do
     world <- newWorld
     modifyIORef' world (\w -> w {ctxDiffs = [((from, headOf 0), World.prDiff)]})
-    inWorld world (Shell.gatherSources . atGather $ ReviewsFrom from)
+    inWorld world (Gather.gatherSources . atGather $ ReviewsFrom from)
 
 {- | A review run started on the PR, its fuel not set: the world changed so
 once the PR is on GitHub.
@@ -397,8 +397,8 @@ ownWrite :: [Event] -> [Event]
 ownWrite = Fold.gatherWrite mempty []
 
 -- | A review run at its gather, the step in no scope.
-atGather :: ReviewTarget -> Shell.AtGather
-atGather target = Shell.AtGather target mempty
+atGather :: ReviewTarget -> Gather.AtGather
+atGather target = Gather.AtGather target mempty
 
 -- | GitHub's reply holding our round 1 summary, its one bullet a finding.
 withEarlier :: World -> World
@@ -442,7 +442,7 @@ similarGathered :: [Value] -> IO (Either String (Maybe Text))
 similarGathered nodes = do
     world <- newWorld
     modifyIORef' world (withSimilar nodes . onGitHub)
-    gathered <- inWorld world (Shell.gatherSources (atGather (ReviewsPr pr)))
+    gathered <- inWorld world (Gather.gatherSources (atGather (ReviewsPr pr)))
     pure (bimap show (lookup "similar_prs" . sourcesOf . fst) gathered)
 
 -- | ctx naming one earlier commit, which GitHub links to these PR nodes.
