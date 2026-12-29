@@ -7,6 +7,7 @@ import App.Testlib.World (nextAt)
 import Control.Monad (void)
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (roleText)
@@ -38,7 +39,7 @@ spec = stateSpec $ \bin hookBin -> do
             _ <- called bin repo ["init", "--resume", Text.unpack run]
 
             piped <- shellLine bin repo "set -o pipefail; state next | cat"
-            let fixes = [fix | Just fix <- map (Text.stripPrefix "fix: ") piped.err]
+            let fixes = mapMaybe (Text.stripPrefix "fix: ") piped.err
             (piped.code, piped.out, fixes) `shouldBe` (2, [], [nextAt repo.work])
 
             page <- succeeded =<< shellLine bin repo (Text.concat fixes)
