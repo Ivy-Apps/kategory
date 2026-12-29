@@ -71,16 +71,20 @@ inputRefused = \case
                 "it takes the item and how its code left the branch, and that text is blank"
             , fixes = pure listsItems
             }
-    BriefAtUrl brief ->
+    BriefAtUrl taker brief ->
         textRefused
             BriefFlag
             (eventRefText brief)
             "brief_at_url"
             "that line holds a URL, and an item's agent is handed the stored text of its brief"
-            $ pure (addNew "with the line of a file that state artifact stored")
+            . pure
+            $ case taker of
+                AddedItem -> addNew storedLine
+                ChangedItem item -> Fix (change item (pure (BriefIs Blank))) storedLine
   where
     textRefused flag given code why fixes =
         Refused {code, what = inputText flag <> " " <> given, why, fixes}
+    storedLine = "with the line of a file that state artifact stored"
 
 -- | Of a command that made no event of what it read.
 notMade :: EditRefusal -> Refused
@@ -91,7 +95,7 @@ notMade = \case
             "nothing_to_change"
             "no flag says what to change: give one or more of --brief, --role, --issue, --after, --until, --pr, --first and --took-out"
             $ pure (Fix (change item (pure (BriefIs Blank))) "or any other of those flags")
-    NotFailed item _ ->
+    NotFailed item ->
         itemRefused
             item
             "item_not_failed"
@@ -356,7 +360,13 @@ graphRefused origin = \case
                             <> pure (DropItem item)
                         )
                     )
-                    ("each --after: all that item needs but " <> itemIdText item <> ", or none")
+                    ( "each --after: all that item needs but "
+                        <> itemIdText item
+                        <> ", or none. One whose branch holds the code of "
+                        <> itemIdText item
+                        <> " keeps that need: first take the code out, in chief's run, with "
+                        <> inputText TookOutFlag
+                    )
                 )
 
 -- | A refusal of this item.

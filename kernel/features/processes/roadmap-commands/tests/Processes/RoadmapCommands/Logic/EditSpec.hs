@@ -50,21 +50,24 @@ spec = do
                     retried ended events byChange `shouldBe` Right (ItemReleased lower byChange)
 
         for_
-            [ ("that did not fail", [added], NoDraftPr)
-            ,
-                ( "that waits for the user's step"
-                , [added, needsUser]
-                , Parked (ByUserStep loggingIn)
-                )
-            , ("with starts still at work", [added, prSet] <> threeStarts, Building AtWork)
+            [ ("that did not fail", [added])
+            , ("with starts still at work", [added, prSet] <> threeStarts)
             ]
-            $ \(name, events, stands) ->
+            $ \(name, events) ->
                 it ("by a change is refused for an item " <> name) $
-                    retried Map.empty events byChange `shouldBe` Left (NotFailed lower stands)
+                    retried Map.empty events byChange `shouldBe` Left (NotFailed lower)
 
         it "by the user's words is left to the roadmap's rules" $
             for_ [[added, needsUser], [added]] $ \events ->
                 retried Map.empty events byWords `shouldBe` Right (ItemReleased lower byWords)
+
+        it
+            "by a change is refused by the roadmap where the user's step is open, as only their words end it"
+            $ do
+                let released = retried Map.empty [added, needsUser] byChange
+
+                (decided . ([added, needsUser] <>) . pure <$> released)
+                    `shouldBe` Right (Left (UserStepOpen lower loggingIn))
 
         it "of a dropped item is left to the roadmap's rules" $
             retried Map.empty [added, ItemDropped lower] byChange

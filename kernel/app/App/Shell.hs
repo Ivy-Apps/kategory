@@ -556,10 +556,10 @@ import Processes.Poster.Workflows.Step qualified as Step
 import Processes.RoadmapCommands.Api qualified as Roadmap (
     ChiefAct,
     EditStop (..),
-    InputRefusal (BriefAtUrl),
     StartSession (..),
     TypedEdit,
     actEvent,
+    briefAtUrl,
     editEvents,
     endedStarts,
     hubLines,
@@ -3402,12 +3402,16 @@ roadmapEdited edit = do
         let (repairs, made) = Roadmap.editEvents run.state.roadmap edit
          in roadmapSaved stamp run repairs $
                 (toList <$> Bifunctor.first (roadmapStopped run) made)
-                    <* Bifunctor.first (either id (explainedIn run)) brief
+                    <* Bifunctor.first (either id (atUrl run)) brief
   where
+    atUrl run =
+        explainedIn run
+            . RoadmapInputRefused
+            . Roadmap.briefAtUrl run.state.roadmap edit
     briefStored ref =
         storedArtifact ref <&> \case
             Left failure -> Left (Left failure)
-            Right (StoredUrl _) -> Left (Right (RoadmapInputRefused (Roadmap.BriefAtUrl ref)))
+            Right (StoredUrl _) -> Left (Right ref)
             Right (StoredFile _) -> Right ()
 
 -- | @state roadmap take@: the new items of the other run and their parks, in one append.

@@ -105,16 +105,23 @@ spec = describe "state roadmap over the doubles" $ before newWorld $ do
             ran `complainsOf` "read --role 10x as 10x-engineer"
 
     it "refuses a brief whose bytes are not stored" $ \world -> do
-        _ <- briefed world
+        brief <- briefed world
+        succeeds world (adding "a" brief)
         succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
         url <-
             (\run lines' -> run <> ":" <> Text.pack (show (length lines')))
                 <$> runOf world
                 <*> loggedEvents world
 
-        (said, _) <- loggingNothing world (refusal world "" (adding "a" url))
+        for_
+            [ (adding "b" url, "state roadmap add")
+            , (["roadmap", "change", "a", "--brief", url], "state roadmap change a")
+            ]
+            $ \(argv, leadsOn) -> do
+                (said, fixes) <- loggingNothing world (refusal world "" argv)
 
-        said `shouldSay` "holds a URL"
+                said `shouldSay` "holds a URL"
+                Text.unlines fixes `shouldSay` leadsOn
 
     describe "a take of another run's roadmap" $ do
         it "twice gives the same items as once, and the second logs nothing" $ \world -> do

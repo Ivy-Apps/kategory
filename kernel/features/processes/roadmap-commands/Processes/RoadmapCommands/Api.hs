@@ -8,11 +8,13 @@ module Processes.RoadmapCommands.Api (
     TypedFlags (..),
     ChangeOnly (..),
     typedBrief,
+    briefAtUrl,
     acceptedLines,
     editEvents,
     EditStop (..),
     Input (..),
     InputRefusal (..),
+    BriefTaker (..),
     EditRefusal (..),
 
     -- * Chief's act on an item

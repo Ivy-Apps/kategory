@@ -7,6 +7,7 @@ module Processes.RoadmapCommands.Logic.Input (
     AcceptedForm (..),
     acceptedForms,
     InputRefusal (..),
+    BriefTaker (..),
     readItem,
     readNewItem,
     readTookOut,
@@ -37,7 +38,6 @@ import Shared.Stored.Id (EventRef, eventRefText, parseEventRef)
 import Shared.Stored.StepArtifact (
     PrAddress,
     Url (..),
-    parseNamesOrNone,
     parsePrAddress,
     parseRepo,
     prUrl,
@@ -98,6 +98,7 @@ acceptedForms =
     , AcceptedForm {flag = AfterFlag, given = "a" :| ["b"], form = "a,b"}
     , one AfterFlag "None" "none"
     ]
+        <> [one AfterFlag word "none" | word <- otherNones]
         <> [one RoleFlag name (roleText role) | (name, role) <- otherRoleNames]
         <> [ one RoleFlag "10X-Engineer" "10x-engineer"
            , one UntilFlag "Live" "live"
@@ -130,7 +131,11 @@ data InputRefusal
     | -- | No word on how the code left the branch, where @--took-out@ asks for it.
       BlankWhy
     | -- | The brief's line holds a URL, and a start hands its agent stored bytes.
-      BriefAtUrl EventRef
+      BriefAtUrl BriefTaker EventRef
+    deriving stock (Eq, Show)
+
+-- | The item a command gives a brief to.
+data BriefTaker = AddedItem | ChangedItem ItemId
     deriving stock (Eq, Show)
 
 -- | An item the roadmap has. A dropped one reads too: the roadmap's own rules say what it still allows.
@@ -158,7 +163,10 @@ readAfter ::
     Roadmap -> NonEmpty Text -> Either InputRefusal (Repaired (Set ItemId))
 readAfter roadmap texts =
     readAs (inputText AfterFlag) written given
-        <$> parseNamesOrNone (itemNamed AfterFlag roadmap) (Text.intercalate "," names)
+        <$> case names of
+            [] -> Left (UnknownItem AfterFlag "")
+            [word] | Text.toLower word `elem` "none" : otherNones -> Right Set.empty
+            _ -> Set.fromList <$> traverse (itemNamed AfterFlag roadmap) names
   where
     given = Text.intercalate "," (toList texts)
     names = filter (not . Text.null) (Text.split (\c -> c == ',' || isSpace c) given)
@@ -168,6 +176,10 @@ readAfter roadmap texts =
         | otherwise = Text.intercalate "," ids
       where
         ids = sort (map itemIdText (toList needs))
+
+-- | In lower case, though read in any. No item has such an id: 'newItemId' refuses them.
+otherNones :: [Text]
+otherNones = ["none.", "nothing", "nothing."]
 
 readRole :: Text -> Either InputRefusal (Repaired Role)
 readRole =

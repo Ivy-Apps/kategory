@@ -13,7 +13,8 @@ import Processes.RoadmapCommands.Logic.Input
 import Processes.RoadmapCommands.Logic.Typed
 import Shared.Repaired (repairLine)
 import Shared.Stored.Id (eventRefText)
-import Shared.Stored.StepArtifact (prUrl, urlText)
+import Shared.Stored.StepArtifact (Url (..), prUrl, urlText)
+import Shared.Stored.Words (tshow)
 import Test.Hspec (Spec, describe, it, shouldBe)
 
 spec :: Spec
@@ -37,6 +38,29 @@ spec = describe "a typed edit of the roadmap" $ do
                 `shouldBe` ( []
                            , Right
                                 (pure (ItemAdded (itemWith Engineer [lower, upper] other) {Item.brief = at 7}))
+                           )
+
+    describe "stores each issue its flags name once, in their order" $ do
+        let flags = TypedFlags [issue 2, issue 1, issue 2 <> "/"] [] Nothing
+            stored = [Url (issue 2), Url (issue 1)]
+            repaired = ["read --issue " <> issue 2 <> "/ as " <> issue 2]
+
+        it "on an add" $
+            edited (TypedAdd "other" brief "engineer" flags)
+                `shouldBe` ( repaired
+                           , Right . pure . ItemAdded $
+                                (itemOf other)
+                                    { Item.until = UntilMerged
+                                    , Item.brief = at 7
+                                    , Item.issues = stored
+                                    }
+                           )
+
+        it "on a change" $
+            edited (change flags noOther)
+                `shouldBe` ( repaired
+                           , Right . pure $
+                                ItemChanged upper (Change (Just stored) Nothing Nothing Nothing Nothing)
                            )
 
     it "logs a change's code out first, and its move last" $
@@ -91,7 +115,7 @@ spec = describe "a typed edit of the roadmap" $ do
             (map repairLine)
             ( actEvent
                 mempty
-                (either (error . show) id (decided stacked))
+                roadmap
                 "UPPER"
                 (Deploys WentLive)
             )
@@ -116,15 +140,28 @@ spec = describe "a typed edit of the roadmap" $ do
             [ TypedAdd "other" (" " <> brief <> " ") "engineer" bare
             , TypedAdd "other" "brief.md" "engineer" bare
             , change bare noOther
+            , TypedChange "upper" (Just brief) Nothing bare noOther
             , TypedDrop "lower"
             ]
-            `shouldBe` [Just (at 7), Nothing, Nothing, Nothing]
+            `shouldBe` [Just (at 7), Nothing, Nothing, Just (at 7), Nothing]
+
+    for_
+        [ ("an add", TypedAdd "other" brief "engineer" bare, BriefAtUrl AddedItem (at 7))
+        ,
+            ( "a change"
+            , TypedChange "UPPER" (Just brief) Nothing bare noOther
+            , BriefAtUrl (ChangedItem upper) (at 7)
+            )
+        ]
+        $ \(name, edit, refusal) ->
+            it ("refuses a brief at a URL as that of " <> name) $
+                briefAtUrl roadmap edit (at 7) `shouldBe` refusal
   where
-    edited edit =
-        first (map repairLine) $
-            editEvents (either (error . show) id (decided stacked)) edit
+    edited edit = first (map repairLine) (editEvents roadmap edit)
+    roadmap = either (error . show) id (decided stacked)
     change = TypedChange "upper" Nothing Nothing
     bare = TypedFlags [] [] Nothing
     noOther = ChangeOnly Nothing Nothing False
     brief = eventRefText (at 7) :: Text
     pr = urlText (prUrl onePr)
+    issue number = "https://github.com/acme/widgets/issues/" <> tshow (number :: Int)
