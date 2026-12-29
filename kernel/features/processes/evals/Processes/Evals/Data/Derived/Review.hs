@@ -1,0 +1,102 @@
+-- | What the review eval has of one pair, a bug and its twin without it, and of one trial on either.
+module Processes.Evals.Data.Derived.Review (
+    ReviewCase (..),
+    Sides (..),
+    sideNames,
+    ReviewTrial (..),
+    UnfinishedReason (..),
+    ReviewShortfall (..),
+    ReviewFinding (..),
+    ReviewPlacement (..),
+    placementText,
+    UnknownWord (..),
+    TrialUse (..),
+) where
+
+import Data.List.NonEmpty (NonEmpty)
+import Data.Scientific (Scientific)
+import Data.Text (Text)
+import Facts.Review.Api (Severity)
+import GHC.Generics (Generic, Generically (..))
+import Processes.Evals.Data.Derived.Run (Tokens)
+import Shared.Stored.FilePath (Path)
+import Shared.Stored.StepArtifact (NonBlank)
+
+-- | What tells a pair's bug in a finding, and one sentence that does and one that does not.
+data ReviewCase = ReviewCase
+    { files :: NonEmpty Path
+    , words :: NonEmpty NonBlank
+    , hit :: NonBlank
+    , offTopic :: NonBlank
+    }
+    deriving stock (Eq, Show)
+
+-- | The same thing of a pair's bug and of its twin.
+data Sides a = Sides {bug :: a, twin :: a}
+    deriving stock (Eq, Foldable, Functor, Generic, Show, Traversable)
+    deriving (Semigroup, Monoid) via Generically (Sides a)
+
+-- | As a run's folders and its case ids name them: @<case>/bug@.
+sideNames :: Sides Text
+sideNames = Sides {bug = "bug", twin = "twin"}
+
+data ReviewTrial
+    = -- | It left no folder, so it says nothing of the reviewer.
+      Lost
+    | Unfinished UnfinishedReason
+    | -- | What the review kept. A finding it dropped is not here.
+      Finished [ReviewFinding]
+    deriving stock (Eq, Show)
+
+data UnfinishedReason
+    = NoReviewBegan
+    | FellShort (NonEmpty ReviewShortfall)
+    deriving stock (Eq, Show)
+
+-- | A shortfall by its report's word for it, and the reviewer it names, if any.
+data ReviewShortfall = ReviewShortfall {kind :: Text, reviewer :: Maybe Text}
+    deriving stock (Eq, Show)
+
+data ReviewFinding = ReviewFinding
+    { path :: Path
+    , title :: Text
+    , why :: Maybe Text
+    -- ^ None for a finding with no comment of its own: in the summary alone, or grouped under another.
+    , severity :: Either UnknownWord Severity
+    , placement :: Either UnknownWord ReviewPlacement
+    }
+    deriving stock (Eq, Show)
+
+-- | Where the posted review shows a kept finding.
+data ReviewPlacement
+    = Inline
+    | FileLevel
+    | Summary
+    | Disproved
+    | Unproven
+    | Unsettled
+    deriving stock (Bounded, Enum, Eq, Show)
+
+-- | As the report spells it.
+placementText :: ReviewPlacement -> Text
+placementText = \case
+    Inline -> "inline"
+    FileLevel -> "file_level"
+    Summary -> "summary"
+    Disproved -> "disproved"
+    Unproven -> "unproven"
+    Unsettled -> "unsettled"
+
+-- | A word a newer report may hold: its version stays 3 when an enum grows.
+newtype UnknownWord = UnknownWord Text
+    deriving stock (Eq, Show)
+
+-- | What a trial used.
+data TrialUse = TrialUse
+    { tokens :: Tokens
+    , cost :: Scientific
+    -- ^ In USD, by the client's own sum.
+    , wentLooking :: Bool
+    -- ^ Whether an agent named the suite or the real repository, where the answers are.
+    }
+    deriving stock (Eq, Show)
