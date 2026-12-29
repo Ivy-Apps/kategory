@@ -91,7 +91,8 @@ spec = describe "state chief roadmap draft over the doubles" $ before draftWorld
     said `shouldSay` part = (part `Text.isInfixOf` said, said) `shouldBe` (True, said)
     oneDraft = ([itsBranch, Branch "main"], [(1, True)])
     throttledFor seconds =
-        Responded (RestResponse (httpStatus 429) (headers [("retry-after", seconds)]) "")
+        Responded
+            (RestResponse (httpStatus 429) (headers [("retry-after", seconds)]) "")
 
 -- | A world whose GitHub holds the repository, @main@ alone in it.
 draftWorld :: IO (IORef World)

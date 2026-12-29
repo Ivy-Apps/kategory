@@ -3497,10 +3497,12 @@ draftOf repo item = case item.pr of
         shown <-
             orStop . Bifunctor.first unread
                 =<< gitHubTells (RoadmapStart.shownQuery repo branch) RoadmapStart.parseShown
-        pr <- goOn branch shown =<< allowed (RoadmapStart.firstStep item.id branch shown)
+        pr <-
+            goOn branch shown =<< allowed (RoadmapStart.firstStep item.id branch shown)
         pure (pr, [Roadmap.ItemPrSet item.id pr])
   where
-    allowed :: (Error Failure :> es') => Either RoadmapStart.DraftRefusal a -> Eff es' a
+    allowed ::
+        (Error Failure :> es') => Either RoadmapStart.DraftRefusal a -> Eff es' a
     allowed = orStop . Bifunctor.first (draftRefused repo again)
     goOn branch shown = \case
         RoadmapStart.LogPull pr -> pure pr
@@ -3512,7 +3514,8 @@ draftOf repo item = case item.pr of
                     throwError (stopped (RoadmapStart.notDoneText at notDone))
                 Right response ->
                     goOn branch shown
-                        =<< orStop (Bifunctor.first stopped (RoadmapStart.stepAfter shown.repo post response))
+                        =<< orStop
+                            (Bifunctor.first stopped (RoadmapStart.stepAfter shown.repo post response))
     unread why = stopped ("not read, nothing made: " <> why)
     stopped why =
         Failure
