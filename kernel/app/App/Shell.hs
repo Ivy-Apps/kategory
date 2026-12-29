@@ -732,6 +732,7 @@ import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (
     OneLine,
     Verbatim,
+    flattened,
     oneLineText,
     parseVerbatim,
     verbatimText,
@@ -4633,7 +4634,8 @@ than its own ('tiersFor'); the archive is a count, its digests in it.
 leavingOf :: Resume.Input -> Text -> Leaving
 leavingOf input typed =
     Leaving
-        { coreTokens = Packet.tokensText (Resume.coreSize input)
+        { run = input.state.run
+        , coreTokens = Packet.tokensText (Resume.coreSize input)
         , rows = map row (sortOn (itemSeq . (.ref)) shown)
         , archived = length archive + length (foldMap (.digests) archive)
         , titleCommand
@@ -4651,15 +4653,13 @@ leavingOf input typed =
             { seq = itemSeq item.ref
             , tier = item.tier
             , name = leavingName item.ref
-            , cost = case item.cost of
-                Packet.Sized tokens -> Packet.tokensText tokens
-                Packet.Unsized -> "-"
+            , cost = Resume.costText item.cost
             , digests = map (.seq) item.digests
             }
 
--- | An item's kind and its short name, always one line.
-leavingName :: ItemRef -> Text
-leavingName ref = case ref of
+-- | An item's kind and its short name.
+leavingName :: ItemRef -> OneLine
+leavingName ref = flattened $ case ref of
     NoteItem _ note -> "note " <> Resume.shortName note.topic
     FileItem _ file ->
         fileKindText file.kind

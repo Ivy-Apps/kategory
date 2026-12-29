@@ -16,6 +16,7 @@ module Processes.Handover.View.Resume (
     contextCalls,
     contextObserved,
     coreSize,
+    costText,
     indexOf,
     itemName,
     keptOf,

@@ -47,8 +47,10 @@ import App.Testlib.World (
     withOrigin,
  )
 import Control.Monad (when)
+import Data.Char (isDigit)
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.List (partition, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
@@ -67,7 +69,7 @@ import Engine.Run.Stored.Span (
 import Engine.Store.EventRow (EventRow)
 import Engine.Store.Upcast (shipped)
 import Facts.Notes.Api (Instruction (..), InstructionKind (RuleInstruction))
-import Hedgehog (Gen, annotateShow, evalIO, forAll, (===))
+import Hedgehog (Gen, annotateShow, assert, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -269,7 +271,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             golden "resume/tiered.txt" <$> packet world
 
     it
-        "lists what can move before a context handover: a rule, a permission, a file with a digest and an archived note counted, then its own command with --reviewed"
+        "lists what can move before a context handover: a rule, a permission and a file with a digest, an archived file and its digest counted, then its own command with --reviewed"
         $ \world -> do
             _ <- tieredUntilHandover world
             plan <-
@@ -281,6 +283,13 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
                 (succeeds world)
             putFile world "/work/plan-digest.md" "a digest\n"
             succeeds world (digest "plan-digest.md" plan Useful)
+            putFile world "/work/old.log" "an old log\n"
+            putFile world "/work/old-digest.md" "an old digest\n"
+            old <-
+                registered
+                    world
+                    ["artifact", "old.log", "--kind", "research", "--tier", "archive"]
+            succeeds world (digest "old-digest.md" old Useful)
             putFile world "/work/plan.md" "the plan\nstep two, revised\n"
             ran <- called world (unreviewedHandover "it's half\ndone")
             pure (golden "handover/list.txt" (Text.unlines ran))
@@ -296,7 +305,7 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 
             listed <- called world (unreviewedHandover "s")
 
-            map (.seq) (listedRows listed) `shouldBe` [tshow plan]
+            map (.seq) (listedRows listed) `shouldBe` [plan]
             succeeds world ["retier", tshow plan, "--tier", "useful"]
 
     it "keeps a name with an escape, a return or a line separator on its own row" $ \world -> do
@@ -860,19 +869,32 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
             (first.code, again.stdout) === (0, first.stdout)
 
     it
-        "prints before a context handover only numbers retier takes, files changed since among them"
+        "lists or counts before a context handover every item that can move, by a number retier takes, files changed since among them"
         $ \_ -> hedgehog $ do
+            flow <- forAll Gen.enumBounded
             ops <- forAll genOps
             changed <- forAll Gen.bool
-            (world, rows) <- evalIO (loggedRun ops)
+            (world, kept) <- evalIO (keptRun flow ops)
+            rows <- evalIO (logRows world)
             evalIO (when changed (putFile world "/work/plan.md" "changed"))
+
             listed <- evalIO (state world (unreviewedHandover "s"))
+
             unmoved <- evalIO (logRows world)
             (listed.code, length unmoved) === (0, length rows)
-            for_ (listedRows listed.out) $ \row -> do
-                moved <- evalIO (state world ["retier", row.seq, "--tier", row.other])
-                annotateShow moved.err
-                moved.code === 0
+            let (archived, shown) = partition ((== Archive) . (.tier)) (movableOf flow kept)
+            cover 5 "a fleet run with a past goal" (flow == FleetRun && Goal `elem` ops)
+            cover 5 "a digest under a row" (any (not . null . (.digests)) shown)
+            cover 5 "a digest in the archive" (any (not . null . (.digests)) archived)
+            listedRows listed.out === shown
+            linesFrom "... " listed.out === []
+            [n | line <- listed.out, "archive:" : n : _ <- [Text.words line]]
+                === [tshow (length archived + length (foldMap (.digests) archived))]
+            for_ shown $ \item -> do
+                let moves n tiers =
+                        evalIO (or <$> traverse (retiers world n) tiers)
+                assert =<< moves item.seq (filter (/= item.tier) [minBound ..])
+                for_ item.digests $ \n -> assert =<< moves n [Core]
   where
     runOfHeader = map (Text.takeWhile (/= ',')) . take 1 . drop 1
     noteLines = filter ("note \"traps\"" `Text.isInfixOf`)
@@ -883,46 +905,129 @@ doubles = describe "state resume over the doubles" . before newWorld $ do
 {- | One write a generated log is made of: 'Later' notes after the clock
 moved on, 'Voided' notes and voids the note at once.
 -}
-data Op = Note Text | Link | Ask | HandOver | Gap | Later | Voided | File | Rule
-    deriving stock (Show)
+data Op
+    = Note Tier Text
+    | Link Tier
+    | Ask
+    | HandOver
+    | Gap
+    | Later
+    | Voided
+    | File Tier
+    | -- | The plan registered at this tier, then a digest of it.
+      Digested Tier
+    | Rule
+    | Goal
+    deriving stock (Eq, Show)
 
 genOps :: Gen [Op]
 genOps =
-    Gen.list (Range.linear 0 12) . Gen.choice $
-        (Note <$> Gen.element ["traps", "live"])
-            : map pure [Link, Ask, HandOver, Gap, Later, Voided, File, Rule]
+    Gen.list (Range.constant 0 12) . Gen.choice $
+        [ Note <$> Gen.element [Useful, Archive] <*> Gen.element ["traps", "live"]
+        , Link <$> Gen.element [Useful, Archive]
+        , File <$> Gen.element [Core, Archive]
+        , Digested <$> Gen.element [Core, Archive]
+        ]
+            <> map pure [Ask, HandOver, Gap, Later, Voided, Rule, Goal]
+
+data RunKind = EngineerRun | FleetRun
+    deriving stock (Bounded, Enum, Eq, Show)
 
 -- | A fresh world whose run logged these writes in one session, and its rows.
 loggedRun :: [Op] -> IO (IORef World, [EventRow])
 loggedRun ops = do
+    (world, _) <- keptRun EngineerRun ops
+    (world,) <$> logRows world
+
+-- | A fresh world whose run of this kind logged these writes, and what each left in it.
+keptRun :: RunKind -> [Op] -> IO (IORef World, [Kept])
+keptRun flow ops = do
     world <- newWorld
     inSession world "s1"
     -- A handover needs the run's goal.
-    _ <- startedIn world ["--goal", "ship the fix"]
-    for_ (zip [1 ..] ops) (uncurry (written world))
-    (world,) <$> logRows world
+    _ <- startedIn world (["--goal", "ship the fix"] <> flowOption)
+    goal <- length <$> logRows world
+    kept <- traverse (uncurry (written world)) (zip [1 ..] ops)
+    pure (world, Kept TheGoal Core goal : concat kept)
+  where
+    flowOption = case flow of
+        EngineerRun -> []
+        FleetRun -> ["--flow", "fleet"]
 
-{- | This write, at its place among the run's writes. The place is a
-question's text, so each question is asked once.
+-- | An item a write logged: its tier and its line's number.
+data Kept = Kept {what :: What, tier :: Tier, seq :: Int}
+
+-- | What an item is to a later one like it.
+data What
+    = -- | It stays an item, whatever comes later.
+      Lasting
+    | -- | Only the newest snapshot of a file is an item: moving an older one changes nothing.
+      ThePlan
+    | TheDigest
+    | TheGoal
+    deriving stock (Eq)
+
+{- | What can move of these, oldest first, written down apart from the kernel's
+own rule: all but the goal an engineer run works towards.
 -}
-written :: IORef World -> Int -> Op -> IO ()
+movableOf :: RunKind -> [Kept] -> [Listed]
+movableOf flow kept =
+    sortOn
+        (.seq)
+        ( [Listed item.seq item.tier [] | item <- of' Lasting <> goals]
+            <> [ Listed plan.seq plan.tier (map (.seq) (newest TheDigest))
+               | plan <- newest ThePlan
+               ]
+        )
+  where
+    of' what = [item | item <- kept, item.what == what]
+    newest = take 1 . reverse . of'
+    goals = case flow of
+        EngineerRun -> drop 1 (reverse (of' TheGoal))
+        FleetRun -> of' TheGoal
+
+-- | Whether this line takes this tier, tried in a copy of the world.
+retiers :: IORef World -> Int -> Tier -> IO Bool
+retiers world n tier = do
+    copy <- newIORef =<< readIORef world
+    (== 0) . (.code) <$> state copy ["retier", tshow n, "--tier", tierText tier]
+
+{- | This write, at its place among the run's writes, and the items it logged.
+The place is a question's text, so each question is asked once.
+-}
+written :: IORef World -> Int -> Op -> IO [Kept]
 written world place = \case
-    Note topic -> succeeds world ["note", "--tier", "useful", "--topic", topic, "a", "note"]
-    Link -> succeeds world (issue "ticket" Useful)
-    Ask -> succeeds world ["ask", "--kind", "Design", "question", tshow place]
-    HandOver -> succeeds world (reviewedHandover "s")
-    Gap -> succeeds world ["record", "gap", "--source", "harness", "a", "gap"]
+    Note tier topic ->
+        keeping
+            Lasting
+            tier
+            ["note", "--tier", tierText tier, "--topic", topic, "a", "note"]
+    Link tier -> keeping Lasting tier (issue "ticket" tier)
+    Ask -> [] <$ succeeds world ["ask", "--kind", "Design", "question", tshow place]
+    HandOver -> [] <$ succeeds world (reviewedHandover "s")
+    Gap -> [] <$ succeeds world ["record", "gap", "--source", "harness", "a", "gap"]
     Later -> do
         later world 61
-        succeeds world ["note", "--tier", "useful", "--topic", "live", "later"]
+        keeping Lasting Useful ["note", "--tier", "useful", "--topic", "live", "later"]
     Voided -> do
         noted <-
             registered world ["note", "--tier", "useful", "--topic", "traps", "wrong"]
-        succeeds world ["void", tshow noted, "noted", "in", "error"]
-    File -> do
+        [] <$ succeeds world ["void", tshow noted, "noted", "in", "error"]
+    File tier -> pure <$> planned tier
+    Digested tier -> do
+        plan <- planned tier
+        putFile world "/work/plan-digest.md" ("digest " <> tshow place)
+        (plan :) <$> keeping TheDigest Useful (digest "plan-digest.md" plan.seq Useful)
+    Rule -> keeping Lasting Core ["record", "instructed", "rule", "ask", "first"]
+    Goal -> keeping TheGoal Core ["record", "instructed", "goal", "goal", tshow place]
+  where
+    keeping what tier argv = pure . Kept what tier <$> registered world argv
+    planned tier = do
         putFile world "/work/plan.md" (tshow place)
-        succeeds world ["artifact", "plan.md", "--kind", "plan", "--tier", "core"]
-    Rule -> succeeds world ["record", "instructed", "rule", "ask", "first"]
+        Kept ThePlan tier
+            <$> registered
+                world
+                ["artifact", "plan.md", "--kind", "plan", "--tier", tierText tier]
 
 {- | A fresh world whose store holds this world's runs: another clock,
 worktree, session and files, so a packet that reads any of them differs.
@@ -1154,16 +1259,22 @@ nextSeq world = (+ 1) . length <$> logRows world
 packet :: IORef World -> IO Text
 packet world = decodeUtf8Lenient . (.stdout) <$> state world ["resume"]
 
--- | A row of the list before a handover: its number, and a tier it is not at.
-data Listed = Listed {seq :: Text, other :: Text}
+-- | A row of the list before a handover: its number, its tier and its digests' numbers.
+data Listed = Listed {seq :: Int, tier :: Tier, digests :: [Int]}
+    deriving stock (Eq, Show)
 
+-- | The list's rows, of items with one digest at most.
 listedRows :: [Text] -> [Listed]
 listedRows printed =
-    [ Listed n (if tier == "core" then "useful" else "core")
+    [ Listed (number n) tier (map number (drop 1 (Text.splitOn "(digest " line)))
     | line <- printed
     , "  " `Text.isPrefixOf` line
-    , n : tier : _ <- [Text.words line]
+    , n : word : _ <- [Text.words line]
+    , tier <- [minBound ..]
+    , tierText tier == word
     ]
+  where
+    number = read . Text.unpack . Text.takeWhile isDigit
 
 -- | The lines from the first one that starts so.
 linesFrom :: Text -> [Text] -> [Text]

@@ -1,4 +1,4 @@
-not handed over yet: nothing was logged. Move a line with `state retier <seq> --tier <tier>`, then run the last line.
+not handed over yet: nothing was logged. Move a line with `state retier <seq> --tier core|useful|archive`, then run the last line.
 core: ~262k tok
   3   core    note "design"                         ~2
   4   useful  note "traps"                          ~5
@@ -7,6 +7,6 @@ core: ~262k tok
   12  core    plan "plan.md"                        ~5     (digest 15)
   13  core    rule "never push \"main\" ask first"  ~7
   14  core    permission "merge when green"         ~4
-archive: 2 items
+archive: 4 items
 state record title "<words>"
 state handover --reviewed --reason context --summary $'it\'s half\ndone' --next 'go on'

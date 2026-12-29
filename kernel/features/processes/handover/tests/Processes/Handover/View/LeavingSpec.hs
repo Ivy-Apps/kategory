@@ -17,8 +17,10 @@ import Processes.Handover.Api (
     leavingList,
     newestOnes,
  )
+import Shared.Stored.Text (flattened, oneLineText)
 import Shared.Stored.Tier (Tier (..))
-import Shared.Stored.Words (breaksLine, tshow)
+import Shared.Stored.Words (tshow)
+import Shared.Testlib.Spelled qualified as Spelled
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 import Text.Read (readMaybe)
@@ -35,7 +37,7 @@ spec = describe "Processes.Handover.View.Leaving" $ do
                     ]
 
             leavingList (leaving rows)
-                `shouldBe` [ "not handed over yet: nothing was logged. Move a line with `state retier <seq> --tier <tier>`, then run the last line."
+                `shouldBe` [ "not handed over yet: nothing was logged. Move a line with `state retier <seq> --tier core|useful|archive`, then run the last line."
                            , "core: ~14k tok"
                            , "  12  core    permission \"merge when gr...\"  ~120"
                            , "  31  useful  note \"ci\"                      ~850"
@@ -48,7 +50,7 @@ spec = describe "Processes.Handover.View.Leaving" $ do
 
         it "prints no row and no count when nothing can move" $
             leavingList (leaving [])
-                `shouldBe` [ "not handed over yet: nothing was logged. Move a line with `state retier <seq> --tier <tier>`, then run the last line."
+                `shouldBe` [ "not handed over yet: nothing was logged. Move a line with `state retier <seq> --tier core|useful|archive`, then run the last line."
                            , "core: ~14k tok"
                            , "archive: 168 items"
                            , "state record title \"<words>\""
@@ -67,7 +69,8 @@ spec = describe "Processes.Handover.View.Leaving" $ do
                         (leaving (row 1 Core "note \"a\"" "~1" [2, 3] : map plain [4 .. 143]))
 
             shownSeqs list `shouldBe` [4 .. 143]
-            filter ("..." `Text.isPrefixOf`) list `shouldBe` ["... 3 earlier: state resume"]
+            filter ("..." `Text.isPrefixOf`) list
+                `shouldBe` ["... 3 earlier: state dump r7f2"]
 
         it "fills the page when the rows are too wide to all fit" $ do
             let wide n = row n Useful (Text.replicate 80 "\x1F600") "~1" []
@@ -144,7 +147,8 @@ typing typed given =
 leaving :: [LeavingRow] -> Leaving
 leaving rows =
     Leaving
-        { coreTokens = "~14k"
+        { run = Spelled.run
+        , coreTokens = "~14k"
         , rows
         , archived = 168
         , titleCommand = "state record title \"<words>\""
@@ -160,7 +164,7 @@ plain :: Natural -> LeavingRow
 plain n = row n Useful "note \"ci\"" "~850" []
 
 row :: Natural -> Tier -> Text -> Text -> [Natural] -> LeavingRow
-row seq' tier name cost digests = LeavingRow {seq = seq', tier, name, cost, digests}
+row seq' tier name cost digests = LeavingRow {seq = seq', tier, name = flattened name, cost, digests}
 
 -- | Rows with rising numbers, from none to twice the cap, and a command of any text.
 genLeaving :: Gen Leaving
@@ -178,7 +182,7 @@ genLeaving = do
 genRow :: Int -> (Natural, Natural) -> Gen LeavingRow
 genRow width (n, digestCount) = do
     tier <- Gen.element [Core, Useful]
-    word <- genLong width (Gen.filter (not . breaksLine) Gen.unicode)
+    word <- genLong width Gen.unicode
     cost <- ("~" <>) . tshow <$> Gen.int (Range.linear 1 999)
     pure
         ( row
@@ -199,7 +203,7 @@ genLong times char =
 -- | A failing case in one line: 280 rows of any text are no help to read.
 summary :: Leaving -> String
 summary given =
-    show [(r.seq, r.digests, Text.length r.name) | r <- given.rows]
+    show [(r.seq, r.digests, Text.length (oneLineText r.name)) | r <- given.rows]
         <> " typed "
         <> show given.lastCommand.typed
 
@@ -229,7 +233,7 @@ earlierCount list =
         [ n
         | line <- drop 2 list
         , Just rest <- [Text.stripPrefix "... " line]
-        , (count, " earlier: state resume") <- [Text.breakOn " earlier" rest]
+        , (count, " earlier: state dump r7f2") <- [Text.breakOn " earlier" rest]
         , Just n <- [readMaybe (Text.unpack count)]
         ]
 

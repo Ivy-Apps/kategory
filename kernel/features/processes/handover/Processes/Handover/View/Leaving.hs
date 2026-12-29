@@ -20,11 +20,14 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Numeric.Natural (Natural)
 import Shared.Show (counted)
-import Shared.Stored.Tier (Tier, tierText)
+import Shared.Stored.Id (RunId, runIdText)
+import Shared.Stored.Text (OneLine, oneLineText)
+import Shared.Stored.Tier (Tier, tierChoice, tierText)
 import Shared.Stored.Words (breaksLine, tshow)
 
 data Leaving = Leaving
-    { coreTokens :: Text
+    { run :: RunId
+    , coreTokens :: Text
     -- ^ The core's size as the packet prints tokens, such as @~14k@.
     , rows :: [LeavingRow]
     -- ^ What can move, oldest first. The archive is only counted.
@@ -36,8 +39,8 @@ data Leaving = Leaving
 data LeavingRow = LeavingRow
     { seq :: Natural
     , tier :: Tier
-    , name :: Text
-    -- ^ Printed as it is: the caller clips it and quotes the user's words, so it is one line.
+    , name :: OneLine
+    -- ^ Printed as it is: the caller clips it and quotes the user's words.
     , cost :: Text
     , digests :: [Natural]
     -- ^ The lines of its digests, which move by their own numbers.
@@ -67,11 +70,15 @@ leavingList leaving =
 -- | The list with only these of its rows. It counts the others, each digest as one more.
 leavingLines :: Leaving -> [LeavingRow] -> [Text]
 leavingLines leaving shown =
-    [ "not handed over yet: nothing was logged. Move a line with `state retier <seq> --tier <tier>`, then run the last line."
+    [ "not handed over yet: nothing was logged. Move a line with `state retier <seq> "
+        <> tierChoice
+        <> "`, then run the last line."
     , "core: " <> leaving.coreTokens <> " tok"
     ]
         <> map ("  " <>) (table (map rowCells shown))
-        <> earlierOnes "state resume" (items leaving.rows - items shown)
+        <> earlierOnes
+            ("state dump " <> runIdText leaving.run)
+            (items leaving.rows - items shown)
         <> [ "archive: " <> counted leaving.archived "item" "items"
            , leaving.titleCommand
            ]
@@ -81,7 +88,12 @@ leavingLines leaving shown =
 
 rowCells :: LeavingRow -> [Text]
 rowCells row =
-    [tshow row.seq, tierText row.tier, row.name, row.cost, digestsText row.digests]
+    [ tshow row.seq
+    , tierText row.tier
+    , oneLineText row.name
+    , row.cost
+    , digestsText row.digests
+    ]
 
 digestsText :: [Natural] -> Text
 digestsText = \case
