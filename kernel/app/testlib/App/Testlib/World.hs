@@ -249,6 +249,7 @@ import App.Store.Log qualified as RunLog
 import App.Testlib.Doubles.Log (runLogInMemory)
 import App.Testlib.PrintedPr (printedPr)
 import App.Testlib.SlotFill (filler)
+import Control.Applicative ((<|>))
 import Control.Monad (void, (<=<), (>=>))
 import Control.Monad qualified as Monad (when)
 import Data.Aeson (
@@ -351,7 +352,7 @@ import Processes.Hooks.Data.Stored.Observation (
     SessionEndReason (EndedByChiefsClose),
  )
 import Processes.Hooks.Testlib.Doubles.Listener (runListenerIdle)
-import Processes.RoadmapStart.Testlib.DraftReads (runDraftReads)
+import Processes.RoadmapStart.Testlib.DraftReads (draftReply)
 import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Commands (Slot)
 import Run.Event (Envelope (..), Event (..), Source (..), eventType)
@@ -608,9 +609,8 @@ withDoubles input program w =
                     . runCtxScripted w.ctxDiffs
                     . runSessionsScripted w.sessions w.live
                     . runState w.github
-                    . runGhScripted w.branch w.pr w.graphql
+                    . runGhScripted w.branch w.pr replies
                     . runGitHubPulls
-                    . runDraftReads
                     . (if w.gitOnPath then runGitScripted (worktreeOf w) else runGitMissing)
                     . runListenerIdle
                     . runErrorNoCallStack @OpenRefusal
@@ -618,6 +618,7 @@ withDoubles input program w =
                     . runLogInMemory shipped
                     . runRandomFixed w.entropy
                     $ maybe program (`refusingStore` program) w.storeRefuses
+        replies tracked query = lookup query w.graphql <|> draftReply tracked query
         -- Only 'refusingStore' refuses an open, and the program tells it.
         ((a, entropy), runs) = either (error . show) id opened
      in ( (a, streams)

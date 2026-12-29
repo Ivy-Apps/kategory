@@ -182,7 +182,7 @@ post :: (Text, [Pair]) -> Tracker -> (RestResult, Tracker)
 post (endpoint, payload) tracker =
     runPureEff
         . runState tracker
-        . runGhScripted Nothing (PrViewFailed "") []
+        . runGhScripted Nothing (PrViewFailed "") (\_ _ -> Nothing)
         $ restPost (ApiPath ("repos/acme/widget/" <> endpoint)) (object payload)
 
 -- | GitHub refuses this POST with this status, and the repository stays as it was.

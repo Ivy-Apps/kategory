@@ -1203,7 +1203,6 @@ library processes-roadmap-start-testlib
   exposed-modules: Processes.RoadmapStart.Testlib.DraftReads
   build-depends:
     , aeson
-    , effectful
     , kategory:facts-roadmap-testlib
     , kategory:processes-roadmap-start
     , kategory:shared

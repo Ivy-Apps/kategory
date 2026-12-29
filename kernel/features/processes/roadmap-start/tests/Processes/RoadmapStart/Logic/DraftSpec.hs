@@ -170,7 +170,7 @@ drafted tracker = go tracker (known (firstStep lower branch shown))
     sent post now =
         runPureEff
             . runState now
-            . runGhScripted Nothing (PrViewFailed "") []
+            . runGhScripted Nothing (PrViewFailed "") (\_ _ -> Nothing)
             . uncurry restPost
             $ postOf (itemOf lower) branch shown post
 

@@ -2,7 +2,7 @@
 a run again sees what the run before it made.
 -}
 module Processes.RoadmapStart.Testlib.DraftReads (
-    runDraftReads,
+    draftReply,
     replyFrom,
     repository,
     acme,
@@ -12,12 +12,8 @@ import Control.Monad (guard)
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
-import Effectful.State.Static.Local (State, gets)
 import Facts.Roadmap.Testlib.Fixtures (sha)
 import Processes.RoadmapStart.Api (shownQuery)
-import Shared.Effects.Github (Gh (..))
 import Shared.Github.GraphQl (GraphQl (..), Variable (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -30,17 +26,13 @@ import Shared.Stored.StepArtifact (
 import Shared.Testlib.Doubles.Github (Tracker (..), noTracker)
 import Shared.Testlib.Doubles.Github qualified as Double
 
--- | 'shownQuery' of the tracker's repository; any other call goes to the GitHub below.
-runDraftReads :: (Gh :> es, State Tracker :> es) => Eff es a -> Eff es a
-runDraftReads = interpose $ \env -> \case
-    other@(GraphQlQuery query) -> gets (asked query) >>= maybe (passthrough env other) pure
-    other -> passthrough env other
-  where
-    asked query tracker = do
-        StringVariable name <- lookup "branch" query.variables
-        let branch = Branch name
-        guard (query == shownQuery tracker.repo branch)
-        pure (replyFrom branch tracker)
+-- | The reply to 'shownQuery' of the tracker's repository; none to any other query.
+draftReply :: Tracker -> GraphQl -> Maybe Value
+draftReply tracker query = do
+    StringVariable name <- lookup "branch" query.variables
+    let branch = Branch name
+    guard (query == shownQuery tracker.repo branch)
+    pure (replyFrom branch tracker)
 
 -- | What GitHub replies to 'shownQuery' for this branch.
 replyFrom :: Branch -> Tracker -> Value
