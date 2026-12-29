@@ -862,12 +862,13 @@ pagesFrom world argv = do
         [] -> pure []
         next -> pagesFrom world next
 
-{- | The arguments of the @state@ command under a page, none under the last. A
-takeover's pages end in @cd <worktree> && state next@, the last too.
+{- | The arguments of the @state@ command under a page, none under the last or
+under an output that is no page. A takeover's pages end in
+@cd <worktree> && state next@, the last too: the step it leads to is no page.
 -}
 nextPage :: [Text] -> [Text]
 nextPage page = case Text.words . command . snd <$> unsnoc page of
-    Just ("state" : argv) -> argv
+    Just ("state" : argv) | any ("page " `Text.isPrefixOf`) page -> argv
     _ -> []
   where
     command line

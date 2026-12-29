@@ -11,6 +11,7 @@ module App.E2E.Harness (
     hook,
     called,
     pagesFrom,
+    followedPages,
     ruleOn,
     hooked,
     sessionStart,
@@ -207,13 +208,19 @@ hook bin repo name stdin = stateIn bin repo stdin [name]
 called :: FilePath -> Repo -> [String] -> IO [Text]
 called bin repo = succeeded <=< state bin repo
 
--- | What this call prints, then what each command under a page prints, up to the last page.
+-- | What this call prints, then what each command under a page prints ('followedPages').
 pagesFrom :: FilePath -> Repo -> [String] -> IO [[Text]]
-pagesFrom bin repo argv = do
-    page <- called bin repo argv
+pagesFrom bin repo =
+    followedPages (succeeded <=< shellLine bin repo) <=< called bin repo
+
+{- | This output, then what this shell prints for the line that ends each page, up
+to the last page. A takeover's last page has such a line too, so its step is last.
+-}
+followedPages :: (Text -> IO [Text]) -> [Text] -> IO [[Text]]
+followedPages shell page =
     (page :) <$> case nextPage page of
         [] -> pure []
-        next -> pagesFrom bin repo (map Text.unpack next)
+        _ -> followedPages shell =<< shell (last page)
 
 -- | What this hook, which must succeed, printed on the event.
 hooked :: FilePath -> Repo -> String -> String -> IO [Text]
