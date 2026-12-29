@@ -27,14 +27,9 @@ import Processes.Chief.Logic.CloseIssue (
  )
 import Shared.Console (Exit (..), Failure (..))
 import Shared.FixLine (commented)
+import Shared.Stored.Codec (named)
 import Shared.Stored.Id (RunId, runIdText)
-import Shared.Stored.StepArtifact (
-    NonBlank,
-    named,
-    parseRepo,
-    sameRepo,
-    shellWord,
- )
+import Shared.Stored.StepArtifact (NonBlank, parseRepo, sameRepo, shellWord)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Words (tshow)
 

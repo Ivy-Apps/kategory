@@ -4,8 +4,9 @@ kernel's own rule ('launchedBy') names, and it dates a run as 'lastActivity' doe
 -}
 module App.Store.ChiefQueriesSpec (spec) where
 
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
+import App.Testlib.Store (atStore, cellsOf, column, writeLogs)
 import Control.Monad (filterM)
 import Data.Char (isAsciiLower)
 import Data.Either (isRight)
@@ -21,36 +22,31 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import Data.Time.Format.ISO8601 (iso8601ParseM)
 import Effectful (Eff, (:>))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), EngineEvent (..), Start)
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Link (..), Parent (..), Principal (..))
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
-    Instruction (..),
-    InstructionKind (..),
+import Facts.Notes.Api (Instruction (..), InstructionKind (..), NoteEvent (..))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (..),
+    Kind (Pick),
+    QuestionEvent (..),
  )
-import Facts.Questions.Api (QuestionEvent (..))
-import Facts.Questions.Data.Stored.Asking (Asker (..))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
 import Facts.Workgraph.Api (WorkgraphEvent (..))
 import Facts.Workgraph.Testlib.SliceGen (sliceOf)
 import Hedgehog (Gen, cover, evalIO, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Chief.Logic.Lineage (Lineage (..))
-import Processes.Chief.Logic.ProvenAnswer (launchedBy)
+import Processes.Chief.Api (Lineage (..), launchedBy)
 import Processes.Chief.Testlib.LineageGen (
     finished,
     sessionBy,
     sessionEnd,
     stopped,
  )
-import Processes.Hooks.Data.Stored.Observation (
-    Observation (WakeArmed),
-    Quiet (..),
- )
+import Processes.Hooks.Api (Observation (WakeArmed), Quiet (..))
 import Run.Caller qualified as Caller
 import Run.Event
 import Run.Fold qualified as Fold
@@ -61,7 +57,6 @@ import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
 import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (flowGraph, tenXLog)
 import Run.Testlib.SessionGen (launchIn)
-import Run.Testlib.Store.Fixtures (atStore, cellsOf, column, writeLogs)
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.Fuel (Fuel (Balanced))
 import Shared.Stored.Id (SessionId (..), runIdText)

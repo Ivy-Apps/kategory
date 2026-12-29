@@ -10,6 +10,8 @@ module App.Shell.ChiefInbox (
 ) where
 
 import App.Command (failureText)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Resume (keptOf)
 import App.Shell.ChiefLog (
     chiefHere,
@@ -35,8 +37,6 @@ import App.Shell.Commit (
 import App.Shell.OnRun (onLog)
 import App.Shell.Program (Shell, Told (..), outageAware, refusalAware)
 import App.Shell.Replay (firstEventsOf, lineageOf, memberOf, wholeLog)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Monad ((<=<))
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
@@ -59,11 +59,19 @@ import Effectful (Eff, (:>))
 import Effectful.Error.Static (Error, runErrorNoCallStack, throwError)
 import Engine.Run.Stored.Event (AgentLaunch (..))
 import Engine.Store.Open (OpenRefusal (..))
+import Engine.Store.Tsv qualified as Log (terminalLines)
 import Facts.Questions.Api (Decider (..), Question (..))
 import Facts.Questions.Api qualified as Event (Proof (..))
 import Processes.Chief.Api (
+    Act (..),
+    Address (..),
+    ChiefEvent (Acted, ItemsShown),
     Decided (..),
     Evidence (..),
+    Handle (..),
+    HeldPr (..),
+    Lineage (..),
+    Member (..),
     Pace,
     Relayed (..),
     actsDone,
@@ -76,32 +84,25 @@ import Processes.Chief.Api (
     toLog,
  )
 import Processes.Chief.Api qualified as Acts
+import Processes.Chief.Api qualified as ActsText (actRow)
+import Processes.Chief.Api qualified as ChiefEvent
 import Processes.Chief.Api qualified as Inbox
 import Processes.Chief.Api qualified as InboxText (
     answerMessage,
     handleText,
     wake,
  )
+import Processes.Chief.Api qualified as Lineage
 import Processes.Chief.Api qualified as LiveSessions (
     Listing (..),
  )
+import Processes.Chief.Api qualified as Open
+import Processes.Chief.Api qualified as OpenText (fixes, row)
+import Processes.Chief.Api qualified as ProvenAnswer
 import Processes.Chief.Api qualified as Reads
 import Processes.Chief.Api qualified as Waiting
-import Processes.Chief.Data.Stored.Event (
-    Act (..),
-    Address (..),
-    ChiefEvent (Acted, ItemsShown),
-    Handle (..),
- )
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
 import Processes.Chief.Effects.Sessions (Sessions, liveSessions)
 import Processes.Chief.Effects.Sessions qualified as Reach (Reach (..))
-import Processes.Chief.Logic.Lineage (HeldPr (..), Lineage (..), Member (..))
-import Processes.Chief.Logic.Lineage qualified as Lineage
-import Processes.Chief.Logic.Open qualified as Open
-import Processes.Chief.Logic.ProvenAnswer qualified as ProvenAnswer
-import Processes.Chief.View.Open qualified as OpenText (fixes, row)
-import Processes.Chief.View.RenderActs qualified as ActsText (row)
 import Processes.Chief.Workflows.AtWork (leadReach, ownersAtWork)
 import Processes.Chief.Workflows.Failing (orStop)
 import Processes.Chief.Workflows.GitHub (gitHubAsked, openPulls)
@@ -272,7 +273,7 @@ chiefDid :: (Environment :> es, Log :> es) => Eff es (Either Failure Text)
 chiefDid = runErrorNoCallStack $ do
     run <- orStop =<< chiefRunHere
     logged <- orStop =<< wholeLog run
-    pure . Log.terminalLines . map ActsText.row . actsDone $ keptOf logged
+    pure . Log.terminalLines . map ActsText.actRow . actsDone $ keptOf logged
 
 {- | @state answer@ by chief: the user's words, or chief's own answer on proof,
 written into the root run that asked, then down to the child that asked it there. Every

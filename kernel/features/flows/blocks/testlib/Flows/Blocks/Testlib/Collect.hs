@@ -14,6 +14,7 @@ module Flows.Blocks.Testlib.Collect (
 
 import Engine.Graph.Flow (Group (..), Runner (..))
 import Engine.Graph.Step
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..))
 import Facts.Workgraph.Data.Stored.Step.Fan qualified as Fan
 

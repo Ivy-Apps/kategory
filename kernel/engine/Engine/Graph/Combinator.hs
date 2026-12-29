@@ -27,7 +27,8 @@ import Engine.Graph.Flow (
     Shape (..),
  )
 import Engine.Graph.Meter (AtCap (..), Limit (..))
-import Engine.Graph.Step (StepSet (Sig, Sing, stepName), stateNameText)
+import Engine.Graph.Step (StepSet (Sig, Sing, stepName))
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Graph.Stored.Step.Fuel (FuelStep (Skip), Sing (Skip))
 import Engine.Graph.Stored.Step.Pick (
     Over,

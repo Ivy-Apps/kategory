@@ -4,7 +4,7 @@ module Processes.Hooks.View.Recorded (hookLines) where
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (qualifyEvent, roleText)
+import Engine.Graph.Flow (qualifyEvent)
 import Engine.Graph.Graph (OpenGraph (..), Place (..))
 import Engine.Graph.Step (
     EventName (..),
@@ -14,6 +14,7 @@ import Engine.Graph.Step (
     spawnedOutcome,
     stepName,
  )
+import Engine.Graph.Stored.AgentRole (roleText)
 import Processes.Hooks.Data.Derived.HookName (
     HookName (HandbackHook, SpawnHook),
     hookName,

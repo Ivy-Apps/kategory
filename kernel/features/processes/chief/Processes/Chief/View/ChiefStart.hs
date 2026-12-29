@@ -25,12 +25,12 @@ import Processes.Handover.Api (titleText)
 import Processes.Handover.Api qualified as Relay
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (AbsPath, absPathText)
+import Shared.Stored.Codec (named)
 import Shared.Stored.Id (Digest (..), SessionId (..), runIdText, sessionText)
 import Shared.Stored.StepArtifact (
     Branch (..),
     Repo,
     branchText,
-    named,
     nonBlankText,
     repoText,
  )

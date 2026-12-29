@@ -9,7 +9,7 @@ import Data.Containers.ListUtils (nubOrdOn)
 import Data.List (sortOn)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (roleText)
+import Engine.Graph.Stored.AgentRole (roleText)
 import Facts.Gaps.Data.Derived.State (GapStatus (..), Tracked (..))
 import Facts.Gaps.Data.Stored.Gap (
     Closure (..),

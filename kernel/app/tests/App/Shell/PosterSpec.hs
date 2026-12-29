@@ -18,18 +18,20 @@ import Effectful (runPureEff)
 import Effectful.State.Static.Local (runState)
 import Facts.Review.Api (
     PostPlan (..),
+    Progress (..),
+    Stage (..),
+    oneLine,
     partFileLevel,
     partInline,
     postPlanJson,
  )
-import Facts.Review.Data.Stored.Finding (Progress (..), Stage (..), oneLine)
 import Facts.Review.Testlib.Fixtures (known, line)
 import GHC.Stack (HasCallStack)
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
-import Processes.Poster.Logic.Wait (maxServerWait, maxTries)
+import Processes.Poster.Api (maxServerWait, maxTries)
 import Processes.Poster.Testlib.Fixtures (
     Place (..),
     aSha,
@@ -93,7 +95,7 @@ spec = describe "poster" $ do
     it "posts an unfinished review's findings inline on the commit it reviewed" $ do
         -- A run short of Complete still posts what it decided so far, its
         -- verified findings as line comments.
-        let plan = onePart {headSha = reviewed, progress = InProgress Verified}
+        let plan = onePart {headSha = reviewed, progress = InProgress VerifiedStage}
             ran = posting Map.empty start plan
         shouldPostInline ran
         map (.originalCommitId) ran.pr.comments `shouldBe` [shaText reviewed]

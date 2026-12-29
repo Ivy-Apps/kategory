@@ -7,7 +7,7 @@ of the trace, and keyed by that line's seq.
 module Facts.Questions.View.Table (
     projection,
     rows,
-    Reading (..),
+    TableReading (..),
     Line (..),
     QuestionRow (..),
     Standing (..),
@@ -28,8 +28,8 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (roleText)
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Store.Column (runIdValue)
 import Engine.Store.Projection (Projection (..), enumLiteral, spellings)
 import Engine.Store.Table (
@@ -82,7 +82,7 @@ data Line
     deriving stock (Eq, Show)
 
 -- | What the tables read of a run, given by who joins the facts.
-data Reading = Reading
+data TableReading = TableReading
     { run :: RunId
     , lines :: [(Natural, Line)]
     -- ^ In log order, each with its seq.
@@ -94,7 +94,7 @@ data Reading = Reading
     }
 
 -- | The run's rows in every table of this projection.
-rows :: Reading -> [Insert]
+rows :: TableReading -> [Insert]
 rows reading =
     map questionInsert (questionRows reading.run reading.lines reading.pending)
         <> map rulingInsert (rulingRows asked reading.hooked reading.run reading.lines)
@@ -130,7 +130,7 @@ stop ended, or a parked task's child's question the run dropped, is pending
 no more yet neither ruled nor answered: it keeps the way it last waited
 (#552 s9, D5).
 -}
-data Standing = Waiting Waits | Ruled | Answered'
+data Standing = Waiting Waits | Ruled' | Answered'
     deriving stock (Eq, Show)
 
 -- | A question's status as its row spells it: 'Standing' with the park's reason dropped.
@@ -155,7 +155,7 @@ questionStatus = \case
     Waiting ForTriage -> InTriage
     Waiting ForAnswer -> AwaitingAnswer
     Waiting (ForLater _) -> ParkedStatus
-    Ruled -> RuledStatus
+    Ruled' -> RuledStatus
     Answered' -> AnsweredStatus
 
 {- | Each question asked in the run. Its kind and the way it waits are the
@@ -181,7 +181,7 @@ questionRows run logged held =
     ruled = Set.fromList [qid | (_, RuledAt qid _) <- logged]
     answered = Set.fromList [qid | (_, AnsweredAt qid _ _) <- logged]
     standing qid waits
-        | Set.member qid ruled = Ruled
+        | Set.member qid ruled = Ruled'
         | Set.member qid answered = Answered'
         | otherwise = Waiting waits
 
@@ -210,7 +210,7 @@ data RulingRow = RulingRow
 event, named by its digest, is the line of the run that holds it; none
 when no line does, as the ruling's command never refused one (#552 s9, D6).
 -}
-data RulingBasis = NoBasis | OnEvent (Maybe EventRef) | ObviousFor OneLine
+data RulingBasis = Unbased | OnEvent (Maybe EventRef) | ObviousFor OneLine
     deriving stock (Eq, Show)
 
 data BasisKind = NoneBasis | EventBasis | ObviousBasis
@@ -242,7 +242,7 @@ rulingRows asked hooked run logged =
     ]
   where
     basisOf = \case
-        Nothing -> NoBasis
+        Nothing -> Unbased
         Just (AnsweredBy (Numbered on seq')) -> OnEvent (Just (EventRef on seq'))
         Just (AnsweredBy (Hashed digest)) -> OnEvent (EventRef run <$> Map.lookup digest hooked)
         Just (Obvious why) -> ObviousFor why
@@ -314,7 +314,7 @@ questionInsert row =
         Waiting (ForLater why) -> Just why
         Waiting ForTriage -> Nothing
         Waiting ForAnswer -> Nothing
-        Ruled -> Nothing
+        Ruled' -> Nothing
         Answered' -> Nothing
 
 rulingInsert :: RulingRow -> Insert
@@ -334,7 +334,7 @@ rulingInsert row =
         )
   where
     (kind, event, reason) = case row.basis of
-        NoBasis -> (NoneBasis, Nothing, Nothing)
+        Unbased -> (NoneBasis, Nothing, Nothing)
         OnEvent ref -> (EventBasis, ref, Nothing)
         ObviousFor why -> (ObviousBasis, Nothing, Just why)
 

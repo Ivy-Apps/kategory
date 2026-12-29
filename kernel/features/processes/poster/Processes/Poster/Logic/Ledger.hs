@@ -11,7 +11,6 @@ module Processes.Poster.Logic.Ledger (
     PrNumber,
     parsePrNumber,
     prNumberText,
-    Login (..),
     botLogin,
     Posted (..),
     Observed (..),

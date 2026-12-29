@@ -65,7 +65,7 @@ import Facts.Review.Data.Stored.Reviewer (
     Reviewer (Locked),
  )
 import Facts.Review.Data.Stored.Source (Change, DiffFile (..), Filter, Hunk)
-import Facts.Review.Data.Stored.Verification (Evidence (..), Reason (..))
+import Facts.Review.Data.Stored.Verification (Evidence (..), VerdictReason (..))
 import Facts.Review.Logic.Evolve (EvolveRefusal, evolve)
 import Facts.Review.Logic.Log qualified as Log (empty)
 import Facts.Review.Logic.TestCode (noMarks)
@@ -126,8 +126,8 @@ findingAt fid location severity =
 quoted :: Text -> Natural -> Text -> Evidence
 quoted file n cut = Evidence {path = path file, line = line n, quote = Quote (text cut)}
 
-reason :: Text -> Reason
-reason = Reason . text
+reason :: Text -> VerdictReason
+reason = VerdictReason . text
 
 known :: Maybe a -> a
 known = fromMaybe (error "a test's literal parses")

@@ -40,7 +40,7 @@ parsePrState =
             "CLOSED" -> pure PrClosed
             "MERGED" ->
                 pr .: "headRefOid"
-                    >>= maybe (fail "its head is no sha") (pure . PrMerged) . parseSha
+                    >>= maybe (fail "its head is no sha") (pure . PrMergedAt) . parseSha
             other -> fail ("no PR state: " <> Text.unpack other)
 
 {- | The one JSON object the wrapper reads, every key always there:

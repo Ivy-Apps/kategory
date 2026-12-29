@@ -58,7 +58,6 @@ module App.E2E.Drive (
     toSliceStep,
     throughDerisk,
     refinePasses,
-    refinedTranscript,
     toSimplifyPr,
     balancedPath,
     balancedTranscript,
@@ -96,10 +95,11 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Traversable (for)
-import Engine.Graph.Flow (AgentRole, qualify)
+import Engine.Graph.Flow (qualify)
 import Engine.Graph.Graph (Node (At), OpenGraph (..), Place (..), placeName)
-import Engine.Graph.Step (stateNameText)
-import Facts.Workgraph.Data.Stored.Step.Fan (breakdownName, fanOuts)
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Graph.Stored.StateName (stateNameText)
+import Facts.Workgraph.Api (breakdownName, fanOuts)
 import Run.Fold qualified as Fold
 import Run.Role (graphOf, runnerRole)
 import Run.State qualified as State

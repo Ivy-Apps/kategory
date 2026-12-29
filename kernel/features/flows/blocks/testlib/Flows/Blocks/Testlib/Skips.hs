@@ -11,7 +11,8 @@ import Engine.Graph.Graph (
     Place (..),
     outOf,
  )
-import Engine.Graph.Step (EventName, StateName)
+import Engine.Graph.Step (EventName)
+import Engine.Graph.Stored.StateName (StateName)
 
 {- | Each kept state a run can bypass: none, by
 #351's Keep law. A flow whose graph does not build skips them all.

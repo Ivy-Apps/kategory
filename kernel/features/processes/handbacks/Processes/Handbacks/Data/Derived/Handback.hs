@@ -9,7 +9,7 @@ module Processes.Handbacks.Data.Derived.Handback (
 
 import Data.Set (Set)
 import Data.Text (Text)
-import Engine.Graph.Effect (Waiting)
+import Engine.Graph.Stored.Waiting (Waiting)
 import Engine.Run.Stored.Span qualified as Event (HandoverReason)
 import Facts.Gaps.Api (GapLine)
 import Facts.Questions.Api (Question)

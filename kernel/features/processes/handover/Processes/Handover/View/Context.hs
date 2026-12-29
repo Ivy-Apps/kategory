@@ -13,7 +13,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Numeric.Natural (Natural, minusNaturalMaybe)
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.Logic.Context (Crossing (..), Limits (..), reached)

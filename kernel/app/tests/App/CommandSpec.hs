@@ -32,11 +32,13 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Engine.Graph.Flow (AgentRole (..), scopePath, unqualify)
+import Engine.Graph.Flow (scopePath, unqualify)
 import Engine.Graph.Graph (Cap (..), Node (..), OpenGraph (..), Place (..))
 import Engine.Graph.Meter (someMeterName)
 import Engine.Graph.Path (unrecorded)
-import Engine.Graph.Step (SomeStep (..), StateName (..), eventText)
+import Engine.Graph.Step (SomeStep (..), eventText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Stored.Child (Stop (..), StopReason (..))
 import Engine.Run.Stored.Event (EngineEvent (..))
@@ -45,55 +47,54 @@ import Engine.Run.Stored.Span (HandoverReason (..))
 import Engine.Store.Query (Group (..), Period (..), Range (..), parseBound)
 import Facts.Gaps.Api qualified as Gap
 import Facts.Gaps.Testlib.GapGen (gapText)
-import Facts.Notes.Api (Location (..), NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
+    Location (..),
+    NoteEvent (..),
+    StopgapAt (..),
+    stopgapKeyRule,
  )
-import Facts.Notes.Data.Stored.Stopgap (StopgapAt (..), stopgapKeyRule)
 import Facts.Notes.Testlib.StopgapGen (stopgapKey)
-import Facts.Planning.Data.Stored.Step.Plan (Outcome (..), parseCorrection)
-import Facts.Questions.Api (QuestionEvent (..), Route (..))
-import Facts.Questions.Data.Stored.Need (Need (..))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Planning.Api (Outcome (..), parseCorrection)
+import Facts.Questions.Api (
     Above (..),
     Kind (..),
+    Need (..),
     Proposal (..),
+    QuestionEvent (..),
+    Route (..),
  )
-import Facts.Review.Api (ReviewEvent (..))
-import Facts.Review.Data.Stored.Finding qualified as Review
-import Facts.Review.Data.Stored.Reviewer (ReviewerId (GroupId))
-import Facts.Review.Data.Stored.Shard qualified as Log (
-    Shard (..),
-    ShardScope (..),
- )
-import Facts.Review.Data.Stored.Slot (ShardRef (WholeDiff), Slot (..))
-import Facts.Review.Data.Stored.Step.Review (Outcome (..))
-import Facts.Review.Data.Stored.Step.ReviewRun (Outcome (..))
-import Facts.Review.Logic.Seed (
+import Facts.Review.Api (
     DiffFacts (..),
+    Outcome (..),
+    ReviewEvent (..),
+    ReviewerId (GroupId),
+    ShardRef (WholeDiff),
+    Slot (..),
     Sweep (..),
     Tier (..),
     Tiered (..),
     noFacts,
  )
+import Facts.Review.Api qualified as Log (ShardScope (..))
+import Facts.Review.Api qualified as Review
 import Facts.Review.Testlib.Fixtures qualified as Review
-import Facts.Workgraph.Logic.Task qualified as Task
+import Facts.Workgraph.Api qualified as Task
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
-import Processes.Chief.Api (Relayed (..))
-import Processes.Chief.Api qualified as Command (ChiefStep (ListActs))
-import Processes.Chief.Logic.ProvenAnswer (
+import Processes.Chief.Api (
     Claim (..),
     ClaimedSource (..),
+    Relayed (..),
     pickedText,
+    typedText,
  )
-import Processes.Chief.Logic.Waiting (typedText)
-import Processes.Handover.Api (Review (..))
-import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Chief.Api qualified as Command (ChiefStep (ListActs))
+import Processes.Handover.Api (Handover (..), Review (..))
 import Run.Catalog (
     AnyStep (..),
     historicalSteps,
@@ -1888,7 +1889,7 @@ categories =
     , ("performance", Review.Performance)
     , ("design", Review.Design)
     , ("rule:docs/rules.md", Review.Rule (Review.path "docs/rules.md"))
-    , ("tests", Review.Tests)
+    , ("tests", Review.TestGap)
     , ("other", Review.Other)
     ]
 

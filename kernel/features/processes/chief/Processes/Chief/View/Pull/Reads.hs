@@ -9,7 +9,7 @@ import Data.Text (Text)
 import Processes.Chief.Logic.Pull.Reads (UnreadRoot (..))
 import Shared.Stored.Id (RunId, SessionId (..))
 
-{- | The run of these rows ('App.Store.Log.rows'). A session that only wrote to it
+{- | The run of these rows ('App.Effects.Log.rows'). A session that only wrote to it
 does not lead it: chief relays answers into the runs of others.
 -}
 unreadRoot :: RunId -> [Text] -> UnreadRoot

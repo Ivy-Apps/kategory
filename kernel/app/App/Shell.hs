@@ -18,6 +18,7 @@ import App.Command (
     sqlRefused,
  )
 import App.Command qualified as Command (Command (Chief))
+import App.Effects.Log qualified as Log
 import App.Record (Recording (..))
 import App.Render qualified as Render
 import App.Route qualified as Route
@@ -108,7 +109,6 @@ import App.Shell.Reads (
     stdinText,
     unstored,
  )
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Monad qualified as Monad
 import Control.Monad.Trans.Class (lift)
@@ -122,12 +122,12 @@ import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8)
 import Effectful (Eff)
 import Effectful.Exception (try)
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Store.Query (boundsAt)
 import Facts.Review.Api (Tiered (..), lockedNames, lockedReviewers)
 import Facts.Workgraph.Api (Retrying (..), SliceMove (..))
 import Processes.Chief.Api (ChiefStep (..))
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent
+import Processes.Chief.Api qualified as ChiefEvent
 import Processes.Handbacks.Api (PipedIn (..), Worked (..))
 import Processes.Hooks.Api (
     Answer (..),
@@ -224,7 +224,7 @@ jobReply steps name input call job = case job of
             pure (Deny why)
     Routes gate ->
         lateBind steps call *> callerBinding call >>= \(slot, bound) ->
-            maybe Quiet Deny
+            maybe NoReply Deny
                 <$> maybe (unboundGate call slot gate) (boundGate steps call gate) bound
     Asks want ->
         lateBind steps call *> callerBinding call >>= \(slot, bound) -> do
@@ -245,7 +245,7 @@ jobReply steps name input call job = case job of
                 <$> telling name bound (bindAnswer steps name call bind slot bound)
     Ends end -> replyOf job <$> agentsEnded steps input call end
     -- Another session than chief's refuses it: the usual case, and told to nobody.
-    Sends sent -> Quiet <$ chiefSent call.session sent
+    Sends sent -> NoReply <$ chiefSent call.session sent
 
 execute :: (Shell es) => Steps -> Command -> Eff es (Either Failure Told)
 execute steps = \case

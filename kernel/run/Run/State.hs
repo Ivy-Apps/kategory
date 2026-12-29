@@ -52,7 +52,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Set (Set)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole, Name (..), ScopePath)
+import Engine.Graph.Flow (Name (..), ScopePath)
 import Engine.Graph.Graph (
     Cap (..),
     Metered (..),
@@ -60,8 +60,11 @@ import Engine.Graph.Graph (
     Place (..),
     placeName,
  )
-import Engine.Graph.Step (EventName (..), StateName (..))
+import Engine.Graph.Step (EventName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Rung qualified as Role (Rung (..))
 import Engine.Run.Stored.Child (Stop, StopCause)
 import Engine.Run.Stored.Event (Note, Start (..))
 import Engine.Run.Stored.Principal (principalPlan, principalShape)
@@ -100,10 +103,10 @@ import Facts.Review.Api (
     VerifierWork,
  )
 import Facts.Review.Api qualified as Log
-import Facts.Review.Logic.Evolve qualified as Reviewer
+import Facts.Review.Api qualified as Reviewer
 import Facts.Workgraph.Api (Epic, SliceWork, TaskWork, fanOf)
+import Facts.Workgraph.Api qualified as Epic
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Epic qualified as Epic
 import Numeric.Natural (Natural)
 import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role
@@ -365,7 +368,7 @@ data Refusal
     | -- | The plan is drawn as no slice: @slice@ needs one at least.
       NoSlice
     | RequirementRefused Requirement.Refusal
-    | ReviewerRefused Reviewer.Refusal
+    | ReviewerRefused Reviewer.ReviewerRefusal
     | {- | A verifier of this group spawned on a prompt that is not the brief
       @state brief@ prints ('Verifier.unbriefed'): refused as it starts, never logged.
       -}
@@ -403,7 +406,7 @@ data Refusal
       GapPending EventRef Uri
     | -- | The end of a span that is not open: never started, ended already, or lost to a restart.
       SpanNotOpen SpanId
-    | EpicRefused Epic.Refusal
+    | EpicRefused Epic.EpicRefusal
     | {- | A @replaces@ naming a seq that logged no instruction in force: none,
       or one replaced already. The seq, the new instruction's kind, and the
       seqs of those in force.

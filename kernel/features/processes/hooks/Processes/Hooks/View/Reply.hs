@@ -25,7 +25,7 @@ import Shared.Stored.Id (RunId, runIdText)
 
 -- | What a hook prints: nothing, or the result of its event.
 data Reply
-    = Quiet
+    = NoReply
     | -- | @beforeTool@'s context.
       Allow Text
     | -- | @beforeTool@'s refusal of the call, and why: @route@'s, and @spawn@'s in a spawner's run.
@@ -37,7 +37,7 @@ data Reply
 -- | The reply carrying what the run said; an empty text is nothing to say.
 replyOf :: Job -> Text -> Reply
 replyOf job said
-    | Text.null said = Quiet
+    | Text.null said = NoReply
     | otherwise = toldOf job said
 
 -- | Context only: what a refusal or an error says, never a deny.
@@ -56,18 +56,18 @@ toldOf job said = case job of
     Begins (TypedSkill _ _) -> Note said
     Begins (CalledSkill _) -> Allow said
     -- Any context at an agent's stop keeps it going: a failure there is told nowhere.
-    Ends (Stops {}) -> Quiet
+    Ends (Stops {}) -> NoReply
     Ends (StopsAgent _) -> Note said
     -- The harness drops what a hook says at an error or a session's end.
-    Ends (Fails {}) -> Quiet
-    Ends (EndsSession {}) -> Quiet
+    Ends (Fails {}) -> NoReply
+    Ends (EndsSession {}) -> NoReply
     -- A record chief never asked for: it is best effort, and its failure is no news.
-    Sends _ -> Quiet
+    Sends _ -> NoReply
 
 -- | @agent_hook.py@'s @emit_result@: nothing when there is nothing to say.
 encodeReply :: Reply -> Maybe LBS.ByteString
 encodeReply = \case
-    Quiet -> Nothing
+    NoReply -> Nothing
     Allow context -> printed ["decision" .= ("allow" :: Text), "context" .= context]
     Deny reason -> printed ["decision" .= ("deny" :: Text), "reason" .= reason]
     Note context -> printed ["context" .= context]

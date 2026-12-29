@@ -9,9 +9,8 @@ import Data.Aeson.Types (Parser, Series)
 import Data.Text (Text)
 import Facts.Feedback.Data.Stored.Event (FeedbackEvent (..))
 import Facts.Feedback.Data.Stored.Feedback (sentimentText)
-import Shared.Stored.Codec (nonBlankAt)
+import Shared.Stored.Codec (named, nonBlankAt)
 import Shared.Stored.Fuel (parseByName)
-import Shared.Stored.StepArtifact (named)
 import Shared.Stored.StepArtifact qualified as Artifact
 
 feedbackEventData :: FeedbackEvent -> Series

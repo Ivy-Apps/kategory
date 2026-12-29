@@ -83,7 +83,7 @@ import Facts.Review.Data.Stored.Verification (
     Evidence (..),
     FixVerdict (..),
     Reach (..),
-    Reason (..),
+    VerdictReason (..),
     Verification (..),
  )
 import Hedgehog (Gen)
@@ -315,7 +315,7 @@ genCategory =
         , pure Performance
         , pure Design
         , Rule <$> genPath
-        , pure Tests
+        , pure TestGap
         , pure Other
         ]
 
@@ -361,8 +361,8 @@ genEvidence = Evidence <$> genPath <*> genLine <*> genQuote
 genQuote :: Gen Quote
 genQuote = Quote <$> genReviewText
 
-genReason :: Gen Reason
-genReason = Reason <$> genReviewText
+genReason :: Gen VerdictReason
+genReason = VerdictReason <$> genReviewText
 
 -- | One location or more, as a code flow from its entry point.
 genReach :: Gen Reach

@@ -62,7 +62,7 @@ data Verdict
     | Refuse Refused
     deriving stock (Eq, Show)
 
-data Mergeable = Mergeable
+data Mergeable = ReadyToMerge
     { commits :: Commits
     , words :: [Said]
     -- ^ The approver's, at the approval or later.
@@ -90,7 +90,7 @@ verdict judged = \case
         Lacking -> Refuse (NotApproved state)
         Passing approval words'
             | any ((/= head') . (.head)) judged -> Refuse (JudgedOther head')
-            | otherwise -> MayMerge (Mergeable (Commits approval.commit head') words')
+            | otherwise -> MayMerge (ReadyToMerge (Commits approval.commit head') words')
 
 {- | The verdict on a PR a run logged as merged: only GitHub's word makes it so,
 and nobody merges what a run says is done.

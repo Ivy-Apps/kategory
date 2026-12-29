@@ -52,6 +52,7 @@ module Facts.Questions.Api (
     passOn,
     questionHead,
     questionLine,
+    replyNote,
     replyText,
     replyWords,
     route,
@@ -96,6 +97,24 @@ module Facts.Questions.Api (
     -- * An answer on its way down
     Down (..),
     Sent (..),
+
+    -- * Tables
+    AnswerRow (..),
+    Line (..),
+    QuestionRow (..),
+    RulingBasis (..),
+    RulingRow (..),
+    Standing (..),
+    TableReading (..),
+    UserNeedBlockRow (..),
+    UserNeedRow (..),
+    answerInsert,
+    projection,
+    questionInsert,
+    rows,
+    rulingInsert,
+    userNeedBlockInsert,
+    userNeedInsert,
 ) where
 
 import Facts.Questions.Data.Derived.Down (Down (..), Sent (..))
@@ -176,9 +195,28 @@ import Facts.Questions.View.Lines (
     handback,
     otherNote,
     questionLine,
+    replyNote,
     replyText,
     replyWords,
     rulingLine,
  )
 import Facts.Questions.View.Proof (proofSourceText)
 import Facts.Questions.View.Refusal (answeredBy, explainQuestion, needCloses)
+import Facts.Questions.View.Table (
+    AnswerRow (..),
+    Line (..),
+    QuestionRow (..),
+    RulingBasis (..),
+    RulingRow (..),
+    Standing (..),
+    TableReading (..),
+    UserNeedBlockRow (..),
+    UserNeedRow (..),
+    answerInsert,
+    projection,
+    questionInsert,
+    rows,
+    rulingInsert,
+    userNeedBlockInsert,
+    userNeedInsert,
+ )

@@ -12,14 +12,12 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set qualified as Set
 import Data.Text qualified as Text
 import Engine.Graph.Step (SomeOutcome (..))
-import Facts.Review.Data.Stored.Step.Review (Outcome (FixDone), Sing (Fix))
+import Facts.Review.Api (Outcome (FixDone), Sing (Fix))
 import Facts.Workgraph.Api (
-    WorkgraphEvent (SliceAdded, SliceChanged, SliceMoved),
- )
-import Facts.Workgraph.Data.Stored.Slice (
     Slice (..),
     SliceJob (..),
     SliceMove (SliceMerged),
+    WorkgraphEvent (SliceAdded, SliceChanged, SliceMoved),
  )
 import Run.Catalog (AnyOutcome (..), Layer (ReviewLayer))
 import Run.Event (Envelope (..), Event (OfWorkgraph, Took))

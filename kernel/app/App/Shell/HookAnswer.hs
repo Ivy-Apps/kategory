@@ -11,6 +11,8 @@ module App.Shell.HookAnswer (
 ) where
 
 import App.Command (failureText)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Next (Advice (..), Facts (..), handsBackOn, nothingRead)
 import App.Render qualified as Render
 import App.Resume qualified as Resume
@@ -51,14 +53,10 @@ import App.Shell.HookStart (
     workerStarted,
  )
 import App.Shell.OnRun (Ran (..), leaving, onLog, onRunLog, runWorktreesRemoved)
-import App.Shell.Program (
-    Shell,
- )
+import App.Shell.Program (Shell)
 import App.Shell.Replay (standingRun, startedAs, unreadText, worktreeOf)
 import App.Shell.Settled (relayEnding, settledAdvice)
 import App.Show (beginText, showRun)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Applicative ((<|>))
 import Control.Monad qualified as Monad
 import Data.ByteString qualified as BS
@@ -74,7 +72,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
 import Effectful (Eff, (:>))
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Engine.Run.Stored.Span (Model, SpanEnding (NoHandback))
@@ -83,9 +81,8 @@ import Facts.Usage.Api (parseUsageRow)
 import Facts.Usage.Api qualified as Usage
 import Numeric.Natural (Natural)
 import Processes.Handbacks.Api (endingOf)
-import Processes.Handover.Api (drainPace)
+import Processes.Handover.Api (SelfResume (..), drainPace)
 import Processes.Handover.Api qualified as Relay
-import Processes.Handover.Data.Stored.SelfResume (SelfResume (..))
 import Processes.Hooks.Api (
     Answer (..),
     Bind (..),
@@ -133,7 +130,7 @@ import Processes.Hooks.Api (
     wantRun,
  )
 import Processes.Hooks.Api qualified as Hook
-import Processes.Hooks.Data.Stored.Observation qualified as Observation
+import Processes.Hooks.Api qualified as Observation
 import Processes.Hooks.Workflows.Slot (
     callerBinding,
     ledRun,

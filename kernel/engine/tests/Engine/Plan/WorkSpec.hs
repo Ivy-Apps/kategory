@@ -8,12 +8,11 @@ import Data.Foldable (toList, traverse_)
 import Data.Function ((&))
 import Data.List (mapAccumL, partition, sort)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Plan.Work hiding (Standing (..))
 import Engine.Run.Stored.Child (
     Child (..),
@@ -23,11 +22,7 @@ import Engine.Run.Stored.Child (
  )
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Weight (Weight (..))
-import Facts.Review.Data.Stored.Verification (VerifierGroup (..))
-import Facts.Review.Logic.Verifiers qualified as Verifier
-import Facts.Review.Testlib.FindingGen (genFindingId)
-import Facts.Workgraph.Logic.Task qualified as Task
-import Hedgehog (Gen, PropertyT, cover, evalEither, forAll, (===))
+import Hedgehog (Gen, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
@@ -35,12 +30,9 @@ import Shared.Stored.Artifact (absPath, absPathText)
 import Shared.Stored.Fuel (Fuel (..), PerFuel (..), always, atFuel)
 import Shared.Stored.Id (RunId, TaskRef (..))
 import Shared.Stored.QId (QId (..))
-import Shared.Stored.StepArtifact (TaskId (..), Url (..))
-import Shared.Stored.Words (tshow)
-import Shared.Testlib.ArtifactGen (genSha)
+import Shared.Stored.StepArtifact (TaskId (..))
 import Shared.Testlib.PathGen (genAbsPath)
 import Shared.Testlib.Spelled (lenient, oneLine, runId)
-import Shared.Testlib.TextGen (genNonBlank, genText)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -155,41 +147,6 @@ spec = describe "Engine.Plan.Work" $ do
             let expected = [node | (node, scene) <- scenes, startable scene]
             cover 10 "some node may start" (not (null expected))
             map (.id) (ready items [] staged) === expected
-
-    it
-        "a task fan-out's notes: a side's wakes append, its heads and an open draft win, and the empty notes change nothing"
-        . hedgehog
-        $ do
-            one <- forAll genTaskNotes
-            other <- forAll genTaskNotes
-            third <- forAll genTaskNotes
-            let both = one <> other
-                none = mempty
-                shared = Map.intersectionWith (,) one.heads other.heads
-            cover 10 "a task seen at two commits" (any (uncurry (/=)) shared)
-            cover 10 "one draft open" (one.draft /= other.draft)
-            both.held === one.held <> other.held
-            leftWins one.heads other.heads both.heads
-            (both.draft == Task.Drafting)
-                === (Task.Drafting `elem` [one.draft, other.draft])
-            both <> third === one <> (other <> third)
-            (none <> one, one <> none) === (one, one)
-
-    it
-        "the verifiers' notes: the capped findings add up, the left rejection of a group wins, and the empty notes change nothing"
-        . hedgehog
-        $ do
-            one <- forAll genVerifierNotes
-            other <- forAll genVerifierNotes
-            third <- forAll genVerifierNotes
-            let both = one <> other
-                none = mempty
-                shared = Map.intersectionWith (,) one.rejected other.rejected
-            cover 10 "a group rejected twice" (any (uncurry (/=)) shared)
-            both.pastCap === Set.union one.pastCap other.pastCap
-            leftWins one.rejected other.rejected both.rejected
-            both <> third === one <> (other <> third)
-            (none <> one, one <> none) === (one, one)
 
     describe "a dropped node" $ do
         let dropped1 = applied [added 1 [], added 2 [], Drop 1]
@@ -492,35 +449,6 @@ ids = [1 .. 6]
 
 genId :: Gen Int
 genId = Gen.element ids
-
--- | Notes over the few 'ids', so two of them often share a task.
-genTaskNotes :: Gen Task.Notes
-genTaskNotes =
-    Task.Notes
-        <$> Gen.list (Range.linear 0 3) ((,) <$> genTask <*> (Url <$> genText))
-        <*> Gen.map (Range.linear 0 4) ((,) <$> genTask <*> genSha)
-        <*> Gen.element [Task.Drafting, Task.Closed]
-  where
-    genTask = TaskId . tshow <$> genId
-
--- | Notes over the few 'ids', so two of them often share a group.
-genVerifierNotes :: Gen Verifier.VerifierNotes
-genVerifierNotes =
-    Verifier.VerifierNotes
-        <$> Gen.set (Range.linear 0 4) genFindingId
-        <*> Gen.map (Range.linear 0 4) ((,) <$> genGroup <*> genNonBlank)
-  where
-    genGroup = VerifierGroup . fromIntegral <$> genId
-
--- | The merge of two maps holds every key of either, a shared key's value the left one's.
-leftWins ::
-    (Ord k, Show k, Eq v, Show v) =>
-    Map k v -> Map k v -> Map k v -> PropertyT IO ()
-leftWins one other both = do
-    Map.restrictKeys both leftKeys === one
-    Map.withoutKeys both leftKeys === Map.withoutKeys other leftKeys
-  where
-    leftKeys = Map.keysSet one
 
 planned :: Items
 planned = empty

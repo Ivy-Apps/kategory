@@ -62,6 +62,11 @@ import Engine.Run.Stored.Child (Stop (..), StopCause (..))
 import Engine.Run.Stored.Event (Start (..))
 import Facts.Questions.Api (Question (qid))
 import Numeric.Natural (Natural)
+import Processes.Chief.Data.Derived.LiveSessions (
+    Activity (..),
+    LiveSession (..),
+    LiveSessions (..),
+ )
 import Processes.Chief.Data.Stored.Event (
     ChiefEvent (..),
     Handle (..),
@@ -101,12 +106,7 @@ import Processes.Chief.Logic.Lineage (
     prKey,
     unread,
  )
-import Processes.Chief.Logic.LiveSessions (
-    Activity (..),
-    LiveSession (..),
-    LiveSessions (..),
-    tellOf,
- )
+import Processes.Chief.Logic.LiveSessions (tellOf)
 import Processes.Chief.Logic.Open (Agent (..), AgentRun (..), agentsNow)
 import Processes.Chief.Logic.ProvenAnswer (
     answerable,
@@ -163,6 +163,7 @@ import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity)
 import Run.State (RunState (..))
 import Run.State qualified as State
+import Shared.Id (digestOf)
 import Shared.Show (spanText)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (Fleet))
@@ -171,7 +172,6 @@ import Shared.Stored.Id (
     Key (Main),
     RunId,
     SessionId,
-    digestOf,
     runIdText,
     sessionText,
  )

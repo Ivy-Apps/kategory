@@ -8,7 +8,7 @@ module Engine.Run.Stored.Child (
 ) where
 
 import Data.Text (Text)
-import Engine.Graph.Effect (Waiting (..))
+import Engine.Graph.Stored.Waiting (Waiting (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Weight (Weight)
 import Shared.Stored.Id (RunId, TaskRef (..))

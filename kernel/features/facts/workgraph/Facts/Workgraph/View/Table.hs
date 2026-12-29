@@ -156,7 +156,7 @@ epicStatus :: Epic -> EpicStatus
 epicStatus = \case
     Epic.Open _ -> EpicOpen
     Epic.Ready _ -> EpicReady
-    Epic.Merged _ -> EpicMerged
+    Epic.MergedInto _ -> EpicMerged
 
 -- | As 'Facts.Workgraph.Logic.Epic.stageName' spells it, which a unit test pins.
 epicStatusName :: EpicStatus -> Text

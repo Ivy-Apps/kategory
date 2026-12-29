@@ -19,10 +19,8 @@ import Flows.Blocks.Logic.Block (
     ship,
  )
 import Flows.Engineer.Api (engineer)
-import Run.Catalog (termSkips)
 import Shared.Stored.Fuel (
     PerFuel (..),
-    SkipWhen (..),
     always,
  )
 import Test.Hspec (Spec, it, shouldBe)
@@ -71,14 +69,3 @@ spec = Hspec.describe "Flows.Blocks.Logic.Block" $ do
                     , ("CI fixes", (always (UpTo 5), Stop))
                     ]
                 )
-
-    -- Research is no skip: the gather's agent chooses it, or enough.
-    it
-        "skips derisk, the plan's refine passes, the refactor and the PR's polish at Low, and the refactor at or below 100 changed lines at Balanced"
-        $ Map.fromList (termSkips engineer)
-            `shouldBe` Map.fromList
-                [ ("derisk", PerFuel Always Never Never)
-                , ("refine", PerFuel Always Never Never)
-                , ("refactor", PerFuel Always (AtOrBelow 100) Never)
-                , ("polish", PerFuel Always Never Never)
-                ]

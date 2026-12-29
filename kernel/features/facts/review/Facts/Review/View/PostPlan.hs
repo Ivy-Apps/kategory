@@ -45,15 +45,9 @@ import Facts.Review.Data.Stored.Finding (
     spanning,
     stageName,
  )
+import Shared.Stored.Codec (named, tag, tagged, unknownCase)
 import Shared.Stored.FilePath (Path, lineFrom, lineNumber, parsePath, pathText)
-import Shared.Stored.StepArtifact (
-    named,
-    parseSha,
-    shaText,
-    tag,
-    tagged,
-    unknownCase,
- )
+import Shared.Stored.StepArtifact (parseSha, shaText)
 
 -- | The wire format's version, in its own schema file.
 reportVersion3 :: Int
