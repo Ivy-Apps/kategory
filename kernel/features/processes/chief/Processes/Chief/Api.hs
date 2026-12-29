@@ -272,6 +272,17 @@ module Processes.Chief.Api (
     readyPrs,
     usersRoots,
 
+    -- * Command
+    ChiefStep (..),
+    chiefInfo,
+
+    -- * Command: an answer
+    Relayed (..),
+    AnswerMode (..),
+    relayedAnswers,
+    provenAnswer,
+    provenUsage,
+
     -- * Text of the acts shown
     actsDone,
 
@@ -548,6 +559,17 @@ import Processes.Chief.View.ChiefStart (
 import Processes.Chief.View.CloseIssue (
     parseCloseReply,
     parseIssue,
+ )
+import Processes.Chief.View.Command (
+    ChiefStep (..),
+    chiefInfo,
+ )
+import Processes.Chief.View.Command.Answer (
+    AnswerMode (..),
+    Relayed (..),
+    provenAnswer,
+    provenUsage,
+    relayedAnswers,
  )
 import Processes.Chief.View.Inbox (
     answerMessage,

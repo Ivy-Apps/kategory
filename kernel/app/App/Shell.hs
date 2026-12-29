@@ -21,7 +21,6 @@ module App.Shell (
 
 import App.Command (
     Block (..),
-    ChiefStep (..),
     Command (..),
     CommandRefusal (..),
     InitArgs (..),
@@ -30,7 +29,6 @@ import App.Command (
     NextFormat (..),
     Origin (..),
     Raise (..),
-    Relayed (..),
     Retrying (..),
     Review (..),
     RunCommand (..),
@@ -322,7 +320,12 @@ import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
-import Processes.Chief.Api (parseOpenPrs, parsePulls)
+import Processes.Chief.Api (
+    ChiefStep (..),
+    Relayed (..),
+    parseOpenPrs,
+    parsePulls,
+ )
 import Processes.Chief.Api qualified as ChiefAdmin (startJson)
 import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
 import Processes.Chief.Api qualified as ChiefStart (

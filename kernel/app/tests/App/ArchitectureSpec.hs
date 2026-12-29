@@ -1151,6 +1151,8 @@ inLayer = \case
         , "App.Shell"
         , "App.Show"
         , "Processes.Chief.Api"
+        , "Processes.Chief.View.Command"
+        , "Processes.Chief.View.Command.Answer"
         , "Processes.Chief.View.Inbox"
         , "Processes.Chief.View.Open"
         , "Processes.Chief.View.PullState"

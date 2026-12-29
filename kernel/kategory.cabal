@@ -729,6 +729,8 @@ library processes-chief
     Processes.Chief.View.ChiefArchive
     Processes.Chief.View.ChiefStart
     Processes.Chief.View.CloseIssue
+    Processes.Chief.View.Command
+    Processes.Chief.View.Command.Answer
     Processes.Chief.View.Inbox
     Processes.Chief.View.Open
     Processes.Chief.View.Pull.OpenPrs
@@ -762,6 +764,7 @@ library processes-chief
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:shared
+    , optparse-applicative
     , process
     , text
     , time

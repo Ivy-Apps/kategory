@@ -5,7 +5,6 @@ import App.Command (
     InitArgs (..),
     Location (..),
     Origin (..),
-    Relayed (..),
     Review (..),
     RunCommand (..),
     Until (..),
@@ -87,6 +86,8 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
+import Processes.Chief.Api (Relayed (..))
+import Processes.Chief.Api qualified as Command (ChiefStep (ListActs))
 import Processes.Chief.Logic.ProvenAnswer (
     Claim (..),
     ClaimedSource (..),
