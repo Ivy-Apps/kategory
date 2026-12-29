@@ -14,7 +14,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Handover.View.Page
-import Processes.Handover.View.Section (Section (..), sectionText)
+import Shared.Layout (Section (..), sectionText)
 import Shared.Show (utf8Bytes)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.Words (tshow)

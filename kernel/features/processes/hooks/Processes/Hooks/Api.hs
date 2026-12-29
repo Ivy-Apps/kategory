@@ -101,6 +101,9 @@ module Processes.Hooks.Api (
     toldOf,
     encodeReply,
 
+    -- * What the hooks record, as text
+    hookLines,
+
     -- * Binding
     renderBinding,
     bindingIn,
@@ -261,6 +264,7 @@ import Processes.Hooks.Logic.Spawn (
     spawnedAt,
  )
 import Processes.Hooks.View.Event (modelIn, parseHookEvent, renderModel)
+import Processes.Hooks.View.Recorded (hookLines)
 import Processes.Hooks.View.Reply (
     Reply (..),
     aboutKnown,

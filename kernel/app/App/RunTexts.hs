@@ -9,7 +9,6 @@ module App.RunTexts (
     TopicNote (..),
     runTexts,
     linksIn,
-    fileName,
     reviewedPr,
     RawType,
     SortedTypes (..),
@@ -24,7 +23,6 @@ import Data.Maybe (isJust, listToMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Engine.Graph.Flow (unqualify)
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
 import Engine.Run.Stored.Principal (parentRun, principalShape)
@@ -41,7 +39,7 @@ import Run.Event
 import Run.Fold qualified as Fold
 import Run.Title (titleOf)
 import Shared.List (lastMaybe)
-import Shared.Stored.Artifact (absPathText, uriText)
+import Shared.Stored.Artifact (uriText)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Id (RunId)
 import Shared.Stored.StepArtifact (
@@ -53,7 +51,6 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Text (oneLineText, verbatimText)
-import System.FilePath (takeFileName)
 
 -- | Every list is in log order.
 data RunTexts = RunTexts
@@ -101,7 +98,7 @@ runTexts logged =
         , links = nubOrd (foldMap linksIn events)
         , files =
             nubOrd
-                [fileName file | (_, Artifact.File file) <- artifactsOf kept]
+                [Artifact.fileName file | (_, Artifact.File file) <- artifactsOf kept]
         }
   where
     (kept, _) = Fold.unvoided logged
@@ -132,10 +129,6 @@ linksIn = \case
     heldIn = \case
         RoundOn pr -> [pr]
         OwnPr -> []
-
--- | A registered file's name, without its folders.
-fileName :: Artifact.FileArtifact -> Text
-fileName file = Text.pack (takeFileName (absPathText file.ref.path))
 
 -- | The PR a run of this flow reviews, if it reviews one.
 reviewedPr :: RunFlow -> Maybe Url

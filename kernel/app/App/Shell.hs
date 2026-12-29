@@ -455,11 +455,14 @@ import Processes.Handover.Api (
     LogPoint (..),
     Note (..),
     PageNo (..),
+    costText,
+    itemName,
     itemSeq,
     leavingList,
     pagedBy,
     resumeCommand,
     resumePages,
+    shortName,
     storedLoad,
  )
 import Processes.Handover.Api qualified as Relay
@@ -651,6 +654,7 @@ import Shared.Github.Rest (
     RestResponse (..),
     RestResult (..),
  )
+import Shared.Layout qualified as Layout
 import Shared.Show (controlsEscaped, jsonText, onOneLine, utf8Bytes)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -4705,21 +4709,21 @@ leavingOf input typed =
             { seq = itemSeq item.ref
             , tier = item.tier
             , name = leavingName item.ref
-            , cost = Resume.costText item.cost
+            , cost = costText item.cost
             , digests = map (.seq) item.digests
             }
 
 -- | An item's kind and its short name.
 leavingName :: ItemRef -> OneLine
 leavingName ref = flattened $ case ref of
-    NoteItem _ note -> "note " <> Resume.shortName note.topic
+    NoteItem _ note -> "note " <> shortName note.topic
     FileItem _ file ->
         fileKindText file.kind
             <> " "
-            <> Resume.shortName (Resume.itemName ref)
-    UrlItem _ kind uri -> urlKindText kind <> " " <> Resume.shortName (uriText uri)
-    InstructionItem _ _ -> Resume.itemName ref
-    SpanItem _ -> Resume.itemName ref
+            <> shortName (itemName ref)
+    UrlItem _ kind uri -> urlKindText kind <> " " <> shortName (uriText uri)
+    InstructionItem _ _ -> itemName ref
+    SpanItem _ -> itemName ref
 
 {- | What a handover says to run next. A context handover whose launcher
 starts the successor ends with the launch line @state next@ prints, so the
@@ -7670,7 +7674,7 @@ showLine ref cursor = runExceptT $ do
                 command
                 at
                 cursor
-                (Relay.Section Nothing (Text.lines (controlsEscaped text)) :| [])
+                (Layout.Section Nothing (Text.lines (controlsEscaped text)) :| [])
         row = paged =<< ExceptT (storedRow ref)
     whole <-
         lift $
@@ -7885,7 +7889,7 @@ pageOr ::
     (Maybe Cursor -> Text) ->
     LogPoint ->
     Maybe Cursor ->
-    NonEmpty Relay.Section ->
+    NonEmpty Layout.Section ->
     Either Failure Text
 pageOr command at cursor =
     Bifunctor.first (pastLastPage command asked) . pagedBy command asked
