@@ -20,16 +20,34 @@ import Engine.Plan.Work (
 import Engine.Run.Stored.Concern (Concern (..))
 import Engine.Run.Stored.Principal (Op (Background, Continuer, Spawner))
 import Engine.Run.Stored.Span (TokenWord (..), Told (..))
-import Facts.Gaps.Api (GapEvent (Gapped))
-import Facts.Gaps.Data.Stored.Gap (
+import Facts.Gaps.Api (
     Gap (..),
     GapArea (..),
-    GapKind (..),
+    GapEvent (Gapped),
     GapSource (..),
     parseGapText,
  )
-import Facts.Gaps.Data.Stored.Gap qualified as Gap
+import Facts.Gaps.Api qualified as Gap
+import Facts.Gaps.Data.Stored.Gap (GapKind (..))
 import Facts.Review.Api (
+    Decision (Dropped),
+    Discard (..),
+    DiscardReason (OutsideDiff),
+    DropReason (Discarded),
+    Evidence,
+    Finding (..),
+    FindingId,
+    FixVerdict (..),
+    Hunk (..),
+    Hunks,
+    Lane (..),
+    LineCount (..),
+    Location (..),
+    Raise (..),
+    RaisedIn (..),
+    Reach (..),
+    Remaining (..),
+    Repair (..),
     ReviewEvent (
         FileReviewed,
         FindingRaised,
@@ -37,44 +55,26 @@ import Facts.Review.Api (
         FindingVerified,
         RequirementJudged
     ),
- )
-import Facts.Review.Data.Stored.Finding (
-    Decision (Dropped),
-    Discard (..),
-    DiscardReason (OutsideDiff),
-    DropReason (Discarded),
-    Finding (..),
-    FindingId,
-    LineCount (..),
-    Location (..),
+    ReviewerId (..),
     Severity (..),
+    ShardRef (..),
+    Slot (..),
     Stated (..),
+    VerdictBlock (..),
+    Verification (..),
     atLine,
+    foundVerdict,
+    renderBlockError,
+    sectionsOf,
     spanning,
  )
-import Facts.Review.Data.Stored.Raise (Raise (..), RaisedIn (..))
-import Facts.Review.Data.Stored.Repair (Repair (..))
-import Facts.Review.Data.Stored.Reviewer (Lane (..), ReviewerId (..))
-import Facts.Review.Data.Stored.Slot (ShardRef (..), Slot (..))
-import Facts.Review.Data.Stored.Source (Hunk (..))
-import Facts.Review.Data.Stored.Verification (
-    Evidence,
-    FixVerdict (..),
-    Reach (..),
-    Verification (..),
- )
-import Facts.Review.Logic.DiffLines (sectionsOf)
 import Facts.Review.Logic.Gather (DiffFolder (..))
 import Facts.Review.Logic.Handback (
     BlockError (..),
     ReadVerdict (..),
     Section (..),
-    VerdictBlock (..),
     VerdictRead (..),
-    foundVerdict,
-    renderBlockError,
  )
-import Facts.Review.Logic.Log (Remaining (..))
 import Facts.Review.Logic.Verification (VerifyRefusal (..))
 import Facts.Review.Testlib.Fixtures (
     blockerNoReach,
@@ -100,7 +100,6 @@ import Facts.Review.Testlib.Fixtures (
     verdictInProse,
     verdictOnLineOne,
  )
-import Facts.Review.View.Render (Hunks)
 import Hedgehog (Gen, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
