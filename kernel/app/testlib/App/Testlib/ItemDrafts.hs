@@ -25,8 +25,9 @@ module App.Testlib.ItemDrafts (
     failing,
     pushed,
     mergedInto,
-    tracking,
-    trackerNow,
+
+    -- * The log
+    logsHere,
 ) where
 
 import App.Testlib.ChiefWorld (gitHubShowsPr)
@@ -34,11 +35,13 @@ import App.Testlib.Starts (made)
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Foldable (toList)
-import Data.IORef (IORef, modifyIORef', readIORef)
+import Data.IORef (IORef)
 import Data.List (unfoldr)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Roadmap.Api (RoadmapEvent)
 import Processes.RoadmapStart.Testlib.DraftReads (acme, repository)
+import Run.Event (Event (Roadmap))
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
@@ -163,8 +166,6 @@ mergedInto branch tracker = reverse (unfoldr merged (lookup branch tracker.refs)
             [before', head'] -> Just (head', Just before')
             _ -> Nothing
 
-tracking :: IORef World -> (Tracker -> Tracker) -> IO ()
-tracking world change = modifyIORef' world (\w -> w {tracker = change w.tracker})
-
-trackerNow :: IORef World -> IO Tracker
-trackerNow world = (.tracker) <$> readIORef world
+-- | The run here logged this, as chief's watch or a session's hook does.
+logsHere :: IORef World -> RoadmapEvent -> IO ()
+logsHere world = editLog world . appendEvent . Roadmap

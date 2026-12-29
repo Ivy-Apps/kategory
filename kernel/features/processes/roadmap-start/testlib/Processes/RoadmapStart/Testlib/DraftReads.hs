@@ -11,7 +11,6 @@ module Processes.RoadmapStart.Testlib.DraftReads (
 import Control.Monad (guard)
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Text (Text)
-import Data.Text qualified as Text
 import Facts.Roadmap.Testlib.Fixtures (sha)
 import Processes.RoadmapStart.Api (shownQuery)
 import Shared.Github.GraphQl (GraphQl (..), Variable (..))
@@ -82,7 +81,10 @@ replyFrom branch tracker =
             , "isCrossRepository" .= False
             ]
     stateText :: Double.PullState -> Text
-    stateText = Text.toUpper . Text.drop (Text.length "Pull") . Text.pack . show
+    stateText = \case
+        Double.PullOpen -> "OPEN"
+        Double.PullClosed -> "CLOSED"
+        Double.PullMerged -> "MERGED"
 
 -- | @main@ alone, at one commit.
 repository :: Tracker

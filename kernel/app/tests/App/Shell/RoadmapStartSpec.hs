@@ -16,7 +16,6 @@ import Facts.Roadmap.Api (RoadmapEvent (PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
 import Facts.Roadmap.Testlib.Fixtures (lower)
 import Processes.RoadmapStart.Testlib.DraftReads (acme)
-import Run.Event (Event (Roadmap))
 import Shared.Effects.Git (HeadAt (..), LockReason (..))
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.StepArtifact (
@@ -178,8 +177,7 @@ restartable world = do
     addWorktree world "/agent"
     agentEnded world "s2" "/agent" "upper" ["lower"]
     tracking world (pushed (Branch "main") newMain . pushed lowerBranch lowerHead)
-    editLog world . appendEvent . Roadmap $
-        PrSeen lower firstPull lowerHead Seen.Merged
+    logsHere world (PrSeen lower firstPull lowerHead Seen.Merged)
 
 promptOf :: Ran -> [Text]
 promptOf = foldMap Text.lines . printed "prompt"

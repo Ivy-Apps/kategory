@@ -18,7 +18,6 @@ import Facts.Roadmap.Api (
  )
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
 import Facts.Roadmap.Testlib.Fixtures (lower, onePrInOtherRepo, upper)
-import Run.Event (Event (Roadmap))
 import Shared.Stored.StepArtifact (
     Branch (..),
     Sha (..),
@@ -90,7 +89,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
     describe "an item that needs one whose PR is in another repository" $ do
         it "while that one is open" $ \world -> do
             lowerElsewhere world
-            seen world (PrSeen lower onePrInOtherRepo lowerHead (blockedBy NotApproved))
+            logsHere world (PrSeen lower onePrInOtherRepo lowerHead (blockedBy NotApproved))
 
             refusedStart world (starting "upper")
                 `shouldReturn` ("state chief: item upper - it waits for lower", [seeRoadmap])
@@ -98,7 +97,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
         it "but not once that one merged: it starts from main" $ \world -> do
             lowerElsewhere world
             tracking world (pushed (Branch "main") newMain)
-            seen world (PrSeen lower onePrInOtherRepo lowerHead Seen.Merged)
+            logsHere world (PrSeen lower onePrInOtherRepo lowerHead Seen.Merged)
 
             succeeds world (starting "upper")
 
@@ -158,7 +157,7 @@ builtOnLower world = do
     drafted world "lower" "engineer" lowerBranch
     draftedOnLower world upperPull
     tracking world (pushed lowerBranch lowerHead)
-    seen world (PrSeen lower firstPull lowerHead (blockedBy NotApproved))
+    logsHere world (PrSeen lower firstPull lowerHead (blockedBy NotApproved))
     succeeds world (starting "upper")
     agentEnded world "s2" upperTop "upper" ["lower"]
   where
@@ -175,13 +174,9 @@ lowerElsewhere world = do
 
 -- | The watch saw the PR of @upper@ finished, but for this.
 upperSeen :: IORef World -> Obstacle -> IO ()
-upperSeen world = seen world . PrSeen upper upperPull upperHead . blockedBy
+upperSeen world = logsHere world . PrSeen upper upperPull upperHead . blockedBy
   where
     upperHead = Sha "4444444444444444444444444444444444444444"
 
 blockedBy :: Obstacle -> Seen
 blockedBy = SeenUnmerged . Cannot . HasObstacle
-
--- | Chief's watch logged this.
-seen :: IORef World -> RoadmapEvent -> IO ()
-seen world = editLog world . appendEvent . Roadmap

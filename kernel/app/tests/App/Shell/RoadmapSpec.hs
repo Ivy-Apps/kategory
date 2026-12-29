@@ -2,6 +2,7 @@
 module App.Shell.RoadmapSpec (spec) where
 
 import App.Testlib.ChiefWorld (switchedOn)
+import App.Testlib.ItemDrafts (logsHere)
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
@@ -384,9 +385,8 @@ roadmapElsewhere world options =
 elsewhere :: IORef World -> IO a -> IO a
 elsewhere world calls = atWorktree world "/other" *> calls <* atWorktree world "/work"
 
-logsElsewhere, logsHere :: IORef World -> RoadmapEvent -> IO ()
+logsElsewhere :: IORef World -> RoadmapEvent -> IO ()
 logsElsewhere world = editLogIn world otherNotes . appendEvent . Roadmap
-logsHere world = editLog world . appendEvent . Roadmap
 
 -- | Chief's run here, its roadmap the item @lower@ added with these flags.
 chiefsItem :: IORef World -> [Text] -> IO ()

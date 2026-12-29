@@ -2,6 +2,7 @@
 module Processes.RoadmapStart.View.Words (
     startLines,
     StartBrief (..),
+    itemNames,
     notDoneText,
 ) where
 
@@ -88,27 +89,25 @@ causeLine = \case
     HeldBack (BaseClosed lowers) ->
         [ again $
             "your branch holds the code of items that were closed or dropped: "
-                <> named (closedItem <$> lowers)
+                <> itemNames (closedItem <$> lowers)
                 <> ". Take that code out."
         ]
     HeldBack (MergeHeld (NeedsNotMerged lowers)) ->
         [ again $
             "the PR waits for these items to merge: "
-                <> named lowers
+                <> itemNames lowers
                 <> ". See on the PR what is left to do."
         ]
     HeldBack (MergeHeld (LacksHeads lowers)) ->
         [ again $
             "the branch lacked the last commits of these merged items: "
-                <> named lowers
+                <> itemNames lowers
                 <> ". Check that your work still fits them."
         ]
     KeptOpen why -> [again $ "chief left the finished PR open: " <> nonBlankText why]
     Obstructed obstacle -> [again (obstacleText obstacle)]
   where
     again why = "This item was started before. Why again: " <> why
-    named :: NonEmpty ItemId -> Text
-    named = commaed . map itemIdText . toList
     closedItem = \case
         DirectBase item -> item
         InheritedBase item -> item
@@ -144,6 +143,9 @@ leadLines pr branch = \case
             <> urlText (prUrl pr)
             <> ": keep both and make no others."
         ]
+
+itemNames :: NonEmpty ItemId -> Text
+itemNames = commaed . map itemIdText . toList
 
 -- | Why GitHub did not do a write, as of now, and when to run the command again.
 notDoneText :: UTCTime -> NotDone -> Text

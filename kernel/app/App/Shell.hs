@@ -647,7 +647,7 @@ import Shared.Effects.Impl.Git (runGitIO)
 import Shared.Effects.Impl.Github (runGhIO)
 import Shared.Effects.Impl.Random (runRandomIO)
 import Shared.Effects.Random (Random, randomBytes)
-import Shared.Github.Answer (classify)
+import Shared.Github.Answer (NotDone, classify)
 import Shared.Github.GraphQl qualified as Gather (GraphQl)
 import Shared.Github.PrView (PrRef (BranchPr))
 import Shared.Github.Rest (
@@ -3485,21 +3485,28 @@ GitHub and set on the item. A run again makes only what is missing. An item
 that has a pull request is left as it is.
 -}
 chiefDraftedItem :: (Shell es) => Text -> Repo -> Eff es (Either Failure Text)
-chiefDraftedItem name repo = runExceptT $ do
-    before' <- ExceptT (onChiefLog (\_ run _ -> ([], Right run)))
-    let roadmap = before'.state.roadmap
-        named = Roadmap.readItem roadmap name
-    drafted <-
-        lift . runErrorNoCallStack $ draftOf repo =<< orStop (itemFound before' named)
-    ExceptT . onChiefLog $ \stamp run _ ->
-        fmap (<> foldMap shownPr drafted)
-            <$> roadmapSaved
-                stamp
-                run
-                (foldMap (toList . (.repair)) named)
-                (snd <$> drafted)
+chiefDraftedItem name repo = fmap told <$> onChiefsItem name (const (draftOf repo))
   where
-    shownPr (pr, _) = "its pull request: " <> urlText (Artifact.prUrl pr) <> "\n"
+    told (pr, saved) =
+        saved <> "its pull request: " <> urlText (Artifact.prUrl pr) <> "\n"
+
+{- | What this makes of the item of chief's roadmap that has this name, and what
+its save tells. The events it hands back are logged once it is done, each repair
+of the name with them. Where it stops, nothing is logged and the repairs are shown.
+-}
+onChiefsItem ::
+    (Shell es) =>
+    Text ->
+    (Loaded -> Roadmap.Item -> Eff (Error Failure : es) (a, [Roadmap.RoadmapEvent])) ->
+    Eff es (Either Failure (a, Text))
+onChiefsItem name act = runExceptT $ do
+    before' <- ExceptT (onChiefLog (\_ run _ -> ([], Right run)))
+    let named = Roadmap.readItem before'.state.roadmap name
+    done <-
+        lift . runErrorNoCallStack $ act before' =<< orStop (itemFound before' named)
+    saved <- ExceptT . onChiefLog $ \stamp run _ ->
+        roadmapSaved stamp run (foldMap (toList . (.repair)) named) (snd <$> done)
+    (,saved) . fst <$> except done
 
 {- | The roadmap's item of this name, as read. A dropped item reads too: it is
 refused here, before GitHub makes anything.
@@ -3511,8 +3518,13 @@ itemFound ::
 itemFound run named = do
     item <- Bifunctor.first (roadmapStopped run . Roadmap.NotRead) named
     Bifunctor.first
-        (explainIn run.g run.state . State.RoadmapRefused . Roadmap.ItemGraph)
+        (itemRefused run)
         (Work.known Roadmap.kind item.value run.state.roadmap)
+
+-- | Why the roadmap's order of items refuses this.
+itemRefused :: Loaded -> Work.Refusal Roadmap.ItemId -> Failure
+itemRefused run =
+    explainIn run.g run.state . State.RoadmapRefused . Roadmap.ItemGraph
 
 -- | The item's pull request, and what to log of it: nothing when the item has it already.
 draftOf ::
@@ -3537,9 +3549,7 @@ draftOf repo item = case item.pr of
         RoadmapStart.Send post -> do
             result <- uncurry Gh.restPost (RoadmapStart.postOf item branch shown post)
             case classify result of
-                Left notDone -> do
-                    at <- Clock.now
-                    throwError (stopped (RoadmapStart.notDoneText at notDone))
+                Left notDone -> stopsNotDone stopped notDone
                 Right response ->
                     goOn branch shown
                         =<< orStop
@@ -3557,6 +3567,13 @@ draftOf repo item = case item.pr of
             , shellWord (Roadmap.itemIdText item.id)
             , "--repo " <> Artifact.repoText repo
             ]
+
+-- | Ends in this failure, told why GitHub did not do the write.
+stopsNotDone ::
+    (Clock :> es, Error Failure :> es) => (Text -> Failure) -> NotDone -> Eff es a
+stopsNotDone stopped notDone = do
+    at <- Clock.now
+    throwError (stopped (RoadmapStart.notDoneText at notDone))
 
 -- | Why no draft is opened, with the command to run again. Nothing was made in either case.
 draftRefused :: Repo -> Text -> RoadmapStart.DraftRefusal -> Failure
@@ -6951,16 +6968,11 @@ chief launched@ logs both from the JSON.
 -}
 chiefStartsItem ::
     (Shell es) => ChiefStart.ItemStart -> Eff es (Either Failure Told)
-chiefStartsItem asked = runExceptT $ do
-    before' <- ExceptT (onChiefLog (\_ run _ -> ([], Right run)))
-    let named = Roadmap.readItem before'.state.roadmap asked.item
-    started <-
-        lift . runErrorNoCallStack $
-            itemStarted asked before' =<< orStop (itemFound before' named)
-    -- The repair of the name is logged for a start that went on, and shown for one refused.
-    repaired <- ExceptT . onChiefLog $ \stamp run _ ->
-        roadmapSaved stamp run (foldMap (toList . (.repair)) named) ([] <$ started)
-    (`SaidWith` repaired) <$> except started
+chiefStartsItem asked =
+    fmap (uncurry SaidWith)
+        <$> onChiefsItem
+            asked.item
+            (\run item -> (,[]) <$> itemStarted asked run item)
 
 {- | The start of this item's agent, as its launcher reads it. Every fact is
 read, and every refusal made that can be, before the first merge on GitHub.
@@ -6977,7 +6989,7 @@ itemStarted asked run item = do
         allowed = orStop . Bifunctor.first (startRefusal item atWork)
     planned <-
         maybe
-            unknown
+            (throwError (itemRefused run (Work.Unknown item.id)))
             (allowed . RoadmapStart.mayStart item.pr)
             (Roadmap.standing ended roadmap item.id)
     lead <- orStop (Bifunctor.first otherFuel (itemLead item.role asked.fuel))
@@ -7034,9 +7046,7 @@ itemStarted asked run item = do
         Merging.AllIn Merging.NothingNew ->
             [] <$ allowed (RoadmapStart.mayBringNothing roadmap item planned)
         Merging.ConflictAt first left -> pure (first : left)
-        Merging.Stopped notDone -> do
-            at <- Clock.now
-            throwError (stopped (RoadmapStart.notDoneText at notDone))
+        Merging.Stopped notDone -> stopsNotDone stopped notDone
     prompt <- promptWith conflicts
     worktree <-
         FileSystem.inDirectory
@@ -7048,12 +7058,6 @@ itemStarted asked run item = do
   where
     roadmap = run.state.roadmap
     subject = "item " <> Roadmap.itemIdText item.id
-    unknown =
-        throwError
-            . explainIn run.g run.state
-            . State.RoadmapRefused
-            . Roadmap.ItemGraph
-            $ Work.Unknown item.id
     otherFuel fixed =
         startRefused
             itemHelp
@@ -7100,11 +7104,11 @@ runAtWork ::
 runAtWork ended = \case
     Roadmap.Landed _ -> pure Nothing
     Roadmap.Unmerged underway ->
-        case filter
+        case find
             (`Map.notMember` ended)
             (map (.session) (Roadmap.allStarts underway.starts)) of
-            [] -> pure Nothing
-            session : _ ->
+            Nothing -> pure Nothing
+            Just session ->
                 firstEventsOf session <&> \opened -> case Caller.ownRun session opened of
                     Caller.OwnRun run -> Just run
                     Caller.OwnRunUnread -> Nothing
@@ -7127,7 +7131,7 @@ startRefusal item atWork = \case
             "its PR's checks still run: start it once they ended"
             (onPr ("gh pr checks " <>))
     RoadmapStart.NeedsFirst needed ->
-        refused ("it waits for " <> names needed) seeRoadmap
+        refused ("it waits for " <> RoadmapStart.itemNames needed) seeRoadmap
     RoadmapStart.HasNoPr ->
         refused
             "it has no draft PR"
@@ -7144,7 +7148,7 @@ startRefusal item atWork = \case
     RoadmapStart.NothingToBring needed ->
         refused
             ( "its PR only conflicts with main, which goes in once "
-                <> names needed
+                <> RoadmapStart.itemNames needed
                 <> " merged: a start changes nothing until then"
             )
             seeRoadmap
@@ -7170,7 +7174,6 @@ startRefusal item atWork = \case
     itemWord = shellWord (Roadmap.itemIdText item.id)
     seeRoadmap = "state roadmap" `commented` "where each item stands"
     onPr command = maybe seeRoadmap (command . urlText . Artifact.prUrl) item.pr
-    names = Text.intercalate ", " . map Roadmap.itemIdText . toList
     parkedWhy = \case
         Roadmap.ByUserStep step -> "the user has to do this: " <> onOneLine (nonBlankText step)
         Roadmap.ByFailure (Roadmap.SaidFailed why) -> "it failed: " <> onOneLine (nonBlankText why)

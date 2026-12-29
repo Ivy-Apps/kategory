@@ -138,7 +138,7 @@ postOf item branch shown = \case
             ]
         )
   where
-    at endpoint = ApiPath ("repos/" <> repoText shown.repo <> "/" <> endpoint)
+    at = inRepo shown.repo
 
 {- | The step after a POST that GitHub took, by its response: a read right after
 a write may not show it yet.
@@ -157,9 +157,12 @@ stepAfter repo post response = case post of
 -- | Where to POST and the body, to merge this head into the branch.
 mergeOf :: Repo -> Branch -> Sha -> (ApiPath, Value)
 mergeOf repo branch head' =
-    ( ApiPath ("repos/" <> repoText repo <> "/merges")
+    ( inRepo repo "merges"
     , object ["base" .= branchText branch, "head" .= shaText head']
     )
+
+inRepo :: Repo -> Text -> ApiPath
+inRepo repo endpoint = ApiPath ("repos/" <> repoText repo <> "/" <> endpoint)
 
 title :: Item -> Text
 title item = "Roadmap item " <> itemIdText item.id

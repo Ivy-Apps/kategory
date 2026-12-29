@@ -7,7 +7,7 @@ import App.Testlib.ChiefWorld (deeds)
 import App.Testlib.World
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
-import Data.IORef (IORef, modifyIORef', readIORef)
+import Data.IORef (IORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -155,11 +155,11 @@ spec = describe "state chief close-issue over the doubles" $ before trackedWorld
             $ \(what, change, why) -> it what $ \world -> do
                 told world "acme/widget"
                 tracking world change
-                before' <- (.entries) <$> tracker' world
+                before' <- (.entries) <$> trackerNow world
 
                 (said, _) <- refusal world "" closing12
 
-                after' <- (.entries) <$> tracker' world
+                after' <- (.entries) <$> trackerNow world
                 (said, after') `shouldBe` ("state chief: acme/widget#12 - " <> why, before')
 
         for_ [("8", "it is a pull request, not an issue"), ("99", "it does not exist")] $ \(target, why) ->
@@ -294,14 +294,8 @@ pull =
 forbids :: Fault
 forbids = AnswersWith . Responded $ RestResponse (httpStatus 403) (headers []) "{}"
 
-tracking :: IORef World -> (Tracker -> Tracker) -> IO ()
-tracking world change = modifyIORef' world (\w -> w {tracker = change w.tracker})
-
-tracker' :: IORef World -> IO Tracker
-tracker' world = (.tracker) <$> readIORef world
-
 entryAt :: IORef World -> Int -> IO (Maybe Entry)
-entryAt world number = Map.lookup (fromIntegral number) . (.entries) <$> tracker' world
+entryAt world number = Map.lookup (fromIntegral number) . (.entries) <$> trackerNow world
 
 -- | Issue 12 is this instead.
 entry :: Entry -> Tracker -> Tracker
