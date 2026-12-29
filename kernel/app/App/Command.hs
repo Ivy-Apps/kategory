@@ -853,12 +853,11 @@ commandInfo steps scope argv =
                             <> sub
                                 "friction"
                                 "What slowed agents down, by runs hit: the signals (v_signals) by code, then the open gap clusters"
-                                ( fmap ReportFriction . traverse (timeOf "friction" "--since")
+                                ( fmap ReportFriction . sequenceA
                                     <$> optional
-                                        ( textOption
-                                            "since"
-                                            "<time>"
-                                            ( "only what came at or after this RFC 3339 time; else the last "
+                                        ( sinceOption
+                                            "state report friction"
+                                            ( "only what came at or after this time, else the last "
                                                 <> show Friction.defaultDays
                                                 <> " days"
                                             )

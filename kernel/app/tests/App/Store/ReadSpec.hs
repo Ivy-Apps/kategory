@@ -449,7 +449,7 @@ spec = describe "the store's read side" $ do
                                ]
 
         it "lists every run's at or after --since" $
-            withDecisions (decisionsIn (Window (parseBound (timeOf 6)) Nothing))
+            withDecisions (decisionsIn (Window (parseSince (timeOf 6)) Nothing))
                 `shouldReturn` [["0", "f1", "6", "Own words"], ["0", "a1", "7", "v1"]]
 
         it "lists lines logged at one time by run, then in log order" $
