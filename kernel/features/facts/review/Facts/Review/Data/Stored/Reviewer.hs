@@ -11,8 +11,6 @@ module Facts.Review.Data.Stored.Reviewer (
     Lane (..),
     spawnable,
     laneText,
-    laneRole,
-    groupRole,
     laneOf,
     lockedText,
     ReviewerId (..),
@@ -29,7 +27,6 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.RequirementId (RequirementId, requirementIdText)
@@ -95,16 +92,6 @@ laneText = \case
     DataModelLane -> "data-model"
     ScreamLane -> "scream"
     TestsLane -> "tests"
-
-{- | The role a lane's reviewer runs as: @<lane>-reviewer@. TableSpec pins
-each 'spawnable' lane's in the roles list.
--}
-laneRole :: Lane -> AgentRole
-laneRole lane = AgentRole (laneText lane <> "-reviewer")
-
--- | The role a requirement group's reviewer runs as. TableSpec pins it too.
-groupRole :: AgentRole
-groupRole = AgentRole "requirement-reviewer"
 
 laneOf :: LockedReviewer -> Lane
 laneOf = \case

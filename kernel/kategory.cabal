@@ -464,6 +464,11 @@ library facts-review
   hs-source-dirs:  features/facts/review
   exposed-modules:
     Facts.Review.Api
+    Facts.Review.Data.Derived.PostPlan
+    Facts.Review.Data.Derived.ReviewLog
+    Facts.Review.Data.Derived.ReviewView
+    Facts.Review.Data.Derived.Verification
+    Facts.Review.Data.Derived.Work
     Facts.Review.Data.Stored.BodyKind
     Facts.Review.Data.Stored.Cause
     Facts.Review.Data.Stored.Codec
@@ -479,6 +484,7 @@ library facts-review
     Facts.Review.Data.Stored.Source
     Facts.Review.Data.Stored.Step.Review
     Facts.Review.Data.Stored.Step.ReviewRun
+    Facts.Review.Data.Stored.Tier
     Facts.Review.Data.Stored.Verification
     Facts.Review.Effects.Ctx
     Facts.Review.Effects.Impl.Ctx
@@ -486,13 +492,16 @@ library facts-review
     Facts.Review.Logic.Cause
     Facts.Review.Logic.Clamp
     Facts.Review.Logic.Conversation
+    Facts.Review.Logic.Decide
     Facts.Review.Logic.DiffLines
     Facts.Review.Logic.Evolve
     Facts.Review.Logic.Fence
+    Facts.Review.Logic.Fingerprint
     Facts.Review.Logic.Gather
     Facts.Review.Logic.Handback
     Facts.Review.Logic.Log
     Facts.Review.Logic.Noise
+    Facts.Review.Logic.Place
     Facts.Review.Logic.Post
     Facts.Review.Logic.Roles
     Facts.Review.Logic.Seed
@@ -500,7 +509,9 @@ library facts-review
     Facts.Review.Logic.TestCode
     Facts.Review.Logic.Verification
     Facts.Review.Logic.Verifiers
+    Facts.Review.View.Github
     Facts.Review.View.Packet
+    Facts.Review.View.PostPlan
     Facts.Review.View.Render
     Facts.Review.View.Table
 
@@ -1138,6 +1149,8 @@ library facts-review-testlib
     Facts.Review.Testlib.Doubles.Ctx
     Facts.Review.Testlib.FindingGen
     Facts.Review.Testlib.Fixtures
+    Facts.Review.Testlib.Planted
+    Facts.Review.Testlib.PostPlanGen
     Facts.Review.Testlib.ReviewerGen
     Facts.Review.Testlib.ShardGen
     Facts.Review.Testlib.SourceGen
@@ -1146,6 +1159,7 @@ library facts-review-testlib
     , containers
     , effectful
     , hedgehog
+    , kategory:engine
     , kategory:facts-review
     , kategory:shared
     , kategory:shared-testlib
@@ -1702,6 +1716,7 @@ library facts-review-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsReviewSpecs
   other-modules:
+    Facts.Review.Data.Derived.PostPlanSpec
     Facts.Review.Data.Stored.BodyKindSpec
     Facts.Review.Data.Stored.FindingSpec
     Facts.Review.Data.Stored.ReviewerSpec
@@ -1710,19 +1725,24 @@ library facts-review-tests
     Facts.Review.Logic.CauseSpec
     Facts.Review.Logic.ClampSpec
     Facts.Review.Logic.ConversationSpec
+    Facts.Review.Logic.DecideSpec
     Facts.Review.Logic.DiffLinesSpec
     Facts.Review.Logic.EvolveSpec
+    Facts.Review.Logic.FingerprintSpec
     Facts.Review.Logic.GatherSpec
     Facts.Review.Logic.HandbackSpec
     Facts.Review.Logic.LogSpec
     Facts.Review.Logic.NoiseSpec
+    Facts.Review.Logic.PlaceSpec
     Facts.Review.Logic.PostSpec
     Facts.Review.Logic.RescoreSpec
     Facts.Review.Logic.SeedSpec
     Facts.Review.Logic.TestCodeSpec
     Facts.Review.Logic.VerificationSpec
     Facts.Review.Logic.VerifiersSpec
+    Facts.Review.View.GithubSpec
     Facts.Review.View.PacketSpec
+    Facts.Review.View.PostPlanSpec
     Facts.Review.View.RenderSpec
 
   build-depends:
@@ -1736,8 +1756,6 @@ library facts-review-tests
     , kategory:engine
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:run
-    , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
     , kategory:testlib
