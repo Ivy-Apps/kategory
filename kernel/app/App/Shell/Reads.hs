@@ -77,6 +77,7 @@ import Run.Fold qualified as Fold
 import Run.Lifecycle (statusName)
 import Run.State (RunState (..), WorkerNode (..))
 import Run.State qualified as State
+import Shared.Artifact (Contents (..))
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Console (Console)
 import Shared.Effects.Console qualified as Console
@@ -84,7 +85,7 @@ import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
-import Shared.Stored.Artifact (AbsPath, Contents (..))
+import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FilePath qualified as Finding (
     FileAt (..),

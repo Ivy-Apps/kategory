@@ -263,6 +263,7 @@ import Run.Testlib.Outcomes (pickOf)
 import Run.Testlib.Payload.Fixtures (dropping, retiring)
 import Run.Testlib.RunGen (securityScope)
 import Run.Testlib.SessionGen (genStart, launchIn, runLabels)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),
@@ -271,10 +272,10 @@ import Shared.Stored.Artifact (
     Size (..),
     UrlKind (Pr),
     fileKindText,
-    sha256Of,
     urlKindText,
  )
 import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
+import Shared.Stored.Codec (repeatedKeys)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (..),
@@ -282,7 +283,6 @@ import Shared.Stored.FlowName (
     flowText,
  )
 import Shared.Stored.Fuel (Fuel (..), fuelName)
-import Shared.Stored.IJson (repeatedKeys)
 import Shared.Stored.Id (
     AgentId (..),
     Digest (..),

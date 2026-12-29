@@ -31,14 +31,9 @@ import Shared.Github.GraphQl (
     optionalErrors,
     optionalIn,
  )
+import Shared.Stored.Codec (named, unknownCase)
 import Shared.Stored.Login (Login (..))
-import Shared.Stored.StepArtifact (
-    Branch (..),
-    Sha,
-    named,
-    parseSha,
-    unknownCase,
- )
+import Shared.Stored.StepArtifact (Branch (..), Sha, parseSha)
 
 -- | How a view reads GitHub's reply to its query, or why it does not read.
 type ReplyParser answer = Value -> Either String answer

@@ -29,7 +29,8 @@ import Data.ByteString (ByteString)
 import Data.Text (Text)
 import Effectful (Dispatch (Dynamic), DispatchOf, Eff, Effect, (:>))
 import Effectful.Dispatch.Dynamic (send)
-import Shared.Stored.Artifact (AbsPath, Contents (..))
+import Shared.Artifact (Contents (..))
+import Shared.Stored.Artifact (AbsPath)
 
 data RoFileSystem :: Effect where
     ReadBytes :: FilePath -> RoFileSystem m ByteString

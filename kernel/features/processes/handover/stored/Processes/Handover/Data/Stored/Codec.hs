@@ -21,9 +21,8 @@ import Processes.Handover.Data.Stored.SelfResume (
     relayRefusalText,
     spawnRefusalText,
  )
-import Shared.Stored.Codec (ijsonNatural, nonBlankAt, verbatimAt)
+import Shared.Stored.Codec (ijsonNatural, named, nonBlankAt, verbatimAt)
 import Shared.Stored.Fuel (parseByName)
-import Shared.Stored.StepArtifact (named)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (parseVerbatim, verbatimText)
 

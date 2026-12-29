@@ -31,11 +31,10 @@ import Processes.Hooks.Data.Stored.Observation (
     wakeReasonText,
     watchdogWait,
  )
-import Shared.Stored.Codec (ijsonNatural, spanIdOf)
+import Shared.Stored.Codec (ijsonNatural, named, spanIdOf, unknownCase)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode), parseHttpStatus)
 import Shared.Stored.Id (AgentId (..), Key (..), SpanId (..))
-import Shared.Stored.StepArtifact (named, unknownCase)
 import Shared.Stored.Words (parseTimeText, timeText)
 
 {- | An observation's payload: the main agent is the one with no @agent@

@@ -19,14 +19,13 @@ import Processes.Handover.Data.Derived.Packet
 import Processes.Handover.Data.Stored.SelfResume (Tokens (..))
 import Processes.Handover.Logic.Packet
 import Run.Event (Envelope (..), Event (..), Source (..))
+import Shared.Artifact (sha256Of, sizeOf)
 import Shared.Stored.Artifact (
     Artifact (..),
     FileArtifact (..),
     FileKind (..),
     FileRef (..),
     UrlKind (..),
-    sha256Of,
-    sizeOf,
  )
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.RunLabel (RunLabel)

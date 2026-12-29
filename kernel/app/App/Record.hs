@@ -129,9 +129,9 @@ import Shared.FixLine (Slot (..), commented, slot, slotName)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (FileKind, parseUri, uriRule)
 import Shared.Stored.Artifact qualified as Artifact
+import Shared.Stored.Codec (parseIJson)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Fuel (Area, choices, parseByName, parseFuel)
-import Shared.Stored.IJson (parseIJson)
 import Shared.Stored.Id (
     EventRef (..),
     RunId,

@@ -134,16 +134,10 @@ import Run.State (RunState (..), askedAt)
 import Run.State qualified as State
 import Run.Strictness (Strictness (..), strictness)
 import Run.Table (Steps)
+import Shared.Artifact (Contents (..), Snapshot (..), register)
 import Shared.Console (Exit (..), Failure (..))
 import Shared.FixLine (commented)
-import Shared.Stored.Artifact (
-    AbsPath,
-    Artifact (..),
-    Contents (..),
-    Snapshot (..),
-    pathText,
-    register,
- )
+import Shared.Stored.Artifact (AbsPath, Artifact (..), pathText)
 import Shared.Stored.Fuel (Area)
 import Shared.Stored.Id (
     EventRef (..),

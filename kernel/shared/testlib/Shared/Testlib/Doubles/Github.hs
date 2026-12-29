@@ -46,14 +46,9 @@ import Shared.Github.Rest (
     RestResult (..),
     headers,
  )
+import Shared.Stored.Codec (urlOf)
 import Shared.Stored.HttpStatus (parseHttpStatus)
-import Shared.Stored.StepArtifact (
-    Branch (..),
-    Repo (..),
-    Url (..),
-    repoText,
-    urlOf,
- )
+import Shared.Stored.StepArtifact (Branch (..), Repo (..), Url (..), repoText)
 import Shared.Stored.Words (tshow)
 
 {- | GitHub holding this PR view, read in a worktree on this branch, or on a

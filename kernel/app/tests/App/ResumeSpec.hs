@@ -88,13 +88,12 @@ import Run.Codec (Decoded (..), decodeRow, eventRow)
 import Run.Event (Event (OfEngine))
 import Run.Testlib.Payload.Fixtures (dropping)
 import Run.Testlib.RunGen (loadSteps)
+import Shared.Artifact (sha256Of, sizeOf)
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileKind (..),
     FileRef (..),
     UrlKind (..),
-    sha256Of,
-    sizeOf,
  )
 import Shared.Stored.Id (SpanId (..))
 import Shared.Stored.Tier (Tier (..), tierText)

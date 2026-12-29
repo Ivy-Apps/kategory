@@ -134,19 +134,14 @@ import Run.State qualified as State
 import Run.Strictness (strictness)
 import Run.Table (Steps)
 import Run.Wake qualified as Wake
+import Shared.Artifact (blobsByKey)
 import Shared.Console (Failure (..))
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
-import Shared.Stored.Artifact (
-    AbsPath,
-    absPath,
-    absPathText,
-    blobsByKey,
-    pathText,
- )
+import Shared.Stored.Artifact (AbsPath, absPath, absPathText, pathText)
 import Shared.Stored.Id (RunId, SpanId (..), numberedText, runIdText)
 import Shared.Stored.StepArtifact (mainBranch, runFlowName)
 import Shared.Stored.StepArtifact qualified as Artifact

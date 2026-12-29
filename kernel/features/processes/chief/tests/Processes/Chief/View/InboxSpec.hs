@@ -28,7 +28,8 @@ import Processes.Chief.Testlib.InboxGen
 import Processes.Chief.Testlib.LineageGen
 import Processes.Chief.View.Inbox (help, wake)
 import Processes.Hooks.Data.Stored.Observation (ErrorKind (RateLimited))
-import Shared.Stored.Artifact (AbsPath, sha256Of)
+import Shared.Artifact (sha256Of)
+import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..), qidText)

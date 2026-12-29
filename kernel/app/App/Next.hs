@@ -368,6 +368,7 @@ import Run.Table (
 import Shared.FixLine (Slot (..), slotName)
 import Shared.Github.PrView (PrRef (..), PrView (..))
 import Shared.Show (firstLine)
+import Shared.Stored.Codec (named)
 import Shared.Stored.FilePath (Path)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
 import Shared.Stored.Fuel (
@@ -405,7 +406,6 @@ import Shared.Stored.StepArtifact (
     VerdictKey (..),
     epicOnBranch,
     judgementText,
-    named,
     parseSha,
     runFlowName,
     taskIdText,

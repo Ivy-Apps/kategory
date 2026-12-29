@@ -48,10 +48,10 @@ import Processes.Handover.Logic.Packet (
     overBudget,
  )
 import Processes.Handover.View.Context (tokensText)
+import Shared.Artifact (Blob (..))
 import Shared.Layout (block, table)
 import Shared.Show (quoted, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
-    Blob (..),
     FileArtifact (..),
     FileRef (..),
     absPathText,

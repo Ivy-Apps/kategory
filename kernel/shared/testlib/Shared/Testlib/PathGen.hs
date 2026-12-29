@@ -14,6 +14,7 @@ import Data.List (intercalate)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (File),
@@ -23,7 +24,6 @@ import Shared.Stored.Artifact (
     Uri,
     absPath,
     parseUri,
-    sha256Of,
  )
 import Shared.Stored.Artifact qualified as Registry (Artifact (Url))
 import Shared.Stored.LineCounts (LineCounts (..), Lines (..))

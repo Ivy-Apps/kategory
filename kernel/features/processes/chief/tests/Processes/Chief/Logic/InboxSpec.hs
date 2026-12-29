@@ -119,18 +119,13 @@ import Run.Testlib.EventGen (actOn, asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead, flowGraph, tenXLog)
 import Run.Testlib.SpanLines (leadSpawn)
+import Shared.Id (digestOf)
 import Shared.Stored.Artifact (FileKind (Plan))
 import Shared.Stored.FlowName (
     FlowName (EngineerFlow, TenXFlow),
     LedFlow (Architect, Engineer, Fleet, TenX),
  )
-import Shared.Stored.Id (
-    Digest (..),
-    EventRef (..),
-    Key (Main),
-    SessionId (..),
-    digestOf,
- )
+import Shared.Stored.Id (Digest (..), EventRef (..), Key (Main), SessionId (..))
 import Shared.Stored.Login (Login (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (Chose))

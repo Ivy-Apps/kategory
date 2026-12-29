@@ -63,9 +63,9 @@ import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (Git)
 import Shared.Effects.Git qualified as Git
 import Shared.Effects.Random (Random, randomBytes)
+import Shared.Id qualified as Event (newSessionId)
 import Shared.Stored.Artifact (AbsPath, absPath, absPathText, pathText)
 import Shared.Stored.Id (RunId, SessionId (..), parseRunId, parseSessionId)
-import Shared.Stored.Id qualified as Event (newSessionId)
 import Shared.Stored.StepArtifact (Branch (..), Sha)
 import Shared.Stored.Words (hexText)
 import System.IO.Error (isDoesNotExistError)

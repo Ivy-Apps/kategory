@@ -74,7 +74,7 @@ tree:
       main-is: Main.hs
       build-depends: base, toy:facts-gaps-tests
   shared/Shared/List.hs: []
-  shared/Shared/Stored/Id.hs: [Data.Text]
+  shared/Shared/Stored/Id.hs: [Data.Text, System.FilePath]
   shared/Shared/Git/Data/Derived/Diff.hs: [Shared.Stored.Id]
   shared/Shared/Git/Effects/Git.hs: [Effectful, Shared.Git.Data.Derived.Diff]
   shared/Shared/Git/Effects/Impl/Git.hs: [Effectful, Effectful.Dispatch.Dynamic, System.Process, Shared.Git.Effects.Git]
@@ -168,6 +168,7 @@ faults:
   - {rule: data-is-lowest, add: {features/facts/gaps/tests/Facts/Gaps/Data/Stored/EventSpec.hs: [Facts.Gaps.Logic.Rules]}}
   - {rule: stored-is-closed, add: {features/facts/gaps/Facts/Gaps/Data/Stored/Event.hs: [Facts.Gaps.Data.Derived.Words], features/facts/gaps/Facts/Gaps/Data/Derived/Words.hs: []}}
   - {rule: stored-is-closed, add: {shared/Shared/Stored/Id.hs: [Shared.Words], shared/Shared/Words.hs: []}}
+  - {rule: stored-is-closed, add: {shared/Shared/Stored/Id.hs: [System.Directory]}}
   - {rule: a-stored-event-has-a-codec, add: {features/facts/notes/Facts/Notes/Data/Stored/Event.hs: []}}
   - {rule: json-in-codec-and-view, add: {features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Data.Aeson]}}
   - {rule: json-in-codec-and-view, add: {features/facts/gaps/Facts/Gaps/Logic/Rules.hs: [Facts.Gaps.Data.Stored.Codec]}}

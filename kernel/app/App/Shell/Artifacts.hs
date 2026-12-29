@@ -50,23 +50,25 @@ import Run.Event (Envelope (..), Event (..), Source (..), artifactsOf, spansOf)
 import Run.Event qualified as Event
 import Run.State (RunState (..))
 import Run.State qualified as State
+import Shared.Artifact (
+    Contents (..),
+    Snapshot (..),
+    blobsOf,
+    register,
+    resnapshot,
+ )
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
-    Contents (..),
     FileArtifact (..),
     FileKind (Transcript),
     FileRef (..),
-    Snapshot (..),
-    blobsOf,
     keepsContent,
     newest,
     pathText,
-    register,
-    resnapshot,
  )
 import Shared.Stored.Id (SpanId (..), numberedText, runIdText)
 import Shared.Stored.RunLabel (RunLabel)

@@ -63,6 +63,7 @@ import Run.Role qualified as Role
 import Run.State (RunState (..), askedAt)
 import Run.State qualified as State
 import Run.Table (Steps)
+import Shared.Artifact (Blob (..))
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.Clock qualified as Clock
 import Shared.Effects.Console qualified as Console
@@ -70,7 +71,6 @@ import Shared.Effects.Git qualified as Git
 import Shared.Show (jsonText)
 import Shared.Stored.Artifact (
     Artifact (..),
-    Blob (..),
     FileArtifact (..),
     FileRef (..),
     Sha256,

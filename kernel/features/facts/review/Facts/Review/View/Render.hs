@@ -161,8 +161,9 @@ import Facts.Review.Logic.Verification (
     treatment,
  )
 import Network.URI (escapeURIString, isUnreserved, unEscapeString)
+import Shared.Artifact (sha256Of)
 import Shared.Show (counted)
-import Shared.Stored.Artifact (sha256Of, sha256Text)
+import Shared.Stored.Artifact (sha256Text)
 import Shared.Stored.FilePath (
     Line,
     Path,

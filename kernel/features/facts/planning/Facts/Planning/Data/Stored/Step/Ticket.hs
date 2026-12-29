@@ -17,7 +17,8 @@ import Engine.Graph.Meter (Meter (..), Spend (..))
 import Engine.Graph.Step
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..))
-import Shared.Stored.StepArtifact (Url, urlData, urlOf)
+import Shared.Stored.Codec (urlData, urlOf)
+import Shared.Stored.StepArtifact (Url)
 
 type data TicketStep = WriteTicket | Explain | Doc | Brief | ReviewCode
 

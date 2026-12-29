@@ -16,11 +16,7 @@ import Engine.Graph.Meter (Meter (..), Spend (..))
 import Engine.Graph.Step
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Ty (TyOf (..))
-import Shared.Stored.Fuel (PerFuel (..))
-import Shared.Stored.StepArtifact (
-    Commit,
-    Picks,
-    Sha,
+import Shared.Stored.Codec (
     commitData,
     commitOf,
     headData,
@@ -28,6 +24,8 @@ import Shared.Stored.StepArtifact (
     picksData,
     picksOf,
  )
+import Shared.Stored.Fuel (PerFuel (..))
+import Shared.Stored.StepArtifact (Commit, Picks, Sha)
 
 type data ReviewStep = Review | Judged | PickRows | FixSlice | Fix | ReReview
 

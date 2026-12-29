@@ -108,12 +108,14 @@ import Shared.Stored.Codec (
     lineKeyAt,
     linesData,
     linesOf,
+    named,
     nonBlankAt,
     pathNamed,
     requirementIdAt,
     requirementIdData,
     spanIdOf,
  )
+import Shared.Stored.Codec qualified as Artifact
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.FilePath qualified as Review (
     lineFrom,
@@ -123,7 +125,7 @@ import Shared.Stored.FilePath qualified as Review (
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (ShardId, SpanId (..), parseShardId, shardIdText)
 import Shared.Stored.Quote (Quote (..))
-import Shared.Stored.StepArtifact (Branch (..), named)
+import Shared.Stored.StepArtifact (Branch (..))
 import Shared.Stored.StepArtifact qualified as Artifact
 
 -- | Told how to render a conversation, as its text is stored beside it.

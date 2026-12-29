@@ -91,9 +91,12 @@ import Shared.Stored.Codec (
     bothOrNeither,
     childOf,
     ijsonNatural,
+    named,
     nonBlankAt,
     oneLineAt,
     pathOf,
+    planData,
+    planOf,
     qidOf,
     repoData,
     repoOf,
@@ -101,10 +104,15 @@ import Shared.Stored.Codec (
     runFlowOf,
     runIdOf,
     sessionAt,
+    shapeData,
+    shapeOf,
     spanIdOf,
-    taskOf,
+    tag,
+    tagged,
+    taskIdOf,
     taskRefData,
     taskRefOf,
+    unknownCase,
  )
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.FlowName (flowText)
@@ -113,20 +121,12 @@ import Shared.Stored.Id (AgentId (..), SpanId (..), runIdText)
 import Shared.Stored.QId (qidText)
 import Shared.Stored.StepArtifact (
     Branch (..),
-    named,
     nonBlankText,
     parseNonBlank,
     parseRepo,
-    planData,
-    planOf,
     repoText,
     runFlowName,
-    shapeData,
-    shapeOf,
-    tag,
-    tagged,
     taskIdText,
-    unknownCase,
  )
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (oneLineText)
@@ -487,7 +487,7 @@ linkEncoding =
 
 linkOf :: Value -> Parser Link
 linkOf = tagged "link" $ \obj -> \case
-    "task" -> InFan . Tasked <$> taskOf obj
+    "task" -> InFan . Tasked <$> taskIdOf obj
     "untasked" -> pure (InFan Untasked)
     "direct" -> pure Direct
     other -> unknownCase "link" other

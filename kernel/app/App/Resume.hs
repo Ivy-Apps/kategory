@@ -123,12 +123,12 @@ import Run.State (
     unarchived,
  )
 import Run.Table (Steps)
+import Shared.Artifact (Blob (..))
 import Shared.Layout (block, section)
 import Shared.List (lastMaybe)
 import Shared.Show (sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     Artifact (..),
-    Blob (..),
     FileArtifact (..),
     FileRef (..),
     absPathText,

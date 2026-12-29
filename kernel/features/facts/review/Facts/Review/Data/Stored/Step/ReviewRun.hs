@@ -35,6 +35,12 @@ import Facts.Review.Data.Stored.Tier (
     tierNamed,
     tierText,
  )
+import Shared.Stored.Codec (
+    requirementGroupData,
+    requirementGroupOf,
+    verdictsData,
+    verdictsOf,
+ )
 import Shared.Stored.RequirementId (RequirementId)
 import Shared.Stored.StepArtifact (
     Judgement,
@@ -42,10 +48,6 @@ import Shared.Stored.StepArtifact (
     VerdictKey,
     nonBlankText,
     parseNonBlank,
-    requirementGroupData,
-    requirementGroupOf,
-    verdictsData,
-    verdictsOf,
  )
 
 type data ReviewRunStep

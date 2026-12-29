@@ -26,10 +26,16 @@ import Facts.Gaps.Data.Stored.Gap (
  )
 import Numeric.Natural (Natural)
 import Shared.Stored.Artifact (Uri, parseUri, uriText)
-import Shared.Stored.Codec (ijsonNatural, oneLineAt)
+import Shared.Stored.Codec (
+    ijsonNatural,
+    named,
+    oneLineAt,
+    tag,
+    tagged,
+    unknownCase,
+ )
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (eventRefText, parseEventRef)
-import Shared.Stored.StepArtifact (named, tag, tagged, unknownCase)
 import Shared.Stored.Text (oneLineText)
 
 gapEventData :: GapEvent -> Series

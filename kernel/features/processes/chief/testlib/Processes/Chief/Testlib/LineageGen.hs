@@ -76,6 +76,7 @@ import Run.State (RunState (..))
 import Run.State qualified as State (over)
 import Run.Testlib.LogLines (fuelSet, inSession, lineOf, start)
 import Run.Testlib.RunGen (flowGraph, replayedOn, tenXLog)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (File),
@@ -83,7 +84,6 @@ import Shared.Stored.Artifact (
     FileKind,
     FileRef (..),
     Size (..),
-    sha256Of,
  )
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Fuel (Fuel (Balanced))

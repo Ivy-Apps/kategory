@@ -106,12 +106,12 @@ import Run.Place (Relocation (Moves, Stays), relocate)
 import Run.Place qualified as Place
 import Run.State (RunState (..))
 import Run.State qualified as State
+import Shared.Artifact (Blob (..))
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Effects.Git (originRepoHere)
 import Shared.Stored.Artifact (
     AbsPath,
-    Blob (..),
     FileArtifact (..),
     FileRef (..),
     absPathText,

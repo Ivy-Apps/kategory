@@ -103,13 +103,13 @@ import Shared.Github.GraphQl (
     repoVariables,
  )
 import Shared.Show (onOneLine)
+import Shared.Stored.Codec (named)
 import Shared.Stored.FilePath (parsePath)
 import Shared.Stored.StepArtifact (
     PrAddress (..),
     Repo (..),
     Sha,
     knownNonBlank,
-    named,
     parseRepo,
     parseSha,
     shaText,

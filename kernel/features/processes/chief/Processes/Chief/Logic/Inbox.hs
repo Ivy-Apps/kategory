@@ -163,6 +163,7 @@ import Run.Lifecycle (Standing (..))
 import Run.Stall (lastActivity)
 import Run.State (RunState (..))
 import Run.State qualified as State
+import Shared.Id (digestOf)
 import Shared.Show (spanText)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (Fleet))
@@ -171,7 +172,6 @@ import Shared.Stored.Id (
     Key (Main),
     RunId,
     SessionId,
-    digestOf,
     runIdText,
     sessionText,
  )

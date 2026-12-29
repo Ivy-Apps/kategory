@@ -88,7 +88,8 @@ import Run.Testlib.Payload.Fixtures (dropping, retiring)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genStart, sessionBegun)
 import Run.Testlib.Store.Fixtures (atStore, atStoreWith, record)
-import Shared.Stored.Artifact (Blob (..), blobKey, sha256Of, sha256Text)
+import Shared.Artifact (Blob (..), blobKey, sha256Of)
+import Shared.Stored.Artifact (sha256Text)
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
 import Shared.Stored.Id (
     AgentId (..),

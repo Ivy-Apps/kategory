@@ -1,5 +1,5 @@
 -- | A stopgap's value: I-JSON (RFC 7493), one rule at a time.
-module Shared.Stored.IJsonSpec (spec) where
+module Shared.Stored.CodecSpec (spec) where
 
 import Data.Aeson (Value (..))
 import Data.Aeson.Key qualified as Key
@@ -11,14 +11,19 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric (showHex)
 import Shared.Show (jsonText)
-import Shared.Stored.IJson
+import Shared.Stored.Codec (
+    IJsonRefusal (..),
+    ijsonValue,
+    maxIJsonInteger,
+    parseIJson,
+ )
 import Shared.Testlib.JsonGen (genIJson)
 import Shared.Testlib.TextGen (genText)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
-spec = describe "Shared.Stored.IJson" $ do
+spec = describe "Shared.Stored.Codec" $ do
     it "reads any JSON value, a nested null too" $
         map
             (fmap ijsonValue . parseIJson)

@@ -39,6 +39,7 @@ import Shared.Stored.Codec (
     labelsData,
     labelsOf,
     lineKeyAt,
+    named,
     nonBlankAt,
     oneLineAt,
     pathNamed,
@@ -48,8 +49,11 @@ import Shared.Stored.Codec (
     replyData,
     replyOf,
     runIdOf,
+    tag,
+    tagged,
     taskRefData,
     taskRefOf,
+    unknownCase,
     verbatimAt,
  )
 import Shared.Stored.Field qualified as Field
@@ -58,14 +62,7 @@ import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (eventIdText, parseEventId, runIdText)
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.Quote (Quote (..))
-import Shared.Stored.StepArtifact (
-    named,
-    parseRepo,
-    repoText,
-    tag,
-    tagged,
-    unknownCase,
- )
+import Shared.Stored.StepArtifact (parseRepo, repoText)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (oneLineText, verbatimText)
 

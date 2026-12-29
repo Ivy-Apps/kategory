@@ -39,14 +39,13 @@ import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Stored.Waiting qualified as Waiting
 import Engine.Graph.Ty (TyOf (..))
-import Shared.Stored.StepArtifact (
-    BreakdownTasks,
-    Url,
+import Shared.Stored.Codec (
     breakdownTasksData,
     breakdownTasksOf,
     urlData,
     urlOf,
  )
+import Shared.Stored.StepArtifact (BreakdownTasks, Url)
 
 type data FanStep = Breakdown | Merge
 

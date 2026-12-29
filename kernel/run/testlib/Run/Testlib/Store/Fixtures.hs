@@ -117,12 +117,12 @@ import Run.Testlib.LogLines (fuelSet, line, started)
 import Run.Testlib.ObservationGen (genObservation)
 import Run.Testlib.RunGen (g)
 import Run.Testlib.SessionGen (genRunLabels)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Artifact (
     Artifact (File),
     FileArtifact (..),
     FileRef (..),
     Size (..),
-    sha256Of,
  )
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Fuel (Fuel (Balanced))

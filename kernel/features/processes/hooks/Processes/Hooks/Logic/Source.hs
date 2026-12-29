@@ -46,12 +46,12 @@ import Processes.Hooks.Data.Stored.Observation (
  )
 import Processes.Hooks.Logic.Binding (SpanLink (..))
 import Run.Event (Envelope (..), Event (..), Source (..))
+import Shared.Id (digestOf)
 import Shared.Stored.Id (
     AgentId (..),
     RunId,
     SessionId,
     SpanId (..),
-    digestOf,
     runIdText,
     sessionText,
  )

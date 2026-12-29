@@ -12,7 +12,7 @@ import Processes.Chief.View.Acts (Row (..))
 import Processes.Chief.View.RenderActs
 import Run.Testlib.EventGen (actOn)
 import Run.Testlib.SessionGen (launchIn)
-import Shared.Stored.Artifact (sha256Of)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Id (Digest (..), EventRef (..), SessionId (..))
 import Shared.Stored.PlanFile (PlanFile (..))
 import Shared.Stored.QId (QId (..))

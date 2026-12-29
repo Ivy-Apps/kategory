@@ -67,7 +67,7 @@ import Shared.Stored.Artifact (
     uriText,
     urlKindText,
  )
-import Shared.Stored.IJson (ijsonValue)
+import Shared.Stored.Codec (ijsonValue)
 import Shared.Stored.Id (RunId, SpanId (..), TaskRef (..))
 import Shared.Stored.RunLabel (RunLabel, runLabelText)
 import Shared.Stored.StepArtifact (nonBlankText, taskIdText)

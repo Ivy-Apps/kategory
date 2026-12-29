@@ -59,6 +59,7 @@ library shared
   exposed-modules:
     Shared.Arguments
     Shared.ArgumentText
+    Shared.Artifact
     Shared.Backoff
     Shared.Console
     Shared.Effects.Clock
@@ -79,6 +80,7 @@ library shared
     Shared.Github.GraphQl
     Shared.Github.PrView
     Shared.Github.Rest
+    Shared.Id
     Shared.Json
     Shared.Layout
     Shared.List
@@ -93,7 +95,6 @@ library shared
     Shared.Stored.GitTree
     Shared.Stored.HttpStatus
     Shared.Stored.Id
-    Shared.Stored.IJson
     Shared.Stored.LineCounts
     Shared.Stored.Login
     Shared.Stored.MergedTree
@@ -1516,10 +1517,10 @@ library shared-tests
     Shared.ShellCommandSpec
     Shared.ShowSpec
     Shared.Stored.ArtifactSpec
+    Shared.Stored.CodecSpec
     Shared.Stored.FieldSpec
     Shared.Stored.FuelSpec
     Shared.Stored.IdSpec
-    Shared.Stored.IJsonSpec
     Shared.Stored.LineCountsSpec
     Shared.Stored.StepArtifactSpec
     Shared.Stored.WordsSpec
