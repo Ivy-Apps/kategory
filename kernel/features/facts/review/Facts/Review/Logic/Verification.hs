@@ -124,7 +124,7 @@ treatment triaged = \case
 the verifier's severity under the caps of the finding's stated exposure,
 its category and the code of the reviewer's location and the evidence's. A
 Proven Potential one keeps its reach: where its assumption holds. One with
-no reach, a verdict an older kernel took before 'verdictRefusal' refused
+no reach, a verdict an older kernel took before 'Facts.Review.Logic.Decide.verdictRefusal' refused
 it, proves nothing, so it collapses as one the verifier gave none for.
 Every other one collapses: one no verifier settled at triage's severity
 under the same caps, its reviewer's location alone.

@@ -549,7 +549,7 @@ reviveRefused asking run = \case
 
 {- | @state chief admin@: the start of the one admin session, as the JSON
 object its launcher starts it from. It logs nothing. Chief's run is read under
-its lock, as 'chiefCloseIssue' reads it.
+its lock, as 'App.Shell.ChiefGitHub.chiefCloseIssue' reads it.
 -}
 chiefStartsAdmin ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es, Random :> es) =>

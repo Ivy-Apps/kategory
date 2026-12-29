@@ -128,7 +128,7 @@ runShellIO durability =
             . runLogIO Refresh durability
             . runRandomIO
   where
-    -- 'main' and 'hook' tell each refusal themselves: one past them is a bug.
+    -- 'App.Shell.main' and 'App.Shell.hook' tell each refusal themselves: one past them is a bug.
     told refusal = ioError (userError ("an untold store refusal: " <> show refusal))
 
 {- | The run store's durability and the rest of argv: 'Unsynced' when argv

@@ -528,8 +528,8 @@ data AtWork
     deriving stock (Eq, Show)
 
 {- | Who works for this root run, in it or in any child run still running.
-Everyone counts, untasked children and fixers too: 'Processes.Hooks.Logic.Hook.atWork'
-and 'Processes.Handover.Logic.Relay.AtWork' hold only the workers a handover drains.
+Everyone counts, untasked children and fixers too: 'Processes.Hooks.Logic.Session.atWork'
+and 'Processes.Handover.Data.Derived.Drain.AtWork' hold only the workers a handover drains.
 
 The log can be wrong either way, so ask the session too. About 1 in 8 turns
 logs nothing: with nobody here, is it idle? One killed with no end logged

@@ -2,7 +2,7 @@
 fills (#649), decided from the run's log alone:
 
 @
-context warn limit   drain_started       handover mode: owed spawns, then researchers alone ('spawnRefusal'); chief's holds none ('paceOf')
+context warn limit   drain_started       handover mode: owed spawns, then researchers alone ('Processes.Handover.Logic.Spawn.spawnRefusal'); chief's holds none ('Processes.Handover.Logic.Drain.paceOf')
 no agent at work     handover            drain_finished, then the handover (@state handover@)
 state relay          successor_launched, or relay_refused ('relay')
 successor started    session_started, then predecessor_ended
@@ -17,15 +17,15 @@ A drain lasts from a @drain_started@ to the next handover. Handover mode
 ('Mode') belongs to the session that drained and lasts until it ends: its
 successor, or a session resumed by hand after a drain with no handover, is a
 new session and leads until its own warn limit. While it drains, it still
-spawns the agent of each task it recorded @spawning@ before ('owing'): the
+spawns the agent of each task it recorded @spawning@ before ('Processes.Handover.Logic.Spawn.owing'): the
 drain waits on that task. Chief's drain holds no work back: it is told how
 to drain, and only its handover waits for the agents at work ('DrainPace').
 A relay lets one successor
 start per handover, and none once the run stopped (@state stop@, the kill
 switch), finished, or started 'maxRestarts' successors: the user then
 resumes by hand. The successor's session is titled by the run's slug, chief's
-by its role and day ('sessionTitle'). The 10x runs at most 'maxChildLeads'
-child leads at once.
+by its role and day ('Processes.Handover.Logic.Title.sessionTitle'). The 10x runs at
+most 'Processes.Handover.Logic.Spawn.maxChildLeads' child leads at once.
 
 This module holds the relay and what follows it. Its neighbours hold the rest:
 "Processes.Handover.Logic.Drain" the mode, "Processes.Handover.Logic.Spawn"
@@ -163,6 +163,6 @@ origin events =
 relayPoll :: NominalDiffTime
 relayPoll = 1
 
--- | The commit a relay's own worktree starts at: origin's main as the last fetch left it ('relayBaseFetched').
+-- | The commit a relay's own worktree starts at: origin's main as the last fetch left it ('App.Shell.Handover.relayBaseFetched').
 relayBase :: Branch
 relayBase = Branch ("origin/" <> Artifact.branchText mainBranch)

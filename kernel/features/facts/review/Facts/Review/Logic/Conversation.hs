@@ -1,4 +1,5 @@
-{- | A PR's conversation as the gather keeps it: the comments 'trusted' lets
+{- | A PR's conversation as the gather keeps it: the comments
+'Facts.Review.Data.Stored.Conversation.trusted' lets
 through, the review threads with their files, the app bots' comments apart,
 and counts of what it left out. The log stores it as data, so a reader picks
 threads by file and tells our comments from others' without parsing text
@@ -440,11 +441,11 @@ leftOutLine left one many = case left of
     1 -> ["1 " <> one <> " left out."]
     _ -> [tshow left <> " " <> many <> " left out."]
 
--- | A line naming how many comments 'trusted' left out, if any.
+-- | A line naming how many comments 'Facts.Review.Data.Stored.Conversation.trusted' left out, if any.
 untrustedLine :: Natural -> [Text]
 untrustedLine left = leftOutLine left ("comment " <> notTrusted) ("comments " <> notTrusted)
 
--- | Why the gather left a text out: 'trusted' did not let its author through.
+-- | Why the gather left a text out: 'Facts.Review.Data.Stored.Conversation.trusted' did not let its author through.
 notTrusted :: Text
 notTrusted = "not by us or an owner, member or collaborator"
 

@@ -76,7 +76,7 @@ listed g logged state = map entry . spawnsOf state.start
             budget =
                 listToMaybe
                     [b | (metered, b) <- Map.toList (budgets g state), metered.place == place]
-        -- 'advise' spawns for a step only where the run stands at one.
+        -- 'App.Next.advise' spawns for a step only where the run stands at one.
         Out -> OfStep role (left Nothing)
         Exit -> OfStep role (left Nothing)
 
