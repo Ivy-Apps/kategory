@@ -667,6 +667,7 @@ import Shared.Effects.Random (Random, randomBytes)
 import Shared.Github.Answer (NotDone, classify)
 import Shared.Github.GraphQl qualified as Gather (GraphQl)
 import Shared.Github.PrView (PrRef (BranchPr))
+import Shared.Github.PullRequest (PrBranches (..))
 import Shared.Github.Rest (
     ApiPath (..),
     ListResult (..),
@@ -7605,7 +7606,7 @@ data StartOn = StartOn {asking :: Text, subject :: Text}
 -- | The branches of the PR, once GitHub shows it can take a round and no run at work holds it.
 roundBranches ::
     (Error Failure :> es, Shell es) =>
-    StartOn -> PrAddress -> Repo -> Eff es Artifact.PrBranches
+    StartOn -> PrAddress -> Repo -> Eff es PrBranches
 roundBranches on pr repo = do
     roundAllowed on (ChiefStart.ofRepository repo pr)
     branches <-

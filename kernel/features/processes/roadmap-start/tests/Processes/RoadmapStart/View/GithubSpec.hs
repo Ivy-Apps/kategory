@@ -4,11 +4,11 @@ import Data.Aeson (Value, decodeStrict, object, (.=))
 import Data.ByteString (ByteString)
 import Data.Either (isLeft)
 import Data.Maybe (fromJust)
-import Data.Text (Text)
 import Facts.Roadmap.Api (Item (..))
 import Facts.Roadmap.Testlib.Fixtures (itemId, itemOf, otherSha, sha)
 import Processes.RoadmapStart.Api
 import Shared.Github.GraphQl (GraphQl (..), Variable (..))
+import Shared.Github.PullRequest (PrState (..))
 import Shared.Github.Rest (ApiPath (..), RestResponse (..), headers)
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -16,7 +16,7 @@ import Shared.Stored.StepArtifact (
     Repo (..),
     Url (..),
  )
-import Shared.Testlib.Spelled (httpStatus)
+import Shared.Testlib.Spelled (httpStatus, text)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -35,7 +35,7 @@ spec = do
                 `shouldBe` Right
                     shown
                         { tip = Just (BranchTip "Build it" otherSha [Parent sha])
-                        , pulls = [BranchPull 7 PullMerged (Branch "main") True]
+                        , pulls = [BranchPull 7 MergedPr (Branch "main") True]
                         }
 
         it "gives no commit for a branch that does not exist" $
@@ -165,6 +165,3 @@ pullJson =
 
 json :: ByteString -> Value
 json = fromJust . decodeStrict
-
-text :: Text -> Text
-text = id

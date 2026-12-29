@@ -2092,7 +2092,7 @@ commandInfo steps scope argv =
                         (Chief . StartItem <$> (ItemStart item <$> repoDir dir <*> levelOf fuel))
               )
                 <$> textArgument "<item>"
-                <*> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
+                <*> repoOption
                 <*> textOption
                     "fuel"
                     (choices fuelName)
@@ -2199,10 +2199,12 @@ commandInfo steps scope argv =
                     "the goal is the user's words: one character at least that is no space"
                     (parseVerbatim goal)
         )
-            <$> textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
+            <$> repoOption
             <*> textOption "title" "<t>" "its session's title, one line"
             <*> textOption "brief" "<run>:<seq>" "its brief, an artifact of your run"
             <*> textOption "goal" "<goal>" "the user's words, word for word"
+    repoOption =
+        textOption "repo" "<dir>" "a directory of the repository it works in, absolute"
     runFuel =
         optional
             ( textOption

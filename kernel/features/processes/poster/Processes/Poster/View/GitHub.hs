@@ -32,10 +32,10 @@ import Facts.Review.Api (
     rangeEnd,
  )
 import Processes.Poster.Logic.Ledger (Posted (..), PrNumber, prNumberText)
-import Shared.Github.Rest (ApiPath (..))
+import Shared.Github.Rest (ApiPath, inRepo)
 import Shared.Stored.FilePath (lineNumber, pathText)
 import Shared.Stored.Login (Login (..))
-import Shared.Stored.StepArtifact (Repo (..), Sha, parseSha, shaText)
+import Shared.Stored.StepArtifact (Repo, Sha, parseSha, shaText)
 
 -- | One write the poster makes on the pull request.
 data Write
@@ -102,10 +102,7 @@ commentsPath repo number = pullPath repo number "comments"
 
 pullPath :: Repo -> PrNumber -> Text -> ApiPath
 pullPath repo number endpoint =
-    ApiPath $
-        Text.intercalate
-            "/"
-            ["repos", repo.owner, repo.name, "pulls", prNumberText number, endpoint]
+    inRepo repo $ Text.intercalate "/" ["pulls", prNumberText number, endpoint]
 
 -- | Which of the pull request's lists: its reviews or its review comments.
 data Listing = ReviewList | CommentList

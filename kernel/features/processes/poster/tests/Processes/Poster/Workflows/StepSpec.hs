@@ -489,7 +489,7 @@ listsAfterUnknown = \case
     [] -> True
   where
     unknown result = case classify result of
-        Left (Unknown _ _) -> True
+        Left (Unknown _) -> True
         _ -> False
     isWriteOrList = \case
         Slept _ -> False

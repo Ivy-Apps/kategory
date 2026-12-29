@@ -22,7 +22,13 @@ import Facts.Roadmap.Api (
     itemIdText,
  )
 import Processes.RoadmapStart.Logic.Gate (Cause (..), Lead (..))
-import Shared.Github.Answer (NoWord (..), NotDone (..), leastWait, serverWait)
+import Shared.Github.Answer (
+    NoWord (..),
+    NotDone (..),
+    hintOf,
+    leastWait,
+    serverWait,
+ )
 import Shared.Github.Rest (RestResponse (..))
 import Shared.Show (onOneLine, spanText)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode))
@@ -153,9 +159,12 @@ notDoneText now = \case
     RateLimited hint ->
         "GitHub limits how fast we write. "
             <> waitThenRerun (fromMaybe leastWait (serverWait now hint))
-    Unknown noWord hint ->
+    Unknown noWord ->
         "GitHub did not say whether the write is done. "
-            <> maybe "Run the same command again." waitThenRerun (serverWait now hint)
+            <> maybe
+                "Run the same command again."
+                waitThenRerun
+                (serverWait now (hintOf noWord))
             <> " Why: "
             <> noWordText noWord
     Failed response ->

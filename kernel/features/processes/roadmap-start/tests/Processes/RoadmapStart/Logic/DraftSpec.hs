@@ -14,6 +14,7 @@ import Processes.RoadmapStart.Testlib.DraftReads (acme, replyFrom, repository)
 import Shared.Effects.Github (restPost)
 import Shared.Github.Answer (classify)
 import Shared.Github.PrView (PrView (..))
+import Shared.Github.PullRequest (PrState (..))
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -54,7 +55,7 @@ spec = do
             first' nothingYet `shouldBe` Right (Send MakeCommit)
 
         it "is the commit again when the branch of a closed pull request is deleted" $
-            first' nothingYet {pulls = [pull {stage = PullClosed}]}
+            first' nothingYet {pulls = [pull {state = ClosedPr}]}
                 `shouldBe` Right (Send MakeCommit)
 
         it "is the pull request when the branch is at the item's empty commit" $
@@ -74,12 +75,12 @@ spec = do
         it "is refused on other work, and names the pull request to reopen" $
             first'
                 (at work)
-                    { pulls = [pull {stage = PullClosed}, pull {number = 5, stage = PullClosed}]
+                    { pulls = [pull {state = ClosedPr}, pull {number = 5, state = ClosedPr}]
                     }
                 `shouldBe` Left (BranchTaken branch (Just (PrAddress acme 7)))
 
         it "names no merged pull request to reopen" $
-            first' (at work) {pulls = [pull {stage = PullMerged}]}
+            first' (at work) {pulls = [pull {state = MergedPr}]}
                 `shouldBe` Left (BranchTaken branch Nothing)
 
         it "is refused on the empty commit of another item" $
@@ -129,7 +130,7 @@ spec = do
     pullTo base =
         BranchPull
             { number = 7
-            , stage = PullOpen
+            , state = OpenPr
             , base
             , fromFork = False
             }

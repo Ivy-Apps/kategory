@@ -57,7 +57,13 @@ import Processes.Poster.Logic.Wait (
  )
 import Processes.Poster.View.GitHub (Write (..))
 import Shared.Backoff (Fraction)
-import Shared.Github.Answer (Hint (NoHint), NotDone (..), classify, says)
+import Shared.Github.Answer (
+    Hint (NoHint),
+    NotDone (..),
+    classify,
+    hintOf,
+    says,
+ )
 import Shared.Github.Rest (RestResponse (..), RestResult)
 import Shared.Show (counted)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode))
@@ -218,9 +224,9 @@ wrote poster part rest at share result = case classify result of
     -- try of a review, which must not repeat a landed one. A list that shows
     -- it landed ends its tries: the next write starts afresh, or the poster
     -- is done.
-    Left (Unknown _ hint) ->
+    Left (Unknown noWord) ->
         retry
-            hint
+            (hintOf noWord)
             ( \_ again -> relist (\listedAt parts -> proceed listedAt (tries parts again) parts)
             )
             ( \why -> relist $ \listedAt -> \case
@@ -327,7 +333,7 @@ lastReview why try' = \case
          in case classify result of
                 Right _ -> GaveUp why
                 -- It may have landed: a second try could post the summary twice.
-                Left (Unknown _ _) -> GaveUp why
+                Left (Unknown _) -> GaveUp why
                 Left (RateLimited _) -> alonePaced
                 Left (Failed _) -> alonePaced
   where

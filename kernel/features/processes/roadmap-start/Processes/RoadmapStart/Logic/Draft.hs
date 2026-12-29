@@ -12,7 +12,6 @@ module Processes.RoadmapStart.Logic.Draft (
     BranchTip (..),
     Parent (..),
     BranchPull (..),
-    PullStage (..),
 
     -- * What to do
     Step (..),
@@ -28,6 +27,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Roadmap.Api (ItemId, Role (..), itemIdText)
 import Numeric.Natural (Natural)
+import Shared.Github.PullRequest (PrState (..))
 import Shared.Stored.StepArtifact (
     Branch,
     PrAddress (..),
@@ -75,15 +75,12 @@ newtype Parent = Parent {tree :: Sha}
 
 data BranchPull = BranchPull
     { number :: Natural
-    , stage :: PullStage
+    , state :: PrState
     , base :: Branch
     , fromFork :: Bool
     -- ^ A fork's branch can have the same name.
     }
     deriving stock (Eq, Show)
-
-data PullStage = PullOpen | PullClosed | PullMerged
-    deriving stock (Bounded, Enum, Eq, Show)
 
 data Step
     = Send Post
@@ -112,16 +109,16 @@ data DraftRefusal
 request is taken only from the repository itself to its default branch.
 -}
 firstStep :: ItemId -> Branch -> Shown -> Either DraftRefusal Step
-firstStep item branch shown = case (newest PullOpen, shown.tip) of
+firstStep item branch shown = case (newest OpenPr, shown.tip) of
     (Just open, _) -> Right (LogPull open)
     (Nothing, Nothing) -> Right (Send MakeCommit)
     (Nothing, Just tip)
         | isEmptyCommitOf item tip -> Right (Send OpenPull)
-        | otherwise -> Left (BranchTaken branch (newest PullClosed))
+        | otherwise -> Left (BranchTaken branch (newest ClosedPr))
   where
-    newest stage = PrAddress shown.repo . (.number) <$> find (isOwn stage) shown.pulls
-    isOwn stage pull =
-        pull.stage == stage && pull.base == shown.main.name && not pull.fromFork
+    newest state = PrAddress shown.repo . (.number) <$> find (isOwn state) shown.pulls
+    isOwn state pull =
+        pull.state == state && pull.base == shown.main.name && not pull.fromFork
 
 -- | Whether the commit ends with the item's trailer and changes nothing.
 isEmptyCommitOf :: ItemId -> BranchTip -> Bool
