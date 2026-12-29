@@ -7,7 +7,6 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Hedgehog (annotateShow, cover, failure, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Numeric.Natural (Natural)
 import Shared.Github.Answer (
     Hint (..),
     NoWord (..),
@@ -16,9 +15,9 @@ import Shared.Github.Answer (
     hintOf,
     serverWait,
  )
-import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
+import Shared.Github.Rest (RestResponse, RestResult (..))
 import Shared.Stored.Words (tshow)
-import Shared.Testlib.Spelled (httpStatus)
+import Shared.Testlib.Spelled (responded, response)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -26,32 +25,32 @@ spec :: Spec
 spec = do
     describe "classify" $ do
         it "takes a 2xx as done" $
-            classify (respond 201 [] "{}") `shouldBe` Right (response 201 [] "{}")
+            classify (responded 201 [] "{}") `shouldBe` Right (response 201 [] "{}")
         it "takes a 429 as a rate limit" $
-            classify (respond 429 [] "") `shouldBe` Left (RateLimited NoHint)
+            classify (responded 429 [] "") `shouldBe` Left (RateLimited NoHint)
         it "takes a 403 with no request remaining as a rate limit until the reset" $
-            classify (respond 403 [remaining "0", reset 1765800000] "")
+            classify (responded 403 [remaining "0", reset 1765800000] "")
                 `shouldBe` Left (RateLimited (ResetAt (posix 1765800000)))
         it "takes a 403 with a Retry-After as a rate limit" $
-            classify (respond 403 [("Retry-After", "30")] "")
+            classify (responded 403 [("Retry-After", "30")] "")
                 `shouldBe` Left (RateLimited (RetryIn 30))
         it "takes a 403 that says rate limit as a rate limit" $
-            classify (respond 403 [] "You have exceeded a secondary Rate Limit.")
+            classify (responded 403 [] "You have exceeded a secondary Rate Limit.")
                 `shouldBe` Left (RateLimited NoHint)
         it "takes a 422 that says too quickly as a rate limit" $
-            classify (respond 422 [] "{\"errors\":[\"was submitted too quickly\"]}")
+            classify (responded 422 [] "{\"errors\":[\"was submitted too quickly\"]}")
                 `shouldBe` Left (RateLimited NoHint)
         it "fails on a 403 with no rate limit signal" $
-            classify (respond 403 [remaining "12", reset 1765800000] denied)
+            classify (responded 403 [remaining "12", reset 1765800000] denied)
                 `shouldBe` Left (Failed (response 403 [remaining "12", reset 1765800000] denied))
         it "fails on another 422" $
-            classify (respond 422 [] "Validation Failed")
+            classify (responded 422 [] "Validation Failed")
                 `shouldBe` Left (Failed (response 422 [] "Validation Failed"))
         it "fails on another 4xx" $
-            classify (respond 404 [] "Not Found")
+            classify (responded 404 [] "Not Found")
                 `shouldBe` Left (Failed (response 404 [] "Not Found"))
         it "takes a 5xx as unknown, and keeps the response" $
-            classify (respond 502 [] "Bad Gateway")
+            classify (responded 502 [] "Bad Gateway")
                 `shouldBe` Left (Unknown (ServerFailed (response 502 [] "Bad Gateway")))
         it "takes a timeout as unknown" $
             classify RestTimeout `shouldBe` Left (Unknown TimedOut)
@@ -59,7 +58,7 @@ spec = do
             classify (RestFailed "gh api x: error connecting")
                 `shouldBe` Left (Unknown (GhFailed "gh api x: error connecting"))
         it "ignores the reset while requests remain" $
-            classify (respond 429 [remaining "3", reset 1765800000] "")
+            classify (responded 429 [remaining "3", reset 1765800000] "")
                 `shouldBe` Left (RateLimited NoHint)
         it "takes a 2xx alone as done, whatever its headers and body say" $ hedgehog $ do
             code <- forAll (Gen.integral (Range.linear 100 599))
@@ -70,7 +69,7 @@ spec = do
             let done = code >= 200 && code <= 299
             cover 5 "done" done
             cover 10 "not done" (not done)
-            case classify (respond code fields payload) of
+            case classify (responded code fields payload) of
                 Right got -> (done, got) === (True, response code fields payload)
                 Left why
                     | done -> annotateShow why *> failure
@@ -90,7 +89,7 @@ spec = do
                 `shouldBe` Left (RateLimited (RetryAt rfcExample))
         it "skips an invalid value for the reset" $
             classify
-                (respond 429 [("retry-after", "soon"), remaining "0", reset 1765800000] "")
+                (responded 429 [("retry-after", "soon"), remaining "0", reset 1765800000] "")
                 `shouldBe` Left (RateLimited (ResetAt (posix 1765800000)))
         it "skips a negative or fractional value" $
             (retryAfter "-5", retryAfter "1.5")
@@ -118,15 +117,9 @@ spec = do
         it "names no wait with no hint" $
             serverWait now NoHint `shouldBe` Nothing
 
-respond :: Natural -> [(Text, Text)] -> ByteString -> RestResult
-respond code fields payload = Responded (response code fields payload)
-
-response :: Natural -> [(Text, Text)] -> ByteString -> RestResponse
-response code fields = RestResponse (httpStatus code) (headers fields)
-
 -- | A 429 with this Retry-After, classified.
 retryAfter :: Text -> Either NotDone RestResponse
-retryAfter value = classify (respond 429 [("Retry-After", value)] "")
+retryAfter value = classify (responded 429 [("Retry-After", value)] "")
 
 remaining :: Text -> (Text, Text)
 remaining count = ("X-RateLimit-Remaining", count)

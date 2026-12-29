@@ -36,6 +36,7 @@ import Shared.Github.GraphQl (
  )
 import Shared.Github.PullRequest (parsePrState)
 import Shared.Github.Rest (ApiPath, RestResponse (..), inRepo)
+import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
@@ -104,7 +105,7 @@ parseShown value = do
             <*> (pull .: "state" >>= named "PR state" parsePrState)
             <*> (Branch <$> pull .: "baseRefName")
             <*> pull .: "isCrossRepository"
-    treeOf commit = objectAt ["tree"] commit >>= shaAt
+    treeOf commit = TreeId . shaText <$> (objectAt ["tree"] commit >>= shaAt)
     shaAt :: Object -> Parser Sha
     shaAt o = o .: "oid" >>= named "commit sha" parseSha
 
@@ -115,7 +116,7 @@ postOf item branch shown = \case
         ( at "git/commits"
         , object
             [ "message" .= commitMessage item
-            , "tree" .= shaText shown.main.tree
+            , "tree" .= treeText shown.main.tree
             , "parents" .= [shaText shown.main.sha]
             ]
         )
@@ -135,6 +136,7 @@ postOf item branch shown = \case
         )
   where
     at = inRepo shown.repo
+    treeText (TreeId tree) = tree
 
 {- | The step after a POST that GitHub took, by its response: a read right after
 a write may not show it yet.

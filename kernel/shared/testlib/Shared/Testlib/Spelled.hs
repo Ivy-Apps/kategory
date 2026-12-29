@@ -15,6 +15,8 @@ module Shared.Testlib.Spelled (
     absolutePath,
     uri,
     httpStatus,
+    response,
+    responded,
     ijson,
     sliceId,
     shardId,
@@ -23,12 +25,14 @@ module Shared.Testlib.Spelled (
     listedOf,
 ) where
 
+import Data.ByteString (ByteString)
 import Data.Either (fromRight)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural)
+import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.Artifact (AbsPath, Uri, absPath, parseUri)
 import Shared.Stored.HttpStatus (HttpStatus, parseHttpStatus)
 import Shared.Stored.IJson (IJson, parseIJson)
@@ -144,6 +148,14 @@ uri = spelled "not a URI" parseUri
 -- | A status code the test spells, which must be one of HTTP.
 httpStatus :: Natural -> HttpStatus
 httpStatus = spelled "not an HTTP status" parseHttpStatus
+
+-- | GitHub's response with this status, these headers and this body.
+response :: Natural -> [(Text, Text)] -> ByteString -> RestResponse
+response status fields = RestResponse (httpStatus status) (headers fields)
+
+-- | What a call gives when GitHub answers it with this 'response'.
+responded :: Natural -> [(Text, Text)] -> ByteString -> RestResult
+responded status fields = Responded . response status fields
 
 run :: RunId
 run = runId "r7f2"

@@ -18,6 +18,7 @@ import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Shared.Effects.Github (restPost)
 import Shared.Github.PrView (PrView (..))
+import Shared.Github.PullRequest (PrState (..))
 import Shared.Github.Rest (
     ApiPath (..),
     RestResponse (..),
@@ -31,7 +32,6 @@ import Shared.Testlib.Doubles.Github (
     Entry (..),
     Fault (..),
     Pull (..),
-    PullState (..),
     Tip (..),
     Tracker (..),
     noTracker,
@@ -91,7 +91,7 @@ spec = describe "Shared.Testlib.Doubles.Github's POSTs" $ do
                 `shouldBe` (Just 201, [(13, lowerPull)])
 
         it "opens a new PR of a branch whose last one is closed, shown newest first" $ do
-            let closed = lowerPull {state = PullClosed}
+            let closed = lowerPull {state = ClosedPr}
 
             let (_, after) = post (opening "lower" "main") (withPull closed)
 
@@ -226,7 +226,7 @@ withPull pull = widget {entries = Map.insert 20 (APullRequest pull) widget.entri
 lowerPull :: Pull
 lowerPull =
     Pull
-        { state = PullOpen
+        { state = OpenPr
         , title = "The item"
         , body = Just "Its issues"
         , head = Branch "lower"
