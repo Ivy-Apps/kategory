@@ -27,17 +27,24 @@ spec = describe "the wake of a roadmap item" $ do
 
         it "comes for a missing final head only where git said so" $ do
             let lacking ancestry =
-                    keysOf ancestry Map.empty (const Nothing) $
-                        stacked
-                            <> [ ItemPrSet upper thirdPr
-                               , PrSeen upper thirdPr otherSha (SeenUnmerged lacksLower)
-                               , seenMerged
-                               ]
-                lacksHead = ["roadmap_item", "upper", "lacks_heads", "lower"]
+                    keysOf ancestry (Map.singleton upper start) (const Nothing) lackingLower
 
             (lacksHead `elem`) <$> lacking (Map.singleton (HeadPair otherSha sha) Lacks)
                 `shouldBe` Right True
             (lacksHead `elem`) <$> lacking Map.empty `shouldBe` Right False
+
+        it "comes for a missing final head only once settled since the run's end" $ do
+            let settledSince asked =
+                    keysAfterEnds
+                        [(SessionId "one", start)]
+                        (Map.singleton (HeadPair otherSha sha) Lacks)
+                        (foldMap (Map.singleton upper . (`addUTCTime` start)) asked)
+                        (const Nothing)
+                        lackingLower
+
+            (lacksHead `elem`) <$> settledSince Nothing `shouldBe` Right False
+            (lacksHead `elem`) <$> settledSince (Just (-1)) `shouldBe` Right False
+            (lacksHead `elem`) <$> settledSince (Just 0) `shouldBe` Right True
 
         it "comes for a deploy thirty minutes after the item's newest event" $ do
             let deploying quiet =
@@ -75,8 +82,7 @@ spec = describe "the wake of a roadmap item" $ do
                 `shouldBe` Right [["roadmap_item", "lower", "out_of_starts"]]
 
         for_
-            [ ("holds one back asked before the run was over", [("one", 1)], False)
-            , ("gives one asked as the run was over", [("one", 0)], True)
+            [ ("gives one asked as the run was over", [("one", 0)], True)
             , ("gives one asked after the run was over", [("one", -1)], True)
             , ("gives one where no start opened a run", [], True)
             ,
@@ -177,6 +183,13 @@ spec = describe "the wake of a roadmap item" $ do
             `shouldNotBe` keyAfter 0 Set.empty (readyOn [other])
   where
     start' session = building session lower []
+    lacksHead = ["roadmap_item", "upper", "lacks_heads", "lower"]
+    lackingLower =
+        stacked
+            <> [ ItemPrSet upper thirdPr
+               , PrSeen upper thirdPr otherSha (SeenUnmerged lacksLower)
+               , seenMerged
+               ]
     onMain = Idle (OnBranchesOf Set.empty)
     lacksHeads = Held . MergeHeld . LacksHeads
 

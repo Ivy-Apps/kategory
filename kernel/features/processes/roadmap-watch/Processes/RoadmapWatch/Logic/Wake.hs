@@ -21,10 +21,10 @@ request the log tells of as GitHub does ('settled'), each with when the older of
 the two replies that agree on it was asked for, when the runs of the starts were
 over, and the starts that ended.
 
-An engineer may make its pull request ready and end before the log tells of that.
-So a wake that a finished pull request would undo comes only for an item settled
-by replies asked for since the last run of its starts was over. That may be an
-older start's: a run can be reopened.
+An engineer may make its pull request ready, or push to it, and end before the
+log tells of that. So a wake that such news would undo comes only for an item
+settled by replies asked for since the last run of its starts was over. That may
+be an older start's: a run can be reopened.
 -}
 wakesOf ::
     UTCTime ->
@@ -82,7 +82,7 @@ wakeKey wake =
         EngineerGone lowers -> "building" : idTexts lowers
         ReadyToStart lowers -> "ready" : idTexts lowers
 
--- | Whether a finished pull request would end the standing behind it.
+-- | Whether a pull request made ready, or a push to it, would end the standing behind it.
 undoneByPr :: WakeReason -> Bool
 undoneByPr = \case
     EngineerGone _ -> True
@@ -90,7 +90,7 @@ undoneByPr = \case
     DeployToAsk -> False
     DeployOverdue -> False
     ClosedWithoutMerge -> False
-    HeadsLacked _ -> False
+    HeadsLacked _ -> True
     ToMergeFirst -> False
     DraftPrMissing -> False
     ReadyToStart _ -> False

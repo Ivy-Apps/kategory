@@ -5100,8 +5100,9 @@ itemsShowing handed found = case handed.by of
 
 {- | The PR as its live item on chief's roadmap hands it over. Refused when any
 run holds it, whoever started that one, has its branch open as an epic, or may
-hold it unread, and while the item is parked, by chief or by what its log tells.
-Merged already, no park of its deploy matters.
+hold it unread, while a run of the item may be at work, and while the item is
+parked, by chief or by what its log tells. Merged already, no park of its deploy
+matters.
 -}
 handedOverByItem ::
     (Error Failure :> es, Shell es) => PrAddress -> Runs -> Eff es HandedPr
@@ -5110,9 +5111,9 @@ handedOverByItem pr runs = do
         maybe (throwError (notHandedOver url)) pure $
             Monad.guard (null (Reads.holdersOf members url))
                 *> Roadmap.itemOfPr pr runs.roadmap
-    for_ (ChiefStart.mayHold pr roots) $
-        throwError . mergeRefused url . uncurry maybeHeldText
-    unread <- unreadHolders pr runs item
+    for_ (ChiefStart.mayHold pr roots) $ \(root, child) ->
+        throwError . mergeRefused url $ maybeHeldText root child
+    unread <- unreadHolders pr runs
     for_ unread $ \run ->
         throwError
             . mergeRefusedWith
@@ -5121,14 +5122,35 @@ handedOverByItem pr runs = do
                 )
                 url
             $ "run " <> runIdText run <> ", which may have it, does not read"
-    ended <- Roadmap.endedStarts <$> startSessions runs.roadmap
-    for_ (stoppedBeforeMerge ended item) $ \stopped ->
+    started <- startSessions runs.roadmap
+    for_ (stoppedBeforeMerge (Roadmap.endedStarts started) item) $ \stopped ->
         throwError . mergeRefusedWith (Roadmap.retryText item stopped) url $
             "its roadmap item "
                 <> Roadmap.itemIdText item
                 <> " is parked ("
                 <> Roadmap.stoppedText stopped
                 <> ")"
+    atWork <- itemRunsAtWork started runs item
+    for_ atWork $ \busy ->
+        throwError
+            . mergeRefusedWith
+                ( ("chief merge " <> Artifact.urlText url)
+                    `commented` ( "once session "
+                                    <> sessionText busy.leader
+                                    <> " is idle or run "
+                                    <> runIdText busy.run
+                                    <> " is over"
+                                )
+                )
+                url
+            $ "run "
+                <> runIdText busy.run
+                <> " of its roadmap item "
+                <> Roadmap.itemIdText item
+                <> " goes on, and session "
+                <> sessionText busy.leader
+                <> " leads it and "
+                <> busy.how
     shown <-
         orStop
             . Bifunctor.first (mergeFailed url . ("GitHub did not tell its branch: " <>))
@@ -5152,23 +5174,48 @@ handedOverByItem pr runs = do
         , Just (Roadmap.Parked stopped) <- [Roadmap.standing ended runs.roadmap item]
         ]
 
-{- | Each root run that does not read and may have the PR of this item: it names
-the PR, or a session that started the item and is not proven dead was in it.
+{- | Each root run that does not read and may have the PR: it names the PR, or a
+session that led it is not proven dead.
 -}
-unreadHolders ::
-    (Log :> es, Sessions :> es) =>
-    PrAddress -> Runs -> Roadmap.ItemId -> Eff es [RunId]
-unreadHolders pr runs item = do
-    maybeAlive <-
-        Monad.filterM
-            (fmap (/= Dead) . sessionState)
-            (itemSessions runs.roadmap item)
-    theirs <- concat <$> traverse Log.ofSession maybeAlive
-    pure
-        [ root.run
-        | root <- unreadRootsOf runs
-        , Reads.namesPr pr root || root.run `elem` theirs
+unreadHolders :: (Sessions :> es) => PrAddress -> Runs -> Eff es [RunId]
+unreadHolders pr runs =
+    map (.run) <$> Monad.filterM mayHave (unreadRootsOf runs)
+  where
+    mayHave root =
+        (Reads.namesPr pr root ||) . any (/= Dead) <$> traverse sessionState root.leads
+
+-- | A run that goes on, the session that leads it, and how that one may be at work.
+data MaybeAtWork = MaybeAtWork {run :: RunId, leader :: SessionId, how :: Text}
+
+{- | The runs that the starts of this item opened, still going on, whose leader is
+at work or cannot be told of. One may be about to log the item's PR.
+-}
+itemRunsAtWork ::
+    (Sessions :> es) =>
+    Map SessionId Roadmap.StartSession ->
+    Runs ->
+    Roadmap.ItemId ->
+    Eff es [MaybeAtWork]
+itemRunsAtWork started runs item =
+    catMaybes
+        <$> traverse
+            (\(run, leader) -> fmap (MaybeAtWork run leader) . atWork <$> sessionState leader)
+            goingOn
+  where
+    goingOn =
+        [ (root.state.run, leader)
+        | session <- itemSessions runs.roadmap item
+        , Map.lookup session started == Just Roadmap.OwnRunGoesOn
+        , Read root <- membersOf runs
+        , (NonEmpty.head root.logged).session == Just session
+        , not (State.over root.state)
+        , leader <- toList (Lineage.leaderOf root.logged)
         ]
+    atWork = \case
+        Dead -> Nothing
+        Idle -> Nothing
+        AtWork _ -> Just "is at work"
+        CannotTell why -> Just ("may be at work: " <> why)
 
 -- | That this child run of this root run may have a PR.
 maybeHeldText :: RunId -> RunId -> Text

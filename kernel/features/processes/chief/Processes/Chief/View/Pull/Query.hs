@@ -118,29 +118,22 @@ pullAnswer main pull = do
     head' <- shaAt "headRefOid" pull
     base <- Branch <$> pull .: "baseRefName"
     let told = Known . Told . PullFacts head'
-        stage = \case
-            "MERGED" -> told . MergedAt <$> pull .: "mergedAt"
-            "CLOSED" -> pure (told ClosedUnmerged)
-            "OPEN" ->
-                pull .: "isDraft" >>= \case
-                    True -> pure (told InDraft)
-                    False ->
+        onMainOr there onMain
+            | base == main = onMain
+            | otherwise = pure . told $ BasedOn base there
+    pull .: "state" >>= \case
+        "MERGED" -> onMainOr OverThere $ told . MergedAt <$> pull .: "mergedAt"
+        "CLOSED" -> onMainOr OverThere . pure $ told ClosedUnmerged
+        "OPEN" ->
+            pull .: "isDraft" >>= \case
+                True -> onMainOr DraftThere . pure $ told InDraft
+                False ->
+                    onMainOr OpenThere $
                         pull .: "mergeStateStatus" >>= \case
                             "UNKNOWN" -> pure NotToldYet
                             state ->
                                 told . UpForMerge
                                     <$> (openFacts pull =<< mergeabilityOf state)
-            other -> unknownCase "PR state" other
-    if base == main
-        then pull .: "state" >>= stage
-        else told . BasedOn base <$> elsewhere pull
-
-elsewhere :: Object -> Parser Elsewhere
-elsewhere pull =
-    pull .: "state" >>= \case
-        "MERGED" -> pure OverThere
-        "CLOSED" -> pure OverThere
-        "OPEN" -> (\draft -> if draft then DraftThere else OpenThere) <$> pull .: "isDraft"
         other -> unknownCase "PR state" other
 
 -- | GitHub's word on whether an open PR merges, once it has computed it.

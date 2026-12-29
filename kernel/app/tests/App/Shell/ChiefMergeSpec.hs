@@ -5,6 +5,7 @@ import App.Shell qualified as Shell
 import App.Testlib.ChiefWorld
 import App.Testlib.World
 import Data.Aeson (Value (Null))
+import Data.Bifunctor (first)
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (unsnoc)
@@ -407,32 +408,58 @@ spec = describe "state chief merge over the doubles" $ before newWorld $ do
                 , "fix: chief watch"
                 ]
 
-        it "is refused while a root run that names it does not read, its session idle" $ \world -> do
+        it "is refused while a root run that names it does not read, its session dead" $ \world -> do
             unheld world ofLower
             run <-
                 unreadRunOfS2 world $
                     succeeds world ["artifact", prUrl, "--kind", "pr", "--tier", "useful"]
-            refusedFor
-                world
-                [ "run " <> run <> ", which may have it, does not read"
-                , "fix: state dump " <> run
-                ]
+            sessionsAre world [("s2", Dead)]
+            refusedAsUnread world run
 
-        describe "while the run of its engineer's session does not read" $ do
-            it "is refused, that session not known ended" $ \world -> do
-                unheld world ofLowerStarted
-                run <- unreadRunOfS2 world (pure ())
-                refusedFor
-                    world
-                    [ "run " <> run <> ", which may have it, does not read"
-                    , "fix: state dump " <> run
-                    ]
+        it "is refused while its item's run does not read, revived by a session at work" $ \world -> do
+            unheld world ofLowerStarted
+            run <- itemRunRevived world
+            editLogIn world otherNotes appendUnread
+            sessionsAre world [("s2", Dead), ("s3", AtWork "busy")]
+            refusedAsUnread world run
 
-            it "merges once that session is dead" $ \world -> do
-                unheld world ofLowerStarted
-                _ <- unreadRunOfS2 world (pure ())
-                modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Dead)]}
-                mergeOutcome world [] `shouldReturn` (0, True)
+        it "is refused while a run that does not read has its branch open as an epic" $ \world -> do
+            unheld world ofLower
+            run <-
+                unreadRunOfS2 world $
+                    succeeds world ["epic", "open", "a", "--repo", "o/r", "--branch", "fix/a"]
+            refusedAsUnread world run
+
+        it "merges past a root run that does not read, all that led it dead" $ \world -> do
+            unheld world ofLower
+            _ <-
+                unreadRunOfS2 world $
+                    takenOverBy world "s3" Null . runIdText =<< otherRun world
+            sessionsAre world [("s2", Dead), ("s3", Dead)]
+            mergeOutcome world [] `shouldReturn` (0, True)
+
+        for_
+            [ ("at work", AtWork "busy", "is at work")
+            , ("nobody can tell of", CannotTell "gone", "may be at work: gone")
+            ]
+            $ \(name, leading, why) ->
+                it ("is refused while its item's run goes on, led by a session " <> name) $ \world -> do
+                    unheld world ofLowerStarted
+                    run <- itemRunRevived world
+                    sessionsAre world [("s2", Dead), ("s3", leading)]
+                    refusedFor
+                        world
+                        [ "run " <> run <> " of its roadmap item lower goes on"
+                        , "session s3 leads it and " <> why
+                        , "fix: chief merge " <> prUrl
+                        , "once session s3 is idle or run " <> run <> " is over"
+                        ]
+
+        it "merges while its item's run goes on, the session that leads it idle" $ \world -> do
+            unheld world ofLowerStarted
+            _ <- itemRunRevived world
+            sessionsAre world [("s3", Idle)]
+            mergeOutcome world [] `shouldReturn` (0, True)
 
         it "merges while its engineer's session is idle and opened no run" $ \world -> do
             unheld world ofLowerStarted
@@ -652,6 +679,27 @@ unreadRunOfS2 world calls = do
     editLogIn world otherNotes appendUnread
     modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Idle)]}
     pure run
+
+-- | The run session @s2@ started for the item, which session @s3@ leads now: its id.
+itemRunRevived :: IORef World -> IO Text
+itemRunRevived world = do
+    exported world "STATE_SESSION" "s2"
+    run <- inRunAt world "/other" otherNotes $ \run ->
+        run <$ takenOverBy world "s3" Null run
+    run <$ sessionExported world
+
+sessionsAre :: IORef World -> [(Text, SessionState)] -> IO ()
+sessionsAre world states =
+    modifyIORef' world $ \w -> w {sessions = map (first SessionId) states}
+
+-- | A merge now is refused as this run does not read.
+refusedAsUnread :: IORef World -> Text -> IO ()
+refusedAsUnread world run =
+    refusedFor
+        world
+        [ "run " <> run <> ", which may have it, does not read"
+        , "fix: state dump " <> run
+        ]
 
 -- | A merge now is refused, saying each of these, and merges nothing.
 refusedFor :: IORef World -> [Text] -> IO ()
