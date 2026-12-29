@@ -1,0 +1,98 @@
+{- | @v_decisions@: what the agents of a run settled without the user, in one
+shape: a logged decision, the lead's ruling on a question, and an answer chief
+gave on its own proof.
+
+Chief's answer is logged again in each child run it is relayed down to, @by@
+the parent run, so only the line @by@ the user counts.
+A user who overrules chief or a lead leaves the line and logs an instruction
+about its question. The proof quotes the user's private words, so no column
+reads it.
+
+@withheld@ errs on hiding. A run's own question may be of a milder kind than
+the same question in another run, and a log the fold refuses has no questions,
+so it reads every run's log for the kind, voided lines too, and hides an answer
+whose question is missing.
+-}
+module App.Views.Decisions (decisions) where
+
+import Data.Text (Text)
+
+{- | The view's lines, from the SQL for the step a run was in before a time: it
+takes the run's id and the time, each qualified by its table.
+-}
+decisions :: (Text -> Text -> [Text]) -> [Text]
+decisions stepBefore =
+    [ "CREATE VIEW v_decisions AS"
+    , "-- What agents decided without the user: one row per logged decision, ruling of a lead and answer"
+    , "-- chief gave on its own. Voided lines, answers the user gave and what the user overruled are left out."
+    , "WITH"
+    , "  unvoided AS NOT MATERIALIZED ("
+    ]
+        <> indented (indented unvoided)
+        <> [ "  ),"
+           , "  security AS MATERIALIZED ("
+           , "    SELECT data ->> '$.qid' AS qid FROM events"
+           , "    WHERE type IN ('asked', 'retagged') AND data ->> '$.question_kind' = 'security'"
+           , "  ),"
+           , "  held AS MATERIALIZED ("
+           , "    SELECT run_id, id, origin_run_id || ':' || origin_question_id AS qid, text FROM questions"
+           , "  ),"
+           , "  logged AS ("
+           , "    SELECT run_id, seq, time, type, data, data ->> '$.qid' AS qid FROM unvoided"
+           , "    WHERE type = 'decision'"
+           , "       OR ((type = 'ruled' OR (type = 'answered'"
+           , "             AND data ->> '$.decided_by.kind' = 'proven' AND data ->> '$.by.kind' = 'user'))"
+           , "           AND NOT EXISTS ("
+           , "             SELECT 1 FROM unvoided AS said"
+           , "             WHERE said.run_id = unvoided.run_id AND said.type = 'instructed'"
+           , "               AND said.data ->> '$.about.qid' = unvoided.data ->> '$.qid'"
+           , "           ))"
+           , "  )"
+           , "SELECT"
+           , "  logged.run_id AS run_id,              -- the run"
+           , "  logged.seq AS seq,                    -- the event's seq"
+           , "  logged.time AS time,                  -- when it was logged"
+           ]
+        <> indented (stepBefore "logged.run_id" "logged.time")
+        <> [ "  AS step,                              -- the step the run was in, before a move at that time. NULL: none known"
+           , "  CASE logged.type"
+           , "    WHEN 'decision' THEN coalesce(logged.data ->> '$.by.role', 'lead')"
+           , "    WHEN 'ruled' THEN 'lead'"
+           , "    WHEN 'answered' THEN 'chief'"
+           , "  END AS who,                           -- who decided: lead, chief or the worker's role"
+           , "  coalesce(logged.data ->> '$.important', 0) AS important,"
+           , "                                        -- 1: a call the user would want to see"
+           , "  logged.type <> 'decision' AND ("
+           , "    EXISTS (SELECT 1 FROM security WHERE security.qid = logged.qid)"
+           , "    OR NOT EXISTS (SELECT 1 FROM held WHERE held.run_id = logged.run_id AND held.qid = logged.qid)"
+           , "  ) AS withheld,                        -- 1: a public text may not show the words. Its question is of security"
+           , "                                        -- in some run, or missing in this one"
+           , "  ("
+           , "    SELECT held.text FROM held"
+           , "    WHERE held.run_id = logged.run_id AND held.qid = logged.qid"
+           , "    ORDER BY held.id DESC"
+           , "    LIMIT 1"
+           , "  ) AS question,                        -- the question it settles. NULL: a logged decision, or a missing question"
+           , "  CASE logged.type"
+           , "    WHEN 'decision' THEN logged.data ->> '$.words'"
+           , "    WHEN 'ruled' THEN logged.data ->> '$.answer' || ' - ' || (logged.data ->> '$.reason')"
+           , "      || '. Cost: ' || (logged.data ->> '$.cost')"
+           , "    WHEN 'answered' THEN logged.data ->> '$.answer'"
+           , "  END AS words                          -- what was decided, as written. A ruling: <answer> - <reason>. Cost: <cost>"
+           , "FROM logged"
+           ]
+  where
+    indented = map ("  " <>)
+
+{- | The lines of a SELECT of the events the view reads that no line voids. The
+types come first: the check for a void is too slow to run on every event.
+-}
+unvoided :: [Text]
+unvoided =
+    [ "SELECT * FROM events"
+    , "WHERE type IN ('decision', 'ruled', 'answered', 'instructed')"
+    , "  AND NOT EXISTS ("
+    , "    SELECT 1 FROM events AS void"
+    , "    WHERE void.run_id = events.run_id AND void.type = 'voided' AND void.data ->> '$.seq' = events.seq"
+    , "  )"
+    ]

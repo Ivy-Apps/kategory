@@ -21,12 +21,13 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Review.Logic.Post (bodyBytes, bodyLimit, prefixWithin)
 import Shared.Stored.StepArtifact (NonBlank, nonBlankText, parseNonBlank)
-import Shared.Stored.Text (Verbatim, flattened, oneLineText, verbatimText)
+import Shared.Stored.Text (Verbatim, oneLineText, plainLine, verbatimText)
 import Shared.Stored.Words (tshow)
 
 {- | An agent's words as one line of a PR's decision list. They ping no one,
-open no HTML, load no image, break no bold around them and close no issue,
-yet @#12@ still links. Not for reading back: it has no inverse.
+open no HTML, load no image, break no bold around them, close no issue and
+send no escape sequence to a terminal, yet @#12@ still links. Not for reading
+back: it has no inverse.
 
 The caller's contract: one 'decisionText' per block, such as a list item. It
 stands after a fixed label and is the last thing in the block but for a
@@ -53,7 +54,7 @@ decisionText =
         . spacedAfter (['<', '\\', '!'] <> spaced)
         . capped
         . oneLineText
-        . flattened
+        . plainLine
         . verbatimText
 
 {- | No whole closing keyword left: a zero-width space follows its first letter.

@@ -9,6 +9,7 @@ import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Lazy qualified as LBS
 import Data.IORef (IORef)
 import Data.List.NonEmpty (nonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -26,7 +27,7 @@ import Processes.Hooks.Data.Stored.Denial (
 import Processes.Hooks.Data.Stored.Observation (Observation (CallDenied))
 import Run.Event (Envelope (..), Event (Observed))
 import Run.Testlib.Store.Fixtures (atStore, writeLogs)
-import Shared.Stored.Id (AgentId (..), Key (..), SessionId (..))
+import Shared.Stored.Id (AgentId (..), Key (..), RunId, SessionId (..))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec (Spec, before, describe, it, shouldBe, shouldSatisfy)
 
@@ -140,8 +141,11 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
 
     describe "of a call whose command and reason hold a secret" $ do
         it "prints neither in any report, state show or the resume packet" $ \world -> do
+            -- The PR block shows a decision's words only for a run that names its repo.
+            withOrigin world "git@github.com:o/r.git"
             leadStarted world ["--notes", "/notes", "--flow", "review", "--pr", prUrl]
             sessionExported world
+            succeeds world ["record", "decision", "Kept SQLite"]
             hookSucceeds world "denied" blockedSecret
 
             printed <- (<>) <$> printedByShell world <*> printedByStore world
@@ -149,6 +153,8 @@ spec = before newWorld . describe "state-hook denied over the doubles" $ do
             [name | (name, text) <- printed, Text.null text] `shouldBe` []
             [name | (name, text) <- printed, "wait-guard" `Text.isInfixOf` text]
                 `shouldBe` ["show", "signals", "friction"]
+            ["Kept SQLite" `Text.isInfixOf` text | ("decisions", text) <- printed]
+                `shouldBe` [True, True]
             [name | (name, text) <- printed, "SECRET" `Text.isInfixOf` text]
                 `shouldBe` []
 
@@ -208,10 +214,10 @@ printedByStore world = do
     now <- clockOf world
     log' <- maybe (fail "no run logged") pure . nonEmpty =<< logged world
     withSystemTempDirectory "state-denied" $ \dir ->
-        atStore dir (writeLogs [log'] >> storeReports now)
+        atStore dir (writeLogs [log'] >> storeReports now (NonEmpty.head log').run)
 
-storeReports :: (Log :> es) => UTCTime -> Eff es [(Text, Text)]
-storeReports now =
+storeReports :: (Log :> es) => UTCTime -> RunId -> Eff es [(Text, Text)]
+storeReports now run =
     traverse sequenceA $
         [(reportName kind, Log.report kind everything) | kind <- [minBound .. maxBound]]
             <> [("gaps", Log.gapsReport everything Nothing format) | format <- [Tsv, Json]]
@@ -220,6 +226,8 @@ storeReports now =
                    , Log.usageReport (Bounds Nothing Nothing) Nothing [minBound .. maxBound]
                    )
                , ("friction", Log.frictionReport now Nothing)
+               , ("decisions", Log.decisionsReport everything)
+               , ("decisions", Log.decisionsBlock run)
                ]
   where
     everything = Window Nothing Nothing

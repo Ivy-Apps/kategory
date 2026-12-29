@@ -43,6 +43,7 @@ module Facts.Review.View.Render (
     Fold (..),
     fitParts,
     partsText,
+    collapsed,
 ) where
 
 import Control.Arrow ((&&&))

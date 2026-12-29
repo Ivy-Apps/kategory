@@ -242,7 +242,7 @@ import Engine.Store.Effects.Impl.Migration (applicationId)
 import Engine.Store.Effects.Log (Position)
 import Engine.Store.Open (Foreign (..), OpenRefusal (..))
 import Engine.Store.Path (stateHome)
-import Engine.Store.Query (boundsAt)
+import Engine.Store.Query (DecisionsForm (..), boundsAt)
 import Facts.Feedback.Api qualified as Event (FeedbackEvent (..))
 import Facts.Gaps.Api (
     Evidence (..),
@@ -3319,6 +3319,10 @@ execute steps = \case
             Clock.now >>= \at -> Right <$> Log.usageReport (boundsAt at range) run groups
     ReportFriction since ->
         saying $ Clock.now >>= \at -> Right <$> Log.frictionReport at since
+    ReportDecisions form ->
+        saying $ case form of
+            DecisionsTable window -> Right <$> Log.decisionsReport window
+            DecisionsBlock run -> decisionsBlock run
     ReportReview pr format -> reportReview pr format
     Sql statement -> saying $ Bifunctor.first sqlRefused <$> Log.sql statement
     Listen port -> listenOn port
@@ -7836,6 +7840,15 @@ dump run =
 -- | The rows as @state dump@ prints them: one line each.
 dumpText :: [Text] -> Text
 dumpText = foldMap (<> "\n")
+
+{- | @state report decisions --run <run> --pr@. It refuses a run the store does
+not hold: a mistyped id would print "None logged." for a PR.
+-}
+decisionsBlock :: (Log :> es) => RunId -> Eff es (Either Failure Text)
+decisionsBlock run =
+    Log.exists run >>= \case
+        False -> pure (Left (noSuchRun run))
+        True -> Right <$> Log.decisionsBlock run
 
 noSuchRun :: RunId -> Failure
 noSuchRun run =

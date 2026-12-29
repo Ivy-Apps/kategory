@@ -1172,3 +1172,69 @@ SELECT
 FROM spans
 JOIN events ON events.run_id = spans.run_id AND events.seq = spans.id
 LEFT JOIN requests ON requests.span_run_id = spans.run_id AND requests.span_id = spans.id;
+CREATE VIEW v_decisions AS
+-- What agents decided without the user: one row per logged decision, ruling of a lead and answer
+-- chief gave on its own. Voided lines, answers the user gave and what the user overruled are left out.
+WITH
+  unvoided AS NOT MATERIALIZED (
+    SELECT * FROM events
+    WHERE type IN ('decision', 'ruled', 'answered', 'instructed')
+      AND NOT EXISTS (
+        SELECT 1 FROM events AS void
+        WHERE void.run_id = events.run_id AND void.type = 'voided' AND void.data ->> '$.seq' = events.seq
+      )
+  ),
+  security AS MATERIALIZED (
+    SELECT data ->> '$.qid' AS qid FROM events
+    WHERE type IN ('asked', 'retagged') AND data ->> '$.question_kind' = 'security'
+  ),
+  held AS MATERIALIZED (
+    SELECT run_id, id, origin_run_id || ':' || origin_question_id AS qid, text FROM questions
+  ),
+  logged AS (
+    SELECT run_id, seq, time, type, data, data ->> '$.qid' AS qid FROM unvoided
+    WHERE type = 'decision'
+       OR ((type = 'ruled' OR (type = 'answered'
+             AND data ->> '$.decided_by.kind' = 'proven' AND data ->> '$.by.kind' = 'user'))
+           AND NOT EXISTS (
+             SELECT 1 FROM unvoided AS said
+             WHERE said.run_id = unvoided.run_id AND said.type = 'instructed'
+               AND said.data ->> '$.about.qid' = unvoided.data ->> '$.qid'
+           ))
+  )
+SELECT
+  logged.run_id AS run_id,              -- the run
+  logged.seq AS seq,                    -- the event's seq
+  logged.time AS time,                  -- when it was logged
+  (
+    SELECT visit.step FROM step_visits AS visit
+    WHERE visit.run_id = logged.run_id AND visit.entered_at < logged.time
+    ORDER BY visit.id DESC
+    LIMIT 1
+  )
+  AS step,                              -- the step the run was in, before a move at that time. NULL: none known
+  CASE logged.type
+    WHEN 'decision' THEN coalesce(logged.data ->> '$.by.role', 'lead')
+    WHEN 'ruled' THEN 'lead'
+    WHEN 'answered' THEN 'chief'
+  END AS who,                           -- who decided: lead, chief or the worker's role
+  coalesce(logged.data ->> '$.important', 0) AS important,
+                                        -- 1: a call the user would want to see
+  logged.type <> 'decision' AND (
+    EXISTS (SELECT 1 FROM security WHERE security.qid = logged.qid)
+    OR NOT EXISTS (SELECT 1 FROM held WHERE held.run_id = logged.run_id AND held.qid = logged.qid)
+  ) AS withheld,                        -- 1: a public text may not show the words. Its question is of security
+                                        -- in some run, or missing in this one
+  (
+    SELECT held.text FROM held
+    WHERE held.run_id = logged.run_id AND held.qid = logged.qid
+    ORDER BY held.id DESC
+    LIMIT 1
+  ) AS question,                        -- the question it settles. NULL: a logged decision, or a missing question
+  CASE logged.type
+    WHEN 'decision' THEN logged.data ->> '$.words'
+    WHEN 'ruled' THEN logged.data ->> '$.answer' || ' - ' || (logged.data ->> '$.reason')
+      || '. Cost: ' || (logged.data ->> '$.cost')
+    WHEN 'answered' THEN logged.data ->> '$.answer'
+  END AS words                          -- what was decided, as written. A ruling: <answer> - <reason>. Cost: <cost>
+FROM logged;

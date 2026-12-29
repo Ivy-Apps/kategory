@@ -7,6 +7,7 @@ module Engine.Store.Query (
     reportName,
     Window (..),
     parseBound,
+    DecisionsForm (..),
     Range (..),
     Period (..),
     periodName,
@@ -55,6 +56,12 @@ reportName = \case
 and of this run, each when given.
 -}
 data Window = Window {since :: Maybe UTCTime, run :: Maybe RunId}
+    deriving stock (Eq, Show)
+
+{- | What @state report decisions@ prints: the table of this window's lines, or
+the block for the PR of this run, of its whole tree.
+-}
+data DecisionsForm = DecisionsTable Window | DecisionsBlock RunId
     deriving stock (Eq, Show)
 
 {- | A @--since@ or @--until@ time: an RFC 3339 s5.6 date-time, any offset

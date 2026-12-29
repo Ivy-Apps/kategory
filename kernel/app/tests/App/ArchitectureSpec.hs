@@ -1043,12 +1043,14 @@ inLayer = \case
         , "Shared.Stored.Trigger"
         ]
     Rows ->
-        [ "App.Friction"
+        [ "App.Decisions"
+        , "App.Friction"
         , "App.Projections"
         , "App.Store.Context"
         , "App.Store.Runs"
         , "App.Store.Spans"
         , "App.Views"
+        , "App.Views.Decisions"
         , "Engine.Store.Blob"
         , "Engine.Store.Column"
         , "Engine.Store.EventRow"

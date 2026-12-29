@@ -165,6 +165,7 @@ import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Engine.Run.Stored.Principal (ChildTask (..), Link (..), Parent (..))
 import Engine.Run.Stored.Weight (Weight (..))
 import Engine.Store.Query (
+    DecisionsForm (..),
     Group,
     Range (..),
     Report (..),
@@ -550,6 +551,8 @@ data Command
       ReportUsage Range (Maybe RunId) [Group]
     | -- | What slowed agents down, ranked by runs hit, since this time, else over 'Friction.defaultDays'.
       ReportFriction (Maybe UTCTime)
+    | -- | What agents decided without the user: every run's as a table, or one tree's as its PR's block.
+      ReportDecisions DecisionsForm
     | {- | The report of the review run started last on this PR, in this
       format; its JSON on the head given, when the run stored none.
       -}
@@ -1392,6 +1395,17 @@ commandInfo steps scope argv =
                                         )
                                 )
                             <> sub
+                                "decisions"
+                                "What agents decided without the user, important first (v_decisions); with --pr, as the block of a PR's body"
+                                ( (\window forPr -> ReportDecisions <$> (decisionsForm forPr =<< window))
+                                    <$> windowOf
+                                    <*> Optparse.switch
+                                        ( Optparse.long "pr"
+                                            <> Optparse.help
+                                                "print the tree's list for a pull request's body. Takes no value, needs --run, and not with --since"
+                                        )
+                                )
+                            <> sub
                                 "review"
                                 "A PR's latest review run: exit 0 once it finished, else 3"
                                 ( ( \pr format ->
@@ -1476,6 +1490,23 @@ commandInfo steps scope argv =
                 "<run>"
                 "only the rows of this run's tree: it and every run below it"
             )
+    decisionsForm forPr window = case (forPr, window) of
+        (False, _) -> Right (DecisionsTable window)
+        (True, Window Nothing (Just run)) -> Right (DecisionsBlock run)
+        (True, Window Nothing Nothing) ->
+            Left
+                ( blockRefused
+                    "--pr without --run"
+                    "the block is of one run and every run below it"
+                )
+        (True, Window (Just _) _) ->
+            Left
+                ( blockRefused
+                    "--pr with --since"
+                    "the block lists every decision of the run's tree"
+                )
+    blockRefused what why =
+        Failure BadInput what why (pure "state report decisions --run <run> --pr")
     usageReportOf =
         ( \since to window run by ->
             ReportUsage
@@ -3443,6 +3474,7 @@ hatchOf = \case
     ReportGaps {} -> Nothing
     ReportUsage {} -> Nothing
     ReportFriction _ -> Nothing
+    ReportDecisions _ -> Nothing
     ReportReview {} -> Nothing
     Sql {} -> Nothing
     Listen {} -> Nothing

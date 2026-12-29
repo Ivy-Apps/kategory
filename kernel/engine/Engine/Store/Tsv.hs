@@ -14,6 +14,7 @@ module Engine.Store.Tsv (
     Result (..),
     Cell (..),
     tsv,
+    terminalTsv,
     terminalLines,
 ) where
 
@@ -40,13 +41,22 @@ tsv :: Result -> Text
 tsv result =
     Text.concat (map tsvLine (map Text result.header : result.rows))
 
+-- | 'tsv' for a reader's terminal, as 'terminalLines' prints: for cells that hold text from outside.
+terminalTsv :: Result -> Text
+terminalTsv = visibly . tsv
+
 {- | Rows that share no header, for a reader's terminal: each row's line,
-'Nothing' as NULL. A control character COPY text leaves raw prints as the @\\x@
-hex of its UTF-8 bytes, which COPY reads back: text from outside, such as an
-agent's question, must not drive the terminal.
+'Nothing' as NULL, its control characters 'visibly' spelled.
 -}
 terminalLines :: [[Maybe Text]] -> Text
-terminalLines = Text.concatMap visible . Text.concat . map (tsvLine . map (maybe Null Text))
+terminalLines = visibly . Text.concat . map (tsvLine . map (maybe Null Text))
+
+{- | A control character COPY text leaves raw prints as the @\\x@ hex of its
+UTF-8 bytes, which COPY reads back: text from outside, such as an agent's
+question, must not drive the terminal.
+-}
+visibly :: Text -> Text
+visibly = Text.concatMap visible
   where
     -- A tab or LF still raw here is the line's own: 'escaped' took the cells'.
     visible c

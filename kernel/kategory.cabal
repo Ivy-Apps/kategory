@@ -248,6 +248,7 @@ library joined-app
   exposed-modules:
     App.Cli
     App.Command
+    App.Decisions
     App.Friction
     App.Friction.Window
     App.Next
@@ -272,6 +273,7 @@ library joined-app
     App.Store.Spans
     App.Upgrader.Shell
     App.Views
+    App.Views.Decisions
     Processes.Chief.Effects.Impl.Sessions
     Processes.Chief.Effects.Sessions
     Processes.Chief.Logic.Acts
@@ -1304,6 +1306,7 @@ library app-tests
     App.CategoryLawsSpec
     App.CodeSpec
     App.CommandSpec
+    App.DecisionsSpec
     App.FrictionSpec
     App.NextGoldenSpec
     App.NextSpec
@@ -1354,6 +1357,7 @@ library app-tests
     App.ShellSpec
     App.ShowSpec
     App.Store.LogSpec
+    App.Views.DecisionsSpec
 
   build-depends:
     , aeson

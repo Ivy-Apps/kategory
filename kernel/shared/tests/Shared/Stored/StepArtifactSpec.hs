@@ -28,6 +28,7 @@ import Shared.Stored.StepArtifact (
     epicOnBranch,
     newTaskId,
     nonNone,
+    oneRepo,
     parseNamesOrNone,
     shellPath,
     taskIdText,
@@ -53,6 +54,17 @@ import Test.Hspec.Hedgehog (hedgehog)
 
 spec :: Spec
 spec = describe "Shared.Stored.StepArtifact" $ do
+    describe "oneRepo"
+        $ it
+            "is the first repo when all are it in any case, and none for two or for no repo"
+        $ map
+            oneRepo
+            [ [Repo "Acme" "app", Repo "acme" "APP"]
+            , [Repo "Acme" "app", Repo "acme" "lib", Repo "Acme" "app"]
+            , []
+            ]
+            `shouldBe` [Just (Repo "Acme" "app"), Nothing, Nothing]
+
     describe "epicOnBranch" $ do
         it "reads any epic's name back off its branch, after a slash or a hyphen"
             . hedgehog

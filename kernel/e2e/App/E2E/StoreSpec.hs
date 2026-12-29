@@ -21,7 +21,7 @@ import Data.Traversable (for)
 import Database.SQLite.Simple qualified as SQLite
 import Engine.Store.Effects.Impl.Connection (busyWait)
 import Run.Testlib.Projected (projectionRows, projectionTables)
-import Run.Testlib.Store.Fixtures (rowsUnder)
+import Run.Testlib.Store.Fixtures (listItems, rowsUnder)
 import Shared.Effects.Impl.Clock (sleepIO)
 import Shared.Show (jsonText)
 import Shared.Testlib.Concurrently (allAtOnce, bothAtOnce)
@@ -456,6 +456,37 @@ spec = stateSpec $ \bin hookBin -> do
             map (take 2) (take 1 ranked) `shouldBe` [["1", "2"]]
             Text.unlines report
                 `shouldSatisfy` Text.isInfixOf "\tslowdown\tthe plan step was slow\n"
+
+        it "reports what a lead decided, and prints it as the block of its PR" $ \repo -> do
+            originNamed repo "alpha"
+            run <- startedRun bin repo
+            _ <-
+                called bin repo ["record", "decision", "Kept SQLite\nfor now", "--important"]
+            table <- called bin repo ["report", "decisions"]
+            block <-
+                called bin repo ["report", "decisions", "--run", Text.unpack run, "--pr"]
+            let cells = map (Text.splitOn "\t") table
+            [ (who, important, words')
+              | [_, _, _, _, who, important, _, _, words'] <- cells
+              ]
+                `shouldBe` [("who", "important", "words"), ("lead", "1", "Kept SQLite\\nfor now")]
+            listItems (Text.unlines block)
+                `shouldBe` ["- **IMPORTANT: Kept SQLite for now \x200B**"]
+
+        it "names the step a worker's hand-back ended beside the decision it told" $ \repo -> do
+            _ <- drive bin repo [Override "simplify_plan"]
+            _ <- pipedBack bin repo ["simplify-plan"] "READY\nDecided: kept SQLite\n"
+            here <-
+                called bin repo ["sql", "SELECT step FROM v_steps WHERE left_at IS NULL"]
+            told <- called bin repo ["sql", "SELECT who, step FROM v_decisions"]
+            (here, told)
+                `shouldBe` (["step", "generalize_plan"], ["who\tstep", "simplify-plan\tsimplify_plan"])
+
+        it "refuses the block of a run the store does not hold" $ \repo -> do
+            _ <- startedRun bin repo
+            refused <- state bin repo ["report", "decisions", "--run", "feedc0de", "--pr"]
+            (refused.code, refused.out, take 1 refused.err)
+                `shouldBe` (2, [], ["state report: run feedc0de - no such run in the run store"])
 
         it
             "reports a run's tree by --run: its gaps and its child's, each with the source the newest event names"

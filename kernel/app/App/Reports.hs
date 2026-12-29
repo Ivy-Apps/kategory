@@ -29,8 +29,12 @@ module App.Reports (
     openGaps,
     signalGroups,
     hookOnly,
+    decisions,
+    TreeDecisions (..),
+    treeDecisions,
 ) where
 
+import App.Decisions (Decided)
 import App.Friction (HookOnly, SignalGroup, newestFirst)
 import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Maybe (listToMaybe)
@@ -38,6 +42,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Store.Effects.Log (Reader (..), giveUp)
+import Engine.Store.EventRow (placingTypes)
+import Engine.Store.Projection (enumIn)
 import Engine.Store.Report (
     SpanTime (..),
     Visit (..),
@@ -51,6 +57,7 @@ import Facts.Gaps.View.Report (StoredGap)
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
 import Shared.Json (jsonText)
+import Shared.Stored.Id (RunId, runIdText)
 
 {- | The rows a report keeps: at or after this time, as the store spells
 times, and of this run's tree, the run and every run below it, each when
@@ -163,9 +170,9 @@ gaps ro window = do
         [ "SELECT json_group_array(json_object("
         , "  'runId', gaps.run_id,"
         , "  'id', gaps.id,"
-        , "  'kept', json(CASE WHEN (?1 IS NULL OR events.time >= ?1) AND "
-            <> inRun "gaps.run_id"
-            <> " THEN 'true' ELSE 'false' END),"
+        , "  'kept', "
+            <> flag ("(?1 IS NULL OR events.time >= ?1) AND " <> inRun "gaps.run_id")
+            <> ","
         , "  'repo', run_states.repo,"
         , "  'source', gaps.source,"
         , "  'kind', gaps.kind,"
@@ -414,11 +421,64 @@ hookOnly ro since before =
             ]
             [SqlText since, SqlText before]
 
-{- | Rows read back for Haskell: the statement selects one JSON array of
-them, which decodes to these. A statement or JSON the code does not match
-is a bug.
+-- | The columns of @v_decisions@, by its own time, in 'decisionOrder'.
+decisions :: (Monad n) => Reader n -> Filter -> n Result
+decisions ro window =
+    bound ro window
+        >>= fixed
+            ro
+            [ "SELECT * FROM v_decisions"
+            , "WHERE (?1 IS NULL OR time >= ?1) AND " <> inRun "run_id"
+            , "ORDER BY " <> decisionOrder
+            ]
+
+{- | What the block for the PR of a run is made of: the repository, or none, of
+every place a run of its tree ever worked at, as the logs spell it, and the
+tree's rows of 'decisions'.
 -}
-readBack :: (Monad n, FromJSON a) => Reader n -> [Text] -> [Value] -> n [a]
+data TreeDecisions = TreeDecisions {places :: [Maybe Text], rows :: [Decided]}
+    deriving stock (Eq, Show, Generic)
+    deriving anyclass (FromJSON)
+
+{- | One statement reads the places and the rows, as each statement sees a
+snapshot of its own. Read apart, a run that moved to another repo and decided
+there in between would have the row and not the place, and its words would
+print. A run that starts after the tree is read has neither.
+
+A voided move still counts as a place: the run may have worked there. A run
+whose log holds none counts as a place with no repository. The words of a
+withheld row never leave the store.
+-}
+treeDecisions :: (Monad n) => Reader n -> RunId -> n TreeDecisions
+treeDecisions ro root =
+    bound ro Filter {since = Nothing, run = Just (runIdText root)}
+        >>= readBack
+            ro
+            [ "SELECT json_object("
+            , "  'places', json(("
+            , "    SELECT json_group_array(placing.data ->> '$.repo') FROM json_each(?2) AS tree"
+            , "    LEFT JOIN events AS placing ON placing.run_id = tree.value AND placing.type IN "
+                <> enumIn placingTypes
+                <> ")),"
+            , "  'rows', json(("
+            , "    SELECT json_group_array(json_object("
+            , "      'important', " <> flag "important" <> ","
+            , "      'withheld', " <> flag "withheld" <> ","
+            , "      'words', CASE WHEN withheld THEN NULL ELSE words END)"
+            , "      ORDER BY " <> decisionOrder <> ")"
+            , "    FROM v_decisions"
+            , "    WHERE " <> inRun "run_id" <> ")))"
+            ]
+
+-- | Important first, then as they were logged. It is total, so two prints are equal.
+decisionOrder :: Text
+decisionOrder = "important DESC, time, run_id, seq"
+
+{- | A value read back for Haskell, most often a list of rows: the statement
+selects it as one JSON cell, which decodes to it. A statement or JSON the code
+does not match is a bug.
+-}
+readBack :: (Monad n, FromJSON a) => Reader n -> [Text] -> [Value] -> n a
 readBack ro statement params =
     fixed ro statement params >>= \case
         Result _ [[Text json]] ->
@@ -430,6 +490,10 @@ readBack ro statement params =
             giveUp
                 ro
                 ("a report's read-back is not one JSON cell: " <> show result)
+
+-- | A condition as a JSON @true@ or @false@, which SQLite spells 1 or 0. NULL is @false@.
+flag :: Text -> Text
+flag condition = "json(CASE WHEN " <> condition <> " THEN 'true' ELSE 'false' END)"
 
 -- | A stored time as milliseconds since the epoch, rounded.
 millis :: Text -> Text

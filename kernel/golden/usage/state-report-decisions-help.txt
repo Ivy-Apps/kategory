@@ -1,0 +1,13 @@
+Usage: state report decisions [--since <time>] [--run <run>] [--pr]
+
+  What agents decided without the user, important first (v_decisions); with
+  --pr, as the block of a PR's body
+
+Available options:
+  --since <time>           only rows at or after this RFC 3339 time, by each
+                           row's own time
+  --run <run>              only the rows of this run's tree: it and every run
+                           below it
+  --pr                     print the tree's list for a pull request's body.
+                           Takes no value, needs --run, and not with --since
+  -h,--help                Show this help text
