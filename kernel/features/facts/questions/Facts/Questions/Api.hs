@@ -37,9 +37,11 @@ module Facts.Questions.Api (
     Route (..),
     Rule (..),
     Ruling,
+    answerCommand,
     authority,
     byWeight,
     deliver,
+    forwardCommand,
     handback,
     kindName,
     otherNote,
@@ -124,7 +126,9 @@ import Facts.Questions.Logic.Evolve (evolve, evolveNeeds)
 import Facts.Questions.Logic.Route (deliver, route, sendUp)
 import Facts.Questions.Logic.Triage (pass, passOn, rule)
 import Facts.Questions.View.Lines (
+    answerCommand,
     byWeight,
+    forwardCommand,
     handback,
     otherNote,
     questionLine,

@@ -57,6 +57,7 @@ library shared
   import:          shared-properties
   hs-source-dirs:  shared
   exposed-modules:
+    Shared.Arguments
     Shared.Backoff
     Shared.Console
     Shared.Effects.Clock
@@ -73,6 +74,7 @@ library shared
     Shared.Effects.Impl.Github
     Shared.Effects.Impl.Random
     Shared.Effects.Random
+    Shared.FixLine
     Shared.Github.GraphQl
     Shared.Github.PrView
     Shared.Github.Rest

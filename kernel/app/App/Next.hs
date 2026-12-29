@@ -208,6 +208,7 @@ import Facts.Questions.Api (
     QuestionEvent (Asked, Forwarded),
     Route,
     Waits (..),
+    forwardCommand,
     kindName,
     otherNote,
     questionLine,
@@ -279,12 +280,9 @@ import Processes.Handover.Api qualified as Relay
 import Run.Catalog (AnyOutcome (..), AnyStep (..), shownEdges, stepNamed)
 import Run.Catalog qualified as Catalog
 import Run.Commands (
-    Slot (..),
     failedCommand,
     failedHandback,
-    forwardCommand,
     goneCommand,
-    slotName,
     voidCommand,
  )
 import Run.Event (Envelope (..), Event (OfEngine, OfQuestion, OfReview))
@@ -337,6 +335,7 @@ import Run.Table (
     families,
     row,
  )
+import Shared.FixLine (Slot (..), slotName)
 import Shared.Github.PrView (PrRef (..), PrView (..), prViewFields)
 import Shared.Show (firstLine)
 import Shared.Stored.FilePath (Path)

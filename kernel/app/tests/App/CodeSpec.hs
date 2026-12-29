@@ -71,7 +71,6 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Hedgehog (Gen, annotateShow, assert, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Run.Commands (slotName)
 import Run.Event (Event (OfReview))
 import Run.Fold qualified as Fold
 import Run.Lifecycle (Barred (..))
@@ -81,6 +80,7 @@ import Run.Table (Steps)
 import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.RunGen (flowGraph, g, loadSteps, runAt)
 import Shared.Console (Failure (..))
+import Shared.FixLine (slotName)
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.FilePath (Path, pathText)
 import Shared.Stored.FlowName (FlowName (ReviewFlow))

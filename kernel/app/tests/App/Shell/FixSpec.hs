@@ -25,7 +25,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
 import Engine.Store.EventRow (EventRow (..))
-import Run.Commands (Slot (..))
+import Shared.FixLine (Slot (..))
 import Shared.ShellCommand (Segment (..), segments)
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.TaskFixtures (plainTask, taskAddArgs)

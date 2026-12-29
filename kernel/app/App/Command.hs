@@ -34,7 +34,6 @@ module App.Command (
     pathWord,
     resumeInit,
     reopenInit,
-    rerunWith,
     initLineOf,
     reviewInitFix,
     untargetedReview,
@@ -182,6 +181,8 @@ import Facts.Questions.Api (
     Proposal (..),
     Question (..),
     Route (..),
+    answerCommand,
+    forwardCommand,
     kindName,
     replyWords,
  )
@@ -244,7 +245,7 @@ import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
-import Options.Applicative.Help.Pretty (fillSep, hang, pretty, vsep)
+import Options.Applicative.Help.Pretty (pretty, vsep)
 import Options.Applicative.NonEmpty (some1)
 import Paths_kategory (version)
 import Processes.Chief.Data.Stored.Event (Handle (..), claimFor)
@@ -299,17 +300,11 @@ import Processes.Hooks.Workflows.Listener (
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
 import Run.Commands (
-    Slot (..),
-    answerCommand,
-    commented,
     failedHandback,
-    forwardCommand,
     relayForm,
     relayOtherForm,
     reopenInit,
     resumeInit,
-    slot,
-    slotName,
     voidCommand,
  )
 import Run.Event (
@@ -347,6 +342,27 @@ import Run.Strictness (
  )
 import Run.Strictness qualified as Strictness
 import Run.Table (Steps, agentRoles, families, familyOf)
+import Shared.Arguments (
+    absoluteWorktree,
+    freeText,
+    labelsOption,
+    named,
+    oneLine,
+    paragraph,
+    parsedOr,
+    repoOf,
+    rerunWith,
+    runId,
+    sentence,
+    seqOf,
+    sliceIdOf,
+    sub,
+    textArgument,
+    textOption,
+    tierOf,
+    tierOption,
+    usage,
+ )
 import Shared.Console (
     Exit (..),
     Failure (..),
@@ -354,6 +370,15 @@ import Shared.Console (
     cliPrefs,
     optparseText,
     runCli,
+ )
+import Shared.FixLine (
+    Slot (..),
+    commented,
+    goOn,
+    orNext,
+    quotedWord,
+    slot,
+    slotName,
  )
 import Shared.Show (spanText, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
@@ -400,7 +425,6 @@ import Shared.Stored.Id (
     newSliceId,
     parseEventId,
     parseEventRef,
-    parseRunId,
     parseSessionId,
     runIdText,
     seamsShard,
@@ -418,7 +442,7 @@ import Shared.Stored.RequirementId qualified as Requirement (
     parseRequirementId,
     requirementIdText,
  )
-import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
+import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (
     Base,
     Branch (..),
@@ -444,7 +468,6 @@ import Shared.Stored.StepArtifact (
     parseNonBlank,
     parsePrAddress,
     parsePrUrl,
-    parseRepo,
     parseSha,
     planName,
     prUrlRule,
@@ -460,12 +483,11 @@ import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (
     OneLine,
     Verbatim,
-    parseOneLine,
     parseVerbatim,
     verbatimText,
  )
 import Shared.Stored.Text qualified as Ask (oneLineText)
-import Shared.Stored.Tier (Tier, tierChoice, tierMeaning, tierText)
+import Shared.Stored.Tier (Tier, tierChoice)
 import Shared.Stored.Words (parsePositive, tshow)
 import System.FilePath (dropTrailingPathSeparator, normalise)
 import Text.Read (readMaybe)
@@ -737,9 +759,9 @@ data Block
     deriving stock (Eq, Show, Enum, Bounded)
 
 failureText :: Text -> Failure -> Text
-failureText sub failure =
+failureText subcommand failure =
     "state "
-        <> sub
+        <> subcommand
         <> ": "
         <> failure.what
         <> " - "
@@ -773,10 +795,6 @@ pathWord :: FilePath -> Text
 pathWord path = case shellPath path of
     Just _ -> Text.pack path
     Nothing -> quotedWord (Text.pack path)
-
--- | Text as one word of a POSIX shell line: single-quoted, each quote in it escaped.
-quotedWord :: Text -> Text
-quotedWord text = "'" <> Text.replace "'" "'\\''" text <> "'"
 
 -- | The 10x lead's @state init@ line, run in the run directory its skill names.
 tenXInitFix :: Text
@@ -853,7 +871,7 @@ parseCommand steps = \case
         | (scope, local) <- unqualify event ->
             ("record",) <$> runCli (commandInfo steps scope argv) ("record" : local : rest)
     -- The grammar has no option before the subcommand but --help: a parsed argv starts with it.
-    argv@(sub : _) -> (sub,) <$> runCli (commandInfo steps mempty argv) argv
+    argv@(subcommand : _) -> (subcommand,) <$> runCli (commandInfo steps mempty argv) argv
 
 -- | @state-hook <name>@'s argv.
 parseHook :: [Text] -> Either Usage HookName
@@ -2439,18 +2457,7 @@ commandInfo steps scope argv =
     rowsFooter kinds =
         "One line per row, tab-separated, no header. The first cell is the row's kind, the rest its columns:"
             : map ("- " <>) kinds
-    -- A bullet's lines after its first hang under its text.
-    paragraph line =
-        hang
-            (if "- " `Text.isPrefixOf` line then 2 else 0)
-            (fillSep (map pretty (Text.words line)))
     anyRole = agentRoles steps <> map (.name) Role.roles
-    sub name about parser = Optparse.command name (Optparse.info parser (Optparse.progDesc about))
-    -- Its last words are free text, which may start with a dash: an option it does not take is a word.
-    freeText name about parser =
-        Optparse.command
-            name
-            (Optparse.info parser (Optparse.progDesc about <> Optparse.forwardOptions))
     raiseOption = textOption "raise" "security" "raise the question to a Security one first"
     raising = \case
         Nothing -> Right AsAsked
@@ -2797,21 +2804,6 @@ setting ::
     Either Failure (Task -> Task)
 setting parse set = maybe (Right id) (fmap set . parse)
 
-repoOf :: Text -> Either Failure Repo
-repoOf raw =
-    parsedOr
-        ("--repo " <> raw)
-        "a repo is <owner>/<name>, as gh names it"
-        (parseRepo raw)
-
--- | A worktree's path, its refusal opening with the argument as this command names it.
-absoluteWorktree :: Text -> Text -> Either Failure AbsPath
-absoluteWorktree argument raw =
-    parsedOr
-        (argument <> " " <> raw)
-        "a worktree is an absolute path, such as /work/p3-parser"
-        (absPath (Text.unpack raw))
-
 resumeArgs :: Optparse.Parser (Either Failure Command)
 resumeArgs =
     (\run reopen -> (`InitResume` reopen) <$> runId run)
@@ -3003,38 +2995,6 @@ flowOf = maybe (Right defaultFlow) flowNamed
 flowNamed :: Text -> Either Failure FlowName
 flowNamed = named "flow" (parseByName flowText)
 
-textOption :: String -> Text -> String -> Optparse.Parser Text
-textOption name value about =
-    Optparse.strOption
-        ( Optparse.long name
-            <> Optparse.metavar (Text.unpack value)
-            <> Optparse.help about
-        )
-
--- | Each @--label@ given, none to many: a repeat is one label.
-labelsOption :: Optparse.Parser (Either Failure (Set RunLabel))
-labelsOption =
-    fmap Set.fromList . traverse labelOf
-        <$> many
-            ( textOption
-                "label"
-                "<l>"
-                "a label to select it by later, as state sql reads the labels table; repeatable"
-            )
-  where
-    labelOf raw =
-        parsedOr
-            ("--label " <> raw)
-            "a label is 1 to 63 ASCII letters, digits, -, _ or ., a letter or digit at each end"
-            (parseRunLabel raw)
-
-textArgument :: Text -> Optparse.Parser Text
-textArgument value = Optparse.strArgument (Optparse.metavar (Text.unpack value))
-
--- | One or more words, joined: a shell user need not quote a sentence.
-sentence :: Text -> Optparse.Parser Text
-sentence value = Text.unwords <$> some (textArgument value)
-
 {- | Whether this @state answer@ is typed as relayed: its first argument may
 then hold the answers too. A plain one lacking its words is optparse's to refuse.
 -}
@@ -3054,59 +3014,6 @@ namesCode raw = case Waiting.leadingQuestion raw of
     Just (Waiting.TypedQId _) -> False
     Nothing -> False
 
--- | The usage failure, with @state help@ as the fix.
-usage :: Text -> Text -> Failure
-usage what why = Failure BadInput what why (pure "state help")
-
-{- | @--tier@, optional to the grammar: a missing one is 'tierOf''s
-failure with a fix per tier, where optparse's would name none.
--}
-tierOption :: Optparse.Parser (Maybe Text)
-tierOption =
-    optional
-        ( textOption
-            "tier"
-            (choices tierText)
-            "how much it matters to a fresh agent resuming the run"
-        )
-
-{- | The tier typed, else a failure whose fixes are this argv again with
-each tier, most important first: the agent picks, no tier is chosen for it.
--}
-tierOf :: [Text] -> Maybe Text -> Either Failure Tier
-tierOf argv = \case
-    Just raw -> named "tier" (parseByName tierText) raw
-    Nothing ->
-        Left
-            ( Failure
-                BadInput
-                "--tier"
-                ("a note or artifact names its tier: " <> choices tierText)
-                (fmap fix (minBound :| [succ minBound ..]))
-            )
-  where
-    fix tier = rerunWith ["--tier", tierText tier] argv `commented` tierMeaning tier
-
-{- | This argv again as one shell line, these words added right after its
-subcommand word: past a @--@ they would be text.
--}
-rerunWith :: [Text] -> [Text] -> Text
-rerunWith added argv =
-    "state " <> Text.unwords (map Artifact.shellWord (subcommand <> added <> rest))
-  where
-    (subcommand, rest) = splitAt 1 argv
-
--- | A parse's value, else the usage failure: what is wrong, and why.
-parsedOr :: Text -> Text -> Maybe a -> Either Failure a
-parsedOr what why = maybe (Left (usage what why)) Right
-
-oneLine :: Text -> Either Failure OneLine
-oneLine raw =
-    parsedOr
-        "a line break"
-        "answers, reasons and questions are one line each"
-        (parseOneLine raw)
-
 -- | A tier and its facts as @state reviewers@ takes them, refused as @review_plan.done@ refuses them.
 tieredNamed :: (Text -> Bool) -> Text -> Either Failure Tiered
 tieredNamed on raw = case tieredBy on raw of
@@ -3119,29 +3026,8 @@ tieredNamed on raw = case tieredBy on raw of
                 "only a docs-only diff is swept: drop --sweep-hit"
             )
 
-named :: Text -> (Text -> Maybe a) -> Text -> Either Failure a
-named what parse raw =
-    parsedOr
-        ("no " <> what <> " " <> raw)
-        ("see the " <> what <> "s state help lists")
-        (parse raw)
-
-runId :: Text -> Either Failure RunId
-runId = named "run id" parseRunId
-
-sliceIdOf :: Text -> Either Failure SliceId
-sliceIdOf raw = first (usage raw) (newSliceId raw)
-
 shardIdOf :: Text -> Either Failure ShardId
 shardIdOf raw = first (usage raw) (newShardId raw)
-
--- | A line's seq, as @recorded <seq>@ and the log print it.
-seqOf :: Text -> Either Failure Natural
-seqOf raw =
-    parsedOr
-        ("seq " <> raw)
-        "a seq is a line's number in the log, from 1"
-        (readMaybe (Text.unpack raw))
 
 -- | An @--until@ seq: a line's, so from 1.
 untilOf :: Text -> Either Failure Until
@@ -5105,14 +4991,6 @@ override state = "state override " <> state <> " " <> slot WhySlot
 recordPlan :: [Text] -> EventName -> Text
 recordPlan groups event =
     Text.unwords (["state record", eventText event, slot TierSlot] <> groups)
-
--- | The fix lines, or with none @state next@, saying why.
-orNext :: Text -> [Text] -> NonEmpty Text
-orNext none = fromMaybe (pure (goOn `commented` none)) . nonEmpty
-
--- | The run's own way on: the fix where the remedy is to continue or wait for a worker.
-goOn :: Text
-goOn = "state next"
 
 -- | Why a hand-back after its worker's recorded end changes nothing.
 endedAlreadyWhy :: Text

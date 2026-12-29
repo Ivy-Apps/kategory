@@ -1,12 +1,7 @@
 -- | The command lines a fix or an advice names: each form once, with a slot for what only the agent knows.
 module Run.Commands (
-    commented,
-    Slot (..),
-    slotName,
     goneCommand,
     voidCommand,
-    answerCommand,
-    forwardCommand,
     resumeInit,
     reopenInit,
     reviveForm,
@@ -17,7 +12,6 @@ module Run.Commands (
     itemFlag,
     failedHandback,
     failedCommand,
-    slot,
     questionInRun,
     relayForm,
     relayOtherForm,
@@ -26,98 +20,11 @@ module Run.Commands (
 import Data.Text (Text)
 import Data.Time (NominalDiffTime)
 import Run.Strictness (Strictness (..))
+import Shared.FixLine (Slot (..), commented, slot, slotName)
 import Shared.Show (spanText)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.QId (QId, qidText)
 import Shared.Stored.StepArtifact (shellWord)
-
--- | A fix line and when it fits, as a trailing shell comment.
-commented :: Text -> Text -> Text
-commented line condition = line <> "  # " <> condition
-
-infixl 5 `commented`
-
-{- | A value a fix line names that only the agent knows: the kernel fills
-every other one (a run, a qid, a task, a seq). Placeholders follow git's
-usage markup, lowercase words joined by dashes in angle brackets.
--}
-data Slot
-    = WhySlot
-    | AnswerSlot
-    | CostSlot
-    | BriefSlot
-    | TextSlot
-    | QuestionSlot
-    | TitleSlot
-    | -- | A new task's, slice's or epic's id, or an existing one the agent picks.
-      IdSlot
-    | BranchSlot
-    | ShaSlot
-    | PrSlot
-    | -- | The seq of a line of the run, as @state dump@ prints it.
-      SeqSlot
-    | NotesSlot
-    | -- | The requirements file in the notes dir ('App.Next.requirementsPath').
-      RequirementsSlot
-    | -- | The run's own id, as @state report --run@ takes it.
-      RunSlot
-    | OwnerSlot
-    | RepoSlot
-    | SlugSlot
-    | -- | A file the step wrote: a plan, a doc.
-      PathSlot
-    | -- | The branch a draft PR merges into.
-      BaseSlot
-    | FuelSlot
-    | TierSlot
-    | -- | A decision on a finding, as @--decide@ takes it after the @=@.
-      DecisionSlot
-    | -- | Why a concern is dropped, as @--decide@ takes it after @dropped:@.
-      DropReasonSlot
-    | -- | A failing CI check's name.
-      CheckSlot
-    | -- | A URL that is no PR's: a ticket's.
-      UrlSlot
-    | -- | A requirement's verdict, as @--verdict@ takes it after the @=@.
-      VerdictSlot
-    | -- | A state of the flow, as @state override@ names it.
-      StateSlot
-    | -- | A review lane's name, as @state show@ lists its reviewers.
-      LaneSlot
-    deriving stock (Eq, Show, Enum, Bounded)
-
--- | The slot's placeholder, @<why>@, as the reader sees it in a fix.
-slotName :: Slot -> Text
-slotName = \case
-    WhySlot -> "<why>"
-    AnswerSlot -> "<answer>"
-    CostSlot -> "<cost>"
-    BriefSlot -> "<brief>"
-    TextSlot -> "<text>"
-    QuestionSlot -> "<question>"
-    TitleSlot -> "<title>"
-    IdSlot -> "<id>"
-    BranchSlot -> "<branch>"
-    ShaSlot -> "<sha>"
-    PrSlot -> "<pr-url>"
-    SeqSlot -> "<seq>"
-    NotesSlot -> "<notes>"
-    RequirementsSlot -> "<requirements>"
-    RunSlot -> "<run>"
-    OwnerSlot -> "<owner>"
-    RepoSlot -> "<repo>"
-    SlugSlot -> "<slug>"
-    PathSlot -> "<path>"
-    BaseSlot -> "<base>"
-    FuelSlot -> "<fuel>"
-    TierSlot -> "<tier>"
-    DecisionSlot -> "<decision>"
-    DropReasonSlot -> "<drop-reason>"
-    CheckSlot -> "<check>"
-    UrlSlot -> "<url>"
-    VerdictSlot -> "<verdict>"
-    StateSlot -> "<state>"
-    LaneSlot -> "<lane>"
 
 -- | @state record gone@ for this child run, its why a slot.
 goneCommand :: Text -> Text
@@ -126,10 +33,6 @@ goneCommand child = "state record gone " <> child <> " " <> slot WhySlot
 -- | @state void@ of the line with this seq, its why a slot.
 voidCommand :: Text -> Text
 voidCommand line = "state void " <> line <> " " <> slot WhySlot
-
--- | @state answer@ to this question, the answer a slot.
-answerCommand :: QId -> Text
-answerCommand qid = "state answer " <> qidText qid <> " " <> slot AnswerSlot
 
 -- | A question and the root run it goes to, where a code alone does not tell it.
 questionInRun :: QId -> RunId -> Text
@@ -153,10 +56,6 @@ relayOtherForm question =
 
 saidWords :: Text
 saidWords = " --said \"<the user's words>\""
-
--- | @state forward@ of this question, up to whoever started the run.
-forwardCommand :: QId -> Text
-forwardCommand qid = "state forward " <> qidText qid
 
 {- | The init that takes the run over from any worktree and binds the session
 that runs it: only init's output binds (the @bind@ hook). The run goes on in
@@ -231,9 +130,3 @@ failedHandback = \case
 -- | A FAILED line, its why a slot, piped into this hand-back command.
 failedCommand :: Text -> Text
 failedCommand handback = "echo FAILED " <> slot WhySlot <> " | " <> handback
-
-{- | The slot as one argument of a fix line: double-quoted, so the value the
-agent puts in stays one word, and a bare @<why>@ is no redirection.
--}
-slot :: Slot -> Text
-slot s = "\"" <> slotName s <> "\""

@@ -146,17 +146,14 @@ import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Run.Catalog qualified as Catalog
 import Run.Commands (
-    Slot (..),
-    commented,
     failedCommand,
     goneCommand,
-    slot,
-    slotName,
  )
 import Run.Event (Event (..), tookIn)
 import Run.Role (drawnOutcomes)
 import Run.Role qualified as Role
 import Run.Strictness (Strictness (..), byHand)
+import Shared.FixLine (Slot (..), commented, slot, slotName)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (FileKind, parseUri, uriRule)
 import Shared.Stored.Artifact qualified as Artifact

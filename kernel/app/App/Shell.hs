@@ -61,7 +61,6 @@ import App.Command (
     refusalCode,
     refusedNote,
     reopenedAlready,
-    rerunWith,
     retryOf,
     reviewInitFix,
     roleFamilies,
@@ -556,7 +555,6 @@ import Run.Caller qualified as Caller
 import Run.Catalog (AnyOutcome (..), Layer (FuelLayer), outcome)
 import Run.Claim (Claim (..), latestClaim)
 import Run.Commands (
-    commented,
     failedHandback,
     relayForm,
     reopenInit,
@@ -599,6 +597,7 @@ import Run.State qualified as State
 import Run.Strictness (Hatch, Strictness (..), spawning, strictness)
 import Run.Table (Steps, familyOf, parseRoles, parseSteps)
 import Run.Wake qualified as Wake
+import Shared.Arguments (rerunWith)
 import Shared.Backoff (fractionOf)
 import Shared.Console (Exit (..), Failure (..), Usage (..), optparseText)
 import Shared.Effects.Clock (Clock)
@@ -620,6 +619,8 @@ import Shared.Effects.Impl.Git (runGitIO)
 import Shared.Effects.Impl.Github (runGhIO)
 import Shared.Effects.Impl.Random (runRandomIO)
 import Shared.Effects.Random (Random, randomBytes)
+import Shared.FixLine (commented)
+import Shared.FixLine qualified as FixLine
 import Shared.Github.GraphQl qualified as Gather (GraphQl)
 import Shared.Github.PrView (PrRef (BranchPr))
 import Shared.Github.Rest (
@@ -5007,7 +5008,7 @@ askJudged pr mergeable change =
                         , url
                         , "--judged"
                         , Artifact.shaText mergeable.commits.head
-                        , Commands.slot Commands.WhySlot
+                        , FixLine.slot FixLine.WhySlot
                         ]
                         `commented` "once you read the whole change"
                     )
@@ -6375,7 +6376,7 @@ launchedItself launch =
                 , "--worktree " <> shellWord (pathText launch.worktree)
                 , "--branch " <> shellWord (Artifact.branchText launch.branch)
                 , "--title " <> shellWord (nonBlankText launch.title)
-                , "--session " <> Commands.slot Commands.IdSlot
+                , "--session " <> FixLine.slot FixLine.IdSlot
                 ]
                 `commented` "the launched agent's session id"
             )
@@ -6799,7 +6800,7 @@ reviveRefused asking run = \case
         pure
             ( fixedBy
                 ("it stopped: " <> stopText (Event.Gave <$> stop))
-                ( reopenInit run (Commands.slot Commands.WhySlot)
+                ( reopenInit run (FixLine.slot FixLine.WhySlot)
                     `commented` "only the user reopens it: ask first"
                 )
             )
@@ -7215,7 +7216,7 @@ notChief = \case
         ofRun
             run
             ("it stopped: " <> stopText stop)
-            (pure (reopenInit run (Commands.slot Commands.WhySlot) `commented` "run alone"))
+            (pure (reopenInit run (FixLine.slot FixLine.WhySlot) `commented` "run alone"))
     Caller.RunOver run Caller.Finished -> ofRun run "it finished" (pure startOne)
     Caller.Unbound run ->
         ofRun
@@ -7240,7 +7241,7 @@ notChief = \case
     refused = Failure BadInput
     ofRun run = refused ("run " <> runIdText run)
     resumeCleared =
-        ("state init --resume " <> Commands.slot Commands.RunSlot)
+        ("state init --resume " <> FixLine.slot FixLine.RunSlot)
             `commented` ( "run alone, when this session was cleared while it led one: find its id with "
                             <> fleetRunsQuery
                         )
