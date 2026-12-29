@@ -8,8 +8,8 @@ archive, 'Row' is a row of the open list and 'Sessions' are those the inbox read
 Left out, as others use it from more than one owner. Import these from their module:
 
 * 'Ask' (ChiefAdmin, ChiefStart), 'Refusal' (ChiefAdmin, ChiefArchive,
-  ProvenAnswer), 'Check' (ChiefArchive, Pull), 'Outcome' (DeadRuns, Pull) and
-  'Verdict' (ChiefMerge, Pull)
+  ProvenAnswer), 'Check' (ChiefArchive, Pull) and 'Verdict' (ChiefMerge, Pull)
+* the 'Outcome' of DeadRuns: the one here is that of a pull request's check
 * types that share a constructor: 'Mergeable' and 'Mergeability', 'Pulls' and
   'SplitFault', 'PrState' and 'PrClaim', 'Unusable' and 'Member'
 * 'help' and 'row' of the views
@@ -208,6 +208,7 @@ module Processes.Chief.Api (
     Stage (..),
     OpenFacts (..),
     Mergeability (Conflicted),
+    Outcome (Failed, Unfinished),
     Block (..),
     Opinion (..),
     Said (..),
@@ -477,6 +478,7 @@ import Processes.Chief.Logic.Pull (
     Mergeability (Conflicted),
     OpenFacts (..),
     Opinion (..),
+    Outcome (Failed, Unfinished),
     OwnerAtWork (..),
     PullFacts (..),
     RepoFacts (..),

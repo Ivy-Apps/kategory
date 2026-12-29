@@ -31,10 +31,10 @@ import Facts.Roadmap.Testlib.Fixtures (
 import Processes.Chief.Api (
     Mergeability (Conflicted),
     OpenFacts (..),
+    Outcome (Failed, Unfinished),
     Stage (UpForMerge),
  )
 import Processes.Chief.Effects.Sessions (SessionState (..))
-import Processes.Chief.Logic.Pull (Outcome (Failed, Unfinished))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (
     approvable,
