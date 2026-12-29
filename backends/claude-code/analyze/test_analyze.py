@@ -2594,7 +2594,7 @@ class TestStateCtx:
                         "core: ~14k tok",
                         '  12  core    permission "merge when green"  ~120',
                         '  31  useful  note "ci"  ~850',
-                        "... 9 earlier: state resume",
+                        "... 9 earlier: state dump 37c18d85",
                         "archive: 168 items",
                         'state record title "<words>"',
                         "state handover --reason context --reviewed",
