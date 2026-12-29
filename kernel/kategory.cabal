@@ -1331,10 +1331,21 @@ library processes-handover-testlib
 library processes-hooks-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/hooks/testlib
-  exposed-modules: Processes.Hooks.Testlib.Doubles.Listener
+  exposed-modules:
+    Processes.Hooks.Testlib.Doubles.Listener
+    Processes.Hooks.Testlib.Fixtures
+
   build-depends:
+    , aeson
     , effectful
+    , kategory:engine
+    , kategory:facts-usage
     , kategory:processes-hooks
+    , kategory:processes-hooks-stored
+    , kategory:run-testlib
+    , kategory:shared
+    , text
+    , time
 
 library processes-poster-testlib
   import:          shared-properties, test-code
@@ -2099,9 +2110,17 @@ library processes-hooks-tests
     Processes.Hooks.Data.Derived.PortSpec
     Processes.Hooks.Effects.ListenerSpec
     Processes.Hooks.Logic.BindingSpec
+    Processes.Hooks.Logic.HandbackSpec
     Processes.Hooks.Logic.HookSpec
+    Processes.Hooks.Logic.LeadSkillSpec
     Processes.Hooks.Logic.ListenerSpec
+    Processes.Hooks.Logic.RoleSpec
+    Processes.Hooks.Logic.SessionSpec
+    Processes.Hooks.Logic.SourceSpec
+    Processes.Hooks.Logic.SpawnSpec
+    Processes.Hooks.View.EventSpec
     Processes.Hooks.View.ListenerSpec
+    Processes.Hooks.View.ReplySpec
 
   build-depends:
     , aeson
@@ -2124,6 +2143,7 @@ library processes-hooks-tests
     , kategory:processes-handover
     , kategory:processes-hooks
     , kategory:processes-hooks-stored
+    , kategory:processes-hooks-testlib
     , kategory:run
     , kategory:run-testlib
     , kategory:shared
