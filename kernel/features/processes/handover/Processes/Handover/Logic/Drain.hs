@@ -12,8 +12,9 @@ import Processes.Handover.Data.Derived.Drain (
     Mode (..),
  )
 import Processes.Handover.Data.Stored.SelfResume (SelfResume (DrainStarted))
+import Processes.Handover.Logic.Handout (handsOver)
 import Processes.Handover.Logic.Marks (draining, sinceOwnClaim)
-import Run.Event (Envelope (..), Event (HandedOver, SelfResumed))
+import Run.Event (Envelope (..), Event (SelfResumed))
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Id (SessionId)
 
@@ -31,10 +32,8 @@ modeOf session logged = case session of
     Just own -> case break (drainedBy (Just own)) (reverse (sinceOwnClaim session logged)) of
         (_, []) -> Leads
         (since, _ : _)
-            | any (handedOver . (.event)) since -> HandsOver HandedOn
+            | any handsOver since -> HandsOver HandedOn
             | otherwise -> HandsOver Drains
-  where
-    handedOver event = not (null [() | HandedOver _ <- [event]])
 
 -- | The envelope is a @drain_started@ of this session; with none, of any.
 drainedBy :: Maybe SessionId -> Envelope -> Bool

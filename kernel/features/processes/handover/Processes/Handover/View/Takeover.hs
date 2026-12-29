@@ -28,14 +28,12 @@ import Processes.Handover.View.Page (
     widest,
  )
 import Shared.Layout (Section)
-import Shared.Stored.Id (RunId, runIdText)
+import Shared.Stored.Id (RunId, renderBinding, runIdText)
 import Shared.Stored.Words (tshow)
 
 -- | What a takeover's lines around a page name.
 data Around = Around
     { run :: RunId
-    , binding :: Text
-    -- ^ The line a hook binds the caller by.
     , command :: Text
     -- ^ The shell line that prints the next page, or the real next step after the last one.
     }
@@ -77,8 +75,8 @@ nextText command = pageText [command]
 
 opening :: Around -> Natural -> [Text]
 opening around restored =
-    ["resumed " <> runIdText around.run, around.binding]
+    ["resumed " <> runIdText around.run, renderBinding around.run]
         <> ["restored " <> tshow restored <> " files" | restored > 0]
 
 closing :: Around -> [Text]
-closing around = [around.binding, around.command]
+closing around = [renderBinding around.run, around.command]

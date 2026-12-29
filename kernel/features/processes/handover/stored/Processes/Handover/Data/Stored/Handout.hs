@@ -1,5 +1,5 @@
 {- | What a takeover logs of the handover pages it hands a new session:
-@state init --resume@ and @state next@ write these. The fold takes each as a
+@state init@, @state next@ and @state await@ write these. The fold takes each as a
 no-op ("Run.Fold"), in any run state: the pages out are counted from the log's
 kept lines.
 -}

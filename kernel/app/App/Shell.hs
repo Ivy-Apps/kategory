@@ -1886,7 +1886,7 @@ sessionBound steps call model typed run = Monad.void <$> onLog start run
     started loaded = case initSession call model loaded.logged of
         Just session ->
             OfEngine (SessionStarted session)
-                : maybeToList (restartAtBind steps call.session loaded.logged loaded.state)
+                : maybeToList (restartAtBind steps call.session (keptLines loaded) loaded.state)
         Nothing -> []
     goal loaded = case (typed, goalOf loaded.state) of
         (Just text, Nothing) -> [OfNote (Instructed (Instruction GoalInstruction text Nothing) Nothing)]
@@ -7674,7 +7674,7 @@ firstPage steps found = runExceptT $ do
                     )
                 )
     restart caller loaded =
-        caller *> restartAtBind steps caller loaded.logged loaded.state
+        caller *> restartAtBind steps caller (keptLines loaded) loaded.state
     dueFrom taken =
         Handover.PageDue
             { Handover.takenAt = taken.rows
@@ -7694,7 +7694,7 @@ takeoverAt run owed = fmap (cutFrom . snd) <$> resumeInput run (Just (LogPoint o
   where
     cutFrom input =
         let at = worktreeOf input.state.start input.logged
-            around = Handover.Around run (renderBinding run) (nextAt at)
+            around = Handover.Around run (nextAt at)
          in (around, Handover.takeoverPages around (Resume.takeoverSections input))
 
 {- | What became of a due page, logged after it was printed, so a call cut off
@@ -7707,7 +7707,7 @@ handedOut run owed handout = onLog logging run
   where
     logging stamp loaded
         | Handover.due stamp.session (keptLines loaded) == Just owed =
-            Monad.void <$> loggedAll stamp loaded [(Cli, Event.HandedOut handout)]
+            loggedOnRun stamp loaded (Event.HandedOut handout)
         | otherwise = ([], Right ())
 
 -- | A page of a takeover asked for on a pipe, the first time.

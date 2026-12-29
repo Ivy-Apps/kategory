@@ -25,6 +25,7 @@ import Processes.Handover.Api (
     Drain (..),
     Takeover (..),
     childLeadTasks,
+    leaderOf,
     takeoverOf,
  )
 import Processes.Hooks.Data.Derived.Call (Agent (..), Call (..), Opened (..))
@@ -153,13 +154,13 @@ restartOf steps source state = case source of
 
 {- | What a bind by @state init@ ('initSession') records beside its session: a
 new session lost the run's agents at work, as a fresh start does. A successor
-in the session that led before lost none: they live on in that session.
+in the session that took the run over last ('leaderOf', from its kept lines),
+by a bind or with none, lost none: they live on in that session.
 -}
 restartAtBind ::
-    (Foldable t) =>
-    Steps -> Maybe SessionId -> t Envelope -> RunState -> Maybe Event
+    Steps -> Maybe SessionId -> [Envelope] -> RunState -> Maybe Event
 restartAtBind steps session logged state = do
-    guard (((.session) <$> latestClaim logged) /= session)
+    guard (leaderOf logged /= session)
     restartOf steps Startup state
 
 -- | The agents the run's lead sent that are at work: a step's workers, then the child leads of its fan-outs.

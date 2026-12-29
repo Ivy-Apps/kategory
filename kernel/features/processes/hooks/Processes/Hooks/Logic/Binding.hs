@@ -47,7 +47,6 @@ module Processes.Hooks.Logic.Binding (
     resolve,
 ) where
 
-import Data.Char (isSpace)
 import Data.List (isPrefixOf)
 import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Text (Text)
@@ -61,22 +60,14 @@ import Shared.Stored.Id (
     RunId,
     SessionId (..),
     SpanId (..),
+    parseBinding,
     parseRunId,
+    renderBinding,
     runIdText,
  )
 import Shared.Stored.Words (tshow)
 import System.FilePath ((</>))
 import Text.Read (readMaybe)
-
--- | @run <id>@: a binding's file, and the line @state init@ prints.
-renderBinding :: RunId -> Text
-renderBinding run = "run " <> runIdText run
-
--- | A line that is a whole binding, @run <id>@; any other line, one with more after the id too, is none.
-parseBinding :: Text -> Maybe RunId
-parseBinding line = case Text.stripPrefix "run " line of
-    Just raw | not (Text.any isSpace raw) -> parseRunId raw
-    _ -> Nothing
 
 -- | The binding among a text's lines: a binding's file, or a successful @state init@'s output.
 bindingIn :: Text -> Maybe RunId

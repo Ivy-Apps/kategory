@@ -65,6 +65,7 @@ module App.Testlib.World (
     tenXAtFanOut,
     tenXAtFanOutOf,
     tenXAtFanOutBy,
+    childInit,
     childRun,
     spawnedChildOf,
     childReview,
@@ -1078,6 +1079,11 @@ childRun :: IORef World -> Text -> FilePath -> Text -> IO Text
 childRun world parent dir task = do
     atWorktree world childWorktree
     startedIn world ["--notes", Text.pack dir, "--parent", parent, "--task", task]
+
+-- | The init of task @t1@'s child run in @/child@, with these flags, under this parent.
+childInit :: [Text] -> Text -> [Text]
+childInit flags parent =
+    ["init", "--notes", "/child"] <> flags <> ["--parent", parent, "--task", "t1"]
 
 {- | The child of this 10x run's task t1, recorded spawning: its run's id.
 Later calls run in the child's worktree.

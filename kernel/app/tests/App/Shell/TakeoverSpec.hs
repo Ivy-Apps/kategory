@@ -66,17 +66,14 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         page <- called world ["next"]
         take 1 page `shouldBe` ["page 2 of 3"]
 
-    it "hands the page out before it awaits a reviewer" $ \world -> do
-        _ <- onPageOne world
-        page <- called world ["await"]
-        take 1 page `shouldBe` ["page 2 of 3"]
+    it "prints the ready list of next --json while a page is due, counting none" $ \world -> do
+        run <- longRun world
+        readyList <- called world ["next", "--json"]
+        succeeds world ["init", "--resume", run]
 
-    it "counts no page of next --json" $ \world -> do
-        _ <- onPageOne world
-        before' <- handouts world
-        _ <- state world ["next", "--json"]
-        handouts world `shouldReturn` before'
-        before' `shouldContain` ["page_out"]
+        called world ["next", "--json"] `shouldReturn` readyList
+        page <- called world ["next"]
+        take 1 page `shouldBe` ["page 2 of 3"]
 
     it "loses no text of a long packet between its pages" $ \world -> do
         run <- longRun world
@@ -111,7 +108,7 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
             child <- spawnedChildOf world parent
             succeeds world longNote
             succeeds world userHandover
-            first <- called world (childInit parent)
+            first <- called world (childInit [] parent)
             take 3 first `shouldBe` ["resumed " <> child, "run " <> child, "page 1 of 3"]
             nextTwoPages world `shouldReturn` [["page 2 of 3"], ["page 3 of 3"]]
             step <- called world ["next"]
@@ -155,7 +152,7 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
             editLog world (filter (\row -> row.eventType /= ("spawned" :: Text)))
             atWorktree world childWorktree
             succeeds world userHandover
-            refused <- state world (childInit parent)
+            refused <- state world (childInit [] parent)
             (refused.code, refused.out) `shouldBe` (2, [])
             refused `complainsOf` "stopped"
             events <- loggedEventsIn world "/child"
@@ -194,7 +191,7 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
             held <- spawns
             held `shouldSatisfy` isJust
 
-            succeeds world (childInit parent)
+            succeeds world (childInit [] parent)
             step <- called world ["next"]
             spawn <- spawns
 
@@ -211,6 +208,35 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         succeeds world ["init", "--resume", run]
         loggedEvents world `gainedSince` led
             `shouldReturn` ["restarted", "taken_over", "last_page_out"]
+
+    it
+        "keeps the agents of a successor no bind names as it takes the run over again"
+        $ \world -> do
+            run <- tenXAtFanOut world
+            takenOverBy world "s1" Null run
+            exported world "STATE_SESSION" "s2"
+            succeeds world ["init", "--resume", run]
+            _ <- spawnedChildOf world run
+            atWorktree world "/work"
+            led <- loggedEvents world
+            succeeds world ["init", "--resume", run]
+            loggedEvents world `gainedSince` led
+                `shouldReturn` ["taken_over", "last_page_out"]
+
+    it
+        "restarts the agents of a successor no bind names as the bound lead takes the run back"
+        $ \world -> do
+            run <- tenXAtFanOut world
+            takenOverBy world "s1" Null run
+            exported world "STATE_SESSION" "s2"
+            succeeds world ["init", "--resume", run]
+            _ <- spawnedChildOf world run
+            atWorktree world "/work"
+            led <- loggedEvents world
+            exported world "STATE_SESSION" "s1"
+            succeeds world ["init", "--resume", run]
+            loggedEvents world `gainedSince` led
+                `shouldReturn` ["restarted", "taken_over", "last_page_out"]
 
     it "logs no takeover for a run that moves" $ \world -> do
         _ <- startedRun world
@@ -243,7 +269,6 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
   where
     pageOut = HandedOut PageOut
     plainInit = ["init", "--notes", "/notes"]
-    childInit parent = ["init", "--notes", "/child", "--parent", parent, "--task", "t1"]
 
 -- | A run whose packet takes three pages, taken over with page 1 out: its id.
 onPageOne :: IORef World -> IO Text
