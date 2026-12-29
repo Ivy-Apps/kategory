@@ -101,7 +101,7 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
    `.#checks.x86_64-linux.chief-vision` too, which fails on a glob that matches no file.
 5. A script or recipe: `nix develop -c just tech <name>` (`shell`, `python`).
 6. A harness behaviour change: `nix run .#harness-dry-run -- probe <flow> <fuel>`
-   compares the branch with main's runs, stored on this machine only; never rerun main by hand.
+   compares the branch with main's runs, on this machine only; never rerun main by hand.
 7. A kernel refactoring: `nix develop -c just same-kernel [base]` replays the local run
    store with both builds of `state` and says `same` or which case differs. By hand only.
 8. `nix develop -c just quick-check` before handing back mid-work: lint,
@@ -113,16 +113,16 @@ A short copy of `deslop/rules/architecture.yaml`, the source:
 ### Evals
 
 **Run one when you edited a step's text, the advice, or an instruction or role
-text a lead reads, and you are not certain that it helps:**
+text a lead reads, and are not certain it helps:**
 `nix run .#harness-dry-run -- --detach eval first-call`, on a clean tree.
 
-- It measures a lead's first call only, no reviewer's text (issue 304).
-- The last line is the outcome: exit 0 says only that the runs were compared.
-- Read the moved cases first. On a significant result also count both sides' `timeout` turns:
+- It measures only a lead's first call, no reviewer's text (issue 304).
+- The last line is the outcome: exit 0 only says the runs were compared.
+- Read the moved cases first. If significant, also count both sides' `timeout` turns:
   a busy machine can look like a worse harness.
-- Report every run, not only the one you like.
-- Refresh the baseline (`--save`) only from main, with the first complete run.
-- Never write a case or its answer into the prose.
+- Report every run, liked or not.
+- Refresh the baseline (`--save`) only from main's first complete run.
+- Never put a case or its answer in prose.
 - CI never runs one.
 
 ## Dependency Updates
