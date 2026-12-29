@@ -14,16 +14,26 @@ module App.Testlib.Night (
     -- * The steps' commands
     itemDrafted,
     itemStarted,
+    itemFinished,
+    chiefMerges,
     watchedUntil,
 
     -- * The world outside
     pullStands,
+    gained,
+    tookIn,
     synced,
     sessionIs,
 ) where
 
 import App.Testlib.ChiefWorld (approverSet, change, shownPr, watchedAWhile)
-import App.Testlib.ItemDrafts (drafting, runOpened, startWorld, starting)
+import App.Testlib.ItemDrafts (
+    drafting,
+    pushed,
+    runOpened,
+    startWorld,
+    starting,
+ )
 import App.Testlib.Starts (printed)
 import App.Testlib.World hiding (OpenPr)
 import Control.Exception (
@@ -33,8 +43,10 @@ import Control.Exception (
     fromException,
     tryJust,
  )
+import Control.Monad (when)
 import Data.Aeson ((.:))
 import Data.Aeson.Types (parseMaybe)
+import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import Data.List (find, partition)
 import Data.Map.Strict qualified as Map
@@ -58,14 +70,18 @@ import Processes.Chief.Testlib.LineageGen qualified as LineageGen
 import Processes.RoadmapStart.Testlib.DraftReads (acme)
 import Run.Event (Envelope (..), Event (Roadmap))
 import Shared.Github.PullRequest (PrState (..))
+import Shared.Effects.Git (DiffShape (..), Reapply (..))
 import Shared.Stored.Id (SessionId (..))
+import Shared.Stored.MergedTree (Merged (Clean), TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
     Sha,
     repoText,
     shaText,
+    urlText,
  )
+import Shared.Stored.StepArtifact qualified as Artifact (prUrl)
 import Shared.Testlib.Doubles.Git (Trees (..))
 import Shared.Testlib.Doubles.Github (
     Entry (..),
@@ -75,6 +91,7 @@ import Shared.Testlib.Doubles.Github (
 import Shared.Testlib.Doubles.Github qualified as Github (
     Commit (..),
     Pull (..),
+    Tracker (commits),
  )
 
 -- | The world each step left, or why there is none: the first step that failed.
@@ -163,6 +180,26 @@ itemStarted world options item = do
             (runOpened world session options)
     pure ()
 
+{- | The agent of this item, in this worktree, has this PR ready and its run is
+over: its session is idle.
+-}
+itemFinished :: IORef World -> ItemId -> FilePath -> Natural -> IO ()
+itemFinished world item top number = do
+    session <- sessionOf world item
+    bySession world (Text.unpack session) top $ do
+        readiedWith world (pullUrl number)
+        succeeds world ["record", "gaps.done"]
+    sessionIs world session Idle
+
+-- | Chief's merge of this PR, with any more arguments: one that lands is this commit on @main@.
+chiefMerges :: IORef World -> Natural -> [Text] -> Sha -> IO Ran
+chiefMerges world number more landed = do
+    ran <- state world (["chief", "merge", pullUrl number] <> more)
+    ran <$ when (ran.code == 0) (gained world (Branch "main") landed)
+
+pullUrl :: Natural -> Text
+pullUrl = urlText . Artifact.prUrl . PrAddress acme
+
 -- | The session of a printed start, its worktree, and the command that logs its launch.
 launchIn :: Ran -> Maybe (Text, Text, [Text])
 launchIn ran = do
@@ -186,7 +223,8 @@ launchIn ran = do
         )
 
 {- | Chief watches again until its log holds this sighting: a watch ends at its
-first print, which can come before it asks GitHub.
+first print, which can come before it asks GitHub. Chief shows the user what a
+watch says to, so the next one goes past it.
 -}
 watchedUntil :: IORef World -> (RoadmapEvent -> Bool) -> IO ()
 watchedUntil world wanted = go (5 :: Int) []
@@ -196,13 +234,32 @@ watchedUntil world wanted = go (5 :: Int) []
         case (or [wanted seen | Envelope {event = Roadmap seen} <- log'], left) of
             (True, _) -> pure ()
             (False, 0) -> fail ("no watch logged the sighting: " <> show said)
-            (False, _) -> go (left - 1) . (.out) =<< watchedAWhile world
+            (False, _) -> do
+                ran <- watchedAWhile world
+                for_ (map (snd . Text.breakOnEnd "then chief seen ") ran.out) $ \shown ->
+                    when (shown `notElem` ran.out) $ succeeds world ["chief", "seen", shown]
+                go (left - 1) ran.out
 
 -- | The PR of this number is at this stage now, to every reader of GitHub.
 pullStands :: IORef World -> Natural -> Stage -> IO ()
 pullStands world number stage = do
     change world $ \hub -> hub {pulls = Map.adjust (\pr -> pr {stage}) number hub.pulls}
     synced world
+
+-- | This branch has this new commit on top, for every reader.
+gained :: IORef World -> Branch -> Sha -> IO ()
+gained world branch new = tracking world (pushed branch new) *> synced world
+
+-- | 'gained', the new commit being the merge of this other one.
+tookIn :: IORef World -> Branch -> Sha -> Sha -> IO ()
+tookIn world branch other new =
+    tracking world (merging . pushed branch new) *> synced world
+  where
+    merging :: Tracker -> Tracker
+    merging tracker@Tracker {commits} = tracker {Github.commits = map withParent commits}
+    withParent (sha, commit)
+        | sha == new = (sha, commit {Github.parents = commit.parents <> [other]})
+        | otherwise = (sha, commit)
 
 {- | Every reader of GitHub and git sees one state. The tracker holds the
 branches, the commits and which PRs there are, a new one a draft; 'pulls' holds
@@ -226,8 +283,7 @@ synced world = modifyIORef' world $ \w ->
                 uncurry (<>) (partition (== tracker.defaultBranch) (map fst tracker.refs))
             , originTips = tracker.refs
             , mergeBases = mergeBasesOf tracker
-            , trees =
-                w.trees {ofCommits = [(sha, commit.tree) | (sha, commit) <- tracker.commits]}
+            , trees = treesOf tracker
             }
   where
     pullOf hub tracker number = \case
@@ -263,6 +319,31 @@ synced world = modifyIORef' world $ \w ->
         OpenPr -> "OPEN"
         ClosedPr -> "CLOSED"
         MergedPr -> "MERGED"
+
+{- | What git makes of each commit, were it the approved one, with @main@ taken
+in. It is never the tree of a later head: each of the night has work of its own since.
+-}
+treesOf :: Tracker -> Trees
+treesOf tracker =
+    Trees
+        { merged = [(reapply, Clean (withMain reapply)) | reapply <- grown]
+        , ofCommits = [(sha, commit.tree) | (sha, commit) <- tracker.commits]
+        , diffs =
+            [ ((shape, withMain reapply, reapply.head), text)
+            | reapply <- grown
+            , (shape, text) <- [(Patch, "+more\n"), (Stat, " more | 1 +\n")]
+            ]
+        }
+  where
+    grown =
+        [ Reapply {approved, head = later', main}
+        | Just main <- [lookup tracker.defaultBranch tracker.refs]
+        , (approved, _) <- tracker.commits
+        , (later', _) <- tracker.commits
+        , approved /= later'
+        , isWithin approved later' tracker
+        ]
+    withMain reapply = TreeId ("main in " <> shaText reapply.approved)
 
 {- | The merge base of each commit with each other and with each branch, a commit
 named by its sha: the newest commit both hold, as each comes after its parents.
