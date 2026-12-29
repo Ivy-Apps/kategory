@@ -6098,10 +6098,14 @@ foundBy atWork ((_, pr), stands) =
 
 -- | How far this PR's gates let it, given who may be at work on each approved one.
 stateBy :: [(Artifact.Url, OwnerAtWork)] -> Artifact.Url -> Gated -> PullState
-stateBy atWork url = \case
+stateBy atWork url =
+    stateUnder . fromMaybe (OnHold SessionUnreadable) $ lookup url atWork
+
+-- | How far a PR's gates let it, given who may be at work on it.
+stateUnder :: OwnerAtWork -> Gated -> PullState
+stateUnder owner = \case
     Settled known -> known
-    NeedsOwner approvable ->
-        settle approvable (fromMaybe (OnHold SessionUnreadable) (lookup url atWork))
+    NeedsOwner approvable -> settle approvable owner
 
 -- | Who may be at work on each approved PR. Its sessions are asked for only when nothing else holds it up.
 ownersAtWork ::
@@ -7496,12 +7500,10 @@ withHidden on start
              ] of
             [] -> throwError (roundRefused on ChiefStart.NoSuchPr)
             gated : _ ->
-                pure (RoadmapStart.behindConflict (seenAs (stateOf gated)) start)
+                -- Each earlier session is proven dead by now, and no live run holds the PR.
+                pure $
+                    RoadmapStart.behindConflict (seenAs (stateUnder NobodyAtWork gated)) start
   where
-    -- Each earlier session is proven dead by now, and no live run holds the PR.
-    stateOf = \case
-        Settled state -> state
-        NeedsOwner approvable -> settle approvable NobodyAtWork
     query =
         NonEmpty.head (pullsQueries start.pr.repo (NonEmpty.singleton start.pr.number))
 

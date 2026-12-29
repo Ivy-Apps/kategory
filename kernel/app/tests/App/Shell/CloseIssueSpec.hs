@@ -13,7 +13,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Processes.Chief.Data.Stored.Event (Deed (IssueClosed))
 import Shared.Github.PullRequest qualified as PrState (PrState (OpenPr))
-import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.StepArtifact (Branch (..), Repo (..), Url (..))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Github (
@@ -26,7 +25,7 @@ import Shared.Testlib.Doubles.Github (
     noTracker,
     openIssue,
  )
-import Shared.Testlib.Spelled (httpStatus)
+import Shared.Testlib.Spelled (responded)
 import Test.Hspec (Spec, before, describe, it, shouldBe)
 
 spec :: Spec
@@ -292,7 +291,7 @@ pull =
 
 -- | GitHub refuses the POST, HTTP 403.
 forbids :: Fault
-forbids = AnswersWith . Responded $ RestResponse (httpStatus 403) (headers []) "{}"
+forbids = AnswersWith (responded 403 [] "{}")
 
 entryAt :: IORef World -> Int -> IO (Maybe Entry)
 entryAt world number = Map.lookup (fromIntegral number) . (.entries) <$> trackerNow world

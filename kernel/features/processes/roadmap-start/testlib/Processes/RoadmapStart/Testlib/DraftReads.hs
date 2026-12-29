@@ -15,6 +15,7 @@ import Facts.Roadmap.Testlib.Fixtures (sha)
 import Processes.RoadmapStart.Api (shownQuery)
 import Shared.Github.GraphQl (GraphQl (..), Variable (..))
 import Shared.Github.PullRequest (PrState (..))
+import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     Repo (..),
@@ -75,7 +76,7 @@ replyFrom branch tracker =
                            ]
                     ]
             ]
-    treeJson tree = object ["oid" .= shaText tree]
+    treeJson (TreeId tree) = object ["oid" .= tree]
     pullJson (number, pull) =
         object
             [ "number" .= number
@@ -95,7 +96,7 @@ repository =
     noTracker
         { repo = acme
         , refs = [(Branch "main", root)]
-        , commits = [(root, Double.Commit sha [] "Root")]
+        , commits = [(root, Double.Commit (TreeId (shaText sha)) [] "Root")]
         }
   where
     root = Sha "1111111111111111111111111111111111111111"

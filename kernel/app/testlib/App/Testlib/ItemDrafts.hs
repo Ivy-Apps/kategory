@@ -56,11 +56,13 @@ import Facts.Roadmap.Api (
 import Facts.Roadmap.Testlib.Fixtures (lower)
 import Processes.RoadmapStart.Testlib.DraftReads (acme, repository)
 import Run.Event (Event (Roadmap))
+import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
     Sha (..),
     repoText,
+    shaText,
  )
 import Shared.Testlib.Doubles.Github (Fault, Tracker (..))
 import Shared.Testlib.Doubles.Github qualified as Github (Commit (..))
@@ -206,7 +208,12 @@ pushed branch new tracker =
     tracker
         { refs = (branch, new) : filter ((/= branch) . fst) tracker.refs
         , commits =
-            (new, Github.Commit new (toList (lookup branch tracker.refs)) "More")
+            ( new
+            , Github.Commit
+                (TreeId (shaText new))
+                (toList (lookup branch tracker.refs))
+                "More"
+            )
                 : tracker.commits
         }
 

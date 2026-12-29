@@ -20,7 +20,6 @@ import Facts.Roadmap.Testlib.Fixtures (lower)
 import Processes.Chief.Effects.Sessions (SessionState (Dead))
 import Processes.RoadmapStart.Testlib.DraftReads (acme)
 import Shared.Effects.Git (HeadAt (..), LockReason (..))
-import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -31,7 +30,7 @@ import Shared.Stored.StepArtifact (
 import Shared.Stored.StepArtifact qualified as Artifact (prUrl)
 import Shared.Testlib.Doubles.Git (Checkouts (..))
 import Shared.Testlib.Doubles.Github (Fault (..), Tracker (..))
-import Shared.Testlib.Spelled (httpStatus)
+import Shared.Testlib.Spelled (responded)
 import Test.Hspec (
     Spec,
     before,
@@ -144,9 +143,7 @@ spec = describe "state chief start item over the doubles" $ before startWorld $ 
                 before' <- made world
                 failing
                     world
-                    [ Just . AnswersWith . Responded $
-                        RestResponse (httpStatus status) (headers sent) ""
-                    ]
+                    [Just (AnswersWith (responded status sent ""))]
 
                 ran <- loggingNothing world (state world (starting "lower"))
 

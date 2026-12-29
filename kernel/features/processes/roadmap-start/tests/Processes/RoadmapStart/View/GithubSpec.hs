@@ -9,7 +9,7 @@ import Facts.Roadmap.Testlib.Fixtures (itemId, itemOf, otherSha, sha)
 import Processes.RoadmapStart.Api
 import Shared.Github.GraphQl (GraphQl (..), Variable (..))
 import Shared.Github.PullRequest (PrState (..))
-import Shared.Github.Rest (ApiPath (..), RestResponse (..), headers)
+import Shared.Github.Rest (ApiPath (..))
 import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -17,7 +17,7 @@ import Shared.Stored.StepArtifact (
     Repo (..),
     Url (..),
  )
-import Shared.Testlib.Spelled (httpStatus, text)
+import Shared.Testlib.Spelled (response, text)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 
 spec :: Spec
@@ -107,7 +107,7 @@ spec = do
                                 ]
                            )
   where
-    after post = stepAfter shown.repo post . RestResponse (httpStatus 201) (headers [])
+    after post = stepAfter shown.repo post . response 201 []
     pullRequest body =
         ( ApiPath "repos/acme/widgets/pulls"
         , object

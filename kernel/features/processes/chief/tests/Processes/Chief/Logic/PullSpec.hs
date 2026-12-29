@@ -233,11 +233,7 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
                         , mergeability = if barred then Barred ByRule else Mergeable
                         }
                 judged gate = gate (Approver approver) facts . pull . UpForMerge
-                kind = case settledBy facts free of
-                    ChangesRequested _ -> "changes"
-                    Commented _ -> "words"
-                    Red _ -> "red"
-                    _ -> "neither" :: String
+                kind = kindOf (settledBy facts free)
             cover 5 "changes" (kind == "changes")
             cover 5 "words" (kind == "words")
             cover 5 "red" (kind == "red")
@@ -310,6 +306,24 @@ spec = describe "Processes.Chief.Logic.Pull" $ do
                 let with more = settledBy facts green {said = more <> green.said}
                 with [says approver later] === Commented (at later)
                 assert (isApproved (with [says approver later, says agent (later + 1)]))
+
+-- | What such a state asks of an agent, if anything.
+kindOf :: PullState -> String
+kindOf = \case
+    ChangesRequested _ -> "changes"
+    Commented _ -> "words"
+    Red _ -> "red"
+    Merged _ -> "neither"
+    Closed -> "neither"
+    OtherBase _ -> "neither"
+    Draft -> "neither"
+    Conflicting -> "neither"
+    ChecksRunning -> "neither"
+    CheckMissing _ -> "neither"
+    Ready -> "neither"
+    Blocked _ -> "neither"
+    Held _ -> "neither"
+    Approved _ _ -> "neither"
 
 -- | Where a PR up for merge stands in this repository, with nobody at work on it.
 settledBy :: RepoFacts -> OpenFacts -> PullState

@@ -4,7 +4,6 @@ module App.Shell.RoadmapDraftSpec (spec) where
 import App.Testlib.ItemDrafts
 import App.Testlib.World
 import Data.IORef (IORef)
-import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.StepArtifact (
     Branch (..),
     urlText,
@@ -16,7 +15,7 @@ import Shared.Testlib.Doubles.Github (
     Tracker (..),
     pullsOf,
  )
-import Shared.Testlib.Spelled (httpStatus)
+import Shared.Testlib.Spelled (responded)
 import Test.Hspec (
     Spec,
     before,
@@ -86,9 +85,7 @@ spec = describe "state chief roadmap draft over the doubles" $ before draftWorld
   where
     itsUrl = urlText (Artifact.prUrl firstPull)
     oneDraft = ([lowerBranch, Branch "main"], [(1, True)])
-    throttledFor seconds =
-        Responded
-            (RestResponse (httpStatus 429) (headers [("retry-after", seconds)]) "")
+    throttledFor seconds = responded 429 [("retry-after", seconds)] ""
 
 -- | GitHub's branches, and the number of each pull request from the item's, with whether it is a draft.
 draftsNow :: IORef World -> IO ([Branch], [(Int, Bool)])

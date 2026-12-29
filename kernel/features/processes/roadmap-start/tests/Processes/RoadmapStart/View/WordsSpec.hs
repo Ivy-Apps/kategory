@@ -17,7 +17,6 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.RoadmapStart.Api
 import Shared.Github.Answer (Hint (..), NoWord (..), NotDone (..))
-import Shared.Github.Rest (RestResponse (..), headers)
 import Shared.Show (onOneLine)
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -26,7 +25,7 @@ import Shared.Stored.StepArtifact (
     shaText,
  )
 import Shared.Testlib.ArtifactGen (genSha)
-import Shared.Testlib.Spelled (epicNamed, httpStatus)
+import Shared.Testlib.Spelled (epicNamed, response)
 import System.Environment (getEnv)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldSatisfy)
 import Test.Hspec.Hedgehog (hedgehog)
@@ -116,13 +115,11 @@ spec = do
         it "names GitHub's status and its words, on one line" $
             notDoneText
                 now
-                ( Failed
-                    (RestResponse (httpStatus 404) (headers []) "{\n  \"message\": \"Not Found\"\n}")
-                )
+                (Failed (response 404 [] "{\n  \"message\": \"Not Found\"\n}"))
                 `shouldBe` "GitHub refused the write: HTTP 404: { \"message\": \"Not Found\" }"
   where
     now = UTCTime (fromGregorian 2026 12 28) 0
-    serverError fields = ServerFailed . RestResponse (httpStatus 502) (headers fields)
+    serverError fields = ServerFailed . response 502 fields
     reasons =
         [
             ( EndedEarly

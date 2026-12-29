@@ -15,7 +15,7 @@ import Shared.Effects.Github (restPost)
 import Shared.Github.Answer (classify)
 import Shared.Github.PrView (PrView (..))
 import Shared.Github.PullRequest (PrState (..))
-import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
+import Shared.Github.Rest (RestResult (..))
 import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -28,7 +28,7 @@ import Shared.Testlib.Doubles.Github (
     runGhScripted,
  )
 import Shared.Testlib.Doubles.Github qualified as Double
-import Shared.Testlib.Spelled (fromRight', httpStatus)
+import Shared.Testlib.Spelled (fromRight', responded)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -201,7 +201,7 @@ genFault =
         , (1, pure (Just (AnswersWith throttled)))
         ]
   where
-    throttled = Responded (RestResponse (httpStatus 429) (headers []) "")
+    throttled = responded 429 [] ""
 
 branch :: Branch
 branch = Branch "roadmap-lower"

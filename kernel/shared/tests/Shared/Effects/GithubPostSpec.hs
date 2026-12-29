@@ -23,9 +23,9 @@ import Shared.Github.Rest (
     ApiPath (..),
     RestResponse (..),
     RestResult (..),
-    headers,
  )
 import Shared.Stored.HttpStatus (HttpStatus (statusCode))
+import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (Branch (..), Repo (..), Sha (..), shaText)
 import Shared.Testlib.Doubles.Github (
     Commit (..),
@@ -40,7 +40,7 @@ import Shared.Testlib.Doubles.Github (
     runGhScripted,
     tipOf,
  )
-import Shared.Testlib.Spelled (httpStatus, text)
+import Shared.Testlib.Spelled (responded, text)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -64,7 +64,7 @@ spec = describe "Shared.Testlib.Doubles.Github's POSTs" $ do
 
         for_
             [ ("a tree", "tree" .= text "0000", "parents" .= [shaText root])
-            , ("a parent", "tree" .= shaText rootTree, "parents" .= [text "0000"])
+            , ("a parent", "tree" .= treeText rootTree, "parents" .= [text "0000"])
             ]
             $ \(what, tree, parents) ->
                 it ("refuses " <> what <> " GitHub does not have") $
@@ -125,7 +125,7 @@ spec = describe "Shared.Testlib.Doubles.Github's POSTs" $ do
 
         it "answers 204 with no body for a head that is in" $
             post (merging "lower" (shaText root)) widget
-                `shouldBe` (Responded (RestResponse (httpStatus 204) (headers []) ""), widget)
+                `shouldBe` (responded 204 [] "", widget)
 
         it "refuses the pair scripted to conflict" $
             refuses 409 (merging "main" "lower") torn
@@ -203,8 +203,8 @@ widget =
         , refs = [(Branch "main", root), (Branch "lower", lower)]
         , commits =
             [ (root, Commit rootTree [] "Root")
-            , (lower, Commit (Sha "a2") [root] "Lower")
-            , (loose, Commit (Sha "a3") [root] "Loose")
+            , (lower, Commit (TreeId "a2") [root] "Lower")
+            , (loose, Commit (TreeId "a3") [root] "Loose")
             ]
         }
 
@@ -212,11 +212,16 @@ widget =
 torn :: Tracker
 torn = widget {conflicts = [(Branch "main", lower)]}
 
-root, rootTree, lower, loose :: Sha
+root, lower, loose :: Sha
 root = Sha "b1"
-rootTree = Sha "a1"
 lower = Sha "b2"
 loose = Sha "b3"
+
+rootTree :: TreeId
+rootTree = TreeId "a1"
+
+treeText :: TreeId -> Text
+treeText (TreeId tree) = tree
 
 -- | The repository with this PR, number 20.
 withPull :: Pull -> Tracker
@@ -238,7 +243,7 @@ emptyCommit :: (Text, [Pair])
 emptyCommit =
     ( "git/commits"
     ,
-        [ "tree" .= shaText rootTree
+        [ "tree" .= treeText rootTree
         , "parents" .= [shaText root]
         , "message" .= text "Start the item"
         ]
@@ -263,7 +268,7 @@ merging :: Text -> Text -> (Text, [Pair])
 merging into from = ("merges", ["base" .= into, "head" .= from])
 
 badGateway :: RestResult
-badGateway = Responded (RestResponse (httpStatus 502) (headers []) "{}")
+badGateway = responded 502 [] "{}"
 
 statusOf :: RestResult -> Maybe Natural
 statusOf = \case

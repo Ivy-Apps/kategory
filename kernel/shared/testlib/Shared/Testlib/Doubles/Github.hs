@@ -53,6 +53,7 @@ import Shared.Github.GraphQl (GraphQl (..), Variable (..))
 import Shared.Github.PrView (PrRef (..), PrView (..))
 import Shared.Github.PullRequest (PrState (..))
 import Shared.Github.Rest (ApiPath (..), RestResult (..))
+import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
@@ -159,7 +160,7 @@ data Pull = Pull
     deriving stock (Eq, Show)
 
 data Commit = Commit
-    { tree :: Sha
+    { tree :: TreeId
     , parents :: [Sha]
     , message :: Text
     }
@@ -352,7 +353,7 @@ commitMade :: Value -> Tracker -> Maybe Outcome
 commitMade payload tracker = judged <$> sent payload commitOf
   where
     commitOf fields =
-        Commit . Sha
+        Commit . TreeId
             <$> fields .: "tree"
             <*> (map Sha <$> fields .:? "parents" .!= [])
             <*> fields .: "message"
@@ -430,11 +431,11 @@ branchMerged payload tracker = judged <$> sent payload mergeOf
                     refused 409 "Merge conflict"
                 let merge =
                         Commit
-                            { tree = unusedSha 'e' tracker
+                            { tree = TreeId (unusedId 'e' tracker)
                             , parents = [tip.sha, new]
                             , message = fromMaybe ("Merge " <> name <> " into " <> into) message
                             }
-                pure $ withRef base (unusedSha 'c' tracker) <$> withCommit merge tracker
+                pure $ withRef base (nextCommit tracker) <$> withCommit merge tracker
     commitNamed name =
         lookup (Branch name) tracker.refs
             <|> (Sha name <$ guard (Sha name `isCommitOf` tracker))
@@ -459,20 +460,24 @@ withCommit commit tracker =
     ( created
         [ "sha" .= shaText sha
         , "message" .= commit.message
-        , "tree" .= object ["sha" .= shaText commit.tree]
+        , "tree" .= object ["sha" .= tree]
         , "parents" .= [object ["sha" .= shaText parent] | parent <- commit.parents]
         ]
     , tracker {commits = (sha, commit) : tracker.commits}
     )
   where
-    sha = unusedSha 'c' tracker
+    sha = nextCommit tracker
+    TreeId tree = commit.tree
 
-{- | The sha of the next commit, or of its tree, by the hex digit it starts
+nextCommit :: Tracker -> Sha
+nextCommit = Sha . unusedId 'c'
+
+{- | The id of the next commit, or of its tree, by the hex digit it starts
 with: each POST makes a new one, as GitHub's commits hold their time.
 -}
-unusedSha :: Char -> Tracker -> Sha
-unusedSha kind tracker =
-    Sha . Text.cons kind . Text.justifyRight 39 '0' . tshow $ length tracker.commits
+unusedId :: Char -> Tracker -> Text
+unusedId kind tracker =
+    Text.cons kind . Text.justifyRight 39 '0' . tshow $ length tracker.commits
 
 withRef :: Branch -> Sha -> Tracker -> Tracker
 withRef branch sha tracker =

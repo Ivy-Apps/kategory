@@ -7,6 +7,7 @@ import App.Testlib.ChiefWorld (approverSet, change)
 import App.Testlib.ItemDrafts
 import App.Testlib.Starts (printed)
 import App.Testlib.World
+import App.Testlib.World qualified as World (World (..))
 import Data.Aeson (Value (Null))
 import Data.Foldable (for_)
 import Data.IORef (IORef, modifyIORef')
@@ -54,6 +55,7 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.StepArtifact qualified as Artifact (prUrl)
+import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Github (Tracker (..))
 import Test.Hspec (
     Spec,
@@ -130,6 +132,29 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
             `shouldReturn` ( onLowerPr ("run " <> run <> " has it and is not over: message its session")
                            , ["chief start revive " <> run <> "  # when its session is dead"]
                            )
+
+    it "an item whose branch is checked out in the main checkout" $ \world -> do
+        drafted world "lower" "engineer" lowerBranch
+        mainGained world
+        modifyIORef' world $ \w -> w {World.branch = Just lowerBranch}
+
+        refusedStart world (starting "lower")
+            `shouldReturn` ( onLowerPr
+                                "its head is checked out in the main checkout /work: switch that to another branch"
+                           , ["chief start item --help"]
+                           )
+
+    it "an item whose issues make the prompt too long" $ \world -> do
+        drafted world "lower" "engineer" lowerBranch
+        succeeds world $
+            ["roadmap", "change", "lower"]
+                <> foldMap (\n -> ["--issue", issue n]) [1 .. 300 :: Int]
+        mainGained world
+
+        (said, fixes) <- refusedStart world (starting "lower")
+
+        said `shouldSay` " bytes, over 12000: name fewer issues on the item"
+        fixes `shouldBe` ["state roadmap change --help"]
 
     describe "an item whose agents failed three times" $ do
         it "at the fourth start" $ \world -> do
@@ -281,6 +306,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
         , ["chief roadmap retry --help  # once what stopped it is gone"]
         )
     seeRoadmap = "state roadmap  # where each item stands"
+    issue n = "https://github.com/acme/widgets/issues/" <> tshow n
     changesAsked open = open {opinions = [wantsChanges]}
     commented open = (unapproved open) {said = [says approver 100]}
     unapproved open = open {opinions = []}
