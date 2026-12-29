@@ -435,15 +435,15 @@ duplicate a `similar:` line names with `state gap same`. Fix or close none.
 - Child PRs target the epic's branch and take the merge loop.
 - Children of a later wave branch from the epic.
 - After the last child, finish the draft final PR's body yourself with
-  `pr-description`. It lists every `Closes #n`, since issues auto-close only
+  `pr-description`. List every `Closes #n`: issues auto-close only
   on the default branch. Join the merged children's requirements files into its
   `reports/<epic>-requirements.md`. It then takes CI, the queue and
-  the merge loop like any PR: the user reviews it and approves. Red or
-  conflicting: Red epic (Failures). It is never `delivered`: it waits in review until it merges.
+  the merge loop like any PR: the user reviews and approves it. Red or
+  conflicting: Red epic (Failures). Never `delivered`: it waits in review until it merges.
   Its queue entry lists each child: PR link, what.
-  Only once its CI is green and its body done, with a fresh
-  decisions block of your own run (`pr-description`):
-  `gh pr ready <n>`, then `state epic ready <name> --pr <url>`, again for a replacement final PR; once it merges, `state epic merged <name>`.
+  Only once CI is green and its body done, with your run's
+  fresh decisions block (`pr-description`):
+  `gh pr ready <n>`, then `state epic ready <name> --pr <url>`, again for a replacement PR; once it merges, `state epic merged <name>`.
 - A parked child holds the final PR. `state ask --kind <K>` once: retry it, ship the rest as a
   partial final PR, or drop the child. A partial final PR leaves the parked
   child's issues out of `Closes`.

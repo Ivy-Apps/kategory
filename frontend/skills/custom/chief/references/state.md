@@ -74,5 +74,5 @@ for the details.
 |---|---|
 | `state report runs --run <run>` | One row: status, counts, tokens, open gaps. No goal and no plan. |
 | `state resume <run>` | All that a fresh agent needs to go on. Large: about 50 KB for a 10x. Use the query above first. |
-| `state report friction` | What slowed agents down in the last 3 days, by runs hit: refusals, errors and open gaps. |
-| `state report --help` | The other reports: steps, waits, signals, gaps, usage. |
+| `state report friction` | What slowed agents, last 3 days: signals by runs hit, then open gap clusters. |
+| `state report --help` | The other reports: decisions, steps, waits, signals, gaps, usage. |

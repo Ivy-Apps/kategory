@@ -1,6 +1,6 @@
 ---
 name: pr-description
-description: The pull request body format - the shared presentation blocks in the PR's shape, the first four open and the rest collapsed, then the extras only a PR has (proof, full acceptance criteria, follow-ups, QA). Fills the repository's own PR template or written PR format when it has one. Use when writing or editing a PR body, before `gh pr create` or `gh pr edit`.
+description: The pull request body format - the shared presentation blocks in the PR's shape, then the extras only a PR has (proof, full acceptance criteria, follow-ups, QA). Fills the repository's own PR template or written PR format if any. Use when writing or editing a PR body, before `gh pr create` or `gh pr edit`.
 ---
 
 # PR description
@@ -87,10 +87,9 @@ Leave out an extra with no content.
   Never claim proof that was not run.
 - **Acceptance criteria** - the plan's full list as it stands. It repeats the
   key ones on purpose: QA and the reviewer check the change against it.
-- **Decisions block** - never by hand. The run's lead puts in what
-  `state report decisions --run <run> --pr` prints, in place of the
-  block whose markers name that run, else after the last `<details>`, but above
-  QA's.
+- **Decisions block** - never by hand: the run's lead pastes what
+  `state report decisions --run <run> --pr` prints, in place of that
+  run's marked block, else after the last `<details>` before QA's.
 - **After merge** - steps to take once it lands.
 - **Follow-ups** - only fixes planned for later, each with its reason and its
   issue link if any. A won't-fix is a known gap.
@@ -130,12 +129,12 @@ existing one. Write the file outside the repository, so it is never committed.
 Before posting, run the check `presenting` names, then `vale-house <file>`.
 Fix each error. Judge each warning: fix it, or keep the line for a reason.
 In a rewrite, fix only the lines you changed. Verbatim text, such as a quoted
-log or the decisions block, stays as it is.
+log or the decisions block, stays as is.
 Pass the real file: vale lints a missing path as text, so a typo passes
 silently.
 
 A rewrite keeps every fact that still holds, each visual that shows something
 new, the open Follow-ups, the decisions block with its markers, an old
-`Decided without you` list, the QA block and the `Security-sensitive:` line. A
-body in an older shape is a source of facts. Its How goes into the Approach, its Out of scope into Known gaps. A
-visible `## Follow-ups` or `## QA` moves into its `<details>` block.
+`Decided without you` list, the QA block and the `Security-sensitive:` line. An
+older shape's How goes into the Approach, its Out of scope into Known gaps. A
+visible `## Follow-ups` or `## QA` moves into its `<details>`.
