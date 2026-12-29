@@ -1,0 +1,79 @@
+-- | A run of the review eval, counted from its pairs.
+module Processes.Evals.Logic.ReviewRun (
+    ReviewMeta (..),
+    reviewRun,
+    pairScore,
+    sideTrials,
+    usesOf,
+    ofSide,
+    wantedTrials,
+) where
+
+import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (Day)
+import Processes.Evals.Data.Derived.Review (
+    ReviewTrial (Lost),
+    ReviewedPair (..),
+    Sides,
+    TrialResult (..),
+    TrialUse (..),
+    sideNames,
+ )
+import Processes.Evals.Data.Derived.Run (CaseId (..), Run (..), SuiteName)
+import Processes.Evals.Data.Derived.Transcript (Session (..))
+import Processes.Evals.Logic.Counted (Meta (..))
+import Processes.Evals.Logic.ReviewGrade (
+    SideScore (..),
+    reviewGraderVersion,
+    scorePair,
+    trialsPerSide,
+ )
+import Shared.Stored.Words (tshow)
+
+-- | What a run was made from, what it ran on, and its day in UTC: a model's name can stay while the model moves.
+data ReviewMeta = ReviewMeta {madeFrom :: Meta, session :: Session, date :: Day}
+    deriving stock (Eq, Show)
+
+-- | Each side of a pair is a case of its own, @<pair>/bug@ and @<pair>/twin@.
+reviewRun :: SuiteName -> ReviewMeta -> NonEmpty ReviewedPair -> Run
+reviewRun suite meta pairs =
+    Run
+        { suite
+        , mainCommit = meta.madeFrom.mainCommit
+        , model = meta.session.model
+        , client = meta.session.client
+        , casesTree = meta.madeFrom.casesTree
+        , graderVersion = reviewGraderVersion
+        , cases = Map.fromList (foldMap sideCounts pairs)
+        , tokens = foldMap (foldMap (.tokens) . usesOf) pairs
+        }
+  where
+    sideCounts pair = toList (countsOf pair.caseId <$> sideNames <*> pairScore pair)
+    countsOf (CaseId pair) side score = (CaseId (pair <> "/" <> side), score.counts)
+
+pairScore :: ReviewedPair -> Sides SideScore
+pairScore pair = scorePair pair.answer (map snd . sideTrials <$> pair.results)
+
+-- | A side's trials by name: each one the eval asks for, lost or not, and any other that is there.
+sideTrials :: Map Text TrialResult -> [(Text, ReviewTrial)]
+sideTrials results = Map.toList (Map.map (.trial) results <> asked)
+  where
+    asked = Map.fromList [(trial, Lost) | trial <- wantedTrials]
+
+-- | The names of a side's trials in a full run.
+wantedTrials :: [Text]
+wantedTrials = map tshow [1 .. trialsPerSide]
+
+usesOf :: ReviewedPair -> [TrialUse]
+usesOf pair = foldMap (map (.use) . Map.elems) pair.results
+
+-- | The run's cases on this side alone.
+ofSide :: Text -> Run -> Run
+ofSide side run = run {cases = Map.filterWithKey (\(CaseId name) _ -> isOn name) run.cases}
+  where
+    isOn = Text.isSuffixOf ("/" <> side)

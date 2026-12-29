@@ -10,6 +10,9 @@ module Processes.Evals.Logic.ReviewGrade (
     quietNeeded,
     fullSide,
     namesBug,
+    isHit,
+    blocks,
+    isPosted,
 ) where
 
 import Control.Monad (filterM)

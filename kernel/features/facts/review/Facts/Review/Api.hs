@@ -526,6 +526,8 @@ module Facts.Review.Api (
     viewStage,
 
     -- * SafeText
+    codeFenced,
+    codeSpan,
     decisionText,
 
     -- * Workers
@@ -1111,7 +1113,7 @@ import Facts.Review.View.Render (
     verdictOf,
     viewStage,
  )
-import Facts.Review.View.SafeText (decisionText)
+import Facts.Review.View.SafeText (codeFenced, codeSpan, decisionText)
 import Facts.Review.View.Table (
     fileReviewedInsert,
     findingInsert,

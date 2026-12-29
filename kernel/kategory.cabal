@@ -955,11 +955,13 @@ library processes-evals
     Processes.Evals.Logic.ExactTest
     Processes.Evals.Logic.Grade
     Processes.Evals.Logic.ReviewGrade
+    Processes.Evals.Logic.ReviewRun
     Processes.Evals.View.Baseline
     Processes.Evals.View.CaseFile
     Processes.Evals.View.JsonObject
     Processes.Evals.View.Report
     Processes.Evals.View.ReviewCase
+    Processes.Evals.View.ReviewReport
     Processes.Evals.View.ReviewTrial
     Processes.Evals.View.RunFolder
     Processes.Evals.View.Stream
@@ -974,6 +976,7 @@ library processes-evals
     , kategory:shared
     , scientific
     , text
+    , time
 
 library processes-handbacks
   import:          shared-properties
@@ -2535,10 +2538,12 @@ library processes-evals-tests
     Processes.Evals.Logic.ExactTestSpec
     Processes.Evals.Logic.GradeSpec
     Processes.Evals.Logic.ReviewGradeSpec
+    Processes.Evals.Logic.ReviewRunSpec
     Processes.Evals.View.BaselineSpec
     Processes.Evals.View.CaseFileSpec
     Processes.Evals.View.ReportSpec
     Processes.Evals.View.ReviewCaseSpec
+    Processes.Evals.View.ReviewReportSpec
     Processes.Evals.View.ReviewTrialSpec
     Processes.Evals.View.RunFolderSpec
     Processes.Evals.View.StreamSpec
@@ -3153,6 +3158,7 @@ test-suite state-e2e
     App.E2E.Effects.SessionsSpec
     App.E2E.Effects.TempRepo
     App.E2E.Evals.HarnessEvalSpec
+    App.E2E.Evals.ReviewsSpec
     App.E2E.FlowSpec
     App.E2E.GapsReviewSpec
     App.E2E.Harness
