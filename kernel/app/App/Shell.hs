@@ -7898,11 +7898,10 @@ resumedPage named cursor = runExceptT $ do
 
 {- | The run's packet as it was after this line of its log, else after its
 last, and that line's seq ("App.Resume"), for @state resume@ and for each page
-of a takeover ('takeoverAt'). Read in one
-statement without the lock, and cut before any line is read: a line this state
-cannot read refuses the packet only when the cut keeps it. Each child run's
-notes dir is read from its first line alone, so a child's unreadable line
-refuses nothing here.
+of a takeover ('takeoverAt'). Read in one statement without the lock, and cut
+before any line is read: a line this state cannot read refuses the packet only
+when the cut keeps it. Each child run's notes dir is read from its first line
+alone, so a child's unreadable line refuses nothing here.
 -}
 resumeInput ::
     (Shell es) =>
