@@ -2091,7 +2091,7 @@ withHandbacks steps flow = do
     at <- forAll (Gen.int (Range.linear 0 (max 0 (length events - 1))))
     handbacks <-
         forAll . Gen.nonEmpty (Range.linear 1 3) $
-            (,) <$> (AgentRole <$> genText) <*> genOneLine
+            (,) . AgentRole <$> genText <*> genOneLine
     let (before, after) = splitAt at events
         heard = [OfEngine (WorkerHandedBack role line) | (role, line) <- toList handbacks]
         advised =

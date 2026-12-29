@@ -665,7 +665,9 @@ spec = describe "state over the doubles" $ do
                     fleetHeard world threeStops
                     listed <- listedStops world threeStops
 
-                    traverse_ (ranAsWritten world . snd . Text.breakOnEnd " - settled: ") (take 1 listed)
+                    traverse_
+                        (ranAsWritten world . snd . Text.breakOnEnd " - settled: ")
+                        (take 1 listed)
 
                     advised <- called world ["next"]
                     waitsIn advised `shouldBe` drop 1 listed
@@ -675,7 +677,7 @@ spec = describe "state over the doubles" $ do
 
                     ran <- researcherSaid world "BLOCKED no access"
 
-                    listed <- listedStops world [threeStops !! 0, "BLOCKED no access"]
+                    listed <- listedStops world (take 1 threeStops <> ["BLOCKED no access"])
                     waitsIn ran `shouldBe` drop 1 listed
                     ran `shouldSatisfy` (not . any ("state ask" `Text.isInfixOf`))
 
