@@ -50,7 +50,9 @@ spec = describe "an approved PR" $ before newWorld $ do
             takenOverBy world "s3" Null tenX
             traverse_ (succeeds world) (breakdownArgs [plainTask "t1" []])
             child <- childRun world tenX "/child" "t1"
-            readied world
+            -- Not 'readied': a task's child starts with its fuel set.
+            succeeds world ["override", "ready", "to", "hand", "over"]
+            succeeds world ["record", "ready.done", prUrl]
             atWorktree world "/work"
             sessionsAre world [("s2", Idle), ("s3", Idle)]
             standing world `shouldReturn` ("held", "someone is at work")
