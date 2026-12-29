@@ -88,7 +88,7 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
             $ do
                 fuel <- forAll Gen.enumBounded
                 decisions <- forAll genDecisions
-                let events = Verifier.planting fuel decisions Work.empty
+                let events = Verifier.plantingGroups fuel decisions Work.empty
                     planted = [findings | PlantGroup _ findings <- events]
                     past = concat [toList findings | LeavePastCap findings <- events]
                 assert
@@ -107,8 +107,9 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
 
         it
             "plants again only the findings no group took, numbered past the groups before"
-            $ let first = Verifier.planting Max (keeping [(Blocker, 1)]) Work.empty
-                  again = Verifier.planting Max (keeping [(Blocker, 1), (Major, 2)]) (folded first)
+            $ let first = Verifier.plantingGroups Max (keeping [(Blocker, 1)]) Work.empty
+                  again =
+                    Verifier.plantingGroups Max (keeping [(Blocker, 1), (Major, 2)]) (folded first)
                in again `shouldBe` [PlantGroup (VerifierGroup 2) (fid 2 :| [])]
 
     describe "caps" $
@@ -206,7 +207,7 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
                         let after = step op before
                             planted = folded' after (replants before after)
                          in (planted, (before, after, planted))
-                    start' = folded (Verifier.planting fuel decisions Work.empty)
+                    start' = folded (Verifier.plantingGroups fuel decisions Work.empty)
                     trace = snd (mapAccumL run start' ops)
                 cover
                     5
@@ -264,7 +265,7 @@ spec = describe "Facts.Review.Logic.Verifiers" $ do
 
 -- | One Blocker and eight Majors at Low: the ninth group is past the cap of 8.
 planting9 :: [GroupEdit]
-planting9 = Verifier.planting Low blockerAndMajors Work.empty
+planting9 = Verifier.plantingGroups Low blockerAndMajors Work.empty
 
 blockerAndMajors :: Map FindingId Decision
 blockerAndMajors = keeping ((Blocker, 1) : [(Major, n) | n <- [2 .. 9]])
@@ -274,7 +275,7 @@ threeKept :: Map FindingId Decision
 threeKept = keeping [(Blocker, 1), (Major, 2), (Minor, 3)]
 
 atThree :: VerifierWork
-atThree = folded (Verifier.planting Max threeKept Work.empty)
+atThree = folded (Verifier.plantingGroups Max threeKept Work.empty)
 
 -- | The plants again of 'threeKept' at Max as the work moved from the first to the second.
 replantingThree :: Set FindingId -> (VerifierWork, VerifierWork) -> [GroupEdit]

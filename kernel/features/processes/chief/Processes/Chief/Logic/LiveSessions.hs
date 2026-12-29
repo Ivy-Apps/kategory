@@ -1,8 +1,6 @@
 -- | The sessions a harness runs right now, as its session program told.
 module Processes.Chief.Logic.LiveSessions (
     tellOf,
-
-    -- * For task owners: import these from their home, then drop them here
 ) where
 
 import Data.List (isPrefixOf)

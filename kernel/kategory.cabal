@@ -552,7 +552,6 @@ library facts-review
     Facts.Review.Logic.Post
     Facts.Review.Logic.Roles
     Facts.Review.Logic.Seed
-    Facts.Review.Logic.Skip
     Facts.Review.Logic.TestCode
     Facts.Review.Logic.Verification
     Facts.Review.Logic.Verifiers
@@ -978,7 +977,6 @@ library processes-hooks
     Processes.Hooks.View.Listener
     Processes.Hooks.View.Recorded
     Processes.Hooks.View.Reply
-    Processes.Hooks.Workflows.Listener
     Processes.Hooks.Workflows.Slot
     Processes.Hooks.Workflows.Telling
 
@@ -1037,7 +1035,6 @@ library processes-poster
     Processes.Poster.Logic.Wait
     Processes.Poster.View.Command
     Processes.Poster.View.GitHub
-    Processes.Poster.Workflows.GitHub
     Processes.Poster.Workflows.Posting
     Processes.Poster.Workflows.Step
 

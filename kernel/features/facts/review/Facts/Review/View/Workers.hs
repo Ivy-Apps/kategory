@@ -94,7 +94,7 @@ atVerifiersLine atPlace batch missedHook role idSlot groupWord fuel verified wor
                     <> idSlot
                     <> ", pasted as printed: the spawn hook refuses any other prompt"
                , "its line "
-                    <> Verifier.briefPrefix
+                    <> Verifier.verifierBriefPrefix
                     <> " "
                     <> idSlot
                     <> " names the group SPAWN names: its spawn and hand-back move that group"
@@ -103,4 +103,4 @@ atVerifiersLine atPlace batch missedHook role idSlot groupWord fuel verified wor
     )
   where
     total = length (Work.nodesOf Verifier.verifierKind work)
-    unsettled = length (Verifier.unsettled fuel verified work)
+    unsettled = length (Verifier.unsettledGroups fuel verified work)

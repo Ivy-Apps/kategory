@@ -16,8 +16,6 @@ module Processes.Handbacks.Logic.Handback (
     touchesText,
     renderHandback,
     handoverHandback,
-
-    -- * For task owners: import these from their home, then drop them here
 ) where
 
 import Control.Applicative ((<|>))

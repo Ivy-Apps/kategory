@@ -31,12 +31,6 @@ module Facts.Review.Logic.Verifiers (
     unbriefed,
     groupText,
     parseGroup,
-
-    -- * For task owners: import these from their home, then drop them here
-    planting,
-    unsettled,
-    sendable,
-    briefPrefix,
 ) where
 
 import Control.Applicative ((<|>))
@@ -429,17 +423,3 @@ unbriefed family brief =
 -- | A group by the number 'groupText' prints: groups count from 1.
 parseGroup :: Text -> Maybe VerifierGroup
 parseGroup = fmap VerifierGroup . parsePositive
-
--- The old names below serve the callers that import this module, not the "Facts.Review.Api".
-
-planting :: Fuel -> Map FindingId Decision -> VerifierWork -> [GroupEdit]
-planting = plantingGroups
-
-unsettled :: Fuel -> Set FindingId -> VerifierWork -> [VerifierGroup]
-unsettled = unsettledGroups
-
-sendable :: Fuel -> Set FindingId -> VerifierWork -> [VerifyGroup]
-sendable = sendableGroups
-
-briefPrefix :: Text
-briefPrefix = verifierBriefPrefix

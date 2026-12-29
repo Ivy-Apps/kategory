@@ -12,8 +12,6 @@ module Processes.Handbacks.Logic.Attempt (
     settleVerdicts,
     continuing,
     cover,
-
-    -- * For task owners: import these from their home, then drop them here
     sectionsAhead,
     verifierTold,
 ) where

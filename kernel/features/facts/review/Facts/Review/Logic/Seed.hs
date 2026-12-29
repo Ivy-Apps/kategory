@@ -19,8 +19,6 @@ module Facts.Review.Logic.Seed (
     slotReads,
     plants,
     skippingTests,
-
-    -- * For task owners: import these from their home, then drop them here
 ) where
 
 import Data.Foldable (find, toList)

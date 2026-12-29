@@ -16,7 +16,6 @@ module Run.Testlib.FlowGen (
     series,
     builds,
     graphOf,
-    -- Re-export: goes with task owners.
     composes,
     redrawn,
     threeWay,

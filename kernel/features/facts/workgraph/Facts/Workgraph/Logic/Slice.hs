@@ -41,8 +41,6 @@ module Facts.Workgraph.Logic.Slice (
     revisionsIn,
     standing,
     handbackMissing,
-
-    -- * For task owners: import these from their home, then drop them here
 ) where
 
 import Control.Monad (mfilter)
