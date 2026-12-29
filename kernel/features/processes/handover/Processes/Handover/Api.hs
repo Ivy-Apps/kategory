@@ -139,7 +139,7 @@ module Processes.Handover.Api (
     Takeover (..),
     PageDue (..),
     takeoverOf,
-    leaderOf,
+    lastTaker,
     due,
     Around (..),
     takeoverPages,
@@ -192,7 +192,7 @@ import Processes.Handover.Logic.Context (
     reached,
  )
 import Processes.Handover.Logic.Drain (modeOf, paceOf, spawnMode)
-import Processes.Handover.Logic.Handout (due, leaderOf, takeoverOf)
+import Processes.Handover.Logic.Handout (due, lastTaker, takeoverOf)
 import Processes.Handover.Logic.Marks (draining, restarts)
 import Processes.Handover.Logic.Packet (
     big,

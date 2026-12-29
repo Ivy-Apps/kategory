@@ -21,8 +21,6 @@ agent binds itself by its @state init@; a worker, which never inits, is bound
 by its spawner's hook to the spawner's run.
 -}
 module Processes.Hooks.Logic.Binding (
-    renderBinding,
-    parseBinding,
     bindingIn,
     AgentId (..),
     Key (..),
@@ -62,7 +60,6 @@ import Shared.Stored.Id (
     SpanId (..),
     parseBinding,
     parseRunId,
-    renderBinding,
     runIdText,
  )
 import Shared.Stored.Words (tshow)

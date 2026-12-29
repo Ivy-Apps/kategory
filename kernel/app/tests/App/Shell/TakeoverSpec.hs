@@ -212,12 +212,7 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
     it
         "keeps the agents of a successor no bind names as it takes the run over again"
         $ \world -> do
-            run <- tenXAtFanOut world
-            takenOverBy world "s1" Null run
-            exported world "STATE_SESSION" "s2"
-            succeeds world ["init", "--resume", run]
-            _ <- spawnedChildOf world run
-            atWorktree world "/work"
+            run <- ledWithNoBind world
             led <- loggedEvents world
             succeeds world ["init", "--resume", run]
             loggedEvents world `gainedSince` led
@@ -226,12 +221,7 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
     it
         "restarts the agents of a successor no bind names as the bound lead takes the run back"
         $ \world -> do
-            run <- tenXAtFanOut world
-            takenOverBy world "s1" Null run
-            exported world "STATE_SESSION" "s2"
-            succeeds world ["init", "--resume", run]
-            _ <- spawnedChildOf world run
-            atWorktree world "/work"
+            run <- ledWithNoBind world
             led <- loggedEvents world
             exported world "STATE_SESSION" "s1"
             succeeds world ["init", "--resume", run]
@@ -275,6 +265,19 @@ onPageOne :: IORef World -> IO Text
 onPageOne world = do
     run <- longRun world
     run <$ succeeds world ["init", "--resume", run]
+
+{- | A 10x bound by session s1, then taken over by s2 with no bind, a child of
+its own at work: its id. Later calls are s2's.
+-}
+ledWithNoBind :: IORef World -> IO Text
+ledWithNoBind world = do
+    run <- tenXAtFanOut world
+    takenOverBy world "s1" Null run
+    exported world "STATE_SESSION" "s2"
+    succeeds world ["init", "--resume", run]
+    _ <- spawnedChildOf world run
+    atWorktree world "/work"
+    pure run
 
 -- | The page line of each of the next two calls.
 nextTwoPages :: IORef World -> IO [[Text]]

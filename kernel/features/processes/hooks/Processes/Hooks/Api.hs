@@ -105,7 +105,6 @@ module Processes.Hooks.Api (
     hookLines,
 
     -- * Binding
-    renderBinding,
     bindingIn,
     Slot,
     slotOf,
@@ -188,7 +187,6 @@ import Processes.Hooks.Logic.Binding (
     leadFile,
     ledFile,
     modelFile,
-    renderBinding,
     renderSpanLink,
     resolve,
     sessionDir,

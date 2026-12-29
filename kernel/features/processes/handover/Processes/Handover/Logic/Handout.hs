@@ -2,7 +2,7 @@
 module Processes.Handover.Logic.Handout (
     due,
     takeoverOf,
-    leaderOf,
+    lastTaker,
     takesOver,
     handsOver,
 ) where
@@ -31,9 +31,9 @@ before it, and a new takeover starts them again.
 -}
 takeoverOf :: [Envelope] -> Takeover
 takeoverOf logged = case break handsOver (reverse logged) of
-    (since, _ : before)
+    (since, _ : _)
         | not (any takesOver since) ->
-            NotTaken {leader = newestTaker before}
+            NotTaken {leader = lastTaker logged}
     (since, _) -> case break (handsOut TakenOver) since of
         (after, taking : _) -> pagesOf taking after
         (_, []) -> NothingDue
@@ -41,12 +41,8 @@ takeoverOf logged = case break handsOver (reverse logged) of
 {- | The session that took the run over last ('takesOver'), whether or not a
 handover followed: none when nobody did, or when that line names no session.
 -}
-leaderOf :: [Envelope] -> Maybe SessionId
-leaderOf = newestTaker . reverse
-
--- | 'leaderOf', from lines newest first.
-newestTaker :: [Envelope] -> Maybe SessionId
-newestTaker = (.session) <=< find takesOver
+lastTaker :: [Envelope] -> Maybe SessionId
+lastTaker = (.session) <=< find takesOver . reverse
 
 -- | What this takeover has left to hand out, from the lines after it, newest first.
 pagesOf :: Envelope -> [Envelope] -> Takeover
