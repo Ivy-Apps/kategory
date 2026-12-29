@@ -118,7 +118,7 @@ resumeWants steps = \case
     PromptExpansion {} -> Left Undeclared
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
-    SessionEnded {} -> Left Undeclared
+    SessionEnd {} -> Left Undeclared
 
 {- | Every spawn in a run starts a span; only the lead's is a step of its
 flow. A spawn an earlier hook denied never runs: a subagent's starts
@@ -141,7 +141,7 @@ spawnWants steps = \case
     PromptExpansion {} -> Left Undeclared
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
-    SessionEnded {} -> Left Undeclared
+    SessionEnd {} -> Left Undeclared
 
 -- | Every subagent's hand-back ends its span; a step runner's is also its run's ('trackedRole').
 handbackWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
@@ -158,7 +158,7 @@ handbackWants steps = \case
     PromptExpansion {} -> Left Undeclared
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
-    SessionEnded {} -> Left Undeclared
+    SessionEnd {} -> Left Undeclared
 
 bindWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 bindWants steps = \case
@@ -170,7 +170,7 @@ bindWants steps = \case
     PromptExpansion {} -> Left Undeclared
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
-    SessionEnded {} -> Left Undeclared
+    SessionEnd {} -> Left Undeclared
 
 routeWants :: HookEvent -> Either Undeclared (Maybe Job)
 routeWants = \case
@@ -182,7 +182,7 @@ routeWants = \case
     PromptExpansion {} -> Left Undeclared
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
-    SessionEnded {} -> Left Undeclared
+    SessionEnd {} -> Left Undeclared
 
 beginWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 beginWants steps = \case
@@ -197,7 +197,7 @@ beginWants steps = \case
     AfterTool {} -> Left Undeclared
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
-    SessionEnded {} -> Left Undeclared
+    SessionEnd {} -> Left Undeclared
 
 stopWants :: HookEvent -> Either Undeclared (Maybe Job)
 stopWants = \case
@@ -206,7 +206,7 @@ stopWants = \case
             Stops (keyOf call.agent) running response message waits requests
     AgentError call kind detail ->
         Right . Just . Ends $ Fails (keyOf call.agent) kind detail
-    SessionEnded _ reason peak -> Right . Just . Ends $ EndsSession reason peak
+    SessionEnd _ reason peak -> Right . Just . Ends $ EndsSession reason peak
     -- The id of the agent a call stopped is in its input, as @agent_hook.py@ passes it.
     AfterTool _ tool _ input _ _ -> Right $ do
         guard (tool == StopAgent)
@@ -228,7 +228,7 @@ sentWants = \case
     PromptExpansion {} -> Left Undeclared
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
-    SessionEnded {} -> Left Undeclared
+    SessionEnd {} -> Left Undeclared
 
 contextWants :: Steps -> HookEvent -> Either Undeclared (Maybe Job)
 contextWants steps = \case
@@ -242,7 +242,7 @@ contextWants steps = \case
     PromptExpansion {} -> Left Undeclared
     AgentStop {} -> Left Undeclared
     AgentError {} -> Left Undeclared
-    SessionEnded {} -> Left Undeclared
+    SessionEnd {} -> Left Undeclared
 
 -- | What only a lead asks of the run: a subagent asks nothing ('isLead').
 askedByLead :: Steps -> Maybe Agent -> Want -> Maybe Job

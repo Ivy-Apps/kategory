@@ -26,6 +26,7 @@ module Flows.Blocks.Api (
     researchers,
     review,
     reviewRun,
+    risk,
     ship,
     sliced,
 ) where
@@ -57,6 +58,7 @@ import Flows.Blocks.Logic.Block (
     researchers,
     review,
     reviewRun,
+    risk,
     ship,
     sliced,
  )

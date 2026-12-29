@@ -83,7 +83,7 @@ data Pulls
       NoRepo
     | -- | It gave no answer, and why.
       NoAnswer Text
-    | Answered (NonEmpty (Repo, Either NoPrs OpenPrs))
+    | PullsAnswered (NonEmpty (Repo, Either NoPrs OpenPrs))
 
 data Row
     = QuestionRow OpenQuestion
@@ -255,7 +255,7 @@ pullRows :: [Repo] -> [Member] -> Pulls -> [Row]
 pullRows named members = \case
     NoRepo -> [NoRepoRow]
     NoAnswer why -> [ErrorRow (GitHubFault why)]
-    Answered answers -> foldMap (uncurry ofRepo) answers
+    PullsAnswered answers -> foldMap (uncurry ofRepo) answers
   where
     ofRepo repo = \case
         Right open -> openIn repo open

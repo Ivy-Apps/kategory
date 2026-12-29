@@ -552,7 +552,7 @@ its lock, as 'chiefCloseIssue' reads it.
 -}
 chiefStartsAdmin ::
     (Clock :> es, Environment :> es, Git :> es, Log :> es, Random :> es) =>
-    ChiefAdmin.Ask -> Eff es (Either Failure Text)
+    ChiefAdmin.AdminAsk -> Eff es (Either Failure Text)
 chiefStartsAdmin ask = runErrorNoCallStack $ do
     run <- orStop =<< chiefRunHere
     session <- newSession

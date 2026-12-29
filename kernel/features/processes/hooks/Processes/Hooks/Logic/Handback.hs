@@ -179,7 +179,7 @@ stopTold = \case
     Hook.AfterTool {} -> Nothing
     Hook.AgentStart _ -> Nothing
     Hook.PromptExpansion {} -> Nothing
-    Hook.SessionEnded {} -> Nothing
+    Hook.SessionEnd {} -> Nothing
 
 -- | What is read of a hand-back's span before its run is locked.
 data HandbackSpan = HandbackSpan

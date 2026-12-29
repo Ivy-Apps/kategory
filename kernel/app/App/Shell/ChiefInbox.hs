@@ -104,7 +104,7 @@ import Processes.Chief.Logic.Lineage qualified as Lineage
 import Processes.Chief.Logic.Open qualified as Open
 import Processes.Chief.Logic.ProvenAnswer qualified as ProvenAnswer
 import Processes.Chief.View.Open qualified as OpenText (fixes, row)
-import Processes.Chief.View.RenderActs qualified as ActsText (row)
+import Processes.Chief.View.RenderActs qualified as ActsText (actRow)
 import Processes.Chief.Workflows.AtWork (leadReach, ownersAtWork)
 import Processes.Chief.Workflows.Failing (orStop)
 import Processes.Chief.Workflows.GitHub (gitHubAsked, openPulls)
@@ -275,7 +275,7 @@ chiefDid :: (Environment :> es, Log :> es) => Eff es (Either Failure Text)
 chiefDid = runErrorNoCallStack $ do
     run <- orStop =<< chiefRunHere
     logged <- orStop =<< wholeLog run
-    pure . Log.terminalLines . map ActsText.row . actsDone $ keptOf logged
+    pure . Log.terminalLines . map ActsText.actRow . actsDone $ keptOf logged
 
 {- | @state answer@ by chief: the user's words, or chief's own answer on proof,
 written into the root run that asked, then down to the child that asked it there. Every

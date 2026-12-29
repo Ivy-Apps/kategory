@@ -256,7 +256,7 @@ heldBy scope = map snd (heldAcross scope.roots)
 data PrState
     = PrOpen
     | -- | With the head it was merged at, which a worktree may still be on.
-      PrMerged Sha
+      PrMergedAt Sha
     | PrClosed
     | -- | GitHub did not say, and why.
       PrUnknown Text
@@ -448,7 +448,7 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
         Nothing -> Just (UnknownPr pr "it was not asked about")
         Just PrOpen -> Just (OpenPr pr)
         Just (PrUnknown why) -> Just (UnknownPr pr why)
-        Just (PrMerged _) -> Nothing
+        Just (PrMergedAt _) -> Nothing
         Just PrClosed -> Nothing
 
 {- | Whether the gate passes this run for the chief of this session, by what a

@@ -236,8 +236,8 @@ spec = describe "the hooks" $ do
                            ]
 
         it "ends the session, and runs no other hook at an error or a session's end" $
-            ( wants steps StopHook (SessionEnded (called Nothing) EndedByExit (Just 7))
-            , wants steps ResumeHook (SessionEnded (called Nothing) EndedByExit Nothing)
+            ( wants steps StopHook (SessionEnd (called Nothing) EndedByExit (Just 7))
+            , wants steps ResumeHook (SessionEnd (called Nothing) EndedByExit Nothing)
             , wants steps BindHook (AgentError (called Nothing) UnknownError "")
             )
                 `shouldBe` ( Right (Just (Ends (EndsSession EndedByExit (Just 7))))
@@ -489,7 +489,7 @@ oneOfEach =
     , PromptExpansion lead "qa" Nothing
     , AgentStop lead [] unreported Nothing [] noRequests
     , AgentError lead UnknownError ""
-    , SessionEnded lead EndedByExit Nothing
+    , SessionEnd lead EndedByExit Nothing
     ]
   where
     lead = called Nothing

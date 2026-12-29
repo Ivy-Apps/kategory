@@ -433,7 +433,7 @@ spec = do
 
             it "reads a session's end and why" $
                 parseHookEvent (sessionEnded "cleared")
-                    `shouldBe` Right (SessionEnded (called Nothing) EndedByClear Nothing)
+                    `shouldBe` Right (SessionEnd (called Nothing) EndedByClear Nothing)
 
             it "reads a session's end with its main agent's context peak" $
                 parseHookEvent
@@ -441,7 +441,7 @@ spec = do
                         (KeyMap.insert "context_peak_tokens" (Number 180000))
                         (sessionEnded "exited")
                     )
-                    `shouldBe` Right (SessionEnded (called Nothing) EndedByExit (Just 180000))
+                    `shouldBe` Right (SessionEnd (called Nothing) EndedByExit (Just 180000))
 
             it "refuses a session end that leaves its context peak out" $
                 parseHookEvent (without "context_peak_tokens" (sessionEnded "exited"))
@@ -816,7 +816,7 @@ answeredBy = \case
     AgentStart {} -> Nothing
     PromptExpansion {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
 
 withBool :: Text -> Bool -> LBS.ByteString -> LBS.ByteString
 withBool key value = edited (KeyMap.insert (Key.fromText key) (Bool value))
@@ -842,7 +842,7 @@ eventOf = \case
     PromptExpansion {} -> "promptExpansion"
     AgentStop {} -> "agentStop"
     AgentError {} -> "agentError"
-    SessionEnded {} -> "sessionEnded"
+    SessionEnd {} -> "sessionEnded"
 
 providerOf :: HookEvent -> Maybe Provider
 providerOf = \case
@@ -853,7 +853,7 @@ providerOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
 
 originOf :: HookEvent -> Maybe Origin
 originOf = \case
@@ -864,7 +864,7 @@ originOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
 
 earlierOf :: HookEvent -> Maybe Earlier
 earlierOf = \case
@@ -875,7 +875,7 @@ earlierOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
 
 toolOf :: HookEvent -> Maybe Tool
 toolOf = \case
@@ -886,7 +886,7 @@ toolOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
 
 sourceOf :: HookEvent -> Maybe StartSource
 sourceOf = \case
@@ -897,7 +897,7 @@ sourceOf = \case
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
     AgentError {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
 
 errorOf :: HookEvent -> Maybe ErrorKind
 errorOf = \case
@@ -908,11 +908,11 @@ errorOf = \case
     AgentStart _ -> Nothing
     PromptExpansion {} -> Nothing
     AgentStop {} -> Nothing
-    SessionEnded {} -> Nothing
+    SessionEnd {} -> Nothing
 
 reasonOf :: HookEvent -> Maybe SessionEndReason
 reasonOf = \case
-    SessionEnded _ reason _ -> Just reason
+    SessionEnd _ reason _ -> Just reason
     SessionStart _ _ -> Nothing
     BeforeTool {} -> Nothing
     AfterTool {} -> Nothing

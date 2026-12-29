@@ -1,21 +1,14 @@
 {- | The door of chief: what waits for the user, the pull requests, the agents it
 starts, revives and ends, the issues it closes, and the answers it relays.
 
-A name two of its modules share is of one of them here, if others use only that
-one: 'leadOf' and 'Revive' are those of a start, 'Ending' and 'Ended' those of an
-archive, 'Row' is a row of the open list and 'Sessions' are those the inbox reads.
+A name two of its modules share is of one of them here, the only one others use:
+'leadOf', 'Revive' and 'Ask' are those of a start, 'Ending' and 'Ended' those of an
+archive, 'Row' and 'row' are of the open list, 'Sessions' are those the inbox reads,
+'Outcome' is of a pull request, 'Verdict' of a merge and 'Refusal' of a proven answer.
 
-Left out, as others use it from more than one owner. Import these from their module:
-
-* 'Ask' (ChiefAdmin, ChiefStart), 'Refusal' (ChiefAdmin, ChiefArchive,
-  ProvenAnswer), 'Check' (ChiefArchive, Pull), 'Outcome' (DeadRuns, Pull) and
-  'Verdict' (ChiefMerge, Pull)
-* types that share a constructor: 'Mergeable' and 'Mergeability', 'Pulls' and
-  'SplitFault', 'PrState' and 'PrClaim', 'Unusable' and 'Member'
-* 'help' and 'row' of the views
-
-The effects and the workflows are left out too, as a door is pure, and the
-saved types, which have their own library.
+The effects and the workflows are left out, as a door is pure. So are 'Check',
+'Mergeability', 'SplitFault', 'Unusable' and the 'help' of each view, as no one else
+uses them.
 -}
 module Processes.Chief.Api (
     -- * Live sessions
@@ -31,11 +24,13 @@ module Processes.Chief.Api (
     answerGiven,
 
     -- * Chief admin
+    AdminAsk (..),
     parseOpening,
     startJson,
     admitted,
 
     -- * Chief archive
+    PrState (..),
     target,
     endedTarget,
     leadingSession,
@@ -68,7 +63,9 @@ module Processes.Chief.Api (
     -- * Chief merge
     Judged (..),
     Commits (..),
+    Mergeable (..),
     Refused (..),
+    Verdict (..),
     verdict,
     verdictOnceLogged,
     Going (..),
@@ -82,6 +79,7 @@ module Processes.Chief.Api (
     landed,
 
     -- * Chief start
+    Ask (..),
     Starting (..),
     Case (..),
     startingJson,
@@ -146,6 +144,7 @@ module Processes.Chief.Api (
     commentText,
 
     -- * Dead runs
+    DeadOutcome (..),
     DeadRun (named, session),
     deadRuns,
     leadsToTell,
@@ -180,12 +179,15 @@ module Processes.Chief.Api (
     -- * Lineage
     Lineage (..),
     HeldPr (..),
+    Member (..),
+    PrClaim (..),
     prKey,
     endClosedIn,
     leaderOf,
     keptLines,
 
     -- * Open
+    Pulls (..),
     reposAsked,
     openRows,
     Row (..),
@@ -194,6 +196,7 @@ module Processes.Chief.Api (
     Claim (..),
     ClaimedSource (..),
     Picked,
+    Refusal (..),
     parsePicked,
     pickedText,
     Evidence (..),
@@ -203,6 +206,7 @@ module Processes.Chief.Api (
     launchedBy,
 
     -- * Pull
+    Outcome (..),
     RepoFacts (..),
     PullFacts (..),
     Stage (..),
@@ -284,6 +288,7 @@ module Processes.Chief.Api (
     provenUsage,
 
     -- * Text of the acts shown
+    actRow,
     actsDone,
 
     -- * Text of the inbox
@@ -298,6 +303,7 @@ module Processes.Chief.Api (
 
     -- * Text of the open list
     fixes,
+    row,
 
     -- * Text of a PR
     pullStateText,
@@ -356,6 +362,24 @@ module Processes.Chief.Api (
     -- * Text of an item and a message
     itemNamed,
     messageText,
+
+    -- * Saved events
+    Act (..),
+    ActCase (..),
+    Address (..),
+    AnswerBy (..),
+    AnswerGiven (..),
+    ChiefEvent (..),
+    Deed (..),
+    Handle (..),
+    ItemKey (..),
+    Mark (..),
+    Receiver (..),
+    Recipient (..),
+    Shown (..),
+    actCase,
+    actItems,
+    markText,
 ) where
 
 import Processes.Chief.Data.Derived.LiveSessions (
@@ -364,6 +388,24 @@ import Processes.Chief.Data.Derived.LiveSessions (
     LiveSession (..),
     LiveSessions (..),
  )
+import Processes.Chief.Data.Stored.Event (
+    Act (..),
+    ActCase (..),
+    Address (..),
+    AnswerBy (..),
+    AnswerGiven (..),
+    ChiefEvent (..),
+    Deed (..),
+    Handle (..),
+    ItemKey (..),
+    Mark (..),
+    Receiver (..),
+    Recipient (..),
+    Shown (..),
+    actCase,
+    actItems,
+    markText,
+ )
 import Processes.Chief.Logic.Acts (
     answerGiven,
     isRepeat,
@@ -371,6 +413,7 @@ import Processes.Chief.Logic.Acts (
     toldByCommand,
  )
 import Processes.Chief.Logic.ChiefAdmin (
+    AdminAsk (..),
     admitted,
     parseOpening,
  )
@@ -382,6 +425,7 @@ import Processes.Chief.Logic.ChiefArchive (
     LocalWork (..),
     Lock (..),
     Place (..),
+    PrState (..),
     Scope,
     Use (..),
     closedRoots,
@@ -408,7 +452,9 @@ import Processes.Chief.Logic.ChiefMerge (
     Going (..),
     Judged (..),
     Landed (..),
+    Mergeable (..),
     Refused (..),
+    Verdict (..),
     changeFile,
     changedFrom,
     going,
@@ -420,6 +466,7 @@ import Processes.Chief.Logic.ChiefMerge (
     worktreesOf,
  )
 import Processes.Chief.Logic.ChiefStart (
+    Ask (..),
     AtPath (..),
     BranchFound (..),
     Case (..),
@@ -482,6 +529,7 @@ import Processes.Chief.Logic.CloseIssue (
     targetlessName,
  )
 import Processes.Chief.Logic.DeadRuns (
+    DeadOutcome (..),
     DeadRun (named, session),
     asJudged,
     canRevive,
@@ -516,12 +564,15 @@ import Processes.Chief.Logic.Inbox (
 import Processes.Chief.Logic.Lineage (
     HeldPr (..),
     Lineage (..),
+    Member (..),
+    PrClaim (..),
     endClosedIn,
     keptLines,
     leaderOf,
     prKey,
  )
 import Processes.Chief.Logic.Open (
+    Pulls (..),
     Row (..),
     openRows,
     reposAsked,
@@ -531,6 +582,7 @@ import Processes.Chief.Logic.ProvenAnswer (
     ClaimedSource (..),
     Evidence (..),
     Picked,
+    Refusal (..),
     Searched (..),
     launchedBy,
     parsePicked,
@@ -546,6 +598,7 @@ import Processes.Chief.Logic.Pull (
     Hold (..),
     OpenFacts (..),
     Opinion (..),
+    Outcome (..),
     OwnerAtWork (..),
     PullFacts (..),
     RepoFacts (..),
@@ -668,6 +721,7 @@ import Processes.Chief.View.MergeText (
 import Processes.Chief.View.NotChief (notChief)
 import Processes.Chief.View.Open (
     fixes,
+    row,
  )
 import Processes.Chief.View.Pull.OpenPrs (
     parseOpenPrs,
@@ -681,6 +735,7 @@ import Processes.Chief.View.Pull.Reads (
 import Processes.Chief.View.PullState (
     pullStateText,
  )
+import Processes.Chief.View.RenderActs (actRow)
 import Processes.Chief.View.StartRefusal (
     adminRefused,
     launchedItself,
