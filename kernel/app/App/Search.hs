@@ -13,6 +13,8 @@ module App.Search (
     Found (..),
     Hit (..),
     hitOf,
+    statusIn,
+    statusText,
     foundText,
 ) where
 
@@ -208,8 +210,9 @@ docs chief found =
 textsOf :: Text -> FoundRun -> [Text]
 textsOf chief FoundRun {launchTitle, texts} =
     foldMap (pure . flowWords . runFlowName . (.flow)) texts.origin
+        <> toList texts.title
         <> toList launchTitle
-        <> toList texts.goal
+        <> toList ((.text) <$> texts.goal)
         <> texts.instructions
         <> texts.answers
         <> [note.topic <> " " <> note.text | note <- texts.notes]
@@ -245,6 +248,7 @@ data Hit = Hit
 hitOf :: FoundRun -> Maybe [Envelope] -> Hit
 hitOf found logged = Hit {found, status = statusIn =<< nonEmpty =<< logged}
 
+-- | A run's status by its whole log: by its flow's graph, or else by a lenient replay. None when neither tells it.
 statusIn :: NonEmpty Envelope -> Maybe StatusCase
 statusIn logged@(first' :| _) = do
     start <- runStart first'.event
@@ -254,6 +258,9 @@ statusIn logged@(first' :| _) = do
         RunActive -> ActiveCase
         RunStopped _ -> StoppedCase
         RunFinished -> FinishedCase
+
+statusText :: Maybe StatusCase -> Text
+statusText = maybe "unknown" statusName
 
 -- | What the search prints: its window, then the hits, or what to try when there is none.
 foundText :: Query -> Found -> Text
@@ -300,13 +307,17 @@ cellsOf :: Hit -> [Text]
 cellsOf Hit {found = FoundRun {run, lastActive, launchTitle, texts}, status} =
     [ runIdText run
     , lastActive
-    , maybe "unknown" statusName status
+    , statusText status
     , orDash (repoText <$> (texts.origin >>= (.repo)))
     , orDash (flowText . runFlowName . (.flow) <$> texts.origin)
     , orDash (runIdText <$> (texts.origin >>= (.parent)))
     , orDash . find (not . Text.null) . map (clippedLine 100) $
         catMaybes
-            [launchTitle, texts.goal, urlText <$> (reviewedPr . (.flow) =<< texts.origin)]
+            [ texts.title
+            , launchTitle
+            , (.text) <$> texts.goal
+            , urlText <$> (reviewedPr . (.flow) =<< texts.origin)
+            ]
     ]
   where
     orDash = fromMaybe "-"

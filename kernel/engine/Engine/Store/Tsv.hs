@@ -19,10 +19,9 @@ module Engine.Store.Tsv (
 
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.Char (isControl)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (encodeUtf8)
+import Shared.Show (controlsEscaped)
 import Shared.Stored.Words (hexText)
 
 -- | A query's result: its column names, and its rows in order.
@@ -46,16 +45,8 @@ hex of its UTF-8 bytes, which COPY reads back: text from outside, such as an
 agent's question, must not drive the terminal.
 -}
 terminalLines :: [[Maybe Text]] -> Text
-terminalLines = Text.concatMap visible . Text.concat . map (tsvLine . map (maybe Null Text))
-  where
-    -- A tab or LF still raw here is the line's own: 'escaped' took the cells'.
-    visible c
-        | isControl c && c `notElem` ['\t', '\n'] =
-            Text.concat
-                [ "\\x" <> hexText [byte]
-                | byte <- ByteString.unpack (encodeUtf8 (Text.singleton c))
-                ]
-        | otherwise = Text.singleton c
+-- A tab or LF still raw after 'tsvLine' is the line's own: 'escaped' took the cells'.
+terminalLines = controlsEscaped . Text.concat . map (tsvLine . map (maybe Null Text))
 
 tsvLine :: [Cell] -> Text
 tsvLine cells = Text.intercalate "\t" (map cell cells) <> "\n"

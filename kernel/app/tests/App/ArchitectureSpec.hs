@@ -852,6 +852,7 @@ inLayer :: Layer -> [String]
 inLayer = \case
     Words ->
         [ "Engine.Store.Search"
+        , "Shared.Show"
         , "Shared.Stored.Words"
         ]
     Core ->
@@ -867,7 +868,6 @@ inLayer = \case
         , "Shared.Json"
         , "Shared.List"
         , "Shared.ShellCommand"
-        , "Shared.Show"
         , "Shared.Stored.FlowName"
         , "Shared.Stored.Fuel"
         ]
@@ -1067,6 +1067,7 @@ inLayer = \case
         , "App.RunTexts"
         , "App.Search"
         , "App.Store.Log"
+        , "App.Summary"
         ]
     Protocol ->
         [ "App.Next"

@@ -276,6 +276,7 @@ library app
     App.Store.Log
     App.Store.Runs
     App.Store.Spans
+    App.Summary
     App.Upgrader.Shell
     App.Upgrader.Tools
     App.Views
@@ -1486,6 +1487,7 @@ library app-tests
     App.Store.ChiefQueriesSpec
     App.Store.LogSpec
     App.Store.UsageSpec
+    App.SummarySpec
     App.Upgrader.ToolsSpec
 
   build-depends:
