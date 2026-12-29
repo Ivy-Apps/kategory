@@ -857,6 +857,7 @@ inLayer = \case
         , "Engine.Graph.Ty"
         , "Engine.Store.Path"
         , "Shared.Json"
+        , "Shared.Layout"
         , "Shared.List"
         , "Shared.ShellCommand"
         , "Shared.Show"

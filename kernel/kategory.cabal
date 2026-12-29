@@ -77,6 +77,7 @@ library shared
     Shared.Github.PrView
     Shared.Github.Rest
     Shared.Json
+    Shared.Layout
     Shared.List
     Shared.ShellCommand
     Shared.Show
@@ -829,6 +830,7 @@ library processes-handover
     Processes.Handover.Logic.Title
     Processes.Handover.View.Context
     Processes.Handover.View.Drain
+    Processes.Handover.View.Packet
     Processes.Handover.View.Relay
 
   build-depends:

@@ -7,7 +7,8 @@ and the log cut at @--until k@ prints the packet as it was after line @k@.
 
 Each kernel fact is one function of the 'Input', in the order 'kernelFacts'
 lists: a new one is one more entry there. The items and their costs are
-"Processes.Handover.View.Packet"'s index.
+"Processes.Handover.Logic.Packet"'s index, and
+"Processes.Handover.View.Packet" prints them.
 -}
 module App.Resume (
     Input (..),
@@ -15,7 +16,6 @@ module App.Resume (
     ContextCall (..),
     contextCalls,
     contextObserved,
-    itemLoad,
     keptOf,
     loadedItems,
     packet,
@@ -41,19 +41,17 @@ import App.Show (
     laterWords,
     pendingLines,
     replacedNote,
-    section,
  )
 import Data.Containers.ListUtils (nubOrd, nubOrdOn)
 import Data.Foldable (toList)
-import Data.List (find, sortOn, transpose)
-import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.List (find, sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Text.Encoding (decodeUtf8Lenient)
 import Engine.Graph.Flow (roleText)
 import Engine.Graph.Step (SomeOutcome (..), stateNameText)
 import Engine.Plan.Work (
@@ -64,7 +62,7 @@ import Engine.Plan.Work (
     latest,
  )
 import Engine.Plan.Work qualified as Work
-import Engine.Run.Codec (handoverReasonText, stopToken, tokenWordName)
+import Engine.Run.Codec (stopToken, tokenWordName)
 import Engine.Run.Stored.Child (
     Child (..),
     Said (..),
@@ -111,21 +109,16 @@ import Facts.Workgraph.Logic.Epic (Epic (..))
 import Numeric.Natural (Natural)
 import Processes.Handover.Api (
     Cost (..),
-    Digest (..),
-    Freshness (..),
     Item (..),
     ItemRef (..),
-    Note (..),
-    Span (..),
-    big,
-    bigCutoff,
-    coreBudget,
+    archiveTier,
+    coreTier,
     coreTokens,
-    costTokens,
-    digestLabel,
+    handover,
+    itemLoad,
     itemSeq,
-    overBudget,
-    tokensText,
+    loadingRule,
+    usefulTier,
  )
 import Processes.Handover.Api qualified as Packet
 import Processes.Handover.Data.Stored.Handover (Handover (..))
@@ -159,6 +152,7 @@ import Run.State (
     unarchived,
  )
 import Run.Table (Steps)
+import Shared.Layout (block, capped, section, table)
 import Shared.List (lastMaybe)
 import Shared.Show (jsonText, quoted, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
@@ -170,7 +164,6 @@ import Shared.Stored.Artifact (
     fileKindText,
     snapshotted,
     uriText,
-    urlKindText,
  )
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (Fleet), flowText)
@@ -199,9 +192,8 @@ import Shared.Stored.StepArtifact (
     urlText,
  )
 import Shared.Stored.Text (Verbatim, oneLineText, verbatimText)
-import Shared.Stored.Tier (Tier (..), tierFlag, tierPriority, tierText)
+import Shared.Stored.Tier (Tier (..), tierFlag)
 import Shared.Stored.Words (timeText, tshow)
-import System.FilePath (takeFileName)
 
 {- | A run's log as the packet reads it. The shell cuts the log at
 @--until@ before it replays it, so this one log feeds every section.
@@ -320,7 +312,7 @@ loadedItems steps run items called =
     isLoaded ref = case called of
         CalledRead path -> path `elem` [file.ref.path | FileItem _ file <- [ref]]
         CalledShell command ->
-            let (queries, shown) = loads (itemLoad run ref)
+            let (queries, shown) = loads (itemLoad pathWord run ref)
                 (calledQueries, calledShown) = loads command
              in any (`elem` calledQueries) queries || any (`elem` calledShown) shown
         CalledTool _ -> False
@@ -433,13 +425,14 @@ taken, so the leaving agent retiers what its successor would load.
 -}
 tieredIndex :: Input -> [Text]
 tieredIndex input =
-    coreTier input items (factsOf input) (factsTokens input)
-        <> usefulTier input items
-        <> archiveTier input items
+    coreTier pathWord run input.bodies items (factsOf input) (factsTokens input)
+        <> usefulTier pathWord run items
+        <> archiveTier run (length input.logged) input.logBytes items
   where
+    run = input.state.run
     items = itemsOf input
 
--- | The run's items, tiered ("Processes.Handover.View.Packet").
+-- | The run's items, tiered ("Processes.Handover.Logic.Packet").
 itemsOf :: Input -> [Item]
 itemsOf input = Packet.index input.state.tiers (kept input)
 
@@ -459,7 +452,7 @@ kernelFacts :: [Input -> [Text]]
 kernelFacts =
     [ goal
     , instructions
-    , handover
+    , \input -> foldMap (handover input.state.run) (lastHandover input)
     , sinceHandover
     , place
     , owed
@@ -477,209 +470,6 @@ kernelFacts =
     , sessions
     , liveState
     ]
-
-{- | Core, in full: the kernel facts, then each core item, then, past the
-soft budget, the items to demote, each with the command that does.
--}
-coreTier :: Input -> [Item] -> [Text] -> Tokens -> [Text]
-coreTier input items facts factsCost =
-    [ ""
-    , tierTitle Core
-        <> ": printed below, "
-        <> tokensText (coreTokens factsCost items)
-        <> " tok"
-    ]
-        <> facts
-        <> foldMap (coreItem input) [item | item <- items, item.tier == Core]
-        <> foldMap demotions (nonEmpty (overBudget factsCost items))
-
--- | The items to demote, each with its cost and the command that does.
-demotions :: NonEmpty Item -> [Text]
-demotions demoted =
-    ( "core is over its soft budget of "
-        <> tokensText coreBudget
-        <> " tok. Demote what you do not need now:"
-    )
-        : map ("  " <>) (table (map row (toList demoted)))
-  where
-    row item =
-        [ itemName item.ref
-        , costText item.cost
-        , "state retier " <> tshow (itemSeq item.ref) <> " " <> tierFlag Useful
-        ]
-
-{- | A core item in full: a note's text, a file's stored bytes, a URL. A file
-whose bytes the run never stored prints its line and the command that loads it.
-Its digests follow, a line each.
--}
-coreItem :: Input -> Item -> [Text]
-coreItem input item = coreBody input item <> table (map (digestRow input) item.digests)
-
-coreBody :: Input -> Item -> [Text]
-coreBody input item = case item.ref of
-    NoteItem n note ->
-        block
-            ( "note "
-                <> quoted note.topic
-                <> bigMark item.cost
-                <> " "
-                <> here input n
-                <> ":"
-            )
-            note.text
-    FileItem n file -> case Map.lookup n input.bodies of
-        Just (Blob bytes) ->
-            block
-                ( Text.unwords
-                    [ fileKindText file.kind
-                    , here input n
-                    , Text.pack (absPathText file.ref.path) <> bigMark item.cost
-                    , costText item.cost
-                    , "tok:"
-                    ]
-                )
-                (decodeUtf8Lenient bytes)
-        Nothing -> table [itemRow input item]
-    UrlItem n kind uri -> [Text.unwords [urlKindText kind, here input n, uriText uri]]
-    SpanItem _ -> table [itemRow input item]
-
-{- | Each useful item, one line each, with its cost and the command that
-loads it, and its digests indented under it.
--}
-usefulTier :: Input -> [Item] -> [Text]
-usefulTier input items = case foldMap rowsOf (filter ((== Useful) . (.tier)) items) of
-    [] -> ["", tierTitle Useful <> ": none"]
-    rows -> "" : (tierTitle Useful <> ": load on demand") : map ("  " <>) (table rows)
-  where
-    rowsOf item = itemRow input item : map (digestRow input) item.digests
-
-{- | The archive: how many items and log lines, what they cost and the one
-command that loads the log. Archived notes and spans are in the log; an
-archived file's bytes are not, so its cost adds to the log's. An archived
-item's digests count as items too.
--}
-archiveTier :: Input -> [Item] -> [Text]
-archiveTier input items =
-    [ ""
-    , tierTitle Archive
-        <> ": "
-        <> tshow (length archived + length digests)
-        <> " items and "
-        <> tshow (length input.logged)
-        <> " events, "
-        <> tokensText
-            ( Tokens
-                ( logCost
-                    + sum [costTokens i.cost | i <- archived, FileItem {} <- [i.ref]]
-                    + sum [(Packet.fileCost d.file).tokenCount | d <- digests]
-                )
-            )
-        <> " tok"
-    , "  state dump " <> runIdText input.state.run
-    ]
-  where
-    archived = [item | item <- items, item.tier == Archive]
-    digests = foldMap (.digests) archived
-    logCost = (Packet.cost input.logBytes).tokenCount
-
--- | How to load the tiers, with this run's core cost, budget and BIG cutoff.
-loadingRule :: Tokens -> [Text]
-loadingRule core =
-    [ ""
-    , "How to load:"
-    , "- Read every core item now: "
-        <> tokensText core
-        <> " tok, against a soft budget of "
-        <> tokensText coreBudget
-        <> " tok."
-    , "- Load a useful item when your task touches its topic."
-    , "- BIG = over "
-        <> tokensText bigCutoff
-        <> " tok: read its digest, or have a researcher make one"
-    , "  and register it with `state artifact <path> --kind "
-        <> fileKindText Artifact.Research
-        <> " --label "
-        <> runLabelText digestLabel
-        <> " --from <seq> "
-        <> tierFlag Useful
-        <> "`."
-    ]
-
--- | A tier's section title, with its weight.
-tierTitle :: Tier -> Text
-tierTitle tier = tierText tier <> " [" <> tierPriority tier <> "]"
-
--- | An item's line: its name, BIG when it is, its cost and the command that loads it.
-itemRow :: Input -> Item -> [Text]
-itemRow input item =
-    [ itemName item.ref <> bigMark item.cost
-    , costText item.cost
-    , itemLoad input.state.run item.ref
-    ]
-
-{- | A digest's line under its item: BIG when it is, stale when its source
-has a newer snapshot.
--}
-digestRow :: Input -> Digest -> [Text]
-digestRow input d =
-    [ "  "
-        <> runLabelText digestLabel
-        <> bigMark (Sized tokens)
-        <> case d.freshness of
-            Fresh -> ""
-            Stale -> "  stale"
-    , tokensText tokens
-    , fileLoad input.state.run d.seq d.file
-    ]
-  where
-    tokens = Packet.fileCost d.file
-
--- | The mark after a name that costs over 'bigCutoff', else nothing.
-bigMark :: Cost -> Text
-bigMark = \case
-    Sized tokens | big tokens -> "  BIG"
-    Sized _ -> ""
-    Unsized -> ""
-
--- | What an item is, in a few words.
-itemName :: ItemRef -> Text
-itemName = \case
-    NoteItem _ note -> "note " <> quoted note.topic
-    FileItem _ file -> Text.pack (takeFileName (absPathText file.ref.path))
-    UrlItem _ kind _ -> urlKindText kind
-    SpanItem s -> "span " <> roleText s.role <> " " <> tshow s.spanId.spanSeq
-
-{- | The command that loads an item: a file whose bytes the run never stored
-is read at its path, a URL fetched.
--}
-itemLoad :: RunId -> ItemRef -> Text
-itemLoad runId = \case
-    NoteItem n _ ->
-        sqlLoad
-            ("select text from notes where run_id = " <> run <> " and id = " <> tshow n)
-    FileItem n file -> fileLoad runId n file
-    UrlItem _ _ uri -> uriText uri
-    SpanItem s ->
-        sqlLoad
-            ( "select brief, handback from spans where run_id = "
-                <> run
-                <> " and id = "
-                <> tshow s.spanId.spanSeq
-            )
-  where
-    run = sqlText (runIdText runId)
-
--- | The command that loads a file: its stored bytes, else its path.
-fileLoad :: RunId -> Natural -> FileArtifact -> Text
-fileLoad runId n file
-    | snapshotted file.kind file.ref.size =
-        "state artifact show " <> numberedText runId n
-    | otherwise = "read " <> pathWord (absPathText file.ref.path)
-
-costText :: Cost -> Text
-costText = \case
-    Sized tokens -> tokensText tokens
-    Unsized -> "-"
 
 {- | The run, its role (the flow it leads), where it stands and its Fuel,
 then its lead's Fuel rows at that level once the run recorded one.
@@ -799,26 +589,6 @@ takeOver input = case standingOf input.state of
     RunFinished -> []
   where
     run = input.state.run
-
--- | The latest handover: why, its summary and its next steps, in full.
-handover :: Input -> [Text]
-handover input = foldMap told (lastHandover input)
-  where
-    told (n, handedOver) =
-        block
-            ( "handover "
-                <> here input n
-                <> " ("
-                <> handoverReasonText handedOver.reason
-                <> "):"
-            )
-            (verbatimText handedOver.summary)
-            <> ( "next:"
-                    : zipWith
-                        (\i step -> "  " <> tshow i <> ". " <> verbatimText step)
-                        [1 :: Int ..]
-                        (toList handedOver.next)
-               )
 
 {- | What moved the run after its latest handover, oldest first: each step
 taken, each override and each question asked since and still open, the newest
@@ -1224,37 +994,3 @@ newestOnes load items = case splitAt (length items - sinceCap) items of
 -- | The lines since a handover the packet prints.
 sinceCap :: Int
 sinceCap = 15
-
-{- | A titled text in full: on the title's line when it is one line, else
-each of its lines indented under the title.
--}
-block :: Text -> Text -> [Text]
-block title text = case Text.lines text of
-    [one] -> [title <> " " <> one]
-    many -> title : map (\line -> if Text.null line then line else "  " <> line) many
-
-{- | At most 'cap' items, newest first as given, then how many more and the
-command that lists them all (Appendix E's inline caps).
--}
-capped :: Text -> [Text] -> [Text]
-capped load items = case drop cap items of
-    [] -> items
-    rest -> take cap items <> ["... " <> tshow (length rest) <> " more: " <> load]
-
--- | Ten items of a capped section (ruling a4057991:1).
-cap :: Int
-cap = 10
-
-{- | Columns padded to their widest cell, two spaces apart; a row's cells
-past the header's columns trail it unpadded.
--}
-table :: [[Text]] -> [Text]
-table rows =
-    [ Text.stripEnd
-        (Text.intercalate "  " (zipWith pad widths row <> drop (length widths) row))
-    | row <- rows
-    ]
-  where
-    header' = concat (take 1 rows)
-    widths = take (length header') (map (maximum . map Text.length) (transpose rows))
-    pad width = Text.justifyLeft width ' '

@@ -95,6 +95,12 @@ module Processes.Handover.Api (
     coreTokens,
     overBudget,
     digestLabel,
+    coreTier,
+    usefulTier,
+    archiveTier,
+    loadingRule,
+    itemLoad,
+    handover,
 ) where
 
 import Processes.Handover.Data.Derived.Drain (
@@ -191,5 +197,13 @@ import Processes.Handover.View.Drain (
     handoverCommand,
     spawnHeldText,
     unadmittedText,
+ )
+import Processes.Handover.View.Packet (
+    archiveTier,
+    coreTier,
+    handover,
+    itemLoad,
+    loadingRule,
+    usefulTier,
  )
 import Processes.Handover.View.Relay (endingCommand, launchLine)
