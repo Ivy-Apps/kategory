@@ -642,6 +642,8 @@ movableAt state n = case Map.lookup n state.instructions of
         ScopeInstruction -> Bound Rule
         RuleInstruction -> Bound Rule
         PermissionInstruction -> Bound Rule
+        -- The mode stays on in either tier: 'autonomousNow' reads no tier.
+        AutonomousInstruction -> Bound Rule
     aGoal = case (state.start.flow == Leads Fleet, isCurrentGoal state n) of
         (True, True) -> Bound CurrentFleetGoal
         (True, False) -> Free
