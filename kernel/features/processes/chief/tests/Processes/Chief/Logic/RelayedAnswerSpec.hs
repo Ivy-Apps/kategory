@@ -15,19 +15,21 @@ import Engine.Run.Stored.Child (
     StopReason (..),
  )
 import Engine.Run.Stored.Event (EngineEvent (..), Start (..))
-import Facts.Notes.Api (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
+    NoteEvent (..),
  )
-import Facts.Questions.Api (QuestionEvent (..), replyWords)
-import Facts.Questions.Data.Stored.Asking (Asker (..))
-import Facts.Questions.Data.Stored.Decider (Decider (..), ProofSource (..))
-import Facts.Questions.Data.Stored.Question (
+import Facts.Questions.Api (
     Above (..),
+    Asker (..),
     Basis (AnsweredBy),
+    Decider (..),
     Kind (Design, Pick),
+    ProofSource (..),
     Proposal (..),
+    QuestionEvent (..),
+    replyWords,
  )
 import Facts.Questions.Testlib.QuestionGen (yesOn)
 import Hedgehog (Gen, assert, cover, forAll, (===))

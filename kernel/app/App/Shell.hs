@@ -332,6 +332,15 @@ import Facts.Workgraph.Api qualified as Task
 import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
+import Processes.Chief.Api (parseOpenPrs, parsePulls)
+import Processes.Chief.Api qualified as ChiefAdmin (startJson)
+import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
+import Processes.Chief.Api qualified as ChiefStart (
+    parsePullRequest,
+    startingJson,
+ )
+import Processes.Chief.Api qualified as CloseIssue (parseCloseReply, parseIssue)
+import Processes.Chief.Api qualified as Reads (unreadRoot)
 import Processes.Chief.Data.Stored.Event (
     Act (..),
     Address (..),
@@ -393,8 +402,8 @@ import Processes.Chief.Logic.Pull (
     settle,
  )
 import Processes.Chief.Logic.Pull qualified as Pull (Said (..), lastTouched)
-import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery, parseOpenPrs)
-import Processes.Chief.Logic.Pull.Query (PullsQuery (..), parsePulls)
+import Processes.Chief.Logic.Pull.OpenPrs (openPrsQuery)
+import Processes.Chief.Logic.Pull.Query (PullsQuery (..))
 import Processes.Chief.Logic.Pull.Reads (Pace)
 import Processes.Chief.Logic.Pull.Reads qualified as Reads
 import Processes.Chief.Logic.RelayedAnswer (
