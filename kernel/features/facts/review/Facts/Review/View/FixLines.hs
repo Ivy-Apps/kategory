@@ -1,5 +1,5 @@
 -- | The commands on shards, causes and concerns as the advice and a fix name them.
-module Facts.Review.View.Lines (
+module Facts.Review.View.FixLines (
     shardAddUsage,
     shardDropUsage,
     shardDeferUsage,

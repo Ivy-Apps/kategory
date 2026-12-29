@@ -11,11 +11,9 @@ module Shared.Arguments (
     textOption,
     textArgument,
     sentence,
-    tierOption,
     labelsOption,
 
     -- * Values
-    tierOf,
     rerunWith,
     runId,
     sliceIdOf,
@@ -32,9 +30,8 @@ module Shared.Arguments (
     usage,
 ) where
 
-import Control.Applicative (many, optional, some)
+import Control.Applicative (many, some)
 import Data.Bifunctor (first)
-import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -43,17 +40,15 @@ import Numeric.Natural (Natural)
 import Options.Applicative qualified as Optparse
 import Options.Applicative.Help.Pretty (Doc, fillSep, hang, pretty)
 import Shared.Console (Exit (..), Failure (..))
-import Shared.FixLine (commented)
 import Shared.Stored.Artifact (AbsPath, absPath)
 import Shared.Stored.FlowName (FlowName, flowText)
-import Shared.Stored.Fuel (Fuel, choices, parseByName, parseFuel)
+import Shared.Stored.Fuel (Fuel, parseByName, parseFuel)
 import Shared.Stored.Id (RunId, SliceId, newSliceId, parseRunId)
 import Shared.Stored.RequirementId (RequirementId, parseRequirementId)
 import Shared.Stored.RunLabel (RunLabel, parseRunLabel)
 import Shared.Stored.StepArtifact (NonBlank, Repo, parseNonBlank, parseRepo)
 import Shared.Stored.StepArtifact qualified as Artifact
 import Shared.Stored.Text (OneLine, parseOneLine)
-import Shared.Stored.Tier (Tier, tierMeaning, tierText)
 import Text.Read (readMaybe)
 
 -- | A subcommand: its name, what it does and its arguments.
@@ -91,18 +86,6 @@ textArgument value = Optparse.strArgument (Optparse.metavar (Text.unpack value))
 sentence :: Text -> Optparse.Parser Text
 sentence value = Text.unwords <$> some (textArgument value)
 
-{- | @--tier@, optional to the grammar: a missing one is 'tierOf''s
-failure with a fix per tier, where optparse's would name none.
--}
-tierOption :: Optparse.Parser (Maybe Text)
-tierOption =
-    optional
-        ( textOption
-            "tier"
-            (choices tierText)
-            "how much it matters to a fresh agent resuming the run"
-        )
-
 -- | Each @--label@ given, none to many: a repeat is one label.
 labelsOption :: Optparse.Parser (Either Failure (Set RunLabel))
 labelsOption =
@@ -119,23 +102,6 @@ labelsOption =
             ("--label " <> raw)
             "a label is 1 to 63 ASCII letters, digits, -, _ or ., a letter or digit at each end"
             (parseRunLabel raw)
-
-{- | The tier typed, else a failure whose fixes are this argv again with
-each tier, most important first: the agent picks, no tier is chosen for it.
--}
-tierOf :: [Text] -> Maybe Text -> Either Failure Tier
-tierOf argv = \case
-    Just raw -> named "tier" (parseByName tierText) raw
-    Nothing ->
-        Left
-            ( Failure
-                BadInput
-                "--tier"
-                ("a note or artifact names its tier: " <> choices tierText)
-                (fmap fix (minBound :| [succ minBound ..]))
-            )
-  where
-    fix tier = rerunWith ["--tier", tierText tier] argv `commented` tierMeaning tier
 
 {- | This argv again as one shell line, these words added right after its
 subcommand word: past a @--@ they would be text.

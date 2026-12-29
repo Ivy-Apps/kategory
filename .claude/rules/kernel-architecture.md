@@ -18,7 +18,7 @@ A module imports its own rank and the ranks below it, highest first here:
 | Folder | Modules | Holds |
 |---|---|---|
 | `app/` | `App.*` | commands, views of the whole run, the effect shell `App.Shell`, one `App.Shell.<Name>` per topic; each executable's `Main` in `mains/<name>/` |
-| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, poster, chief |
+| `features/processes/<name>/` | `Processes.<Name>.*` | work over several facts: hand-backs, handover, hooks, steps (the rules a recorded event meets), poster, chief |
 | `run/` | `Run.*` | the joined run: event, codec, state, fold, claim, commands, revisions, step catalog and table, roles |
 | `features/flows/<name>/` | `Flows.<Name>.*` | flow terms; `blocks` holds the parts flows share |
 | `features/facts/<name>/` | `Facts.<Name>.*` | one kind of state each |
@@ -40,7 +40,7 @@ Each layer imports only the ones below it, highest first here:
 |---|---|
 | `Workflows/` | use cases with side effects |
 | `Effects/` | an effect's interface; its real code in `Effects/Impl/`, which only `app` imports |
-| `View/` | text, tables and JSON for a reader |
+| `View/` | text, tables and JSON for a reader; a command's arguments (`Command`), a refusal's words (`Refusal`), the commands a fix names (`FixLines`) |
 | `Logic/` | decisions and folds over plain values |
 | `Data/Derived/` | types computed from the log, never saved |
 | `Data/Stored/` | types in the log, built from stored types only |
@@ -68,14 +68,10 @@ A workflow never holds a flow term, and a flow never calls a workflow.
 
 Copy the target above, not these:
 
-- Of the processes only handover and hooks have an `Api.hs`: callers of the
-  others import the modules inside. Each fact and flow has one. Some callers
-  still import an inner module, as when two modules of a feature export the
-  same name.
-- Five facts have a `Logic/Decide`, no process has one. Only `facts/planning`, `facts/review` and
-  `facts/workgraph` have a `Logic/Evolve`, and only `facts/delivery`,
-  `facts/questions` and `facts/workgraph` a `Data/Derived/`: `Run.Fold` still
-  does that work.
+- Some callers import a feature's inner module and not its `Api`, as when two
+  modules of a feature export the same name.
+- No process has a `Logic/Decide` or a `Logic/Evolve`: `Run.Fold` still does
+  that work.
 - Some specs and test helpers import a rank above their own, such as
   `Run.Testlib.Projected`.
 

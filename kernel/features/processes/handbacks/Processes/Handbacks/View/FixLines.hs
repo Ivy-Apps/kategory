@@ -1,5 +1,5 @@
 -- | The hand-back commands as a fix names them.
-module Processes.Handbacks.View.Lines (
+module Processes.Handbacks.View.FixLines (
     failedPipe,
 ) where
 

@@ -35,7 +35,7 @@ import Facts.Review.Data.Stored.Finding (
     undecidedText,
  )
 import Facts.Review.Data.Stored.Finding qualified as Finding
-import Facts.Review.View.Lines (concernDropFlag)
+import Facts.Review.View.FixLines (concernDropFlag)
 import Shared.Stored.FilePath qualified as Finding (parseLine)
 import Shared.Stored.Fuel (choices, parseByName)
 import Shared.Stored.RequirementId qualified as Requirement (parseRequirementId)

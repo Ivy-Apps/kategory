@@ -9,6 +9,7 @@ module Facts.Notes.View.Command (
 ) where
 
 import Control.Applicative (optional, (<|>))
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Set (Set)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -18,17 +19,17 @@ import Options.Applicative (ParserInfo)
 import Options.Applicative qualified as Optparse
 import Shared.Arguments (
     labelsOption,
+    named,
     parsedOr,
+    rerunWith,
     sentence,
     seqOf,
     textArgument,
     textOption,
-    tierOf,
-    tierOption,
     usage,
  )
 import Shared.Console (Exit (BadInput), Failure (..))
-import Shared.FixLine (quotedWord)
+import Shared.FixLine (commented, quotedWord)
 import Shared.Stored.Artifact (
     FileKind,
     Uri,
@@ -41,7 +42,7 @@ import Shared.Stored.Artifact (
 import Shared.Stored.Fuel (choices, parseByName)
 import Shared.Stored.Id (EventRef, SpanId (..), parseEventRef)
 import Shared.Stored.RunLabel (RunLabel)
-import Shared.Stored.Tier (Tier, tierChoice)
+import Shared.Stored.Tier (Tier, tierChoice, tierMeaning, tierText)
 
 -- | A note under its topic, then its text, labels and tier.
 data NewNote = NewNote Text Text (Set RunLabel) Tier
@@ -192,3 +193,32 @@ locationOf raw kind = case (parseUri raw, parseByName fileKindText kind, parseBy
                     <> choices urlKindText
                 )
             )
+
+{- | @--tier@, optional to the grammar: a missing one is 'tierOf''s
+failure with a fix per tier, where optparse's would name none.
+-}
+tierOption :: Optparse.Parser (Maybe Text)
+tierOption =
+    optional
+        ( textOption
+            "tier"
+            (choices tierText)
+            "how much it matters to a fresh agent resuming the run"
+        )
+
+{- | The tier typed, else a failure whose fixes are this argv again with
+each tier, most important first: the agent picks, no tier is chosen for it.
+-}
+tierOf :: [Text] -> Maybe Text -> Either Failure Tier
+tierOf argv = \case
+    Just raw -> named "tier" (parseByName tierText) raw
+    Nothing ->
+        Left
+            ( Failure
+                BadInput
+                "--tier"
+                ("a note or artifact names its tier: " <> choices tierText)
+                (fmap fix (minBound :| [succ minBound ..]))
+            )
+  where
+    fix tier = rerunWith ["--tier", tierText tier] argv `commented` tierMeaning tier

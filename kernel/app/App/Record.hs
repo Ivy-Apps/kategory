@@ -752,7 +752,7 @@ recordables =
             triageDone
             ""
             []
-            [ -- The decision's forms are too long for the usage line: the triage advice lists them ('decisionUsage').
+            [ -- The decision's forms are too long for the usage line: the triage advice lists them ('Facts.Review.View.Decision.decisionUsage').
               Flag "decide" "<finding-id>=<decision>" Repeated
             , Flag "note" "<finding-id>=<why>" Repeated
             , Flag "verdict" ("R<number>=<" <> choices judgementText <> ">") Repeated

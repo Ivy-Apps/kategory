@@ -11,11 +11,9 @@ module App.Command (
     WakeStep (..),
     Until (seq),
     RunCommand (..),
-    BriefPart (..),
     briefCommand,
     InitArgs (..),
     Origin (..),
-    defaultFlow,
     Block (..),
     argvText,
     parseCommand,
@@ -23,8 +21,6 @@ module App.Command (
     failureText,
     initFix,
     pathWord,
-    resumeInit,
-    reopenInit,
     initLineOf,
     reviewInitFix,
     untargetedReview,
@@ -695,7 +691,7 @@ roleFamilies steps =
         [roleText member <> " " <> roleText family | (member, family) <- families steps]
 
 {- | The grammar, its @record@ events inside the scope their name gave,
-for this argv: a missing @--tier@'s fixes repeat it ('tierOf').
+for this argv: a missing @--tier@'s fixes repeat it ('Notes.noteInfo').
 -}
 commandInfo ::
     Steps -> ScopePath -> [Text] -> ParserInfo (Either Failure Command)

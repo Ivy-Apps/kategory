@@ -616,8 +616,8 @@ spec = describe "App.Next" $ do
                                )
 
         {- Every entry point (state next, state ask, resume, the spawn hook)
-        commits what 'due' names until it names nothing ("App.Shell"'s
-        settledRun), with GitHub's facts or none: so each entry here is one
+        commits what 'due' names until it names nothing
+        ("App.Shell.Settled"'s settledRun), with GitHub's facts or none: so each entry here is one
         such settle, under its own facts.
         -}
         it "appends_adopt_done_once_however_many_entry_points_settle_a_confirmed_design"

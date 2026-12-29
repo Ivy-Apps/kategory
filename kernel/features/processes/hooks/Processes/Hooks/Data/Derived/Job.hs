@@ -129,7 +129,7 @@ data Begin
     deriving stock (Eq, Show)
 
 {- | What ends with an agent: its span, and the child run it leads, if it
-handed nothing back ("App.Shell"'s @agentEnded@).
+handed nothing back ("App.Shell.HookAnswer"'s @agentEnded@).
 -}
 data End
     = {- | The caller stopped, by its key (the lead's is 'Main'), and the agents

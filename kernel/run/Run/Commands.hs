@@ -116,7 +116,8 @@ itemFlag = (" --item " <>)
 
 {- | The fix for a worker whose hand-back no hook recorded, as a run of this
 strictness gives it: a lenient run's is this line, a pipe into the worker's
-hand-back command ('App.Record.failedPipe'). A strict run pipes nothing in
+hand-back command ('Processes.Handbacks.View.FixLines.failedPipe'). A strict
+run pipes nothing in
 ("Run.Strictness"): the lead ends its turn, the stop hook closes the
 agent as one that ended with no hand-back, and @state next@ then spawns its
 retry. Every line that releases a lost hand-back goes through here, so a

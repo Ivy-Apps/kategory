@@ -561,8 +561,8 @@ library facts-review
     Facts.Review.View.Brief
     Facts.Review.View.Command
     Facts.Review.View.Decision
+    Facts.Review.View.FixLines
     Facts.Review.View.Github
-    Facts.Review.View.Lines
     Facts.Review.View.Packet
     Facts.Review.View.Plan
     Facts.Review.View.PostPlan
@@ -860,7 +860,7 @@ library processes-handbacks
     Processes.Handbacks.Logic.TokenLine
     Processes.Handbacks.Logic.Typing
     Processes.Handbacks.View.Command
-    Processes.Handbacks.View.Lines
+    Processes.Handbacks.View.FixLines
     Processes.Handbacks.View.Refusal
     Processes.Handbacks.Workflows.Verdicts
 

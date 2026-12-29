@@ -144,5 +144,5 @@ import Processes.Handbacks.View.Command (
     Worked (..),
     handbackInfo,
  )
-import Processes.Handbacks.View.Lines (failedPipe)
+import Processes.Handbacks.View.FixLines (failedPipe)
 import Processes.Handbacks.View.Refusal (handbackFailure, unloggedGaps)

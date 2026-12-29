@@ -520,7 +520,6 @@ module Facts.Review.Api (
     reviewersInfo,
     settledDecision,
     shardAddUsage,
-    shardDeferCommand,
     shardDeferUsage,
     shardDropCommand,
     shardDropUsage,
@@ -984,6 +983,16 @@ import Facts.Review.View.Decision (
     noteOn,
     settledDecision,
  )
+import Facts.Review.View.FixLines (
+    causeOwnerCommand,
+    causeSettledCommand,
+    concernDropFlag,
+    concernRaiseCommand,
+    shardAddUsage,
+    shardDeferUsage,
+    shardDropCommand,
+    shardDropUsage,
+ )
 import Facts.Review.View.Github (
     Earlier (finding, posted),
     FromPr (..),
@@ -1001,17 +1010,6 @@ import Facts.Review.View.Github (
     similarPrsBody,
     similarPrsQuery,
     threadOwner,
- )
-import Facts.Review.View.Lines (
-    causeOwnerCommand,
-    causeSettledCommand,
-    concernDropFlag,
-    concernRaiseCommand,
-    shardAddUsage,
-    shardDeferCommand,
-    shardDeferUsage,
-    shardDropCommand,
-    shardDropUsage,
  )
 import Facts.Review.View.Packet (
     fencedCauses,

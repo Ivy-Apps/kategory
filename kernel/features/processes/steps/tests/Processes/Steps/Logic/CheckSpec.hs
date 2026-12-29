@@ -1,7 +1,7 @@
 module Processes.Steps.Logic.CheckSpec (spec) where
 
 import Control.Monad (when)
-import Data.Either (isRight)
+import Data.Either (isLeft, isRight)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -167,11 +167,11 @@ spec = describe "a step's checks" $ do
                     , strict == Strict && isJust (Fold.unreadyResearch kept' event)
                     )
                 , ("spent research", isJust (Fold.spentResearch kept' event))
-                , ("skip", not (isRight (Fold.skipRefused graph state n event)))
-                , ("reviewer", not (isRight (Fold.reviewerRefused state event)))
+                , ("skip", isLeft (Fold.skipRefused graph state n event))
+                , ("reviewer", isLeft (Fold.reviewerRefused state event))
                 , ("parent's requirements", reviewing /= OwnLog && not foldTakes)
                 , ("slice job", isJust (jobChanged state event))
-                , ("groups", not (isRight (Fold.groupsWithinCap own state n event)))
+                , ("groups", isLeft (Fold.groupsWithinCap own state n event))
                 , ("unmet", foldTakes && not (null (unmetWithReReviewLeft graph state event)))
                 , ("fix slices", foldTakes && isJust (fixSlicing graph state event))
                 ]

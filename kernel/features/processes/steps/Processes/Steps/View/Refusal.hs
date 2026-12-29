@@ -93,11 +93,7 @@ explain fixes byFold = \case
             ( pure
                 ( Slice.dropCommand slice.id
                     <> " && "
-                    <> Text.unwords
-                        ( ["state slice add", slot IdSlot]
-                            <> problemFlags (jobProblems slice.job)
-                            <> [slot BriefSlot]
-                        )
+                    <> sliceAdd (jobProblems slice.job)
                         `commented` "a new slice takes the new job"
                 )
             )
@@ -311,11 +307,7 @@ fixSlicingRefused = \case
         Requirement.Ungrouped left ->
             loop
                 (problemsText left <> " sit in no fix slice: each picked problem sits in one")
-                ( Text.unwords
-                    ( ["state slice add", slot IdSlot]
-                        <> problemFlags (toList left)
-                        <> [slot BriefSlot]
-                    )
+                ( sliceAdd (toList left)
                     `commented` "or add them to a live fix slice with state slice change"
                 )
         Requirement.TooManyGroups count _ ->
@@ -366,6 +358,12 @@ merged live =
     Text.intercalate
         " && "
         (zipWith sliceEdit (map fst live) (foldMap (toList . snd) live : repeat []))
+
+-- | A new slice for these problems, its id and brief slots: one that builds when none.
+sliceAdd :: [Problem] -> Text
+sliceAdd problems =
+    Text.unwords
+        (["state slice add", slot IdSlot] <> problemFlags problems <> [slot BriefSlot])
 
 -- | The slice holds these problems from now on: a drop when none.
 sliceEdit :: SliceId -> [Problem] -> Text

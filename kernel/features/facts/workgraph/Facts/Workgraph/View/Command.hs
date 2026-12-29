@@ -11,7 +11,6 @@ module Facts.Workgraph.View.Command (
     Retrial (..),
     Retrying (..),
     retryInfo,
-    depsOf,
     taskNamed,
 ) where
 
