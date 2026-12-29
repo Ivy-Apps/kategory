@@ -71,14 +71,16 @@ Copy the target above, not these:
   callers of the others import the modules inside. Each fact and flow has one.
   Some callers still import an inner module, as when two modules of a feature
   export the same name.
-- No feature has a `Logic/Decide`. Only `facts/planning`, `facts/review` and
+- Only `facts/roadmap` has a `Logic/Decide`, with its `Logic/Evolve` and
+  `Data/Derived/`. Of the others only `facts/planning`, `facts/review` and
   `facts/workgraph` have a `Logic/Evolve`, and only `facts/delivery`,
   `facts/questions` and `facts/workgraph` a `Data/Derived/`: `Run.Fold` still
-  does that work.
+  does that work for them.
 - Some specs and test helpers import a rank above their own, such as
   `Run.Testlib.Projected`.
-- No `Workflows/` module names an effect: `Step` returns the next action and
-  `posting` in `App.Shell` runs it.
+- Only one `Workflows/` module names an effect: `MergeGuard` of
+  `facts/roadmap` uses `Shared.Effects.Git`. The others name none: the
+  poster's `Step` returns the next action and `posting` in `App.Shell` runs it.
 
 ### What holds it
 
