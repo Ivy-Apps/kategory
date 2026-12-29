@@ -364,6 +364,7 @@ library facts-gaps
     Facts.Gaps.Logic.Report
     Facts.Gaps.Logic.Similar
     Facts.Gaps.Logic.Status
+    Facts.Gaps.View.Lines
     Facts.Gaps.View.Report
     Facts.Gaps.View.Table
 
@@ -386,6 +387,7 @@ library facts-notes
     Facts.Notes.Data.Stored.Stopgap
     Facts.Notes.Logic.Decide
     Facts.Notes.Logic.Evolve
+    Facts.Notes.View.Lines
 
   build-depends:
     , aeson
@@ -429,6 +431,7 @@ library facts-questions
     Facts.Questions.Logic.Evolve
     Facts.Questions.Logic.Route
     Facts.Questions.Logic.Triage
+    Facts.Questions.View.Asked
     Facts.Questions.View.Lines
     Facts.Questions.View.Proof
     Facts.Questions.View.Table
@@ -1710,6 +1713,7 @@ library facts-gaps-tests
     Facts.Gaps.Logic.ReportSpec
     Facts.Gaps.Logic.SimilarSpec
     Facts.Gaps.Logic.StatusSpec
+    Facts.Gaps.View.LinesSpec
     Facts.Gaps.View.ReportSpec
     Facts.Gaps.View.TableSpec
 
@@ -1777,6 +1781,7 @@ library facts-questions-tests
     Facts.Questions.Logic.EvolveSpec
     Facts.Questions.Logic.RouteSpec
     Facts.Questions.Logic.TriageSpec
+    Facts.Questions.View.AskedSpec
     Facts.Questions.View.LinesSpec
     Facts.Questions.View.TableSpec
 

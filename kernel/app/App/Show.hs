@@ -10,7 +10,6 @@ module App.Show (
     replacedNote,
     LaterWords (..),
     laterWords,
-    gapHeadline,
     BriefRefusal (..),
     briefPart,
     brief,
@@ -77,36 +76,18 @@ import Engine.Run.Stored.Principal (
     Parent (..),
     Principal (ByRole),
  )
-import Facts.Gaps.Api (
-    Closure (..),
-    Evidence (..),
-    Gap (..),
-    GapStatus (Closed, FixProposed, Open),
-    Tracked (..),
-    gapAreaText,
-    gapKindText,
-    gapSourceText,
-    gapTextText,
-    severityText,
- )
-import Facts.Gaps.Api qualified as Gap
+import Facts.Gaps.Api (gapShown)
 import Facts.Notes.Api (Instruction (..))
 import Facts.Questions.Api (
-    Asker (..),
     Asking (..),
-    Decider (..),
-    Pending (..),
-    Proof (..),
     Question (..),
-    Waits (..),
     byWeight,
-    kindName,
-    otherNote,
-    proofSourceText,
-    replyText,
+    pendingLine,
+    questionHead,
     replyWords,
     rulingLine,
  )
+import Facts.Questions.Api qualified as Question
 import Facts.Review.Api (
     Decision (..),
     Finding (..),
@@ -193,7 +174,7 @@ import Run.Table (
  )
 import Shared.Layout (section)
 import Shared.Show (quoted)
-import Shared.Stored.Artifact (AbsPath, absPathText, uriText)
+import Shared.Stored.Artifact (AbsPath, absPathText)
 import Shared.Stored.FlowName (
     FlowName (..),
     LedFlow (Fleet),
@@ -207,7 +188,6 @@ import Shared.Stored.Id (
     RunId,
     SliceId,
     SpanId,
-    eventRefText,
     numberedText,
     runIdText,
  )
@@ -236,7 +216,7 @@ import Shared.Stored.StepArtifact (
     topicText,
     urlText,
  )
-import Shared.Stored.Text (oneLineText, verbatimText)
+import Shared.Stored.Text (verbatimText)
 import Shared.Stored.Words (timeText, tshow)
 
 {- | Where the run is and what it carries: step, mode, rounds, tasks,
@@ -328,46 +308,6 @@ reviewerLines state =
         (Reviewer.reviewerLine (State.fuelOf state) state.reviewers)
         (Work.nodesOf Reviewer.kind state.reviewers)
 
-{- | A gap by its seq, typed, with where it was met, who saw it, its
-evidence and where its fix stands.
--}
-gapShown :: Natural -> Tracked -> Text
-gapShown n tracked =
-    tshow n
-        <> " "
-        <> gapHeadline gap
-        <> " (area "
-        <> gapAreaText gap.area
-        <> ", by "
-        <> roleText gap.reporter
-        <> foldMap (", evidence " <>) (nonEmptyWords (map evidenceText gap.evidence))
-        <> "): "
-        <> case tracked.status of
-            Open -> "open"
-            FixProposed pr -> "fix proposed " <> uriText pr
-            Closed (Fixed pr) -> "fixed " <> uriText pr
-            Closed (WontFix why) -> "won't fix: " <> oneLineText why
-            -- View's own 'Linked' takes the bare name.
-            Gap.Linked root -> "same as " <> eventRefText root
-  where
-    gap = tracked.gap
-    nonEmptyWords = \case
-        [] -> Nothing
-        evidence -> Just (Text.unwords evidence)
-    evidenceText = \case
-        OfEvent ref -> eventRefText ref
-        OfUrl uri -> uriText uri
-
--- | A gap's source, kind, severity and quoted text: how @show@ and @resume@ list it.
-gapHeadline :: Gap -> Text
-gapHeadline gap =
-    Text.unwords
-        [ gapSourceText gap.source
-        , gapKindText gap.kind
-        , severityText gap.severity
-        , "\"" <> gapTextText gap.text <> "\""
-        ]
-
 -- | The seqs of the lines that carry each label, oldest first: notes, questions and artifacts.
 labelled :: [Envelope] -> Map RunLabel (NonEmpty Natural)
 labelled logged =
@@ -375,33 +315,10 @@ labelled logged =
         (flip (<>))
         [(label, e.seq :| []) | e <- logged, label <- Set.toList (labelsOf e.event)]
 
-{- | A forwarded question and the answer that came down, and who decided it
-when chief relayed it.
--}
+-- | An answer that came down, as 'Question.answerLine' tells it.
 answerLine :: Answer -> Text
 answerLine answered =
-    questionHead answered.about
-        <> " - "
-        <> case answered.decider of
-            InAgentSession -> replyText kind answered.given
-            UserSaid words' ->
-                relayed ("the user, through chief: " <> quoted (verbatimText words'))
-            ByProof proof ->
-                relayed
-                    ( "chief, on its own: "
-                        <> quoted (quoteText proof.quote)
-                        <> ", "
-                        <> proofSourceText proof
-                    )
-  where
-    kind = answered.about.kind
-    relayed who =
-        Text.unwords
-            ( quoted (replyWords answered.given)
-                : map
-                    (\note -> "(" <> note <> ")")
-                    (maybeToList (otherNote kind answered.given) <> [who])
-            )
+    Question.answerLine quoteText answered.about answered.decider answered.given
 
 {- | The line under an answer that replaced another one of chief's own: work
 may stand on the old one. A question a child run asked had its answer handed
@@ -458,14 +375,6 @@ laterWords state logged =
             (qidText qid)
             (questionHead . (.question))
             (askingOf logged qid)
-
-questionHead :: Question -> Text
-questionHead question =
-    qidText question.qid
-        <> " "
-        <> kindName question.kind
-        <> ": "
-        <> oneLineText question.text
 
 {- | What the hooks record of the flow's events, so no agent records them
 by hand: the spawn and the hand-back of each step a subagent runs as a child
@@ -533,26 +442,7 @@ limitLine at =
 
 -- | One line per open question, oldest first.
 pendingLines :: RunState -> [Text]
-pendingLines state = map line state.pending
-  where
-    line p =
-        qidText p.asking.question.qid
-            <> " "
-            <> kindName p.asking.question.kind
-            <> " "
-            <> waiting p.waits
-            <> " from "
-            <> askerText p.asking.from
-            <> ": "
-            <> oneLineText p.asking.question.text
-    waiting = \case
-        ForTriage -> "to triage"
-        ForAnswer -> "forwarded"
-        ForLater why -> "parked (" <> oneLineText why <> ")"
-    askerText = \case
-        Itself -> "this run"
-        Subagent (AgentRole role) -> role
-        ChildRun run -> runIdText run
+pendingLines state = map pendingLine state.pending
 
 {- | Why a brief is not printed: the breakdown lacks the task, the plan
 the slice, reviewer or verifier group, the role runs no step so named, or none where the
