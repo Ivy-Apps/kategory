@@ -2,7 +2,7 @@
 module Processes.Handover.View.TakeoverSpec (spec) where
 
 import Data.Foldable (for_, toList)
-import Data.List (unfoldr)
+import Data.List (genericLength, unfoldr)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Semigroup (stimes)
@@ -53,7 +53,7 @@ spec = do
                     asked <- due Nothing logged
                     let page = pageNumbered asked.number cut
                         out = if asked.refused then handoutOf page else PageRefused
-                    pure ((out, page), logged <> [logLine (length logged + 1) out])
+                    pure ((out, page), logged <> [logLine (genericLength logged + 1) out])
                 walked = take 500 (unfoldr step [logLine 1 TakenOver])
                 printed = [page | (out, page) <- walked, out /= PageRefused]
             cover 20 "several pages" (length cut > 1)
@@ -96,7 +96,7 @@ spec = do
         run <- forAll genRunId
         path <- forAll genPath
         pure (Around run "run 0a1b2c3d" ("cd " <> pathWord path <> " && state next"))
-    logLine n = line (fromIntegral n) . HandedOut
+    logLine n = line n . HandedOut
 
 plain :: Around
 plain = Around (runId "0a1b2c3d") "run 0a1b2c3d" "cd /work && state next"
