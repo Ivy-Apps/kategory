@@ -1,0 +1,367 @@
+{- | One line of a run's log: what happened, and the envelope that names and
+places it. A step's outcome is an 'AnyOutcome' of its layer, named by the
+step it ends ("Run.Catalog"), so a log is read off the flow's graph. A question is an
+'Asking' and the events on its id that close it. The 10x's fan-out logs its
+children ('Spawned', 'HandedBack'), the agents it sends ('Spawning',
+'Resumed', 'Gone', 'Restarted') and its tasks ('TaskAdded', 'TaskMoved', 'Held',
+'ActedOn') as stay events. A lead logs each subagent it spawns as a span
+('SpanStarted', 'SpanEnded'), and hands back after those at work; a child
+run, the agent leading it that ended with no hand-back ('AgentEnded'). A line
+logged in error is 'Voided', never edited out: replay drops both lines.
+-}
+module Run.Event (
+    Envelope (..),
+    Source (..),
+    eventId,
+    Event (..),
+    eventType,
+    stepTook,
+    tookIn,
+    tookEvent,
+    launches,
+    labelsOf,
+    isObservation,
+    artifactsOf,
+    spansOf,
+    lastEnd,
+    endsOf,
+    placeOf,
+) where
+
+import Data.Foldable (toList)
+import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Set (Set)
+import Data.Text (Text)
+import Data.Time (UTCTime)
+import Engine.Graph.Flow (ScopePath, qualifyEvent)
+import Engine.Graph.Step (EventName, Outcome, eventText)
+import Engine.Run.Stored.Event (
+    AgentLaunch (..),
+    EngineEvent (..),
+    Start (..),
+    engineEventType,
+ )
+import Engine.Run.Stored.Span (
+    SpanEnding (..),
+    SpanStart (..),
+ )
+import Facts.Feedback.Api (FeedbackEvent (..), feedbackEventType)
+import Facts.Gaps.Api (GapEvent (..), gapEventType)
+import Facts.Notes.Api (NoteEvent (..), noteEventType)
+import Facts.Questions.Api (QuestionEvent (..), questionEventType)
+import Facts.Requirements.Api (RequirementEvent (..), requirementEventType)
+import Facts.Review.Api (ReviewEvent (..), reviewEventType)
+import Facts.Workgraph.Api (
+    WorkgraphEvent (..),
+    workgraphEventType,
+ )
+import Numeric.Natural (Natural)
+import Processes.Chief.Data.Stored.Event (ChiefEvent, chiefEventType)
+import Processes.Handover.Data.Stored.Handover (Handover (..))
+import Processes.Handover.Data.Stored.SelfResume (SelfResume, selfResumeType)
+import Processes.Hooks.Data.Stored.Observation (Observation, observationType)
+import Run.Catalog (AnyOutcome, KnownLayer, outcome, outcomeEvent)
+import Shared.List (lastMaybe)
+import Shared.Stored.Artifact (AbsPath, Artifact)
+import Shared.Stored.Id (
+    Digest (..),
+    EventId (..),
+    RunId,
+    SessionId (..),
+    SpanId (..),
+ )
+import Shared.Stored.RunLabel (RunLabel)
+import Shared.Stored.StepArtifact (
+    Repo (..),
+    Sha (..),
+ )
+
+{- | The id is not stored: a CLI record's is its run and seq, so only a hook
+record carries one of its own.
+-}
+data Envelope = Envelope
+    { source :: Source
+    , seq :: Natural
+    , ts :: UTCTime
+    , run :: RunId
+    , head :: Maybe Sha
+    , session :: Maybe SessionId
+    , event :: Event
+    }
+    deriving stock (Eq, Show)
+
+{- | Who wrote the line. A hook can fire twice for one message, so its record
+is keyed on a hash of the run, agent and message, and the second is a no-op.
+-}
+data Source = Cli | Hook Digest
+    deriving stock (Eq, Show)
+
+eventId :: Envelope -> EventId
+eventId envelope = case envelope.source of
+    Cli -> Numbered envelope.run envelope.seq
+    Hook digest -> Hashed digest
+
+data Event
+    = OfEngine EngineEvent
+    | OfFeedback FeedbackEvent
+    | OfGap GapEvent
+    | OfNote NoteEvent
+    | OfQuestion QuestionEvent
+    | OfRequirement RequirementEvent
+    | OfReview ReviewEvent
+    | OfWorkgraph WorkgraphEvent
+    | {- | A step's outcome, or a mode's skip, inside the scopes its step sits
+      in: the one event that moves the run. 'tookEvent' is its name on the wire.
+      -}
+      Took ScopePath AnyOutcome
+    | -- | The agent hands the run over to a fresh one, and why.
+      HandedOver Handover
+    | -- | What the harness saw, logged only: the fold takes it as a no-op ("Processes.Hooks.Data.Stored.Observation").
+      Observed Observation
+    | -- | A step of a self-resume, logged only: the fold takes it as a no-op ("Processes.Handover.Data.Stored.SelfResume").
+      SelfResumed SelfResume
+    | -- | What chief's run logs of its inbox: the fold takes it as a no-op ("Processes.Chief.Data.Stored.Event").
+      Chief ChiefEvent
+    deriving stock (Eq, Show)
+
+-- | An event's type, as the log names it.
+eventType :: Event -> Text
+eventType = \case
+    OfEngine event -> engineEventType event
+    OfFeedback event -> feedbackEventType event
+    OfGap event -> gapEventType event
+    OfNote event -> noteEventType event
+    OfQuestion event -> questionEventType event
+    OfRequirement event -> requirementEventType event
+    OfReview event -> reviewEventType event
+    OfWorkgraph event -> workgraphEventType event
+    Took scope taken -> eventText (tookEvent scope taken)
+    HandedOver _ -> "handover"
+    Observed observation -> observationType observation
+    SelfResumed step -> selfResumeType step
+    Chief event -> chiefEventType event
+
+-- | The event a step's outcome appends, at a step in no scope.
+stepTook :: (KnownLayer k) => Outcome (s :: k) l -> Event
+stepTook = tookIn mempty
+
+-- | The event a step's outcome appends, at a step inside these scopes.
+tookIn :: (KnownLayer k) => ScopePath -> Outcome (s :: k) l -> Event
+tookIn scope = Took scope . outcome
+
+-- | @security/review.rows@: the graph's edge an outcome takes, and its name in the log.
+tookEvent :: ScopePath -> AnyOutcome -> EventName
+tookEvent scope = qualifyEvent scope . outcomeEvent
+
+-- | The labels an event carries: a note's, a question's or an artifact's; none on any other.
+labelsOf :: Event -> Set RunLabel
+labelsOf = \case
+    OfQuestion (Asked _ labels) -> labels
+    OfNote (ArtifactLogged _ _ _ labels _) -> labels
+    OfNote (Noted _ _ labels _) -> labels
+    OfNote Retiered {} -> mempty
+    OfEngine Started {} -> mempty
+    OfEngine Extended {} -> mempty
+    OfGap Gapped {} -> mempty
+    Took {} -> mempty
+    OfEngine Stopped {} -> mempty
+    OfEngine Reopened {} -> mempty
+    OfQuestion RetaggedSecurity {} -> mempty
+    OfQuestion RuledOn {} -> mempty
+    OfQuestion Forwarded {} -> mempty
+    OfQuestion Answered {} -> mempty
+    OfQuestion QuestionParked {} -> mempty
+    OfEngine Overridden {} -> mempty
+    OfEngine Refused {} -> mempty
+    OfWorkgraph Spawning {} -> mempty
+    OfWorkgraph Spawned {} -> mempty
+    OfWorkgraph Resumed {} -> mempty
+    OfWorkgraph HandedBack {} -> mempty
+    OfWorkgraph TaskMoved {} -> mempty
+    OfWorkgraph Held {} -> mempty
+    OfWorkgraph ActedOn {} -> mempty
+    OfWorkgraph TaskAdded {} -> mempty
+    OfWorkgraph TaskChanged {} -> mempty
+    OfWorkgraph TaskDropped {} -> mempty
+    OfEngine Restarted -> mempty
+    OfEngine WorkerHandedBack {} -> mempty
+    OfEngine AgentEnded {} -> mempty
+    OfWorkgraph Gone {} -> mempty
+    OfEngine Voided {} -> mempty
+    OfEngine WorktreeMoved {} -> mempty
+    HandedOver {} -> mempty
+    OfEngine SessionStarted {} -> mempty
+    OfGap GapMoved {} -> mempty
+    OfGap GapSourced {} -> mempty
+    OfGap GapSame {} -> mempty
+    OfEngine SpanStarted {} -> mempty
+    OfEngine SpanEnded {} -> mempty
+    OfEngine SpanBound {} -> mempty
+    OfWorkgraph EpicMoved {} -> mempty
+    OfWorkgraph TaskHead {} -> mempty
+    OfWorkgraph TaskBaseChanged {} -> mempty
+    OfNote Instructed {} -> mempty
+    OfEngine Launched {} -> mempty
+    OfQuestion UserNeeded {} -> mempty
+    OfQuestion UserNeededDone {} -> mempty
+    OfNote StopgapSet {} -> mempty
+    OfNote StopgapUnset {} -> mempty
+    OfWorkgraph SliceAdded {} -> mempty
+    OfWorkgraph SliceChanged {} -> mempty
+    OfWorkgraph SliceDropped {} -> mempty
+    OfWorkgraph SliceMoved {} -> mempty
+    OfRequirement RequirementAdded {} -> mempty
+    OfRequirement RequirementChanged {} -> mempty
+    OfRequirement RequirementDropped {} -> mempty
+    OfFeedback FedBack {} -> mempty
+    OfReview ReviewerPlanted {} -> mempty
+    OfReview ReviewerDropped {} -> mempty
+    OfReview ReviewerMoved {} -> mempty
+    OfReview ReviewGathered {} -> mempty
+    OfReview CausesListed {} -> mempty
+    OfReview CauseOwned {} -> mempty
+    OfReview ShardPlanned {} -> mempty
+    OfReview ShardDropped {} -> mempty
+    OfReview FileDeferred {} -> mempty
+    OfReview FileReviewed {} -> mempty
+    OfReview FindingRaised {} -> mempty
+    OfReview FindingTriaged {} -> mempty
+    OfReview FindingVerified {} -> mempty
+    OfReview VerifierPlanted {} -> mempty
+    OfReview VerifiersPastCap {} -> mempty
+    OfReview ConcernDropped {} -> mempty
+    OfReview RequirementJudged {} -> mempty
+    Observed _ -> mempty
+    SelfResumed _ -> mempty
+    Chief _ -> mempty
+
+-- | Whether the event is what the harness saw ('Observed'): it changes nothing the run knows.
+isObservation :: Event -> Bool
+isObservation = \case
+    Observed _ -> True
+    OfQuestion Asked {} -> False
+    OfNote ArtifactLogged {} -> False
+    OfNote Noted {} -> False
+    OfNote Retiered {} -> False
+    OfEngine Started {} -> False
+    OfEngine Extended {} -> False
+    OfGap Gapped {} -> False
+    Took {} -> False
+    OfEngine Stopped {} -> False
+    OfEngine Reopened {} -> False
+    OfQuestion RetaggedSecurity {} -> False
+    OfQuestion RuledOn {} -> False
+    OfQuestion Forwarded {} -> False
+    OfQuestion Answered {} -> False
+    OfQuestion QuestionParked {} -> False
+    OfEngine Overridden {} -> False
+    OfEngine Refused {} -> False
+    OfWorkgraph Spawning {} -> False
+    OfWorkgraph Spawned {} -> False
+    OfWorkgraph Resumed {} -> False
+    OfWorkgraph HandedBack {} -> False
+    OfWorkgraph TaskMoved {} -> False
+    OfWorkgraph Held {} -> False
+    OfWorkgraph ActedOn {} -> False
+    OfWorkgraph TaskAdded {} -> False
+    OfWorkgraph TaskChanged {} -> False
+    OfWorkgraph TaskDropped {} -> False
+    OfEngine Restarted -> False
+    OfEngine WorkerHandedBack {} -> False
+    OfEngine AgentEnded {} -> False
+    OfWorkgraph Gone {} -> False
+    OfEngine Voided {} -> False
+    OfEngine WorktreeMoved {} -> False
+    HandedOver {} -> False
+    OfEngine SessionStarted {} -> False
+    OfGap GapMoved {} -> False
+    OfGap GapSourced {} -> False
+    OfGap GapSame {} -> False
+    OfEngine SpanStarted {} -> False
+    OfEngine SpanEnded {} -> False
+    OfEngine SpanBound {} -> False
+    OfWorkgraph EpicMoved {} -> False
+    OfWorkgraph TaskHead {} -> False
+    OfWorkgraph TaskBaseChanged {} -> False
+    OfNote Instructed {} -> False
+    OfEngine Launched {} -> False
+    OfQuestion UserNeeded {} -> False
+    OfQuestion UserNeededDone {} -> False
+    OfNote StopgapSet {} -> False
+    OfNote StopgapUnset {} -> False
+    OfWorkgraph SliceAdded {} -> False
+    OfWorkgraph SliceChanged {} -> False
+    OfWorkgraph SliceDropped {} -> False
+    OfWorkgraph SliceMoved {} -> False
+    OfRequirement RequirementAdded {} -> False
+    OfRequirement RequirementChanged {} -> False
+    OfRequirement RequirementDropped {} -> False
+    OfFeedback FedBack {} -> False
+    OfReview ReviewerPlanted {} -> False
+    OfReview ReviewerDropped {} -> False
+    OfReview ReviewerMoved {} -> False
+    OfReview ReviewGathered {} -> False
+    OfReview CausesListed {} -> False
+    OfReview CauseOwned {} -> False
+    OfReview ShardPlanned {} -> False
+    OfReview ShardDropped {} -> False
+    OfReview FileDeferred {} -> False
+    OfReview FileReviewed {} -> False
+    OfReview FindingRaised {} -> False
+    OfReview FindingTriaged {} -> False
+    OfReview FindingVerified {} -> False
+    OfReview VerifierPlanted {} -> False
+    OfReview VerifiersPastCap {} -> False
+    OfReview ConcernDropped {} -> False
+    OfReview RequirementJudged {} -> False
+    SelfResumed {} -> False
+    Chief {} -> False
+
+-- | The artifacts these lines log, each with its seq.
+artifactsOf :: (Foldable t) => t Envelope -> [(Natural, Artifact)]
+artifactsOf logged =
+    [ (e.seq, artifact)
+    | e <- toList logged
+    , OfNote (ArtifactLogged artifact _ _ _ _) <- [e.event]
+    ]
+
+-- | Where these lines leave the run: the worktree and repo it last moved to, else its start's.
+placeOf :: (Foldable t) => Start -> t Envelope -> (AbsPath, Maybe Repo)
+placeOf start logged =
+    fromMaybe
+        (start.worktree, start.repo)
+        ( listToMaybe
+            ( reverse
+                [ (top, repo)
+                | line <- toList logged
+                , OfEngine (WorktreeMoved top repo) <- [line.event]
+                ]
+            )
+        )
+
+-- | The agents a run launched, in log order: of the events a replay keeps, so a voided launch is none.
+launches :: [Event] -> [AgentLaunch]
+launches kept = [launch | OfEngine (Launched launch) <- kept]
+
+-- | The spans these lines start, each with its id.
+spansOf :: (Foldable t) => t Envelope -> [(SpanId, SpanStart)]
+spansOf logged =
+    [ (SpanId e.seq, start)
+    | e <- toList logged
+    , OfEngine (SpanStarted start) <- [e.event]
+    ]
+
+{- | How this span ended, and the seq of the line that says so, if it ended.
+The last end counts: a real hand-back replaces an end with none.
+-}
+lastEnd :: (Foldable t) => t Envelope -> SpanId -> Maybe (Natural, SpanEnding)
+lastEnd logged = lastMaybe . endsOf logged
+
+-- | Every end these lines log for this span, each with its seq.
+endsOf :: (Foldable t) => t Envelope -> SpanId -> [(Natural, SpanEnding)]
+endsOf logged spanId =
+    [ (line.seq, ending)
+    | line <- toList logged
+    , OfEngine (SpanEnded ended ending _ _) <- [line.event]
+    , ended == spanId
+    ]

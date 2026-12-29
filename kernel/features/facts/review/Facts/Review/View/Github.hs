@@ -1,0 +1,809 @@
+{- | GitHub's words in a review's gather: the two GraphQL queries it sends,
+their replies read back, and the sources and earlier findings built from them.
+The shell runs the queries; nothing here does IO.
+-}
+module Facts.Review.View.Github (
+    -- * Queries
+    gatherQuery,
+    similarPrsQuery,
+    repoNamed,
+
+    -- * The pull request
+    GatherReply (..),
+    Page (..),
+    Issue (..),
+    Thread (..),
+    Posted (..),
+    parseGather,
+    Readable (..),
+    readableBody,
+    FromPr (..),
+    Earlier (..),
+    fromPr,
+    prKinds,
+    threadOwner,
+
+    -- * Similar PRs
+    SimilarCommit (..),
+    parseSimilarCommits,
+    SimilarPr (..),
+    PrStatus (..),
+    parseSimilarPrs,
+    similarPrsBody,
+    similarCommitsBody,
+) where
+
+import Control.Applicative ((<|>))
+import Control.Monad (join)
+import Data.Aeson (Object, Value)
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.Types (Parser, parseEither, withObject, (.:), (.:?))
+import Data.Containers.ListUtils (nubOrdOn)
+import Data.Either (fromRight, partitionEithers)
+import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Time (Day, UTCTime, utctDay)
+import Data.Time.Format.ISO8601 (iso8601Show)
+import Data.Traversable (for)
+import Facts.Review.Data.Stored.BodyKind (BodyKind (..))
+import Facts.Review.Data.Stored.Conversation (
+    Anchor (..),
+    Author (..),
+    BotComment (..),
+    Comment (..),
+    Conversation (..),
+    Entry (..),
+    EntryKind (..),
+    Owner (..),
+    Readback (..),
+    Reason (..),
+    ReviewThread (..),
+    ThreadFile (..),
+    Trusted,
+    Visibility (..),
+    associationOf,
+    trusted,
+    trustedValue,
+ )
+import Facts.Review.Data.Stored.Finding (
+    Finding (..),
+    FindingId,
+    Marker (..),
+    Round,
+    markerRound,
+    parseMarker,
+    roundText,
+ )
+import Facts.Review.Data.Stored.Source (Source (Body))
+import Facts.Review.Data.Stored.Source qualified as Log (Source (..))
+import Facts.Review.Logic.Conversation (
+    capped,
+    leftOutLine,
+    lfBreaks,
+    notReadLine,
+    notTrusted,
+    paragraphs,
+    stampedText,
+    untrustedLine,
+ )
+import Facts.Review.View.Render (PostedBullet (..), parseBullets, parseInline)
+import Numeric.Natural (Natural)
+import Shared.Github.GraphQl (
+    ErrorType (..),
+    GraphQl (..),
+    OptionalError (..),
+    Variable (..),
+    objectAt,
+    optionalErrors,
+    repoVariables,
+ )
+import Shared.Show (onOneLine)
+import Shared.Stored.Codec (named)
+import Shared.Stored.FilePath (parsePath)
+import Shared.Stored.StepArtifact (
+    PrAddress (..),
+    Repo (..),
+    Sha,
+    knownNonBlank,
+    parseRepo,
+    parseSha,
+    shaText,
+    shortSha,
+ )
+import Shared.Stored.Words (tshow)
+
+-- * Queries
+
+{- | The PR's title, body, comments, linked issues with theirs, both refs,
+reviews and review threads, in one call of cost 1.
+-}
+gatherQuery :: PrAddress -> GraphQl
+gatherQuery pr =
+    GraphQl
+        { document = gatherDocument
+        , variables = repoVariables pr.repo <> [("number", IntVariable pr.number)]
+        }
+
+{- | GitHub caps a page at 100 nodes; past it the reply's @totalCount@ says
+how many were left out, and the sources name them. Linked issues stop at 10.
+-}
+gatherDocument :: Text
+gatherDocument =
+    Text.unlines
+        [ "query Gather($owner: String!, $name: String!, $number: Int!) {"
+        , "  repository(owner: $owner, name: $name) {"
+        , "    nameWithOwner"
+        , "    pullRequest(number: $number) {"
+        , "      title baseRefOid headRefOid " <> authorFields
+        , "      " <> commentsField 100
+        , "      closingIssuesReferences(first: 10) { totalCount nodes { number title url "
+            <> "repository { nameWithOwner } "
+            <> authorFields
+            <> " "
+            <> commentsField 100
+            <> " } }"
+        , "      reviews(first: 100) { totalCount nodes { " <> commentFields <> " } }"
+        , "      reviewThreads(first: 100) { totalCount nodes { path line subjectType diffSide isResolved isOutdated "
+            <> commentsField 100
+            <> " } }"
+        , "    }"
+        , "  }"
+        , "}"
+        ]
+
+-- | A PR's or an issue's first comments, this many.
+commentsField :: Natural -> Text
+commentsField n =
+    "comments(first: "
+        <> tshow n
+        <> ") { totalCount nodes { "
+        <> commentFields
+        <> " } }"
+
+-- | A comment's: its author's and an issue's fields, and whether GitHub hides it.
+commentFields :: Text
+commentFields = authorFields <> " isMinimized minimizedReason"
+
+-- | An issue's, which GitHub never hides: no @isMinimized@.
+authorFields :: Text
+authorFields =
+    "viewerDidAuthor author { __typename login } authorAssociation createdAt body"
+
+{- | The PR GitHub links each commit to, one alias per commit, in one call:
+only what a link line needs, never its description or discussion. An earlier
+PR is context the lead opens only when a finding hinges on it. Each sha is a
+variable of its own: no sha text is spliced into the document. ctx names at
+most 10 commits, so at most 10 PRs.
+-}
+similarPrsQuery :: Repo -> NonEmpty Sha -> GraphQl
+similarPrsQuery repo shas =
+    GraphQl
+        { document =
+            Text.unlines $
+                [ "query SimilarPrs($owner: String!, $name: String!, "
+                    <> Text.intercalate ", " ["$" <> c <> ": GitObjectID!" | c <- aliases]
+                    <> ") {"
+                , "  repository(owner: $owner, name: $name) {"
+                ]
+                    <> [ "    "
+                            <> c
+                            <> ": object(oid: $"
+                            <> c
+                            <> ") { ... on Commit { associatedPullRequests(first: 1) { nodes { number title url state mergedAt } } } }"
+                       | c <- aliases
+                       ]
+                    <> ["  }", "}"]
+        , variables =
+            repoVariables repo
+                <> zip aliases (map (StringVariable . shaText) (NonEmpty.toList shas))
+        }
+  where
+    aliases = take (length shas) commitAliases
+
+-- | @c0@, @c1@, ...: the alias of each commit, in order.
+commitAliases :: [Text]
+commitAliases = ["c" <> tshow i | i <- [0 :: Int ..]]
+
+-- * The pull request
+
+{- | What 'gatherQuery' reads of the PR. Every body has its CRLF line ends
+made LF. Each list of comments is oldest first, so a thread's first
+comment is its first: 'parseGather' sorts them, whatever order GitHub gave.
+-}
+data GatherReply = GatherReply
+    { repository :: Repo
+    -- ^ The PR's repository, from GitHub's @nameWithOwner@.
+    , title :: Text
+    , opening :: Comment
+    -- ^ The PR's author and description: GitHub's PR is a comment too.
+    , baseOid :: Sha
+    , headOid :: Sha
+    , comments :: Page Posted
+    , issues :: Readable (Page Issue)
+    , reviews :: Page Posted
+    , threads :: Page Thread
+    }
+    deriving stock (Eq, Show)
+
+{- | An optional source: read, or refused by GitHub while the rest of the
+reply read, with the error's type when it names one.
+-}
+data Readable a = Readable a | Unreadable (Maybe ErrorType)
+    deriving stock (Eq, Show, Functor, Foldable, Traversable)
+
+{- | Whether these optional sources read: 'Unreadable' by the first error under
+one of them, 'Left' for an error anywhere else.
+-}
+readableAt :: [[Text]] -> Value -> Either String (Readable ())
+readableAt prefixes reply =
+    maybe (Readable ()) (Unreadable . (.kind)) . listToMaybe
+        <$> optionalErrors prefixes reply
+
+-- | A source's text, or for one GitHub would not show, an empty body with a note.
+readableBody :: (a -> Text) -> Readable a -> Text
+readableBody body = \case
+    Readable a -> body a
+    Unreadable Nothing -> "not readable"
+    Unreadable (Just (ErrorType kind)) -> "not readable: " <> kind
+
+-- | The first page of a list, and how long the whole list is.
+data Page a = Page {total :: Natural, nodes :: [a]}
+    deriving stock (Eq, Show)
+
+-- | An issue the PR closes when merged, with its comments.
+data Issue = Issue
+    { number :: Natural
+    , title :: Text
+    , opening :: Comment
+    -- ^ The issue's author and body: GitHub's issue is a comment too.
+    , url :: Text
+    , repository :: Repo
+    -- ^ The issue's repository: a PR may close another repository's issue.
+    , comments :: Page Comment
+    }
+    deriving stock (Eq, Show)
+
+-- | A review thread as GitHub gives it, every comment's author still to judge.
+data Thread = Thread
+    { path :: Text
+    , anchor :: Anchor
+    , resolved :: Bool
+    , outdated :: Bool
+    , comments :: Page Posted
+    }
+    deriving stock (Eq, Show)
+
+{- | A PR's comment, review or thread comment: an app bot's, or one by an
+account 'trusted' judges. Ours first: under the workflow token our own
+comments are a bot's too. Only an author whose @__typename@ is exactly
+@Bot@ is a bot; an unknown or missing one is judged as before.
+-}
+data Posted = ByBot BotComment | ByAccount Comment
+    deriving stock (Eq, Show)
+
+postedAt :: Posted -> UTCTime
+postedAt = \case
+    ByBot b -> b.createdAt
+    ByAccount c -> c.createdAt
+
+{- | 'gatherQuery''s reply. A reply of another shape is a bug or an outage:
+'Left'. So is an execution error anywhere but under the linked issues,
+which GitHub may refuse to show while the PR reads.
+-}
+parseGather :: Value -> Either String GatherReply
+parseGather value = do
+    linked <-
+        readableAt [["repository", "pullRequest", "closingIssuesReferences"]] value
+    flip parseEither value $ withObject "reply" $ \reply -> do
+        repo <- objectAt ["data", "repository"] reply
+        pr <- objectAt ["pullRequest"] repo
+        GatherReply
+            <$> repoNamed repo
+            <*> pr .: "title"
+            <*> commentOf pr
+            <*> (pr .: "baseRefOid" >>= named "commit sha" parseSha)
+            <*> (pr .: "headRefOid" >>= named "commit sha" parseSha)
+            <*> postsOf pr
+            <*> for linked (\() -> pr .: "closingIssuesReferences" >>= page issue)
+            <*> (pr .: "reviews" >>= page (withObject "comment" postedOf))
+            <*> threadsOf pr
+  where
+    issue = withObject "issue" $ \o ->
+        Issue
+            <$> o .: "number"
+            <*> o .: "title"
+            <*> commentOf o
+            <*> o .: "url"
+            <*> (o .: "repository" >>= repoNamed)
+            <*> commentsOf o
+
+-- | A repository node's own name, which its query asks for as @nameWithOwner@.
+repoNamed :: Object -> Parser Repo
+repoNamed o = o .: "nameWithOwner" >>= named "repo" parseRepo
+
+commentsOf :: Object -> Parser (Page Comment)
+commentsOf o = oldestFirst (.createdAt) <$> (o .: "comments" >>= page comment)
+
+postsOf :: Object -> Parser (Page Posted)
+postsOf o =
+    oldestFirst postedAt
+        <$> (o .: "comments" >>= page (withObject "comment" postedOf))
+
+threadsOf :: Object -> Parser (Page Thread)
+threadsOf o = o .: "reviewThreads" >>= page thread
+  where
+    thread = withObject "thread" $ \t ->
+        Thread
+            <$> t .: "path"
+            <*> (anchorOf <$> t .:? "subjectType" <*> t .:? "diffSide" <*> t .:? "line")
+            <*> t .: "isResolved"
+            <*> t .: "isOutdated"
+            <*> postsOf t
+
+{- | Sorted in code, not trusted to GitHub's order. A stable sort: comments
+stamped alike keep GitHub's order.
+-}
+oldestFirst :: (a -> UTCTime) -> Page a -> Page a
+oldestFirst at p = p {nodes = sortOn at p.nodes}
+
+comment :: Value -> Parser Comment
+comment = withObject "comment" commentOf
+
+-- | A comment's fields, in a comment or in an issue, which carries them too.
+commentOf :: Object -> Parser Comment
+commentOf o = do
+    viewer <- o .: "viewerDidAuthor"
+    login <- o .:? "author" >>= traverse (.: "login")
+    association <- associationOf <$> o .: "authorAssociation"
+    createdAt <- o .: "createdAt"
+    body <- bodyOf o
+    -- An issue has no isMinimized: GitHub never hides one.
+    visibility <-
+        o .:? "isMinimized" >>= \case
+            Just True -> Hidden . fmap Reason <$> o .:? "minimizedReason"
+            Just False -> pure Shown
+            Nothing -> pure Shown
+    pure
+        Comment
+            { author = authorOf viewer login
+            , association
+            , createdAt
+            , body
+            , visibility
+            }
+
+-- | A comment, by an app bot when its author's @__typename@ is @Bot@ and not ours.
+postedOf :: Object -> Parser Posted
+postedOf o = do
+    c <- commentOf o
+    typename <- o .:? "author" >>= fmap join . traverse (.:? "__typename")
+    pure $ case (c.author, typename :: Maybe Text) of
+        (Login login, Just "Bot") ->
+            ByBot
+                BotComment
+                    { login
+                    , createdAt = c.createdAt
+                    , body = c.body
+                    , visibility = c.visibility
+                    }
+        (Login _, _) -> ByAccount c
+        (Viewer, _) -> ByAccount c
+
+{- | A deleted account's comments have a null author, which GitHub shows as
+@ghost@.
+-}
+authorOf :: Bool -> Maybe Text -> Author
+authorOf viewer login
+    | viewer = Viewer
+    | otherwise = Login (fromMaybe "ghost" login)
+
+anchorOf :: Maybe Text -> Maybe Text -> Maybe Natural -> Anchor
+anchorOf (Just "LINE") (Just "RIGHT") (Just line) = OnLine line
+anchorOf _ _ _ = OnFile
+
+page :: (Value -> Parser a) -> Value -> Parser (Page a)
+page node = withObject "connection" $ \o ->
+    Page <$> o .: "totalCount" <*> (o .: "nodes" >>= traverse node)
+
+{- | A body with LF line ends: bodies edited on github.com end theirs in
+CRLF, and 'lfBreaks' maps every other break too.
+-}
+bodyOf :: Object -> Parser Text
+bodyOf o = lfBreaks <$> o .: "body"
+
+{- | The PR's three sources, and our earlier findings: what triage decides
+this round.
+-}
+data FromPr = FromPr
+    { sources :: [Source]
+    , earlier :: [Earlier]
+    , lastPosted :: Maybe Round
+    -- ^ The latest round any of our markers names: none before our first review.
+    }
+    deriving stock (Eq, Show)
+
+-- | A finding an earlier round posted, and the latest round that posted it.
+data Earlier = Earlier {posted :: Round, finding :: Finding FindingId}
+    deriving stock (Eq, Show)
+
+{- | Ours is a comment the query's account wrote that ends in a marker: an
+inline thread's first comment, or a bullet of a summary review. Each reads
+back into a finding, once per id: an inline thread's text wins over the
+bullets that raised it again. Its round is the latest of every marker that
+posted it, so a round that only raised earlier findings again still counts.
+A summary's own marker counts its round too, so a round that kept no
+finding still counts. A comment that does not read back is no finding: its
+text stays in the conversation for the lead to read. What else the
+'trusted' authors wrote on the PR or its issues is data, in the
+conversation and the @linked_issue@ body, and never a finding. Other
+authors' comments are left out of every source, and counted, and so are the
+title and body of an issue another author opened.
+-}
+fromPr :: GatherReply -> FromPr
+fromPr reply =
+    FromPr
+        { sources = map sourceOf [minBound .. maxBound]
+        , earlier =
+            earlierOf [Earlier posted f | ((_, posted), Just f) <- threads] bullets
+        , lastPosted =
+            fmap maximum . NonEmpty.nonEmpty $
+                [posted | ((_, posted), _) <- threads]
+                    <> map (.posted) bullets
+                    <> map markerRound (mapMaybe parseMarker ourReviews)
+        }
+  where
+    sourceOf source = case source of
+        Description ->
+            Log.Description reply.opening.author reply.opening.association (prBody reply)
+        Issues ->
+            Body (prKind source) (readableBody (issuesBody reply.repository) reply.issues)
+        Talk -> Log.Conversation (conversationOf reply unread)
+    -- The comment's own location marker places it, not the line GitHub shows it on, which an outdated thread loses.
+    threads =
+        [ (marker, fst <$> parseInline first)
+        | thread <- reply.threads.nodes
+        , Just (first, marker) <- [ourMarker thread]
+        ]
+    (unread, bullets) = partitionEithers (foldMap parseBullets ourReviews)
+    ourReviews =
+        [body | ByAccount Comment {author = Viewer, body} <- reply.reviews.nodes]
+
+-- | The findings of our inline threads and our summaries' bullets, once per id.
+earlierOf :: [Earlier] -> [PostedBullet] -> [Earlier]
+earlierOf threads bullets =
+    Map.elems $
+        Map.unionWith
+            inlineText
+            (latest threads)
+            (latest [Earlier b.posted (summaryFinding b) | b <- bullets])
+  where
+    latest found = Map.fromListWith later [(e.finding.id, e) | e <- found]
+    later a b = if a.posted >= b.posted then a else b
+    inlineText inline bullet = Earlier (max inline.posted bullet.posted) inline.finding
+
+-- | A PR's own sources, in the order 'fromPr' builds them.
+data PrSource = Description | Issues | Talk
+    deriving stock (Eq, Show, Enum, Bounded)
+
+prKind :: PrSource -> BodyKind
+prKind = \case
+    Description -> PrBody
+    Issues -> LinkedIssue
+    Talk -> EarlierThreads
+
+-- | The kinds of a PR's own sources: a diff with no PR logs each empty.
+prKinds :: [BodyKind]
+prKinds = map prKind [minBound .. maxBound]
+
+-- | Our thread's first comment and the marker it ends in: none when a bot opened it.
+ourMarker :: Thread -> Maybe (Text, (FindingId, Round))
+ourMarker thread = case thread.comments.nodes of
+    ByAccount c : _ -> firstMarker [c]
+    ByBot _ : _ -> Nothing
+    [] -> Nothing
+
+{- | Who opened a thread of these comments, oldest first: ours when the first
+is ours and ends in a finding's marker. The log's decoder rebuilds it from
+the comments it reads back, so the two cannot disagree.
+-}
+threadOwner :: [Comment] -> Owner
+threadOwner comments = case firstMarker comments of
+    Just (first, (fid, posted)) ->
+        Ours
+            fid
+            posted
+            (maybe NotAFinding (ReadAs . (.location) . fst) (parseInline first))
+    Nothing -> Others
+
+-- | The first comment, when ours, and the finding's marker it ends in.
+firstMarker :: [Comment] -> Maybe (Text, (FindingId, Round))
+firstMarker = \case
+    Comment {author = Viewer, body} : _ ->
+        parseMarker body >>= \case
+            FindingMarker fid posted _ -> Just (body, (fid, posted))
+            SummaryMarker _ -> Nothing
+            PartMarker {} -> Nothing
+    Comment {author = Login _} : _ -> Nothing
+    [] -> Nothing
+
+-- | A bullet shows no why nor fix: the finding points at the summary that listed it.
+summaryFinding :: PostedBullet -> Finding FindingId
+summaryFinding b =
+    Finding
+        { id = b.id
+        , location = b.location
+        , severity = b.severity
+        , title = b.title
+        , why = sentence ("Raised in round " <> roundText b.posted <> " summary.")
+        , fix = sentence ("See round " <> roundText b.posted <> " summary.")
+        , exposure = b.exposure
+        }
+  where
+    sentence = knownNonBlank
+
+{- | The title and the description: the conversation is its own source. The
+description is the PR author's, whoever that is: the log keeps the author,
+so a reader that must trust it checks.
+-}
+prBody :: GatherReply -> Text
+prBody reply =
+    paragraphs
+        (["# " <> reply.title] <> [capped body | not (Text.null body)])
+  where
+    body = reply.opening.body
+
+{- | What 'trusted' lets through of every comment, review with a body and
+review thread, with the summary bullets given that did not read back.
+Entries sort oldest first here, never trusted to GitHub's order. A stable
+sort: comments stamped alike keep the order given.
+-}
+conversationOf :: GatherReply -> [Text] -> Conversation
+conversationOf reply unread =
+    ReadConversation
+        { entries = sortOn ((.createdAt) . trustedValue . (.comment)) entries
+        , threads = map reviewThread reply.threads.nodes
+        , bots =
+            sortOn
+                (.createdAt)
+                ( timelineBots
+                    <> [b | thread <- reply.threads.nodes, b <- botsOf thread.comments.nodes]
+                )
+        , bulletsNotRead = unread
+        , commentsNotRead = notRead reply.comments
+        , reviewsNotRead = notRead reply.reviews
+        , threadsNotRead = notRead reply.threads
+        , untrusted = untrusted + fromIntegral (length timelineBots)
+        }
+  where
+    timelineBots = botsOf reply.comments.nodes <> botsOf (filter hasBody reply.reviews.nodes)
+    (entries, untrusted) =
+        keepTrusted
+            Entry
+            ( map (PrComment,) (accounts reply.comments.nodes)
+                <> [(ReviewBody, r) | r <- accounts (filter hasBody reply.reviews.nodes)]
+            )
+    hasBody = \case
+        ByBot b -> not (Text.null (Text.strip b.body))
+        ByAccount c -> not (Text.null (Text.strip c.body))
+
+-- | A thread with its path parsed, its owner read and its comments judged.
+reviewThread :: Thread -> ReviewThread
+reviewThread thread =
+    ReviewThread
+        { file = maybe (AtOddPath thread.path) AtPath (parsePath thread.path)
+        , anchor = thread.anchor
+        , resolved = thread.resolved
+        , outdated = thread.outdated
+        , {- Our comments are always trusted, so a thread we opened starts its
+          trusted comments too. From those, as the log's decoder reads them.
+          -}
+          owner = threadOwner (map trustedValue comments)
+        , comments
+        , notRead = notRead thread.comments
+        , untrusted = untrusted + fromIntegral (length (botsOf thread.comments.nodes))
+        }
+  where
+    (comments, untrusted) = trustedComments (accounts thread.comments.nodes)
+
+-- | The comments not by an app bot: 'trusted' judges them.
+accounts :: [Posted] -> [Comment]
+accounts posts = [c | ByAccount c <- posts]
+
+{- | The app bots' comments. A conversation counts them among those it left
+out too, as 'trusted' did before bots were told apart, so a reader that
+never sees them reads the same text.
+-}
+botsOf :: [Posted] -> [BotComment]
+botsOf posts = [b | ByBot b <- posts]
+
+{- | Each issue of the PR's own repository: its number, title, URL, body and
+comments. Another repository's issue is left out: anyone
+may write one, and @Fixes other/repo#1@ links it. An issue 'trusted' does
+not let through keeps only its number and its trusted comments.
+-}
+issuesBody :: Repo -> Page Issue -> Text
+issuesBody repository issues =
+    paragraphs
+        ( foldMap issuePart own
+            <> unreadLine issues "linked issue" "linked issues"
+            <> leftOutLine
+                (fromIntegral (length issues.nodes - length own))
+                "linked issue of another repository"
+                "linked issues of other repositories"
+        )
+  where
+    own = [i | i <- issues.nodes, i.repository == repository]
+    issuePart i =
+        maybe (withheld i) (pure . opened) (trusted (.opening) i)
+            <> issueComments i.comments
+    withheld i =
+        [ "## #" <> tshow i.number
+        , "Issue title and body " <> notTrusted <> " left out."
+        ]
+
+-- | A trusted issue's number, title, URL and body.
+opened :: Trusted Issue -> Text
+opened t =
+    "## #"
+        <> tshow i.number
+        <> " "
+        <> i.title
+        <> "\n"
+        <> i.url
+        <> "\n\n"
+        <> capped i.opening.body
+  where
+    i = trustedValue t
+
+{- | An issue's comments 'trusted' lets through, oldest first as the parse
+sorted them, then a line if a page left comments out and one counting the
+untrusted ones.
+-}
+issueComments :: Page Comment -> [Text]
+issueComments comments =
+    map (stampedText ["comment"]) kept
+        <> unreadLine comments "comment" "comments"
+        <> untrustedLine left
+  where
+    (kept, left) = trustedComments comments.nodes
+
+-- | The comments 'trusted' lets through, and how many it left out.
+trustedComments :: [Comment] -> ([Trusted Comment], Natural)
+trustedComments = keepTrusted (const id) . map ((),)
+
+-- | The comments 'trusted' lets through, each made with its label, and how many it left out.
+keepTrusted ::
+    (label -> Trusted Comment -> a) -> [(label, Comment)] -> ([a], Natural)
+keepTrusted made given = (kept, fromIntegral (length given - length kept))
+  where
+    kept = [made label t | (label, c) <- given, Just t <- [trusted id c]]
+
+-- | How many more a page holds than it read.
+notRead :: Page a -> Natural
+notRead p = p.total - fromIntegral (length p.nodes)
+
+-- | A line naming what a page left out, if anything.
+unreadLine :: Page a -> Text -> Text -> [Text]
+unreadLine = notReadLine . notRead
+
+-- * Similar PRs
+
+-- | A commit from ctx's @similar@ file: an earlier commit on the changed paths.
+data SimilarCommit = SimilarCommit {sha :: Sha, subject :: Text}
+    deriving stock (Eq, Show)
+
+-- | ctx's @similar@ file: @<sha> <subject>@ per line, newest first.
+parseSimilarCommits :: Text -> Either String [SimilarCommit]
+parseSimilarCommits = traverse row . filter (not . Text.null) . Text.lines
+  where
+    row line = case Text.breakOn " " line of
+        (raw, subject) | Just sha <- parseSha raw -> Right (SimilarCommit sha (Text.drop 1 subject))
+        _ -> Left ("not a similar commit: " <> Text.unpack line)
+
+-- | An earlier PR, as a link: its discussion stays on GitHub.
+data SimilarPr = SimilarPr
+    { number :: Natural
+    , title :: Text
+    , url :: Text
+    , status :: PrStatus
+    }
+    deriving stock (Eq, Show)
+
+{- | Where an earlier PR stands. A merged PR's day is 'Nothing' when GitHub
+gave no readable @mergedAt@. A @state@ GitHub may add later is
+'StatusUnknown', its text never echoed.
+-}
+data PrStatus = Merged (Maybe Day) | Open | Closed | StatusUnknown
+    deriving stock (Eq, Show)
+
+{- | 'similarPrsQuery''s reply, each commit with its PR. Total: an earlier
+PR is context, so a bad reply never fails the gather. A commit GitHub does
+not know is null, one it links to no PR has none and one whose PR node is
+malformed is skipped: all three have no PR. An execution error under a
+commit leaves the whole source unread, named by its kind; any other error,
+or a reply with no repository object, leaves it unread with no kind.
+-}
+parseSimilarPrs ::
+    NonEmpty SimilarCommit ->
+    Value ->
+    Readable [(SimilarCommit, Maybe SimilarPr)]
+parseSimilarPrs commits value =
+    fromRight (Unreadable Nothing) $
+        readableAt [["repository", alias] | (alias, _) <- aliased] value >>= \case
+            Unreadable kind -> Right (Unreadable kind)
+            Readable () -> flip parseEither value $ withObject "reply" $ \reply -> do
+                repo <- objectAt ["data", "repository"] reply
+                Readable
+                    <$> for
+                        aliased
+                        (\(alias, commit) -> (commit,) <$> (prOf repo alias <|> pure Nothing))
+  where
+    aliased = zip commitAliases (NonEmpty.toList commits)
+    prOf repo alias = do
+        object <- repo .: Key.fromText alias
+        join <$> traverse firstPr object
+    firstPr = withObject "commit" $ \o -> do
+        prs <- o .: "associatedPullRequests" >>= (.: "nodes")
+        traverse similarPr (listToMaybe prs)
+
+similarPr :: Value -> Parser SimilarPr
+similarPr = withObject "pull request" $ \o ->
+    SimilarPr
+        <$> o .: "number"
+        <*> o .: "title"
+        <*> o .: "url"
+        <*> (o .: "state" >>= statusOf o)
+  where
+    statusOf o = \case
+        "MERGED" -> Merged <$> ((fmap utctDay <$> o .:? "mergedAt") <|> pure Nothing)
+        "OPEN" -> pure Open
+        "CLOSED" -> pure Closed
+        (_ :: Text) -> pure StatusUnknown
+
+{- | Each earlier PR once, as one link line, in the order of the newest
+commit that carries it. GitHub lists a commit's PRs oldest first, so a
+commit's PR is the first to carry it, usually the one that merged it. Then
+the commits with no PR. A title is untrusted text: its line breaks become
+spaces, so one PR is one line.
+-}
+similarPrsBody :: [(SimilarCommit, Maybe SimilarPr)] -> Text
+similarPrsBody commits =
+    paragraphs . filter (not . Text.null) $
+        [ case nubOrdOn (.number) (mapMaybe snd commits) of
+            [] -> ""
+            prs ->
+                Text.intercalate "\n" $
+                    "Earlier PRs on the changed paths, newest first:\n" : map prLine prs
+        , similarCommitsBody [c | (c, Nothing) <- commits]
+        ]
+  where
+    prLine pr =
+        "- #"
+            <> tshow pr.number
+            <> " "
+            <> onOneLine pr.title
+            <> statusText pr.status
+            <> " "
+            <> onOneLine pr.url
+    statusText = \case
+        Merged (Just day) -> " (merged " <> Text.pack (iso8601Show day) <> ")"
+        Merged Nothing -> " (merged)"
+        Open -> " (open)"
+        Closed -> " (closed)"
+        StatusUnknown -> ""
+
+-- | Each commit, newest first, with no PR looked up: a diff with no PR asks GitHub nothing.
+similarCommitsBody :: [SimilarCommit] -> Text
+similarCommitsBody = \case
+    [] -> ""
+    commits ->
+        Text.intercalate "\n" $
+            "Earlier commits on the changed paths, newest first:\n" : map commitLine commits
+
+commitLine :: SimilarCommit -> Text
+commitLine c = "- `" <> shortSha c.sha <> "` " <> c.subject

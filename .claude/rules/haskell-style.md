@@ -79,7 +79,7 @@ This file holds what they cannot check. Runners: `haskell.md`, beside it.
 | `Map.fromList [(k, f k) \| k <- Set.toList ks]` | `Map.fromSet f ks` | Data.Map.Strict |
 | `Map.filterWithKey (\k _ -> Set.member k ks) m` | `Map.restrictKeys m ks` | Data.Map.Strict |
 | `Map.lookup`, then insert or delete that key | `Map.alter change k m` | Data.Map.Strict |
-| `Text.pack (show x)` | `tshow x` | State.Show, in a library that depends on `kategory:category` |
+| `Text.pack (show x)` | `tshow x` | Shared.Stored.Words, in a library that depends on `kategory:shared` |
 | `if c then f x else x` | `applyWhen c f x` | Data.Function |
 | `(f x, g x)` for a sort key or a map | `f &&& g`, as in `sortOn (f &&& g)` | Control.Arrow |
 | `\a b -> f a == f b` | ``(==) `on` f`` | Data.Function |

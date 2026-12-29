@@ -1,6 +1,6 @@
 ---
 paths:
-  - "programs/agents/roles/**"
+  - "frontend/roles/**"
 ---
 
 ## Agents: roles
@@ -44,7 +44,7 @@ prose defines each term it uses, so a worker never needs it.
   (`families` in `lib/role.nix`). A role name holds no `:`. The families
   reach the kernel as `roles.json`, baked into the `state` wrapper
   (`STATE_ROLES`), so `env -i state roles` lists them; the kernel refuses a
-  list missing a family it names (`heads` in `State/Table.hs`).
+  list missing a family it names (`heads` in `kernel/run/Run/Table.hs`).
 - What a role may do is its steps' rows, never its `role.nix`. `delegate`
   comes from a `spawn:` op: `review-lead` spawns `reviewer`s, `engineer` its
   flow's runners. `skill` is a step's tool, but no step needs it: a step

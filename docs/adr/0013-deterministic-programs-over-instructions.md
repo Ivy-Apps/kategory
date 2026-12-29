@@ -22,7 +22,7 @@ many times. But a program can also get in the way of an agent.
 - **Claims are measured first.** A program that saves tokens is built only
   when session data shows a net saving over its complexity and risk. A rule
   for correctness follows the vision's principle
-  [Text first, code once understood](../../programs/agents/VISION.md#principles).
+  [Text first, code once understood](../../frontend/VISION.md#principles).
 
 ## Consequences
 
@@ -42,6 +42,6 @@ many times. But a program can also get in the way of an agent.
 - **A read-guard on `CLAUDE.md`.** Agents re-read the root `CLAUDE.md`
   though it is already in their context. A guard would be deterministic, but
   it would block the read `Edit` needs and reads of another revision. So it is
-  one line in `programs/agents/instructions/lead.md` with those exceptions.
+  one line in `frontend/instructions/lead.md` with those exceptions.
 - **Instructions only.** Rejected: agents retype the same mechanical commands
   every run and drift on them.
