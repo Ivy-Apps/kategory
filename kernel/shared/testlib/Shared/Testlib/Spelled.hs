@@ -34,8 +34,8 @@ import Data.Text qualified as Text
 import Numeric.Natural (Natural)
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.Artifact (AbsPath, Uri, absPath, parseUri)
+import Shared.Stored.Codec (IJson, parseIJson)
 import Shared.Stored.HttpStatus (HttpStatus, parseHttpStatus)
-import Shared.Stored.IJson (IJson, parseIJson)
 import Shared.Stored.Id (
     RunId,
     ShardId,

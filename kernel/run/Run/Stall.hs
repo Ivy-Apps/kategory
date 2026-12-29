@@ -16,7 +16,7 @@ import Data.Foldable (find)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Time (NominalDiffTime, UTCTime, diffUTCTime)
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Facts.Roadmap.Api (Writer (..), loggedBy, roadmapEventType)
 import Numeric.Natural (Natural)
 import Run.Event (Envelope (..), Event (Roadmap), isObservation)

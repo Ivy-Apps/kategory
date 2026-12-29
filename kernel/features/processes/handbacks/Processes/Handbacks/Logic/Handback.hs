@@ -16,28 +16,6 @@ module Processes.Handbacks.Logic.Handback (
     touchesText,
     renderHandback,
     handoverHandback,
-
-    -- * For task owners: import these from their home, then drop them here
-    Handback (..),
-    Token (..),
-    Need (..),
-    Waiting (..),
-    tokenWords,
-    Refusal (..),
-    refusalText,
-    areaNames,
-    tokenLine,
-    stopLine,
-    Typed (..),
-    typeHandback,
-    stepArea,
-    handbackEnding,
-    handbackWord,
-    typeDirectHandback,
-    childGone,
-    childOver,
-    stepHere,
-    awaitedStep,
 ) where
 
 import Control.Applicative ((<|>))
@@ -46,8 +24,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Effect (Waiting (..))
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Codec (handoverReasonText, tokenWordText, waitingText)
 import Engine.Run.Stored.Span (TokenWord (..))
 import Engine.Run.Stored.Span qualified as Event (HandoverReason)
@@ -60,30 +37,16 @@ import Processes.Handbacks.Data.Derived.Handback (
     Handback (..),
     Need (..),
     Token (..),
-    Typed (..),
  )
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
-import Processes.Handbacks.Logic.Child (
-    childGone,
-    childOver,
-    typeDirectHandback,
- )
-import Processes.Handbacks.Logic.Refusal (areaNames, refusalText, tokenWords)
 import Processes.Handbacks.Logic.Step (
-    awaitedStep,
     gapEvents,
-    stepArea,
-    stepHere,
  )
 import Processes.Handbacks.Logic.TokenLine (
     asOneLine,
-    handbackEnding,
-    handbackWord,
     handoverWord,
-    stopLine,
     tokenLine,
  )
-import Processes.Handbacks.Logic.Typing (typeHandback)
 import Run.Event (Event)
 import Shared.List (lastMaybe)
 import Shared.Stored.Fuel (Area, parseByName)
@@ -263,7 +226,7 @@ parseNeed payload =
     labelled label = lessSpace <$> Text.stripPrefix label payload
     lessSpace after = fromMaybe after (Text.stripPrefix " " after)
 
--- | A question in 'questionLine''s shape: @<Kind> <qid>: <question>@.
+-- | A question in 'Facts.Questions.View.Lines.questionLine''s shape: @<Kind> <qid>: <question>@.
 parseAsked :: Text -> Maybe Question
 parseAsked payload = do
     let (kindWord, afterKind) = tokenSplit payload

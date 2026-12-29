@@ -20,7 +20,7 @@ time, not in a user's run. Every rule should be a law with a test. ADR
   step and the leg it leaves by, so an outcome of the wrong step is a
   compile error. `Layer` in `Run/Catalog.hs` is the GADT of the
   layers, and the fold matches it exhaustively.
-- **The table is cross-checked.** `flows/steps.nix` names each step's
+- **The table is cross-checked.** `frontend/flows/steps.nix` names each step's
   runner and flows; the kernel's layers state its types. `parseSteps`
   refuses a step without a row, a row for no step, a wire name used twice
   and an outcome no layer reads.

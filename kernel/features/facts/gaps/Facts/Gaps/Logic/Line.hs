@@ -15,7 +15,7 @@ import Data.Foldable (asum)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Facts.Gaps.Data.Derived.Draft (GapDraft (..), GapLine (..))
 import Facts.Gaps.Data.Stored.Gap (
     Gap (..),

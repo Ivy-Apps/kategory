@@ -12,11 +12,10 @@ import Processes.Handbacks.Data.Stored.Refusal (
     refusalCaseText,
  )
 import Processes.Handbacks.Data.Stored.Refusal qualified as HandbackRefusal
-import Shared.Stored.Codec (headShaIn, runIdOf)
+import Shared.Stored.Codec (headShaIn, named, runIdOf)
 import Shared.Stored.Field qualified as Field
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (runIdText)
-import Shared.Stored.StepArtifact (named)
 
 {- | Why a hand-back was refused: its stable code as OpenTelemetry's
 @error.type@, and the case's own fields.

@@ -7,30 +7,28 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Facts.Review.Data.Stored.Finding (
+import Facts.Review.Api (
+    Body,
     FindingId,
     Marker (..),
     PartComments (..),
-    Progress (..),
-    Round,
-    Stage (..),
-    Stated (..),
-    oneLine,
-    parseMarker,
-    renderMarker,
- )
-import Facts.Review.Logic.Post (
-    Body,
     PartFile (..),
     PartInline (..),
     PostPart,
     PostPlan (..),
+    Progress (..),
+    Round,
+    Stage (..),
+    Stated (..),
     bodyText,
     commentsPerReview,
+    oneLine,
+    parseMarker,
     partFileLevel,
     partMarkers,
     partSummary,
     postPart,
+    renderMarker,
  )
 import Facts.Review.Testlib.FindingGen (
     genFindingId,
@@ -187,7 +185,7 @@ spec = do
             -- The post stopped after the parts' reviews, before part 1's file-level comment.
             posted aSha (allPosts twoParts) {comments = [bot inlineBody]} `shouldBe` False
         it "is false for a round still in progress" $ do
-            let triaged = twoParts {progress = InProgress Triaged}
+            let triaged = twoParts {progress = InProgress TriagedStage}
             posted aSha (reviewsOnly (map bot (partReviews triaged))) `shouldBe` False
         it "does not join parts of two rounds" $ do
             let later = twoParts {round = round' 3}

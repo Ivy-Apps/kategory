@@ -30,9 +30,9 @@ module App.Shell.Replay (
 ) where
 
 import App.Command (explain, notStarted)
+import App.Effects.Log (Log)
+import App.Effects.Log qualified as Log
 import App.Shell.Here (toplevelAt, worktreeHere)
-import App.Store.Log (Log)
-import App.Store.Log qualified as Log
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT)
 import Data.Bifunctor qualified as Bifunctor
@@ -51,13 +51,13 @@ import Engine.Graph.Graph (Node (..), OpenGraph (..))
 import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Facts.Roadmap.Api qualified as Roadmap
+import Processes.Chief.Api (Lineage (..), Member (..))
 import Processes.Chief.Api qualified as ChiefStart
 import Processes.Chief.Effects.Sessions (
     SessionState (..),
     Sessions,
     sessionState,
  )
-import Processes.Chief.Logic.Lineage (Lineage (..), Member (..))
 import Processes.RoadmapCommands.Api qualified as Roadmap (StartSession (..))
 import Run.Caller qualified as Caller
 import Run.Event (Envelope (..), placeOf)

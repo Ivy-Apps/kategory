@@ -13,9 +13,9 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
-import Engine.Graph.Effect qualified as Event (Waiting (..))
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
+import Engine.Graph.Stored.Waiting qualified as Event (Waiting (..))
 import Engine.Run.Stored.Child (
     Said (Awaits),
     Stop (..),
@@ -28,26 +28,30 @@ import Engine.Run.Stored.Event (
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (Principal (ByCaller))
 import Engine.Run.Stored.Span (HandoverReason (Context), Harness (..))
-import Facts.Gaps.Api (GapEvent (GapMoved, GapSame, GapSourced, Gapped))
-import Facts.Gaps.Data.Stored.Gap (Closure (WontFix), GapMove (Close))
+import Facts.Gaps.Api (
+    Closure (WontFix),
+    GapEvent (GapMoved, GapSame, GapSourced, Gapped),
+    GapMove (Close),
+ )
 import Facts.Gaps.Testlib.GapGen (bareGap)
-import Facts.Notes.Api (NoteEvent (Instructed))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     About (..),
     Instruction (..),
     InstructionKind (AutonomousInstruction, RuleInstruction),
+    NoteEvent (Instructed),
  )
-import Facts.Questions.Api (QuestionEvent (Asked, Forwarded, QuestionParked))
-import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
-import Facts.Questions.Data.Stored.Asking (
+import Facts.Questions.Api (
+    Above (TheUser),
     Asker (ChildRun, Itself),
     Asking (question),
+    Decider (UserSaid),
+    Question (qid),
+    QuestionEvent (Asked, Forwarded, QuestionParked),
  )
-import Facts.Questions.Data.Stored.Decider (Decider (UserSaid))
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Question (qid))
-import Facts.Questions.Data.Stored.Question qualified as Ask (
+import Facts.Questions.Api qualified as Ask (
     Kind (Confirm, Design, Fact, Pick, Scope, Security),
  )
+import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Facts.Roadmap.Api (
     ItemId,
     RoadmapEvent (PrSeen),
@@ -63,14 +67,18 @@ import Facts.Roadmap.Testlib.Fixtures (
     sha,
     upper,
  )
-import Facts.Workgraph.Api (WorkgraphEvent (HandedBack, TaskDropped, TaskMoved))
-import Facts.Workgraph.Data.Stored.TaskState (
+import Facts.Workgraph.Api (
     TaskState (InCi, InReview, Parked),
+    WorkgraphEvent (HandedBack, TaskDropped, TaskMoved),
  )
 import Hedgehog (Gen, cover, diff, forAll, forAllWith, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
+import Processes.Chief.Data.Derived.LiveSessions (
+    Activity (..),
+    LiveSession (..),
+ )
 import Processes.Chief.Data.Stored.Event (
     ActCase (..),
     ChiefEvent (..),
@@ -80,7 +88,6 @@ import Processes.Chief.Data.Stored.Event (
  )
 import Processes.Chief.Logic.Inbox
 import Processes.Chief.Logic.Lineage (Lineage (..), Member (..), keptLines)
-import Processes.Chief.Logic.LiveSessions (Activity (..), LiveSession (..))
 import Processes.Chief.Logic.Pull (
     Approval (..),
     Approver (..),
@@ -130,18 +137,13 @@ import Run.Testlib.EventGen (actOn, asksWhich)
 import Run.Testlib.LogLines (inSession, lineOf, start)
 import Run.Testlib.RunGen (childLead, flowGraph, tenXLog)
 import Run.Testlib.SpanLines (leadSpawn)
+import Shared.Id (digestOf)
 import Shared.Stored.Artifact (FileKind (Plan))
 import Shared.Stored.FlowName (
     FlowName (EngineerFlow, TenXFlow),
     LedFlow (Architect, Engineer, Fleet, TenX),
  )
-import Shared.Stored.Id (
-    Digest (..),
-    EventRef (..),
-    Key (Main),
-    SessionId (..),
-    digestOf,
- )
+import Shared.Stored.Id (Digest (..), EventRef (..), Key (Main), SessionId (..))
 import Shared.Stored.Login (Login (..))
 import Shared.Stored.QId (QId (..), qidText)
 import Shared.Stored.Reply (Reply (Chose))

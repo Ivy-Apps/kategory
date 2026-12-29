@@ -77,7 +77,7 @@ import Data.Semigroup (sconcat)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (roleText)
+import Engine.Graph.Stored.AgentRole (roleText)
 import Engine.Plan.Work (ChildRun (..))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (reasonText, stopText)
@@ -105,6 +105,10 @@ import Facts.Questions.Api (
  )
 import Facts.Workgraph.Api (goneCommand)
 import Facts.Workgraph.Api qualified as Task
+import Processes.Chief.Data.Derived.LiveSessions (Activity)
+import Processes.Chief.Data.Derived.LiveSessions qualified as LiveSessions (
+    Activity (..),
+ )
 import Processes.Chief.Logic.Lineage (
     AtWork (..),
     HeldPr (..),
@@ -120,19 +124,10 @@ import Processes.Chief.Logic.Lineage (
     runsGoingOn,
     unread,
  )
-import Processes.Chief.Logic.LiveSessions (Activity)
-import Processes.Chief.Logic.LiveSessions qualified as LiveSessions
 import Processes.Chief.Logic.Waiting (readyPrs)
-import Processes.Handover.Api (
-    SelfResume (SuccessorLaunched),
- )
+import Processes.Handover.Api (SelfResume (SuccessorLaunched))
 import Run.Claim (Claim (..), latestClaim)
-import Run.Commands (
-    reopenInit,
-    resumeInit,
-    tellToStop,
-    voidCommand,
- )
+import Run.Commands (reopenInit, resumeInit, tellToStop, voidCommand)
 import Run.Event (Envelope (..), Event (OfEngine, SelfResumed), placeOf)
 import Run.Fold (ChildId (..), Open (..))
 import Run.Lifecycle (Standing (..))
@@ -261,7 +256,7 @@ heldBy scope = map snd (heldAcross scope.roots)
 data PrState
     = PrOpen
     | -- | With the head it was merged at, which a worktree may still be on.
-      PrMerged Sha
+      PrMergedAt Sha
     | PrClosed
     | -- | GitHub did not say, and why.
       PrUnknown Text
@@ -453,7 +448,7 @@ gate scope prs work = maybe (Right pass) Left (NonEmpty.nonEmpty refusals)
         Nothing -> Just (UnknownPr pr "it was not asked about")
         Just PrOpen -> Just (OpenPr pr)
         Just (PrUnknown why) -> Just (UnknownPr pr why)
-        Just (PrMerged _) -> Nothing
+        Just (PrMergedAt _) -> Nothing
         Just PrClosed -> Nothing
 
 {- | Whether the gate passes this run for the chief of this session, by what a

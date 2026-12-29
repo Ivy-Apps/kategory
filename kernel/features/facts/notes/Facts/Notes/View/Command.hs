@@ -30,18 +30,17 @@ import Shared.Arguments (
     textOption,
     usage,
  )
+import Shared.Artifact (Snapshot (..), register)
 import Shared.Console (Exit (..), Failure (..))
 import Shared.FixLine (commented, quotedWord)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
     FileKind,
-    Snapshot (..),
     Uri,
     UrlKind,
     fileKindText,
     parseUri,
-    register,
     uriRule,
     urlKindText,
  )

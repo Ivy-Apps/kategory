@@ -8,12 +8,12 @@ module Processes.Handbacks.Logic.Ending (
 import Data.Text (Text)
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (SpanEnding (WithHandback))
-import Processes.Handbacks.Logic.Handback (
-    Handback (..),
-    handbackEnding,
-    parseHandback,
+import Processes.Handbacks.Data.Derived.Handback (Handback (..))
+import Processes.Handbacks.Data.Derived.Handback qualified as Handback (
+    Token (..),
  )
-import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handbacks.Logic.Handback (parseHandback)
+import Processes.Handbacks.Logic.TokenLine (handbackEnding)
 import Run.Event (Envelope (..), Event (..))
 import Shared.Stored.Id (SpanId (..))
 

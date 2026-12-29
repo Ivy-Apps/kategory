@@ -3,9 +3,10 @@ module Processes.Chief.Testlib.InboxGen (samples, mergeFirst, r1, agent, row) wh
 
 import Data.Maybe (fromMaybe)
 import Data.Time (UTCTime)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Facts.Roadmap.Api (Standing (MergeFirst, NoDraftPr))
 import Facts.Roadmap.Testlib.Fixtures (lower)
+import Processes.Chief.Data.Derived.LiveSessions (Activity (..))
 import Processes.Chief.Logic.Inbox (
     Answerer (..),
     Item (..),
@@ -13,7 +14,6 @@ import Processes.Chief.Logic.Inbox (
     Presence (Idle, NotSeen),
     Silence (..),
  )
-import Processes.Chief.Logic.LiveSessions (Activity (..))
 import Processes.Chief.Logic.Open (Agent (Agent), AgentRun (..), Step (..))
 import Processes.Chief.Logic.Pull (
     Approval (..),

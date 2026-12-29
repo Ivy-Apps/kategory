@@ -24,7 +24,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, gets, modify, state)
 import Numeric.Natural (Natural)
@@ -49,6 +48,7 @@ import Shared.Stored.StepArtifact (
     shaText,
  )
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Doubles.Github (interceptingGh)
 import Text.Read (readMaybe)
 
 data GitHub = GitHub
@@ -80,7 +80,7 @@ noPulls repo facts limit =
 -- | The two queries, a merge and the rate limit; any other call goes to the GitHub below.
 runGitHubPulls ::
     (Clock :> es, Gh :> es, State GitHub :> es) => Eff es a -> Eff es a
-runGitHubPulls = interpose $ \env -> \case
+runGitHubPulls = interceptingGh $ \below -> \case
     GraphQlQuery query
         | "query Pulls(" `Text.isPrefixOf` query.document ->
             answered query (answer query)
@@ -90,7 +90,7 @@ runGitHubPulls = interpose $ \env -> \case
         at <- upToNow
         state (merged at (prAddress url) headSha)
     ReadRateLimit -> upToNow *> (Right <$> gets @GitHub (.limit))
-    other -> passthrough env other
+    other -> below other
   where
     answered query told = do
         at <- upToNow

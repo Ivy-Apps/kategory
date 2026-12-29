@@ -31,7 +31,7 @@ import Data.Aeson (FromJSON, eitherDecodeStrict)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (encodeUtf8)
-import Engine.Store.Effects.Log (Reader (..), giveUp)
+import Engine.Store.Reader (Reader (..), giveUp)
 import Engine.Store.Report (
     SpanTime (..),
     Visit (..),
@@ -41,7 +41,7 @@ import Engine.Store.Report (
  )
 import Engine.Store.Table (Value (..))
 import Engine.Store.Tsv (Cell (..), Result (..))
-import Facts.Gaps.View.Report (StoredGap)
+import Facts.Gaps.Api (StoredGap)
 import GHC.Generics (Generic)
 import Numeric.Natural (Natural)
 import Shared.Json (jsonText)

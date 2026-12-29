@@ -5,6 +5,12 @@ module App.E2E.HooksSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
+import App.E2E.Testlib.StoreRows (
+    appendByHand,
+    olderEvent,
+    replaceByHand,
+    storedRows,
+ )
 import App.Testlib.World (ready)
 import Data.Aeson (Value (Null), object, (.=))
 import Data.Aeson qualified as Aeson
@@ -143,7 +149,7 @@ spec = stateSpec $ \bin hookBin -> do
             "name the record by hand on a log of another version, as they record nothing there"
             $ \repo -> do
                 run <- startedRun bin repo
-                replaceByHand repo run 1 2
+                replaceByHand (storeOf repo) run 1 2
                 said <-
                     hooked hookBin repo "spawn" (spawnedAs repo Null "researcher" "a1")
                 replyField "context" said
@@ -152,7 +158,7 @@ spec = stateSpec $ \bin hookBin -> do
         it "tell an event they do not read, as context" $ \repo -> do
             _ <- drive bin repo []
             run <- runOf bin repo
-            appendByHand repo run 2 olderEvent
+            appendByHand (storeOf repo) run 2 olderEvent
             said <- hooked hookBin repo "resume" (sessionStart repo)
             said `shouldSatisfy` mentions "seq 2, type fuel (schema_version 2)"
 
@@ -200,7 +206,7 @@ spec = stateSpec $ \bin hookBin -> do
             $ \repo -> do
                 run <- goalRun bin repo
                 seq' <- (+ 1) <$> logLines bin repo
-                appendByHand repo run seq' olderEvent
+                appendByHand (storeOf repo) run seq' olderEvent
                 limited <- withLimits repo
                 said <- shellTold hookBin limited "s1" "h1" handoverCall 410000
                 fmap (Text.count "cannot read") (replyField "context" said)
@@ -356,7 +362,7 @@ spec = stateSpec $ \bin hookBin -> do
             run <- runOf bin repo
             -- /clear opens a new session: a new session id, the old one's run.
             cleared <- hooked hookBin repo "resume" (sessionIn "s2" "clear" repo)
-            rows <- storedRows repo run
+            rows <- storedRows (storeOf repo) run
             ( mentions "step: gather" cleared
                 , [ (session, field "source" payload)
                   | (_, _, "session_started", _, session, _, _, raw) <- rows

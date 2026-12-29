@@ -18,7 +18,7 @@ module Facts.Gaps.View.Table (
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (roleText)
+import Engine.Graph.Stored.AgentRole (roleText)
 import Engine.Store.Column (runIdValue)
 import Engine.Store.Projection (Projection (..), enumIn, enumLiteral, spellings)
 import Engine.Store.Table (

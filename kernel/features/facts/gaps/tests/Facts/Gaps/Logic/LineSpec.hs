@@ -2,7 +2,7 @@
 module Facts.Gaps.Logic.LineSpec (spec) where
 
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Facts.Gaps.Data.Derived.Draft (GapLine (..))
 import Facts.Gaps.Data.Stored.Gap
 import Facts.Gaps.Logic.Line (gapLineText, lineGap, parseGapLine)

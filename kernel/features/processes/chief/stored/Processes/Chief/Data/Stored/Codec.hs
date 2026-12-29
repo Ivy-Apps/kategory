@@ -16,6 +16,7 @@ import Shared.Stored.Codec (
     bothOrNeither,
     ijsonNatural,
     itemIdNamed,
+    named,
     oneLineAt,
     planFileAt,
     qidData,
@@ -24,6 +25,9 @@ import Shared.Stored.Codec (
     replyOf,
     runIdOf,
     sessionAt,
+    tag,
+    tagged,
+    unknownCase,
     verbatimAt,
  )
 import Shared.Stored.Field qualified as Field
@@ -31,14 +35,7 @@ import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (eventRefText, parseEventRef, runIdText)
 import Shared.Stored.ItemId (itemIdText)
 import Shared.Stored.PlanFile (PlanFile (..))
-import Shared.Stored.StepArtifact (
-    Url (..),
-    named,
-    tag,
-    tagged,
-    unknownCase,
-    urlText,
- )
+import Shared.Stored.StepArtifact (Url (..), urlText)
 import Shared.Stored.Text (oneLineText, verbatimText)
 
 -- | A line of chief's inbox ('Processes.Chief.Data.Stored.Event').

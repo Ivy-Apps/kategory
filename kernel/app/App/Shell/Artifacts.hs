@@ -13,6 +13,7 @@ module App.Shell.Artifacts (
 ) where
 
 import App.Command (CommandRefusal (..))
+import App.Effects.Log (Appending (..))
 import App.Shell.Commit (
     Loaded (..),
     Output (..),
@@ -27,7 +28,6 @@ import App.Shell.Commit (
  )
 import App.Shell.OnRun (Ran (..), appendingOn, onRun, orNoRun)
 import App.Shell.Program (Shell)
-import App.Store.Log (Appending (..))
 import Control.Applicative ((<|>))
 import Data.ByteString (ByteString)
 import Data.Foldable (for_, toList)
@@ -50,23 +50,25 @@ import Run.Event (Envelope (..), Event (..), Source (..), artifactsOf, spansOf)
 import Run.Event qualified as Event
 import Run.State (RunState (..))
 import Run.State qualified as State
+import Shared.Artifact (
+    Contents (..),
+    Snapshot (..),
+    blobsOf,
+    register,
+    resnapshot,
+ )
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
-    Contents (..),
     FileArtifact (..),
     FileKind (Transcript),
     FileRef (..),
-    Snapshot (..),
-    blobsOf,
     keepsContent,
     newest,
     pathText,
-    register,
-    resnapshot,
  )
 import Shared.Stored.Id (SpanId (..), numberedText, runIdText)
 import Shared.Stored.RunLabel (RunLabel)
@@ -319,8 +321,8 @@ resnapshotted stamp again run planned =
 and its sessions' new transcripts registered, ahead of them when they hand the run over or end it, as it leaves its flow
 or stops (R8); and the lines naming the files skipped. 'ArtifactLogged'
 moves no run, so whether the events end it does not depend on them. Only
-the writes an agent asks for run it: @state next@, a hook and 'handedUp'
-read no file, so a flow they end re-snapshots none (a known gap).
+the writes an agent asks for run it: @state next@, a hook and
+'App.Shell.OnRun.handedUp' read no file, so a flow they end re-snapshots none (a known gap).
 -}
 resnapshotting ::
     Stamp -> Reread -> Loaded -> [Event] -> ([Event], Text)

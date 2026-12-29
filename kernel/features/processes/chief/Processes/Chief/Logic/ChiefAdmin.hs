@@ -4,7 +4,7 @@ one JSON object the launcher acts on. The launcher checks the folder and that
 none is open, and starts it.
 -}
 module Processes.Chief.Logic.ChiefAdmin (
-    Ask (..),
+    AdminAsk (..),
     Opening,
     parseOpening,
     aroundItem,
@@ -44,7 +44,7 @@ import Shared.Stored.Id (
 import Shared.Stored.Text (Verbatim, parseVerbatim, verbatimText)
 
 -- | What chief asks for: the seq of the user's line in its run, and the words the session starts with.
-data Ask = Ask {order :: Natural, opening :: Opening}
+data AdminAsk = AdminAsk {order :: Natural, opening :: Opening}
     deriving stock (Eq, Show)
 
 -- | The first words of the session, chief's own. Built by 'parseOpening' alone.
@@ -85,7 +85,7 @@ admitted ::
     RunId ->
     Roadmap ->
     Map Natural Instruction ->
-    Ask ->
+    AdminAsk ->
     Either Refusal Start
 admitted session run roadmap inForce ask = do
     instruction <-

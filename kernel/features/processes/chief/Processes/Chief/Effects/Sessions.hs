@@ -21,8 +21,8 @@ module Processes.Chief.Effects.Sessions (
 import Data.Text (Text)
 import Effectful (Dispatch (Dynamic), DispatchOf, Eff, Effect, (:>))
 import Effectful.Dispatch.Dynamic (send)
+import Processes.Chief.Data.Derived.LiveSessions (Listing (..))
 import Processes.Chief.Data.Stored.Event (Address)
-import Processes.Chief.Logic.LiveSessions (Listing (..))
 import Shared.Stored.Id (SessionId (..))
 
 data Sessions :: Effect where

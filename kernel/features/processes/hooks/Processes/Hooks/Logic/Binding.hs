@@ -24,8 +24,6 @@ module Processes.Hooks.Logic.Binding (
     renderBinding,
     parseBinding,
     bindingIn,
-    AgentId (..),
-    Key (..),
     Slot,
     storeRoot,
     slotOf,

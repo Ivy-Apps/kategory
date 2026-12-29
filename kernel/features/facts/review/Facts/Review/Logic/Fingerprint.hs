@@ -17,7 +17,8 @@ import Facts.Review.Data.Stored.Finding (
     titleKeyText,
  )
 import Facts.Review.Data.Stored.Reviewer (ruleText)
-import Shared.Stored.Artifact (Sha256, sha256Of, sha256Text)
+import Shared.Artifact (sha256Of)
+import Shared.Stored.Artifact (Sha256, sha256Text)
 import Shared.Stored.FilePath (pathText)
 
 {- | A finding's identity across rounds, for a tool that tracks it from one

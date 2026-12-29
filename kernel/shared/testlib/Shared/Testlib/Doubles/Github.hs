@@ -17,6 +17,8 @@ module Shared.Testlib.Doubles.Github (
     OnClose (..),
     Fault (..),
     noTracker,
+    interceptingGh,
+    reinterpretingGh,
 ) where
 
 import Control.Applicative ((<|>))
@@ -45,7 +47,12 @@ import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpret)
+import Effectful.Dispatch.Dynamic (
+    interpose,
+    interpret,
+    passthrough,
+    reinterpret,
+ )
 import Effectful.Exception (throwIO)
 import Effectful.State.Static.Local (State, gets, put)
 import Numeric.Natural (Natural)
@@ -54,6 +61,7 @@ import Shared.Github.GraphQl (GraphQl (..), Variable (..))
 import Shared.Github.PrView (PrRef (..), PrView (..))
 import Shared.Github.PullRequest (PrState (..))
 import Shared.Github.Rest (ApiPath (..), RestResult (..))
+import Shared.Stored.Codec (urlOf)
 import Shared.Stored.MergedTree (TreeId (..))
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -64,7 +72,6 @@ import Shared.Stored.StepArtifact (
     prUrl,
     repoText,
     shaText,
-    urlOf,
  )
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Spelled (responded, text)
@@ -518,3 +525,21 @@ notFound (Url url) =
             <> Text.takeWhileEnd (/= '/') url
             <> ". (repository.pullRequest)\n"
         )
+
+{- | The GitHub as this handler answers: it takes each call, and the GitHub
+below, to pass a call on to.
+-}
+interceptingGh ::
+    (Gh :> es) =>
+    (forall m b. (Gh m b -> Eff es b) -> Gh m b -> Eff es b) -> Eff es a -> Eff es a
+interceptingGh handler = interpose $ \env -> handler (passthrough env)
+
+{- | GitHub from this handler alone, over effects of its own that the first
+argument runs.
+-}
+reinterpretingGh ::
+    (Eff own a -> Eff es b) ->
+    (forall m c. Gh m c -> Eff own c) ->
+    Eff (Gh : es) a ->
+    Eff es b
+reinterpretingGh run handler = reinterpret run (const handler)

@@ -11,7 +11,7 @@ import Data.IORef (IORef)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Processes.Chief.Data.Stored.Event (Deed (IssueClosed))
+import Processes.Chief.Api (Deed (IssueClosed))
 import Shared.Github.PullRequest qualified as PrState (PrState (OpenPr))
 import Shared.Stored.StepArtifact (Branch (..), Repo (..), Url (..))
 import Shared.Stored.Words (tshow)

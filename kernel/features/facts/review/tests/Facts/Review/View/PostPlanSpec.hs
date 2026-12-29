@@ -15,7 +15,7 @@ import Facts.Review.Data.Derived.PostPlan (
  )
 import Facts.Review.Data.Stored.Finding (
     Progress (InProgress),
-    Stage (Triaged),
+    Stage (TriagedStage),
     stageName,
  )
 import Facts.Review.Testlib.Fixtures (round')
@@ -121,7 +121,7 @@ inProgressPlan =
     PostPlan
         { headSha = aSha
         , round = round' 1
-        , progress = InProgress Triaged
+        , progress = InProgress TriagedStage
         , parts = part "Triaged: 3 findings, verification next." [] [] :| []
         }
 

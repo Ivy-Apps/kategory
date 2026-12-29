@@ -92,7 +92,7 @@ import Facts.Review.Data.Stored.Verification qualified as Verification (
     FixVerdict (..),
     FixVerdictCase (..),
     Reach (..),
-    Reason (..),
+    VerdictReason (..),
     Verification (..),
     VerificationCase (..),
     VerifierGroup (..),
@@ -108,18 +108,24 @@ import Shared.Stored.Codec (
     lineKeyAt,
     linesData,
     linesOf,
+    named,
     nonBlankAt,
     pathNamed,
     requirementIdAt,
     requirementIdData,
     spanIdOf,
  )
+import Shared.Stored.Codec qualified as Artifact
 import Shared.Stored.Field qualified as Field
-import Shared.Stored.FilePath qualified as Review (lineFrom, lineNumber)
+import Shared.Stored.FilePath qualified as Review (
+    lineFrom,
+    lineNumber,
+    pathText,
+ )
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (ShardId, SpanId (..), parseShardId, shardIdText)
 import Shared.Stored.Quote (Quote (..))
-import Shared.Stored.StepArtifact (Branch (..), named)
+import Shared.Stored.StepArtifact (Branch (..))
 import Shared.Stored.StepArtifact qualified as Artifact
 
 -- | Told how to render a conversation, as its text is stored beside it.
@@ -485,7 +491,7 @@ categoryData category =
             Review.Performance -> mempty
             Review.Design -> mempty
             Review.Rule path -> "rule_path" .= Review.pathText path
-            Review.Tests -> mempty
+            Review.TestGap -> mempty
             Review.Other -> mempty
   where
     confidenceData confidence = "confidence" .= Review.confidenceText confidence
@@ -503,7 +509,7 @@ categoryAt obj =
         Review.PerformanceCase -> pure Review.Performance
         Review.DesignCase -> pure Review.Design
         Review.RuleCase -> Review.Rule <$> (obj .: "rule_path" >>= pathNamed)
-        Review.TestsCase -> pure Review.Tests
+        Review.TestsCase -> pure Review.TestGap
         Review.OtherCase -> pure Review.Other
   where
     confidenceAt =
@@ -583,7 +589,7 @@ verificationData verification =
             Verification.FixKept -> mempty
             Verification.FixImproved better -> "improved_fix" .= Artifact.nonBlankText better
             Verification.FixDropped reason -> reasonData "fix_reason" reason
-    reasonData key (Verification.Reason reason) = key .= Artifact.nonBlankText reason
+    reasonData key (Verification.VerdictReason reason) = key .= Artifact.nonBlankText reason
 
 verificationAt :: Object -> Parser Verification.Verification
 verificationAt obj =
@@ -606,7 +612,7 @@ verificationAt obj =
             Verification.FixKeptCase -> pure Verification.FixKept
             Verification.FixImprovedCase -> Verification.FixImproved <$> nonBlankAt "improved_fix" obj
             Verification.FixDroppedCase -> Verification.FixDropped <$> reasonAt "fix_reason"
-    reasonAt key = Verification.Reason <$> nonBlankAt key obj
+    reasonAt key = Verification.VerdictReason <$> nonBlankAt key obj
 
 -- | A verdict's evidence, flat: @path@, @line@ and @quote@.
 verdictEvidenceData :: Verification.Evidence -> Series
@@ -982,7 +988,7 @@ conversationOf ::
     Value ->
     Parser Conversation.Conversation
 conversationOf threadOwner = withObject "conversation" $ \obj ->
-    Conversation.Conversation
+    Conversation.ReadConversation
         <$> (obj .: "entries" >>= traverse entryOf)
         <*> (obj .: "threads" >>= traverse threadOf)
         -- Stored beside the conversation: the caller reads them.

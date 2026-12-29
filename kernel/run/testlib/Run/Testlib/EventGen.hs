@@ -25,8 +25,9 @@ import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole (..))
-import Engine.Graph.Step (EventName, Outcome, SomeOutcome (..), StateName (..))
+import Engine.Graph.Step (EventName, Outcome, SomeOutcome (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Engine.Graph.Stored.Step.Fuel (Outcome (..))
 import Engine.Graph.Stored.Step.Pick qualified as Pick
 import Engine.Run.Stored.Event (EngineEvent (..), Note (..), RefusalCode (..))

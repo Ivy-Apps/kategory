@@ -76,7 +76,7 @@ import Engine.Run.Stored.Event (AgentLaunch (..), Start (..))
 import Engine.Run.Stored.Principal (Parent (..), Principal (..))
 import Facts.Roadmap.Api (RoadmapEvent (ItemBuilding))
 import Facts.Workgraph.Api (OpenEpic (..))
-import Facts.Workgraph.Logic.Epic qualified as Epic (Epic (..))
+import Facts.Workgraph.Api qualified as Epic (Epic (..))
 import Processes.Chief.Data.Stored.Event (Handle, ItemKey)
 import Processes.Chief.Logic.Lineage (
     HeldPr (..),

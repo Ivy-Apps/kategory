@@ -20,6 +20,7 @@ import Data.Text qualified as Text
 import Engine.Run.Codec (stopText)
 import Facts.Questions.Api (Question (..), kindName)
 import Facts.Roadmap.Api (itemIdText)
+import Processes.Chief.Data.Derived.LiveSessions (Activity (..))
 import Processes.Chief.Data.Stored.Event (
     Address (..),
     Handle (..),
@@ -41,7 +42,6 @@ import Processes.Chief.Logic.Inbox (
     todoText,
  )
 import Processes.Chief.Logic.Inbox qualified as Inbox
-import Processes.Chief.Logic.LiveSessions (Activity (..))
 import Processes.Chief.Logic.Open (Agent (..))
 import Processes.Chief.Logic.Snapshot (PullRow (..))
 import Processes.Chief.Logic.Waiting (

@@ -6,8 +6,8 @@ import Data.Either (fromRight)
 import Data.List (genericLength)
 import Data.Maybe (isJust, listToMaybe, maybeToList)
 import Data.Text (Text)
-import Engine.Graph.Flow (AgentRole)
 import Engine.Graph.Graph (Node (..), OpenGraph, Place (..), placeName)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Run.Stored.Event qualified as Event (EngineEvent (..))
 import Facts.Questions.Api (
     Asker (..),

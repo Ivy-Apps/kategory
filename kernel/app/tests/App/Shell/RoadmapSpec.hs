@@ -24,7 +24,7 @@ import Facts.Roadmap.Testlib.Fixtures (
     sha,
  )
 import Processes.Chief.Effects.Sessions (SessionState (Dead))
-import Processes.Hooks.Data.Stored.Observation (
+import Processes.Hooks.Api (
     FlagName (..),
     InputRepair (..),
     Observation (InputRepaired),

@@ -1,5 +1,3 @@
-{-# LANGUAGE PatternSynonyms #-}
-
 {- | How an event changes a review's state ('evolve'), and its reviewers as a
 kind of work ("Engine.Plan.Work"): a slot per node, a reviewer on a shard
 ("Facts.Review.Data.Stored.Slot"), each a span of the lead's session. Every
@@ -53,15 +51,6 @@ module Facts.Review.Logic.Evolve (
     Lifecycle (..),
     lifecycle,
     reviewerLine,
-
-    -- * For task owners: import these from their home, then drop them here
-    PastCap (..),
-    SlotEdit (..),
-    GroupEdit (..),
-    ReviewerWork,
-    skippingTests,
-    Refusal,
-    pattern Planned,
 ) where
 
 import Control.Monad ((<=<))
@@ -73,7 +62,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Void (Void, absurd)
-import Engine.Graph.Flow (AgentRole)
+import Engine.Graph.Stored.AgentRole (AgentRole)
 import Engine.Plan.Work (
     AsSpan (..),
     Attempt (..),
@@ -98,7 +87,6 @@ import Facts.Review.Data.Derived.ReviewLog qualified as ReviewLog (
  )
 import Facts.Review.Data.Derived.Work (
     GroupEdit (..),
-    PastCap (..),
     ReviewState (..),
     ReviewerWork,
     SlotEdit (..),
@@ -118,10 +106,10 @@ import Facts.Review.Data.Stored.Slot (
     slotText,
  )
 import Facts.Review.Data.Stored.Source (SourceOrigin (..))
+import Facts.Review.Data.Stored.Step.ReviewRun qualified as Roles (reviewer)
 import Facts.Review.Data.Stored.Tier (Tier (..))
 import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Seed (skippingTests)
 import Facts.Review.Logic.Verifiers (groupPlanted, pastCapped)
 import Numeric.Natural (Natural)
 import Shared.Stored.Fuel (Fuel, PerFuel (..))
@@ -555,10 +543,3 @@ lifecycleText = \case
     Running -> "running"
     Done -> "done"
     Failed -> "failed"
-
--- The old names below serve the callers that import this module, not the "Facts.Review.Api".
-
-type Refusal = ReviewerRefusal
-
-pattern Planned :: Lifecycle
-pattern Planned = PlannedSlot

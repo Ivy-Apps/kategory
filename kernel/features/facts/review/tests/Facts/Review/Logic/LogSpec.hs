@@ -20,6 +20,9 @@ import Facts.Review.Data.Derived.ReviewLog (
     ReviewLog (..),
     Triage (..),
  )
+import Facts.Review.Data.Derived.ReviewLog qualified as ReviewLog (
+    ReviewLog (causes),
+ )
 import Facts.Review.Data.Derived.ReviewView (ReviewView (..), Skip (..))
 import Facts.Review.Data.Derived.Work (SlotEdit (PlantSlot))
 import Facts.Review.Data.Stored.BodyKind (BodyKind (..))
@@ -102,7 +105,6 @@ import Facts.Review.Logic.Log (
     triaged,
     uncovered,
  )
-import Facts.Review.Logic.Log qualified as ReviewLog
 import Facts.Review.Logic.Seed (Reach (..), shardsPerReviewer)
 import Facts.Review.Logic.TestCode (noMarks)
 import Facts.Review.Testlib.CauseGen (causeId, genOwner)

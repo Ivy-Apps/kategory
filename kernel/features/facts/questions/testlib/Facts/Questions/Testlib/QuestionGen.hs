@@ -16,7 +16,7 @@ module Facts.Questions.Testlib.QuestionGen (
 ) where
 
 import Data.Set qualified as Set
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Run.Stored.Weight (Weight (Routine))
 import Facts.Questions.Data.Derived.Ruling (Decision (..), Reading (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..))

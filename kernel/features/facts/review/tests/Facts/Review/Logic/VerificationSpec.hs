@@ -84,7 +84,8 @@ spec = describe "Facts.Review.Logic.Verification" $ do
             $ do
                 findingId <- forAll genFindingId
                 (standing, why) <-
-                    forAll (Gen.element [(Settled, VerifierGaveNone), (PastCap, NoVerifierRan)])
+                    forAll
+                        (Gen.element [(GroupSettled, VerifierGaveNone), (GroupPastCap, NoVerifierRan)])
                 verdicts <- forAll (verdictsWithout findingId)
                 standings <- forAll (groupsWith findingId standing)
                 checking verdicts standings findingId === NotChecked why
@@ -110,11 +111,17 @@ spec = describe "Facts.Review.Logic.Verification" $ do
             [ stageWith Nothing Nothing unproven
                 , stageWith (Just ()) Nothing Map.empty
                 , stageWith (Just ()) (Just Open) Map.empty
-                , stageWith (Just ()) (Just Settled) Map.empty
-                , stageWith (Just ()) (Just PastCap) Map.empty
+                , stageWith (Just ()) (Just GroupSettled) Map.empty
+                , stageWith (Just ()) (Just GroupPastCap) Map.empty
                 , stageWith (Just ()) (Just Open) unproven
                 ]
-                `shouldBe` [Untriaged, Triaged, Triaged, Verified, Verified, Verified]
+                `shouldBe` [ UntriagedStage
+                           , TriagedStage
+                           , TriagedStage
+                           , VerifiedStage
+                           , VerifiedStage
+                           , VerifiedStage
+                           ]
 
         it
             "is verified once triaged and every kept finding has a verdict, whatever its group's standing"
@@ -122,7 +129,7 @@ spec = describe "Facts.Review.Logic.Verification" $ do
             $ do
                 verdicts <- forAll genVerdicts
                 standings <- forAll genStandings
-                stageOf (Just ()) standings verdicts (Map.keys verdicts) === Verified
+                stageOf (Just ()) standings verdicts (Map.keys verdicts) === VerifiedStage
 
         it
             "stays triaged while one kept finding with no verdict waits on no group or an open one"
@@ -133,7 +140,8 @@ spec = describe "Facts.Review.Logic.Verification" $ do
                 standing <- forAll (Gen.element [Nothing, Just Open])
                 others <- forAll (groupsWithout waiting)
                 let standings = maybe others (\s -> Map.insert waiting s others) standing
-                stageOf (Just ()) standings verdicts (waiting : Map.keys verdicts) === Triaged
+                stageOf (Just ()) standings verdicts (waiting : Map.keys verdicts)
+                    === TriagedStage
 
 -- | Every checking but a Proven verdict that has a reach.
 genUnreachedChecking :: Gen Checking

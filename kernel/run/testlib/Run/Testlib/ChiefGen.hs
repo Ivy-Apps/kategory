@@ -17,7 +17,7 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Chief.Data.Stored.Event qualified as Chief
-import Shared.Stored.Artifact (sha256Of)
+import Shared.Artifact (sha256Of)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.PlanFile qualified as Chief (PlanFile (..))
 import Shared.Stored.StepArtifact (Url (..))

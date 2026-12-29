@@ -98,7 +98,8 @@ records --join-->    status s
 ### Laws
 
 Each is a hedgehog property in
-`kernel/engine/tests/Engine/Plan/WorkSpec.hs`.
+`kernel/engine/tests/Engine/Plan/WorkSpec.hs`. A kind's notes keep their
+join law beside their own type.
 
 | Law | Rule |
 |---|---|

@@ -18,8 +18,8 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime)
-import Engine.Graph.Flow (roleText)
-import Engine.Graph.Step (stateNameText)
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Run.Codec (tokenWordName)
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (

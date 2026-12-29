@@ -5,6 +5,7 @@ module App.E2E.ProvenAnswerSpec (spec) where
 
 import App.E2E.Drive
 import App.E2E.Harness
+import App.E2E.Testlib.StoreRows (storedRows)
 import Data.Aeson (object, (.=))
 import Data.Foldable (for_)
 import Data.Text (Text)
@@ -311,7 +312,7 @@ instructed bin asked argv = do
 newestOfChief :: Asked -> Text -> IO Int
 newestOfChief asked kind =
     maximum . (\rows -> [n | (n, _, of', _, _, _, _, _) <- rows, of' == kind])
-        <$> storedRows asked.chief asked.chiefRun
+        <$> storedRows (storeOf asked.chief) asked.chiefRun
 
 -- | 'onSqlite' is refused for its quote.
 refusesSqlite :: FilePath -> Asked -> IO ()
@@ -329,4 +330,4 @@ refusesAlone asked why answer = do
     ran.err `shouldSatisfy` mentions why
     logged `shouldReturn` before
   where
-    logged = traverse (storedRows asked.chief) [asked.chiefRun, asked.run]
+    logged = traverse (storedRows (storeOf asked.chief)) [asked.chiefRun, asked.run]

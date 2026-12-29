@@ -18,7 +18,7 @@ import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Shared.Console (Failure, choose)
 import Shared.FixLine (Slot (..), commented, goOn, slot, slotName)
-import Shared.Stored.IJson (IJsonRefusal (..), ijsonCap)
+import Shared.Stored.Codec (IJsonRefusal (..), ijsonCap)
 import Shared.Stored.Words (tshow)
 
 -- | Why a stopgap's value is refused, and what to do instead.

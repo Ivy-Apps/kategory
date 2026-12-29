@@ -18,12 +18,13 @@ import Effectful.Dispatch.Dynamic (interpret, localSeqUnlift, reinterpret, send)
 import Effectful.Reader.Static (ask, local, runReader)
 import Foreign.C.Error (Errno (Errno), eBADF)
 import GHC.IO.Exception (IOException (ioe_errno))
+import Shared.Artifact (Contents (..))
 import Shared.Effects.FileSystem (
     RoFileSystem (..),
     WorkDir (..),
     WrFileSystem (..),
  )
-import Shared.Stored.Artifact (Contents (..), absPath, absPathText)
+import Shared.Stored.Artifact (absPath, absPathText)
 import System.Directory (
     createDirectoryIfMissing,
     doesDirectoryExist,

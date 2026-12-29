@@ -3,9 +3,10 @@ module Processes.Hooks.Logic.SpawnSpec (spec) where
 import Data.Foldable (for_)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
 import Engine.Graph.Graph (Node (..), Place (..))
-import Engine.Graph.Step (StateName (..), stepName)
+import Engine.Graph.Step (stepName)
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Graph.Stored.StateName (StateName (..))
 import Facts.Workgraph.Api (Sing (Refactor))
 import Processes.Hooks.Logic.Spawn
 import Run.Testlib.RunGen (loadSteps, loadStepsWith)

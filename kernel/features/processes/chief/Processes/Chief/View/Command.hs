@@ -125,7 +125,7 @@ data ChiefStep
     | -- | On the roadmap's item of the name typed.
       StartItem ItemStart
     | StartRevive Revive
-    | StartAdmin ChiefAdmin.Ask
+    | StartAdmin ChiefAdmin.AdminAsk
     | CloseIssue Closing
     | ArchiveRun RunId (Maybe Ended)
     | ArchiveDead
@@ -280,7 +280,7 @@ chiefAdmin =
                 helpedBy
                     "state chief admin --help"
                     ( StartAdmin
-                        <$> ( ChiefAdmin.Ask
+                        <$> ( ChiefAdmin.AdminAsk
                                 <$> seqOf order
                                 <*> parsedOr
                                     "the prompt"

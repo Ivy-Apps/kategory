@@ -72,8 +72,8 @@ import Facts.Workgraph.Api (
     epicPr,
     fixer,
  )
+import Facts.Workgraph.Api qualified as Epic (Epic (..))
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Epic qualified as Epic (Epic (..))
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent (..))
 import Processes.Hooks.Data.Stored.Observation (
@@ -479,7 +479,7 @@ epicClaim :: Epic -> Maybe PrClaim
 epicClaim = \case
     Epic.Open _ -> Nothing
     Epic.Ready _ -> Just PrReady
-    Epic.Merged _ -> Just PrMerged
+    Epic.MergedInto _ -> Just PrMerged
 
 {- | The PRs its children's READYs name, newest child first, then those its
 dropped tasks had.
@@ -529,8 +529,8 @@ data AtWork
     deriving stock (Eq, Show)
 
 {- | Who works for this root run, in it or in any child run still running.
-Everyone counts, untasked children and fixers too: 'Processes.Hooks.Logic.Hook.atWork'
-and 'Processes.Handover.Logic.Relay.AtWork' hold only the workers a handover drains.
+Everyone counts, untasked children and fixers too: 'Processes.Hooks.Logic.Session.atWork'
+and 'Processes.Handover.Data.Derived.Drain.AtWork' hold only the workers a handover drains.
 
 The log can be wrong either way, so ask the session too. About 1 in 8 turns
 logs nothing: with nobody here, is it idle? One killed with no end logged

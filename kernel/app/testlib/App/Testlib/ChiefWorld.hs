@@ -45,10 +45,11 @@ module App.Testlib.ChiefWorld (
     shownPr,
 ) where
 
+import App.Effects.Log (Log (LastPosition))
+import App.Effects.Log qualified as RunLog
 import App.Shell qualified as Shell
 import App.Shell.Program qualified as Program
-import App.Store.Log (Log (LastPosition))
-import App.Store.Log qualified as RunLog
+import App.Testlib.Doubles.Log (interceptingLog)
 import App.Testlib.World
 import Control.Arrow ((&&&))
 import Control.Monad (when)
@@ -63,12 +64,14 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime, UTCTime, addUTCTime)
 import Effectful (Eff, (:>))
-import Effectful.Dispatch.Dynamic (interpose, passthrough)
 import Effectful.Exception (throwIO)
-import Facts.Questions.Api (QuestionEvent (Answered, Forwarded))
-import Facts.Questions.Data.Stored.Asking (Asker (Itself))
-import Facts.Questions.Data.Stored.Decider (Decider)
-import Facts.Questions.Data.Stored.Question (Above (TheUser), Kind (Pick))
+import Facts.Questions.Api (
+    Above (TheUser),
+    Asker (Itself),
+    Decider,
+    Kind (Pick),
+    QuestionEvent (Answered, Forwarded),
+ )
 import Facts.Roadmap.Api (RoadmapEvent (ItemPrSet, PrSeen))
 import Facts.Roadmap.Api qualified as Seen (Seen (Merged))
 import Facts.Roadmap.Testlib.Fixtures (
@@ -79,25 +82,27 @@ import Facts.Roadmap.Testlib.Fixtures (
     upper,
  )
 import Numeric.Natural (Natural)
-import Processes.Chief.Data.Stored.Event (
+import Processes.Chief.Api (
     Act (..),
     ActCase,
     Address (..),
     ChiefEvent (Acted, ItemsShown),
     Deed (Told),
     Mark (Seen),
+    OpenFacts (..),
+    PullFacts (..),
     Receiver (LeadOf),
     Shown (..),
+    Stage (..),
     actCase,
     actItems,
+    handleText,
+    prQuery,
  )
-import Processes.Chief.Data.Stored.Event qualified as ChiefEvent (Act)
+import Processes.Chief.Api qualified as ChiefEvent (Act)
 import Processes.Chief.Effects.Sessions (SessionState (..))
-import Processes.Chief.Logic.ChiefStart (prQuery)
-import Processes.Chief.Logic.Pull
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
 import Processes.Chief.Testlib.PullGen (approvable, pull)
-import Processes.Chief.View.Inbox (handleText)
 import Run.Event (
     Envelope (..),
     Event (Chief, OfQuestion, Roadmap),
@@ -117,6 +122,7 @@ import Shared.Stored.StepArtifact (
     branchText,
  )
 import Shared.Stored.Words (tshow)
+import Shared.Testlib.Doubles.Clock (interceptingClock)
 import Shared.Testlib.Spelled (verbatim)
 import System.Exit (ExitCode)
 
@@ -271,13 +277,13 @@ ranFor wait world watch = do
     ranProgram world (failsFrom ends watch)
   where
     failsFrom :: (Clock :> es, Log :> es) => UTCTime -> Eff es a -> Eff es a
-    failsFrom ends = interpose $ \env -> \case
+    failsFrom ends = interceptingLog $ \below -> \case
         LastPosition -> do
             at <- now
             if at >= ends
                 then throwIO (userError "disk I/O error")
-                else passthrough env LastPosition
-        other -> passthrough env other
+                else below LastPosition
+        other -> below other
 
 -- | The run asks the user a question now.
 asksIn :: (Clock :> es, Log :> es) => RunId -> Eff es ()
@@ -291,12 +297,12 @@ asksTextIn text asker = appendsIn asker $ \line ->
 
 -- | This is done just before the sleep that passes this time.
 during :: (Clock :> es) => UTCTime -> Eff es () -> Eff es a -> Eff es a
-during when' act = interpose $ \env -> \case
+during when' act = interceptingClock $ \below -> \case
     Sleep wait -> do
         at' <- now
         when (at' < when' && when' <= addUTCTime wait at') act
-        passthrough env (Sleep wait)
-    other -> passthrough env other
+        below (Sleep wait)
+    other -> below other
 
 -- | The run logs these now, the first at the seq given.
 appendsIn ::

@@ -61,11 +61,6 @@ module Facts.Workgraph.Logic.Task (
     finishedPrs,
     mergesAwaited,
     ciAwaited,
-
-    -- * For task owners: import these from their home, then drop them here
-    TaskWork,
-    Notes (..),
-    Draft (..),
 ) where
 
 import Data.Bifunctor (first)
@@ -77,7 +72,7 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
 import Engine.Plan.Work (
     AsChildRun (..),
     ChildRun (..),
@@ -95,7 +90,11 @@ import Engine.Run.Stored.Child (Child (..), Said (..))
 import Engine.Run.Stored.Principal (ChildTask (..))
 import Engine.Run.Stored.Span (AgentGone)
 import Engine.Run.Stored.Weight (Weight (..), rulingPrefix)
-import Facts.Workgraph.Data.Derived.TaskWork (Draft (..), Notes (..), TaskWork)
+import Facts.Workgraph.Data.Derived.TaskWork (
+    Notes (..),
+    PlanDraft (..),
+    TaskWork,
+ )
 import Facts.Workgraph.Data.Stored.TaskState (DepsEdit (..), TaskState (..))
 import Numeric.Natural (Natural)
 import Shared.Stored.FlowName (FlowName (EngineerFlow), flowText)

@@ -9,9 +9,13 @@ import Data.Aeson.Types (Parser, Series)
 import Data.Text (Text)
 import Facts.Requirements.Data.Stored.Event (RequirementEvent (..))
 import Facts.Requirements.Data.Stored.Requirement qualified as Requirement
-import Shared.Stored.Codec (nonBlankAt, requirementIdAt, requirementIdData)
+import Shared.Stored.Codec (
+    named,
+    nonBlankAt,
+    requirementIdAt,
+    requirementIdData,
+ )
 import Shared.Stored.Fuel (parseByName)
-import Shared.Stored.StepArtifact (named)
 import Shared.Stored.StepArtifact qualified as Artifact
 
 requirementEventData :: RequirementEvent -> Series

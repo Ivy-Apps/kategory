@@ -13,7 +13,7 @@ import Effectful (Eff, (:>))
 import Processes.Poster.Logic.Ledger (PrNumber)
 import Processes.Poster.Logic.Ledger qualified as Ledger
 import Processes.Poster.View.Command (stoppedText)
-import Processes.Poster.Workflows.GitHub (
+import Processes.Poster.View.GitHub (
     Listing (..),
     commentsPath,
     decodePosted,

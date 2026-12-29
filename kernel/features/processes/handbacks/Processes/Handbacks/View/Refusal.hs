@@ -9,13 +9,15 @@ import Data.List (find)
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (AgentRole (..), roleText)
+import Engine.Graph.Stored.AgentRole (AgentRole (..), roleText)
 import Facts.Gaps.Api (recordGapCommand)
 import Facts.Gaps.Api qualified as Gap
 import Facts.Workgraph.Api (recordGone)
 import Processes.Handbacks.Data.Stored.Refusal (Refusal (..))
-import Processes.Handbacks.Logic.Handback (areaNames, refusalText)
-import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handbacks.Data.Stored.Refusal qualified as Handback (
+    Refusal (..),
+ )
+import Processes.Handbacks.Logic.Refusal (areaNames, refusalText)
 import Run.Commands (failedHandback)
 import Run.Fold qualified as Fold
 import Run.State (RunState (..))

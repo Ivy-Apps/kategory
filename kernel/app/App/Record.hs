@@ -41,7 +41,7 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Engine.Graph.Flow (ScopePath, nameText, roleText, unqualify)
+import Engine.Graph.Flow (ScopePath, nameText, unqualify)
 import Engine.Graph.Graph (
     Arrow (..),
     Edge (..),
@@ -54,7 +54,9 @@ import Engine.Graph.Graph (
  )
 import Engine.Graph.Meter (AtCap (..))
 import Engine.Graph.Path (landing)
-import Engine.Graph.Step (EventName (..), builtEvent, eventText, stateNameText)
+import Engine.Graph.Step (EventName (..), builtEvent, eventText)
+import Engine.Graph.Stored.AgentRole (roleText)
+import Engine.Graph.Stored.StateName (stateNameText)
 import Engine.Graph.Stored.Step.Fuel (Outcome (LevelSet), Sing (Fuel))
 import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (AgentGone (..))
@@ -129,9 +131,9 @@ import Shared.FixLine (Slot (..), commented, slot, slotName)
 import Shared.List (lastMaybe)
 import Shared.Stored.Artifact (FileKind, parseUri, uriRule)
 import Shared.Stored.Artifact qualified as Artifact
+import Shared.Stored.Codec (parseIJson)
 import Shared.Stored.FlowName (FlowName (..))
 import Shared.Stored.Fuel (Area, choices, parseByName, parseFuel)
-import Shared.Stored.IJson (parseIJson)
 import Shared.Stored.Id (
     EventRef (..),
     RunId,

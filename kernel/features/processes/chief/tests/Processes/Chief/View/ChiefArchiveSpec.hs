@@ -21,7 +21,7 @@ spec = describe "Processes.Chief.View.ChiefArchive" $ do
                 , ["state" .= String "CLOSED", "headRefOid" .= commit]
                 , ["state" .= String "MERGED", "headRefOid" .= commit]
                 ]
-                `shouldBe` [PrOpen, PrClosed, PrMerged (Sha commit)]
+                `shouldBe` [PrOpen, PrClosed, PrMergedAt (Sha commit)]
 
         it "knows no state from a reply that shows none"
             $ for_

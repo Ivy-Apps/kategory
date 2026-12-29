@@ -26,7 +26,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Facts.Roadmap.Data.Stored.Event
 import Facts.Roadmap.Data.Stored.Item
-import Shared.Stored.Codec (itemIdNamed)
+import Shared.Stored.Codec (itemIdNamed, named, tag, tagged, unknownCase)
 import Shared.Stored.Fuel (parseByName)
 import Shared.Stored.Id (
     EventRef,
@@ -41,7 +41,6 @@ import Shared.Stored.StepArtifact (
     PrAddress,
     Sha,
     Url (..),
-    named,
     nonBlankText,
     parseNonBlank,
     parsePrAddress,
@@ -49,9 +48,6 @@ import Shared.Stored.StepArtifact (
     prUrl,
     prUrlRule,
     shaText,
-    tag,
-    tagged,
-    unknownCase,
     urlText,
  )
 import Shared.Stored.Text (Verbatim, parseVerbatim, verbatimText)
