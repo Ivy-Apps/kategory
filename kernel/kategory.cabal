@@ -894,6 +894,7 @@ library processes-hooks
     Processes.Hooks.Logic.Spawn
     Processes.Hooks.View.Event
     Processes.Hooks.View.Listener
+    Processes.Hooks.View.Recorded
     Processes.Hooks.View.Reply
     Processes.Hooks.Workflows.Listener
 

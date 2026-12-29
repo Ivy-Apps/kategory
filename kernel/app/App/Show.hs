@@ -49,14 +49,12 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (UTCTime, diffUTCTime)
-import Engine.Graph.Flow (AgentRole (..), Runner (..), qualifyEvent, roleText)
+import Engine.Graph.Flow (AgentRole (..), Runner (..), roleText)
 import Engine.Graph.Graph (Edge (..), Node (..), OpenGraph (..), Place (..))
 import Engine.Graph.Step (
     EventName (..),
     SomeStep (..),
     StateName,
-    eventText,
-    handedBackOutcome,
     spawnedOutcome,
     stateNameText,
     stepName,
@@ -101,19 +99,14 @@ import Facts.Workgraph.Api (
     epicRow,
  )
 import Facts.Workgraph.Api qualified as Fan
+import Facts.Workgraph.Api qualified as Slice
 import Facts.Workgraph.Api qualified as Task
-import Facts.Workgraph.Logic.Slice qualified as Slice
 import Numeric.Natural (Natural)
 import Processes.Chief.Api (LaterWords (..), laterWords, replacedNote)
-import Processes.Handbacks.Logic.Handback qualified as Handback
+import Processes.Handbacks.Api qualified as Handback
 import Processes.Handover.Api (engineerDir)
 import Processes.Handover.Data.Stored.SelfResume (selfResumeLine)
-import Processes.Hooks.Api (
-    Begin (..),
-    HookName (HandbackHook, SpawnHook),
-    hookName,
-    opensChild,
- )
+import Processes.Hooks.Api (Begin (..), hookLines)
 import Processes.Hooks.Data.Stored.Observation (
     Observation (WakeArmed),
     observationLine,
@@ -129,11 +122,10 @@ import Run.Role (leads, ledBy, runnerRole)
 import Run.Stall (Stall (..), Subject (..))
 import Run.State (Answer (..), RunState (..), askedAt, fanAt, fanIn)
 import Run.State qualified as State
-import Run.Strictness (Strictness, strictness)
+import Run.Strictness (strictness)
 import Run.Table (
     Row (..),
     Steps,
-    agentRoles,
     ciFixer,
     familyOf,
     prDescriber,
@@ -231,7 +223,7 @@ showRun steps g state logged =
                 | e <- kept
                 , SelfResumed step <- [e.event]
                 ]
-            <> section "hooks:" (hookLines steps g (strictness state.start))
+            <> section "hooks:" (hookLines steps g missed)
   where
     (kept, _) = Fold.unvoided (toList logged)
     observed = [(e.seq, seen) | e <- kept, Observed seen <- [e.event]]
@@ -240,6 +232,7 @@ showRun steps g state logged =
             drop 1 (reverse [n | (n, WakeArmed _) <- observed])
         | otherwise = []
     later = laterWords state logged
+    missed = missedShown (strictness state.start) (Just (missedStepHook id))
     ruled ruling = rulingLine ruling : later.under ruling.qid
     answered answer =
         answerLine answer
@@ -279,47 +272,6 @@ labelled logged =
 answerLine :: Answer -> Text
 answerLine answered =
     Question.answerLine quoteText answered.about answered.decider answered.given
-
-{- | What the hooks record of the flow's events, so no agent records them
-by hand: the spawn and the hand-back of each step a subagent runs as a child
-of a choice, the only steps whose spawn a hook sees ('opensChild'), at each
-place this flow takes it, named in its scopes. A hook is best effort: the
-last line names the commands that record a missed line by hand, but in a
-strict run, which records by hook alone ('missedShown').
--}
-hookLines :: Steps -> OpenGraph -> Strictness -> [Text]
-hookLines steps g strict = case hooked of
-    [] -> []
-    _ ->
-        hooked
-            <> missedShown strict (Just (missedStepHook id))
-  where
-    hooked =
-        [ line
-        | role <- agentRoles steps
-        , AnyStep l (SomeStep s) <- stepsRunBy steps role
-        , opensChild l s
-        , spawned <-
-            Set.toList
-                ( Set.fromList
-                    [ event
-                    | (place, event) <- Map.keys g.edges
-                    , place.name == stepName s
-                    , event == qualifyEvent place.scope (EventName (stepName s) spawnedOutcome)
-                    ]
-                )
-        , line <-
-            [ eventText spawned
-                <> ": the "
-                <> hookName SpawnHook
-                <> " hook, as the lead spawns a "
-                <> roleText role
-            , eventText spawned {outcome = handedBackOutcome}
-                <> ": the "
-                <> hookName HandbackHook
-                <> " hook, at its hand-back"
-            ]
-        ]
 
 -- | Whole minutes from then to now: @5m@.
 minutesSince :: UTCTime -> UTCTime -> Text
@@ -428,7 +380,7 @@ sliceBrief steps g state agent slice = do
     found <-
         Bifunctor.first
             (NoNode . State.SliceRefused . Work.SpanGraph)
-            (Work.known Slice.kind slice state.slices)
+            (Work.known Slice.sliceKind slice state.slices)
     pure
         ( Text.unlines
             ( Slice.briefHead slice version
@@ -450,7 +402,9 @@ sliceBrief steps g state agent slice = do
         Builds -> []
         Fixes problems -> ["Fixes: " <> Text.intercalate ", " (map problemText (toList problems))]
 
--- | A verifier's brief for a planted group: its 'verifierHead', then the step's where the run is.
+{- | A verifier's brief for a planted group: its 'verifierHead', then the
+step's where the run is. Refused for a group the run never planted.
+-}
 verifierBrief ::
     Steps ->
     OpenGraph ->
