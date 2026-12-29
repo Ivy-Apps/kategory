@@ -27,7 +27,7 @@ import Processes.Hooks.Testlib.Fixtures (
     claudeOpened,
     transcriptFile,
  )
-import Run.Event (Envelope (..), Event (HandedOut, HandedOver, OfEngine, OfWorkgraph), stepTook)
+import Run.Event (Event (HandedOut, HandedOver, OfEngine, OfWorkgraph), stepTook)
 import Run.Testlib.LogLines (inSession, line, logOf, started)
 import Run.Testlib.RunGen (loadSteps, runAt, tenXAt)
 import Run.Testlib.SessionGen (genHandover, sessionBegun)
@@ -227,6 +227,6 @@ heldAfter :: Maybe Text -> [(Maybe Text, Event)] -> Bool
 heldAfter caller events =
     awaitsTakeOver
         (SessionId <$> caller)
-        [ (line n event) {session = SessionId <$> session}
+        [ maybe id (inSession . SessionId) session (line n event)
         | (n, (session, event)) <- zip [1 ..] events
         ]

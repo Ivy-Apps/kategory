@@ -20,7 +20,13 @@ import Engine.Run.Stored.Event (EngineEvent (Restarted), Session (..))
 import Engine.Run.Stored.Span (Model)
 import Facts.Delivery.Api (Readiness (..))
 import Facts.Workgraph.Api (Outcome (DraftDone))
-import Processes.Handover.Api (AtWork (..), Drain (..), childLeadTasks)
+import Processes.Handover.Api (
+    AtWork (..),
+    Drain (..),
+    Takeover (..),
+    childLeadTasks,
+    takeoverOf,
+ )
 import Processes.Hooks.Data.Derived.Call (Agent (..), Call (..), Opened (..))
 import Processes.Hooks.Logic.Role (tracked)
 import Run.Catalog (AnyOutcome (..), Layer (..))
@@ -74,18 +80,17 @@ initSession call model logged = do
         session /= claim.session
             || (agent /= claim.agent && handedOverSince claim logged)
 
-{- | Whether the caller must take the run over before it drives it: the
-session that bound the run last handed it over since, so the run waits for
-a successor's own @state init --resume@, which logs the restart that tells
+{- | Whether the caller must take the run over before it drives it: another
+session led it, by a bind or a @taken_over@, and it was handed over since
+('NotTaken'), so the run waits for a successor's own @state init --resume@, which logs the restart that tells
 the advice its agents are gone. Its predecessor and a caller of no known
 session are never held: a missed hook or env never blocks.
 -}
-awaitsTakeOver :: (Foldable t) => Maybe SessionId -> t Envelope -> Bool
-awaitsTakeOver caller logged = case (caller, latestClaim logged) of
-    (Just session, Just claim) ->
-        session /= claim.session && handedOverSince claim logged
-    (Just _, Nothing) -> False
-    (Nothing, _) -> False
+awaitsTakeOver :: Maybe SessionId -> [Envelope] -> Bool
+awaitsTakeOver caller logged = case takeoverOf logged of
+    NotTaken leader -> or ((/=) <$> caller <*> leader)
+    PagesDue _ _ -> False
+    NothingDue -> False
 
 -- | Whether the run was handed over since this bind.
 handedOverSince :: (Foldable t) => Claim -> t Envelope -> Bool
