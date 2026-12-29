@@ -74,6 +74,7 @@ import Processes.Handover.Data.Stored.SelfResume (
     Tokens (..),
  )
 import Processes.Hooks.Data.Stored.Denial (
+    Denial (..),
     DeniedCall (..),
     Denier (..),
     GuardName (..),
@@ -84,7 +85,7 @@ import Processes.Hooks.Data.Stored.Denial (
  )
 import Processes.Hooks.Data.Stored.Observation (
     ErrorKind (..),
-    Observation (HandbackRefused),
+    Observation (CallDenied, HandbackRefused),
     SessionEndReason (..),
     WatchdogWait,
  )
@@ -881,6 +882,27 @@ spec = describe "the hooks" $ do
                            , Left "state-hook bind does not run at agentError"
                            )
 
+        it "records a blocked call as its caller's, whole" $
+            wants
+                steps
+                DeniedHook
+                ( ToolDenied
+                    (called (Just reviewLead))
+                    (Just spawnCall)
+                    (ShellCall "sleep 60")
+                    (Reviewer NoVerdict)
+                    "no"
+                )
+                `shouldBe` Right
+                    ( Just . Records $
+                        Denial
+                            (AgentKey (AgentId "a2"))
+                            (Just spawnCall)
+                            (ShellCall "sleep 60")
+                            (Reviewer NoVerdict)
+                            "no"
+                    )
+
         it "refuses a hook at an event it is not declared on" $
             wants
                 steps
@@ -1637,6 +1659,11 @@ undeclaredAt =
         )
     , ("sent", ["sessionStart", "beforeTool"] <> agentEvents)
     , ("context", ["sessionStart", "beforeTool"] <> agentEvents)
+    ,
+        ( "denied"
+        , ["sessionStart", "beforeTool", "afterTool"]
+            <> filter (/= "toolDenied") agentEvents
+        )
     ]
   where
     agentEvents =
@@ -2083,9 +2110,9 @@ reasonOf = \case
 -- | @vocabulary.json@: each list of names.
 type Vocabulary = Map Text [Text]
 
-{- | Each hook record's ids for fixed inputs, taken from main at 92817757. The
-logs hold ids made this way, so a red row is a bug in the code, never a digest
-to update.
+{- | Each hook record's ids for fixed inputs, taken from main at 92817757, but
+the blocked call's, which came later. The logs hold ids made this way, so a red
+row is a bug in the code, never a digest to update.
 -}
 hookIds :: [(String, [Source], [Text])]
 hookIds =
@@ -2140,6 +2167,16 @@ hookIds =
                 (HandbackRefused Main fixerRole Nothing NoToken "done")
             ]
         , ["5d5150896922ef8c"]
+        )
+    ,
+        ( "blocked call, by each of its blockers"
+        , [ observedSource
+                lead
+                (Just call)
+                (CallDenied (Denial Main (Just call) (ShellCall "sleep 60") denier "no"))
+          | denier <- [Guard (GuardName "wait-guard"), Reviewer (Denied Nothing)]
+          ]
+        , ["533b84184efd6b99", "98d7f4061a7898cb"]
         )
     , ("chief's message sent", [chiefSentSource lead call], ["f189d01659506059"])
     , ("slice sent", [sliceSentSource lead call], ["5862fe5cc7e4fc01"])

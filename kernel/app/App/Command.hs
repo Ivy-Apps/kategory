@@ -1545,7 +1545,7 @@ commandInfo steps scope argv =
             "One row per run: its status, counts, tokens, open gaps and signals; then the tokens no run claims, as unattributed"
         StepsReport -> "Each step visit: its length and the agent time in it (v_steps)"
         SignalsReport ->
-            "Each refusal, refused hand-back or spawn, agent error, stop, override, void, extension and stuck question (v_signals)"
+            "Each refusal, refused hand-back or spawn, blocked call, agent error, stop, override, void, extension and stuck question (v_signals)"
         FeedbackReport -> "Each recorded feedback: its sentiment, words, and where the run stood"
         WaitsReport -> "Per run and step: visits, time, agent time and time with no agent"
     -- A time this report's option names, its fix that report's.

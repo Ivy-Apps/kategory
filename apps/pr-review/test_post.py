@@ -1,6 +1,7 @@
 """post.py's provider table and redaction, in process; then a review run of
 the real kernel driven through OpenCode's envelopes against the fake gh."""
 
+import json
 import os
 import re
 import shlex
@@ -17,7 +18,7 @@ from typing import cast
 
 import pytest
 from agent_hook import JsonObject
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from plugin_envelopes import LEAD, after, answer, before, handed_back, spawned
 from post import UsageError, main, provider_key, redact, secrets
@@ -127,12 +128,20 @@ def test_redact_drops_every_link_and_never_reads_through_one(tmp_path: Path) -> 
 
 
 @contextmanager
-def live_store(path: Path, rows: Iterable[str]) -> Generator[None]:
-    """A store like the kernel's while its writer still runs: WAL, an
-    append-only table, and every row still in the -wal file."""
+def live_wal(path: Path) -> Generator[sqlite3.Connection]:
+    """A database while its writer still runs: every row stays in the -wal file."""
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         _ = db.execute("PRAGMA journal_mode=WAL")
         _ = db.execute("PRAGMA wal_autocheckpoint=0")
+        # No fsync: a test store need not survive a crash.
+        _ = db.execute("PRAGMA synchronous=OFF")
+        yield db
+
+
+@contextmanager
+def live_store(path: Path, rows: Iterable[str]) -> Generator[None]:
+    """A live store like the kernel's, cut down to one append-only table."""
+    with live_wal(path) as db:
         _ = db.execute(
             "CREATE TABLE events (seq INTEGER PRIMARY KEY, payload TEXT NOT NULL) STRICT"
         )
@@ -246,6 +255,129 @@ def test_redact_reaches_tables_and_columns_whose_names_hold_a_quote(
         ]
 
 
+# Denied calls
+
+HERE = Path(__file__).parent
+# The kernel's own golden of its schema. mutation-diff copies it beside this file.
+SCHEMA = next(
+    path
+    for path in (
+        HERE / "schema-open.sql",
+        HERE.parents[1] / "kernel" / "golden" / "schema-open.sql",
+    )
+    if path.exists()
+).read_text()
+
+# Over one 4 KB page. The word repeats, so a page edge cannot hide every copy.
+COMMAND = "curl --data " + "zebracommand " * 700
+REASON = "quaggareason " * 3
+GUARD: JsonObject = {"kind": "guard", "hook": "wait-guard"}
+
+
+@contextmanager
+def kernel_store(
+    path: Path, events: Iterable[tuple[str, JsonObject]]
+) -> Generator[None]:
+    """A live store on the kernel's schema with one run and these events, each
+    a type and its data."""
+    with live_wal(path) as db:
+        _ = db.executescript(f"BEGIN; {SCHEMA} COMMIT;")
+        _ = db.execute(
+            "INSERT INTO runs (id, flow, notes_dir, created_at) VALUES ('r1', 'engineer', '/notes', '2026-01-01T00:00:00.000Z')"
+        )
+        for seq, (kind, data) in enumerate(events, start=1):
+            _ = db.execute(
+                "INSERT INTO events (run_id, seq, schema_version, type, time, data) VALUES ('r1', ?, 1, ?, '2026-01-01T00:00:00.000Z', ?)",
+                (seq, kind, json.dumps(data)),
+            )
+        yield
+
+
+def event_data(path: Path) -> list[JsonObject]:
+    with closing(sqlite3.connect(path)) as db:
+        rows: list[tuple[str]] = db.execute(
+            "SELECT data FROM events ORDER BY position"
+        ).fetchall()
+    return [cast("JsonObject", json.loads(data)) for (data,) in rows]
+
+
+def test_redact_blanks_a_denied_calls_command_and_reason_in_the_copy_only(
+    tmp_path: Path,
+) -> None:
+    store = tmp_path / "kernel-v2.db"
+    denials: list[tuple[str, JsonObject]] = [
+        (
+            "tool_denied",
+            {
+                "agent": "a1",
+                "denied": {"kind": "shell", "command": COMMAND},
+                "denier": GUARD,
+                "denial_reason": REASON,
+            },
+        ),
+        (
+            "tool_denied",
+            {
+                "denied": {"kind": "other", "tool_name": "WebFetch"},
+                "denier": GUARD,
+                "denial_reason": REASON,
+            },
+        ),
+        ("another_type", {"denial_reason": "kept"}),
+    ]
+    with kernel_store(store, denials):
+        leaked = redact([store], [KEY], tmp_path / "out")
+
+        assert event_data(store) == [data for _, data in denials]
+
+    copy = tmp_path / "out" / "kernel-v2.db"
+    assert leaked == []
+    assert event_data(copy) == [
+        {
+            "agent": "a1",
+            "denied": {"kind": "shell", "command": "REDACTED"},
+            "denier": GUARD,
+            "denial_reason": "REDACTED",
+        },
+        {
+            "denied": {"kind": "other", "tool_name": "WebFetch"},
+            "denier": GUARD,
+            "denial_reason": "REDACTED",
+        },
+        {"denial_reason": "kept"},
+    ]
+    with closing(sqlite3.connect(copy)) as db:
+        cells = "\n".join(db.iterdump())
+    for text in ("zebracommand", "quaggareason"):
+        assert text not in cells
+        assert text.encode() not in copy.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(
+            {"denied": {"kind": "shell", "cmd": COMMAND}, "denial_reason": REASON},
+            id="command",
+        ),
+        pytest.param(
+            {"denied": {"kind": "shell", "command": COMMAND}, "reason": REASON},
+            id="reason",
+        ),
+    ],
+)
+def test_redact_fails_on_a_denied_call_whose_text_is_under_another_key(
+    tmp_path: Path, data: JsonObject
+) -> None:
+    store = tmp_path / "kernel-v2.db"
+
+    with (
+        kernel_store(store, [("tool_denied", data)]),
+        pytest.raises(RuntimeError, match="denied call"),
+    ):
+        _ = redact([store], [KEY], tmp_path / "out")
+
+
 def test_secrets_skip_an_empty_value_and_put_the_longest_first() -> None:
     environ = {"API_KEY": "short", "GH_TOKEN": "a-longer-one", "EMPTY": ""}
 
@@ -301,6 +433,36 @@ def test_a_redacted_store_never_holds_the_secret(
         assert leaked == []
         assert secret.encode() not in copy.read_bytes()
         assert len(payloads(copy)) == len(rows)
+
+
+# Each example builds and vacuums the kernel's whole schema.
+@settings(max_examples=25)
+@given(st.lists(st.tuples(st.text(), st.text()), min_size=1, max_size=5))
+def test_a_redacted_store_keeps_every_denied_call_without_its_texts(
+    denials: list[tuple[str, str]],
+) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        store = Path(tmp) / "kernel-v2.db"
+        events: list[tuple[str, JsonObject]] = [
+            (
+                "tool_denied",
+                {
+                    "denied": {"kind": "shell", "command": command},
+                    "denial_reason": reason,
+                },
+            )
+            for command, reason in denials
+        ]
+        with kernel_store(store, events):
+            leaked = redact([store], [KEY], Path(tmp) / "out")
+
+        assert leaked == []
+        assert event_data(Path(tmp) / "out" / "kernel-v2.db") == [
+            {
+                "denied": {"kind": "shell", "command": "REDACTED"},
+                "denial_reason": "REDACTED",
+            }
+        ] * len(denials)
 
 
 # End to end: the fake gh on PATH

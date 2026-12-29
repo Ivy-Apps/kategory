@@ -41,9 +41,9 @@ import Processes.Chief.Testlib.PullGen qualified as PullGen
 import Shared.Effects.Github (RateLimit (..))
 import Shared.Stored.StepArtifact (Sha (..))
 import Shared.Stored.StepArtifact qualified as Artifact
+import Shared.Testlib.Files (modeOf)
 import System.Directory (findExecutable)
 import System.FilePath ((</>))
-import System.Posix.Files (fileMode, getFileStatus, intersectFileModes)
 import System.Timeout (timeout)
 import Test.Hspec (Spec, describe, it, shouldBe, shouldReturn, shouldSatisfy)
 
@@ -82,8 +82,7 @@ spec = stateSpec $ \bin hookBin ->
                     maybe (fail (show asked.err)) (pure . Text.unpack) $
                         listToMaybe (mapMaybe (Text.stripPrefix "change: ") asked.err)
                 Text.readFile patch >>= (`shouldSatisfy` Text.isInfixOf "\n+line\n")
-                mode <- fileMode <$> getFileStatus patch
-                intersectFileModes mode 0o777 `shouldBe` 0o600
+                modeOf patch `shouldReturn` 0o600
 
                 let judged = ["--judged", Text.unpack head', "one more line"]
                 merged <- called bin chief (["chief", "merge", prUrlString] <> judged)

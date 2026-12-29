@@ -235,6 +235,15 @@ The kernel's (`kernel/hooks.nix`, ADR 0016); what Claude gives them:
   naming one, tell it to begin with `state` and mark it a lead. The typed
   expansion's `command_args` are stashed as the run's goal, logged when its
   `state init` binds; `resume <run>` never is.
+- **Denied.** `toolDenied` comes from two Claude events: a `PreToolUse` a guard
+  denied, one per denying hook, and auto mode's `PermissionDenied`. Each is one
+  `tool_denied` line, keyed by its `tool_use_id`, in the caller's bound run,
+  else the run the session's lead is bound to, never the `cwd`'s. A denial by
+  `state-handback`, `state-spawn`, or `state-route` of a bound lead's spawn is
+  skipped, as that refusal is logged already. A settings deny rule or the
+  person's "no" at a prompt fires no `PermissionDenied`: no line.
+  `adapter/test_guards.py` reads the lines back from the store: the
+  dispatcher drops a recorder's output, so its failure shows nowhere else.
 
 ### Resuming a subagent
 
