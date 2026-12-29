@@ -577,6 +577,60 @@ spec = describe "the hooks" $ do
             parseHookEvent (encodeObject (KeyMap.delete "output" (afterToolFields "shell")))
                 `shouldSatisfy` isLeft
 
+        it "tells an input that is no object, or left out, before a tool as after it" $
+            [ parseHookEvent (encodeObject (change whole))
+            | whole <- [beforeToolFields "shell" Null (object []), afterToolFields "shell"]
+            , change <-
+                [ KeyMap.insert "input" (String "ls")
+                , KeyMap.insert "input" Null
+                , KeyMap.delete "input"
+                ]
+            ]
+                `shouldBe` concat
+                    ( replicate
+                        2
+                        [ Left "Error in $.input: parsing KeyMap failed, expected Object, but encountered String"
+                        , Left "Error in $.input: parsing KeyMap failed, expected Object, but encountered Null"
+                        , Left "Error in $: key \"input\" not found"
+                        ]
+                    )
+
+        it "tells an output left out" $
+            parseHookEvent (encodeObject (KeyMap.delete "output" (afterToolFields "shell")))
+                `shouldBe` Left "Error in $: key \"output\" not found"
+
+        it "tells an unknown tool before a bad output, and a bad input before the tool" $
+            map
+                (parseHookEvent . encodeObject)
+                [ KeyMap.delete "output" (afterToolFields "teleport")
+                , KeyMap.delete "input" (beforeToolFields "teleport" Null Null)
+                ]
+                `shouldBe` [ Left "Error in $: no tool teleport"
+                           , Left "Error in $: key \"input\" not found"
+                           ]
+
+        it "reads an input's value that is no text as left out" $
+            [ wants steps RouteHook
+                =<< parseHookEvent (beforeTool "shell" Null (object ["command" .= command]))
+            | command <- [String "ls", Number 1, Null, object [], Bool True]
+            ]
+                `shouldBe` Right (Just (Routes (RunsShell "ls"))) : replicate 4 (Right Nothing)
+
+        it "reads an output that is no object, or whose value is no text, as naming nothing" $
+            [ wants steps BindHook
+                =<< parseHookEvent
+                    (encodeObject (KeyMap.insert "output" output (afterToolFields "delegate")))
+            | output <-
+                [ object ["agentId" .= ("c1" :: Text)]
+                , object ["agentId" .= (1 :: Int)]
+                , String "c1"
+                , Null
+                , toJSON [object ["agentId" .= ("c1" :: Text)]]
+                ]
+            ]
+                `shouldBe` Right (Just (Binds (BindSpawned (AgentId "c1") Nothing Nothing)))
+                    : replicate 4 (Right Nothing)
+
         it "names the events, tools and sources of vocabulary.json, in its order" $ do
             map
                 (fmap eventOf . parseHookEvent . event)
@@ -1551,15 +1605,18 @@ transcriptFile :: FilePath
 transcriptFile = "/home/u/.claude/projects/p/s.jsonl"
 
 beforeTool :: Text -> Value -> Value -> LBS.ByteString
-beforeTool tool agent input =
-    wire
-        agent
-        [ ("event", "beforeTool")
-        , ("tool", String tool)
-        , ("call", Null)
-        , ("input", input)
-        , ("history", Array mempty)
-        ]
+beforeTool tool agent = encodeObject . beforeToolFields tool agent
+
+beforeToolFields :: Text -> Value -> Value -> Object
+beforeToolFields tool agent input =
+    common agent
+        <> KeyMap.fromList
+            [ ("event", "beforeTool")
+            , ("tool", String tool)
+            , ("call", Null)
+            , ("input", input)
+            , ("history", Array mempty)
+            ]
 
 afterToolFields :: Text -> Object
 afterToolFields tool =
