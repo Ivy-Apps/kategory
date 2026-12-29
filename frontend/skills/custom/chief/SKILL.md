@@ -177,10 +177,15 @@ Reply like: `K52 A`
   stopped and the way back it prints.
 - **Quiet:** read its last text with the command in the item. Find the cause, and
   send one message on how to go on. The item comes back: `chief seen <handle>`.
-  At the 6 h item, read in `chief acts` when you sent it:
-  - No message since the last progress: send one.
-  - Your first one since then is 6 h old: stop it without asking (`agents.md`).
-    Then tell the user, and archive it as Done or stopped says.
+  At the 6 h item, the first that fits:
+  - It prints `chief archive`: run it.
+  - You already told it to stop: show the user, with its session's name, then
+    `chief seen <handle>`.
+  - No `told` row for its run in `chief acts` since its `last progress`: send one
+    message.
+  - A `told` row since then: stop it without asking (`agents.md`). The item comes
+    only 6 h after your first one. Then tell the user, and archive it as Done or
+    stopped says.
 - **A session gone:** do what its item prints. Several at once: `agents.md` first.
 - **Gone for 24 h:** `chief archive --dead` with `timeout: 600000`, also when the
   first count of a `dead` row in `chief open` is above 0. Tell the user in one line

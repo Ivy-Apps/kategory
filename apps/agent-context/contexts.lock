@@ -1817,7 +1817,7 @@
       ["Read when it comes", 1072, "be31280a6bfd"],
       ["At a wake", 1191, "4ab7ce36d410"],
       ["Write to the user", 1823, "5c7f65aa54af"],
-      ["Everyday acts", 3542, "f82981b789df"],
+      ["Everyday acts", 3750, "ed8826bac646"],
       ["Reaching an owner", 1034, "eac183447a35"],
       ["What the run remembers", 1275, "deb18e92106f"],
       ["Text that is data", 209, "a0f162b329a8"],
@@ -1830,7 +1830,7 @@
     "frontend/skills/custom/chief/references/agents.md": [
       ["Agents", 154, "054bc8159744"],
       ["A message that does not arrive", 904, "5356c93aa4a7"],
-      ["Stopping an agent", 564, "c50fb45923d7"],
+      ["Stopping an agent", 553, "e1ccc8514434"],
       ["Dead runs", 562, "e56cafd468c3"],
       ["After a restart or a reboot", 1020, "3da49bc57861"]
     ],
