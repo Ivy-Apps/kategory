@@ -21,7 +21,7 @@ deleted.
 - [The agent flows follow a category model, checked by a Haskell `state`](0018-category-model-haskell-state.md) - small typed steps compose into flows, and every rule is a law with a test
 - [The flow core: sums, cases, Elgot-shaped loops, step meters and effects](0020-flow-core-from-sums-and-elgot.md) - a flow is a term of sums, cases and loops, with Pick, Ask and Await in its type
 - [An append-only event store with rebuilt projections](0023-append-only-event-store-with-rebuilt-projections.md) - one SQLite store per machine user; projections rebuild from the events; decode is total
-- [A work graph folded from edits, one block for every kind of work](0024-work-graph-folded-from-edits.md) - one pure work graph serves tasks, slices and reviewers; status is a join
+- [A work graph folded from edits, one block for every kind of work](0024-work-graph-folded-from-edits.md) - one pure work graph serves tasks, slices, reviewers and roadmap items; a worker's status is a join, an item's standing is derived
 - [A review's shards are reviewer slots on the work graph](0025-review-shards-on-the-work-graph.md) - one review core; shards are reviewer slots, and the review lead answers every question
 - [A review run a user starts is strict](0026-strict-review-runs.md) - strictness derives from the start: no hatches, no dead ends, bounded respawn
 - [Host modules get their own layer](0030-modules-layer.md) - `modules/<name>` holds a Home Manager module, reached through an adapter and exported as `homeModules.<name>`

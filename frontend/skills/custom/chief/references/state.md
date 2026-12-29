@@ -19,6 +19,7 @@ an agent's last text come after it.
 | event | One line of a run's log, numbered by `seq`. Only added, never edited. A `voided` event takes back an earlier line. |
 | question | A run's question and where it stands. `awaiting_answer` waits for the user. |
 | task | One unit of a 10x's breakdown, with its repository and PR. |
+| item | One unit of a run's roadmap, with its brief, its needs and its PR. Where it stands is worked out from the log, never stored. |
 | artifact | A file or link a run logged. The plan is one, by its path. |
 
 - `active` means not finished and not stopped. It does not mean that the agent
@@ -74,4 +75,5 @@ for the details.
 |---|---|
 | `state report runs --run <run>` | One row: status, counts, tokens, open gaps. No goal and no plan. |
 | `state resume <run>` | All that a fresh agent needs to go on. Large: about 50 KB for a 10x. Use the query above first. |
+| `state roadmap` | Your roadmap in its order: where each item stands and why, its needs and its PR. `state next` adds your next command. |
 | `state report --help` | The other reports: steps, waits, signals, gaps, usage. |
