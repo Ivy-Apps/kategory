@@ -1,6 +1,7 @@
 module Processes.Hooks.Logic.SessionSpec (spec) where
 
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Text (Text)
 import Engine.Graph.Flow (AgentRole (..))
 import Engine.Run.Stored.Child (Stop (..), StopCause (Gave), StopReason (..))
 import Engine.Run.Stored.Event (
@@ -17,6 +18,7 @@ import Engine.Testlib.ChildGen (childOf)
 import Facts.Delivery.Api (Readiness (..))
 import Facts.Workgraph.Api (Outcome (DraftDone), WorkgraphEvent (Spawned))
 import Hedgehog (forAll, (===))
+import Processes.Handover.Data.Stored.Handout (Handout (TakenOver))
 import Processes.Hooks.Data.Derived.Call
 import Processes.Hooks.Logic.Session
 import Processes.Hooks.Testlib.Fixtures (
@@ -25,7 +27,7 @@ import Processes.Hooks.Testlib.Fixtures (
     claudeOpened,
     transcriptFile,
  )
-import Run.Event (Event (HandedOver, OfEngine, OfWorkgraph), stepTook)
+import Run.Event (Envelope (..), Event (HandedOut, HandedOver, OfEngine, OfWorkgraph), stepTook)
 import Run.Testlib.LogLines (inSession, line, logOf, started)
 import Run.Testlib.RunGen (loadSteps, runAt, tenXAt)
 import Run.Testlib.SessionGen (genHandover, sessionBegun)
@@ -100,6 +102,28 @@ spec = describe "the hooks" $ do
                         , [Nothing, Nothing, Nothing]
                         , [Just (ByInit Nothing), Nothing, Just (ByInit (Just (AgentId "a2")))]
                         ]
+
+        it
+            "holds a session until it takes the handed-over run, by a bind or with none"
+            . hedgehog
+            $ do
+                handover <- (Nothing,) . HandedOver <$> forAll genHandover
+                let by session event = (Just session, event)
+                    takings = [sessionBegun (ByInit Nothing), HandedOut TakenOver]
+
+                [ [ map (`heldAfter` [by "s1" led, handover]) [Just "s1", Just "s2", Nothing]
+                  , map (`heldAfter` [by "s1" led, handover, by "s2" took]) [Just "s2", Just "s3"]
+                  , map (`heldAfter` [by "s1" led]) [Just "s2"]
+                  ]
+                  | led <- takings
+                  , took <- takings
+                  ]
+                    === replicate 4 [[False, True, False], [False, False], [False]]
+
+        it "holds nobody where no known session led before the handover" . hedgehog $ do
+            handover <- (Nothing,) . HandedOver <$> forAll genHandover
+            map (Just "s2" `heldAfter`) [[handover], [(Nothing, HandedOut TakenOver), handover]]
+                === [False, False]
 
     describe "silence" $ do
         let drafted =
@@ -197,3 +221,12 @@ spec = describe "the hooks" $ do
                     restartAfter logged = restartAtBind steps (Just (SessionId "s")) logged childAtWork
                 map restartAfter [[], boundBy (SessionId "s0"), boundBy (SessionId "s")]
                     `shouldBe` [Just (OfEngine Restarted), Just (OfEngine Restarted), Nothing]
+
+-- | Whether this caller must take the run over, after these sessions logged these events.
+heldAfter :: Maybe Text -> [(Maybe Text, Event)] -> Bool
+heldAfter caller events =
+    awaitsTakeOver
+        (SessionId <$> caller)
+        [ (line n event) {session = SessionId <$> session}
+        | (n, (session, event)) <- zip [1 ..] events
+        ]

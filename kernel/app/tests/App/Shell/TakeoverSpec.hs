@@ -3,8 +3,10 @@ module App.Shell.TakeoverSpec (spec) where
 
 import App.Testlib.World
 import Control.Monad (replicateM)
-import Data.Aeson (Value (Null))
+import Data.Aeson (Value (Null), toJSON)
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.IORef (IORef, modifyIORef')
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Run.Stored.Event (EngineEvent (Reopened, Voided))
@@ -168,6 +170,46 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
             refused `complainsOf` "stopped"
             events <- loggedEventsIn world "/child"
             events `shouldSatisfy` notElem "taken_over"
+
+    describe "where the bind hook did not run at the takeover" $ do
+        it "brings another session's successor through its pages to the next step" $ \world -> do
+            run <- longRun world
+            exported world "STATE_SESSION" "s1"
+            takenOverBy world "s1" Null run
+            succeeds world userHandover
+            exported world "STATE_SESSION" "s2"
+            held <- state world ["next"]
+            held `complainsOf` "waits for this session to take it over"
+
+            succeeds world ["init", "--resume", run]
+            later' <- replicateM 2 (called world ["next"])
+            step <- called world ["next"]
+
+            map (take 1) later' `shouldBe` [["page 2 of 3"], ["page 3 of 3"]]
+            take 1 step `shouldSatisfy` (not . any ("page " `Text.isPrefixOf`))
+
+        it "lets a child lead respawned in its parent's session lead and spawn" $ \world -> do
+            parent <- tenXAtFanOut world
+            exported world "STATE_SESSION" "s1"
+            child <- spawnedChildOf world parent
+            limited world
+            let byChild =
+                    editedEvent $
+                        KeyMap.insert "cwd" (toJSON childWorktree)
+                            . KeyMap.insert "agent" (subagentOf "engineer" "e1")
+                spawns = denialOf <$> hook world "route" (byChild (spawned "implementer"))
+            hookSucceeds world "bind" (byChild (initRanBy Null ("run " <> child <> "\n")))
+            hookSucceeds world "context" (byChild (contextAt 90 150))
+            succeeds world userHandover
+            held <- spawns
+            held `shouldSatisfy` isJust
+
+            succeeds world (childInit parent)
+            step <- called world ["next"]
+            spawn <- spawns
+
+            step `shouldSatisfy` (not . any ("handover" `Text.isInfixOf`))
+            spawn `shouldBe` Nothing
 
     it "restarts the agents of another session's lead as it takes the run over" $ \world -> do
         run <- tenXAtFanOut world
