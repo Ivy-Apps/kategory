@@ -19,6 +19,7 @@ module Processes.Handover.View.Page (
     parseCursor,
     atCursor,
     resumeCommand,
+    cutBy,
     pagedBy,
     resumePages,
 ) where
@@ -31,7 +32,7 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Numeric.Natural (Natural, minusNaturalMaybe)
-import Processes.Handover.View.Section (Section (..), sectionText)
+import Shared.Layout (Section (..), sectionText)
 import Shared.Show (clippedLine, prefixWithin, utf8Bytes)
 import Shared.Stored.Id (RunId, runIdText)
 import Shared.Stored.Words (parsePositive, tshow)
@@ -67,7 +68,7 @@ pagedBy command cursor sections =
         (Right . printed)
         (pageAt cursor.page cut)
   where
-    cut = cutBy command cursor.at sections
+    cut = cutFor command cursor.at sections
     printed page = pageText (under page) page
     under page = case placeOf page of
         Only -> []
@@ -79,13 +80,18 @@ pagedBy command cursor sections =
 Sections cut alone end on the page they end on with more sections after them.
 -}
 resumePages :: RunId -> LogPoint -> NonEmpty Section -> NonEmpty Page
-resumePages run = cutBy (resumeCommand (Just run))
+resumePages run = cutFor (resumeCommand (Just run))
 
 -- | A text at one point of the log, cut with room under each page for the command of the next.
-cutBy :: (Maybe Cursor -> Text) -> LogPoint -> NonEmpty Section -> NonEmpty Page
-cutBy command at =
+cutFor ::
+    (Maybe Cursor -> Text) -> LogPoint -> NonEmpty Section -> NonEmpty Page
+cutFor command at =
     -- The widest command is longer than 'lastPageLine', so its room fits both.
-    pages . Bytes . printedBytes $ commandAt command at widest
+    cutBy [commandAt command at widest]
+
+-- | A text cut with room on each page for these lines, the widest its caller prints around one.
+cutBy :: [Text] -> NonEmpty Section -> NonEmpty Page
+cutBy = pages . Bytes . sum . map printedBytes
 
 -- | The command that prints this page of the text.
 commandAt :: (Maybe Cursor -> Text) -> LogPoint -> PageNo -> Text

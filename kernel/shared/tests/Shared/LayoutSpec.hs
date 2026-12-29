@@ -1,11 +1,11 @@
--- | A handover's titled parts, and the text they print as.
-module Processes.Handover.View.SectionSpec (spec) where
+-- | The titled parts of a printed view, and the text they print as.
+module Shared.LayoutSpec (spec) where
 
 import Data.Text qualified as Text
 import Hedgehog (forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Handover.View.Section
+import Shared.Layout
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 

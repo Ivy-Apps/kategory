@@ -1,7 +1,7 @@
 {- | The resume packet's index (#651): every note, file, URL, instruction and
 span a run holds, each with its tier and its estimated cost in tokens, and the
 rules that read them: what is BIG and which span is still useful. Pure, so the
-same log gives the same index; "App.Resume" prints it.
+same log gives the same index; "Processes.Handover.View.Packet" prints it.
 -}
 module Processes.Handover.Logic.Packet (
     cost,

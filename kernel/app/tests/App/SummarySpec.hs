@@ -28,7 +28,7 @@ import Facts.Workgraph.Api (TaskState (..), WorkgraphEvent (..))
 import Hedgehog (Gen, annotate, assert, cover, forAll)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Processes.Handover.Api (Bytes (..), pageLimit, sectionText)
+import Processes.Handover.Api (Bytes (..), pageLimit)
 import Run.Event
 import Run.Testlib.EventGen (
     answeredHere,
@@ -41,6 +41,7 @@ import Run.Testlib.EventGen (
  )
 import Run.Testlib.LogLines (filed, logOf, noted, registered, start, started)
 import Run.Testlib.SpanLines (agentBegan)
+import Shared.Layout (sectionText)
 import Shared.Show (utf8Bytes)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.Id (SessionId (..), SpanId (..))

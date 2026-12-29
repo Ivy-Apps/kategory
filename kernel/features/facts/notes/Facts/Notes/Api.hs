@@ -13,6 +13,9 @@ module Facts.Notes.Api (
     Instruction (..),
     InstructionKind (..),
     instructionKindText,
+    aboutText,
+    instructionLine,
+    instructions,
 
     -- * Stopgap
     Stopgap (..),
@@ -20,6 +23,7 @@ module Facts.Notes.Api (
     parseStopgapKey,
     stopgapKeyRule,
     stopgapKeyText,
+    stopgaps,
 
     -- * The run's notes
     Notes (..),
@@ -55,3 +59,9 @@ import Facts.Notes.Data.Stored.Stopgap (
 import Facts.Notes.Logic.Decide (decide)
 import Facts.Notes.Logic.Evolve (evolve)
 import Facts.Notes.Logic.Tiers (tiersFor)
+import Facts.Notes.View.Lines (
+    aboutText,
+    instructionLine,
+    instructions,
+    stopgaps,
+ )

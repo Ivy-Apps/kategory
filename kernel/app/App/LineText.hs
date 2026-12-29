@@ -8,7 +8,6 @@ module App.LineText (
     voidMark,
 ) where
 
-import App.Show (aboutText)
 import Data.Maybe (listToMaybe)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -16,8 +15,8 @@ import Engine.Run.Stored.Event (EngineEvent (..))
 import Engine.Run.Stored.Span (SpanStart (..), closingText)
 import Facts.Feedback.Api (FeedbackEvent (..))
 import Facts.Gaps.Api (GapEvent (..))
-import Facts.Notes.Api (Instruction (..), NoteEvent (..))
-import Facts.Questions.Api (QuestionEvent (..))
+import Facts.Notes.Api (Instruction (..), NoteEvent (..), aboutText)
+import Facts.Questions.Api (QuestionEvent (..), replyWords)
 import Facts.Requirements.Api (RequirementEvent (..))
 import Facts.Review.Api (ReviewEvent (..))
 import Facts.Workgraph.Api (WorkgraphEvent (..))
@@ -127,7 +126,7 @@ yes means nothing without what it answered.
 instructionText :: Instruction -> Text
 instructionText instruction =
     ended (verbatimText instruction.text)
-        <> foldMap (ended . aboutText) instruction.about
+        <> foldMap (ended . aboutText replyWords) instruction.about
 
 {- | A subagent's brief, then its hand-back, from the lines a replay keeps and
 those it drops: none when the run holds a row this state cannot read.

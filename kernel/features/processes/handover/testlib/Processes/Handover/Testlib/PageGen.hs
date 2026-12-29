@@ -20,8 +20,8 @@ import Processes.Handover.Api (
     Cursor (..),
     LogPoint (..),
     PageNo (..),
-    Section (..),
  )
+import Shared.Layout (Section (..))
 import Shared.Stored.Words (tshow)
 
 {- | Last lines that leave a page room for its widest page line (22 bytes), the
