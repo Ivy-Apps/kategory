@@ -65,6 +65,7 @@ module Shared.Stored.StepArtifact (
     branchSlug,
     repoText,
     sameRepo,
+    oneRepo,
     RepoKey,
     repoKey,
     shellPath,
@@ -438,6 +439,12 @@ repoText repo = repo.owner <> "/" <> repo.name
 -- | Whether two repos are one, by their 'repoKey'.
 sameRepo :: Repo -> Repo -> Bool
 sameRepo left right = repoKey left == repoKey right
+
+-- | The repo these all are, as the first spells it, if they are one ('sameRepo').
+oneRepo :: [Repo] -> Maybe Repo
+oneRepo = \case
+    repo : others | all (sameRepo repo) others -> Just repo
+    _ -> Nothing
 
 {- | What tells one repo from another, ordered as its folded 'repoText'. Never
 shown: it has lost the spelling.

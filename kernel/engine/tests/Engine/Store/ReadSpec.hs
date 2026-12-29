@@ -16,7 +16,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Database.SQLite.Simple qualified as SQLite
 import Effectful (Eff, (:>))
-import Engine.Run.Stored.Decision (DecidedBy (Lead), Decision (..))
+import Engine.Graph.Stored.AgentRole (AgentRole (..))
+import Engine.Run.Stored.Decision (DecidedBy (Lead, Worker), Decision (..))
 import Engine.Run.Stored.Event (EngineEvent (Extended, Voided, WorktreeMoved))
 import Engine.Run.Stored.Event qualified as Event (Start (..))
 import Engine.Run.Stored.Principal (
@@ -47,7 +48,7 @@ import Facts.Gaps.Data.Stored.Gap (
 import Facts.Gaps.Logic.Report (Format (Tsv), ReportedGap (..))
 import Facts.Gaps.Testlib.GapGen (bareGap)
 import Facts.Questions.Api (QuestionEvent (Answered, Forwarded, RuledOn))
-import Facts.Questions.Data.Stored.Asking (Asker (ChildRun, Itself))
+import Facts.Questions.Data.Stored.Asking (Asker (ChildRun, Itself, Subagent))
 import Facts.Questions.Data.Stored.Decider (ProofSource (InstructedLine))
 import Facts.Questions.Data.Stored.Question (
     Above (TheUser),
@@ -451,7 +452,7 @@ spec = describe "the store's read side" $ do
 
         it "--pr shows only the words of the run's own repo, and counts the others" $ do
             printed <- withDecisions (Log.decisionsBlock leadId)
-            filter ("- " `Text.isPrefixOf`) (Text.lines printed)
+            itemsIn printed
                 `shouldBe` [ "- **IMPORTANT: Kept it \x200B**"
                            , "- Decided: One table \x200B"
                            , "- Decided: Own words \x200B"
@@ -475,19 +476,12 @@ spec = describe "the store's read side" $ do
 
         it
             "--pr counts a run below that names no repo, and shows the run's own words when it names none"
-            $ do
-                printed <- withSystemTempDirectory "state-read" $ \dir ->
-                    atStore
-                        dir
-                        ( writeLogs
-                            [ balancedRun leadId start [leadDecided Routine "Lead words"]
-                            , below "b1" (Just rootRepo) [leadDecided Routine "Named words"]
-                            , below "c1" Nothing [leadDecided Routine "Nameless words"]
-                            ]
-                            >> Log.decisionsBlock leadId
-                        )
-                filter ("- " `Text.isPrefixOf`) (Text.lines printed)
-                    `shouldBe` [ "- Decided: Lead words \x200B"
+            $ itemsOf
+                [ balancedRun leadId start [leadDecided Routine "Lead words"]
+                , below "b1" (Just rootRepo) [leadDecided Routine "Named words"]
+                , below "c1" Nothing [leadDecided Routine "Nameless words"]
+                ]
+                `shouldReturn` [ "- Decided: Lead words \x200B"
                                , "- Decided: Named words \x200B"
                                , "- 1 decision is not shown here, as it concerns security or another repository: see the run"
                                ]
@@ -516,6 +510,37 @@ spec = describe "the store's read side" $ do
                     `shouldReturn` ["- Decided: Retry - so. Cost: none \x200B"]
                 itemsOf (relayedOver rootRepo)
                     `shouldReturn` ["- Decided: Retry - so. Cost: none \x200B"]
+
+        it
+            "--pr shows what a worker told, and counts what a role that leads runs told or one not known"
+            $ itemsOf
+                [ balancedRun
+                    leadId
+                    (start {Event.repo = Just rootRepo})
+                    [ decisionEvent (Decision (Worker (AgentRole role)) Routine (verbatim role))
+                    | role <- tellers
+                    ]
+                ]
+                `shouldReturn` [ "- Decided: implementer \x200B"
+                               , "- 3 decisions are not shown here, as they concern security or another repository: see the run"
+                               ]
+
+        it
+            "--pr shows a ruling on a worker's question, and counts one on such another role's"
+            $ itemsOf
+                [ balancedRun
+                    leadId
+                    (start {Event.repo = Just rootRepo})
+                    ( concat
+                        [ [asksWhich qid Pick (Subagent (AgentRole role)), rules qid role]
+                        | (n, role) <- zip [3, 5 ..] tellers
+                        , let qid = QId leadId n
+                        ]
+                    )
+                ]
+                `shouldReturn` [ "- Decided: implementer - so. Cost: none \x200B"
+                               , "- 3 decisions are not shown here, as they concern security or another repository: see the run"
+                               ]
 
         it "reads a run's move with what it decided after it, whenever both are logged" $ do
             trees <- traverse treeAsOneMoves [1 .. 4]
@@ -572,18 +597,8 @@ spec = describe "the store's read side" $ do
         , "DROP VIEW v_steps"
         , "BEGIN"
         ]
-    -- A line may name only a stored run and question: every run starts, then the deepest goes on first.
-    itemsOf logs =
-        filter ("- " `Text.isPrefixOf`) . Text.lines
-            <$> withSystemTempDirectory
-                "state-read"
-                ( `atStore`
-                    ( do
-                        for_ logs $ \logged -> record (NonEmpty.head logged).run (NonEmpty.take 2 logged)
-                        for_ (reverse logs) $ \logged -> record (NonEmpty.head logged).run (NonEmpty.drop 2 logged)
-                        Log.decisionsBlock leadId
-                    )
-                )
+    -- One worker, two roles that lead runs, and one the kernel does not name.
+    tellers = ["implementer", "review-lead", "engineer", "general-purpose"]
     decisionsIn window = briefly . drop 1 . cellsOf <$> Log.decisionsReport window
     briefly rows =
         [ [weight, ofRun, seq', words']
@@ -592,6 +607,21 @@ spec = describe "the store's read side" $ do
     atOnce logged = fmap (\line -> line {ts = (NonEmpty.head logged).ts}) logged
     at = timeOf
     timeOf n = Field.encode Field.time (lineOf run n started).ts
+
+{- | The items of the lead's block over these logs, the lead's first. A line may
+name only a stored run and question: every run starts, then the deepest goes
+on first.
+-}
+itemsOf :: [NonEmpty Envelope] -> IO [Text]
+itemsOf logs = withSystemTempDirectory "state-read" $ \dir ->
+    atStore dir $ do
+        for_ logs $ \logged -> record (NonEmpty.head logged).run (NonEmpty.take 2 logged)
+        for_ (reverse logs) $ \logged -> record (NonEmpty.head logged).run (NonEmpty.drop 2 logged)
+        itemsIn <$> Log.decisionsBlock leadId
+
+-- | The list items of a printed block.
+itemsIn :: Text -> [Text]
+itemsIn = filter ("- " `Text.isPrefixOf`) . Text.lines
 
 -- | The store a test reads: the context run, and a run of gaps, one closed, then feedback.
 withFixture :: (forall es. (Log :> es) => Eff es a) -> IO a

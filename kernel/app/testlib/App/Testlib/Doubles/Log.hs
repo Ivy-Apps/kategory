@@ -38,17 +38,12 @@ runLogInMemory upcasts = interpret $ \_ -> \case
                 . traverse openRootRead
                 . openIn upcasts
     -- SQLite computes these: their specs run the real store (#552), never this double.
-    Report _ _ -> throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
-    ReportedGaps _ ->
-        throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
-    ReportUsage {} ->
-        throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
-    ReportFriction {} ->
-        throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
-    ReportDecisions _ ->
-        throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
-    PrDecisions _ ->
-        throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
+    Report _ _ -> noReports
+    ReportedGaps _ -> noReports
+    ReportUsage {} -> noReports
+    ReportFriction {} -> noReports
+    ReportDecisions _ -> noReports
+    PrDecisions _ -> noReports
     Sql _ ->
         throwIO (userError "the in-memory store has no SQL: state sql runs on SQLite")
     -- The rest map as in the store, each named, so a new one says here whether it reads by SQL.
@@ -72,6 +67,10 @@ runLogInMemory upcasts = interpret $ \_ -> \case
     op@PlaceOf {} -> asInStore upcasts op
     op@LatestReviewOf {} -> asInStore upcasts op
     op@OfSession {} -> asInStore upcasts op
+
+-- | A report asked of the store in memory.
+noReports :: Eff es a
+noReports = throwIO (userError "the in-memory store has no SQL: reports run on SQLite")
 
 -- | An operation as the store maps it, over the rows in memory.
 asInStore :: (State Runs :> es) => Upcasts -> Log m a -> Eff es a

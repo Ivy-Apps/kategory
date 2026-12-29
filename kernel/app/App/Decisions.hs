@@ -15,7 +15,6 @@ module App.Decisions (
 import Control.Applicative ((<|>))
 import Control.Monad (guard, (<=<))
 import Data.Aeson (FromJSON (..), withObject, (.:))
-import Data.Containers.ListUtils (nubOrdOn)
 import Data.Either (partitionEithers)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
@@ -28,15 +27,15 @@ import Engine.Run.Stored.Weight (Weight (..))
 import Facts.Review.Api (bodyBytes, bodyLimit, collapsed, decisionText)
 import Shared.Show (counted)
 import Shared.Stored.Id (RunId, parseRunId, runIdText)
-import Shared.Stored.StepArtifact (Repo, repoKey, sameRepo)
+import Shared.Stored.StepArtifact (Repo, oneRepo, sameRepo)
 import Shared.Stored.Text (Verbatim, parseVerbatim)
 import Shared.Stored.Words (tshow)
 
 {- | One line of the list: the runs its words come from, its weight and its
 words. They come from the run that logged it and, when it settles a question,
-from every run that asked that.
+from every run that asked that. Nothing is a run the log does not name.
 -}
-data Decided = Decided {from :: NonEmpty RunId, weight :: Weight, said :: Said}
+data Decided = Decided {from :: NonEmpty (Maybe RunId), weight :: Weight, said :: Said}
     deriving stock (Eq, Show)
 
 -- | The words of a line, or that no PR may show them.
@@ -48,6 +47,7 @@ data Said = Withheld | Words Verbatim
 
 > {"from": ["71b3890b"], "important": true, "withheld": false, "words": "Kept SQLite"}
 > {"from": ["71b3890b", "8c02d1aa"], "important": false, "withheld": true}
+> {"from": [null, "71b3890b"], "important": false, "withheld": false, "words": "One table"}
 
 @words@ is needed only where @withheld@ is false, and never read where it is
 true: the read-back leaves it out or sends null.
@@ -55,7 +55,9 @@ true: the read-back leaves it out or sends null.
 instance FromJSON Decided where
     parseJSON = withObject "decision" $ \row -> do
         from <-
-            maybe (fail "from holds no run id") pure . traverse parseRunId =<< row .: "from"
+            maybe (fail "from holds a text that is no run id") pure
+                . traverse (traverse parseRunId)
+                =<< row .: "from"
         important <- row .: "important"
         withheld <- row .: "withheld"
         said <-
@@ -71,7 +73,7 @@ ever worked at: its repo, or none. The rows are the tree's, in the order the
 report lists them.
 
 It shows a line's words only when each run they come from is known to work in
-this run's repo ('knownRepos').
+this run's repo ('knownRepos'), which a run the log does not name never is.
 
 Past 'budget' it drops every routine line, and never an important one, even
 when those alone pass it.
@@ -91,7 +93,7 @@ block root places rows
         , Words words' <- [row.said]
         ]
     hidden = [hiddenLine n | let n = length rows - length shown, n > 0]
-    ofRootRepo run = or (sameRepo <$> Map.lookup root repos <*> Map.lookup run repos)
+    ofRootRepo run = or (sameRepo <$> Map.lookup root repos <*> (run >>= (`Map.lookup` repos)))
     repos = knownRepos root places
 
 -- | Half of what a GitHub body may hold: the rest is the PR's own text.
@@ -107,12 +109,6 @@ knownRepos root places = Map.mapMaybeWithKey repoOf places
   where
     repoOf run = oneRepo . toList <=< traverse (<|> (guard (run == root) *> sole))
     sole = oneRepo (foldMap (catMaybes . toList) places)
-
--- | The repo these all are, if they are one.
-oneRepo :: [Repo] -> Maybe Repo
-oneRepo repos = case nubOrdOn repoKey repos of
-    [repo] -> Just repo
-    _ -> Nothing
 
 -- | An important line on the left, a routine one on the right.
 line :: Weight -> Verbatim -> Either Text Text

@@ -13,13 +13,18 @@ the same question in another run, and a log the fold refuses has no questions,
 so it reads every run's log for the kind, voided lines too, and hides an answer
 whose question is missing.
 
-@asker_run_ids@ errs the same way. A lead asks under its own id for a child it
+@source_run_ids@ errs the same way. A lead asks under its own id for a child it
 retries, and a relayed question names only the next child down, so the runs
-that asked are read from every run's log, voided lines too.
+that asked are read from every run's log, voided lines too. The lead of a child
+run is also logged by its role alone, whose run no line names: that source is a
+null.
 -}
 module App.Views.Decisions (decisions) where
 
 import Data.Text (Text)
+import Engine.Store.Projection (enumIn)
+import Run.Role (ledBy, roleText)
+import Run.Table (heads)
 
 {- | The view's lines, from the SQL for the step a run was in: it takes the
 run's id and the time, each qualified by its table.
@@ -40,7 +45,8 @@ decisions stepAt =
            , "  ),"
            , "  askers AS MATERIALIZED ("
            , "    SELECT data ->> '$.qid' AS qid, data ->> '$.from.run' AS run_id FROM events"
-           , "    WHERE type = 'asked' AND data ->> '$.from.kind' = 'child_run'"
+           , "    WHERE type = 'asked' AND data ->> '$.from.kind' <> 'self'"
+           , "      AND coalesce(data ->> '$.from.role', '') NOT IN " <> enumIn runless
            , "    UNION"
            , "    SELECT data ->> '$.qid', data ->> '$.child' FROM events"
            , "    WHERE type = 'handed_back' AND data ->> '$.kind' = 'asks_up'"
@@ -84,14 +90,20 @@ decisions stepAt =
            , "    ORDER BY held.id DESC"
            , "    LIMIT 1"
            , "  ) AS question,                        -- the question it settles. NULL: a logged decision, or a missing question"
-           , "  CASE WHEN logged.qid IS NOT NULL THEN ("
-           , "    SELECT json_group_array(run_id ORDER BY run_id) FROM ("
-           , "      SELECT substr(logged.qid, 1, instr(logged.qid, ':') - 1) AS run_id"
-           , "      UNION"
-           , "      SELECT askers.run_id FROM askers WHERE askers.qid = logged.qid"
+           , "  CASE"
+           , "    WHEN logged.qid IS NOT NULL THEN ("
+           , "      SELECT json_group_array(run_id ORDER BY run_id) FROM ("
+           , "        SELECT substr(logged.qid, 1, instr(logged.qid, ':') - 1) AS run_id"
+           , "        UNION"
+           , "        SELECT askers.run_id FROM askers WHERE askers.qid = logged.qid"
+           , "      )"
            , "    )"
-           , "  ) END AS asker_run_ids,               -- a JSON array of every run that asked it: the one its id names, and each"
-           , "                                        -- child it was asked for, by any run's log. NULL: a logged decision"
+           , "    WHEN logged.data ->> '$.by.role' NOT IN "
+                <> enumIn runless
+                <> " THEN json_array(NULL)"
+           , "  END AS source_run_ids,                -- a JSON array of the runs its words come from beside run_id: each that asked"
+           , "                                        -- its question, by any run's log. A null in it: a run no log names, as of a role"
+           , "                                        -- that may lead one. NULL: no other run"
            , "  CASE logged.type"
            , "    WHEN 'decision' THEN logged.data ->> '$.words'"
            , "    WHEN 'ruled' THEN logged.data ->> '$.answer' || ' - ' || (logged.data ->> '$.reason')"
@@ -103,12 +115,21 @@ decisions stepAt =
   where
     indented = map ("  " <>)
 
--- | The lines of a SELECT of every event that no line voids.
+{- | The roles known to lead no run: each works in the run of the lead that
+spawned it. A role the kernel does not name is not one, as it may lead a run.
+-}
+runless :: [Text]
+runless = [roleText role | role <- heads, null (ledBy role)]
+
+{- | The lines of a SELECT of the events the view reads that no line voids. The
+types come first: the check for a void is too slow to run on every event.
+-}
 unvoided :: [Text]
 unvoided =
     [ "SELECT * FROM events"
-    , "WHERE NOT EXISTS ("
-    , "  SELECT 1 FROM events AS void"
-    , "  WHERE void.run_id = events.run_id AND void.type = 'voided' AND void.data ->> '$.seq' = events.seq"
-    , ")"
+    , "WHERE type IN ('decision', 'ruled', 'answered', 'instructed')"
+    , "  AND NOT EXISTS ("
+    , "    SELECT 1 FROM events AS void"
+    , "    WHERE void.run_id = events.run_id AND void.type = 'voided' AND void.data ->> '$.seq' = events.seq"
+    , "  )"
     ]

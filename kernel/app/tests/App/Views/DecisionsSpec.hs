@@ -51,7 +51,7 @@ spec = describe "v_decisions" $ do
 
         it "the run a settled question's id names, no run for a logged decision" $
             viewed
-                "run_id, seq, asker_run_ids"
+                "run_id, seq, source_run_ids"
                 [ logOf "c1" [asked "pick" "c1:4"]
                 , logOf "r1" [asked "pick" "c1:4", ruled "c1:4", decision]
                 ]
@@ -60,7 +60,7 @@ spec = describe "v_decisions" $ do
         it
             "each child any run's log names as the asker of the question, once, voided lines too"
             $ viewed
-                "run_id, seq, asker_run_ids"
+                "run_id, seq, source_run_ids"
                 [ logOf "c2" []
                 , logOf "c3" []
                 , logOf "c1" [askedFrom "c2" "pick" "c1:4", voided 4]
@@ -73,7 +73,7 @@ spec = describe "v_decisions" $ do
 
         it "the child whose hand-back asked the question up" $
             viewed
-                "run_id, seq, asker_run_ids"
+                "run_id, seq, source_run_ids"
                 [ logOf "r1" [asked "pick" "r1:4", ruled "r1:4"]
                 , logOf
                     "r2"
@@ -84,6 +84,34 @@ spec = describe "v_decisions" $ do
                     ]
                 ]
                 `shouldReturn` [["r1", "5", "[\"c1\",\"r1\"]"]]
+
+        it "a run the log does not name, for a decision by a role that may lead one" $
+            viewed
+                "who, source_run_ids"
+                [logOf "r1" (map decisionBy tellers)]
+                `shouldReturn` [ ["implementer", "\\N"]
+                               , ["review-lead", "[null]"]
+                               , ["engineer", "[null]"]
+                               , ["general-purpose", "[null]"]
+                               ]
+
+        it "a run the log does not name, for a question from a role that may lead one" $
+            viewed
+                "seq, source_run_ids"
+                [ logOf
+                    "r1"
+                    ( concat
+                        [ [askedByRole role "pick" qid, ruled qid]
+                        | (n, role) <- zip [4 :: Int, 6 ..] tellers
+                        , let qid = "r1:" <> tshow n
+                        ]
+                    )
+                ]
+                `shouldReturn` [ ["5", "[\"r1\"]"]
+                               , ["7", "[null,\"r1\"]"]
+                               , ["9", "[null,\"r1\"]"]
+                               , ["11", "[null,\"r1\"]"]
+                               ]
 
         it "each line's time and its own run's step then, for two runs at one time" $
             viewed
@@ -194,6 +222,10 @@ spec = describe "v_decisions" $ do
         cells `shouldNotSatisfy` any (any ("small plans" `Text.isInfixOf`))
         map (take 2) cells `shouldBe` [["r1", "6"]]
 
+-- | One worker, two roles that lead runs, and one the kernel does not name.
+tellers :: [Text]
+tellers = ["implementer", "review-lead", "engineer", "general-purpose"]
+
 -- | These columns of the view over these logs, one list of cells a row, by run and seq.
 viewed :: Text -> [NonEmpty Envelope] -> IO [[Text]]
 viewed columns logs = withSystemTempDirectory "state-decisions" $ \dir -> do
@@ -228,6 +260,13 @@ stored (kind, payload) =
 decision :: (Text, Text)
 decision = ("decision", "{'by':{'kind':'lead'},'words':'Kept SQLite'}")
 
+-- | A decision a subagent of this role told in its hand-back.
+decisionBy :: Text -> (Text, Text)
+decisionBy role =
+    ( "decision"
+    , "{'by':{'kind':'worker','role':'" <> role <> "'},'words':'One table'}"
+    )
+
 voided :: Int -> (Text, Text)
 voided line' = ("voided", "{'seq':" <> tshow line' <> ",'reason':'an error'}")
 
@@ -238,6 +277,10 @@ asked = askedBy "{'kind':'self'}"
 -- | A question this child run put to the run.
 askedFrom :: Text -> Text -> Text -> (Text, Text)
 askedFrom child = askedBy ("{'kind':'child_run','run':'" <> child <> "'}")
+
+-- | A question a subagent of this role put to the run.
+askedByRole :: Text -> Text -> Text -> (Text, Text)
+askedByRole role = askedBy ("{'kind':'subagent','role':'" <> role <> "'}")
 
 askedBy :: Text -> Text -> Text -> (Text, Text)
 askedBy from kind qid =

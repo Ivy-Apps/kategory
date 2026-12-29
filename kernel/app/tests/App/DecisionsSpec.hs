@@ -32,7 +32,7 @@ spec = describe "the PR's block of decisions" $ do
             lead
             (Map.fromList [(lead, inApp), (child, inLib)])
             [ said lead Important "Kept SQLite, a server adds a service"
-            , Decided (pure lead) Important Withheld
+            , Decided (pure (Just lead)) Important Withheld
             , said lead Routine "v2 - the docs say so. Cost: an hour"
             , said child Routine "The other repo's words"
             ]
@@ -89,7 +89,17 @@ spec = describe "the PR's block of decisions" $ do
             ( block
                 lead
                 (Map.fromList [(lead, inApp), (child, inLib)])
-                [Decided (lead :| [child]) Routine (Words (knownVerbatim "a"))]
+                [Decided (Just lead :| [Just child]) Routine (Words (knownVerbatim "a"))]
+            )
+            `shouldBe` [ "- 1 decision is not shown here, as it concerns security or another repository: see the run"
+                       ]
+
+    it "only counts words that also come from a run the log does not name" $
+        items
+            ( block
+                lead
+                (Map.singleton lead inApp)
+                [Decided (Just lead :| [Nothing]) Routine (Words (knownVerbatim "a"))]
             )
             `shouldBe` [ "- 1 decision is not shown here, as it concerns security or another repository: see the run"
                        ]
@@ -126,17 +136,18 @@ spec = describe "the PR's block of decisions" $ do
                 map (`Text.count` text) ["<!--", "<details", "</details"] === [2, 1, 1]
 
         it
-            "never prints words from a run below with a place in another repo, in none or not known"
+            "never prints words from a run below with a place in another repo, in none or not known, or from a run not named"
             . hedgehog
             $ do
                 places <- forAll genPlaces
                 rows <- forAll genRows
                 let onlyInApp = all (any (sameRepo app))
                     stranger run = run /= lead && not (any onlyInApp (Map.lookup run places))
-                    strange = mapMaybe tokenOf [row | row <- rows, any stranger row.from]
+                    strange = mapMaybe tokenOf [row | row <- rows, any (all stranger) row.from]
                     text = block lead places rows
                     printed = [token | Just token <- map tokenOf rows, token `Text.isInfixOf` text]
                 cover 50 "a line that may not show" (not (null strange))
+                cover 20 "a line from a run not named" (any (elem Nothing . (.from)) rows)
                 cover 20 "a line shown" (not (null printed))
                 annotate (Text.unpack text)
                 filter (`elem` printed) strange === []
@@ -185,10 +196,11 @@ spec = describe "the PR's block of decisions" $ do
             assert (not fits || bodyBytes text <= 30000)
 
     describe "a row read back as JSON" $ do
-        it "holds its words" $
+        it "holds its words, and the runs they come from, named or not" $
             eitherDecodeStrictText
-                "{\"from\":[\"r1\",\"r2\"],\"important\":true,\"withheld\":false,\"words\":\"a\\nb\"}"
-                `shouldBe` Right (Decided (lead :| [child]) Important (Words (knownVerbatim "a\nb")))
+                "{\"from\":[\"r1\",null],\"important\":true,\"withheld\":false,\"words\":\"a\\nb\"}"
+                `shouldBe` Right
+                    (Decided (Just lead :| [Nothing]) Important (Words (knownVerbatim "a\nb")))
 
         it "holds no words when they are withheld, sent or not" $
             map
@@ -196,7 +208,7 @@ spec = describe "the PR's block of decisions" $ do
                 [ "{\"from\":[\"r1\"],\"important\":false,\"withheld\":true}"
                 , "{\"from\":[\"r1\"],\"important\":false,\"withheld\":true,\"words\":\"secret\"}"
                 ]
-                `shouldBe` replicate 2 (Right (Decided (pure lead) Routine Withheld))
+                `shouldBe` replicate 2 (Right (Decided (pure (Just lead)) Routine Withheld))
 
         it
             "is refused with no words that are not withheld, with a flag as a number, or of no run"
@@ -216,7 +228,11 @@ type Places = Map RunId (NonEmpty (Maybe Repo))
 
 shownOf :: Tree -> [Decided]
 shownOf tree =
-    [row | row <- tree.rows, row.said /= Withheld, all (`elem` tree.open) row.from]
+    [ row
+    | row <- tree.rows
+    , row.said /= Withheld
+    , all (any (`elem` tree.open)) row.from
+    ]
 
 genTree :: Gen Tree
 genTree = do
@@ -257,7 +273,7 @@ genRows = do
             <*> Gen.enumBounded
             <*> Gen.frequency [(1, pure Nothing), (4, Just <$> genRest long)]
     -- Mostly the lead and its first run: enough lines to show past the budget.
-    genRun = Gen.frequency (zip [6, 3, 1, 1] (map pure runs))
+    genRun = Gen.frequency (zip [6, 3, 1, 1, 1] (map pure (map Just runs <> [Nothing])))
     genRest long =
         Text.replicate (if long then 2500 else 1) <$> Gen.choice [genWildText, hostile]
     hostile =
@@ -334,7 +350,7 @@ countIn what text =
         ]
 
 said :: RunId -> Weight -> Text -> Decided
-said run weight = Decided (pure run) weight . Words . knownVerbatim
+said run weight = Decided (pure (Just run)) weight . Words . knownVerbatim
 
 lead, child :: RunId
 lead = runId "r1"

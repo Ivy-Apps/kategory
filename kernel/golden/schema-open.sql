@@ -1176,10 +1176,11 @@ CREATE VIEW v_decisions AS
 WITH
   unvoided AS NOT MATERIALIZED (
     SELECT * FROM events
-    WHERE NOT EXISTS (
-      SELECT 1 FROM events AS void
-      WHERE void.run_id = events.run_id AND void.type = 'voided' AND void.data ->> '$.seq' = events.seq
-    )
+    WHERE type IN ('decision', 'ruled', 'answered', 'instructed')
+      AND NOT EXISTS (
+        SELECT 1 FROM events AS void
+        WHERE void.run_id = events.run_id AND void.type = 'voided' AND void.data ->> '$.seq' = events.seq
+      )
   ),
   security AS MATERIALIZED (
     SELECT data ->> '$.qid' AS qid FROM events
@@ -1187,7 +1188,8 @@ WITH
   ),
   askers AS MATERIALIZED (
     SELECT data ->> '$.qid' AS qid, data ->> '$.from.run' AS run_id FROM events
-    WHERE type = 'asked' AND data ->> '$.from.kind' = 'child_run'
+    WHERE type = 'asked' AND data ->> '$.from.kind' <> 'self'
+      AND coalesce(data ->> '$.from.role', '') NOT IN ('implementer', 'reviewer', 'researcher', 'fixer', 'refactorer', 'checker', 'pr-describer', 'pr-visualizer', 'pr-simplifier', 'ci-fixer')
     UNION
     SELECT data ->> '$.qid', data ->> '$.child' FROM events
     WHERE type = 'handed_back' AND data ->> '$.kind' = 'asks_up'
@@ -1235,14 +1237,18 @@ SELECT
     ORDER BY held.id DESC
     LIMIT 1
   ) AS question,                        -- the question it settles. NULL: a logged decision, or a missing question
-  CASE WHEN logged.qid IS NOT NULL THEN (
-    SELECT json_group_array(run_id ORDER BY run_id) FROM (
-      SELECT substr(logged.qid, 1, instr(logged.qid, ':') - 1) AS run_id
-      UNION
-      SELECT askers.run_id FROM askers WHERE askers.qid = logged.qid
+  CASE
+    WHEN logged.qid IS NOT NULL THEN (
+      SELECT json_group_array(run_id ORDER BY run_id) FROM (
+        SELECT substr(logged.qid, 1, instr(logged.qid, ':') - 1) AS run_id
+        UNION
+        SELECT askers.run_id FROM askers WHERE askers.qid = logged.qid
+      )
     )
-  ) END AS asker_run_ids,               -- a JSON array of every run that asked it: the one its id names, and each
-                                        -- child it was asked for, by any run's log. NULL: a logged decision
+    WHEN logged.data ->> '$.by.role' NOT IN ('implementer', 'reviewer', 'researcher', 'fixer', 'refactorer', 'checker', 'pr-describer', 'pr-visualizer', 'pr-simplifier', 'ci-fixer') THEN json_array(NULL)
+  END AS source_run_ids,                -- a JSON array of the runs its words come from beside run_id: each that asked
+                                        -- its question, by any run's log. A null in it: a run no log names, as of a role
+                                        -- that may lead one. NULL: no other run
   CASE logged.type
     WHEN 'decision' THEN logged.data ->> '$.words'
     WHEN 'ruled' THEN logged.data ->> '$.answer' || ' - ' || (logged.data ->> '$.reason')
