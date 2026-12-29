@@ -1,26 +1,25 @@
 ---
 paths:
-  - "programs/agents/**"
+  - "frontend/**"
+  - "kernel/**"
   - "adapters/agents.nix"
-  - "programs/claude-code/**"
-  - "programs/opencode/**"
-  - "programs/codex/**"
+  - "backends/**"
   - "adapters/claude-code.nix"
 ---
 
 ## The logic ladder
 
 First, the vision's principle "Text first, code once understood"
-(`programs/agents/VISION.md`): text or code?
+(`frontend/VISION.md`): text or code?
 
 **A rule that belongs in code lives on the first rung that can hold it: pure
 Haskell (the kernel's no-IO modules) >> impure Haskell (the kernel's effect
-shell, e.g. `kernel/cli/State/Cli/Shell.hs`) >> hooks (`kernel/hooks.nix`,
+shell, e.g. `kernel/app/App/Shell/`) >> hooks (`kernel/hooks.nix`,
 `state-hook`) >> prose (skills, roles, instructions).**
 
 Each rung further from the kernel is less deterministic and less testable:
 pure code has property and golden tests, the shell runs on the doubles in
-`test/<feature>/Doubles/`, a hook works only when the client fires it, and prose only
+each `testlib/`, a hook works only when the client fires it, and prose only
 when a model reads and obeys it. The logic ladder refines
 `docs/adr/0013-deterministic-programs-over-instructions.md`. Above the
 ladder sits each project's own CI, outside the harness: the reliability
@@ -55,6 +54,6 @@ What follows:
   the kernel could hold.
 
 Examples: the next action and its refusals are pure kernel code
-(`State/Protocol/Advice.hs`, `state next`). The spawn record comes from the
+(`kernel/app/App/Next.hs`, `state next`). The spawn record comes from the
 `state-spawn` hook running `state-hook spawn` before a delegate call, while
 the engineer skill's "`state` holds the record" repeats it as context.

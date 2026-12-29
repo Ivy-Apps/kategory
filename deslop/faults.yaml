@@ -1,0 +1,81 @@
+# Shows that each rule in rules/ can fail. `tree` is a small repository that
+# keeps every rule: a file and its imports, or its text. Each of `faults` adds
+# or replaces files and must turn its rule red. A new rule brings its fault.
+# Deslop does not read this file.
+tree:
+  flake.nix: "{ inputs.hm.url = \"x\"; outputs = { self, ... }@inputs: [ (import ./lib { }) (import ./shells { }) (import ./adapters/claude-code.nix { }) (import ./tools/typos { }) (import ./apps/olog { }) ]; }\n"
+  CLAUDE.md: "x\n"
+  biome.json: "{}\n"
+  lib/default.nix: []
+  shells/default.nix: [../tools/typos]
+  adapters/claude-code.nix: "{ inputs, ... }: [ ../frontend ../kernel ../backends/claude-code ../apps/olog inputs.hm.nixosModules.default ]\n"
+  modules/state-listener/default.nix: [./unit.nix]
+  modules/state-listener/unit.nix: []
+  kernel/default.nix: [./source.nix]
+  kernel/source.nix: []
+  frontend/default.nix: [../kernel, ./profiles, ./roles, ../tools/shell-check]
+  frontend/profiles/default.nix: [./base/profile.nix, ./pm/profile.nix]
+  frontend/profiles/base/profile.nix: []
+  frontend/profiles/pm/profile.nix: []
+  frontend/roles/default.nix: [./lead/engineer/role.nix]
+  frontend/roles/shared/common.md: "x\n"
+  frontend/roles/reviewer/role.nix: []
+  frontend/roles/lead/engineer/role.nix: [../../shared/common.md]
+  backends/claude-code/default.nix: [./codegen.nix, ../../tools/shell-check, ../../CLAUDE.md]
+  backends/claude-code/codegen.nix: []
+  backends/claude-code/hooks/guard.py: "x\n"
+  backends/claude-code/hooks/test_guard.py: "x\n"
+  backends/opencode/default.nix: []
+  tools/shell-check/default.nix: []
+  tools/typos/default.nix: [../shell-check, ../../biome.json, ../../.hlint.yaml]
+  .hlint.yaml: "[]\n"
+  apps/olog/default.nix: [../../tools/shell-check]
+faults:
+  - {rule: the-kernel-stands-alone, add: {kernel/source.nix: [../frontend]}}
+  - {rule: the-kernel-stands-alone, add: {kernel/source.nix: [../backends/claude-code]}}
+  - {rule: the-frontend-knows-no-backend, add: {frontend/default.nix: [../backends/claude-code]}}
+  - {rule: the-frontend-knows-no-backend, add: {frontend/default.nix: [../backends/codex/new.nix], backends/codex/new.nix: []}}
+  - {rule: the-frontend-knows-no-backend, add: {frontend/default.nix: [../docs/x.nix], docs/x.nix: [../backends/claude-code]}}
+  - {rule: the-frontend-knows-no-backend, add: {frontend/default.nix: [../docs/x.nix], docs/x.nix: [../adapters/claude-code.nix]}}
+  - {rule: the-frontend-knows-no-backend, add: {frontend/default.nix: [../tools/typos], tools/typos/default.nix: [../../.github/y.nix], .github/y.nix: [../backends/claude-code]}}
+  - {rule: a-backend-knows-only-itself, add: {backends/opencode/default.nix: [../claude-code]}}
+  - {rule: a-backend-knows-only-itself, add: {backends/opencode/default.nix: [../../frontend]}}
+  - {rule: a-tool-uses-only-tools, add: {tools/shell-check/default.nix: [../../backends/claude-code]}}
+  - {rule: a-tool-uses-only-tools, add: {tools/typos/default.nix: [../../apps/olog]}}
+  - {rule: a-tool-uses-only-tools, add: {tools/typos/default.nix: [../../README.md], README.md: "x"}}
+  - {rule: an-app-uses-only-tools, add: {apps/olog/default.nix: [../../backends/claude-code]}}
+  - {rule: adapters-are-thin, add: {adapters/claude-code.nix: [../backends/claude-code/codegen.nix]}}
+  - {rule: adapters-are-thin, add: {adapters/claude-code.nix: [../kernel/source.nix]}}
+  - {rule: a-module-uses-only-entry-points, add: {modules/state-listener/unit.nix: [../../kernel/source.nix]}}
+  - {rule: a-shell-uses-only-entry-points, add: {shells/default.nix: [../frontend/profiles]}}
+  - {rule: lib-knows-only-inputs, add: {lib/default.nix: [../flake.nix]}}
+  - {rule: the-flake-goes-through-adapters, add: {flake.nix: [./backends/claude-code]}}
+  - {rule: the-flake-goes-through-adapters, add: {flake.nix: [./apps/olog/check.nix], apps/olog/check.nix: []}}
+  - {rule: the-flake-goes-through-adapters, add: {flake.nix: [./tools/typos/other.nix], tools/typos/other.nix: []}}
+  - {rule: the-flake-and-lib-are-private, add: {docs/x.nix: [../lib]}}
+  - {rule: the-flake-and-lib-are-private, add: {.github/y.nix: [../flake.nix]}}
+  - {rule: the-flake-and-lib-are-private, add: {tools/loose.nix: [../lib]}}
+  - {rule: the-flake-and-lib-are-private, add: {tools/loose.nix: [../flake.nix]}}
+  - {rule: the-flake-and-lib-are-private, add: {modules/loose.nix: [../lib]}}
+  - {rule: the-flake-and-lib-are-private, add: {modules/loose.nix: [../flake.nix]}}
+  - {rule: the-flake-and-lib-are-private, add: {backends/loose.nix: [../lib]}}
+  - {rule: the-flake-and-lib-are-private, add: {backends/loose.nix: [../flake.nix]}}
+  - {rule: the-flake-and-lib-are-private, add: {apps/loose.nix: [../lib]}}
+  - {rule: the-flake-and-lib-are-private, add: {apps/loose.nix: [../flake.nix]}}
+  - {rule: known-place, add: {scripts/new.nix: []}}
+  - {rule: known-place, add: {scripts/default.nix: []}}
+  - {rule: known-place, add: {new.txt: "x"}}
+  - {rule: roles-climb-the-ladder, add: {frontend/roles/lead/engineer/role.nix: [../../reviewer/role.nix]}}
+  - {rule: profiles-are-isolated, add: {frontend/profiles/pm/profile.nix: [../base/profile.nix]}}
+  - {rule: python-scripts-have-tests, add: {frontend/new.py: "x"}}
+  - {rule: snake-case-python-scripts-have-tests, add: {frontend/a_b.py: "x"}}
+  - {rule: python-script-names-can-be-read, add: {frontend/a_b_c.py: "x"}}
+  - {rule: shell-scripts-have-suites, add: {frontend/new.sh: "x"}}
+  - {rule: shell-script-names-can-be-read, add: {frontend/a_b.sh: "x"}}
+  - {rule: typescript-modules-have-tests, add: {apps/playwright/new.ts: "x"}}
+  - {rule: typescript-module-names-can-be-read, add: {apps/playwright/a_b.ts: "x"}}
+  - {rule: budget-compare-has-its-check, add: {backends/claude-code/budget/budget-compare.sh: "x"}}
+  - {rule: scripted-model-has-its-check, add: {backends/opencode/scripted-model.py: "x"}}
+  - {rule: qa-evidence-tools-have-their-check, add: {apps/playwright/qa-mp4.sh: "x"}}
+  - {rule: qa-session-has-its-check, add: {apps/playwright/kit/session.ts: "x"}}
+  - {rule: qa-wallet-cli-has-its-check, add: {apps/playwright/wallet/cli.ts: "x"}}

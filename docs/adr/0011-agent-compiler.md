@@ -10,25 +10,30 @@ place, and adding a vendor should not copy any of that logic.
 
 ## Decision
 
-The agent config is built like a compiler. `programs/agents` is the source
-language and the frontend; each `programs/<vendor>` is a backend that only
+The agent config is built like a compiler. `frontend/` is the source
+language and the frontend; each `backends/<vendor>` is a backend that only
 translates and installs.
 
 ```
-programs/agents  source: roles/ profiles/ skills/ instructions/ mcp/
+frontend/        source: roles/ profiles/ skills/ instructions/ mcp/
+                         flows/ hooks/
                  lib/: parse, check, fold, passes      [pure, no vendor]
         |  agents.fold [ profiles ]  -> one checked, host-narrowed profile
         v
-programs/<vendor>  default.nix: flavors (profile list + vendor settings)
+backends/<vendor>  default.nix: flavors (profile list + vendor settings)
                    codegen/  IR -> vendor format       [pure]
                    link/     store paths into $HOME    [effect]
                    load/     start or reload the agent [effect]
 ```
 
-- **The frontend installs nothing.** `programs/agents/default.nix` exports
-  profiles, `fold`, `renderLead` and `renderRole`, and stops there. Each
-  backend owns where its files go. `programs/agents` is the set of things not
-  specific to a vendor, not a namespace for everything agent-related.
+- **The frontend installs nothing.** `frontend/default.nix` exports
+  vendor-free values: profiles, `fold`, `renderLead`, `renderRole`, roles,
+  skills, hooks and the packages they use. Each backend owns where its files
+  go. `frontend/` is the set of things not specific to a vendor, not a
+  namespace for everything agent-related.
+- **A backend is handed the frontend.** Its adapter imports both and passes the
+  frontend in as `agents`, so no backend imports `frontend/` or another
+  backend (Deslop `a-backend-knows-only-itself`).
 - **A profile is one setup's vendor-free part**: `skills`, `instructions`,
   `mcp`, `runtime`, `secretFiles`, `hooks`. One folder each,
   `profiles/<name>/profile.nix`, found by `readDir`: `base`, `headless`, `pm`,
@@ -48,9 +53,9 @@ programs/<vendor>  default.nix: flavors (profile list + vendor settings)
 - **Dedup is a guard, not a transformer.** The monoids keep the first
   occurrence; `passes/dedup.nix` throws if a folded profile still holds a
   skill twice or one file at two layers.
-- **The vendor rule is transitive.** Nothing under `programs/agents` may
-  reach `programs/claude-code`, `opencode` or `codex`, even through another
-  program (Deslop `agents-name-no-vendor`). A role reads its own folder and
+- **The vendor rule is transitive.** Nothing under `frontend/` may
+  reach `backends/`, even through another folder
+  (Deslop `the-frontend-knows-no-backend`). A role reads its own folder and
   `shared/` above it, never another role (`roles-climb-the-ladder`).
 - **Parse before the first effect.** A missing MCP secret aborts the launch
   before anything in `$HOME` is written, so no flavor is left half-switched.
@@ -61,8 +66,8 @@ programs/<vendor>  default.nix: flavors (profile list + vendor settings)
 
 ## Consequences
 
-- A new vendor is `programs/<vendor>` and `adapters/<vendor>.nix`;
-  `programs/agents` does not change. A backend that reads its config from the
+- A new vendor is `backends/<vendor>` and `adapters/<vendor>.nix`;
+  `frontend/` does not change. A backend that reads its config from the
   store, as OpenCode does, has no `link/` or `load/`.
 - Claude Code's `#` memory writes and hand-edits to `~/.claude/CLAUDE.md` are
   lost at the next launch. Per-repository rules belong in a project's own

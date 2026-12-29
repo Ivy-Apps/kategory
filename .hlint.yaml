@@ -1,5 +1,5 @@
 # The hlint rules of every Haskell package here. The lint runners and checks
-# (programs/haskell) pass this file, and the language and extensions they read
+# (tools/haskell) pass this file, and the language and extensions they read
 # from each package's .cabal file, since hlint does not read one.
 # Every hint fails CI, so a rule with one false positive does not belong here.
 - ignore: {name: "Use <&>"}
@@ -61,6 +61,11 @@
     - {name: [Data.Map.!, Data.Map.Strict.!], message: "Use Map.lookup, Map.!? or Map.findWithDefault.", within: *tests}
     - {name: [Data.Map.findMin, Data.Map.Strict.findMin, Data.Set.findMin], message: "Use lookupMin.", within: *tests}
     - {name: [Data.Map.findMax, Data.Map.Strict.findMax, Data.Set.findMax], message: "Use lookupMax.", within: *tests}
+    # Prelude's IO needs no import, so Deslop cannot see it. The app's pure modules
+    # keep the rule too, only its e2e helpers are out. The kernel's layers:
+    # .claude/rules/kernel-architecture.md. `Prelude.` keeps ByteString's
+    # readFile and its kin out. `just architecture` plants a break of this rule.
+    - {name: [Prelude.putStr, Prelude.putStrLn, Prelude.putChar, Prelude.print, Prelude.getLine, Prelude.getContents, Prelude.getChar, Prelude.interact, Prelude.readFile, Prelude.writeFile, Prelude.appendFile, Prelude.readIO, Prelude.readLn], message: "Do IO in an effect's Impl, or through an effect such as Console.", within: ["**.Effects.Impl.**", "App.E2E.**", Main, "**.Testlib.**", "**.*Spec"]}
 - modules:
     - {name: Debug.Trace, message: "Remove the trace.", within: []}
     - {name: [System.IO.Unsafe, Unsafe.Coerce], message: "Keep the effect in its type; convert with a typed function.", within: []}

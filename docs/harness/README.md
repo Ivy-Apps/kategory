@@ -48,7 +48,7 @@ code once it is understood:
 | What prose keeps | everything | judgment, taste and what still changes |
 
 When a rule moves: the vision's principle
-[Text first, code once understood](../../programs/agents/VISION.md#principles).
+[Text first, code once understood](../../frontend/VISION.md#principles).
 The detail, row by row: [COMPARISON](COMPARISON.md).
 
 ## How it works: a state machine
@@ -101,13 +101,13 @@ The loop in detail: [RUN-LOOP](RUN-LOOP.md).
 CI is each project's own gate, outside the harness. The lower four levels
 are the logic ladder: a rule that belongs in code lives on the most
 deterministic of them that can hold it. The principle
-[Text first, code once understood](../../programs/agents/VISION.md#principles)
+[Text first, code once understood](../../frontend/VISION.md#principles)
 says which rules do. What each level holds and how it is tested:
 [ARCHITECTURE](ARCHITECTURE.md#the-logic-ladder).
 
 ## Principles
 
-From the [vision](../../programs/agents/VISION.md#principles), which owns
+From the [vision](../../frontend/VISION.md#principles), which owns
 them:
 
 - **Small steps that compose.** One agent, one small job, a lean context.
@@ -138,7 +138,7 @@ fresh session, such as `/engineer resume 3f2a9c1e`.
 
 ## What it guarantees
 
-The [vision](../../programs/agents/VISION.md#design)'s
+The [vision](../../frontend/VISION.md#design)'s
 properties. Replayable is above; the other five follow. They hold
 whatever the model. A weaker model lowers the quality of the judgment
 steps, never these.

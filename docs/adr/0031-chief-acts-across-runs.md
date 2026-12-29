@@ -10,7 +10,7 @@ Two rules stand in its way:
 
 - A run is its log (ADR 0014), and the session that leads it writes there.
 - An open decision goes to the user: "Ask, never guess" in
-  [`VISION.md`](../../programs/agents/VISION.md).
+  [`VISION.md`](../../frontend/VISION.md).
 
 GitHub adds a third. A repository can drop an approval when the PR changes
 after it. An agent often pushes a small fix after the user approved. The user
@@ -48,7 +48,7 @@ When chief is unsure it waits for the user, unless a permission covers the act.*
   the kind, the size, the flow or who launched the agent. For a plan it logs the
   path and the SHA-256 itself. Chief judges what the permission covers, and asks
   when the user is around. Taking the permission back stops it. The limits are in
-  [chief's guide](../../programs/agents/skills/custom/chief/references/answers.md).
+  [chief's guide](../../frontend/skills/custom/chief/references/answers.md).
 - **The second opinion is blind.** It never sees chief's pick. Without a
   permission it is a gate: one `UNSURE` leaves the question to the user.
 - **On a permission the second opinion is advice, never a gate.** Chief gets one on

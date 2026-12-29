@@ -1,0 +1,365 @@
+{- | A review reviewer's attempt as its hand-back settles it: the block it
+carries read into the log's events, and the token its end records. Pure:
+the shell dry-runs the events on the run before it writes them, and a
+refusal there fails the attempt too ('Engine.Run.Stored.Span.Rejected').
+-}
+module Processes.Handbacks.Logic.Attempt (
+    attemptCtx,
+    settleAttempt,
+    citedPlaces,
+    kernelDrop,
+    verdictsOf,
+    settleVerdicts,
+    continuing,
+    cover,
+    sectionsAhead,
+    verifierTold,
+) where
+
+import Data.Foldable (fold, toList)
+import Data.Functor ((<&>))
+import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Engine.Graph.Stored.AgentRole (AgentRole)
+import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Concern (Concern (..))
+import Engine.Run.Stored.Principal (Op (Continuer))
+import Engine.Run.Stored.Span (TokenWord (..), Told (..))
+import Engine.Run.Stored.Span qualified as Event (Told (..))
+import Facts.Gaps.Api (GapArea)
+import Facts.Review.Api (
+    Decision (Dropped),
+    Discard (..),
+    DiscardReason (OutsideDiff),
+    DropReason (Discarded),
+    Finding (..),
+    FindingId,
+    Hunks,
+    Location,
+    Placed (..),
+    Raise (..),
+    RaisedIn (..),
+    Repair,
+    ReviewBlock (..),
+    ReviewEvent (
+        FileReviewed,
+        FindingRaised,
+        FindingTriaged,
+        FindingVerified,
+        RequirementJudged
+    ),
+    ReviewLog,
+    Reviewer (..),
+    ReviewerWork,
+    Sections,
+    Slot (..),
+    VerdictBlock (..),
+    VerdictError (..),
+    Verification,
+    findingIdText,
+    foundFinding,
+    foundRepairs,
+    movedTo,
+    omission,
+    parseBlock,
+    parseVerdicts,
+    renderBlockError,
+    renderRefusal,
+    sourcePlace,
+    verdictRepairs,
+ )
+import Facts.Review.Api qualified as DiffLines
+import Facts.Review.Api qualified as Log
+import Facts.Review.Api qualified as Reviewer
+import Facts.Review.Api qualified as Roles
+import Facts.Review.Api qualified as Verifier
+import Processes.Handbacks.Data.Derived.Attempt (
+    AttemptCtx (..),
+    Checked (..),
+    Continuing (..),
+    Cover (..),
+    ReadAhead (..),
+    Settled (..),
+ )
+import Processes.Handbacks.Logic.Handback (
+    lineOneWord,
+    messageGaps,
+    parseHandback,
+    proseLines,
+    tokenPayload,
+ )
+import Processes.Handbacks.Logic.Refusal (refusalText)
+import Processes.Hooks.Data.Stored.Observation (Observation (HandbackRepaired))
+import Run.Event (Event (..))
+import Run.State (RunState (..))
+import Shared.Stored.FilePath (Path)
+import Shared.Stored.Fuel (Fuel, UnreadFiles, atFuel, unreadFiles)
+import Shared.Stored.Fuel qualified as Fuel
+import Shared.Stored.Id (AgentId, SpanId)
+import Shared.Stored.StepArtifact (RunFlow, knownNonBlank)
+
+{- | The context of the slot's next settled attempt, by the span given, in
+this review at its Fuel: none for a slot the plan lacks, whose end the work
+graph refuses or ignores. A level that leaves unread files unread
+('unreadFiles') never hands over: a @READY@ stays @READY@, and the files
+stay in the review's unread list ('Facts.Review.Logic.Log.uncovered').
+-}
+attemptCtx ::
+    RunFlow ->
+    Fuel ->
+    ReviewLog ->
+    ReviewerWork ->
+    Slot ->
+    Maybe SpanId ->
+    Sections ->
+    Maybe AttemptCtx
+attemptCtx flow fuel log' work slot by sections =
+    either (const Nothing) (Just . ctxOf) (Work.known Reviewer.kind slot work)
+  where
+    ctxOf placed =
+        AttemptCtx
+            { slot
+            , flow
+            , hunks = Log.gatheredHunks log'
+            , listed = case placed.reviewer of
+                Locked _ -> Set.empty
+                Grouped _ requirements -> Set.fromList (toList requirements)
+            , freshIds = Log.freshFindingIds slot.reviewer log'
+            , handover = case atFuel fuel unreadFiles of
+                Fuel.LeaveUnread -> Log.NeverHandsOver
+                Fuel.HandToSuccessor -> Log.remaining slot log'
+            , by
+            , sections
+            }
+
+-- | Whether the run's interface continues an agent ('Continuer').
+continuing :: Set Op -> Continuing
+continuing interface
+    | Set.member Continuer interface = CanContinue
+    | otherwise = CannotContinue
+
+{- | Who reads these files the slot's last worker left unread, by the
+'unreadFiles' row at the run's Fuel, whether the harness continues an
+agent, the agent bound to each span, and the slot's attempts, oldest first.
+Its agent is resumed when that worker was sent as a span bound to a known
+agent and handed over; a resumed worker that hands over again takes a
+successor, so each agent is resumed once. The resume window's expiry is the
+caller's to apply.
+-}
+cover ::
+    UnreadFiles ->
+    Continuing ->
+    Map SpanId AgentId ->
+    [Work.Attempt] ->
+    Set Path ->
+    Cover
+cover row continues agents attempts files = case (row, continues, resumed) of
+    (Fuel.LeaveUnread, _, _) -> LeaveUnread
+    (Fuel.HandToSuccessor, CannotContinue, _) -> Successor files
+    (Fuel.HandToSuccessor, CanContinue, Nothing) -> Successor files
+    (Fuel.HandToSuccessor, CanContinue, Just agent) -> Resume agent files
+  where
+    resumed = (\(span', _) -> Map.lookup span' agents) =<< Work.resumable attempts
+
+{- | The attempt a hand-back of this text settles, given why the run refuses
+events, if it does, and the gaps its @Gap:@ lines log, met here by this
+worker, however it settles. Under any token its block is taken as far as it
+reads ('parseBlock'), and what does not read, a trailer among it, is its
+concern; a hand-back that is not @READY@ did not finish, so a section or a
+verdict it left out is none. A @READY@, or no token, ends @AWAIT@, handing
+over to a successor, while files the slot must read stay unread
+('Log.Remaining'); any other token is the worker's own word. Refused: a
+hand-back whose events the run refuses, so its span still ends.
+-}
+settleAttempt ::
+    AttemptCtx ->
+    GapArea ->
+    AgentRole ->
+    ([Event] -> Maybe Text) ->
+    Text ->
+    ([Event], Settled)
+settleAttempt ctx here agent refusal message =
+    ( messageGaps here agent message
+    , maybe
+        ( Accepted
+            events
+            told
+            (Concern <$> nonEmpty (trailers <> map renderBlockError unread))
+        )
+        (Refused . knownNonBlank)
+        (refusal events)
+    )
+  where
+    said = fromMaybe ReadyWord (lineOneWord message)
+    (written, errors) =
+        parseBlock
+            (foldMap Map.keysSet ctx.hunks)
+            ctx.listed
+            (Text.unlines (proseLines message))
+    block = inSource ctx written
+    events = blockEvents ctx agent block
+    (told, unread) = case said of
+        ReadyWord -> (readWord ctx.handover block.coverage, errors)
+        other -> (other, filter (not . omission) errors)
+    trailers = either (pure . refusalText) (const []) (parseHandback message)
+
+-- | The block with each finding whose line counts the diff file's lines at its source line ('sourcePlace').
+inSource :: AttemptCtx -> ReviewBlock -> ReviewBlock
+inSource ctx block = block {findings = map sourced block.findings}
+  where
+    located found = (foundFinding found).location
+    source = sourcePlace ctx.sections (fold ctx.hunks) (map located block.findings)
+    sourced found = maybe found (`movedTo` found) (source (located found))
+
+-- | Where a hand-back's findings sit as written, given the diff's hunks.
+citedPlaces :: Hunks -> Text -> [Location]
+citedPlaces hunks message =
+    map ((.location) . foundFinding) block.findings
+  where
+    (block, _) = parseBlock (Map.keysSet hunks) Set.empty (Text.unlines (proseLines message))
+
+{- | The block as events: each file read, each finding under its fresh id in
+its @F<k>@ order, raised by the attempt's span, each followed by the repairs
+reading it took and the kernel's drop of it, if any ('kernelDrop'), then
+each requirement's verdict.
+-}
+blockEvents :: AttemptCtx -> AgentRole -> ReviewBlock -> [Event]
+blockEvents ctx agent block =
+    [ OfReview (FileReviewed ctx.slot.reviewer ctx.slot.shard path)
+    | path <- Set.toList (Set.fromList block.coverage)
+    ]
+        <> concat
+            (zipWith raised ctx.freshIds (sortOn ((.id) . foundFinding) block.findings))
+        <> [ OfReview (RequirementJudged ctx.slot rid judgement why)
+           | (rid, (judgement, why)) <- Map.toList block.requirements
+           ]
+  where
+    raised fid found =
+        withRepairs
+            agent
+            fid
+            (foundRepairs found)
+            (OfReview (FindingRaised (At (ThisRound ctx.slot.shard ctx.by)) finding))
+            <> toList (kernelDrop ctx.flow ctx.hunks fid finding.location)
+      where
+        finding = (foundFinding found) {id = fid}
+
+{- | The discard the kernel logs right after it raises this finding, where
+the run drops it as outside the diff ('Log.outsideDiff'): so no lead
+decides it and no verifier checks it.
+-}
+kernelDrop :: RunFlow -> Maybe Hunks -> FindingId -> Location -> Maybe Event
+kernelDrop flow hunks fid location
+    | Log.outsideDiff flow hunks location =
+        Just
+            ( OfReview
+                (FindingTriaged fid (Dropped (Discarded (Discard OutsideDiff Nothing))))
+            )
+    | otherwise = Nothing
+
+-- | An event read from an agent's hand-back about a finding, then each repair reading it took.
+withRepairs :: AgentRole -> FindingId -> [Repair] -> Event -> [Event]
+withRepairs agent fid repairs event =
+    event : map (Observed . HandbackRepaired agent fid) repairs
+
+-- | @AWAIT@ while files the slot must read stay unread after this attempt, else @READY@.
+readWord :: Log.Remaining -> [Path] -> TokenWord
+readWord handover covered = case handover of
+    Log.NeverHandsOver -> ReadyWord
+    Log.Remaining left
+        | Set.null (left `Set.difference` Set.fromList covered) -> ReadyWord
+        | otherwise -> AwaitWord
+
+{- | How a verifier group's attempt settles: a 'FindingVerified' for each
+verdict that passed, kept however it settles, each followed by the repair
+reading its line took; @READY@ once every finding of
+the group has a verdict, logged before or passed here; else rejected, its
+reason naming each finding still without one and why, which its retry
+reads. A head that did not fetch rejects it with that reason.
+-}
+settleVerdicts ::
+    -- | The group's findings.
+    NonEmpty FindingId ->
+    -- | The verdicts logged before, by finding.
+    Map FindingId Verification ->
+    -- | The hand-back.
+    Text ->
+    Checked ->
+    ([Event], Told)
+settleVerdicts findings logged message = \case
+    Unread why ->
+        ( []
+        , Rejected
+            (knownNonBlank ("the head did not fetch to check the verdicts: " <> why))
+        )
+    Checked checked ->
+        ( concat
+            [ withRepairs
+                Roles.verifier
+                fid
+                (foldMap verdictRepairs (Map.lookup fid written))
+                (OfReview (FindingVerified fid verdict))
+            | (fid, Right verdict) <- checked
+            ]
+        , maybe (Told ReadyWord) (rejected checked) $
+            nonEmpty [fid | fid <- toList findings, not (verified checked fid)]
+        )
+  where
+    verified checked fid =
+        Map.member fid logged || fid `elem` [passed | (passed, Right _) <- checked]
+    rejected checked =
+        Rejected
+            . knownNonBlank
+            . Text.intercalate "; "
+            . map (missing checked)
+            . toList
+    missing checked fid =
+        findingIdText fid <> ": " <> case (lookup fid checked, lookup fid malformed) of
+            (Just (Left refusal), _) -> renderRefusal refusal
+            (_, Just line) -> "its line does not fit the grammar: " <> line
+            _ -> "no verdict"
+    VerdictBlock written errors = verdictsOf findings message
+    malformed = [(fid, line) | MalformedVerdict fid line <- errors]
+
+{- | A verifier group's verdicts in its hand-back ('parseVerdicts'): below
+line 1, then line 1's text after its token word as a fallback.
+-}
+verdictsOf :: NonEmpty FindingId -> Text -> VerdictBlock
+verdictsOf findings message =
+    parseVerdicts
+        (sole findings)
+        (fromMaybe "" (tokenPayload message))
+        (Text.unlines (proseLines message))
+  where
+    sole = \case
+        fid :| [] -> Just fid
+        _ :| (_ : _) -> Nothing
+
+sectionsAhead :: ReadAhead -> DiffLines.Sections
+sectionsAhead = \case
+    SectionsAhead sections -> sections
+    NoneAhead -> mempty
+    VerdictsAhead _ _ -> mempty
+
+{- | What a verifier's hand-back tells, and the verdicts it adds, by its
+group's findings and the verdicts logged before ('settleVerdicts'):
+none for a group the run lacks.
+-}
+verifierTold ::
+    RunState ->
+    ReadAhead ->
+    Text ->
+    Maybe ([Event], Event.Told)
+verifierTold state ahead message = case ahead of
+    VerdictsAhead group checks ->
+        Verifier.groupFindings group state.verifiers <&> \findings ->
+            settleVerdicts findings state.review.verifications message checks
+    NoneAhead -> Nothing
+    SectionsAhead _ -> Nothing

@@ -18,14 +18,14 @@ time, not in a user's run. Every rule should be a law with a test. ADR
   ReviewRun, Ship, Ticket, Fan, Pick and Fuel each have a closed step kind,
   a singleton and a `Sig` per step. A step's `Outcome s leg` is tied to that
   step and the leg it leaves by, so an outcome of the wrong step is a
-  compile error. `Layer` in `State/Step/Catalog.hs` is the GADT of the
+  compile error. `Layer` in `Run/Catalog.hs` is the GADT of the
   layers, and the fold matches it exhaustively.
-- **The table is cross-checked.** `flows/steps.nix` names each step's
+- **The table is cross-checked.** `frontend/flows/steps.nix` names each step's
   runner and flows; the kernel's layers state its types. `parseSteps`
   refuses a step without a row, a row for no step, a wire name used twice
   and an outcome no layer reads.
-- **Roles are named flows with a rung.** `State/Role.hs` maps each
-  `FlowName` (`State/FlowName.hs`) to its role: the wire name, the flow it
+- **Roles are named flows with a rung.** `Run/Role.hs` maps each
+  `FlowName` (`Shared/Stored/FlowName.hs`) to its role: the wire name, the flow it
   leads and its rung (`Worker`, `Lead`, `ReviewLead`, `Orchestrator` or
   `User`). Who answers a question is keyed by rung. A worker role
   (researcher, implementer, fixer) leads no flow.
@@ -66,11 +66,12 @@ time, not in a user's run. Every rule should be a law with a test. ADR
   authority table exhaustive. The kernel tracks paths and routes
   questions; it never runs a step or calls a model.
 - **An `effectful` shell.** Every IO action of `state` and `state-hook` is
-  an effect in `programs/agents/kernel/<feature>/Effects/`, one per file
-  with its IO interpreter. Tests run the same shell on in-memory doubles in
-  `programs/agents/kernel/test/<feature>/Doubles/`. The feature layout and
-  its import DAG are `.claude/rules/agents-frontend.md`'s Kernel section.
-- **Built from this repo's pins.** `programs/agents/kernel` uses the pinned
+  an effect, one per file with its IO interpreter, such as
+  `kernel/shared/Shared/Effects/Git.hs`. Tests run the same shell on
+  in-memory doubles, in the `Testlib/Doubles/` of the folder that owns the
+  effect. The folders and what may import what are in
+  `.claude/rules/kernel-architecture.md`.
+- **Built from this repo's pins.** `kernel/` uses the pinned
   `pkgs.haskellPackages` through a hand-written derivation: no second
   nixpkgs or GHC, which the cache guard refuses, and no `callCabal2nix`, an
   import from derivation ([ADR 0009](0009-tech-checks.md)).
@@ -82,7 +83,7 @@ time, not in a user's run. Every rule should be a law with a test. ADR
 - The skills' states and Fuel tables render from the kernel, and
   `checks.agents` keeps the pasted copies equal (`kernel/rendered.nix`).
 - A new step, layer, branch or role follows the recipe in
-  `.claude/rules/agents-frontend.md`; the compiler and `parseSteps` name
+  `.claude/rules/kernel-architecture.md`; the compiler and `parseSteps` name
   what is missing.
 
 ## Considered options

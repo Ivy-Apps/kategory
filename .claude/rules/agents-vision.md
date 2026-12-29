@@ -1,1 +1,1 @@
-../../programs/agents/VISION.md
+../../frontend/VISION.md

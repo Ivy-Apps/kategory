@@ -8,7 +8,7 @@ changes and reading the result. Start from a checkout of the PR on Linux.
 
 | The PR changes | Run | Ready when |
 | --- | --- | --- |
-| `programs/<x>` | `nix build --no-link .#checks.x86_64-linux.<x>`, names in the `CLAUDE.md` Checks ladder | the build exits 0 |
+| `frontend/`, `backends/`, `apps/` or `tools/` | `nix build --no-link .#checks.x86_64-linux.<name>`, names in the `CLAUDE.md` Checks ladder | the build exits 0 |
 | `.github/` | `nix build --no-link .#checks.x86_64-linux.zizmor` | the build exits 0 |
 | `modules/<x>` | `nix build --no-link .#checks.x86_64-linux.<x>-module` | the build exits 0 |
 

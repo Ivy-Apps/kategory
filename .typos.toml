@@ -1,7 +1,7 @@
 # Committed spell-check allowlist for this repo - the only layer CI sees.
 #
 # Words that must not be disclosed go in the private global allowlist instead
-# (~/.config/typos/typos.toml); see programs/typos. Everything here is safe to
+# (~/.config/typos/typos.toml); see tools/typos. Everything here is safe to
 # publish, which is why it lives in git where `nix flake check` can reach it.
 
 [files]
@@ -9,7 +9,7 @@
 # golden v4 logs, its replay logs, its old-log fixtures and its frozen event
 # cases, whose random shas, ids and texts (`DBE`, `Ba`) read as typos, and the live
 # hook probe's recorded run, whose tool use ids do too.
-extend-exclude = ["pnpm-lock.yaml", "/programs/agents/kernel/test/golden/event-cases.tsv", "/programs/agents/kernel/test/golden/v4-logs/*.jsonl", "/programs/agents/kernel/test/golden/replay/*.jsonl", "/programs/agents/kernel/test/fixtures/*.jsonl", "/programs/claude-code/hooks/contract/fixtures/live-run.json"]
+extend-exclude = ["pnpm-lock.yaml", "/kernel/golden/event-cases.tsv", "/kernel/golden/replay/*.jsonl", "/backends/claude-code/hooks/contract/fixtures/live-run.json"]
 
 [default]
 # The handles of chief's inbox items, 16 hex digits, whose runs of letters read

@@ -27,7 +27,7 @@ A full run takes minutes.
   mutant's `operator` is mutmut's mutant id; `mutmut show <id>`, from
   `.mutation/python`, prints its diff.
 - TypeScript runs on Stryker: the files `[typescript]` names, here
-  `kit/index.ts` and `wallet/index.ts` under `programs/playwright`. A table
+  `kit/index.ts` and `wallet/index.ts` under `apps/playwright`. A table
   without `[typescript]` runs no Stryker.
 - It is advisory. No `checks` derivation runs it, nor do `just check`, `just
   quick-check` or `nix flake check`.

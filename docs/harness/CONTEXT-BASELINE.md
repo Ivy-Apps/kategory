@@ -44,7 +44,7 @@ Caveats:
 ## Regenerate
 
 ```sh
-python3 programs/agents/analyze/analyze.py \
+python3 backends/claude-code/analyze/analyze.py \
   --since 2026-11-03 --compare <change date>
 ```
 

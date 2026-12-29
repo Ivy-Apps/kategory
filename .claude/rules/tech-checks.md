@@ -1,6 +1,10 @@
 ---
 paths:
-  - "programs/**"
+  - "frontend/**"
+  - "backends/**"
+  - "apps/**"
+  - "tools/**"
+  - "kernel/**"
   - "modules/**"
   - "shells/**"
   - "Justfile"
@@ -27,18 +31,18 @@ files git tracks, so `git add -N` a new file first.
 all systems.
 
 A lint, type or test check for a technology rather than a program is
-`<tech>-<kind>` in `programs/tech-checks/`, such as `shell-lint`; a new
+`<tech>-<kind>` in `tools/tech-checks/`, such as `shell-lint`; a new
 `<tech>` also joins the `tech` matrix in `check.yml`, whose `rest` row must
 stay. See `docs/adr/0009-tech-checks.md`.
 
 `just tech haskell` and the faster Haskell runners: `.claude/rules/haskell.md`.
 Which language a new program uses: `.claude/rules/languages.md`.
 
-A script uses `writeShellApplication` from `programs/shell-check`, never
+A script uses `writeShellApplication` from `tools/shell-check`, never
 `pkgs.writeShellApplication`.
 A just recipe has no `{{ }}` on a sudo line: use an exported parameter.
 A `.sh` spliced into a script opens with a `# shellcheck shell=bash` directive,
-which `fragment` in `programs/shell-check` cuts on assembly: mid-script it
+which `fragment` in `tools/shell-check` cuts on assembly: mid-script it
 would silence the next function.
 A just recipe over 30 lines moves to a `.sh`. A shell string in Nix over 5 lines
 moves to a `.sh` read in with `readFile` or `fragment`. `shell-limits` enforces
@@ -49,5 +53,5 @@ A new script needs its test, or `just architecture` fails: `<name>.py` needs
 `<name>.test.ts`, all beside it. The rules are `deslop/rules/tests.yaml`. To
 exempt a script, name the suite that covers it in a rule there, or add it to a
 commented exclude group, never the baseline. A `.bats` needs no wiring:
-`shell-script-tests` finds it, and `programs/shell-check/test_helper.bash`
+`shell-script-tests` finds it, and `tools/shell-check/test_helper.bash`
 holds what those suites share.

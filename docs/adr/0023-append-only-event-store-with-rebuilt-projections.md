@@ -65,7 +65,7 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   last part, so no row counts twice. A span's context peak is not
   derived: a new span leaves it null. The old keys still decode, so no event version changes.
 - **Harness token quirks live in one kernel module.** Each harness counts
-  tokens its own way. `State.Protocol.Usage` normalizes every source to
+  tokens its own way. `Facts.Usage.Data.Stored.Usage` normalizes every source to
   the OpenTelemetry GenAI conventions (input includes the cache, output
   the reasoning) and holds the harness event names. This deviates from the
   kernel's vendor-free rule (`.claude/rules/agents-kernel.md`) on purpose:
@@ -105,13 +105,28 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   type's version and adds one total upcaster. A renamed type adds an
   alias. Upcasting runs at read time only: a stored event never changes.
   A new type or a bump adds its fixture under the kernel's
-  `test/golden/events/<type>/v<N>.json`; an old fixture never changes.
-  `test/golden/event-cases.tsv` beside them freezes every shape the kernel
+  `golden/events/<type>/v<N>.json`; an old fixture never changes. More
+  payloads of a version sit in `golden/events/<type>/v<N>/<case>.json`.
+  `golden/event-cases.tsv` beside them freezes every shape the kernel
   writes, one case per line. It is append-only: a new shape or a bump adds
   its lines, an old line never changes, and `kernel-accept` never touches it.
-  One narrow exception: a type that never reached main and has no row in a
-  real store may change its v1 in place, fixture and lines included. Both
-  must hold.
+  Two narrow exceptions:
+  - **A type that never reached main** and has no row in a real store may
+    change its v1 in place, fixture and lines included. Both must hold.
+  - **A version the owner drops** is read no longer, nor is any below it. A
+    drop is one change:
+    - `Dropped` with its reason replaces that version's upcaster in the
+      type's chain. The step is never removed: its place holds the version
+      number.
+    - The fixtures and lines of that version and of each one below it go,
+      each version with its own DROPPED entry in `golden/CHANGELOG.md` that
+      says why. An entry excuses nothing while one of its samples is left.
+
+    A stored row of such a version then decodes to `Unknown` with the
+    reason. A drop leaves the stored tables as they are until they are
+    rebuilt. The rebuild leaves such a run out, so only a command that
+    names the run gives the reason.
+
   An optional key that changes what an older kernel's fold makes of the
   event is safe only beside a type that kernel cannot read. So
   `span_started`'s `continues` (an OpenTelemetry span Link to the span a
@@ -126,32 +141,38 @@ usage, projections --best row, its run--> v_usage                a view, resolve
   |---|---|---|
   | `Known` | an event this binary reads, upcast to its latest version | goes on |
   | `Retired {type, data}` | a type that left the domain; its decoder stays | goes on: the fold skips it |
-  | `Unknown {type, schema_version, data}` | an unknown type, a newer version or a payload that does not fit | dump, reports and SQL read it; append and resume refuse, naming the seq and the type |
+  | `Unknown {type, schema_version, data}` | an unknown type, a newer or a dropped version, or a payload that does not fit | dump, reports and SQL read it; append and resume refuse, naming the seq and the type, and a drop's reason |
 
-  A decoder is never deleted. Without `Retired`, every old run holding a
-  removed type would decode to `Unknown` and freeze.
+  A decoder is never deleted, but for a dropped version's. Without
+  `Retired`, every old run holding a removed type would decode to `Unknown`
+  and freeze.
 - **Typed tables are projections**, replaced per run in the append's
   transaction from the fold's trace, and rebuilt whole at an open that
   finds them stale. They take no writes of their own, so dropping one
   loses nothing.
-- **Three layers, each pure but the last**, all in the kernel's `log`
-  feature:
+- **Three layers, each pure but the last**:
 
   ```text
-  Domain  <-  Data  <-  Effects/Store
-   pure       pure       IO, SQL only
+  Domain  <-  Rows  <-  Effects/Impl
+   pure       pure      IO, SQL only
   ```
 
-  - `State/` is the domain: the events and states the fold decides on.
-  - `log/Data/` is the database's shape: column codecs, one row type per
-    table (`Entity/`), the shared DDL and triggers, the alias table and
-    upcasters (`Payload/Upcast.hs`), the pure mapping between events and
-    rows (`Payload/`), and the projections' and reports' rows.
-  - `log/Effects/Store/` runs SQL on rows. It holds no row type and no
-    mapping.
+  - The domain is the events and states the fold decides on
+    (`Run/Event.hs`).
+  - The rows are the database's shape: column codecs, one row type per
+    table (such as `Engine/Store/EventRow.hs`), the shared DDL and triggers
+    (`Engine/Store/Table.hs`), the alias table and upcasters
+    (`Engine/Store/Upcast.hs`), the pure mapping between events and rows
+    (`Run/Codec.hs`, which joins each owner's `Data/Stored/Codec`), and the
+    projections' and reports' rows. A projection's rows are in the `View/Table`
+    of the fact they show, or in `App/Store/` when they show the whole run.
+    `App/Projections.hs` joins them.
+  - `Engine/Store/Effects/Impl/` runs SQL on rows. It holds no row type and
+    no mapping.
 
-  `ArchitectureSpec` holds the rule, as it holds the kernel's other
-  layers. Every mapping is pure, so round trips are property tests with
+  Deslop's `the-store-knows-no-run` holds the store's imports, `Upcast` left
+  out. `ArchitectureSpec` holds that `Effects/Impl/` declares no row type.
+  Every mapping is pure, so round trips are property tests with
   no database.
 - **Reading out never decodes a payload, but for one report.**
   - `state dump <run>` prints the raw rows: JSON Lines, one object per
@@ -171,9 +192,10 @@ The log laws and their tests:
 ## Consequences
 
 - A stored event is read by every later binary, as `Known`, `Retired` or
-  `Unknown`. Logs replay forever.
+  `Unknown`. A log replays until the owner drops a version it holds.
 - An `Unknown` event freezes its run until a binary that knows it is
-  installed.
+  installed. A dropped version freezes it for good: no newer binary reads
+  it.
 - The store is per machine user: runs on another machine are not linked.
 - Two writers serialise on the one write lock. A run appends a few events
   per command, so the wait is short.
@@ -196,8 +218,8 @@ The log laws and their tests:
   unreadable.
 - **Migrate stored events in place.** Rejected: it edits facts. Upcasting
   on read keeps every stored byte and gives the same events.
-- **Row types and mappings inside `Effects/Store/`.** Rejected: the
-  mappings would need a database to test. In `Data/` they are pure.
+- **Row types and mappings inside `Effects/Impl/`.** Rejected: the
+  mappings would need a database to test. Outside it they are pure.
 - **A JSONL file per run, with a lock file.** Rejected: linking runs by
   path breaks when a worktree moves, listing a run's children means
   scanning every notes directory, and the lock would be ours to get right,

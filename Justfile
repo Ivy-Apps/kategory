@@ -9,12 +9,68 @@ lint:
     statix check -o errfmt .
     deadnix --fail .
 
-# The rules live in deslop/rules/; `deslop explore .` draws the graph into
-# deslop/diagram/index.html. See docs/adr/0008-deslop-enforces-the-architecture.md.
+# The rules live in deslop/rules/, the kernel's in kernel/deslop/rules/.
+# `deslop explore .` draws the graph into deslop/diagram/index.html.
+# `rules-check` holds the rules to their word: each pattern names a module, and
+# each rule goes red on its planted fault in faults.yaml.
+# See docs/adr/0008-deslop-enforces-the-architecture.md.
 #
 # Check the module graph against the architecture rules
-architecture:
-    deslop check .
+architecture: (_quiet ".") (_quiet "kernel") && _prelude-io-fault
+    rules-check alive .
+    rules-check alive kernel
+    rules-check faults .
+    rules-check faults kernel
+
+# `deslop check DIR`, and red where Deslop exits 0 all the same: on a WARNING,
+# such as no rules loaded, and on a break its baseline accepts. The root's may
+# accept a path Deslop cannot resolve, the kernel has none. Colour codes come
+# before WARNING, so it is matched anywhere.
+# `quoted`: a path, an import or a baseline entry is pull request text, so no
+# line of it may read as a GitHub workflow command. The runner takes `::command::`
+# at a line's start, past blanks and after a carriage return too, and `##[command]`
+# anywhere in a line.
+[private]
+_quiet dir:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir={{ quote(dir) }}
+    quoted='s/\r/\\r/g; s/##\[/##\\[/g; s/^/| /'
+    out=$(deslop check "$dir" 2>&1 | sed "$quoted") || { printf '%s\n' "$out" >&2; exit 1; }
+    printf '%s\n' "$out"
+    [[ $out == *Checked* && $out != *WARNING* ]] || {
+      echo "ERROR: deslop check $dir must check the modules and warn of nothing." >&2
+      exit 1
+    }
+    if [[ $dir == kernel ]]; then
+      [[ ! -e kernel/deslop/baseline.yaml ]] || {
+        echo "ERROR: kernel/deslop/baseline.yaml must not exist: fix the break, do not accept it." >&2
+        exit 1
+      }
+      exit 0
+    fi
+    accepted=$(yq '.[] | select(contains("#unresolved#") | not)' deslop/baseline.yaml 2>&1 | sed "$quoted") || { printf '%s\n' "$accepted" >&2; exit 1; }
+    [[ -z $accepted ]] || {
+      printf 'ERROR: deslop/baseline.yaml may accept only a path Deslop cannot resolve. Fix these:\n%s\n' "$accepted" >&2
+      exit 1
+    }
+
+# hlint never says that a rule matches nothing, so this plants a break of the
+# one on Prelude's IO: refused in a pure module, the app's too, and allowed in
+# the app's e2e helpers.
+[private]
+_prelude-io-fault:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    hints() { printf 'module %s (shout) where\n\nshout :: IO ()\nshout = putStrLn "x"\n' "$1" | hlint --hint=.hlint.yaml - || true; }
+    e2e=$(hints App.E2E.Planted)
+    app=$(hints App.Planted)
+    pure=$(hints Facts.Gaps.Logic.Planted)
+    refused="Do IO in an effect's Impl"
+    [[ $e2e == "No hints" && $app == *"$refused"* && $pure == *"$refused"* ]] || {
+      printf 'ERROR: .hlint.yaml must let the e2e helpers print, and no other module of the app or a feature.\nE2E: %s\nApp: %s\nFeature: %s\n' "$e2e" "$app" "$pure" >&2
+      exit 1
+    }
 
 # Format all files through treefmt; pass --ci to check without writing
 format *ARGS:
@@ -48,7 +104,7 @@ tech NAME:
 
 # Builds every check no technology in check.yml's matrix takes, so a technology
 # missing there lands here. `_beyond-checks` comes last: with `--no-build` Nix
-# writes no `builtins.toFile`, and the guards in programs/agents/lib/passes read
+# writes no `builtins.toFile`, and the guards in frontend/lib/passes read
 # theirs back, so on an empty store the evaluation fails until a build wrote them.
 [private]
 _rest: && _beyond-checks
@@ -70,11 +126,32 @@ links: (_build-checks "links")
 # Check ADR references, stale ADR lines and the ADR index, as CI does
 adr-refs: (_build-checks "adr-refs")
 
-# CMD names a kernel runner, such as quick-test, test-<feature>, lint or accept:
-# `just kernel test-log Data.Tsv` runs one feature's specs matching a pattern.
+# Prints names and counts only: `--show "<case>"` runs one case and prints its
+# content. Exit codes: 0 same, 1 different, 2 no verdict. An argument just itself
+# refuses, such as an unknown option, exits 1 as well, with just's error. Needs
+# Linux and a run store, takes minutes, and is in no CI job: apps/same-kernel.
+#
+# Prove that this checkout's `state` behaves like the one where it left `base`
+[arg("show", long="show")]
+same-kernel base="origin/main" show="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trap 'exit 2' ERR
+    base={{ quote(base) }} show={{ quote(show) }}
+    sha=$(git merge-base "$base" HEAD)
+    build() { nix build -j4 --no-link --print-out-paths "$1"; }
+    old=$(build "git+file://$PWD?rev=$sha#state")
+    new=$(build .#state)
+    tool=$(build .#same-kernel)
+    short=$(git rev-parse --short "$sha")
+    echo "comparing with $short" >&2
+    exec "$tool/bin/same-kernel" ${show:+--show "$show"} "$old" "$new"
+
+# CMD names a kernel runner, such as quick-test, test-<rank>-<feature>, lint or accept:
+# `just kernel test-engine Engine.Store.Tsv` runs one folder's specs matching a pattern.
 # The full ladder: .claude/rules/haskell.md.
 #
-# Run a Haskell kernel runner, such as `just kernel quick-test State.Table`
+# Run a Haskell kernel runner, such as `just kernel quick-test Run.Table`
 kernel CMD *ARGS:
     nix run .#kernel-{{ CMD }} -- {{ ARGS }}
 
@@ -107,8 +184,8 @@ _build-checks pattern leave_out="":
     }
     echo "All good (${#checks[@]})"
 
-# The ceilings, in tokens (ceil(bytes / 4)), live in programs/agents/budget.json
-# and programs/claude-code/budget/budget.json. Above one, checks.claude-config
+# The ceilings, in tokens (ceil(bytes / 4)), live in frontend/budget.json
+# and backends/claude-code/budget/budget.json. Above one, checks.claude-config
 # and this recipe fail, naming each OVER row; `shared` is what every role loads.
 #
 # Print instruction, skill listing and per-agent sizes against their ceilings
@@ -131,7 +208,7 @@ mutation:
     nix run .#mutation -- full
 
 # Builds the flake checks `probe-agents-hooks` and `probe-opencode-hooks` (Linux
-# only), see probe.py and programs/opencode/probe-hooks.py.
+# only), see probe.py and backends/opencode/probe-hooks.py.
 # Run it after a Claude Code or any agent update; `--update` rewrites the snapshot
 # from the check's run, `--live` runs the live probe on haiku with your login (live.py).
 #
@@ -142,10 +219,10 @@ probe-agents-hooks *ARGS:
     set -euo pipefail
     checks=".#checks.$(nix eval --impure --raw --expr builtins.currentSystem)"
     check="$checks.probe-agents-hooks"
-    snapshot=programs/claude-code/hooks/contract/snapshot.json
+    snapshot=backends/claude-code/hooks/contract/snapshot.json
     case "$*" in
       "")
-        # OpenCode's probe too: see programs/opencode/probe-hooks.py.
+        # OpenCode's probe too: see backends/opencode/probe-hooks.py.
         nix build --no-link --print-out-paths "$check" "$checks.probe-opencode-hooks" | xargs cat ;;
       --update)
         observed=$(nix build --no-link --print-out-paths "$check.observed")
