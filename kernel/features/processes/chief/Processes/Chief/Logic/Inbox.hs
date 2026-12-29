@@ -162,7 +162,7 @@ import Processes.Hooks.Data.Stored.Observation (
     Observation (AgentErrored, WakeChecked),
     WakeDecision (..),
  )
-import Processes.RoadmapWatch.Api (Wake (..))
+import Processes.RoadmapWatch.Api (Wake (..), wakeKey)
 import Run.Commands (hungAfter)
 import Run.Event (Envelope (..), Event (Chief, Observed, Roadmap))
 import Run.Lifecycle (Standing (..))
@@ -1091,7 +1091,7 @@ textsOf item = case item of
         IsTheAgent -> ["no_approver", "is_the_agent"]
     SessionsUnread now _ -> ["sessions_blind", tshow (utctDay now)]
     GitHubUnread now _ -> ["github_blind", tshow (utctDay now)]
-    RoadmapItem due _ _ -> NonEmpty.toList due.key
+    RoadmapItem due _ _ -> NonEmpty.toList (wakeKey due)
   where
     lostLead root line = ["lost", ofRun root, tshow line]
     ofRun root = runIdText root.run

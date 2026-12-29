@@ -5383,12 +5383,12 @@ chiefWatch = ticking Nothing Nothing Reads.freshPaces
                 judged <- itemsJudged runs known
                 let sessions = sessionsTold at blind listing
                     prs = Waiting.readyPrs (membersOf runs)
-                    unread = (judged runs.roadmap).toRead
-                found <- openNow at runs sessions prs (Map.keys unread) known
+                    sighted = judged runs.roadmap
+                found <- openNow at runs sessions prs sighted known
                 case nonEmpty found of
                     Nothing ->
                         Bifunctor.bimap notChiefNow (runs,blindSince sessions,)
-                            <$> gitHubAsked at runs prs (Map.toList unread) known
+                            <$> gitHubAsked at runs prs (Map.toList sighted.toRead) known
                     -- Logged first: it settles no item, so one killed before the print shows it again.
                     Just showings ->
                         Left
@@ -5412,7 +5412,7 @@ chiefWatch = ticking Nothing Nothing Reads.freshPaces
 type GitHubKnown = Paces RoadmapWatch.HeadPair Roadmap.Holds
 
 {- | What is open for chief now, by the runs, the sessions, GitHub's last good
-replies and the ancestry reads still to make.
+replies and what those come to on the roadmap.
 -}
 openNow ::
     (Environment :> es, Log :> es, RoFileSystem :> es, Sessions :> es) =>
@@ -5420,14 +5420,14 @@ openNow ::
     Runs ->
     Inbox.Sessions ->
     [(Lineage, HeldPr)] ->
-    [RoadmapWatch.HeadPair] ->
+    RoadmapWatch.Sightings ->
     GitHubKnown ->
     Eff es [Inbox.Showing]
-openNow at runs listing prs unread known = do
+openNow at runs listing prs sighted known = do
     named <- approverNamed
     let (latest, before) = Reads.nowAndBefore named prs (Reads.ofRuns known)
     atWork <- ownersAtWork runs latest.pulls
-    roadmap <- roadmapNow at named runs known
+    roadmap <- roadmapNow at named runs sighted.settled known
     let gitHub told =
             Inbox.GitHub
                 { approver = told.approver
@@ -5437,7 +5437,7 @@ openNow at runs listing prs unread known = do
                     Reads.failingSince
                         prs
                         (RoadmapWatch.openPrs runs.roadmap)
-                        unread
+                        (Map.keys sighted.toRead)
                         known
                 }
         facts =
@@ -5465,11 +5465,18 @@ openNow at runs listing prs unread known = do
     ownOf session = Map.findWithDefault Caller.NoOwnRun session owns
     owns = Map.fromList [(agent.launch.session, agent.own) | agent <- runs.launched]
 
--- | What the roadmap of chief's run needs now, by its log and GitHub's last good replies.
+{- | What the roadmap of chief's run needs now, by its log, the items whose
+PR it is up to date on ('settled') and GitHub's last good replies.
+-}
 roadmapNow ::
     (Log :> es, Sessions :> es) =>
-    UTCTime -> Approver -> Runs -> GitHubKnown -> Eff es Inbox.RoadmapNow
-roadmapNow at named runs known = do
+    UTCTime ->
+    Approver ->
+    Runs ->
+    Set Roadmap.ItemId ->
+    GitHubKnown ->
+    Eff es Inbox.RoadmapNow
+roadmapNow at named runs settled known = do
     started <- startSessions runs.roadmap
     let ended = Roadmap.endedStarts started
         next = Roadmap.nextStepOf runs.roadmap started
@@ -5484,6 +5491,7 @@ roadmapNow at named runs known = do
                         at
                         lastChanged
                         (Reads.ancestryTold known)
+                        settled
                         ended
                         runs.roadmap
                     )

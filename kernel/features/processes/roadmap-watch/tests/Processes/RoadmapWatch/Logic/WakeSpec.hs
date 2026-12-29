@@ -19,13 +19,14 @@ spec = describe "the wake of a roadmap item" $ do
         it "comes for each that needs chief alone" $
             keysOf
                 Map.empty
+                Set.empty
                 (const Nothing)
                 [added, prSet, addedUpper, ItemPrSet upper thirdPr]
                 `shouldBe` Right [["roadmap_item", "lower", "ready"]]
 
         it "comes for a missing final head only where git said so" $ do
             let lacking ancestry =
-                    keysOf ancestry (const Nothing) $
+                    keysOf ancestry Set.empty (const Nothing) $
                         stacked
                             <> [ ItemPrSet upper thirdPr
                                , PrSeen upper thirdPr otherSha (SeenUnmerged lacksLower)
@@ -41,11 +42,36 @@ spec = describe "the wake of a roadmap item" $ do
             let deploying quiet =
                     keysOf
                         Map.empty
+                        Set.empty
                         (const (Just (addUTCTime (-(quiet * 60)) start)))
                         [added, prSet, seenMerged, DeployRequested lower]
 
             deploying 29 `shouldBe` Right []
             deploying 30 `shouldBe` Right [["roadmap_item", "lower", "deploying"]]
+
+        for_
+            [ ("whose engineer is gone", [prSet, start' "one"], ["building"])
+            ,
+                ( "whose starts ran out"
+                , prSet : map start' ["one", "two", "three"]
+                , ["out_of_starts"]
+                )
+            ]
+            $ \(name, events, key) ->
+                it ("comes for one " <> name <> " only once its pull request is settled") $ do
+                    let settling items' = keysOf Map.empty items' (const Nothing) (added : events)
+
+                    settling Set.empty `shouldBe` Right []
+                    settling (Set.singleton lower)
+                        `shouldBe` Right [["roadmap_item", "lower"] <> key]
+
+        it "comes, settled or not, for one with no pull request whose starts ran out" $
+            keysOf
+                Map.empty
+                Set.empty
+                (const Nothing)
+                (added : map start' ["one", "two", "three"])
+                `shouldBe` Right [["roadmap_item", "lower", "out_of_starts"]]
 
     describe "comes, with a key stored for good, for one"
         $ for_
@@ -114,12 +140,6 @@ spec = describe "the wake of a roadmap item" $ do
         $ \(name, standing) ->
             it name $ keyWith (Set.singleton lower) standing `shouldBe` Nothing
 
-    it "carries the item and its standing" $ do
-        let wake = wakeOf start start Set.empty upper MergeFirst
-
-        ((.item) <$> wake, (.standing) <$> wake)
-            `shouldBe` (Just upper, Just MergeFirst)
-
     it "keeps its key as time goes by, and has another on another base" $ do
         let readyOn = Ready . Set.fromList
 
@@ -128,6 +148,7 @@ spec = describe "the wake of a roadmap item" $ do
         keyAfter 0 Set.empty (readyOn [lower])
             `shouldNotBe` keyAfter 0 Set.empty (readyOn [other])
   where
+    start' session = building session lower []
     onMain = Idle (OnBranchesOf Set.empty)
     lacksHeads = Held . MergeHeld . LacksHeads
 
@@ -137,17 +158,19 @@ keyWith = keyAfter 0
 -- | The keys of the wakes of the roadmap these events make, its engineers gone.
 keysOf ::
     Ancestry ->
+    Set ItemId ->
     (ItemId -> Maybe UTCTime) ->
     [RoadmapEvent] ->
     Either Refusal [[Text]]
-keysOf ancestry newest = fmap (map (toList . (.key)) . wakes) . decided
+keysOf ancestry settled newest = fmap (map (toList . wakeKey) . wakes) . decided
   where
-    wakes = wakesOf start newest ancestry (Map.singleton (SessionId "one") RunOver)
+    wakes = wakesOf start newest ancestry settled gone
+    gone = Map.fromList [(SessionId name, RunOver) | name <- ["one", "two", "three"]]
 
 -- | The key of the upper item's wake, so long after its newest event.
 keyAfter :: NominalDiffTime -> Set ItemId -> Standing -> Maybe [Text]
 keyAfter quiet lacked =
-    fmap (toList . (.key)) . wakeOf (addUTCTime quiet start) start lacked upper
+    fmap (toList . wakeKey) . wakeOf (addUTCTime quiet start) start lacked upper
 
 start :: UTCTime
 start = UTCTime (fromGregorian 2026 12 28) 0

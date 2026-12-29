@@ -31,6 +31,7 @@ import Facts.Questions.Api (
  )
 import Facts.Questions.Api qualified as Event (QuestionEvent (Answered))
 import Facts.Roadmap.Api (
+    ItemId,
     Obstacle (..),
     RoadmapEvent (DeployRequested, ItemDropped, ItemPrSet, PrSeen),
     Seen (SeenUnmerged),
@@ -42,6 +43,7 @@ import Facts.Roadmap.Testlib.Fixtures (
     added,
     building,
     endsAtMerge,
+    lacksLower,
     lower,
     upper,
  )
@@ -50,7 +52,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.Chief.Data.Stored.Event (ChiefEvent (..))
-import Processes.Chief.Effects.Sessions (Sessions (Live))
+import Processes.Chief.Effects.Sessions (SessionState (Dead), Sessions (Live))
 import Processes.Chief.Logic.LiveSessions (
     Activity (Resting, Working),
     Listing (Partial, Whole),
@@ -77,7 +79,7 @@ import Run.Testlib.LogLines (inSession, lineOf)
 import Run.Testlib.LogLines qualified as LogLines (start)
 import Shared.Effects.Clock (Clock, now)
 import Shared.Effects.Console (Console (Out))
-import Shared.Effects.Github (RateLimit (..))
+import Shared.Effects.Github (Gh (GraphQlQuery), RateLimit (..))
 import Shared.Stored.Id (RunId, SessionId (..), runIdText)
 import Shared.Stored.QId (QId (..))
 import Shared.Stored.Reply (Reply (Chose))
@@ -507,6 +509,50 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             watched <- ranFor 600 world (Shell.main ["chief", "watch"])
 
             headings watched.out `shouldBe` [itemWaits]
+            watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
+
+        it "has an item built on once its engineer is gone, after two replies on its PR" $ \world -> do
+            onRoadmap world withPr InDraft
+            engineerGone world
+
+            (watched, took) <- timedUpTo 600 world
+
+            (headings watched.out, took) `shouldBe` ([itemWaits], 70)
+            watched.out `tells` "start it again"
+
+        it "has no item built on whose engineer made its PR ready and ended" $ \world -> do
+            onRoadmap world withPr (UpForMerge approvable)
+            engineerGone world
+
+            (watched, took) <- timedUpTo 600 world
+
+            (headings watched.out, took) `shouldBe` ([itemWaits], 70)
+            watched.out `tells` ("next step: chief merge '" <> prUrl <> "'")
+
+        it "says GitHub does not show an item's PR once a second reply says so" $ \world -> do
+            onRoadmap world withPr notApproved
+            change world (\hub -> hub {pulls = Map.empty})
+
+            (watched, took) <- timedUpTo 600 world
+
+            (headings watched.out, took) `shouldBe` (["GitHub does not show a PR"], 70)
+            watched.out `tells` prUrl
+
+        it "logs nothing of an item dropped while GitHub answers, and goes on" $ \world -> do
+            onRoadmap world withPr notApproved
+            chief <- parsedRunId =<< runOf world
+            start' <- clockOf world
+
+            (watched, took) <-
+                timed world $
+                    ranFor 300 world $
+                        asGitHubAnswers
+                            (addUTCTime 60 start')
+                            (appendsIn chief (const (map Roadmap (closedAndDropped lower))))
+                            (Shell.main ["chief", "watch"])
+
+            (watched.out, took) `shouldBe` ([], 300)
+            seenOf world `shouldReturn` [SeenUnmerged Closed]
 
         it "prints an approved PR outside the roadmap as it does with none" $ \world -> do
             _ <- rested world
@@ -587,6 +633,20 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
             (last <$> seenOf world) `shouldReturn` SeenUnmerged CanMerge
 
         it
+            "wakes for a stacked PR that git tells lacks the lower head, its engineer gone"
+            $ \world -> do
+                stackedOnMerged world
+                engineerGone world
+                modifyIORef' world $ \w ->
+                    w {mergeBases = [((headSha, Branch (shaText lowerHead)), headSha)]}
+
+                watched <- ranFor 600 world (Shell.main ["chief", "watch"])
+
+                headings watched.out `shouldBe` [itemWaits]
+                watched.out `tells` "its branch lacks the final head of lower"
+                seenOf world `shouldReturn` [Seen.Merged, SeenUnmerged lacksLower]
+
+        it
             "says GitHub gives no answer, and logs no merge, while git cannot read the lower head"
             $ \world -> do
                 stackedOnMerged world
@@ -608,7 +668,7 @@ spec = describe "state chief watch over the doubles" $ before newWorld $ do
                 ranFor 2400 world $
                     during
                         (addUTCTime 95 start')
-                        (appendsIn chief (const (map Roadmap closedAndDropped)))
+                        (appendsIn chief (const (map Roadmap (closedAndDropped upper))))
                         (Shell.main ["chief", "watch"])
 
             watched.out `shouldBe` []
@@ -714,9 +774,15 @@ stackedOnMerged world = do
         (UpForMerge approvable)
     modifyIORef' world $ \w -> w {originShas = [headSha, lowerHead]}
 
--- | The upper item of 'stackedOnMerged' leaves the roadmap, as chief may once its PR is closed.
-closedAndDropped :: [RoadmapEvent]
-closedAndDropped = [PrSeen upper (inRepo 1) headSha (SeenUnmerged Closed), ItemDropped upper]
+-- | The item with the one PR leaves the roadmap, as chief may once that is closed.
+closedAndDropped :: ItemId -> [RoadmapEvent]
+closedAndDropped item = [PrSeen item (inRepo 1) headSha (SeenUnmerged Closed), ItemDropped item]
+
+-- | The session @s2@ is proven dead, and it opened no run.
+engineerGone :: IORef World -> IO ()
+engineerGone world = do
+    besideChief world []
+    modifyIORef' world $ \w -> w {sessions = [(SessionId "s2", Dead)]}
 
 -- | An item @s2@ builds with the one PR, then the same merged, its deploy still to come.
 withPr, deployDue :: [RoadmapEvent]
@@ -755,6 +821,16 @@ isShown = \case
 asSessionsAreRead :: (Sessions :> es) => Eff es () -> Eff es a -> Eff es a
 asSessionsAreRead act = interpose $ \env -> \case
     Live -> act *> passthrough env Live
+    other -> passthrough env other
+
+-- | This is done while GitHub answers each query from this time on.
+asGitHubAnswers ::
+    (Clock :> es, Gh :> es) => UTCTime -> Eff es () -> Eff es a -> Eff es a
+asGitHubAnswers from act = interpose $ \env -> \case
+    GraphQlQuery query -> do
+        at' <- now
+        when (at' >= from) act
+        passthrough env (GraphQlQuery query)
     other -> passthrough env other
 
 -- | The sessions cannot all be read in these stretches, each up to its second time.
