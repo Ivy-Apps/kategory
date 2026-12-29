@@ -561,7 +561,8 @@ itemsOf :: [NonEmpty Envelope] -> IO [Text]
 itemsOf logs = withLogs logs (listItems <$> Log.decisionsBlock leadId)
 
 -- | What the program reads from a fresh store that holds these logs.
-withLogs :: [NonEmpty Envelope] -> (forall es. (Log.Log :> es) => Eff es a) -> IO a
+withLogs ::
+    [NonEmpty Envelope] -> (forall es. (Log.Log :> es) => Eff es a) -> IO a
 withLogs logs program =
     withSystemTempDirectory "state-read" $ \dir ->
         atStore dir (writeLogs logs >> program)
