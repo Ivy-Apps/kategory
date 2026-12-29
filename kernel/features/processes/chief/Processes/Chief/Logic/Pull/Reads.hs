@@ -214,9 +214,10 @@ data Limit
     | SpentUntil UTCTime
 
 -- | The check of the limit when it is to be asked for, else this call unless the limit is spent.
-withinLimit :: UTCTime -> Limit -> call -> Maybe call -> Maybe call
-withinLimit now limit askLimit call = case limit of
-    ToAsk -> Just askLimit
+withinLimit ::
+    UTCTime -> Limit -> Maybe (TickCall pair branch) -> Maybe (TickCall pair branch)
+withinLimit now limit call = case limit of
+    ToAsk -> Just CheckLimit
     SpentUntil reset | now < reset -> Nothing
     SpentUntil _ -> call
     NotLimited -> call
@@ -227,15 +228,15 @@ one never made (Nothing) first, else the earliest due, on a tie the first listed
 longestDue :: UTCTime -> [(Maybe UTCTime, call)] -> Maybe call
 longestDue now = listToMaybe . map snd . sortOn fst . filter (all (<= now) . fst)
 
--- | The queries of these PRs, each as this call, with when it is due.
+-- | The queries of this list's PRs, each with when it is due.
 queryCalls ::
     (HasField "url" pr Url) =>
-    (QueryKey -> Repo -> PullsQuery -> call) ->
+    PullList ->
     [(owner, pr)] ->
     Polls ->
-    [(Maybe UTCTime, call)]
-queryCalls call prs polls =
-    [ ((.due) <$> Map.lookup key polls.queries, call key repo asked)
+    [(Maybe UTCTime, TickCall pair branch)]
+queryCalls list prs polls =
+    [ ((.due) <$> Map.lookup key polls.queries, ReadPulls list key repo asked)
     | (key, (repo, asked)) <- keyed polls prs
     ]
 
@@ -402,11 +403,11 @@ ofItems = (.items)
 data PullList = OfRuns | OfItems
     deriving stock (Bounded, Enum, Eq, Show)
 
-data TickCall pair
+data TickCall pair branch
     = CheckLimit
     | ReadPulls PullList QueryKey Repo PullsQuery
-    | -- | Whether a branch holds the head of the PR below it.
-      ReadAncestry pair
+    | -- | Whether this PR's branch holds the head of the PR below it.
+      ReadAncestry pair branch
 
 {- | The one call of a tick: the check of the limit when it is to be asked for,
 else the 'longestDue' of the queries for the runs' PRs, those for the items' and
@@ -422,14 +423,16 @@ tickCall ::
     UTCTime ->
     [(run, ofRun)] ->
     [(item, ofItem)] ->
-    [pair] ->
+    [(pair, branch)] ->
     Paces pair ->
-    Maybe (TickCall pair)
+    Maybe (TickCall pair branch)
 tickCall now runs items pairs paces =
-    withinLimit now paces.limit CheckLimit . longestDue now $
-        queryCalls (ReadPulls OfRuns) runs paces.runs
-            <> queryCalls (ReadPulls OfItems) items paces.items
-            <> [((.due) <$> Map.lookup pair paces.unread, ReadAncestry pair) | pair <- pairs]
+    withinLimit now paces.limit . longestDue now $
+        queryCalls OfRuns runs paces.runs
+            <> queryCalls OfItems items paces.items
+            <> [ ((.due) <$> Map.lookup pair paces.unread, ReadAncestry pair branch)
+               | (pair, branch) <- pairs
+               ]
 
 -- | What the query of this list told at this time, or why it told nothing.
 listAnswered ::
@@ -440,16 +443,15 @@ listAnswered ::
     Paces pair ->
     Paces pair
 listAnswered now list key answer paces = case list of
-    OfRuns -> Paces limit (told paces.runs) paces.items paces.unread
-    OfItems -> Paces limit paces.runs (told paces.items) paces.unread
+    OfRuns -> paces {limit, runs = told paces.runs}
+    OfItems -> paces {limit, items = told paces.items}
   where
     limit = limitAfter answer
     told = pollAnswered now key answer
 
 -- | When the limit both lists share resets, if it is spent.
 limitToldBoth :: UTCTime -> Maybe UTCTime -> Paces pair -> Paces pair
-limitToldBoth now spent paces =
-    Paces (limitFrom now spent) paces.runs paces.items paces.unread
+limitToldBoth now spent paces = paces {limit = limitFrom now spent}
 
 -- | An ancestry read failed at this time, and why: it waits as long as a failed query does.
 ancestryFailed ::

@@ -37,7 +37,7 @@ spec = describe "the wake of a roadmap item" $ do
                 `shouldBe` Right True
             (lacksHead `elem`) <$> lacking Map.empty `shouldBe` Right False
 
-        it "counts a deploy from the item's newest event" $ do
+        it "comes for a deploy thirty minutes after the item's newest event" $ do
             let deploying quiet =
                     keysOf
                         Map.empty
@@ -113,12 +113,6 @@ spec = describe "the wake of a roadmap item" $ do
             ]
         $ \(name, standing) ->
             it name $ keyWith (Set.singleton lower) standing `shouldBe` Nothing
-
-    it "comes for a deploy thirty minutes after its request" $ do
-        let deployingFor minutes = keyAfter (minutes * 60) Set.empty Deploying
-
-        deployingFor 29 `shouldBe` Nothing
-        deployingFor 30 `shouldBe` Just ["roadmap_item", "upper", "deploying"]
 
     it "carries the item and its standing" $ do
         let wake = wakeOf start start Set.empty upper MergeFirst

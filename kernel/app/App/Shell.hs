@@ -5428,7 +5428,7 @@ gitHubAsked ::
     GitHubKnown ->
     Eff es (Either Failure GitHubKnown)
 gitHubAsked at runs prs known =
-    case Reads.tickCall at prs items (Map.keys known.toRead) known.paces of
+    case Reads.tickCall at prs items (Map.toList known.toRead) known.paces of
         Nothing -> pure (Right known)
         Just Reads.CheckLimit -> do
             limit <- Gh.rateLimit
@@ -5442,11 +5442,7 @@ gitHubAsked at runs prs known =
             case list of
                 Reads.OfRuns -> pure (Right after')
                 Reads.OfItems -> sightingsLogged runs after'
-        Just (Reads.ReadAncestry pair) ->
-            maybe
-                (pure (Right known))
-                (ancestryRead runs known pair)
-                (Map.lookup pair known.toRead)
+        Just (Reads.ReadAncestry pair pr) -> ancestryRead runs known pair pr
   where
     items = RoadmapWatch.openPrs runs.roadmap
     paced change = known {paces = change known.paces}

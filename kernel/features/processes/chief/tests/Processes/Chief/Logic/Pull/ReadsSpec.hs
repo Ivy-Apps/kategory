@@ -348,7 +348,7 @@ ticksOver long answers failing runs items' pairs =
                         , listAnswered now list key told paces
                         )
                     )
-            Just (ReadAncestry pair)
+            Just (ReadAncestry pair ())
                 | pair `elem` fails ->
                     ( (after, Just (Ancestry pair))
                     ,
@@ -366,7 +366,7 @@ ticksOver long answers failing runs items' pairs =
       where
         now = addUTCTime after (at 0)
         next = after + 10
-    arrived after unread = [pair | (arrives, pair) <- unread, arrives <= after]
+    arrived after unread = [(pair, ()) | (arrives, pair) <- unread, arrives <= after]
 
 {- | The items' PRs the newest of these replies tells of, then those of the one
 before, each with whether GitHub shows it.

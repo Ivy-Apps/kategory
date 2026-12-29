@@ -18,17 +18,21 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
 import Data.Set (Set)
 import Facts.Roadmap.Api
+import GHC.Records (HasField (..))
 import Shared.Stored.Id (EventRef)
 import Shared.Stored.StepArtifact (PrAddress, Sha, Url, prUrl)
 
 -- | The pull request of an item.
-data ItemPr = ItemPr {address :: PrAddress, url :: Url}
+newtype ItemPr = ItemPr {address :: PrAddress}
     deriving stock (Eq, Show)
+
+instance HasField "url" ItemPr Url where
+    getField pr = prUrl pr.address
 
 -- | Those the watch asks GitHub for: the merge of one is never undone.
 openPrs :: Roadmap -> [(ItemId, ItemPr)]
 openPrs roadmap =
-    [ (item.id, ItemPr pr (prUrl pr))
+    [ (item.id, ItemPr pr)
     | item <- items roadmap
     , not (hasMerged roadmap item.id)
     , Just pr <- [item.pr]
