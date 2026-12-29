@@ -4,6 +4,7 @@ property over them could not fail.
 -}
 module Flows.Upgrader.Testlib.DetectGen (
     RawTree (..),
+    fromRaw,
     genRawTree,
     genPermuted,
     genGrowths,
@@ -14,7 +15,7 @@ import Data.ByteString (ByteString)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
-import Flows.Upgrader.Logic.Detect.Marker (RepoPath)
+import Flows.Upgrader.Logic.Detect.Marker (RepoPath, Tree, treeFrom)
 import Flows.Upgrader.Testlib.Fixtures (atStandard, pathOf)
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
@@ -26,6 +27,10 @@ data RawTree = RawTree
     , contents :: [(RepoPath, ByteString)]
     }
     deriving stock (Show)
+
+-- | The tree the shell would build from what git listed and what it read.
+fromRaw :: RawTree -> Tree
+fromRaw raw = treeFrom raw.paths raw.contents
 
 {- | Files of the pool, some listed twice as git lists an unmerged path, some
 left unread as a file that cannot be read is.

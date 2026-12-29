@@ -70,7 +70,7 @@ import Facts.Review.Logic.Verifiers qualified as Verifier
 import Facts.Review.Testlib.ConversationGen (limiterConversation)
 import Facts.Review.Testlib.Fixtures qualified as Review
 import Facts.Review.Testlib.ShardGen (plannedShard)
-import Processes.Hooks.Logic.Hook (spanEndedSource)
+import Processes.Hooks.Api (spanEndedSource)
 import Run.Event (Envelope (..), Event (OfEngine, OfReview), stepTook)
 import Run.Table qualified as Table
 import Run.Testlib.RunGen (loadSteps)

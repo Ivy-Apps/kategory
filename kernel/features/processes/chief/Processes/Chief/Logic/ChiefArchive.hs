@@ -123,7 +123,7 @@ import Processes.Chief.Logic.Lineage (
 import Processes.Chief.Logic.LiveSessions (Activity)
 import Processes.Chief.Logic.LiveSessions qualified as LiveSessions
 import Processes.Chief.Logic.Waiting (readyPrs)
-import Processes.Handover.Data.Stored.SelfResume (
+import Processes.Handover.Api (
     SelfResume (SuccessorLaunched),
  )
 import Run.Claim (Claim (..), latestClaim)

@@ -2,8 +2,6 @@ module App.CommandSpec (spec) where
 
 import App.Command (
     Command (..),
-    Exit (..),
-    Failure (..),
     InitArgs (..),
     Location (..),
     Origin (..),
@@ -11,14 +9,12 @@ import App.Command (
     Review (..),
     RunCommand (..),
     Until (..),
-    Usage (..),
     anyEvent,
     argvText,
     explain,
     failureText,
     help,
     openQid,
-    optparseText,
     parseCommand,
     parseHook,
     unknownEvent,
@@ -120,6 +116,7 @@ import Run.Testlib.LogLines (fuelSet)
 import Run.Testlib.Outcomes (pickOf)
 import Run.Testlib.RunGen (g, happyPath, loadSteps, runAt, securityScope)
 import Run.Testlib.SessionGen (runLabels)
+import Shared.Console (Exit (..), Failure (..), Usage (..), optparseText)
 import Shared.Stored.Artifact (uriRule)
 import Shared.Stored.Artifact qualified as Artifact
 import Shared.Stored.FlowName (LedFlow (..), ReviewedFlow (..))
