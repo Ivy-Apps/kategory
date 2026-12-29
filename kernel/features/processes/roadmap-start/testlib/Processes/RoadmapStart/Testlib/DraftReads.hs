@@ -24,6 +24,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Testlib.Doubles.Github (Tracker (..), noTracker)
 import Shared.Testlib.Doubles.Github qualified as Double
+import Shared.Testlib.GraphQlSelection (selectedBy)
 
 -- | The reply to 'shownQuery' of the tracker's repository; none to any other query.
 draftReply :: Tracker -> GraphQl -> Maybe Value
@@ -33,31 +34,32 @@ draftReply tracker query = do
     guard (query == shownQuery tracker.repo branch)
     pure (replyFrom branch tracker)
 
--- | What GitHub replies to 'shownQuery' for this branch.
+-- | What GitHub replies to 'shownQuery' for this branch: only the fields the query asks for.
 replyFrom :: Branch -> Tracker -> Value
 replyFrom branch tracker =
     object
         [ "data"
-            .= object
-                [ "repository"
-                    .= object
-                        [ "nameWithOwner" .= repoText tracker.repo
-                        , "defaultBranchRef"
-                            .= object
-                                [ "name" .= branchText tracker.defaultBranch
-                                , "target" .= tipAt tracker.defaultBranch
-                                ]
-                        , "ref"
-                            .= maybe
-                                Null
-                                (const (object ["target" .= tipAt branch]))
-                                (Double.tipOf branch tracker)
-                        , "pullRequests"
-                            .= object ["nodes" .= map pullJson (Double.pullsOf branch tracker)]
-                        ]
-                ]
+            .= selectedBy
+                (shownQuery tracker.repo branch).document
+                (object ["repository" .= repositoryJson])
         ]
   where
+    repositoryJson =
+        object
+            [ "nameWithOwner" .= repoText tracker.repo
+            , "defaultBranchRef"
+                .= object
+                    [ "name" .= branchText tracker.defaultBranch
+                    , "target" .= tipAt tracker.defaultBranch
+                    ]
+            , "ref"
+                .= maybe
+                    Null
+                    (const (object ["target" .= tipAt branch]))
+                    (Double.tipOf branch tracker)
+            , "pullRequests"
+                .= object ["nodes" .= map pullJson (Double.pullsOf branch tracker)]
+            ]
     tipAt name = maybe Null tipJson (Double.tipOf name tracker)
     tipJson tip =
         object

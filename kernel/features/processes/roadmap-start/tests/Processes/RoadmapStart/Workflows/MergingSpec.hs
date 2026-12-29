@@ -9,7 +9,7 @@ import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Numeric.Natural (Natural)
 import Processes.RoadmapStart.Workflows.Merging
-import Shared.Github.Answer (Hint (..), NotDone (..))
+import Shared.Github.Answer (Hint (..), NoWord (..), NotDone (..))
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.StepArtifact (Sha (..))
 import Shared.Testlib.ArtifactGen (genSha)
@@ -37,7 +37,7 @@ spec = describe "merging a start's heads" $ do
 
     it "stops where the merge may have landed unheard" $
         merging [(one, merged), (two, RestTimeout), (three, merged)]
-            `shouldBe` ([one, two], Stopped (Unknown NoHint))
+            `shouldBe` ([one, two], Stopped (Unknown TimedOut NoHint))
 
     it "stops at a refusal that is no conflict" $
         merging [(one, answered 404 "Not Found"), (two, merged)]

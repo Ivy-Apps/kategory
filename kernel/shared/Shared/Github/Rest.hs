@@ -4,6 +4,7 @@ the call, and pure code names its path and reads its result, as
 -}
 module Shared.Github.Rest (
     ApiPath (..),
+    inRepo,
     RestResult (..),
     RestResponse (..),
     ListResult (..),
@@ -19,12 +20,17 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Shared.Stored.HttpStatus (HttpStatus)
+import Shared.Stored.StepArtifact (Repo, repoText)
 
 {- | A REST endpoint's path, as @gh api@ takes it: @repos/{owner}/{repo}/...@,
 with no query string.
 -}
 newtype ApiPath = ApiPath Text
     deriving stock (Eq, Show)
+
+-- | The path of this endpoint of a repository, such as @pulls@.
+inRepo :: Repo -> Text -> ApiPath
+inRepo repo endpoint = ApiPath ("repos/" <> repoText repo <> "/" <> endpoint)
 
 {- | What a REST call got: an HTTP response, any status, none in time, or
 none at all with gh's error. A POST that got no response may still have

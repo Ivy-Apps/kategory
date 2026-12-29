@@ -34,17 +34,17 @@ import Shared.Github.GraphQl (
     optionalErrors,
     repoVariables,
  )
-import Shared.Github.Rest (ApiPath (..), RestResponse (..))
+import Shared.Github.Rest (ApiPath, RestResponse (..), inRepo)
 import Shared.Stored.StepArtifact (
     Branch (..),
     PrAddress (..),
     Repo,
     Sha,
     branchText,
+    headRef,
     named,
     parseRepo,
     parseSha,
-    repoText,
     shaText,
     unknownCase,
     urlText,
@@ -71,7 +71,7 @@ shownQuery repo branch =
                 ]
         , variables =
             repoVariables repo
-                <> [ ("ref", StringVariable (qualified branch))
+                <> [ ("ref", StringVariable (headRef branch))
                    , ("branch", StringVariable (branchText branch))
                    ]
         }
@@ -125,7 +125,7 @@ postOf item branch shown = \case
         )
     CutBranch commit ->
         ( at "git/refs"
-        , object ["ref" .= qualified branch, "sha" .= shaText commit]
+        , object ["ref" .= headRef branch, "sha" .= shaText commit]
         )
     OpenPull ->
         ( at "pulls"
@@ -161,9 +161,6 @@ mergeOf repo branch head' =
     , object ["base" .= branchText branch, "head" .= shaText head']
     )
 
-inRepo :: Repo -> Text -> ApiPath
-inRepo repo endpoint = ApiPath ("repos/" <> repoText repo <> "/" <> endpoint)
-
 title :: Item -> Text
 title item = "Roadmap item " <> itemIdText item.id
 
@@ -192,6 +189,3 @@ issueList item =
 
 paragraphs :: [Text] -> Text
 paragraphs = Text.intercalate "\n\n"
-
-qualified :: Branch -> Text
-qualified branch = "refs/heads/" <> branchText branch

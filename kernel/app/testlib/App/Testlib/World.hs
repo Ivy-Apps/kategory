@@ -23,6 +23,7 @@ module App.Testlib.World (
     shouldRefuseSaying,
     shouldSucceedCleanly,
     complainsOf,
+    shouldSay,
     gainedSince,
     saysAll,
     sectionOf,
@@ -716,6 +717,10 @@ shouldSucceedCleanly ran = (ran.code, ran.err) `shouldBe` (0, [])
 -- | The call says this on stderr.
 complainsOf :: (HasCallStack) => Ran -> Text -> Expectation
 complainsOf ran said = Text.unlines ran.err `shouldSatisfy` Text.isInfixOf said
+
+-- | The text holds this part. A failure shows the text.
+shouldSay :: (HasCallStack) => Text -> Text -> Expectation
+said `shouldSay` part = (part `Text.isInfixOf` said, said) `shouldBe` (True, said)
 
 -- | What a run's log, listed so, gained after this earlier listing of it: @loggedEvents world `gainedSince` before'@.
 gainedSince :: IO [a] -> [a] -> IO [a]

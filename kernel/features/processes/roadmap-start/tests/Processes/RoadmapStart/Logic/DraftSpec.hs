@@ -26,7 +26,7 @@ import Shared.Testlib.Doubles.Github (
     runGhScripted,
  )
 import Shared.Testlib.Doubles.Github qualified as Double
-import Shared.Testlib.Spelled (httpStatus)
+import Shared.Testlib.Spelled (fromRight', httpStatus)
 import Test.Hspec (Spec, describe, it, shouldBe)
 import Test.Hspec.Hedgehog (hedgehog)
 
@@ -156,16 +156,16 @@ nothingYet =
 GitHub does not take. Its pull request, if it got through, and the repository after.
 -}
 drafted :: Tracker -> (Maybe PrAddress, Tracker)
-drafted tracker = go tracker (known (firstStep lower branch shown))
+drafted tracker = go tracker (fromRight' (firstStep lower branch shown))
   where
-    shown = known (parseShown (replyFrom branch tracker))
+    shown = fromRight' (parseShown (replyFrom branch tracker))
     go now = \case
         LogPull pr -> (Just pr, now)
         Send post -> case sent post now of
             (result, after) ->
                 either
                     (const (Nothing, after))
-                    (go after . known . stepAfter shown.repo post)
+                    (go after . fromRight' . stepAfter shown.repo post)
                     (classify result)
     sent post now =
         runPureEff
@@ -173,9 +173,6 @@ drafted tracker = go tracker (known (firstStep lower branch shown))
             . runGhScripted Nothing (PrViewFailed "") (\_ _ -> Nothing)
             . uncurry restPost
             $ postOf (itemOf lower) branch shown post
-
-known :: (Show e) => Either e a -> a
-known = either (error . show) id
 
 {- | What meets each POST in turn. The first ones go through, up to two, so that
 each of a run's three POSTs is the first to fail about as often.

@@ -656,6 +656,7 @@ import Shared.Github.Rest (
     RestResponse (..),
     RestResult (..),
  )
+import Shared.Github.Rest qualified as Rest (inRepo)
 import Shared.Repaired (Repair (..), Repaired (..), repairLine)
 import Shared.Show (jsonText, onOneLine)
 import Shared.Stored.Artifact (
@@ -6725,13 +6726,9 @@ postReason ::
     (Error Failure :> es, Gh :> es) => CloseIssue.Closing -> Eff es ()
 postReason closing =
     Gh.restPost
-        ( ApiPath
-            ( "repos/"
-                <> Artifact.repoText closing.issue.repo
-                <> "/issues/"
-                <> tshow closing.issue.number
-                <> "/comments"
-            )
+        ( Rest.inRepo
+            closing.issue.repo
+            ("issues/" <> tshow closing.issue.number <> "/comments")
         )
         (Aeson.object ["body" Aeson..= CloseIssue.commentText closing.why])
         >>= \case

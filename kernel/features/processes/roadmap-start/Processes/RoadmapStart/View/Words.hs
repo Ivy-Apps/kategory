@@ -22,7 +22,7 @@ import Facts.Roadmap.Api (
     itemIdText,
  )
 import Processes.RoadmapStart.Logic.Gate (Cause (..), Lead (..))
-import Shared.Github.Answer (NotDone (..), leastWait, serverWait)
+import Shared.Github.Answer (NoWord (..), NotDone (..), leastWait, serverWait)
 import Shared.Github.Rest (RestResponse (..))
 import Shared.Show (onOneLine, spanText)
 import Shared.Stored.HttpStatus (HttpStatus (statusCode))
@@ -153,14 +153,27 @@ notDoneText now = \case
     RateLimited hint ->
         "GitHub limits how fast we write. "
             <> waitThenRerun (fromMaybe leastWait (serverWait now hint))
-    Unknown hint ->
+    Unknown noWord hint ->
         "GitHub did not say whether the write is done. "
             <> maybe "Run the same command again." waitThenRerun (serverWait now hint)
+            <> " Why: "
+            <> noWordText noWord
     Failed response ->
-        "GitHub refused the write: HTTP "
-            <> tshow response.status.statusCode
-            <> ": "
-            <> onOneLine (decodeUtf8Lenient response.body)
+        "GitHub refused the write: " <> responseText response
+
+noWordText :: NoWord -> Text
+noWordText = \case
+    TimedOut -> "no reply in time"
+    GhFailed why -> onOneLine why
+    ServerFailed response -> responseText response
+
+-- | The status, and the body on one line where there is one.
+responseText :: RestResponse -> Text
+responseText response =
+    Text.intercalate ": " . filter (not . Text.null) $
+        [ "HTTP " <> tshow response.status.statusCode
+        , onOneLine (decodeUtf8Lenient response.body)
+        ]
 
 -- | The wait in whole minutes, rounded up: a rerun that comes early is refused again.
 waitThenRerun :: NominalDiffTime -> Text

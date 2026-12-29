@@ -1043,6 +1043,7 @@ library shared-testlib
     Shared.Testlib.Doubles.Github
     Shared.Testlib.Doubles.Random
     Shared.Testlib.FuelGen
+    Shared.Testlib.GraphQlSelection
     Shared.Testlib.IdGen
     Shared.Testlib.JsonGen
     Shared.Testlib.PathGen

@@ -4,7 +4,6 @@ module App.Shell.RoadmapDraftSpec (spec) where
 import App.Testlib.ItemDrafts
 import App.Testlib.World
 import Data.IORef (IORef)
-import Data.Text qualified as Text
 import Shared.Github.Rest (RestResponse (..), RestResult (..), headers)
 import Shared.Stored.StepArtifact (
     Branch (..),
@@ -86,7 +85,6 @@ spec = describe "state chief roadmap draft over the doubles" $ before draftWorld
         draftsNow world `shouldReturn` ([Branch "main"], [])
   where
     itsUrl = urlText (Artifact.prUrl firstPull)
-    said `shouldSay` part = (part `Text.isInfixOf` said, said) `shouldBe` (True, said)
     oneDraft = ([itsBranch, Branch "main"], [(1, True)])
     throttledFor seconds =
         Responded

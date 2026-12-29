@@ -7,6 +7,7 @@ least a minute.
 -}
 module Shared.Github.Answer (
     NotDone (..),
+    NoWord (..),
     classify,
     says,
     Hint (..),
@@ -37,9 +38,18 @@ data NotDone
     = -- | Throttled: wait, then try the same write again.
       RateLimited Hint
     | -- | No answer or a server error: the write may have landed.
-      Unknown Hint
+      Unknown NoWord Hint
     | -- | Refused: the same write again gets the same answer.
       Failed RestResponse
+    deriving stock (Eq, Show)
+
+-- | What came in place of word on whether a write is done.
+data NoWord
+    = TimedOut
+    | -- | No response, with gh's error.
+      GhFailed Text
+    | -- | A 5xx.
+      ServerFailed RestResponse
     deriving stock (Eq, Show)
 
 {- | How long the server asked a client to wait, as it said it, read
@@ -61,8 +71,8 @@ submitted too quickly").
 -}
 classify :: RestResult -> Either NotDone RestResponse
 classify = \case
-    RestTimeout -> Left (Unknown NoHint)
-    RestFailed _ -> Left (Unknown NoHint)
+    RestTimeout -> Left (Unknown TimedOut NoHint)
+    RestFailed why -> Left (Unknown (GhFailed why) NoHint)
     Responded response -> classifyResponse response
 
 classifyResponse :: RestResponse -> Either NotDone RestResponse
@@ -70,7 +80,7 @@ classifyResponse response
     | code >= 200 && code < 300 = Right response
     | code == 429 || (code `elem` [403, 422] && throttled) =
         Left (RateLimited (hint response.headers))
-    | code >= 500 = Left (Unknown (hint response.headers))
+    | code >= 500 = Left (Unknown (ServerFailed response) (hint response.headers))
     | otherwise = Left (Failed response)
   where
     code = response.status.statusCode
