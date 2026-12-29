@@ -1284,9 +1284,10 @@ joined, each without its page line, its last line and a title it repeats.
 wholePacket :: IORef World -> IO [Text]
 wholePacket world = foldl' joined [] <$> pagesOf world ["resume"]
   where
-    joined before' page = before' <> case splitAt 1 (dropEnd1 (drop 1 page)) of
-        (heading, body) | all (`elem` before') heading -> body
-        (first, body) -> first <> body
+    joined before' page =
+        before' <> case splitAt 1 (dropEnd1 (drop 1 page)) of
+            (heading, body) | all (`elem` before') heading -> body
+            (first, body) -> first <> body
     dropEnd1 = maybe [] fst . unsnoc
 
 -- | A run whose packet takes several pages: its id.

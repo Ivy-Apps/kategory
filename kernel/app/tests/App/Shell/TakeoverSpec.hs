@@ -12,7 +12,16 @@ import Processes.Handover.Data.Stored.Handout (Handout (PageOut))
 import Run.Event (Event (HandedOut, OfEngine))
 import Shared.Stored.Words (tshow)
 import Shared.Testlib.Doubles.Console (Stdout (..))
-import Test.Hspec (Spec, before, describe, it, shouldBe, shouldContain, shouldReturn, shouldSatisfy)
+import Test.Hspec (
+    Spec,
+    before,
+    describe,
+    it,
+    shouldBe,
+    shouldContain,
+    shouldReturn,
+    shouldSatisfy,
+ )
 
 spec :: Spec
 spec = describe "a takeover over the doubles" $ before newWorld $ do
@@ -75,7 +84,7 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         first <- called world ["init", "--resume", run]
         rest <- replicateM 2 (called world ["next"])
         let noteIn = Text.length . Text.takeWhileEnd (== 'n')
-        sum (map noteIn (filter ("nnnn" `Text.isSuffixOf`) (concat (first : rest))))
+        sum (map noteIn (concatMap (filter ("nnnn" `Text.isSuffixOf`)) (first : rest)))
             `shouldBe` 40000
 
     it "leaves the successor its pages, whatever its predecessor runs" $ \world -> do
@@ -117,18 +126,21 @@ spec = describe "a takeover over the doubles" $ before newWorld $ do
         succeeds world ["move", "/target"]
         loggedEvents world `shouldReturn` ["started", "worktree_moved"]
 
-    it "refuses a packet that no longer replays, naming the takeover that starts over" $ \world -> do
-        run <- longRun world
-        succeeds world ["init", "--resume", run]
-        taken <- length . takeWhile (/= "taken_over") <$> loggedEvents world
-        -- Line 2 breaks the log up to the takeover, and a later void mends the whole one.
-        editLog world $ \rows ->
-            appendEvent (OfEngine (Voided 2 "in error")) $
-                appendEvent (OfEngine (Reopened "why")) (take 1 rows) <> drop 2 rows
-        refused <- state world ["next"]
-        (refused.code, refused.out, fixLines refused.err)
-            `shouldBe` (2, [], ["state init --resume " <> run])
-        refused `complainsOf` ("does not replay up to line " <> tshow (taken + 1) <> " - ")
+    it
+        "refuses a packet that no longer replays, naming the takeover that starts over"
+        $ \world -> do
+            run <- longRun world
+            succeeds world ["init", "--resume", run]
+            taken <- length . takeWhile (/= "taken_over") <$> loggedEvents world
+            -- Line 2 breaks the log up to the takeover, and a later void mends the whole one.
+            editLog world $ \rows ->
+                appendEvent (OfEngine (Voided 2 "in error")) $
+                    appendEvent (OfEngine (Reopened "why")) (take 1 rows) <> drop 2 rows
+            refused <- state world ["next"]
+            (refused.code, refused.out, fixLines refused.err)
+                `shouldBe` (2, [], ["state init --resume " <> run])
+            refused
+                `complainsOf` ("does not replay up to line " <> tshow (taken + 1) <> " - ")
 
     it "prints the last page when an older cut had more, then the next step" $ \world -> do
         run <- longRun world

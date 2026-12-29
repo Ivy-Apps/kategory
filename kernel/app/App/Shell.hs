@@ -7553,11 +7553,12 @@ then the next page. A session that must take the run over first is refused
 afterPages ::
     (Shell es) => Eff es (Either Failure Text) -> Eff es (Either Failure Text)
 afterPages command =
-    onRun (\stamp run -> ([], maybe (Right (pageOf stamp run)) Left (untaken stamp run))) >>= \case
+    onRun (\stamp run -> ([], dueOrRefused stamp run)) >>= \case
         NoRun -> command
         Ran (Left failure) -> pure (Left failure)
         Ran (Right page) -> fromMaybe command page
   where
+    dueOrRefused stamp run = maybe (Right (pageOf stamp run)) Left (untaken stamp run)
     pageOf stamp run =
         laterPage run.state.run (nextAt (worktreeOf run.state.start run.logged))
             <$> Handover.due stamp.session (keptLines run)
@@ -7652,7 +7653,10 @@ pipedPage :: RunId -> Text -> Failure
 pipedPage run command =
     Failure
         BadInput
-        ("run " <> runIdText run <> " has a page of its handover due, and nothing was printed")
+        ( "run "
+            <> runIdText run
+            <> " has a page of its handover due, and nothing was printed"
+        )
         "stdout is piped or captured, which can cut the page: run the command alone, with no pipe. A second piped call prints the page and counts it as read"
         (pure command)
 
