@@ -34,7 +34,13 @@ import Processes.Chief.Api (
  )
 import Processes.Chief.Effects.Sessions (SessionState (..))
 import Processes.Chief.Testlib.GithubPulls (GitHub (..))
-import Processes.Chief.Testlib.PullGen (approvable, pull, wantsChanges)
+import Processes.Chief.Testlib.PullGen (
+    approvable,
+    approver,
+    pull,
+    says,
+    wantsChanges,
+ )
 import Processes.RoadmapStart.Testlib.DraftReads (acme)
 import Shared.Stored.Id (SessionId (..))
 import Shared.Stored.StepArtifact (
@@ -111,6 +117,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
 
     it "an item whose PR a live run holds, naming how to revive it" $ \world -> do
         drafted world "lower" "engineer" lowerBranch
+        mainGained world
         addWorktree world "/other"
         run <-
             bySession world "s7" "/other" $
@@ -159,14 +166,22 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
 
             succeeds world (starting "upper")
 
-        it "nor where such a review waits behind the conflict, and tells the agent" $ \world -> do
-            upperConflicts world changesAsked
+        for_
+            [ ("such a review waits", changesAsked, "a review asks for changes on the PR.")
+            ,
+                ( "the approver's comment waits"
+                , commented
+                , "the PR has review comments to answer."
+                )
+            ]
+            $ \(name, facts, told) ->
+                it ("nor where " <> name <> " behind the conflict, and tells the agent") $ \world -> do
+                    upperConflicts world facts
 
-            ran <- state world (starting "upper")
+                    ran <- state world (starting "upper")
 
-            ran.code `shouldBe` 0
-            foldMap Text.unpack (printed "prompt" ran)
-                `shouldContain` "a review asks for changes on the PR."
+                    ran.code `shouldBe` 0
+                    foldMap Text.unpack (printed "prompt" ran) `shouldContain` told
 
     it "an item in conflict where GitHub does not tell of the changes asked for" $ \world -> do
         upperConflicts world changesAsked
@@ -193,7 +208,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
 
         it "but not once that one merged: it starts from main" $ \world -> do
             lowerElsewhere world
-            tracking world (pushed (Branch "main") newMain)
+            mainGained world
             logsHere world (PrSeen lower onePrInOtherRepo lowerHead Seen.Merged)
 
             succeeds world (starting "upper")
@@ -206,6 +221,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
             [ItemAdded (itemOf other), needing [other] lower, building "s3" lower [other]]
             (logsHere world)
         upperBuilt world
+        lowerGained world
         logsHere world (CodeTakenOut upper other (knownNonBlank "rebased"))
 
         refusedStart world (starting "upper")
@@ -245,6 +261,7 @@ spec = describe "state chief start item refuses" $ before startWorld $ do
         )
     seeRoadmap = "state roadmap  # where each item stands"
     changesAsked open = open {opinions = [wantsChanges]}
+    commented open = open {opinions = [], said = [says approver 100]}
     onLowerPr why = "state chief: item lower, its PR " <> lowerPrUrl <> " - " <> why
     lowerPrUrl = urlText (Artifact.prUrl firstPull)
 
@@ -264,10 +281,15 @@ failedStart world session = do
     succeeds world (starting "lower")
     agentEnded world session lowerTop "lower" []
 
+-- | Main has a new head: a start that merges it before a refusal changes GitHub.
+mainGained :: IORef World -> IO ()
+mainGained world = tracking world (pushed (Branch "main") newMain)
+
 -- | The item @lower@, a session @s9@ in this state launched on its PR for a round.
 roundLaunched :: IORef World -> SessionState -> IO ()
 roundLaunched world standing = do
     drafted world "lower" "engineer" lowerBranch
+    mainGained world
     succeeds world
         . replacing "--repo" (repoText acme)
         . replacing "--branch" "roadmap-lower"

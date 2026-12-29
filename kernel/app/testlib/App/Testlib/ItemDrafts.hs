@@ -10,6 +10,7 @@ module App.Testlib.ItemDrafts (
     drafted,
     draftedOnLower,
     lowerInReview,
+    lowerGained,
     upperBuilt,
     drafting,
     starting,
@@ -25,6 +26,7 @@ module App.Testlib.ItemDrafts (
     upperBranch,
     newMain,
     lowerHead,
+    newerHead,
     blockedBy,
     failing,
     pushed,
@@ -116,6 +118,12 @@ lowerInReview world = do
     tracking world (pushed lowerBranch lowerHead)
     logsHere world (PrSeen lower firstPull lowerHead (blockedBy NotApproved))
 
+-- | The branch of @lower@ has 'newerHead' on top, and the watch saw it.
+lowerGained :: IORef World -> IO ()
+lowerGained world = do
+    tracking world (pushed lowerBranch newerHead)
+    logsHere world (PrSeen lower firstPull newerHead (blockedBy NotApproved))
+
 -- | The item @upper@ started on the open branch of @lower@, its agent ended.
 upperBuilt :: IORef World -> IO ()
 upperBuilt world = do
@@ -175,6 +183,10 @@ upperBranch = Branch "roadmap-upper"
 newMain, lowerHead :: Sha
 newMain = Sha (Text.replicate 40 "2")
 lowerHead = Sha (Text.replicate 40 "3")
+
+-- | What @lower@ gained after 'lowerHead'.
+newerHead :: Sha
+newerHead = Sha (Text.replicate 40 "5")
 
 blockedBy :: Obstacle -> Seen
 blockedBy = SeenUnmerged . Cannot . HasObstacle

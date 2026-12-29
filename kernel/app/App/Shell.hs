@@ -159,7 +159,6 @@ import Data.ByteString.Lazy qualified as LBS
 import Data.Containers.ListUtils (nubOrd)
 import Data.Either (fromRight, isRight, partitionEithers, rights)
 import Data.Foldable (for_, toList, traverse_)
-import Data.Function (applyWhen)
 import Data.Functor (($>), (<&>))
 import Data.List (find, genericLength)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
@@ -340,11 +339,12 @@ import Options.Applicative qualified as Optparse
 import Processes.Autonomous.Api qualified as Autonomous
 import Processes.Chief.Api (
     PullsReply (PullsRead),
-    changesWait,
+    Unanswered (..),
     parseItemPulls,
     parseOpenPrs,
     parsePulls,
     pullsQueries,
+    unansweredOn,
  )
 import Processes.Chief.Api qualified as ChiefAdmin (deploySentence, startJson)
 import Processes.Chief.Api qualified as ChiefArchive (parsePrState, passJson)
@@ -7374,8 +7374,8 @@ itemStarted asked run item = do
                 item.role
     (path, placing) <- roundPlacing onItem asked.dir mainCheckout branches.head
     earlier <- launchedOn repo branches.head
-    provenDead onItem (ChiefStart.maybeLive earlier)
-    planned <- withChangesAsked onItem startable
+    provenDead onItem.subject (ChiefStart.maybeLive earlier)
+    planned <- withUnanswered onItem startable
     session <- newSession
     let building =
             ChiefStart.Building
@@ -7462,10 +7462,10 @@ itemHelp = "chief start item --help"
 again before the start: a merge would change the branch under a live agent.
 -}
 provenDead ::
-    (Error Failure :> es, Sessions :> es) => StartOn -> [SessionId] -> Eff es ()
-provenDead on = traverse_ $ \session ->
+    (Error Failure :> es, Sessions :> es) => Text -> [SessionId] -> Eff es ()
+provenDead subject = traverse_ $ \session ->
     let named = "session " <> sessionText session
-        refused why = throwError . Failure BadInput on.subject why . pure
+        refused why = throwError . Failure BadInput subject why . pure
         stillWorks =
             refused
                 (named <> " still works on this")
@@ -7479,24 +7479,28 @@ provenDead on = traverse_ $ \session ->
                     ("cannot tell whether " <> named <> " still works on this: " <> why)
                     "run the same command again"
 
--- | The start, for the approver's changes if they wait behind the conflict the watch saw.
-withChangesAsked ::
+-- | The start, for what of the approver waits behind the conflict the watch saw, if anything does.
+withUnanswered ::
     (Environment :> es, Error Failure :> es, Gh :> es, RoFileSystem :> es) =>
     StartOn -> RoadmapStart.Planned -> Eff es RoadmapStart.Planned
-withChangesAsked on start
-    | start.cause /= RoadmapStart.Obstructed Roadmap.Conflicting = pure start
+withUnanswered on start
+    | not (RoadmapStart.onlyConflicts start.cause) = pure start
     | otherwise = do
         named <- approverNamed
         reply <-
             orStop . Bifunctor.first (prUnread on)
                 =<< gitHubTells query.request (parsePulls query.numbers)
-        case [ changesWait named facts pull
+        case [ unansweredOn named facts pull
              | PullsRead facts answers <- [reply]
              , (_, PullAnswer.Told pull) <- answers
              ] of
             [] -> throwError (roundRefused on ChiefStart.NoSuchPr)
-            waits : _ -> pure (applyWhen waits RoadmapStart.forChanges start)
+            waiting : _ ->
+                pure (maybe start ((`RoadmapStart.obstructedBy` start) . obstacleOf) waiting)
   where
+    obstacleOf = \case
+        ChangesWait _ -> Roadmap.ChangesRequested
+        WordsWait _ -> Roadmap.Commented
     query =
         NonEmpty.head (pullsQueries start.pr.repo (NonEmpty.singleton start.pr.number))
 
