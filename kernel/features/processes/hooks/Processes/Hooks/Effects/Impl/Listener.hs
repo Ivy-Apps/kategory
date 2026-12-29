@@ -6,7 +6,13 @@ module Processes.Hooks.Effects.Impl.Listener (
 
 import Control.Arrow ((&&&))
 import Control.Concurrent.Async (race)
-import Control.Concurrent.MVar (newEmptyMVar, takeMVar, tryPutMVar)
+import Control.Concurrent.MVar (
+    newEmptyMVar,
+    newMVar,
+    takeMVar,
+    tryPutMVar,
+    withMVar,
+ )
 import Control.Exception (IOException, bracketOnError, finally, throwIO, try)
 import Data.ByteString qualified as BS
 import Data.ByteString.Lazy qualified as LBS
@@ -92,7 +98,11 @@ serve append idle port =
         Right sock -> flip finally (Socket.close sock) $ do
             stop <- newEmptyMVar
             seen <- newIORef =<< getMonotonicTime
-            let app = answering append port seen (void . tryPutMVar stop)
+            -- One batch at a time: `state` runs on one OS thread, and SQLite waits for
+            -- its lock in C, which would also stop the batch that holds that lock.
+            gate <- newMVar ()
+            let store = withMVar gate . const . append
+                app = answering store port seen (void . tryPutMVar stop)
             race
                 (either id id <$> race (takeMVar stop) (idled idle seen))
                 (runSettingsSocket defaultSettings sock app)

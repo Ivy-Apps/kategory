@@ -1,6 +1,9 @@
-{- | A review run's reviewers as a kind of work ("Engine.Plan.Work"): a
-slot per node, a reviewer on a shard ("Facts.Review.Data.Stored.Slot"), each a span of
-the lead's session. Every slot starts at once, waiting on none.
+{-# LANGUAGE PatternSynonyms #-}
+
+{- | How an event changes a review's state ('evolve'), and its reviewers as a
+kind of work ("Engine.Plan.Work"): a slot per node, a reviewer on a shard
+("Facts.Review.Data.Stored.Slot"), each a span of the lead's session. Every
+slot starts at once, waiting on none.
 
 A reviewer moves Planned, Running, then Done or Failed, read off its
 workers alone: no status is recorded. Its workers move by their spans, each
@@ -9,34 +12,31 @@ span a worker ('sent'), or by the lead's record when a hook missed one
 completed it, it is then settled. Failed once it took its cap of workers in
 all, none running and none completed: it settles as dropped ('unsettled').
 
-The kernel's rule plants the locked reviewers, one per lane on each shard,
-or on each pair of shards for a paired lane ("Facts.Review.Logic.Seed.Reach"),
-and the lead's requirement groups one reviewer each, on seams or the only
-shard. A locked reviewer is never dropped. A regroup drops the live group
+The kernel's rule ('Facts.Review.Logic.Decide.planting') plants the locked
+reviewers, one per lane on each shard, or on each pair of shards for a paired
+lane ('Facts.Review.Logic.Seed.Reach'), and the lead's requirement groups one
+reviewer each, on seams or the only shard. A locked reviewer is never dropped. A regroup drops the live group
 reviewers and plants one per new group, numbered past every group the plan
 ever had, so no id comes back.
 -}
 module Facts.Review.Logic.Evolve (
-    ReviewerWork,
+    evolve,
+    EvolveRefusal (..),
+    reviewerReported,
+    rejection,
+    slotEdited,
+    groupEdited,
     kind,
     roleOf,
-    Refusal (..),
+    ReviewerRefusal (..),
     planted,
-    PastCap (..),
-    SlotEdit (..),
-    pastCap,
-    shardsFit,
-    unplanned,
     dropped,
-    planting,
-    skippingTests,
     liveSlots,
     Duty (..),
     duties,
     briefPrefix,
     briefSlot,
     sent,
-    spent,
     spanned,
     continued,
     continues,
@@ -53,16 +53,22 @@ module Facts.Review.Logic.Evolve (
     Lifecycle (..),
     lifecycle,
     reviewerLine,
+
+    -- * For task owners: import these from their home, then drop them here
+    PastCap (..),
+    SlotEdit (..),
+    GroupEdit (..),
+    ReviewerWork,
+    skippingTests,
+    Refusal,
+    pattern Planned,
 ) where
 
 import Control.Monad ((<=<))
-import Data.Bifunctor (first)
-import Data.Either (fromRight, rights)
-import Data.Foldable (find, toList)
-import Data.List (genericLength, sortOn)
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromMaybe, isNothing, listToMaybe)
+import Data.Bifunctor (bimap, first)
+import Data.Either (fromRight)
+import Data.List (sortOn)
+import Data.Maybe (isNothing, listToMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -81,58 +87,146 @@ import Engine.Plan.Work (
     Respawns (..),
     Settling (..),
     SpanRefusal (SpanGraph),
-    Work (breakdown),
  )
 import Engine.Plan.Work qualified as Work
+import Engine.Run.Stored.Concern (Concern)
 import Engine.Run.Stored.Principal (ChildTask (..))
-import Engine.Run.Stored.Span (SpanEnding, Told)
+import Engine.Run.Stored.Span (SpanEnding, Told (..))
+import Facts.Review.Data.Derived.ReviewLog (ReviewLog)
+import Facts.Review.Data.Derived.ReviewLog qualified as ReviewLog (
+    ReviewLog (..),
+ )
+import Facts.Review.Data.Derived.Work (
+    GroupEdit (..),
+    PastCap (..),
+    ReviewState (..),
+    ReviewerWork,
+    SlotEdit (..),
+ )
+import Facts.Review.Data.Stored.Event (ReviewEvent (..))
 import Facts.Review.Data.Stored.Reviewer (
     Lane (..),
-    LockedReviewer,
-    Reviewer (..),
     ReviewerId (..),
-    groupRole,
-    laneOf,
-    laneRole,
-    laneText,
     originText,
-    spawnable,
  )
 import Facts.Review.Data.Stored.ReviewerMove (ReviewerMove (..))
-import Facts.Review.Data.Stored.Shard (ShardScope (..))
 import Facts.Review.Data.Stored.Slot (
     Placed (..),
     Slot (..),
     parseSlot,
     placedSlot,
-    readings,
     slotText,
  )
-import Facts.Review.Data.Stored.Slot qualified as Slot
 import Facts.Review.Data.Stored.Source (SourceOrigin (..))
-import Facts.Review.Logic.Log (OrderedShard (..))
+import Facts.Review.Data.Stored.Tier (Tier (..))
+import Facts.Review.Logic.Log qualified as Log
 import Facts.Review.Logic.Roles qualified as Roles
-import Facts.Review.Logic.Seed (Reach (..), Tier (..), shardsPerReviewer)
+import Facts.Review.Logic.Seed (skippingTests)
+import Facts.Review.Logic.Verifiers (groupPlanted, pastCapped)
 import Numeric.Natural (Natural)
-import Shared.Stored.Fuel (Fuel, PerFuel (..), atFuel)
-import Shared.Stored.Id (SpanId, newShardId, seamsShard)
-import Shared.Stored.RequirementId (RequirementId)
-import Shared.Stored.Words (tshow)
+import Shared.Stored.Fuel (Fuel, PerFuel (..))
+import Shared.Stored.Id (SpanId)
+import Shared.Stored.StepArtifact (NonBlank)
 
--- | No status is recorded of a slot: its lifecycle is its workers'.
-type ReviewerWork = Work Slot Placed Void ()
+{- | The review after this event, logged at seq @n@: its log, its reviewers
+and its verifiers. Checks made before an event is logged are
+"Facts.Review.Logic.Decide"'s, so a log they would refuse today replays.
+-}
+evolve ::
+    Fuel ->
+    Natural ->
+    ReviewEvent ->
+    ReviewState ->
+    Either EvolveRefusal ReviewState
+evolve fuel n event state = case event of
+    ReviewerPlanted placed -> inReviewers (planted n placed)
+    ReviewerDropped slot -> inReviewers (dropped slot)
+    ReviewerMoved slot move ->
+        movedOn slot move <$> inReviewers (recorded fuel slot move)
+    ReviewGathered origin source -> inLog (Log.gathered origin source)
+    CausesListed causes -> Right state {log = state.log {ReviewLog.causes}}
+    CauseOwned cause owner -> inLog (Log.causeOwned cause owner)
+    ShardPlanned shard -> inLog (Log.planned shard)
+    ShardDropped shard -> inLog (Log.shardDropped (liveSlots state.reviewers) shard)
+    FileDeferred path reason -> inLog (Log.deferred path reason)
+    FileReviewed reviewer shard path -> inLog (Log.reviewed reviewer shard path)
+    FindingRaised raise finding -> inLog (Log.raisedBy raise finding)
+    FindingTriaged fid decision -> inLog (Log.triaged fid decision)
+    FindingVerified fid verification -> inLog (Log.verified fid verification)
+    -- The kernel alone plants verifiers, as triage is done.
+    VerifierPlanted group findings ->
+        Right state {verifiers = groupPlanted n group findings state.verifiers}
+    VerifiersPastCap findings ->
+        Right state {verifiers = pastCapped findings state.verifiers}
+    ConcernDropped cid reason -> inLog (Log.concernDropped cid reason)
+    RequirementJudged slot rid judgement reason ->
+        inLog (Log.judged slot rid judgement reason)
+  where
+    inLog change =
+        bimap LogRefused (\changed -> state {log = changed}) (change state.log)
+    inReviewers change =
+        bimap WorkRefused (\reviewers -> state {reviewers}) (change state.reviewers)
+
+-- | Why a review's event is refused: by its log, or by its reviewers' work.
+data EvolveRefusal
+    = LogRefused Log.Refusal
+    | WorkRefused ReviewerRefusal
+    deriving stock (Eq, Show)
+
+-- | The review's log once this record moved the slot: a hand-back reports, a send or a stop logs nothing.
+movedOn :: Slot -> ReviewerMove -> ReviewState -> ReviewState
+movedOn slot move state = case move of
+    ReviewerHandedBack told _ -> state {log = reviewerReported slot told state.log}
+    ReviewerSent -> state
+    ReviewerStopped -> state
+
+-- | The slot's attempt ended on this hand-back: its rejection logged, its concern opened.
+reviewerReported :: Slot -> Told -> ReviewLog -> ReviewLog
+reviewerReported slot told =
+    maybe id (Log.concerned slot) (concernOf told)
+        . Log.handedBack slot (rejection told)
+
+-- | Why the kernel rejected a hand-back, if it did.
+rejection :: Told -> Maybe NonBlank
+rejection = \case
+    Rejected why -> Just why
+    Told _ -> Nothing
+    Concerned _ _ -> Nothing
+    Trimmed _ _ -> Nothing
+
+{- | What of a taken hand-back the kernel did not read, if any. An older
+log's trimmed bullets open none: its triage was taken without them.
+-}
+concernOf :: Told -> Maybe Concern
+concernOf = \case
+    Concerned _ concern -> Just concern
+    Told _ -> Nothing
+    Trimmed _ _ -> Nothing
+    Rejected _ -> Nothing
+
+-- | The event that logs an edit of the plan's slots.
+slotEdited :: SlotEdit -> ReviewEvent
+slotEdited = \case
+    PlantSlot placed -> ReviewerPlanted placed
+    DropSlot slot -> ReviewerDropped slot
+
+-- | The event that logs an edit of the verifier groups.
+groupEdited :: GroupEdit -> ReviewEvent
+groupEdited = \case
+    PlantGroup group findings -> VerifierPlanted group findings
+    LeavePastCap findings -> VerifiersPastCap findings
 
 {- | The role a reviewer runs as: a lane's own role, or the requirement
 reviewer for a group. Each is in the kind's worker's family.
 -}
 roleOf :: ReviewerId -> AgentRole
 roleOf = \case
-    LaneId lane -> laneRole lane
-    GroupId _ -> groupRole
+    LaneId lane -> Roles.laneRole lane
+    GroupId _ -> Roles.groupRole
 
 {- | A slot per node, as a span. Its caps by Fuel: live slots per plan
-('pastCap'). At every Fuel: 4 workers in all, the first included, and at
-most 24 workers at once ('sendable').
+('Facts.Review.Logic.Decide.pastCap'). At every Fuel: 4 workers in all, the
+first included, and at most 24 workers at once ('sendable').
 -}
 kind :: Kind AsSpan Slot Placed Void
 kind =
@@ -160,151 +254,28 @@ kind =
         }
 
 -- | Why a reviewer's event is refused.
-data Refusal
+data ReviewerRefusal
     = -- | A locked reviewer's slot: the kernel's rule seeded it, so it is never dropped.
       KeptLocked Slot
     | SpanRefused (SpanRefusal Slot)
     deriving stock (Eq, Show)
 
 {- | A slot planted at seq @n@ joins the plan, last: refused under an id the
-plan has or had. No cap refuses it here:
-'pastCap' is checked as the plants are recorded, so a log planted past
-today's cap still replays.
+plan has or had. No cap refuses it here: 'Facts.Review.Logic.Decide.pastCap'
+is checked as the plants are recorded, so a log planted past today's cap
+still replays.
 -}
-planted :: Natural -> Placed -> ReviewerWork -> Either Refusal ReviewerWork
+planted ::
+    Natural -> Placed -> ReviewerWork -> Either ReviewerRefusal ReviewerWork
 planted n placed = first (SpanRefused . SpanGraph) . Work.edit kind (Add n placed)
-
--- | An edit of the plan's slots, which the run logs as an event.
-data SlotEdit = PlantSlot Placed | DropSlot Slot
-    deriving stock (Eq, Show)
-
--- | A plan of this many live slots, past its cap at the run's Fuel.
-data PastCap = PastCap {slots :: Natural, cap :: Natural}
-    deriving stock (Eq, Show)
-
-{- | The plan these reviewers' events leave, past the cap of live slots at
-this Fuel: checked as they are recorded, never in the fold.
--}
-pastCap :: Fuel -> [SlotEdit] -> ReviewerWork -> Maybe PastCap
-pastCap fuel edits work = case compare slots (toInteger cap) of
-    GT -> Just (PastCap (fromInteger slots) cap)
-    EQ -> Nothing
-    LT -> Nothing
-  where
-    cap = atFuel fuel kind.runsAs.perPlan
-    slots =
-        genericLength (Work.nodesOf kind work)
-            + genericLength [() | PlantSlot _ <- edits]
-            - genericLength [() | DropSlot _ <- edits]
-
-{- | The most shards a fresh plan of these locked lanes and groups may have
-within the cap at this Fuel, as 'planting' plants it, paired lanes on two
-shards a slot: one shard alone, or named shards and 'seamsShard'. None
-when even one shard is past the cap.
--}
-shardsFit :: Fuel -> [LockedReviewer] -> [NonEmpty RequirementId] -> Natural
-shardsFit fuel locked groups =
-    genericLength (takeWhile fits [1 .. 2 * atFuel fuel kind.runsAs.perPlan])
-  where
-    -- A paired lane's slot reads two shards, so past twice the cap no plan fits.
-    fits count =
-        isNothing
-            (pastCap fuel (planting (freshPlan count) locked groups Work.empty) Work.empty)
-    freshPlan count =
-        fmap
-            (\shard -> OrderedShard (Slot.Planned shard) Whole)
-            (NonEmpty.prependList (rights (map named [1 .. count - 1])) (seamsShard :| []))
-    -- "s1", "s2": one word each, so every one is a shard id.
-    named n = newShardId ("s" <> tshow (n :: Natural))
-
-{- | A worker's record naming this slot, refused when the plan holds
-reviewers but not this slot: checked as it is recorded, since the fold
-skips it ('sent'). A run with no reviewer planted refuses none: a
-review-lead working as another run's worker spawns reviewers its run never
-planted.
--}
-unplanned :: Slot -> ReviewerWork -> Maybe Refusal
-unplanned slot work = case (work.breakdown, Work.lookupNode kind work slot) of
-    (Just _, Nothing) -> Just (SpanRefused (SpanGraph (Work.Unknown slot)))
-    (Just _, Just _) -> Nothing
-    (Nothing, _) -> Nothing
 
 {- | A group's reviewer's slot leaves the plan, its id never used again:
 refused for a locked reviewer's slot, or while its worker runs unstopped.
 -}
-dropped :: Slot -> ReviewerWork -> Either Refusal ReviewerWork
+dropped :: Slot -> ReviewerWork -> Either ReviewerRefusal ReviewerWork
 dropped slot work = case slot.reviewer of
     LaneId _ -> Left (KeptLocked slot)
     GroupId _ -> first SpanRefused (Work.dropSpan kind slot work)
-
-{- | The events that plant a review's plan, its shards in order each with
-its scope ("Facts.Review.Logic.Log.shardOrder"): each live group reviewer
-dropped, then on each shard in order a reviewer for each locked lane it
-lacks there whose slots start on it ('readings') and that 'plants' on its
-scope, and, on 'seamsShard', else on the only shard, one per group,
-numbered past every group the plan ever had, so no id comes back. The
-locked slots planted stay.
--}
-planting ::
-    NonEmpty OrderedShard ->
-    [LockedReviewer] ->
-    [NonEmpty RequirementId] ->
-    ReviewerWork ->
-    [SlotEdit]
-planting shards locked groups work =
-    [DropSlot slot | slot@Slot {reviewer = GroupId _} <- live]
-        <> [PlantSlot (Placed reviewer shard) | (shard, reviewer) <- new]
-  where
-    live = liveSlots work
-    kept = [slot | slot@Slot {reviewer = LaneId _} <- live]
-    order = [shard.ref | shard <- toList shards]
-    newOn shard scope =
-        [ Locked reviewer
-        | reviewer <- locked
-        , let lane = laneOf reviewer
-              reach = shardsPerReviewer lane
-        , plants scope reach
-        , shard `elem` map NonEmpty.head (readings reach order)
-        , Slot (LaneId lane) shard `notElem` kept
-        ]
-            <> [ Grouped n group
-               | shard == groupsOn
-               , (n, group) <- zip [next ..] groups
-               ]
-    -- A plan of two or more shards holds seams ("Facts.Review.Logic.Log.planHolds").
-    groupsOn =
-        fromMaybe (NonEmpty.head shards).ref (find (== Slot.Planned seamsShard) order)
-    new =
-        [ (shard.ref, reviewer)
-        | shard <- toList shards
-        , reviewer <- newOn shard.ref shard.shardScope
-        ]
-    next =
-        1
-            + maximum
-                (0 : [n | Slot {reviewer = GroupId n} <- live <> Set.toList work.dropped])
-
-{- | Whether a lane of this reach starts slots on a shard of this scope: a
-single lane ('skippingTests') skips a tests-only shard, a paired one reads
-it beside its neighbour.
--}
-plants :: ShardScope -> Reach -> Bool
-plants scope reach = case (scope, reach) of
-    (Whole, Single) -> True
-    (Whole, Paired) -> True
-    (TestsOnly, Single) -> False
-    (TestsOnly, Paired) -> True
-
--- | The lanes a tests-only shard has no reviewer of ('plants'), as help and advice name them.
-skippingTests :: Text
-skippingTests =
-    Text.intercalate
-        ", "
-        [ laneText lane
-        | lane <- [minBound .. maxBound]
-        , spawnable lane
-        , not (plants TestsOnly (shardsPerReviewer lane))
-        ]
 
 -- | The plan's slots no drop took, in its order, done ones too.
 liveSlots :: ReviewerWork -> [Slot]
@@ -362,11 +333,12 @@ a respawn while another runs too, refused once the slot took its cap of
 workers. A brief naming no slot of the plan moves none: a review-lead
 working as another run's worker spawns reviewers the run never planted, and
 an older log may hold such a span. The record of one is refused instead
-('unplanned'). A span after the lead's record of the same spawn counts as
-a second worker: the lead records one only when its hook missed it
-('moved').
+('Facts.Review.Logic.Decide.unplanned'). A span after the lead's record of
+the same spawn counts as a second worker: the lead records one only when its
+hook missed it ('moved').
 -}
-sent :: Fuel -> Slot -> SpanId -> ReviewerWork -> Either Refusal ReviewerWork
+sent ::
+    Fuel -> Slot -> SpanId -> ReviewerWork -> Either ReviewerRefusal ReviewerWork
 sent fuel reviewer span' work = case Work.lookupNode kind work reviewer of
     Just _ ->
         first
@@ -380,14 +352,6 @@ sent fuel reviewer span' work = case Work.lookupNode kind work reviewer of
                 work
             )
     Nothing -> Right work
-
--- | Why the slot takes no further worker, as 'sent' refuses one before its span is logged.
-spent :: Fuel -> Slot -> ReviewerWork -> Maybe Refusal
-spent fuel reviewer work = case Work.lookupNode kind work reviewer of
-    Just _ ->
-        either (Just . SpanRefused) (const Nothing) $
-            Work.admits kind fuel reviewer (Work.versionOf work reviewer) work
-    Nothing -> Nothing
 
 {- | A span on the slot as the fold takes it: 'sent', but a span 'sent'
 refuses moves no reviewer. The hook refuses such a spawn as it starts, so
@@ -413,7 +377,11 @@ the plan no longer holds moves none, nor one no worker of runs: the lead
 recorded its hand-back first.
 -}
 ended ::
-    Slot -> SpanId -> SpanEnding -> ReviewerWork -> Either Refusal ReviewerWork
+    Slot ->
+    SpanId ->
+    SpanEnding ->
+    ReviewerWork ->
+    Either ReviewerRefusal ReviewerWork
 ended reviewer span' ending work = case ( Work.lookupNode kind work reviewer
                                         , Work.spanning work reviewer
                                         , continues work reviewer span'
@@ -471,7 +439,7 @@ moved ::
     Slot ->
     ReviewerMove ->
     ReviewerWork ->
-    Either Refusal ReviewerWork
+    Either ReviewerRefusal ReviewerWork
 moved fuel reviewer move work =
     first SpanRefused $ case move of
         ReviewerSent -> Work.sent kind fuel reviewer version work
@@ -493,7 +461,7 @@ recorded ::
     Slot ->
     ReviewerMove ->
     ReviewerWork ->
-    Either Refusal ReviewerWork
+    Either ReviewerRefusal ReviewerWork
 recorded fuel reviewer move work = case (move, moved fuel reviewer move work) of
     (ReviewerSent, Left (SpanRefused (Work.OutOfAttempts _ _))) -> Right work
     (ReviewerSent, Left (SpanRefused (Work.VersionDone _ _)))
@@ -552,7 +520,7 @@ closedAt fuel work slot = Work.closed kind fuel work slot (Work.versionOf work s
 -- | Where a reviewer stands, in order.
 data Lifecycle
     = -- | No worker of its live version runs or completed it.
-      Planned
+      PlannedSlot
     | -- | A worker of it runs.
       Running
     | -- | A worker completed its live version.
@@ -570,7 +538,7 @@ lifecycle fuel work reviewer =
         (True, _, _) -> Done
         (False, True, _) -> Running
         (False, False, True) -> Failed
-        (False, False, False) -> Planned
+        (False, False, False) -> PlannedSlot
 
 -- | A slot as @state show@ and @state tasks@ list it: @blockers\@api (locked, deep): planned@.
 reviewerLine :: Fuel -> ReviewerWork -> Placed -> Text
@@ -583,7 +551,14 @@ reviewerLine fuel work placed =
 
 lifecycleText :: Lifecycle -> Text
 lifecycleText = \case
-    Planned -> "planned"
+    PlannedSlot -> "planned"
     Running -> "running"
     Done -> "done"
     Failed -> "failed"
+
+-- The old names below serve the callers that import this module, not the "Facts.Review.Api".
+
+type Refusal = ReviewerRefusal
+
+pattern Planned :: Lifecycle
+pattern Planned = PlannedSlot

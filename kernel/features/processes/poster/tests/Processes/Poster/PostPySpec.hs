@@ -25,8 +25,8 @@ import Data.ByteString qualified as ByteString
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Facts.Review.Api (PostPlan (..), decodePostPlan, partMarkers)
 import Facts.Review.Data.Stored.Finding (Marker, renderMarker)
-import Facts.Review.Logic.Post (PostPlan (..), decodePostPlan, partMarkers)
 import Processes.Poster.Logic.Ledger (Observed (..), capPlan)
 import Processes.Poster.Testlib.Fixtures (deadline, midnight, number, repo)
 import Processes.Poster.Workflows.GitHub (request, reviewsPath)

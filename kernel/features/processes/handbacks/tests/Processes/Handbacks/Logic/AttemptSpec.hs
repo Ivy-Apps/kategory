@@ -62,6 +62,7 @@ import Facts.Review.Api (
     Stated (..),
     VerdictBlock (..),
     Verification (..),
+    VerifyRefusal (..),
     atLine,
     foundVerdict,
     renderBlockError,
@@ -75,7 +76,6 @@ import Facts.Review.Logic.Handback (
     Section (..),
     VerdictRead (..),
  )
-import Facts.Review.Logic.Verification (VerifyRefusal (..))
 import Facts.Review.Testlib.Fixtures (
     blockerNoReach,
     blockerNoReachImproved,

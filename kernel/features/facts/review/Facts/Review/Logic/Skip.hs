@@ -2,12 +2,8 @@
 it, or the lead deferred it.
 -}
 module Facts.Review.Logic.Skip (
+    -- * For task owners: import these from their home, then drop them here
     Skip (..),
 ) where
 
-import Facts.Review.Data.Stored.Source (Filter (..))
-import Shared.Stored.StepArtifact (NonBlank)
-
--- | Why a file is out of the plan: a filter marked it, or the lead deferred it for a reason.
-data Skip = Filtered Filter | Deferred NonBlank
-    deriving stock (Eq, Show)
+import Facts.Review.Data.Derived.ReviewView (Skip (..))

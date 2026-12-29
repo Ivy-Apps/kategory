@@ -349,12 +349,20 @@ library facts-gaps
   hs-source-dirs:  features/facts/gaps
   exposed-modules:
     Facts.Gaps.Api
+    Facts.Gaps.Data.Derived.Cluster
+    Facts.Gaps.Data.Derived.Draft
+    Facts.Gaps.Data.Derived.Report
+    Facts.Gaps.Data.Derived.State
     Facts.Gaps.Data.Stored.Codec
     Facts.Gaps.Data.Stored.Event
     Facts.Gaps.Data.Stored.Gap
     Facts.Gaps.Logic.Cluster
+    Facts.Gaps.Logic.Decide
+    Facts.Gaps.Logic.Evolve
+    Facts.Gaps.Logic.Line
     Facts.Gaps.Logic.Report
     Facts.Gaps.Logic.Similar
+    Facts.Gaps.Logic.Status
     Facts.Gaps.View.Report
     Facts.Gaps.View.Table
 
@@ -370,10 +378,13 @@ library facts-notes
   hs-source-dirs:  features/facts/notes
   exposed-modules:
     Facts.Notes.Api
+    Facts.Notes.Data.Derived.State
     Facts.Notes.Data.Stored.Codec
     Facts.Notes.Data.Stored.Event
     Facts.Notes.Data.Stored.Instruction
     Facts.Notes.Data.Stored.Stopgap
+    Facts.Notes.Logic.Decide
+    Facts.Notes.Logic.Evolve
 
   build-depends:
     , aeson
@@ -403,12 +414,21 @@ library facts-questions
   exposed-modules:
     Facts.Questions.Api
     Facts.Questions.Data.Derived.Pending
+    Facts.Questions.Data.Derived.Routing
+    Facts.Questions.Data.Derived.Ruling
+    Facts.Questions.Data.Derived.State
     Facts.Questions.Data.Stored.Asking
     Facts.Questions.Data.Stored.Codec
     Facts.Questions.Data.Stored.Decider
     Facts.Questions.Data.Stored.Event
     Facts.Questions.Data.Stored.Need
     Facts.Questions.Data.Stored.Question
+    Facts.Questions.Logic.Authority
+    Facts.Questions.Logic.Decide
+    Facts.Questions.Logic.Evolve
+    Facts.Questions.Logic.Route
+    Facts.Questions.Logic.Triage
+    Facts.Questions.View.Lines
     Facts.Questions.View.Proof
     Facts.Questions.View.Table
 
@@ -424,9 +444,16 @@ library facts-requirements
   hs-source-dirs:  features/facts/requirements
   exposed-modules:
     Facts.Requirements.Api
+    Facts.Requirements.Data.Derived.Judged
+    Facts.Requirements.Data.Derived.State
     Facts.Requirements.Data.Stored.Codec
     Facts.Requirements.Data.Stored.Event
     Facts.Requirements.Data.Stored.Requirement
+    Facts.Requirements.Logic.Decide
+    Facts.Requirements.Logic.Evolve
+    Facts.Requirements.Logic.Grouping
+    Facts.Requirements.Logic.Judge
+    Facts.Requirements.View.Lines
 
   build-depends:
     , aeson
@@ -439,6 +466,11 @@ library facts-review
   hs-source-dirs:  features/facts/review
   exposed-modules:
     Facts.Review.Api
+    Facts.Review.Data.Derived.PostPlan
+    Facts.Review.Data.Derived.ReviewLog
+    Facts.Review.Data.Derived.ReviewView
+    Facts.Review.Data.Derived.Verification
+    Facts.Review.Data.Derived.Work
     Facts.Review.Data.Stored.BodyKind
     Facts.Review.Data.Stored.Cause
     Facts.Review.Data.Stored.Codec
@@ -454,6 +486,7 @@ library facts-review
     Facts.Review.Data.Stored.Source
     Facts.Review.Data.Stored.Step.Review
     Facts.Review.Data.Stored.Step.ReviewRun
+    Facts.Review.Data.Stored.Tier
     Facts.Review.Data.Stored.Verification
     Facts.Review.Effects.Ctx
     Facts.Review.Effects.Impl.Ctx
@@ -461,13 +494,16 @@ library facts-review
     Facts.Review.Logic.Cause
     Facts.Review.Logic.Clamp
     Facts.Review.Logic.Conversation
+    Facts.Review.Logic.Decide
     Facts.Review.Logic.DiffLines
     Facts.Review.Logic.Evolve
     Facts.Review.Logic.Fence
+    Facts.Review.Logic.Fingerprint
     Facts.Review.Logic.Gather
     Facts.Review.Logic.Handback
     Facts.Review.Logic.Log
     Facts.Review.Logic.Noise
+    Facts.Review.Logic.Place
     Facts.Review.Logic.Post
     Facts.Review.Logic.Roles
     Facts.Review.Logic.Seed
@@ -475,7 +511,9 @@ library facts-review
     Facts.Review.Logic.TestCode
     Facts.Review.Logic.Verification
     Facts.Review.Logic.Verifiers
+    Facts.Review.View.Github
     Facts.Review.View.Packet
+    Facts.Review.View.PostPlan
     Facts.Review.View.Render
     Facts.Review.View.Table
 
@@ -1084,19 +1122,27 @@ library app-testlib
 library facts-gaps-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/gaps/testlib
-  exposed-modules: Facts.Gaps.Testlib.GapGen
+  exposed-modules:
+    Facts.Gaps.Testlib.GapGen
+    Facts.Gaps.Testlib.GapsGen
+
   build-depends:
     , hedgehog
     , kategory:engine
     , kategory:facts-gaps
+    , kategory:shared
     , kategory:shared-testlib
     , text
 
 library facts-notes-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/notes/testlib
-  exposed-modules: Facts.Notes.Testlib.StopgapGen
+  exposed-modules:
+    Facts.Notes.Testlib.NotesGen
+    Facts.Notes.Testlib.StopgapGen
+
   build-depends:
+    , containers
     , hedgehog
     , kategory:facts-notes
     , kategory:shared-testlib
@@ -1105,7 +1151,10 @@ library facts-notes-testlib
 library facts-questions-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/questions/testlib
-  exposed-modules: Facts.Questions.Testlib.QuestionGen
+  exposed-modules:
+    Facts.Questions.Testlib.QuestionGen
+    Facts.Questions.Testlib.QuestionsGen
+
   build-depends:
     , containers
     , hedgehog
@@ -1117,11 +1166,16 @@ library facts-questions-testlib
 library facts-requirements-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/facts/requirements/testlib
-  exposed-modules: Facts.Requirements.Testlib.RequirementGen
+  exposed-modules:
+    Facts.Requirements.Testlib.Edits
+    Facts.Requirements.Testlib.RequirementGen
+
   build-depends:
     , hedgehog
     , kategory:facts-requirements
+    , kategory:shared
     , kategory:shared-testlib
+    , text
 
 library facts-review-testlib
   import:          shared-properties, test-code
@@ -1132,6 +1186,8 @@ library facts-review-testlib
     Facts.Review.Testlib.Doubles.Ctx
     Facts.Review.Testlib.FindingGen
     Facts.Review.Testlib.Fixtures
+    Facts.Review.Testlib.Planted
+    Facts.Review.Testlib.PostPlanGen
     Facts.Review.Testlib.ReviewerGen
     Facts.Review.Testlib.ShardGen
     Facts.Review.Testlib.SourceGen
@@ -1140,6 +1196,7 @@ library facts-review-testlib
     , containers
     , effectful
     , hedgehog
+    , kategory:engine
     , kategory:facts-review
     , kategory:shared
     , kategory:shared-testlib
@@ -1618,8 +1675,12 @@ library facts-gaps-tests
   other-modules:
     Facts.Gaps.Data.Stored.GapSpec
     Facts.Gaps.Logic.ClusterSpec
+    Facts.Gaps.Logic.DecideSpec
+    Facts.Gaps.Logic.EvolveSpec
+    Facts.Gaps.Logic.LineSpec
     Facts.Gaps.Logic.ReportSpec
     Facts.Gaps.Logic.SimilarSpec
+    Facts.Gaps.Logic.StatusSpec
     Facts.Gaps.View.ReportSpec
     Facts.Gaps.View.TableSpec
 
@@ -1645,7 +1706,11 @@ library facts-notes-tests
   hs-source-dirs:     features/facts/notes/tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsNotesSpecs
-  other-modules:      Facts.Notes.Data.Stored.StopgapSpec
+  other-modules:
+    Facts.Notes.Data.Stored.StopgapSpec
+    Facts.Notes.Logic.DecideSpec
+    Facts.Notes.Logic.EvolveSpec
+
   build-depends:
     , containers
     , hedgehog
@@ -1678,6 +1743,12 @@ library facts-questions-tests
   exposed-modules:    FactsQuestionsSpecs
   other-modules:
     Facts.Questions.Data.Stored.QuestionSpec
+    Facts.Questions.Logic.AuthoritySpec
+    Facts.Questions.Logic.DecideSpec
+    Facts.Questions.Logic.EvolveSpec
+    Facts.Questions.Logic.RouteSpec
+    Facts.Questions.Logic.TriageSpec
+    Facts.Questions.View.LinesSpec
     Facts.Questions.View.TableSpec
 
   build-depends:
@@ -1698,21 +1769,23 @@ library facts-requirements-tests
   hs-source-dirs:     features/facts/requirements/tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsRequirementsSpecs
-  other-modules:      Facts.Requirements.Data.Stored.RequirementSpec
+  other-modules:
+    Facts.Requirements.Data.Derived.StateSpec
+    Facts.Requirements.Logic.DecideSpec
+    Facts.Requirements.Logic.EvolveSpec
+    Facts.Requirements.Logic.GroupingSpec
+    Facts.Requirements.Logic.JudgeSpec
+    Facts.Requirements.View.LinesSpec
+
   build-depends:
     , containers
     , hedgehog
     , hspec
     , hspec-hedgehog
-    , kategory:engine
     , kategory:facts-requirements
     , kategory:facts-requirements-testlib
-    , kategory:facts-workgraph-testlib
-    , kategory:run
-    , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
-    , text
 
 library facts-review-tests
   import:             shared-properties, test-code
@@ -1720,6 +1793,7 @@ library facts-review-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    FactsReviewSpecs
   other-modules:
+    Facts.Review.Data.Derived.PostPlanSpec
     Facts.Review.Data.Stored.BodyKindSpec
     Facts.Review.Data.Stored.FindingSpec
     Facts.Review.Data.Stored.ReviewerSpec
@@ -1728,19 +1802,24 @@ library facts-review-tests
     Facts.Review.Logic.CauseSpec
     Facts.Review.Logic.ClampSpec
     Facts.Review.Logic.ConversationSpec
+    Facts.Review.Logic.DecideSpec
     Facts.Review.Logic.DiffLinesSpec
     Facts.Review.Logic.EvolveSpec
+    Facts.Review.Logic.FingerprintSpec
     Facts.Review.Logic.GatherSpec
     Facts.Review.Logic.HandbackSpec
     Facts.Review.Logic.LogSpec
     Facts.Review.Logic.NoiseSpec
+    Facts.Review.Logic.PlaceSpec
     Facts.Review.Logic.PostSpec
     Facts.Review.Logic.RescoreSpec
     Facts.Review.Logic.SeedSpec
     Facts.Review.Logic.TestCodeSpec
     Facts.Review.Logic.VerificationSpec
     Facts.Review.Logic.VerifiersSpec
+    Facts.Review.View.GithubSpec
     Facts.Review.View.PacketSpec
+    Facts.Review.View.PostPlanSpec
     Facts.Review.View.RenderSpec
 
   build-depends:
@@ -1754,8 +1833,6 @@ library facts-review-tests
     , kategory:engine
     , kategory:facts-review
     , kategory:facts-review-testlib
-    , kategory:run
-    , kategory:run-testlib
     , kategory:shared
     , kategory:shared-testlib
     , kategory:testlib
