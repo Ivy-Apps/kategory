@@ -7,7 +7,6 @@ module Processes.Handover.View.Load (
 import Data.Text (Text)
 import Numeric.Natural (Natural)
 import Processes.Handover.Data.Derived.Packet (ItemRef (..), Span (..))
-import Shared.Show (storedLoad)
 import Shared.Stored.Artifact (
     FileArtifact (..),
     FileRef (..),
@@ -15,7 +14,7 @@ import Shared.Stored.Artifact (
     snapshotted,
     uriText,
  )
-import Shared.Stored.Id (EventRef (..), RunId, SpanId (..))
+import Shared.Stored.Id (EventRef (..), RunId, SpanId (..), storedLoad)
 import Shared.Stored.StepArtifact (pathWord)
 
 {- | The command that loads an item: a file whose bytes the run never stored

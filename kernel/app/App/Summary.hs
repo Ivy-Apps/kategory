@@ -43,7 +43,6 @@ import Shared.Show (
     controlsEscaped,
     onOneLine,
     prefixWithin,
-    storedLoad,
     utf8Bytes,
  )
 import Shared.Stored.Artifact (
@@ -55,7 +54,13 @@ import Shared.Stored.Artifact (
     pathText,
  )
 import Shared.Stored.FlowName (flowText)
-import Shared.Stored.Id (EventRef (..), RunId, SpanId (..), runIdText)
+import Shared.Stored.Id (
+    EventRef (..),
+    RunId,
+    SpanId (..),
+    runIdText,
+    storedLoad,
+ )
 import Shared.Stored.QId (qidText)
 import Shared.Stored.StepArtifact (nonBlankText, repoText, runFlowName)
 import Shared.Stored.Text (oneLineText)

@@ -32,7 +32,6 @@ import Shared.Arguments (
  )
 import Shared.Console (Exit (..), Failure (..), refused)
 import Shared.FixLine (commented)
-import Shared.Show (storedLoad)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -47,7 +46,7 @@ import Shared.Stored.Artifact (
     urlKindText,
  )
 import Shared.Stored.Fuel (choices, parseByName)
-import Shared.Stored.Id (SpanId (..), parseEventRef)
+import Shared.Stored.Id (SpanId (..), parseEventRef, storedLoad)
 import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.StepArtifact (quotedWord)
 import Shared.Stored.Tier (Tier, tierChoice, tierMeaning, tierText)

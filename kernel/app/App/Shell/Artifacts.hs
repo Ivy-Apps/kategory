@@ -53,7 +53,6 @@ import Run.State qualified as State
 import Shared.Console (Exit (..), Failure (..))
 import Shared.Effects.FileSystem (RoFileSystem)
 import Shared.Effects.FileSystem qualified as FileSystem
-import Shared.Show (storedLoad)
 import Shared.Stored.Artifact (
     AbsPath,
     Artifact (..),
@@ -69,7 +68,7 @@ import Shared.Stored.Artifact (
     register,
     resnapshot,
  )
-import Shared.Stored.Id (EventRef (..), SpanId (..), runIdText)
+import Shared.Stored.Id (EventRef (..), SpanId (..), runIdText, storedLoad)
 import Shared.Stored.RunLabel (RunLabel)
 import Shared.Stored.Tier (Tier (..), tierChoice)
 import Shared.Stored.Words (tshow)

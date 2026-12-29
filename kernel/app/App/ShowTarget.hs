@@ -20,9 +20,8 @@ import Processes.Handover.Api (
  )
 import Shared.Arguments (runId)
 import Shared.Console (Failure, refused)
-import Shared.Show (storedLoad)
 import Shared.Stored.Fuel (choices, parseByNameAnyCase)
-import Shared.Stored.Id (EventRef (..), RunId, parseEventRef)
+import Shared.Stored.Id (EventRef (..), RunId, parseEventRef, storedLoad)
 import Shared.Stored.Words (tshow)
 
 -- | A summary is one page, so it takes no cursor.

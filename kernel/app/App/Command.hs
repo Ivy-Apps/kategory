@@ -310,7 +310,7 @@ import Shared.FixLine (
     slot,
     slotName,
  )
-import Shared.Show (sqlLoad, sqlText, storedLoad)
+import Shared.Show (sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     AbsPath,
     absPathText,
@@ -338,6 +338,7 @@ import Shared.Stored.Id (
     eventRefText,
     runIdText,
     sliceIdText,
+    storedLoad,
  )
 import Shared.Stored.QId (QId, parseQId, qidText)
 import Shared.Stored.Reply (Reply (..))

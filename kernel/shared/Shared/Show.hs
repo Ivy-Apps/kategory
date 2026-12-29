@@ -11,7 +11,6 @@ module Shared.Show (
     jsonText,
     quoted,
     sqlLoad,
-    storedLoad,
     sqlText,
 ) where
 
@@ -27,7 +26,6 @@ import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Data.Time (NominalDiffTime)
 import Numeric (showHex)
 import Numeric.Natural (Natural)
-import Shared.Stored.Id (EventRef, eventRefText)
 import Shared.Stored.Words (breaksLine, hexText, tshow)
 
 -- | A count and its noun, singular for one: @counted 2 "file" "files"@ is @2 files@.
@@ -127,7 +125,3 @@ sqlLoad query = "state sql \"" <> Text.concatMap escape query <> "\""
 -- | A SQL string literal: single quotes, one doubled inside.
 sqlText :: Text -> Text
 sqlText raw = "'" <> Text.replace "'" "''" raw <> "'"
-
--- | The command that prints a stored line or file in full: the one place that spells it.
-storedLoad :: EventRef -> Text
-storedLoad ref = "state show " <> eventRefText ref

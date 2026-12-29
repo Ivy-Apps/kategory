@@ -30,6 +30,7 @@ module Shared.Stored.Id (
     parseSeq,
     EventRef (..),
     eventRefText,
+    storedLoad,
     parseEventRef,
     EventId (..),
     eventIdText,
@@ -216,6 +217,10 @@ data EventRef = EventRef {run :: RunId, seq :: Natural}
 
 eventRefText :: EventRef -> Text
 eventRefText ref = numberedText ref.run ref.seq
+
+-- | The command that prints a stored line or file in full: the one place that spells it.
+storedLoad :: EventRef -> Text
+storedLoad ref = "state show " <> eventRefText ref
 
 parseEventRef :: Text -> Maybe EventRef
 parseEventRef = fmap (uncurry EventRef) . parseNumbered

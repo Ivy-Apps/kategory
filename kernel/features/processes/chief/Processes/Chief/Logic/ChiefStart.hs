@@ -90,7 +90,6 @@ import Run.Place (claudeWorktreeIn)
 import Run.State (RunState (..), standingOf)
 import Run.State qualified as State
 import Shared.Github.GraphQl (GraphQl (..), Variable (..), repoVariables)
-import Shared.Show (storedLoad)
 import Shared.Stored.Artifact (AbsPath)
 import Shared.Stored.FlowName (LedFlow (..), fixedFuel, ledFlow)
 import Shared.Stored.Fuel (Fuel, fuelName)
@@ -98,6 +97,7 @@ import Shared.Stored.Id (
     EventRef,
     RunId,
     SessionId (..),
+    storedLoad,
  )
 import Shared.Stored.StepArtifact (
     Branch (..),
