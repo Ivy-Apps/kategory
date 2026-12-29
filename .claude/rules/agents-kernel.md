@@ -9,14 +9,17 @@ paths:
 important: make breaking changes confidently when they lead to a better
 long-term design.**
 
-- Event logs replay forever. Each event carries its own `schema_version`. A
-  new optional key is no bump. A removed, renamed or re-typed key bumps the
-  type's version and adds one total upcaster. A renamed type adds an alias.
+- Every version of an event is read until the owner drops it. Each event
+  carries its own `schema_version`. A new optional key is no bump. A removed,
+  renamed or re-typed key bumps the type's version and adds one total
+  upcaster. A renamed type adds an alias.
   Only a type that never reached main and has no row in a real store may
   change its v1 in place.
-  A line the binary cannot read decodes to `Unknown`: dump, reports and SQL
-  still read it, while append and resume refuse. Never edit or delete a
-  stored event: a void is a new event.
+  Only the owner drops a version: `Dropped <reason>` replaces its upcaster
+  for good, and its samples and those below it go (ADR 0023).
+  A line the binary cannot read, a dropped one included, decodes to
+  `Unknown`: dump, reports and SQL still read it, while append and resume
+  refuse. Never edit or delete a stored event: a void is a new event.
 - Prefer general, category-theory-aligned designs (sums, cases, Elgot
   iteration and their laws) over special-case building blocks. The model,
   the flow core and its effects are ADRs 0018 and 0020, the event store

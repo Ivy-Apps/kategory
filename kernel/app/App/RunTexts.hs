@@ -14,6 +14,7 @@ module App.RunTexts (
 ) where
 
 import Data.Containers.ListUtils (nubOrd)
+import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.Int (Int64)
 import Data.List (unsnoc)
@@ -141,7 +142,7 @@ sortTypes upcasts raw = SortedTypes {unknown, texts = Set.filter holdsText reada
     isRetired = (`Set.member` upcasts.retired) . today
     isReadable stored =
         isJust (decoderOf (today stored))
-            && isJust (upcastFrom upcasts (today stored) (snd stored) mempty)
+            && isRight (upcastFrom upcasts (today stored) (snd stored) mempty)
     holdsText = (`Set.member` textTypes) . snd . unqualify . today
 
 {- | The types 'runTexts' reads, a step's by its name inside its scopes, and

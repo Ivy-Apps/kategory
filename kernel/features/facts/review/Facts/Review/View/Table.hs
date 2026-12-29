@@ -25,6 +25,11 @@ import Engine.Store.Table (
     nullable,
     strictTable,
  )
+import Facts.Review.Data.Derived.ReviewLog (
+    Logged (..),
+    ReviewLog (..),
+    Triage (..),
+ )
 import Facts.Review.Data.Stored.Finding (
     Decision (..),
     DecisionCase (..),
@@ -50,7 +55,6 @@ import Facts.Review.Data.Stored.Reviewer (
     reviewerIdText,
  )
 import Facts.Review.Data.Stored.Slot (ShardRef, Slot (..), shardRefText)
-import Facts.Review.Logic.Log (Logged (..), ReviewLog (..), Triage (..))
 import Shared.Stored.FilePath (lineNumber, pathText)
 import Shared.Stored.Id (RunId, SpanId (..))
 import Shared.Stored.StepArtifact (nonBlankText)

@@ -41,6 +41,7 @@ import Facts.Questions.Api qualified as Ask
 import Facts.Questions.Data.Stored.Question (Above (..), Kind (..))
 import Facts.Requirements.Api qualified as Requirement
 import Facts.Review.Api (ReviewEvent (ShardPlanned))
+import Facts.Review.Api qualified as Log (TriageRefusal (..))
 import Facts.Review.Data.Stored.Cause qualified as Cause (LaneSlot (..))
 import Facts.Review.Data.Stored.Finding (
     ConcernId,

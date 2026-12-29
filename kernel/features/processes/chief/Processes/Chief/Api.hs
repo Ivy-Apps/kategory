@@ -1,0 +1,571 @@
+{- | The door of chief: what waits for the user, the pull requests, the agents it
+starts, revives and ends, the issues it closes, and the answers it relays.
+
+A name two of its modules share is of one of them here, if others use only that
+one: 'leadOf' and 'Revive' are those of a start, 'Ending' and 'Ended' those of an
+archive, 'Row' is a row of the open list and 'Sessions' are those the inbox reads.
+
+Left out, as others use it from more than one owner. Import these from their module:
+
+* 'Ask' (ChiefAdmin, ChiefStart), 'Refusal' (ChiefAdmin, ChiefArchive,
+  ProvenAnswer), 'Check' (ChiefArchive, Pull), 'Outcome' (DeadRuns, Pull) and
+  'Verdict' (ChiefMerge, Pull)
+* types that share a constructor: 'Mergeable' and 'Mergeability', 'Pulls' and
+  'SplitFault', 'PrState' and 'PrClaim', 'Unusable' and 'Member'
+* 'help' and 'row' of the views
+
+The effects and the workflows are left out too, as a door is pure, and the
+saved types, which have their own library.
+-}
+module Processes.Chief.Api (
+    -- * Live sessions
+    Listing (..),
+    LiveSessions (..),
+    LiveSession (..),
+    Activity (..),
+
+    -- * Acts
+    isRepeat,
+    toldByCommand,
+    isSendOf,
+    answerGiven,
+
+    -- * Chief admin
+    parseOpening,
+    startJson,
+    admitted,
+
+    -- * Chief archive
+    target,
+    endedTarget,
+    leadingSession,
+    Scope,
+    scopeOf,
+    treeOf,
+    sessionOf,
+    closedRoots,
+    prsToAsk,
+    prStateQuery,
+    parsePrState,
+    Place (..),
+    placesToCheck,
+    LocalWork (..),
+    Checkout (..),
+    gate,
+    worded,
+    fixLines,
+    passJson,
+    endLogged,
+    Lock (..),
+    Use (..),
+    sharers,
+    unlocks,
+    Kept (..),
+    Ending (..),
+    Ended (..),
+    outputLine,
+
+    -- * Chief merge
+    Judged (..),
+    Commits (..),
+    Refused (..),
+    verdict,
+    verdictOnceLogged,
+    Going (..),
+    going,
+    changedFrom,
+    underConflicts,
+    worktreesOf,
+    changeFile,
+    judgedNote,
+    Landed (..),
+    landed,
+
+    -- * Chief start
+    Starting (..),
+    Case (..),
+    startingJson,
+    NewAgent (..),
+    Round (..),
+    Role (..),
+    roleName,
+    leadOf,
+    chiefWorktree,
+    BranchFound (..),
+    Launched (..),
+    Placing (..),
+    NewRefusal (..),
+    placeNew,
+    leftoverAt,
+    maybeLive,
+    launchedTo,
+    PullRequest (..),
+    prQuery,
+    parsePullRequest,
+    RoundRefusal (..),
+    ofRepository,
+    RoundBranches (..),
+    takesRound,
+    notHeld,
+    AtPath (..),
+    RoundPlacing (..),
+    placeRound,
+    Revive (..),
+    RevivedFrom (..),
+    ReviveRefusal (..),
+    revivable,
+    unchangedSince,
+    reviveRepo,
+    dropsHolder,
+    Prompt,
+    promptText,
+    PromptTooLong (..),
+    maxPromptBytes,
+    newPrompt,
+    roundPrompt,
+    revivePrompt,
+
+    -- * Close issue
+    Closing (issue, reason, why),
+    closing,
+    Reason (..),
+    targetlessName,
+    IssueRef (..),
+    parseIssueRef,
+    issueRefText,
+    issueUrl,
+    namedIn,
+    issueQuery,
+    Issue (..),
+    IssueId,
+    Standing (..),
+    parseIssue,
+    closeMutation,
+    CloseReply (..),
+    parseCloseReply,
+    commentText,
+
+    -- * Dead runs
+    DeadRun (named, session),
+    deadRuns,
+    leadsToTell,
+    graceText,
+    asJudged,
+    closeWhy,
+    canRevive,
+    outcomeLine,
+
+    -- * Inbox
+    Facts (..),
+    Sessions (..),
+    GitHub (..),
+    PullNow (..),
+    itemsToldTwice,
+    runShownFor,
+    shownForPr,
+    Kind (..),
+    kindText,
+    shownAs,
+    Showing (..),
+    openAt,
+    plansIn,
+    printsForChief,
+    answerKeys,
+    pullKeys,
+    runKeys,
+    revivedKeys,
+    Unresolved (..),
+    resolved,
+
+    -- * Lineage
+    Lineage (..),
+    HeldPr (..),
+    prKey,
+    endClosedIn,
+    leaderOf,
+    keptLines,
+
+    -- * Open
+    reposAsked,
+    openRows,
+    Row (..),
+
+    -- * Proven answer
+    Claim (..),
+    ClaimedSource (..),
+    Picked,
+    parsePicked,
+    pickedText,
+    Evidence (..),
+    Searched (..),
+    planPath,
+    prove,
+    launchedBy,
+
+    -- * Pull
+    RepoFacts (..),
+    PullFacts (..),
+    Stage (..),
+    OpenFacts (..),
+    Block (..),
+    Opinion (..),
+    Said (..),
+    lastTouched,
+    Reported (..),
+    Approver (..),
+    parseApprover,
+    Gated (..),
+    Approvable (branch),
+    OwnerAtWork (..),
+    Hold (..),
+    settle,
+
+    -- * Pull: the open ones
+    openPrsQuery,
+    parseOpenPrs,
+
+    -- * Pull: the query
+    PullsQuery (..),
+    pullsQueries,
+    parsePulls,
+
+    -- * Pull: the reads
+    pullsAsked,
+    Replied (..),
+    Stands (..),
+    replied,
+    Pace,
+    freshPace,
+    pollGap,
+    Call (..),
+    nextCall,
+    answered,
+    limitTold,
+    nowAndBefore,
+    failingSince,
+    holdInLogs,
+    leadsOf,
+    UnreadRoot (run, leads),
+    unreadRoot,
+    unloggedOn,
+
+    -- * Relayed answer
+    Decided (..),
+    newestDecided,
+    replacedBefore,
+    askingOf,
+    askerBelow,
+    toLog,
+    logWith,
+
+    -- * Snapshot
+    PullRead (..),
+    Found (..),
+
+    -- * Waiting
+    Typed (..),
+    typedText,
+    splitAnswers,
+    wholeAnswer,
+    leadingQuestion,
+    usersPrs,
+    readyPrs,
+    usersRoots,
+
+    -- * Text of the acts shown
+    actsDone,
+
+    -- * Text of the inbox
+    wake,
+    handleText,
+    answerMessage,
+
+    -- * Text of the open list
+    fixes,
+
+    -- * Text of a PR
+    pullStateText,
+) where
+
+import Processes.Chief.Data.Derived.LiveSessions (
+    Activity (..),
+    Listing (..),
+    LiveSession (..),
+    LiveSessions (..),
+ )
+import Processes.Chief.Logic.Acts (
+    answerGiven,
+    isRepeat,
+    isSendOf,
+    toldByCommand,
+ )
+import Processes.Chief.Logic.ChiefAdmin (
+    admitted,
+    parseOpening,
+ )
+import Processes.Chief.Logic.ChiefArchive (
+    Checkout (..),
+    Ended (..),
+    Ending (..),
+    Kept (..),
+    LocalWork (..),
+    Lock (..),
+    Place (..),
+    Scope,
+    Use (..),
+    closedRoots,
+    endLogged,
+    endedTarget,
+    fixLines,
+    gate,
+    leadingSession,
+    outputLine,
+    placesToCheck,
+    prStateQuery,
+    prsToAsk,
+    scopeOf,
+    sessionOf,
+    sharers,
+    target,
+    treeOf,
+    unlocks,
+    worded,
+ )
+import Processes.Chief.Logic.ChiefMerge (
+    Commits (..),
+    Going (..),
+    Judged (..),
+    Landed (..),
+    Refused (..),
+    changeFile,
+    changedFrom,
+    going,
+    judgedNote,
+    landed,
+    underConflicts,
+    verdict,
+    verdictOnceLogged,
+    worktreesOf,
+ )
+import Processes.Chief.Logic.ChiefStart (
+    AtPath (..),
+    BranchFound (..),
+    Case (..),
+    Launched (..),
+    NewAgent (..),
+    NewRefusal (..),
+    Placing (..),
+    Prompt,
+    PromptTooLong (..),
+    PullRequest (..),
+    Revive (..),
+    ReviveRefusal (..),
+    RevivedFrom (..),
+    Role (..),
+    Round (..),
+    RoundBranches (..),
+    RoundPlacing (..),
+    RoundRefusal (..),
+    Starting (..),
+    chiefWorktree,
+    dropsHolder,
+    launchedTo,
+    leadOf,
+    leftoverAt,
+    maxPromptBytes,
+    maybeLive,
+    newPrompt,
+    notHeld,
+    ofRepository,
+    placeNew,
+    placeRound,
+    prQuery,
+    promptText,
+    revivable,
+    revivePrompt,
+    reviveRepo,
+    roleName,
+    roundPrompt,
+    takesRound,
+    unchangedSince,
+ )
+import Processes.Chief.Logic.CloseIssue (
+    CloseReply (..),
+    Closing (issue, reason, why),
+    Issue (..),
+    IssueId,
+    IssueRef (..),
+    Reason (..),
+    Standing (..),
+    closeMutation,
+    closing,
+    commentText,
+    issueQuery,
+    issueRefText,
+    issueUrl,
+    namedIn,
+    parseIssueRef,
+    targetlessName,
+ )
+import Processes.Chief.Logic.DeadRuns (
+    DeadRun (named, session),
+    asJudged,
+    canRevive,
+    closeWhy,
+    deadRuns,
+    graceText,
+    leadsToTell,
+    outcomeLine,
+ )
+import Processes.Chief.Logic.Inbox (
+    Facts (..),
+    GitHub (..),
+    Kind (..),
+    PullNow (..),
+    Sessions (..),
+    Showing (..),
+    Unresolved (..),
+    answerKeys,
+    itemsToldTwice,
+    kindText,
+    openAt,
+    plansIn,
+    printsForChief,
+    pullKeys,
+    resolved,
+    revivedKeys,
+    runKeys,
+    runShownFor,
+    shownAs,
+    shownForPr,
+ )
+import Processes.Chief.Logic.Lineage (
+    HeldPr (..),
+    Lineage (..),
+    endClosedIn,
+    keptLines,
+    leaderOf,
+    prKey,
+ )
+import Processes.Chief.Logic.Open (
+    Row (..),
+    openRows,
+    reposAsked,
+ )
+import Processes.Chief.Logic.ProvenAnswer (
+    Claim (..),
+    ClaimedSource (..),
+    Evidence (..),
+    Picked,
+    Searched (..),
+    launchedBy,
+    parsePicked,
+    pickedText,
+    planPath,
+    prove,
+ )
+import Processes.Chief.Logic.Pull (
+    Approvable (branch),
+    Approver (..),
+    Block (..),
+    Gated (..),
+    Hold (..),
+    OpenFacts (..),
+    Opinion (..),
+    OwnerAtWork (..),
+    PullFacts (..),
+    RepoFacts (..),
+    Reported (..),
+    Said (..),
+    Stage (..),
+    lastTouched,
+    parseApprover,
+    settle,
+ )
+import Processes.Chief.Logic.Pull.OpenPrs (
+    openPrsQuery,
+ )
+import Processes.Chief.Logic.Pull.Query (
+    PullsQuery (..),
+    pullsQueries,
+ )
+import Processes.Chief.Logic.Pull.Reads (
+    Call (..),
+    Pace,
+    Replied (..),
+    Stands (..),
+    UnreadRoot (leads, run),
+    answered,
+    failingSince,
+    freshPace,
+    holdInLogs,
+    leadsOf,
+    limitTold,
+    nextCall,
+    nowAndBefore,
+    pollGap,
+    pullsAsked,
+    replied,
+    unloggedOn,
+ )
+import Processes.Chief.Logic.RelayedAnswer (
+    Decided (..),
+    askerBelow,
+    askingOf,
+    logWith,
+    newestDecided,
+    replacedBefore,
+    toLog,
+ )
+import Processes.Chief.Logic.Snapshot (
+    Found (..),
+    PullRead (..),
+ )
+import Processes.Chief.Logic.Waiting (
+    Typed (..),
+    leadingQuestion,
+    readyPrs,
+    splitAnswers,
+    typedText,
+    usersPrs,
+    usersRoots,
+    wholeAnswer,
+ )
+import Processes.Chief.View.Acts (
+    actsDone,
+ )
+import Processes.Chief.View.ChiefAdmin (
+    startJson,
+ )
+import Processes.Chief.View.ChiefArchive (
+    parsePrState,
+    passJson,
+ )
+import Processes.Chief.View.ChiefStart (
+    parsePullRequest,
+    startingJson,
+ )
+import Processes.Chief.View.CloseIssue (
+    parseCloseReply,
+    parseIssue,
+ )
+import Processes.Chief.View.Inbox (
+    answerMessage,
+    handleText,
+    wake,
+ )
+import Processes.Chief.View.Open (
+    fixes,
+ )
+import Processes.Chief.View.Pull.OpenPrs (
+    parseOpenPrs,
+ )
+import Processes.Chief.View.Pull.Query (
+    parsePulls,
+ )
+import Processes.Chief.View.Pull.Reads (
+    unreadRoot,
+ )
+import Processes.Chief.View.PullState (
+    pullStateText,
+ )
