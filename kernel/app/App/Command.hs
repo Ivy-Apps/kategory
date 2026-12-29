@@ -222,14 +222,8 @@ import Processes.Handbacks.Api qualified as Handbacks
 import Processes.Handover.Api (EndWait, LaunchSite, Review)
 import Processes.Handover.Api qualified as Handover
 import Processes.Handover.Data.Stored.Handover (Handover)
-import Processes.Hooks.Api (HookName, hookName, hookPurpose)
-import Processes.Hooks.Workflows.Listener (
-    Port,
-    defaultPort,
-    parsePort,
-    portRangeText,
-    portText,
- )
+import Processes.Hooks.Api (HookName, Port)
+import Processes.Hooks.Api qualified as Hooks
 import Processes.Steps.Api qualified as Steps
 import Run.Catalog (leadRecords, shownEdges)
 import Run.Catalog qualified as Catalog
@@ -674,7 +668,7 @@ parseCommand steps = \case
 
 -- | @state-hook <name>@'s argv.
 parseHook :: [Text] -> Either Usage HookName
-parseHook = runCli hookInfo
+parseHook = runCli Hooks.hookInfo
 
 -- | The full usage: every command, then the run's kinds, stop reasons, roles and areas.
 help :: Steps -> Text
@@ -699,19 +693,6 @@ roleFamilies :: Steps -> Text
 roleFamilies steps =
     Text.unlines
         [roleText member <> " " <> roleText family | (member, family) <- families steps]
-
-hookInfo :: ParserInfo HookName
-hookInfo =
-    Optparse.info
-        ( Optparse.hsubparser (foldMap hookCommand [minBound .. maxBound])
-            <**> Optparse.helper
-        )
-        (Optparse.progDesc "One hook event on stdin, its reply on stdout.")
-  where
-    hookCommand name =
-        Optparse.command
-            (Text.unpack (hookName name))
-            (Optparse.info (pure name) (Optparse.progDesc (Text.unpack (hookPurpose name))))
 
 {- | The grammar, its @record@ events inside the scope their name gave,
 for this argv: a missing @--tier@'s fixes repeat it ('tierOf').
@@ -933,22 +914,7 @@ commandInfo steps scope argv =
                 "sql"
                 "Run one read-only SELECT on the run store, as TSV"
                 (Right . Sql <$> textArgument "<select>")
-            , sub
-                "listener"
-                "Serve OTLP/HTTP JSON logs on 127.0.0.1, storing each model request as a usage row"
-                ( maybe (Right (Listen defaultPort)) (fmap Listen . portOf)
-                    <$> optional
-                        ( textOption
-                            "port"
-                            "<port>"
-                            ( "the port, "
-                                <> Text.unpack portRangeText
-                                <> "; else "
-                                <> Text.unpack (portText defaultPort)
-                                <> ", OTLP/HTTP's"
-                            )
-                        )
-                )
+            , Optparse.command "listener" (fmap Listen <$> Hooks.listenerInfo)
             , sub "roles" "Print each role and its family" (pure (Right ListRoles))
             , sub "help" "Print this help" (pure (Right Help))
             ]
@@ -1082,7 +1048,6 @@ commandInfo steps scope argv =
     relayedOnly = \case
         RelayAnswers relayed -> Just relayed
         _ -> Nothing
-    portOf raw = parsedOr ("--port " <> raw) ("a port is " <> portRangeText) (parsePort raw)
     footer =
         [ "kinds: " <> choices kindName
         , "stop reasons: " <> choices reasonText

@@ -135,6 +135,10 @@ module Processes.Hooks.Api (
     defaultPort,
     parsePort,
     portRangeText,
+
+    -- * Commands
+    hookInfo,
+    listenerInfo,
 ) where
 
 import Processes.Hooks.Data.Derived.Call (
@@ -261,6 +265,7 @@ import Processes.Hooks.Logic.Spawn (
     spanStartOf,
     spawnedAt,
  )
+import Processes.Hooks.View.Command (hookInfo, listenerInfo)
 import Processes.Hooks.View.Event (modelIn, parseHookEvent, renderModel)
 import Processes.Hooks.View.Recorded (hookLines)
 import Processes.Hooks.View.Reply (

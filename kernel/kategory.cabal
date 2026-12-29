@@ -929,6 +929,7 @@ library processes-hooks
     Processes.Hooks.Logic.Session
     Processes.Hooks.Logic.Source
     Processes.Hooks.Logic.Spawn
+    Processes.Hooks.View.Command
     Processes.Hooks.View.Event
     Processes.Hooks.View.Listener
     Processes.Hooks.View.Recorded
@@ -957,6 +958,7 @@ library processes-hooks
     , kategory:run
     , kategory:shared
     , network
+    , optparse-applicative
     , text
     , time
     , wai
