@@ -31,7 +31,7 @@ waitsForPages = \case
     -- With no end to record it only reads, but its caller then ends the session.
     ArchiveRun _ ended -> isNothing ended
     CheckChief -> False
-    LogLaunch _ -> False
+    LogLaunch _ _ -> False
     LogRevive {} -> False
     LogRound _ -> False
     OpenChief _ -> False

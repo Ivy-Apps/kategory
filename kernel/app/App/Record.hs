@@ -575,7 +575,7 @@ recordables =
             ]
         $ \a -> if switched "done" a then needDone a else needed a
     , atRoot
-        . Recordable "title" "<words>" [] []
+        . recordable "title" "<words>" [] []
         $ \a ->
             Plain . OfEngine . Titled
                 <$> asOneLine "the run's title" (Text.unwords a.positional)
