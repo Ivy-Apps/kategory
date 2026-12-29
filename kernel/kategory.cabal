@@ -1230,6 +1230,19 @@ library processes-chief-testlib
     , text
     , time
 
+library processes-handover-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/handover/testlib
+  exposed-modules: Processes.Handover.Testlib.RelayGen
+  build-depends:
+    , hedgehog
+    , kategory:engine
+    , kategory:processes-handover-stored
+    , kategory:run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+
 library processes-hooks-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/hooks/testlib
@@ -1940,8 +1953,14 @@ library processes-handover-tests
   build-tool-depends: hspec-discover:hspec-discover
   exposed-modules:    ProcessesHandoverSpecs
   other-modules:
+    Processes.Handover.Logic.ContextSpec
+    Processes.Handover.Logic.DrainSpec
+    Processes.Handover.Logic.MarksSpec
+    Processes.Handover.Logic.PacketSpec
     Processes.Handover.Logic.RelaySpec
-    Processes.Handover.View.PacketSpec
+    Processes.Handover.Logic.SpawnSpec
+    Processes.Handover.Logic.TitleSpec
+    Processes.Handover.View.ContextSpec
 
   build-depends:
     , containers
@@ -1954,6 +1973,7 @@ library processes-handover-tests
     , kategory:facts-workgraph
     , kategory:processes-handover
     , kategory:processes-handover-stored
+    , kategory:processes-handover-testlib
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
