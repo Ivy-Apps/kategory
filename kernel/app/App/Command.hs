@@ -184,12 +184,12 @@ import Facts.Gaps.Data.Stored.Gap (GapChange, GapMove)
 import Facts.Gaps.Data.Stored.Gap qualified as Gap
 import Facts.Gaps.Logic.Cluster qualified as GapCluster
 import Facts.Gaps.Logic.Report qualified as Gaps
-import Facts.Notes.Api (NoteEvent (Retiered))
-import Facts.Notes.Api qualified as Event (NoteEvent (..))
-import Facts.Notes.Data.Stored.Instruction (
+import Facts.Notes.Api (
     InstructionKind (GoalInstruction),
+    NoteEvent (Retiered),
     instructionKindText,
  )
+import Facts.Notes.Api qualified as Event (NoteEvent (..))
 import Facts.Questions.Api qualified as Event (QuestionEvent (..))
 import Facts.Questions.Data.Derived.Pending qualified as Asked (Pending (..))
 import Facts.Questions.Data.Stored.Asking (Asker (..), Asking (..))
@@ -368,7 +368,7 @@ import Run.Strictness (
  )
 import Run.Strictness qualified as Strictness
 import Run.Table (Steps, agentRoles, families, familyOf)
-import Run.Tiers (Movable (..), tiersFor)
+import Run.Tiers (Bound (..), Movable (Bound), tiersFor)
 import Shared.Show (spanText, sqlLoad, sqlText)
 import Shared.Stored.Artifact (
     AbsPath,
@@ -4786,20 +4786,24 @@ explain g strict fuel at = \case
             ("need " <> tshow n)
             "the run logged no open need at this seq: none, or one done already"
             (needCloses open)
-    UnknownItem run n ->
-        refused
+    UnknownItem run n inForce ->
+        choose
             ("item " <> tshow n)
             "the run logged no live note, artifact or instruction in force at this seq: none, or one voided or replaced"
-            ( sqlLoad
-                ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
-                    <> sqlText (runIdText run)
-                    <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
-                    <> sqlText (runIdText run)
-                    <> " order by id"
-                )
-                `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+            ( ( sqlLoad
+                    ( "select id, 'note' as item, topic as about, tier from notes where run_id = "
+                        <> sqlText (runIdText run)
+                        <> " union all select id, kind, coalesce(path, url), tier from artifacts where run_id = "
+                        <> sqlText (runIdText run)
+                        <> " order by id"
+                    )
+                    `commented` "it lists the run's notes and artifacts, each by its seq and tier"
+              )
+                :| [ storedLoad (EventRef run seq') `commented` "an instruction in force"
+                   | seq' <- inForce
+                   ]
             )
-    TierRefused n movable tier -> case movable of
+    TierRefused n bound tier -> case bound of
         CurrentGoal ->
             refused
                 (moved n tier)
@@ -4812,30 +4816,27 @@ explain g strict fuel at = \case
         CurrentFleetGoal ->
             retiers
                 n
-                movable
+                bound
                 tier
                 (currentWhole <> ": it leaves only for the archive, once done")
         Rule ->
             retiers
                 n
-                movable
+                bound
                 tier
                 "an instruction in force is never archived: the run still follows it"
-        Item -> retiers n movable tier anyTier
-        PastFleetGoal -> retiers n movable tier anyTier
   where
     refused what why fix = Failure BadInput what why (pure fix)
     choose = Failure BadInput
     -- The lowest tier first: a move refused is nearly always one down.
-    retiers n movable tier why = choose (moved n tier) why . NonEmpty.reverse $ do
-        allowed <- tiersFor movable
+    retiers n bound tier why = choose (moved n tier) why . NonEmpty.reverse $ do
+        allowed <- tiersFor (Bound bound)
         pure
             ( Text.unwords ["state retier", tshow n, tierFlag allowed]
                 `commented` tierMeaning allowed
             )
     moved n tier = "item " <> tshow n <> " to " <> tierText tier
     currentWhole = "it is the run's current goal, which a fresh agent reads whole"
-    anyTier = "it takes any tier"
     instructedAs kind =
         Text.unwords
             ["state record instructed", instructionKindText kind, slot TextSlot]

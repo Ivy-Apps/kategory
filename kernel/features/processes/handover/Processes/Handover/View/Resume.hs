@@ -463,12 +463,20 @@ apartFromFacts state = filter (not . isFact)
 
 -- | Whether a core item is a file whose stored text is the current goal's, outer blanks aside.
 repeatsGoal :: Input -> Item -> Bool
-repeatsGoal input item = case (item.tier, item.ref, currentGoal input.state) of
-    (Core, FileItem n _, Just (_, text)) ->
-        fmap storedText (Map.lookup n input.bodies)
-            == Just (Text.strip (verbatimText text))
-    _ -> False
+repeatsGoal input item = case item.ref of
+    FileItem n _ -> case item.tier of
+        Core ->
+            any
+                ((`elem` body n) . Text.strip . verbatimText . snd)
+                (currentGoal input.state)
+        Useful -> False
+        Archive -> False
+    NoteItem _ _ -> False
+    UrlItem {} -> False
+    InstructionItem _ _ -> False
+    SpanItem _ -> False
   where
+    body n = storedText <$> Map.lookup n input.bodies
     storedText (Blob bytes) = Text.strip (decodeUtf8Lenient bytes)
 
 -- | The kernel's facts, the first of core.

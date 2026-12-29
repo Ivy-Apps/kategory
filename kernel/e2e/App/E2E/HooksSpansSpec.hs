@@ -1090,9 +1090,11 @@ spec = stateSpec $ \bin hookBin -> do
                     let fixes = mapMaybe (Text.stripPrefix "fix: ") refused.err
                     for_ (take 1 fixes) (succeeded <=< shellLine bin repo)
                     left <- called bin repo ["resume"]
+                    let saysRule line = any (`Text.isInfixOf` line) ["it's main", "then push"]
 
                     loaded `shouldBe` [["ask \"first\", it's main", "then push"]]
-                    (refused.code, length fixes, filter ("  rule " `Text.isPrefixOf`) left)
+                    resumed `shouldSatisfy` any saysRule
+                    (refused.code, length fixes, filter saysRule left)
                         `shouldBe` (2, 1, [])
 
             it "let a typed /engineer edit and commit once its state init bound it" $ \repo -> do

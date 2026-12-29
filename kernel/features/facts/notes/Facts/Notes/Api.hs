@@ -5,6 +5,7 @@ module Facts.Notes.Api (
     About (..),
     Instruction (..),
     InstructionKind (..),
+    instructionKindText,
 ) where
 
 import Facts.Notes.Data.Stored.Event (NoteEvent (..), noteEventType)
@@ -12,4 +13,5 @@ import Facts.Notes.Data.Stored.Instruction (
     About (..),
     Instruction (..),
     InstructionKind (..),
+    instructionKindText,
  )

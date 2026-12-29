@@ -105,7 +105,7 @@ import Facts.Workgraph.Logic.Task qualified as Task
 import Numeric.Natural (Natural)
 import Run.Lifecycle (Barred (..), Standing (..))
 import Run.Role qualified as Role
-import Run.Tiers (Movable (..))
+import Run.Tiers (Bound (..), Movable (..))
 import Shared.Stored.Artifact (Uri)
 import Shared.Stored.FlowName (LedFlow (Fleet))
 import Shared.Stored.Fuel (Area, Fuel (..), unrecorded)
@@ -420,10 +420,11 @@ data Refusal
       NoOpenNeed Natural [EventRef]
     | {- | A @retiered@ naming a seq of this run that logged no live note or
       artifact and no instruction in force: none, or one voided or replaced.
+      Then the seqs of the instructions in force, which no table of the store holds.
       -}
-      UnknownItem RunId Natural
+      UnknownItem RunId Natural [Natural]
     | -- | A @retiered@ of the line at this seq to a tier 'Run.Tiers.tiersFor' does not let it take.
-      TierRefused Natural Movable Tier
+      TierRefused Natural Bound Tier
     deriving stock (Eq, Show)
 
 -- | Why a log less a voided line does not replay.
@@ -605,15 +606,15 @@ move: none where it logged no live note, artifact or instruction in force.
 movableAt :: RunState -> Natural -> Maybe Movable
 movableAt state n = case Map.lookup n state.instructions of
     Just instruction -> Just (instructionAs instruction.kind)
-    Nothing -> Item <$ Map.lookup n state.tiers
+    Nothing -> Free <$ Map.lookup n state.tiers
   where
     instructionAs = \case
         GoalInstruction -> aGoal
-        ScopeInstruction -> Rule
-        RuleInstruction -> Rule
-        PermissionInstruction -> Rule
+        ScopeInstruction -> Bound Rule
+        RuleInstruction -> Bound Rule
+        PermissionInstruction -> Bound Rule
     aGoal = case (state.start.flow == Leads Fleet, isCurrentGoal state n) of
-        (True, True) -> CurrentFleetGoal
-        (True, False) -> PastFleetGoal
-        (False, True) -> CurrentGoal
-        (False, False) -> Rule
+        (True, True) -> Bound CurrentFleetGoal
+        (True, False) -> Free
+        (False, True) -> Bound CurrentGoal
+        (False, False) -> Bound Rule

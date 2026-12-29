@@ -311,7 +311,7 @@ import Run.State (
     standingOf,
     verifiedOf,
  )
-import Run.Tiers (tiersFor)
+import Run.Tiers (Movable (..), tiersFor)
 import Shared.Stored.FlowName (FlowName (..), LedFlow (..))
 import Shared.Stored.FlowName qualified as FlowName
 import Shared.Stored.Fuel (Area, Fuel (..), PerFuel, SkipWhen (..), atFuel)
@@ -521,22 +521,25 @@ appendTo g state logged envelope
             Right after -> Right (Appended after)
             Left StartGone -> Left (StartVoided n)
             Left (BreaksAt later why) ->
-                Left (VoidBreaks n why (inTheWay (pure n) later why))
+                Left (VoidBreaks n why (inTheWay n [] later why))
     replayLess gone =
         replayTo
             g
-            (logged <> fmap (\n -> envelope {event = OfEngine (Voided n "")}) gone)
-    {- The line that breaks may be a move or a replacement of a line gone. Each
-    trial then drops it too, until the log replays or breaks over anything
-    else. A replay keeps every line before the one that breaks, so each trial
-    breaks later than the last. -}
-    inTheWay gone later why =
-        later :| case replayLess more of
-            Left (BreaksAt next whyNext)
-                | overInstructionOrTier why -> toList (inTheWay more next whyNext)
-            _ -> []
+            (logged <> fmap (\line -> envelope {event = OfEngine (Voided line "")}) gone)
+    {- The lines to void before @n@, oldest first. They are voided newest first,
+    each with the older ones still there, so the log must replay less every
+    tail of the list, and a line that breaks one joins it. A line breaks only
+    as an older one is gone, so @n@ stays the oldest, and the first line it
+    breaks the next. -}
+    inTheWay n found later why
+        | overInstructionOrTier why = case traverse_ replayLess (NonEmpty.tails1 (NonEmpty.cons n more)) of
+            Right () -> more
+            -- Never: no line gone is the run's start.
+            Left StartGone -> more
+            Left (BreaksAt next whyNext) -> inTheWay n (toList more) next whyNext
+        | otherwise = more
       where
-        more = NonEmpty.cons later gone
+        more = NonEmpty.insert later found
 
 -- | Whether a line refuses as the instruction or item it names is gone, or may not take its tier.
 overInstructionOrTier :: Refusal -> Bool
@@ -544,6 +547,7 @@ overInstructionOrTier = \case
     NoActiveInstruction {} -> True
     UnknownItem {} -> True
     TierRefused {} -> True
+    -- Any other refusal means a one-step fix: the void of the line that breaks says what is in its own way.
     _ -> False
 
 -- | The log's events after a state: @fold (a <> b) = fold a >=> fold b@.
@@ -1295,11 +1299,13 @@ which proves what the user said.
 -}
 retieredTo :: Tier -> Natural -> RunState -> Either Refusal RunState
 retieredTo tier target state = case movableAt state target of
-    Nothing -> Left (UnknownItem state.run target)
-    Just movable
-        | tier `elem` tiersFor movable ->
-            Right state {tiers = Map.insert target tier state.tiers}
-        | otherwise -> Left (TierRefused target movable tier)
+    Nothing -> Left (UnknownItem state.run target (Map.keys state.instructions))
+    Just Free -> Right moved
+    Just movable@(Bound bound)
+        | tier `elem` tiersFor movable -> Right moved
+        | otherwise -> Left (TierRefused target bound tier)
+  where
+    moved = state {tiers = Map.insert target tier state.tiers}
 
 -- | Why the kernel rejected a hand-back, if it did.
 rejection :: Event.Told -> Maybe NonBlank
