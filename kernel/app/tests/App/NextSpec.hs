@@ -22,7 +22,7 @@ import Data.Time (UTCTime, addUTCTime)
 import Engine.Graph.Effect (Waiting (..))
 import Engine.Graph.Flow (AgentRole (..), scopePath)
 import Engine.Graph.Graph (Node (..), Place (..), placeName, places)
-import Engine.Graph.Step (StateName (..))
+import Engine.Graph.Step (SomeStep (..), StateName (..), StepSet (stepName))
 import Engine.Plan.Work qualified as Work
 import Engine.Run.Codec (tokenWordText)
 import Engine.Run.Rung (Rung (Lead))
@@ -112,7 +112,7 @@ import Facts.Review.Logic.Seed (Tier (Code), Tiered (..))
 import Facts.Review.Logic.Seed qualified as Seed
 import Facts.Review.Testlib.Fixtures (findingAt, findingId, path, reason)
 import Facts.Review.Testlib.Fixtures qualified as Review (line)
-import Facts.Workgraph.Api (WorkgraphEvent (..))
+import Facts.Workgraph.Api (WorkgraphEvent (..), awaitedNamed)
 import Facts.Workgraph.Data.Stored.Step.Build (Outcome (..))
 import Facts.Workgraph.Data.Stored.TaskState (TaskState (..))
 import Facts.Workgraph.Logic.Task qualified as Task
@@ -121,9 +121,10 @@ import Hedgehog (Gen, assert, cover, evalEither, forAll, (===))
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Processes.Handover.Api qualified as Relay
+import Run.Catalog (AnyStep (..), allSteps)
 import Run.Event
 import Run.Fold (Triaging (..), replay)
-import Run.Role (skipHere)
+import Run.Role (drawnSteps, skipHere)
 import Run.State (RunState (..), Worker (..), WorkerNode (..))
 import Run.State qualified as State
 import Run.Testlib.EventGen (answeredHere, corrected, genStopgapEvent)
@@ -267,6 +268,14 @@ spec = describe "App.Next" $ do
                 foldr (\(i, stopgap) es -> take i es <> [stopgap] <> drop i es) events stopgaps
             decided state = (due facts state, advise steps g facts state)
         decided (runUnder start withStopgaps) === decided (runUnder start events)
+
+    -- So a check of a step's name and a match on a wait's give one advice in either order.
+    it "no_step_has_a_waits_name" $
+        [ stepName s
+        | AnyStep _ (SomeStep s) <- allSteps <> drawnSteps
+        , isJust (awaitedNamed (stepName s))
+        ]
+            `shouldBe` []
 
     describe "pullRequestOf" $ do
         it "reads back the PR gh prints" . hedgehog $ do
