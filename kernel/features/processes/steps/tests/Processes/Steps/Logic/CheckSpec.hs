@@ -2,11 +2,12 @@ module Processes.Steps.Logic.CheckSpec (spec) where
 
 import Control.Monad (when)
 import Data.Either (isLeft, isRight)
-import Data.Foldable (toList)
+import Data.Foldable (for_, toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Set qualified as Set
+import Data.String (fromString)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Engine.Graph.Flow (AgentRole (..), Name (..), scopePath)
@@ -30,7 +31,10 @@ import Facts.Review.Api (
     Owner (OwnedBy),
     PastCap (..),
     ReviewEvent (..),
+    ReviewerId (LaneId),
+    ReviewerMove (ReviewerSent),
     ShardRef (WholeDiff),
+    Slot (..),
     Tier (Code),
     Tiered (..),
     TriageRefusal (DuplicateNotKept),
@@ -64,7 +68,7 @@ import Run.State (RunState)
 import Run.Strictness (Strictness (..))
 import Run.Testlib.EventGen (genEvent)
 import Run.Testlib.LogLines (fuelSet, logOf, start, started)
-import Run.Testlib.Outcomes (pickOf)
+import Run.Testlib.Outcomes (pickOf, skipOf)
 import Run.Testlib.RunGen (
     flowGraph,
     g,
@@ -90,7 +94,7 @@ import Shared.Stored.StepArtifact (
  )
 import Shared.Testlib.Spelled (requirementId, shardId, sliceId, titled)
 import Test.Hspec (Spec, describe, it, shouldBe)
-import Test.Hspec.Hedgehog (hedgehog)
+import Test.Hspec.Hedgehog (hedgehog, modifyMaxSuccess)
 
 spec :: Spec
 spec = describe "a step's checks" $ do
@@ -143,40 +147,44 @@ spec = describe "a step's checks" $ do
         triageRefused noneLive [] (stateOf atPlan) [(copy, duplicate)] []
             `shouldBe` Just (TriageRefused (DuplicateNotKept (OnFinding copy) kept))
 
-    it "each single rule lets through what checked lets through" . hedgehog $ do
-        (name, log') <- forAllWith fst (Gen.element logs)
-        strict <- forAllWith show (Gen.element [Lenient, Strict])
-        reviewing <-
-            forAllWith show (Gen.element [OwnLog, noneAbove, ParentLog oneAbove])
-        event <-
-            forAllWith show (Gen.frequency [(4, Gen.element events), (1, genEvent)])
-        let state = stateOf log'
-            graph = fst log'
-            kept' = toList (snd log')
-            own = reviewRequirements reviewing state
-            n = fromIntegral (length kept')
-            taken = isRight (checked graph strict kept' reviewing state n event)
-            foldTakes = isRight (Fold.reviewHolds own n event)
-        cover 10 "taken" taken
-        cover 10 "refused" (not taken)
-        when taken $
-            [ name <> ": " <> rule
-            | (rule, True) <-
-                [
-                    ( "unready research"
-                    , strict == Strict && isJust (Fold.unreadyResearch kept' event)
-                    )
-                , ("spent research", isJust (Fold.spentResearch kept' event))
-                , ("skip", isLeft (Fold.skipRefused graph state n event))
-                , ("reviewer", isLeft (Fold.reviewerRefused state event))
-                , ("parent's requirements", reviewing /= OwnLog && not foldTakes)
-                , ("slice job", isJust (jobChanged state event))
-                , ("groups", isLeft (Fold.groupsWithinCap own state n event))
-                , ("unmet", foldTakes && not (null (unmetWithReReviewLeft graph state event)))
-                , ("fix slices", foldTakes && isJust (fixSlicing graph state event))
-                ]
-            ]
-                === []
+    modifyMaxSuccess (const 500)
+        . it "each single rule lets through what checked lets through"
+        . hedgehog
+        $ do
+            ((name, log'), event) <-
+                forAllWith (\((at, _), event) -> at <> ": " <> show event) $
+                    Gen.frequency
+                        [ (3, Gen.element refusable)
+                        , (1, (,) <$> Gen.element logs <*> Gen.choice [Gen.element events, genEvent])
+                        ]
+            strict <- forAllWith show (Gen.element [Lenient, Strict])
+            reviewing <-
+                forAllWith show (Gen.element [OwnLog, noneAbove, ParentLog oneAbove])
+            let state = stateOf log'
+                graph = fst log'
+                kept' = toList (snd log')
+                own = reviewRequirements reviewing state
+                n = fromIntegral (length kept')
+                taken = isRight (checked graph strict kept' reviewing state n event)
+                foldTakes = isRight (Fold.reviewHolds own n event)
+                refusing =
+                    [
+                        ( "unready research"
+                        , strict == Strict && isJust (Fold.unreadyResearch kept' event)
+                        )
+                    , ("spent research", isJust (Fold.spentResearch kept' event))
+                    , ("skip", isLeft (Fold.skipRefused graph state n event))
+                    , ("reviewer", isLeft (Fold.reviewerRefused state event))
+                    , ("parent's requirements", reviewing /= OwnLog && not foldTakes)
+                    , ("slice job", isJust (jobChanged state event))
+                    , ("groups", isLeft (Fold.groupsWithinCap own state n event))
+                    , ("unmet", foldTakes && not (null (unmetWithReReviewLeft graph state event)))
+                    , ("fix slices", foldTakes && isJust (fixSlicing graph state event))
+                    ]
+            cover 10 "taken" taken
+            for_ refusing $ \(rule, refuses) -> cover 1 (fromString rule) refuses
+            when taken $
+                [name <> ": " <> rule | (rule, True) <- refusing] === []
   where
     kept = findingId "1.blockers.1"
     copy = findingId "1.blockers.2"
@@ -220,16 +228,38 @@ logs =
     , ("at the owners", atOwners)
     ]
 
+-- | For each single rule, a log and an event it refuses there.
+refusable :: [((String, Logged), Event)]
+refusable =
+    [ (("research not ready", atPlan), enough)
+    , (("research spent", spent), research)
+    , (("a skip Balanced never makes", atPlan), Took mempty (skipOf "refine"))
+    , (("a reviewer not planted", atPlan), reviewerSent)
+    , (("a requirement not judged", judgedPick), finalPick)
+    , (("a slice's worker sent", sentSlice), jobChange)
+    , (("a requirement in no group", judgedPick), planDone)
+    , (("a Re-review left", judgedPick), finalNotMet)
+    , (("a fix slice live", fixDrawn), finalPick)
+    ]
+
 events :: [Event]
 events =
-    [ Took mempty (pickOf "risk" "enough")
-    , Took mempty (pickOf "risk" "research")
-    , OfWorkgraph (SliceChanged (fixSlice "s1"))
+    [ enough
+    , research
+    , jobChange
+    , reviewerSent
     , finalNotMet
     , finalPick
     , planDone
     , stepTook OwnersDone
     ]
+
+enough, research, jobChange, reviewerSent :: Event
+enough = Took mempty (pickOf "risk" "enough")
+research = Took mempty (pickOf "risk" "research")
+jobChange = OfWorkgraph (SliceChanged (fixSlice "s1"))
+reviewerSent =
+    OfReview (ReviewerMoved (Slot (LaneId BlockersLane) WholeDiff) ReviewerSent)
 
 planDone, finalPick, finalNotMet :: Event
 planDone = stepTook (ReviewPlanDone (Tiered Code (DiffFacts False False)) [])
