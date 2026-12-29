@@ -29,7 +29,8 @@ telemetry env (`telemetry.nix`) goes to a `state listener` of the run's own on
 a free port, and the record counts how each transcript `requestId` meets its
 usage rows: one row each, same session and agent. The mock sends a
 `request-id` header for that. `--update` copies
-the check's `observed` run into `snapshot.json`. A Claude Code update must run
+the check's `observed` run into `snapshot.json`, and writes both clients'
+delivery records (`agents-backend.md`, Delivery). A Claude Code update must run
 it (`dependency-updates.md`). A new request kind the mock does not know fails
 with a 400 naming it: extend `model.py`, not the snapshot.
 
@@ -43,6 +44,14 @@ line counts only through its `message`: the client also logs each hook's raw
 output there. `test_live.py` runs them over `fixtures/live-run.json`, one real
 run. Where the person's login may not be used, as on the factory, `--live`
 is left to the owner.
+
+`capture.py` runs the shipped wrappers against the same mock and saves the
+first request of every role, lead and skill, raw, as
+`<flavor>/<name>.json`: `delivery.captures`. `checks.claude-delivery`
+reads them (`agents-backend.md`, Delivery). Nix derives each flavor's names
+from `agents.manifest`; one with no capture fails the build. A capture's
+`sent`, the hook lines and brief it expects, is written by hand in
+`capture.py`: change it with the kernel's text.
 
 ### `adapter`
 

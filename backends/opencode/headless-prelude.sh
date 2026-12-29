@@ -1,9 +1,9 @@
 # shellcheck shell=bash disable=SC2154,SC2312 # default.nix sets the inputs, and a masked failure fails the assertion around it
-# The setup checks.opencode-headless's phases and checks.probe-opencode-hooks
-# share, sourced by each: a fresh
-# HOME under the working dir, the scripted model ($scripted_model) on
-# loopback in place of DeepSeek's API, and `scripted_run`, which runs a
-# kategory against it with a tap on its hook adapter.
+# The setup checks.opencode-headless's phases, checks.probe-opencode-hooks and
+# the captures of captures.nix share, sourced by each: a fresh HOME under the
+# working dir, the scripted model ($scripted_model) on loopback in place of
+# DeepSeek's API, and `scripted_run`, which runs a kategory against it with a
+# tap on its hook adapter.
 
 # Every file below lives in the dir the phase started in, $work: a phase
 # runs OpenCode in a project dir under it.
@@ -20,10 +20,12 @@ lead_model=scripted-lead
 worker_model=scripted-worker
 
 # Starts the scripted model on script file $1 (see scripted-model.py), its
-# requests logged to $work/requests, and waits for its port.
+# requests logged to $work/requests and its captures written under
+# $work/captures, and waits for its port.
 start_model() {
   touch "$work/requests"
-  python3 -I "$scripted_model" "$work/port" "$work/requests" "$1" &
+  mkdir -p "$work/captures"
+  python3 -I "$scripted_model" "$work/port" "$work/requests" "$1" "$work/captures" &
   model=$!
   trap 'kill "$model" 2>/dev/null || true' EXIT
   for _ in $(seq 100); do
@@ -64,13 +66,14 @@ touch "$work/hooks.tap"
 # models, the lead on the first and every other agent on the second. No
 # models.dev fetch: the build has no network. Its output lands in $work/run.out
 # and run.err; it fails the check on a non-zero exit. The variables set before
-# the call reach the run.
+# the call reach the run. The limit only stops a hung run: it leaves
+# room for the longest, the captures' lead that spawns every role.
 scripted_run() {
   local kategory=$1 status=0
   shift
   # </dev/null is load-bearing: when stdin is not a TTY, `run` reads it to EOF
   # for a piped message, so an open pipe stalls it after "init" forever.
-  with_scripted_model timeout 120 "$kategory" run --auto "$@" </dev/null >"$work/run.out" 2>"$work/run.err" || status=$?
+  with_scripted_model timeout 600 "$kategory" run --auto "$@" </dev/null >"$work/run.out" 2>"$work/run.err" || status=$?
   [ "$status" = 0 ] || fail "run exited $status: $(tail -c 2000 "$work/run.out" "$work/run.err")"
 }
 
@@ -87,6 +90,22 @@ with_scripted_model() {
     KATEGORY_LEAD_MODEL=deepseek/$lead_model KATEGORY_WORKER_MODEL=deepseek/$worker_model \
     PYTHONPATH=$work/tap HOOK_TAP=$work/hooks.tap \
     "$@"
+}
+
+# Captures what each session of kategory $kategory receives, under
+# $work/captures: probe-hooks.py ($probe) plans the $names captures.nix sets,
+# one run each, then checks that none is lost.
+capture_sessions() {
+  local session args
+  git init -q --initial-branch=main "$HOME/project"
+  cd "$HOME/project" || exit
+  python3 -I "$probe" capture-plan "$flavor" "$names" "$lead_model" "$worker_model" >"$work/plan.json"
+  start_model "$work/plan.json"
+  while IFS= read -r session; do
+    readarray -t args < <(jq -r '.[]' <<<"$session")
+    scripted_run "$kategory" "${args[@]}"
+  done < <(jq -c '.sessions[]' "$work/plan.json")
+  python3 -I "$probe" capture-check "$work/plan.json" "$work/captures"
 }
 
 # harness-dry-run's review world, small: the fake gh serves PR #1 of

@@ -1,7 +1,7 @@
 # What every setup gets. agent.md reaches every agent, subagent roles included;
 # common.md every subagent role and no lead; lead.md is the lead's own role, and
-# the lead also gets the engineering, Checks, Fuel, glossary and state-lead
-# topics.
+# the lead also gets the engineer role's topics (`topics` in
+# frontend/default.nix).
 {
   mkFragment,
   mkInstructions,
@@ -50,13 +50,8 @@
         layer = "role";
         file = ../../instructions/lead.md;
       })
-      topics.engineering
-      topics.checks
-      topics.fuel
-      topics.fuelLead
-      topics.glossary
-      topics.stateLead
-    ];
+    ]
+    ++ topics;
   };
   # On PATH in every session, whatever the project: `ctx`, the review diff in
   # a cached folder, `state`, the engineer flow's event log, `vale-house`, vale

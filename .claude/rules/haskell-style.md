@@ -10,7 +10,8 @@ agent that has to change this code. Build from existing operations with known
 laws: small parts that compose can be regrouped, reused and tested alone.
 
 `.hlint.yaml` and the GHC warnings hold the rules a tool checks:
-`nix run .#kernel-lint` (`olog-lint` for olog) prints each lint hit with a fix.
+`nix run .#kernel-lint` (`olog-lint` for olog, `agent-context-lint` for
+agent-context) prints each lint hit with a fix.
 This file holds what they cannot check. Runners: `haskell.md`, beside it.
 
 ### Before you write a function
