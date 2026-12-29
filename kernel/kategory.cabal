@@ -1230,6 +1230,19 @@ library processes-chief-testlib
     , text
     , time
 
+library processes-handbacks-testlib
+  import:          shared-properties, test-code
+  hs-source-dirs:  features/processes/handbacks/testlib
+  exposed-modules: Processes.Handbacks.Testlib.Fixtures
+  build-depends:
+    , kategory:engine
+    , kategory:processes-handbacks
+    , kategory:run
+    , kategory:run-testlib
+    , kategory:shared
+    , kategory:shared-testlib
+    , text
+
 library processes-hooks-testlib
   import:          shared-properties, test-code
   hs-source-dirs:  features/processes/hooks/testlib
@@ -1906,8 +1919,9 @@ library processes-handbacks-tests
   exposed-modules:    ProcessesHandbacksSpecs
   other-modules:
     Processes.Handbacks.Logic.AttemptSpec
+    Processes.Handbacks.Logic.ChildSpec
     Processes.Handbacks.Logic.HandbackSpec
-    Processes.Handbacks.Logic.ImportantSpec
+    Processes.Handbacks.Logic.TypingSpec
 
   build-depends:
     , containers
@@ -1927,6 +1941,8 @@ library processes-handbacks-tests
     , kategory:facts-workgraph
     , kategory:facts-workgraph-testlib
     , kategory:processes-handbacks
+    , kategory:processes-handbacks-stored
+    , kategory:processes-handbacks-testlib
     , kategory:processes-hooks-stored
     , kategory:run
     , kategory:run-testlib
